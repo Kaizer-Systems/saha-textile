@@ -7,6 +7,7 @@ import { firstValueFrom } from 'rxjs';
 
 import { runtimeConfig } from '@core/config/runtime-config';
 import { RupeesPipe } from '@core/purchasing/purchasing-format';
+import { AuthStore } from '@core/state/auth.store';
 
 import type { AdminOrderDetail, StockOutInvoiceWrite, StockOutNoteView, StockOutReason } from '@saha-textile/contracts';
 
@@ -51,7 +52,13 @@ export class OrderMakeInvoice {
 	readonly choice = signal<Choice>('hold');
 	readonly saving = signal(false);
 	readonly error = signal<string | null>(null);
-	readonly CHOICES: readonly Choice[] = ['hold', 'refund_own', 'wallet', 'bank_transfer', 'different_item'];
+	private readonly auth = inject(AuthStore);
+	/** Round 4 Q1 (approved 23 Dec 2026): "Use it for a different item" only for those who may also make orders. */
+	readonly choices = computed((): readonly Choice[] =>
+		(['hold', 'refund_own', 'wallet', 'bank_transfer', 'different_item'] as const).filter(
+			(c) => c !== 'different_item' || this.auth.permissions().includes('order.create'),
+		),
+	);
 
 	start(detail: AdminOrderDetail, note: StockOutNoteView): void {
 		this.detail.set(detail);

@@ -1,5 +1,5 @@
-import { Component, computed, inject, input, output } from '@angular/core';
-import { Router } from '@angular/router';
+import { Component, computed, effect, inject, input, output } from '@angular/core';
+import { ActivatedRoute, Router } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
@@ -45,6 +45,11 @@ export class OrderMoneyHeld {
 		const held = this.auth.permissions();
 		return held.includes('order.edit') && held.includes('refund.action');
 	});
+	/**
+	 * Round 4 Q1 (approved 23 Dec 2026): "Use it for another item" only for those who may also make orders (Order ›
+	 * Create), as Create order's checkout asks.
+	 */
+	readonly canUseForAnother = computed(() => this.canGiveBack() && this.auth.permissions().includes('order.create'));
 	/** Money went back: the page reads the order again. */
 	readonly changed = output<void>();
 
@@ -59,6 +64,23 @@ export class OrderMoneyHeld {
 		return order.buyer?.name ?? order.addresses?.delivery?.fullName ?? '';
 	});
 	readonly first = computed(() => this.name().split(' ')[0] as string);
+
+	/**
+	 * Round 4 (picture 32): the Worklist's eye and the customer page's order link open the order with `show=held`; the
+	 * page then scrolls to this card once it shows.
+	 */
+	private readonly route = inject(ActivatedRoute);
+	private scrolled = false;
+
+	constructor() {
+		effect(() => {
+			if (this.scrolled || !this.held() || this.route.snapshot.queryParamMap.get('show') !== 'held') return;
+			this.scrolled = true;
+			setTimeout(() =>
+				document.getElementById('money_held')?.scrollIntoView({ block: 'start', behavior: 'smooth' }),
+			);
+		});
+	}
 	/** How the buyer paid, for "Refund to their UPI". */
 	readonly via = computed(() => {
 		const last = [...this.detail().payments].reverse().find((payment) => payment.state === 'received');

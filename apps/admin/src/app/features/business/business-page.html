@@ -307,6 +307,11 @@
 					} }
 				</div>
 			</div>
+			<!-- Order to Invoice round 4 (picture 31): money held for the business, under the tabs, only while held. -->
+			<app-customer-money-held
+				[owner]="walletOwner()"
+				[name]="b.tradeName || b.legalName"
+			/>
 		</div>
 
 		<div class="col-xxl-3">

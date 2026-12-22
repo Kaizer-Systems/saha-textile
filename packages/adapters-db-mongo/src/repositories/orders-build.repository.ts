@@ -461,6 +461,45 @@ export class MongoAdminOrderRepository implements AdminOrderRepository {
 		return docs.map(toOrder);
 	}
 
+	/**
+	 * Round 4 (approved 23 Dec 2026): orders holding money for their buyer, oldest first, read through the partial index
+	 * on held money; with an owner, only theirs (the wallet's owner, as `walletOwner` reads it).
+	 */
+	async listMoneyHeld(filter: { ownerId?: string | null }): Promise<Order[]> {
+		const owner = filter.ownerId
+			? {
+					$or: [
+						{ 'buyer.kind': 'business', 'buyer.businessId': filter.ownerId },
+						{ 'buyer.kind': { $ne: 'business' }, 'buyer.customerId': filter.ownerId },
+					],
+				}
+			: {};
+		const docs = await OrderModel.find({
+			'moneyLeft.amountINR': { $gt: 0 },
+			'moneyLeft.settledAt': null,
+			status: { $ne: 'cancelled' },
+			...owner,
+		})
+			.sort({ 'moneyLeft.since': 1 })
+			.lean<OrderDoc[]>()
+			.exec();
+		return docs.map(toOrder);
+	}
+
+	/** Round 4, picture 32: paid orders with no place chosen yet, oldest first. */
+	async listWaitingForPlace(limit: number): Promise<Order[]> {
+		const docs = await OrderModel.find({
+			status: { $in: ['placed', 'processing'] },
+			channel: { $ne: 'counter' },
+			shipsFromLocationId: null,
+		})
+			.sort({ createdAt: 1 })
+			.limit(limit)
+			.lean<OrderDoc[]>()
+			.exec();
+		return docs.map(toOrder);
+	}
+
 	/** MC-11: a conditional write, so of two rounds reaching one order at once only one gets it. */
 	async claimGiftCardIssue(orderId: string, until: string, now: string): Promise<boolean> {
 		const result = await OrderModel.updateOne(

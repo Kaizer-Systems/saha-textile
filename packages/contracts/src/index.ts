@@ -93,6 +93,7 @@ export * from './returns';
 export * from './payment-disputes';
 export * from './paypal-refunds';
 export * from './refund-vouchers';
+export * from './money-held';
 export * from './refund-ways';
 export * from './self-invoices';
 export * from './gov-corrections';

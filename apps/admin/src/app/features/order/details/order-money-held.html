@@ -36,6 +36,7 @@
 				<i class="ri-bank-line me-1"></i>
 				{{ 'mh_bank' | transloco }}
 			</button>
+			@if (canUseForAnother()) {
 			<button
 				type="button"
 				class="btn btn-outline"
@@ -44,6 +45,7 @@
 				<i class="ri-add-line me-1"></i>
 				{{ 'mh_another' | transloco }}
 			</button>
+			}
 		</div>
 		}
 	</div>

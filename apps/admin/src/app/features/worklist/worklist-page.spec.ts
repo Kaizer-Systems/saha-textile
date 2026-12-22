@@ -112,6 +112,14 @@ async function worklist(options: Options = {}) {
 						wl_what_cash_deposit: 'Bank deposit of ₹{{amount}} from {{from}} to {{to}}',
 						wl_what_cash_move: 'Cash move of ₹{{amount}} from {{from}} to {{to}}',
 						wl_what_cash_receive: '₹{{amount}} on its way from {{from}} to {{to}}: count it and confirm',
+						wl_what_money_held:
+							'₹{{amount}} held for {{name}} · order {{orderNumber}} · {{pieces}} couldn’t go',
+						wl_what_money_held_used:
+							'₹{{amount}} still held for {{name}} · order {{orderNumber}} · ₹{{used}} already used on {{usedOn}}',
+						wl_what_order_waiting_no_one_place:
+							'Order {{orderNumber}} waits for a manager: no one shop has every piece',
+						wl_what_order_waiting_every_order:
+							'Order {{orderNumber}} waits for a manager: a manager decides every order',
 					},
 				},
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
@@ -168,7 +176,7 @@ describe('the worklist (WL1)', () => {
 		const { find } = await worklist();
 		expect([[...WORKLIST_NEEDS], [...WORKLIST_AREAS]]).toEqual([
 			['approve', 'fix', 'check'],
-			['attendance', 'payroll', 'stock', 'purchases', 'content', 'access', 'setup'],
+			['attendance', 'payroll', 'stock', 'orders', 'purchases', 'accounts', 'content', 'access', 'setup'],
 		]);
 		expect(text(find('small.text-muted'))).toBe('wl_sub');
 		const rows = [...(find('tbody')?.querySelectorAll('tr') ?? [])] as HTMLElement[];
@@ -217,6 +225,8 @@ describe('the worklist (WL1)', () => {
 			'0',
 			'2',
 			'1',
+			'0',
+			'0',
 			'0',
 			'0',
 			'0',
@@ -304,6 +314,32 @@ describe('the worklist (WL1)', () => {
 			({ ...(ROWS[0] as WorklistRow), kind, params }) as WorklistRow;
 		expect(page.what(row('transfer_request', { from: 'Barasat', to: 'Sodepur' }))).toBe('Barasat to Sodepur');
 		expect(page.what(row('expense_claim', { name: 'Asha Das', amount: '₹450' }))).toBe('Asha Das claims ₹450');
+	});
+
+	it('words held money, a partly used one and an order waiting for a manager, order numbers never broken (round 4)', async () => {
+		const { page } = await worklist();
+		const row = (kind: WorklistRow['kind'], params: WorklistRow['params']) =>
+			({ ...(ROWS[0] as WorklistRow), kind, params }) as WorklistRow;
+		const held = { amount: '2,100', name: 'Ananya Sen', orderNumber: 'ST-2612-257560', pieces: 'Cream Saree' };
+		expect(page.what(row('money_held', { ...held, used: '', usedOn: '' }))).toBe(
+			'₹2,100 held for Ananya Sen · order ST-2612-257560 · Cream Saree couldn’t go',
+		);
+		expect(page.what(row('money_held', { ...held, amount: '300', used: '1,800', usedOn: 'ST-2612-204417' }))).toBe(
+			'₹300 still held for Ananya Sen · order ST-2612-257560 · ₹1,800 already used on ST-2612-204417',
+		);
+		expect(page.what(row('order_waiting', { orderNumber: 'ST-2612-189027', why: 'no_one_place' }))).toBe(
+			'Order ST-2612-189027 waits for a manager: no one shop has every piece',
+		);
+		expect(page.what(row('order_waiting', { orderNumber: 'ST-2612-189027', why: 'every_order' }))).toBe(
+			'Order ST-2612-189027 waits for a manager: a manager decides every order',
+		);
+		expect(page.unbroken('₹300 still held · order ST-2612-198433 · used on ST-2612-204417')).toEqual([
+			{ text: '₹300 still held · order ', whole: false },
+			{ text: 'ST-2612-198433', whole: true },
+			{ text: ' · used on ', whole: false },
+			{ text: 'ST-2612-204417', whole: true },
+		]);
+		expect(page.unbroken('Asha Das claims ₹450')).toEqual([{ text: 'Asha Das claims ₹450', whole: false }]);
 	});
 
 	it('approves an item at once, holding its buttons meanwhile, and names a refusal', async () => {

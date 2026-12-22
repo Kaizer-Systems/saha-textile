@@ -93,7 +93,7 @@
 		id="mi_choices"
 	>
 		<b class="d-block mb-2">{{ 'mi_what_happens' | transloco: { amount: (amount | rupees) } }}</b>
-		@for (c of CHOICES; track c) {
+		@for (c of choices(); track c) {
 		<label class="form-check d-block">
 			<input
 				class="form-check-input"

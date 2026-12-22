@@ -25,7 +25,7 @@ describe('the worklist', () => {
 		expect(contracts.WorklistKind).toBe(WorklistKind);
 	});
 
-	it('knows twenty-two kinds of item today (N2 transfers, claims, layouts and releases, B7 setup steps, B4-B5 cash, W20 disputes, RI templates)', () => {
+	it('knows twenty-four kinds of item today (N2 transfers, claims, layouts and releases, B7 setup steps, B4-B5 cash, W20 disputes, RI templates, round 4 orders)', () => {
 		expect(WorklistKind.options).toEqual([
 			'attendance_change',
 			'leave_asked',
@@ -49,6 +49,8 @@ describe('the worklist', () => {
 			'template_update_waiting',
 			'template_update_available',
 			'template_missing',
+			'money_held',
+			'order_waiting',
 		]);
 	});
 
@@ -73,7 +75,7 @@ describe('the worklist', () => {
 
 	it('refuses a need, area or kind it does not know, figures that are not words or numbers, and a row with no since', () => {
 		refused(WorklistRow.safeParse({ ...row, needs: 'sign' }).success);
-		refused(WorklistRow.safeParse({ ...row, area: 'orders' }).success);
+		refused(WorklistRow.safeParse({ ...row, area: 'sales' }).success);
 		refused(WorklistRow.safeParse({ ...row, kind: 'gst_return' }).success);
 		refused(WorklistRow.safeParse({ ...row, params: { late: true } }).success);
 		refused(WorklistRow.safeParse({ ...row, since: undefined }).success);

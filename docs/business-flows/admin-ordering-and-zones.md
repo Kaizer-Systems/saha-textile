@@ -83,6 +83,16 @@ A paid order is checked before it is invoiced (Order to Invoice brief, pictures 
 
 **Make the tax invoice** opens once every piece is marked. It shows the pieces with their money ("Left out" for a piece that can't go), the invoice total against what the buyer paid, and the money left. In one transaction the good pieces leave stock (sold, waiting to ship, costed from the oldest layers), a left-out piece is let go of by the order and held where it is (damaged, missing, or for a quality check), a swapped piece's bad twin is held, the place's tax invoice is issued, and the line records what became of its pieces. Once every place is invoiced the order is Packed, and money paid for left-out pieces is held for the buyer; in the books it stays their advance. Shipped neither sells nor invoices those pieces again, and a parcel never expects a left-out piece.
 
+### Where held money waits
+
+Money held for a buyer shows in three places beside the order's own **Held** card, all worked out from the orders at each read (nothing is copied, so they follow every change at once):
+
+- **The customer's page and a business account's page:** a "Held: ₹…" card, above the wallet on a customer's page and under the tabs on a business account's page, with a row for each order holding money (`GET /admin/customers/:id/money-held`, `GET /admin/businesses/:id/money-held`; the page's own view permission and Orders › View). Each row names the order, since when, the pieces that couldn't go and why, what is still held, and what a new order already used of it. Its icons open the same "Give back ₹…" pop-up as the Held card on that way; **+** opens Create order for the buyer with the money counted. The card shows only while something is held: more than ₹0 left, not settled, the order not cancelled (the Held card's own test). Staff who work at some places see only those places' orders.
+- **The Worklist's Orders tab:** one row per order holding money, for those who may give it back (Order › Edit and Refund › Action), from the places they work at, and one row per paid order still waiting for a manager to choose where it goes from (Order › Edit). The eye opens the order (`?show=held` scrolls to the Held card). A read that fails leaves only these rows out, never the whole list or the bell's count. The Accounts tab, which PayPal disputes and template updates always named, is on the Worklist too.
+- **"Use it for another item"** (the Held card, these pages and the invoice pop-up) is offered only to those who may also make orders (Order › Create), as Create order's checkout asks.
+
+A fifth choice, counting held money against what a business buyer owes on unpaid invoices, waits for the CA's answer (round 4 question W1.10); until then held money has its four choices.
+
 ## Creating an order
 
 The cart on Create order is priced exactly as the shop prices it; for a business on a live zone the zone prices the piece itself and add-ons such as stitching keep their listed price. The currency can be switched at any time: amounts convert at the stored rate plus the PayPal markup, while payments taken by hand stay in rupees at rupee prices.

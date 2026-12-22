@@ -133,5 +133,13 @@ OrderSchema.index({ status: 1, holdUntil: 1 }, { partialFilterExpression: { hold
 OrderSchema.index({ status: 1, channel: 1, lastPayAt: 1 });
 OrderSchema.index({ 'buyer.businessId': 1, createdAt: -1 });
 OrderSchema.index({ 'buyer.customerId': 1, createdAt: -1 });
+/**
+ * Where held money waits (Order to Invoice round 4): orders holding money for their buyer, for the customer and business
+ * pages and the Worklist (the bell counts them at each read). Partial: only orders with money left over.
+ */
+OrderSchema.index(
+	{ 'moneyLeft.settledAt': 1, 'moneyLeft.since': 1 },
+	{ partialFilterExpression: { 'moneyLeft.amountINR': { $gt: 0 } } },
+);
 
 export const OrderModel: Model<OrderDoc> = (models.Order as Model<OrderDoc>) ?? model<OrderDoc>('Order', OrderSchema);

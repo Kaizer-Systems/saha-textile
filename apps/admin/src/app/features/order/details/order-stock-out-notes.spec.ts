@@ -1,4 +1,5 @@
 import { HttpClient } from '@angular/common/http';
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
 import { TranslocoService } from '@jsverse/transloco';
@@ -216,7 +217,7 @@ describe('the "Make the tax invoice" pop-up (picture 2)', () => {
 			payments: [{ state: 'received', method: 'upi' }],
 			...over,
 		}) as unknown as AdminOrderDetail;
-	function popup(post: () => unknown = () => of({})) {
+	function popup(post: () => unknown = () => of({}), permissions: string[] = ['order.create']) {
 		const http = { post: vi.fn(post) };
 		const modal = { close: vi.fn(), dismiss: vi.fn() };
 		TestBed.resetTestingModule();
@@ -225,6 +226,7 @@ describe('the "Make the tax invoice" pop-up (picture 2)', () => {
 				{ provide: HttpClient, useValue: http },
 				{ provide: NgbActiveModal, useValue: modal },
 				{ provide: TranslocoService, useValue: { translate: t } },
+				{ provide: AuthStore, useValue: { permissions: signal(permissions) } },
 			],
 		});
 		TestBed.overrideComponent(OrderMakeInvoice, { set: { imports: [], template: '' } });
@@ -240,6 +242,11 @@ describe('the "Make the tax invoice" pop-up (picture 2)', () => {
 			row('d~1', { check: 'cant_go', reason: 'missing', outcome: 'leave_out', quantity: 2 }),
 			row('e~1', { check: 'cant_go', reason: 'other', outcome: 'leave_out', comment: 'Wrong colour' }),
 		],
+	});
+
+	it('offers "Use it for a different item" only to those who may also make orders (round 4, Q1)', () => {
+		expect(popup().c.choices()).toEqual(['hold', 'refund_own', 'wallet', 'bank_transfer', 'different_item']);
+		expect(popup(undefined, ['order.edit']).c.choices()).toEqual(['hold', 'refund_own', 'wallet', 'bank_transfer']);
 	});
 
 	it('shows the buyer, how they paid, the good pieces and how the rest are held', () => {

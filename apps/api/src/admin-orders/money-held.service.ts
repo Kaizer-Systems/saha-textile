@@ -1,0 +1,151 @@
+import { Inject, Injectable, Optional } from '@nestjs/common';
+import type { MoneyHeldRow, Order, OrderPayment, WorklistRow } from '@saha-textile/contracts';
+import { type AdminOrderRepository, type OrderPaymentRepository, walletOwner } from '@saha-textile/core-domain';
+
+import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { ADMIN_ORDER_REPOSITORY, ORDER_PAYMENT_REPOSITORY } from '../infra/tokens';
+import { listReach } from '../locations/location-reach.guard';
+import { LocationsService } from '../locations/locations.service';
+import { OrderRoutingService } from '../routing/order-routing.service';
+
+/** At most this many waiting orders reach the Worklist at once (the oldest first). */
+const WAITING_ROWS = 100;
+
+/** "2,100" or "1,850.50": rupees with Indian grouping, English digits in every language (BN rules). */
+const amountWords = (rupees: number) =>
+	rupees.toLocaleString('en-IN', {
+		minimumFractionDigits: Number.isInteger(rupees) ? 0 : 2,
+		maximumFractionDigits: 2,
+	});
+
+/** V-19: an order is in a person's reach when it goes from one of their places, or has no place yet. */
+const inReach = (order: Pick<Order, 'shipsFromLocationId'>, reach: readonly string[] | null) =>
+	!reach || !order.shipsFromLocationId || reach.includes(order.shipsFromLocationId);
+
+/** Held money as the order page's Held card tests it: above ₹0, not settled, the order not cancelled. */
+export function heldOf(order: Order): NonNullable<Order['moneyLeft']> | null {
+	const left = order.moneyLeft;
+	return left && order.status !== 'cancelled' && !left.settledAt && left.amountINR > 0 ? left : null;
+}
+
+/** The pieces that couldn't go, from the lines' left-out records. */
+function piecesOf(order: Order): MoneyHeldRow['pieces'] {
+	return order.lines.flatMap((line) =>
+		(line.leftOut ?? []).map((out) => ({
+			title: line.title['en'] ?? Object.values(line.title)[0] ?? line.sku,
+			quantity: out.quantity,
+			reason: out.reason,
+			comment: out.comment,
+		})),
+	);
+}
+
+/** How the buyer paid last (the refund icon's name), as the order page's Held card words it. */
+export function viaOf(payments: readonly OrderPayment[]): string | null {
+	const last = [...payments].reverse().find((payment) => payment.state === 'received');
+	if (!last) return null;
+	if (last.method === 'gateway') return last.gateway?.id === 'paypal' ? 'paypal' : 'inr_gateway';
+	return last.method;
+}
+
+/**
+ * Where held money waits (Order to Invoice brief, round 4, pictures 29-32, approved 23 Dec 2026): the customer's page and
+ * a business account's page list each of their orders holding money; the Worklist gives each such order a row, and each
+ * paid order still waiting for a manager to choose where it goes from. Everything is worked out from the orders at each
+ * read: nothing is copied or stored, so the rows follow every change at once, on any number of API copies.
+ */
+@Injectable()
+export class MoneyHeldService {
+	constructor(
+		@Inject(ADMIN_ORDER_REPOSITORY)
+		private readonly orders: Pick<AdminOrderRepository, 'listMoneyHeld' | 'listWaitingForPlace'>,
+		@Inject(ORDER_PAYMENT_REPOSITORY) private readonly payments: Pick<OrderPaymentRepository, 'listByOrder'>,
+		@Inject(LocationsService) private readonly locations: Pick<LocationsService, 'scope'>,
+		/** Why a waiting order waits: a manager decides every order, or no one place has every piece. */
+		@Optional()
+		@Inject(OrderRoutingService)
+		private readonly routing: Pick<OrderRoutingService, 'get'> | null = null,
+	) {}
+
+	/** One customer's or business account's orders holding money, in the signed-in person's reach, oldest first. */
+	async forOwner(ownerId: string, principal: AuthenticatedPrincipal | undefined): Promise<MoneyHeldRow[]> {
+		if (!this.orders.listMoneyHeld) return [];
+		const reach = listReach(await this.locations.scope(principal));
+		const rows: MoneyHeldRow[] = [];
+		for (const order of await this.orders.listMoneyHeld({ ownerId })) {
+			const left = heldOf(order);
+			if (!left || walletOwner(order.buyer) !== ownerId || !inReach(order, reach)) continue;
+			rows.push({
+				orderId: order.id,
+				orderNumber: order.orderNumber,
+				buyerName: order.buyer?.name ?? order.addresses?.delivery?.fullName ?? '',
+				amountINR: left.amountINR,
+				since: left.since,
+				usedOn: (left.usedOn ?? []).map(({ orderId, orderNumber, amountINR, at }) => ({
+					orderId,
+					orderNumber,
+					amountINR,
+					at,
+				})),
+				pieces: piecesOf(order),
+				via: viaOf(await this.payments.listByOrder(order.id)),
+			});
+		}
+		return rows;
+	}
+
+	/**
+	 * The Worklist's Orders rows (picture 32). Money held: for those who may give it back (Order › Edit and Refund ›
+	 * Action), orders from their places. An order waiting for a manager: for those who may choose its place (Order › Edit).
+	 * Nobody asked for either, so neither is under "Asked by me"; the eye opens the order.
+	 */
+	async worklistRows(principal: AuthenticatedPrincipal | undefined): Promise<WorklistRow[]> {
+		const may = (code: string) => !!principal?.permissions.includes(code);
+		const rows: WorklistRow[] = [];
+		if (may('order.edit') && may('refund.action') && this.orders.listMoneyHeld) {
+			const reach = listReach(await this.locations.scope(principal));
+			for (const order of await this.orders.listMoneyHeld({})) {
+				const left = heldOf(order);
+				if (!left || !inReach(order, reach)) continue;
+				const used = left.usedOn ?? [];
+				const usedINR = used.reduce((sum, u) => sum + Math.round(u.amountINR * 100), 0) / 100;
+				rows.push({
+					id: `money_held:${order.id}`,
+					kind: 'money_held',
+					needs: 'check',
+					area: 'orders',
+					params: {
+						amount: amountWords(left.amountINR),
+						name: order.buyer?.name ?? order.addresses?.delivery?.fullName ?? '',
+						orderNumber: order.orderNumber,
+						pieces: piecesOf(order)
+							.map((p) => p.title)
+							.join(', '),
+						used: used.length ? amountWords(usedINR) : '',
+						usedOn: used.map((u) => u.orderNumber).join(', '),
+					},
+					askedBy: null,
+					since: left.since,
+					open: { path: ['/order/details', order.id], query: { show: 'held' } },
+					answerable: false,
+				});
+			}
+		}
+		if (may('order.edit') && this.orders.listWaitingForPlace) {
+			const why = (await this.routing?.get())?.mode === 'manual' ? 'every_order' : 'no_one_place';
+			for (const order of await this.orders.listWaitingForPlace(WAITING_ROWS))
+				rows.push({
+					id: `order_waiting:${order.id}`,
+					kind: 'order_waiting',
+					needs: 'approve',
+					area: 'orders',
+					params: { orderNumber: order.orderNumber, why },
+					askedBy: null,
+					since: order.createdAt ?? new Date(0).toISOString(),
+					open: { path: ['/order/details', order.id], query: {} },
+					answerable: false,
+				});
+		}
+		return rows;
+	}
+}

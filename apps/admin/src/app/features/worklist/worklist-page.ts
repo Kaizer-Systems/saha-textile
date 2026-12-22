@@ -19,7 +19,18 @@ import type { WorklistRow } from '@saha-textile/contracts';
 export const WORKLIST_NEEDS = ['approve', 'fix', 'check'] as const;
 /** Brief 26 N1: the tabs, each with its count. */
 // Brief 26 B7: "Setup to finish" last, for administrators.
-export const WORKLIST_AREAS = ['attendance', 'payroll', 'stock', 'purchases', 'content', 'access', 'setup'] as const;
+// Order to Invoice round 4 (approved 23 Dec 2026): Orders after Stock, and the Accounts tab its rows always named.
+export const WORKLIST_AREAS = [
+	'attendance',
+	'payroll',
+	'stock',
+	'orders',
+	'purchases',
+	'accounts',
+	'content',
+	'access',
+	'setup',
+] as const;
 
 /**
  * The worklist (brief 26 WL1, approved 2026-11-26): every item waiting on the signed-in person, from anywhere in
@@ -81,6 +92,14 @@ export class WorklistPage {
 		return r.askedByName ?? r.askedBy ?? this.transloco.translate('wl_system');
 	}
 
+	/** Round 4: a row's words in pieces, each order number (ST-2612-257560) one piece that never breaks. */
+	unbroken(text: string): { text: string; whole: boolean }[] {
+		return text
+			.split(/(ST-[\d-]+\d)/)
+			.filter((part) => part !== '')
+			.map((part) => ({ text: part, whole: /^ST-[\d-]+\d$/.test(part) }));
+	}
+
 	/** What a row says, in the reader's words. */
 	what(r: WorklistRow): string {
 		// Payfix (T A, bug 7, G4): a day or a leave request names its days in words and its change by the statuses'
@@ -108,6 +127,14 @@ export class WorklistPage {
 				},
 			);
 		}
+		// Round 4: held money says what is still held and, once partly used, where the rest went; a waiting order why.
+		if (r.kind === 'money_held')
+			return this.transloco.translate(
+				r.params['used'] ? 'wl_what_money_held_used' : 'wl_what_money_held',
+				r.params,
+			);
+		if (r.kind === 'order_waiting')
+			return this.transloco.translate(`wl_what_order_waiting_${String(r.params['why'])}`, r.params);
 		// Brief 26 B7: a setup row names its own missing step.
 		if (r.kind === 'setup') return this.transloco.translate(`wl_setup_${String(r.params['check'])}`, r.params);
 		// Brief 26 N2: a page layout names its page, and a release names the kind of document, in the reader's words.

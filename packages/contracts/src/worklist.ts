@@ -40,6 +40,10 @@ export const WorklistKind = z.enum([
 	'template_update_waiting',
 	'template_update_available',
 	'template_missing',
+	// Order to Invoice brief, round 4 (approved 23 Dec 2026, picture 32): money held for a buyer, waiting for someone to
+	// give it back or use it, and an order waiting for a manager to choose where it goes from.
+	'money_held',
+	'order_waiting',
 ]);
 export type WorklistKind = z.infer<typeof WorklistKind>;
 
@@ -50,7 +54,7 @@ export const WorklistRow = z.object({
 	/** `waiting`: a row of "Asked by me" (N1), still waiting on someone else. */
 	needs: z.enum(['approve', 'fix', 'check', 'waiting']),
 	/** N1: the tab the row is under. */
-	area: z.enum(['attendance', 'payroll', 'stock', 'purchases', 'content', 'access', 'accounts', 'setup']),
+	area: z.enum(['attendance', 'payroll', 'stock', 'orders', 'purchases', 'content', 'access', 'accounts', 'setup']),
 	params: z.record(z.string(), z.union([z.string(), z.number()])),
 	askedBy: z.string().nullable(),
 	/** The asker's name, for the Asked by column (payfix bug 7); `askedBy` stays the id "Asked by me" matches on. */

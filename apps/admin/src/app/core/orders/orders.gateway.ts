@@ -9,57 +9,58 @@ import { queryParams } from '@core/purchasing/purchasing.gateway';
 import { PAGE_EXPLAINS_ERRORS } from '@core/shipping/shipping.gateway';
 
 import type {
+	AdminCardStock,
 	AdminCartView,
+	AdminCartWrite,
 	AdminCheckoutQuote,
 	AdminOrderCreate,
-	SavedAddressRow,
-	AdminCartWrite,
-	AdminCardStock,
+	AdminOrderDetail,
 	AdminProductCard,
 	AdminProductCardQuery,
 	AdminVariantChoices,
 	BusinessBuyerOption,
+	ChargebackRecoveryWrite,
+	ChargebackWriteOffApprove,
+	ChargebackWriteOffWrite,
 	Currency,
 	CustomerBuyerOption,
-	AdminOrderDetail,
+	CustomerOwedRow,
+	DisputeLostPreview,
 	EInvoiceWrite,
 	EWayBillWrite,
 	InvoiceAddressWrite,
 	ManualPaymentWrite,
-	ChargebackRecoveryWrite,
-	ChargebackWriteOffApprove,
-	ChargebackWriteOffWrite,
-	DisputeLostPreview,
+	MarkPaymentReceivedWrite,
+	MessageOutboxStatus,
+	MoneyHeldRow,
+	OpenOrderAddLines,
+	OpenOrderClose,
+	OpenOrderClosePreview,
+	OpenOrderRemoveLine,
+	Order,
+	OrderCommentWrite,
 	OrderDisputesView,
+	OrderListQuery,
+	OrderListResponse,
 	OrderWalletEntry,
-	CustomerOwedRow,
-	WalletView,
+	PackTickWrite,
+	ParcelStatusWrite,
+	ParcelWrite,
 	PaymentDispute,
 	PaymentDisputeCloseWrite,
 	PaymentDisputeConfirmWrite,
 	PaymentDisputeOpenWrite,
-	PaypalRefund,
-	PaypalRefundWrite,
-	MarkPaymentReceivedWrite,
-	OpenOrderClose,
-	OpenOrderClosePreview,
-	OpenOrderAddLines,
-	OpenOrderRemoveLine,
-	Order,
-	OrderCommentWrite,
-	PackTickWrite,
-	OrderListQuery,
-	OrderListResponse,
-	ParcelStatusWrite,
-	ParcelWrite,
-	StatusChangeWrite,
 	PaymentRequest,
 	PaymentRequestCheck,
+	PaymentRequestMessagePreview,
 	PaymentRequestPreview,
 	PaymentRequestWrite,
+	PaypalRefund,
+	PaypalRefundWrite,
 	RaiseEDocumentResult,
-	MessageOutboxStatus,
-	PaymentRequestMessagePreview,
+	SavedAddressRow,
+	StatusChangeWrite,
+	WalletView,
 } from '@saha-textile/contracts';
 
 /** Every order screen reads under this key, so a change refreshes them all. */
@@ -232,6 +233,17 @@ export class OrdersGateway {
 		const base = owner.kind === 'business' ? 'businesses' : 'customers';
 		return this.http.get<CustomerOwedRow[]>(
 			`${runtimeConfig.apiUrl}/admin/${base}/${encodeURIComponent(owner.id)}/owed`,
+		);
+	}
+
+	/**
+	 * Order to Invoice round 4 (approved 23 Dec 2026): a customer's or business account's orders holding money for them,
+	 * as their page's Held card lists them.
+	 */
+	moneyHeld(owner: WalletOwnerRef): Observable<MoneyHeldRow[]> {
+		const base = owner.kind === 'business' ? 'businesses' : 'customers';
+		return this.http.get<MoneyHeldRow[]>(
+			`${runtimeConfig.apiUrl}/admin/${base}/${encodeURIComponent(owner.id)}/money-held`,
 		);
 	}
 
@@ -454,6 +466,16 @@ export function injectOwedQuery(owner: () => WalletOwnerRef | null) {
 	return injectQuery(() => ({
 		queryKey: [...ORDERS_KEY, 'owed', owner()?.kind, owner()?.id],
 		queryFn: () => firstValueFrom(gateway.owed(owner() as WalletOwnerRef)),
+		enabled: !!owner()?.id,
+	}));
+}
+
+/** Round 4: the orders holding money for this customer or business account (their page's Held card). */
+export function injectMoneyHeldQuery(owner: () => WalletOwnerRef | null) {
+	const gateway = inject(OrdersGateway);
+	return injectQuery(() => ({
+		queryKey: [...ORDERS_KEY, 'money-held', owner()?.kind, owner()?.id],
+		queryFn: () => firstValueFrom(gateway.moneyHeld(owner() as WalletOwnerRef)),
 		enabled: !!owner()?.id,
 	}));
 }

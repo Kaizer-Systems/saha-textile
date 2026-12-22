@@ -6,6 +6,7 @@ import { map } from 'rxjs';
 
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 
+import { CustomerMoneyHeld } from '../customer-money-held/customer-money-held';
 import { CustomerOwed } from '../customer-owed/customer-owed';
 import { CustomerWallet } from '../customer-wallet/customer-wallet';
 import { FormCustomer } from '../form-customer/form-customer';
@@ -16,7 +17,7 @@ import type { WalletOwnerRef } from '@core/orders/orders.gateway';
 	selector: 'app-edit-customer',
 	templateUrl: './edit-customer.html',
 	styleUrls: ['./edit-customer.scss'],
-	imports: [PageWrapper, FormCustomer, CustomerWallet, CustomerOwed],
+	imports: [PageWrapper, FormCustomer, CustomerMoneyHeld, CustomerWallet, CustomerOwed],
 })
 export class EditCustomer {
 	private readonly route = inject(ActivatedRoute);

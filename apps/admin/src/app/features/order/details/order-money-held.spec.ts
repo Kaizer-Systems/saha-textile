@@ -1,7 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { Router } from '@angular/router';
+import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
 
 import { TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
@@ -54,7 +54,7 @@ const chart = {
 } as unknown as ChartOfAccounts;
 
 describe('the Held card (Order to Invoice brief, picture 3)', () => {
-	function card(permissions: string[] = ['order.edit', 'refund.action']) {
+	function card(permissions: string[] = ['order.edit', 'refund.action'], query: Record<string, string> = {}) {
 		const open = vi.fn();
 		const navigate = vi.fn(() => Promise.resolve(true));
 		TestBed.resetTestingModule();
@@ -62,6 +62,7 @@ describe('the Held card (Order to Invoice brief, picture 3)', () => {
 			providers: [
 				{ provide: NgbModal, useValue: { open } },
 				{ provide: Router, useValue: { navigate } },
+				{ provide: ActivatedRoute, useValue: { snapshot: { queryParamMap: convertToParamMap(query) } } },
 				{ provide: TranslocoService, useValue: { translate: t } },
 				{ provide: AuthStore, useValue: { permissions: signal(permissions) } },
 			],
@@ -132,6 +133,48 @@ describe('the Held card (Order to Invoice brief, picture 3)', () => {
 		fixture.componentRef.setInput('detail', detail());
 		c.useForAnother();
 		expect(navigate).toHaveBeenCalledWith(['/order/create'], { queryParams: { heldFrom: 'ord_1' } });
+	});
+
+	it('offers "Use it for another item" only to those who may also make orders (round 4, Q1)', () => {
+		expect(card().c.canUseForAnother()).toBe(false);
+		expect(card(['order.edit', 'refund.action', 'order.create']).c.canUseForAnother()).toBe(true);
+		expect(card(['order.create']).c.canUseForAnother()).toBe(false);
+	});
+
+	it('scrolls to the card once when the page was opened at it (round 4, show=held)', () => {
+		vi.useFakeTimers();
+		const target = document.createElement('div');
+		target.id = 'money_held';
+		target.scrollIntoView = vi.fn();
+		document.body.appendChild(target);
+		try {
+			const opened = card(undefined, { show: 'held' });
+			opened.fixture.componentRef.setInput('detail', detail({}, { moneyLeft: null }));
+			TestBed.tick();
+			vi.runAllTimers();
+			expect(target.scrollIntoView).not.toHaveBeenCalled();
+			opened.fixture.componentRef.setInput('detail', detail());
+			TestBed.tick();
+			vi.runAllTimers();
+			expect(target.scrollIntoView).toHaveBeenCalledWith({ block: 'start', behavior: 'smooth' });
+			opened.fixture.componentRef.setInput('detail', detail({}, { revision: 8 }));
+			TestBed.tick();
+			vi.runAllTimers();
+			expect(target.scrollIntoView).toHaveBeenCalledTimes(1);
+			const plain = card();
+			plain.fixture.componentRef.setInput('detail', detail());
+			TestBed.tick();
+			vi.runAllTimers();
+			expect(target.scrollIntoView).toHaveBeenCalledTimes(1);
+			target.remove();
+			const gone = card(undefined, { show: 'held' });
+			gone.fixture.componentRef.setInput('detail', detail());
+			TestBed.tick();
+			expect(() => vi.runAllTimers()).not.toThrow();
+		} finally {
+			target.remove();
+			vi.useRealTimers();
+		}
 	});
 });
 

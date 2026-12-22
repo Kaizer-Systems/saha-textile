@@ -47,6 +47,7 @@ import { accountsRefusal } from '../ledger/accounts-refusal';
 import { API_TAGS } from '../openapi-tags';
 import { PageGoLiveService } from '../page-builder/page-go-live.service';
 import { CashMovesService } from '../cash/cash-moves.service';
+import { MoneyHeldService } from '../admin-orders/money-held.service';
 import { PaymentDisputesService } from '../disputes/payment-disputes.service';
 import { ClaimsService } from '../cash/claims.service';
 import { TransfersService } from '../transfers/transfers.service';
@@ -160,6 +161,13 @@ export class WorklistService {
 		@Optional()
 		@Inject(TemplateInstallsService)
 		private readonly templateInstalls: Pick<TemplateInstallsService, 'worklistRows'> | null = null,
+		/**
+		 * Order to Invoice round 4 (approved 23 Dec 2026): money held for a buyer and orders waiting for a manager (the
+		 * Orders tab).
+		 */
+		@Optional()
+		@Inject(MoneyHeldService)
+		private readonly moneyHeld: Pick<MoneyHeldService, 'worklistRows'> | null = null,
 	) {}
 
 	/**
@@ -391,6 +399,14 @@ export class WorklistService {
 			out.push(
 				...(await this.disputes.worklistRows(principal).catch((error: unknown) => {
 					this.logger.warn(`Dispute rows left out of the worklist: ${String(error)}`);
+					return [];
+				})),
+			);
+		// Round 4: an order read that fails leaves the Orders rows out, never the whole worklist and the bell's count.
+		if (this.moneyHeld)
+			out.push(
+				...(await this.moneyHeld.worklistRows(principal).catch((error: unknown) => {
+					this.logger.warn(`Order rows left out of the worklist: ${String(error)}`);
 					return [];
 				})),
 			);

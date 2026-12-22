@@ -28,6 +28,7 @@ import { ExportMenu, captured, type ExportSource } from '@shared/ui/export-menu/
 import { BusinessReceiptPopup } from './business-receipt-popup';
 import { BusinessSetOffPopup } from './business-setoff-popup';
 import { BusinessStandingPopup } from './business-standing-popup';
+import { CustomerMoneyHeld } from '../customer/customer-money-held/customer-money-held';
 import { CustomerWallet } from '../customer/customer-wallet/customer-wallet';
 
 import type { WalletOwnerRef } from '@core/orders/orders.gateway';
@@ -69,6 +70,7 @@ export function statementCsv(rows: readonly LedgerStatementRow[], heads: readonl
 		TranslocoModule,
 		ExportMenu,
 		CustomerWallet,
+		CustomerMoneyHeld,
 	],
 })
 export class BusinessPage {

@@ -120,6 +120,17 @@ export interface AdminOrderRepository {
 	 */
 	listHoldingCustomerMoney?(): Promise<Order[]>;
 	/**
+	 * Where held money waits (Order to Invoice brief, round 4, approved 23 Dec 2026): orders holding money for their buyer
+	 * (left over above ₹0, not settled, not cancelled), oldest first; with `ownerId`, only that customer's or business
+	 * account's (the wallet's owner: the business account for a business order, else the person's customer account).
+	 */
+	listMoneyHeld?(filter: { ownerId?: string | null }): Promise<Order[]>;
+	/**
+	 * Round 4, picture 32: paid orders no place was chosen for yet (routing left them to a manager), oldest first, at most
+	 * `limit`.
+	 */
+	listWaitingForPlace?(limit: number): Promise<Order[]>;
+	/**
 	 * MC-11: the gift card round's claim on one order until `until`, so two API copies never issue its cards at the same
 	 * moment. True for the one caller that took it; false while another copy's claim runs (an ended claim is taken over).
 	 */

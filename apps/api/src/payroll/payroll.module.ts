@@ -27,6 +27,7 @@ import {
 	STATUTORY_FILING_REPOSITORY,
 } from '../infra/tokens';
 import { CashModule } from '../cash/cash.module';
+import { MoneyHeldModule } from '../admin-orders/money-held.module';
 import { DisputesModule } from '../disputes/disputes.module';
 import { DocumentsModule } from '../documents/documents.module';
 import { TransfersModule } from '../transfers/transfers.module';
@@ -81,6 +82,8 @@ export { employeeStoreFor };
 		// Audit fix V-20 (12 Dec 2026): the GST calendar joins the statutory dues; the TDS due-date rules (RS-TDS-DUE).
 		GstModule,
 		AccountsTemplatesModule,
+		// Order to Invoice round 4: the worklist's Orders rows (money held, orders waiting for a manager).
+		MoneyHeldModule,
 	],
 	controllers: [
 		PayrollController,

@@ -225,6 +225,43 @@ describe.runIf(hasMongoEnv())('orders, businesses and settings: the remaining ca
 		expect(mine[0]?.moneyLeft).toMatchObject({ amountINR: 2_100, settledAt: null });
 	});
 
+	it('lists orders holding money for one buyer or all, and paid orders still waiting for a place (round 4)', async () => {
+		const left = (over: Record<string, unknown> = {}) => ({
+			amountINR: 2_100,
+			since: now,
+			choice: 'hold',
+			settledAt: null,
+			...over,
+		});
+		const later = new Date(Date.parse(now) + 60_000).toISOString();
+		await orders.create(order('mh_person', { status: 'packed', moneyLeft: left({ since: later }) }), null);
+		await orders.create(
+			order('mh_business', {
+				status: 'shipped',
+				moneyLeft: left(),
+				buyer: { kind: 'business', name: `Shop ${TAG}`, businessId: `${P}biz`, customerId: `${P}cust` },
+			}),
+			null,
+		);
+		await orders.create(order('mh_cancelled', { status: 'cancelled', moneyLeft: left() }), null);
+		await orders.create(order('mh_settled', { status: 'packed', moneyLeft: left({ settledAt: now }) }), null);
+		await orders.create(order('mh_none', { status: 'packed' }), null);
+		const mine = (rows: { id: string }[]) =>
+			rows.filter((o) => o.id.startsWith(`${P}mh_`) || o.id.startsWith(`${P}wp_`)).map((o) => o.id);
+		expect(mine(await orders.listMoneyHeld({}))).toEqual([`${P}mh_business`, `${P}mh_person`]);
+		expect(mine(await orders.listMoneyHeld({ ownerId: `${P}cust` }))).toEqual([`${P}mh_person`]);
+		expect(mine(await orders.listMoneyHeld({ ownerId: `${P}biz` }))).toEqual([`${P}mh_business`]);
+
+		await orders.create(order('wp_placed', { status: 'placed', shipsFromLocationId: null }), null);
+		await orders.create(order('wp_set', { status: 'processing', shipsFromLocationId: `${P}loc` }), null);
+		await orders.create(
+			order('wp_counter', { status: 'placed', channel: 'counter', shipsFromLocationId: null }),
+			null,
+		);
+		await orders.create(order('wp_sent', { status: 'shipped', shipsFromLocationId: null }), null);
+		expect(mine(await orders.listWaitingForPlace(10_000))).toEqual([`${P}wp_placed`]);
+	});
+
 	it('finds nothing for unknown ids, numbers and keys', async () => {
 		expect(await orders.findById(`${P}none`)).toBeNull();
 		expect(await orders.findByNumber(`${TAG}-none`)).toBeNull();

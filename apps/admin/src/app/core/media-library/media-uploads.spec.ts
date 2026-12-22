@@ -2,11 +2,11 @@ import { TestBed } from '@angular/core/testing';
 
 import { TranslocoService } from '@jsverse/transloco';
 import { QueryClient } from '@tanstack/angular-query-experimental';
-import { of, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MediaLibraryGateway } from './media-library.gateway';
-import { MediaUploads, PART_RETRY_MS, RESUME_KEY, UPLOADS_AT_ONCE } from './media-uploads';
+import { MAKING_POLL_MS, MediaUploads, PART_RETRY_MS, RESUME_KEY, UPLOADS_AT_ONCE } from './media-uploads';
 
 /** The browser's upload request, answering with the status a test sets. */
 class SentRequest {
@@ -539,8 +539,6 @@ describe('a folder download as .zip (A30, A48, media step 5)', () => {
 			state: 'running',
 			action: { label: 'cancel' },
 		});
-		row()?.action?.run();
-		expect(gateway.cancelZip).toHaveBeenCalledWith('zip_1');
 		await vi.advanceTimersByTimeAsync(2100);
 		expect(row()).toMatchObject({ done: 1, total: 3, state: 'running' });
 		await vi.advanceTimersByTimeAsync(2100);
@@ -591,5 +589,92 @@ describe('a folder download as .zip (A30, A48, media step 5)', () => {
 		expect(uploads.operations().find((op) => op.id === 'zip_zip_3')).toMatchObject({ state: 'running' });
 		expect(uploads.operations().some((op) => op.id === 'zip_zip_4')).toBe(false);
 		vi.useRealTimers();
+	});
+});
+
+describe('Cancel on a .zip being made (A30, A27): the person’s last word', () => {
+	const zipIn = (state: string, done = 0) => ({
+		id: 'zip_9',
+		name: 'Sarees.zip',
+		state,
+		files: { done, total: 4 },
+		bytes: { done: 0, total: 4096 },
+		createdAt: '2026-12-22T10:00:00.000Z',
+		readyAt: null,
+		expiresAt: null,
+		error: null,
+	});
+	const flush = async () => {
+		for (let i = 0; i < 10; i++) await Promise.resolve();
+	};
+
+	function make(gateway: Record<string, unknown>) {
+		TestBed.resetTestingModule();
+		TestBed.configureTestingModule({
+			providers: [
+				MediaUploads,
+				{
+					provide: MediaLibraryGateway,
+					useValue: { zipLink: vi.fn(() => of({ url: 'https://spaces.test/zips/zip_9' })), ...gateway },
+				},
+				{ provide: TranslocoService, useValue: { translate: (key: string) => key, getActiveLang: () => 'en' } },
+				{ provide: QueryClient, useValue: { invalidateQueries: vi.fn() } },
+			],
+		});
+		const uploads = TestBed.inject(MediaUploads);
+		uploads.watchZip(zipIn('adding') as never);
+		const row = () => uploads.operations().find((op) => op.id === 'zip_zip_9');
+		return { uploads, row };
+	}
+
+	beforeEach(() => vi.useFakeTimers());
+	afterEach(() => vi.useRealTimers());
+
+	it('taken by the API: the box goes at once, and the next answer starts nothing', async () => {
+		const zip = vi.fn(() => of(zipIn('cancelled')));
+		const zipLink = vi.fn();
+		const { row } = make({ zip, zipLink, cancelZip: vi.fn(() => of(zipIn('cancelled'))) });
+		row()?.action?.run();
+		await flush();
+		expect(row()).toBeUndefined();
+		await vi.advanceTimersByTimeAsync(MAKING_POLL_MS * 3);
+		expect(zip).toHaveBeenCalledTimes(1);
+		expect(zipLink).not.toHaveBeenCalled();
+	});
+
+	it('landing after the worker finished: the box goes and nothing downloads, though "ready" came first', async () => {
+		const answer = new Subject<unknown>();
+		const zipLink = vi.fn();
+		const { row } = make({ zip: vi.fn(() => of(zipIn('ready', 4))), zipLink, cancelZip: vi.fn(() => answer) });
+		row()?.action?.run();
+		// "Ready" arrives while the cancel is still on its way: the box waits for the cancel's answer.
+		await vi.advanceTimersByTimeAsync(MAKING_POLL_MS);
+		expect(row()).toMatchObject({ state: 'running', action: { label: 'cancel' } });
+		answer.next(zipIn('ready', 4));
+		answer.complete();
+		await flush();
+		expect(row()).toBeUndefined();
+		await vi.advanceTimersByTimeAsync(MAKING_POLL_MS * 2);
+		expect(zipLink).not.toHaveBeenCalled();
+	});
+
+	it('one that fails leaves the box and its Cancel following the worker; it can be asked again, once at a time', async () => {
+		const failing = new Subject<unknown>();
+		const cancelZip = vi
+			.fn()
+			.mockReturnValueOnce(failing)
+			.mockReturnValue(of(zipIn('cancelled')));
+		const { row } = make({ zip: vi.fn(() => of(zipIn('adding', 2))), cancelZip });
+		row()?.action?.run();
+		row()?.action?.run();
+		expect(cancelZip).toHaveBeenCalledTimes(1);
+		await vi.advanceTimersByTimeAsync(MAKING_POLL_MS);
+		failing.error(new Error('down'));
+		await flush();
+		expect(row()).toMatchObject({ state: 'running', done: 2, total: 4, action: { label: 'cancel' } });
+		row()?.action?.run();
+		await flush();
+		expect(cancelZip).toHaveBeenCalledTimes(2);
+		expect(row()).toBeUndefined();
 	});
 });

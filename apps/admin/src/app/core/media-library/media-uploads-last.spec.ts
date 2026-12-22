@@ -271,13 +271,13 @@ describe('changes in the tray: the last cases', () => {
 		expect(uploads.operations()[1]?.state).toBe('done');
 	});
 
-	it('a zip: followed once, Cancel asks the worker, a missed answer waits, and a link that is gone says so', async () => {
+	it('a zip: followed once, a missed answer waits, and a link that is gone says so', async () => {
 		vi.useFakeTimers();
 		const zip = vi
 			.fn()
 			.mockReturnValueOnce(throwError(() => new Error('down')))
 			.mockReturnValue(of({ id: 'zip_1', state: 'ready', files: { done: 1, total: 1 }, bytes: { total: 10 } }));
-		const { uploads, gateway, toastr } = make({ zip });
+		const { uploads, toastr } = make({ zip });
 		const made = {
 			id: 'zip_1',
 			name: 'photos.zip',
@@ -288,8 +288,6 @@ describe('changes in the tray: the last cases', () => {
 		uploads.watchZip(made as never);
 		uploads.watchZip(made as never);
 		expect(uploads.operations()).toHaveLength(1);
-		uploads.operations()[0]?.action?.run();
-		expect(gateway['cancelZip']).toHaveBeenCalledWith('zip_1');
 		await vi.advanceTimersByTimeAsync(MAKING_POLL_MS * 2);
 		await flush();
 		expect(uploads.operations()[0]?.state).toBe('done');

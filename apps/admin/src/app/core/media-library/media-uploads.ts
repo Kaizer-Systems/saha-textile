@@ -325,6 +325,10 @@ export class MediaUploads {
 	/**
 	 * A .zip being made (media step 5, A30, A48): one tray row with the worker's real counts and Cancel. When it is
 	 * ready the download starts by itself, a toast says so, and the row keeps Download for the 24 hours its link works.
+	 *
+	 * Cancel is the person's last word: once the API has taken it, the row goes and nothing downloads, also when the
+	 * worker finished the .zip before the cancel landed (the API then answers it as ready and keeps it its 24 hours).
+	 * A cancel that does not reach the API leaves the row and its Cancel as they were.
 	 */
 	watchZip(zip: MediaZip): void {
 		const id = `zip_${zip.id}`;
@@ -333,6 +337,21 @@ export class MediaUploads {
 			this.transloco.translate(key, { name: zip.name, ...params });
 		const tray = (changes: Partial<MediaOperation>) =>
 			this.operations.update((ops) => ops.map((op) => (op.id === id ? { ...op, ...changes } : op)));
+		const leave = () => this.operations.update((ops) => ops.filter((op) => op.id !== id));
+		/** A cancel on its way to the API: whether the API took it. One at a time; one that failed can be asked again. */
+		let cancelling: Promise<boolean> | null = null;
+		const cancel = (): void => {
+			cancelling ??= lastValueFrom(this.gateway.cancelZip(zip.id)).then(
+				() => {
+					leave();
+					return true;
+				},
+				() => {
+					cancelling = null;
+					return false;
+				},
+			);
+		};
 		this.operations.update((ops) => [
 			...ops,
 			{
@@ -346,10 +365,7 @@ export class MediaUploads {
 				bytes: zip.bytes.total,
 				state: 'running',
 				error: null,
-				action: {
-					label: 'cancel',
-					run: () => void lastValueFrom(this.gateway.cancelZip(zip.id)).catch(() => null),
-				},
+				action: { label: 'cancel', run: cancel },
 			},
 		]);
 		void (async () => {
@@ -357,6 +373,9 @@ export class MediaUploads {
 			while (Date.now() - started < ZIP_GIVE_UP_MS) {
 				await new Promise((resolve) => setTimeout(resolve, MAKING_POLL_MS));
 				const now = await lastValueFrom(this.gateway.zip(zip.id)).catch(() => null);
+				// A cancel asked for meanwhile decides first: once the API took it, this answer (even "ready") is not
+				// acted on; if it failed, the answer counts as usual.
+				if (cancelling && (await cancelling)) return;
 				if (!now) continue;
 				tray({ done: now.files.done, total: now.files.total, bytes: now.bytes.total });
 				if (now.state === 'adding') continue;
@@ -372,7 +391,7 @@ export class MediaUploads {
 					});
 					save();
 				} else if (now.state === 'cancelled') {
-					this.operations.update((ops) => ops.filter((op) => op.id !== id));
+					leave();
 				} else {
 					// The failed row loses its Cancel button.
 					this.operations.update((ops) =>

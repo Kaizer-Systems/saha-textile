@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 
-import { type APIRequestContext, type Page, expect, test } from '@playwright/test';
+import { type APIRequestContext, type Page, type Route, expect, test } from '@playwright/test';
 
 import { ADMIN, API_URL } from './support';
 
@@ -154,6 +154,19 @@ test.describe('Media page (step 1)', () => {
 				new URL(response.url()).pathname.endsWith('/media/library/zips'),
 			{ timeout: 30_000 },
 		);
+		// The worker can finish a one-file .zip before Cancel is clicked, and the box then shows it ready, without
+		// Cancel. Until the click, the box's status reads say it is still being made; the cancel and what the box does
+		// with its answer (cancelled, or ready when the worker won) are real.
+		const stillMaking = async (route: Route) => {
+			if (route.request().method() !== 'GET') return route.fallback();
+			const answer = await route.fetch();
+			const zip = (await answer.json()) as Record<string, unknown>;
+			return route.fulfill({
+				response: answer,
+				json: { ...zip, state: 'adding', readyAt: null, expiresAt: null },
+			});
+		};
+		await page.route(/\/media\/library\/zips\/[^/]+$/, stillMaking);
 		await page.locator('#fm_bulk_zip').click();
 		const created = await asked.catch(async () => {
 			const shown = await page.locator('#toast-container, .modal.show').allInnerTexts();

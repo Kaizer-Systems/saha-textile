@@ -1,7 +1,7 @@
 import { defineEventHandler, send, setResponseHeaders } from 'h3';
 
 import { PAGE_QUEUE_DEFAULTS, isPageRequest, logTurnedAway, pageQueue, waitForTurn } from '../page-queue';
-import { isStopping } from '../readiness';
+import { isStopping, markServedWhenDrawn } from '../readiness';
 
 /**
  * Holds page draws to this copy's limit (`../page-queue.ts`): a page request past the limit waits its turn in a short
@@ -17,6 +17,8 @@ export default defineEventHandler(async (event) => {
 	const req = event.node.req;
 	const url = 'originalUrl' in req && typeof req.originalUrl === 'string' ? req.originalUrl : event.path;
 	if (!isPageRequest(url)) return;
+	// The first page drawn makes the copy ready, seen from the middleware's side too (`../readiness.ts`).
+	markServedWhenDrawn(event.node.res);
 	const stopping = isStopping();
 	const queue = pageQueue();
 	if (!queue && !stopping) return;

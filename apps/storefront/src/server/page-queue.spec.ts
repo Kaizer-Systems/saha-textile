@@ -220,6 +220,8 @@ describe('the page queue middleware', () => {
 		process.env['ST_PAGE_DRAWS_AT_ONCE'] = '1';
 		const page = event('/en/product/x');
 		await expect(run(page)).resolves.toBeUndefined();
+		// The middleware's side sees the page drawn too, so development's health check turns ready (`readiness.ts`).
+		expect(page.node.res.listenerCount('finish')).toBe(1);
 		expect(pageQueue()?.counts().drawing).toBe(1);
 		page.node.res.emit('close');
 		expect(pageQueue()?.counts().drawing).toBe(0);

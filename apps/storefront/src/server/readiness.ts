@@ -18,6 +18,28 @@ export function markServed(): void {
 	state.served = true;
 }
 
+/** The part of a page's answer `markServedWhenDrawn` reads once it is sent. */
+interface AnswerLike {
+	readonly statusCode: number;
+	getHeader(name: string): unknown;
+	once(event: 'finish', listener: () => void): unknown;
+}
+
+/**
+ * Marks the copy served once this page's answer is sent as a drawn page (HTML, below 500), as the page server's own
+ * hook does (`plugins/readiness.ts`). A built server needs only that hook. In development Vite loads the middleware
+ * apart from Nitro's plugins, each with its own copy of this file, so the hook's mark never reached the health check
+ * and `/health/ready` said `starting` for good; the page queue middleware calls this for every page, so the
+ * middleware's own copy sees the page too.
+ */
+export function markServedWhenDrawn(answer: AnswerLike): void {
+	if (state.served) return;
+	answer.once('finish', () => {
+		if (answer.statusCode >= 500) return;
+		if (String(answer.getHeader('content-type') ?? '').startsWith('text/html')) markServed();
+	});
+}
+
 /** The copy has been told to stop: it is no longer ready, and new page requests are turned away. */
 export function startStopping(): void {
 	state.stopping = true;

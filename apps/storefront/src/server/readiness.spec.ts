@@ -11,6 +11,7 @@ import {
 	STOP_SIGNALS,
 	isStopping,
 	markServed,
+	markServedWhenDrawn,
 	readiness,
 	resetReadiness,
 	startStopping,
@@ -30,6 +31,39 @@ afterEach(() => {
 	vi.useRealTimers();
 	vi.restoreAllMocks();
 	resetReadiness();
+});
+
+/** A page's answer: sent when `finish` is raised, with the status and type given. */
+const answer = (statusCode: number, type?: string) =>
+	Object.assign(new EventEmitter(), {
+		statusCode,
+		getHeader: (name: string) => (name === 'content-type' ? type : 0),
+	});
+
+describe('a page seen from the middleware side', () => {
+	it('makes the copy ready once a drawn page (HTML below 500) is sent, and not before', () => {
+		const page = answer(404, 'text/html; charset=utf-8');
+		markServedWhenDrawn(page);
+		expect(readiness()).toBe('starting');
+		page.emit('finish');
+		expect(readiness()).toBe('ready');
+	});
+
+	it('leaves the copy starting for a failed page, an answer that is not a page, or one with no type', () => {
+		const answers = [answer(500, 'text/html'), answer(503, 'text/plain'), answer(200, 'text/plain'), answer(302)];
+		for (const sent of answers) {
+			markServedWhenDrawn(sent);
+			sent.emit('finish');
+		}
+		expect(readiness()).toBe('starting');
+	});
+
+	it('listens no more once the copy is ready', () => {
+		markServed();
+		const page = answer(200, 'text/html');
+		markServedWhenDrawn(page);
+		expect(page.listenerCount('finish')).toBe(0);
+	});
 });
 
 describe('readiness', () => {

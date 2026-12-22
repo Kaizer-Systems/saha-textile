@@ -93,6 +93,7 @@ import {
 	type TransactionContext,
 	type TransactionManagerPort,
 	StaleRevisionError,
+	type StockOutNoteRepository,
 	type WalletRepository,
 	gstStateCodeOf,
 	type LocationRepository,
@@ -126,6 +127,7 @@ import {
 	SETTLEMENT_REPOSITORY,
 	SHIPMENT_REPOSITORY,
 	SHIPPING_RULE_REPOSITORY,
+	STOCK_OUT_NOTE_REPOSITORY,
 	TAX_INVOICE_REPOSITORY,
 	TRANSACTION_MANAGER,
 	WALLET_REPOSITORY,
@@ -403,7 +405,30 @@ export class AdminOrdersService implements OnModuleInit {
 		@Optional()
 		@Inject(REFUND_VOUCHER_REPOSITORY)
 		private readonly refundVouchers: Pick<RefundVoucherRepository, 'listForOrder'> | null = null,
+		/** Order to Invoice brief: a cancelled order's open stock-out notes are cancelled with it. */
+		@Optional()
+		@Inject(STOCK_OUT_NOTE_REPOSITORY)
+		private readonly stockOutNotes: Pick<StockOutNoteRepository, 'forOrder' | 'save'> | null = null,
 	) {}
+
+	/**
+	 * A cancelled order's open stock-out notes are cancelled in the same transaction as the order, so no open note is
+	 * left on it and its pieces stop counting as "Being checked". An invoiced note keeps its status. A piece marked at
+	 * the same moment refuses the cancel, as a change to the order would.
+	 */
+	private async cancelNotes(orderId: string, at: string, context: TransactionContext): Promise<void> {
+		const repo = this.stockOutNotes;
+		if (!repo) return;
+		for (const note of await repo.forOrder(orderId, context)) {
+			if (note.status !== 'open') continue;
+			await repo.save({ ...note, status: 'cancelled', updatedAt: at }, note.revision, context).catch((error) => {
+				if ((error as Error).message !== 'stock_out_note_changed') throw error;
+				throw new ConflictException(
+					codedRefusal('stale_revision', 'Someone else changed this order first', 'revision'),
+				);
+			});
+		}
+	}
 
 	/**
 	 * Rule 138's limit for this order's movement on a day (owner lock, 12 Dec 2026): from its ships-from location's State
@@ -942,6 +967,7 @@ export class AdminOrdersService implements OnModuleInit {
 				// Cancelled: the kept pieces go back on sale at once.
 				await this.stock.release(order, lines, actor.id, context, at);
 				lines = lines.map((line) => ({ ...line, held: false }));
+				await this.cancelNotes(order.id, at, context);
 				// Copy check 5: the business account's copy of what the order owes follows the cancel in this same
 				// transaction, as a reversing entry for each on-account entry (entries are never edited or deleted).
 				for (const original of onAccount)

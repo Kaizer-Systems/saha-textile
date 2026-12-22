@@ -12,6 +12,7 @@ source_of_truth:
     - apps/api/.env.example
     - apps/api/src/config/app-config.ts
     - packages/contracts/src/notification.ts
+    - packages/adapters-notifications-msg91/src/msg91-notification.adapter.ts
     - packages/core-domain/src/orders/order-notices.ts
     - apps/api/src/admin-orders/order-notices.service.ts
     - apps/api/src/shop-checkout/shop-payments.service.ts
@@ -113,7 +114,7 @@ Customer messages go through `NotificationPort`.
 | `NOTIFICATION_PROVIDER=msg91`, key set | `Msg91NotificationAdapter`   | Sends email, SMS and WhatsApp through MSG91                                             |
 | `console`, or `msg91` without a key    | `ConsoleNotificationAdapter` | Logs that a message would be sent, with the destination hashed and the content withheld |
 
-The MSG91 adapter applies channel kill-switches, plan limits and marketing consent, and records each message in the outbox. A repeated idempotency key returns the first result. Email uses the template key as the MSG91 template id, SMS uses the Flow id and WhatsApp uses the approved template name. These values are stored in `notificationTemplates` and edited from the admin notification screens. The MSG91 key stays in the API environment.
+The MSG91 adapter applies channel kill-switches, plan limits and marketing consent, and records each message in the outbox. A repeated idempotency key returns the first result. Email uses the stored MSG91 email template ID (`emailTemplateId`, named `saha_textile_email_<key>` such as `saha_textile_email_otp_login`; a row without one fails and nothing is sent), SMS uses the Flow id (`dltTemplateId`) and WhatsApp uses the approved template name (`whatsappTemplateId`). These values are stored in `notificationTemplates`; the admin notification screen edits the SMS and WhatsApp ids, and the email ID is set by data migration `0030-email-template-ids`, first-run setup or `PUT /admin/notifications/templates`. An email may carry files (`attachments` on the message: the file itself, up to 10 files and 10 MB, never on SMS or WhatsApp); see [Email templates › Sending](/business-flows/email-templates#sending). MSG91's `data.unique_id` is kept as the message's provider id, and an answer that reports an error is a failure even with HTTP 200. The MSG91 key stays in the API environment.
 
 | Category      | Examples                                      | Rule                                                        |
 | ------------- | --------------------------------------------- | ----------------------------------------------------------- |

@@ -3,7 +3,7 @@ title: Email Templates for MSG91
 description: The 28 HTML email templates registered with MSG91, their names and look, the rules each must pass, and how the registrable HTML is built and filled.
 status: scaffolded
 audience: [backend, operator]
-last_verified: '2026-12-22'
+last_verified: '2026-12-23'
 source_of_truth:
     - packages/email-templates/src/templates.mjs
     - packages/email-templates/src/layout.mjs
@@ -14,6 +14,8 @@ source_of_truth:
     - packages/email-templates/test/templates.test.mjs
     - packages/email-templates/test/build.test.mjs
     - apps/api/src/admin-orders/order-notices.service.ts
+    - packages/adapters-notifications-msg91/src/tools/email.tool.ts
+    - packages/adapters-notifications-msg91/src/attachments.ts
 ---
 
 # Email templates for MSG91
@@ -27,7 +29,7 @@ source_of_truth:
 | Shop      | `product_question_answered`, `back_in_stock`, `gift_card_received`, `gift_card_to_give`, `gift_card_reminder`                                                                                                                                          |
 | Marketing | `shop_event_announcement`, `newsletter_issue`                                                                                                                                                                                                          |
 
-The three gift card templates are described in [Gift cards](/business-flows/gift-cards#issuing-and-sending); Gift cards go by email only (owner, 22 Dec 2026): their text-message forms are not registered, and the shop's gift card SMS are to be removed. `order_payment_link` and `payment_receipt` serve admin orders; `order_extra_delivery` serves a split shipment's extra delivery charge. `order_confirmed` has a `business_line` variable, empty for a personal order, that shows a "Business" row for an order bought as a business. Each template is registered with MSG91 as `email_<name>` (for example `email_otp_login`; `registeredName` in `register.mjs`), which is also its MSG91 id. The name starts with `email_` so it never mixes with the SMS templates, which are onboarded into MSG91 after their DLT approval, and it has no version suffix: a later change is saved in MSG91 as an edit of the same template, which MSG91 approves again, so a change made in development never reaches customers before that. When a template is registered, its MSG91 id goes in the notification templates collection, and which messages go out on each order step is listed in [Admin ordering, zones and payments](/business-flows/admin-ordering-and-zones#customer-messages).
+The three gift card templates are described in [Gift cards](/business-flows/gift-cards#issuing-and-sending); Gift cards go by email only (owner, 22 Dec 2026): their text-message forms are not registered, and the shop no longer sends gift card SMS (removed in 23f3fbed4). `order_payment_link` and `payment_receipt` serve admin orders; `order_extra_delivery` serves a split shipment's extra delivery charge. `order_confirmed` has a `business_line` variable, empty for a personal order, that shows a "Business" row for an order bought as a business. Each template is registered with MSG91 as `saha_textile_email_<name>` (for example `saha_textile_email_otp_login`; `registeredName` in `register.mjs`), which is also its MSG91 id. MSG91 template IDs are unique across all its customers, so the name starts with the brand (owner, 22 Dec 2026, after MSG91 offered `email_password_reset_2`), and it says `email` so it never mixes with the SMS templates, which are onboarded into MSG91 after their DLT approval, and it has no version suffix: a later change is saved in MSG91 as an edit of the same template, which MSG91 approves again, so a change made in development never reaches customers before that. When a template is registered, its MSG91 id goes in the notification templates collection, and which messages go out on each order step is listed in [Admin ordering, zones and payments](/business-flows/admin-ordering-and-zones#customer-messages).
 
 ## Rules every template passes
 
@@ -59,16 +61,16 @@ pnpm --filter @saha-textile/email-templates build
 pnpm --filter @saha-textile/email-templates build --env production --out <folder>
 ```
 
-Both check every template and subject first and write nothing when one fails. Each template becomes `email_<name>.html`, and `index.json` lists, in the brief's order (C1 to C28), each template's `key`, registered `name`, brief row `c`, `subject` (with its Handlebars, as MSG91 takes it), the `variables` it uses, its `file` and its size in `bytes`. Without `--env` the files go to `dist/` (git-ignored); with `--env production` to `dist/production/`, or to `--out`, read from the folder the command was typed in.
+Both check every template and subject first and write nothing when one fails. Each template becomes `saha_textile_email_<name>.html`, and `index.json` lists, in the brief's order (C1 to C28), each template's `key`, registered `name`, brief row `c`, `subject` (with its Handlebars, as MSG91 takes it), the `variables` it uses, its `file` and its size in `bytes`. Without `--env` the files go to `dist/` (git-ignored); with `--env production` to `dist/production/`, or to `--out`, read from the folder the command was typed in.
 
 The marks and where their values come from:
 
-| Mark                                              | Value                                                                                                                                                           |
-| ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `[[shop_origin]]`, `[[admin_origin]]`             | the shop's and the admin's address                                                                                                                              |
-| `[[logo_url]]`, `[[seal_url]]`                    | the permanent logo and seal files (below)                                                                                                                       |
-| `[[legal_name]]`, `[[gstin]]`, `[[shop_address]]` | the online shop's trade name, GSTIN and principal place of business, as on its GST certificate (REG-06)                                                         |
-| `[[store_list]]`                                  | made by `storeList(stores)` from the values file's `stores`, copied from Settings › Stores in display order; empty when there are none, so its heading goes too |
+| Mark                                              | Value                                                                                                                                                                                                                                                                                                                             |
+| ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `[[shop_origin]]`, `[[admin_origin]]`             | the shop's and the admin's address                                                                                                                                                                                                                                                                                                |
+| `[[logo_url]]`, `[[seal_url]]`                    | the permanent logo and seal files (below)                                                                                                                                                                                                                                                                                         |
+| `[[legal_name]]`, `[[gstin]]`, `[[shop_address]]` | the online shop's trade name, GSTIN and principal place of business, as on its GST certificate (REG-06)                                                                                                                                                                                                                           |
+| `[[store_list]]`                                  | made by `storeList(stores, shop_origin)` from the values file's `stores`: one line of store names and a “Store addresses” link to the Contact page's stores section (owner, 22 Dec 2026: full addresses cluttered the footer), copied from Settings › Stores in display order; empty when there are none, so its heading goes too |
 
 The values live in `packages/email-templates/values/<env>.json` (today only `production.json`), never in the layout or template code. `tokenValues` checks them (every address https, the texts present, the stores a list of name and address) and escapes the texts. They are **kept as registered on purpose**: they are written into the HTML MSG91 stores, and nothing refreshes them. When one changes (a new address, GSTIN or store), edit the values file, build again and save each changed template in MSG91 as an edit of the same template.
 
@@ -95,3 +97,52 @@ so it keeps working through the launch and if `cdn.sahatextile.com` is put in fr
   them. Reading them is allowed. The nightly Spaces check and every clean-up only list `media/`.
 - **A new logo gets a new file name**, put in by hand the same way, and the templates that use it are registered again.
   The old files stay, because approved templates keep pointing at them.
+
+## Sending
+
+The MSG91 adapter (`packages/adapters-notifications-msg91`) sends an email with MSG91's send API: the template's ID,
+the variables, the From address of the template's group and any files.
+
+- **Which template.** Each email row in `notificationTemplates` names the MSG91 template it is sent as in
+  `emailTemplateId`: `saha_textile_email_<key>`, such as `saha_textile_email_otp_login` (owner, 22 Dec 2026, so an email template's name always
+  says it is an email; SMS templates are added to MSG91 under their own names once DLT approves them). The adapter
+  sends that value as `template_id` and never works it out from the key: a row with none fails with
+  `Provider template id missing for email/<key>` and nothing reaches MSG91. Data migration `0030-email-template-ids` filled it in
+  for every email row that had none, and first-run setup writes it for the rows it adds. A template registered under
+  another name is entered with `PUT /admin/notifications/templates` (`emailTemplateId`); a save that leaves the field
+  out keeps the stored one. The admin Notification settings form does not show the field yet.
+- **MSG91's answer.** A queued email comes back with `data.unique_id`, kept as the outbox row's `providerMessageId`.
+  An answer with `hasError: true`, a `status` other than `success`, or `type: "error"` is a failure even with HTTP 200;
+  its first listed error, or else its message, becomes the row's `errorMessage`.
+
+### Attachments
+
+Nothing is set up at MSG91 for attachments: a template has no attachment setting, and the files go with each send. A
+caller puts them on the message, and the adapter sends each one as the file itself, a base64 data URI
+(`{ "fileName": "…", "file": "data:application/pdf;base64,…" }`), never as a public link (the owner's rule for
+invoices):
+
+```ts
+await notifications.send({
+	channel: 'email',
+	category: 'transactional',
+	templateKey: 'tax_invoice',
+	destination: buyerEmail,
+	userId: buyerId,
+	idempotencyKey: `tax_invoice:${invoiceId}`,
+	variables: invoiceEmailVariables,
+	attachments: [{ fileName: 'INV-25-26-000123.pdf', contentType: 'application/pdf', bytes: invoicePdf }],
+});
+```
+
+- **Email only.** An SMS or WhatsApp message carrying files is recorded as `failed` ("Attachments go by email only")
+  before any switch, plan or MSG91 call.
+- **What one email carries** (`MSG91_EMAIL_ATTACHMENTS`): up to 10 files and 10 MB together. MSG91 documents no limit;
+  Outlook.com takes messages up to 20 MB and Gmail up to 25 MB, and base64 makes files a third bigger inside the
+  message. Each file needs a plain name (no `/`, `\` or line break, up to 255 characters), a content type such as
+  `application/pdf`, and at least one byte. A refused message is recorded as `failed` with the reason, which names a
+  file by its place in the list only.
+- **Never kept.** The files and their names are not stored in the outbox and not logged.
+- **Who attaches today.** No sender does yet. The tax invoice email (`tax_invoice`) has no sender; when it is built,
+  it renders the invoice PDF through `DocumentRendererPort` and passes the bytes as above, with a file name made from
+  the invoice number (a `/` is not allowed in a file name).

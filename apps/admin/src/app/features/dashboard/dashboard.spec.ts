@@ -332,17 +332,31 @@ describe('Dashboard chart', () => {
 		expect(page.chartOptions.series).toEqual([
 			{ name: 't:dash_revenue', data: [900], color: '#0da487' },
 			{ name: 't:dash_same_month_last_year', data: [400], color: '#8a9592' },
-			{ name: 't:dash_orders', data: [3], color: '#ffa53b' },
+			{ name: 't:dash_orders_right_scale', data: [3], color: '#ffa53b' },
 			{ name: 't:dash_returns_refunds', data: [150], color: '#ff6161' },
 		]);
 		expect(page.chartOptions.stroke).toMatchObject({ dashArray: [0, 6, 0, 0] });
 		// Each legend entry turns its line off and on.
 		expect(page.chartOptions.legend).toMatchObject({ show: true, onItemClick: { toggleDataSeries: true } });
+		// Each legend mark is a piece of its own line: the same thickness, dashed only for last year.
+		const marks = (page.chartOptions.legend?.markers?.customHTML as Array<() => string>).map((mark) => mark());
+		expect(marks).toHaveLength(4);
+		expect(marks[0]).toContain('stroke-width="4"');
+		expect(marks[0]).toContain('stroke-linecap="round"');
+		expect(marks[1]).toContain('stroke-width="2.5"');
+		expect(marks[1]).toContain('stroke-dasharray="6 3"');
+		expect(marks.filter((mark) => mark.includes('stroke-dasharray'))).toHaveLength(1);
+		expect(page.chartOptions.stroke).toMatchObject({ width: [4, 2.5, 3, 3] });
+		// The right-hand orders scale keeps its room: no negative right padding at any width; a phone chart is taller.
+		expect(JSON.stringify(page.chartOptions.responsive)).not.toContain('padding');
+		expect(page.chartOptions.responsive?.find((rule) => rule.breakpoint === 767)?.options).toEqual({
+			chart: { height: 320 },
+		});
 		const axes = page.chartOptions.yaxis as Array<{ seriesName?: string; opposite?: boolean; show?: boolean }>;
 		expect(axes.map((axis) => [axis.seriesName, axis.opposite ?? false, axis.show ?? true])).toEqual([
 			['t:dash_revenue', false, true],
 			['t:dash_revenue', false, false],
-			['t:dash_orders', true, true],
+			['t:dash_orders_right_scale', true, true],
 			['t:dash_revenue', false, false],
 		]);
 		const orderLabels = (axes[2] as { labels: { formatter: (value: number) => string } }).labels;

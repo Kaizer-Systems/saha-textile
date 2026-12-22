@@ -87,6 +87,23 @@ const LAST_YEAR_GREY = '#8a9592';
 /** The Total Orders and the red tiles' colours, so each line matches a figure already on the page. */
 const ORDERS_COLOUR = '#ffa53b';
 const RETURNS_COLOUR = '#ff6161';
+/** Each line's thickness and dashes (revenue, last year, orders, returns), shared by the lines and their legend marks. */
+const LINE_STYLES = [
+	{ width: 4, dash: 0 },
+	{ width: 2.5, dash: 6 },
+	{ width: 3, dash: 0 },
+	{ width: 3, dash: 0 },
+];
+
+/**
+ * A legend mark drawn as a short piece of the line it names: the series' colour (`currentColor`, set by the chart),
+ * the same thickness and the same dashes, so each name matches its line at a glance (owner, 23 Dec 2026).
+ */
+export function legendLine(width: number, dash: number): () => string {
+	const ends = dash ? `stroke-linecap="butt" stroke-dasharray="${dash} 3"` : 'stroke-linecap="round"';
+	return () =>
+		`<svg width="100%" height="100%" viewBox="0 0 28 28" aria-hidden="true"><line x1="1" y1="14" x2="22" y2="14" stroke="currentColor" stroke-width="${width}" ${ends}/></svg>`;
+}
 
 /**
  * What each widget needs, in one place so the template, the queries and the empty-page message
@@ -330,7 +347,8 @@ export class Dashboard {
 			const monthly = this.monthlyRevenueQuery.data();
 			if (monthly) {
 				const revenue = this.transloco.translate('dash_revenue');
-				const orders = this.transloco.translate('dash_orders');
+				// The orders line reads the right-hand numbers; its name says so.
+				const orders = this.transloco.translate('dash_orders_right_scale');
 				this.chartOptions = {
 					series: [
 						{ name: revenue, data: monthly.months.map((row) => row.revenueINR), color: this.themeColor() },
@@ -384,8 +402,8 @@ export class Dashboard {
 					stroke: {
 						curve: 'smooth',
 						lineCap: 'butt',
-						width: [4, 2.5, 3, 3],
-						dashArray: [0, 6, 0, 0],
+						width: LINE_STYLES.map((line) => line.width),
+						dashArray: LINE_STYLES.map((line) => line.dash),
 					},
 					grid: {
 						xaxis: {
@@ -406,37 +424,30 @@ export class Dashboard {
 						// Centred, clear of the chart's ≡ menu in the top right corner.
 						horizontalAlign: 'center',
 						clusterGroupedSeries: false,
-						markers: { shape: 'line' },
+						// A 28px box per mark, the line drawn inside it with room before the name.
+						markers: {
+							size: 14,
+							strokeWidth: 0,
+							customHTML: LINE_STYLES.map((line) => legendLine(line.width, line.dash)),
+						},
+						itemMargin: { horizontal: 10, vertical: 4 },
 						onItemClick: { toggleDataSeries: true },
 					},
+					// The right-hand orders scale keeps its room at every width (no negative right padding). A phone gets a
+					// taller chart, so the legend's rows below it leave the lines their space, and smaller marks.
 					responsive: [
 						{
 							breakpoint: 1200,
 							options: {
-								grid: {
-									padding: {
-										right: -95,
-									},
-								},
 								// A half-width chart has no room for the legend's row beside the ≡ menu.
 								legend: { position: 'bottom' },
-							},
-						},
-						{
-							breakpoint: 992,
-							options: {
-								grid: {
-									padding: {
-										right: -69,
-									},
-								},
 							},
 						},
 						{
 							breakpoint: 767,
 							options: {
 								chart: {
-									height: 200,
+									height: 320,
 								},
 							},
 						},
@@ -448,6 +459,7 @@ export class Dashboard {
 										show: false,
 									},
 								},
+								legend: { markers: { size: 10 } },
 							},
 						},
 					],

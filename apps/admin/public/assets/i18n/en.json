@@ -1689,6 +1689,7 @@
 	"monthly_revenue": "Monthly Revenue",
 	"dash_revenue": "Revenue",
 	"dash_orders": "Orders",
+	"dash_orders_right_scale": "Orders (right-hand scale)",
 	"dash_same_month_last_year": "Same month last year",
 	"dash_returns_refunds": "Returns and refunds",
 	"dash_sales_by_store": "Sales by store",

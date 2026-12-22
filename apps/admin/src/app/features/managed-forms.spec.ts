@@ -774,21 +774,38 @@ describe('Setting', () => {
 
 describe('NotificationSettings', () => {
 	const setup = () => {
-		const gateway = { toggleChannel: vi.fn(() => of({})), upsertTemplate: vi.fn(() => of({})) };
+		const gateway = { toggleChannel: vi.fn(() => of({})), upsertMessage: vi.fn(() => of({ items: [] })) };
 		return {
 			...render(NotificationSettings, [{ provide: AdminNotificationsGateway, useValue: gateway }]),
 			gateway,
 		};
 	};
-	const template = {
-		key: 'k',
-		name: 'n',
-		channel: 'sms',
-		category: 'marketing',
+	const row = (key: string, channel: string, overrides: Record<string, unknown> = {}) => ({
+		id: `tpl_${key}_${channel}`,
+		key,
+		name: key,
+		channel,
+		category: 'transactional',
 		status: 'approved',
-		dltHeaderId: 'h',
+		dltHeaderId: null,
 		dltTemplateId: null,
+		msg91SmsTemplateId: null,
 		whatsappTemplateId: null,
+		emailTemplateId: null,
+		...overrides,
+	});
+	const shipped = {
+		key: 'order_shipped',
+		name: 'Shipped',
+		category: 'transactional',
+		group: 'orders',
+		sms: row('order_shipped', 'sms', {
+			status: 'pending_approval',
+			dltHeaderId: 'SAHAT',
+			dltTemplateId: '1777179795511148022',
+		}),
+		email: row('order_shipped', 'email', { emailTemplateId: 'saha_textile_email_order_shipped' }),
+		whatsapp: null,
 	};
 
 	it('shows empty lists, then the data', () => {
@@ -796,6 +813,7 @@ describe('NotificationSettings', () => {
 		expect(page.provider()).toBeUndefined();
 		expect(page.channels()).toEqual([]);
 		expect(page.templates()).toEqual([]);
+		expect(page.messageGroups()).toEqual([]);
 		q.provider.set({ provider: 'msg91' });
 		q.channels.set({ items: [{ id: 1 }] });
 		q.templates.set({ items: [{ id: 2 }] });
@@ -803,61 +821,150 @@ describe('NotificationSettings', () => {
 		expect(page.templates()).toHaveLength(1);
 	});
 
+	it('lists one row per message, in its group and place, with each channel’s row', () => {
+		const { page } = setup();
+		q.templates.set({
+			items: [
+				row('newsletter_issue', 'email', { category: 'marketing' }),
+				row('zz_staff_note', 'email'),
+				row('order_shipped', 'sms', { name: 'Shipped (text)' }),
+				row('order_shipped', 'email', { name: 'Shipped' }),
+				row('otp_login', 'email'),
+				row('otp_register', 'sms'),
+				row('aa_staff_note', 'whatsapp'),
+				row('promo_staff', 'sms', { category: 'marketing' }),
+			],
+		});
+		const groups = page.messageGroups();
+		expect(groups.map((group) => [group.group, group.messages.map((message) => message.key)])).toEqual([
+			['account', ['otp_register', 'otp_login', 'aa_staff_note', 'zz_staff_note']],
+			['orders', ['order_shipped']],
+			['offers', ['newsletter_issue', 'promo_staff']],
+		]);
+		const message = groups[1]?.messages[0];
+		// The email row's name is the message's name; each channel keeps its own row.
+		expect(message).toMatchObject({ name: 'Shipped', whatsapp: null });
+		expect(message?.sms?.channel).toBe('sms');
+		expect(message?.email?.channel).toBe('email');
+		expect(groups[0]?.messages[0]).toMatchObject({ sms: { channel: 'sms' }, email: null });
+	});
+
+	it('names each status with the order page’s badges', () => {
+		const { page } = setup();
+		expect(page.badges.approved).toEqual({ css: 'status-success', label: 'ntpl_status_approved' });
+		expect(page.badges.pending_approval.css).toBe('status-pending');
+		expect(page.badges.draft.css).toBe('status-draft');
+		expect(page.badges.disabled.css).toBe('status-danger');
+	});
+
 	it('toggles a channel from its checkbox', async () => {
 		const { page, gateway } = setup();
-		const row = { channel: 'sms', category: 'marketing' } as never;
 		const target = document.createElement('input');
 		target.type = 'checkbox';
 		target.checked = true;
-		page.onEnabledChange(row, { target } as never);
-		page.onEnabledChange(row, { target: document.body } as never);
+		const channel = { channel: 'sms', category: 'marketing' } as never;
+		page.onEnabledChange(channel, { target } as never);
+		page.onEnabledChange(channel, { target: document.body } as never);
 		await settle();
 		expect(gateway.toggleChannel).toHaveBeenCalledOnce();
 		expect(gateway.toggleChannel).toHaveBeenCalledWith({ channel: 'sms', category: 'marketing', enabled: true });
 	});
 
-	it('edits a template, filling missing ids with empty text', () => {
+	it('edits a message: its SMS box, its Email box and the WhatsApp field, empty where it has no row', () => {
 		const { page } = setup();
-		page.editTemplate(template as never);
-		expect(page.editingKey()).toBe('k');
-		expect(page.templateForm.getRawValue()).toMatchObject({
-			dltHeaderId: 'h',
-			dltTemplateId: '',
+		page.editMessage(shipped as never);
+		expect(page.editing()?.key).toBe('order_shipped');
+		expect(page.templateForm.getRawValue()).toEqual({
+			key: 'order_shipped',
+			name: 'Shipped',
+			category: 'transactional',
+			smsStatus: 'pending_approval',
+			dltHeaderId: 'SAHAT',
+			dltTemplateId: '1777179795511148022',
+			msg91SmsTemplateId: '',
+			emailStatus: 'approved',
+			emailTemplateId: 'saha_textile_email_order_shipped',
 			whatsappTemplateId: '',
 		});
-		page.editTemplate({ ...template, dltHeaderId: null, dltTemplateId: 't', whatsappTemplateId: 'w' } as never);
+		page.editMessage({
+			...shipped,
+			sms: { ...shipped.sms, dltHeaderId: null, dltTemplateId: null, msg91SmsTemplateId: 'm1' },
+			email: { ...shipped.email, emailTemplateId: null },
+			whatsapp: row('order_shipped', 'whatsapp', { whatsappTemplateId: 'wa_1' }),
+		} as never);
 		expect(page.templateForm.getRawValue()).toMatchObject({
 			dltHeaderId: '',
-			dltTemplateId: 't',
-			whatsappTemplateId: 'w',
+			dltTemplateId: '',
+			msg91SmsTemplateId: 'm1',
+			emailTemplateId: '',
+			whatsappTemplateId: 'wa_1',
 		});
+		page.editMessage({ ...shipped, sms: null, email: null } as never);
+		expect(page.templateForm.getRawValue()).toMatchObject({ smsStatus: '', emailStatus: '', dltHeaderId: '' });
 	});
 
-	it('refuses an incomplete template', () => {
+	it('brings the form into view when a message is picked', () => {
+		const { page, fixture } = setup();
+		const form = document.createElement('form');
+		fixture.nativeElement.appendChild(form);
+		// jsdom has no scrolling: nothing to call, nothing breaks.
+		page.editMessage(shipped as never);
+		const scrollIntoView = vi.fn();
+		form.scrollIntoView = scrollIntoView;
+		page.editMessage(shipped as never);
+		expect(scrollIntoView).toHaveBeenCalledWith({ block: 'start', behavior: 'smooth' });
+	});
+
+	it('refuses an incomplete message', () => {
 		const { page, gateway } = setup();
 		page.submitTemplate();
-		expect(gateway.upsertTemplate).not.toHaveBeenCalled();
+		expect(gateway.upsertMessage).not.toHaveBeenCalled();
 		expect(page.templateForm.touched).toBe(true);
 	});
 
-	it('saves a template and resets the form', async () => {
+	it('saves the message with both boxes, then resets the form', async () => {
 		const { page, gateway } = setup();
-		page.editTemplate({ ...template, dltTemplateId: 't', whatsappTemplateId: 'w' } as never);
+		page.editMessage(shipped as never);
+		page.templateForm.patchValue({ msg91SmsTemplateId: 'm1', whatsappTemplateId: 'wa_1' });
 		page.submitTemplate();
 		await settle();
-		expect(gateway.upsertTemplate.mock.lastCall).toBeDefined();
-		expect((gateway.upsertTemplate.mock.lastCall as unknown[])[0]).toMatchObject({
-			dltHeaderId: 'h',
-			dltTemplateId: 't',
+		expect(gateway.upsertMessage).toHaveBeenCalledWith({
+			key: 'order_shipped',
+			name: 'Shipped',
+			category: 'transactional',
+			sms: {
+				status: 'pending_approval',
+				dltHeaderId: 'SAHAT',
+				dltTemplateId: '1777179795511148022',
+				msg91SmsTemplateId: 'm1',
+			},
+			email: { status: 'approved', emailTemplateId: 'saha_textile_email_order_shipped' },
+			whatsappTemplateId: 'wa_1',
 		});
-		expect(page.editingKey()).toBeNull();
-		page.templateForm.patchValue({ key: 'k', name: 'n' });
+		expect(client.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['admin-notifications', 'templates'] });
+		expect(page.editing()).toBeNull();
+		expect(page.templateForm.getRawValue()).toMatchObject({ key: '', smsStatus: '', emailStatus: '' });
+	});
+
+	it('sends a box left Not used as null, and empty IDs as null', async () => {
+		const { page, gateway } = setup();
+		page.templateForm.patchValue({ key: 'staff_note', name: 'Note', smsStatus: 'draft', emailStatus: '' });
 		page.submitTemplate();
 		await settle();
-		expect((gateway.upsertTemplate.mock.lastCall as unknown[])[0]).toMatchObject({
-			dltHeaderId: null,
-			dltTemplateId: null,
+		expect(gateway.upsertMessage).toHaveBeenCalledWith({
+			key: 'staff_note',
+			name: 'Note',
+			category: 'transactional',
+			sms: { status: 'draft', dltHeaderId: null, dltTemplateId: null, msg91SmsTemplateId: null },
+			email: null,
+			whatsappTemplateId: null,
 		});
+		page.templateForm.patchValue({ key: 'staff_note', name: 'Note', smsStatus: '', emailStatus: 'draft' });
+		page.submitTemplate();
+		await settle();
+		expect(gateway.upsertMessage).toHaveBeenLastCalledWith(
+			expect.objectContaining({ sms: null, email: { status: 'draft', emailTemplateId: null } }),
+		);
 	});
 });
 

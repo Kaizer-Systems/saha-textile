@@ -66,39 +66,69 @@
 		</div>
 
 		<h5 class="mb-3">{{ 'notification_templates' | transloco }}</h5>
+		<p class="small text-muted mb-3">{{ 'ntpl_one_row_per_message' | transloco }}</p>
 		<div class="table-responsive mb-4">
 			<table class="table">
 				<thead>
 					<tr>
-						<th>{{ 'key' | transloco }}</th>
-						<th>{{ 'channel' | transloco }}</th>
-						<th>{{ 'status' | transloco }}</th>
-						<th>{{ 'provider_ids' | transloco }}</th>
+						<th>{{ 'message' | transloco }}</th>
+						<th>{{ 'sms' | transloco }}</th>
+						<th>{{ 'email' | transloco }}</th>
 						<th></th>
 					</tr>
 				</thead>
 				<tbody>
-					@for (template of templates(); track template.id) {
+					@for (group of messageGroups(); track group.group) {
 					<tr>
-						<td>{{ template.key }}</td>
-						<td>{{ template.channel }}</td>
-						<td>{{ template.status }}</td>
-						<td class="small">
-							@if (template.channel === 'sms') { flow: {{ template.dltTemplateId || '—' }} } @else if
-							(template.channel === 'whatsapp') { wa: {{ template.whatsappTemplateId || '—' }} } @else {
-							email key → MSG91 template_id }
+						<td
+							colspan="4"
+							class="fw-semibold pt-3"
+						>
+							{{ 'ntpl_group_' + group.group | transloco }}
+						</td>
+					</tr>
+					@for (row of group.messages; track row.key) {
+					<tr>
+						<td>
+							<b>{{ row.name }}</b>
+							<div class="small text-muted">{{ row.key }}</div>
+						</td>
+						<td>
+							@if (row.sms; as sms) {
+							<div [class]="badges[sms.status].css">
+								<span>{{ badges[sms.status].label | transloco }}</span>
+							</div>
+							<div class="small text-muted mt-1 text-nowrap">
+								@if (sms.dltTemplateId) { {{ 'ntpl_dlt_id' | transloco: { id: sms.dltTemplateId } }} }
+								@else { {{ 'ntpl_not_submitted' | transloco }} }
+							</div>
+							} @else {
+							<span class="text-muted">{{ 'ntpl_not_used' | transloco }}</span>
+							}
+						</td>
+						<td>
+							@if (row.email; as email) {
+							<div [class]="badges[email.status].css">
+								<span>{{ badges[email.status].label | transloco }}</span>
+							</div>
+							<div class="small text-muted mt-1 text-nowrap">
+								{{ email.emailTemplateId || ('ntpl_not_submitted' | transloco) }}
+							</div>
+							} @else {
+							<span class="text-muted">{{ 'ntpl_not_used' | transloco }}</span>
+							}
 						</td>
 						<td>
 							<button
 								type="button"
 								class="btn btn-sm btn-outline-primary"
-								(click)="editTemplate(template)"
+								(click)="editMessage(row)"
 							>
 								{{ 'edit' | transloco }}
 							</button>
 						</td>
 					</tr>
-					}
+					} }
 				</tbody>
 			</table>
 		</div>
@@ -108,7 +138,10 @@
 			[formGroup]="templateForm"
 			(ngSubmit)="submitTemplate()"
 		>
-			<h6 class="mb-3">{{ editingKey() ? ('edit_template' | transloco) : ('add_template' | transloco) }}</h6>
+			<h6 class="mb-3">
+				@if (editing(); as row) { {{ 'edit_template' | transloco }} · {{ row.name }} } @else { {{ 'add_template'
+				| transloco }} }
+			</h6>
 			<app-form-fields
 				[label]="'key'"
 				[for]="'ntpl_key'"
@@ -119,7 +152,7 @@
 					type="text"
 					class="form-control"
 					formControlName="key"
-					[readonly]="editingKey() !== null"
+					[readonly]="editing() !== null"
 				/>
 			</app-form-fields>
 			<app-form-fields
@@ -135,20 +168,6 @@
 				/>
 			</app-form-fields>
 			<app-form-fields
-				[label]="'channel'"
-				[for]="'ntpl_channel'"
-			>
-				<select
-					id="ntpl_channel"
-					class="form-select"
-					formControlName="channel"
-				>
-					<option value="email">email</option>
-					<option value="sms">sms</option>
-					<option value="whatsapp">whatsapp</option>
-				</select>
-			</app-form-fields>
-			<app-form-fields
 				[label]="'category'"
 				[for]="'ntpl_category'"
 			>
@@ -161,43 +180,123 @@
 					<option value="marketing">marketing</option>
 				</select>
 			</app-form-fields>
-			<app-form-fields
-				[label]="'status'"
-				[for]="'ntpl_status'"
-			>
-				<select
-					id="ntpl_status"
-					class="form-select"
-					formControlName="status"
-				>
-					<option value="draft">draft</option>
-					<option value="pending_approval">pending_approval</option>
-					<option value="approved">approved</option>
-					<option value="disabled">disabled</option>
-				</select>
-			</app-form-fields>
-			<app-form-fields
-				[label]="'dlt_header_id'"
-				[for]="'ntpl_dlt_header'"
-			>
-				<input
-					id="ntpl_dlt_header"
-					type="text"
-					class="form-control"
-					formControlName="dltHeaderId"
-				/>
-			</app-form-fields>
-			<app-form-fields
-				[label]="'msg91_flow_id'"
-				[for]="'ntpl_flow'"
-			>
-				<input
-					id="ntpl_flow"
-					type="text"
-					class="form-control"
-					formControlName="dltTemplateId"
-				/>
-			</app-form-fields>
+			<div class="row g-3 mb-2">
+				<div class="col-lg-6">
+					<div class="rounded-3 h-100 border p-3">
+						<h6 class="fw-semibold mb-3">{{ 'sms' | transloco }}</h6>
+						<app-form-fields
+							[class]="'mb-3'"
+							[labelClass]="'form-label-title mb-1'"
+							[gridClass]="''"
+							[label]="'status'"
+							[for]="'ntpl_sms_status'"
+						>
+							<select
+								id="ntpl_sms_status"
+								class="form-select"
+								formControlName="smsStatus"
+							>
+								<!-- A message's stored row is stopped with "disabled", never removed here. -->
+								<option
+									value=""
+									[disabled]="!!editing()?.sms"
+								>
+									{{ 'ntpl_not_used' | transloco }}
+								</option>
+								<option value="draft">draft</option>
+								<option value="pending_approval">pending_approval</option>
+								<option value="approved">approved</option>
+								<option value="disabled">disabled</option>
+							</select>
+						</app-form-fields>
+						<app-form-fields
+							[class]="'mb-3'"
+							[labelClass]="'form-label-title mb-1'"
+							[gridClass]="''"
+							[label]="'dlt_header_id'"
+							[for]="'ntpl_dlt_header'"
+						>
+							<input
+								id="ntpl_dlt_header"
+								type="text"
+								class="form-control"
+								formControlName="dltHeaderId"
+							/>
+						</app-form-fields>
+						<app-form-fields
+							[class]="'mb-3'"
+							[labelClass]="'form-label-title mb-1'"
+							[gridClass]="''"
+							[label]="'ntpl_dlt_template_id'"
+							[for]="'ntpl_dlt_template'"
+						>
+							<input
+								id="ntpl_dlt_template"
+								type="text"
+								class="form-control"
+								formControlName="dltTemplateId"
+							/>
+						</app-form-fields>
+						<app-form-fields
+							[class]="'mb-3'"
+							[labelClass]="'form-label-title mb-1'"
+							[gridClass]="''"
+							[label]="'ntpl_msg91_sms_template_id'"
+							[for]="'ntpl_msg91_sms'"
+						>
+							<input
+								id="ntpl_msg91_sms"
+								type="text"
+								class="form-control"
+								formControlName="msg91SmsTemplateId"
+							/>
+						</app-form-fields>
+					</div>
+				</div>
+				<div class="col-lg-6">
+					<div class="rounded-3 h-100 border p-3">
+						<h6 class="fw-semibold mb-3">{{ 'email' | transloco }}</h6>
+						<app-form-fields
+							[class]="'mb-3'"
+							[labelClass]="'form-label-title mb-1'"
+							[gridClass]="''"
+							[label]="'status'"
+							[for]="'ntpl_email_status'"
+						>
+							<select
+								id="ntpl_email_status"
+								class="form-select"
+								formControlName="emailStatus"
+							>
+								<option
+									value=""
+									[disabled]="!!editing()?.email"
+								>
+									{{ 'ntpl_not_used' | transloco }}
+								</option>
+								<option value="draft">draft</option>
+								<option value="pending_approval">pending_approval</option>
+								<option value="approved">approved</option>
+								<option value="disabled">disabled</option>
+							</select>
+						</app-form-fields>
+						<app-form-fields
+							[class]="'mb-3'"
+							[labelClass]="'form-label-title mb-1'"
+							[gridClass]="''"
+							[label]="'ntpl_msg91_email_template_id'"
+							[for]="'ntpl_msg91_email'"
+						>
+							<input
+								id="ntpl_msg91_email"
+								type="text"
+								class="form-control"
+								formControlName="emailTemplateId"
+							/>
+						</app-form-fields>
+					</div>
+				</div>
+			</div>
 			<app-form-fields
 				[label]="'whatsapp_template_id'"
 				[for]="'ntpl_wa'"

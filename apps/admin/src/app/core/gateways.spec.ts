@@ -24,7 +24,7 @@ beforeEach(() => {
 });
 
 describe('HttpAdminNotificationsGateway', () => {
-	it('uses its five routes', () => {
+	it('uses its six routes', () => {
 		const gateway = TestBed.inject(HttpAdminNotificationsGateway);
 		gateway.providerStatus();
 		expect(url(http.get)).toMatch(/\/admin\/notifications\/provider$/);
@@ -36,6 +36,18 @@ describe('HttpAdminNotificationsGateway', () => {
 		expect(url(http.get)).toMatch(/\/templates$/);
 		gateway.upsertTemplate({ key: 'k', channel: 'sms', category: 'marketing', name: 'n' });
 		expect(http.put).toHaveBeenCalledOnce();
+		expect(url(http.put)).toMatch(/\/admin\/notifications\/templates$/);
+		const message = {
+			key: 'order_shipped',
+			name: 'Shipped',
+			category: 'transactional' as const,
+			sms: null,
+			email: { status: 'approved' as const, emailTemplateId: 'saha_textile_email_order_shipped' },
+			whatsappTemplateId: null,
+		};
+		gateway.upsertMessage(message);
+		expect(url(http.put)).toMatch(/\/admin\/notifications\/messages$/);
+		expect(http.put.mock.lastCall?.[1]).toEqual(message);
 	});
 });
 

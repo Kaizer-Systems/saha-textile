@@ -1,3 +1,4 @@
+import type { NotificationMessageUpsertRequest } from '@saha-textile/contracts';
 import type { Observable } from 'rxjs';
 
 export interface NotificationProviderStatus {
@@ -40,11 +41,16 @@ export interface NotificationTemplate {
 	description?: string;
 	dltHeaderId: string | null;
 	dltTemplateId: string | null;
+	/** SMS: the MSG91 SMS template ID; null until the DLT-approved template is added at MSG91. */
+	msg91SmsTemplateId?: string | null;
 	whatsappTemplateId: string | null;
 	/** The MSG91 email template ID (`saha_textile_email_<key>`); null until registered. */
 	emailTemplateId: string | null;
 	status: 'draft' | 'pending_approval' | 'approved' | 'disabled';
 }
+
+/** The edit form of Settings › Notifications: one message, its SMS box, its Email box and the WhatsApp field. */
+export type NotificationMessageInput = NotificationMessageUpsertRequest;
 
 export interface NotificationTemplateUpsertInput {
 	key: string;
@@ -69,4 +75,6 @@ export abstract class AdminNotificationsGateway {
 	abstract toggleChannel(input: NotificationChannelToggleInput): Observable<NotificationChannelSettings>;
 	abstract listTemplates(): Observable<{ items: NotificationTemplate[] }>;
 	abstract upsertTemplate(input: NotificationTemplateUpsertInput): Observable<NotificationTemplate>;
+	/** Saves one message's channel rows together; answers with the message's rows as stored. */
+	abstract upsertMessage(input: NotificationMessageInput): Observable<{ items: NotificationTemplate[] }>;
 }

@@ -9,6 +9,7 @@ import {
 	AdminNotificationsGateway,
 	type NotificationChannelSettings,
 	type NotificationChannelToggleInput,
+	type NotificationMessageInput,
 	type NotificationProviderStatus,
 	type NotificationTemplate,
 	type NotificationTemplateUpsertInput,
@@ -40,5 +41,9 @@ export class HttpAdminNotificationsGateway extends AdminNotificationsGateway {
 
 	override upsertTemplate(input: NotificationTemplateUpsertInput): Observable<NotificationTemplate> {
 		return this.http.put<NotificationTemplate>(this.url('/admin/notifications/templates'), input);
+	}
+
+	override upsertMessage(input: NotificationMessageInput): Observable<{ items: NotificationTemplate[] }> {
+		return this.http.put<{ items: NotificationTemplate[] }>(this.url('/admin/notifications/messages'), input);
 	}
 }

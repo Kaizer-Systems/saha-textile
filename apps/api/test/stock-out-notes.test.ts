@@ -322,7 +322,7 @@ describe('the stock-out note', () => {
 			outcome: null,
 		});
 		expect(changeStatus).toHaveBeenCalledTimes(1);
-		expect(order().status).toBe('processing');
+		expect(order()?.status).toBe('processing');
 		const bad = await service.check(
 			'ord_1',
 			id,
@@ -605,7 +605,7 @@ describe('the printed stock-out note (picture 21)', () => {
 			parties: { shipTo: { lines: ['Ananya Sen', '22 Lake Terrace, Kolkata, 700029', 'West Bengal'] } },
 			signatures: { checkedPackedBy: '' },
 		});
-		expect(data.rows.map((r) => r.cells)).toEqual([
+		expect(data.rows?.map((r) => r.cells)).toEqual([
 			{ good: 'yes', cantGo: '', index: '1', item: 'Maroon Handloom Tant Saree · Maroon', qty: '1', wrong: '' },
 			{
 				good: '',
@@ -633,12 +633,12 @@ describe('the printed stock-out note (picture 21)', () => {
 			},
 		} as Order;
 		const plain = stockOutNoteData(stateless, note([row('b~1', 'b')]), 'Barasat warehouse', seller);
-		expect(plain.rows[0]?.cells['item']).toBe('SKU-b');
+		expect(plain.rows?.[0]?.cells['item']).toBe('SKU-b');
 		expect(plain.parties).toEqual({
 			shipTo: { heading: 'Ship to', lines: ['Ritu Agarwal', '5 Alipore Road, Kolkata'] },
 		});
 		expect(data.parties).toEqual({});
-		expect(data.rows[0]?.cells['item']).toBe('টিল');
+		expect(data.rows?.[0]?.cells['item']).toBe('টিল');
 	});
 });
 

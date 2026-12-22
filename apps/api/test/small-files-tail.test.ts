@@ -203,7 +203,15 @@ describe('ships from: the last case', () => {
 			{ get: async () => ({ mode: 'auto' }) } as never,
 			{ scope: async () => ({ all: true, ids: [] }) } as never,
 		);
-		await service.assign('ord_1', { locationId: 'loc_salt', revision: 0, reason: '' }, undefined);
-		expect(audit[0]?.diffs).toEqual([{ field: 'shipsFromLocationId', before: null, after: 'loc_salt' }]);
+		await service.assign(
+			'ord_1',
+			{ locationId: 'loc_salt', afterTransfer: false, revision: 0, reason: '' },
+			undefined,
+		);
+		// Order to Invoice brief: the audit also keeps the places, which tell a split from one place.
+		expect(audit[0]?.diffs).toEqual([
+			{ field: 'shipsFromLocationId', before: null, after: 'loc_salt' },
+			{ field: 'places', before: null, after: 'loc_salt' },
+		]);
 	});
 });

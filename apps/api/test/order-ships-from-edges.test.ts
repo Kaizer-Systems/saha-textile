@@ -144,29 +144,49 @@ describe('ships from: the remaining cases', () => {
 	it('refuses a location that cannot ship, and changes nothing when the order already ships from there', async () => {
 		const service = setup(order({ shipsFromLocationId: 'loc_bar' }));
 		await expect(
-			service.assign('ord_1', { locationId: 'loc_closed', revision: 0, reason: '' }, undefined),
+			service.assign(
+				'ord_1',
+				{ locationId: 'loc_closed', afterTransfer: false, revision: 0, reason: '' },
+				undefined,
+			),
 		).rejects.toBeInstanceOf(BadRequestException);
 		await expect(
-			service.assign('ord_1', { locationId: 'loc_shop', revision: 0, reason: '' }, undefined),
+			service.assign(
+				'ord_1',
+				{ locationId: 'loc_shop', afterTransfer: false, revision: 0, reason: '' },
+				undefined,
+			),
 		).rejects.toBeInstanceOf(BadRequestException);
 		const same = order({ shipsFromLocationId: 'loc_bar' });
-		expect(await setup(same).assign('ord_1', { locationId: 'loc_bar', revision: 0, reason: '' }, undefined)).toBe(
-			same,
-		);
+		expect(
+			await setup(same).assign(
+				'ord_1',
+				{ locationId: 'loc_bar', afterTransfer: false, revision: 0, reason: '' },
+				undefined,
+			),
+		).toBe(same);
 		const unassigned = order();
-		expect(await setup(unassigned).assign('ord_1', { locationId: null, revision: 0, reason: '' }, undefined)).toBe(
-			unassigned,
-		);
+		expect(
+			await setup(unassigned).assign(
+				'ord_1',
+				{ locationId: null, afterTransfer: false, revision: 0, reason: '' },
+				undefined,
+			),
+		).toBe(unassigned);
 	});
 
 	it('says the order changed when it was saved meanwhile, and lets other failures through', async () => {
 		const stale = setup(order(), { update: async () => Promise.reject(new StaleRevisionError('order', 'ord_1')) });
 		await expect(
-			stale.assign('ord_1', { locationId: 'loc_salt', revision: 0, reason: '' }, undefined),
+			stale.assign('ord_1', { locationId: 'loc_salt', afterTransfer: false, revision: 0, reason: '' }, undefined),
 		).rejects.toBeInstanceOf(ConflictException);
 		const broken = setup(order(), { update: async () => Promise.reject(new Error('database down')) });
 		await expect(
-			broken.assign('ord_1', { locationId: 'loc_salt', revision: 0, reason: '' }, undefined),
+			broken.assign(
+				'ord_1',
+				{ locationId: 'loc_salt', afterTransfer: false, revision: 0, reason: '' },
+				undefined,
+			),
 		).rejects.toThrow('database down');
 	});
 });

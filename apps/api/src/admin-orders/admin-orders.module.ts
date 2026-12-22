@@ -7,6 +7,7 @@ import { CatalogModule } from '../catalog/catalog.module';
 import { CurrencyModule } from '../currency/currency.module';
 import { EDocsOrderBridge, eInvoicePortFrom, eWayBillPortFrom } from '../edocs/edocs-order-bridge';
 import { EDocsModule } from '../edocs/edocs.module';
+import { GeoModule } from '../geo/geo.module';
 import { APP_CONFIG } from '../config/app-config';
 import { buildCheckoutGateways, buildPaymentRequestPorts } from '../infra/payment-gateway-factory';
 import {
@@ -46,6 +47,8 @@ import { PaymentRequestsService } from './payment-requests.service';
 @Module({
 	imports: [
 		EDocsModule,
+		// GeoModule: OrderStock reads PIN districts to send an order from a place near the buyer (Order to Invoice brief).
+		GeoModule,
 		OrderRoutingModule,
 		InvoicingModule,
 		LedgerModule,

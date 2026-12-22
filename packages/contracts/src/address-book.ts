@@ -165,6 +165,8 @@ export const PinLookup = z.object({
 	pin: z.string().regex(/^\d{6}$/),
 	found: z.boolean(),
 	city: z.string().nullable(),
+	/** The PIN's district (Order to Invoice brief: an order goes from a place in the buyer's city, district or State). */
+	district: z.string().nullable().optional(),
 	subdivisionCode: z.string().nullable(),
 	state: z.string().nullable(),
 	gstStateCode: z.string().nullable(),

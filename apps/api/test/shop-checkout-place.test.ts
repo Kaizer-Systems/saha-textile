@@ -106,7 +106,7 @@ function harness(options: Options = {}) {
 		} as never,
 		{ orderNumber: async () => 'ST-2611-000001' } as never,
 		{
-			route: async () => 'loc_main',
+			route: async (o: object) => ({ ...o, shipsFromLocationId: 'loc_main' }),
 			reserve: async () => void calls.push('reserve'),
 		} as never,
 		{

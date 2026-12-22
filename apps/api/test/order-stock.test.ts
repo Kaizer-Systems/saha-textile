@@ -244,9 +244,9 @@ describe('an order’s pieces in stock (DEC-STOCK-RESERVE, K7)', () => {
 				} as never,
 			);
 		const routed = await make('auto').route(order);
-		expect(routed).toBe('loc_bar');
-		expect(await make('manual').route(order)).toBeNull();
-		await make('auto').reserve({ ...order, shipsFromLocationId: routed }, order.lines, 'adm', {} as never, 'now');
+		expect(routed.shipsFromLocationId).toBe('loc_bar');
+		expect((await make('manual').route(order)).shipsFromLocationId).toBeNull();
+		await make('auto').reserve(routed, order.lines, 'adm', {} as never, 'now');
 		expect(moves.every((row) => row.locationId === 'loc_bar')).toBe(true);
 	});
 });

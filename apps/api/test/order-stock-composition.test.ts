@@ -70,20 +70,31 @@ describe('routing an order from a composition GSTIN', () => {
 	});
 
 	it('lets a delivery inside its own State through, however the country is written', async () => {
-		expect(await stock().route(order(delivery({ gstStateCode: '19' })))).toBeNull();
-		expect(await stock().route(order(delivery({ country: 'India', gstStateCode: null })))).toBeNull();
-		expect(await stock().route(order(delivery({ country: '', gstStateCode: null })))).toBeNull();
+		expect((await stock().route(order(delivery({ gstStateCode: '19' })))).shipsFromLocationId).toBeNull();
+		expect(
+			(await stock().route(order(delivery({ country: 'India', gstStateCode: null })))).shipsFromLocationId,
+		).toBeNull();
+		expect(
+			(await stock().route(order(delivery({ country: '', gstStateCode: null })))).shipsFromLocationId,
+		).toBeNull();
 	});
 
 	it('checks nothing it can’t: no company store, no location, no delivery, no GSTIN or an unknown one', async () => {
-		expect(await stock({ company: false }).route(order(delivery()))).toBeNull();
-		expect(await stock({ locations: [] }).route(order(delivery()))).toBeNull();
-		expect(await stock().route(order(null))).toBeNull();
-		expect(await stock({ locations: [location('loc_bar', null)] }).route(order(delivery()))).toBeNull();
-		expect(await stock({ locations: [location('loc_bar', 'reg_gone')] }).route(order(delivery()))).toBeNull();
+		expect((await stock({ company: false }).route(order(delivery()))).shipsFromLocationId).toBeNull();
+		expect((await stock({ locations: [] }).route(order(delivery()))).shipsFromLocationId).toBeNull();
+		expect((await stock().route(order(null))).shipsFromLocationId).toBeNull();
+		expect(
+			(await stock({ locations: [location('loc_bar', null)] }).route(order(delivery()))).shipsFromLocationId,
+		).toBeNull();
+		expect(
+			(await stock({ locations: [location('loc_bar', 'reg_gone')] }).route(order(delivery())))
+				.shipsFromLocationId,
+		).toBeNull();
 	});
 
 	it('lets a regular GSTIN deliver anywhere', async () => {
-		expect(await stock({ locations: [location('loc_bar', 'reg_wb')] }).route(order(delivery()))).toBeNull();
+		expect(
+			(await stock({ locations: [location('loc_bar', 'reg_wb')] }).route(order(delivery()))).shipsFromLocationId,
+		).toBeNull();
 	});
 });

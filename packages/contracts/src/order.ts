@@ -163,6 +163,13 @@ export const OrderLine = z.object({
 	role: z.enum(['product', 'bundle', 'piece', 'free', 'extra']).default('product'),
 	/** The line this one sits under: a piece's or an extra's set, a free item's piece or product. */
 	parentLineId: Id.nullable().default(null),
+	/**
+	 * Order to Invoice brief (approved 2026-12-22): on an order that goes from more than one place, the place this line's
+	 * pieces go from (each line goes from one place as a whole; a set's pieces from one place together). Null or absent:
+	 * the order's own `shipsFromLocationId`. Kept as the order's own record, changed only by routing and Assign location,
+	 * each change written to the order's history.
+	 */
+	fromLocationId: Id.nullable().optional(),
 	/** A set's line only: its heading on the shop, its price and what its pieces cost separately ("You save"). */
 	set: z
 		.object({
@@ -309,6 +316,8 @@ export const OrderHistoryEntry = z.object({
 		'coupon',
 		/** Wallet brief W15/W17: a payment dispute's stage (staff only). */
 		'dispute',
+		/** Order to Invoice brief: where the order or a line goes from was set or changed (from → to place names). */
+		'shipsFrom',
 	]),
 	from: z.string().nullable().default(null),
 	to: z.string().nullable().default(null),

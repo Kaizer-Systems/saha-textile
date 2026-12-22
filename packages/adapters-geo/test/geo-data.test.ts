@@ -112,7 +112,13 @@ describe('country, State, phone and PIN data from object storage (DEC-ADDRESS)',
 		const { dir, manifest } = fixture();
 		const read = vi.fn(folderGeoReader(dir));
 		const geo = new ManifestGeoDataAdapter({ manifest, read });
-		expect(await geo.pin('700029')).toMatchObject({ found: true, city: 'Kolkata', state: 'West Bengal' });
+		expect(await geo.pin('700029')).toMatchObject({
+			found: true,
+			city: 'Kolkata',
+			district: 'Kolkata',
+			state: 'West Bengal',
+		});
+		expect(await geo.pin('999999')).toMatchObject({ district: null });
 		expect(await geo.pin('999999')).toMatchObject({ found: false });
 		expect(read.mock.calls.map(([path]) => path)).toContain('pins/700.json');
 		const none = fixture(false);

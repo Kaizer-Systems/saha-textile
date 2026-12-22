@@ -4,28 +4,127 @@
 		<div class="title-header d-flex align-items-center justify-content-between flex-wrap gap-2">
 			<h5>{{ 'ships_from_title' | transloco }}</h5>
 			@if (canAssign() && v.open) {
-			<button
-				type="button"
-				class="btn btn-theme btn-sm"
-				id="ships_from_assign"
-				(click)="open(assignModal)"
-			>
-				<i class="ri-map-pin-2-line"></i>
-				{{ 'ships_from_assign' | transloco }}
-			</button>
+			<div class="d-flex flex-wrap gap-2">
+				<button
+					type="button"
+					class="btn btn-sm"
+					id="ships_from_assign"
+					[class.btn-theme]="!suggested()"
+					[class.btn-outline]="!!suggested()"
+					(click)="open(assignModal)"
+				>
+					<i class="ri-map-pin-2-line me-1"></i>
+					{{ 'change' | transloco }}
+				</button>
+				@if (suggested(); as plan) {
+				<button
+					type="button"
+					class="btn btn-theme btn-sm"
+					id="ships_from_confirm_plan"
+					[disabled]="saving()"
+					(click)="confirm(plan)"
+				>
+					<i class="ri-check-line me-1"></i>
+					{{ 'confirm' | transloco }}
+				</button>
+				}
+			</div>
 			}
 		</div>
-		@if (currentName(); as name) {
+		@if (v.split) {
+		<div
+			class="alert alert-info d-flex align-items-center gap-2"
+			role="status"
+		>
+			<i class="ri-information-line"></i>
+			<div
+				[innerHTML]="
+					(v.splitByHand ? 'ships_from_split_note_hand' : two() ? 'ships_from_split_note_two' : 'ships_from_split_note')
+						| transloco: { count: placeCount() }
+				"
+			></div>
+		</div>
+		} @else if (suggested(); as plan) {
+		<div
+			class="alert alert-warning d-flex align-items-center gap-2"
+			role="status"
+		>
+			<i class="ri-information-line"></i>
+			<div
+				[innerHTML]="
+					(plan.places.length === 1
+						? 'ships_from_wait_one'
+						: two()
+							? 'ships_from_wait_split_two'
+							: 'ships_from_wait_split')
+						| transloco: { name: name(plan.places[0] ?? null), count: plan.places.length }
+				"
+			></div>
+		</div>
+		} @else if (currentName(); as here) {
 		<p class="mb-2">
 			<i class="ri-map-pin-2-line me-1"></i>
-			<b>{{ name }}</b>
+			<b>{{ here }}</b>
 		</p>
 		} @else {
 		<div class="alert alert-warning py-2">
 			<i class="ri-information-line me-1"></i>
 			{{ 'ships_from_not_assigned' | transloco }}
 		</div>
-		}
+		} @if (v.split || suggested()) {
+		<!-- Pictures 7 and 16: each item, the place it goes from (or is suggested to), and what each place holds. -->
+		<div class="d-none d-md-block table-responsive datatable-wrapper border-table">
+			<table class="all-package theme-table no-footer table">
+				<thead>
+					<tr>
+						<th class="text-start">{{ 'ships_from_item' | transloco }}</th>
+						<th class="text-start">
+							{{ (v.split ? 'ships_from_goes_from' : 'ships_from_suggested') | transloco }}
+						</th>
+						@for (l of v.locations; track l.id) {
+						<th>{{ l.name }}</th>
+						}
+					</tr>
+				</thead>
+				<tbody>
+					@for (line of v.lines; track line.lineId) { @let at = v.split ? line.goesFrom :
+					(suggested()?.lines?.[line.lineId] ?? null);
+					<tr>
+						<td class="text-start">
+							{{ line.title }}
+							<small class="d-block text-muted">{{ line.sku }} · × {{ line.quantity }}</small>
+						</td>
+						<td class="text-start">
+							<b>{{ name(at) }}</b>
+						</td>
+						@for (l of v.locations; track l.id) {
+						<td [class.text-success]="l.id === at">
+							{{ 'ships_from_here' | transloco: { count: line.free[l.id] ?? 0 } }}
+						</td>
+						}
+					</tr>
+					}
+				</tbody>
+			</table>
+		</div>
+		<!-- On a phone each item is a small card, as the shop's order page shows its sarees. -->
+		<div class="d-md-none">
+			@for (line of v.lines; track line.lineId) { @let at = v.split ? line.goesFrom :
+			(suggested()?.lines?.[line.lineId] ?? null);
+			<div class="mb-2 rounded border p-2">
+				<b>{{ line.title }}</b>
+				<small class="d-block text-muted">{{ line.sku }} · × {{ line.quantity }}</small>
+				<p class="small mt-2 mb-0">
+					{{ (v.split ? 'ships_from_goes_from' : 'ships_from_suggested') | transloco }}
+					<b>{{ name(at) }}</b>
+					<span class="text-success">
+						({{ 'ships_from_here' | transloco: { count: line.free[at ?? ''] ?? 0 } }})
+					</span>
+				</p>
+			</div>
+			}
+		</div>
+		} @else {
 		<div class="table-responsive datatable-wrapper border-table">
 			<table class="all-package theme-table no-footer table">
 				<thead>
@@ -53,6 +152,7 @@
 				</tbody>
 			</table>
 		</div>
+		}
 	</div>
 </div>
 } }
@@ -72,7 +172,7 @@
 	</div>
 	<div class="modal-body">
 		@if (view.data(); as v) {
-		<b class="d-block mb-1">{{ 'ships_from_ship_from' | transloco }}</b>
+		<b class="d-block mb-2">{{ 'ships_from_ship_from' | transloco }}</b>
 		@for (l of v.locations; track l.id) {
 		<label class="form-check d-block">
 			<input
@@ -84,6 +184,86 @@
 			/>
 			{{ 'ships_from_option' | transloco: { name: l.name, has: has(l.id).has, of: has(l.id).of } }}
 		</label>
+		} @if (v.locations.length > 1) {
+		<div class="my-2">
+			<label
+				class="form-check d-block"
+				id="ships_from_split_choice"
+			>
+				<input
+					class="form-check-input"
+					type="radio"
+					name="ships_from_choice"
+					[checked]="choice() === SPLIT"
+					(change)="choice.set(SPLIT)"
+				/>
+				{{ 'ships_from_split' | transloco }}
+			</label>
+		</div>
+		@if (choice() === SPLIT) {
+		<div
+			class="my-3 ms-4"
+			id="ships_from_split_table"
+		>
+			<div class="d-none d-md-block table-responsive datatable-wrapper border-table">
+				<table class="all-package theme-table no-footer table">
+					<thead>
+						<tr>
+							<th class="text-start">{{ 'ships_from_item' | transloco }}</th>
+							<th class="text-start">{{ 'ships_from_goes_from' | transloco }}</th>
+						</tr>
+					</thead>
+					<tbody>
+						@for (line of v.lines; track line.lineId) {
+						<tr>
+							<td class="text-start">
+								{{ line.title }}
+								<small class="d-block text-muted">{{ line.sku }} · × {{ line.quantity }}</small>
+							</td>
+							<td>
+								<ng-container
+									[ngTemplateOutlet]="placeSelect"
+									[ngTemplateOutletContext]="{ line, v }"
+								/>
+							</td>
+						</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+			<div class="d-md-none">
+				@for (line of v.lines; track line.lineId) {
+				<div class="mb-2 rounded border p-2">
+					<b>{{ line.title }}</b>
+					<small class="d-block text-muted mb-1">{{ line.sku }} · × {{ line.quantity }}</small>
+					<ng-container
+						[ngTemplateOutlet]="placeSelect"
+						[ngTemplateOutletContext]="{ line, v }"
+					/>
+				</div>
+				}
+			</div>
+		</div>
+		} } @if (v.afterTransfer && canTransfer()) {
+		<div class="my-3">
+			<label
+				class="form-check d-block"
+				id="ships_from_transfer_choice"
+			>
+				<input
+					class="form-check-input"
+					type="radio"
+					name="ships_from_choice"
+					[checked]="choice() === TRANSFER"
+					(change)="choice.set(TRANSFER)"
+				/>
+				{{ (missing() === 1 ? 'ships_from_after_transfer' : 'ships_from_after_transfer_many') | transloco }}
+				<small class="help-text d-block mb-1">
+					{{ (missing() === 1 ? 'ships_from_after_transfer_help' : 'ships_from_after_transfer_help_many') |
+					transloco: { name: name(v.afterTransfer.locationId) } }}
+				</small>
+			</label>
+		</div>
 		}
 		<label class="form-check d-block">
 			<input
@@ -95,35 +275,23 @@
 			/>
 			{{ 'ships_from_not_assigned_option' | transloco }}
 		</label>
-		<label class="form-check d-block text-muted">
-			<input
-				class="form-check-input"
-				type="radio"
-				name="ships_from_choice"
-				disabled
-			/>
-			{{ 'ships_from_split' | transloco }}
-		</label>
-		<label class="form-check d-block text-muted">
-			<input
-				class="form-check-input"
-				type="radio"
-				name="ships_from_choice"
-				disabled
-			/>
-			{{ 'ships_from_after_transfer' | transloco }}
-		</label>
-		<small class="help-text d-block mb-2">{{ 'ships_from_waits_transfers' | transloco }}</small>
-		<b class="d-block small mt-2">{{ 'accounts_what_changes' | transloco }}</b>
+		<b class="d-block small mt-3">{{ 'accounts_what_changes' | transloco }}</b>
 		<ul class="list-unstyled small mb-0">
 			<li class="border-bottom py-2">
 				<i class="ri-stack-line me-1"></i>
 				<b>{{ 'ships_from_change_stock' | transloco }}</b>
 				<div class="text-muted">{{ 'ships_from_change_stock_body' | transloco }}</div>
 			</li>
+			@if (choice() === SPLIT) {
+			<li class="border-bottom py-2">
+				<i class="ri-file-text-line me-1"></i>
+				<b>{{ 'ships_from_change_invoices' | transloco }}</b>
+				<div class="text-muted">{{ 'ships_from_change_invoices_body' | transloco }}</div>
+			</li>
+			}
 			<li class="border-bottom py-2">
 				<i class="ri-history-line me-1"></i>
-				<b>{{ 'accounts_gst_change_log' | transloco }}</b>
+				<b>{{ 'ships_from_change_history' | transloco }}</b>
 				<div class="text-muted">{{ 'ships_from_change_log_body' | transloco }}</div>
 			</li>
 		</ul>
@@ -141,10 +309,32 @@
 			type="button"
 			class="btn btn-theme"
 			id="ships_from_confirm"
-			[disabled]="saving() || choice() === (view.data()?.current ?? '')"
+			[disabled]="saving() || unchanged()"
 			(click)="assign()"
 		>
 			{{ 'ships_from_assign_button' | transloco }}
 		</button>
 	</div>
+</ng-template>
+
+<ng-template
+	#placeSelect
+	let-line="line"
+	let-v="v"
+>
+	<select
+		class="form-select form-select-sm"
+		[attr.aria-label]="'ships_from_goes_from' | transloco"
+		[value]="picks()[line.lineId]"
+		(change)="pick(line.lineId, $any($event.target).value)"
+	>
+		@for (l of v.locations; track l.id) {
+		<option
+			[value]="l.id"
+			[selected]="picks()[line.lineId] === l.id"
+		>
+			{{ 'ships_from_place_here' | transloco: { name: l.name, count: line.free[l.id] ?? 0 } }}
+		</option>
+		}
+	</select>
 </ng-template>

@@ -91,6 +91,15 @@ function setup(
 		{ append: async () => undefined } as never,
 		{
 			variantIdOf: async (row: { variationId: string | null }) => row.variationId ?? 'v_base',
+			routingLines: async (o: Order) =>
+				o.lines
+					.filter((l) => !l.madeToOrder && l.role !== 'bundle')
+					.map((l) => ({
+						key: l.lineId ?? l.sku,
+						variantId: l.variationId ?? 'v_base',
+						quantity: l.quantity,
+					})),
+			nearOf: async () => [],
 			release: async () => undefined,
 			reserve: async () => undefined,
 		} as never,

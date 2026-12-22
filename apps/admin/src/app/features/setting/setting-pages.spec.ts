@@ -108,25 +108,21 @@ afterEach(() => {
 });
 
 describe('Settings › Order routing', () => {
-	it('fills the form from the saved settings and saves the split limit as a number', async () => {
+	it('fills the form from the saved settings and saves the chosen way', async () => {
 		const empty = make(OrderRoutingPage);
 		await empty.c.save();
 		expect(http.put).not.toHaveBeenCalled();
-		put(['settings', 'order-routing'], {
-			mode: 'suggest',
-			splitLimitINR: 5000,
-			updatedAt: 'u1',
-			updatedBy: 'adm_1',
-		});
+		put(['settings', 'order-routing'], { mode: 'manual', updatedAt: 'u1', updatedBy: 'adm_1' });
 		const { c, fixture } = make(OrderRoutingPage);
 		fixture.detectChanges();
-		expect(c.form()).toEqual({ mode: 'suggest', splitLimitINR: 5000, expectedUpdatedAt: 'u1' });
-		c.set('splitLimitINR', '' as never);
+		expect(c.modes).toEqual(['auto', 'auto_no_split', 'manual']);
+		expect(c.form()).toEqual({ mode: 'manual', expectedUpdatedAt: 'u1' });
+		c.set('auto_no_split');
 		await c.save();
-		expect(http.put).toHaveBeenCalledWith(
-			expect.stringContaining('/admin/settings/order-routing'),
-			expect.objectContaining({ splitLimitINR: 0 }),
-		);
+		expect(http.put).toHaveBeenCalledWith(expect.stringContaining('/admin/settings/order-routing'), {
+			mode: 'auto_no_split',
+			expectedUpdatedAt: 'u1',
+		});
 		expect(notifier.showSuccess).toHaveBeenCalledWith('routing_saved');
 		http.put.mockReturnValueOnce(throwError(() => new Error('down')));
 		await c.save();
@@ -135,7 +131,7 @@ describe('Settings › Order routing', () => {
 		const reader = make(OrderRoutingPage, {}, []);
 		await reader.c.save();
 		expect(http.put).toHaveBeenCalledTimes(2);
-		empty.c.set('mode', 'auto' as never);
+		empty.c.set('auto');
 		expect(empty.c.form()).toBeNull();
 		for (const options of h.options) await options().queryFn();
 	});

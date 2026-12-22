@@ -231,7 +231,10 @@ function harness(options: Options = {}) {
 			},
 		} as never,
 		{ orderNumber: async () => 'ST-2611-482190', issue: async () => 'RC/26-27/000001' } as never,
-		{ route: async () => 'loc_1', reserve: async () => undefined } as never,
+		{
+			route: async (o: object) => ({ ...o, shipsFromLocationId: 'loc_1' }),
+			reserve: async () => undefined,
+		} as never,
 		{
 			findByIdempotencyKey: async () => (lookups++ === 0 ? null : (options.firstByKey ?? null)),
 			create: async (order: Order) => {
@@ -527,7 +530,9 @@ describe('the checkout quote', () => {
 				rateFromINR: 0.012,
 				orderSettings: { manualPaymentCurrency: 'orderCurrency', warnIndiaBillingForeignCurrency: false },
 			}).svc.create(input(typed(true)), actor, rights, NOW),
-		).rejects.toMatchObject({ response: { issues: [{ code: 'method_off', params: { reason: 'foreignCurrency' } }] } });
+		).rejects.toMatchObject({
+			response: { issues: [{ code: 'method_off', params: { reason: 'foreignCurrency' } }] },
+		});
 		const order = await harness({ cart: usd, rateFromINR: 0.012 }).svc.create(input(keepOpen), actor, rights, NOW);
 		expect(order.currencyRecord).toMatchObject({ code: 'USD', source: 'fetch', inrPerUnit: 83.33 });
 		expect(order.lines[0]?.lineTotalPaid).toBe(504);

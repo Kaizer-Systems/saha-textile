@@ -141,7 +141,7 @@ function harness(cart = view(), limitINR = 200_000, outstanding = 0, orderSettin
 		} as never,
 		{ orderNumber: async () => 'ST-2611-482190', issue: async () => 'RC/26-27/000001' } as never,
 		{
-			route: async () => null,
+			route: async (o: object) => ({ ...o, shipsFromLocationId: null }),
 			reserve: async (_o: Order, lines: Order['lines']) => reserved.push(lines.length),
 		} as never,
 		{

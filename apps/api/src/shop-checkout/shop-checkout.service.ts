@@ -403,14 +403,14 @@ export class ShopCheckoutService {
 			try {
 				return await this.transactions.withTransaction(async (context) => {
 					const orderNumber = await this.numbers.orderNumber(context, now);
-					const order: Order = {
+					// Where it goes from (accounts brief M2; Order to Invoice brief: one place, or two by itself), before its
+					// pieces are kept there.
+					const order: Order = await this.stock.route({
 						...base,
 						id: `ord_${randomUUID()}`,
 						orderNumber,
 						lines: base.lines.map((line) => ({ ...line, held: keepsStock(line) })),
-					};
-					// Where it ships from (accounts brief M2), before its pieces are kept there.
-					order.shipsFromLocationId = await this.stock.route(order);
+					});
 					await this.stock.reserve(order, order.lines, built.customer.id, context, at);
 					const created = await this.orders.create(order, key, context, metaOf(order));
 					// The gift card balance first (soonest expiry first), then the wallet: each paid with the order, in the

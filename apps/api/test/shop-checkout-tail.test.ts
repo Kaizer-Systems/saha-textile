@@ -115,7 +115,10 @@ function harness(options: Options = {}) {
 				],
 		} as never,
 		{ orderNumber: async () => 'ST-2611-000009' } as never,
-		{ route: async () => 'loc_main', reserve: async () => undefined } as never,
+		{
+			route: async (o: object) => ({ ...o, shipsFromLocationId: 'loc_main' }),
+			reserve: async () => undefined,
+		} as never,
 		{ start: async () => ({ handoff: { kind: 'redirect', url: 'https://gateway.test' } }) } as never,
 		{
 			findById: async () =>

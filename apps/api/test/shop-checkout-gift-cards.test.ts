@@ -133,7 +133,10 @@ function harness(options: Options = {}) {
 			),
 		} as never,
 		{ orderNumber: async () => 'ST-2612-000001' } as never,
-		{ route: async () => 'loc_main', reserve: async () => undefined } as never,
+		{
+			route: async (o: object) => ({ ...o, shipsFromLocationId: 'loc_main' }),
+			reserve: async () => undefined,
+		} as never,
 		{
 			spendWallet: async (_order: Order, share: { takesINR: number }) => ({
 				id: 'pay_w',

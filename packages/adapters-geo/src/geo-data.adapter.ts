@@ -187,6 +187,7 @@ export class ManifestGeoDataAdapter implements GeoDataPort {
 			pin,
 			found: !!row,
 			city: row?.city ?? null,
+			district: row?.district ?? null,
 			subdivisionCode: row?.subdivisionCode ?? null,
 			state: state?.name ?? null,
 			gstStateCode: row?.gstStateCode ?? null,

@@ -55,11 +55,13 @@ function helper(options: {
 
 describe('order stock: the remaining cases', () => {
 	it('assigns no location without routing, or with nothing stocked to route', async () => {
-		expect(await helper({}).route(order([line({ lineId: 'a' })]))).toBeNull();
+		expect((await helper({}).route(order([line({ lineId: 'a' })]))).shipsFromLocationId).toBeNull();
 		expect(
-			await helper({ routing: true }).route(
-				order([line({ lineId: 'a', madeToOrder: true }), line({ lineId: 'b', role: 'bundle' })]),
-			),
+			(
+				await helper({ routing: true }).route(
+					order([line({ lineId: 'a', madeToOrder: true }), line({ lineId: 'b', role: 'bundle' })]),
+				)
+			).shipsFromLocationId,
 		).toBeNull();
 	});
 

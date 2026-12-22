@@ -1,0 +1,103 @@
+import { z } from 'zod';
+
+import { Id, IsoDateTime } from './common';
+
+/**
+ * The stock-out note (Order to Invoice brief, pictures 1, 7 and 21; owner 21 Dec 2026, approved 22 Dec): before an
+ * order's tax invoice, each place it goes from takes its pieces off the shelf on a note, checks every piece, and marks
+ * it Good or "Can't go" with a reason. The note is then turned into that place's one tax invoice, for the good pieces
+ * only. One open note per order and place; numbered SN/26-27/000001 (its own series, not a GST document).
+ */
+
+/** How one piece checked out. */
+export const StockOutCheck = z.enum(['unchecked', 'good', 'cant_go']);
+export type StockOutCheck = z.infer<typeof StockOutCheck>;
+
+/** Why a piece can't go (picture 1's list). "Other" needs a note. */
+export const StockOutReason = z.enum(['damaged', 'stained', 'missing', 'wrong_item', 'other']);
+export type StockOutReason = z.infer<typeof StockOutReason>;
+
+/** What happens to a piece that can't go: left out of the invoice, or another one of the same sent instead. */
+export const StockOutOutcome = z.enum(['leave_out', 'swap']);
+export type StockOutOutcome = z.infer<typeof StockOutOutcome>;
+
+/** One piece on the note (a metre line is one row: its whole cut). */
+export const StockOutRow = z.object({
+	rowId: Id,
+	lineId: Id,
+	/** The variant the piece is (copied from the line when the note is made; a line's variant never changes). */
+	variantId: Id,
+	/** Pieces in this row: 1 for a saree; a metre line's whole cut, in its tenths of a metre. */
+	quantity: z.number().int().positive(),
+	check: StockOutCheck.default('unchecked'),
+	reason: StockOutReason.nullable().default(null),
+	comment: z.string().trim().max(300).default(''),
+	photoAssetIds: z.array(Id).max(6).default([]),
+	outcome: StockOutOutcome.nullable().default(null),
+	checkedBy: Id.nullable().default(null),
+	checkedAt: IsoDateTime.nullable().default(null),
+});
+export type StockOutRow = z.infer<typeof StockOutRow>;
+
+export const StockOutNoteStatus = z.enum(['open', 'invoiced', 'cancelled']);
+export type StockOutNoteStatus = z.infer<typeof StockOutNoteStatus>;
+
+export const StockOutNote = z.object({
+	id: Id,
+	number: z.string().min(1),
+	orderId: Id,
+	orderNumber: z.string().min(1),
+	locationId: Id,
+	status: StockOutNoteStatus.default('open'),
+	rows: z.array(StockOutRow).min(1),
+	printedAt: IsoDateTime.nullable().default(null),
+	printedBy: Id.nullable().default(null),
+	/** The tax invoice it became. */
+	invoiceId: Id.nullable().default(null),
+	createdAt: IsoDateTime,
+	createdBy: Id.nullable(),
+	updatedAt: IsoDateTime,
+	revision: z.number().int().nonnegative().default(0),
+});
+export type StockOutNote = z.infer<typeof StockOutNote>;
+
+/** Marking one piece. A can't-go piece needs a reason, and "Other" a comment. */
+export const StockOutRowWrite = z
+	.object({
+		check: z.enum(['good', 'cant_go', 'unchecked']),
+		reason: StockOutReason.nullable().default(null),
+		comment: z.string().trim().max(300).default(''),
+		photoAssetIds: z.array(Id).max(6).default([]),
+		outcome: StockOutOutcome.nullable().default(null),
+		revision: z.number().int().nonnegative(),
+	})
+	.refine((w) => w.check !== 'cant_go' || !!w.reason, { message: 'stock_out_reason_needed', path: ['reason'] })
+	.refine((w) => w.reason !== 'other' || w.comment.length > 0, {
+		message: 'stock_out_comment_needed',
+		path: ['comment'],
+	});
+export type StockOutRowWrite = z.infer<typeof StockOutRowWrite>;
+
+/** A note as the order page shows it: each row with its item and what the place still holds for a swap. */
+export const StockOutNoteView = StockOutNote.extend({
+	locationName: z.string(),
+	rows: z.array(
+		StockOutRow.extend({
+			title: z.string(),
+			sku: z.string(),
+			imageUrl: z.string().nullable(),
+			unitPriceINR: z.number().nonnegative(),
+			/** Free pieces of the same item at this place, for "Send another one of the same". */
+			spare: z.number().int().nonnegative(),
+		}),
+	),
+	/** Every row is Good or Can't go: the note may become the invoice. */
+	ready: z.boolean(),
+	counts: z.object({
+		checked: z.number().int(),
+		good: z.number().int(),
+		cantGo: z.number().int(),
+		of: z.number().int(),
+	}),
+});
+export type StockOutNoteView = z.infer<typeof StockOutNoteView>;

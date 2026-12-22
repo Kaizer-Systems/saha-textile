@@ -374,15 +374,32 @@ describe('Send as SMS or email', () => {
 	});
 });
 
-describe('Ships from', () => {
-	const view = {
-		current: 'loc_wb',
+describe('Ships from (Order to Invoice brief, pictures 7, 8 and 16)', () => {
+	const line = (lineId: string, goesFrom: string | null, free: Record<string, number>) => ({
+		lineId,
+		sku: `SKU-${lineId}`,
+		title: lineId,
+		quantity: 1,
+		free,
+		goesFrom,
+	});
+	const base = {
+		current: 'loc_bar',
 		revision: 2,
-		locations: [{ id: 'loc_wb', name: 'Kolkata store' }],
-		candidates: [{ locationId: 'loc_wb', has: 2, of: 3 }],
+		split: false,
+		splitByHand: false,
+		open: true,
+		locations: [
+			{ id: 'loc_bar', name: 'Barasat warehouse' },
+			{ id: 'loc_mad', name: 'Madhyamgram shop' },
+		],
+		lines: [line('a', 'loc_bar', { loc_bar: 4 }), line('b', 'loc_bar', { loc_mad: 2 })],
+		candidates: [{ locationId: 'loc_bar', has: 2, of: 3 }],
+		suggestion: null as unknown,
+		afterTransfer: null as unknown,
 	};
 
-	function card(post: () => unknown, permissions = ['order.edit']) {
+	function card(post: () => unknown, permissions = ['order.edit'], view: object = base) {
 		const http = { get: vi.fn(() => of(view)), post: vi.fn(post) };
 		const notifier = { showSuccess: vi.fn(), showError: vi.fn() };
 		const modalRef = { close: vi.fn() };
@@ -403,47 +420,146 @@ describe('Ships from', () => {
 		fixture.detectChanges();
 		return { c: fixture.componentInstance, http, notifier, modalRef };
 	}
+	const posted = (http: { post: ReturnType<typeof vi.fn> }) => http.post.mock.calls.at(-1)?.[1];
 
-	it('names where it ships from, what each place has, and saves a new choice', async () => {
+	it('names where it goes from, what each place has, and saves one place or Not assigned', async () => {
 		const { c, http, notifier, modalRef } = card(() => of({}));
 		expect(c.currentName()).toBeNull();
-		expect(c.has('loc_wb')).toEqual({ has: 0, of: 0 });
+		expect(c.has('loc_bar')).toEqual({ has: 0, of: 0 });
+		expect(c.unchanged()).toBe(true);
 		c.open({} as never);
-		expect(c.choice()).toBe('');
+		expect(http.post).not.toHaveBeenCalled();
 		await c.assign();
 		expect(http.post).not.toHaveBeenCalled();
-		await vi.waitFor(() => expect(c.currentName()).toBe('Kolkata store'));
+		await vi.waitFor(() => expect(c.currentName()).toBe('Barasat warehouse'));
 		expect(c.canAssign()).toBe(true);
-		expect(c.has('loc_wb')).toEqual({ has: 2, of: 3 });
+		expect(c.canTransfer()).toBe(false);
+		expect(c.has('loc_bar')).toEqual({ has: 2, of: 3 });
 		expect(c.has('elsewhere')).toEqual({ has: 0, of: 0 });
+		expect([c.name('loc_mad'), c.name(null), c.two(), c.suggested(), c.missing(), c.placeCount()]).toEqual([
+			'Madhyamgram shop',
+			'',
+			true,
+			null,
+			0,
+			1,
+		]);
 		c.open({} as never);
-		expect(c.choice()).toBe('loc_wb');
+		expect(c.choice()).toBe('loc_bar');
+		expect(c.unchanged()).toBe(true);
+		// The split's selects start at the first place when nothing else says where.
+		expect(c.picks()).toEqual({ a: 'loc_bar', b: 'loc_bar' });
 		c.choice.set('');
+		expect(c.unchanged()).toBe(false);
 		await c.assign();
-		expect(http.post).toHaveBeenCalledWith(expect.stringContaining('/admin/orders/ord_1/ships-from'), {
+		expect(posted(http)).toEqual({ locationId: null, revision: 2, reason: '' });
+		expect(notifier.showSuccess).toHaveBeenCalledWith('ships_from_saved');
+		expect(modalRef.close).toHaveBeenCalled();
+	});
+
+	it('splits into two parcels, each item from the place picked, and changes nothing when the split is the same', async () => {
+		const split = {
+			...base,
+			split: true,
+			splitByHand: true,
+			lines: [line('a', 'loc_bar', { loc_bar: 4 }), line('b', 'loc_mad', { loc_mad: 2 })],
+		};
+		const { c, http } = card(() => of({}), ['order.edit'], split);
+		await vi.waitFor(() => expect(c.view.data()).toBeTruthy());
+		expect(c.placeCount()).toBe(2);
+		c.open({} as never);
+		expect(c.choice()).toBe(c.SPLIT);
+		expect(c.picks()).toEqual({ a: 'loc_bar', b: 'loc_mad' });
+		expect(c.unchanged()).toBe(true);
+		c.pick('b', 'loc_bar');
+		expect(c.unchanged()).toBe(false);
+		await c.assign();
+		expect(posted(http)).toEqual({
 			locationId: null,
+			lines: { a: 'loc_bar', b: 'loc_bar' },
 			revision: 2,
 			reason: '',
 		});
-		expect(notifier.showSuccess).toHaveBeenCalledWith('ships_from_saved');
-		expect(modalRef.close).toHaveBeenCalled();
+		c.choice.set('loc_bar');
+		expect(c.unchanged()).toBe(false);
+	});
+
+	it('confirms a waiting order’s suggestion, and offers "after a transfer" to someone who may ask for one', async () => {
+		const waiting = {
+			...base,
+			current: null,
+			lines: [line('a', null, { loc_bar: 4 }), line('b', null, { loc_mad: 2 })],
+			suggestion: { places: ['loc_bar', 'loc_mad'], lines: { a: 'loc_bar', b: 'loc_mad' } },
+			afterTransfer: { locationId: 'loc_bar', asks: [{ lineId: 'b', fromLocationId: 'loc_mad', quantity: 1 }] },
+		};
+		const { c, http } = card(() => of({}), ['order.edit', 'transfer.create'], waiting);
+		await vi.waitFor(() => expect(c.suggested()).toEqual(waiting.suggestion));
+		expect(c.canTransfer()).toBe(true);
+		expect(c.missing()).toBe(1);
+		c.open({} as never);
+		expect(c.choice()).toBe('');
+		expect(c.picks()).toEqual({ a: 'loc_bar', b: 'loc_mad' });
+		await c.confirm(waiting.suggestion as never);
+		expect(posted(http)).toEqual({
+			locationId: null,
+			lines: { a: 'loc_bar', b: 'loc_mad' },
+			revision: 2,
+			reason: '',
+		});
+		await c.confirm({ places: ['loc_mad'], lines: {} });
+		expect(posted(http)).toEqual({ locationId: 'loc_mad', revision: 2, reason: '' });
+		c.choice.set(c.TRANSFER);
+		expect(c.unchanged()).toBe(false);
+		await c.assign();
+		expect(posted(http)).toEqual({ locationId: 'loc_bar', afterTransfer: true, revision: 2, reason: '' });
+	});
+
+	it('sends "after a transfer" with no place when the plan went meanwhile', async () => {
+		const { c, http } = card(() => of({}), ['order.edit', 'transfer.create']);
+		await vi.waitFor(() => expect(c.view.data()).toBeTruthy());
+		c.choice.set(c.TRANSFER);
+		await c.assign();
+		expect(posted(http)).toEqual({ locationId: null, afterTransfer: true, revision: 2, reason: '' });
+	});
+
+	it('starts the selects sensibly when a place, a suggestion or the places themselves are missing', async () => {
+		const odd = {
+			...base,
+			current: null,
+			split: true,
+			locations: [],
+			lines: [line('a', null, {}), line('b', 'loc_mad', {})],
+			suggestion: { places: ['loc_mad'], lines: { b: 'loc_mad' } },
+		};
+		const { c } = card(() => of({}), ['order.edit'], odd);
+		expect(c.two()).toBe(false);
+		await vi.waitFor(() => expect(c.view.data()).toBeTruthy());
+		c.open({} as never);
+		expect(c.picks()).toEqual({ a: '', b: 'loc_mad' });
+		const waiting = card(() => of({}), ['order.edit'], { ...base, current: null });
+		await vi.waitFor(() => expect(waiting.c.view.data()).toBeTruthy());
+		expect(waiting.c.unchanged()).toBe(true);
+		waiting.c.open({} as never);
+		expect(waiting.c.picks()).toEqual({ a: 'loc_bar', b: 'loc_bar' });
 	});
 
 	it('says why a choice was refused', async () => {
 		for (const [message, key] of [
 			['order_changed', 'ships_from_changed'],
+			['after_transfer_not_possible', 'ships_from_changed'],
 			['location_out_of_scope', 'ships_from_out_of_scope'],
+			['transfer_not_allowed', 'ships_from_no_transfer'],
 			['other', 'ships_from_failed'],
 		]) {
 			const { c, notifier } = card(() => throwError(() => ({ error: { error: { message } } })), []);
-			await vi.waitFor(() => expect(c.currentName()).toBe('Kolkata store'));
+			await vi.waitFor(() => expect(c.currentName()).toBe('Barasat warehouse'));
 			expect(c.canAssign()).toBe(false);
 			await c.assign();
 			expect(notifier.showError).toHaveBeenCalledWith(key);
 			expect(c.saving()).toBe(false);
 		}
 		const { c, notifier } = card(() => throwError(() => new Error('down')));
-		await vi.waitFor(() => expect(c.currentName()).toBe('Kolkata store'));
+		await vi.waitFor(() => expect(c.currentName()).toBe('Barasat warehouse'));
 		await c.assign();
 		expect(notifier.showError).toHaveBeenCalledWith('ships_from_failed');
 	});

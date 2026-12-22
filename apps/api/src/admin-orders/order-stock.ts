@@ -1,11 +1,18 @@
 import { ConflictException, Inject, Injectable, Optional } from '@nestjs/common';
-import type { Order, OrderLine } from '@saha-textile/contracts';
+import type { Location, Order, OrderLine, OrderRoutingSettings } from '@saha-textile/contracts';
 import {
 	compositionRefuses,
 	defaultStockLocation,
 	istDay,
 	type CompanyRepository,
+	type GeoDataPort,
+	lineFrom,
 	type LocationRepository,
+	orderLineKey,
+	type RoutingLine,
+	type RoutingResult,
+	travelGroup,
+	withPlan,
 	roundMoney,
 	routeOrder,
 	StockMovementRefusedError,
@@ -21,6 +28,7 @@ import type { BundleStockService } from '../catalog/bundles/bundle-stock.service
 import {
 	BUNDLE_STOCK,
 	COMPANY_REPOSITORY,
+	GEO_DATA_PORT,
 	INVENTORY_COST_LAYER_REPOSITORY,
 	LOCATION_REPOSITORY,
 	PRODUCT_VARIANT_REPOSITORY,
@@ -90,6 +98,7 @@ export class OrderStock {
 		@Optional()
 		@Inject(COMPANY_REPOSITORY)
 		private readonly company: Pick<CompanyRepository, 'getRegistration'> | null = null,
+		@Optional() @Inject(GEO_DATA_PORT) private readonly geo: Pick<GeoDataPort, 'pin'> | null = null,
 	) {}
 
 	/**
@@ -121,45 +130,81 @@ export class OrderStock {
 	}
 
 	/**
-	 * Where a new order ships from (accounts brief M2, D14): with "assign by itself", the one shipping location that
-	 * holds every stocked piece free (the default first when several do); otherwise null, Not assigned, for a
-	 * manager. Read before the order's stock is kept, so the pieces are kept at that location.
+	 * Where a new order goes from (accounts brief M2, D14; Order to Invoice brief, approved 2026-12-22): the order with
+	 * Settings › Order routing's plan applied, its main place and, when it splits into two parcels, each line's own place;
+	 * Not assigned when the plan leaves it to a manager. Read before the order's stock is kept, so each piece is kept at
+	 * the place it goes from. Each place it goes from is checked against composition tax.
 	 */
-	async route(order: Order): Promise<string | null> {
-		if (!this.locations) return null;
+	async route(order: Order): Promise<Order> {
+		if (!this.locations) return withPlan(order, null);
 		const locations = await this.locations.list();
-		const assign = this.routing ? await this.assign(order, locations, this.routing) : null;
-		await this.refuseOutsideComposition(
-			order,
-			assign ?? defaultStockLocation(locations),
-			istDay(order.createdAt ?? new Date()),
-			locations,
-		);
-		return assign;
+		const assign = this.routing ? (await this.plan(order, locations, await this.routing.get())).assign : null;
+		const day = istDay(order.createdAt ?? new Date());
+		for (const place of assign?.places ?? [defaultStockLocation(locations)])
+			await this.refuseOutsideComposition(order, place, day, locations);
+		return withPlan(order, assign);
 	}
 
-	/** M2: the location "assign by itself" picks for the order's stocked pieces, or null. */
-	private async assign(
-		order: Order,
-		locations: Awaited<ReturnType<Pick<LocationRepository, 'list'>['list']>>,
-		routing: OrderRoutingService,
-	): Promise<string | null> {
-		const settings = await routing.get();
-		const lines: { variantId: string; quantity: number }[] = [];
+	/** The order's stocked lines as routing reads them: a key, the variant, and the group it travels with. */
+	async routingLines(order: Order): Promise<RoutingLine[]> {
+		const lines: RoutingLine[] = [];
 		for (const line of order.lines) {
 			if (line.madeToOrder || line.role === 'bundle') continue;
-			lines.push({ variantId: await this.variantIdOf(line), quantity: line.quantity });
+			const group = travelGroup(order.lines, line);
+			lines.push({
+				key: orderLineKey(line),
+				variantId: await this.variantIdOf(line),
+				quantity: line.quantity,
+				group: group === orderLineKey(line) ? null : group,
+			});
 		}
-		if (!lines.length) return null;
+		return lines;
+	}
+
+	/**
+	 * Shipping places near the buyer, nearest first: the same city, then the same district (by PIN), then the same State.
+	 * After the main warehouse, these go first when several places have every piece.
+	 */
+	async nearOf(order: Order, locations: readonly Location[]): Promise<string[]> {
+		const to = order.addresses?.delivery;
+		if (!to) return [];
+		const districtOf = async (pin: string | undefined) =>
+			pin && this.geo ? ((await this.geo.pin(pin))?.district ?? null) : null;
+		const city = (name: string | undefined) => (name ?? '').trim().toLowerCase();
+		const theirs = await districtOf(to.postalCode);
+		const scored: { id: string; score: number }[] = [];
+		for (const place of locations) {
+			const score =
+				city(place.city) && city(place.city) === city(to.city)
+					? 0
+					: theirs && (await districtOf(place.pin)) === theirs
+						? 1
+						: to.gstStateCode && place.stateCode === to.gstStateCode
+							? 2
+							: 3;
+			if (score < 3) scored.push({ id: place.id, score });
+		}
+		return scored.sort((a, b) => a.score - b.score).map((place) => place.id);
+	}
+
+	/** M2: what routing makes of the order's stocked pieces, from free stock at every place that ships online. */
+	private async plan(
+		order: Order,
+		locations: Awaited<ReturnType<Pick<LocationRepository, 'list'>['list']>>,
+		settings: Pick<OrderRoutingSettings, 'mode'>,
+	): Promise<RoutingResult> {
+		const lines = await this.routingLines(order);
+		const shipping = locations.filter((l) => l.active && l.warehouse && l.shipsOnline);
 		return routeOrder(
 			{
 				lines,
-				stock: await this.stock.locationStock(lines.map((line) => line.variantId)),
-				shippingLocationIds: locations.filter((l) => l.active && l.warehouse && l.shipsOnline).map((l) => l.id),
+				stock: lines.length ? await this.stock.locationStock(lines.map((line) => line.variantId)) : [],
+				shippingLocationIds: shipping.map((l) => l.id),
 				defaultLocationId: defaultStockLocation(locations),
+				nearLocationIds: await this.nearOf(order, shipping),
 			},
 			settings,
-		).assign;
+		);
 	}
 
 	/**
@@ -280,16 +325,17 @@ export class OrderStock {
 		// then (relayed by the droplet scaling chat, 19 Dec 2026): a cancel after the default changed must not leave the
 		// old warehouse holding pieces the new one shows as reserved below nought.
 		const kept = kind === 'reserve' ? null : await this.keptAt(order, context);
-		const shipsFrom = order.shipsFromLocationId ?? null;
 		for (const line of lines) {
 			// A set's own line has no stock: its pieces, free items and extras are held one by one (brief E08).
 			if (line.madeToOrder || line.role === 'bundle') continue;
 			// Only pieces this order actually keeps are released or sold.
 			if (kind !== 'reserve' && !line.held) continue;
 			const variantId = await this.variantIdOf(line);
+			// Each line at its own place on an order that goes from several (Order to Invoice brief), else the order's.
+			const from = lineFrom(order, line);
 			const parts = kept
-				? takeKept(kept, variantId, line.quantity, shipsFrom)
-				: [{ locationId: shipsFrom, quantity: line.quantity }];
+				? takeKept(kept, variantId, line.quantity, from)
+				: [{ locationId: from, quantity: line.quantity }];
 			for (const part of parts)
 				await this.movePart(kind, order, line, variantId, part, actorId, context, at, guardLocation, on);
 		}

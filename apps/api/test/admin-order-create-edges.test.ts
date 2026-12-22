@@ -114,7 +114,7 @@ function harness(options: Options = {}) {
 		{ check: async () => checked, add: async () => undefined } as never,
 		shipping as never,
 		{ orderNumber: async () => 'ST-2611-482190', issue: async () => 'RC/26-27/000001' } as never,
-		{ route: async () => null, reserve: async () => undefined } as never,
+		{ route: async (o: object) => ({ ...o, shipsFromLocationId: null }), reserve: async () => undefined } as never,
 		{
 			findByIdempotencyKey: options.findByKey ?? (async () => null),
 			create:

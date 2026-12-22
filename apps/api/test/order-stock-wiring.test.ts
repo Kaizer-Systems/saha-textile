@@ -84,11 +84,11 @@ describe('routing switched off', () => {
 			...(order as object),
 			addresses: { delivery: { country: 'IN', gstStateCode: '19' } },
 		} as never;
-		expect(await stock().route(inState)).toBeNull();
+		expect((await stock().route(inState)).shipsFromLocationId).toBeNull();
 	});
 
 	it('routes nothing without the locations store', async () => {
 		const bare = new OrderStock({} as never, {} as never, {} as never);
-		expect(await bare.route(order)).toBeNull();
+		expect((await bare.route(order)).shipsFromLocationId).toBeNull();
 	});
 });

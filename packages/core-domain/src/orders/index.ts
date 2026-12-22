@@ -12,3 +12,5 @@ export * from './set-lines';
 export * from './pack-list';
 export * from './shipments';
 export * from './business-buyer';
+export * from './places';
+export * from './stock-out-notes';

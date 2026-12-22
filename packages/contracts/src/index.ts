@@ -118,3 +118,4 @@ export * from './wallet';
 export * from './gift-cards';
 export * from './payment-methods';
 export * from './sandbox';
+export * from './stock-out-notes';

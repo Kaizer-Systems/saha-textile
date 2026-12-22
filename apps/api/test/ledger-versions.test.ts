@@ -72,6 +72,8 @@ type Options = {
 	bankAccounts?: Record<string, string>;
 	cash?: { boxes: { id: string; ledgerId: string }[]; sheet: { status: string } | null } | null;
 	log?: Record<string, EditLogEntry[]> | null;
+	/** GST returns marked filed (B7-ED5's day check reads them). */
+	filings?: unknown[];
 };
 const setup = (options: Options = {}) => {
 	const books = new MemoryBooks();
@@ -106,7 +108,7 @@ const setup = (options: Options = {}) => {
 		{ getUrl: (key: string) => key } as never,
 		{ list: async () => ({ items: [], total: 0, counts: {} }) } as never,
 		{ pendingCount: async () => 0 } as never,
-		{ list: async () => [] } as never,
+		{ list: async () => options.filings ?? [] } as never,
 		{ issue: async () => `JV/26-27/${String(++counter).padStart(6, '0')}` } as never,
 		{
 			scope: async (principal?: { userId: string }) =>
@@ -304,7 +306,7 @@ describe('an entry a document posted changes only through its document (E3)', ()
 			);
 			expect(reversal.reversalOfId).toBe(voucher.id);
 		}
-		for (const kind of ['taxInvoice', 'creditNote', 'refundVoucher']) {
+		for (const kind of ['taxInvoice', 'creditNote', 'refundVoucher', 'stockTransfer']) {
 			const voucher = await posted(kind, (n += 1));
 			expect((await service.voucher(voucher.id)).postedByDocument).toBe(true);
 			await expect(
@@ -325,6 +327,92 @@ describe('an entry a document posted changes only through its document (E3)', ()
 			version: 2,
 			source: { type: 'bankTransfer' },
 		});
+	});
+});
+
+describe('a document turning its own entry round (brief "Refunds, fees and draft entries" B7-ED5)', () => {
+	const turn = {
+		date: '2026-11-06',
+		reason: 'Dispatched to the wrong store',
+		idempotencyKey: 'stockTransfer:tr_1:undo',
+	};
+
+	it('reverses in the document’s transaction with the same source, marks the original, says why, once per key', async () => {
+		const { service, books, audit } = setup();
+		const voucher = await service.postByHand(rentPaid({ idempotencyKey: 'doc-turn-0001' }), owner);
+		Object.assign(books.vouchers.at(-1) as JournalVoucher, {
+			kind: 'document',
+			source: { type: 'stockTransfer', id: 'tr_1', number: 'TR/26-27/000001' },
+		});
+		const reversal = await service.reverseForDocument(voucher.id, turn, {} as never, 'adm_manager');
+		expect(reversal).toMatchObject({
+			reversalOfId: voucher.id,
+			date: '2026-11-06',
+			kind: 'document',
+			createdBy: 'adm_manager',
+			narration: `Reversal of ${voucher.number}: Dispatched to the wrong store`,
+			source: { type: 'stockTransfer', id: 'tr_1', number: 'TR/26-27/000001' },
+		});
+		expect(reversal.lines.map((l) => [l.debitPaise, l.creditPaise])).toEqual([
+			[0, 1_500_000],
+			[1_500_000, 0],
+		]);
+		expect(books.vouchers.find((v) => v.id === voucher.id)?.reversedById).toBe(reversal.id);
+		expect(audit.at(-1)).toMatchObject({
+			action: 'voucher.reversed',
+			entityId: voucher.id,
+			metadata: { reason: 'Dispatched to the wrong store', reversalId: reversal.id },
+		});
+		// The same key again returns the first reversal; another key finds it reversed already.
+		expect((await service.reverseForDocument(voucher.id, turn, {} as never, null)).id).toBe(reversal.id);
+		await expect(
+			service.reverseForDocument(voucher.id, { ...turn, idempotencyKey: 'other-key-01' }, {} as never, null),
+		).rejects.toThrow('already_reversed');
+		await expect(
+			service.reverseForDocument('jv_missing', { ...turn, idempotencyKey: 'other-key-02' }, {} as never, null),
+		).rejects.toBeInstanceOf(NotFoundException);
+		const later = await service.postByHand(rentPaid({ idempotencyKey: 'doc-turn-0002' }), owner);
+		await expect(
+			service.reverseForDocument(
+				later.id,
+				{ ...turn, date: '2026-11-01', idempotencyKey: 'other-key-03' },
+				{} as never,
+				null,
+			),
+		).rejects.toThrow('reverse_on_before_date');
+	});
+
+	it('tells whether a document may post on a day: its part of the books open, no return locking it filed', async () => {
+		const lock = (part: string, state: string) => ({
+			month: '2026-11',
+			part,
+			state,
+			reason: '',
+			by: null,
+			at: null,
+		});
+		expect(await setup().service.dayOpenFor('2026-11-06', 'stockTransfer')).toBe(true);
+		const stockLocked = setup({ locks: [lock('stock', 'locked') as PeriodLock] });
+		expect(await stockLocked.service.dayOpenFor('2026-11-06', 'stockTransfer')).toBe(false);
+		expect(await stockLocked.service.dayOpenFor('2026-12-06', 'stockTransfer')).toBe(true);
+		const forStaff = setup({ locks: [lock('sales', 'closed_for_staff') as PeriodLock] });
+		expect(await forStaff.service.dayOpenFor('2026-11-06', 'creditNoteRefund', 'reg_wb')).toBe(false);
+		const filed = setup({
+			filings: [
+				{ gstRegistrationId: 'reg_wb', returnType: 'GSTR-1', month: '2026-11', months: [] },
+				{
+					gstRegistrationId: 'reg_tr',
+					returnType: 'GSTR-3B',
+					month: '2026-10',
+					months: ['2026-10', '2026-11'],
+				},
+			],
+		});
+		expect(await filed.service.dayOpenFor('2026-11-06', 'creditNoteRefund', 'reg_wb')).toBe(false);
+		expect(await filed.service.dayOpenFor('2026-11-06', 'purchaseReturn', 'reg_wb')).toBe(true);
+		expect(await filed.service.dayOpenFor('2026-11-06', 'purchaseReturn', 'reg_tr')).toBe(false);
+		// A filed return never locks stock.
+		expect(await filed.service.dayOpenFor('2026-11-06', 'stockTransfer', 'reg_tr')).toBe(true);
 	});
 });
 

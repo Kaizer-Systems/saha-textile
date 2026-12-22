@@ -82,7 +82,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1231 routes in 52 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1234 routes in 52 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -1236,6 +1236,9 @@ The books: accounts, journals, periods, imports, year close, account templates a
 | `POST`   | `/admin/transfers/:id/e-way-bill`                    | `transfer.manage`      | A new e-way bill for goods on their way with none, as packing takes it                   |
 | `POST`   | `/admin/transfers/:id/receive`                       | `transfer.manage`      | Receive what arrived on the stock-in checklist                                           |
 | `POST`   | `/admin/transfers/:id/cancel`                        | `transfer.manage`      | Cancel a transfer before it leaves                                                       |
+| `GET`    | `/admin/transfers/:id/undo`                          | `transfer.manage`      | What cancelling a transfer in transit checks, for a day (B7-ED5)                         |
+| `POST`   | `/admin/transfers/:id/undo`                          | `transfer.manage`      | Cancel a transfer in transit: the goods never left, or came back to the sender (B7-ED5)  |
+| `POST`   | `/admin/transfers/:id/back`                          | `transfer.manage`      | Send a received transfer's pieces back as a new transfer the other way (B7-ED5)          |
 | `GET`    | `/admin/transfers/:id/print`                         | `transfer.index`       | The delivery challan, or the branch invoice to another GSTIN (PDF)                       |
 
 ## Admin accounts: fixed assets routes

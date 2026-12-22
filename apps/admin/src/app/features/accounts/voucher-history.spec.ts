@@ -202,6 +202,17 @@ describe('the history beneath a voucher (D5)', () => {
 			words({ byDocument: true }),
 		);
 		expect(noNumber[0]?.lines[0]).toBe('vh_document_posted{"kind":"Refund voucher","number":"JV/9"}');
+		// B7-ED5: a stock transfer says what it did, as drawn ("was dispatched and posted this entry").
+		const transfer = historySteps(
+			history(
+				[entry('accounts.voucher.post', { metadata: { number: 'JV/9' } })],
+				[version({ source: { type: 'stockTransfer', id: 'tr_1', number: 'TR/26-27/000001' } })],
+			),
+			words({ byDocument: true, documentKind: 'Stock transfer', documentType: 'stockTransfer' }),
+		);
+		expect(transfer[0]?.lines).toEqual([
+			'vh_document_posted_stockTransfer{"kind":"Stock transfer","number":"TR/26-27/000001"}',
+		]);
 		// No versions read (never in practice): the posting has nothing to tell.
 		expect(historySteps(history([entry('accounts.voucher.post')], []), words())).toEqual([]);
 	});

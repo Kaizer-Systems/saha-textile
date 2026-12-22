@@ -38,6 +38,8 @@ const DOCUMENT_PAGES: Readonly<Record<string, { page: string; byId: boolean }>> 
 	creditNoteInputTax: { page: '/accounts/credit-notes', byId: true },
 	taxInvoice: { page: '/accounts/invoices', byId: true },
 	refundVoucher: { page: '/accounts/refund-vouchers', byId: true },
+	// B7-ED5: each landed with its own undo.
+	stockTransfer: { page: '/transfers', byId: true },
 };
 
 /**
@@ -115,6 +117,7 @@ export class VoucherViewPage {
 			location: (id) => this.locationName(id),
 			byDocument: voucher.postedByDocument,
 			documentKind: voucher.source ? this.transloco.translate(`accounts_doc_${voucher.source.type}`) : '',
+			documentType: voucher.source?.type ?? '',
 		});
 	});
 	readonly locations = injectQuery(() => ({

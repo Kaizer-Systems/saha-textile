@@ -49,6 +49,7 @@ import {
 	type BankRepository,
 	type BankStatementRepository,
 	bankMatchKept,
+	bookPartOf,
 	type CashRepository,
 	checkEditTax,
 	editRefusal,
@@ -972,6 +973,63 @@ export class LedgerService {
 			await this.reversedStep(principal.userId, original, reversal, { reason: write.reason }, context);
 			return reversal;
 		});
+	}
+
+	/**
+	 * B7-ED5 (owner, 22 Dec 2026): a document turning round an entry it posted (a credit note's refund reversed, a purchase
+	 * return cancelled, a transfer in transit cancelled), in the document's own transaction and under the document's own
+	 * permission. The opposite lines, dated `date`, keep the original's source, so the reversal also changes only
+	 * through its document (E3); the original is marked reversed and its History says why. The same key returns the
+	 * first reversal, so a second run changes nothing.
+	 */
+	async reverseForDocument(
+		id: string,
+		write: { date: string; reason: string; idempotencyKey: string },
+		context: TransactionContext,
+		by: string | null,
+	): Promise<JournalVoucher> {
+		const done = await this.books.findVoucherByKey(write.idempotencyKey, context);
+		if (done) return done;
+		const original = await this.books.getVoucher(id);
+		if (!original) throw new NotFoundException(accountsRefusal('voucher_not_found'));
+		if (original.reversedById) throw new BadRequestException(accountsRefusal('voucher_problem:already_reversed'));
+		if (write.date < original.date)
+			throw new BadRequestException(accountsRefusal('voucher_problem:reverse_on_before_date'));
+		const reversal = await this.insert(
+			{
+				kind: original.kind,
+				date: write.date,
+				narration: `Reversal of ${original.number}: ${write.reason}`,
+				lines: reversalLines(original),
+				source: original.source,
+				reversalOfId: original.id,
+				idempotencyKey: write.idempotencyKey,
+			},
+			{ byHand: false, mayPostWhenClosed: false },
+			by,
+			context,
+		);
+		await this.books.markReversed(original.id, reversal.id, context);
+		await this.reversedStep(by, original, reversal, { reason: write.reason }, context);
+		return reversal;
+	}
+
+	/**
+	 * B7-ED5's "Books for <day>" check: whether a document of this source may post on the day as `post` judges it: its
+	 * part of the books open that month (a month closed for staff refuses a document too), and no GST return filed for
+	 * that month by the registration (`gstRegistrationId`) that locks the part.
+	 */
+	async dayOpenFor(day: string, sourceType: string, gstRegistrationId: string | null = null): Promise<boolean> {
+		const [locks, filings] = await Promise.all([this.periods.list(), this.gstReturns.list()]);
+		const part = bookPartOf('document', [], sourceType);
+		const month = day.slice(0, 7);
+		if (periodStateOf(locks, month, part) !== 'open') return false;
+		return !filings.some(
+			(filing) =>
+				filing.gstRegistrationId === gstRegistrationId &&
+				filingMonths(filing).includes(month) &&
+				GST_RETURN_LOCKS[filing.returnType].includes(part),
+		);
 	}
 
 	/** D5: the step beneath a voucher when something reverses it: why, on what day, and by which reversal. */

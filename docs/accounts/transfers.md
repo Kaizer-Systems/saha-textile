@@ -3,8 +3,8 @@ title: Stock transfers
 description: Stock by location and requests from several stores at once, requests between locations, stock sent without being asked, approval that keeps the pieces, the stock-out checklist and dispatch with a delivery challan or a branch invoice, the stock-in checklist, transit losses and carrier claims, and the books at each step.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-07'
-search_keywords: stock transfer branch transfer location warehouse store request send stock approve pack dispatch receive delivery challan rule 55 branch invoice IGST CGST SGST another State GSTR-1 B2B e-way bill stock in transit transit loss carrier claim input tax reversal seal checklist cost layer FIFO
+last_verified: '2026-12-22'
+search_keywords: cancel in transit return to sender transfer back undo stock transfer branch transfer location warehouse store request send stock approve pack dispatch receive delivery challan rule 55 branch invoice IGST CGST SGST another State GSTR-1 B2B e-way bill stock in transit transit loss carrier claim input tax reversal seal checklist cost layer FIFO
 source_of_truth:
     - packages/contracts/src/transfers.ts
     - packages/core-domain/src/locations/transfer-rules.ts
@@ -63,6 +63,7 @@ A stock move whose document names no location goes to the default stock location
 | In transit | The sender: Dispatch               | Off until every piece is packed, the seal number is in, and the e-way bill number when the consignment's value reaches Rule 138's limit (RS-GST on the day, a State's own limit for a move within it; see [E-documents](../gst-edocs/overview.md)): at cost on a challan, with its tax on a branch invoice. See below. |
 | Received   | The receiving location             | The stock-in checklist: what arrived and how much of it is damaged, per line.                                                                                                                                                                                                                                          |
 | Cancelled  | Either end, before dispatch        | With a reason; anything kept is let go.                                                                                                                                                                                                                                                                                |
+| Cancelled  | The sender, in transit             | Cancel the transfer opens a pop-up: "The goods never left" or "Return to sender". See [Turning a transfer round](#turning-a-transfer-round). A transfer returned to its sender reads "Returned to sender".                                                                                                             |
 
 ## Dispatch
 
@@ -83,6 +84,39 @@ A stock move whose document names no location goes to the default stock location
 
 Version 4 of the shared chart adds the Transit loss and Claims on carriers ledgers; existing books receive them through the update on Settings › Accounts templates. Locking a month lists transfers that left in it and are still on the way.
 
+## Turning a transfer round
+
+Brief "Refunds, fees and draft entries", round 7 (B7-ED5, approved as drawn on 22 Dec 2026).
+
+**In transit, Cancel the transfer** (the sender, `transfer.manage`) opens a pop-up built from the credit note's Cancel pop-up. Its checks come from `GET /admin/transfers/:id/undo?on=<day>` for the day the books would date the undo:
+
+- **Received at the receiver?** Anything counted there refuses it (`transfer_undo_received`).
+- **Within one GSTIN?** Shown only for a branch invoice, which refuses it (`transfer_undo_branch_invoice`). Undoing a supply to another GSTIN needs a credit note against the branch invoice, and no document makes one yet.
+- **E-way bill.** With none live it reads "None" ("not needed under ₹50,000" below Rule 138's limit). A live bill must be cancelled first with Cancel under E-way bill (`transfer_undo_eway_live`, with the time it can be cancelled until). A bill past its cancel window (`eWayBillCancelOpenUntil` in core) refuses it for good (`transfer_undo_eway_too_old`). The undo never cancels a bill itself, because the portal's cancel needs its own reason.
+- **Books for the day.** `LedgerService.dayOpenFor(day, 'stockTransfer')` must say the stock part of that month is open (`transfer_undo_books_locked`).
+
+The confirm stays off while any check fails, and `POST /admin/transfers/:id/undo` makes the same refusals.
+
+- **The goods never left** is dated today.
+- **Return to sender** takes the day they came back (the admin's date picker in one-day mode, from the day they left to today, `transfer_undo_date_range`), "Came back to" (always the sender) and the vehicle or courier.
+
+Either way, in one transaction:
+
+1. Each line's dispatched layers go back onto the layers they left from (`releaseFifo` with the line's `drawn` parts), and the pieces are back at the sender, free to sell (reasons `transfer_undone` or `transfer_returned`).
+2. The dispatch entry is reversed by `LedgerService.reverseForDocument` under the key `stockTransfer:<id>:undo`, dated the undo's day. It keeps the transfer as its source, so the reversal too is changed only through the transfer.
+3. The transfer becomes `cancelled`, with `undo` (`how`, `on`, `vehicle`, `reason`, `at`, `by`, `voucherId`) and the reason on its timeline.
+4. The challan keeps its number. The page shows it "· cancelled" after "The goods never left".
+
+The page then reads as a cancelled transfer: Pieces shows Needed, Sent and Back at the sender, and What moved names both entries.
+
+**Once received, Transfer back** (the receiver, `transfer.manage`) opens a new transfer the other way through Send stock (`POST /admin/transfers/:id/back`):
+
+- The pop-up names the route as Send stock does and offers each piece capped at "Free there now". On a phone and a tablet each piece is its own card. The offer comes from the view's `back` block: what came there, what is free there now, the most that can go back, the receiver's cost layers to price it, and the number it would take (`DocumentNumbersService.preview`).
+- The server caps each line at what arrived less what earlier transfers back (not cancelled or rejected) already send (`transfer_back_too_many:<sku>`). Send stock's own check refuses more than is free (`transfer_not_enough_stock:<sku>`).
+- The new transfer is kept at once and goes to packing; the page opens it. The two are linked both ways in the same transaction: the new one's `backOf` and the original's `sentBackBy`. The numbers are copies kept as issued on purpose, because a transfer number never changes. The Documents box shows "Back from" and "Sent back by" with links.
+
+**The entry's lock.** `stockTransfer` is in `DOCUMENT_SOURCES`, so a transfer's entries show "Change this through its document." on their voucher page, link to the transfer, hide Edit and Reverse, and their History says "Stock transfer TR/… was dispatched and posted this entry."
+
 ## On the transfer's page
 
 The Documents box names the challan or the branch invoice. A branch invoice also shows its two GSTINs and its tax rows: Taxable (at cost), IGST at its rate (another State) or CGST and SGST at half the rate each (one State), and the invoice value. The rate shows when every line shares one. When pieces were lost within one GSTIN, two more rows give what was lost at cost (as a carrier claim or a transit loss) and the input tax taken back, as CGST and SGST.
@@ -100,10 +134,12 @@ Print delivery challan (same GSTIN) or Print branch invoice (another GSTIN) on t
 | POST   | `/admin/transfers`                                                          | `transfer.create` |
 | POST   | `/admin/transfers/send`                                                     | `transfer.manage` |
 | POST   | `/:id/decide`, `/:id/pack` (with `dispatch`), `/:id/receive`, `/:id/cancel` | `transfer.manage` |
+| GET    | `/:id/undo` (checks for a day)                                              | `transfer.manage` |
+| POST   | `/:id/undo`, `/:id/back`                                                    | `transfer.manage` |
 | GET    | `/admin/locations/:id/page`, `/admin/locations/:id/stock`                   | `setting.index`   |
 
 Each action also needs the person to work at the end it acts at: the receiver to ask; the sender to send, approve, pack and dispatch; the receiver to receive; either to cancel. A transfer records `startedBy` (`receiver` or `sender`), and after receiving `shortValueINR` and `lostInputTax`; a branch invoice records `ratePercent` when every line shares one.
 
 ## Collections
 
-`stockTransfers` (numbers unique), with the stock moves in `inventoryLedger` and `locationStock` (reasons `transfer_kept`, `transfer_released`, `transfer_out`, `transfer_in`), cost layers with source `transfer`, and holds for damaged pieces.
+`stockTransfers` (numbers unique), with the stock moves in `inventoryLedger` and `locationStock` (reasons `transfer_kept`, `transfer_released`, `transfer_out`, `transfer_in`, `transfer_undone`, `transfer_returned`), cost layers with source `transfer`, and holds for damaged pieces.

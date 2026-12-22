@@ -22,6 +22,8 @@ import type { JournalVoucher } from '@saha-textile/contracts';
  * - taxInvoice: corrected only by a credit note against it (returns/returns.service.ts)
  * - refundVoucher: never edited or cancelled; a refused refund is tried again or paid by hand on the refund voucher
  *   (returns/refund-vouchers.service.ts)
+ * - stockTransfer: cancelled in transit, the goods never left or returned to sender (transfers/transfers.service.ts
+ *   undo); once received, a transfer back is a new transfer (sendBack). B7-ED5, landed with its undo.
  * Every other source (a bank line, a bank transfer, a cash move, a depreciation run, a petty refill…) has no undo of
  * its own, so its entry stays editable and reversible on its own voucher page.
  */
@@ -40,6 +42,7 @@ export const DOCUMENT_SOURCES: readonly string[] = [
 	'creditNoteInputTax',
 	'taxInvoice',
 	'refundVoucher',
+	'stockTransfer',
 ];
 
 /**

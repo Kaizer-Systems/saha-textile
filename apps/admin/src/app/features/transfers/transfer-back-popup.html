@@ -1,0 +1,172 @@
+@if (transfer(); as t) { @if (t.back; as back) {
+<div class="modal-header">
+	<h5 class="mb-0">{{ 'tr_back_title' | transloco: { number: t.number } }}</h5>
+	<button
+		type="button"
+		class="btn btn-close"
+		[title]="'close' | transloco"
+		(click)="modal.dismiss()"
+	></button>
+</div>
+<div class="modal-body theme-form theme-form-2">
+	<div class="alert alert-info py-2">
+		{{ 'tr_back_info' | transloco: { from: t.toName, to: t.fromName, number: t.number } }}
+	</div>
+	<p class="small text-muted mb-2">
+		{{ t.toName }} → {{ t.fromName }}. {{ 'tr_send_route_' + back.route | transloco: { place: t.fromName, from:
+		rupees(t.ewayBillFromINR) } }}
+	</p>
+	<!-- Phones and tablets: each piece is its own card, as Start a return shows them (order-returns.html, d-lg-none). -->
+	<div class="d-lg-none mb-3">
+		@for (row of rows(); track row.line.lineId) {
+		<div class="mb-2 rounded border p-2">
+			<div class="mb-2">
+				<h6 class="mb-0">{{ row.line.title }}</h6>
+				<small class="text-muted">{{ row.line.sku }}</small>
+			</div>
+			<div class="d-flex small flex-wrap gap-3">
+				<div>
+					<span class="d-block text-muted">{{ 'tr_back_received' | transloco }}</span>
+					<b>{{ text(row.offer.received, row.line.soldBy) }}</b>
+				</div>
+				<div>
+					<span class="d-block text-muted">{{ 'tr_back_free' | transloco }}</span>
+					<b>{{ text(row.offer.free, row.line.soldBy) }}</b>
+				</div>
+				<div>
+					<label
+						class="d-block text-muted"
+						[for]="'tr_back_card_' + row.line.lineId"
+					>
+						{{ 'tr_back_send' | transloco }}
+					</label>
+					<input
+						class="form-control form-control-sm"
+						type="number"
+						min="0"
+						[id]="'tr_back_card_' + row.line.lineId"
+						[max]="row.offer.most"
+						[ngModel]="sendOf(row.line)"
+						(ngModelChange)="setSend(row.offer, $event)"
+					/>
+				</div>
+			</div>
+		</div>
+		}
+	</div>
+	<div class="table-responsive datatable-wrapper border-table d-none d-lg-block mb-3">
+		<table class="all-package theme-table no-footer table">
+			<thead>
+				<tr>
+					<th class="text-start">{{ 'counter_item' | transloco }}</th>
+					<th>{{ 'tr_back_received' | transloco }}</th>
+					<th>{{ 'tr_back_free' | transloco }}</th>
+					<th>{{ 'tr_back_send' | transloco }}</th>
+				</tr>
+			</thead>
+			<tbody>
+				@for (row of rows(); track row.line.lineId) {
+				<tr>
+					<td class="text-start">
+						{{ row.line.title }}
+						<small class="d-block text-muted">{{ row.line.sku }}</small>
+					</td>
+					<td>{{ text(row.offer.received, row.line.soldBy) }}</td>
+					<td>{{ text(row.offer.free, row.line.soldBy) }}</td>
+					<td>
+						<input
+							class="form-control w-auto"
+							type="number"
+							min="0"
+							[max]="row.offer.most"
+							[attr.aria-label]="'tr_back_send' | transloco"
+							[ngModel]="sendOf(row.line)"
+							(ngModelChange)="setSend(row.offer, $event)"
+						/>
+					</td>
+				</tr>
+				}
+			</tbody>
+		</table>
+	</div>
+	<label
+		class="form-label-title"
+		for="tr_back_note"
+	>
+		{{ 'tr_back_note' | transloco }}
+	</label>
+	<input
+		class="form-control"
+		id="tr_back_note"
+		maxlength="500"
+		[ngModel]="note()"
+		(ngModelChange)="note.set($event)"
+	/>
+	<p class="form-label-title mt-3 mb-1">{{ 'cn_cancel_changes' | transloco }}</p>
+	<ul class="list-unstyled small mb-0">
+		<li class="d-flex border-bottom gap-2 py-2">
+			<i class="ri-stack-line"></i>
+			<div>
+				<b>{{ 'tr_effect_stock_title' | transloco }}</b>
+				<span class="d-block">{{ 'tr_back_stock' | transloco: { pieces: pieces(), at: t.toName } }}</span>
+			</div>
+		</li>
+		<li class="d-flex border-bottom gap-2 py-2">
+			<i class="ri-book-2-line"></i>
+			<div>
+				<b>{{ 'counter_effect_books_title' | transloco }}</b>
+				<span class="d-block">
+					{{ (back.route === 'challan' ? 'tr_back_books_challan' : 'tr_back_books_invoice') | transloco: { at:
+					t.toName, value: rupees(valueINR()), to: t.fromName } }}
+				</span>
+			</div>
+		</li>
+		<li class="d-flex border-bottom gap-2 py-2">
+			<i class="ri-file-text-line"></i>
+			<div>
+				<b>{{ 'tr_documents' | transloco }}</b>
+				<span class="d-block">
+					{{ (back.route === 'challan' ? 'tr_back_docs_challan' : 'tr_back_docs_invoice') | transloco: {
+					number: back.nextNumber } }} @if (ewayKey(t); as eway) { {{ eway | transloco: { from:
+					rupees(t.ewayBillFromINR) } }} }
+				</span>
+			</div>
+		</li>
+		<li class="d-flex gap-2 py-2">
+			<i class="ri-links-line"></i>
+			<div>
+				<b>{{ t.number }}</b>
+				<span class="d-block">
+					{{ 'tr_back_link' | transloco: { next: back.nextNumber, number: t.number } }}
+				</span>
+			</div>
+		</li>
+	</ul>
+	@if (problem(); as p) {
+	<div
+		class="alert alert-danger mt-3 mb-0"
+		role="alert"
+	>
+		{{ p.key | transloco: p.params }}
+	</div>
+	}
+</div>
+<div class="modal-footer">
+	<button
+		type="button"
+		class="btn btn-outline"
+		(click)="modal.dismiss()"
+	>
+		{{ 'close' | transloco }}
+	</button>
+	<button
+		type="button"
+		class="btn btn-theme"
+		id="tr_back_confirm"
+		[disabled]="!ready()"
+		(click)="confirm()"
+	>
+		{{ 'tr_send_keep' | transloco }}
+	</button>
+</div>
+} }

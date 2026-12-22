@@ -296,6 +296,8 @@ describe('an entry a document posted (E3)', () => {
 		expect(documentLink(null)).toBeNull();
 		expect(documentLink({ type: 'creditNote', id: 'cn_1' })).toEqual(['/accounts/credit-notes', 'cn_1']);
 		expect(documentLink({ type: 'yearClose', id: '2025-26' })).toEqual(['/accounts/year-close']);
+		// B7-ED5: each landed with its own undo.
+		expect(documentLink({ type: 'stockTransfer', id: 'tr_1' })).toEqual(['/transfers', 'tr_1']);
 		// A supplier payment opens from its purchase entry, whose id the voucher doesn't carry.
 		expect(documentLink({ type: 'supplierPayment', id: 'sp_1' })).toBeNull();
 	});

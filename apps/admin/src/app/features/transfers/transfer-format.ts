@@ -1,4 +1,4 @@
-import type { TransferStatus } from '@saha-textile/contracts';
+import type { StockTransfer, TransferStatus } from '@saha-textile/contracts';
 
 /** N3's chips, as drawn (the admin repeats the contract's list; a spec holds them equal). */
 export const TRANSFER_CHIPS = ['all', 'requested', 'packing', 'in_transit', 'received_short'] as const;
@@ -13,6 +13,11 @@ export const TRANSFER_PILL: Record<TransferStatus, string> = {
 	rejected: 'status-danger',
 	cancelled: 'status-danger',
 };
+
+/** A transfer's status in words; B7-ED5: one returned to its sender in transit reads "Returned to sender". */
+export function transferStatusKey(t: Pick<StockTransfer, 'status' | 'undo'>): string {
+	return t.undo?.how === 'returned' ? 'tr_status_returned' : `tr_status_${t.status}`;
+}
 
 /** N4's steps in order; rejected and cancelled end the line where they happened. */
 export const TRANSFER_STEPS = ['requested', 'packing', 'in_transit', 'received'] as const;

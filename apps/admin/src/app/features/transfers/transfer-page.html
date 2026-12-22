@@ -11,7 +11,7 @@
 					class="d-inline-block ms-2"
 					[class]="pill[t.status]"
 				>
-					<span>{{ 'tr_status_' + t.status | transloco }}</span>
+					<span>{{ statusKey(t) | transloco }}</span>
 				</div>
 			</h5>
 			<small class="text-muted">
@@ -29,6 +29,17 @@
 			>
 				<i class="ri-printer-line"></i>
 				{{ (t.branchInvoice ? 'tr_print_invoice' : 'tr_print_challan') | transloco }}
+			</button>
+			} @if (t.may.back) {
+			<!-- B7-ED5: once received, the pieces go back as a new transfer the other way. -->
+			<button
+				type="button"
+				class="btn btn-outline"
+				id="tr_back"
+				(click)="openBack(t)"
+			>
+				<i class="ri-arrow-go-back-line"></i>
+				{{ 'tr_back' | transloco }}
 			</button>
 			} @if (t.may.decide) {
 			<button
@@ -54,6 +65,16 @@
 				class="btn btn-outline"
 				id="tr_cancel"
 				(click)="ask('cancel')"
+			>
+				{{ 'tr_cancel' | transloco }}
+			</button>
+			} @if (t.may.undo) {
+			<!-- B7-ED5: in transit, Cancel the transfer checks it and asks what happened in a pop-up. -->
+			<button
+				type="button"
+				class="btn btn-outline"
+				id="tr_cancel"
+				(click)="openUndo(t)"
 			>
 				{{ 'tr_cancel' | transloco }}
 			</button>
@@ -147,7 +168,7 @@
 						</li>
 						} @if (t.status === 'rejected' || t.status === 'cancelled') {
 						<li>
-							<b class="text-danger">{{ 'tr_status_' + t.status | transloco }}</b>
+							<b class="text-danger">{{ statusKey(t) | transloco }}</b>
 							<small class="d-block text-muted">{{ t.rejectReason }}</small>
 						</li>
 						}
@@ -191,7 +212,11 @@
 									<th>{{ 'tr_arrived' | transloco }}</th>
 									<th>{{ 'tr_damaged' | transloco }}</th>
 									<th>{{ 'tr_line_note' | transloco }}</th>
-									} @if (!t.may.pack && !t.may.receive) {
+									} @if (!t.may.pack && !t.may.receive && t.undo) {
+									<th>{{ 'tr_sent' | transloco }}</th>
+									<th>{{ 'tr_back_at' | transloco: { place: t.fromName } }}</th>
+									<th class="text-end">{{ 'tr_cost' | transloco }}</th>
+									} @if (!t.may.pack && !t.may.receive && !t.undo) {
 									<th>{{ 'tr_received' | transloco }}</th>
 									<th class="text-end">{{ 'tr_cost' | transloco }}</th>
 									}
@@ -247,7 +272,11 @@
 											(ngModelChange)="setNote(line, $event)"
 										/>
 									</td>
-									} @if (!t.may.pack && !t.may.receive) {
+									} @if (!t.may.pack && !t.may.receive && t.undo) {
+									<td>{{ text(line.quantity, line.soldBy) }}</td>
+									<td>{{ text(line.quantity, line.soldBy) }}</td>
+									<td class="text-end">{{ line.valueINR === null ? '—' : rupees(line.valueINR) }}</td>
+									} @if (!t.may.pack && !t.may.receive && !t.undo) {
 									<td>{{ text(line.arrived, line.soldBy) }}</td>
 									<td class="text-end">{{ line.valueINR === null ? '—' : rupees(line.valueINR) }}</td>
 									}
@@ -471,7 +500,9 @@
 						<li class="py-1">
 							<b>{{ (t.crossGstin ? 'tr_branch_invoice' : 'tr_challan') | transloco }}</b>
 							<span class="d-block">
-								{{ t.branchInvoice?.number ?? t.challanNumber ?? ('tr_made_on_dispatch' | transloco) }}
+								@if (t.undo?.how === 'never_left') { {{ 'tr_challan_cancelled' | transloco: { number:
+								t.branchInvoice?.number ?? t.challanNumber } }} } @else { {{ t.branchInvoice?.number ??
+								t.challanNumber ?? ('tr_made_on_dispatch' | transloco) }} }
 							</span>
 							@if (t.branchInvoice; as inv) {
 							<small class="d-block text-muted">{{ inv.fromGstin }} → {{ inv.toGstin }}</small>
@@ -521,8 +552,9 @@
 						<li class="py-1">
 							<b>{{ 'tr_eway_bill' | transloco }}</b>
 							<span class="d-block">
-								{{ t.ewayBillNumber ?? ((t.may.ewayBill && !ewayNeededNow(t) ? 'tr_eway_not_needed' :
-								'tr_eway_from') | transloco: { from: rupees(t.ewayBillFromINR) }) }}
+								{{ t.ewayBillNumber ?? (((t.may.ewayBill || t.undo) && !ewayNeededNow(t) ?
+								'tr_eway_not_needed' : 'tr_eway_from') | transloco: { from: rupees(t.ewayBillFromINR) })
+								}}
 							</span>
 							@if (t.ewayBillNumber && t.status !== 'packing') {
 							<app-ewb-actions
@@ -552,6 +584,35 @@
 							</button>
 							}
 						</li>
+						@if (t.backOf; as of) {
+						<!-- B7-ED5: a transfer back and the transfer it sends back, linked both ways. -->
+						<li
+							class="py-1"
+							id="tr_back_of"
+						>
+							<b>{{ 'tr_back_of' | transloco }}</b>
+							<span class="d-block">
+								<a [routerLink]="['/transfers', of.id]">{{ of.number }}</a>
+							</span>
+						</li>
+						} @if (t.sentBackBy.length) {
+						<li
+							class="py-1"
+							id="tr_sent_back_by"
+						>
+							<b>{{ 'tr_sent_back_by' | transloco }}</b>
+							<span class="d-block">
+								@for (by of t.sentBackBy; track by.id) {
+								<a
+									class="me-2"
+									[routerLink]="['/transfers', by.id]"
+								>
+									{{ by.number }}
+								</a>
+								}
+							</span>
+						</li>
+						}
 						<li class="py-1">
 							<b>{{ 'tr_value_at_cost' | transloco }}</b>
 							<span class="d-block">{{ rupees(t.valueINR || t.estimatedValueINR) }}</span>
@@ -583,7 +644,9 @@
 							<div>
 								<b>{{ 'tr_effect_stock_title' | transloco }}</b>
 								<span class="d-block">
-									{{ 'tr_effect_stock_' + t.status | transloco: { from: t.fromName, to: t.toName } }}
+									@if (t.undo; as undo) { @let moved = undoneStock(t, undo); {{ moved.key | transloco:
+									moved.params }} } @else { {{ 'tr_effect_stock_' + t.status | transloco: { from:
+									t.fromName, to: t.toName } }} }
 								</span>
 							</div>
 						</li>
@@ -592,8 +655,11 @@
 							<div>
 								<b>{{ 'counter_effect_books_title' | transloco }}</b>
 								<span class="d-block">
-									{{ (t.crossGstin ? 'tr_effect_books_branch' : 'tr_effect_books_same') | transloco: {
-									value: rupees(t.valueINR || t.estimatedValueINR) } }}
+									@if (t.undo; as undo) { {{ (undo.how === 'returned' ? 'tr_effect_books_returned' :
+									'tr_effect_books_undone') | transloco: { value: rupees(t.valueINR), dispatch:
+									t.entries?.dispatch ?? '—', undo: t.entries?.undo ?? '—' } }} } @else { {{
+									(t.crossGstin ? 'tr_effect_books_branch' : 'tr_effect_books_same') | transloco: {
+									value: rupees(t.valueINR || t.estimatedValueINR) } }} }
 								</span>
 							</div>
 						</li>

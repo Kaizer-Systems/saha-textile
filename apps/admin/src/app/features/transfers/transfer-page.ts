@@ -1,7 +1,7 @@
 import { Component, computed, inject, signal, type TemplateRef } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
@@ -17,9 +17,11 @@ import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { EWayBillActionsView, ewbWhen, istInstant, istLocal } from '@shared/ui/ewb-actions/ewb-actions';
 import { revealOpened } from '@shared/utils/reveal-opened';
 
-import { ewayDatesProblem, quantityText, TRANSFER_PILL, TRANSFER_STEPS } from './transfer-format';
+import { TransferBackPopup } from './transfer-back-popup';
+import { ewayDatesProblem, quantityText, TRANSFER_PILL, TRANSFER_STEPS, transferStatusKey } from './transfer-format';
+import { TransferUndoPopup } from './transfer-undo-popup';
 
-import type { BranchInvoice, TransferLine, TransferView } from '@saha-textile/contracts';
+import type { BranchInvoice, StockTransfer, TransferLine, TransferView } from '@saha-textile/contracts';
 
 interface Count {
 	arrived: number;
@@ -35,7 +37,7 @@ interface Count {
  */
 @Component({
 	selector: 'app-transfer-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, EWayBillActionsView],
+	imports: [PageWrapper, TranslocoModule, FormsModule, EWayBillActionsView, RouterLink],
 	templateUrl: './transfer-page.html',
 })
 export class TransferPage {
@@ -45,6 +47,7 @@ export class TransferPage {
 	private readonly queries = inject(QueryClient);
 	private readonly transloco = inject(TranslocoService);
 	private readonly notifier = inject(NotificationService);
+	private readonly router = inject(Router);
 
 	readonly id = toSignal(this.route.paramMap.pipe(map((p) => p.get('id') ?? '')), { initialValue: '' });
 	readonly transfer = injectQuery(() => ({
@@ -54,6 +57,7 @@ export class TransferPage {
 	}));
 	readonly pill = TRANSFER_PILL;
 	readonly steps = TRANSFER_STEPS;
+	readonly statusKey = transferStatusKey;
 
 	readonly reason = signal('');
 	/** Which reason box is open: rejecting the request or cancelling it. */
@@ -429,6 +433,47 @@ export class TransferPage {
 				),
 			'tr_done_received',
 		);
+	}
+
+	/**
+	 * B7-ED5: Cancel the transfer while it is in transit opens the pop-up that checks it and asks what happened; once
+	 * done the page reads as a cancelled transfer, with what moved back.
+	 */
+	async openUndo(t: TransferView): Promise<void> {
+		const popup = this.modals.open(TransferUndoPopup, { centered: true, size: 'lg' });
+		await (popup.componentInstance as TransferUndoPopup).start(t);
+		const saved = (await popup.result.catch(() => null)) as StockTransfer | null;
+		if (!saved) return;
+		this.notifier.showSuccess(
+			this.transloco.translate(saved.undo?.how === 'returned' ? 'tr_done_returned' : 'tr_done_undone', {
+				from: t.fromName,
+			}),
+		);
+		await this.queries.invalidateQueries({ queryKey: TRANSFER_KEYS.all });
+	}
+
+	/** B7-ED5 Transfer back: a new transfer the other way, opened at its stock-out checklist as Send stock does. */
+	async openBack(t: TransferView): Promise<void> {
+		const popup = this.modals.open(TransferBackPopup, { centered: true, size: 'lg' });
+		(popup.componentInstance as TransferBackPopup).start(t);
+		const sent = (await popup.result.catch(() => null)) as StockTransfer | null;
+		if (!sent) return;
+		await this.queries.invalidateQueries({ queryKey: TRANSFER_KEYS.all });
+		await this.router.navigate(['/transfers', sent.id]);
+	}
+
+	/** B7-ED5: what moved for a transfer turned round: left and came back the same day, or on a later one. */
+	undoneStock(
+		t: TransferView,
+		undo: NonNullable<TransferView['undo']>,
+	): { key: string; params: Record<string, string | number> } {
+		const left = t.timeline.find((s) => s.status === 'in_transit')?.at ?? t.updatedAt;
+		const on = undo.on;
+		const same = shortDate(left) === shortDate(on);
+		return {
+			key: same ? 'tr_effect_stock_undone_same' : 'tr_effect_stock_undone',
+			params: { from: t.fromName, left: shortDate(left), on: shortDate(on), pieces: t.pieces },
+		};
 	}
 
 	async print(t: TransferView): Promise<void> {

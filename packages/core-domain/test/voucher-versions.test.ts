@@ -15,7 +15,15 @@ describe('editing posted entries (brief §4, E3)', () => {
 	it('keeps only documents with their own undo to their documents', () => {
 		expect(DOCUMENT_SOURCES).toContain('refundVoucher');
 		expect(postedByDocument({ source: null })).toBe(false);
-		for (const kind of ['taxInvoice', 'creditNote', 'refundVoucher', 'purchaseEntry', 'stockAdjustment'])
+		for (const kind of [
+			'taxInvoice',
+			'creditNote',
+			'refundVoucher',
+			'purchaseEntry',
+			'stockAdjustment',
+			// B7-ED5: each landed with its own undo.
+			'stockTransfer',
+		])
 			expect(postedByDocument(source(kind))).toBe(true);
 		// No undo of their own: their entries stay the voucher page's to change.
 		for (const kind of ['bankLine', 'bankTransfer', 'cashMove', 'bankDeposit', 'depreciation', 'pettyRefill'])

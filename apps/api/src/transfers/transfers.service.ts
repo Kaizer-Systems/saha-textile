@@ -22,11 +22,14 @@ import type {
 	TransferList,
 	TransferListQuery,
 	TransferEWayBillWrite,
+	TransferBackWrite,
 	TransferPackWrite,
 	TransferReceiveWrite,
 	TransferRequestWrite,
 	TransferRow,
 	TransferStatus,
+	TransferUndoChecks,
+	TransferUndoWrite,
 	TransferView,
 } from '@saha-textile/contracts';
 import {
@@ -35,6 +38,7 @@ import {
 	defaultStockLocation,
 	dispatchBlockers,
 	drawnValueINR,
+	eWayBillCancelOpenUntil,
 	fifoDraw,
 	gstinsInOneState,
 	inputTaxHalves,
@@ -110,7 +114,7 @@ export class TransfersService implements OnModuleInit {
 		@Inject(STOCK_MOVEMENT)
 		private readonly stock: Pick<StockMovementPort, 'move' | 'locationStock' | 'consumeLayer'>,
 		@Inject(INVENTORY_COST_LAYER_REPOSITORY)
-		private readonly layers: Pick<InventoryCostLayerRepository, 'listOpenLayers' | 'createLayer'>,
+		private readonly layers: Pick<InventoryCostLayerRepository, 'listOpenLayers' | 'createLayer' | 'releaseFifo'>,
 		@Inject(STOCK_READ_REPOSITORY) private readonly items: Pick<StockReadRepository, 'items' | 'list'>,
 		@Inject(STOCK_HOLD_REPOSITORY) private readonly holds: Pick<StockHoldRepository, 'save'>,
 		@Inject(LOCATION_REPOSITORY) private readonly locations: Pick<LocationRepository, 'list'>,
@@ -251,6 +255,7 @@ export class TransfersService implements OnModuleInit {
 		scope: Scope,
 		now: Date,
 		startedBy: StockTransfer['startedBy'],
+		backOf: StockTransfer | null = null,
 	): Promise<StockTransfer> {
 		if (write.fromLocationId === write.toLocationId) throw refuse('transfer_same_location');
 		const all = await this.locations.list();
@@ -310,6 +315,10 @@ export class TransfersService implements OnModuleInit {
 				lostInputTax: null,
 				startedBy,
 				rejectReason: null,
+				undo: null,
+				// B7-ED5: the link both ways is written in this one transaction; transfer numbers never change.
+				backOf: backOf ? { id: backOf.id, number: backOf.number } : null,
+				sentBackBy: [],
 				voucherIds: [],
 				timeline: [{ status: 'requested', at, by: scope.userId, byName: null }],
 				requestedBy: scope.userId,
@@ -326,6 +335,19 @@ export class TransfersService implements OnModuleInit {
 			const sent = this.step(transfer, 'packing', scope.userId, at);
 			await this.repo.insert(sent, context);
 			await this.log(scope.userId, 'transfer.send', sent, context);
+			if (backOf) {
+				const original = await this.get(backOf.id, context);
+				const linked = await this.repo.save(
+					{
+						...original,
+						sentBackBy: [...original.sentBackBy, { id: sent.id, number: sent.number }],
+						updatedAt: at,
+					},
+					original.version,
+					context,
+				);
+				await this.log(scope.userId, 'transfer.sent_back', linked, context);
+			}
 			return sent;
 		});
 	}
@@ -437,6 +459,237 @@ export class TransfersService implements OnModuleInit {
 			await this.log(scope.userId, 'transfer.cancel', saved, context);
 			return saved;
 		});
+	}
+
+	/** The India day a transfer left: its In transit step. */
+	private leftOn(transfer: StockTransfer): string {
+		const step = transfer.timeline.find((s) => s.status === 'in_transit');
+		return istDay(new Date(step?.at ?? transfer.updatedAt));
+	}
+
+	/**
+	 * B7-ED5: what the cancel pop-up checks on a transfer in transit, for the day the books would date the undo: nothing
+	 * received there, one GSTIN (a branch invoice's undo needs a credit note against it, which no document makes yet),
+	 * no live e-way bill (cancel it first; past its cancel window it can't be undone), and the books open that day.
+	 */
+	private async checksFor(transfer: StockTransfer, on: string, now: Date): Promise<TransferUndoChecks> {
+		const received =
+			transfer.status === 'received' ||
+			transfer.status === 'received_short' ||
+			transfer.lines.some((line) => line.arrived !== null);
+		// EW4 cancelling a bill clears the transfer's number: none is live then. One with no date made can't be judged.
+		const cancelUntil = transfer.ewayBillMadeAt ? eWayBillCancelOpenUntil(transfer.ewayBillMadeAt) : null;
+		const eway: TransferUndoChecks['eway'] = !transfer.ewayBillNumber
+			? 'none'
+			: cancelUntil && now.getTime() <= Date.parse(cancelUntil)
+				? 'live'
+				: 'too_old';
+		const [booksOpen, dispatch] = await Promise.all([
+			this.ledger.dayOpenFor(on, 'stockTransfer'),
+			this.ledger.voucherByKey(`stockTransfer:${transfer.id}:dispatch`),
+		]);
+		return {
+			on,
+			leftOn: this.leftOn(transfer),
+			received,
+			crossGstin: transfer.crossGstin,
+			eway,
+			ewayCancelUntil: eway === 'live' ? cancelUntil : null,
+			booksOpen,
+			dispatchEntry: dispatch?.number ?? null,
+			allowed:
+				transfer.status === 'in_transit' && !received && !transfer.crossGstin && eway === 'none' && booksOpen,
+		};
+	}
+
+	/** B7-ED5: the cancel pop-up's checks, for the sender. */
+	async undoChecks(
+		id: string,
+		on: string | undefined,
+		principal: AuthenticatedPrincipal | undefined,
+		now = new Date(),
+	): Promise<TransferUndoChecks> {
+		const scope = await this.scope(principal);
+		const transfer = await this.get(id);
+		if (!this.inReach(scope, transfer.fromLocationId))
+			throw new ForbiddenException(accountsRefusal('location_out_of_scope'));
+		return this.checksFor(transfer, on ?? istDay(now), now);
+	}
+
+	/**
+	 * B7-ED5 (owner, 22 Dec 2026: "build all three as drawn, each undo and its entry's lock together"): a transfer in
+	 * transit cancelled at the sender. "The goods never left" (today) or "Return to sender" (the day they came back): the
+	 * pieces go back onto the cost layers they left from, free to sell at the sender again; the dispatch entry is
+	 * reversed under its own key; the transfer reads cancelled, its challan keeps its number. Every refusal the pop-up
+	 * shows is made here too.
+	 */
+	async undo(
+		id: string,
+		write: TransferUndoWrite,
+		principal: AuthenticatedPrincipal | undefined,
+		now = new Date(),
+	): Promise<StockTransfer> {
+		const scope = await this.scope(principal);
+		const at = now.toISOString();
+		const today = istDay(now);
+		const on = write.how === 'never_left' ? today : write.on;
+		if (!on) throw refuse('transfer_undo_date_needed');
+		return this.tx.withTransaction(async (context) => {
+			const transfer = await this.get(id, context);
+			if (!this.inReach(scope, transfer.fromLocationId))
+				throw new ForbiddenException(accountsRefusal('location_out_of_scope'));
+			if (transfer.status === 'received' || transfer.status === 'received_short')
+				throw conflict('transfer_undo_received');
+			if (transfer.status !== 'in_transit') throw conflict('transfer_not_in_transit');
+			const checks = await this.checksFor(transfer, on, now);
+			if (checks.received) throw conflict('transfer_undo_received');
+			if (checks.crossGstin) throw refuse('transfer_undo_branch_invoice');
+			if (checks.eway === 'live') throw refuse('transfer_undo_eway_live');
+			if (checks.eway === 'too_old') throw refuse('transfer_undo_eway_too_old');
+			if (on < checks.leftOn || on > today) throw refuse('transfer_undo_date_range');
+			if (!checks.booksOpen) throw refuse('transfer_undo_books_locked');
+			const reason = write.how === 'never_left' ? 'transfer_undone' : 'transfer_returned';
+			for (const line of transfer.lines) {
+				await this.layers.releaseFifo(
+					{
+						variantId: line.variantId,
+						allocations: line.drawn.map((part) => ({ layerId: part.layerId, quantity: part.quantity })),
+						on,
+					},
+					context,
+				);
+				await this.stock.move(
+					{
+						variantId: line.variantId,
+						productId: line.productId,
+						quantityDelta: line.quantity,
+						heldDelta: 0,
+						source: 'transfer',
+						reasonCode: reason,
+						note: write.reason,
+						referenceType: 'stockTransfer',
+						referenceId: transfer.id,
+						referenceNumber: transfer.number,
+						actorUserId: scope.userId,
+						approverUserId: null,
+						at,
+						on,
+						locationId: transfer.fromLocationId,
+					},
+					context,
+				);
+			}
+			// The dispatch entry is the only one a transfer in transit has.
+			const dispatch = transfer.voucherIds[0];
+			const reversal = dispatch
+				? await this.ledger.reverseForDocument(
+						dispatch,
+						{ date: on, reason: write.reason, idempotencyKey: `stockTransfer:${transfer.id}:undo` },
+						context,
+						scope.userId,
+					)
+				: null;
+			const next: StockTransfer = {
+				...this.step(transfer, 'cancelled', scope.userId, at),
+				rejectReason: write.reason,
+				undo: {
+					how: write.how,
+					on,
+					vehicle: write.how === 'returned' ? write.vehicle : '',
+					reason: write.reason,
+					at,
+					by: scope.userId,
+					voucherId: reversal?.id ?? null,
+				},
+				voucherIds: reversal ? [...transfer.voucherIds, reversal.id] : transfer.voucherIds,
+			};
+			const saved = await this.repo.save(next, write.version, context);
+			await this.log(scope.userId, `transfer.undo_${write.how}`, saved, context);
+			return saved;
+		});
+	}
+
+	/** What earlier transfers back (not cancelled or rejected) already send back of each item. */
+	private async sentBackAlready(transfer: StockTransfer, context?: TransactionContext): Promise<Map<string, number>> {
+		const sent = new Map<string, number>();
+		for (const link of transfer.sentBackBy) {
+			const back = await this.repo.get(link.id, context);
+			if (!back || back.status === 'cancelled' || back.status === 'rejected') continue;
+			for (const line of back.lines) sent.set(line.variantId, (sent.get(line.variantId) ?? 0) + line.quantity);
+		}
+		return sent;
+	}
+
+	/** B7-ED5 Transfer back's offer: what came, what is free there now, the most that can go and what it costs. */
+	private async backOffer(transfer: StockTransfer, now: Date): Promise<NonNullable<TransferView['back']>> {
+		const [here, already, fallback] = await Promise.all([
+			this.stock.locationStock(transfer.lines.map((l) => l.variantId)),
+			this.sentBackAlready(transfer),
+			this.defaultLocation(),
+		]);
+		const lines: NonNullable<TransferView['back']>['lines'] = [];
+		for (const line of transfer.lines) {
+			const received = line.arrived ?? 0;
+			const free = freeOf(
+				here.find((r) => r.variantId === line.variantId && r.locationId === transfer.toLocationId),
+			);
+			const most = Math.max(0, Math.min(received - (already.get(line.variantId) ?? 0), free));
+			const open = await this.layersAt(line.variantId, transfer.toLocationId, fallback);
+			const layers = fifoDraw(open, most, line.soldBy).parts.map((part) => ({
+				quantity: part.quantity,
+				unitCostINR: part.unitCostINR,
+			}));
+			lines.push({ lineId: line.lineId, received, free, most, layers });
+		}
+		const invoice = transfer.branchInvoice;
+		return {
+			route: !invoice ? 'challan' : gstinsInOneState(invoice.fromGstin, invoice.toGstin) ? 'cgst_sgst' : 'igst',
+			nextNumber: await this.numbers.preview('stockTransfer', now),
+			lines,
+		};
+	}
+
+	/**
+	 * B7-ED5 Transfer back: a received transfer's pieces sent back the other way as a new transfer through Send stock
+	 * (kept at once, packed, dispatched and received like any other), each line no more than came there less what was
+	 * sent back already, and no more than is free there now (Send stock refuses that itself). Linked both ways.
+	 */
+	async sendBack(
+		id: string,
+		write: TransferBackWrite,
+		principal: AuthenticatedPrincipal | undefined,
+		now = new Date(),
+	): Promise<StockTransfer> {
+		const scope = await this.scope(principal);
+		const original = await this.get(id);
+		if (!this.inReach(scope, original.toLocationId))
+			throw new ForbiddenException(accountsRefusal('location_out_of_scope'));
+		if (original.status !== 'received' && original.status !== 'received_short')
+			throw conflict('transfer_back_not_received');
+		const already = await this.sentBackAlready(original);
+		const lines: TransferRequestWrite['lines'] = [];
+		for (const asked of write.lines) {
+			const line = original.lines.find((l) => l.lineId === asked.lineId);
+			if (!line) throw refuse('transfer_item_unknown');
+			if (asked.quantity > (line.arrived ?? 0) - (already.get(line.variantId) ?? 0))
+				throw refuse(`transfer_back_too_many:${line.sku}`);
+			if (asked.quantity > 0) lines.push({ variantId: line.variantId, quantity: asked.quantity });
+		}
+		if (!lines.length) throw refuse('transfer_back_nothing');
+		return this.start(
+			{
+				fromLocationId: original.toLocationId,
+				toLocationId: original.fromLocationId,
+				lines,
+				neededBy: null,
+				forOrderId: null,
+				note: write.note,
+			},
+			scope,
+			now,
+			'sender',
+			original,
+		);
 	}
 
 	/** The sender's open layers for a variant: its own, or those with no location when it is the default one. */
@@ -895,6 +1148,15 @@ export class TransfersService implements OnModuleInit {
 		});
 	}
 
+	/** B7-ED5: the numbers of a turned-round transfer's dispatch entry and of the entry that reversed it. */
+	private async undoEntries(transfer: StockTransfer): Promise<NonNullable<TransferView['entries']>> {
+		const [dispatch, undo] = await Promise.all([
+			this.ledger.voucherByKey(`stockTransfer:${transfer.id}:dispatch`),
+			this.ledger.voucherByKey(`stockTransfer:${transfer.id}:undo`),
+		]);
+		return { dispatch: dispatch?.number ?? null, undo: undo?.number ?? null };
+	}
+
 	private rowOf(transfer: StockTransfer, all: readonly Location[]): TransferRow {
 		const name = (id: string) => all.find((l) => l.id === id)?.name ?? id;
 		return {
@@ -924,18 +1186,23 @@ export class TransfersService implements OnModuleInit {
 		if (!sender && !receiver) throw new ForbiddenException(accountsRefusal('location_out_of_scope'));
 		const manage = !!principal?.permissions.includes('transfer.manage');
 		const open = transfer.status === 'requested' || transfer.status === 'packing';
+		const back = manage && receiver && (transfer.status === 'received' || transfer.status === 'received_short');
 		const all = await this.locations.list();
 		return {
 			...this.rowOf(transfer, all),
 			// Before Dispatch the document isn't made yet: say which it will be, as the send pop-up does, and the value its
 			// e-way bill is judged on (browser check, 1 Dec).
 			...(open ? await this.dispatchOutlook(transfer, all) : {}),
+			...(back ? { back: await this.backOffer(transfer, new Date()) } : {}),
+			...(transfer.undo ? { entries: await this.undoEntries(transfer) } : {}),
 			may: {
 				decide: manage && sender && transfer.status === 'requested',
 				pack: manage && sender && transfer.status === 'packing',
 				receive: manage && receiver && transfer.status === 'in_transit',
 				cancel: manage && open,
 				ewayBill: manage && sender && transfer.status === 'in_transit' && !transfer.ewayBillNumber,
+				undo: manage && sender && transfer.status === 'in_transit',
+				back,
 			},
 			ewayBillFromINR: await this.eWayBillLimitFor(transfer, istDay(new Date())),
 			estimatedValueINR: open ? await this.estimate(transfer) : transfer.valueINR,

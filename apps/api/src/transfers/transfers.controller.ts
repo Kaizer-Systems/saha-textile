@@ -2,6 +2,7 @@ import { Body, Controller, Get, Header, Param, Post, Query, Res } from '@nestjs/
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
 	LocationStockQuery,
+	TransferBackWrite,
 	TransferCancelWrite,
 	TransferDecisionWrite,
 	TransferEWayBillWrite,
@@ -9,6 +10,9 @@ import {
 	TransferPackWrite,
 	TransferReceiveWrite,
 	TransferRequestWrite,
+	TransferUndoChecks,
+	TransferUndoChecksQuery,
+	TransferUndoWrite,
 	LocationStockView,
 	TransferList,
 	TransferView,
@@ -152,6 +156,52 @@ export class TransfersController {
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.transfers.cancel(id, body, principal);
+	}
+
+	@Get(':id/undo')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('transfer.manage')
+	@Returns(TransferUndoChecks)
+	@ApiOperation({
+		operationId: 'transferUndoChecks',
+		summary: 'What cancelling a transfer in transit checks, for a day (B7-ED5)',
+	})
+	undoChecks(
+		@Param('id') id: string,
+		@Query(new ZodValidationPipe(TransferUndoChecksQuery)) query: TransferUndoChecksQuery,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.transfers.undoChecks(id, query.on, principal);
+	}
+
+	@Post(':id/undo')
+	@RequirePermissions('transfer.manage')
+	@Returns(StockTransfer, 201)
+	@ApiOperation({
+		operationId: 'transferUndo',
+		summary: 'Cancel a transfer in transit: the goods never left, or came back to the sender (B7-ED5)',
+	})
+	undo(
+		@Param('id') id: string,
+		@Body(new ZodValidationPipe(TransferUndoWrite)) body: TransferUndoWrite,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.transfers.undo(id, body, principal);
+	}
+
+	@Post(':id/back')
+	@RequirePermissions('transfer.manage')
+	@Returns(StockTransfer, 201)
+	@ApiOperation({
+		operationId: 'transferBack',
+		summary: "Send a received transfer's pieces back as a new transfer the other way (B7-ED5)",
+	})
+	back(
+		@Param('id') id: string,
+		@Body(new ZodValidationPipe(TransferBackWrite)) body: TransferBackWrite,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.transfers.sendBack(id, body, principal);
 	}
 
 	@Get(':id/print')

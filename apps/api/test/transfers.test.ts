@@ -137,6 +137,8 @@ function setup(
 		noEdocs?: boolean;
 		permissions?: string[];
 		edocs?: unknown;
+		/** B7-ED5: the books for the undo's day locked. */
+		booksLocked?: boolean;
 	} = {},
 ) {
 	const store = new Map<string, StockTransfer>();
@@ -151,6 +153,12 @@ function setup(
 	const audit: string[] = [];
 	const printed: [string, unknown][] = [];
 	const sellers: { doc: string; locationId: string | null }[] = [];
+	const released: Record<string, unknown>[] = [];
+	const ledgerKeys = new Map([
+		['dispatch', 'JV/26-27/000237'],
+		['undo', 'JV/26-27/000238'],
+	]);
+	const reversed: [string, Record<string, unknown>][] = [];
 	const free: Record<string, Record<string, number>> = {
 		v_kan: { loc_bar: 5 },
 		v_mul: { loc_bar: 200 },
@@ -222,6 +230,7 @@ function setup(
 		{
 			listOpenLayers: async (variantId: string) => layers[variantId] ?? [],
 			createLayer: async (layer: Record<string, unknown>) => (created.push(layer), layer),
+			releaseFifo: async (input: Record<string, unknown>) => void released.push(input),
 		} as never,
 		{
 			items: async (ids: string[]) => new Map(ids.flatMap((id) => (FACTS[id] ? [[id, FACTS[id]]] : []))),
@@ -259,9 +268,19 @@ function setup(
 				const prefix = { stockTransfer: 'TR', deliveryChallan: 'DC', taxInvoice: 'TI' }[type] as string;
 				return `${prefix}/26-27/${String(issued.length).padStart(6, '0')}`;
 			},
+			preview: async (type: string) => `${type === 'stockTransfer' ? 'TR' : 'DC'}/26-27/000099`,
 		} as never,
 		{
 			post: async (request: (typeof posted)[number]) => (posted.push(request), { id: `jv_${posted.length}` }),
+			reverseForDocument: async (id: string, write: Record<string, unknown>) => (
+				reversed.push([id, write]),
+				{ id: `jv_rev_${id}` }
+			),
+			dayOpenFor: async () => !options.booksLocked,
+			voucherByKey: async (key: string) => {
+				const kind = key.split(':').at(-1) as string;
+				return ledgerKeys.has(kind) ? { number: ledgerKeys.get(kind) } : null;
+			},
 		} as never,
 		hsnRateTemplates,
 		// Rule 138's limit as the e-document service reads it from RS-GST (owner lock), `threshold` standing in for it.
@@ -289,6 +308,10 @@ function setup(
 		layers,
 		printed,
 		sellers,
+		released,
+		reversed,
+		free,
+		ledgerKeys,
 	};
 }
 
@@ -863,6 +886,9 @@ describe('the lists and the page (N1, N3, N4)', () => {
 			cancel: false,
 			// On its way with no e-way bill (under the limit): one can still be entered (EW6C).
 			ewayBill: true,
+			// B7-ED5: in transit, the sender may cancel it through the pop-up; nothing to send back yet.
+			undo: true,
+			back: false,
 		});
 		expect((await s.service.view(moving.id, s.principal)).estimatedValueINR).toBe(8_200);
 		const looker = setup({ permissions: [] });
@@ -873,6 +899,8 @@ describe('the lists and the page (N1, N3, N4)', () => {
 			receive: false,
 			cancel: false,
 			ewayBill: false,
+			undo: false,
+			back: false,
 		});
 		expect((await looker.service.view(l.id, undefined)).may.decide).toBe(false);
 		const far = setup({ scope: { all: false, ids: ['loc_aga'] } });
@@ -1002,6 +1030,9 @@ describe('transfer routes', () => {
 				'enterEWayBill',
 				'receive',
 				'cancel',
+				'undoChecks',
+				'undo',
+				'sendBack',
 			].map((m) => [m, vi.fn(async () => m)]),
 		) as Record<string, unknown>;
 		svc['print'] = vi.fn(async () => ({ bytes: new Uint8Array([37]), fileName: 'DC-1.pdf' }));
@@ -1017,6 +1048,10 @@ describe('transfer routes', () => {
 		expect(await c.eWayBill('t', {} as never, p)).toBe('enterEWayBill');
 		expect(await c.receive('t', {} as never, p)).toBe('receive');
 		expect(await c.cancel('t', {} as never, p)).toBe('cancel');
+		expect(await c.undoChecks('t', { on: '2026-11-24' }, p)).toBe('undoChecks');
+		expect(svc['undoChecks']).toHaveBeenCalledWith('t', '2026-11-24', p);
+		expect(await c.undo('t', {} as never, p)).toBe('undo');
+		expect(await c.back('t', {} as never, p)).toBe('sendBack');
 		const headers: Record<string, string> = {};
 		let sent: unknown = null;
 		const reply = {
@@ -1032,9 +1067,13 @@ describe('transfer routes', () => {
 			new Reflector().get(PERMISSIONS_KEY, TransfersController.prototype[m]);
 		expect([perm('stock'), perm('list'), perm('view'), perm('print')]).toEqual(Array(4).fill(['transfer.index']));
 		expect(perm('request')).toEqual(['transfer.create']);
-		expect([perm('send'), perm('decide'), perm('pack'), perm('eWayBill'), perm('receive'), perm('cancel')]).toEqual(
-			Array(6).fill(['transfer.manage']),
-		);
+		expect(
+			[perm('send'), perm('decide'), perm('pack'), perm('eWayBill'), perm('receive'), perm('cancel')].concat([
+				perm('undoChecks'),
+				perm('undo'),
+				perm('back'),
+			]),
+		).toEqual(Array(9).fill(['transfer.manage']));
 		expect(Reflect.getMetadata('providers', TransfersModule)).toContain(TransfersService);
 	});
 });
@@ -1146,6 +1185,8 @@ describe('sending stock without being asked (revision 6, C1)', () => {
 			receive: false,
 			cancel: true,
 			ewayBill: false,
+			undo: false,
+			back: false,
 		});
 		// A request still waits for the sender, and says the receiver asked.
 		const asked = await setup().service.request(ask(), s.principal, NOW);
@@ -1387,5 +1428,331 @@ describe('a transfer’s e-way bill after dispatch (e-way bill actions brief, EW
 		await expect(outside.service.enterEWayBill(sent.id, write(), outside.principal, NOW)).rejects.toThrow(
 			'location_out_of_scope',
 		);
+	});
+});
+
+describe('turning a transfer round (brief "Refunds, fees and draft entries" B7-ED5)', () => {
+	const LATER = new Date('2026-11-26T06:00:00.000Z');
+	async function inTransit(s: ReturnType<typeof setup>, write = ask(), packed: Record<string, unknown> = {}) {
+		const t = await packing(s, write);
+		return s.service.pack(t.id, pack(t, packed), s.principal, NOW);
+	}
+	async function received(s: ReturnType<typeof setup>) {
+		const t = await inTransit(s);
+		return s.service.receive(
+			t.id,
+			{
+				lines: [{ lineId: t.lines[0]!.lineId, arrived: 2, damaged: 0, note: '' }],
+				short: 'carrier_claim',
+				version: t.version,
+			},
+			s.principal,
+			NOW,
+		);
+	}
+	const undo = (t: StockTransfer, patch: Record<string, unknown> = {}) =>
+		({
+			how: 'never_left',
+			on: null,
+			vehicle: '',
+			reason: 'Dispatched to the wrong store; the parcel never left the warehouse.',
+			version: t.version,
+			...patch,
+		}) as never;
+
+	it('"The goods never left": back onto the layers they left from, free at the sender, the dispatch entry reversed', async () => {
+		const s = setup();
+		const t = await inTransit(s);
+		expect(await s.service.undoChecks(t.id, undefined, s.principal, NOW)).toEqual({
+			on: '2026-11-24',
+			leftOn: '2026-11-24',
+			received: false,
+			crossGstin: false,
+			eway: 'none',
+			ewayCancelUntil: null,
+			booksOpen: true,
+			dispatchEntry: 'JV/26-27/000237',
+			allowed: true,
+		});
+		const done = await s.service.undo(t.id, undo(t), s.principal, NOW);
+		expect(done).toMatchObject({
+			status: 'cancelled',
+			rejectReason: 'Dispatched to the wrong store; the parcel never left the warehouse.',
+			challanNumber: 'DC/26-27/000002',
+			undo: { how: 'never_left', on: '2026-11-24', vehicle: '', by: 'adm_meera', voucherId: 'jv_rev_jv_1' },
+			voucherIds: ['jv_1', 'jv_rev_jv_1'],
+		});
+		expect(done.timeline.at(-1)).toMatchObject({ status: 'cancelled', by: 'adm_meera' });
+		expect(s.released).toEqual([
+			{
+				variantId: 'v_kan',
+				allocations: [
+					{ layerId: 'L1', quantity: 1 },
+					{ layerId: 'L2', quantity: 1 },
+				],
+				on: '2026-11-24',
+			},
+		]);
+		expect(s.moves.at(-1)).toMatchObject({
+			quantityDelta: 2,
+			heldDelta: 0,
+			reasonCode: 'transfer_undone',
+			locationId: 'loc_bar',
+			on: '2026-11-24',
+		});
+		expect(s.reversed).toEqual([
+			[
+				'jv_1',
+				{
+					date: '2026-11-24',
+					reason: 'Dispatched to the wrong store; the parcel never left the warehouse.',
+					idempotencyKey: `stockTransfer:${t.id}:undo`,
+				},
+			],
+		]);
+		expect(s.audit.at(-1)).toBe('transfer.undo_never_left');
+		const page = await s.service.view(t.id, s.principal);
+		expect([page.may.undo, page.entries]).toEqual([
+			false,
+			{ dispatch: 'JV/26-27/000237', undo: 'JV/26-27/000238' },
+		]);
+		// Once cancelled it can't be turned round again.
+		await expect(s.service.undo(t.id, undo(done), s.principal, NOW)).rejects.toThrow('transfer_not_in_transit');
+	});
+
+	it('"Return to sender" is dated the day they came back, from the day they left to today, with how they came', async () => {
+		const s = setup();
+		const t = await inTransit(s);
+		await expect(s.service.undo(t.id, undo(t, { how: 'returned' }), s.principal, LATER)).rejects.toThrow(
+			'transfer_undo_date_needed',
+		);
+		await expect(
+			s.service.undo(t.id, undo(t, { how: 'returned', on: '2026-11-23' }), s.principal, LATER),
+		).rejects.toThrow('transfer_undo_date_range');
+		await expect(
+			s.service.undo(t.id, undo(t, { how: 'returned', on: '2026-11-27' }), s.principal, LATER),
+		).rejects.toThrow('transfer_undo_date_range');
+		const back = await s.service.undo(
+			t.id,
+			undo(t, {
+				how: 'returned',
+				on: '2026-11-25',
+				vehicle: 'WB 02 AK 4417',
+				reason: 'Store shut; van came back.',
+			}),
+			s.principal,
+			LATER,
+		);
+		expect(back.undo).toMatchObject({ how: 'returned', on: '2026-11-25', vehicle: 'WB 02 AK 4417' });
+		expect(s.moves.at(-1)).toMatchObject({ reasonCode: 'transfer_returned', on: '2026-11-25' });
+		expect(s.reversed[0]![1]).toMatchObject({ date: '2026-11-25' });
+		expect(s.audit.at(-1)).toBe('transfer.undo_returned');
+	});
+
+	it('refuses, here as in the pop-up: anything received, a branch invoice, a live or old e-way bill, locked books, out of reach', async () => {
+		const s = setup();
+		const got = await received(s);
+		await expect(s.service.undo(got.id, undo(got), s.principal, NOW)).rejects.toThrow('transfer_undo_received');
+		expect((await s.service.undoChecks(got.id, '2026-11-24', s.principal, NOW)).received).toBe(true);
+		const waiting = await packing(s);
+		await expect(s.service.undo(waiting.id, undo(waiting), s.principal, NOW)).rejects.toThrow(
+			'transfer_not_in_transit',
+		);
+		const cross = await inTransit(s, ask({ toLocationId: 'loc_aga' }));
+		expect((await s.service.undoChecks(cross.id, undefined, s.principal, NOW)).allowed).toBe(false);
+		await expect(s.service.undo(cross.id, undo(cross), s.principal, NOW)).rejects.toThrow(
+			'transfer_undo_branch_invoice',
+		);
+		// An e-way bill made at 05:00 can be cancelled until 05:00 the next day: cancel it first; after that, never.
+		const billed = await inTransit(s, ask(), { ewayBillNumber: '123456789012' });
+		expect(await s.service.undoChecks(billed.id, undefined, s.principal, NOW)).toMatchObject({
+			eway: 'live',
+			ewayCancelUntil: '2026-11-25T05:00:00.000Z',
+			allowed: false,
+		});
+		await expect(s.service.undo(billed.id, undo(billed), s.principal, NOW)).rejects.toThrow(
+			'transfer_undo_eway_live',
+		);
+		await expect(s.service.undo(billed.id, undo(billed), s.principal, LATER)).rejects.toThrow(
+			'transfer_undo_eway_too_old',
+		);
+		s.store.set(billed.id, { ...billed, ewayBillMadeAt: null });
+		expect((await s.service.undoChecks(billed.id, undefined, s.principal, NOW)).eway).toBe('too_old');
+		// Cancelled with EW4 (the number cleared, its dates kept), the transfer may be turned round.
+		s.store.set(billed.id, { ...billed, ewayBillNumber: null });
+		expect(await s.service.undoChecks(billed.id, undefined, s.principal, NOW)).toMatchObject({
+			eway: 'none',
+			allowed: true,
+		});
+		// Counted at the receiver though still in transit (never so today): refused all the same.
+		s.store.set(waiting.id, {
+			...billed,
+			id: waiting.id,
+			lines: billed.lines.map((l) => ({ ...l, arrived: 1 })),
+		});
+		await expect(s.service.undo(waiting.id, undo(billed), s.principal, NOW)).rejects.toThrow(
+			'transfer_undo_received',
+		);
+		const locked = setup({ booksLocked: true });
+		const shut = await inTransit(locked);
+		expect((await locked.service.undoChecks(shut.id, undefined, locked.principal, NOW)).booksOpen).toBe(false);
+		await expect(locked.service.undo(shut.id, undo(shut), locked.principal, NOW)).rejects.toThrow(
+			'transfer_undo_books_locked',
+		);
+		const far = setup({ scope: { all: false, ids: ['loc_sl'] } });
+		far.store.set('t', shut);
+		await expect(far.service.undoChecks('t', undefined, far.principal, NOW)).rejects.toThrow(
+			'location_out_of_scope',
+		);
+		await expect(far.service.undo('t', undo(shut), far.principal, NOW)).rejects.toThrow('location_out_of_scope');
+	});
+
+	it('posts nothing to reverse when no dispatch entry was kept, and dates a lost In transit step by the last change', async () => {
+		const s = setup();
+		const t = await inTransit(s);
+		s.store.set(t.id, {
+			...t,
+			voucherIds: [],
+			timeline: t.timeline.filter((step) => step.status !== 'in_transit'),
+		});
+		expect((await s.service.undoChecks(t.id, undefined, s.principal, NOW)).leftOn).toBe('2026-11-24');
+		s.ledgerKeys.clear();
+		expect((await s.service.undoChecks(t.id, undefined, s.principal, NOW)).dispatchEntry).toBeNull();
+		const done = await s.service.undo(t.id, undo(t), s.principal, NOW);
+		expect([done.undo?.voucherId, done.voucherIds, s.reversed]).toEqual([null, [], []]);
+		expect((await s.service.view(t.id, s.principal)).entries).toEqual({ dispatch: null, undo: null });
+	});
+
+	it('Transfer back offers what came, capped at what is free there now, priced from the receiver’s own layers', async () => {
+		const s = setup();
+		const got = await received(s);
+		// Salt Lake has 2 free now (3 on hand, 1 held); its own layer L3 prices them.
+		s.free['v_kan'] = { loc_bar: 5, loc_sl: 2 };
+		const page = await s.service.view(got.id, s.principal);
+		expect(page.may.back).toBe(true);
+		expect(page.back).toEqual({
+			route: 'challan',
+			nextNumber: 'TR/26-27/000099',
+			lines: [
+				{
+					lineId: got.lines[0]!.lineId,
+					received: 2,
+					free: 2,
+					most: 2,
+					layers: [{ quantity: 2, unitCostINR: 9_999 }],
+				},
+			],
+		});
+		const back = await s.service.sendBack(
+			got.id,
+			{ lines: [{ lineId: got.lines[0]!.lineId, quantity: 2 }], note: 'Back from TR/26-27/000001' },
+			s.principal,
+			NOW,
+		);
+		expect(back).toMatchObject({
+			status: 'packing',
+			fromLocationId: 'loc_sl',
+			toLocationId: 'loc_bar',
+			startedBy: 'sender',
+			note: 'Back from TR/26-27/000001',
+			backOf: { id: got.id, number: got.number },
+			lines: [expect.objectContaining({ variantId: 'v_kan', quantity: 2 })],
+		});
+		expect(s.moves.at(-1)).toMatchObject({ reservedDelta: 2, locationId: 'loc_sl', reasonCode: 'transfer_kept' });
+		expect(s.store.get(got.id)!.sentBackBy).toEqual([{ id: back.id, number: back.number }]);
+		expect(s.audit.slice(-2)).toEqual(['transfer.send', 'transfer.sent_back']);
+		// All of it is on its way back: nothing more can go, until that transfer is cancelled.
+		expect((await s.service.view(got.id, s.principal)).back!.lines[0]!.most).toBe(0);
+		await expect(
+			s.service.sendBack(
+				got.id,
+				{ lines: [{ lineId: got.lines[0]!.lineId, quantity: 1 }], note: '' },
+				s.principal,
+				NOW,
+			),
+		).rejects.toThrow('transfer_back_too_many:KAN-PB');
+		s.store.set(back.id, { ...back, status: 'cancelled' });
+		s.store.set(got.id, {
+			...s.store.get(got.id)!,
+			sentBackBy: [...s.store.get(got.id)!.sentBackBy, { id: 'tr_gone', number: 'TR/x' }],
+		});
+		expect((await s.service.view(got.id, s.principal)).back!.lines[0]!.most).toBe(2);
+	});
+
+	it('Transfer back refuses a transfer not received, an unknown line, nothing to send, more than is free, out of reach', async () => {
+		const s = setup();
+		const moving = await inTransit(s);
+		await expect(
+			s.service.sendBack(
+				moving.id,
+				{ lines: [{ lineId: moving.lines[0]!.lineId, quantity: 1 }], note: '' },
+				s.principal,
+				NOW,
+			),
+		).rejects.toThrow('transfer_back_not_received');
+		expect((await s.service.view(moving.id, s.principal)).back).toBeUndefined();
+		const got = await received(s);
+		await expect(
+			s.service.sendBack(got.id, { lines: [{ lineId: 'trl_none', quantity: 1 }], note: '' }, s.principal, NOW),
+		).rejects.toThrow('transfer_item_unknown');
+		await expect(
+			s.service.sendBack(
+				got.id,
+				{ lines: [{ lineId: got.lines[0]!.lineId, quantity: 0 }], note: '' },
+				s.principal,
+				NOW,
+			),
+		).rejects.toThrow('transfer_back_nothing');
+		// Salt Lake has none free: Send stock refuses it as it would any other.
+		await expect(
+			s.service.sendBack(
+				got.id,
+				{ lines: [{ lineId: got.lines[0]!.lineId, quantity: 2 }], note: '' },
+				s.principal,
+				NOW,
+			),
+		).rejects.toThrow('transfer_not_enough_stock:KAN-PB');
+		s.store.set(got.id, { ...got, lines: got.lines.map((l) => ({ ...l, arrived: null })) });
+		expect((await s.service.view(got.id, s.principal)).back!.lines[0]).toMatchObject({ received: 0, most: 0 });
+		await expect(
+			s.service.sendBack(
+				got.id,
+				{ lines: [{ lineId: got.lines[0]!.lineId, quantity: 1 }], note: '' },
+				s.principal,
+				NOW,
+			),
+		).rejects.toThrow('transfer_back_too_many:KAN-PB');
+		const far = setup({ scope: { all: false, ids: ['loc_bar'] } });
+		far.store.set('t', got);
+		await expect(
+			far.service.sendBack(
+				't',
+				{ lines: [{ lineId: got.lines[0]!.lineId, quantity: 1 }], note: '' },
+				far.principal,
+				NOW,
+			),
+		).rejects.toThrow('location_out_of_scope');
+		expect((await far.service.view('t', far.principal)).may.back).toBe(false);
+	});
+
+	it('names the route back as Send stock does: a branch invoice with IGST to another State, CGST and SGST within one', async () => {
+		const s = setup();
+		const got = await received(s);
+		const invoice = {
+			number: 'TI/26-27/000001',
+			date: '2026-11-24',
+			fromGstin: '19DBYPS6736R1ZZ',
+			toGstin: '16AAAAA0000A1Z5',
+			taxableINR: 8_200,
+			igstINR: 410,
+			cgstINR: 0,
+			sgstINR: 0,
+			totalINR: 8_610,
+			ratePercent: 5,
+		};
+		s.store.set(got.id, { ...got, crossGstin: true, branchInvoice: invoice });
+		expect((await s.service.view(got.id, s.principal)).back!.route).toBe('igst');
+		s.store.set(got.id, { ...got, crossGstin: true, branchInvoice: { ...invoice, toGstin: '19DBYPS6736R2ZY' } });
+		expect((await s.service.view(got.id, s.principal)).back!.route).toBe('cgst_sgst');
 	});
 });

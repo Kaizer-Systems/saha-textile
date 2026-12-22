@@ -15,7 +15,7 @@ import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { PeriodPicker, type PeriodChoice } from '@shared/ui/period-picker/period-picker';
 import { Table } from '@shared/ui/table/table';
 
-import { TRANSFER_CHIPS, TRANSFER_PILL } from './transfer-format';
+import { TRANSFER_CHIPS, TRANSFER_PILL, transferStatusKey } from './transfer-format';
 
 import type { ITableClickedAction, ITableConfig } from '@data-access/interfaces/table.interface';
 import type { TransferListQuery, TransferRow } from '@saha-textile/contracts';
@@ -83,7 +83,7 @@ export class TransfersListPage {
 				routeText: escapeHtml(`${row.fromName} → ${row.toName}`),
 				valueText: row.valueINR ? money(row.valueINR, 'INR') : '—',
 				documentText: row.challanNumber ?? row.branchInvoice?.number ?? '—',
-				statusHtml: `<div class="${TRANSFER_PILL[row.status]}"><span>${t(`tr_status_${row.status}`)}</span></div>`,
+				statusHtml: `<div class="${TRANSFER_PILL[row.status]}"><span>${t(transferStatusKey(row))}</span></div>`,
 			})),
 			total: page?.total ?? 0,
 		};

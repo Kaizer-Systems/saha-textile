@@ -12,6 +12,7 @@ import type {
 	LocationStockQuery,
 	LocationStockView,
 	StockTransfer,
+	TransferBackWrite,
 	TransferCancelWrite,
 	TransferDecisionWrite,
 	TransferEWayBillWrite,
@@ -20,6 +21,8 @@ import type {
 	TransferPackWrite,
 	TransferReceiveWrite,
 	TransferRequestWrite,
+	TransferUndoChecks,
+	TransferUndoWrite,
 	TransferView,
 } from '@saha-textile/contracts';
 import type { Observable } from 'rxjs';
@@ -97,6 +100,21 @@ export class TransfersGateway {
 		return this.http.post<StockTransfer>(this.api(`${this.id(id)}/cancel`), write);
 	}
 
+	/** B7-ED5: what cancelling a transfer in transit checks, for the day the books would date it. */
+	undoChecks(id: string, on: string): Observable<TransferUndoChecks> {
+		return this.http.get<TransferUndoChecks>(this.api(`${this.id(id)}/undo`), { params: { on } });
+	}
+
+	/** B7-ED5: cancel it in transit; the pop-up words its own refusals. */
+	undo(id: string, write: TransferUndoWrite): Observable<StockTransfer> {
+		return this.http.post<StockTransfer>(this.api(`${this.id(id)}/undo`), write, QUIET);
+	}
+
+	/** B7-ED5 Transfer back: a new transfer the other way; the pop-up words its own refusals. */
+	back(id: string, write: TransferBackWrite): Observable<StockTransfer> {
+		return this.http.post<StockTransfer>(this.api(`${this.id(id)}/back`), write, QUIET);
+	}
+
 	/** The delivery challan, or the branch invoice to another GSTIN (N7, N8). */
 	print(id: string): Observable<Blob> {
 		return this.http.get(this.api(`${this.id(id)}/print`), { responseType: 'blob' });
@@ -123,6 +141,16 @@ const TRANSFER_CODES = new Set([
 	'transfer_receiver_unregistered',
 	// Part 7 (§8b): Needed by is today up to 30 days ahead.
 	'transfer_needed_by_range',
+	// B7-ED5: cancelling in transit and Transfer back, refused here as in the pop-ups.
+	'transfer_undo_received',
+	'transfer_undo_branch_invoice',
+	'transfer_undo_eway_live',
+	'transfer_undo_eway_too_old',
+	'transfer_undo_date_range',
+	'transfer_undo_date_needed',
+	'transfer_undo_books_locked',
+	'transfer_back_not_received',
+	'transfer_back_nothing',
 ]);
 
 export function transferProblemKey(message: string): { key: string; params: Record<string, string> } {
@@ -138,7 +166,8 @@ export function transferProblemKey(message: string): { key: string; params: Reco
 		code === 'transfer_hsn_missing' ||
 		code === 'transfer_hsn_rate_missing' ||
 		code === 'transfer_count_missing' ||
-		code === 'transfer_count_wrong'
+		code === 'transfer_count_wrong' ||
+		code === 'transfer_back_too_many'
 	)
 		return { key: `tr_problem_${code}`, params: { sku: what } };
 	if (code === 'voucher_problem' && what === 'role_not_mapped')

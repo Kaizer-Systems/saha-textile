@@ -22,7 +22,12 @@ export interface HistoryWords {
 	/** E3: a document posted this entry, so its first step is "Posted by its document", naming its kind. */
 	byDocument: boolean;
 	documentKind: string;
+	/** The document's source type: B7-ED5's documents say what they did ("was dispatched and posted this entry"). */
+	documentType?: string;
 }
+
+/** Documents whose posting step says what the document did, in its own words (B7-ED5, as drawn). */
+const OWN_POSTED_WORDS: readonly string[] = ['stockTransfer'];
 
 /** "18 Dec 2026, 10:02", as drawn; Bengali month words in Bengali (BN-3). */
 export function historyWhen(iso: string): string {
@@ -291,7 +296,14 @@ export function historySteps(history: VoucherHistory, w: HistoryWords): HistoryS
 					what: t(w.byDocument ? 'vh_posted_by_document' : 'vh_posted'),
 					// G4c as drawn: a document's posting says which document; one typed by hand gives its lines.
 					lines: w.byDocument
-						? [t('vh_document_posted', { kind: w.documentKind, number: first.source?.number ?? number })]
+						? [
+								t(
+									OWN_POSTED_WORDS.includes(w.documentType ?? '')
+										? `vh_document_posted_${w.documentType}`
+										: 'vh_document_posted',
+									{ kind: w.documentKind, number: first.source?.number ?? number },
+								),
+							]
 						: [t('vh_posted_as', { number, version: 1 }), versionLines(first, w)],
 				});
 				break;

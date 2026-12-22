@@ -113,6 +113,30 @@ export const StockTransfer = z.object({
 	/** Revision 6, C1: asked for by the receiver, or sent by the sender without being asked. */
 	startedBy: z.enum(['receiver', 'sender']).default('receiver'),
 	rejectReason: z.string().nullable().default(null),
+	/**
+	 * Brief "Refunds, fees and draft entries" B7-ED5 (owner, 22 Dec 2026): a dispatched transfer turned round before
+	 * anything was received there. `never_left`: Dispatch was pressed by mistake; `returned`: the pieces left and came
+	 * back to the sender on `on`. Either way the pieces are back on their own cost layers at the sender, the dispatch
+	 * entry is reversed (`voucherId`) and the status is cancelled; the challan keeps its number.
+	 */
+	undo: z
+		.object({
+			how: z.enum(['never_left', 'returned']),
+			on: IsoDate,
+			vehicle: z.string().default(''),
+			reason: z.string(),
+			at: IsoDateTime,
+			by: Id.nullable(),
+			voucherId: Id.nullable(),
+		})
+		.nullable()
+		.default(null),
+	/**
+	 * B7-ED5 Transfer back: the received transfer whose pieces this one sends back, and the other way the transfers that
+	 * sent this one's pieces back. Numbers are copies kept as issued on purpose: a transfer's number never changes.
+	 */
+	backOf: z.object({ id: Id, number: z.string() }).nullable().default(null),
+	sentBackBy: z.array(z.object({ id: Id, number: z.string() })).default([]),
 	voucherIds: z.array(Id).default([]),
 	timeline: z.array(TransferStep).default([]),
 	requestedBy: Id.nullable().default(null),
@@ -204,6 +228,57 @@ export const TransferCancelWrite = z.object({
 });
 export type TransferCancelWrite = z.infer<typeof TransferCancelWrite>;
 
+/**
+ * B7-ED5: cancel a transfer in transit. `never_left`: Dispatch was pressed by mistake, undone today; `returned`: it came
+ * back to the sender without being received, on `on` (from the day it left to today) and by `vehicle`.
+ */
+export const TransferUndoWrite = z.object({
+	how: z.enum(['never_left', 'returned']),
+	on: IsoDate.nullable().default(null),
+	vehicle: z.string().trim().max(80).default(''),
+	reason: z.string().trim().min(3).max(300),
+	version: z.number().int().nonnegative(),
+});
+export type TransferUndoWrite = z.infer<typeof TransferUndoWrite>;
+
+export const TransferUndoChecksQuery = z.object({ on: IsoDate.optional() });
+export type TransferUndoChecksQuery = z.infer<typeof TransferUndoChecksQuery>;
+
+/**
+ * B7-ED5: what the cancel pop-up checks on a transfer in transit, for the day the books would date it (`on`). Refused
+ * when anything was received, when it went on a branch invoice to another GSTIN (its undo needs a credit note against
+ * that invoice), while its e-way bill is live (cancel it first) or once it is past cancelling, or with the books for
+ * the day locked.
+ */
+export const TransferUndoChecks = z.object({
+	on: IsoDate,
+	/** The day it left: "Return to sender" is dated from it to today. */
+	leftOn: IsoDate,
+	received: z.boolean(),
+	crossGstin: z.boolean(),
+	/** none: no live e-way bill (never one, or cancelled since); live: cancel it first, by `ewayCancelUntil`; too_old. */
+	eway: z.enum(['none', 'live', 'too_old']),
+	ewayCancelUntil: IsoDateTime.nullable(),
+	booksOpen: z.boolean(),
+	/** The dispatch entry the undo reverses, by its number. */
+	dispatchEntry: z.string().nullable(),
+	allowed: z.boolean(),
+});
+export type TransferUndoChecks = z.infer<typeof TransferUndoChecks>;
+
+/**
+ * B7-ED5 Transfer back: a new transfer the other way through Send stock, with the received transfer's pieces, each no
+ * more than came there (less what was sent back already) and is free there now.
+ */
+export const TransferBackWrite = z.object({
+	lines: z
+		.array(z.object({ lineId: Id, quantity: z.number().int().nonnegative().max(100_000) }))
+		.min(1)
+		.max(100),
+	note: z.string().trim().max(500).default(''),
+});
+export type TransferBackWrite = z.infer<typeof TransferBackWrite>;
+
 export const TRANSFER_CHIPS = ['all', 'requested', 'packing', 'in_transit', 'received_short'] as const;
 export const TransferChip = z.enum(TRANSFER_CHIPS);
 export type TransferChip = z.infer<typeof TransferChip>;
@@ -242,7 +317,30 @@ export const TransferView = TransferRow.extend({
 		cancel: z.boolean(),
 		/** EW6C: enter a new e-way bill for goods on their way with none. */
 		ewayBill: z.boolean().optional(),
+		/** B7-ED5: cancel it in transit (the pop-up checks whether it may go now) and send it back once received. */
+		undo: z.boolean().optional(),
+		back: z.boolean().optional(),
 	}),
+	/**
+	 * B7-ED5, with `may.back`: what Transfer back offers: the route the new transfer takes (as Send stock words it), the
+	 * number it would take, and per line what came there, what is free there now, the most that can go back, and the
+	 * receiver's open cost layers up to it (oldest first) so the pop-up prices what is typed as Dispatch would.
+	 */
+	back: z
+		.object({
+			route: z.enum(['challan', 'cgst_sgst', 'igst']),
+			nextNumber: z.string(),
+			lines: z.array(
+				z.object({
+					lineId: Id,
+					received: z.number().int().nonnegative(),
+					free: z.number().int(),
+					most: z.number().int().nonnegative(),
+					layers: z.array(z.object({ quantity: z.number().int().positive(), unitCostINR: z.number() })),
+				}),
+			),
+		})
+		.optional(),
 	/** N5: Rule 138's limit for this transfer's movement today (RS-GST, by its two States); null: no limit in force. */
 	ewayBillFromINR: z.number().nullable(),
 	/** What the pieces would cost if dispatched now, from the sender's cost layers. */
@@ -252,6 +350,8 @@ export const TransferView = TransferRow.extend({
 	 * a branch invoice). Absent once dispatched.
 	 */
 	ewayValueINR: z.number().optional(),
+	/** B7-ED5, once turned round: the dispatch entry's number and the number of the entry that reversed it. */
+	entries: z.object({ dispatch: z.string().nullable(), undo: z.string().nullable() }).optional(),
 });
 export type TransferView = z.infer<typeof TransferView>;
 

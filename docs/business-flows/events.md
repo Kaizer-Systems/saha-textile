@@ -124,7 +124,7 @@ Every clock step and every admin write leaves an audit record.
 
 ## Customer message
 
-Publish sends the event's message once, on the first Publish. Unpublishing and publishing again does not send it a second time. `EventMessenger` sends email only, on the MSG91 marketing template `shop_event_announcement`, to active customers whose saved consent includes marketing, each in their own language. `NotificationPort` applies the marketing kill-switch. SMS and WhatsApp wait for approved MSG91 templates. **Send me a test** sends the message in every language to the signed-in admin.
+Publish sends the event's message once, on the first Publish. Unpublishing and publishing again does not send it a second time. `EventMessenger` sends email only, as the message of the event's kind (`sale_announcement` for a sale, `new_launch_announcement` for a launch; both use the MSG91 email template `saha_textile_email_shop_event_announcement`), to active customers whose saved consent includes marketing, each in their own language. `NotificationPort` applies the marketing kill-switch. SMS and WhatsApp wait for approved MSG91 templates. **Send me a test** sends the message in every language to the signed-in admin.
 
 ## API
 

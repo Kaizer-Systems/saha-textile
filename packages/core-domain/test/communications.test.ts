@@ -66,7 +66,8 @@ describe('communication cells', () => {
 
 	it('maps every sent template to its message', () => {
 		expect(communicationUseForTemplate('otp_login')).toBe('signin_code');
-		expect(communicationUseForTemplate('shop_event_announcement')).toBe('sale_launch_announcement');
+		expect(communicationUseForTemplate('sale_announcement')).toBe('sale_launch_announcement');
+		expect(communicationUseForTemplate('new_launch_announcement')).toBe('sale_launch_announcement');
 		expect(communicationUseForTemplate('something_else')).toBeNull();
 		expect(communicationUseForTemplate('order_payment_link')).toBe('payment_request');
 		expect(communicationUseForTemplate('payment_not_completed')).toBe('payment_failed');
@@ -75,7 +76,8 @@ describe('communication cells', () => {
 	it('puts every sent template in its group, and anything else in account', () => {
 		expect(communicationGroupForTemplate('otp_login', COMMUNICATION_USES)).toBe('account');
 		expect(communicationGroupForTemplate('back_in_stock', COMMUNICATION_USES)).toBe('shop');
-		expect(communicationGroupForTemplate('shop_event_announcement', COMMUNICATION_USES)).toBe('marketing');
+		expect(communicationGroupForTemplate('sale_announcement', COMMUNICATION_USES)).toBe('marketing');
+		expect(communicationGroupForTemplate('new_launch_announcement', COMMUNICATION_USES)).toBe('marketing');
 		expect(communicationGroupForTemplate('something_else', COMMUNICATION_USES)).toBe('account');
 		expect(communicationGroupForTemplate('back_in_stock', [])).toBe('account');
 	});

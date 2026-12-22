@@ -54,23 +54,23 @@ A refusal is a domain refusal: `400` with one issue whose `path` is `request` an
 
 `CommunicationSendGate` maps the template a sender uses to its message and reads the switch:
 
-| Template                                     | Message                                |
-| -------------------------------------------- | -------------------------------------- |
-| `otp_register`, `otp_login`                  | `signup_code`, `signin_code`           |
-| `otp_step_up`, `otp_change_contact`          | `step_up_code`, `new_contact_code`     |
-| `contact_change_requested`                   | `contact_change_warning`               |
-| `customer_activation`                        | `account_activation`                   |
-| `password_reset`, `verify_email`             | `password_reset`, `email_verification` |
-| `admin_invite`                               | `staff_invitation`                     |
-| `product_question_answered`, `back_in_stock` | `question_answered`, `back_in_stock`   |
-| `shop_event_announcement`                    | `sale_launch_announcement`             |
-| `order_confirmed`, `order_payment_link`      | `order_confirmed`, `payment_request`   |
-| `payment_receipt`, `payment_not_completed`   | `payment_receipt`, `payment_failed`    |
-| `order_on_backorder`                         | `order_on_backorder`                   |
-| `order_refunded_sold_out`                    | `order_refunded_sold_out`              |
-| `order_shipped`, `order_delivered`           | `order_shipped`, `order_delivered`     |
-| `order_cancelled`, `refund_processed`        | `order_cancelled`, `refund_processed`  |
-| `tax_invoice`                                | `tax_invoice`                          |
+| Template                                       | Message                                |
+| ---------------------------------------------- | -------------------------------------- |
+| `otp_register`, `otp_login`                    | `signup_code`, `signin_code`           |
+| `otp_step_up`, `otp_change_contact`            | `step_up_code`, `new_contact_code`     |
+| `contact_change_requested`                     | `contact_change_warning`               |
+| `customer_activation`                          | `account_activation`                   |
+| `password_reset`, `verify_email`               | `password_reset`, `email_verification` |
+| `admin_invite`                                 | `staff_invitation`                     |
+| `product_question_answered`, `back_in_stock`   | `question_answered`, `back_in_stock`   |
+| `sale_announcement`, `new_launch_announcement` | `sale_launch_announcement`             |
+| `order_confirmed`, `order_payment_link`        | `order_confirmed`, `payment_request`   |
+| `payment_receipt`, `payment_not_completed`     | `payment_receipt`, `payment_failed`    |
+| `order_on_backorder`                           | `order_on_backorder`                   |
+| `order_refunded_sold_out`                      | `order_refunded_sold_out`              |
+| `order_shipped`, `order_delivered`             | `order_shipped`, `order_delivered`     |
+| `order_cancelled`, `refund_processed`          | `order_cancelled`, `refund_processed`  |
+| `tax_invoice`                                  | `tax_invoice`                          |
 
 `buildNotificationPort` gives the gate to both senders, in the API and in the worker. The MSG91 sender checks the channel kill switch from Notification settings first, which still wins, then the gate; a message switched off is recorded in the outbox as `suppressed_use_disabled` and MSG91 is never called. The console sender used in development logs the same decision and returns the same status. A template not in the table is never gated.
 

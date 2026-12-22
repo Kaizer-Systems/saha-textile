@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AdminEventsController } from '../src/events/admin-events.controller';
 import { EventCatalog } from '../src/events/event-catalog';
 import { EVENT_SWEEP_MS, EventClock } from '../src/events/event-clock';
-import { EVENT_TEMPLATE_KEY, EventMessenger } from '../src/events/event-messenger';
+import { EVENT_TEMPLATE_KEYS, EventMessenger } from '../src/events/event-messenger';
 import { EventsAdminService } from '../src/events/events-admin.service';
 import { EventsPublicController } from '../src/events/events-public.controller';
 import { EventsPublicService } from '../src/events/events-public.service';
@@ -528,7 +528,8 @@ describe('the event message', () => {
 		expect(notifications.send).toHaveBeenNthCalledWith(
 			1,
 			expect.objectContaining({
-				templateKey: EVENT_TEMPLATE_KEY,
+				// A sale goes out as the sale announcement (its own SMS row; the shared event email).
+				templateKey: 'sale_announcement',
 				category: 'marketing',
 				destination: 'a@example.com',
 				idempotencyKey: 'event:evt_1:c1',
@@ -560,17 +561,21 @@ describe('the event message', () => {
 	it('sends the test in every language, with empty times and the home page when unset', async () => {
 		const { sender, notifications } = messenger();
 		await sender.test(
-			event({ startsAt: null, endsAt: null, linkHref: null, title: {}, message: {} }),
+			event({ type: 'launch', startsAt: null, endsAt: null, linkHref: null, title: {}, message: {} }),
 			'owner@sahatextile.com',
 		);
 		expect(notifications.send).toHaveBeenCalledTimes(2);
 		expect(notifications.send).toHaveBeenLastCalledWith(
 			expect.objectContaining({
+				// A launch (a new collection) goes out as the new-collection announcement.
+				templateKey: 'new_launch_announcement',
 				category: 'transactional',
 				variables: { title: '', message: '', when_line: '', link: 'https://shop.example/bn/' },
 			}),
 		);
 		await messenger(true, false).sender.test(event(), 'owner@sahatextile.com');
+		// Every kind of event has its message: the rows Settings › Notifications lists.
+		expect(EVENT_TEMPLATE_KEYS).toEqual({ sale: 'sale_announcement', launch: 'new_launch_announcement' });
 	});
 });
 

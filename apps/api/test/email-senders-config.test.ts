@@ -49,7 +49,8 @@ describe('email senders (owner decision round 2026-11-20)', () => {
 		expect(from('admin_invite')).toBe('no-reply@sahatextile.com');
 		expect(from('back_in_stock')).toBe('notifications@sahatextile.com');
 		expect(from('product_question_answered')).toBe('notifications@sahatextile.com');
-		expect(from('shop_event_announcement')).toBe('newsletter@sahatextile.com');
+		expect(from('sale_announcement')).toBe('newsletter@sahatextile.com');
+		expect(from('new_launch_announcement')).toBe('newsletter@sahatextile.com');
 		// Not on Settings › Communications: the automatic sender.
 		expect(from('something_else')).toBe('no-reply@sahatextile.com');
 	});

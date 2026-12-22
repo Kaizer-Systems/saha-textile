@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
-import type { Customer, ShopEvent } from '@saha-textile/contracts';
+import type { Customer, ShopEvent, ShopEventType } from '@saha-textile/contracts';
 import {
 	type ConsentRepository,
 	type CustomerRepository,
@@ -13,8 +13,15 @@ import { APP_CONFIG, type AppConfig } from '../config/app-config';
 import { LanguageStore } from '../languages/language-store';
 import { CONSENT_REPOSITORY, CUSTOMER_REPOSITORY, NOTIFICATION_PORT } from '../infra/tokens';
 
-/** The marketing email template the event message goes out on, registered with MSG91. */
-export const EVENT_TEMPLATE_KEY = 'shop_event_announcement';
+/**
+ * The message each kind of event goes out as (Settings › Notifications, 23 Dec 2026: one message per kind, each with its
+ * own SMS row; both emails are the MSG91 template saha_textile_email_shop_event_announcement). Keyed by the event kinds
+ * themselves, so a new kind cannot be added without choosing its message here.
+ */
+export const EVENT_TEMPLATE_KEYS: Readonly<Record<ShopEventType, string>> = {
+	sale: 'sale_announcement',
+	launch: 'new_launch_announcement',
+};
 const PAGE = 200;
 
 /**
@@ -58,7 +65,7 @@ export class EventMessenger {
 	}
 
 	/**
-	 * What `shop_event_announcement` reads, in the customer's language. Copied values, kept as issued on purpose: a sent
+	 * What the email (`saha_textile_email_shop_event_announcement`) reads, in the customer's language. Copied values, kept as issued on purpose: a sent
 	 * email keeps the title, words, days and link of its send; editing the event afterwards never changes it.
 	 *
 	 * `unsubscribe_url` is not sent: the shop has no unsubscribe page yet (the consent brief's one-click unsubscribe), so
@@ -90,7 +97,7 @@ export class EventMessenger {
 				await this.notifications.send({
 					channel: 'email',
 					category: 'marketing',
-					templateKey: EVENT_TEMPLATE_KEY,
+					templateKey: EVENT_TEMPLATE_KEYS[event.type],
 					destination: customer.email,
 					userId: customer.id,
 					variables: this.variables(event, locale),
@@ -113,7 +120,7 @@ export class EventMessenger {
 			await this.notifications.send({
 				channel: 'email',
 				category: 'transactional',
-				templateKey: EVENT_TEMPLATE_KEY,
+				templateKey: EVENT_TEMPLATE_KEYS[event.type],
 				destination: email,
 				variables: this.variables(event, locale),
 			});

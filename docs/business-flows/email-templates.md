@@ -67,12 +67,12 @@ came out empty).
 Each sender fills the variables its registered template reads (the list in each template's `variables`, as registered
 with MSG91). Four did not until 23 Dec 2026, so their emails came out with empty lines or a broken button:
 
-| Template                    | Sent before                                               | Sent now                                                                                                                                                                 | Sent by                                          |
-| --------------------------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------ |
-| `product_question_answered` | `questionId`, `productSlug`                               | `product_name`, `question` (as asked), `product_url` (the product page)                                                                                                  | `ContentService.answer`                          |
-| `shop_event_announcement`   | `when`, `ends`, `link` as a shop path (`/sale`)           | `title`, `message` as plain words (the editor's markup taken out), `when_line` (`25–30 Nov 2026`, `Until 30 Nov 2026`, `From 25 Nov 2026`), `link` as a whole address    | `EventMessenger`                                 |
-| `order_payment_link` email  | `name`, `order_number`, `total`, `pay_url`, `valid_until` | the same, plus `items`, `subtotal` and `shipping` as the order holds them (the order's currency) and `pays_by` (`card, UPI or net banking`, or `PayPal balance or card`) | `PaymentRequestsService.sendMessage`             |
-| `back_in_stock`             | `productSlug`, `productName`, `variantSku`                | `product_name`, `image` (the variant's own photo, else the product's main one, as its email picture), `product_url`                                                      | `deliverStockAlerts` (worker job `stock-alerts`) |
+| Template                    | Sent before                                               | Sent now                                                                                                                                                                 | Sent by                                                             |
+| --------------------------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------- |
+| `product_question_answered` | `questionId`, `productSlug`                               | `product_name`, `question` (as asked), `product_url` (the product page)                                                                                                  | `ContentService.answer`                                             |
+| `shop_event_announcement`   | `when`, `ends`, `link` as a shop path (`/sale`)           | `title`, `message` as plain words (the editor's markup taken out), `when_line` (`25–30 Nov 2026`, `Until 30 Nov 2026`, `From 25 Nov 2026`), `link` as a whole address    | `EventMessenger`, under the message key of the event's kind (below) |
+| `order_payment_link` email  | `name`, `order_number`, `total`, `pay_url`, `valid_until` | the same, plus `items`, `subtotal` and `shipping` as the order holds them (the order's currency) and `pays_by` (`card, UPI or net banking`, or `PayPal balance or card`) | `PaymentRequestsService.sendMessage`                                |
+| `back_in_stock`             | `productSlug`, `productName`, `variantSku`                | `product_name`, `image` (the variant's own photo, else the product's main one, as its email picture), `product_url`                                                      | `deliverStockAlerts` (worker job `stock-alerts`)                    |
 
 - **Links.** `shopLink` (`apps/api/src/common/shop-link.ts`) builds every shop page link these send from the
   deployment's own `SHOP_ORIGIN`, as the order and account links are: `https://sahatextile.com/bn/product/red-saree`.
@@ -82,6 +82,13 @@ with MSG91). Four did not until 23 Dec 2026, so their emails came out with empty
   in the customer's language: Bengali month names with English digits, and `পর্যন্ত` / `থেকে` for until and from.
 - **Pictures.** The back-in-stock picture is the photo's largest email picture (a JPEG kept for good, so an email
   already sent keeps it), else its card picture, else none.
+- **Which message a sale or launch goes as.** Settings › Notifications keeps the sale and the new-collection
+  announcements as two messages, each with its own SMS row, and both email rows name
+  `saha_textile_email_shop_event_announcement`. `EventMessenger` sends the key of the event's kind
+  (`EVENT_TEMPLATE_KEYS`): a sale as `sale_announcement`, a launch as `new_launch_announcement`. No row is keyed
+  `shop_event_announcement`, so sends under that key failed as "template missing" until 23 Dec 2026. Both keys belong to
+  the one `sale_launch_announcement` row on Settings › Communications and send from the marketing address. Event kinds
+  are only `sale` and `launch`; a new kind cannot be added without choosing its message there.
 - **First names.** `customer_activation` and `order_payment_link` greet by the first word of the stored name
   (`greetingName`, core `communications/greeting-name.ts`), as their notes ask; `payment_receipt` keeps the whole name
   or business name, and `gift_card_reminder` the holder's name.
@@ -269,7 +276,6 @@ email row.
   emails), and an SMS row for the 26 with a DLT template. Only `contact_change_requested` (`mobile_change_alert`) is in
   MSG91, so its SMS row is the only approved one; the others wait, with no MSG91 ID, and send nothing until staff
   enter it. A stored status or value is never changed; only empty IDs are filled.
-- **Open.** The sale and launch email is sent under the key `shop_event_announcement`, which has no row: the screen
-  lists `sale_announcement` and `new_launch_announcement`. Until the event sender sends the key of its event's kind,
-  that email fails as "template missing", as it did before. The earlier-parcel emails still go under the shipped and
+- **Sale and launch.** The event sender sends the key of its event's kind, `sale_announcement` or
+  `new_launch_announcement` (see What each sender fills). The earlier-parcel emails still go under the shipped and
   delivered keys.

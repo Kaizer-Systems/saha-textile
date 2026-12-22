@@ -32,7 +32,9 @@ const TEMPLATE_USE: Readonly<Record<string, string>> = {
 	admin_invite: 'staff_invitation',
 	product_question_answered: 'question_answered',
 	back_in_stock: 'back_in_stock',
-	shop_event_announcement: 'sale_launch_announcement',
+	// The sale and the new-collection announcements are one row on Settings › Communications.
+	sale_announcement: 'sale_launch_announcement',
+	new_launch_announcement: 'sale_launch_announcement',
 	// Orders (brief 2026-11-20): these send from the orders@ sender and obey their Communications row.
 	order_confirmed: 'order_confirmed',
 	order_payment_link: 'payment_request',

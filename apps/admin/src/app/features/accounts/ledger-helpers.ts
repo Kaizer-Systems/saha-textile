@@ -53,9 +53,17 @@ export interface JournalRow {
 	narration: string;
 }
 
-/** Q3's "Checks before Post", worked out as the lines are typed (the API checks the same again). */
-export function journalChecks(rows: readonly JournalRow[], ledgers: readonly Ledger[]) {
-	const filled = rows.filter((row) => row.ledgerId && (toPaise(row.debit) || toPaise(row.credit)));
+/**
+ * Q3's "Checks before Post", worked out as the lines are typed (the API checks the same again). B6-ED3: `workedOut`
+ * holds the places of an edit's tax lines, worked out from their charge line, which pass "No system ledger used by hand".
+ */
+export function journalChecks(
+	rows: readonly JournalRow[],
+	ledgers: readonly Ledger[],
+	workedOut: ReadonlySet<number> = new Set(),
+) {
+	const isFilled = (row: JournalRow) => !!row.ledgerId && !!(toPaise(row.debit) || toPaise(row.credit));
+	const filled = rows.filter(isFilled);
 	const debitPaise = filled.reduce((sum, row) => sum + toPaise(row.debit), 0);
 	const creditPaise = filled.reduce((sum, row) => sum + toPaise(row.credit), 0);
 	const byId = new Map(ledgers.map((ledger) => [ledger.id, ledger]));
@@ -64,7 +72,9 @@ export function journalChecks(rows: readonly JournalRow[], ledgers: readonly Led
 		creditPaise,
 		balanced: debitPaise > 0 && debitPaise === creditPaise,
 		bothSides: filled.some((row) => toPaise(row.debit) > 0 && toPaise(row.credit) > 0),
-		noSystemLedger: filled.every((row) => byId.get(row.ledgerId)?.handPosting !== false),
+		noSystemLedger: rows.every(
+			(row, index) => !isFilled(row) || workedOut.has(index) || byId.get(row.ledgerId)?.handPosting !== false,
+		),
 		enoughLines: filled.length >= 2,
 		locationsSet: filled.every((row) => !!row.locationId),
 	};

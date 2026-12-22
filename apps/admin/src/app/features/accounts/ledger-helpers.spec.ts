@@ -122,5 +122,9 @@ describe('accounts screens: money and the chart (accounts brief Q1–Q3)', () =>
 			noSystemLedger: false,
 			locationsSet: false,
 		});
+		// B6-ED3: an edit's tax line, worked out from its charge line, is no system ledger typed by hand.
+		expect(journalChecks(bad, chart.ledgers, new Set([rows.length])).noSystemLedger).toBe(true);
+		const blank = { ledgerId: '', locationId: '', debit: '', credit: '', narration: '' };
+		expect(journalChecks([...rows, blank], chart.ledgers)).toMatchObject({ noSystemLedger: true, balanced: true });
 	});
 });

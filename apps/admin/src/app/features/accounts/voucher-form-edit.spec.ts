@@ -5,7 +5,7 @@ import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angul
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
-import { of, throwError } from 'rxjs';
+import { Subject, of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { DocumentLocksGateway } from '@core/accounts/document-locks.gateway';
@@ -21,12 +21,32 @@ import { VoucherFormPage } from './voucher-form';
 const chart = {
 	groups: [
 		{ id: 'g_cash', systemKey: 'cash_in_hand', roles: [], parentId: null },
+		{ id: 'g_bank', systemKey: 'bank_accounts', roles: [], parentId: null },
 		{ id: 'g_exp', systemKey: 'expenses', roles: [], parentId: null },
+		{ id: 'g_tax', systemKey: 'duties_and_taxes', roles: [], parentId: null },
 	],
 	ledgers: [
 		{ id: 'cash', name: 'Cash', groupId: 'g_cash', handPosting: true, active: true },
 		{ id: 'rent', name: 'Rent', groupId: 'g_exp', handPosting: true, active: true },
 		{ id: 'repairs', name: 'Repairs', groupId: 'g_exp', handPosting: true, active: true },
+		{ id: 'hdfc', name: 'HDFC current', groupId: 'g_bank', handPosting: true, active: true },
+		{ id: 'sms', name: 'SMS and alert charges', groupId: 'g_exp', handPosting: true, active: true },
+		{
+			id: 'in_cgst',
+			name: 'Input CGST',
+			systemKey: 'input_cgst',
+			groupId: 'g_tax',
+			handPosting: false,
+			active: true,
+		},
+		{
+			id: 'in_sgst',
+			name: 'Input SGST',
+			systemKey: 'input_sgst',
+			groupId: 'g_tax',
+			handPosting: false,
+			active: true,
+		},
 	],
 };
 const POSTED = {
@@ -45,13 +65,27 @@ const POSTED = {
 };
 const refusal = (message: string) => ({ error: { error: { message } } });
 
-function setup(options: { voucher?: unknown; editFails?: unknown[]; holder?: string } = {}) {
+function setup(
+	options: {
+		voucher?: unknown;
+		editFails?: unknown[];
+		holder?: string;
+		rate?: { rated: boolean; ratePercent: number | null };
+		/** The rate of 1 June, sent when the test says. */
+		june?: Subject<unknown>;
+	} = {},
+) {
 	const fails = [...(options.editFails ?? [])];
 	const gateway = {
 		chart: vi.fn(() => of(chart)),
 		periods: vi.fn(() => of({ locks: [] })),
 		draft: vi.fn(),
 		voucher: vi.fn(() => of(options.voucher ?? POSTED)),
+		taxRate: vi.fn((_id: string, date: string) =>
+			date === '2026-06-01' && options.june
+				? options.june
+				: of({ date, ...(options.rate ?? { rated: true, ratePercent: 18 }) }),
+		),
 		edit: vi.fn(() => {
 			const failure = fails.shift();
 			return failure ? throwError(() => failure) : of({ id: 'jv_2', number: 'JV/26-27/000123', version: 2 });
@@ -206,5 +240,98 @@ describe('editing a posted voucher (E1)', () => {
 		expect(page.canSave()).toBe(false);
 		await page.save();
 		expect(gateway.edit).not.toHaveBeenCalled();
+	});
+});
+
+/** B6-ED3: the bank's SMS alert fee as Reconcile drafted it: ₹5 out = ₹4.24 + CGST ₹0.38 + SGST ₹0.38. */
+const FEE = {
+	...POSTED,
+	id: 'jv_1',
+	number: 'JV/26-27/000231',
+	kind: 'payment',
+	date: '2026-05-14',
+	narration: 'SMS ALERT CHG (bank statement)',
+	attachments: [],
+	source: { type: 'bankLine', id: 'bl_1', number: null },
+	lines: [
+		{ ledgerId: 'sms', locationId: 'loc_kol', debitPaise: 424, creditPaise: 0, narration: '' },
+		{ ledgerId: 'in_cgst', locationId: 'loc_kol', debitPaise: 38, creditPaise: 0, narration: '' },
+		{ ledgerId: 'in_sgst', locationId: 'loc_kol', debitPaise: 38, creditPaise: 0, narration: '' },
+		{ ledgerId: 'hdfc', locationId: 'loc_kol', debitPaise: 0, creditPaise: 500, narration: '' },
+	],
+};
+
+describe('an entry with tax lines, edited (B6-ED3)', () => {
+	it('keeps the tax lines by name, works them out from the charge line at the day’s rate, and saves them', async () => {
+		const june = new Subject<unknown>();
+		const { fixture, page, gateway } = await opened({ voucher: FEE, june });
+		await vi.waitFor(() => expect(page.taxWork()?.plan).toBeTruthy());
+		fixture.detectChanges();
+		expect(gateway.taxRate).toHaveBeenCalledWith('jv_1', '2026-05-14');
+		expect([...page.taxRows()]).toEqual([1, 2]);
+		expect(page.shownRows().map((r) => [r.ledgerId, r.debit, r.credit])).toEqual([
+			['sms', '4.24', ''],
+			['in_cgst', '0.38', ''],
+			['in_sgst', '0.38', ''],
+			['hdfc', '', '5'],
+		]);
+		// The tax lines pass the system-ledger check, and show their ledgers by name, not to be picked.
+		expect(page.checks()).toMatchObject({ noSystemLedger: true, balanced: true });
+		const selects = [...(fixture.nativeElement as HTMLElement).querySelectorAll('select[disabled]')];
+		expect(selects.map((s) => s.textContent?.trim())).toContain('Input CGST');
+		expect(el(fixture, '#voucher_tax_worked_out')?.textContent).toContain('vf_tax_worked_out');
+		expect(el(fixture, '#voucher_tax_refusal')).toBeNull();
+		// The bank in fact took ₹11.80: the charge is ₹10, its tax worked out again at 18%, and the bank line typed.
+		page.setRow(0, { debit: '10' });
+		page.setRow(3, { credit: '11.8' });
+		page.reason.set('The bank took ₹11.80');
+		expect(page.shownRows().map((r) => r.debit)).toEqual(['10', '0.9', '0.9', '']);
+		expect(page.canSave()).toBe(true);
+		await page.save();
+		const [, write] = gateway.edit.mock.lastCall as unknown as [string, { lines: unknown[] }];
+		expect(write.lines).toEqual([
+			{ ledgerId: 'sms', locationId: 'loc_kol', debitPaise: 1000, creditPaise: 0, narration: '' },
+			{ ledgerId: 'in_cgst', locationId: 'loc_kol', debitPaise: 90, creditPaise: 0, narration: '' },
+			{ ledgerId: 'in_sgst', locationId: 'loc_kol', debitPaise: 90, creditPaise: 0, narration: '' },
+			{ ledgerId: 'hdfc', locationId: 'loc_kol', debitPaise: 0, creditPaise: 1180, narration: '' },
+		]);
+		// Another day reads that day's rate: the figures stay shown meanwhile, and Save waits for it.
+		page.pickDate({ period: 'custom', from: '2026-06-01', to: '2026-06-01' });
+		await vi.waitFor(() => expect(gateway.taxRate).toHaveBeenCalledWith('jv_1', '2026-06-01'));
+		await vi.waitFor(() => expect(page.taxRate.isPlaceholderData()).toBe(true));
+		expect([page.checks().noSystemLedger, page.canSave()]).toEqual([true, false]);
+		june.next({ date: '2026-06-01', rated: true, ratePercent: 18 });
+		june.complete();
+		await vi.waitFor(() => expect(page.canSave()).toBe(true));
+	});
+
+	it('says why an entry’s tax lines can’t be worked out again, and never saves it', async () => {
+		const { fixture, page } = await opened({ voucher: FEE, rate: { rated: false, ratePercent: null } });
+		await vi.waitFor(() => expect(page.taxRefusal()).toBe('tax_not_worked_out'));
+		fixture.detectChanges();
+		expect(el(fixture, '#voucher_tax_refusal')?.textContent).toContain('accounts_problem_tax_not_worked_out');
+		expect(page.shownRows()).toEqual(page.rows());
+		page.reason.set('Narration made clearer');
+		expect(page.canSave()).toBe(false);
+	});
+});
+
+describe('the two days on the admin’s date picker (B6-ED3)', () => {
+	it('takes the day picked, and clears the reversal day', async () => {
+		const { fixture, page } = await opened();
+		page.pickDate({ period: 'custom' });
+		expect(page.date()).toBe('2026-12-12');
+		page.pickReverseOn({ period: 'custom' });
+		expect(page.reverseOn()).toBe('');
+		page.pickReverseOn({ period: 'custom', from: '2027-01-01', to: '2027-01-01' });
+		expect(page.reverseOn()).toBe('2027-01-01');
+		expect(page.dayShown('2027-01-01')).toContain('2027');
+		fixture.detectChanges();
+		(el<HTMLButtonElement>(fixture, '#voucher_reverse_on_clear') as HTMLButtonElement).click();
+		expect(page.reverseOn()).toBe('');
+		fixture.detectChanges();
+		expect(el(fixture, '#voucher_reverse_on_clear')).toBeNull();
+		expect(el(fixture, 'app-period-picker#voucher_date')).not.toBeNull();
+		expect(el(fixture, 'button#voucher_attach')).not.toBeNull();
 	});
 });

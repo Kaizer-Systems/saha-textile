@@ -29,6 +29,7 @@ import type {
 	VoucherHistory,
 	VoucherPage,
 	VoucherReverse,
+	VoucherTaxRate,
 } from '@saha-textile/contracts';
 import type { Observable } from 'rxjs';
 
@@ -40,6 +41,7 @@ export const LEDGER_KEYS = {
 	vouchers: ['accounts', 'vouchers'] as const,
 	voucher: (id: string) => ['accounts', 'voucher', id] as const,
 	history: (id: string) => ['accounts', 'voucher', id, 'history'] as const,
+	taxRate: (id: string, date: string) => ['accounts', 'voucher', id, 'tax-rate', date] as const,
 	drafts: ['accounts', 'drafts'] as const,
 	draft: (id: string) => ['accounts', 'draft', id] as const,
 	periods: ['accounts', 'periods'] as const,
@@ -114,6 +116,12 @@ export class LedgerGateway {
 	/** D5: every version and step of a voucher, read beneath it. */
 	history(id: string): Observable<VoucherHistory> {
 		return this.http.get<VoucherHistory>(this.api(`/vouchers/${encodeURIComponent(id)}/history`));
+	}
+	/** B6-ED3: the GST rate an entry's tax lines are worked out at on Edit, for the date typed. */
+	taxRate(id: string, date: string): Observable<VoucherTaxRate> {
+		return this.http.get<VoucherTaxRate>(this.api(`/vouchers/${encodeURIComponent(id)}/tax-rate`), {
+			params: { date },
+		});
 	}
 	reverse(id: string, write: VoucherReverse): Observable<JournalVoucher> {
 		return this.http.post<JournalVoucher>(this.api(`/vouchers/${encodeURIComponent(id)}/reverse`), write, QUIET);

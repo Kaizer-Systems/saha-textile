@@ -5,15 +5,18 @@ import { ActivatedRoute, Router, convertToParamMap, type ParamMap } from '@angul
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
+import { editTaxLines, taxHeadOf, type EditTaxResult } from '@saha-textile/core-domain/edit-tax-lines';
+import { injectQuery, keepPreviousData, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
 import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
+import { shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { DocumentLockBanner } from '@shared/components/document-lock/document-lock';
+import { PeriodPicker, type PeriodChoice } from '@shared/ui/period-picker/period-picker';
 
 import { type JournalRow, journalChecks, rupees, toPaise } from './ledger-helpers';
 
@@ -27,6 +30,15 @@ import type {
 
 const today = (): string => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 const blankRow = (locationId = ''): JournalRow => ({ ledgerId: '', locationId, debit: '', credit: '', narration: '' });
+/** Paise as the rupees a box shows: blank for none. */
+const typed = (paise: number): string => (paise ? String(paise / 100) : '');
+/** A row as a journal line, its rupees in paise. */
+const lineOf = (row: JournalRow) => ({
+	ledgerId: row.ledgerId,
+	locationId: row.locationId,
+	debitPaise: toPaise(row.debit),
+	creditPaise: toPaise(row.credit),
+});
 type HandKind = Exclude<VoucherKind, 'opening' | 'document'>;
 
 /**
@@ -82,7 +94,7 @@ export function contraOf(rows: readonly JournalRow[]): { from: string; to: strin
  */
 @Component({
 	selector: 'app-voucher-form',
-	imports: [PageWrapper, TranslocoModule, FormsModule, DocumentLockBanner],
+	imports: [PageWrapper, TranslocoModule, FormsModule, DocumentLockBanner, PeriodPicker],
 	templateUrl: './voucher-form.html',
 })
 export class VoucherFormPage {
@@ -135,6 +147,8 @@ export class VoucherFormPage {
 	/** One key per form: a double click or a retry never posts twice. */
 	private readonly key = `jv-${crypto.randomUUID()}`;
 	readonly rupees = rupees;
+	/** How the date pickers show a day, in the admin's words (BN-3). */
+	readonly dayShown = (day: string): string => shortDate(day);
 
 	readonly chart = injectQuery(() => ({
 		queryKey: LEDGER_KEYS.chart,
@@ -171,15 +185,84 @@ export class VoucherFormPage {
 		};
 		return this.ledgers().filter((l) => under(l.groupId));
 	});
-	readonly checks = computed(() => journalChecks(this.rows(), this.chart.data()?.ledgers ?? []));
+	/** Every ledger by id, system ledgers too (an edit's tax lines show theirs by name). */
+	readonly ledgerById = computed(() => new Map((this.chart.data()?.ledgers ?? []).map((l) => [l.id, l])));
+	/** B6-ED3: the places of the rows whose ledger carries a GST head (an edit's tax lines: shown, never typed). */
+	readonly taxRows = computed(() => {
+		const byId = this.ledgerById();
+		return new Set(this.rows().flatMap((row, index) => (taxHeadOf(byId.get(row.ledgerId)) ? [index] : [])));
+	});
+	/** B6-ED3: the voucher being edited has tax lines, so they are worked out from its charge line. */
+	readonly hasTaxLines = computed(() => {
+		const byId = this.ledgerById();
+		return !!this.editing.data()?.lines.some((line) => taxHeadOf(byId.get(line.ledgerId)));
+	});
+	/** B6-ED3: the GST rate the tax lines are worked out at, on the date typed. */
+	readonly taxRate = injectQuery(() => ({
+		queryKey: LEDGER_KEYS.taxRate(this.editId() ?? '', this.date()),
+		// Asked only while editing a voucher with tax lines.
+		queryFn: () => firstValueFrom(this.gateway.taxRate(this.editId() as string, this.date())),
+		enabled: this.hasTaxLines(),
+		// A new day keeps the figures shown until its rate is read (no flash of red checks); Save waits for it.
+		placeholderData: keepPreviousData,
+	}));
+	/**
+	 * B6-ED3 (owner, 22 Dec 2026): the tax lines worked out from the charge line at the rate of the date typed, by the
+	 * same rule the API checks the save with; null while there are none or the rate is being read.
+	 */
+	readonly taxWork = computed<EditTaxResult | null>(() => {
+		const voucher = this.editing.data();
+		const rate = this.taxRate.data();
+		if (!voucher || !rate || !this.hasTaxLines()) return null;
+		return editTaxLines({
+			previous: voucher.lines,
+			lines: this.rows().map(lineOf),
+			ledgers: [...this.ledgerById().values()],
+			rated: rate.rated,
+			ratePercent: rate.ratePercent,
+		});
+	});
+	readonly taxRefusal = computed(() => this.taxWork()?.refusal ?? null);
+	/** The rows as shown and sent: each tax line with its worked-out figures, at its charge line's location. */
+	readonly shownRows = computed<JournalRow[]>(() => {
+		const plan = this.taxWork()?.plan;
+		if (!plan) return this.rows();
+		return this.rows().map((row, index) => {
+			const worked = plan.lines.find((line) => line.index === index);
+			return worked
+				? {
+						...row,
+						locationId: worked.locationId,
+						debit: typed(worked.debitPaise),
+						credit: typed(worked.creditPaise),
+					}
+				: row;
+		});
+	});
+	readonly checks = computed(() =>
+		journalChecks(
+			this.shownRows(),
+			this.chart.data()?.ledgers ?? [],
+			this.taxWork()?.plan ? this.taxRows() : new Set(),
+		),
+	);
 	/** The part of the books this voucher counts in, and its state that month (T1). */
 	readonly part = computed<BookPart>(() => (this.kind() === 'journal' ? 'journal' : 'cash'));
 	readonly periodState = computed(() => {
 		const month = this.date().slice(0, 7);
 		return this.periods.data()?.locks.find((l) => l.month === month && l.part === this.part())?.state ?? 'open';
 	});
-	/** E1: Save as the next version once the lines pass, a reason is given and this person holds the voucher. */
-	readonly canSave = computed(() => this.canPost() && this.reason().trim().length >= 5 && this.lockHeld());
+	/**
+	 * E1: Save as the next version once the lines pass, a reason is given and this person holds the voucher; B6-ED3: and
+	 * an entry with tax lines has them worked out at the rate of the date typed.
+	 */
+	readonly canSave = computed(
+		() =>
+			this.canPost() &&
+			this.reason().trim().length >= 5 &&
+			this.lockHeld() &&
+			(!this.hasTaxLines() || (!!this.taxWork()?.plan && !this.taxRate.isPlaceholderData())),
+	);
 	readonly canPost = computed(() => {
 		const c = this.checks();
 		return (
@@ -250,12 +333,21 @@ export class VoucherFormPage {
 		const rows = voucher.lines.map((line) => ({
 			ledgerId: line.ledgerId,
 			locationId: line.locationId,
-			debit: line.debitPaise ? String(line.debitPaise / 100) : '',
-			credit: line.creditPaise ? String(line.creditPaise / 100) : '',
+			debit: typed(line.debitPaise),
+			credit: typed(line.creditPaise),
 			narration: line.narration,
 		}));
 		this.rows.set(rows);
 		if (voucher.kind === 'contra') this.contra.set(contraOf(rows));
+	}
+
+	/** B6-ED3: a day picked on the date picker (one day: from and to are that day). */
+	pickDate(choice: PeriodChoice): void {
+		if (choice.from) this.date.set(choice.from);
+	}
+
+	pickReverseOn(choice: PeriodChoice): void {
+		if (choice.from) this.reverseOn.set(choice.from);
 	}
 
 	/** Q3 Attach: files from the Media Library (bills, receipts), several allowed. */
@@ -370,7 +462,7 @@ export class VoucherFormPage {
 			reverseOn: this.reverseOn() || null,
 			attachments: this.attachments(),
 			idempotencyKey: this.key,
-			lines: this.rows()
+			lines: this.shownRows()
 				.filter((row) => row.ledgerId && (toPaise(row.debit) || toPaise(row.credit)))
 				.map((row) => ({
 					ledgerId: row.ledgerId,

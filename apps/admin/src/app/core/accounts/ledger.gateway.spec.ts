@@ -88,6 +88,13 @@ describe('the ledger gateway', () => {
 			[() => gateway.post(body), 'POST', '/vouchers', body, true],
 			[() => gateway.edit('jv/1', body), 'PUT', '/vouchers/jv%2F1', body, true],
 			[() => gateway.history('jv/1'), 'GET', '/vouchers/jv%2F1/history', null, false],
+			[
+				() => gateway.taxRate('jv/1', '2026-05-14'),
+				'GET',
+				'/vouchers/jv%2F1/tax-rate?date=2026-05-14',
+				null,
+				false,
+			],
 			[() => gateway.reverse('jv/1', body), 'POST', '/vouchers/jv%2F1/reverse', body, true],
 			[() => gateway.periods(), 'GET', '/periods', null, false],
 			[() => gateway.markFiled(body), 'POST', '/gst-filings', body, true],

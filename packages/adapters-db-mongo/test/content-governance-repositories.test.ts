@@ -217,31 +217,36 @@ describe.skipIf(!hasMongoEnv())('governance, content and media repositories (int
 				description: 'd',
 				dltHeaderId: 'h',
 				dltTemplateId: 't',
+				msg91SmsTemplateId: 'm',
 				whatsappTemplateId: 'w',
 				emailTemplateId: 'email_k',
 				emailSubject: 's',
 				emailBody: 'b',
 				status: 'approved',
 			} as never);
-			expect(await repo.findByKey(key)).toMatchObject({
+			expect(await repo.findByKey(key, 'email')).toMatchObject({
+				id: `${P}t1`,
 				dltHeaderId: 'h',
 				dltTemplateId: 't',
+				msg91SmsTemplateId: 'm',
 				whatsappTemplateId: 'w',
 				emailTemplateId: 'email_k',
 			});
-			expect(await repo.findByKey(`${P}none`)).toBeNull();
+			expect(await repo.findByKey(key, 'sms')).toBeNull();
+			expect(await repo.findByKey(`${P}none`, 'email')).toBeNull();
 			expect((await repo.list()).map((row) => row.key)).toContain(key);
 			await insertRaw(NotificationTemplateModel, { _id: `${P}t2`, key: `${P}sparse`, channel: 'email' });
-			expect(await repo.findByKey(`${P}sparse`)).toMatchObject({
+			expect(await repo.findByKey(`${P}sparse`, 'email')).toMatchObject({
 				dltHeaderId: null,
 				dltTemplateId: null,
+				msg91SmsTemplateId: null,
 				whatsappTemplateId: null,
 				createdAt: undefined,
 				updatedAt: undefined,
 			});
 			// An SMS row, so migration 0030 running in a parallel suite never names it first.
 			await insertRaw(NotificationTemplateModel, { _id: `${P}t4`, key: `${P}sparse_sms`, channel: 'sms' });
-			expect(await repo.findByKey(`${P}sparse_sms`)).toMatchObject({ emailTemplateId: null });
+			expect(await repo.findByKey(`${P}sparse_sms`, 'sms')).toMatchObject({ emailTemplateId: null });
 			await insertRaw(NotificationTemplateModel, {
 				_id: `${P}t3`,
 				key: `${P}dated`,
@@ -249,7 +254,7 @@ describe.skipIf(!hasMongoEnv())('governance, content and media repositories (int
 				createdAt: date,
 				updatedAt: date,
 			});
-			expect(await repo.findByKey(`${P}dated`)).toMatchObject({ createdAt: at, updatedAt: at });
+			expect(await repo.findByKey(`${P}dated`, 'email')).toMatchObject({ createdAt: at, updatedAt: at });
 		});
 	});
 

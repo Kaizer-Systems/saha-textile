@@ -157,7 +157,9 @@ export class Msg91NotificationAdapter implements NotificationPort {
 			}
 		}
 
-		const template = await this.templates.findByKey(message.templateKey);
+		// One row per message and channel (templates brief question f): the message goes from its row for this channel,
+		// so a message with an SMS row and an email row sends on each.
+		const template = await this.templates.findByKey(message.templateKey, message.channel);
 		if (!template || template.channel !== message.channel) {
 			return this.finish(outboxEntryId, 'failed', null, 'Notification template missing or channel mismatch');
 		}
@@ -225,7 +227,8 @@ function hashDestination(destination: string): string {
 /**
  * Email: the MSG91 email template ID stored in `emailTemplateId` (`saha_textile_email_<key>`, owner 22 Dec 2026), never worked out
  * from the key, so a template not yet registered fails as "Provider template id missing" instead of reaching MSG91.
- * SMS: Flow id stored in `dltTemplateId`.
+ * SMS: the MSG91 SMS template ID in `msg91SmsTemplateId` (templates brief question f), never the DLT template ID in
+ * `dltTemplateId`: MSG91 knows a template by its own ID, given when the DLT-approved template is added there.
  * WhatsApp: approved template name/id in `whatsappTemplateId`.
  */
 export function resolveProviderTemplateId(template: NotificationTemplate): string | null {
@@ -233,7 +236,7 @@ export function resolveProviderTemplateId(template: NotificationTemplate): strin
 		case 'email':
 			return template.emailTemplateId;
 		case 'sms':
-			return template.dltTemplateId;
+			return template.msg91SmsTemplateId;
 		case 'whatsapp':
 			return template.whatsappTemplateId;
 		default: {

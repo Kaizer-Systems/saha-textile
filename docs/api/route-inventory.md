@@ -4,7 +4,7 @@ wide: true
 description: Every API route with its access rule.
 status: implemented
 audience: [beginner, backend, frontend, operator]
-last_verified: '2026-12-22'
+last_verified: '2026-12-23'
 source_of_truth:
     - apps/api/src/main.ts
     - apps/api/src/bootstrap.ts
@@ -82,7 +82,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1239 routes in 52 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1240 routes in 52 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -294,14 +294,15 @@ The home Dashboard tiles. Each route needs its own `dashboard.*` permission.
 
 These routes manage non-secret settings. The MSG91 key stays in the API environment.
 
-| Method  | Route                            | Access          | Purpose                                                           |
-| ------- | -------------------------------- | --------------- | ----------------------------------------------------------------- |
-| `GET`   | `/admin/notifications/provider`  | `setting.index` | Non-secret MSG91/console provider status (Authkey never returned) |
-| `GET`   | `/admin/notifications/channels`  | `setting.index` | List channel × category kill-switches and plan limits             |
-| `PATCH` | `/admin/notifications/channels`  | `setting.edit`  | Update a channel × category kill-switch / plan limit (audited)    |
-| `GET`   | `/admin/notifications/usage`     | `setting.index` | Usage vs plan per channel × category                              |
-| `GET`   | `/admin/notifications/templates` | `setting.index` | List notification templates (provider ids only; no secrets)       |
-| `PUT`   | `/admin/notifications/templates` | `setting.edit`  | Upsert template metadata and MSG91 Flow/WhatsApp ids (audited)    |
+| Method  | Route                            | Access          | Purpose                                                                                                     |
+| ------- | -------------------------------- | --------------- | ----------------------------------------------------------------------------------------------------------- |
+| `GET`   | `/admin/notifications/provider`  | `setting.index` | Non-secret MSG91/console provider status (Authkey never returned)                                           |
+| `GET`   | `/admin/notifications/channels`  | `setting.index` | List channel × category kill-switches and plan limits                                                       |
+| `PATCH` | `/admin/notifications/channels`  | `setting.edit`  | Update a channel × category kill-switch / plan limit (audited)                                              |
+| `GET`   | `/admin/notifications/usage`     | `setting.index` | Usage vs plan per channel × category                                                                        |
+| `GET`   | `/admin/notifications/templates` | `setting.index` | List notification templates (provider ids only; no secrets)                                                 |
+| `PUT`   | `/admin/notifications/templates` | `setting.edit`  | Upsert one template row (message and channel): metadata and DLT/MSG91/WhatsApp ids (audited)                |
+| `PUT`   | `/admin/notifications/messages`  | `setting.edit`  | Save one message of Settings › Notifications: its SMS, email and WhatsApp rows in one transaction (audited) |
 
 ## Admin communications routes
 

@@ -1,4 +1,5 @@
 import { COLLECTION_NAMES } from './collection-names';
+import { MESSAGE_CHANNEL_KEY } from './models/governance.model';
 import { SOLD_CARD_LINE_KEY } from './models/guarded-indexes';
 import { OPEN_NOTE_KEY } from './models/stock-out-note.model';
 
@@ -67,6 +68,16 @@ export const ONCE_PER: readonly OncePerRule[] = [
 		collection: COLLECTION_NAMES.JournalVoucher,
 		key: { idempotencyKey: 1 },
 		partialFilterExpression: hasString('idempotencyKey'),
+	},
+	{
+		rule: 'one back-in-stock alert per customer and item',
+		collection: COLLECTION_NAMES.StockAlert,
+		key: { customerId: 1, variantId: 1 },
+	},
+	{
+		rule: 'one message template per message and channel (templates brief question f, 23 Dec 2026)',
+		collection: COLLECTION_NAMES.NotificationTemplate,
+		key: MESSAGE_CHANNEL_KEY,
 	},
 	{
 		rule: 'one message per idempotency key (MSG91 outbox)',

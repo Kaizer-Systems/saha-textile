@@ -198,7 +198,9 @@ describe('marketing consent and template status', () => {
 	});
 
 	it('a template stored for another channel fails without a send', async () => {
-		const { adapter, fetchImpl, updates } = build({ found: template({ channel: 'sms', dltTemplateId: 'f1' }) });
+		const { adapter, fetchImpl, updates } = build({
+			found: template({ channel: 'sms', msg91SmsTemplateId: 'f1' }),
+		});
 		expect((await adapter.send(message())).status).toBe('failed');
 		expect(updates.at(-1)).toMatchObject({ errorMessage: 'Notification template missing or channel mismatch' });
 		expect(fetchImpl).not.toHaveBeenCalled();
@@ -206,7 +208,7 @@ describe('marketing consent and template status', () => {
 
 	it('an SMS template with no Flow id fails and names the template', async () => {
 		const { adapter, fetchImpl, updates } = build({
-			found: template({ key: 'otp_login', channel: 'sms', dltTemplateId: null }),
+			found: template({ key: 'otp_login', channel: 'sms', msg91SmsTemplateId: null }),
 		});
 		const result = await adapter.send(
 			message({ channel: 'sms', templateKey: 'otp_login', destination: '+91 98300 00000' }),
@@ -262,7 +264,7 @@ describe('outbox and idempotency', () => {
 describe('SMS template variables', () => {
 	it('sends only text and numbers as Flow variables, with digits-only mobiles', async () => {
 		const { adapter, fetchImpl } = build({
-			found: template({ key: 'order_shipped', channel: 'sms', dltTemplateId: 'flow_1' }),
+			found: template({ key: 'order_shipped', channel: 'sms', msg91SmsTemplateId: 'flow_1' }),
 			senderId: 'SAHAT',
 		});
 		await adapter.send(
@@ -285,7 +287,7 @@ describe('SMS template variables', () => {
 
 	it('leaves out the sender when none is configured', async () => {
 		const { adapter, fetchImpl } = build({
-			found: template({ key: 'order_shipped', channel: 'sms', dltTemplateId: 'flow_1' }),
+			found: template({ key: 'order_shipped', channel: 'sms', msg91SmsTemplateId: 'flow_1' }),
 		});
 		await adapter.send(message({ channel: 'sms', templateKey: 'order_shipped', destination: '919830000000' }));
 		expect(sentBody(fetchImpl)).not.toHaveProperty('sender');
@@ -293,7 +295,7 @@ describe('SMS template variables', () => {
 
 	it('decides per send: the SMS with a link asks for a short link, the next one without a link does not', async () => {
 		const { adapter, fetchImpl } = build({
-			found: template({ key: 'order_shipped', channel: 'sms', dltTemplateId: 'flow_1' }),
+			found: template({ key: 'order_shipped', channel: 'sms', msg91SmsTemplateId: 'flow_1' }),
 			senderId: 'SAHAT',
 		});
 		await adapter.send(

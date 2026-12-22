@@ -1,7 +1,9 @@
 import type { NotificationTemplate } from '@saha-textile/contracts';
 
 /**
- * Transactional email templates the catalogue sends. Each names the MSG91 email template it is sent as in
+ * Transactional email templates the catalogue sends: first-run setup adds them when missing (by message and channel).
+ * The other messages' rows come from migration 0031 (`message-templates-per-channel.ts`), which runs after the
+ * database-indexes step has made rows unique on message and channel. Each names the MSG91 email template it is sent as in
  * `emailTemplateId`: `saha_textile_email_<key>` (owner, 22 Dec 2026), the name the template is registered under at MSG91. The
  * sender passes the words and every link whole, built from its own shop address (`product_url`), so an email sent from
  * staging opens staging (owner, 23 Dec 2026: "Code sends the link").
@@ -16,6 +18,7 @@ export const CATALOG_NOTIFICATION_TEMPLATES: readonly NotificationTemplate[] = [
 		description: 'Variables: productSlug, productName, variantSku.',
 		dltHeaderId: null,
 		dltTemplateId: null,
+		msg91SmsTemplateId: null,
 		whatsappTemplateId: null,
 		emailTemplateId: 'saha_textile_email_back_in_stock',
 		emailSubject: { en: '##productName## is back in stock', bn: '##productName## আবার স্টকে এসেছে' },
@@ -30,10 +33,11 @@ export const CATALOG_NOTIFICATION_TEMPLATES: readonly NotificationTemplate[] = [
 		key: 'product_question_answered',
 		channel: 'email',
 		category: 'transactional',
-		name: 'Product question answered',
+		name: 'Question answered',
 		description: 'Variables: questionId, productSlug.',
 		dltHeaderId: null,
 		dltTemplateId: null,
+		msg91SmsTemplateId: null,
 		whatsappTemplateId: null,
 		emailTemplateId: 'saha_textile_email_product_question_answered',
 		emailSubject: { en: 'Your question has an answer', bn: 'আপনার প্রশ্নের উত্তর দেওয়া হয়েছে' },

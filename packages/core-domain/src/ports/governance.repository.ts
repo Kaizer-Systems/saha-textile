@@ -73,10 +73,19 @@ export interface NotificationSettingsRepository {
 	releaseUsage(input: { channel: NotificationChannel; category: NotificationCategory; by: number }): Promise<void>;
 }
 
+/**
+ * Message templates (`notificationTemplates`): one row per message and channel (templates brief question f, approved
+ * 23 Dec 2026), so a message has at most one SMS row, one email row and one WhatsApp row.
+ */
 export interface NotificationTemplateRepository {
-	findByKey(key: string): Promise<NotificationTemplate | null>;
+	/** The message's row on one channel; a send reads the row of the channel it goes by. */
+	findByKey(key: string, channel: NotificationChannel): Promise<NotificationTemplate | null>;
 	list(): Promise<NotificationTemplate[]>;
-	upsert(template: NotificationTemplate): Promise<NotificationTemplate>;
+	/**
+	 * Writes the row of the template's message and channel (a new row takes the template's id; a stored row keeps its
+	 * own), inside the transaction when one is given, and returns the row as stored.
+	 */
+	upsert(template: NotificationTemplate, context?: TransactionContext): Promise<NotificationTemplate>;
 }
 
 export interface MessageOutboxFilter extends PageQuery {

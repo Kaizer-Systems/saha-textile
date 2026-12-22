@@ -214,6 +214,7 @@ const toTemplate = (doc: NotificationTemplateDoc): NotificationTemplate =>
 		description: doc.description,
 		dltHeaderId: doc.dltHeaderId ?? null,
 		dltTemplateId: doc.dltTemplateId ?? null,
+		msg91SmsTemplateId: doc.msg91SmsTemplateId ?? null,
 		whatsappTemplateId: doc.whatsappTemplateId ?? null,
 		emailTemplateId: doc.emailTemplateId ?? null,
 		emailSubject: doc.emailSubject,
@@ -224,24 +225,33 @@ const toTemplate = (doc: NotificationTemplateDoc): NotificationTemplate =>
 	}) as NotificationTemplate;
 
 export class MongoNotificationTemplateRepository implements NotificationTemplateRepository {
-	async findByKey(key: string): Promise<NotificationTemplate | null> {
-		const doc = await NotificationTemplateModel.findOne({ key }).lean<NotificationTemplateDoc>().exec();
+	async findByKey(key: string, channel: NotificationChannel): Promise<NotificationTemplate | null> {
+		const doc = await NotificationTemplateModel.findOne({ key, channel }).lean<NotificationTemplateDoc>().exec();
 		return doc ? toTemplate(doc) : null;
 	}
 
 	async list(): Promise<NotificationTemplate[]> {
-		const docs = await NotificationTemplateModel.find().sort({ key: 1 }).lean<NotificationTemplateDoc[]>().exec();
+		const docs = await NotificationTemplateModel.find()
+			.sort({ key: 1, channel: 1 })
+			.lean<NotificationTemplateDoc[]>()
+			.exec();
 		return docs.map(toTemplate);
 	}
 
-	async upsert(template: NotificationTemplate): Promise<NotificationTemplate> {
-		const { id, createdAt: _createdAt, updatedAt: _updatedAt, ...rest } = template;
-		await NotificationTemplateModel.findByIdAndUpdate(
-			id,
-			{ $set: rest },
-			{ upsert: true, setDefaultsOnInsert: true },
-		).exec();
-		return template;
+	/**
+	 * Keyed by message and channel, the unique index (`once-per.ts`), so two saves of a new row racing end with one row:
+	 * MongoDB retries an upsert that meets its own duplicate on that key. A new row takes the template's id.
+	 */
+	async upsert(template: NotificationTemplate, context?: TransactionContext): Promise<NotificationTemplate> {
+		const { id, key, channel, createdAt: _createdAt, updatedAt: _updatedAt, ...rest } = template;
+		const doc = await NotificationTemplateModel.findOneAndUpdate(
+			{ key, channel },
+			{ $set: rest, $setOnInsert: { _id: id } },
+			{ upsert: true, setDefaultsOnInsert: true, returnDocument: 'after', session: sessionFrom(context) },
+		)
+			.lean<NotificationTemplateDoc>()
+			.exec();
+		return toTemplate(doc as NotificationTemplateDoc);
 	}
 }
 

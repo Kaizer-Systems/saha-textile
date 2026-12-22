@@ -33,6 +33,8 @@ const message = (overrides: Partial<NotificationMessage> = {}): NotificationMess
 
 const build = (options: {
 	found?: NotificationTemplate | null;
+	/** Rows by message and channel, as the template store keeps them. */
+	rows?: readonly NotificationTemplate[];
 	settings?: Record<string, unknown> | null;
 	consent?: { categories: { marketing: boolean } } | null;
 	reply?: Response;
@@ -56,7 +58,13 @@ const build = (options: {
 		...planFrom(() => (options.settings ?? null) as PlanRow),
 	} as unknown as NotificationSettingsRepository;
 	const templates = {
-		findByKey: vi.fn(async () => (options.found === undefined ? template() : options.found)),
+		findByKey: vi.fn(async (key: string, channel: string) =>
+			options.rows
+				? (options.rows.find((row) => row.key === key && row.channel === channel) ?? null)
+				: options.found === undefined
+					? template()
+					: options.found,
+		),
 	} as unknown as NotificationTemplateRepository;
 	const consent = {
 		findLatestForUser: vi.fn(async () => options.consent ?? null),
@@ -70,7 +78,7 @@ const build = (options: {
 		consent,
 		fetchImpl,
 	});
-	return { adapter, updates, appended, fetchImpl, settings };
+	return { adapter, updates, appended, fetchImpl, settings, templates };
 };
 
 describe('send decisions', () => {
@@ -84,6 +92,50 @@ describe('send decisions', () => {
 		expect(settings.reserveUsage).toHaveBeenCalledWith({ channel: 'email', category: 'transactional', by: 1 });
 		expect(settings.releaseUsage).not.toHaveBeenCalled();
 		expect(fetchImpl).toHaveBeenCalledTimes(1);
+	});
+
+	it('sends one message on each channel it has, each from its own row (templates brief question f)', async () => {
+		const rows = [
+			template({
+				key: 'contact_change_requested',
+				channel: 'email',
+				emailTemplateId: 'saha_textile_email_contact_change_requested',
+			}),
+			template({
+				key: 'contact_change_requested',
+				channel: 'sms',
+				dltTemplateId: '1777179604061255868',
+				msg91SmsTemplateId: '6b2a490febc674636b0e7e53',
+			}),
+		];
+		const { adapter, fetchImpl, templates } = build({ rows });
+		const change = { templateKey: 'contact_change_requested', variables: { var: '4417' } };
+		expect((await adapter.send(message(change))).status).toBe('sent');
+		expect((await adapter.send(message({ ...change, channel: 'sms', destination: '+919830012345' }))).status).toBe(
+			'sent',
+		);
+		expect(templates.findByKey).toHaveBeenNthCalledWith(1, 'contact_change_requested', 'email');
+		expect(templates.findByKey).toHaveBeenNthCalledWith(2, 'contact_change_requested', 'sms');
+		const bodies = fetchImpl.mock.calls.map((call) =>
+			String((call as unknown[])[1] && ((call as unknown[])[1] as RequestInit).body),
+		);
+		expect(bodies[0]).toContain('saha_textile_email_contact_change_requested');
+		expect(bodies[1]).toContain('6b2a490febc674636b0e7e53');
+		expect(bodies[1]).not.toContain('1777179604061255868');
+	});
+
+	it('fails a message on a channel it has no row for', async () => {
+		const { adapter, updates, fetchImpl } = build({
+			rows: [
+				template({ key: 'verify_email', channel: 'email', emailTemplateId: 'saha_textile_email_verify_email' }),
+			],
+		});
+		await adapter.send(message({ templateKey: 'verify_email', channel: 'sms', destination: '+919830012345' }));
+		expect(updates[0]).toMatchObject({
+			status: 'failed',
+			errorMessage: 'Notification template missing or channel mismatch',
+		});
+		expect(fetchImpl).not.toHaveBeenCalled();
 	});
 
 	it('stops at the plan limit', async () => {
@@ -153,7 +205,9 @@ describe('send decisions', () => {
 	});
 
 	it('fails when the provider id is missing', async () => {
-		const { adapter, updates } = build({ found: template({ channel: 'sms', dltTemplateId: null }) });
+		const { adapter, updates } = build({
+			found: template({ channel: 'sms', dltTemplateId: '1777179795511148022', msg91SmsTemplateId: null }),
+		});
 		await adapter.send(message({ channel: 'sms', destination: '+919830012345' }));
 		expect(updates[0]).toMatchObject({
 			status: 'failed',
@@ -175,7 +229,11 @@ describe('send decisions', () => {
 describe('resolveProviderTemplateId', () => {
 	it('picks the id for each channel', () => {
 		expect(resolveProviderTemplateId(template())).toBe('email_order_paid');
-		expect(resolveProviderTemplateId(template({ channel: 'sms', dltTemplateId: 'flow_1' }))).toBe('flow_1');
+		expect(
+			resolveProviderTemplateId(
+				template({ channel: 'sms', dltTemplateId: '1777179795511148022', msg91SmsTemplateId: '6b2a490f' }),
+			),
+		).toBe('6b2a490f');
 		expect(resolveProviderTemplateId(template({ channel: 'whatsapp', whatsappTemplateId: 'wa_1' }))).toBe('wa_1');
 	});
 

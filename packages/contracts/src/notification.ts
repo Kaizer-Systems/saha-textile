@@ -52,21 +52,27 @@ export const NotificationTemplateStatus = z.enum(['draft', 'pending_approval', '
 export type NotificationTemplateStatus = z.infer<typeof NotificationTemplateStatus>;
 
 /**
- * Message template entity (`notificationTemplates`). SMS/WhatsApp bodies live
- * with the provider (DLT/WhatsApp approval); we store the approved IDs. Email
- * templates may store localized subject/body here.
+ * Message template entity (`notificationTemplates`): one row per message and channel (templates brief question f,
+ * approved 23 Dec 2026), so a message can have an SMS row and an email row, each with its own status and template ID.
+ * SMS/WhatsApp bodies live with the provider (DLT/WhatsApp approval); we store the approved IDs. Email templates may
+ * store localized subject/body here.
  */
 export const NotificationTemplate = z.object({
 	id: Id,
-	/** Stable template key, e.g. `otp_login`, `order_confirmed`, `qna_answered`. */
+	/** Stable message key, e.g. `otp_login`, `order_confirmed`; with `channel` it names one row. */
 	key: z.string().min(1),
 	channel: NotificationChannel,
 	category: NotificationCategory,
 	name: z.string().min(1),
 	description: z.string().optional(),
-	/** TRAI DLT header/template ids (India SMS). */
+	/** TRAI DLT header (sender, e.g. `SAHAT`) and the DLT template ID (India SMS), as registered on the DLT portal. */
 	dltHeaderId: z.string().nullable().default(null),
 	dltTemplateId: z.string().nullable().default(null),
+	/**
+	 * SMS: the MSG91 SMS template's ID, sent as `template_id`. MSG91 gives it when a DLT-approved template is added
+	 * there; null until then, and a send without it fails before reaching MSG91.
+	 */
+	msg91SmsTemplateId: z.string().nullable().default(null),
 	/** Approved WhatsApp template name/id. */
 	whatsappTemplateId: z.string().nullable().default(null),
 	/**
@@ -145,7 +151,7 @@ export const NotificationProviderStatus = z.object({
 });
 export type NotificationProviderStatus = z.infer<typeof NotificationProviderStatus>;
 
-/** `PUT /admin/notifications/templates` — upsert template metadata / provider ids (no secrets). */
+/** `PUT /admin/notifications/templates` — upsert one row (message and channel): metadata / provider ids (no secrets). */
 export const NotificationTemplateUpsertRequest = z.object({
 	key: z.string().min(1),
 	channel: NotificationChannel,
@@ -153,8 +159,10 @@ export const NotificationTemplateUpsertRequest = z.object({
 	name: z.string().min(1),
 	description: z.string().optional(),
 	dltHeaderId: z.string().nullable().optional(),
-	/** SMS: MSG91 Flow id (DLT content lives in the Flow). */
+	/** SMS: the DLT template ID. */
 	dltTemplateId: z.string().nullable().optional(),
+	/** SMS: the MSG91 SMS template ID. Left out = the stored one stays. */
+	msg91SmsTemplateId: z.string().nullable().optional(),
 	whatsappTemplateId: z.string().nullable().optional(),
 	/** Email: the MSG91 email template ID (`saha_textile_email_<key>`). Left out = the stored one stays. */
 	emailTemplateId: z.string().nullable().optional(),
@@ -163,6 +171,50 @@ export const NotificationTemplateUpsertRequest = z.object({
 	status: NotificationTemplateStatus.optional(),
 });
 export type NotificationTemplateUpsertRequest = z.infer<typeof NotificationTemplateUpsertRequest>;
+
+/** The SMS box of `PUT /admin/notifications/messages`. */
+export const NotificationMessageSms = z
+	.object({
+		status: NotificationTemplateStatus,
+		dltHeaderId: z.string().trim().max(32).nullable(),
+		dltTemplateId: z.string().trim().max(64).nullable(),
+		msg91SmsTemplateId: z.string().trim().max(64).nullable(),
+	})
+	.strict();
+export type NotificationMessageSms = z.infer<typeof NotificationMessageSms>;
+
+/** The Email box of `PUT /admin/notifications/messages`. */
+export const NotificationMessageEmail = z
+	.object({
+		status: NotificationTemplateStatus,
+		emailTemplateId: z.string().trim().max(128).nullable(),
+	})
+	.strict();
+export type NotificationMessageEmail = z.infer<typeof NotificationMessageEmail>;
+
+/**
+ * `PUT /admin/notifications/messages` — the edit form of Settings › Notifications: one message, all its channels,
+ * saved in one transaction. Name and category go on every channel row of the message. A box sent as null means
+ * "Not used": nothing is added on that channel, and a row it already has stays as it is (a row is never deleted
+ * here; set its status to disabled to stop it). WhatsApp is on hold and keeps its one field: it is saved on the
+ * message's WhatsApp row, which is added only when an ID is given.
+ */
+export const NotificationMessageUpsertRequest = z
+	.object({
+		key: z
+			.string()
+			.trim()
+			.min(1)
+			.max(64)
+			.regex(/^[a-z][a-z0-9_]*$/),
+		name: z.string().trim().min(1).max(120),
+		category: NotificationCategory,
+		sms: NotificationMessageSms.nullable(),
+		email: NotificationMessageEmail.nullable(),
+		whatsappTemplateId: z.string().trim().max(128).nullable(),
+	})
+	.strict();
+export type NotificationMessageUpsertRequest = z.infer<typeof NotificationMessageUpsertRequest>;
 
 export const NotificationChannelSettingsListResponse = z.object({
 	items: z.array(NotificationChannelSettings),

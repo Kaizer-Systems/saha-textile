@@ -31,7 +31,7 @@ describe('admin notification routes — declared permissions', () => {
 	});
 
 	describe('writes ask for setting.edit', () => {
-		it.each(['toggle', 'upsertTemplate'] as const)('%s', (method) => {
+		it.each(['toggle', 'upsertTemplate', 'upsertMessage'] as const)('%s', (method) => {
 			expect(requiredFor(method)).toEqual(['setting.edit']);
 		});
 	});
@@ -42,7 +42,7 @@ describe('admin notification routes — declared permissions', () => {
 	 */
 	it('leaves every mutation unreachable to a setting.index-only operator', () => {
 		const readOnlyGrant = ['setting.index'];
-		for (const method of ['toggle', 'upsertTemplate'] as const) {
+		for (const method of ['toggle', 'upsertTemplate', 'upsertMessage'] as const) {
 			const required = requiredFor(method) ?? [];
 			expect(required.length).toBeGreaterThan(0);
 			expect(required.every((code) => readOnlyGrant.includes(code))).toBe(false);

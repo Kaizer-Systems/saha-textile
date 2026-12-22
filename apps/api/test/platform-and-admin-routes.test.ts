@@ -116,6 +116,7 @@ describe('admin user and role routes', () => {
 			usage: vi.fn(async () => ['u']),
 			listTemplates: vi.fn(async () => ['t']),
 			upsertTemplate: vi.fn(async () => 'saved'),
+			upsertMessage: vi.fn(async () => ['email row', 'sms row']),
 		};
 		const controller = new AdminNotificationsController(notifications as never);
 		expect(controller.provider()).toBe('status');
@@ -126,6 +127,13 @@ describe('admin user and role routes', () => {
 		expect(await controller.upsertTemplate({} as never, principal, request(7))).toBe('saved');
 		expect(() => controller.toggle({} as never, undefined, request())).toThrow(UnauthorizedException);
 		expect(() => controller.upsertTemplate({} as never, undefined, request())).toThrow(UnauthorizedException);
+		expect(await controller.upsertMessage({ key: 'k' } as never, principal, request('req-8'))).toEqual({
+			items: ['email row', 'sms row'],
+		});
+		expect(notifications.upsertMessage).toHaveBeenCalledWith('adm_1', { key: 'k' }, 'req-8');
+		await expect(controller.upsertMessage({} as never, undefined, request())).rejects.toBeInstanceOf(
+			UnauthorizedException,
+		);
 	});
 
 	it('reads the audit trail and the permission list', async () => {

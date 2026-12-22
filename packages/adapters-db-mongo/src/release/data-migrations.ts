@@ -5,6 +5,7 @@ import { seedDocumentFormatsStep } from '../migrations/document-formats';
 import { fillEmailTemplateIds } from '../migrations/email-template-ids';
 import { writeLaunchCurrencySymbols } from '../migrations/fx-launch-symbols';
 import { seedLegalPages } from '../migrations/legal-pages';
+import { splitMessageTemplatesByChannel } from '../migrations/message-templates-per-channel';
 import { setOwnerOrderNumberFormat } from '../migrations/order-number-format';
 import { prepareOrdersBusinessesAndZones } from '../migrations/orders-businesses-zones';
 import { giveMailboxAccessRights } from '../migrations/mailbox-rights';
@@ -257,5 +258,12 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'MSG91 email template IDs (owner, 22 Dec 2026): each email message template with no ID yet is sent as `saha_textile_email_<key>`, the name its template is registered under at MSG91; an ID already set is kept',
 		half: 'expand',
 		up: () => fillEmailTemplateIds(),
+	},
+	{
+		id: '0031-message-templates-per-channel',
+		description:
+			'Message templates per channel (templates brief question f, approved 23 Dec 2026): a message can have an SMS row and an email row (unique on message and channel in place of message alone); an MSG91 ID typed into the old "MSG91 Flow ID (SMS)" field moves to the MSG91 SMS template ID; every message gets the rows it lacks with the IDs registered on the DLT portal and at MSG91 on 23 Dec. Safe to run twice: rows are added only where missing, only empty IDs are filled, and a stored status or value is never changed',
+		half: 'expand',
+		up: () => splitMessageTemplatesByChannel(),
 	},
 ];

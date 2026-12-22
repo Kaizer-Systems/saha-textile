@@ -277,17 +277,22 @@ describe('AdminNotificationsService', () => {
 		};
 		const templates = {
 			list: vi.fn(async () => ['template']),
-			findByKey: vi.fn(async () => null as unknown),
+			findByKey: vi.fn(async (_key: string, _channel: string) => null as unknown),
 			upsert: vi.fn(async (entry: unknown) => entry),
 		};
 		const audit = { append: vi.fn(async () => {}) };
+		const context = { session: 'tx' };
+		const transactions = {
+			withTransaction: vi.fn(async (work: (c: unknown) => Promise<unknown>) => work(context)),
+		};
 		const service = new AdminNotificationsService(
 			{ notifications } as never,
 			settings as never,
 			templates as never,
 			audit as never,
+			transactions as never,
 		);
-		return { service, settings, templates, audit, stored };
+		return { service, settings, templates, audit, stored, transactions, context };
 	};
 
 	it('reports the provider without the key', () => {
@@ -401,6 +406,7 @@ describe('AdminNotificationsService', () => {
 		};
 		templates.findByKey.mockResolvedValue(existing);
 		expect(await service.upsertTemplate('a1', body as never, 'r1')).toMatchObject(existing);
+		expect(templates.findByKey).toHaveBeenCalledWith('k', 'email');
 		const replaced = await service.upsertTemplate(
 			'a1',
 			{
@@ -423,6 +429,135 @@ describe('AdminNotificationsService', () => {
 			whatsappTemplateId: null,
 			emailTemplateId: 'email_k_renamed',
 			status: 'disabled',
+		});
+	});
+
+	it('keeps or replaces the MSG91 SMS template ID of one row', async () => {
+		const { service, templates } = harness();
+		templates.findByKey.mockResolvedValue({ id: 'ntpl_s', msg91SmsTemplateId: 'm_old' });
+		const sms = { ...body, channel: 'sms' };
+		expect(await service.upsertTemplate('a1', sms as never, null)).toMatchObject({ msg91SmsTemplateId: 'm_old' });
+		expect(
+			await service.upsertTemplate('a1', { ...sms, msg91SmsTemplateId: 'm_new' } as never, null),
+		).toMatchObject({ msg91SmsTemplateId: 'm_new' });
+		expect(templates.findByKey).toHaveBeenCalledWith('k', 'sms');
+	});
+
+	describe('saving one message (Settings › Notifications edit form)', () => {
+		const message = (overrides: Record<string, unknown> = {}) =>
+			({
+				key: 'order_shipped',
+				name: 'Shipped',
+				category: 'transactional',
+				sms: {
+					status: 'pending_approval',
+					dltHeaderId: ' SAHAT ',
+					dltTemplateId: '1777179795511148022',
+					msg91SmsTemplateId: '  ',
+				},
+				email: { status: 'approved', emailTemplateId: 'saha_textile_email_order_shipped' },
+				whatsappTemplateId: '',
+				...overrides,
+			}) as never;
+
+		it('adds the SMS and email rows of a new message in one transaction, with an audit row each', async () => {
+			const { service, templates, audit, transactions, context } = harness();
+			const saved = await service.upsertMessage('a1', message(), 'r1');
+			expect(transactions.withTransaction).toHaveBeenCalledTimes(1);
+			expect(saved.map((row) => row.channel)).toEqual(['email', 'sms']);
+			expect(saved[0]).toMatchObject({
+				key: 'order_shipped',
+				name: 'Shipped',
+				status: 'approved',
+				emailTemplateId: 'saha_textile_email_order_shipped',
+				dltTemplateId: null,
+			});
+			expect(saved[0]?.id).toMatch(/^ntpl_/);
+			expect(saved[1]).toMatchObject({
+				status: 'pending_approval',
+				dltHeaderId: 'SAHAT',
+				dltTemplateId: '1777179795511148022',
+				msg91SmsTemplateId: null,
+				emailTemplateId: null,
+				whatsappTemplateId: null,
+			});
+			expect(templates.upsert).toHaveBeenCalledWith(expect.objectContaining({ channel: 'sms' }), context);
+			expect(audit.append).toHaveBeenCalledTimes(2);
+			expect(audit.append).toHaveBeenLastCalledWith(
+				expect.objectContaining({
+					action: 'notification.template.upsert',
+					diffs: expect.arrayContaining([
+						{ field: 'msg91SmsTemplateId', before: undefined, after: null },
+						{ field: 'status', before: undefined, after: 'pending_approval' },
+					]),
+				}),
+				context,
+			);
+		});
+
+		it('copies name and category onto every stored row; a box left Not used keeps its row as it is', async () => {
+			const { service, templates } = harness();
+			const stored = {
+				email: { id: 'tpl_e', status: 'approved', emailTemplateId: 'saha_textile_email_x', createdAt: 'c1' },
+				sms: {
+					id: 'tpl_s',
+					status: 'disabled',
+					dltHeaderId: 'SAHAT',
+					dltTemplateId: '17',
+					msg91SmsTemplateId: 'm1',
+					description: 'D',
+				},
+				whatsapp: { id: 'tpl_w', status: 'draft', whatsappTemplateId: 'wa_old' },
+			} as Record<string, unknown>;
+			templates.findByKey.mockImplementation(
+				async (_key: unknown, channel: unknown) => stored[String(channel)] ?? null,
+			);
+			const saved = await service.upsertMessage(
+				'a1',
+				message({ name: 'Sent', category: 'marketing', sms: null, email: null, whatsappTemplateId: null }),
+				null,
+			);
+			expect(saved.map((row) => [row.channel, row.name, row.category])).toEqual([
+				['email', 'Sent', 'marketing'],
+				['sms', 'Sent', 'marketing'],
+				['whatsapp', 'Sent', 'marketing'],
+			]);
+			expect(saved[0]).toMatchObject({
+				id: 'tpl_e',
+				status: 'approved',
+				emailTemplateId: 'saha_textile_email_x',
+				createdAt: 'c1',
+			});
+			expect(saved[1]).toMatchObject({
+				id: 'tpl_s',
+				status: 'disabled',
+				dltTemplateId: '17',
+				msg91SmsTemplateId: 'm1',
+				description: 'D',
+			});
+			// The WhatsApp field emptied: its row stays, without an ID.
+			expect(saved[2]).toMatchObject({ id: 'tpl_w', status: 'draft', whatsappTemplateId: null });
+		});
+
+		it('adds a WhatsApp row, as a draft, only when an ID is given', async () => {
+			const { service } = harness();
+			const saved = await service.upsertMessage(
+				'a1',
+				message({ sms: null, email: null, whatsappTemplateId: ' wa_1 ' }),
+				null,
+			);
+			expect(saved).toEqual([
+				expect.objectContaining({ channel: 'whatsapp', status: 'draft', whatsappTemplateId: 'wa_1' }),
+			]);
+		});
+
+		it('writes nothing for a new message with every channel Not used', async () => {
+			const { service, templates, audit } = harness();
+			expect(
+				await service.upsertMessage('a1', message({ sms: null, email: null, whatsappTemplateId: null }), null),
+			).toEqual([]);
+			expect(templates.upsert).not.toHaveBeenCalled();
+			expect(audit.append).not.toHaveBeenCalled();
 		});
 	});
 });

@@ -19,6 +19,9 @@ vi.mock('../src/migrations/fx-launch-symbols', () => ({
 	writeLaunchCurrencySymbols: step('writeLaunchCurrencySymbols'),
 }));
 vi.mock('../src/migrations/legal-pages', () => ({ seedLegalPages: step('seedLegalPages') }));
+vi.mock('../src/migrations/message-templates-per-channel', () => ({
+	splitMessageTemplatesByChannel: step('splitMessageTemplatesByChannel'),
+}));
 vi.mock('../src/migrations/order-number-format', () => ({
 	setOwnerOrderNumberFormat: step('setOwnerOrderNumberFormat'),
 }));
@@ -105,6 +108,7 @@ describe('the release data migrations list', () => {
 			'keyPurchaseBillsByYear',
 			'fitStarterTemplateSources',
 			'fillEmailTemplateIds',
+			'splitMessageTemplatesByChannel',
 		]);
 		expect(new Set(DATA_MIGRATIONS.map((row) => row.id)).size).toBe(DATA_MIGRATIONS.length);
 	});

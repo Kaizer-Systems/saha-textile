@@ -88,6 +88,7 @@ export const FIELD_LINKS: Readonly<Record<string, FieldLink>> = {
 	'messageOutbox.userId': customers,
 	'notificationTemplates.dltHeaderId': { outside: 'a DLT sender header' },
 	'notificationTemplates.dltTemplateId': { outside: 'a DLT template' },
+	'notificationTemplates.msg91SmsTemplateId': { outside: 'an MSG91 SMS template' },
 	'notificationTemplates.whatsappTemplateId': { outside: 'a WhatsApp template' },
 	'notificationTemplates.emailTemplateId': { outside: 'an MSG91 email template' },
 	'orders.userId': customers,

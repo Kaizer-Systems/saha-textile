@@ -246,10 +246,30 @@ numbers only.
 - **The admin's SMS preview** (Send as SMS on an order's payment request) shows the full address; the customer gets
   the short one.
 
-### One row per message today
+### One row per message and channel
 
-`notificationTemplates` keeps one row per key, and the adapter refuses a message whose row is for another channel
-(`Notification template missing or channel mismatch`). So a message sent on two channels, such as
-`contact_change_requested` on a mobile change, reaches only the channel its row is for until the store keeps one row
-per key and channel (templates brief question f, approved 23 Dec 2026). The senders already send each channel's
-message with its own variables, so nothing changes in them when that lands.
+`notificationTemplates` keeps one row per message and channel (templates brief question f, approved 23 Dec 2026): a
+message can have an SMS row, an email row and a WhatsApp row, each with its own status and template ID. The unique index
+is on `key` and `channel` (listed in `once-per.ts`), and a send reads the row of the channel it goes by. So
+`contact_change_requested` on a mobile change sends the SMS to the old number from its SMS row and the email from its
+email row.
+
+- **Email** sends the MSG91 email template ID (`emailTemplateId`).
+- **SMS** sends the MSG91 SMS template ID (`msg91SmsTemplateId`), which MSG91 gives when a DLT-approved template is
+  added there. The DLT header (`dltHeaderId`, `SAHAT`) and the DLT template ID (`dltTemplateId`) are kept for staff
+  and are never sent. An SMS row without its MSG91 ID fails before MSG91 is called.
+- **Settings › Notifications** lists one row per message, grouped Account, Orders, Shop and Offers, with an SMS column
+  and an Email column. Its edit form saves the message's SMS box, Email box and WhatsApp field together, in one
+  transaction (`PUT /admin/notifications/messages`); the name and category go on every channel row of the message. A
+  box left "Not used" adds nothing, and a stored row is stopped with the status `disabled`, never deleted.
+- **Data migration `0031-message-templates-per-channel`** swaps the unique index, moves an MSG91 ID typed into the old
+  "MSG91 Flow ID (SMS)" field to `msg91SmsTemplateId`, and adds the rows each message lacks with the IDs registered on
+  23 Dec 2026: an email row for all 31 messages (the sale and new-collection announcements share
+  `saha_textile_email_shop_event_announcement`; the two earlier-parcel messages share the shipped and delivered
+  emails), and an SMS row for the 26 with a DLT template. Only `contact_change_requested` (`mobile_change_alert`) is in
+  MSG91, so its SMS row is the only approved one; the others wait, with no MSG91 ID, and send nothing until staff
+  enter it. A stored status or value is never changed; only empty IDs are filled.
+- **Open.** The sale and launch email is sent under the key `shop_event_announcement`, which has no row: the screen
+  lists `sale_announcement` and `new_launch_announcement`. Until the event sender sends the key of its event's kind,
+  that email fails as "template missing", as it did before. The earlier-parcel emails still go under the shipped and
+  delivered keys.

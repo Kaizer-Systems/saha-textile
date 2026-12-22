@@ -27,7 +27,7 @@ export async function seedFirstRun(): Promise<FirstRunResult> {
 		result.currencies += 1;
 	}
 	for (const template of CATALOG_NOTIFICATION_TEMPLATES) {
-		if (await templates.findByKey(template.key)) continue;
+		if (await templates.findByKey(template.key, template.channel)) continue;
 		await templates.upsert(template);
 		result.templates += 1;
 	}

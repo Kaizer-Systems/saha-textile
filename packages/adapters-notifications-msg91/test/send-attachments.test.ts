@@ -85,7 +85,7 @@ describe('sending files with a message', () => {
 	});
 
 	it.each([
-		['sms', 'dltTemplateId', '+919830012345'],
+		['sms', 'msg91SmsTemplateId', '+919830012345'],
 		['whatsapp', 'whatsappTemplateId', '+919830012345'],
 	] as const)('refuses files on %s before any switch, plan or MSG91 call', async (channel, idField, to) => {
 		const { adapter, fetchImpl, settings, updates } = build({ key: 'tax_invoice', channel, [idField]: 'id_1' });

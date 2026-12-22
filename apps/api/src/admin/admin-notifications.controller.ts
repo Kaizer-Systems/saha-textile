@@ -3,6 +3,7 @@ import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
 	NotificationChannelSettingsListResponse,
 	NotificationChannelToggleRequest,
+	NotificationMessageUpsertRequest,
 	type NotificationProviderStatus,
 	NotificationTemplateListResponse,
 	NotificationTemplateUpsertRequest,
@@ -90,7 +91,7 @@ export class AdminNotificationsController {
 	@RequirePermissions('setting.edit')
 	@ApiOperation({
 		operationId: 'upsertNotificationTemplate',
-		summary: 'Upsert template metadata and MSG91 Flow/WhatsApp ids (audited)',
+		summary: 'Upsert one template row (message and channel): metadata and DLT/MSG91/WhatsApp ids (audited)',
 	})
 	upsertTemplate(
 		@Body(new ZodValidationPipe(NotificationTemplateUpsertRequest)) body: NotificationTemplateUpsertRequest,
@@ -99,5 +100,21 @@ export class AdminNotificationsController {
 	): Promise<NotificationTemplate> {
 		if (!principal) throw new UnauthorizedException('Authentication required');
 		return this.notifications.upsertTemplate(principal.userId, body, requestIdOf(request));
+	}
+
+	@Put('messages')
+	@RequirePermissions('setting.edit')
+	@ApiOperation({
+		operationId: 'upsertNotificationMessage',
+		summary:
+			'Save one message of Settings › Notifications: its SMS, email and WhatsApp rows in one transaction (audited)',
+	})
+	async upsertMessage(
+		@Body(new ZodValidationPipe(NotificationMessageUpsertRequest)) body: NotificationMessageUpsertRequest,
+		@Principal() principal: AuthenticatedPrincipal | undefined,
+		@Req() request: FastifyRequest,
+	): Promise<NotificationTemplateListResponse> {
+		if (!principal) throw new UnauthorizedException('Authentication required');
+		return { items: await this.notifications.upsertMessage(principal.userId, body, requestIdOf(request)) };
 	}
 }

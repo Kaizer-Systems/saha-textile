@@ -815,10 +815,12 @@ export class RefundVouchersService {
 				how: done.buyerAsked.how,
 				words: done.buyerAsked.words,
 			});
+		// B7-RF3: a refusal keeps the gateway's words in the log, as the Edit Log's Why (kept as said that day).
 		await this.log.append(null, 'refundVoucher.outcome', 'refundVoucher', id, [], {
 			status: done.status,
 			how: done.how,
 			number: done.number,
+			...(done.refusal ? { refusal: done.refusal } : {}),
 		});
 		return done;
 	}
@@ -863,6 +865,8 @@ export class RefundVouchersService {
 				: { ...payment, refundedINR: (Math.round(payment.amountINR * 100) - left) / 100 },
 			context,
 		);
+		// B7-RF3: a cancelled order's balance follows its payments in this same transaction.
+		await this.adminOrders.refundSettled(voucher.orderId, context);
 		const posted = await this.ledger.post(
 			{
 				date: voucher.date,
@@ -969,9 +973,15 @@ export class RefundVouchersService {
 			await this.vouchers.save(done, before.updatedAt, context).catch((error: Error) => {
 				throw new ConflictException(accountsRefusal(error.message));
 			});
-			await this.log.append(actorId, action, 'refundVoucher', before.id, [
-				{ field: 'status', before: before.status, after: done.status },
-			]);
+			// B7-RF3: a retry the gateway refused again keeps its words in the log (the Edit Log's Why).
+			await this.log.append(
+				actorId,
+				action,
+				'refundVoucher',
+				before.id,
+				[{ field: 'status', before: before.status, after: done.status }],
+				done.refusal ? { refusal: done.refusal } : undefined,
+			);
 			return done;
 		});
 	}

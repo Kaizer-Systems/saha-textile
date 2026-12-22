@@ -76,7 +76,7 @@ function setup(payments: OrderPayment[]) {
 	};
 	let n = 0;
 	const service = new RefundVouchersService(
-		{ changeStatus: async () => undefined } as never,
+		{ changeStatus: async () => undefined, refundSettled: async () => undefined } as never,
 		{ findById: async (id: string) => (id === 'ord_1' ? order : null) } as never,
 		{
 			listByOrder: async () => payments,

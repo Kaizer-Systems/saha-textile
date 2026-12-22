@@ -63,6 +63,7 @@ function setup(options: Options = {}) {
 	const service = new RefundVouchersService(
 		{
 			changeStatus: async (...args: unknown[]) => void changed.push(args),
+			refundSettled: async () => undefined,
 			cancelWaiting: async () => ({ ...order, balance: { paidAheadINR: 1_500 } }),
 		} as never,
 		{ findById: async () => order } as never,

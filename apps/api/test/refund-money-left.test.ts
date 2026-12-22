@@ -41,7 +41,10 @@ function setup(moneyLeft: Record<string, unknown> | null, revision = 7) {
 	];
 	let n = 0;
 	const service = new RefundVouchersService(
-		{ settleMoneyLeft: vi.fn(async (...args: unknown[]) => void settled.push(args)) } as never,
+		{
+			settleMoneyLeft: vi.fn(async (...args: unknown[]) => void settled.push(args)),
+			refundSettled: async () => undefined,
+		} as never,
 		{ findById: async () => order } as never,
 		{
 			listByOrder: async () => payments,

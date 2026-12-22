@@ -691,6 +691,7 @@ export class AdminOrdersService implements OnModuleInit {
 		);
 		const exporting = await this.exportFacts(order);
 		const giftCardRefunds = giftCardRefundPreviews(payments, istDay(now));
+		const refundsDue = await this.refundsDue(id);
 		return {
 			order,
 			payments,
@@ -730,7 +731,76 @@ export class AdminOrdersService implements OnModuleInit {
 			// Decision 7: only while export is on, so the page reads exactly as before while it is off.
 			...(exporting.on ? { exportOn: true } : {}),
 			...(exporting.shipment ? { exportShipment: true } : {}),
+			// B7-RF3: refunds still owed (refused or unanswered); absent when there are none.
+			...(refundsDue.length ? { refundsDue } : {}),
 		};
+	}
+
+	/**
+	 * B7-RF3 (owner, 22 Dec 2026): the order's refund vouchers whose money has not gone back yet, with the gateway's words
+	 * when it refused. Read from the vouchers at each request (no copy is kept); none without the repository.
+	 */
+	private async refundsDue(id: string): Promise<NonNullable<AdminOrderDetail['refundsDue']>> {
+		const vouchers = (await this.refundVouchers?.listForOrder(id)) ?? [];
+		return vouchers.flatMap((voucher) =>
+			voucher.status === 'failed' || voucher.status === 'waiting_for_gateway'
+				? [
+						{
+							id: voucher.id,
+							number: voucher.number,
+							paymentId: voucher.paymentId,
+							status: voucher.status,
+							amountINR: voucher.amountINR,
+							refusal: voucher.refusal,
+						},
+					]
+				: [],
+		);
+	}
+
+	/**
+	 * B7-RF3 (owner, 22 Dec 2026: "Paid so far = paid − refunded … Due now ₹0, since a cancelled order owes nothing"): a
+	 * cancelled order's money, worked out from its payments. What was paid and what has gone back are counted as for any
+	 * order; nothing is due and nothing is paid ahead, since what it still holds goes back through its refund vouchers.
+	 * The payment status follows once money has gone back (Part refunded, Refunded); before that it stays as it was.
+	 */
+	private cancelledMoney(order: Order, payments: readonly OrderPayment[]): Pick<Order, 'balance' | 'paymentStatus'> {
+		const worked = orderBalance({
+			lineTotalsINR: order.lines.map((line) => line.lineTotalINR),
+			couponINR: order.balance?.couponINR ?? 0,
+			shippingINR: order.balance?.shippingINR ?? 0,
+			giftCardsINR: orderGiftCardsINR(order.giftCards),
+			payments,
+		});
+		return {
+			balance: { ...worked, dueINR: 0, paidAheadINR: 0 },
+			paymentStatus:
+				worked.refundedINR > 0
+					? derivePaymentStatus({
+							balance: worked,
+							cashOnDelivery: false,
+							onAccount: false,
+							activeRequest: false,
+							pendingAtBank: false,
+						})
+					: order.paymentStatus,
+		};
+	}
+
+	/**
+	 * B7-RF3: a refund voucher's money went back (refunded, or set off) on this order. A cancelled order's balance and
+	 * payment status are worked out again from its payments. Copied value: the order's balance follows its payments in
+	 * the same transaction as the refund that moved them (`context`); an order not cancelled is left as it is.
+	 */
+	async refundSettled(orderId: string, context: TransactionContext): Promise<void> {
+		const order = await this.orders.findById(orderId);
+		if (order?.status !== 'cancelled') return;
+		const payments = await this.payments.listByOrder(orderId);
+		const next: Order = { ...order, ...this.cancelledMoney(order, payments) };
+		await refuseStale(
+			() => this.orders.update(next, order.revision, context, metaOf(next)),
+			'Someone else changed this order first',
+		);
 	}
 
 	private async credit(order: Order): Promise<AdminOrderDetail['credit']> {
@@ -918,8 +988,12 @@ export class AdminOrdersService implements OnModuleInit {
 					parcelsAfter = parcelsAfter.map((shipment) => (shipment.id === done.id ? done : shipment));
 				}
 			}
+			// B7-RF3: a cancelled order owes nothing; its balance is worked out from its payments in this same step.
+			const money =
+				input.to === 'cancelled' ? this.cancelledMoney(order, await this.payments.listByOrder(id)) : {};
 			const next: Order = {
 				...order,
+				...money,
 				lines,
 				// OD11 version 5: what the list's Part shipped and Part delivered read.
 				parcelState: parcelStateOf(lines, parcelsAfter),

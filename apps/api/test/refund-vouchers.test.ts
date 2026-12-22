@@ -62,6 +62,8 @@ function setup(options: Options = {}) {
 	const asked: unknown[] = [];
 	const beyondDue: unknown[] = [];
 	const setOffs: unknown[][] = [];
+	const settledOrders: unknown[][] = [];
+	const logMeta: { action: string; metadata: unknown }[] = [];
 	let n = 0;
 	const order = {
 		id: 'ord_1',
@@ -100,6 +102,8 @@ function setup(options: Options = {}) {
 	const service = new RefundVouchersService(
 		{
 			changeStatus: async (...args: unknown[]) => void changed.push(args),
+			// B7-RF3: each refund that went back asks the order to work its money out again.
+			refundSettled: async (...args: unknown[]) => void settledOrders.push(args),
 			cancelWaiting: async (...args: unknown[]) => (
 				changed.push(args),
 				{
@@ -145,7 +149,12 @@ function setup(options: Options = {}) {
 				],
 			}),
 		} as never,
-		{ append: async (actor: string | null, action: string) => void logged.push({ action, actor }) } as never,
+		{
+			append: async (actor: string | null, action: string, ...rest: unknown[]) => {
+				logged.push({ action, actor });
+				logMeta.push({ action, metadata: rest[3] });
+			},
+		} as never,
 		(options.noCreditNotes
 			? null
 			: { priceAdjustment: async (...args: unknown[]) => (credited.push(args), { id: 'cn_1' }) }) as never,
@@ -170,7 +179,21 @@ function setup(options: Options = {}) {
 				}
 			: null) as never,
 	);
-	return { service, vouchers, saved, posted, logged, changed, asked, credited, walletMoves, beyondDue, setOffs };
+	return {
+		service,
+		vouchers,
+		saved,
+		posted,
+		logged,
+		changed,
+		asked,
+		credited,
+		walletMoves,
+		beyondDue,
+		setOffs,
+		settledOrders,
+		logMeta,
+	};
 }
 
 const cancel = { reason: 'customerAsked' as const, note: null };
@@ -299,6 +322,33 @@ describe('cancel a paid order and refund it (C1)', () => {
 		expect(
 			(await setup({ answer: 'refused' }).service.cancelAndRefund('ord_1', write(), actor, NOW))[0]?.refusal,
 		).toBe('E31');
+	});
+
+	it('keeps the gateway’s words in the log and asks the order to work its money out again only once money went back (B7-RF3)', async () => {
+		const refused = setup({ answer: 'refused' });
+		const [failed] = await refused.service.cancelAndRefund('ord_1', write(), actor, NOW);
+		expect(refused.logMeta.find((entry) => entry.action === 'refundVoucher.outcome')?.metadata).toEqual({
+			status: 'failed',
+			how: 'gateway',
+			number: 'RF/26-27/000001',
+			refusal: 'E31',
+		});
+		expect(refused.settledOrders).toEqual([]);
+		// Refused again: the retry's row keeps the new words too.
+		await refused.service.retry(failed!.id, 'adm_1', NOW);
+		expect(refused.logMeta.at(-1)).toEqual({ action: 'refundVoucher.retry', metadata: { refusal: 'E31' } });
+		const accepted = setup();
+		await accepted.service.cancelAndRefund('ord_1', write(), actor, NOW);
+		expect(accepted.logMeta.find((entry) => entry.action === 'refundVoucher.outcome')?.metadata).toEqual({
+			status: 'refunded',
+			how: 'gateway',
+			number: 'RF/26-27/000001',
+		});
+		expect(accepted.settledOrders).toEqual([['ord_1', {}]]);
+		// Paid by hand later: no words to keep, and the order's money is worked out again.
+		await refused.service.byHand(failed!.id, { ledgerId: 'led_hdfc', reference: 'NEFT0001' }, 'adm_1', NOW);
+		expect(refused.logMeta.at(-1)).toEqual({ action: 'refundVoucher.by_hand', metadata: undefined });
+		expect(refused.settledOrders).toEqual([['ord_1', {}]]);
 	});
 });
 

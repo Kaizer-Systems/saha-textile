@@ -842,6 +842,24 @@ export const AdminOrderDetail = z.object({
 	 * ignore it.
 	 */
 	invoiceIssued: z.object({ id: Id, number: z.string() }).optional(),
+	/**
+	 * Brief "Refunds, fees and draft entries" B7-RF3 (owner, 22 Dec 2026): the order's refund vouchers whose money has not
+	 * gone back yet (the gateway refused it, or has not answered), so the Payments table shows "Refund refused" with the
+	 * gateway's words and the Summary its "Refund still due". Read from the vouchers with each request, never stored;
+	 * older clients may ignore it.
+	 */
+	refundsDue: z
+		.array(
+			z.object({
+				id: Id,
+				number: z.string(),
+				paymentId: Id,
+				status: z.enum(['waiting_for_gateway', 'failed']),
+				amountINR: z.number().nonnegative(),
+				refusal: z.string().nullable(),
+			}),
+		)
+		.optional(),
 });
 export type AdminOrderDetail = z.infer<typeof AdminOrderDetail>;
 

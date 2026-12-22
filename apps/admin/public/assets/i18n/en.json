@@ -15683,6 +15683,7 @@
 	"stmt_gift_cards_apart": "Gift cards outstanding is ₹{{ledger}}, but the open gift card lots add up to ₹{{lots}}.",
 	"rf_how_gift_card": "Gift card balance",
 	"rf_reason_gift_card_refunded": "Gift card refunded to its buyer",
+	"rf_reason_pieces_left_out": "Money for pieces that couldn’t go",
 	"ord_method_giftCard": "Gift card",
 	"rf_from_giftCard": "gift card",
 	"search_hint_gift_cards": "Sold and promotional gift cards: balances, expiry and each card’s statement.",

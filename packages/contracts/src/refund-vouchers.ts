@@ -20,6 +20,8 @@ export const RefundVoucherReason = z.enum([
 	'paid_after_cancel',
 	// A bought gift card given back to its buyer within 7 days, nobody having added it (gift cards decision 3).
 	'gift_card_refunded',
+	// Order to Invoice brief: money held for pieces a stock-out note left out, given back the way the buyer chose.
+	'pieces_left_out',
 ]);
 export type RefundVoucherReason = z.infer<typeof RefundVoucherReason>;
 
@@ -181,6 +183,16 @@ export type CancelAndRefundWrite = z.infer<typeof CancelAndRefundWrite>;
  */
 export const WaitingPiecesCancelWrite = CancelAndRefundWrite.extend({ pieces: z.array(ParcelPiece).min(1) });
 export type WaitingPiecesCancelWrite = z.infer<typeof WaitingPiecesCancelWrite>;
+
+/**
+ * Order to Invoice brief (picture 3's Held card): money held for left-out pieces goes back the way the buyer chose:
+ * how they paid, their wallet, or bank transfer; shared across the order's payments as Cancel and refund shares it.
+ */
+export const MoneyLeftRefundWrite = z.object({
+	revision: z.number().int().nonnegative(),
+	refund: RefundPayout,
+});
+export type MoneyLeftRefundWrite = z.infer<typeof MoneyLeftRefundWrite>;
 
 /** What cancelling waiting pieces gave back: the vouchers made, and the credit note drafted for invoiced pieces. */
 export const WaitingPiecesCancelResult = z.object({

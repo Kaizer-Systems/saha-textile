@@ -13,6 +13,7 @@ export const REFUND_REASON_WORDS: Record<RefundVoucherReason, string> = {
 	sold_out_before_payment: 'Sold out before payment',
 	paid_after_cancel: 'Paid after the order was cancelled',
 	gift_card_refunded: 'Gift card refunded to its buyer',
+	pieces_left_out: 'Money for pieces that could not go',
 };
 
 /**

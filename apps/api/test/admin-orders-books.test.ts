@@ -728,6 +728,22 @@ describe('pack list, comments and the invoice address', () => {
 		expect(current().history.at(-1)).toMatchObject({ kind: 'comment', comment: 'Called her' });
 	});
 
+	it('settles money held for left-out pieces once it has gone back, and changes nothing when none is held', async () => {
+		const none = harness();
+		const before = none.current();
+		expect(await none.service.settleMoneyLeft('ord_1', 'wallet', actor, NOW)).toEqual(before);
+		const held = { amountINR: 2_100, since: '2026-12-22T00:52:00.000Z', choice: 'hold' as const, settledAt: null };
+		const { service, current } = harness({ order: { ...makeOrder({ status: 'packed' }), moneyLeft: held } });
+		await service.settleMoneyLeft('ord_1', 'each', actor, NOW);
+		expect(current().moneyLeft).toEqual({ ...held, settledAt: NOW.toISOString() });
+		expect(current().history.at(-1)).toMatchObject({
+			kind: 'moneyLeft',
+			detail: { amountINR: 2_100, how: 'each' },
+		});
+		const again = current();
+		expect(await service.settleMoneyLeft('ord_1', 'each', actor, NOW)).toEqual(again);
+	});
+
 	it('ticks and unticks a piece while packing, and refuses other orders or unknown pieces', async () => {
 		const { service, current } = harness({ order: makeOrder({ status: 'processing' }) });
 		await service.packTick('ord_1', { lineId: 'l1', ticked: true, revision: 0 }, NOW);

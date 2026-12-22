@@ -344,6 +344,8 @@ export const OrderHistoryEntry = z.object({
 		'pieceCheck',
 		/** A place's stock-out note became its tax invoice. */
 		'invoice',
+		/** Money held for left-out pieces was given back or used on another order. */
+		'moneyLeft',
 	]),
 	from: z.string().nullable().default(null),
 	to: z.string().nullable().default(null),

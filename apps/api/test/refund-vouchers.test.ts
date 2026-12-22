@@ -428,6 +428,8 @@ describe('refund voucher routes and print', () => {
 		await cancel.cancelAndRefund('ord_1', write(), principal);
 		await cancel.cancelAndRefund('ord_1', write());
 		await cancel.cancelWaitingPieces('ord_1', write(), principal);
+		// Order to Invoice brief: money held for left-out pieces goes back.
+		await cancel.giveBackLeft('ord_1', { revision: 0, refund: { how: 'gateway' } } as never, principal);
 		expect(await routes.get('rf_1')).toBe(voucher);
 		expect(await routes.log('rf_1')).toEqual(['refundVoucher', 'rf_1']);
 		const headers: Record<string, string> = {};
@@ -467,6 +469,7 @@ describe('refund voucher routes and print', () => {
 			['cancelAndRefund', { id: 'adm_1', name: null }],
 			['cancelAndRefund', { id: null, name: null }],
 			['cancelWaitingPieces', { id: 'adm_1', name: null }],
+			['giveBackLeft', { id: 'adm_1', name: null }],
 			['printed', 'adm_1'],
 			['printed', null],
 			['retry', 'adm_1'],

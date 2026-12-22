@@ -82,7 +82,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1230 routes in 52 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1231 routes in 52 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -939,6 +939,7 @@ Returns, credit notes, refund vouchers and PayPal refunds.
 | `POST`   | `/admin/orders/:id/paypal-refunds`                  | `accounts.post`               | Record a refund, dispute or chargeback made in PayPal                                 |
 | `GET`    | `/admin/orders/:id/set-off`                         | `refund.action`               | Unpaid invoices a refund of this order could settle                                   |
 | `POST`   | `/admin/orders/:id/cancel-and-refund`               | `order.edit`, `refund.action` | Cancel a paid order before its invoice, and refund it                                 |
+| `POST`   | `/admin/orders/:id/money-left/refund`               | `order.edit`, `refund.action` | Give back money held for pieces a stock-out note left out, the way the buyer chose    |
 | `POST`   | `/admin/orders/:id/cancel-waiting-pieces`           | `order.edit`, `refund.action` | Cancel pieces still waiting for a parcel once one has left, and give their money back |
 | `GET`    | `/admin/accounts/refund-vouchers/:id`               | `accounts.index`              | One refund voucher                                                                    |
 | `GET`    | `/admin/accounts/refund-vouchers/:id/log`           | `accounts.index`              | A refund voucher’s edit log                                                           |

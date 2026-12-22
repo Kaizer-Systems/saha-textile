@@ -15683,6 +15683,7 @@
 	"stmt_gift_cards_apart": "গিফট কার্ডে বাকি ₹{{ledger}}, কিন্তু খোলা গিফট কার্ড লট মিলিয়ে ₹{{lots}}।",
 	"rf_how_gift_card": "গিফট কার্ড ব্যালান্স",
 	"rf_reason_gift_card_refunded": "গিফট কার্ডের টাকা ক্রেতাকে ফেরত",
+	"rf_reason_pieces_left_out": "যে পিস যেতে পারেনি, তার টাকা",
 	"ord_method_giftCard": "গিফট কার্ড",
 	"rf_from_giftCard": "গিফট কার্ড",
 	"search_hint_gift_cards": "বিক্রি হওয়া আর প্রোমোশনাল গিফট কার্ড: ব্যালান্স, মেয়াদ আর প্রতিটি কার্ডের স্টেটমেন্ট।",

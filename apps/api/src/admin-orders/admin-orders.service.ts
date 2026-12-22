@@ -982,6 +982,29 @@ export class AdminOrdersService implements OnModuleInit {
 		return this.detail(id, now);
 	}
 
+	/**
+	 * Order to Invoice brief: money held for left-out pieces has gone back (or to another order); the order says so in
+	 * its History, and the Held card closes. Nothing to settle returns the order as it is.
+	 */
+	async settleMoneyLeft(id: string, how: string, actor: Actor, now = new Date()): Promise<Order> {
+		const order = await this.get(id);
+		const left = order.moneyLeft;
+		if (!left || left.settledAt) return order;
+		const at = now.toISOString();
+		const next: Order = {
+			...order,
+			moneyLeft: { ...left, settledAt: at },
+			history: [
+				...order.history,
+				historyEntry(actor, at, 'moneyLeft', { detail: { amountINR: left.amountINR, how } }),
+			],
+		};
+		return refuseStale(
+			() => this.orders.update(next, order.revision, undefined, metaOf(next)),
+			'Someone else changed this order first',
+		);
+	}
+
 	async comment(
 		id: string,
 		comment: string,

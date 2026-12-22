@@ -11,6 +11,7 @@ import {
 import {
 	type BuyerAsked,
 	type CancelAndRefundWrite,
+	type MoneyLeftRefundWrite,
 	type Order,
 	type OrderPayment,
 	RefundVoucher,
@@ -408,6 +409,59 @@ export class RefundVouchersService {
 		// SC6: a link still open for more than is now due (a dropped extra charge) stops; best effort, after the money.
 		await this.requests?.cancelBeyondDue(orderId, actor, now).catch(() => null);
 		return { vouchers, creditNoteId: notes[0]?.id ?? null, creditNoteIds: notes.map((note) => note.id) };
+	}
+
+	/**
+	 * Order to Invoice brief (picture 3's Held card): money held for pieces a stock-out note left out goes back the way
+	 * the buyer chose, shared across the order's payments in the proportion it was paid, each part back where it came
+	 * from (PayPal and wallet money to the wallet). The shop's fault, so a PayPal share is never kept. The refund voucher
+	 * takes the money out of the buyer's advance; the order's held money is then settled in its History.
+	 */
+	async giveBackLeft(
+		orderId: string,
+		write: MoneyLeftRefundWrite,
+		actor: Actor,
+		now = new Date(),
+	): Promise<RefundVoucher[]> {
+		const order = await this.order(orderId);
+		const left = order.moneyLeft;
+		if (!left || left.settledAt || left.amountINR <= 0)
+			throw new BadRequestException(accountsRefusal('money_left_none'));
+		if (write.revision !== order.revision) throw new ConflictException(accountsRefusal('order_changed'));
+		const asked = refundingOf(write.refund, actor, now);
+		const made = await this.vouchers.listForOrder(orderId);
+		const paid = refundablePayments(await this.payments.listByOrder(orderId)).filter(
+			(p) => refundLeft(p, made).inrPaise > 0,
+		);
+		await this.refuseFor(paid, asked, order);
+		await this.locationOf(order);
+		const byId = new Map(paid.map((payment) => [payment.id, payment]));
+		const parts = proRataParts(
+			paid.map((payment) => ({
+				id: payment.id,
+				paidPaise: Math.round(payment.amountINR * 100),
+				leftPaise: refundLeft(payment, made).inrPaise,
+			})),
+			Math.round(left.amountINR * 100),
+		);
+		const vouchers = [];
+		for (const part of parts) {
+			const payment = byId.get(part.id) as OrderPayment;
+			vouchers.push(
+				await this.refund(
+					order,
+					payment,
+					this.howFor(payment, asked),
+					'pieces_left_out',
+					actor,
+					now,
+					part.paise / 100,
+					false,
+				),
+			);
+		}
+		await this.adminOrders.settleMoneyLeft(orderId, write.refund.how, actor, now);
+		return vouchers;
 	}
 
 	/**

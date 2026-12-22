@@ -6885,7 +6885,7 @@
 	"ord_send_subject": "বিষয়",
 	"ord_send_shows": "যা দেখায়",
 	"ord_send_shows_line": "জিনিসগুলো, বাকি টাকা ({{amount}}), আমাদের লিংক আর কতদিন চলবে",
-	"ord_send_sms_from": "SAHATX · টেক্সট মেসেজ",
+	"ord_send_sms_from": "SAHAT · টেক্সট মেসেজ",
 	"ord_send_sms_button": "SMS পাঠান",
 	"ord_send_email_button": "ইমেল পাঠান",
 	"ord_send_unavailable_not_indian_mobile": "আমাদের SMS শুধু ভারতের মোবাইল নম্বরে যায়।",

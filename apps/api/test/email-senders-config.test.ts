@@ -54,3 +54,18 @@ describe('email senders (owner decision round 2026-11-20)', () => {
 		expect(from('something_else')).toBe('no-reply@sahatextile.com');
 	});
 });
+
+describe('the SMS sender (owner, 23 Dec 2026, templates brief question d)', () => {
+	const sender = (overrides: Record<string, string | undefined> = {}) =>
+		loadConfig({ ...baseEnv, ...overrides } as NodeJS.ProcessEnv).notifications.msg91SenderId;
+
+	it('is SAHAT, the header approved on DLT, when nothing is set or the setting is blank', () => {
+		expect(sender()).toBe('SAHAT');
+		expect(sender({ MSG91_SENDER_ID: '' })).toBe('SAHAT');
+	});
+
+	it('reads the setting when one is given', () => {
+		expect(sender({ MSG91_SENDER_ID: 'SAHAT' })).toBe('SAHAT');
+		expect(sender({ MSG91_SENDER_ID: 'TESTHD' })).toBe('TESTHD');
+	});
+});

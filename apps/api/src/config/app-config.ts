@@ -216,7 +216,9 @@ const ConfigSchema = z.object({
 	notifications: z.object({
 		provider: z.enum(['console', 'msg91']).default('console'),
 		msg91AuthKey: z.string().optional(),
-		msg91SenderId: z.string().optional(),
+		// The SMS sender: SAHAT, the header approved on DLT on 26 Nov 2026 (SAHATX was taken), in every environment
+		// (owner, 23 Dec 2026, templates brief question d). Blank = SAHAT.
+		msg91SenderId: z.string().default('SAHAT'),
 		// One From address per group on Settings › Communications (owner decision round
 		// 2026-11-20). All four are Google Workspace aliases of wecare@sahatextile.com, so a reply to
 		// any of them reaches customer care. MSG91 must have the address's domain verified.

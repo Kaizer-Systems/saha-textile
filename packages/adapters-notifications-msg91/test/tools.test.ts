@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Msg91HttpClient } from '../src/client.js';
 import { sendEmailViaMsg91 } from '../src/tools/email.tool.js';
 import { dispatchMsg91Tool } from '../src/tools/registry.js';
-import { normalizeE164Digits, sendSmsFlowViaMsg91 } from '../src/tools/sms-flow.tool.js';
+import { isWebAddress, normalizeE164Digits, sendSmsFlowViaMsg91 } from '../src/tools/sms-flow.tool.js';
 import { sendWhatsappViaMsg91 } from '../src/tools/whatsapp.tool.js';
 import type { Msg91AdapterConfig, Msg91ToolDispatch } from '../src/types.js';
 
@@ -127,8 +127,55 @@ describe('SMS flow tool', () => {
 		expect(bodyOf(postJson)).toEqual({
 			template_id: 'tpl_1',
 			flow_id: 'tpl_1',
+			short_url: '0',
 			recipients: [{ mobiles: '919830012345', code: '123456', name: 'Asha' }],
 		});
+	});
+
+	it('asks MSG91 to shorten the link when a variable carries a web address', async () => {
+		const { client, postJson } = recorder();
+		await sendSmsFlowViaMsg91(
+			client,
+			config,
+			dispatch({
+				tool: 'sms.flow',
+				destination: '+919830012345',
+				variables: {
+					order_number: 'ST2611482190',
+					order_url: 'https://sahatextile.com/en/account/orders/ST-2611-482190',
+				},
+			}),
+		);
+		// The address goes whole; MSG91 sends the customer https://m.9m.io/SAHAT/<code> in its place.
+		expect(bodyOf(postJson)).toMatchObject({
+			short_url: '1',
+			recipients: [
+				{
+					mobiles: '919830012345',
+					order_number: 'ST2611482190',
+					order_url: 'https://sahatextile.com/en/account/orders/ST-2611-482190',
+				},
+			],
+		});
+	});
+
+	it('shortens nothing in an SMS without a link, such as a code or the last digits of a number', async () => {
+		const { client, postJson } = recorder();
+		await sendSmsFlowViaMsg91(
+			client,
+			config,
+			dispatch({ tool: 'sms.flow', variables: { var: '4417', note: 'see sahatextile.com', amount: 23_050 } }),
+		);
+		expect(bodyOf(postJson)['short_url']).toBe('0');
+	});
+
+	it('takes a whole http or https address as a link, and nothing else', () => {
+		expect(isWebAddress('https://sahatextile.com/pay/abc')).toBe(true);
+		expect(isWebAddress('HTTP://localhost:4200/pay/abc')).toBe(true);
+		expect(isWebAddress('sahatextile.com/pay/abc')).toBe(false);
+		expect(isWebAddress('Pay at https://sahatextile.com/pay/abc')).toBe(false);
+		expect(isWebAddress('https://sahatextile.com/a b')).toBe(false);
+		expect(isWebAddress('https://')).toBe(false);
 	});
 
 	it('sends text only: an email-only list or flag never reaches a DLT template', async () => {
@@ -149,8 +196,8 @@ describe('SMS flow tool', () => {
 
 	it('passes the DLT sender when configured', async () => {
 		const { client, postJson } = recorder();
-		await sendSmsFlowViaMsg91(client, { ...config, senderId: 'SAHATX' }, dispatch({ tool: 'sms.flow' }));
-		expect(bodyOf(postJson)['sender']).toBe('SAHATX');
+		await sendSmsFlowViaMsg91(client, { ...config, senderId: 'SAHAT' }, dispatch({ tool: 'sms.flow' }));
+		expect(bodyOf(postJson)['sender']).toBe('SAHAT');
 	});
 });
 

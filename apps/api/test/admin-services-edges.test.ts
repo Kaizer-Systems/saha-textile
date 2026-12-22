@@ -296,7 +296,7 @@ describe('AdminNotificationsService', () => {
 		const status = harness({
 			provider: 'msg91',
 			msg91AuthKey: 'key',
-			msg91SenderId: 'SAHATX',
+			msg91SenderId: 'SAHAT',
 			msg91EmailFrom: { account: 'a@example.test', orders: 'o@example.test' },
 			msg91EmailDomain: 'mail',
 			msg91WhatsappNumber: '91',

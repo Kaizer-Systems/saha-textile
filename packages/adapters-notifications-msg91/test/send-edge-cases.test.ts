@@ -263,7 +263,7 @@ describe('SMS template variables', () => {
 	it('sends only text and numbers as Flow variables, with digits-only mobiles', async () => {
 		const { adapter, fetchImpl } = build({
 			found: template({ key: 'order_shipped', channel: 'sms', dltTemplateId: 'flow_1' }),
-			senderId: 'SAHATX',
+			senderId: 'SAHAT',
 		});
 		await adapter.send(
 			message({
@@ -277,7 +277,8 @@ describe('SMS template variables', () => {
 		expect(body).toEqual({
 			template_id: 'flow_1',
 			flow_id: 'flow_1',
-			sender: 'SAHATX',
+			short_url: '0',
+			sender: 'SAHAT',
 			recipients: [{ mobiles: '919830000000', name: 'Rina', total: '1250' }],
 		});
 	});
@@ -288,6 +289,34 @@ describe('SMS template variables', () => {
 		});
 		await adapter.send(message({ channel: 'sms', templateKey: 'order_shipped', destination: '919830000000' }));
 		expect(sentBody(fetchImpl)).not.toHaveProperty('sender');
+	});
+
+	it('decides per send: the SMS with a link asks for a short link, the next one without a link does not', async () => {
+		const { adapter, fetchImpl } = build({
+			found: template({ key: 'order_shipped', channel: 'sms', dltTemplateId: 'flow_1' }),
+			senderId: 'SAHAT',
+		});
+		await adapter.send(
+			message({
+				channel: 'sms',
+				templateKey: 'order_shipped',
+				destination: '+919830000000',
+				variables: { order_number: 'ST2611482190', order_url: 'https://sahatextile.com/en/account/orders/1' },
+			}),
+		);
+		await adapter.send(
+			message({
+				channel: 'sms',
+				templateKey: 'order_shipped',
+				destination: '+919830000000',
+				variables: { order_number: 'ST2611482190' },
+			}),
+		);
+		const bodies = (fetchImpl.mock.calls as unknown as Array<[string, RequestInit]>).map(
+			([, init]) => JSON.parse(String(init.body)) as Record<string, unknown>,
+		);
+		expect(bodies.map((body) => body['short_url'])).toEqual(['1', '0']);
+		expect(bodies.map((body) => body['sender'])).toEqual(['SAHAT', 'SAHAT']);
 	});
 });
 

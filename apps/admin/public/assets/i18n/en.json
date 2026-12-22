@@ -6885,7 +6885,7 @@
 	"ord_send_subject": "Subject",
 	"ord_send_shows": "Shows",
 	"ord_send_shows_line": "the items, the amount due ({{amount}}), our link and how long it works",
-	"ord_send_sms_from": "SAHATX · Text message",
+	"ord_send_sms_from": "SAHAT · Text message",
 	"ord_send_sms_button": "Send SMS",
 	"ord_send_email_button": "Send email",
 	"ord_send_unavailable_not_indian_mobile": "Our SMS goes only to Indian mobile numbers.",

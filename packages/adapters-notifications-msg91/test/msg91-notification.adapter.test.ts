@@ -284,7 +284,7 @@ describe('Msg91NotificationAdapter', () => {
 		};
 
 		const adapter = new Msg91NotificationAdapter({
-			config: { authKey: 'test-key', emailFromFor: () => 'no-reply@sahatextile.com', senderId: 'SAHATX' },
+			config: { authKey: 'test-key', emailFromFor: () => 'no-reply@sahatextile.com', senderId: 'SAHAT' },
 			settings,
 			templates,
 			outbox,

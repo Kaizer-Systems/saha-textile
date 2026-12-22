@@ -3406,3 +3406,21 @@ Round 2 is drawn next for two asks: a critical review making the permissions fin
 style of the owner's client NIQ (first two letters of the surname, first two of the first name, four random digits, e.g.
 `pamo4004`). New registry codes and the staff ID rules wait for the owner's yes on round 2. Nothing built yet.
 
+## Owner decision (2026-12-22) — Users and Roles round 2 approved: 13 new permissions, Payroll module, staff ID
+
+Owner, 22 Dec, on round 2 of https://claude.ai/artifact/3emFFNr6mn3PY8wnprSnUn (version 1797906906-bfd1): "Accept all four"
+and "Users and Roles brief approved" (words in `.claude/roles-permissions-brief/REQUEST.md`). Decided:
+
+- **R1, all 13 new permission codes** (184 → 197): `order.check` (mark and print the stock-out note), `order.invoice` (make
+  the tax invoice from the checked note), `order.ship`, `order.cancel`, `order.return`, `order.adjust`, `product.price`,
+  `product.publish`, `payroll.index`, `payroll.edit`, `payroll.post`, `expense_bill.create`, `attachment.share`. Payroll
+  becomes its own module (it leaves `accounts.index`/`edit`/`post`). The brief's moves that need no new code come with it
+  (order e-invoice and e-way bill on `edocs.generate`; giving held money back on `refund.action` + `order.index`; a gift
+  card refund to its buyer on `refund.action`; the dashboard's View on `order.index`; `order.update` keeps only the status).
+- **R2, the staff ID is also a sign-in name**, alongside email and the existing username. Format as the owner set it: first
+  two letters of the surname, first two of the first name, four random digits (`pamo4004`); a one-letter part is topped up
+  from the other part; an ID is never reused, even after the person leaves; shown in the invite email.
+- **R3, existing staff each get an ID** when this ships.
+- **R4, payroll employee codes (EMP-0001) stay separate** from the staff ID.
+- The round 1 answers stand (one role + extras; extras only add; places stay on the person; the level follows the role;
+  unused permissions greyed). The invite permission gap is fixed in this build. Nothing built yet.

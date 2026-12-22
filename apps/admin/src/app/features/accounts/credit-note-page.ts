@@ -27,6 +27,7 @@ import { DocumentLockBanner } from '@shared/components/document-lock/document-lo
 import { bankLedgers, cashAndBankLedgers } from './cash-bank-ledgers';
 import { editLogRows } from './edit-log-rows';
 import { rupees } from './ledger-helpers';
+import { RefundUndoPopup } from './refund-undo-popup';
 import { RefundWaysTable } from './refund-ways-table';
 import { SetOffChoice } from './set-off-choice';
 
@@ -101,6 +102,75 @@ export class CreditNotePage {
 			this.auth.permissions().includes('refund.action')
 		);
 	});
+	/** B7-ED5: Reverse this refund, while the refund is paid and the note stands. */
+	readonly canReverse = computed(() => {
+		const n = this.note.data();
+		return (
+			!!n &&
+			n.status === 'issued' &&
+			!n.debitNoteId &&
+			n.refund?.status === 'paid' &&
+			this.auth.permissions().includes('refund.action')
+		);
+	});
+	/** The refund's own entry, for its number and the cash or bank ledger it was paid from. */
+	private readonly refundVoucherId = computed(() => {
+		const refund = this.note.data()?.refund;
+		return (refund?.status === 'paid' && refund.voucherId) || '';
+	});
+	readonly refundVoucher = injectQuery(() => ({
+		queryKey: LEDGER_KEYS.voucher(this.refundVoucherId()),
+		queryFn: () => firstValueFrom(this.ledgers.voucher(this.refundVoucherId())),
+		enabled: !!this.refundVoucherId(),
+	}));
+	/** "HDFC current": the cash or bank ledger the refund's entry paid from; empty when it went another way. */
+	readonly refundFrom = computed(() => {
+		const money = cashAndBankLedgers(this.chart.data());
+		const line = this.refundVoucher
+			.data()
+			?.lines.find((l) => l.creditPaise > 0 && money.some((m) => m.id === l.ledgerId));
+		return money.find((m) => m.id === line?.ledgerId)?.name ?? '';
+	});
+	/**
+	 * B7-ED5 (as drawn): What it changed names the refund itself: paid on its day, how, from where, its reference and
+	 * entry; or due again after it was reversed or the money came back, with the entry that did it.
+	 */
+	readonly refundRow = computed(() => {
+		const refund = this.note.data()?.refund;
+		const last = refund?.undone?.at(-1);
+		if (refund?.status === 'paid') {
+			const voucher = this.refundVoucher.data();
+			return {
+				due: false,
+				key: this.refundFrom() ? 'cn_refund_paid_from' : 'cn_refund_paid',
+				params: {
+					day: this.dayOf(refund.paidAt),
+					way: this.transloco.translate(`cn_way_${refund.method ?? 'bank_transfer'}`),
+					from: this.refundFrom(),
+					reference: refund.reference ?? '—',
+				},
+				entry: voucher ? { id: voucher.id, number: voucher.number } : null,
+				tail: null,
+			};
+		}
+		if (refund?.status !== 'due' || !last) return null;
+		const back = last.how === 'came_back';
+		const voucherId = last.voucherIds[0];
+		return {
+			due: true,
+			key: back ? 'cn_refund_due_back' : 'cn_refund_due_reversed',
+			params: {
+				day: this.dayOf(last.paidAt),
+				way: this.transloco.translate(`cn_way_${last.method ?? 'bank_transfer'}`),
+				reference: last.reference ?? '—',
+				on: this.dayOf(last.on),
+				into: cashAndBankLedgers(this.chart.data()).find((l) => l.id === last.ledgerId)?.name ?? '—',
+			},
+			entry: voucherId ? { id: voucherId, number: last.voucherNumbers[0] ?? '' } : null,
+			tail: back ? 'cn_refund_due_back_tail' : 'cn_refund_due_reversed_tail',
+		};
+	});
+
 	/**
 	 * Brief "Refunds, fees and draft entries" §1 (picture a6): each payment the rest goes back to is a row of the refund
 	 * table, back its own way unless "Change" picks a bank transfer, cash, or the buyer's shop wallet because the buyer
@@ -179,7 +249,8 @@ export class CreditNotePage {
 	readonly chart = injectQuery(() => ({
 		queryKey: LEDGER_KEYS.chart,
 		queryFn: () => firstValueFrom(this.ledgers.chart()),
-		enabled: this.canRefund(),
+		// B7-ED5: a paid refund names its ledger, and one due again names where the money came back.
+		enabled: this.canRefund() || this.note.data()?.refund?.status === 'paid' || !!this.note.data()?.refund?.undone,
 	}));
 	/** The ledgers money paid back by hand leaves from: cash ledgers for cash, our bank accounts for the others. */
 	readonly bankLedgers = computed(() => bankLedgers(this.chart.data()));
@@ -360,6 +431,37 @@ export class CreditNotePage {
 		this.modal?.close();
 		this.reason.set('');
 		this.modal = this.modals.open(debitModal, { centered: true });
+	}
+
+	/** "18 Jun 2025": a day or an instant, in the admin's dates. */
+	private dayOf(value: string | null): string {
+		return value
+			? dateWords(
+					new Date(value.length === 10 ? `${value}T12:00:00+05:30` : value).toLocaleDateString('en-GB', {
+						timeZone: 'Asia/Kolkata',
+						day: 'numeric',
+						month: 'short',
+						year: 'numeric',
+					}),
+				)
+			: '—';
+	}
+
+	/** B7-ED5: Reverse this refund opens its pop-up; once done the page reads the refund due again. */
+	async openReverse(note: CreditNote): Promise<void> {
+		const popup = this.modals.open(RefundUndoPopup, { centered: true, size: 'lg' });
+		await (popup.componentInstance as RefundUndoPopup).start(
+			note,
+			this.refundFrom(),
+			cashAndBankLedgers(this.chart.data()),
+		);
+		const saved = (await popup.result.catch(() => null)) as CreditNote | null;
+		if (!saved) return;
+		const last = saved.refund?.undone?.at(-1);
+		this.notifier.showSuccess(
+			this.transloco.translate(last?.how === 'came_back' ? 'cn_undo_done_back' : 'cn_undo_done'),
+		);
+		await this.queryClient.invalidateQueries({ queryKey: RETURN_KEYS.creditNote(this.id()) });
 	}
 
 	async openRefund(refundModal: TemplateRef<unknown>, note: CreditNote): Promise<void> {

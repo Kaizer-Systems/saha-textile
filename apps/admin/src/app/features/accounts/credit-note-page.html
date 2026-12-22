@@ -83,6 +83,18 @@
 				<i class="ri-refund-2-line"></i>
 				{{ 'cn_refund_now' | transloco: { amount: inr(n.totalINR) } }}
 			</button>
+			} @if (canReverse()) {
+			<!-- B7-ED5: a paid refund can be reversed, in Refund now's place. -->
+			<button
+				type="button"
+				class="btn btn-outline"
+				id="cn_refund_reverse"
+				[disabled]="busy()"
+				(click)="openReverse(n)"
+			>
+				<i class="ri-refund-2-line"></i>
+				{{ 'cn_refund_reverse' | transloco }}
+			</button>
 			} @if (!n.debitNoteId) {
 			<button
 				type="button"
@@ -393,6 +405,25 @@
 								</span>
 							</div>
 						</li>
+						@if (refundRow(); as r) {
+						<!-- B7-ED5: the refund itself, paid or due again. -->
+						<li
+							class="d-flex border-bottom gap-2 py-2"
+							id="cn_refund_row"
+						>
+							<i [class]="r.due ? 'ri-time-line text-warning' : icon || 'ri-refund-2-line'"></i>
+							<div class="flex-grow-1">
+								<div class="d-flex justify-content-between gap-2">
+									<span>
+										<b>{{ 'cn_undo_refund_title' | transloco }}</b>
+									</span>
+									<b class="text-nowrap">{{ inr(n.totalINR) }}</b>
+								</div>
+								<!-- prettier-ignore -->
+								<span class="d-block">{{ r.key | transloco: r.params }} @if (r.entry; as e) {<a [routerLink]="['/accounts/vouchers', e.id]">{{ e.number }}</a>{{ r.tail ? (r.tail | transloco) : '' }}}</span>
+							</div>
+						</li>
+						}
 						<li class="d-flex border-bottom gap-2 py-2">
 							<i [class]="icon || 'ri-user-line'"></i>
 							<div>

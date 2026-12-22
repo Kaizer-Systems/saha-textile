@@ -306,7 +306,14 @@ describe('an entry a document posted changes only through its document (E3)', ()
 			);
 			expect(reversal.reversalOfId).toBe(voucher.id);
 		}
-		for (const kind of ['taxInvoice', 'creditNote', 'refundVoucher', 'stockTransfer', 'purchaseReturn']) {
+		for (const kind of [
+			'taxInvoice',
+			'creditNote',
+			'refundVoucher',
+			'stockTransfer',
+			'purchaseReturn',
+			'creditNoteRefund',
+		]) {
 			const voucher = await posted(kind, (n += 1));
 			expect((await service.voucher(voucher.id)).postedByDocument).toBe(true);
 			await expect(
@@ -380,6 +387,40 @@ describe('a document turning its own entry round (brief "Refunds, fees and draft
 				null,
 			),
 		).rejects.toThrow('reverse_on_before_date');
+	});
+
+	it('says what holds a document’s entries: a bank line matched to one, a closed cash sheet of its day', async () => {
+		const made = setup({
+			bankLines: [bankLine('bl_1', ['jv_x'])],
+			cash: {
+				boxes: [
+					{ id: 'box_1', ledgerId: 'led_cash' },
+					{ id: 'box_2', ledgerId: 'led_till' },
+				],
+				sheet: { status: 'closed' },
+			},
+		});
+		const voucher = await made.service.postByHand(rentPaid({ idempotencyKey: 'doc-hold-0001' }), owner);
+		(made.books.vouchers.at(-1) as JournalVoucher).id = 'jv_x';
+		expect(await made.service.entryHolds(['jv_x', 'jv_missing'])).toEqual({
+			numbers: [voucher.number],
+			bankMatched: true,
+			cashSheetClosed: true,
+		});
+		const open = setup({ cash: { boxes: [{ id: 'box_1', ledgerId: 'led_cash' }], sheet: { status: 'open' } } });
+		await open.service.postByHand(rentPaid({ idempotencyKey: 'doc-hold-0002' }), owner);
+		const id = (open.books.vouchers.at(-1) as JournalVoucher).id;
+		expect(await open.service.entryHolds([id])).toMatchObject({ bankMatched: false, cashSheetClosed: false });
+		const daily = setup({ cash: { boxes: [{ id: 'box_1', ledgerId: 'led_cash' }], sheet: null }, bankLines: null });
+		await daily.service.postByHand(rentPaid({ idempotencyKey: 'doc-hold-0003' }), owner);
+		const other = (daily.books.vouchers.at(-1) as JournalVoucher).id;
+		expect(await daily.service.entryHolds([other])).toMatchObject({ bankMatched: false, cashSheetClosed: false });
+		// No cash boxes at all, no bank statements wired.
+		const bare = setup({ bankLines: null });
+		await bare.service.postByHand(rentPaid({ idempotencyKey: 'doc-hold-0004' }), owner);
+		expect(
+			(await bare.service.entryHolds([(bare.books.vouchers.at(-1) as JournalVoucher).id])).cashSheetClosed,
+		).toBe(false);
 	});
 
 	it('tells whether a document may post on a day: its part of the books open, no return locking it filed', async () => {

@@ -37,6 +37,11 @@ export interface WalletMoveInput {
 	document: { type: WalletDocumentType; id: string; number: string | null };
 	note?: string;
 	by: string | null;
+	/**
+	 * B7-ED5: the same document's move again after an undo (a credit note refunded, its refund reversed, refunded again):
+	 * the count of undos so far, so the move isn't taken for the first one. Left out: the first.
+	 */
+	generation?: number;
 }
 
 /** A refund voucher's reason in the shopper's words (wallet brief W7); the shop's own automatic refunds say nothing more. */
@@ -78,7 +83,8 @@ export class WalletService {
 	) {}
 
 	async move(input: WalletMoveInput, at: Date, context?: TransactionContext): Promise<WalletEntry> {
-		const key = walletKey(input.document.type, input.document.id, input.kind);
+		const base = walletKey(input.document.type, input.document.id, input.kind);
+		const key = input.generation ? `${base}~${input.generation}` : base;
 		const earlier = await this.wallets.findByKey(key, context);
 		if (earlier) return earlier;
 		const rupees = roundMoney(Math.abs(input.amountINR));

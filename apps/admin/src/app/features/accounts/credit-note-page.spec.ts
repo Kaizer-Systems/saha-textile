@@ -102,6 +102,9 @@ function setup(
 			| 'down';
 		/** W24: what the set-off read answers (nothing owed by default), or 'down' when it fails. */
 		setOff?: SetOffView | 'down';
+		/** B7-ED5: what the refund's entry reads, and what the Reverse this refund pop-up closes with. */
+		voucher?: unknown;
+		undone?: unknown;
 	} = {},
 ) {
 	const notifier = { showError: vi.fn(), showSuccess: vi.fn() };
@@ -215,10 +218,26 @@ function setup(
 			{ provide: RefundVouchersGateway, useValue: refunds },
 			{
 				provide: NgbModal,
-				useValue: { open: (template: unknown) => (opened.push(template), { close: () => undefined }) },
+				useValue: {
+					open: (template: unknown) => (
+						opened.push(template),
+						{
+							close: () => undefined,
+							componentInstance: { start: vi.fn(async () => undefined) },
+							get result() {
+								return options.undone
+									? Promise.resolve(options.undone)
+									: Promise.reject(new Error('closed'));
+							},
+						}
+					),
+				},
 			},
 			{ provide: NotificationService, useValue: notifier },
-			{ provide: LedgerGateway, useValue: { chart: () => of(chart) } },
+			{
+				provide: LedgerGateway,
+				useValue: { chart: () => of(chart), voucher: () => of(options.voucher ?? null) },
+			},
 			{
 				provide: AuthStore,
 				useValue: {
@@ -769,5 +788,130 @@ describe('a credit note’s page (B4, B5, B8, B9)', () => {
 		const fresh = setup({ id: null });
 		expect(fresh.page.month()).toBe('January');
 		expect([fresh.page.monthLabel('2026-11'), fresh.page.monthLabel('')]).toEqual(['November 2026', '']);
+	});
+});
+
+describe('Reverse this refund (B7-ED5)', () => {
+	const paidRefund = {
+		status: 'paid',
+		paidAt: '2025-06-18T05:30:00.000Z',
+		method: 'bank_transfer',
+		reference: 'REF-CN2',
+		voucherId: 'jv_62',
+	};
+	const voucher = {
+		id: 'jv_62',
+		number: 'JV/25-26/000062',
+		lines: [
+			{ ledgerId: 'led_rent', debitPaise: 250_000, creditPaise: 0 },
+			{ ledgerId: 'led_hdfc', debitPaise: 0, creditPaise: 250_000 },
+		],
+	};
+	const issued = (refund: unknown) =>
+		note({ status: 'issued', number: 'CN/25-26/000002', totalINR: 2_500, refund: refund as never });
+
+	it('offers it in Refund now’s place while paid, names the refund in What it changed, and opens its pop-up', async () => {
+		const undone = issued({ status: 'due', undone: [{ how: 'never_left' }] });
+		const { fixture, page, opened, notifier } = setup({ current: issued(paidRefund), voucher, undone });
+		fixture.detectChanges();
+		await vi.waitFor(() => expect(page.refundVoucher.data()).toBeTruthy());
+		fixture.detectChanges();
+		expect([page.canReverse(), page.canRefund(), page.refundFrom()]).toEqual([true, false, 'HDFC']);
+		const row = fixture.nativeElement.querySelector('#cn_refund_row') as HTMLElement;
+		expect(row.textContent).toContain('cn_refund_paid_from');
+		expect(row.querySelector('a')?.textContent).toContain('JV/25-26/000062');
+		(fixture.nativeElement.querySelector('#cn_refund_reverse') as HTMLButtonElement).click();
+		await vi.waitFor(() => expect(notifier.showSuccess).toHaveBeenCalledWith('cn_undo_done'));
+		expect(opened).toHaveLength(1);
+		const back = setup({
+			current: issued(paidRefund),
+			voucher,
+			undone: issued({ status: 'due', undone: [{ how: 'came_back' }] }),
+		});
+		await back.page.openReverse(issued(paidRefund));
+		expect(back.notifier.showSuccess).toHaveBeenCalledWith('cn_undo_done_back');
+		const closed = setup({ current: issued(paidRefund) });
+		await closed.page.openReverse(issued(paidRefund));
+		expect(closed.notifier.showSuccess).not.toHaveBeenCalled();
+		// Without refund.action, or before its entry is read: no button, and the row waits for its entry.
+		const looker = setup({ current: issued(paidRefund), permissions: [] });
+		looker.fixture.detectChanges();
+		await vi.waitFor(() => expect(looker.page.note.data()).toBeTruthy());
+		expect(looker.page.canReverse()).toBe(false);
+		expect(looker.page.refundRow()).toMatchObject({ key: 'cn_refund_paid', entry: null });
+	});
+
+	it('reads the refund due again after it was reversed, or after the money came back into a ledger', async () => {
+		const last = {
+			how: 'never_left',
+			on: '2026-12-22',
+			paidAt: '2025-06-18T05:30:00.000Z',
+			method: 'bank_transfer',
+			reference: 'REF-CN2',
+			ledgerId: null,
+			voucherIds: ['jv_238'],
+			voucherNumbers: ['JV/26-27/000238'],
+		};
+		const reversed = setup({ current: issued({ status: 'due', undone: [last] }) });
+		reversed.fixture.detectChanges();
+		await vi.waitFor(() => expect(reversed.page.refundRow()).toBeTruthy());
+		reversed.fixture.detectChanges();
+		const row = reversed.fixture.nativeElement.querySelector('#cn_refund_row') as HTMLElement;
+		expect(row.textContent).toContain('cn_refund_due_reversed');
+		expect(row.textContent).toContain('JV/26-27/000238cn_refund_due_reversed_tail');
+		expect(row.querySelector('.ri-time-line')).not.toBeNull();
+		const back = setup({
+			current: issued({
+				status: 'due',
+				undone: [
+					{
+						...last,
+						how: 'came_back',
+						ledgerId: 'led_hdfc',
+						method: null,
+						paidAt: null,
+						reference: null,
+						voucherNumbers: [],
+					},
+				],
+			}),
+		});
+		back.fixture.detectChanges();
+		await vi.waitFor(() => expect(back.page.refundRow()).toBeTruthy());
+		expect(back.page.refundRow()).toMatchObject({
+			key: 'cn_refund_due_back',
+			params: { into: 'HDFC', day: '—', reference: '—' },
+			entry: { id: 'jv_238', number: '' },
+			tail: 'cn_refund_due_back_tail',
+		});
+		const unknown = setup({
+			current: issued({
+				status: 'due',
+				undone: [{ ...last, how: 'came_back', ledgerId: 'led_gone', voucherIds: [] }],
+			}),
+		});
+		unknown.fixture.detectChanges();
+		await vi.waitFor(() => expect(unknown.page.refundRow()).toBeTruthy());
+		expect(unknown.page.refundRow()).toMatchObject({ params: { into: '—' }, entry: null });
+		// Due with nothing undone, or paid with no method kept: as before, or "bank transfer".
+		const due = setup({ current: issued({ status: 'due' }) });
+		due.fixture.detectChanges();
+		await vi.waitFor(() => expect(due.page.note.data()).toBeTruthy());
+		expect(due.page.refundRow()).toBeNull();
+		const plain = setup({
+			current: issued({ ...paidRefund, method: null, reference: null, paidAt: null, voucherId: null }),
+		});
+		plain.fixture.detectChanges();
+		await vi.waitFor(() => expect(plain.page.note.data()).toBeTruthy());
+		expect(plain.page.refundRow()).toMatchObject({
+			params: { way: 'cn_way_bank_transfer', reference: '—', day: '—' },
+		});
+		const unread = setup({
+			current: issued({ ...paidRefund, voucherId: null }),
+			voucher: { ...voucher, lines: [] },
+		});
+		unread.fixture.detectChanges();
+		await vi.waitFor(() => expect(unread.page.note.data()).toBeTruthy());
+		expect(unread.page.refundFrom()).toBe('');
 	});
 });

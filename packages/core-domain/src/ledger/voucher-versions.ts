@@ -22,6 +22,8 @@ import type { JournalVoucher } from '@saha-textile/contracts';
  * - taxInvoice: corrected only by a credit note against it (returns/returns.service.ts)
  * - refundVoucher: never edited or cancelled; a refused refund is tried again or paid by hand on the refund voucher
  *   (returns/refund-vouchers.service.ts)
+ * - creditNoteRefund: Reverse this refund, the money never went out or came back (returns/returns.service.ts
+ *   undoRefund). B7-ED5, landed with its undo.
  * - purchaseReturn: cancelled while sent with nothing settled, the goods never left or came back
  *   (purchasing/purchase-return-undo.service.ts); a settlement's refund entry has no undo, so it stays the voucher
  *   page's to change. B7-ED5, landed with its undo.
@@ -47,6 +49,7 @@ export const DOCUMENT_SOURCES: readonly string[] = [
 	'refundVoucher',
 	'stockTransfer',
 	'purchaseReturn',
+	'creditNoteRefund',
 ];
 
 /**

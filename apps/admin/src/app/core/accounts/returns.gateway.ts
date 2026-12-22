@@ -4,11 +4,15 @@ import { inject, Injectable } from '@angular/core';
 import { runtimeConfig } from '@core/config/runtime-config';
 import { ORDERS_KEY } from '@core/orders/orders.gateway';
 
+import { QUIET } from '../purchasing/purchasing.gateway';
+
 import type {
 	CreditNote,
 	CreditNoteCancelChecks,
 	CreditNoteDraftWrite,
 	CreditNoteRefundSplit,
+	CreditNoteRefundUndoChecks,
+	CreditNoteRefundUndoWrite,
 	CreditNoteRefundWrite,
 	DebitNote,
 	EditLogEntry,
@@ -83,6 +87,14 @@ export class ReturnsGateway {
 	}
 	cancel(id: string, reason: string): Observable<CreditNote> {
 		return this.http.post<CreditNote>(this.note(id, '/cancel'), { reason });
+	}
+	/** B7-ED5: what Reverse this refund checks, for the day the books would date it. */
+	refundUndoChecks(id: string, on: string): Observable<CreditNoteRefundUndoChecks> {
+		return this.http.get<CreditNoteRefundUndoChecks>(this.note(id, '/refund-undo'), { params: { on } });
+	}
+	/** B7-ED5: reverse a paid refund; the pop-up words its own refusals. */
+	undoRefund(id: string, write: CreditNoteRefundUndoWrite): Observable<CreditNote> {
+		return this.http.post<CreditNote>(this.note(id, '/refund-undo'), write, QUIET);
 	}
 	/** Wallet brief W10: how the refund splits between the customer's wallet and the rest. */
 	refundSplit(id: string): Observable<CreditNoteRefundSplit> {

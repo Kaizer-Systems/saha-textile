@@ -227,6 +227,32 @@ export const CreditNoteRefund = z.object({
 	 * way for its own share, each with its own voucher. The fields above name the first; left out when it went one way.
 	 */
 	parts: z.array(CreditNoteRefundPart).optional(),
+	/**
+	 * B7-ED5 (owner, 22 Dec 2026): each paid refund undone, oldest first. `never_left`: its entries reversed (`voucherIds`);
+	 * `came_back`: the money recorded coming back into `ledgerId` (the entry in `voucherIds`), the refund's own entry
+	 * kept. Either way the refund is due again; the next one's keys and references carry the count of these, so it is
+	 * never mistaken for the first. Each keeps what was undone as it stood, and the name of who did it as on that day.
+	 */
+	undone: z
+		.array(
+			z.object({
+				how: z.enum(['never_left', 'came_back']),
+				on: IsoDate,
+				reason: z.string(),
+				at: IsoDateTime,
+				by: Id.nullable(),
+				byName: z.string().default(''),
+				method: z.string().nullable(),
+				reference: z.string().nullable(),
+				paidAt: IsoDateTime.nullable(),
+				amountINR: z.number().nonnegative(),
+				ledgerId: Id.nullable().default(null),
+				cameBackReference: z.string().default(''),
+				voucherIds: z.array(Id),
+				voucherNumbers: z.array(z.string()),
+			}),
+		)
+		.optional(),
 });
 export type CreditNoteRefund = z.infer<typeof CreditNoteRefund>;
 
@@ -467,6 +493,47 @@ export const PersonsKeptCreditNotes = z.object({ items: z.array(PersonKeptCredit
 export type PersonsKeptCreditNotes = z.infer<typeof PersonsKeptCreditNotes>;
 
 /** B8's checks: why a credit note may (or may not) be cancelled. */
+/**
+ * B7-ED5: Reverse this refund. `never_left`: the money never went out (typed by mistake), its entries reversed today;
+ * `came_back`: it went out and came back on `on` into a cash or bank ledger, with the UTR or reference.
+ */
+export const CreditNoteRefundUndoWrite = z.object({
+	how: z.enum(['never_left', 'came_back']),
+	on: IsoDate.nullable().default(null),
+	ledgerId: Id.nullable().default(null),
+	reference: z.string().trim().max(60).default(''),
+	reason: z.string().trim().min(3).max(300),
+});
+export type CreditNoteRefundUndoWrite = z.infer<typeof CreditNoteRefundUndoWrite>;
+
+export const CreditNoteRefundUndoQuery = z.object({ on: IsoDate.optional() });
+export type CreditNoteRefundUndoQuery = z.infer<typeof CreditNoteRefundUndoQuery>;
+
+/**
+ * B7-ED5: what Reverse this refund checks for the day: whether the refund is paid and the note open (no debit note),
+ * whether a bank statement line matched any of its entries or a closed cash sheet holds one (then it went out), how it
+ * went (a gateway, card machine or PayPal refund, once accepted, can't be taken back; a wallet share only while the
+ * wallet's free balance covers it; a gift card share or a set-off can't be undone here), and the books for the day.
+ * `offered` lists the answers that may be chosen; `entries` names the refund's entries.
+ */
+export const CreditNoteRefundUndoChecks = z.object({
+	on: IsoDate,
+	paid: z.boolean(),
+	debitNote: z.boolean(),
+	bankMatched: z.boolean(),
+	cashSheetClosed: z.boolean(),
+	/** How the money went: by hand (bank transfer, UPI, cash), through a gateway, card machine or PayPal, or the rest. */
+	ways: z.array(z.string()),
+	walletShortINR: z.number().nonnegative(),
+	giftCard: z.boolean(),
+	setOff: z.boolean(),
+	booksOpen: z.boolean(),
+	offered: z.array(z.enum(['never_left', 'came_back'])),
+	entries: z.array(z.string()),
+	amountINR: z.number().nonnegative(),
+});
+export type CreditNoteRefundUndoChecks = z.infer<typeof CreditNoteRefundUndoChecks>;
+
 export const CreditNoteCancelChecks = z.object({
 	monthFiled: z.boolean(),
 	booksClosed: z.boolean(),

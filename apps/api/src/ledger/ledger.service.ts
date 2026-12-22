@@ -1015,6 +1015,31 @@ export class LedgerService {
 	}
 
 	/**
+	 * B7-ED5: what holds a document's posted entries where they stand: an accepted bank statement line matched to one (the
+	 * money did move), or a cash sheet of an entry's day already closed for a cash box it moved. With each entry's number.
+	 */
+	async entryHolds(
+		ids: readonly string[],
+	): Promise<{ numbers: string[]; bankMatched: boolean; cashSheetClosed: boolean }> {
+		const numbers: string[] = [];
+		let bankMatched = false;
+		let cashSheetClosed = false;
+		const boxes = (await this.cash?.boxes()) ?? [];
+		for (const id of ids) {
+			const voucher = await this.books.getVoucher(id);
+			if (!voucher) continue;
+			numbers.push(voucher.number);
+			if (((await this.bankLines?.linesHolding(id)) ?? []).length) bankMatched = true;
+			for (const box of boxes) {
+				if (!voucher.lines.some((line) => line.ledgerId === box.ledgerId)) continue;
+				const sheet = await this.cash?.sheetOn(box.id, voucher.date);
+				if (sheet && sheet.status !== 'open') cashSheetClosed = true;
+			}
+		}
+		return { numbers, bankMatched, cashSheetClosed };
+	}
+
+	/**
 	 * B7-ED5's "Books for <day>" check: whether a document of this source may post on the day as `post` judges it: its
 	 * part of the books open that month (a month closed for staff refuses a document too), and no GST return filed for
 	 * that month by the registration (`gstRegistrationId`) that locks the part.

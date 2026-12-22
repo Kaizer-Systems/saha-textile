@@ -82,7 +82,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1236 routes in 52 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1238 routes in 52 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -934,46 +934,48 @@ Coupons, price zones, order settings and business accounts.
 
 Returns, credit notes, refund vouchers and PayPal refunds.
 
-| Method   | Route                                               | Access                        | Purpose                                                                               |
-| -------- | --------------------------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------- |
-| `POST`   | `/admin/gift-cards/:id/refund-to-buyer`             | `customer.update`             | Give a bought card’s money back to its buyer (within 7 days, nobody having added it)  |
-| `GET`    | `/admin/orders/:id/paypal-refunds`                  | `order.index`                 | Refunds staff recorded as made inside PayPal                                          |
-| `POST`   | `/admin/orders/:id/paypal-refunds`                  | `accounts.post`               | Record a refund, dispute or chargeback made in PayPal                                 |
-| `GET`    | `/admin/orders/:id/set-off`                         | `refund.action`               | Unpaid invoices a refund of this order could settle                                   |
-| `POST`   | `/admin/orders/:id/cancel-and-refund`               | `order.edit`, `refund.action` | Cancel a paid order before its invoice, and refund it                                 |
-| `POST`   | `/admin/orders/:id/money-left/refund`               | `order.edit`, `refund.action` | Give back money held for pieces a stock-out note left out, the way the buyer chose    |
-| `POST`   | `/admin/orders/:id/cancel-waiting-pieces`           | `order.edit`, `refund.action` | Cancel pieces still waiting for a parcel once one has left, and give their money back |
-| `GET`    | `/admin/accounts/refund-vouchers/:id`               | `accounts.index`              | One refund voucher                                                                    |
-| `GET`    | `/admin/accounts/refund-vouchers/:id/log`           | `accounts.index`              | A refund voucher’s edit log                                                           |
-| `GET`    | `/admin/accounts/refund-vouchers/:id/pdf`           | `accounts.index`              | A refund voucher as a PDF                                                             |
-| `POST`   | `/admin/accounts/refund-vouchers/:id/retry`         | `refund.action`               | Ask the gateway again (same reference)                                                |
-| `POST`   | `/admin/accounts/refund-vouchers/:id/by-hand`       | `refund.action`               | Pay a refused refund by bank transfer instead                                         |
-| `GET`    | `/admin/orders/:id/returns`                         | `order.index`                 | What can come back, the windows, and every return and note                            |
-| `POST`   | `/admin/orders/:id/returns`                         | `order.edit`                  | Start a return (nothing moves until its credit note)                                  |
-| `POST`   | `/admin/orders/:id/price-adjustment`                | `order.edit`                  | A credit note draft for a price agreed lower                                          |
-| `POST`   | `/admin/orders/:id/parcels/:shipmentId/undelivered` | `order.edit`                  | A credit note draft for a parcel brought back                                         |
-| `POST`   | `/admin/orders/:id/parcels/:shipmentId/lost`        | `order.edit`                  | A credit note draft for a parcel the courier lost or damaged                          |
-| `GET`    | `/admin/returns/:id`                                | `order.index`                 | One return                                                                            |
-| `GET`    | `/admin/returns/:id/pdf`                            | `order.index`                 | The return note as a PDF                                                              |
-| `POST`   | `/admin/returns/:id/step`                           | `order.edit`                  | Pickup booked or Received                                                             |
-| `POST`   | `/admin/returns/:id/check`                          | `order.edit`                  | What happens to each returned piece                                                   |
-| `POST`   | `/admin/returns/:id/credit-note`                    | `order.edit`                  | Make the credit note draft from a checked return                                      |
-| `GET`    | `/admin/accounts/credit-notes/:id/pdf`              | `accounts.index`              | A credit note as a PDF                                                                |
-| `GET`    | `/admin/accounts/credit-notes/:id/log`              | `accounts.index`              | A credit note’s edit log                                                              |
-| `GET`    | `/admin/accounts/debit-notes/:id`                   | `accounts.index`              | One debit note                                                                        |
-| `GET`    | `/admin/accounts/debit-notes/:id/pdf`               | `accounts.index`              | A debit note as a PDF                                                                 |
-| `GET`    | `/admin/accounts/credit-notes`                      | `accounts.index`              | Credit notes in a period                                                              |
-| `GET`    | `/admin/accounts/credit-notes/kept-for-persons`     | `accounts.index`              | Notes still kept on account for buyers with no business account (F-17, read-only)     |
-| `GET`    | `/admin/accounts/credit-notes/:id`                  | `accounts.index`              | One credit note                                                                       |
-| `PUT`    | `/admin/accounts/credit-notes/:id`                  | `accounts.post`               | Save a credit note draft                                                              |
-| `DELETE` | `/admin/accounts/credit-notes/:id`                  | `accounts.post`               | Delete a credit note draft                                                            |
-| `POST`   | `/admin/accounts/credit-notes/:id/issue`            | `accounts.post`               | Issue: the number, stock, the books (one transaction)                                 |
-| `GET`    | `/admin/accounts/credit-notes/:id/cancel-checks`    | `accounts.index`              | Why a credit note may or may not be cancelled                                         |
-| `POST`   | `/admin/accounts/credit-notes/:id/cancel`           | `accounts.post`               | Cancel an issued credit note (super admin, month open)                                |
-| `GET`    | `/admin/accounts/credit-notes/:id/refund-split`     | `refund.action`               | How a credit note’s refund splits between the customer’s wallet and the rest          |
-| `POST`   | `/admin/accounts/credit-notes/:id/refund`           | `refund.action`               | Refund an issued credit note (gateway or by hand)                                     |
-| `POST`   | `/admin/accounts/credit-notes/:id/courier-claim`    | `accounts.post`               | Record what the courier paid for a lost parcel                                        |
-| `POST`   | `/admin/accounts/credit-notes/:id/debit-note`       | `accounts.post`               | Undo a credit note with a debit note this month                                       |
+| Method   | Route                                               | Access                        | Purpose                                                                                          |
+| -------- | --------------------------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------ |
+| `POST`   | `/admin/gift-cards/:id/refund-to-buyer`             | `customer.update`             | Give a bought card’s money back to its buyer (within 7 days, nobody having added it)             |
+| `GET`    | `/admin/orders/:id/paypal-refunds`                  | `order.index`                 | Refunds staff recorded as made inside PayPal                                                     |
+| `POST`   | `/admin/orders/:id/paypal-refunds`                  | `accounts.post`               | Record a refund, dispute or chargeback made in PayPal                                            |
+| `GET`    | `/admin/orders/:id/set-off`                         | `refund.action`               | Unpaid invoices a refund of this order could settle                                              |
+| `POST`   | `/admin/orders/:id/cancel-and-refund`               | `order.edit`, `refund.action` | Cancel a paid order before its invoice, and refund it                                            |
+| `POST`   | `/admin/orders/:id/money-left/refund`               | `order.edit`, `refund.action` | Give back money held for pieces a stock-out note left out, the way the buyer chose               |
+| `POST`   | `/admin/orders/:id/cancel-waiting-pieces`           | `order.edit`, `refund.action` | Cancel pieces still waiting for a parcel once one has left, and give their money back            |
+| `GET`    | `/admin/accounts/refund-vouchers/:id`               | `accounts.index`              | One refund voucher                                                                               |
+| `GET`    | `/admin/accounts/refund-vouchers/:id/log`           | `accounts.index`              | A refund voucher’s edit log                                                                      |
+| `GET`    | `/admin/accounts/refund-vouchers/:id/pdf`           | `accounts.index`              | A refund voucher as a PDF                                                                        |
+| `POST`   | `/admin/accounts/refund-vouchers/:id/retry`         | `refund.action`               | Ask the gateway again (same reference)                                                           |
+| `POST`   | `/admin/accounts/refund-vouchers/:id/by-hand`       | `refund.action`               | Pay a refused refund by bank transfer instead                                                    |
+| `GET`    | `/admin/orders/:id/returns`                         | `order.index`                 | What can come back, the windows, and every return and note                                       |
+| `POST`   | `/admin/orders/:id/returns`                         | `order.edit`                  | Start a return (nothing moves until its credit note)                                             |
+| `POST`   | `/admin/orders/:id/price-adjustment`                | `order.edit`                  | A credit note draft for a price agreed lower                                                     |
+| `POST`   | `/admin/orders/:id/parcels/:shipmentId/undelivered` | `order.edit`                  | A credit note draft for a parcel brought back                                                    |
+| `POST`   | `/admin/orders/:id/parcels/:shipmentId/lost`        | `order.edit`                  | A credit note draft for a parcel the courier lost or damaged                                     |
+| `GET`    | `/admin/returns/:id`                                | `order.index`                 | One return                                                                                       |
+| `GET`    | `/admin/returns/:id/pdf`                            | `order.index`                 | The return note as a PDF                                                                         |
+| `POST`   | `/admin/returns/:id/step`                           | `order.edit`                  | Pickup booked or Received                                                                        |
+| `POST`   | `/admin/returns/:id/check`                          | `order.edit`                  | What happens to each returned piece                                                              |
+| `POST`   | `/admin/returns/:id/credit-note`                    | `order.edit`                  | Make the credit note draft from a checked return                                                 |
+| `GET`    | `/admin/accounts/credit-notes/:id/pdf`              | `accounts.index`              | A credit note as a PDF                                                                           |
+| `GET`    | `/admin/accounts/credit-notes/:id/log`              | `accounts.index`              | A credit note’s edit log                                                                         |
+| `GET`    | `/admin/accounts/debit-notes/:id`                   | `accounts.index`              | One debit note                                                                                   |
+| `GET`    | `/admin/accounts/debit-notes/:id/pdf`               | `accounts.index`              | A debit note as a PDF                                                                            |
+| `GET`    | `/admin/accounts/credit-notes`                      | `accounts.index`              | Credit notes in a period                                                                         |
+| `GET`    | `/admin/accounts/credit-notes/kept-for-persons`     | `accounts.index`              | Notes still kept on account for buyers with no business account (F-17, read-only)                |
+| `GET`    | `/admin/accounts/credit-notes/:id`                  | `accounts.index`              | One credit note                                                                                  |
+| `PUT`    | `/admin/accounts/credit-notes/:id`                  | `accounts.post`               | Save a credit note draft                                                                         |
+| `DELETE` | `/admin/accounts/credit-notes/:id`                  | `accounts.post`               | Delete a credit note draft                                                                       |
+| `POST`   | `/admin/accounts/credit-notes/:id/issue`            | `accounts.post`               | Issue: the number, stock, the books (one transaction)                                            |
+| `GET`    | `/admin/accounts/credit-notes/:id/cancel-checks`    | `accounts.index`              | Why a credit note may or may not be cancelled                                                    |
+| `POST`   | `/admin/accounts/credit-notes/:id/cancel`           | `accounts.post`               | Cancel an issued credit note (super admin, month open)                                           |
+| `GET`    | `/admin/accounts/credit-notes/:id/refund-split`     | `refund.action`               | How a credit note’s refund splits between the customer’s wallet and the rest                     |
+| `POST`   | `/admin/accounts/credit-notes/:id/refund`           | `refund.action`               | Refund an issued credit note (gateway or by hand)                                                |
+| `GET`    | `/admin/accounts/credit-notes/:id/refund-undo`      | `refund.action`               | What reversing a credit note’s paid refund checks, for a day (B7-ED5)                            |
+| `POST`   | `/admin/accounts/credit-notes/:id/refund-undo`      | `refund.action`               | Reverse a credit note’s paid refund: it never went out, or the buyer returned the money (B7-ED5) |
+| `POST`   | `/admin/accounts/credit-notes/:id/courier-claim`    | `accounts.post`               | Record what the courier paid for a lost parcel                                                   |
+| `POST`   | `/admin/accounts/credit-notes/:id/debit-note`       | `accounts.post`               | Undo a credit note with a debit note this month                                                  |
 
 ## Admin payment dispute routes
 

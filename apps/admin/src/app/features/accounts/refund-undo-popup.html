@@ -1,0 +1,284 @@
+@if (note(); as n) {
+<div class="modal-header">
+	<h5 class="mb-0">{{ 'cn_undo_title' | transloco: { number: n.number } }}</h5>
+	<button
+		type="button"
+		class="btn btn-close"
+		[title]="'close' | transloco"
+		(click)="modal.dismiss()"
+	></button>
+</div>
+<div class="modal-body theme-form theme-form-2">
+	<div class="alert alert-info py-2">
+		{{ (fromName() ? 'cn_undo_info_from' : 'cn_undo_info') | transloco: { amount: inr(n.totalINR), buyer:
+		n.buyer.name, day: dayShown(n.refund?.paidAt ?? ''), way: way(), from: fromName(), reference:
+		n.refund?.reference ?? '—' } }}
+	</div>
+	@if (checks(); as c) {
+	<div class="table-responsive datatable-wrapper border-table mb-3">
+		<table class="all-package theme-table no-footer table">
+			<thead>
+				<tr>
+					<th class="text-start">{{ 'cn_check' | transloco }}</th>
+					<th>{{ 'cn_result' | transloco }}</th>
+				</tr>
+			</thead>
+			<tbody>
+				<tr>
+					<td class="text-start">{{ 'cn_undo_check_bank' | transloco }}</td>
+					<td>
+						<div [class]="c.bankMatched ? 'status-danger' : 'status-success'">
+							<span>{{ (c.bankMatched ? 'cn_yes' : 'cn_no') | transloco }}</span>
+						</div>
+					</td>
+				</tr>
+				@if (c.cashSheetClosed) {
+				<tr>
+					<td class="text-start">{{ 'cn_undo_check_cash' | transloco }}</td>
+					<td>
+						<div class="status-danger">
+							<span>{{ 'cn_closed' | transloco }}</span>
+						</div>
+					</td>
+				</tr>
+				} @if (c.walletShortINR > 0) {
+				<tr>
+					<td class="text-start">{{ 'cn_undo_check_wallet' | transloco }}</td>
+					<td>
+						<div class="status-danger">
+							<span>{{ 'cn_undo_wallet_short' | transloco: { amount: inr(c.walletShortINR) } }}</span>
+						</div>
+					</td>
+				</tr>
+				} @if (c.giftCard || c.setOff) {
+				<tr>
+					<td class="text-start">
+						{{ (c.giftCard ? 'cn_undo_check_gift' : 'cn_undo_check_set_off') | transloco }}
+					</td>
+					<td>
+						<div class="status-danger">
+							<span>{{ 'cn_undo_not_here' | transloco }}</span>
+						</div>
+					</td>
+				</tr>
+				}
+				<tr>
+					<td class="text-start">{{ 'tr_undo_check_books' | transloco: { day: dayShown(c.on) } }}</td>
+					<td>
+						<div [class]="c.booksOpen ? 'status-success' : 'status-danger'">
+							<span>{{ (c.booksOpen ? 'cn_open' : 'cn_closed') | transloco }}</span>
+						</div>
+					</td>
+				</tr>
+				<tr>
+					<td class="text-start">{{ 'cn_undo_check_debit' | transloco }}</td>
+					<td>
+						<div [class]="c.debitNote ? 'status-danger' : 'status-success'">
+							<span>{{ (c.debitNote ? 'cn_yes' : 'cn_no') | transloco }}</span>
+						</div>
+					</td>
+				</tr>
+			</tbody>
+		</table>
+	</div>
+	}
+	<label class="form-label-title">{{ 'tr_undo_what' | transloco }}</label>
+	<div class="row g-2 mb-3">
+		<div class="col-sm-6">
+			<div
+				class="rounded border p-2"
+				[class.opacity-50]="!offered('never_left')"
+			>
+				<div class="form-check">
+					<input
+						class="form-check-input"
+						type="radio"
+						name="cn_undo_how"
+						id="cn_undo_never_left"
+						[checked]="how() === 'never_left'"
+						[disabled]="!offered('never_left')"
+						(change)="pick('never_left')"
+					/>
+					<label
+						class="form-check-label"
+						for="cn_undo_never_left"
+					>
+						<b>{{ 'cn_undo_never_left' | transloco }}</b>
+						<span class="d-block small text-muted">{{ 'cn_undo_never_left_help' | transloco }}</span>
+					</label>
+				</div>
+			</div>
+		</div>
+		<div class="col-sm-6">
+			<div
+				class="rounded border p-2"
+				[class.opacity-50]="!offered('came_back')"
+			>
+				<div class="form-check">
+					<input
+						class="form-check-input"
+						type="radio"
+						name="cn_undo_how"
+						id="cn_undo_came_back"
+						[checked]="how() === 'came_back'"
+						[disabled]="!offered('came_back')"
+						(change)="pick('came_back')"
+					/>
+					<label
+						class="form-check-label"
+						for="cn_undo_came_back"
+					>
+						<b>{{ 'cn_undo_came_back' | transloco }}</b>
+						<span class="d-block small text-muted">{{ 'cn_undo_came_back_help' | transloco }}</span>
+					</label>
+				</div>
+			</div>
+		</div>
+	</div>
+	@if (how() === 'came_back') {
+	<div class="row g-2 mb-3">
+		<div class="col-md-4">
+			<label class="form-label-title">{{ 'cn_undo_came_on' | transloco }}</label>
+			<app-period-picker
+				id="cn_undo_on"
+				[choices]="[]"
+				[start]="'custom'"
+				[single]="true"
+				[range]="{ from: cameOn(), to: cameOn() }"
+				[display]="dayShown"
+				[anchorClass]="'form-control d-flex align-items-center justify-content-between gap-2 text-nowrap'"
+				(picked)="pickDay($event)"
+			/>
+		</div>
+		<div class="col-md-4">
+			<label
+				class="form-label-title"
+				for="cn_undo_into"
+			>
+				{{ 'cn_undo_into' | transloco }}
+			</label>
+			<select
+				class="form-select"
+				id="cn_undo_into"
+				[ngModel]="into()"
+				(ngModelChange)="into.set($event)"
+			>
+				@for (l of ledgers(); track l.id) {
+				<option [ngValue]="l.id">{{ l.name }}</option>
+				}
+			</select>
+		</div>
+		<div class="col-md-4">
+			<label
+				class="form-label-title"
+				for="cn_undo_reference"
+			>
+				{{ 'cn_undo_reference' | transloco }}
+			</label>
+			<input
+				class="form-control"
+				id="cn_undo_reference"
+				maxlength="60"
+				[ngModel]="reference()"
+				(ngModelChange)="reference.set($event)"
+			/>
+		</div>
+	</div>
+	}
+	<label
+		class="form-label-title"
+		for="cn_reverse_reason"
+	>
+		{{ 'cn_why_logged' | transloco }}
+	</label>
+	<textarea
+		class="form-control"
+		id="cn_reverse_reason"
+		rows="2"
+		maxlength="300"
+		[ngModel]="reason()"
+		(ngModelChange)="reason.set($event)"
+	></textarea>
+	<p class="form-label-title mt-3 mb-1">{{ 'cn_cancel_changes' | transloco }}</p>
+	<ul class="list-unstyled small mb-0">
+		<li class="d-flex border-bottom gap-2 py-2">
+			<i class="ri-refund-2-line"></i>
+			<div>
+				<b>{{ 'cn_undo_refund_title' | transloco }}</b>
+				<span class="d-block">{{ 'cn_undo_refund' | transloco: { amount: inr(n.totalINR) } }}</span>
+			</div>
+		</li>
+		<li class="d-flex border-bottom gap-2 py-2">
+			<i class="ri-book-2-line"></i>
+			<div>
+				<b>{{ 'counter_effect_books_title' | transloco }}</b>
+				<span class="d-block">
+					@if (how() === 'came_back') { {{ 'cn_undo_books_back' | transloco: { entry: entries(), day:
+					dayShown(day()), into: intoName(), amount: inr(n.totalINR), reference: reference().trim() || '—' }
+					}} } @else { {{ 'cn_undo_books' | transloco: { entry: entries(), day: dayShown(day()), from:
+					fromName() || '—', amount: inr(n.totalINR) } }} }
+				</span>
+			</div>
+		</li>
+		<li class="d-flex border-bottom gap-2 py-2">
+			<i class="ri-file-list-3-line"></i>
+			<div>
+				<b>{{ 'cn_effect_order_title' | transloco: { number: n.orderNumber } }}</b>
+				<span class="d-block">{{ 'cn_effect_order_due' | transloco: { amount: inr(n.totalINR) } }}</span>
+			</div>
+		</li>
+		<li class="d-flex border-bottom gap-2 py-2">
+			<i class="ri-user-line"></i>
+			<div>
+				<b>{{ 'cn_effect_customer_title' | transloco }}</b>
+				<span class="d-block">{{ 'cn_effect_customer_due' | transloco: { amount: inr(n.totalINR) } }}</span>
+			</div>
+		</li>
+		<li class="d-flex border-bottom gap-2 py-2">
+			<i class="ri-percent-line"></i>
+			<div>
+				<b>{{ 'cn_undo_stock_tax_title' | transloco }}</b>
+				<span class="d-block">
+					{{ (onePiece() ? 'cn_undo_stock_tax_one' : 'cn_undo_stock_tax') | transloco: { tax: taxShown(),
+					month: monthShown() } }}
+				</span>
+			</div>
+		</li>
+		<li class="d-flex gap-2 py-2">
+			<i class="ri-history-line"></i>
+			<div>
+				<b>{{ 'cn_effect_log_title' | transloco }}</b>
+				<span class="d-block">
+					{{ (how() === 'came_back' ? 'cn_undo_log_back' : 'cn_undo_log') | transloco }}
+				</span>
+			</div>
+		</li>
+	</ul>
+	@if (problem(); as p) {
+	<div
+		class="alert alert-danger mt-3 mb-0"
+		role="alert"
+	>
+		{{ p }}
+	</div>
+	}
+</div>
+<div class="modal-footer">
+	<button
+		type="button"
+		class="btn btn-outline"
+		(click)="modal.dismiss()"
+	>
+		{{ 'cn_undo_keep' | transloco }}
+	</button>
+	<button
+		type="button"
+		class="btn btn-outline text-danger"
+		id="cn_reverse_confirm"
+		[disabled]="!ready()"
+		(click)="confirm()"
+	>
+		{{ (how() === 'came_back' ? 'cn_undo_record_back' : 'cn_undo_reverse') | transloco }}
+	</button>
+</div>
+}

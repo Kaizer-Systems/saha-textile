@@ -113,6 +113,20 @@ export function editLogRows(
 					after: text(m['reference']),
 				});
 				break;
+			// B7-ED5: a paid refund reversed, or its money recorded coming back: due again either way.
+			case 'creditNote.refund_reversed':
+			case 'creditNote.refund_came_back':
+				rows.push({
+					...base,
+					what: t(
+						entry.action === 'creditNote.refund_reversed' ? 'log_refund_reversed' : 'log_refund_came_back',
+					),
+					field: t('log_field_refund'),
+					before: `${t('log_refund_paid')} · ${text(m['reference'])}`,
+					after: t('log_refund_due'),
+					why: text(m['reason']),
+				});
+				break;
 			case 'debitNote.issue':
 				rows.push({
 					...base,

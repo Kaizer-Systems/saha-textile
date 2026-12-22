@@ -6,6 +6,8 @@ import {
 	CreditNoteIssue,
 	CreditNoteListQuery,
 	CourierClaimWrite,
+	CreditNoteRefundUndoQuery,
+	CreditNoteRefundUndoWrite,
 	CreditNoteRefundWrite,
 	DebitNoteWrite,
 	LostParcelWrite,
@@ -340,6 +342,35 @@ export class CreditNotesController {
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.returns.refund(id, body, principal?.userId ?? null);
+	}
+
+	@Get('credit-notes/:id/refund-undo')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('refund.action')
+	@ApiOperation({
+		operationId: 'creditNoteRefundUndoChecks',
+		summary: 'What reversing a credit note’s paid refund checks, for a day (B7-ED5)',
+	})
+	refundUndoChecks(
+		@Param('id') id: string,
+		@Query(new ZodValidationPipe(CreditNoteRefundUndoQuery)) query: CreditNoteRefundUndoQuery,
+	) {
+		return this.returns.refundUndoChecks(id, query.on);
+	}
+
+	@Post('credit-notes/:id/refund-undo')
+	@HttpCode(200)
+	@RequirePermissions('refund.action')
+	@ApiOperation({
+		operationId: 'creditNoteRefundUndo',
+		summary: 'Reverse a credit note’s paid refund: it never went out, or the buyer returned the money (B7-ED5)',
+	})
+	undoRefund(
+		@Param('id') id: string,
+		@Body(new ZodValidationPipe(CreditNoteRefundUndoWrite)) body: CreditNoteRefundUndoWrite,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.returns.undoRefund(id, body, principal?.userId ?? null);
 	}
 
 	@Post('credit-notes/:id/courier-claim')

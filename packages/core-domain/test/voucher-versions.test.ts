@@ -24,6 +24,7 @@ describe('editing posted entries (brief §4, E3)', () => {
 			// B7-ED5: each landed with its own undo.
 			'stockTransfer',
 			'purchaseReturn',
+			'creditNoteRefund',
 		])
 			expect(postedByDocument(source(kind))).toBe(true);
 		// A supplier's refund on a debit note has no undo of its own: its entry stays the voucher page's.

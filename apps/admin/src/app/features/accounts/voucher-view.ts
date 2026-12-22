@@ -41,6 +41,7 @@ const DOCUMENT_PAGES: Readonly<Record<string, { page: string; byId: boolean }>> 
 	// B7-ED5: each landed with its own undo.
 	stockTransfer: { page: '/transfers', byId: true },
 	purchaseReturn: { page: '/purchase-returns', byId: true },
+	creditNoteRefund: { page: '/accounts/credit-notes', byId: true },
 };
 
 /**

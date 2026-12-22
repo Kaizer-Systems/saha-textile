@@ -3,7 +3,7 @@ title: Returns and credit notes
 description: Returns checked piece by piece, credit notes taken from the invoice line, price adjustments, parcels brought back, Cancel and debit notes, Refund now, the edit log, one editor at a time, and the order's Documents card.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-07'
+last_verified: '2026-12-22'
 search_keywords: return credit note debit note extra charge supplementary invoice split delivery price adjustment undelivered parcel refund s.34 deadline rule 53 restock damaged write off input tax s.17(5)(h) cancel super admin edit log document lock take over return note documents card buyer asked wallet refund to wallet at your request
 source_of_truth:
     - packages/contracts/src/returns.ts
@@ -120,6 +120,28 @@ A business buyer's own account (Customers › the business) gets an entry for ea
 
 - **Cancel**: a super admin only, while the note's month isn't marked filed for its GSTIN, its books are open, and no refund has been paid. Everything is reversed (pieces out, their cost layer and hold, the opposite posting on the note's date) and the return goes back to Checked. The number stays, marked cancelled.
 - **Debit note**: once the month is filed or closed, a `DN/` note in the current month undoes it: the opposite posting, and the pieces out of stock again.
+
+## Reversing a refund
+
+Brief "Refunds, fees and draft entries", round 7 (B7-ED5, approved as drawn on 22 Dec 2026). While a note's refund is paid, **Reverse this refund** (`refund.action`) sits in Refund now's place, and What it changed names the refund itself: the day it was paid, how, from which cash or bank ledger, its reference and its entry.
+
+The pop-up's checks come from `GET /admin/accounts/credit-notes/:id/refund-undo?on=<day>` (`ReturnsService.refundUndoChecks`). The answer list (`offered`) follows how the money went:
+
+- **It never went out** (today): offered for a refund paid by hand (bank transfer, UPI, cash) that no accepted bank statement line matched and no closed cash sheet of its day holds (`LedgerService.entryHolds`). A wallet share counts only while the wallet's free balance covers it.
+- **The buyer returned the money** (its day, the cash or bank ledger it came into, and its UTR): offered when every part went out as money, by hand or through a gateway, a card machine or PayPal. An accepted gateway refund can't be taken back.
+- **Not undone here:** a gift card share or a set-off.
+- **Either answer** needs a paid refund, no debit note, and the books open for the day (`LedgerService.dayOpenFor(day, 'creditNoteRefund', registration)`).
+
+`POST …/refund-undo` makes the same refusals (`credit_note_refund_undo_refused:<why>`, `…_not_paid`, `…_date_range`, `…_date_needed`, `credit_note_refund_needs_cash_or_bank`).
+
+- **Never went out.** Every entry the refund posted (its own, the wallet share's, each part's) is reversed by `LedgerService.reverseForDocument` under `creditNoteRefund:<id>:undo~<round>:<entry>`. The wallet share goes back out as a `refund_undone` move. The business account is credited again (`reversal`), and the return goes back to Credit note issued.
+- **Came back.** The refund's own entry stays. A new entry on the day it came back records the money: that ledger Dr, Customers Cr, under `creditNoteRefund:<id>:back~<round>`.
+
+Either way the refund is `due` again, with the undo kept in `refund.undone`: how, the day, the reason, who (their name as on that day, kept on purpose), what was undone and the entries it posted.
+
+The next refund is a new round. Its entry keys, wallet move and gateway and wallet references carry the count of undos (`creditNoteRefund:<id>~<n>`, `CNG<n>…`, `WCNG<n>…`), so it is never taken for an earlier one. After it, What it changed reads "Due again" with the entry that reversed it or recorded the money.
+
+`creditNoteRefund` is in `DOCUMENT_SOURCES`, so these entries show "Change this through its document." and their History says the credit note's refund was paid and posted them.
 
 ## An extra charge on an earlier invoice
 

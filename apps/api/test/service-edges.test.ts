@@ -441,7 +441,25 @@ describe('ContactChangeService edges', () => {
 	it('warns nobody when there was no old value', async () => {
 		const { service, notifications } = build();
 		await notify(service)({ id: 'c1', email: null, phone: null }, 'phone', '+919000000000');
+		await notify(service)({ id: 'c1', email: null, phone: '+919000000001' }, 'email', 'new@example.test');
 		expect(notifications.send).not.toHaveBeenCalled();
+	});
+
+	it('warns by the channels the account has when its mobile changes, never failing the change', async () => {
+		const { service, notifications } = build();
+		const sentTo = () =>
+			(notifications.send.mock.calls as unknown as Array<[{ channel: string; destination: string }]>).map(
+				([message]) => `${message.channel}:${message.destination}`,
+			);
+		await notify(service)({ id: 'c1', email: null, phone: '+919000000001' }, 'phone', '+919000004417');
+		expect(sentTo()).toEqual(['sms:+919000000001']);
+
+		notifications.send.mockClear();
+		notifications.send.mockRejectedValue(new Error('bounced'));
+		await expect(
+			notify(service)({ id: 'c1', email: 'old@example.test', phone: null }, 'phone', '+919000004417'),
+		).resolves.toBeUndefined();
+		expect(sentTo()).toEqual(['email:old@example.test']);
 	});
 });
 

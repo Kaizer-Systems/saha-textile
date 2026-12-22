@@ -147,8 +147,7 @@ describe('AdminCustomersService', () => {
 			h.customers.create.mockResolvedValue(customer({ displayName: undefined }));
 			await h.service.create(body({ activationChannels: ['email'] }));
 			expect(
-				(h.notifications.send.mock.calls[0] as unknown as [{ variables: { displayName: string } }])[0].variables
-					.displayName,
+				(h.notifications.send.mock.calls[0] as unknown as [{ variables: { name: string } }])[0].variables.name,
 			).toBe('');
 		});
 

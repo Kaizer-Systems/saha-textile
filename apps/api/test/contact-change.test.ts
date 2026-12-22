@@ -48,7 +48,7 @@ type Harness = {
 	/** Every OTP actually dispatched, in order. */
 	sent: Array<{ identifier: string; purpose: string; channel: string }>;
 	/** Every non-OTP notification — the warning to the value being replaced. */
-	notified: Array<{ destination: string; templateKey: string; variables: Record<string, unknown> }>;
+	notified: Array<{ channel: string; destination: string; templateKey: string; variables: Record<string, unknown> }>;
 	audits: Array<{ action: string; before: unknown; after: unknown; retentionTier: string }>;
 	/** What the customer row now holds — the thing that must not move early. */
 	row: Customer;
@@ -138,8 +138,14 @@ function harness(
 	};
 
 	const notifications = {
-		send: async (message: { destination: string; templateKey: string; variables?: Record<string, unknown> }) => {
+		send: async (message: {
+			channel: string;
+			destination: string;
+			templateKey: string;
+			variables?: Record<string, unknown>;
+		}) => {
 			result.notified.push({
+				channel: message.channel,
 				destination: message.destination,
 				templateKey: message.templateKey,
 				variables: message.variables ?? {},
@@ -432,6 +438,51 @@ describe('the rest of the promise', () => {
 		expect(h.notified[0]?.destination).toBe('old@example.test');
 		expect(h.notified[0]?.templateKey).toBe('contact_change_requested');
 		expect(JSON.stringify(h.notified[0]?.variables)).not.toContain('new@example.test');
+	});
+
+	it('names the change and only the start of the new address in the email to the old one', async () => {
+		const h = harness();
+		await startEmail(h);
+
+		expect(h.notified).toEqual([
+			{
+				channel: 'email',
+				destination: 'old@example.test',
+				templateKey: 'contact_change_requested',
+				variables: { field: 'email address', masked_value: 'ne•••@example.test' },
+			},
+		]);
+	});
+
+	/**
+	 * A mobile change warns the old number by SMS and the account's email too (owner, 22 Dec 2026, templates brief
+	 * question d): a customer whose old number is lost or abroad still hears of it. Both show only the new number's last
+	 * 4 digits, as the DLT template reads: "…to one ending 0002."
+	 */
+	it('warns the old number by SMS and the account email, each with only the last 4 digits', async () => {
+		const h = harness();
+		await h.service.start({
+			customerId: CUSTOMER_ID,
+			field: 'phone',
+			rawValue: '+91 99000 00002',
+			proof: { password: 'the-current-passphrase' },
+		});
+
+		expect(h.notified).toEqual([
+			{
+				channel: 'sms',
+				destination: '+919900000001',
+				templateKey: 'contact_change_requested',
+				variables: { var: '0002' },
+			},
+			{
+				channel: 'email',
+				destination: 'old@example.test',
+				templateKey: 'contact_change_requested',
+				variables: { field: 'mobile number', masked_value: 'one ending 0002' },
+			},
+		]);
+		expect(JSON.stringify(h.notified.map((sent) => sent.variables))).not.toMatch(/99000|00002/);
 	});
 
 	it('warns before the code goes out, not after the swap', async () => {

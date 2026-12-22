@@ -347,9 +347,21 @@ describe('Transfer back (B7-ED5)', () => {
 		expect([page.pieces(), page.valueINR(), page.note()]).toEqual([30, 13_920, 'tr_back_note_default']);
 		// Each piece is a card on a phone and a tablet, a table row on a desktop.
 		expect(fixture.nativeElement.querySelectorAll('.d-lg-none .rounded.border').length).toBe(2);
+		// Round 10: the boxes carry no max, so the browser keeps them as wide as drawn; a number past the cap goes back
+		// to the cap in the box too.
+		const boxes = [...fixture.nativeElement.querySelectorAll('input[type="number"]')] as HTMLInputElement[];
+		expect([boxes.length, boxes.some((b) => b.hasAttribute('max'))]).toEqual([4, false]);
+		expect(text).not.toContain('tr_back_uncosted');
 		const offer = (received()['back'] as { lines: never[] }).lines[0] as never;
-		page.setSend(offer, 99);
-		expect(page.sendOf(page.rows()[0]!.line)).toBe(20);
+		const box = { value: '99' };
+		page.setSend(offer, 99, box);
+		expect([page.sendOf(page.rows()[0]!.line), box.value]).toEqual([20, '20']);
+		box.value = '';
+		page.setSend(offer, null, box);
+		expect([page.sendOf(page.rows()[0]!.line), box.value]).toEqual([0, '']);
+		box.value = '7';
+		page.setSend(offer, 7, box);
+		expect([page.sendOf(page.rows()[0]!.line), box.value]).toEqual([7, '7']);
 		page.setSend(offer, -3);
 		page.setSend(offer, 'x' as never);
 		expect(page.sendOf(page.rows()[0]!.line)).toBe(0);
@@ -395,8 +407,13 @@ describe('Transfer back (B7-ED5)', () => {
 			'tr_back_eway_needed',
 		])
 			expect(text).toContain(word);
-		// The line with no offer is left out; the metre length counts as one piece; past the layers costs nothing more.
-		expect([page.rows().length, page.pieces(), page.valueINR()]).toEqual([2, 3, 1_600]);
+		// The line with no offer is left out; the metre length counts as one piece. Round 10: 2 may go back of p but its
+		// layers carry 1, so 1 is offered (Dispatch refuses a piece with no recorded cost), never 2 with one at ₹0.
+		expect([page.rows().length, page.pieces(), page.valueINR()]).toEqual([2, 2, 1_600]);
+		expect([page.costed(page.rows()[0]!.offer), page.uncosted(page.rows()[0]!.offer)]).toEqual([1, 1]);
+		expect(text).toContain('tr_back_uncosted');
+		page.setSend(page.rows()[0]!.offer, 2);
+		expect([page.sendOf(page.rows()[0]!.line), page.valueINR()]).toEqual([1, 1_600]);
 		expect(page.ewayKey({ ...t, ewayBillFromINR: null } as never)).toBeNull();
 		expect([page.rupees(null), page.text(25, 'metre')]).toEqual(['—', '2.5 m']);
 		await page.confirm();

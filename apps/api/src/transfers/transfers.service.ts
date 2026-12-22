@@ -653,6 +653,8 @@ export class TransfersService implements OnModuleInit {
 	 * B7-ED5 Transfer back: a received transfer's pieces sent back the other way as a new transfer through Send stock
 	 * (kept at once, packed, dispatched and received like any other), each line no more than came there less what was
 	 * sent back already, and no more than is free there now (Send stock refuses that itself). Linked both ways.
+	 * Round 10: nor more than the receiver's cost layers carry, refused as Dispatch would refuse it
+	 * (`cost_layers_missing`), so a transfer back is never kept that can never leave.
 	 */
 	async sendBack(
 		id: string,
@@ -666,13 +668,16 @@ export class TransfersService implements OnModuleInit {
 			throw new ForbiddenException(accountsRefusal('location_out_of_scope'));
 		if (original.status !== 'received' && original.status !== 'received_short')
 			throw conflict('transfer_back_not_received');
-		const already = await this.sentBackAlready(original);
+		const [already, fallback] = await Promise.all([this.sentBackAlready(original), this.defaultLocation()]);
 		const lines: TransferRequestWrite['lines'] = [];
 		for (const asked of write.lines) {
 			const line = original.lines.find((l) => l.lineId === asked.lineId);
 			if (!line) throw refuse('transfer_item_unknown');
 			if (asked.quantity > (line.arrived ?? 0) - (already.get(line.variantId) ?? 0))
 				throw refuse(`transfer_back_too_many:${line.sku}`);
+			const open = await this.layersAt(line.variantId, original.toLocationId, fallback);
+			if (fifoDraw(open, asked.quantity, line.soldBy).uncosted > 0)
+				throw conflict(`cost_layers_missing:${line.sku}`);
 			if (asked.quantity > 0) lines.push({ variantId: line.variantId, quantity: asked.quantity });
 		}
 		if (!lines.length) throw refuse('transfer_back_nothing');

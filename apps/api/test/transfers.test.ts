@@ -1735,6 +1735,38 @@ describe('turning a transfer round (brief "Refunds, fees and draft entries" B7-E
 		expect((await far.service.view('t', far.principal)).may.back).toBe(false);
 	});
 
+	it('Transfer back refuses what the receiver’s cost layers can’t carry, as Dispatch would, and offers their cost only (round 10)', async () => {
+		const s = setup();
+		const got = await received(s);
+		// Salt Lake holds 2 free, but its layer L3 has only 1 left: the second piece has no recorded cost there.
+		s.free['v_kan'] = { loc_bar: 5, loc_sl: 2 };
+		s.layers['v_kan'] = (s.layers['v_kan'] as { id: string }[]).map((layer) =>
+			layer.id === 'L3' ? { ...layer, quantityRemaining: 1 } : layer,
+		);
+		expect((await s.service.view(got.id, s.principal)).back!.lines[0]).toMatchObject({
+			most: 2,
+			layers: [{ quantity: 1, unitCostINR: 9_999 }],
+		});
+		const sent = s.audit.length;
+		await expect(
+			s.service.sendBack(
+				got.id,
+				{ lines: [{ lineId: got.lines[0]!.lineId, quantity: 2 }], note: '' },
+				s.principal,
+				NOW,
+			),
+		).rejects.toThrow('cost_layers_missing:KAN-PB');
+		// Nothing was kept or started for it.
+		expect([s.audit.length, s.store.get(got.id)!.sentBackBy]).toEqual([sent, []]);
+		const back = await s.service.sendBack(
+			got.id,
+			{ lines: [{ lineId: got.lines[0]!.lineId, quantity: 1 }], note: '' },
+			s.principal,
+			NOW,
+		);
+		expect(back.lines).toEqual([expect.objectContaining({ variantId: 'v_kan', quantity: 1 })]);
+	});
+
 	it('names the route back as Send stock does: a branch invoice with IGST to another State, CGST and SGST within one', async () => {
 		const s = setup();
 		const got = await received(s);

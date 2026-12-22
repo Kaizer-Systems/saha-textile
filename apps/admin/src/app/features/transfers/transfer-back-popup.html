@@ -40,17 +40,25 @@
 					>
 						{{ 'tr_back_send' | transloco }}
 					</label>
+					<!-- No [max] (round 10): with min and max both set the browser sizes the box to its digits. -->
 					<input
+						#cardBox
 						class="form-control form-control-sm"
 						type="number"
 						min="0"
 						[id]="'tr_back_card_' + row.line.lineId"
-						[max]="row.offer.most"
 						[ngModel]="sendOf(row.line)"
-						(ngModelChange)="setSend(row.offer, $event)"
+						(ngModelChange)="setSend(row.offer, $event, cardBox)"
 					/>
 				</div>
 			</div>
+			<!-- Round 10: under the row, so the box keeps its drawn width. -->
+			@if (uncosted(row.offer) > 0) {
+			<small class="help-text d-block mt-1">
+				{{ 'tr_back_uncosted' | transloco: { costed: text(costed(row.offer), row.line.soldBy), rest:
+				text(uncosted(row.offer), row.line.soldBy) } }}
+			</small>
+			}
 		</div>
 		}
 	</div>
@@ -75,14 +83,20 @@
 					<td>{{ text(row.offer.free, row.line.soldBy) }}</td>
 					<td>
 						<input
+							#rowBox
 							class="form-control w-auto"
 							type="number"
 							min="0"
-							[max]="row.offer.most"
 							[attr.aria-label]="'tr_back_send' | transloco"
 							[ngModel]="sendOf(row.line)"
-							(ngModelChange)="setSend(row.offer, $event)"
+							(ngModelChange)="setSend(row.offer, $event, rowBox)"
 						/>
+						@if (uncosted(row.offer) > 0) {
+						<small class="help-text d-block">
+							{{ 'tr_back_uncosted' | transloco: { costed: text(costed(row.offer), row.line.soldBy), rest:
+							text(uncosted(row.offer), row.line.soldBy) } }}
+						</small>
+						}
 					</td>
 				</tr>
 				}

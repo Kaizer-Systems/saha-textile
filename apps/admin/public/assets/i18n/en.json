@@ -15978,6 +15978,7 @@
 	"tr_back_eway_not_needed": "E-way bill not needed under {{from}}.",
 	"tr_back_eway_needed": "E-way bill needed: its value reaches {{from}}.",
 	"tr_back_link": "Shows “Sent back by {{next}}”; the new transfer shows “Back from {{number}}”. {{number}} itself stays as it is.",
+	"tr_back_uncosted": "Only {{costed}} have a recorded cost here; the other {{rest}} can’t leave until theirs is recorded.",
 	"tr_problem_transfer_undo_received": "Something was received there already: it can't be cancelled now.",
 	"tr_problem_transfer_undo_branch_invoice": "It went on a branch invoice to another GSTIN: undoing it needs a credit note against that invoice, which can't be made yet.",
 	"tr_problem_transfer_undo_eway_live": "Its e-way bill is still live: cancel it first under E-way bill, then cancel the transfer.",

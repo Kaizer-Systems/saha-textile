@@ -210,7 +210,10 @@ this.notifier.showError(text, { title, fix: { label, link: '/setting/cash-boxes'
 
 A button that opens a form, a reply box or a list away from itself brings it into view with
 `revealOpened(document, idOrSelector, options)` (`shared/utils/reveal-opened.ts`). The helper waits for the opened
-part to be drawn, scrolls it into view and puts the cursor in its first editor or field. Options:
+part to be drawn, scrolls it into view and puts the cursor in its first editor or field. It never waits on a timer: it
+looks in the frame after the button's own (the admin draws a click's changes in the next frame at the latest), then
+in every frame for up to a second, for a part drawn after a load. The cursor moves only if it is still where it was
+when the button was pressed, so someone who has already clicked or typed somewhere else keeps their place. Options:
 
 - `block: 'start'` puts it at the top of its scroll box. The default, `nearest`, moves it only as far as needed.
 - `ring: true` outlines it for a moment in the theme colour. The Inbox reply uses it.

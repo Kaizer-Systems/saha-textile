@@ -5,7 +5,12 @@ import { ActivatedRoute, Router, convertToParamMap, type ParamMap } from '@angul
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { editTaxLines, taxHeadOf, type EditTaxResult } from '@saha-textile/core-domain/edit-tax-lines';
+import {
+	editTaxLines,
+	taxHeadOf,
+	type EditTaxFrom,
+	type EditTaxResult,
+} from '@saha-textile/core-domain/edit-tax-lines';
 import { injectQuery, keepPreviousData, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
@@ -207,8 +212,15 @@ export class VoucherFormPage {
 		placeholderData: keepPreviousData,
 	}));
 	/**
+	 * B7-ED3T (owner, 22 Dec 2026): "Yes: typing the bank line's total works the charge and the tax back from it, the
+	 * way Reconcile drafted it". The figure typed last, the charge line's or the bank line's total, is the one the rest
+	 * follows; the charge until the total is typed.
+	 */
+	readonly taxFrom = signal<EditTaxFrom>('charge');
+	/**
 	 * B6-ED3 (owner, 22 Dec 2026): the tax lines worked out from the charge line at the rate of the date typed, by the
-	 * same rule the API checks the save with; null while there are none or the rate is being read.
+	 * same rule the API checks the save with; null while there are none or the rate is being read. B7-ED3T: or the
+	 * charge and the tax worked back from the bank line's total, when that was typed last.
 	 */
 	readonly taxWork = computed<EditTaxResult | null>(() => {
 		const voucher = this.editing.data();
@@ -220,23 +232,31 @@ export class VoucherFormPage {
 			ledgers: [...this.ledgerById().values()],
 			rated: rate.rated,
 			ratePercent: rate.ratePercent,
+			from: this.taxFrom(),
 		});
 	});
 	readonly taxRefusal = computed(() => this.taxWork()?.refusal ?? null);
-	/** The rows as shown and sent: each tax line with its worked-out figures, at its charge line's location. */
+	/**
+	 * The rows as shown and sent: each tax line with its worked-out figures, at its charge line's location. B7-ED3T: the
+	 * figure not typed follows the one typed: the bank line's total follows the charge (the charge and its tax), or the
+	 * charge line follows the total (worked back from it).
+	 */
 	readonly shownRows = computed<JournalRow[]>(() => {
 		const plan = this.taxWork()?.plan;
 		if (!plan) return this.rows();
+		const across = plan.side === 'debit' ? 'credit' : 'debit';
 		return this.rows().map((row, index) => {
 			const worked = plan.lines.find((line) => line.index === index);
-			return worked
-				? {
-						...row,
-						locationId: worked.locationId,
-						debit: typed(worked.debitPaise),
-						credit: typed(worked.creditPaise),
-					}
-				: row;
+			if (worked)
+				return {
+					...row,
+					locationId: worked.locationId,
+					debit: typed(worked.debitPaise),
+					credit: typed(worked.creditPaise),
+				};
+			if (plan.from === 'total' && index === plan.charge) return { ...row, [plan.side]: typed(plan.chargePaise) };
+			if (plan.from === 'charge' && index === plan.total) return { ...row, [across]: typed(plan.totalPaise) };
+			return row;
 		});
 	});
 	readonly checks = computed(() =>
@@ -440,6 +460,12 @@ export class VoucherFormPage {
 	}
 
 	setRow(index: number, change: Partial<JournalRow>): void {
+		// B7-ED3T: an amount typed on the charge line or the bank line's total makes it the figure the rest follows.
+		const plan = this.taxWork()?.plan;
+		if (plan && ('debit' in change || 'credit' in change)) {
+			if (index === plan.charge) this.taxFrom.set('charge');
+			if (index === plan.total) this.taxFrom.set('total');
+		}
 		this.rows.update((rows) => rows.map((row, i) => (i === index ? { ...row, ...change } : row)));
 	}
 

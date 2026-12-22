@@ -47,6 +47,22 @@ const chart = {
 			handPosting: false,
 			active: true,
 		},
+		{
+			id: 'out_cgst',
+			name: 'Output CGST',
+			systemKey: 'output_cgst',
+			groupId: 'g_tax',
+			handPosting: false,
+			active: true,
+		},
+		{
+			id: 'out_sgst',
+			name: 'Output SGST',
+			systemKey: 'output_sgst',
+			groupId: 'g_tax',
+			handPosting: false,
+			active: true,
+		},
 	],
 };
 const POSTED = {
@@ -283,6 +299,8 @@ describe('an entry with tax lines, edited (B6-ED3)', () => {
 		expect(el(fixture, '#voucher_tax_refusal')).toBeNull();
 		// The bank in fact took ₹11.80: the charge is ₹10, its tax worked out again at 18%, and the bank line typed.
 		page.setRow(0, { debit: '10' });
+		// B7-ED3T: the bank line follows the charge typed, the charge and its tax.
+		expect(page.shownRows()[3]?.credit).toBe('11.8');
 		page.setRow(3, { credit: '11.8' });
 		page.reason.set('The bank took ₹11.80');
 		expect(page.shownRows().map((r) => r.debit)).toEqual(['10', '0.9', '0.9', '']);
@@ -303,6 +321,75 @@ describe('an entry with tax lines, edited (B6-ED3)', () => {
 		june.next({ date: '2026-06-01', rated: true, ratePercent: 18 });
 		june.complete();
 		await vi.waitFor(() => expect(page.canSave()).toBe(true));
+	});
+
+	/**
+	 * B7-ED3T (owner, 22 Dec 2026): "Yes: typing the bank line's total works the charge and the tax back from it, the
+	 * way Reconcile drafted it".
+	 */
+	it('works the charge and the tax back from the bank line’s total typed, as Reconcile drafts it', async () => {
+		const { fixture, page, gateway } = await opened({ voucher: FEE });
+		await vi.waitFor(() => expect(page.taxWork()?.plan).toBeTruthy());
+		// A note typed on the bank line changes nothing: the charge still drives.
+		page.setRow(3, { narration: 'HDFC' });
+		expect(page.taxFrom()).toBe('charge');
+		// The bank in fact took ₹10.00, a total the charge can't reach (₹8.47 makes ₹9.99): typed, it splits back.
+		page.setRow(3, { credit: '10' });
+		expect(page.taxFrom()).toBe('total');
+		expect(page.shownRows().map((r) => [r.ledgerId, r.debit, r.credit])).toEqual([
+			['sms', '8.47', ''],
+			['in_cgst', '0.76', ''],
+			['in_sgst', '0.77', ''],
+			['hdfc', '', '10'],
+		]);
+		expect(page.checks().balanced).toBe(true);
+		fixture.detectChanges();
+		expect(el(fixture, '#voucher_tax_worked_out')?.textContent).toContain('vf_tax_worked_back');
+		page.reason.set('The bank took ₹10');
+		expect(page.canSave()).toBe(true);
+		await page.save();
+		const [, write] = gateway.edit.mock.lastCall as unknown as [string, { lines: { debitPaise: number }[] }];
+		expect(write.lines.map((l) => l.debitPaise)).toEqual([847, 76, 77, 0]);
+		// Typing the charge again makes it drive: the tax and the bank line follow it.
+		page.setRow(0, { debit: '8.48' });
+		expect(page.taxFrom()).toBe('charge');
+		expect(page.shownRows().map((r) => [r.debit, r.credit])).toEqual([
+			['8.48', ''],
+			['0.76', ''],
+			['0.77', ''],
+			['', '10.01'],
+		]);
+		fixture.detectChanges();
+		expect(el(fixture, '#voucher_tax_worked_out')?.textContent).toContain('vf_tax_worked_out');
+	});
+
+	it('works output tax back from the money received, on the other side', async () => {
+		const sale = {
+			...FEE,
+			kind: 'receipt',
+			lines: [
+				{ ledgerId: 'hdfc', locationId: 'loc_kol', debitPaise: 1180, creditPaise: 0, narration: '' },
+				{ ledgerId: 'rent', locationId: 'loc_kol', debitPaise: 0, creditPaise: 1000, narration: '' },
+				{ ledgerId: 'out_cgst', locationId: 'loc_kol', debitPaise: 0, creditPaise: 90, narration: '' },
+				{ ledgerId: 'out_sgst', locationId: 'loc_kol', debitPaise: 0, creditPaise: 90, narration: '' },
+			],
+		};
+		const { page } = await opened({ voucher: sale });
+		await vi.waitFor(() => expect(page.taxWork()?.plan).toBeTruthy());
+		page.setRow(1, { credit: '20' });
+		expect(page.shownRows().map((r) => [r.debit, r.credit])).toEqual([
+			['23.6', ''],
+			['', '20'],
+			['', '1.8'],
+			['', '1.8'],
+		]);
+		page.setRow(0, { debit: '20' });
+		expect(page.shownRows().map((r) => [r.debit, r.credit])).toEqual([
+			['20', ''],
+			['', '16.95'],
+			['', '1.52'],
+			['', '1.53'],
+		]);
 	});
 
 	it('says why an entry’s tax lines can’t be worked out again, and never saves it', async () => {

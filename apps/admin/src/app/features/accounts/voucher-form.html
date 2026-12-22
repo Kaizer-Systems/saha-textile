@@ -400,7 +400,8 @@
 						class="help-text d-block mb-3"
 						id="voucher_tax_worked_out"
 					>
-						{{ 'vf_tax_worked_out' | transloco: { rate: plan.ratePercent, date: dayShown(date()) } }}
+						{{ (plan.from === 'total' ? 'vf_tax_worked_back' : 'vf_tax_worked_out') | transloco: { rate:
+						plan.ratePercent, date: dayShown(date()) } }}
 					</small>
 					}
 					<button

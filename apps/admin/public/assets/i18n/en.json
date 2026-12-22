@@ -8644,6 +8644,7 @@
 	"accounts_problem_tax_rate_unknown": "No GST rate is in force for this charge on that day.",
 	"accounts_problem_tax_lines_differ": "The tax lines don’t match the charge line at that day’s GST rate. Reload the page and try again.",
 	"vf_tax_worked_out": "The tax lines are worked out from the charge line at {{rate}}% GST, the rate on {{date}}.",
+	"vf_tax_worked_back": "The charge and tax lines are worked back from the total at {{rate}}% GST, the rate on {{date}}, as Reconcile splits a bank’s charge.",
 	"vf_reverse_on_custom": "No date",
 	"vf_reverse_on_clear": "Clear the date",
 	"accounts_every_kind": "Every kind",

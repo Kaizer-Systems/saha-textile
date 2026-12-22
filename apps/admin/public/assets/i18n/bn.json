@@ -8644,6 +8644,7 @@
 	"accounts_problem_tax_rate_unknown": "ওই দিনে এই চার্জের কোনো GST রেট চালু নেই।",
 	"accounts_problem_tax_lines_differ": "ট্যাক্স লাইন ওই দিনের GST রেটে চার্জ লাইনের সঙ্গে মিলছে না। পেজটা আবার লোড করে চেষ্টা করুন।",
 	"vf_tax_worked_out": "ট্যাক্স লাইন চার্জ লাইন থেকে {{rate}}% GST-তে হিসাব হয়েছে, {{date}}-এর রেট।",
+	"vf_tax_worked_back": "চার্জ আর ট্যাক্স লাইন মোট অঙ্ক থেকে {{rate}}% GST-তে ভেঙে হিসাব হয়েছে, {{date}}-এর রেট, ব্যাংক চার্জ মেলানোর সময় যেভাবে ভাগ হয়।",
 	"vf_reverse_on_custom": "তারিখ নেই",
 	"vf_reverse_on_clear": "তারিখ মুছুন",
 	"accounts_every_kind": "সব ধরন",

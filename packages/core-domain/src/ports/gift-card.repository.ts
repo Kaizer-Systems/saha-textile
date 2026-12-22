@@ -69,7 +69,10 @@ export interface GiftCardRepository {
 	countCards(query: Pick<GiftCardListQuery, 'today' | 'soonUntil'>): Promise<Record<AdminGiftCardFilter, number>>;
 	cardsForOrder(orderId: string, context?: TransactionContext): Promise<GiftCard[]>;
 	cardsHeldBy(customerId: string, context?: TransactionContext): Promise<GiftCard[]>;
-	/** Sold cards to send now: set for a moment at or before `now`, or sent now and not yet gone (the fallback round). */
+	/**
+	 * Sold cards to send now: set for a moment at or before `now`, or sent now and not yet gone (the fallback round). Only
+	 * cards with a recipient email: gift cards go by email only, so a card without one is never due.
+	 */
 	dueToSend(now: string, limit: number): Promise<GiftCard[]>;
 	/** Cards whose soonest open lot ended before `today` and whose chip still says it is open. */
 	staleStatuses(today: string, limit: number): Promise<GiftCard[]>;

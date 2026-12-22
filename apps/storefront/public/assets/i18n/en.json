@@ -1379,6 +1379,7 @@
 	"gc_refusal_gift_card_design_unavailable": "That design isn’t available any more. Please pick another.",
 	"gc_refusal_gift_card_send_time_past": "That time has passed. Pick a time to come.",
 	"gc_refusal_gift_card_line_invalid": "Some details are missing. Check the name, the email address and the day.",
+	"gc_refusal_gift_card_recipient_contact_needed": "Type their email address.",
 	"gc_refusal_unknown": "The card couldn’t go into your bag. Please try again.",
 	"gc_bag_line_date": "Gift card · {{amount}} for {{name}}, sends {{when}}",
 	"gc_bag_line_now": "Gift card · {{amount}} for {{name}}, sent once paid",

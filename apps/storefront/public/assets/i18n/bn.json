@@ -1379,6 +1379,7 @@
 	"gc_refusal_gift_card_design_unavailable": "এই ডিজাইনটি আর নেই। অন্য একটি বাছুন।",
 	"gc_refusal_gift_card_send_time_past": "সেই সময় পেরিয়ে গেছে। সামনের কোনো সময় বাছুন।",
 	"gc_refusal_gift_card_line_invalid": "কিছু তথ্য বাকি আছে। নাম, ইমেল ঠিকানা আর দিন দেখে নিন।",
+	"gc_refusal_gift_card_recipient_contact_needed": "তাঁর ইমেল ঠিকানা লিখুন।",
 	"gc_refusal_unknown": "কার্ডটি কার্টে যোগ করা গেল না। আবার চেষ্টা করুন।",
 	"gc_bag_line_date": "গিফট কার্ড · {{amount}}, পাবেন {{name}}, যাবে {{when}}",
 	"gc_bag_line_now": "গিফট কার্ড · {{amount}}, পাবেন {{name}}, পেমেন্টের পরেই যাবে",

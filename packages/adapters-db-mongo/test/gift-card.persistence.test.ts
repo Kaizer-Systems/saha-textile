@@ -253,6 +253,16 @@ describe.skipIf(!hasMongoEnv())('gift card persistence (integration, rs0)', () =
 			codeHash: 'hash_4',
 			codeSealed: 's4',
 		});
+		// Bought with a mobile number before gift cards went by email only (22 Dec 2026): never due, so it can't hold a
+		// place in the round. An empty address counts as none.
+		await repo.insertCard(
+			card({ id: 'gc_5', last4: 'M0B1', recipientEmail: null, recipientMobile: '+919000000001' }),
+			{ codeHash: 'hash_5', codeSealed: 's5' },
+		);
+		await repo.insertCard(card({ id: 'gc_6', last4: 'BLNK', recipientEmail: '' }), {
+			codeHash: 'hash_6',
+			codeSealed: 's6',
+		});
 		expect((await repo.dueToSend('2026-12-07T05:00:00.000Z', 10)).map((c) => c.id)).toEqual([
 			'gc_1',
 			'gc_2',

@@ -99,6 +99,7 @@ export class MemoryGiftCards implements GiftCardRepository {
 			(card) =>
 				card.kind === 'sold' &&
 				card.delivery === 'send' &&
+				!!card.recipientEmail &&
 				!card.sentAt &&
 				!card.refundedAt &&
 				!card.blocked &&

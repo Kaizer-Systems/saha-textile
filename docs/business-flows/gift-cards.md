@@ -94,7 +94,7 @@ The messages go through the `NotificationPort` as transactional emails, the only
 | `gift_card_to_give` (email)  | the buyer     | the card's picture, the printable A5 PDF, the code                   |
 | `gift_card_reminder` (email) | the holder    | the amount, the last four, the day it ends                           |
 
-A card with no email address to go to is not sent: Resend says it could not be sent.
+A card with no email address to go to (one bought with a mobile number before 22 Dec 2026) is not sent. The round leaves it out of the cards due (`dueToSend`), so it never takes another card's place, and Resend says it could not be sent. No status marks such a card yet.
 
 ### The card face
 

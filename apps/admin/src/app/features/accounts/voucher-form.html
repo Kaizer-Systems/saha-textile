@@ -65,8 +65,8 @@
 		<div class="col-xl-8">
 			<div class="card">
 				<div class="card-body">
-					<!-- B6-ED3: the four kinds stay on one row; a phone scrolls them sideways (Bootstrap utilities). -->
-					<ul class="nav nav-tabs mb-3 flex-nowrap overflow-auto">
+					<!-- B6-ED3: the four kinds stay on one row; a phone scrolls them sideways. d-flex is needed: below 576 px the theme turns .nav into a block, which would stack them. -->
+					<ul class="nav nav-tabs d-flex mb-3 flex-nowrap overflow-auto">
 						@for (k of kinds; track k) {
 						<li class="nav-item">
 							<a

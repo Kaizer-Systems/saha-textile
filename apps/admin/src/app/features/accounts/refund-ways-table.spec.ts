@@ -155,4 +155,58 @@ describe('the refund table (pictures a1–a6)', () => {
 		]);
 		expect(paid.table.ledgersFor('upi').map((l) => l.id)).toEqual(['led_hdfc', 'led_sbi']);
 	});
+
+	it('shows each row’s Result once Cancel and refund has answered, what went back, and opens a voucher (B7-RF3)', () => {
+		const results = [
+			{
+				backINR: 1_750,
+				items: [
+					{
+						id: 'rf_17',
+						number: 'RF/26-27/000017',
+						through: true,
+						pill: 'success',
+						status: 'rf_status_refunded',
+						line: 'RF/26-27/000017 · back to the card',
+						due: null,
+					},
+				],
+			},
+			{
+				backINR: 0,
+				items: [
+					{
+						id: 'rf_18',
+						number: 'RF/26-27/000018',
+						through: false,
+						pill: 'danger',
+						status: 'rf_status_failed',
+						line: 'RF/26-27/000018 · the gateway said “Invalid reference number”.',
+						due: '₹3,250 is still due.',
+					},
+				],
+			},
+		];
+		const { fixture, table, el } = draw([gift, online], { results });
+		const opened: string[] = [];
+		table.openVoucher.subscribe((id) => opened.push(id));
+		const desktop = el.querySelector('.d-none.d-md-block table') as HTMLElement;
+		expect(desktop.querySelector('thead th.w-50')?.textContent).toContain('rf_res_col_result');
+		expect([...desktop.querySelectorAll('tbody tr')].map((tr) => tr.children[2]?.textContent?.trim())).toEqual([
+			'1,750.00',
+			'0.00',
+		]);
+		expect(desktop.querySelector('.status-success')?.textContent).toContain('rf_status_refunded');
+		expect(desktop.querySelector('.status-danger')?.textContent).toContain('rf_status_failed');
+		expect(desktop.textContent).toContain('₹3,250 is still due.');
+		expect(el.querySelector('.d-md-none small.text-muted')?.textContent).toContain('rf_card_paid_back');
+		// No "Change" once answered: the open voucher's link instead, in both layouts.
+		const links = [...el.querySelectorAll<HTMLAnchorElement>('a.text-decoration-underline.small')];
+		expect(links).toHaveLength(2);
+		links[0]?.click();
+		expect(opened).toEqual(['rf_18']);
+		expect(table.back(table.table().rows[0] as never, 5)).toBe(1_750);
+		fixture.componentRef.setInput('results', null);
+		expect(table.back(table.table().rows[1] as never, 1)).toBe(500);
+	});
 });

@@ -46,7 +46,7 @@
 				class="btn btn-outline"
 				id="rf_by_hand_open"
 				[disabled]="busy()"
-				(click)="openByHand(byHandModal)"
+				(click)="openByHand()"
 			>
 				{{ 'rf_pay_by_bank' | transloco }}
 			</button>
@@ -86,7 +86,13 @@
 							<span class="text-muted d-block">{{ 'rf_how' | transloco }}</span>
 							<b>{{ 'rf_how_' + v.how | transloco }} · {{ v.reference }}</b>
 						</div>
-						@if (v.buyerAsked; as a) {
+						@if (v.refusal) {
+						<!-- B7-RF3 (picture r7-rf3-voucher): the gateway's own words when it refused. -->
+						<div class="col-md-3 col-6">
+							<span class="text-muted d-block">{{ 'rf_gateway_answer' | transloco }}</span>
+							<b class="text-danger">{{ 'rf_gateway_refused' | transloco: { reason: v.refusal } }}</b>
+						</div>
+						} @if (v.buyerAsked; as a) {
 						<!-- Owner, 7 Dec 2026: rupee money paid to the wallet because the buyer asked, with their words. -->
 						<div class="col-md-3 col-6">
 							<span class="text-muted d-block">{{ 'rf_asked_how' | transloco }}</span>
@@ -174,10 +180,7 @@
 							<i [class]="icon"></i>
 							<div>
 								<b>{{ 'rf_receipt_n' | transloco: { number: v.receiptNumber ?? '—' } }}</b>
-								<span class="d-block">
-									{{ (v.status === 'refunded' ? 'rf_changed_refunded' : 'rf_changed_not_yet') |
-									transloco }}
-								</span>
+								<span class="d-block">{{ receiptChange(v) }}</span>
 							</div>
 						</li>
 						<li class="d-flex border-bottom gap-2 py-2">
@@ -202,76 +205,5 @@
 			</div>
 		</div>
 	</div>
-
-	<ng-template
-		#byHandModal
-		let-modal
-	>
-		<div class="modal-header">
-			<h5 class="mb-0">{{ 'rf_pay_by_bank' | transloco }}</h5>
-			<button
-				type="button"
-				class="btn btn-close"
-				[title]="'close' | transloco"
-				(click)="modal.dismiss()"
-			></button>
-		</div>
-		<div class="modal-body theme-form theme-form-2">
-			<div class="row g-2">
-				<div class="col-md-6">
-					<label
-						class="form-label-title"
-						for="rf_by_hand_ledger"
-					>
-						{{ 'cn_refund_from' | transloco }}
-					</label>
-					<select
-						class="form-select"
-						id="rf_by_hand_ledger"
-						[ngModel]="ledgerId()"
-						(ngModelChange)="ledgerId.set($event)"
-					>
-						<option value="">—</option>
-						@for (l of payFrom(); track l.id) {
-						<option [value]="l.id">{{ l.name }}</option>
-						}
-					</select>
-				</div>
-				<div class="col-md-6">
-					<label
-						class="form-label-title"
-						for="rf_by_hand_reference"
-					>
-						{{ 'cn_refund_reference' | transloco }}
-					</label>
-					<input
-						class="form-control"
-						id="rf_by_hand_reference"
-						maxlength="60"
-						[ngModel]="reference()"
-						(ngModelChange)="reference.set($event)"
-					/>
-				</div>
-			</div>
-		</div>
-		<div class="modal-footer">
-			<button
-				type="button"
-				class="btn btn-outline"
-				(click)="modal.dismiss()"
-			>
-				{{ 'cancel' | transloco }}
-			</button>
-			<button
-				type="button"
-				class="btn btn-theme"
-				id="rf_by_hand_confirm"
-				[disabled]="busy() || !ledgerId() || reference().trim().length < 4"
-				(click)="byHand()"
-			>
-				{{ 'cn_refund_confirm' | transloco }}
-			</button>
-		</div>
-	</ng-template>
 	}
 </app-page-wrapper>

@@ -117,6 +117,8 @@ function render(options: { lang?: string; popups?: unknown[] } = {}) {
 		startParcel: vi.fn(),
 		startUpdateParcel: vi.fn(),
 		startCancelPieces: vi.fn(),
+		// B7-RF3: Cancel and refund's answer, read when the popup is closed by its × or Esc (none by default).
+		answer: vi.fn((): unknown => null),
 	};
 	const modals = {
 		open: vi.fn(() => {
@@ -142,7 +144,7 @@ function render(options: { lang?: string; popups?: unknown[] } = {}) {
 		raiseEWayBill: vi.fn(() => of({ outcome: 'manual' })),
 	};
 	const invoices = { forOrder: vi.fn(() => of([])) };
-	const notifier = { showSuccess: vi.fn(), showError: vi.fn() };
+	const notifier = { showSuccess: vi.fn(), showError: vi.fn(), showWarning: vi.fn() };
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
 		providers: [
@@ -250,6 +252,61 @@ describe('the order page: words', () => {
 		expect(page.totalWords()).toBe('ord_total_paid_via(ord_via_inr_gateway)');
 		data.set(detail({ paymentStatus: 'paid' }, { payments: [{ state: 'received', method: 'upi' }] }));
 		expect(page.totalWords()).toBe('ord_total_paid_via(ord_via_upi)');
+		// B7-RF3: money given back since still reads as paid, by the way it came in.
+		data.set(
+			detail(
+				{ paymentStatus: 'part_refunded' },
+				{
+					payments: [
+						{ state: 'refunded', method: 'giftCard' },
+						{ state: 'received', method: 'gateway', gateway: null },
+					],
+				},
+			),
+		);
+		expect(page.totalWords()).toBe('ord_total_paid_via(ord_via_inr_gateway)');
+		data.set(detail({ paymentStatus: 'refunded' }, { payments: [{ state: 'partRefunded', method: 'cash' }] }));
+		expect(page.totalWords()).toBe('ord_total_paid_via(ord_via_cash)');
+	});
+
+	it('puts a gateway payment’s time under its date, and reads a refused refund and what is still due (B7-RF3)', () => {
+		const refusedDue = {
+			id: 'rf_18',
+			number: 'RF/26-27/000018',
+			paymentId: 'pay_on',
+			status: 'failed',
+			amountINR: 3_250,
+			refusal: 'Invalid reference number',
+		};
+		data.set(
+			detail(
+				{},
+				{
+					refundsDue: [
+						refusedDue,
+						{
+							...refusedDue,
+							id: 'rf_19',
+							paymentId: 'pay_gc',
+							status: 'waiting_for_gateway',
+							amountINR: 0.5,
+						},
+					],
+				},
+			),
+		);
+		const { page } = render();
+		const gateway = { id: 'pay_on', gateway: { id: 'ccavenue' }, recordedAt: '2026-12-20T05:01:00.000Z' } as never;
+		expect(page.receivedWhen(gateway)).toBe('20 Dec 2026');
+		expect(page.receivedTime(gateway)).toBe('10:31 am');
+		expect(page.receivedTime({ gateway: null, receivedOn: '2026-12-20' } as never)).toBeNull();
+		expect(page.clock('2026-12-20T05:01:00.000Z')).toBe('10:31 am');
+		expect(page.refundRefused(gateway)).toEqual(refusedDue);
+		// Only a refusal reads "Refund refused"; one not answered yet counts in what is still due.
+		expect(page.refundRefused({ id: 'pay_gc' } as never)).toBeNull();
+		expect(page.refundStillDue()).toBe(3_250.5);
+		data.set(detail());
+		expect([page.refundRefused(gateway), page.refundStillDue()]).toEqual([null, 0]);
 	});
 
 	it('names a split’s extra delivery charge, whether it is due, and adds it to the Summary’s total (SC1)', () => {
@@ -862,6 +919,55 @@ describe('the order page: actions', () => {
 		const off = render({ popups: [null] });
 		await off.page.recordPayment();
 		expect(off.instance.start).toHaveBeenLastCalledWith(expect.anything(), false);
+	});
+
+	it('after Cancel and refund says in amber what was refused, even when the popup is closed by its × (B7-RF3)', async () => {
+		data.set(detail());
+		const answer = [
+			{
+				id: 'rf_17',
+				number: 'RF/26-27/000017',
+				paymentId: 'pay_gc',
+				how: 'gift_card',
+				status: 'refunded',
+				refusal: null,
+				amountINR: 1_750,
+				markupINR: 0,
+				receiptNumber: 'RC/26-27/000081',
+			},
+			{
+				id: 'rf_18',
+				number: 'RF/26-27/000018',
+				paymentId: 'pay_on',
+				how: 'gateway',
+				status: 'failed',
+				refusal: 'Invalid reference number',
+				amountINR: 3_250,
+				markupINR: 0,
+				receiptNumber: 'RC/26-27/000082',
+			},
+		];
+		const toast = [
+			'rf_res_went_gift_card(₹1,750) rf_toast_refused_line(₹3,250|Invalid reference number)',
+			{
+				title: 'rf_toast_refused_one(1)',
+				fix: { label: 'rf_res_open(RF/26-27/000018)', link: '/accounts/refund-vouchers/rf_18' },
+			},
+		];
+		const closed = render({ popups: [answer] });
+		await closed.page.updateStatus();
+		expect(closed.notifier.showWarning).toHaveBeenCalledWith(...toast);
+		expect(closed.notifier.showSuccess).not.toHaveBeenCalled();
+		expect(h.invalidate).toHaveBeenCalled();
+		const crossed = render({ popups: [new Error('dismissed')] });
+		crossed.instance.answer.mockReturnValue(answer);
+		await crossed.page.updateStatus();
+		expect(crossed.notifier.showWarning).toHaveBeenCalledWith(...toast);
+		// Every refund went through: "Status updated", as before.
+		const through = render({ popups: [[answer[0]]] });
+		await through.page.updateStatus();
+		expect(through.notifier.showSuccess).toHaveBeenCalledWith('ord_status_saved');
+		expect(through.notifier.showWarning).not.toHaveBeenCalled();
 	});
 
 	it('status, comment, payment, request and invoice address popups: closed changes nothing, an answer refreshes', async () => {

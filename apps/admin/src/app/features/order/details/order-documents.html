@@ -21,7 +21,14 @@
 						<td class="text-start">{{ 'doc_kind_' + doc.kind | transloco }}</td>
 						<td class="text-nowrap">
 							{{ doc.number ?? ('doc_draft' | transloco) }} @if (doc.status && doc.number) {
-							<small class="text-muted d-block">{{ statusKey(doc) | transloco }}</small>
+							<!-- B7-RF3: a refund voucher the gateway refused reads "Failed: try again" in red. -->
+							<small
+								class="d-block"
+								[class.text-danger]="refused(doc)"
+								[class.text-muted]="!refused(doc)"
+							>
+								{{ statusKey(doc) | transloco }}
+							</small>
 							}
 						</td>
 						<td class="text-nowrap">{{ doc.date ? day(doc.date) : '—' }}</td>

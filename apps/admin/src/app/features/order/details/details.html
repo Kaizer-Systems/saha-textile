@@ -640,7 +640,157 @@
 						</button>
 					</div>
 					} @if (d.payments.length || codDue()) {
-					<div class="table-responsive datatable-wrapper border-table">
+					<!-- B7-RF3 (owner, 22 Dec 2026: "give the order's Payments table the same phone and tablet cards as Start a
+						return"): below 992px each payment is its own bordered card, as Start a return's pieces are
+						(order-returns.html, d-lg-none), with every field the table has. The table stays from 992px. -->
+					<div class="d-lg-none">
+						@for (payment of d.payments; track payment.id) {
+						<div class="mb-2 rounded border p-2">
+							<div class="mb-2">
+								<h6 class="mb-0">{{ paymentMethodWords(payment) }}</h6>
+							</div>
+							<div class="d-flex small flex-wrap gap-3">
+								<div>
+									<span class="d-block text-muted">{{ 'ord_col_reference' | transloco }}</span>
+									<ng-container
+										[ngTemplateOutlet]="payReference"
+										[ngTemplateOutletContext]="{ $implicit: payment }"
+									/>
+								</div>
+								<div>
+									<span class="d-block text-muted">{{ 'ord_col_amount' | transloco }}</span>
+									<b>{{ moneyIn(payment.amount, payment.currency) }}</b>
+									@if (payment.currency !== 'INR') {
+									<div class="small text-muted">{{ rupees(payment.amountINR) }}</div>
+									}
+								</div>
+								<div>
+									<span class="d-block text-muted">{{ 'ord_col_received' | transloco }}</span>
+									<b>{{ receivedWhen(payment) }}</b>
+									@if (receivedTime(payment); as at) {
+									<div class="small text-muted">{{ at }}</div>
+									}
+								</div>
+								<div>
+									<span class="d-block text-muted">{{ 'ord_col_recorded_by' | transloco }}</span>
+									<b>{{ recordedBy(payment) }}</b>
+								</div>
+								@if (o.status !== 'open') {
+								<div>
+									<span class="d-block text-muted">{{ 'ord_col_status' | transloco }}</span>
+									<ng-container
+										[ngTemplateOutlet]="payStatus"
+										[ngTemplateOutletContext]="{ $implicit: payment }"
+									/>
+								</div>
+								}
+							</div>
+							@if (payoutLine(payment); as line) {
+							<small class="d-block text-muted mt-2">{{ line }}</small>
+							}
+						</div>
+						} @if (codDue(); as cod) {
+						<div class="mb-2 rounded border p-2">
+							<div class="mb-2">
+								<h6 class="mb-0">{{ 'ord_method_cashOnDelivery' | transloco }}</h6>
+							</div>
+							<div class="d-flex small flex-wrap gap-3">
+								<div>
+									<span class="d-block text-muted">{{ 'ord_col_amount' | transloco }}</span>
+									<b>{{ cod.amountINR | rupees }}</b>
+								</div>
+								<div>
+									<span class="d-block text-muted">{{ 'ord_col_recorded_by' | transloco }}</span>
+									<b>{{ cod.by ?? '—' }}</b>
+								</div>
+								<div>
+									<span class="d-block text-muted">{{ 'ord_col_status' | transloco }}</span>
+									<div class="status-awaiting_for_approval">
+										<span>{{ 'ord_pay_due_on_delivery' | transloco }}</span>
+									</div>
+								</div>
+							</div>
+						</div>
+						} @for (entry of walletRefunds(); track entry.id) {
+						<div class="mb-2 rounded border p-2">
+							<div class="mb-2">
+								<h6 class="mb-0">{{ 'ord_row_refunded_wallet' | transloco }}</h6>
+							</div>
+							<div class="d-flex small flex-wrap gap-3">
+								<div>
+									<span class="d-block text-muted">{{ 'ord_col_reference' | transloco }}</span>
+									<b>{{ entry.document.number ?? '—' }}</b>
+								</div>
+								<div>
+									<span class="d-block text-muted">{{ 'ord_col_amount' | transloco }}</span>
+									<b>−{{ entry.amountINR | rupees }}</b>
+									@if (entry.keptINR) {
+									<div class="small text-muted">
+										{{ 'ord_row_kept' | transloco: { amount: (entry.keptINR | rupees) } }}
+									</div>
+									}
+								</div>
+								<div>
+									<span class="d-block text-muted">{{ 'ord_col_received' | transloco }}</span>
+									<b>{{ day(entry.at) }}</b>
+									<div class="small text-muted">{{ clock(entry.at) }}</div>
+								</div>
+								<div>
+									<span class="d-block text-muted">{{ 'ord_col_recorded_by' | transloco }}</span>
+									<b>{{ staffName(entry.by) }}</b>
+								</div>
+								@if (o.status !== 'open') {
+								<div>
+									<span class="d-block text-muted">{{ 'ord_col_status' | transloco }}</span>
+									<div class="status-success">
+										<span>{{ 'rf_status_refunded' | transloco }}</span>
+									</div>
+								</div>
+								}
+							</div>
+						</div>
+						} @for (record of paypalRefunds(); track record.id) {
+						<div class="mb-2 rounded border p-2">
+							<div class="mb-2">
+								<h6 class="mb-0">{{ 'ord_row_refunded_paypal' | transloco }}</h6>
+							</div>
+							<div class="d-flex small flex-wrap gap-3">
+								<div>
+									<span class="d-block text-muted">{{ 'ord_col_reference' | transloco }}</span>
+									<b>{{ record.transactionId }}</b>
+									<div class="small text-muted">
+										{{ record.against.number ?? '—' }} · {{ record.reason }}
+									</div>
+								</div>
+								<div>
+									<span class="d-block text-muted">{{ 'ord_col_amount' | transloco }}</span>
+									<b>−{{ moneyIn(record.amount, record.currency) }}</b>
+									<div class="small text-muted">
+										{{ 'ord_row_paypal_rupees' | transloco: { rupees: (record.rupeesDebitedINR |
+										rupees), unit: moneyIn(1, record.currency), rate: (record.rate | rupees) } }}
+									</div>
+								</div>
+								<div>
+									<span class="d-block text-muted">{{ 'ord_col_received' | transloco }}</span>
+									<b>{{ day(record.date) }}</b>
+								</div>
+								<div>
+									<span class="d-block text-muted">{{ 'ord_col_recorded_by' | transloco }}</span>
+									<b>{{ staffName(record.createdBy) }}</b>
+								</div>
+								@if (o.status !== 'open') {
+								<div>
+									<span class="d-block text-muted">{{ 'ord_col_status' | transloco }}</span>
+									<div class="status-pending">
+										<span>{{ 'ord_row_recorded' | transloco }}</span>
+									</div>
+								</div>
+								}
+							</div>
+						</div>
+						}
+					</div>
+					<div class="table-responsive datatable-wrapper border-table d-none d-lg-block">
 						<table class="all-package theme-table no-footer table">
 							<thead>
 								<tr>
@@ -659,28 +809,10 @@
 								<tr>
 									<td>{{ paymentMethodWords(payment) }}</td>
 									<td>
-										{{ payment.reference ?? '—' }} @if (payment.gateway) {
-										<i
-											class="ri-lock-line text-muted"
-											[title]="'ord_reference_from_gateway' | transloco"
-										></i>
-										} @if (payment.instrumentName) {
-										<!-- Wallet brief V3.2: the machine, QR code or bank it came through, admin only, never printed. -->
-										<div class="small text-muted">{{ payment.instrumentName }}</div>
-										} @if (payment.receiptNumber) {
-										<div class="small text-muted">
-											{{ 'ord_receipt_number' | transloco: { number: payment.receiptNumber } }}
-											<a
-												href="javascript:void(0)"
-												class="ms-1"
-												[title]="'ord_print_receipt' | transloco"
-												[attr.aria-label]="'ord_print_receipt' | transloco"
-												(click)="printReceipt(payment.id)"
-											>
-												<i class="ri-printer-line"></i>
-											</a>
-										</div>
-										}
+										<ng-container
+											[ngTemplateOutlet]="payReference"
+											[ngTemplateOutletContext]="{ $implicit: payment }"
+										/>
 									</td>
 									<td class="text-end text-nowrap">
 										{{ moneyIn(payment.amount, payment.currency) }} @if (payment.currency !== 'INR')
@@ -688,23 +820,19 @@
 										<div class="small text-muted">{{ rupees(payment.amountINR) }}</div>
 										}
 									</td>
-									<td class="text-nowrap">{{ receivedWhen(payment) }}</td>
+									<!-- B7-RF3: the time on its own line under the date, so it never runs into Recorded by. -->
+									<td class="text-nowrap">
+										{{ receivedWhen(payment) }} @if (receivedTime(payment); as at) {
+										<div class="small text-muted">{{ at }}</div>
+										}
+									</td>
 									<td>{{ recordedBy(payment) }}</td>
 									@if (o.status !== 'open') {
 									<td>
-										<div [class]="'status-' + paymentPill(payment)">
-											<span>{{ 'ord_payment_state_' + payment.state | transloco }}</span>
-										</div>
-										@if (payment.state === 'pending') {
-										<button
-											*hasPermission="'order.payment'"
-											type="button"
-											class="btn btn-link btn-sm mt-1 p-0"
-											(click)="markReceived(payment)"
-										>
-											{{ 'ord_mark_received' | transloco }}
-										</button>
-										}
+										<ng-container
+											[ngTemplateOutlet]="payStatus"
+											[ngTemplateOutletContext]="{ $implicit: payment }"
+										/>
 									</td>
 									}
 								</tr>
@@ -744,7 +872,10 @@
 										</div>
 										}
 									</td>
-									<td class="text-nowrap">{{ when(entry.at) }}</td>
+									<td class="text-nowrap">
+										{{ day(entry.at) }}
+										<div class="small text-muted">{{ clock(entry.at) }}</div>
+									</td>
 									<td>{{ staffName(entry.by) }}</td>
 									@if (o.status !== 'open') {
 									<td>
@@ -785,6 +916,64 @@
 							</tbody>
 						</table>
 					</div>
+					<ng-template
+						#payReference
+						let-payment
+					>
+						{{ payment.reference ?? '—' }} @if (payment.gateway) {
+						<i
+							class="ri-lock-line text-muted"
+							[title]="'ord_reference_from_gateway' | transloco"
+						></i>
+						} @if (payment.instrumentName) {
+						<!-- Wallet brief V3.2: the machine, QR code or bank it came through, admin only, never printed. -->
+						<div class="small text-muted">{{ payment.instrumentName }}</div>
+						} @if (payment.receiptNumber) {
+						<div class="small text-muted">
+							{{ 'ord_receipt_number' | transloco: { number: payment.receiptNumber } }}
+							<a
+								href="javascript:void(0)"
+								class="ms-1"
+								[title]="'ord_print_receipt' | transloco"
+								[attr.aria-label]="'ord_print_receipt' | transloco"
+								(click)="printReceipt(payment.id)"
+							>
+								<i class="ri-printer-line"></i>
+							</a>
+						</div>
+						}
+					</ng-template>
+					<ng-template
+						#payStatus
+						let-payment
+					>
+						@if (refundRefused(payment); as refused) {
+						<!-- B7-RF3 (picture r7-rf3-order): the gateway refused this payment's refund; what is still due and its voucher. -->
+						<div class="status-failed">
+							<span>{{ 'ord_payment_state_refundRefused' | transloco }}</span>
+						</div>
+						@if (refused.refusal) {
+						<div class="small text-danger mt-1">“{{ refused.refusal }}”</div>
+						}
+						<div class="small text-muted">
+							{{ 'ord_refund_still_due' | transloco: { amount: rupees(refused.amountINR) } }} ·
+							<a [routerLink]="['/accounts/refund-vouchers', refused.id]">{{ refused.number }}</a>
+						</div>
+						} @else {
+						<div [class]="'status-' + paymentPill(payment)">
+							<span>{{ 'ord_payment_state_' + payment.state | transloco }}</span>
+						</div>
+						} @if (payment.state === 'pending') {
+						<button
+							*hasPermission="'order.payment'"
+							type="button"
+							class="btn btn-link btn-sm mt-1 p-0"
+							(click)="markReceived(payment)"
+						>
+							{{ 'ord_mark_received' | transloco }}
+						</button>
+						}
+					</ng-template>
 					} @else if (!requests().length) {
 					<p class="text-muted mb-0">{{ 'ord_no_payments' | transloco }}</p>
 					}
@@ -1172,11 +1361,24 @@
 							</ul>
 						</div>
 						@if (o.balance; as balance) {
+						<!-- B7-RF3 (picture r7-rf3-order): Paid so far is what was paid less what went back; Refunded, and what a
+							refused or unanswered refund still owes in red. -->
 						<ul class="list-unstyled small mt-3 mb-0">
 							<li class="d-flex justify-content-between">
 								<span class="text-muted">{{ 'ord_paid_so_far' | transloco }}</span>
-								<span>{{ balance.paidINR | rupees }}</span>
+								<span>{{ balance.paidINR - balance.refundedINR | rupees }}</span>
 							</li>
+							@if (balance.refundedINR > 0) {
+							<li class="d-flex justify-content-between">
+								<span class="text-muted">{{ 'ord_pay_refunded' | transloco }}</span>
+								<span>{{ balance.refundedINR | rupees }}</span>
+							</li>
+							} @if (refundStillDue() > 0) {
+							<li class="d-flex justify-content-between">
+								<span class="text-muted">{{ 'ord_refund_still_due_label' | transloco }}</span>
+								<b class="text-danger">{{ refundStillDue() | rupees }}</b>
+							</li>
+							}
 							<li class="d-flex justify-content-between">
 								<span class="text-muted">{{ 'ord_due_now' | transloco }}</span>
 								<b>{{ balance.dueINR | rupees }}</b>

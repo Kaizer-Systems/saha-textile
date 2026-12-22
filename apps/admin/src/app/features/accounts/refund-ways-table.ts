@@ -1,5 +1,5 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { Component, input, model } from '@angular/core';
+import { Component, input, model, output } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule } from '@jsverse/transloco';
@@ -10,6 +10,7 @@ import { tableAmount } from '@core/gift-cards/gift-card-words';
 
 import { BuyerAskedFields } from './buyer-asked-fields';
 
+import type { RefundRowResult } from '@core/accounts/refund-result';
 import type { BuyerAskedHow, Ledger, RefundWayHow } from '@saha-textile/contracts';
 
 /** The words of a way that is not the row's own, under "Change" (pictures a2, a3). */
@@ -43,10 +44,22 @@ export class RefundWaysTable {
 	readonly planOnly = input(false);
 	/** Keeps the fields' ids apart when more than one popup is on the page. */
 	readonly prefix = input('rf');
+	/**
+	 * B7-RF3 (owner, 22 Dec 2026; picture r7-rf3-result): once Cancel and refund has been answered, each row's result in
+	 * the table's order. The last column reads "Result" with each voucher's pill and words, and Back what went back.
+	 */
+	readonly results = input<readonly RefundRowResult[] | null>(null);
+	/** A row's "Open RF/…" link: the voucher to open. */
+	readonly openVoucher = output<string>();
 	/** Each rupee row's choice, by payment; a row not in it goes back its own way. */
 	readonly choices = model<Readonly<Record<string, RefundRowChoice>>>({});
 	/** The table's amounts as the pictures write them, without ₹ ("3,000.00"). */
 	readonly plain = tableAmount;
+
+	/** What went back of a row: its result once answered, else what the table plans. */
+	back(row: RefundTableRow, index: number): number {
+		return this.results()?.[index]?.backINR ?? row.backINR;
+	}
 
 	choiceOf(row: RefundTableRow): RefundRowChoice {
 		return rowChoice(row, this.choices());

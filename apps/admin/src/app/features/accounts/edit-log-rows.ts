@@ -150,8 +150,13 @@ export function editLogRows(
 					after: `“${text(m['words'])}”`,
 				});
 				break;
+			// B7-RF3: a refusal gives the gateway's own words as the Why.
 			case 'refundVoucher.outcome':
-				rows.push({ ...base, what: t(`log_rf_outcome_${String(m['how'])}_${String(m['status'])}`) });
+				rows.push({
+					...base,
+					what: t(`log_rf_outcome_${String(m['how'])}_${String(m['status'])}`),
+					why: text(m['refusal']),
+				});
 				break;
 			case 'refundVoucher.retry':
 			case 'refundVoucher.by_hand': {
@@ -162,6 +167,7 @@ export function editLogRows(
 					field: t('log_field_status'),
 					before: status?.before ? t(`rf_status_${String(status.before)}`) : DASH,
 					after: status?.after ? t(`rf_status_${String(status.after)}`) : DASH,
+					why: text(m['refusal']),
 				});
 				break;
 			}

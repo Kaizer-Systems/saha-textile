@@ -205,6 +205,10 @@ kinds, routes, the mark-up and set-off) are in [Customer wallet, refund rules an
 - **Part refunds.** A payment refunded in part (pieces cancelled before they left) stays Received and records what went
   back, `OrderPayment.refundedINR`, the kept PayPal charge included, so the order's balance stops counting it and a
   later cancel gives back only the rest.
+- **A cancelled order owes nothing.** Its balance is worked out from its payments when it is cancelled, and again in
+  the same transaction as each refund voucher whose money goes back: Due now and Paid ahead are ₹0, Paid so far is what
+  was paid less what went back, and the payment status becomes Part refunded or Refunded. See
+  [Refund vouchers](../accounts/refund-vouchers.md#when-a-refund-does-not-go-through).
 - **Set-off.** A refund of a business customer's money can be set off against the business's unpaid tax invoices
   instead of being paid out. The refund voucher then has status `kept`, and each share is a payment with method
   `setOff` on the invoiced order.

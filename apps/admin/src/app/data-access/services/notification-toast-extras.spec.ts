@@ -10,7 +10,7 @@ import { NotificationService } from './notification.service';
 /** A toast's title line, fix link and "who can do it" (brief "Dropdowns, alerts and screen polish", N4–N6). */
 describe('NotificationService: the toast extras', () => {
 	const setup = () => {
-		const toastr = { success: vi.fn(), error: vi.fn() };
+		const toastr = { success: vi.fn(), error: vi.fn(), warning: vi.fn() };
 		TestBed.resetTestingModule();
 		TestBed.configureTestingModule({
 			providers: [
@@ -33,5 +33,22 @@ describe('NotificationService: the toast extras', () => {
 		expect(toastr.success).toHaveBeenCalledWith('Settled for 11 Dec.', 'Settled', {
 			payload: { fix: undefined, who: undefined },
 		});
+	});
+
+	it('raises the amber toast with its title and fix link, a plain one without, and none with nothing to say (B7-RF3)', () => {
+		const { service, toastr } = setup();
+		const fix = { label: 'Open RF/26-27/000018', link: '/accounts/refund-vouchers/rf_18' };
+		service.showWarning('The gateway refused ₹3,250.', { title: 'Cancelled; one refund was refused', fix });
+		expect(toastr.warning).toHaveBeenCalledWith(
+			'The gateway refused ₹3,250.',
+			'Cancelled; one refund was refused',
+			{
+				payload: { fix, who: undefined },
+			},
+		);
+		service.showWarning('Not saved yet.');
+		expect(toastr.warning).toHaveBeenLastCalledWith('Not saved yet.');
+		service.showWarning('  ');
+		expect(toastr.warning).toHaveBeenCalledTimes(2);
 	});
 });

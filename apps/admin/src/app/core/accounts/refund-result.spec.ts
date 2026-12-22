@@ -1,0 +1,236 @@
+import { describe, expect, it } from 'vitest';
+
+import { goneBack, happenedRows, refundAlert, refundToast, rowResults, stillOpen, wentThrough } from './refund-result';
+
+import type { RefundTable, RefundTableRow } from './refund-table';
+
+/** The words as "key{params}", so each test reads which words were picked and with what. */
+const t = (key: string, params?: Record<string, unknown>) => (params ? `${key}${JSON.stringify(params)}` : key);
+const money = (value: number) => `₹${value}`;
+
+const voucher = (patch: Record<string, unknown> = {}) =>
+	({
+		id: 'rf_17',
+		number: 'RF/26-27/000017',
+		paymentId: 'pay_gc',
+		how: 'gift_card',
+		status: 'refunded',
+		refusal: null,
+		amountINR: 1_750,
+		markupINR: 0,
+		receiptNumber: 'RC/26-27/000081',
+		...patch,
+	}) as never;
+const refused = voucher({
+	id: 'rf_18',
+	number: 'RF/26-27/000018',
+	paymentId: 'pay_on',
+	how: 'gateway',
+	status: 'failed',
+	refusal: 'Invalid reference number',
+	amountINR: 3_250,
+	receiptNumber: 'RC/26-27/000082',
+});
+const waiting = voucher({
+	id: 'rf_19',
+	number: 'RF/26-27/000019',
+	paymentId: 'pay_on2',
+	how: 'gateway',
+	status: 'waiting_for_gateway',
+	amountINR: 500,
+	receiptNumber: null,
+});
+
+const row = (patch: Partial<RefundTableRow>): RefundTableRow => ({
+	kind: 'rupee',
+	paymentId: '',
+	by: '',
+	sub: '',
+	paidINR: 0,
+	backINR: 0,
+	until: '',
+	why: '',
+	own: null,
+	label: '',
+	help: '',
+	openHelp: '',
+	notes: [],
+	...patch,
+});
+
+describe('Cancel and refund’s answer (B7-RF3)', () => {
+	it('counts refunded and set-off money as gone through, refused and unanswered as still open, refused first', () => {
+		expect([refused, voucher(), voucher({ status: 'kept' }), waiting].map((v) => wentThrough(v))).toEqual([
+			false,
+			true,
+			true,
+			false,
+		]);
+		expect(stillOpen([waiting, voucher(), refused]).map((v: { id: string }) => v.id)).toEqual(['rf_18', 'rf_19']);
+	});
+
+	it('gives each row its result: a rupee row what its vouchers paid, the others their plan once all went through', () => {
+		const table: RefundTable = {
+			share: '',
+			rows: [
+				row({ kind: 'card', paidINR: 1_750, backINR: 1_750 }),
+				row({ kind: 'rupee', paymentId: 'pay_on', paidINR: 3_250, backINR: 3_250 }),
+				row({ kind: 'wallet', paidINR: 200, backINR: 200 }),
+				row({ kind: 'paypal', paidINR: 900, backINR: 954 }),
+				row({ kind: 'rupee', paymentId: 'pay_cash', paidINR: 100, backINR: 100 }),
+			],
+		};
+		const payments = [
+			{ id: 'pay_w', method: 'wallet', gateway: null },
+			{ id: 'pay_pp', method: 'gateway', gateway: { id: 'paypal' } },
+			{ id: 'pay_on', method: 'gateway', gateway: { id: 'ccavenue' } },
+		] as never;
+		const results = rowResults(
+			table,
+			[
+				voucher(),
+				refused,
+				voucher({ id: 'rf_w', paymentId: 'pay_w', how: 'wallet', amountINR: 200 }),
+				voucher({ id: 'rf_pp', paymentId: 'pay_pp', how: 'wallet', status: 'failed', amountINR: 900 }),
+				voucher({ id: 'rf_x', paymentId: 'pay_gone', how: 'wallet' }),
+			],
+			payments,
+			t,
+			money,
+		);
+		expect(results.map((r) => r.backINR)).toEqual([1_750, 0, 200, 0, 0]);
+		expect(results[0]?.items).toEqual([
+			{
+				id: 'rf_17',
+				number: 'RF/26-27/000017',
+				through: true,
+				pill: 'success',
+				status: 'rf_status_refunded',
+				line: 'rf_res_row_gift_card{"number":"RF/26-27/000017"}',
+				due: null,
+			},
+		]);
+		expect(results[1]?.items[0]).toMatchObject({
+			pill: 'danger',
+			status: 'rf_status_failed',
+			line: 'rf_res_row_refused{"number":"RF/26-27/000018","reason":"Invalid reference number"}',
+			due: 'rf_res_row_due{"amount":"₹3250"}',
+		});
+		expect(results[3]?.items[0]?.line).toBe('rf_res_row_refused_plain{"number":"RF/26-27/000017"}');
+		expect(results[4]?.items).toEqual([]);
+		// Unanswered: the amber pill, with what is still due.
+		const [late] = rowResults(
+			{ share: '', rows: [row({ paymentId: 'pay_on2', backINR: 500 })] },
+			[waiting],
+			[],
+			t,
+			money,
+		);
+		expect(late?.items[0]).toMatchObject({
+			pill: 'pending',
+			line: 'rf_res_row_waiting{"number":"RF/26-27/000019"}',
+		});
+	});
+
+	it('words the alert: what went through, what was refused or unanswered, what is still due and to whom', () => {
+		expect(refundAlert([voucher(), refused], 'Priya Sharma', t, money)).toEqual({
+			title: 'rf_res_title{"done":"rf_res_done_one{\\"count\\":1}","open":"rf_res_refused_one{\\"count\\":1}"}',
+			detail: [
+				'rf_res_went_gift_card{"amount":"₹1750"}',
+				'rf_res_refused_line{"amount":"₹3250","reason":"Invalid reference number"}',
+				'rf_res_due_to{"amount":"₹3250","payee":"Priya Sharma"}',
+			].join(' '),
+			next: 'rf_res_next',
+		});
+		const none = refundAlert(
+			[refused, voucher({ ...(refused as object), id: 'rf_x', refusal: null }), waiting],
+			'Priya',
+			t,
+			money,
+		);
+		expect(none.title).toBe(
+			'rf_res_title{"done":"rf_res_done_none","open":"rf_res_refused_other{\\"count\\":2}; rf_res_waiting_one{\\"count\\":1}"}',
+		);
+		expect(none.detail).toContain('rf_res_refused_line_plain{"amount":"₹3250"}');
+		expect(none.detail).toContain('rf_res_waiting_line{"amount":"₹500"}');
+		const many = refundAlert([voucher(), voucher({ id: 'rf_2' }), waiting, waiting], 'Priya', t, money);
+		expect(many.title).toBe(
+			'rf_res_title{"done":"rf_res_done_other{\\"count\\":2}","open":"rf_res_waiting_other{\\"count\\":2}"}',
+		);
+	});
+
+	it('says under the table what went back of what was paid and what is still due, the PayPal mark-up included', () => {
+		expect(goneBack([voucher({ markupINR: 105 }), refused], 5_000, t, money)).toBe(
+			'rf_res_gone_back{"back":"₹1855","paid":"₹5000","due":"₹3250"}',
+		);
+	});
+
+	it('lists what happened: where each refund went, what is still waiting, and each voucher', () => {
+		const payments = [{ id: 'pay_gc', giftCardDraws: [{ last4: 'CZQP' }, { last4: 'CZQP' }] }] as never;
+		expect(happenedRows([voucher(), refused], payments, t, money)).toEqual([
+			{
+				done: true,
+				title: 'rf_how_gift_card',
+				text: 'rf_res_gift_card{"amount":"₹1750","cards":"CZQP"}',
+			},
+			{
+				done: false,
+				title: 'rf_change_payment_title',
+				text: 'rf_res_payment_refused{"amount":"₹3250","reason":"Invalid reference number"}',
+			},
+			{
+				done: false,
+				title: 'rf_change_voucher_title',
+				text: [
+					'rf_res_voucher_refunded{"number":"RF/26-27/000017"}',
+					'rf_res_voucher_open{"number":"RF/26-27/000018","receipt":"RC/26-27/000082","status":"rf_status_failed"}',
+				].join(' '),
+			},
+		]);
+		const rows = happenedRows(
+			[
+				voucher({ giftCardLots: [{ last4: 'AB12' }] }),
+				voucher({ id: 'rf_c', paymentId: 'pay_none' }),
+				voucher({ id: 'rf_w', how: 'wallet', status: 'kept' }),
+				voucher({ id: 'rf_b', how: 'bank_transfer' }),
+				voucher({ ...(refused as object), refusal: null }),
+				waiting,
+			],
+			[],
+			t,
+			money,
+		);
+		expect(rows.map((r) => [r.done, r.title, r.text.split('{')[0]])).toEqual([
+			[true, 'rf_how_gift_card', 'rf_res_gift_card'],
+			[true, 'rf_how_gift_card', 'rf_res_gift_card_plain'],
+			[true, 'rf_change_wallet_title', 'rf_res_went_wallet'],
+			[true, 'rf_change_payment_title', 'rf_res_went_bank_transfer'],
+			[false, 'rf_change_payment_title', 'rf_res_payment_refused_plain'],
+			[false, 'rf_change_payment_title', 'rf_res_payment_waiting'],
+			[false, 'rf_change_voucher_title', 'rf_res_voucher_refunded'],
+		]);
+		expect(rows.at(-1)?.text).toContain('rf_res_voucher_kept');
+		expect(rows.at(-1)?.text).toContain('"receipt":"—"');
+		expect(happenedRows([voucher()], [], t, money).at(-1)?.done).toBe(true);
+	});
+
+	it('words the order page’s amber toast with the first refused voucher to open, and none when all went through', () => {
+		expect(refundToast([voucher(), refused], t, money)).toEqual({
+			title: 'rf_toast_refused_one{"count":1}',
+			message:
+				'rf_res_went_gift_card{"amount":"₹1750"} rf_toast_refused_line{"amount":"₹3250","reason":"Invalid reference number"}',
+			fix: { label: 'rf_res_open{"number":"RF/26-27/000018"}', link: '/accounts/refund-vouchers/rf_18' },
+		});
+		const both = refundToast(
+			[refused, voucher({ ...(refused as object), id: 'rf_x', refusal: null }), waiting],
+			t,
+			money,
+		);
+		expect(both?.title).toBe('rf_toast_refused_other{"count":2}');
+		expect(both?.message).toContain('rf_toast_refused_line_plain{"amount":"₹3250"}');
+		expect(both?.message).toContain('rf_toast_waiting_line{"amount":"₹500"}');
+		expect(refundToast([waiting], t, money)?.title).toBe('rf_toast_waiting_one{"count":1}');
+		expect(refundToast([waiting, waiting], t, money)?.title).toBe('rf_toast_waiting_other{"count":2}');
+		expect(refundToast([voucher()], t, money)).toBeNull();
+	});
+});

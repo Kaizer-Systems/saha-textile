@@ -64,6 +64,20 @@ export class NotificationService {
 		});
 	}
 
+	/**
+	 * The amber toast (brief "Refunds, fees and draft entries" B7-RF3): something went only part of the way, such as a
+	 * cancel whose refund the gateway refused. With a fix link it stays until its × or the link is used (AdminToast).
+	 */
+	showWarning(message: string, extras?: ToastExtras): void {
+		this.alertSubject.next({ type: 'warning', message: message });
+		this.zone.run(() => {
+			if (this.notification && this.hasSomethingToSay(message)) {
+				if (extras) this.toastr.warning(message, extras.title, this.withExtras(extras));
+				else this.toastr.warning(message);
+			}
+		});
+	}
+
 	/** The fix link and the "who can do it" line travel to the toast as its payload (AdminToast). */
 	private withExtras(extras: ToastExtras): { payload: AdminToastPayload } {
 		return { payload: { fix: extras.fix, who: extras.who } };

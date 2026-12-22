@@ -1,13 +1,23 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { Router } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
-import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
+import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { firstValueFrom } from 'rxjs';
 
 import { invoiceProblemKey } from '@core/accounts/invoices.gateway';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { giftCardBound, type RefundRowChoice, rupeeChosen } from '@core/accounts/refund-choice';
+import {
+	goneBack,
+	happenedRows,
+	refundAlert,
+	rowResults,
+	stillOpen,
+	wentThrough,
+	type HappenedRow,
+} from '@core/accounts/refund-result';
 import { refundTableOf, tableWays } from '@core/accounts/refund-table';
 import { RefundVouchersGateway, refundProblemKey } from '@core/accounts/refund-vouchers.gateway';
 import { invoicesAfter, planSetOff, type SetOffPlan } from '@core/accounts/set-off';
@@ -17,6 +27,7 @@ import { apiIssues, apiProblem, rupees, shortDate } from '@core/purchasing/purch
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 
 import { bankLedgers, cashAndBankLedgers } from '../../accounts/cash-bank-ledgers';
+import { RefundByHandPopup } from '../../accounts/refund-by-hand-popup';
 import { RefundWaysTable } from '../../accounts/refund-ways-table';
 import { SetOffChoice } from '../../accounts/set-off-choice';
 
@@ -26,6 +37,7 @@ import type {
 	Ledger,
 	ParcelPiece,
 	RefundHowWrite,
+	RefundVoucher,
 	SetOffView,
 	Shipment,
 	ShippedWrite,
@@ -72,6 +84,8 @@ export class OrderStatusPopup {
 	private readonly transloco = inject(TranslocoService);
 	private readonly refunds = inject(RefundVouchersGateway);
 	private readonly ledgerGateway = inject(LedgerGateway);
+	private readonly router = inject(Router);
+	private readonly modals = inject(NgbModal);
 
 	readonly detail = signal<AdminOrderDetail | null>(null);
 	readonly options = computed<readonly AllowedNextStatus[]>(() => this.detail()?.allowedNext ?? []);
@@ -532,6 +546,95 @@ export class OrderStatusPopup {
 		};
 	});
 
+	/**
+	 * Brief "Refunds, fees and draft entries" B7-RF3 (owner, 22 Dec 2026: "Yes, as drawn"; picture r7-rf3-result): Cancel
+	 * and refund's answer while any refund in it has not gone through (the gateway refused it, or has not answered). The
+	 * order is cancelled and its reason, note and comment are saved, so the popup stays open on what happened: the amber
+	 * alert, each row's result, what went back and what is still due, and Close · Pay by bank transfer · Try again.
+	 * When every refund went through it closes as before, with the green toast.
+	 */
+	readonly answer = signal<RefundVoucher[] | null>(null);
+	readonly answered = computed(() => this.answer() !== null);
+	/** The cancellation email went, as the order's History says once the cancel is saved. */
+	readonly emailed = signal(false);
+	/** The order's payments as the popup opened on them; none before it starts. */
+	private readonly paidBy = computed(() => this.detail()?.payments ?? []);
+	private readonly payee = computed(() => {
+		const order = this.detail()?.order;
+		return order?.buyer?.name ?? order?.orderNumber ?? '';
+	});
+	readonly alert = computed(() => {
+		const answer = this.answer();
+		return answer ? refundAlert(answer, this.payee(), this.t, rupees) : null;
+	});
+	/** The refund table as it was, with "Gone back: … Still due: …" under it once answered. */
+	readonly resultTable = computed(() => {
+		const table = this.refundTable();
+		const answer = this.answer();
+		return table && answer ? { ...table, share: goneBack(answer, this.refunding().paidINR, this.t, rupees) } : null;
+	});
+	readonly resultRows = computed(() => {
+		const table = this.refundTable();
+		const answer = this.answer();
+		return table && answer ? rowResults(table, answer, this.paidBy(), this.t, rupees) : null;
+	});
+	/** "What happened": the order, the money and the vouchers, and the customer once the email went. */
+	readonly happened = computed<HappenedRow[]>(() => [
+		{ done: true, title: this.t('rf_change_order_title'), text: this.t('rf_res_order') },
+		...happenedRows(this.answer() ?? [], this.paidBy(), this.t, rupees),
+		...(this.emailed()
+			? [{ done: true, title: this.t('rf_change_customer_title'), text: this.t('rf_res_customer') }]
+			: []),
+	]);
+	/** The footer's Try again and Pay by bank transfer act on the first refund not gone through. */
+	readonly firstOpen = computed(() => stillOpen(this.answer() ?? [])[0] ?? null);
+
+	/** Reads the order once its cancel is saved: did the cancellation email go? Unknown reads as not sent. */
+	private async readEmailed(orderId: string): Promise<void> {
+		const after = await firstValueFrom(this.gateway.detail(orderId)).catch(() => null);
+		const cancelled = [...(after?.order.history ?? [])]
+			.reverse()
+			.find((entry) => entry.kind === 'status' && entry.to === 'cancelled');
+		this.emailed.set(!!cancelled?.messages.some((message) => message.channel === 'email'));
+	}
+
+	/** A voucher back from Try again or Pay by bank transfer; once every refund went through, the popup closes. */
+	private replace(answer: readonly RefundVoucher[], done: RefundVoucher): void {
+		const next = answer.map((voucher) => (voucher.id === done.id ? done : voucher));
+		this.answer.set(next);
+		if (next.every(wentThrough)) this.modal.close(next);
+	}
+
+	/** Close (or the ×): the order page reads the order again and says what was refused. */
+	closeResult(): void {
+		this.modal.close(this.answer());
+	}
+
+	/** A row's "Open RF/…": the popup closes and the voucher opens. */
+	openVoucher(id: string): void {
+		this.modal.close(this.answer());
+		void this.router.navigate(['/accounts/refund-vouchers', id]);
+	}
+
+	/** Try again: the gateway is asked once more with the same reference, so it can't refund twice. */
+	async retryOpen(): Promise<void> {
+		const answer = this.answer();
+		const open = this.firstOpen();
+		if (!answer || !open) return;
+		await this.run(async () => this.replace(answer, await firstValueFrom(this.refunds.retry(open.id))));
+	}
+
+	/** Pay by bank transfer: the refund voucher page's own popup, over this one. */
+	async payByBank(): Promise<void> {
+		const answer = this.answer();
+		const open = this.firstOpen();
+		if (!answer || !open) return;
+		const popup = this.modals.open(RefundByHandPopup, { centered: true });
+		await (popup.componentInstance as RefundByHandPopup).start(open.id);
+		const done = (await popup.result.catch(() => null)) as RefundVoucher | null;
+		if (done) this.replace(answer, done);
+	}
+
 	/** W9: "£1" beside the order's rate. */
 	unitOf(currency: string): string {
 		return money(1, currency).replace(/\.00$/, '');
@@ -785,7 +888,12 @@ export class OrderStatusPopup {
 						refund,
 					}),
 				);
-				this.modal.close(vouchers);
+				// B7-RF3: a refund refused or not answered keeps the popup open on what happened.
+				if (vouchers.every(wentThrough)) this.modal.close(vouchers);
+				else {
+					this.answer.set(vouchers);
+					void this.readEmailed(detail.order.id);
+				}
 				return;
 			}
 			const order = await firstValueFrom(this.gateway.changeStatus(detail.order.id, body));

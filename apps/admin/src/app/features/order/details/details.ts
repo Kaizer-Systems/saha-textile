@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, inject, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
@@ -9,6 +10,7 @@ import { firstValueFrom, map } from 'rxjs';
 
 import { INVOICE_KEYS, InvoicesGateway, invoiceProblemKey } from '@core/accounts/invoices.gateway';
 import { giftCardBound, paidFromOf, rupeeChosen } from '@core/accounts/refund-choice';
+import { refundToast } from '@core/accounts/refund-result';
 import { ORDER_STATUS_PILL, money, shippingReason } from '@core/orders/order-format';
 import { ORDERS_KEY, OrdersGateway, injectAdminOrderQuery, injectOrderMoneyQuery } from '@core/orders/orders.gateway';
 import { RupeesPipe, apiProblem, rupees, shortDate, shortDateTime } from '@core/purchasing/purchasing-format';
@@ -48,6 +50,7 @@ import type {
 	StockOutInvoiceWrite,
 	StockOutNoteView,
 } from '@saha-textile/contracts';
+import type { AdminToastFix } from '@shared/ui/toast/admin-toast';
 
 /** The steps across the top of the order (od05): the theme's tracking icons, in the status machine's order. */
 const STEPS: ReadonlyArray<{ status: Order['status']; icon: string }> = [
@@ -68,6 +71,11 @@ const STEP_AT: Partial<Record<Order['status'], number>> = {
 	delivered: 5,
 };
 
+/** The order was paid, then gave some or all of it back: its total still reads as paid (B7-RF3). */
+const PAID_WORDS: readonly Order['paymentStatus'][] = ['paid', 'part_refunded', 'refunded'];
+/** A payment that came in, whether or not it was given back since. */
+const PAID_STATES: readonly OrderPayment['state'][] = ['received', 'partRefunded', 'refunded'];
+
 /** "Moulik Patra" → "Moulik", as the brief's history and request lines write staff names. */
 function firstName(name: string): string {
 	// Never-run fallback removed: split() always gives a first part.
@@ -87,6 +95,7 @@ function firstName(name: string): string {
 	imports: [
 		EWayBillActionsView,
 		HasPermissionDirective,
+		NgTemplateOutlet,
 		RouterModule,
 		RupeesPipe,
 		TranslocoModule,
@@ -118,8 +127,9 @@ export class Details {
 		const detail = this.detail();
 		if (!detail) return '';
 		const t = (key: string, params?: Record<string, unknown>) => this.transloco.translate(key, params);
-		if (detail.order.paymentStatus !== 'paid') return t('ord_total_due');
-		const last = [...detail.payments].reverse().find((payment) => payment.state === 'received');
+		// B7-RF3: a paid order that gave some or all of its money back still reads "Total paid · INR gateway".
+		if (!PAID_WORDS.includes(detail.order.paymentStatus)) return t('ord_total_due');
+		const last = [...detail.payments].reverse().find((payment) => PAID_STATES.includes(payment.state));
 		if (!last) return t('ord_total');
 		const via =
 			last.method === 'gateway'
@@ -594,10 +604,37 @@ export class Details {
 		return (payment.recordedBy && this.staffNames().get(payment.recordedBy)) || '—';
 	}
 
+	/** The Received column's date: a gateway payment's from its moment, the others' as typed. */
 	receivedWhen(payment: OrderPayment): string {
-		if (payment.gateway) return this.when(payment.recordedAt);
+		if (payment.gateway) return this.day(payment.recordedAt);
 		return payment.receivedOn ? this.day(payment.receivedOn) : '—';
 	}
+
+	/** B7-RF3: a gateway payment's time, on its own line under the date ("10:31 am"); none for a date typed in. */
+	receivedTime(payment: OrderPayment): string | null {
+		return payment.gateway ? this.clock(payment.recordedAt) : null;
+	}
+
+	/** "10:31 am" in India time, as `when` writes it after the date. */
+	clock(value: string): string {
+		return this.when(value).split(', ').at(-1) as string;
+	}
+
+	/**
+	 * B7-RF3 (picture r7-rf3-order): the payment's refund the gateway refused, so its Status reads "Refund refused" with
+	 * the gateway's words, what is still due and the voucher; null while none is refused.
+	 */
+	refundRefused(payment: OrderPayment): NonNullable<AdminOrderDetail['refundsDue']>[number] | null {
+		return (
+			(this.detail()?.refundsDue ?? []).find((due) => due.paymentId === payment.id && due.status === 'failed') ??
+			null
+		);
+	}
+
+	/** B7-RF3: what refused or unanswered refunds still owe the buyer (the Summary's "Refund still due", in red). */
+	readonly refundStillDue = computed(
+		() => (this.detail()?.refundsDue ?? []).reduce((sum, due) => sum + Math.round(due.amountINR * 100), 0) / 100,
+	);
 
 	/** Brief 26 revision 8 (E3): what a gateway payment should bring into a payout, or the payout that paid it. */
 	payoutLine(payment: OrderPayment): string | null {
@@ -684,8 +721,15 @@ export class Details {
 			windowClass: 'theme-modal',
 			ariaLabelledBy: 'order_status_popup_title',
 		});
-		(popup.componentInstance as OrderStatusPopup).start(detail);
-		if (await popup.result.catch(() => null)) await this.refresh('ord_status_saved');
+		const instance = popup.componentInstance as OrderStatusPopup;
+		instance.start(detail);
+		// B7-RF3: once Cancel and refund has answered, the order changed even if the popup is closed by its × or Esc.
+		const result: unknown = await popup.result.catch(() => instance.answer());
+		if (!result) return;
+		// A refund refused or not answered: the amber toast, with the voucher to open, in place of "Status updated".
+		const warning = Array.isArray(result) ? refundToast(result, this.t, rupees) : null;
+		if (warning) await this.refreshWarning(warning);
+		else await this.refresh('ord_status_saved');
 	}
 
 	/** "Make the tax invoice" on a checked stock-out note (Order to Invoice brief, picture 2). */
@@ -1320,5 +1364,11 @@ export class Details {
 	private async refresh(message: string): Promise<void> {
 		await this.queryClient.invalidateQueries({ queryKey: [...ORDERS_KEY] });
 		this.notifier.showSuccess(this.transloco.translate(message));
+	}
+
+	/** B7-RF3: the order read again, and the amber toast; its fix link keeps it open until used or closed. */
+	private async refreshWarning(warning: { title: string; message: string; fix: AdminToastFix }): Promise<void> {
+		await this.queryClient.invalidateQueries({ queryKey: [...ORDERS_KEY] });
+		this.notifier.showWarning(warning.message, { title: warning.title, fix: warning.fix });
 	}
 }

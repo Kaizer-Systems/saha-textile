@@ -105,6 +105,54 @@ describe('the order’s returns card (B1, B2, B10, B11)', () => {
 		expect(close).toHaveBeenCalled();
 	});
 
+	it('refuses a Return now below 0, not whole, or past what is left to return, in the form’s error look (B7-RF2)', async () => {
+		const row = (lineId: string, patch: Record<string, unknown> = {}) => ({
+			lineId,
+			sku: `SKU-${lineId}`,
+			title: `Saree ${lineId}`,
+			bought: 3,
+			returnedBefore: 1,
+			unit: 'PCS',
+			returnable: true,
+			categoryName: null,
+			unitPriceINR: 1_000,
+			...patch,
+		});
+		const { fixture, card } = setup(false, {
+			...view,
+			returnable: [row('a'), row('f', { unit: 'MTR', bought: 25, returnedBefore: 5 })],
+		});
+		fixture.detectChanges();
+		await vi.waitFor(() => expect(card.view.data()).toBeTruthy());
+		const [pieces, fabric] = card.returnRows() as [never, never];
+		card.open({} as never);
+		expect([card.nowProblem(pieces), card.nowShown(pieces), card.nowWrong()]).toEqual([null, 0, false]);
+		// Bought 3, returned 1 before: 2 can come back now; 3 is too many, -1 and 1.5 are never right.
+		for (const [typed, problem] of [
+			[-1, { key: 'ret_now_negative' }],
+			[1.5, { key: 'ret_now_whole' }],
+			[3, { key: 'ret_problem_return_too_many', params: { sku: 'SKU-a' } }],
+		] as const) {
+			card.setQuantity('a', typed);
+			expect([card.nowShown(pieces), card.nowProblem(pieces), card.nowWrong()]).toEqual([typed, problem, true]);
+			expect(card.startReady()).toBe(false);
+		}
+		card.setQuantity('a', 2);
+		expect([card.nowProblem(pieces), card.startReady()]).toEqual([null, true]);
+		// Fabric in metres, in steps of 0.1 m, up to 2 m left (2.5 m bought, 0.5 m back before).
+		card.setQuantity('f', 1.25, 'MTR');
+		expect(card.nowProblem(fabric)).toEqual({ key: 'ret_now_tenth' });
+		card.setQuantity('f', 2.1, 'MTR');
+		expect(card.nowProblem(fabric)).toEqual({ key: 'ret_problem_return_too_many', params: { sku: 'SKU-f' } });
+		card.setQuantity('f', 2, 'MTR');
+		expect([card.nowProblem(fabric), card.startReady()]).toEqual([null, true]);
+		// The box shows what is picked until something is typed, and opening the form again clears it.
+		card.open({} as never);
+		expect([card.nowShown(fabric), card.nowWrong()]).toEqual([0, false]);
+		card.quantities.set({ f: 15 });
+		expect(card.nowShown(fabric)).toBe(1.5);
+	});
+
 	it('drafts a price adjustment, kept on account or refunded, and a parcel brought back', async () => {
 		const { card, gateway, navigate } = setup();
 		card.setLowerBy('a', 500);

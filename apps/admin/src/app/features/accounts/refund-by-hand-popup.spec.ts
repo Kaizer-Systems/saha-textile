@@ -1,0 +1,77 @@
+import { TestBed } from '@angular/core/testing';
+
+import { TranslocoTestingModule } from '@jsverse/transloco';
+import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
+import { of, throwError } from 'rxjs';
+import { describe, expect, it, vi } from 'vitest';
+
+import { LedgerGateway } from '@core/accounts/ledger.gateway';
+import { RefundVouchersGateway } from '@core/accounts/refund-vouchers.gateway';
+import { NotificationService } from '@data-access/services/notification.service';
+
+import { RefundByHandPopup } from './refund-by-hand-popup';
+
+/** Pay by bank transfer for a refused refund (accounts brief C2), promoted for Cancel and refund (B7-RF3). */
+function setup(fail: string | null = null) {
+	const modal = { close: vi.fn(), dismiss: vi.fn() };
+	const notifier = { showError: vi.fn() };
+	const byHand = vi.fn(() =>
+		fail ? throwError(() => ({ error: { error: { message: fail } } })) : of({ id: 'rf_18', status: 'refunded' }),
+	);
+	const chart = vi.fn(() =>
+		of({
+			groups: [{ id: 'g_bank', systemKey: 'bank_accounts', parentId: null }],
+			ledgers: [{ id: 'led_hdfc', name: 'HDFC', groupId: 'g_bank', active: true }],
+		}),
+	);
+	TestBed.resetTestingModule();
+	TestBed.configureTestingModule({
+		imports: [RefundByHandPopup, TranslocoTestingModule.forRoot({ langs: { en: {} } })],
+		providers: [
+			{ provide: NgbActiveModal, useValue: modal },
+			{ provide: RefundVouchersGateway, useValue: { byHand } },
+			{ provide: LedgerGateway, useValue: { chart } },
+			{ provide: NotificationService, useValue: notifier },
+		],
+	});
+	const fixture = TestBed.createComponent(RefundByHandPopup);
+	return { fixture, popup: fixture.componentInstance, modal, notifier, byHand, chart };
+}
+
+describe('Pay by bank transfer (C2, B7-RF3)', () => {
+	it('reads the cash and bank ledgers when given none, and keeps the ones it is given', async () => {
+		const first = setup();
+		expect((await first.popup.start('rf_18')).map((l) => l.id)).toEqual(['led_hdfc']);
+		expect(first.chart).toHaveBeenCalledTimes(1);
+		const given = setup();
+		const kept = [{ id: 'led_cash', name: 'Cash in hand' }] as never;
+		expect(await given.popup.start('rf_18', kept)).toBe(kept);
+		expect(given.chart).not.toHaveBeenCalled();
+		given.fixture.detectChanges();
+		expect((given.fixture.nativeElement as HTMLElement).querySelectorAll('option')).toHaveLength(2);
+	});
+
+	it('pays it from the ledger with the UTR typed and closes with the voucher', async () => {
+		const { popup, modal, byHand } = setup();
+		await popup.start('rf_18', [{ id: 'led_hdfc', name: 'HDFC' }] as never);
+		popup.ledgerId.set('led_hdfc');
+		popup.reference.set(' NEFT0001 ');
+		await popup.confirm();
+		expect(byHand).toHaveBeenCalledWith('rf_18', { ledgerId: 'led_hdfc', reference: 'NEFT0001' });
+		expect(modal.close).toHaveBeenCalledWith({ id: 'rf_18', status: 'refunded' });
+		expect(popup.busy()).toBe(false);
+	});
+
+	it('says why it was refused, in words when it knows the refusal, and stays open', async () => {
+		for (const [fail, shown] of [
+			['refund_needs_cash_or_bank', 'rf_problem_refund_needs_cash_or_bank'],
+			['Ledger gone', 'Ledger gone'],
+		]) {
+			const { popup, modal, notifier } = setup(fail);
+			await popup.start('rf_18', [{ id: 'led_hdfc', name: 'HDFC' }] as never);
+			await popup.confirm();
+			expect(notifier.showError).toHaveBeenCalledWith(expect.stringContaining(shown));
+			expect(modal.close).not.toHaveBeenCalled();
+		}
+	});
+});

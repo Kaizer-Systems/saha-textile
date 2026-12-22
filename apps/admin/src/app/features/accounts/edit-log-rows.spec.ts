@@ -147,6 +147,27 @@ describe('the edit log rows (Q11)', () => {
 		]);
 	});
 
+	it('gives the gateway’s own words as the Why of a refusal and of a retry it refused again (B7-RF3)', () => {
+		const rows = editLogRows(
+			[
+				entry('refundVoucher.outcome', {
+					who: null,
+					metadata: { how: 'gateway', status: 'failed', refusal: 'Invalid reference number' },
+				}),
+				entry('refundVoucher.retry', {
+					diffs: [{ field: 'status', before: 'failed', after: 'failed' }],
+					metadata: { refusal: 'Card expired' },
+				}),
+			],
+			t,
+			inr,
+		);
+		expect(rows.map((r) => [r.what, r.why])).toEqual([
+			['log_rf_outcome_gateway_failed', 'Invalid reference number'],
+			['log_rf_retry', 'Card expired'],
+		]);
+	});
+
 	it('words a self-invoice’s draft, edits, issue, payment, voucher, prints and cancel (D2, D3)', () => {
 		const rows = editLogRows(
 			[

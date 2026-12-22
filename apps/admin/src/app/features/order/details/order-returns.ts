@@ -154,6 +154,11 @@ export class OrderReturnsCard {
 	});
 
 	readonly quantities = signal<Record<string, number>>({});
+	/**
+	 * B7-RF2 (owner, 22 Dec 2026: "its value cannot be negative and cannot exceed the sum total of returned before+return
+	 * now being greater than qty bought"): each Return now box as typed, so a wrong number stays in its box, marked.
+	 */
+	readonly nowTyped = signal<Record<string, number>>({});
 	readonly lowerBy = signal<Record<string, number>>({});
 	readonly reason = signal<ReturnReason>('damaged_on_arrival');
 	readonly adjustmentReason = signal<string>(ADJUSTMENT_REASONS[0]);
@@ -188,7 +193,7 @@ export class OrderReturnsCard {
 	private readonly walletRow = computed(() => this.rowWays().find(({ choice }) => choice.how === 'wallet'));
 	/** The form can be sent: pieces picked, and for the wallet how the buyer asked and their words. */
 	readonly startReady = computed(() => {
-		if (!this.picked()) return false;
+		if (!this.picked() || this.nowWrong()) return false;
 		const wallet = this.walletRow();
 		if (this.returnTable()) return !wallet || wallet.way !== null;
 		return this.refundTo() !== 'wallet' || buyerAskedWrite(this.askedHow(), this.askedWords()) !== null;
@@ -238,9 +243,34 @@ export class OrderReturnsCard {
 
 	setQuantity(lineId: string, value: number, unit: OrderReturnsView['returnable'][number]['unit'] = 'PCS'): void {
 		const typed = Number(value) || 0;
+		this.nowTyped.update((all) => ({ ...all, [lineId]: typed }));
 		const units = unit === 'MTR' ? Math.round(typed * 10) : Math.floor(typed);
 		this.quantities.update((all) => ({ ...all, [lineId]: Math.max(0, units) }));
 	}
+
+	/** What a Return now box shows: what was typed, else what is picked (in metres for fabric). */
+	nowShown(row: OrderReturnsView['returnable'][number]): number {
+		return this.nowTyped()[row.lineId] ?? (this.quantities()[row.lineId] ?? 0) / this.perShown(row);
+	}
+
+	/**
+	 * B7-RF2: why a Return now box is wrong, in the form's own error look: below 0; not whole pieces (fabric: steps of
+	 * 0.1 m); or more than was bought (or is in the parcel) less what was returned before. Null while it is right.
+	 */
+	nowProblem(row: OrderReturnsView['returnable'][number]): { key: string; params?: Record<string, string> } | null {
+		const typed = this.nowTyped()[row.lineId];
+		if (typed === undefined) return null;
+		if (typed < 0) return { key: 'ret_now_negative' };
+		const units = typed * this.perShown(row);
+		if (Math.abs(units - Math.round(units)) > 1e-9)
+			return { key: row.unit === 'MTR' ? 'ret_now_tenth' : 'ret_now_whole' };
+		if (Math.round(units) > row.bought - row.returnedBefore)
+			return { key: 'ret_problem_return_too_many', params: { sku: row.sku } };
+		return null;
+	}
+
+	/** Some Return now box is wrong: Start waits until it is put right. */
+	readonly nowWrong = computed(() => this.returnRows().some((row) => this.nowProblem(row) !== null));
 
 	setLowerBy(lineId: string, value: number): void {
 		this.lowerBy.update((all) => ({ ...all, [lineId]: Math.max(0, Number(value) || 0) }));
@@ -279,6 +309,7 @@ export class OrderReturnsCard {
 	open(template: TemplateRef<unknown>, parcel: OrderReturnsView['parcels'][number] | null = null): void {
 		this.fromParcel.set(parcel);
 		this.quantities.set({});
+		this.nowTyped.set({});
 		this.lowerBy.set({});
 		this.note.set('');
 		this.refundTo.set('original_payment');

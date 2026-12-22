@@ -14,6 +14,7 @@ import { OrdersGateway } from '@core/orders/orders.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
+import { RefundByHandPopup } from './refund-by-hand-popup';
 import { RefundVoucherPage } from './refund-voucher-page';
 
 const voucher = (patch: Record<string, unknown> = {}) => ({
@@ -44,6 +45,10 @@ function setup(
 ) {
 	const notifier = { showError: vi.fn(), showSuccess: vi.fn() };
 	const opened: unknown[] = [];
+	// The promoted Pay by bank transfer popup: it reads the ledgers when given none, and closes with the voucher.
+	const byHandResult = { value: Promise.resolve(voucher({ status: 'refunded' })) as Promise<unknown> };
+	const starts: unknown[][] = [];
+	const ledgers = [{ id: 'led_hdfc', name: 'HDFC' }];
 	const fail = () => throwError(() => ({ error: { error: { message: options.fail } } }));
 	const gateway = {
 		get: () => of(voucher(options.current)),
@@ -86,13 +91,26 @@ function setup(
 				},
 			},
 			{ provide: LedgerGateway, useValue: { chart } },
-			{ provide: NgbModal, useValue: { open: (t: unknown) => (opened.push(t), { close: () => undefined }) } },
+			{
+				provide: NgbModal,
+				useValue: {
+					open: (t: unknown) => (
+						opened.push(t),
+						{
+							componentInstance: {
+								start: async (...args: unknown[]) => (starts.push(args), ledgers),
+							},
+							result: byHandResult.value,
+						}
+					),
+				},
+			},
 			{ provide: NotificationService, useValue: notifier },
 			{ provide: AuthStore, useValue: { permissions: signal(options.permissions ?? ['refund.action']) } },
 		],
 	});
 	const fixture = TestBed.createComponent(RefundVoucherPage);
-	return { fixture, page: fixture.componentInstance, gateway, chart, notifier, opened };
+	return { fixture, page: fixture.componentInstance, gateway, chart, notifier, opened, starts, byHandResult };
 }
 
 describe('a refund voucher’s page (C2)', () => {
@@ -117,22 +135,39 @@ describe('a refund voucher’s page (C2)', () => {
 	it('prints, tries the gateway again, and pays by bank transfer from a cash or bank ledger', async () => {
 		Object.assign(URL, { createObjectURL: () => 'blob:x', revokeObjectURL: () => undefined });
 		vi.spyOn(window, 'open').mockReturnValue(null);
-		const { page, gateway, chart, notifier, opened } = setup();
+		const { page, gateway, notifier, opened, starts, byHandResult } = setup();
 		await page.print();
 		expect(gateway.pdf).toHaveBeenCalledWith('rf_1');
 		await page.retry();
 		expect(notifier.showSuccess).toHaveBeenCalledWith(expect.stringContaining('rf_retried'));
-		await page.openByHand('byHand' as never);
-		await page.openByHand('byHand' as never);
-		expect([opened, chart.mock.calls.length, page.payFrom().map((l) => l.id)]).toEqual([
-			['byHand', 'byHand'],
-			1,
-			['led_hdfc'],
+		await page.openByHand();
+		expect(notifier.showSuccess).toHaveBeenLastCalledWith(expect.stringContaining('rf_paid_by_hand'));
+		// The second time the ledgers read the first time go with it; closed without paying, nothing is said.
+		byHandResult.value = Promise.reject(new Error('dismissed'));
+		await page.openByHand();
+		expect(opened).toEqual([RefundByHandPopup, RefundByHandPopup]);
+		expect(starts).toEqual([
+			['rf_1', []],
+			['rf_1', [{ id: 'led_hdfc', name: 'HDFC' }]],
 		]);
-		page.ledgerId.set('led_hdfc');
-		page.reference.set(' NEFT0001 ');
-		await page.byHand();
-		expect(gateway.byHand).toHaveBeenCalledWith('rf_1', { ledgerId: 'led_hdfc', reference: 'NEFT0001' });
+		expect(notifier.showSuccess).toHaveBeenCalledTimes(2);
+	});
+
+	it('shows the gateway’s answer and what is still due while it is refused (B7-RF3)', async () => {
+		const { fixture, page } = setup({ current: { refusal: 'Invalid reference number', amountINR: 3_250 } });
+		fixture.detectChanges();
+		await vi.waitFor(() => expect(page.voucher.data()).toBeTruthy());
+		fixture.detectChanges();
+		const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+		expect(text).toContain('rf_gateway_answer');
+		expect(text).toContain('rf_gateway_refused');
+		expect(page.receiptChange({ status: 'failed', amountINR: 3_250, markupINR: 0 })).toContain(
+			'rf_changed_still_due',
+		);
+		expect(page.receiptChange({ status: 'refunded', amountINR: 3_250, markupINR: 0 })).toContain(
+			'rf_changed_refunded',
+		);
+		expect(page.receiptChange({ status: 'kept', amountINR: 3_250, markupINR: 0 })).toContain('rf_changed_not_yet');
 	});
 
 	it('says why a retry was refused, in words when it knows the refusal', async () => {

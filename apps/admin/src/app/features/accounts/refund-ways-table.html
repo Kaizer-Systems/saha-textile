@@ -10,7 +10,7 @@
 				<th>{{ 'gc_split_paid_by' | transloco }}</th>
 				<th class="text-end">{{ 'gc_split_paid' | transloco }}</th>
 				<th class="text-end">{{ 'gc_split_back' | transloco }}</th>
-				<th class="w-50">{{ 'gc_split_goes_to' | transloco }}</th>
+				<th class="w-50">{{ (results() ? 'rf_res_col_result' : 'gc_split_goes_to') | transloco }}</th>
 			</tr>
 		</thead>
 		<tbody>
@@ -22,11 +22,11 @@
 					}
 				</td>
 				<td class="text-end">{{ plain(row.paidINR) }}</td>
-				<td class="text-end">{{ plain(row.backINR) }}</td>
+				<td class="text-end">{{ plain(back(row, $index)) }}</td>
 				<td class="text-start">
 					<ng-container
-						[ngTemplateOutlet]="goesTo"
-						[ngTemplateOutletContext]="{ $implicit: row, layout: 'd' }"
+						[ngTemplateOutlet]="results() ? result : goesTo"
+						[ngTemplateOutletContext]="{ $implicit: row, layout: 'd', index: $index }"
 					/>
 				</td>
 			</tr>
@@ -42,17 +42,43 @@
 			<h6 class="mb-0">{{ row.by }}</h6>
 			<small class="text-muted">
 				@if (row.sub) { {{ row.sub }} · } {{ 'rf_card_paid_back' | transloco: { paid: plain(row.paidINR), back:
-				plain(row.backINR) } }}
+				plain(back(row, $index)) } }}
 			</small>
 		</div>
 		<ng-container
-			[ngTemplateOutlet]="goesTo"
-			[ngTemplateOutletContext]="{ $implicit: row, layout: 'p' }"
+			[ngTemplateOutlet]="results() ? result : goesTo"
+			[ngTemplateOutletContext]="{ $implicit: row, layout: 'p', index: $index }"
 		/>
 	</div>
 	}
 </div>
 <p class="small text-muted mb-0">{{ tbl.share }}</p>
+
+<!-- B7-RF3 (picture r7-rf3-result): each voucher of the row once answered: its pill, what happened, and while it has not
+     gone through what is still due and the link to its voucher. -->
+<ng-template
+	#result
+	let-index="index"
+>
+	@for (item of results()?.[index]?.items ?? []; track item.id) {
+	<div [class.mt-2]="!$first">
+		<div [class]="'d-inline-block status-' + item.pill">
+			<span>{{ item.status | transloco }}</span>
+		</div>
+		<span class="d-block mt-1">{{ item.line }}</span>
+		@if (item.due) {
+		<small class="help-text d-block">{{ item.due }}</small>
+		<a
+			href="javascript:void(0)"
+			class="text-decoration-underline small d-inline-block mt-1"
+			(click)="openVoucher.emit(item.id)"
+		>
+			{{ 'rf_res_open' | transloco: { number: item.number } }}
+		</a>
+		}
+	</div>
+	}
+</ng-template>
 
 <ng-template
 	#goesTo

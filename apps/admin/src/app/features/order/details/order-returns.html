@@ -213,9 +213,13 @@
 							[max]="(row.bought - row.returnedBefore) / perShown(row)"
 							[step]="1 / perShown(row)"
 							[disabled]="!row.returnable || row.bought <= row.returnedBefore"
-							[ngModel]="(quantities()[row.lineId] ?? 0) / perShown(row)"
+							[class.is-invalid]="!!nowProblem(row)"
+							[ngModel]="nowShown(row)"
 							(ngModelChange)="setQuantity(row.lineId, $event, row.unit)"
 						/>
+						@if (nowProblem(row); as problem) {
+						<div class="invalid-feedback">{{ problem.key | transloco: problem.params }}</div>
+						}
 					</div>
 				</div>
 			</div>
@@ -252,9 +256,14 @@
 								[step]="1 / perShown(row)"
 								[disabled]="!row.returnable || row.bought <= row.returnedBefore"
 								[attr.aria-label]="('ret_return_now' | transloco) + ': ' + row.title"
-								[ngModel]="(quantities()[row.lineId] ?? 0) / perShown(row)"
+								[class.is-invalid]="!!nowProblem(row)"
+								[ngModel]="nowShown(row)"
 								(ngModelChange)="setQuantity(row.lineId, $event, row.unit)"
 							/>
+							<!-- B7-RF2: a Return now below 0, not whole, or more than is left to return, in the form's error look. -->
+							@if (nowProblem(row); as problem) {
+							<div class="invalid-feedback">{{ problem.key | transloco: problem.params }}</div>
+							}
 						</td>
 						<td class="text-end text-nowrap">{{ rupees(row.unitPriceINR * perShown(row)) }}</td>
 					</tr>

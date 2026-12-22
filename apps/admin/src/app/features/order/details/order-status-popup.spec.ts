@@ -68,7 +68,7 @@ function setup(fail: unknown = null, setOff: SetOffView | 'down' | null = null) 
 		),
 	};
 	const refunds = {
-		cancelAndRefund: vi.fn(() => (fail ? throwError(() => fail) : of([{ id: 'rf_1' }]))),
+		cancelAndRefund: vi.fn(() => (fail ? throwError(() => fail) : of([{ id: 'rf_1', status: 'refunded' }]))),
 		cancelWaitingPieces: vi.fn((..._args: [string, Record<string, unknown>]) =>
 			fail ? throwError(() => fail) : of({ vouchers: [], creditNoteId: null }),
 		),
@@ -273,7 +273,8 @@ describe('Cancel and refund a paid order (C1)', () => {
 			revision: 4,
 			refund: each(['pay_1', { how: 'gateway' }]),
 		});
-		expect(close).toHaveBeenCalledWith([{ id: 'rf_1' }]);
+		// Every refund went through: it closes as before, for the green toast (B7-RF3).
+		expect(close).toHaveBeenCalledWith([{ id: 'rf_1', status: 'refunded' }]);
 		expect(chart).toHaveBeenCalledTimes(1);
 	});
 

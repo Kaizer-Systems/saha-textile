@@ -74,6 +74,11 @@ export class OrderDocuments {
 		return `${prefix}${doc.status}`;
 	}
 
+	/** B7-RF3: a refund voucher the gateway refused (its status words in red). */
+	refused(doc: OrderDocumentRow): boolean {
+		return doc.kind === 'refundVoucher' && doc.status === 'failed';
+	}
+
 	/** A draft credit note has no print yet. */
 	printable(doc: OrderDocumentRow): boolean {
 		return doc.status !== 'draft';

@@ -79,6 +79,21 @@ describe('the order’s Documents card (B1)', () => {
 		expect(card.inr(9360)).toBe('₹9,360.00');
 	});
 
+	it('reads a refund voucher the gateway refused in red, every other status in grey (B7-RF3)', () => {
+		const { card, fixture } = setup();
+		fixture.componentRef.setInput('documents', [
+			doc('refundVoucher', { id: 'rf_17', status: 'refunded' }),
+			doc('refundVoucher', { id: 'rf_18', status: 'failed' }),
+		]);
+		fixture.detectChanges();
+		const small = [...(fixture.nativeElement as HTMLElement).querySelectorAll('tbody small')];
+		expect(small.map((s) => [s.classList.contains('text-danger'), s.classList.contains('text-muted')])).toEqual([
+			[false, true],
+			[true, false],
+		]);
+		expect(card.refused(doc('return', { status: 'failed' }))).toBe(false);
+	});
+
 	it('prints each kind on its own format', async () => {
 		Object.assign(URL, { createObjectURL: () => 'blob:x', revokeObjectURL: () => undefined });
 		vi.spyOn(window, 'open').mockReturnValue(null);

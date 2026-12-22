@@ -3,8 +3,8 @@ title: Refund vouchers
 description: Cancel and refund a paid order before its invoice; the refund voucher (Rule 51) made with each refund, tried again or paid by bank transfer when the gateway refuses.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-19'
-search_keywords: refund voucher RF rule 51 advance cancel paid order cancel and refund gateway refund retry bank transfer customer advance gateway clearing sold out before payment paid after cancel shop refund set-off set off unpaid invoices business account paypal set-off switch buyer asked wallet at your request how the buyer asked their words one refund instruction per payment each way card machine refund machine refund reference UPI back cash refund change link refund table
+last_verified: '2026-12-22'
+search_keywords: refund voucher RF rule 51 advance cancel paid order cancel and refund gateway refund retry bank transfer customer advance gateway clearing sold out before payment paid after cancel shop refund set-off set off unpaid invoices business account paypal set-off switch buyer asked wallet at your request how the buyer asked their words one refund instruction per payment each way card machine refund machine refund reference UPI back cash refund change link refund table refund refused refund still due gateway's answer what happened amber toast paid so far refunded
 source_of_truth:
     - packages/contracts/src/refund-ways.ts
     - packages/contracts/src/refund-vouchers.ts
@@ -17,6 +17,10 @@ source_of_truth:
     - apps/admin/src/app/features/order/details/order-status-popup.ts
     - apps/admin/src/app/features/accounts/refund-voucher-page.ts
     - apps/admin/src/app/features/accounts/refund-ways-table.ts
+    - apps/admin/src/app/features/accounts/refund-by-hand-popup.ts
+    - apps/admin/src/app/core/accounts/refund-result.ts
+    - apps/admin/src/app/features/order/details/details.ts
+    - apps/api/src/admin-orders/admin-orders.service.ts
     - apps/admin/src/app/core/accounts/refund-table.ts
     - apps/admin/src/app/core/accounts/refund-choice.ts
     - apps/api/src/shop-checkout/shop-payments.service.ts
@@ -59,6 +63,55 @@ Then each payment goes back its own way, each with its own voucher in its own tr
 
 The cancel itself is the order's own Cancelled step, unchanged (stock released, the customer told). A paid order that already has an issued tax invoice is refused (`refund_after_invoice_needs_credit_note`).
 
+## When a refund does not go through
+
+The API answers Cancel and refund with one voucher per payment. When every voucher went through (Refunded, or Kept for a
+set-off) the popup closes and the order page says "Status updated", as before. When any did not (the gateway refused
+it, or has not answered), the order is still cancelled, and the popup stays open on what happened (brief "Refunds, fees
+and draft entries" B7-RF3, approved 22 Dec 2026):
+
+- **The amber alert** at the top: "Order cancelled. One refund went through; one was refused.", where each refund went
+  and the gateway's words ("The gateway refused the online ₹3,250: “Invalid reference number”."), what is still due and
+  to whom, and the next steps.
+- **The status chooser, reason, note and comment are gone**: they are saved. The Paid · Receipt · Invoice row stays.
+- **Refunds**: the same table, its last column now **Result**. Each voucher has its pill (Refunded, Failed: try again in
+  red, or Waiting for the gateway in amber) and what happened ("RF/26-27/000017 · back to the card", "RF/26-27/000018 ·
+  the gateway said “…”."). One not gone through adds "₹3,250 is still due." and an **Open RF/…** link, which closes the
+  popup and opens the voucher. Back shows what actually went back (0.00 on a refused row). Under it: "Gone back: ₹1,750
+  of ₹5,000. Still due: ₹3,250."
+- **What happened** (in place of What this changes), each row with a tick or a clock: the order, where each refund
+  went, what the gateway refused or has not answered, each voucher ("RF/26-27/000018 saved against RC/26-27/000082 as
+  Failed: try again"), and "Cancellation email sent." when the order's History shows the cancellation email went.
+- **Close · Pay by bank transfer · Try again** act on the first refund not gone through. Try again asks the gateway once
+  more with the same reference; Pay by bank transfer opens the voucher page's own popup (a cash or bank ledger and its
+  UTR) over this one. Once every refund has gone through the popup closes with "Status updated". Try again shows only for
+  a gateway refund.
+
+Closing the popup (Close, its ×, or Esc) reads the order again and shows the **amber toast**: "Cancelled; one refund was
+refused", what went back and what the gateway refused, and **Open RF/… →**. Having a fix link, it stays until its × or
+the link is used.
+
+## The order page afterwards
+
+- **Payments**: a payment whose refund the gateway refused reads **Refund refused** (red), then the gateway's words in
+  quotes, then "₹3,250 still due · RF/26-27/000018" with the voucher linked. It reads Refunded once the retry goes
+  through or it is paid by hand. A refund not answered yet keeps the payment's own state. The Received column has the
+  time on its own line under the date, so it never runs into Recorded by.
+- **Phones and tablets** (below 992 px): each payment is its own bordered card, as Start a return's pieces are: the
+  method, then Reference, Amount, Received, Recorded by and Status with every line the table has. Cash on delivery,
+  refunds to the wallet and refunds made in PayPal are cards too. The table stays from 992 px.
+- **Summary**: Paid so far is what was paid less what went back; **Refunded** shows once anything went back; **Refund
+  still due** (bold red) is what refused or unanswered refund vouchers still owe; Due now is ₹0 on a cancelled order.
+  The total still reads "Total paid · INR gateway" once money has gone back (Part refunded, Refunded).
+- **Documents**: a refused refund voucher's "Failed: try again" is red.
+
+The API keeps this right, not only the screen. A cancelled order owes nothing: its balance (`paidINR`, `refundedINR`,
+`dueINR` 0, `paidAheadINR` 0) is worked out from its payments when it is cancelled, and again in the same transaction
+each time a refund voucher's money goes back (refunded or set off), so Try again and Pay by bank transfer move it too.
+Its payment status follows once money has gone back (Part refunded, Refunded). The order's detail carries `refundsDue`:
+its vouchers with status `failed` or `waiting_for_gateway`, their amount and the gateway's words, read from the vouchers
+with each request.
+
 ## The voucher
 
 | Field              | Detail                                                                                                                                                                                           |
@@ -72,6 +125,11 @@ The cancel itself is the order's own Cancelled step, unchanged (stock released, 
 | Can be cancelled   | No. A voucher is made with the refund and never edited, deleted or cancelled                                                                                                                     |
 
 A failed or waiting voucher offers **Try again** (the gateway is asked again with the same reference, so it can never refund twice) and **Pay by bank transfer** (from a cash or bank ledger, with its UTR). The page shows the edit log (issue, the gateway's answer, retries, payment by hand, prints) and what it changed.
+
+A refused voucher shows **Gateway’s answer**: “Refused: “Invalid reference number”” (red) after How. Its edit log keeps
+the gateway's words as the Why of the refusal row, and of a retry the gateway refused again (the API writes them in the
+log entry's `refusal`). Under What it changed, the receipt reads "Not refunded yet: ₹3,250 still due" until the money
+goes back.
 
 The gateway reference is `RF` followed by the payment's id with everything but letters and digits removed, at most 30 characters (CCAvenue's limit). Credit-note refunds use the same rule with `CN`.
 

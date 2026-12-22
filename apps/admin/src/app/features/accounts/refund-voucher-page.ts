@@ -1,41 +1,40 @@
-import { Component, computed, inject, signal, type TemplateRef } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
-import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
+import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
-import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { REFUND_VOUCHER_KEYS, RefundVouchersGateway, refundProblemKey } from '@core/accounts/refund-vouchers.gateway';
 import { dateWords } from '@core/i18n/date-language';
 import { ORDERS_KEY, OrdersGateway } from '@core/orders/orders.gateway';
-import { apiProblem, openPdf } from '@core/purchasing/purchasing-format';
+import { apiProblem, openPdf, rupees as wholeRupees } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 
-import { cashAndBankLedgers } from './cash-bank-ledgers';
 import { editLogRows } from './edit-log-rows';
 import { rupees } from './ledger-helpers';
+import { RefundByHandPopup } from './refund-by-hand-popup';
 
-import type { Ledger } from '@saha-textile/contracts';
+import type { Ledger, RefundVoucher } from '@saha-textile/contracts';
 
 /**
  * A refund voucher (accounts brief C2, as drawn): what it gives back and why, its edit log and what it changed.
  * Made with the refund and never edited; a refund the gateway refused is tried again or paid by bank transfer.
+ * B7-RF3 (owner, 22 Dec 2026; picture r7-rf3-voucher): a refused one shows the gateway's answer in its details, its
+ * words in the Edit Log's Why, and what is still due in What it changed.
  */
 @Component({
 	selector: 'app-refund-voucher-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink],
+	imports: [PageWrapper, TranslocoModule, RouterLink],
 	templateUrl: './refund-voucher-page.html',
 })
 export class RefundVoucherPage {
 	private readonly gateway = inject(RefundVouchersGateway);
 	private readonly orders = inject(OrdersGateway);
-	private readonly ledgers = inject(LedgerGateway);
 	private readonly modals = inject(NgbModal);
 	private readonly queryClient = inject(QueryClient);
 	private readonly notifier = inject(NotificationService);
@@ -44,11 +43,9 @@ export class RefundVoucherPage {
 
 	readonly id = toSignal(inject(ActivatedRoute).paramMap.pipe(map((p) => p.get('id') ?? '')), { initialValue: '' });
 	readonly busy = signal(false);
-	readonly ledgerId = signal('');
-	readonly reference = signal('');
-	readonly payFrom = signal<Ledger[]>([]);
+	/** The cash and bank ledgers Pay by bank transfer offers, read once. */
+	readonly payFrom = signal<readonly Ledger[]>([]);
 	readonly inr = (value: number) => rupees(Math.round(value * 100));
-	private modal: NgbModalRef | null = null;
 	private readonly lang = toSignal(this.transloco.langChanges$, { initialValue: this.transloco.getActiveLang() });
 
 	readonly voucher = injectQuery(() => ({
@@ -80,6 +77,17 @@ export class RefundVoucherPage {
 			this.auth.permissions().includes('refund.action'),
 	);
 
+	/**
+	 * What it changed on its receipt: refunded; or, while the gateway refused it or has not answered, what is still due
+	 * (B7-RF3: "Not refunded yet: ₹3,250 still due"); a set-off reads as before.
+	 */
+	receiptChange(v: Pick<RefundVoucher, 'status' | 'amountINR' | 'markupINR'>): string {
+		const t = (key: string, params?: Record<string, unknown>) => this.transloco.translate(key, params);
+		if (v.status === 'refunded') return t('rf_changed_refunded');
+		if (v.status === 'kept') return t('rf_changed_not_yet');
+		return t('rf_changed_still_due', { amount: wholeRupees(v.amountINR + v.markupINR) });
+	}
+
 	day(iso: string): string {
 		return dateWords(
 			new Date(`${iso.slice(0, 10)}T00:00:00`).toLocaleDateString('en-GB', {
@@ -94,7 +102,6 @@ export class RefundVoucherPage {
 		this.busy.set(true);
 		try {
 			await work();
-			this.modal?.close();
 			await this.queryClient.invalidateQueries({ queryKey: REFUND_VOUCHER_KEYS.one(this.id()) });
 			await this.queryClient.invalidateQueries({ queryKey: REFUND_VOUCHER_KEYS.log(this.id()) });
 			if (done) this.notifier.showSuccess(this.transloco.translate(done));
@@ -115,20 +122,10 @@ export class RefundVoucherPage {
 		return this.run(async () => void (await firstValueFrom(this.gateway.retry(this.id()))), 'rf_retried');
 	}
 
-	async openByHand(template: TemplateRef<unknown>): Promise<void> {
-		this.ledgerId.set('');
-		this.reference.set('');
-		if (!this.payFrom().length) this.payFrom.set(cashAndBankLedgers(await firstValueFrom(this.ledgers.chart())));
-		this.modal = this.modals.open(template, { centered: true });
-	}
-
-	byHand(): Promise<void> {
-		return this.run(
-			async () =>
-				void (await firstValueFrom(
-					this.gateway.byHand(this.id(), { ledgerId: this.ledgerId(), reference: this.reference().trim() }),
-				)),
-			'rf_paid_by_hand',
-		);
+	/** Pay by bank transfer: the popup pays it and closes with the voucher; the page then reads it again. */
+	async openByHand(): Promise<void> {
+		const popup = this.modals.open(RefundByHandPopup, { centered: true });
+		this.payFrom.set(await (popup.componentInstance as RefundByHandPopup).start(this.id(), this.payFrom()));
+		if (await popup.result.catch(() => null)) await this.run(async () => undefined, 'rf_paid_by_hand');
 	}
 }

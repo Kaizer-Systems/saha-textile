@@ -469,6 +469,41 @@ export const OutstandingAgeing = z.object({
 });
 export type OutstandingAgeing = z.infer<typeof OutstandingAgeing>;
 
+/** Order to Invoice brief, picture 20: an order whose money the customer still has with us, and since when. */
+export const CustomerMoneyOrder = z.object({ orderId: Id, orderNumber: z.string(), since: IsoDateTime.nullable() });
+export type CustomerMoneyOrder = z.infer<typeof CustomerMoneyOrder>;
+
+/** One customer's money we hold, in paise: paid for orders not invoiced yet, held and not decided, in their wallet. */
+export const CustomerMoneyRow = z.object({
+	partyId: Id,
+	name: z.string(),
+	paidNotInvoiced: z.number().int(),
+	paidOrders: z.array(CustomerMoneyOrder),
+	held: z.number().int(),
+	heldOrders: z.array(CustomerMoneyOrder),
+	wallet: z.number().int(),
+	total: z.number().int(),
+});
+export type CustomerMoneyRow = z.infer<typeof CustomerMoneyRow>;
+
+/**
+ * "Customer money we hold" (Accounts › Reports, picture 20): every customer's money that is theirs, whatever its state,
+ * with the two ledgers it sits in (Customer advances, Customer wallet balances; credit positive, in paise) so the totals
+ * can be checked against the books; null before the books are set up.
+ */
+export const CustomerMoneyReport = z.object({
+	asAt: IsoDate,
+	rows: z.array(CustomerMoneyRow),
+	totals: z.object({
+		paidNotInvoiced: z.number().int(),
+		held: z.number().int(),
+		wallet: z.number().int(),
+		total: z.number().int(),
+	}),
+	books: z.object({ advances: z.number().int(), wallet: z.number().int() }).nullable(),
+});
+export type CustomerMoneyReport = z.infer<typeof CustomerMoneyReport>;
+
 export const AuditChip = z.enum(['all', 'edits', 'backdated', 'cancelled', 'unlocks', 'takeovers', 'superAdmin']);
 export type AuditChip = z.infer<typeof AuditChip>;
 

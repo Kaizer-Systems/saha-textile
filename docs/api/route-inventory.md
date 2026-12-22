@@ -82,7 +82,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1238 routes in 52 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1239 routes in 52 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -1359,6 +1359,7 @@ The books: accounts, journals, periods, imports, year close, account templates a
 | `GET`    | `/admin/accounts/trial-balance`                    | `accounts.index` | A trial balance as at a day: the year’s figures, before closing on a year’s last day        |
 | `GET`    | `/admin/accounts/export`                           | `accounts.index` | Export the books for the CA or another program                                              |
 | `GET`    | `/admin/accounts/reports/caro-stock`               | `accounts.index` | Stock counts against CARO 3(ii)(a)’s line, where CARO applies                               |
+| `GET`    | `/admin/accounts/reports/customer-money`           | `accounts.index` | Every customer’s money we hold, tied to the books                                           |
 | `GET`    | `/admin/accounts/reports/catalogue`                | `accounts.index` | The kinds of data and their fields                                                          |
 | `POST`   | `/admin/accounts/reports/run`                      | `accounts.index` | A report’s table for a period                                                               |
 | `GET`    | `/admin/accounts/reports/saved`                    | `accounts.index` | Saved reports this person may open                                                          |

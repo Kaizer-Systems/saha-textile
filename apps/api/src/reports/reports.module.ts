@@ -12,6 +12,8 @@ import { ReportBuilderController } from './report-builder.controller';
 import { ReportBuilderService } from './report-builder.service';
 import { BooksExportController, BooksExportService, TrialBalanceController } from './books-export';
 import { CaroStockController, CaroStockService } from './caro-stock';
+import { CustomerMoneyController } from './customer-money.controller';
+import { CustomerMoneyService } from './customer-money.service';
 import { TaxAuditQuantitiesController, TaxAuditQuantitiesService } from './tax-audit-quantities';
 import { BooksReportsService } from './books-reports.service';
 import { StatementFilesService } from './statement-files.service';
@@ -28,6 +30,7 @@ import { StatementsService } from './statements.service';
 		TrialBalanceController,
 		CaroStockController,
 		TaxAuditQuantitiesController,
+		CustomerMoneyController,
 	],
 	providers: [
 		StatementsService,
@@ -39,6 +42,7 @@ import { StatementsService } from './statements.service';
 		BooksExportService,
 		CaroStockService,
 		TaxAuditQuantitiesService,
+		CustomerMoneyService,
 	],
 })
 export class ReportsModule {}

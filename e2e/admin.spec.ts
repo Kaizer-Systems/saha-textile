@@ -280,9 +280,14 @@ test.describe('What admin makes reaches the shop', () => {
 		await page.locator('#category_btn button, button#category_btn').first().click();
 		await expect.poll(() => withDatabase((db) => db.collection('categories').countDocuments({ slug }))).toBe(1);
 		try {
-			await expect.poll(async () => (await request.get(`${shop}/bn`)).text()).toContain('মেনুর ক্যাটাগরি');
-			expect(await (await request.get(`${shop}/en`)).text()).toContain('Menu Category');
-			expect(await (await request.get(`${shop}/bn`)).text()).toContain(`/collections/${slug}`);
+			// Each storefront copy reads the menu on its own, and with two copies a request reaches either: the menu is
+			// checked in both languages together, again until the copy that answers shows it.
+			await expect(async () => {
+				const bengali = await (await request.get(`${shop}/bn`)).text();
+				expect(bengali).toContain('মেনুর ক্যাটাগরি');
+				expect(bengali).toContain(`/collections/${slug}`);
+				expect(await (await request.get(`${shop}/en`)).text()).toContain('Menu Category');
+			}).toPass({ timeout: 30_000 });
 		} finally {
 			await withDatabase(async (db) => {
 				await db.collection('categories').deleteMany({ slug });

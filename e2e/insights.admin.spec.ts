@@ -31,10 +31,13 @@ async function cardsSettle(page: Page): Promise<number> {
 	return page.locator('app-ins-card').count();
 }
 
-/** The chart builder's Split by colour: a theme dropdown (select2), opened and chosen from like the other specs do. */
+/**
+ * The chart builder's Split by colour: a theme dropdown (select2), opened and chosen from like the other specs do. Its
+ * own options only (ids `ins_split-option-…`): Second number's list, also holding "Nothing", stays in the page.
+ */
 async function splitBy(page: Page, label: string): Promise<void> {
 	await page.locator('#ins_split .select2-selection').click();
-	await page.locator('.select2-results__option', { hasText: new RegExp(`^\\s*${label}\\s*$`) }).click();
+	await page.locator('[id^="ins_split-option-"]', { hasText: new RegExp(`^\\s*${label}\\s*$`) }).click();
 	await expect(page.locator('#ins_split .select2-selection')).toContainText(label);
 }
 
@@ -156,7 +159,10 @@ test.describe('Business Insights', () => {
 		test.skip((await best.locator('.ins-blank').count()) > 0, 'no sales in this database');
 		await best.locator('#ins_race_play').click();
 		await expect(best.locator('#ins_race_pause')).toBeVisible();
-		await best.locator('#ins_race_pause').click();
+		// The race steps once a second and stops on its last month: with the two months a test database holds it ends
+		// about a second after Play, while the card's tools still settle from the Stop button joining them, so waiting
+		// for Pause to hold still outlasted the race. Pause is pressed as soon as it shows.
+		await best.locator('#ins_race_pause').click({ force: true });
 		await expect(best.locator('#ins_race_play')).toBeVisible();
 		await best.locator('#ins_race_stop').click();
 		await expect(best.locator('#ins_race_stop')).toHaveCount(0);

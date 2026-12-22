@@ -188,6 +188,8 @@ export const COLLECTION_NOTES: Readonly<Record<string, string>> = {
 	searchOutbox: 'One pending change waiting to be sent to the search index, with its retry count.',
 	searchQueryAggregates: 'Search words and how often they were used or found nothing; totals only.',
 	selfInvoices: 'One invoice the business raises for itself for a supplier who issues none.',
+	sentStockAlerts:
+		'Back-in-stock requests whose email went: product, variant and when asked, not who, for the Insights demand score.',
 	seoRedirects: 'Old addresses that redirect to their new pages.',
 	seoRoutes: 'Shop addresses and the page each one serves.',
 	sequences: 'One running counter used to number documents.',
@@ -207,7 +209,7 @@ export const COLLECTION_NOTES: Readonly<Record<string, string>> = {
 	statutoryFilings: 'One statutory return marked as filed.',
 	statutoryPayments: 'One statutory return paid: the day, the challan, the bank, interest and damages, the voucher.',
 	stockAdjustments: 'One request to correct the stock of a variant, with who asked and its status.',
-	stockAlerts: 'Back-in-stock requests, one per customer and variant.',
+	stockAlerts: 'Back-in-stock requests still waiting, one per customer and variant; the email removes one.',
 	stockCounts: 'One physical stock count, with its status and start time.',
 	stockHolds: 'One quantity of a variant set aside, with the reason and its status.',
 	stockTransfers: 'One transfer of stock between two locations.',

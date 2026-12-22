@@ -70,7 +70,8 @@ export const ONCE_PER: readonly OncePerRule[] = [
 		partialFilterExpression: hasString('idempotencyKey'),
 	},
 	{
-		rule: 'one back-in-stock alert per customer and item',
+		// Only waiting requests are kept (owner, 23 Dec 2026): the email removes one, so a later tap starts a new one.
+		rule: 'one WAITING back-in-stock alert per customer and item',
 		collection: COLLECTION_NAMES.StockAlert,
 		key: { customerId: 1, variantId: 1 },
 	},

@@ -8,7 +8,6 @@ const alert = (id: string) => ({
 	productId: 'prd_1',
 	variantId: 'var_1',
 	createdAt: `2026-11-06T00:00:0${id.slice(-1)}.000Z`,
-	notifiedAt: null,
 	lastError: null,
 });
 
@@ -48,11 +47,12 @@ function deps(overrides: {
 	variant?: unknown;
 	customer?: unknown;
 	assets?: unknown[];
-	send?: () => Promise<unknown>;
+	send?: (message: { idempotencyKey?: string }) => Promise<unknown>;
+	markSent?: () => Promise<void>;
 }) {
 	const pages = overrides.pending ?? [[alert('a1')]];
 	const listPending = vi.fn(async () => pages.shift() ?? []);
-	const markNotified = vi.fn(async () => undefined);
+	const markSent = vi.fn(overrides.markSent ?? (async () => undefined));
 	const markFailed = vi.fn(async () => undefined);
 	const send = vi.fn(overrides.send ?? (async () => ({ status: 'sent' })));
 	const findManyByIds = vi.fn(async (ids: readonly string[]) =>
@@ -60,7 +60,7 @@ function deps(overrides: {
 	);
 	const has = (key: string) => key in overrides;
 	const value: unknown = {
-		alerts: { listPending, markNotified, markFailed, save: vi.fn() },
+		alerts: { listPending, markSent, markFailed, save: vi.fn() },
 		products: {
 			findById: async () => (has('product') ? overrides.product : product()),
 		},
@@ -79,11 +79,11 @@ function deps(overrides: {
 		notifications: { send, isChannelEnabled: vi.fn() },
 		now: () => new Date('2026-11-06T12:00:00.000Z'),
 	};
-	return { deps: value as StockAlertDeps, listPending, markNotified, markFailed, send, findManyByIds };
+	return { deps: value as StockAlertDeps, listPending, markSent, markFailed, send, findManyByIds };
 }
 
 describe('delivering stock alerts', () => {
-	it('sends once a variant can be bought and marks the row', async () => {
+	it('sends once a variant can be bought and takes the request off the waiting list', async () => {
 		const run = deps({});
 
 		await expect(deliverStockAlerts(run.deps)).resolves.toEqual({ sent: 1, held: 0, waiting: 0 });
@@ -100,7 +100,7 @@ describe('delivering stock alerts', () => {
 				},
 			}),
 		);
-		expect(run.markNotified).toHaveBeenCalledWith('a1', '2026-11-06T12:00:00.000Z');
+		expect(run.markSent).toHaveBeenCalledWith(alert('a1'), '2026-11-06T12:00:00.000Z');
 	});
 
 	it('shows the variant’s own photo in its chosen version, else the main photo, else no picture', async () => {
@@ -194,7 +194,7 @@ describe('delivering stock alerts', () => {
 
 		await expect(deliverStockAlerts(run.deps)).resolves.toMatchObject({ sent: 0, held: 1 });
 		expect(run.markFailed).toHaveBeenCalledWith('a1', 'suppressed_channel_disabled');
-		expect(run.markNotified).not.toHaveBeenCalled();
+		expect(run.markSent).not.toHaveBeenCalled();
 	});
 
 	it('keeps the row when the send throws', async () => {
@@ -206,6 +206,63 @@ describe('delivering stock alerts', () => {
 
 		await expect(deliverStockAlerts(run.deps)).resolves.toMatchObject({ held: 1 });
 		expect(run.markFailed).toHaveBeenCalledWith('a1', 'could not send');
+		expect(run.markSent).not.toHaveBeenCalled();
+	});
+
+	/** The outbox as the job sees it: the first send under a key goes, any later one gets that send's answer. */
+	const outbox = () => {
+		const answers = new Map<string, string>();
+		const delivered: string[] = [];
+		const send = async (message: { idempotencyKey?: string }) => {
+			const key = message.idempotencyKey as string;
+			const earlier = answers.get(key);
+			if (earlier) return { status: earlier };
+			answers.set(key, 'sent');
+			delivered.push(key);
+			return { status: 'sent' };
+		};
+		return { send, delivered };
+	};
+
+	it('sends once when the request could not be removed after its email went', async () => {
+		const box = outbox();
+		let removals = 0;
+		const run = deps({
+			pending: [[alert('a1')], [alert('a1')]],
+			send: box.send,
+			markSent: async () => {
+				removals += 1;
+				if (removals === 1) throw new Error('database away');
+			},
+		});
+
+		// The run stops with the request still waiting; the next one removes it, and the outbox kept it to one email.
+		await expect(deliverStockAlerts(run.deps)).rejects.toThrow('database away');
+		await expect(deliverStockAlerts(run.deps)).resolves.toEqual({ sent: 1, held: 0, waiting: 0 });
+		expect(box.delivered).toEqual(['stock:a1']);
+		expect(run.markSent).toHaveBeenCalledTimes(2);
+		expect(run.markFailed).not.toHaveBeenCalled();
+	});
+
+	it('sends once when two copies of the job take the same request at the same time', async () => {
+		const box = outbox();
+		const first = deps({ send: box.send });
+		const second = deps({ send: box.send });
+
+		await Promise.all([deliverStockAlerts(first.deps), deliverStockAlerts(second.deps)]);
+		expect(box.delivered).toEqual(['stock:a1']);
+		// Both remove it; the second removal finds nothing left to do.
+		expect(first.markSent).toHaveBeenCalledTimes(1);
+		expect(second.markSent).toHaveBeenCalledTimes(1);
+	});
+
+	it('sends again for a later request for the same item, which has its own id', async () => {
+		const box = outbox();
+		const run = deps({ pending: [[alert('a1')], [alert('a2')]], send: box.send });
+
+		await deliverStockAlerts(run.deps);
+		await deliverStockAlerts(run.deps);
+		expect(box.delivered).toEqual(['stock:a1', 'stock:a2']);
 	});
 
 	it('walks past a full batch, so sold-out rows cannot block the rest', async () => {

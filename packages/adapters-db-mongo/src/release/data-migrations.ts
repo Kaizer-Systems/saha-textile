@@ -27,6 +27,7 @@ import { seedPremadeShippingRuleSets } from '../migrations/shipping-premade';
 import { fitStarterTemplateSources } from '../migrations/starter-template-sources';
 import { printDocumentsAtTheirLocation } from '../migrations/documents-own-location';
 import { moveStatementsIntoFormats } from '../migrations/statement-formats';
+import { keepOnlyWaitingStockAlerts } from '../migrations/stock-alerts-waiting-only';
 import { seedTodaysHomePage } from '../migrations/todays-home-page';
 import { fillVariantPictureVersions } from '../migrations/variant-picture-version';
 import { updateWalletRefundPolicy } from '../migrations/wallet-refund-policy';
@@ -265,5 +266,12 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Message templates per channel (templates brief question f, approved 23 Dec 2026): a message can have an SMS row and an email row (unique on message and channel in place of message alone); an MSG91 ID typed into the old "MSG91 Flow ID (SMS)" field moves to the MSG91 SMS template ID; every message gets the rows it lacks with the IDs registered on the DLT portal and at MSG91 on 23 Dec. Safe to run twice: rows are added only where missing, only empty IDs are filled, and a stored status or value is never changed',
 		half: 'expand',
 		up: () => splitMessageTemplatesByChannel(),
+	},
+	{
+		id: '0032-stock-alerts-waiting-only',
+		description:
+			'Back in stock (owner, 23 Dec 2026: "once that check is met and reminder is sent, the entry is removed from that list"): each back-in-stock request already emailed moves from the waiting list to the sent list, which keeps only its product, variant and dates for the Insights demand count, so its customer can ask for the item again; the empty "notified" date leaves the waiting requests. Safe to run twice: a request already moved keeps its sent row, and nothing is left to move or tidy',
+		half: 'expand',
+		up: () => keepOnlyWaitingStockAlerts(),
 	},
 ];

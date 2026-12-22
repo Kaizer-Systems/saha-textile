@@ -131,6 +131,8 @@ const NOT_READ_WITH_A_CONTRACT = new Set([
 	'SearchCheck',
 	'SearchOutbox',
 	'SearchQueryAggregate',
+	// Back-in-stock requests whose email went: only counted by Business Insights' demand score (owner, 23 Dec 2026).
+	'SentStockAlert',
 	'Sequence',
 	'SharedCertificate',
 	// The servers' health watchers' reports and rotation: read only inside their repository (R3-E d).

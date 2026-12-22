@@ -280,19 +280,30 @@ export interface ReviewRepository {
 	recomputeAggregate(productId: string, context?: TransactionContext): Promise<RatingAggregate>;
 }
 
-/** Old addresses. The stored target is never itself a redirect. */
+/** Where a walk of the waiting back-in-stock requests carries on: after this request. */
 export interface StockAlertCursor {
 	createdAt: string;
 	id: string;
 }
 
-/** Back-in-stock requests. One row per customer and variant. */
+/**
+ * Back-in-stock requests still waiting (owner, 23 Dec 2026): a tap adds one, the email removes it. At most one waits
+ * per customer and variant.
+ */
 export interface StockAlertRepository {
-	/** A repeat for the same customer and variant is a no-op. */
+	/**
+	 * A new request, with an id of its own, so its email's key (`stock:<id>`) is never one an earlier request used. A
+	 * repeat while one waits for the same customer and variant is a no-op.
+	 */
 	save(input: { customerId: string; productId: string; variantId: string; now: string }): Promise<void>;
-	/** Un-notified rows, oldest first, after `cursor`. */
+	/** Waiting requests, oldest first, after `cursor`. */
 	listPending(limit: number, cursor?: StockAlertCursor): Promise<StockAlert[]>;
-	markNotified(alertId: string, at: string): Promise<void>;
+	/**
+	 * The email went: the request leaves the waiting list, and what Business Insights' demand score counts (its product,
+	 * variant and when it was asked, not who asked) is kept in the sent list. Safe to call twice.
+	 */
+	markSent(alert: StockAlert, at: string): Promise<void>;
+	/** Why the email could not go; the request keeps waiting and is tried again. */
 	markFailed(alertId: string, error: string): Promise<void>;
 }
 

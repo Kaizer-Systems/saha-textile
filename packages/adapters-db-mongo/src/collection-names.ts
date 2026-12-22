@@ -37,6 +37,8 @@ export const COLLECTION_NAMES = {
 	CategoryPlacement: 'categoryPlacements',
 	CategoryFacetConfig: 'categoryFacetConfigs',
 	StockAlert: 'stockAlerts',
+	/** Back-in-stock requests whose email went, kept for Business Insights' demand count (owner, 2026-12-23). */
+	SentStockAlert: 'sentStockAlerts',
 	ProductInsightSet: 'productInsightSets',
 	AttributeDefinition: 'attributeDefinitions',
 	Product: 'products',

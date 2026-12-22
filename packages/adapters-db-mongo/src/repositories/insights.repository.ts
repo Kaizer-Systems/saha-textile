@@ -76,6 +76,7 @@ import {
 	PurchaseOrderModel,
 	PurchaseReturnModel,
 	SearchQueryAggregateModel,
+	SentStockAlertModel,
 	ShipmentModel,
 	ShopEventModel,
 	StockAlertModel,
@@ -1591,15 +1592,23 @@ export class MongoInsightsRepository implements InsightsRepository {
 		);
 	}
 
+	/**
+	 * Back-in-stock requests asked within the range, per product: those still waiting and those whose email went (owner,
+	 * 23 Dec 2026: a sent request leaves `stockAlerts` for `sentStockAlerts`, which keeps when it was asked).
+	 */
 	async alerts(range: InsightRange): Promise<Map<string, number>> {
+		const within = {
+			$gte: new Date(`${range.from}T00:00:00+05:30`),
+			$lt: new Date(`${addDays(range.to, 1)}T00:00:00+05:30`),
+		};
 		return this.countByProduct(
 			StockAlertModel.aggregate<{ _id: string; count: number }>([
+				{ $match: { createdAt: within } },
+				{ $project: { productId: 1 } },
 				{
-					$match: {
-						createdAt: {
-							$gte: new Date(`${range.from}T00:00:00+05:30`),
-							$lt: new Date(`${addDays(range.to, 1)}T00:00:00+05:30`),
-						},
+					$unionWith: {
+						coll: SentStockAlertModel.collection.collectionName,
+						pipeline: [{ $match: { askedAt: within } }, { $project: { productId: 1 } }],
 					},
 				},
 				{ $group: { _id: '$productId', count: { $sum: 1 } } },

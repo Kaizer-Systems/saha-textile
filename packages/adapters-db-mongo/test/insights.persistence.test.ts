@@ -28,6 +28,7 @@ import {
 	PurchaseOrderModel,
 	PurchaseReturnModel,
 	SearchQueryAggregateModel,
+	SentStockAlertModel,
 	ShipmentModel,
 	ShopEventModel,
 	StockAlertModel,
@@ -70,6 +71,7 @@ const MODELS = [
 	PurchaseOrderModel,
 	PurchaseReturnModel,
 	SearchQueryAggregateModel,
+	SentStockAlertModel,
 	ShipmentModel,
 	ShopEventModel,
 	StockAlertModel,
@@ -820,6 +822,22 @@ async function seed(): Promise<void> {
 			variantId: `${P}v1`,
 			createdAt: at('2031-03-02T05:00:00Z'),
 		}),
+		// Asked in March and already emailed (owner, 23 Dec 2026: it left the waiting list), so it still counts; one asked
+		// before the range does not.
+		insertRaw(SentStockAlertModel, {
+			_id: `${P}a2`,
+			productId: `${P}p1`,
+			variantId: `${P}v1`,
+			askedAt: at('2031-03-04T05:00:00Z'),
+			sentAt: at('2031-03-20T05:00:00Z'),
+		}),
+		insertRaw(SentStockAlertModel, {
+			_id: `${P}a3`,
+			productId: `${P}p1`,
+			variantId: `${P}v1`,
+			askedAt: at('2031-02-27T05:00:00Z'),
+			sentAt: at('2031-03-02T05:00:00Z'),
+		}),
 		insertRaw(AnalyticsDailyAggregateModel, {
 			_id: `2031-03-02:product:${P}p1`,
 			date: '2031-03-02',
@@ -1487,9 +1505,9 @@ describe.skipIf(!hasMongoEnv())('Business Insights summaries (integration, rs0)'
 	});
 
 	describe('demand', () => {
-		it('counts hearts, back-in-stock asks and search clicks per product', async () => {
+		it('counts hearts, back-in-stock asks (waiting and sent) and search clicks per product', async () => {
 			expect((await repo.hearts(MARCH)).get(`${P}p1`)).toBe(2);
-			expect((await repo.alerts(MARCH)).get(`${P}p1`)).toBe(1);
+			expect((await repo.alerts(MARCH)).get(`${P}p1`)).toBe(2);
 			expect((await repo.searchClicks(MARCH)).get(`${P}p1`)).toBe(3);
 		});
 

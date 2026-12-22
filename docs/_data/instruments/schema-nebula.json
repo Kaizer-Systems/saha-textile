@@ -31,8 +31,8 @@
 		"stockAlerts": "packages/contracts/src/stock-alert.ts"
 	},
 	"inventory": {
-		"nodeCount": 216,
-		"existingModelCount": 199,
+		"nodeCount": 217,
+		"existingModelCount": 200,
 		"targetOnlyCount": 17,
 		"countPolicy": "One node represents one distinct target MongoDB collection. Visual clusters never collapse several physical collections into one node.",
 		"statusPolicy": "A star is solid when an adapter model exists for that physical collection. authRateLimits, pendingSignups, pendingContactChanges, releaseMigrations, releaseMarkers, searchChecks, storageReservations, mailboxOutbox and giftCardWrongCodes are runtime collections outside the map. searchOutbox is a runtime collection that also stays on the map as a planned star."
@@ -861,10 +861,23 @@
 			"targetAction": "refactor",
 			"owningChunks": ["F"],
 			"blockingDecisions": [],
-			"purpose": "One signed-in customer waiting on one variant; unique per customer and variant, marked notified only after a real send.",
+			"purpose": "Back-in-stock requests still waiting: one signed-in customer waiting on one variant, at most one waiting per customer and variant, each with its own id. Removed (to sentStockAlerts) once the provider takes the email, so a later tap starts a new one.",
 			"source": "stockAlerts StockAlert",
 			"currentModel": "packages/adapters-db-mongo/src/models/stock-alert.model.ts",
 			"references": ["customers", "products", "productVariants"]
+		},
+		{
+			"id": "sentStockAlerts",
+			"label": "sentStockAlerts",
+			"cluster": "governance-messaging",
+			"currentState": "existing",
+			"targetAction": "refactor",
+			"owningChunks": ["F"],
+			"blockingDecisions": [],
+			"purpose": "Back-in-stock requests whose email went, kept for the Business Insights demand score: the request's id, product, variant and when it was asked and sent, not who asked (the notification outbox holds who was emailed).",
+			"source": "stockAlerts SentStockAlert (owner, 23 Dec 2026)",
+			"currentModel": "packages/adapters-db-mongo/src/models/stock-alert.model.ts",
+			"references": ["stockAlerts", "products", "productVariants", "messageOutbox"]
 		},
 		{
 			"id": "productBadgeAssignments",

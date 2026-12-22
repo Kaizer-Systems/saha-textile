@@ -35,7 +35,15 @@ The storefront resolves an old address in one hop, with the rules in `packages/c
 
 ## Stock alerts
 
-**Notify me** is a signed-in request for one variant. A guest's click is held in session storage and replayed after sign-in. The worker checks alerts every 15 minutes (the `stock-alerts` job) and sends a message when the variant can be bought. A row is marked notified only after the provider accepts the message, so a failed or suppressed send is tried again.
+**Notify me** is a signed-in request for one variant. A guest's click is held in session storage and replayed after sign-in.
+
+- **Only waiting requests are kept.** `stockAlerts` holds the requests still waiting. A tap adds one with an id of its own (`ntf_<uuid>`). A second tap for the same variant while one waits changes nothing: a unique index allows one waiting request per customer and variant.
+- **The check.** The worker reads the waiting requests every 15 minutes (the `stock-alerts` job) and emails `back_in_stock` when the variant can be bought on the website.
+- **After the email.** Once the provider accepts the email, the request leaves `stockAlerts`. A later tap, for example after the variant sells out and comes back, starts a new request and a new email.
+- **Failed and held sends.** A send that fails records why on the request (`lastError`), which keeps waiting and is tried again on the next run. A send the outbox suppressed (a switched-off channel or message, or the plan limit) gets the same answer under the same key on later runs, so that request keeps waiting.
+- **Deleted customers.** A request whose customer is gone or deleted is never sent and stays waiting.
+- **Never twice.** Each email carries the key `stock:<request id>`, which the notification outbox claims before sending. Two copies of the job, or the run after a send whose removal failed, get the outbox's earlier answer under that key instead of a second email, and then remove the request. Because each request has its own id, a new request never reuses an earlier email's key.
+- **What is kept after the email.** No list of who was told is kept beside the outbox, which already records each sent email under its key. Business Insights' demand score counts the requests asked within a range, sent or not, so a sent request leaves its product, variant and dates, without the customer, in `sentStockAlerts`. Release migration `0032-stock-alerts-waiting-only` moves the requests that earlier releases marked as emailed (`notifiedAt` set) there.
 
 ## Content and relations
 

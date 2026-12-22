@@ -51,6 +51,9 @@ vi.mock('../src/migrations/receipt-tds-rows', () => ({ addReceiptTdsRows: step('
 vi.mock('../src/migrations/statement-formats', () => ({
 	moveStatementsIntoFormats: step('moveStatementsIntoFormats'),
 }));
+vi.mock('../src/migrations/stock-alerts-waiting-only', () => ({
+	keepOnlyWaitingStockAlerts: step('keepOnlyWaitingStockAlerts'),
+}));
 vi.mock('../src/migrations/documents-own-location', () => ({
 	printDocumentsAtTheirLocation: step('printDocumentsAtTheirLocation'),
 }));
@@ -109,6 +112,7 @@ describe('the release data migrations list', () => {
 			'fitStarterTemplateSources',
 			'fillEmailTemplateIds',
 			'splitMessageTemplatesByChannel',
+			'keepOnlyWaitingStockAlerts',
 		]);
 		expect(new Set(DATA_MIGRATIONS.map((row) => row.id)).size).toBe(DATA_MIGRATIONS.length);
 	});

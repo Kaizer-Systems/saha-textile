@@ -40,8 +40,14 @@ export interface StockAlertRun {
 /**
  * Tells signed-in customers when a variant they asked about can be bought.
  *
- * A row is marked notified only after a real send; a failed or suppressed send records why and
- * stays. Walks every pending row, so alerts for sold-out variants cannot block the rest.
+ * Only waiting requests are listed (owner, 23 Dec 2026). A request leaves the list only once the provider took its
+ * email; a failed or suppressed send records why and keeps waiting. Walks every waiting request, so requests for
+ * sold-out variants cannot block the rest.
+ *
+ * Never twice: each request has its own id and its email carries the key `stock:<id>`, which the notification outbox
+ * claims before sending. A second copy of this job running at the same moment (lease or none), or the next run after a
+ * send whose removal failed, gets the outbox's earlier answer under that key instead of a second email, and then
+ * removes the request. A later tap is a new request with a new id and key, so it is sent again.
  */
 export async function deliverStockAlerts(deps: StockAlertDeps): Promise<StockAlertRun> {
 	const run: StockAlertRun = { sent: 0, held: 0, waiting: 0 };
@@ -63,6 +69,7 @@ async function deliverOne(deps: StockAlertDeps, alert: StockAlert, run: StockAle
 	]);
 	// Held pieces, pieces kept for orders and stock at locations that don't ship online are not for sale on the website:
 	// the message waits for free-to-sell stock there (brief "Locations, refunds and money from abroad" §2, decision 4).
+	// A customer who is gone or was deleted is never emailed; their request stays waiting, as it always has.
 	const free = variant ? websiteFreeToSell(variant.stock) : 0;
 	const canBuy = !!variant && (free > 0 || !!product?.madeToOrder);
 	if (!product || !canBuy || !customer || customer.status === 'deleted') {
@@ -73,6 +80,7 @@ async function deliverOne(deps: StockAlertDeps, alert: StockAlert, run: StockAle
 		await hold(deps, alert, 'no email address', run);
 		return;
 	}
+	let status: string;
 	try {
 		const result = await deps.notifications.send({
 			channel: 'email',
@@ -90,15 +98,20 @@ async function deliverOne(deps: StockAlertDeps, alert: StockAlert, run: StockAle
 				product_url: deps.productUrl(product.slug, customer.preferredLocale ?? null),
 			},
 		});
-		if (!ACCEPTED.has(result.status)) {
-			await hold(deps, alert, result.status, run);
-			return;
-		}
-		await deps.alerts.markNotified(alert.id, deps.now().toISOString());
-		run.sent += 1;
+		status = result.status;
 	} catch {
 		await hold(deps, alert, 'could not send', run);
+		return;
 	}
+	if (!ACCEPTED.has(status)) {
+		await hold(deps, alert, status, run);
+		return;
+	}
+	// The email went, so the request leaves the waiting list. If that write fails the run stops here and the request
+	// stays; the next run's send under the same key gets this send's answer from the outbox, so it removes the request
+	// without a second email.
+	await deps.alerts.markSent(alert, deps.now().toISOString());
+	run.sent += 1;
 }
 
 /** The variant's own photo when it has one ready, else the product's main photo, as emails show it; else nothing. */

@@ -1,0 +1,51 @@
+@if (held(); as left) {
+<div
+	class="card"
+	id="money_held"
+>
+	<div class="card-body">
+		<div class="title-header">
+			<div class="d-flex align-items-center flex-wrap gap-2">
+				<h5>{{ 'mh_title' | transloco: { amount: (left.amountINR | rupees) } }}</h5>
+			</div>
+		</div>
+		<p class="small">{{ 'mh_body' | transloco: { name: name(), first: first() } }}</p>
+		@if (canGiveBack()) {
+		<div class="d-grid gap-2">
+			<button
+				type="button"
+				class="btn btn-outline"
+				(click)="giveBack('own')"
+			>
+				<i class="ri-arrow-go-back-line me-1"></i>
+				{{ 'mh_refund_own' | transloco: { via: via() } }}
+			</button>
+			<button
+				type="button"
+				class="btn btn-outline"
+				(click)="giveBack('wallet')"
+			>
+				<i class="ri-wallet-3-line me-1"></i>
+				{{ 'mh_wallet' | transloco }}
+			</button>
+			<button
+				type="button"
+				class="btn btn-outline"
+				(click)="giveBack('bank_transfer')"
+			>
+				<i class="ri-bank-line me-1"></i>
+				{{ 'mh_bank' | transloco }}
+			</button>
+			<button
+				type="button"
+				class="btn btn-outline"
+				(click)="useForAnother()"
+			>
+				<i class="ri-add-line me-1"></i>
+				{{ 'mh_another' | transloco }}
+			</button>
+		</div>
+		}
+	</div>
+</div>
+}

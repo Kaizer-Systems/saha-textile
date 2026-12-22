@@ -1,6 +1,6 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { ActivatedRoute, RouterModule } from '@angular/router';
+import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
@@ -25,6 +25,7 @@ import { OrderEDocPopup } from './order-edoc-popup';
 import { INVOICE_CONFIRMED_HOW, OrderInvoiceAddressPopup } from './order-invoice-address-popup';
 import { OrderInvoicesCard } from './order-invoices';
 import { OrderMakeInvoice } from './order-make-invoice';
+import { OrderMoneyHeld, openGiveBack } from './order-money-held';
 import { OrderPaymentPopup } from './order-payment-popup';
 import { OrderPaypalRefundPopup } from './order-paypal-refund-popup';
 import { OrderRequestPopup } from './order-request-popup';
@@ -44,6 +45,7 @@ import type {
 	PaymentDispute,
 	PaymentRequest,
 	Shipment,
+	StockOutInvoiceWrite,
 	StockOutNoteView,
 } from '@saha-textile/contracts';
 
@@ -90,6 +92,7 @@ function firstName(name: string): string {
 		TranslocoModule,
 		OrderShipsFromCard,
 		OrderStockOutNotes,
+		OrderMoneyHeld,
 		OrderInvoicesCard,
 		OrderReturnsCard,
 		OrderDisputes,
@@ -97,6 +100,7 @@ function firstName(name: string): string {
 })
 export class Details {
 	private readonly route = inject(ActivatedRoute);
+	private readonly router = inject(Router);
 	private readonly gateway = inject(OrdersGateway);
 	private readonly invoices = inject(InvoicesGateway);
 	private readonly modals = inject(NgbModal);
@@ -695,7 +699,23 @@ export class Details {
 			ariaLabelledBy: 'mi_title',
 		});
 		(popup.componentInstance as OrderMakeInvoice).start(detail, note);
-		if (await popup.result.catch(() => null)) await this.refresh('mi_made');
+		const choice = (await popup.result.catch(() => null)) as StockOutInvoiceWrite['moneyLeft'] | null;
+		if (!choice) return;
+		await this.refresh('mi_made');
+		// A choice for the money left other than "Hold" opens its flow at once, on the order as it now is.
+		const fresh = this.detail();
+		if (!fresh || choice === 'hold') return;
+		if (choice === 'different_item') {
+			void this.router.navigate(['/order/create'], { queryParams: { heldFrom: fresh.order.id } });
+			return;
+		}
+		if (await openGiveBack(this.modals, fresh, choice === 'refund_own' ? 'own' : choice))
+			await this.refresh('gb_done');
+	}
+
+	/** The Held card gave money back (picture 3): read the order again. */
+	moneyChanged(): Promise<void> {
+		return this.refresh('gb_done');
 	}
 
 	/** OD11 A8: where a line's pieces are, one chip per parcel holding some and one for those still waiting. */

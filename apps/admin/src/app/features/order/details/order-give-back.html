@@ -1,0 +1,63 @@
+@if (detail(); as d) {
+<div class="modal-header">
+	<h5
+		class="mb-0"
+		id="gb_title"
+	>
+		{{ 'gb_title' | transloco: { amount: rupees(amount()), number: d.order.orderNumber } }}
+	</h5>
+	<button
+		type="button"
+		class="btn btn-close"
+		[title]="'close' | transloco"
+		(click)="modal.dismiss()"
+	></button>
+</div>
+<div class="modal-body">
+	<p class="help-text">{{ 'gb_help' | transloco }}</p>
+	@if (table(); as tbl) {
+	<app-refund-ways-table
+		prefix="rf"
+		[table]="tbl"
+		[cashLedgers]="cashLedgers()"
+		[bankLedgers]="bankLedgers()"
+		[walletAskable]="walletAskable()"
+		[(choices)]="rowChoices"
+	/>
+	}
+	<b class="d-block small mt-3">{{ 'accounts_what_changes' | transloco }}</b>
+	<ul class="list-unstyled small mb-0">
+		<li class="border-bottom py-2">
+			<i class="ri-file-text-line me-1"></i>
+			<b>{{ 'gb_change_voucher' | transloco }}</b>
+			<div class="text-muted">{{ 'gb_change_voucher_body' | transloco }}</div>
+		</li>
+		<li class="border-bottom py-2">
+			<i class="ri-book-2-line me-1"></i>
+			<b>{{ 'mi_change_books' | transloco }}</b>
+			<div class="text-muted">{{ 'gb_change_books_body' | transloco: { amount: rupees(amount()) } }}</div>
+		</li>
+	</ul>
+	@if (error(); as message) {
+	<p class="text-danger small mt-2 mb-0">{{ message }}</p>
+	}
+</div>
+<div class="modal-footer">
+	<button
+		type="button"
+		class="btn btn-outline"
+		(click)="modal.dismiss()"
+	>
+		{{ 'back' | transloco }}
+	</button>
+	<button
+		type="button"
+		class="btn btn-theme"
+		id="gb_go"
+		[disabled]="saving() || !ready()"
+		(click)="give()"
+	>
+		{{ 'gb_give' | transloco: { amount: rupees(amount()) } }}
+	</button>
+</div>
+}

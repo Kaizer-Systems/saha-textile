@@ -1,0 +1,129 @@
+import { HttpClient } from '@angular/common/http';
+import { Component, computed, inject, signal } from '@angular/core';
+
+import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
+import { firstValueFrom } from 'rxjs';
+
+import { LedgerGateway } from '@core/accounts/ledger.gateway';
+import { type OwnWay, ownChoice, type RefundRowChoice } from '@core/accounts/refund-choice';
+import { refundTableOf, tableWays } from '@core/accounts/refund-table';
+import { refundProblemKey } from '@core/accounts/refund-vouchers.gateway';
+import { runtimeConfig } from '@core/config/runtime-config';
+import { apiIssues, rupees } from '@core/purchasing/purchasing-format';
+
+import { bankLedgers, cashAndBankLedgers } from '../../accounts/cash-bank-ledgers';
+import { RefundWaysTable } from '../../accounts/refund-ways-table';
+
+import type { AdminOrderDetail, Ledger, MoneyLeftRefundWrite } from '@saha-textile/contracts';
+
+/** Refusals the pop-up words itself besides the refund table's own (`refundProblemKey`). */
+const GIVE_BACK_ERRORS: Record<string, string> = { money_left_none: 'gb_none', order_changed: 'ships_from_changed' };
+
+/** The Held card's three ways back (picture 3); each row of the refund table starts on it. */
+export type GiveBackWay = 'own' | 'wallet' | 'bank_transfer';
+
+/**
+ * "Give back ₹2,100" (Order to Invoice brief, picture 3's Held card): money held for left-out pieces goes back the way
+ * the buyer chose. The refund table is Cancel and refund's own (19 Dec 2026): one row per payment, its share of the
+ * held money, each back its own way; every row starts on the way the card's button named. The bad piece was the shop's
+ * fault, so a PayPal mark-up goes back too.
+ */
+@Component({
+	selector: 'app-order-give-back',
+	imports: [TranslocoModule, RefundWaysTable],
+	templateUrl: './order-give-back.html',
+})
+export class OrderGiveBack {
+	readonly modal = inject(NgbActiveModal);
+	private readonly http = inject(HttpClient);
+	private readonly ledgerGateway = inject(LedgerGateway);
+	private readonly transloco = inject(TranslocoService);
+	private readonly t = (key: string, params?: Record<string, unknown>) => this.transloco.translate(key, params);
+
+	readonly detail = signal<AdminOrderDetail | null>(null);
+	readonly rowChoices = signal<Readonly<Record<string, RefundRowChoice>>>({});
+	readonly cashLedgers = signal<Ledger[]>([]);
+	readonly bankLedgers = signal<Ledger[]>([]);
+	readonly saving = signal(false);
+	readonly error = signal<string | null>(null);
+	readonly rupees = rupees;
+
+	readonly amount = computed(() => this.detail()?.order.moneyLeft?.amountINR ?? 0);
+	private readonly paid = computed(() =>
+		(this.detail()?.payments ?? []).filter((p) => p.state === 'received' && p.amountINR > 0 && !!p.receiptNumber),
+	);
+	readonly table = computed(() =>
+		refundTableOf({
+			payments: this.paid(),
+			partINR: this.amount(),
+			offINR: 0,
+			lots: this.detail()?.giftCardRefunds,
+			markup: { percent: this.detail()?.order.currencyRecord?.markupPercent ?? 0, ours: true },
+			t: this.t,
+			money: rupees,
+		}),
+	);
+	/** The wallet is offered for rupee money only to an order with a customer account to hold it. */
+	readonly walletAskable = computed(() => {
+		const buyer = this.detail()?.order.buyer;
+		return !!(buyer?.kind === 'business' ? buyer.businessId : buyer?.customerId);
+	});
+	private readonly rows = computed(() =>
+		tableWays(this.table(), this.rowChoices(), { cash: this.cashLedgers(), bank: this.bankLedgers() }),
+	);
+	/** Every rupee row has its way filled in (a reference typed, the buyer's request for the wallet). */
+	readonly ready = computed(() => this.amount() > 0 && this.rows().every(({ way }) => way !== null));
+
+	async start(detail: AdminOrderDetail, way: GiveBackWay): Promise<void> {
+		this.detail.set(detail);
+		const chart = await firstValueFrom(this.ledgerGateway.chart()).catch(() => undefined);
+		const bank = bankLedgers(chart);
+		this.bankLedgers.set(bank);
+		this.cashLedgers.set(cashAndBankLedgers(chart).filter((l) => !bank.includes(l)));
+		if (way === 'own') return;
+		const choices: Record<string, RefundRowChoice> = {};
+		for (const row of this.table()?.rows ?? [])
+			// Only a rupee row has a way to choose (a gift card's or PayPal's share goes back its own way).
+			if (row.kind === 'rupee')
+				choices[row.paymentId] = { ...ownChoice(row.own as OwnWay), open: true, how: way };
+		this.rowChoices.set(choices);
+	}
+
+	async give(): Promise<void> {
+		const detail = this.detail();
+		if (!detail || !this.ready()) return;
+		this.saving.set(true);
+		this.error.set(null);
+		const rows = this.rows();
+		const write: MoneyLeftRefundWrite = {
+			revision: detail.order.revision,
+			// With no rupee money to choose for, gift card money goes back to its cards and PayPal or wallet money to the wallet.
+			refund: rows.length
+				? {
+						how: 'each',
+						payments: rows.map(({ row, way }) => ({
+							paymentId: row.paymentId,
+							way: way as NonNullable<typeof way>,
+						})),
+					}
+				: this.paid().some((p) => p.method === 'giftCard')
+					? { how: 'gift_card' }
+					: { how: 'wallet', buyerAsked: null },
+		};
+		try {
+			await firstValueFrom(
+				this.http.post(
+					`${runtimeConfig.apiUrl}/admin/orders/${encodeURIComponent(detail.order.id)}/money-left/refund`,
+					write,
+				),
+			);
+			this.modal.close(true);
+		} catch (error) {
+			const code = apiIssues(error)[0]?.code ?? '';
+			this.error.set(this.t(refundProblemKey(code) ?? GIVE_BACK_ERRORS[code] ?? 'gb_failed'));
+		} finally {
+			this.saving.set(false);
+		}
+	}
+}

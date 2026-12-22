@@ -110,7 +110,8 @@ export class OrderMakeInvoice {
 					write,
 				),
 			);
-			this.modal.close(true);
+			// The page opens the chosen way for the money left at once ("Hold" waits on the Held card).
+			this.modal.close(write.moneyLeft);
 		} catch (error) {
 			const body = (error as { error?: { error?: { message?: string; issues?: { code?: string }[] } } }).error
 				?.error;

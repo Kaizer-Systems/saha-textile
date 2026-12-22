@@ -65,6 +65,7 @@ const note = (over: Partial<StockOutNoteView> = {}): StockOutNoteView => ({
 	revision: 2,
 	ready: false,
 	counts: { checked: 0, good: 0, cantGo: 0, of: 2 },
+	lastCheck: null,
 	preview: {
 		piecesINR: 4200,
 		deliveryINR: 0,
@@ -293,7 +294,8 @@ describe('the "Make the tax invoice" pop-up (picture 2)', () => {
 				moneyLeft: 'wallet',
 			},
 		);
-		expect(modal.close).toHaveBeenCalledWith(true);
+		// The page opens the chosen way for the money left at once.
+		expect(modal.close).toHaveBeenCalledWith('wallet');
 		c.start(detail(), note({ preview: { ...checked.preview, leftINR: null } }));
 		await c.make();
 		expect(http.post.mock.calls.at(-1)?.[1]).toEqual({ revision: 2, moneyLeft: 'hold' });

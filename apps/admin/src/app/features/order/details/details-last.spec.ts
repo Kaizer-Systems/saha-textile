@@ -1,6 +1,6 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { ActivatedRoute, convertToParamMap } from '@angular/router';
+import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
 
 import { TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
@@ -817,6 +817,42 @@ describe('the order page: actions', () => {
 		expect(line(null as never, {}).lead).toBeNull();
 	});
 
+	it('after the invoice, the way chosen for the money left opens at once (pictures 2 to 4)', async () => {
+		data.set(detail());
+		// Refund the way they paid, the wallet or a bank transfer: "Give back" opens on that way.
+		for (const [choice, way] of [
+			['refund_own', 'own'],
+			['wallet', 'wallet'],
+			['bank_transfer', 'bank_transfer'],
+		] as const) {
+			const { page, notifier, instance } = render({ popups: [choice, true] });
+			await page.openInvoice({ id: 'sn_1' } as never);
+			expect(instance.start).toHaveBeenLastCalledWith(expect.anything(), way);
+			expect(notifier.showSuccess).toHaveBeenLastCalledWith('gb_done');
+		}
+		// The invoice pop-up closed: nothing is made, nothing more opens.
+		const shut = render({ popups: [new Error('closed')] });
+		await shut.page.openInvoice({ id: 'sn_1' } as never);
+		expect([shut.notifier.showSuccess.mock.calls.length, shut.modals.open.mock.calls.length]).toEqual([0, 1]);
+		// Closed without giving it back: the invoice is still made, the money stays held.
+		const kept = render({ popups: ['wallet', new Error('closed')] });
+		await kept.page.openInvoice({ id: 'sn_1' } as never);
+		expect(kept.notifier.showSuccess).toHaveBeenLastCalledWith('mi_made');
+		// A different item: Create order for the same buyer, with the held money (picture 4).
+		const other = render({ popups: ['different_item'] });
+		const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+		await other.page.openInvoice({ id: 'sn_1' } as never);
+		expect(navigate).toHaveBeenCalledWith(['/order/create'], { queryParams: { heldFrom: 'ord_1' } });
+		// The Held card gave money back: the page reads the order again.
+		await other.page.moneyChanged();
+		expect(other.notifier.showSuccess).toHaveBeenLastCalledWith('gb_done');
+		// The order went away meanwhile: nothing more opens.
+		const gone = render({ popups: ['wallet'] });
+		gone.instance.start.mockImplementationOnce(async () => void data.set(undefined));
+		await gone.page.openInvoice({ id: 'sn_1' } as never);
+		expect(gone.modals.open).toHaveBeenCalledTimes(1);
+	});
+
 	it('Record payment shows its From abroad tab only while export is on (decision 7)', async () => {
 		data.set({ ...detail(), exportOn: true });
 		const on = render({ popups: [null] });
@@ -837,7 +873,7 @@ describe('the order page: actions', () => {
 		await closed.page.requestPayment();
 		await closed.page.addInvoiceAddress();
 		expect(closed.notifier.showSuccess).not.toHaveBeenCalled();
-		const { page, notifier, gateway, modals } = render({ popups: [true] });
+		const { page, notifier, gateway, modals } = render({ popups: ['hold', true] });
 		// Order to Invoice brief, picture 2: "Make the tax invoice" opens its pop-up with the order and the note.
 		await page.openInvoice({ id: 'sn_1' } as never);
 		expect(notifier.showSuccess).toHaveBeenLastCalledWith('mi_made');

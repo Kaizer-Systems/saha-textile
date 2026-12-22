@@ -1204,6 +1204,13 @@
 				</div>
 
 				}
+				<!-- Order to Invoice brief, picture 3: money held for left-out pieces, until it goes back or is used. -->
+				@if (detail(); as d) {
+				<app-order-money-held
+					[detail]="d"
+					(changed)="moneyChanged()"
+				/>
+				}
 				<div class="card">
 					<div class="card-body">
 						<div class="title-header">

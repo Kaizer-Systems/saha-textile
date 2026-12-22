@@ -95,6 +95,9 @@ const LINE_STYLES = [
 	{ width: 3, dash: 0 },
 ];
 
+/** One legend mark per line, in the series' order. */
+const LINE_MARKS = LINE_STYLES.map((line) => legendLine(line.width, line.dash));
+
 /**
  * A legend mark drawn as a short piece of the line it names: the series' colour (`currentColor`, set by the chart),
  * the same thickness and the same dashes, so each name matches its line at a glance (owner, 23 Dec 2026).
@@ -428,7 +431,9 @@ export class Dashboard {
 						markers: {
 							size: 14,
 							strokeWidth: 0,
-							customHTML: LINE_STYLES.map((line) => legendLine(line.width, line.dash)),
+							// ApexCharts draws one mark per series from an array (its legend reads customHTML[i]), though its
+							// type names a single function; hence the cast through unknown.
+							customHTML: LINE_MARKS as unknown as () => string,
 						},
 						itemMargin: { horizontal: 10, vertical: 4 },
 						onItemClick: { toggleDataSeries: true },

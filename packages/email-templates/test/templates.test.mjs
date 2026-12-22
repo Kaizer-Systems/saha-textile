@@ -79,6 +79,26 @@ describe('the 28 MSG91 email templates', () => {
 		}
 	});
 
+	it('says in fixed words what each marketing email is and why it is sent (MSG91 refused it otherwise)', () => {
+		const fixedWords = (name) =>
+			render(TEMPLATES.find((template) => template.name === name))
+				.replace(/\{\{\{?[^}]*\}?\}\}/g, ' ')
+				.replace(/<[^>]+>/g, ' ')
+				.replace(/\s+/g, ' ');
+		expect(fixedWords('newsletter_issue')).toContain(
+			'The Saha Textile newsletter New arrivals, offers and news from our online shop and our stores.',
+		);
+		expect(fixedWords('newsletter_issue')).toContain(
+			'We send the Saha Textile newsletter only to people who signed up for it.',
+		);
+		expect(fixedWords('shop_event_announcement')).toContain(
+			'News from Saha Textile Here’s the latest from our online shop, sahatextile.com .',
+		);
+		expect(fixedWords('shop_event_announcement')).toContain(
+			'We send these emails when Saha Textile has a sale or a new collection, only to people who signed up for them.',
+		);
+	});
+
 	it('keeps a 25-line order confirmation under Gmail’s ~102 KB clipping limit', () => {
 		const confirmed = TEMPLATES.find((template) => template.name === 'order_confirmed');
 		const many = Array.from({ length: 25 }, (_, n) => ({

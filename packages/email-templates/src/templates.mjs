@@ -55,6 +55,14 @@ const otp = (name, c, subject, title, heading, lead) => ({
 	sample: { code: '482913' },
 });
 
+/**
+ * The fixed lines around a marketing email's own words: a name and a line on top, and why it is sent below. MSG91 rejected
+ * the newsletter and the sale and launch email on 23 Dec 2026 (“Content Insufficient: Kindly add some more static content
+ * to clarify the use-case of the template.”): a template must say in fixed words what it is and why the reader gets it.
+ */
+const masthead = (name, line) =>
+	p(`<b style="color:${C.head}">${name}</b><br>${line}`, { size: 14, lh: 22, color: C.muted, mb: 18 });
+
 /** A gift card's code as text: kept on one line and tap-to-select, like a one-time code (owner, 22 Dec 2026). */
 const giftCode = `<b style="font-family:'SFMono-Regular', Menlo, Consolas, monospace;letter-spacing:1px;white-space:nowrap;${TAP_TO_SELECT}">{{code}}</b>`;
 
@@ -788,7 +796,18 @@ export const TEMPLATES = [
 			link: 'link to the sale or collection',
 			unsubscribe_url: 'one-click unsubscribe link',
 		},
-		body: h1('{{title}}') + p('{{message}}') + panel('<b>{{when_line}}</b>') + button('{{link}}', 'Shop now'),
+		body:
+			masthead(
+				'News from Saha Textile',
+				`Here’s the latest from our online shop, ${A('[[shop_origin]]', 'sahatextile.com')}.`,
+			) +
+			h1('{{title}}') +
+			p('{{message}}') +
+			panel('<b>{{when_line}}</b>') +
+			button('{{link}}', 'Shop now') +
+			small(
+				'We send these emails when Saha Textile has a sale or a new collection, only to people who signed up for them. To stop them, use the Unsubscribe link at the bottom of this email.',
+			),
 		sample: {
 			title: 'Winter Wedding Sale',
 			message: 'Lower prices on selected silk and Banarasi sarees.',
@@ -811,7 +830,15 @@ export const TEMPLATES = [
 			content: 'the issue written in our admin (HTML; see the open question)',
 			unsubscribe_url: 'one-click unsubscribe link',
 		},
-		body: '{{{content}}}',
+		body:
+			masthead(
+				'The Saha Textile newsletter',
+				'New arrivals, offers and news from our online shop and our stores.',
+			) +
+			'{{{content}}}' +
+			small(
+				'We send the Saha Textile newsletter only to people who signed up for it. To stop it, use the Unsubscribe link at the bottom of this email.',
+			),
 		sample: {
 			subject: 'New in: handloom tant for winter',
 			preheader: 'Five new weaves from Shantipur.',

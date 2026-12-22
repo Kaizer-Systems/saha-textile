@@ -60,6 +60,7 @@ until one is built.
 - Handlebars only as MSG91 supports it: `{{name}}`, `{{#if}}` / `{{else}}`, `{{#unless}}`, `{{#each}}` and `{{@root.x}}`. MSG91 has no comparison helpers, so the server sends simple yes/no values.
 - No scripts, forms, iframes or background images; every image is a PNG or JPG at an absolute address, with alt text.
 - Transactional emails carry no promotion and no unsubscribe link; marketing emails (the newsletter and shop event announcements) carry one and go only to people who agreed.
+- A marketing email says in fixed words what it is and why the reader gets it. MSG91 rejected `newsletter_issue` and `shop_event_announcement` on 23 Dec 2026 as “Content Insufficient: Kindly add some more static content to clarify the use-case of the template.”, when their bodies held little more than variables. Each now opens with a fixed name and line (`masthead` in `templates.mjs`: “The Saha Textile newsletter”, “News from Saha Textile”) and ends with a fixed line saying who gets it and pointing to the Unsubscribe link in the footer. The variables did not change.
 - A 25-line order confirmation stays well under Gmail's ~102 KB clipping limit.
 
 ## Codes: first in the subject, tap-to-select

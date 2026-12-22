@@ -277,11 +277,17 @@ export class OrderReturnsCard {
 	}
 
 	readonly picked = computed(() => Object.values(this.quantities()).some((q) => q > 0));
-	/** What the pieces picked are worth, as the buyer paid for them (the return's value). */
+	/**
+	 * What the pieces picked are worth, as the buyer paid for them (the return's value). A Return now box that is wrong
+	 * counts as none, as an empty one does, so the refund table never prices a figure that can't be returned (round 10:
+	 * 3 where 2 were bought read "₹10,200 of ₹6,800 is 150%").
+	 */
 	readonly pickedINR = computed(() => {
 		const quantities = this.quantities();
+		const wrong = new Set(this.returnRows().flatMap((row) => (this.nowProblem(row) ? [row.lineId] : [])));
 		const paise = (this.view.data()?.returnable ?? []).reduce(
-			(sum, row) => sum + Math.round(row.unitPriceINR * (quantities[row.lineId] ?? 0) * 100),
+			(sum, row) =>
+				wrong.has(row.lineId) ? sum : sum + Math.round(row.unitPriceINR * (quantities[row.lineId] ?? 0) * 100),
 			0,
 		);
 		return paise / 100;

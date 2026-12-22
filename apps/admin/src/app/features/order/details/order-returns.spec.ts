@@ -153,6 +153,47 @@ describe('the order’s returns card (B1, B2, B10, B11)', () => {
 		expect(card.nowShown(fabric)).toBe(1.5);
 	});
 
+	it('never prices a wrong Return now: the refund table and its share line count it as none (round 10)', async () => {
+		const row = (lineId: string, patch: Record<string, unknown> = {}) => ({
+			lineId,
+			sku: `ST-PAR-${lineId}`,
+			title: `Kurta ${lineId}`,
+			bought: 2,
+			returnedBefore: 0,
+			unit: 'PCS',
+			returnable: true,
+			categoryName: null,
+			unitPriceINR: 3_400,
+			...patch,
+		});
+		const { fixture, card } = setup(false, { ...view, returnable: [row('a'), row('b', { unitPriceINR: 500 })] });
+		fixture.componentRef.setInput('payments', [
+			{ id: 'pay_gc', method: 'giftCard', amountINR: 2_000, gateway: null, receiptNumber: 'RC/1' },
+			{ id: 'pay_on', method: 'gateway', amountINR: 4_800, gateway: null, receiptNumber: 'RC/2' },
+		]);
+		fixture.detectChanges();
+		await vi.waitFor(() => expect(card.view.data()).toBeTruthy());
+		card.open({} as never);
+		const backs = () => card.returnTable()?.rows.map((r) => [r.kind, r.backINR]);
+		// ST-2601-125227 as drawn: 3 where 2 were bought. The box is red and its figure is priced as an empty box is:
+		// nothing back, never "₹10,200 of ₹6,800 is 150%".
+		card.setQuantity('a', 3);
+		expect([card.nowWrong(), card.pickedINR(), backs()]).toEqual([true, 0, [['card', 0]]]);
+		// The other box, right, is still priced; the wrong one put right is priced too.
+		card.setQuantity('b', 1);
+		expect(card.pickedINR()).toBe(500);
+		card.setQuantity('b', 0);
+		card.setQuantity('a', 2);
+		expect([card.nowWrong(), card.pickedINR(), backs()]).toEqual([
+			false,
+			6_800,
+			[
+				['card', 2_000],
+				['rupee', 4_800],
+			],
+		]);
+	});
+
 	it('drafts a price adjustment, kept on account or refunded, and a parcel brought back', async () => {
 		const { card, gateway, navigate } = setup();
 		card.setLowerBy('a', 500);

@@ -71,6 +71,7 @@ function setup(options: Options = {}) {
 		),
 		langChanges$: new BehaviorSubject('en'),
 		getActiveLang: () => 'en',
+		selectTranslation: () => new BehaviorSubject({}),
 	};
 	const route = { snapshot: { queryParamMap: convertToParamMap(options.query ?? {}) } };
 	TestBed.resetTestingModule();

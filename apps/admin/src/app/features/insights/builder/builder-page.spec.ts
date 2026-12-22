@@ -158,12 +158,15 @@ function setup(options: Options = {}) {
 			options.createReport ?? ((body: Record<string, unknown>) => of({ id: 'rpt_9', name: body['name'] })),
 		),
 	};
+	/** The active language's words, as Transloco hands them over once loaded. */
+	const words = new BehaviorSubject<Record<string, string>>({});
 	const transloco = {
 		translate: vi.fn((key: string, params?: Record<string, unknown>) =>
 			params ? `${key} ${JSON.stringify(params)}` : key,
 		),
 		langChanges$: new BehaviorSubject('en'),
 		getActiveLang: () => 'en',
+		selectTranslation: () => words,
 	};
 	const route = { snapshot: { queryParamMap: convertToParamMap(options.query ?? {}) } };
 	TestBed.resetTestingModule();
@@ -200,6 +203,8 @@ function setup(options: Options = {}) {
 		navigate,
 		client,
 		invalidate,
+		transloco,
+		words,
 	};
 }
 
@@ -210,6 +215,20 @@ describe('chart builder', () => {
 	afterEach(() => {
 		vi.restoreAllMocks();
 		localStorage.removeItem(DEFAULT_DATES_KEY);
+	});
+
+	it('builds the dropdowns again once the words arrive, so a page opened from its address never shows keys', () => {
+		const { page, transloco, words } = setup();
+		expect(page.splitOptions()[0]).toEqual({ value: NOTHING, label: 'ins_nothing' });
+		transloco.translate.mockImplementation((key: string) => `words:${key}`);
+		// Nothing has arrived yet: the lists stay as they were drawn.
+		expect(page.splitOptions()[0]?.label).toBe('ins_nothing');
+		words.next({ ins_nothing: 'Nothing' });
+		expect(page.splitOptions()[0]).toEqual({ value: NOTHING, label: 'words:ins_nothing' });
+		expect(page.splitOptions().slice(1)).toEqual(
+			page.splits().map((dim) => ({ value: dim, label: `words:ins_dim_${dim}` })),
+		);
+		expect(page.secondOptions()[0]).toEqual({ value: NOTHING, label: 'words:ins_nothing' });
 	});
 
 	it('lists the sources, and the numbers each holds', () => {

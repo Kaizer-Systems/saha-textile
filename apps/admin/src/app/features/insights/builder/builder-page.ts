@@ -133,7 +133,12 @@ export class InsBuilderPage {
 	readonly saving = signal(false);
 	readonly boardMenu = signal<{ x: number; y: number; items: InsMenuItem[] } | null>(null);
 
-	private readonly lang = toSignal(this.transloco.langChanges$, { initialValue: this.transloco.getActiveLang() });
+	/**
+	 * The admin's words once they have loaded, and again after every language switch. The dropdowns' labels are built
+	 * from them: following only the language left the keys themselves (`ins_dim_kind`) in a dropdown drawn before the
+	 * words arrived, as on a page opened straight from its address (the theme dropdowns of d47c83d92).
+	 */
+	private readonly loaded = toSignal(this.transloco.selectTranslation(), { initialValue: null });
 	private readonly words = (key: string, params?: Record<string, unknown>) => this.transloco.translate(key, params);
 
 	readonly access = injectQuery(() => ({
@@ -160,14 +165,14 @@ export class InsBuilderPage {
 	readonly nothing = NOTHING;
 	/** Split by colour and Second number as theme dropdowns (brief "Dropdowns, alerts and screen polish"). */
 	readonly splitOptions = computed<Select2Data>(() => {
-		this.lang();
+		this.loaded();
 		return [
 			{ value: NOTHING, label: this.words('ins_nothing') },
 			...this.splits().map((dim) => ({ value: dim, label: this.words(`ins_dim_${dim}`) })),
 		];
 	});
 	readonly secondOptions = computed<Select2Data>(() => {
-		this.lang();
+		this.loaded();
 		return [
 			{ value: NOTHING, label: this.words('ins_nothing') },
 			...this.others().map((measure) => ({ value: measure, label: this.words(`ins_measure_${measure}`) })),
@@ -178,7 +183,7 @@ export class InsBuilderPage {
 	 * ignore them, and the hint line under "Group by" says which.
 	 */
 	readonly unfiltered = computed(() => {
-		this.lang();
+		this.loaded();
 		const kept: readonly string[] = SOURCE_FILTERS[this.source()];
 		const fields = [
 			...Object.keys(this.state.filters()),
@@ -227,7 +232,7 @@ export class InsBuilderPage {
 	});
 
 	readonly sentence = computed(() => {
-		this.lang();
+		this.loaded();
 		const preset = this.state.dates().preset;
 		const dates = this.words(`ins_preset_${preset}`);
 		const first = builderSentence(this.words, this.choice(), dates);

@@ -99,10 +99,15 @@ export class InsBoards {
 	readonly screen = viewChild<ElementRef<HTMLElement>>('screen');
 	readonly sizes = CARD_SIZES;
 	readonly dateChoices = BOARD_DATES;
-	private readonly lang = toSignal(this.transloco.langChanges$, { initialValue: this.transloco.getActiveLang() });
+	/**
+	 * The admin's words once they have loaded, and again after every language switch. The dropdowns' labels are built
+	 * from them: following only the language left the keys themselves (`ins_dim_kind`) in a dropdown drawn before the
+	 * words arrived, as on a page opened straight from its address (the theme dropdowns of d47c83d92).
+	 */
+	private readonly loaded = toSignal(this.transloco.selectTranslation(), { initialValue: null });
 	/** "Dates" beside the board's name, as the theme dropdown (brief "Dropdowns, alerts and screen polish"). */
 	readonly dateOptions = computed<Select2Data>(() => {
-		this.lang();
+		this.loaded();
 		return this.dateChoices.map((choice) => ({
 			value: choice,
 			label: this.transloco.translate(choice === 'page' ? 'ins_board_follows_page' : `ins_preset_${choice}`),

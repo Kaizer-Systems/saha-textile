@@ -51,7 +51,12 @@ export function pruneConditions(group: InsightConditionGroup | null): InsightCon
 })
 export class InsConditions {
 	private readonly transloco = inject(TranslocoService);
-	private readonly lang = toSignal(this.transloco.langChanges$, { initialValue: this.transloco.getActiveLang() });
+	/**
+	 * The admin's words once they have loaded, and again after every language switch. The dropdowns' labels are built
+	 * from them: following only the language left the keys themselves (`ins_dim_kind`) in a dropdown drawn before the
+	 * words arrived, as on a page opened straight from its address (the theme dropdowns of d47c83d92).
+	 */
+	private readonly loaded = toSignal(this.transloco.selectTranslation(), { initialValue: null });
 
 	readonly fields = input.required<readonly ConditionField[]>();
 	readonly value = input.required<InsightConditionGroup>();
@@ -79,7 +84,7 @@ export class InsConditions {
 	}));
 
 	private options(values: readonly string[], prefix: string): Select2Option[] {
-		this.lang();
+		this.loaded();
 		return values.map((value) => ({ value, label: this.transloco.translate(prefix + value) }));
 	}
 

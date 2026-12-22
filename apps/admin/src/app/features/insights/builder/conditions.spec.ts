@@ -29,6 +29,7 @@ function setup(value: InsightConditionGroup, depth = 1) {
 					translate: (key: string) => `t:${key}`,
 					langChanges$: new BehaviorSubject('en'),
 					getActiveLang: () => 'en',
+					selectTranslation: () => new BehaviorSubject({}),
 				},
 			},
 		],

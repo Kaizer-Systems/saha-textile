@@ -1,4 +1,5 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import type { Connection } from 'mongoose';
 
 import { withDatabase } from './database';
 import { ADMIN, API_URL, SHOP } from './support';
@@ -18,8 +19,34 @@ test.describe.configure({ mode: 'serial' });
 const DAY = 86_400_000;
 const TAMIL = 'தமிழ்';
 const ago = (days: number) => new Date(Date.now() - days * DAY);
+/**
+ * How long a change to the list may take to reach every API copy: within moments through its change record, and at most
+ * the store's maximum age (`LANGUAGES_MAX_AGE_MS`, 30 s) if every signal were lost, plus room for the page to load.
+ */
+const EVERY_COPY_MS = 40_000;
 
-/** Writes the made-up Tamil row straight into the e2e database. */
+/**
+ * Raises the list's change record (`changeSignals`, topic `languages`), as a save in Settings › Languages does after
+ * writing its row: every API copy then reads the list again, not only the one a request happens to reach.
+ */
+async function languagesChanged(db: Connection): Promise<void> {
+	await db
+		.collection('changeSignals')
+		.updateOne({ _id: 'languages' as never }, { $inc: { v: 1 }, $currentDate: { at: true } }, { upsert: true });
+}
+
+/**
+ * Opens a form until its Language switch shows what `check` expects: an API copy that has not read the list again yet
+ * still answers the old one, so a single look would depend on which copy answers.
+ */
+async function formSwitch(page: Page, check: (buttons: Locator) => Promise<void>): Promise<void> {
+	await expect(async () => {
+		await page.goto(`${ADMIN}/faq/create`, { waitUntil: 'networkidle' });
+		await check(page.locator('app-language-switch .btn-group > button:first-child'));
+	}).toPass({ timeout: EVERY_COPY_MS });
+}
+
+/** Writes the made-up Tamil row straight into the e2e database (no release ships Tamil, so Add cannot) and says so. */
 async function tamil(row: Record<string, unknown>): Promise<void> {
 	await withDatabase(async (db) => {
 		await db.collection('languages').updateOne(
@@ -42,6 +69,7 @@ async function tamil(row: Record<string, unknown>): Promise<void> {
 			},
 			{ upsert: true },
 		);
+		await languagesChanged(db);
 	});
 }
 
@@ -49,6 +77,7 @@ async function forgetTamil(): Promise<void> {
 	await withDatabase(async (db) => {
 		await db.collection('languages').deleteOne({ _id: 'ta' as never });
 		await db.collection('faqEntries').deleteOne({ _id: 'faq_e2e_tamil' as never });
+		await languagesChanged(db);
 	});
 }
 
@@ -88,12 +117,8 @@ test('the header’s page-language menu lists each language in its own name', as
 });
 
 test.describe('Settings › Languages', () => {
-	test.afterAll(async ({ browser }) => {
+	test.afterAll(async () => {
 		await forgetTamil();
-		// Reading the page makes the API read the list again at once.
-		const page = await browser.newPage({ storageState: 'node_modules/.cache/playwright/admin-state.json' });
-		await page.request.get(`${API_URL}/admin/languages/settings`, { ignoreHTTPSErrors: true });
-		await page.close();
 	});
 
 	test('English is locked on, বাংলা is on, and the to-do list opens its lists filtered', async ({ page }) => {
@@ -147,15 +172,16 @@ test.describe('Settings › Languages', () => {
 	});
 
 	test('a draft: forms write it with a Draft badge, while the admin and the shop wait for it', async ({ page }) => {
+		test.setTimeout(120_000);
 		await tamil({});
 		await page.goto(`${ADMIN}/setting/languages`, { waitUntil: 'networkidle' });
 		const row = page.locator('tr[data-language="ta"]');
 		await expect(row).toContainText(TAMIL);
 		await expect(row).toContainText('Draft');
 
-		await page.goto(`${ADMIN}/faq/create`, { waitUntil: 'networkidle' });
-		const tamilButton = page.locator('app-language-switch .btn-group > button:first-child', { hasText: TAMIL });
-		await expect(tamilButton).toContainText('Draft');
+		await formSwitch(page, (buttons) =>
+			expect(buttons.filter({ hasText: TAMIL })).toContainText('Draft', { timeout: 2_000 }),
+		);
 
 		await page.goto(`${ADMIN}/setting/languages`, { waitUntil: 'networkidle' });
 		// Its admin words never came with a release: the Admin switch stays off.
@@ -174,8 +200,8 @@ test.describe('Settings › Languages', () => {
 		await expect(page.locator('.modal.show')).toContainText(`Delete ${TAMIL}?`);
 		await page.locator('#language_dialog_confirm_btn').click();
 		await expect(page.locator('tr[data-language="ta"]')).toHaveCount(0);
-		await page.goto(`${ADMIN}/faq/create`, { waitUntil: 'networkidle' });
-		await expect(page.locator('app-language-switch .btn-group > button:first-child')).toHaveCount(2);
+		// The copy that saved the delete reads the list at once; the others when its change record reaches them.
+		await formSwitch(page, (buttons) => expect(buttons).toHaveCount(2, { timeout: 2_000 }));
 		await forgetTamil();
 	});
 
@@ -202,10 +228,17 @@ test.describe('Settings › Languages', () => {
 				{ upsert: true },
 			);
 		});
-		await page.request.get(`${API_URL}/admin/languages/settings`, { ignoreHTTPSErrors: true });
 
-		const list = await request.get(`${API_URL}/storefront/languages`, { ignoreHTTPSErrors: true });
-		expect(((await list.json()) as { redirect: string[] }).redirect).toContain('ta');
+		// Every copy reads the list again once the change record reaches it; whichever answers then says so.
+		await expect
+			.poll(
+				async () => {
+					const list = await request.get(`${API_URL}/storefront/languages`, { ignoreHTTPSErrors: true });
+					return ((await list.json()) as { redirect: string[] }).redirect;
+				},
+				{ timeout: EVERY_COPY_MS },
+			)
+			.toContain('ta');
 		// The shop reads the list at most once a minute.
 		await expect
 			.poll(

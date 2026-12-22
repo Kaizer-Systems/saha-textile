@@ -339,7 +339,9 @@ describe('Dashboard chart', () => {
 		// Each legend entry turns its line off and on.
 		expect(page.chartOptions.legend).toMatchObject({ show: true, onItemClick: { toggleDataSeries: true } });
 		// Each legend mark is a piece of its own line: the same thickness, dashed only for last year.
-		const marks = (page.chartOptions.legend?.markers?.customHTML as unknown as Array<() => string>).map((mark) => mark());
+		const marks = (page.chartOptions.legend?.markers?.customHTML as unknown as Array<() => string>).map((mark) =>
+			mark(),
+		);
 		expect(marks).toHaveLength(4);
 		expect(marks[0]).toContain('stroke-width="4"');
 		expect(marks[0]).toContain('stroke-linecap="round"');

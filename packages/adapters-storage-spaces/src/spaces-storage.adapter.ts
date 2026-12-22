@@ -15,7 +15,7 @@ import {
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import type { ObjectVisibility, SignedUpload, StoragePort, StoredObject } from '@saha-textile/core-domain';
 
-import { assertValidStorageKey, encodeStorageKeyForUrl } from './storage-key.js';
+import { assertValidStorageKey, assertWritableStorageKey, encodeStorageKeyForUrl } from './storage-key.js';
 import { SpacesStorageError, type SpacesObjectAcl, type SpacesStorageConfig } from './types.js';
 
 const DEFAULT_UPLOAD_EXPIRY_SECONDS = 900;
@@ -86,7 +86,7 @@ export class SpacesStorageAdapter implements StoragePort {
 		visibility?: ObjectVisibility;
 		cacheControl?: string;
 	}): Promise<StoredObject> {
-		assertValidStorageKey(input.key);
+		assertWritableStorageKey(input.key);
 		try {
 			await this.client.send(
 				new PutObjectCommand({
@@ -129,7 +129,7 @@ export class SpacesStorageAdapter implements StoragePort {
 	}
 
 	async delete(key: string): Promise<void> {
-		assertValidStorageKey(key);
+		assertWritableStorageKey(key);
 		try {
 			await this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key }));
 		} catch (err) {
@@ -139,7 +139,7 @@ export class SpacesStorageAdapter implements StoragePort {
 
 	/** Batched delete; deleting a key that is already gone is not an error (idempotent jobs). */
 	async deleteMany(keys: readonly string[]): Promise<void> {
-		keys.forEach(assertValidStorageKey);
+		keys.forEach(assertWritableStorageKey);
 		for (let start = 0; start < keys.length; start += DELETE_BATCH) {
 			const batch = keys.slice(start, start + DELETE_BATCH);
 			try {
@@ -159,7 +159,7 @@ export class SpacesStorageAdapter implements StoragePort {
 
 	/** Flips an object's ACL — a moderator approving (or withdrawing) a review photo. */
 	async setVisibility(key: string, visibility: ObjectVisibility): Promise<void> {
-		assertValidStorageKey(key);
+		assertWritableStorageKey(key);
 		try {
 			await this.client.send(new PutObjectAclCommand({ Bucket: this.bucket, Key: key, ACL: aclFor(visibility) }));
 		} catch (err) {
@@ -211,7 +211,7 @@ export class SpacesStorageAdapter implements StoragePort {
 		expiresInSeconds?: number;
 		visibility?: ObjectVisibility;
 	}): Promise<SignedUpload> {
-		assertValidStorageKey(input.key);
+		assertWritableStorageKey(input.key);
 		const expiresIn = input.expiresInSeconds ?? this.defaultExpirySeconds;
 		this.assertExpiry(expiresIn);
 		// Originals are regeneration masters, never linked from a page: private unless asked.
@@ -250,7 +250,7 @@ export class SpacesStorageAdapter implements StoragePort {
 	}
 
 	async startMultipartUpload(input: { key: string; contentType: string }): Promise<{ uploadId: string }> {
-		assertValidStorageKey(input.key);
+		assertWritableStorageKey(input.key);
 		try {
 			const answer = await this.client.send(
 				new CreateMultipartUploadCommand({
@@ -273,7 +273,7 @@ export class SpacesStorageAdapter implements StoragePort {
 		partNumber: number;
 		expiresInSeconds: number;
 	}): Promise<string> {
-		assertValidStorageKey(input.key);
+		assertWritableStorageKey(input.key);
 		this.assertExpiry(input.expiresInSeconds);
 		if (!Number.isInteger(input.partNumber) || input.partNumber < 1 || input.partNumber > 10_000)
 			throw new SpacesStorageError(`Part number ${input.partNumber} is outside 1–10000`);
@@ -320,7 +320,7 @@ export class SpacesStorageAdapter implements StoragePort {
 		body: AsyncIterable<Uint8Array>;
 		signal?: { readonly aborted: boolean };
 	}): Promise<{ bytes: number }> {
-		assertValidStorageKey(input.key);
+		assertWritableStorageKey(input.key);
 		const started = await this.client.send(
 			new CreateMultipartUploadCommand({
 				Bucket: this.bucket,
@@ -431,6 +431,7 @@ export class SpacesStorageAdapter implements StoragePort {
 
 	/** Joins the stored parts, as storage lists them, into the object. */
 	async completeMultipartUpload(input: { key: string; uploadId: string }): Promise<void> {
+		assertWritableStorageKey(input.key);
 		const parts = await this.listUploadedParts(input);
 		try {
 			await this.client.send(
@@ -447,7 +448,7 @@ export class SpacesStorageAdapter implements StoragePort {
 	}
 
 	async abortMultipartUpload(input: { key: string; uploadId: string }): Promise<void> {
-		assertValidStorageKey(input.key);
+		assertWritableStorageKey(input.key);
 		try {
 			await this.client.send(
 				new AbortMultipartUploadCommand({ Bucket: this.bucket, Key: input.key, UploadId: input.uploadId }),

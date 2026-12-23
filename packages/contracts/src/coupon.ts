@@ -137,6 +137,8 @@ export type CouponWrite = z.infer<typeof CouponWrite>;
 export const CouponListQuery = z.object({
 	q: z.string().trim().max(60).optional(),
 	filter: z.enum(['all', 'on', 'off', 'expired']).default('all'),
+	/** Only the coupon holding the welcome mark (the builder's note names it), whatever the number of coupons. */
+	welcome: z.stringbool().optional(),
 	page: z.coerce.number().int().min(1).default(1),
 	pageSize: z.coerce.number().int().min(1).max(100).default(15),
 });

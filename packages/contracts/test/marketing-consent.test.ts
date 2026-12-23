@@ -5,6 +5,7 @@ import {
 	CONSENT_WORDINGS,
 	ConsentWordingKey,
 	CouponFields,
+	CouponListQuery,
 	CouponWrite,
 	FinaliseSignupRequest,
 	MarketingConsentEvent,
@@ -121,5 +122,11 @@ describe('coupon offer limits', () => {
 			CouponWrite.safeParse({ ...fields, audience: { kind: 'businesses', businessIds: ['b1'] } }).success,
 		).toBe(true);
 		expect(CouponWrite.safeParse({ ...fields, onlyForOffersBy: { email: false, sms: true } }).success).toBe(true);
+	});
+
+	it('lets the list ask for the welcome coupon only', () => {
+		expect(CouponListQuery.parse({ welcome: 'true' }).welcome).toBe(true);
+		expect(CouponListQuery.parse({ welcome: 'false' }).welcome).toBe(false);
+		expect(CouponListQuery.parse({}).welcome).toBeUndefined();
 	});
 });

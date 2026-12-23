@@ -1158,6 +1158,7 @@ export class MongoCouponRepository implements CouponRepository {
 			const pattern = new RegExp(escapeRegex(query.q), 'i');
 			base.$or = [{ code: pattern }, { title: pattern }];
 		}
+		if (query.welcome) base.newsletterWelcome = true;
 		const expired = { validUntil: { $ne: null, $lt: nowIso } };
 		const notExpired = { $or: [{ validUntil: null }, { validUntil: { $gte: nowIso } }] };
 		const byFilter = (name: string): FilterQuery<OrdersBuildDoc> => {

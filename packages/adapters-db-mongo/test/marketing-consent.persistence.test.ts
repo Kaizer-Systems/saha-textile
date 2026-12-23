@@ -389,6 +389,8 @@ describe.runIf(hasMongoEnv())('the welcome coupon mark (rs0)', () => {
 		expect((await coupons.findWelcome())?.id).toBe(`${P}w1`);
 		const list = await coupons.list({ q: 'W1', filter: 'all', page: 1, pageSize: 50 }, new Date());
 		expect(list.items.find((row) => row.id === `${P}w1`)?.newsletterWelcome).toBe(true);
+		const welcomeOnly = await coupons.list({ filter: 'all', welcome: true, page: 1, pageSize: 5 }, new Date());
+		expect(welcomeOnly.items.map((row) => row.id)).toEqual([`${P}w1`]);
 
 		await expect(coupons.save(coupon('w2', { newsletterWelcome: true }), null)).rejects.toBeInstanceOf(
 			WelcomeCouponTakenError,

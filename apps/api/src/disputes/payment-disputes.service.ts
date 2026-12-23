@@ -52,17 +52,18 @@ import {
 	type OrderPaymentRepository,
 	type PaymentDisputeRepository,
 	receiptLanding,
-	refundLeft,
-	type RefundVoucherRepository,
 	resolveRole,
 	roundMoney,
+	StaleRevisionError,
 	type TaxInvoiceRepository,
+	toPaise,
 	type TransactionContext,
 	type TransactionManagerPort,
 	upiLanding,
 	walletOwner,
 } from '@saha-textile/core-domain';
 
+import { AdminOrdersService } from '../admin-orders/admin-orders.service';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import {
 	ADMIN_ORDER_REPOSITORY,
@@ -71,7 +72,6 @@ import {
 	MONEY_LANDING_REPOSITORY,
 	ORDER_PAYMENT_REPOSITORY,
 	PAYMENT_DISPUTE_REPOSITORY,
-	REFUND_VOUCHER_REPOSITORY,
 	TAX_INVOICE_REPOSITORY,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
@@ -131,8 +131,10 @@ export class PaymentDisputesService {
 		@Inject(PAYMENT_DISPUTE_REPOSITORY) private readonly records: PaymentDisputeRepository,
 		@Inject(ADMIN_ORDER_REPOSITORY) private readonly orders: Pick<AdminOrderRepository, 'findById' | 'update'>,
 		@Inject(ORDER_PAYMENT_REPOSITORY)
-		private readonly payments: Pick<OrderPaymentRepository, 'listByOrder' | 'findByGatewayReference' | 'save'>,
-		@Inject(REFUND_VOUCHER_REPOSITORY) private readonly vouchers: Pick<RefundVoucherRepository, 'listForOrder'>,
+		private readonly payments: Pick<
+			OrderPaymentRepository,
+			'listByOrder' | 'findByGatewayReference' | 'claimRefund' | 'settleRefund'
+		>,
 		@Inject(TAX_INVOICE_REPOSITORY) private readonly invoices: Pick<TaxInvoiceRepository, 'listForOrder'>,
 		@Inject(CREDIT_NOTE_REPOSITORY) private readonly notes: Pick<CreditNoteRepository, 'get'>,
 		@Inject(MONEY_LANDING_REPOSITORY) private readonly landing: Pick<MoneyLandingRepository, 'get'>,
@@ -149,6 +151,11 @@ export class PaymentDisputesService {
 		private readonly methods: Pick<PaymentMethodsService, 'placeOf' | 'resolve' | 'landingFor' | 'markUsed'>,
 		/** W17/W18: a payment back gets its receipt, from the RC series every payment on an order takes. */
 		@Inject(DocumentNumbersService) private readonly numbers: Pick<DocumentNumbersService, 'issue'>,
+		/**
+		 * The order money rule (audit verdict, 23 Dec 2026): what a lost dispute may still take of its payment is the
+		 * rule's figure, and the order's summary is worked out again in the dispute's own transaction.
+		 */
+		@Inject(AdminOrdersService) private readonly orderMoney: Pick<AdminOrdersService, 'moneyOf' | 'moneyMoved'>,
 	) {}
 
 	listForOrder(orderId: string): Promise<PaymentDispute[]> {
@@ -279,19 +286,18 @@ export class PaymentDisputesService {
 	/**
 	 * Stage 3, lost: what the customer was owed for the disputed payment, and where each part is settled (lostSplit): the
 	 * wallet money still held, the payment still an advance when nothing is invoiced, the credit note chosen, the rest owed.
+	 * What is still an advance on the payment is the order money rule's own figure (what a new refund could still take of
+	 * it: paid, less every refund claimed, sent or gone, and earlier lost disputes), never the payment's stored counter.
 	 */
 	private async lostSettlement(
 		record: PaymentDispute,
+		order: Order,
 		creditNoteId: string | null,
 	): Promise<{ owedINR: number; split: LostSplit; payment: OrderPayment; note: CreditNote | null }> {
-		const payment = (await this.payments.listByOrder(record.orderId)).find(
-			(p) => p.id === record.paymentId,
-		) as OrderPayment;
+		const worked = await this.orderMoney.moneyOf(order);
+		const payment = worked.payments.find((p) => p.id === record.paymentId) as OrderPayment;
 		const invoiced = (await this.invoices.listForOrder(record.orderId)).some((i) => i.status === 'issued');
-		const advance =
-			!invoiced && payment.state === 'received'
-				? refundLeft(payment, await this.vouchers.listForOrder(record.orderId)).inrPaise / 100
-				: 0;
+		const advance = invoiced ? 0 : (worked.money.payments.find((row) => row.id === payment.id)?.leftINR ?? 0);
 		const note = creditNoteId ? await this.notes.get(creditNoteId) : null;
 		if (
 			creditNoteId &&
@@ -316,7 +322,7 @@ export class PaymentDisputesService {
 	async lostPreview(id: string, creditNoteId: string | null): Promise<DisputeLostPreview> {
 		const record = await this.get(id);
 		if (record.status !== 'open' || record.heldINR === null) throw refuse('payment_dispute_not_open');
-		const { owedINR, split } = await this.lostSettlement(record, creditNoteId);
+		const { owedINR, split } = await this.lostSettlement(record, await this.order(record.orderId), creditNoteId);
 		return { owedINR, ...split, differenceINR: round2(record.heldINR - owedINR) };
 	}
 
@@ -354,7 +360,7 @@ export class PaymentDisputesService {
 					context,
 				);
 			});
-		const { owedINR, split, payment, note } = await this.lostSettlement(record, write.creditNoteId);
+		const { owedINR, split, payment, note } = await this.lostSettlement(record, order, write.creditNoteId);
 		const walletLedger: Ref =
 			split.walletINR > 0
 				? {
@@ -366,6 +372,9 @@ export class PaymentDisputesService {
 						),
 					}
 				: { role: 'customer_wallet' };
+		// One transaction. Everything read before it is held inside it by a guard of its own: the case by its version, the
+		// order by its revision (the History row, written first: an invoice made or a piece cancelled meanwhile refuses
+		// the step), the payment by its refund cap, the credit note by its version. Nothing is taken from a copy.
 		return this.tx.withTransaction(async (context) => {
 			const voucher = await this.post(
 				record,
@@ -375,6 +384,17 @@ export class PaymentDisputesService {
 				actorId,
 				context,
 			);
+			await this.noteOnOrder(
+				order,
+				record,
+				'lost',
+				{ owedINR: split.receivableINR, walletINR: split.walletINR },
+				actorId,
+				at,
+				context,
+			).catch((error: unknown) => {
+				throw error instanceof StaleRevisionError ? refuse('payment_dispute_changed') : error;
+			});
 			if (customerId) {
 				await this.wallet.release(customerId, record.walletHeldINR, context);
 				if (split.walletINR > 0)
@@ -393,13 +413,14 @@ export class PaymentDisputesService {
 					);
 			}
 			if (split.advanceINR > 0) {
-				const refunded = round2((payment.refundedINR ?? 0) + split.advanceINR);
-				await this.payments.save(
-					refunded >= payment.amountINR
-						? { ...payment, state: 'refunded' }
-						: { ...payment, refundedINR: refunded },
-					context,
-				);
+				// The advance the gateway took is a refund of the payment in all but name: it takes its part of the
+				// payment's cap by the one guarded update (a refund claimed on the same payment since the settlement was
+				// read leaves less than this, and the step is refused, to be opened again with today's figures), and the
+				// payment's refunded total rises from the stored figure in this same transaction, never from a copy.
+				const paise = toPaise(split.advanceINR);
+				if (!(await this.payments.claimRefund(payment.id, paise, context)))
+					throw refuse('payment_dispute_changed');
+				await this.payments.settleRefund(payment.id, paise, context);
 			}
 			if (note && split.creditNoteINR > 0) {
 				const refund: CreditNoteRefund = {
@@ -430,16 +451,15 @@ export class PaymentDisputesService {
 				at,
 				by: actorId,
 			};
-			await this.noteOnOrder(
-				order,
-				record,
-				'lost',
-				{ owedINR: split.receivableINR, walletINR: split.walletINR },
-				actorId,
-				at,
+			const saved = await this.save(
+				{ ...record, status: 'lost', walletHeldINR: 0, close },
+				write.version,
 				context,
 			);
-			return this.save({ ...record, status: 'lost', walletHeldINR: 0, close }, write.version, context);
+			// Copied values: the order's summary (balance, payment status, held money) follows the lost dispute in this
+			// same transaction, worked out again by the order money rule with the case now lost.
+			await this.orderMoney.moneyMoved(record.orderId, context, now);
+			return saved;
 		});
 	}
 

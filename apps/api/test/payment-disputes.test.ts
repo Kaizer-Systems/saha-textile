@@ -115,9 +115,10 @@ function setup(options: Options = {}) {
 			findByGatewayReference: async (_g: string, reference: string) =>
 				(payments as { gateway?: { reference?: string } }[]).find((p) => p.gateway?.reference === reference) ??
 				null,
-			save: async (payment: unknown) => void paymentsSaved.push(payment),
+			// The payment's refund cap and refunded total (audit verdict, 23 Dec 2026): what each took is kept for the tests.
+			claimRefund: async (id: string, paise: number) => (paymentsSaved.push({ claim: id, paise }), true),
+			settleRefund: async (id: string, paise: number) => void paymentsSaved.push({ settle: id, paise }),
 		} as never,
-		{ listForOrder: async () => options.vouchers ?? [] } as never,
 		{ listForOrder: async () => (options.invoiced ? [{ status: 'issued' }] : [{ status: 'cancelled' }]) } as never,
 		{ get: async () => options.note ?? null } as never,
 		{ get: async () => ({ receivedByGateway: null, receivedByBank: options.receivedByBank ?? null }) } as never,
@@ -172,6 +173,26 @@ function setup(options: Options = {}) {
 		} as never,
 		{
 			issue: async (...args: unknown[]) => (issued.push(args), `RC/26-27/00050${issued.length}`),
+		} as never,
+		// The order money rule's stand-in: what is left on each payment is what was paid less its vouchers.
+		{
+			moneyOf: async () => ({
+				payments,
+				vouchers: options.vouchers ?? [],
+				money: {
+					payments: (payments as { id: string; amountINR: number; state: string }[]).map((p) => ({
+						id: p.id,
+						leftINR:
+							p.state === 'received'
+								? p.amountINR -
+									((options.vouchers ?? []) as { paymentId: string; amountINR: number }[])
+										.filter((v) => v.paymentId === p.id)
+										.reduce((sum, v) => sum + v.amountINR, 0)
+								: 0,
+					})),
+				},
+			}),
+			moneyMoved: async () => undefined,
 		} as never,
 	);
 	/** The History line each step added to the order, as [stage, detail]. */

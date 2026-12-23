@@ -37,9 +37,14 @@ export class MongoPaymentDisputeRepository implements PaymentDisputeRepository {
 		return doc ? disputeOf(doc) : null;
 	}
 
+	/**
+	 * Joins the caller's transaction when there is one, so the order money rule, worked out inside the transaction that
+	 * closes a dispute as lost, counts that dispute (audit verdict, 23 Dec 2026).
+	 */
 	async listForOrder(orderId: string): Promise<PaymentDispute[]> {
 		const docs = await PaymentDisputeModel.find({ orderId })
 			.sort({ createdAt: 1, _id: 1 })
+			.session(sessionFrom() ?? null)
 			.lean<AggregateDoc[]>()
 			.exec();
 		return docs.map(disputeOf);

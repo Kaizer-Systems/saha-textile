@@ -3,7 +3,7 @@ title: Financial statements
 description: The profit and loss account for a period, the balance sheet as at a day and profit and loss by location; how their lines, notes and checks are worked out, the bank overdraft rule, and the PDF and Excel files.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 search_keywords: profit and loss account balance sheet statement of profit and loss notes to accounts prior-period items contingent liabilities bank overdraft overdrawn borrowings capital account balanced opening balance difference compare year before whole business location PDF Excel workbook CA signature UDIN
 source_of_truth:
     - packages/contracts/src/reports.ts

@@ -92,6 +92,7 @@ Five global guards run in this order, as registered in `apps/api/src/app.module.
 After the guards:
 
 - `ZodValidationPipe` parses the body and query where a contract is declared.
+- A request body is read up to the server's ordinary limit (Fastify's default, about 1 MB); a larger one is answered `413` before any guard runs. A route that reads a whole file as text names its own limit with `@RouteConfig({ bodyLimit: <bytes> })`, and `bodyLimitFromRouteConfig` (`apps/api/src/common/route-body-limit.ts`, an `onRoute` hook added in `bootstrap.ts`) copies it onto the route. The books import routes are the ones that do ([Books import and export](../accounts/books-import-and-export.md#how-large-a-file-may-be)). The proxy in front of the API has its own limit, which applies first.
 - The controller calls a service, and the service calls ports.
 - Ownership checks return 404 on mismatch for orders, carts and sessions.
 - `HttpExceptionFilter` turns every failure into `ApiErrorResponse`.

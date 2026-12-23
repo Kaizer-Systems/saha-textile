@@ -4,7 +4,7 @@ description: Tax deducted at source on payments to suppliers from dated rule dat
 status: implemented
 audience: [backend, frontend, operator]
 last_verified: '2026-12-24'
-search_keywords: TDS tax deducted at source section 194C 194J 194H 194-I 194A 194Q 194M 194-IB 194-IA 194T 393 206AA no PAN deductor turnover TAN challan CIN TDS payable 26Q 24Q quarter TDS receivable deducted from us 26AS AIS TRACES import interest on late statutory payments RS-TDS RS-TDS-DUE RS-LIMITS
+search_keywords: TDS tax deducted at source section 194C 194J 194H 194-I 194A 194Q 194M 194-IB 194-IA 194T 393 206AA no PAN deductor turnover TAN challan CIN challan recorded once TDS payable 26Q 24Q quarter return period income-tax year salary TDS section TDS receivable deducted from us 26AS AIS TRACES import interest on late statutory payments RS-TDS RS-TDS-DUE RS-LIMITS RS-YEARS
 source_of_truth:
     - packages/contracts/src/tds.ts
     - packages/core-domain/src/ledger/tds.ts
@@ -14,6 +14,8 @@ source_of_truth:
     - packages/core-domain/src/ports/tds.repository.ts
     - apps/api/src/ledger/tds.controller.ts
     - apps/api/src/ledger/tds.service.ts
+    - apps/api/src/ledger/tds-rule-uses.ts
+    - packages/adapters-db-mongo/src/migrations/accounts-once-keys.ts
     - apps/admin/src/app/features/accounts/tds-deduct.ts
     - apps/admin/src/app/features/accounts/tds-payable-page.ts
     - apps/admin/src/app/features/business/business-receipt-popup.ts
@@ -23,7 +25,7 @@ source_of_truth:
 
 TDS (tax deducted at source) is income tax that the payer keeps back from a payment and pays to the government for the payee. The books meet it on both sides: the company deducts it from what it pays suppliers, landlords and staff, and business customers deduct it from what they pay the company. Accountants use Accounts › **TDS payable** for both; developers find the rules in `packages/core-domain/src/ledger/tds.ts` and the service in `apps/api/src/ledger/tds.service.ts`.
 
-No section, rate, limit or due day is written in code. Each comes from a [tax rule set](./tax-rule-sets.md) the company has installed, read by the day of the payment.
+No section, rate, limit, due day, year or quarter is written in code. Each comes from a [tax rule set](./tax-rule-sets.md) the company has installed, read by the day of the payment.
 
 ## Terms
 
@@ -42,11 +44,12 @@ No section, rate, limit or due day is written in code. Each comes from a [tax ru
 
 ## The rule data TDS reads
 
-| Rule set     | What TDS reads from it                                                                                                                                   |
-| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `RS-TDS`     | The sections: name, code, rate, limit and what the limit counts, the deductor classes, the deductor test, and the higher rate for a payee without a PAN. |
-| `RS-LIMITS`  | The preceding-year turnover limits that a deductor test names.                                                                                           |
-| `RS-TDS-DUE` | The day a month's TDS is due, the months a TDS return period closes on, and the last day to apply for a TAN.                                             |
+| Rule set     | What TDS reads from it                                                                                                                                                                                                                                |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `RS-TDS`     | The sections: name, code, rate, limit and what the limit counts, the deductor classes, the deductor test, and the higher rate for a payee without a PAN. Also the section salary TDS goes under, and the interest rates on TDS deducted or paid late. |
+| `RS-LIMITS`  | The preceding-year turnover limits that a deductor test names.                                                                                                                                                                                        |
+| `RS-TDS-DUE` | The day a month's TDS is due, the months a TDS return period closes on, and the last day to apply for a TAN.                                                                                                                                          |
+| `RS-YEARS`   | Income tax's year (`income_tax_year_start`): the year a yearly limit counts in, its last month, and the year a return period is numbered in.                                                                                                          |
 
 An entry applies by its own law dates to a payment of that date. A section renumbered from one date is two entries with the same key: a payment before the date is deducted under the old code and a payment from it under the new one. [Tax rule sets](./tax-rule-sets.md#rs-tds-tds-sections) lists the entries each set ships with.
 
@@ -82,7 +85,7 @@ Only a TDS that applies is sent with the payment.
 
 1. are in force on the day;
 2. are for the company's kind and its deductor class (`kindEffects(kind).tdsDeductorClass`: a proprietorship is `individual_huf`, a partnership or LLP is `firm`, a private limited or one person company is `company`);
-3. deduct tax (`tds.effect` is `deduct`). Entries that raise a rate (`higher_rate`) or collect tax on a sale (`collect`) are never offered as a section.
+3. deduct tax (`tds.effect` is `deduct`). Entries that raise a rate (`higher_rate`), collect tax on a sale (`collect`), name the section of salary TDS (`salary`) or give an interest rate (`interest`) are never offered as a section.
 
 Entries with the same name and code are one choice (`tdsChoices`). A section with a limit per payment and a limit per year is two entries offered as one choice that counts against both.
 
@@ -104,13 +107,13 @@ The quote carries the answer as `duty`: `required`, the `basis`, the preceding f
 
 `tdsQuote` takes the section, the base, whether the payee has a PAN, and what was paid to the payee so far:
 
-1. **Paid so far.** The payee's paid payment vouchers from the first day of the financial year to the payment's day, each counted with its own TDS, give the year's figure; those of the payment's month give the month's figure.
+1. **Paid so far.** The payee's paid payment vouchers from the first day of income tax's year to the payment's day, each counted with its own TDS, give the year's figure; those of the payment's month give the month's figure. The year is the one the `income_tax_year_start` entry of `RS-YEARS` gives for the payment's day (`incomeTaxYearOf`); with no entry in force the quote is refused (`income_tax_year_not_installed`).
 2. **Limits.** The base is compared with a per-payment limit; the month's figure plus the base with a monthly limit; the year's figure plus the base with a yearly limit. A section with no limits always applies. Otherwise it applies when any limit is crossed, and `crossed` names the first one.
 3. **Rate.** The entry's rate. A payee without a PAN pays the higher of that and the no-PAN rate: the entry's own (`tds.noPanRatePercent`) or, when it has none, the rate of the `no_pan_rate` entry in force. The payee's PAN is their own, or else characters 3 to 12 of their GSTIN (`panOf`).
 4. **What is taxed.** The whole base. Where the entry says `onExcess`, only the part of the year's amount above the yearly limit, and never more than the base.
 5. **The tax.** What is taxed, times the rate, rounded to the rupee.
 
-A section deducted once a year (`tds.deductAt` is `year_or_tenancy_end`) takes nothing before the financial year's last month. A quote before then answers `deferred`, and a payment that carries the section is refused (`tds_deducted_at_year_end`). In the year's last month, or when the payment is marked as the tenancy's last (`tenancyEnds`), the year's amount is taxed at the rate, and the tax is never more than that payment.
+A section deducted once a year (`tds.deductAt` is `year_or_tenancy_end`) takes nothing before the last month of income tax's year. A quote before then answers `deferred`, and a payment that carries the section is refused (`tds_deducted_at_year_end`). In the year's last month, or when the payment is marked as the tenancy's last (`tenancyEnds`), the year's amount is taxed at the rate, and the tax is never more than that payment.
 
 ### What a payment with TDS posts
 
@@ -122,7 +125,7 @@ The amount typed in the pop-up is what leaves the bank. The bill is settled by t
 | The bank or cash paid from |                   | amount |
 | TDS payable                |                   | TDS    |
 
-The deduction is saved in the payment's own transaction with the section's key, code and name, the base, the rate, the amount, the payee's name and PAN, and the document that paid (`source`). One document has at most one deduction: `tdsDeductions` has a unique index on the source's type and id, so a payment sent twice keeps one. Reversing or cancelling the payment marks its deduction reversed in the same transaction, and a reversed deduction leaves TDS payable, the 26Q working and the challan matching.
+The deduction is saved in the payment's own transaction with the section's key, code and name, the base, the rate, the amount, the payee's name and PAN, the document that paid (`source`), and the rule entry it was worked out under (`rule`: the rule set's version and the entry's place in it). The entry reference is kept as issued: a later version of `RS-TDS` never changes it, and it is what a newer version is weighed against before it is installed ([Tax rule sets](./tax-rule-sets.md#what-a-newer-version-would-change)). One document has at most one deduction: `tdsDeductions` has a unique index on the source's type and id, so a payment sent twice keeps one. Reversing or cancelling the payment marks its deduction reversed in the same transaction, and a reversed deduction leaves TDS payable, the 26Q working and the challan matching.
 
 A payment voucher's print shows its deduction ([Self-invoices](./self-invoices.md#tds-on-the-vouchers-print)).
 
@@ -150,7 +153,7 @@ Accounts › **TDS payable** (`/accounts/tds`) opens for anyone with `accounts.i
 | Paid (challan) | Each challan: amount, CIN and day paid.                                            |
 | —              | **Record the challan**, while the row is not paid in full (needs `accounts.edit`). |
 
-Salary TDS joins the same table. Each payroll run that is posted or paid adds one row for its month under the salary section's code (`salaryTdsCode`), and its challan is recorded here. The salary return (24Q) stays on Payroll › Statutory returns ([Payroll rules](./payroll-rules.md#statutory-returns)).
+Salary TDS joins the same table. Each payroll run that is posted or paid adds one row for its month, and its challan is recorded here. The row's section is the code of the `salary` entry of `RS-TDS` in force on the month's first day (`salaryTdsCode`), so the section changes with the law as a data change. With no such entry installed for a month that has salary TDS, the page is refused with `tds_salary_section_not_installed`. Before it undoes a posted run, payroll asks `TdsService.salaryTdsPaid(month)` whether a challan that stands paid the month's salary TDS. The salary return (24Q) stays on Payroll › Statutory returns ([Payroll rules](./payroll-rules.md#statutory-returns)).
 
 ### The due day
 
@@ -170,12 +173,29 @@ The day is `due.day` of the month `due.monthsAfter` months later, moved back to 
 The API then:
 
 1. refuses a month that is not a calendar month (`month_shape`), a day after today (`paid_in_future`), a ledger that is not a bank account (`cash_move_needs_bank`), and books with no location to post at (`books_need_a_location`);
-2. refuses a challan while Settings › Company has no TAN (`tds_tan_missing`), unless every deduction it pays is under an entry paid by the deductor's PAN (`tds.tanNeeded` is false). Salary TDS always needs the TAN;
-3. posts a payment voucher on the day paid: TDS payable Dr, the bank Cr, with source `tdsChallan` and the CIN as its number, at the default stock location;
-4. saves the challan (`tdsChallans`) and ties the month's deductions of the section to it, oldest first, as far as the month's challans reach (`deductionsToTie`). A deduction the remaining money cannot cover in full waits for the next challan;
-5. writes `tds.challan.record` to the edit log.
+2. answers with the challan already recorded when one stands for the same month, section and CIN ([A challan is recorded once](#a-challan-is-recorded-once));
+3. refuses an amount above what the month and section still owe (`tds_challan_over_due`, with the amount owed): the month's deductions that stand and its salary TDS, less the challans that stand (`tdsOwedPaise`);
+4. refuses a challan while Settings › Company has no TAN (`tds_tan_missing`), unless every deduction it pays is under an entry paid by the deductor's PAN (`tds.tanNeeded` is false). Salary TDS always needs the TAN;
+5. posts a payment voucher on the day paid: TDS payable Dr, the bank Cr, with source `tdsChallan` and the CIN as its number, at the default stock location;
+6. saves the challan (`tdsChallans`) in the same transaction and ties the month's deductions of the section to it, oldest first, as far as the month's challans reach (`deductionsToTie`). A deduction the remaining money cannot cover in full waits for the next challan;
+7. writes `tds.challan.record` to the edit log.
 
-Interest paid on the same challan for paying late is sent as `interestINR`. It is debited to **Interest on late statutory payments** (role `late_payment_interest`, under Indirect expenses, made at first use) and the bank pays both sums.
+Interest paid on the same challan for paying late is sent as `interestINR`. It is debited to **Interest on late statutory payments** (role `late_payment_interest`, under Indirect expenses, made at first use) and the bank pays both sums. The amount is the one the challan shows; the app does not work it out. The rates the law sets are kept as dated entries of `RS-TDS` (`interest_late_payment`, `interest_late_deduction`) for the accountant to read.
+
+One challan that pays several sections or months is recorded once for each month and section it pays, each with the same CIN and its own share of the amount.
+
+### A challan is recorded once
+
+A challan stands once for its month, section and CIN. The CIN is compared by its letters and digits in capitals (`challanCinKey`), so the same CIN typed with spaces or dashes is the same challan; the compared form is saved with the challan as `cinKey`.
+
+| What is sent                                                        | What happens                                                                                                                                 |
+| ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| The same challan again (a second press, a retry)                    | The API answers with the challan recorded. Nothing more is posted.                                                                           |
+| The same challan from two people or two API copies at the same time | One is recorded. The other's save is refused by the unique key, its entry leaves with its transaction, and it answers with the one recorded. |
+| The same month, section and CIN with another amount, day or bank    | Refused with `409 tds_challan_already_recorded`. Undo the recorded one first, then record it again.                                          |
+| The same challan after its undo                                     | Recorded again: an undone challan does not count.                                                                                            |
+
+The rule is a unique index on `tdsChallans` (`month`, `code`, `cinKey`) over the challans that are not undone, listed in `once-per.ts`. Release step `0056-accounts-once-keys` gives each earlier challan its `cinKey`, names any month and section that holds a CIN twice for a person to undo the extra one, and builds the index once none does ([Release steps](../deployment/release-steps.md)).
 
 ### Undoing a challan
 
@@ -185,7 +205,7 @@ A challan recorded wrongly is undone on Accounts › **TDS payable**: **Undo** b
 2. The challan takes its `undone` mark (who, when, why and the reversing entry), only while nobody has undone it. An undone challan pays nothing and stays on record.
 3. The deductions tied to it are free again, so the month shows as due and the right challan can be recorded.
 
-It is refused when an accepted bank line is matched to the payment (`undo_bank_matched`), when dated after today (`undo_in_future`) and before the challan's own day. The edit log keeps `tds.challan.undo`.
+It is refused when an accepted bank line is matched to the payment (`undo_bank_matched`), when dated after today (`undo_in_future`) and before the challan's own day. The edit log keeps `tds.challan.undo`. The posting's key follows the challan's own id, so the undo turns round exactly the entry that challan posted.
 
 ### Deducting before the company has a TAN
 
@@ -193,9 +213,9 @@ TDS may be deducted while the company has no TAN. The quote says so with `tanMis
 
 ## The 26Q working
 
-The second table on the page lists one quarter's deductions for the CA's 26Q: date, deductee, PAN ("No PAN" in red when the payee gave none), section, base, rate, tax and the payment's number. **Quarter** offers the quarters of this financial year and the last, and **Export** saves the table as `26Q-<quarter>.csv`.
+The second table on the page lists one quarter's deductions for the CA's 26Q: date, deductee, PAN ("No PAN" in red when the payee gave none), section, base, rate, tax and the payment's number. **Quarter** offers the return periods of this income-tax year and the one before, and opens on the one today falls in. **Export** saves the table as `26Q-<quarter>.csv`.
 
-`2026-Q3` means the third return period of the financial year that starts in 2026. The periods are not written in code: `tdsReturnPeriods` reads the months each `TDS-RETURN` entry of `RS-TDS-DUE` closes on and cuts the year's months into periods. A quarter the rules do not give is refused (`tds_quarter_unknown`).
+`2026-Q3` means the third return period of the income-tax year that starts in 2026. Neither the year nor the periods are written in code or in the browser: the year is the `income_tax_year_start` entry of `RS-YEARS`, and `tdsReturnPeriods` reads the months each `TDS-RETURN` entry of `RS-TDS-DUE` closes on and cuts the year's months into periods. `GET /admin/accounts/tds/quarters` gives the page the periods to offer, each with its name, its first and last day and whether today falls in it. A quarter the rules do not give is refused (`tds_quarter_unknown`).
 
 Each row carries the `challanId` it was tied to, so the return's challan column can be filled.
 
@@ -240,7 +260,7 @@ A file that is neither is refused (`tds_statement_unreadable`).
 
 `matchTdsStatement` then matches each statement row to one deduction, and each deduction to one row. A row matches a deduction when all of these hold:
 
-- the same quarter of the financial year;
+- the same return period, read from `RS-TDS-DUE` for each day (`tdsReturnPeriod`). A file whose days fall in a month with no return rule is refused (`tds_due_dates_not_installed`);
 - the same party by name, compared word by word after "M/s", "Pvt", "Ltd", "LLP" and similar words are set aside (a business account keeps no TAN);
 - the same section, or either side written as section 393 or one of its four-digit payment codes (1001 to 1099);
 - the same tax within ₹1.
@@ -271,13 +291,15 @@ All routes are under `/admin/accounts/tds`.
 | GET    | `/choices?day=`         | `accounts.index` | The sections a payment on a day can deduct under, each with the company's duty |
 | GET    | `/quote`                | `accounts.index` | Whether TDS applies to a payment, the rate and the amount                      |
 | GET    | `/payable`              | `accounts.index` | Each month and section: deducted, due day, challans                            |
-| POST   | `/challans`             | `accounts.edit`  | Record a challan and post it                                                   |
+| POST   | `/challans`             | `accounts.edit`  | Record a challan and post it, once                                             |
+| POST   | `/challans/:id/undo`    | `accounts.edit`  | Undo a challan recorded wrongly                                                |
+| GET    | `/quarters`             | `accounts.index` | The return periods of this income-tax year and the one before, with their days |
 | GET    | `/26q?quarter=`         | `accounts.index` | A return period's deductions                                                   |
 | GET    | `/receivable?from=&to=` | `accounts.index` | TDS customers deducted in a period                                             |
 | POST   | `/receivable/import`    | `accounts.edit`  | Tick **In 26AS** from a 26AS or AIS file                                       |
 | POST   | `/receivable/:id/26as`  | `accounts.edit`  | Tick or untick one deduction                                                   |
 
-`/choices` and `/quote` read only rule data and open with the permission alone. Every other route covers the whole company and needs every location; anyone else gets `403 location_out_of_scope` ([the place guard](../backend/security-and-identity.md)).
+`/choices`, `/quote` and `/quarters` read only rule data and open with the permission alone. Every other route covers the whole company and needs every location; anyone else gets `403 location_out_of_scope` ([the place guard](../backend/security-and-identity.md)).
 
 ### The quote
 
@@ -291,7 +313,7 @@ All routes are under `/admin/accounts/tds`.
 | `taxedINR`         | What the rate is applied to.                                                    |
 | `amountINR`        | The TDS, in whole rupees.                                                       |
 | `noPan`            | The payee has no PAN.                                                           |
-| `paidThisYearINR`  | Paid to the payee so far this financial year, TDS included.                     |
+| `paidThisYearINR`  | Paid to the payee so far this income-tax year, TDS included.                    |
 | `paidThisMonthINR` | The same for the payment's month.                                               |
 | `tanMissing`       | The section needs a TAN and the company has none.                               |
 | `duty`             | Whether deducting is required this year, and the turnover and limits behind it. |
@@ -299,29 +321,33 @@ All routes are under `/admin/accounts/tds`.
 
 ### Refusals
 
-| Code                            | Meaning                                                                                    |
-| ------------------------------- | ------------------------------------------------------------------------------------------ |
-| `tds_section_unknown`           | The key is not a section in force on the day for the company.                              |
-| `tds_supplier_unknown`          | The supplier does not exist.                                                               |
-| `tds_no_pan_rate_not_installed` | The payee has no PAN and the installed rule set gives no rate for that.                    |
-| `tds_under_limit`               | A payment carries TDS that the limits do not call for.                                     |
-| `tds_deducted_at_year_end`      | The section is deducted once, in the year's last month or with the tenancy's last payment. |
-| `tds_due_dates_not_installed`   | `RS-TDS-DUE` has no rule for a month in question.                                          |
-| `tds_quarter_unknown`           | The financial year has no such return period.                                              |
-| `tds_tan_missing`               | A challan needs the company's TAN.                                                         |
-| `paid_in_future`                | A challan is dated after today.                                                            |
-| `cash_move_needs_bank`          | The challan's **Paid from** is not a bank account.                                         |
-| `books_need_a_location`         | No location exists to post the challan at.                                                 |
-| `tds_statement_unreadable`      | The file is neither a 26AS text file nor an AIS CSV.                                       |
-| `tds_receivable_unknown`        | The deduction to tick does not exist (404).                                                |
+| Code                               | Meaning                                                                                            |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `tds_section_unknown`              | The key is not a section in force on the day for the company.                                      |
+| `tds_supplier_unknown`             | The supplier does not exist.                                                                       |
+| `tds_no_pan_rate_not_installed`    | The payee has no PAN and the installed rule set gives no rate for that.                            |
+| `tds_under_limit`                  | A payment carries TDS that the limits do not call for.                                             |
+| `tds_deducted_at_year_end`         | The section is deducted once, in the year's last month or with the tenancy's last payment.         |
+| `tds_due_dates_not_installed`      | `RS-TDS-DUE` has no rule for a month in question.                                                  |
+| `tds_quarter_unknown`              | The income-tax year has no such return period.                                                     |
+| `income_tax_year_not_installed`    | `RS-YEARS` has no income-tax year in force on the day.                                             |
+| `tds_salary_section_not_installed` | `RS-TDS` has no `salary` entry in force for a month that has salary TDS.                           |
+| `tds_challan_already_recorded`     | A challan stands for the month, section and CIN with another amount, day or bank (409).            |
+| `tds_challan_over_due`             | The challan is for more than the month and section still owe; the refusal carries the amount owed. |
+| `tds_tan_missing`                  | A challan needs the company's TAN.                                                                 |
+| `paid_in_future`                   | A challan is dated after today.                                                                    |
+| `cash_move_needs_bank`             | The challan's **Paid from** is not a bank account.                                                 |
+| `books_need_a_location`            | No location exists to post the challan at.                                                         |
+| `tds_statement_unreadable`         | The file is neither a 26AS text file nor an AIS CSV.                                               |
+| `tds_receivable_unknown`           | The deduction to tick does not exist (404).                                                        |
 
 ## Collections
 
-| Collection       | Holds                                                       | Kept unique by             |
-| ---------------- | ----------------------------------------------------------- | -------------------------- |
-| `tdsDeductions`  | One deduction per payment, with `challanId` and `reversed`  | `source.type`, `source.id` |
-| `tdsChallans`    | One challan: month, section code, amount, day, CIN, voucher | —                          |
-| `tdsReceivables` | One deduction by a customer, with `in26as` and `in26asOn`   | —                          |
+| Collection       | Holds                                                                           | Kept unique by                                      |
+| ---------------- | ------------------------------------------------------------------------------- | --------------------------------------------------- |
+| `tdsDeductions`  | One deduction per payment, with `challanId`, `reversed` and `rule`              | `source.type`, `source.id`                          |
+| `tdsChallans`    | One challan: month, section code, amount, day, CIN, `cinKey`, voucher, `undone` | `month`, `code`, `cinKey` among challans not undone |
+| `tdsReceivables` | One deduction by a customer, with `in26as` and `in26asOn`                       | —                                                   |
 
 ## Changing the rules
 
@@ -329,12 +355,14 @@ A change in a rate, a limit, a section number or a due day is a new entry in the
 
 To teach the app a new kind of deduction rule, add the field to `TdsTerms` in `packages/contracts/src/accounts-templates.ts`, read it in `tdsChoices` or `tdsQuote`, and add its publishing check to `ruleSetProblems`.
 
+A newer version of `RS-TDS` is weighed against the deductions that stand before it is installed. `tdsRuleUseSource` (`apps/api/src/ledger/tds-rule-uses.ts`) reports each deduction with the entry it kept, or for a deduction that kept none, the installed version's entry for its key, code and day in the company's deductor class. A deduction a challan has paid counts as kept. The API registers the source with `RuleUseRegistry` and the release step registers the same one, so a version that changes no standing deduction is installed by the release.
+
 ## Limitations
 
-- The **Record the challan** pop-up has no field for interest. `interestINR` is taken by the API only.
+- The **Record the challan** pop-up has no field for interest. `interestINR` is taken by the API only, and no screen shows the interest rates kept in `RS-TDS`.
+- A challan's amount is never above what its month and section owe, so tax paid in excess by mistake is entered by hand as a journal.
 - The **Deduct TDS** block shows the tax, the limit crossed and the no-PAN note. It does not show the quote's `duty`, `tanMissing` or `deferred`, and it does not send `tenancyEnds`.
 - No admin screen reads `GET /admin/accounts/statutory-dues`.
 - The entries that raise the rate for a payee who filed no returns, and the entry that collects tax on a sale of goods, are data only: no payment or sale reads them.
-- A recorded challan has no undo of its own. Its voucher is locked on Accounts › Vouchers because a document posted it.
 - A deduction by a customer that never reaches the statement stays unticked. Nothing writes it off.
 - The 26Q return file and Form 16A are prepared outside the app from the working.

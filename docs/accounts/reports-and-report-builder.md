@@ -3,7 +3,7 @@ title: Reports and the report builder
 description: The reports library on Accounts › Reports, the report builder with its sources, fields, conditions, groups, totals and pivot, saved reports and who may open them, and the reports for outstanding, the audit trail, stock verification, cash flow, ratios and the trial balance.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 search_keywords: reports library report builder custom report dataset source ledger lines invoice lines invoices credit notes margin payments audit trail columns filters conditions all any none group by totals sort sum count average distinct date groups pivot columns shelf save as template saved report folder share roles moving period preview export trial balance cash flow ratios outstanding ageing debtors creditors audit report chips stock verification CARO customer money we hold
 source_of_truth:
     - packages/contracts/src/reports.ts
@@ -198,7 +198,7 @@ A starting report cannot be changed or deleted (`report_definition_built_in`). S
 
 Accounts › Reports › **Trial balance** shows each ledger's balance as at a day, debit or credit, at **Group level** or for **Every ledger**, for the whole business or one location. Zero balances are left out, and total debits equal total credits.
 
-The figures are the year's: income and expense ledgers show the year so far, and earlier years' profit sits in the profit and loss account. On a financial year's last day the trial balance shows the books before closing: the voucher that moves the year's profit is left out, as the closing entries are, and the answer says so (`beforeClosing`).
+The figures are the year's: income and expense ledgers show the year so far, and earlier years' profit sits in the profit and loss account. The year is the company's books year, counted from the first day that Settings › Company's **Financial year starts in** gives for the day asked. On a financial year's last day the trial balance shows the books before closing: the voucher that moves the year's profit is left out, as the closing entries are, and the answer says so (`beforeClosing`).
 
 ## Cash flow
 
@@ -361,7 +361,6 @@ Saved reports are kept in `reportDefinitions`, one document per report with its 
 
 ## Limitations
 
-- The trial balance reads the day before 1 April as the eve of the year, whatever year start is set on Settings › Company.
 - No admin screen shows the quantities of goods traded in a year; `form-3cd-quantities` is read through the API.
-- The audit report reads at most 10,000 audit records and the audit trail source 5,000; a longer period is cut off at the newest records.
+- The audit report reads at most 10,000 audit records of a period. For a longer period its answer carries `complete: false` and holds the newest records only; the page shows no note for it. The edit log export refuses such a period instead ([Books import and export](./books-import-and-export.md#exporting-the-books)). The audit trail source reads 5,000 and is cut off at the newest records.
 - A pivot spreads at most 24 values; the rest are left out in their sorted order.

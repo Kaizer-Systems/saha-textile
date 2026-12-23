@@ -112,7 +112,7 @@ SignalStore suits a compact state object with colocated methods, such as auth, a
 
 ## Runtime configuration
 
-`core/config/runtime-config.ts` loads `/config.json` at startup and fills a mutable `runtimeConfig` singleton, plus the `environment` object that services read for `apiUrl`. Only non-secret values live there. In deployments the edge Nginx serves the real file. The server side reads `SAHA_TEXTILE_PUBLIC_CONFIG`.
+`core/config/runtime-config.ts` loads `/config.json` at startup and fills a mutable `runtimeConfig` singleton, plus the `environment` object that services read for `apiUrl`. Only non-secret values live there. In deployments the edge Nginx serves the real file. The server side reads `SAHA_TEXTILE_PUBLIC_CONFIG`; on a server (`DEPLOY_ENV` of `development`, `staging` or `production`) it refuses to start when that config is missing or names a local address, and only a run on someone's own computer falls back to the local defaults.
 
 On a deployed host the app refuses to start when `apiUrl` or `siteUrl` is missing, unreadable or still a local address (`localhost`, `*.localhost`, `127.0.0.1`, `[::1]`). The browser applies the check when it is online; an installed app that is offline starts from what it has. The server applies it when `DEPLOY_ENV` is `staging` or `production`. `siteUrl` is part of the check because the translations load from it.
 

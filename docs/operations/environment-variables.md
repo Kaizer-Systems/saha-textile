@@ -325,7 +325,7 @@ The storefront's server reads its own process environment. On a server Compose s
 | Name                                 | Purpose                                                                                                                   | Default             | Deploy without it? |
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- | ------------------- | ------------------ |
 | `SAHA_TEXTILE_PUBLIC_CONFIG`         | The public config as one line of JSON, for pages drawn on the server                                                      | Local addresses     | Set for you        |
-| `DEPLOY_ENV`                         | On `staging` and `production` the server stops when its public config is missing or names a local address                 | Unset               | Set for you        |
+| `DEPLOY_ENV`                         | On `development`, `staging` and `production` the server stops when its public config is missing or names a local address  | Unset               | Set for you        |
 | `ADMIN_ORIGIN`                       | The one origin that may frame the Page Builder preview. On a server without a valid one, nothing may frame it             | The local admin     | Set for you        |
 | `SHOP_SERVER_TOKEN`                  | The key for the API's `/internal/` routes, from `secrets/storefront.env`. Without it each copy keeps its own critical CSS | Unset               | Yes                |
 | `ST_API_INTERNAL_URL`                | Where the server reaches the API's internal routes                                                                        | `http://api:4000`   | Yes                |

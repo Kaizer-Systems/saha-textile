@@ -82,7 +82,8 @@ export interface SignedInReach {
 	/**
 	 * True when the person may look at the record and may not make this change: none of its locations (for
 	 * `actEvery`, not every one) is a Works here location. A record with no location yet is changed by anyone who
-	 * works somewhere, as the server's rule has it.
+	 * works somewhere, and an Administrator or someone who works at every location is never look-only, as the
+	 * server's rule has it.
 	 */
 	lookOnly(at: RecordLocations, need?: ReachNeed): boolean;
 	/** The name of a location of the person's, for words; an empty text when it is not one of theirs. */
@@ -117,7 +118,10 @@ export function injectLocationReach(): SignedInReach {
 			if (!ready()) return false;
 			const list = (Array.isArray(at) ? at : [at]) as readonly (string | null | undefined)[];
 			const places = list.length ? list : [null];
-			const acts = (id: string | null | undefined) => (id ? works().has(id) : works().size > 0);
+			// An Administrator, or someone who works at every location, acts everywhere: also in a shop with no
+			// location yet and on a record of a switched-off location, neither of which is among the pill's choices.
+			const everywhere = chip.data()?.maySeeAll === true;
+			const acts = (id: string | null | undefined) => everywhere || (id ? works().has(id) : works().size > 0);
 			return need === 'actEvery' ? !places.every(acts) : !places.some(acts);
 		},
 		nameOf(id) {

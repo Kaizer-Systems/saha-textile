@@ -3,7 +3,7 @@ title: Search Index
 description: The versioned Meilisearch index, its copies, the search change queue, search at release time and the nightly check.
 status: implemented
 audience: [backend, operator]
-last_verified: '2026-12-19'
+last_verified: '2026-12-23'
 source_of_truth:
     - apps/api/src/search/search-index-version.ts
     - apps/api/src/search/meilisearch-search.ts
@@ -33,7 +33,7 @@ The index name carries a version: `products_v<SEARCH_INDEX_VERSION>`, for exampl
 
 ## Several copies
 
-Meilisearch can run as one server or as one full copy per server (owner pick R2-D a). Each copy holds the whole index; there is no sharding.
+Meilisearch can run as one server or as one full copy per server. Each copy holds the whole index; there is no sharding.
 
 - **Settings.** `MEILISEARCH_HOSTS` lists every copy, comma-separated, this server's own copy first. Without it, `MEILISEARCH_HOST` is the one copy, exactly as before. Each address is checked at start (`apps/api/src/config/app-config.ts`); a wrong one stops the start. Every copy must accept the same API key. A layout with several servers creates it from a fixed id (`searchKeyUid` in `scripts/deploy/layout/parts.mjs`), so its value follows from the master key and is the same on every copy.
 - **Writes go to every copy.** Each product change, settings change and search-word change is sent to every copy, and each copy's tasks are followed on their own. A copy that does not answer never holds the others back.

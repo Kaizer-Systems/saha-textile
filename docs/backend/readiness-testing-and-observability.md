@@ -4,7 +4,7 @@ wide: true
 description: Health endpoints, logging, metrics, test layers and the backend definition of done.
 status: implemented
 audience: [beginner, backend, operator]
-last_verified: '2026-12-19'
+last_verified: '2026-12-23'
 source_of_truth:
     - apps/api/src/health
     - apps/api/src/ops
@@ -19,6 +19,7 @@ source_of_truth:
     - packages/core-domain/test
     - packages/adapters-db-mongo/test
     - packages/adapters-db-mongo/vitest.config.mts
+    - playwright.config.ts
     - docker/mongo/docker-compose.yml
     - scripts/mongo-up.sh
 ---
@@ -35,7 +36,7 @@ This page describes the API's health endpoints, logging, metrics and test layers
 | `/health/ready` | Can this instance receive traffic? | MongoDB, Redis; search reported only | Remove from traffic, block promotion |
 | `/health`       | Alias of `/health/live`            | None                                 | Prefer `/health/live`                |
 
-A MongoDB or Redis outage does not stop the process. `/health/ready` returns `503` while it lasts, so an orchestrator does not restart healthy containers. A search outage shows in the reply but does not return `503`, because the shop lists from MongoDB without it. A deploy still waits for search to be up.
+A MongoDB or Redis outage does not stop the process. `/health/ready` returns `503` while it lasts, so an orchestrator does not restart healthy containers. A search outage shows in the reply but does not return `503`, because the shop lists from MongoDB without it. A deploy still waits for search to be up. A copy that is told to stop answers `503` with `{ "status": "draining" }` from the first moment of the stop ([Many copies of the API](./many-copies.md#ready-then-drain)).
 
 Health output never contains credentials, connection strings, network details, provider responses or stack traces.
 
@@ -68,9 +69,11 @@ The Release Console and the on-server scaler read routes that answer with counts
 | `GET /ops/timed-jobs/:job` | One job's totals over the 14 days kept, the newest 50 runs that failed or were cut short, and its newest 50 runs; 404 for an unknown name                                            |
 | `GET /ops/sale-events`     | Sale events coming up and running, soonest start first: each one's id, start and end, nothing else. The on-server scaler raises the shop's minimum copies before a sale starts (SC7) |
 
+The same key and limit guard the rest of the operations address: the shop's switches (`GET /ops/switches`), the background-jobs-paused notice (`/ops/jobs-paused`), the servers' health watchers (`/ops/watch`), and the locks and the certificate below. The [route inventory](../api/route-inventory) lists each one.
+
 ## Environment-wide locks
 
-The server scripts take two locks on the same address, with the same key and limits, so that across every server of an environment only one change runs at a time (`environment`: a deploy, restart, scale, traffic change or move) and only one backup runs per database (`backup`):
+The server scripts take locks on the same address, with the same key and limits, so that across every server of an environment only one change runs at a time (`environment`: a deploy, restart, scale, traffic change or move), only one backup runs per database (`backup`) and only one edge renews the public certificate (`certificate`):
 
 | Route                           | Body                           | Answer                                                                                |
 | ------------------------------- | ------------------------------ | ------------------------------------------------------------------------------------- |
@@ -143,9 +146,9 @@ pnpm e2e:session-rotation # session and security scenarios
 
 Playwright uses the installed Chrome. Set `E2E_BASE_URL` to test a production build. Integration tests need the replica set: run `pnpm mongo:up` first.
 
-The MongoDB integration tests share one replica set, so `packages/adapters-db-mongo/vitest.config.mts` runs at most four test files at once and gives setup hooks 30 seconds. A file that needs a database of its own connects with `connectMongo({ dbName, autoIndex: false })` and builds only the indexes it uses with `Model.syncIndexes()`. Building every model's indexes on a fresh database queues about 180 index builds, MongoDB runs three at a time, and the other files then time out in their setup hooks. A query that reads a whole collection belongs in such a file, or filters to its own records, because other files write to the shared test database at the same time.
+The MongoDB integration tests share one replica set, so `packages/adapters-db-mongo/vitest.config.mts` runs the test files one at a time when `RUN_DB_IT=1` (up to four at once without it) and gives setup hooks 30 seconds. A file that needs a database of its own connects with `connectMongo({ dbName, autoIndex: false })` and builds only the indexes it uses with `Model.syncIndexes()`. Building every model's indexes on a fresh database queues about 180 index builds, MongoDB runs three at a time, and the other files then time out in their setup hooks. A query that reads a whole collection belongs in such a file, or filters to its own records, because other files write to the shared test database at the same time.
 
-The Playwright projects are `desktop` and `phone` for the shop, and `admin` for files matching `admin.spec.ts`. The `admin` project signs in once through `admin-setup` and reuses that session. `pnpm e2e:stack` builds the apps, seeds `saha_textile_e2e`, creates a throwaway administrator, runs the suite and stops everything. Pass `--keep` to leave the stack running, or a spec path and `--project` to run one file.
+The Playwright projects are `desktop` and `phone` for the shop, and `admin` for files matching `admin.spec.ts`. The `admin` project signs in once through `admin-setup` and reuses that session. Two admin files run after the rest in projects of their own: `admin-shop-details` (it empties the shop's details to test a first fill) and `admin-visual` (the light and dark comparison, once nothing else is changing data). With `E2E_API_COPIES` set, a `races` project sends its requests to both API copies. `pnpm e2e:stack` builds the apps, seeds `saha_textile_e2e`, creates a throwaway administrator, runs the suite and stops everything. Pass `--keep` to leave the stack running, or a spec path and `--project` to run one file.
 
 The stack's default addresses are the API on `https://localhost:4000`, the shop on `https://localhost:4200` and the admin on `https://localhost:4300`. `E2E_API_URL`, `E2E_BASE_URL` and `E2E_ADMIN_URL` point the tests at another copy, so a second stack (for example from a worktree) can run beside the local servers:
 
@@ -218,6 +221,6 @@ A backend capability is complete when:
 
 ## Limitations
 
-- CI runs lint, type checks, the tests at 100% coverage against MongoDB, the production builds, the browser suite on those builds and the Layouts check (every layout file planned, each server's link settings through `nginx -t`). It does not deploy.
+- CI runs lint, type checks, the tests at 100% coverage against MongoDB, the production builds, the browser suite on those builds, the business flows with two of every part, the Layouts check (every layout file planned, each server's link settings through `nginx -t`), the shop's speed gate on pull requests and the Release Console's own job when it changes. It does not deploy.
 - Readiness does not check Spaces.
 - The API exports structured logs, optional traces and the `/ops` counts. It has no metrics endpoint.

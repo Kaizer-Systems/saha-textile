@@ -3,7 +3,7 @@ title: Queues and the Worker
 description: The BullMQ queues, the one Redis connection builder, the worker's leased recurring jobs, the Redis safety net, start-up tasks, health answers and the drain on stop.
 status: implemented
 audience: [backend, operator]
-last_verified: '2026-12-16'
+last_verified: '2026-12-23'
 source_of_truth:
     - packages/adapters-queue-bullmq/src/redis-connection.ts
     - packages/adapters-queue-bullmq/src/bullmq-media-queue.ts
@@ -15,6 +15,7 @@ source_of_truth:
     - apps/api/src/worker/leased-schedules.ts
     - apps/api/src/worker/lease-run.ts
     - apps/api/src/worker/worker-health.ts
+    - apps/api/src/worker/timed-jobs.ts
     - apps/api/src/insights/insights-refresh.ts
     - apps/api/src/insights/insights-context.ts
 ---
@@ -40,7 +41,7 @@ The queue counts on the operations address (`BullMqQueueStats`) read the media a
 Every queue, worker and count takes its connection from `redisConnectionOptions(config)` in `redis-connection.ts`; work outside BullMQ (the shared request limits) opens a plain client with `createRedisClient(config, purpose, overrides)` on the same connection, named `saha-textile-<purpose>` in Redis's client list. The config is checked with zod.
 
 - With one Redis (`REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD`, `REDIS_DB`) the options are host, port, database, password and `maxRetriesPerRequest: null` (a BullMQ worker's blocking command waits for Redis instead of giving up).
-- With `REDIS_SENTINELS` (comma-separated `host:port`, `[ipv6]:port` allowed) and `REDIS_MASTER_NAME` set together, the same config asks the Sentinels for the main Redis, listens for a promotion (`failoverDetector`), and opens the connection again when a demoted main answers `READONLY`. `REDIS_SENTINEL_PASSWORD` is the Sentinels' own password when they ask for one. Standbys need three Sentinels on three servers (owner pick R3-D a), so the layout lists them only then.
+- With `REDIS_SENTINELS` (comma-separated `host:port`, `[ipv6]:port` allowed) and `REDIS_MASTER_NAME` set together, the same config asks the Sentinels for the main Redis, listens for a promotion (`failoverDetector`), and opens the connection again when a demoted main answers `READONLY`. `REDIS_SENTINEL_PASSWORD` is the Sentinels' own password when they ask for one. Standbys need three Sentinels on three servers, so the layout lists them only then.
 
 A shared-limit client passes `{ enableOfflineQueue: false, maxRetriesPerRequest: 1 }` so it fails fast and the limit fails open.
 
@@ -56,6 +57,8 @@ BullMQ queues a scheduler's next run the moment the current one starts, and a wo
 - each run leaves a row in `jobRuns` (job, holder, start, outcome `done`, `failed` or `lost`, what it said); the jobs every 30 s, 1 minute and 2 minutes leave one only when they fail or lose their lease;
 - a run whose worker was killed is recorded as `lost` by the worker that takes its lease over ([Many copies of the API](./many-copies.md#timed-jobs-one-schedule-any-copy));
 - a failed run still fails its BullMQ job, so the queue's retries work as before.
+
+The operations address lists these jobs beside the API's own (`GET /ops/timed-jobs`): how the last run ended, on which copy, and when each is next due, the worker's read from its queue.
 
 `JOB_SPEED` (development-only, the two-copy test stack) divides every interval; clock times stay as they are, as the API's timed jobs do.
 

@@ -28,7 +28,7 @@ source_of_truth:
 
 # Storefront routing and rendering
 
-This page explains how a URL becomes a rendered storefront page. The storefront has no central Angular `Routes` array. AnalogJS discovers page entry points from filenames below `src/app/pages`, and `provideFileRouter()` installs those generated routes.
+A storefront URL becomes a rendered page through file-based routes, a locale prefix and server rendering. The storefront has no central Angular `Routes` array. AnalogJS discovers page entry points from filenames below `src/app/pages`, and `provideFileRouter()` installs those generated routes.
 
 ## From filename to URL
 
@@ -66,7 +66,7 @@ export const routeMeta = { canActivate: [ScrollPositionGuard] };
 export default Collections;
 ```
 
-Keep querying, filtering, mutation, and presentation orchestration inside the appropriate feature/data layer.
+Querying, filtering, mutation and presentation orchestration belong in the feature and data layers.
 
 A folder's `index.page.ts` is its own route. A page named like its folder (`checkout.page.ts` beside `checkout/`) would become that folder's layout, so `/checkout/payment-return` would draw the checkout and never run the return page. The checkout therefore uses `checkout/index.page.ts`.
 
@@ -101,7 +101,7 @@ Three pages are opened from a link in a message and carry no guard:
 
 A restored position waits up to two seconds for content that loads after the route (product grids) before scrolling. Scrolls are instant, never smooth.
 
-Back lands on the same content, not just the same pixel. Before leaving a page, `ScrollMemory` also notes the section that fills most of the screen, counted from the last section, and how far it was from the top. On Back it restores the position, then moves the page so that section is where it was. Counting from the end keeps it right when a row appears higher up while the shopper was away (Home's `Recently viewed` row appears after a product was opened). For 1.5 s after a Back, rows the browser fills in later are followed the same way; the shopper's own scroll, tap or key ends that at once. Far sections are drawn only near the screen (`scss/components/_render-near-screen.scss`), so `html.st-render-all` draws them all while a position is restored and is removed two frames later, once their real heights are remembered. `e2e/home-restore.spec.ts` checks that a product opens at its top and that Back puts the opened card back in the same place.
+Back lands on the same content, not only the same pixel. Before leaving a page, `ScrollMemory` also notes the section that fills most of the screen, counted from the last section, and how far it was from the top. On Back it restores the position, then moves the page so that section is where it was. Counting from the end keeps it right when a row appears higher up while the shopper was away (Home's `Recently viewed` row appears after a product was opened). For 1.5 s after a Back, rows the browser fills in later are followed the same way; the shopper's own scroll, tap or key ends that at once. Far sections are drawn only near the screen (`scss/components/_render-near-screen.scss`), so `html.st-render-all` draws them all while a position is restored and is removed two frames later, once their real heights are remembered. `e2e/home-restore.spec.ts` checks that a product opens at its top and that Back puts the opened card back in the same place.
 
 The router's own `withInMemoryScrolling` is set to `disabled`. Angular only scrolls once the application is stable after hydration, and the storefront keeps timers running inside Angular's zone (query cache clean-up, countdowns, refresh intervals), so that moment may never come. `ScrollPositionGuard` remains on the pages that list it and only makes sure `ScrollMemory` is running.
 
@@ -115,7 +115,7 @@ A tap on a link inside the shop swaps the page without a reload. When the next p
 
 ### Pay links
 
-`/pay/<token>` is our pay page for a payment request, the link in a payment email or SMS. It opens in the visitor's language: an address without a language answers `302` to the remembered or default language, and it is never treated as an old WordPress address (`PAY_LINK` in `core/i18n/legacy-address.ts`). The page asks `GET /storefront/pay/:token` and draws one of three states: **payable** (the order, its total and **Pay**), **paid** and **expired**. **Pay** forwards to the gateway's current request only when pressed. A payable page also offers the shopper's wallet through `GET` and `POST /storefront/pay/:token/wallet`, and a £ or $ link keeps the rate it was sent at.
+`/pay/<token>` is the shop's pay page for a payment request, the link in a payment email or SMS. It opens in the visitor's language: an address without a language answers `302` to the remembered or default language, and it is never treated as an old WordPress address (`PAY_LINK` in `core/i18n/legacy-address.ts`). The page asks `GET /storefront/pay/:token` and draws one of three states: **payable** (the order, its total and **Pay**), **paid** and **expired**. **Pay** forwards to the gateway's current request only when pressed. A payable page also offers the shopper's wallet through `GET` and `POST /storefront/pay/:token/wallet`, and a £ or $ link keeps the rate it was sent at.
 
 ### Checkout routes
 
@@ -129,7 +129,7 @@ A tap on a link inside the shop swaps the page without a reload. When the next p
 
 Every page is served under its language, `/en/…` or `/bn/…`, including private routes.
 
-**The locale is the router's base, not a route segment.** `provideLocaleRouting()` (`core/i18n/locale-routing.ts`) sets Angular's `APP_BASE_HREF` to `/<locale>`, read once from the requested URL (`ACTIVE_LOCALE`). Page files, `routerLink`s, menu data and `navigateByUrl` calls therefore stay locale-free (`/cart`, `/product/<slug>`), and `Location` adds and strips the prefix. The document's `<base href="/">` is unchanged, so relative asset URLs still resolve from the site root. Do not write `/en/` into a link. The base adds it.
+**The locale is the router's base, not a route segment.** `provideLocaleRouting()` (`core/i18n/locale-routing.ts`) sets Angular's `APP_BASE_HREF` to `/<locale>`, read once from the requested URL (`ACTIVE_LOCALE`). Page files, `routerLink`s, menu data and `navigateByUrl` calls therefore stay locale-free (`/cart`, `/product/<slug>`), and `Location` adds and strips the prefix. The document's `<base href="/">` is unchanged, so relative asset URLs still resolve from the site root. A link never contains `/en/`: the base adds it.
 
 **Server rendering is in the page's language.** The same initializer loads that locale's dictionary before the first render and sets `<html lang>`. A dictionary that fails to load does not fail the render; the page falls back to Transloco's missing-key handling.
 
@@ -150,13 +150,13 @@ There is no redirect on browser language or IP. Old addresses are resolved first
 - the shop's languages (`GET /storefront/languages`, refreshed once a minute, `refreshSupportedLocales`);
 - the old-address catalogue (`/catalog/products/legacy-redirects` and `/catalog/live-paths`, every 15 seconds, `refreshLegacyCatalog`).
 
-Until each list has loaded once, every request starts a load, or joins the one in flight, and waits for it for up to a second (`FIRST_LOAD_WAIT_MS`). The two loads run at the same time, so a request waits a second at most in all. The load itself carries on (the catalogue for up to 3 seconds, the languages for up to 10), and the requests after it get the list. Answering from empty lists would send every old address a `410` and render Bengali pages as not found, which is what happened when the shop started before the API. An API that has just come up answers in milliseconds, so a request right after a start gets the real answer; an API that answers late costs each request a second at most until a load succeeds. Once a list has loaded, a refresh never makes a request wait, and a failed refresh keeps the last copy; the catalogue then backs off from 1 second up to a minute. A `410` sent while the catalogue has never loaded (the API down) carries `no-store`.
+Until each list has loaded once, every request starts a load, or joins the one in flight, and waits for it for up to a second (`FIRST_LOAD_WAIT_MS`). The two loads run at the same time, so a request waits a second at most in all. The load itself carries on (the catalogue for up to 3 seconds, the languages for up to 10), and the requests after it get the list. Answering from empty lists would send every old address a `410` and render Bengali pages as not found whenever the shop starts before the API. An API that has just come up answers in milliseconds, so a request right after a start gets the real answer; an API that answers late costs each request a second at most until a load succeeds. Once a list has loaded, a refresh never makes a request wait, and a failed refresh keeps the last copy; the catalogue then backs off from 1 second up to a minute. A `410` sent while the catalogue has never loaded (the API down) carries `no-store`.
 
-**The switcher is a set of real links** (`layout/header/widgets/language`): each option links to the same page under the other prefix, so choosing a language is a full navigation the server renders, and clicking records the choice in the `st_locale` cookie — which is the only input `/` reads.
+**The switcher is a set of real links** (`layout/header/widgets/language`): each option links to the same page under the other prefix, so choosing a language is a full navigation the server renders. Clicking records the choice in the `st_locale` cookie, the only input `/` reads.
 
-**Head tags** (`LocaleSeo`, `core/i18n/locale-seo.ts`): every public page gets a canonical in its own language plus reciprocal `hreflang` for each locale, and an `x-default` naming the English version of the same page. Every page carries `og:locale`, and a public page also lists its other languages as `og:locale:alternate`. Each navigation clears the previous page's title, description, share picture and robots tag before the new page sets its own, and a page with a trail adds schema.org `BreadcrumbList` data. Private paths (`/account`, `/auth`, `/cart`, `/checkout`, `/wishlist`, `/compare`, `/search`, `/maintenance`, `/s`, `/offers`) get `noindex,follow` and no alternates. A page that knows its canonical better calls `setCanonicalPath()` — the collection page does, so an extra-placement category points everything at its home path. Not-found pages (the catch-all and `/404`, where an unknown product slug also lands) export `routeMeta = notFoundRouteMeta`: they get the same `noindex` treatment, and the server answers them with HTTP `404` instead of a `200` page claiming itself as canonical. A retired address renders the gone page with HTTP `410`. The middleware keeps a copy of the redirect rows and live paths, read from the API at `serverApiUrl()` and refreshed every 15 seconds, and a `410` is not cached until the first load has finished. Only the first load after the server starts holds a request back, for at most 3 seconds; a failed load retries with backoff in the background, so a slow or absent API never delays later pages.
+**Head tags** (`LocaleSeo`, `core/i18n/locale-seo.ts`): every public page gets a canonical in its own language plus reciprocal `hreflang` for each locale, and an `x-default` naming the English version of the same page. Every page carries `og:locale`, and a public page also lists its other languages as `og:locale:alternate`. Each navigation clears the previous page's title, description, share picture and robots tag before the new page sets its own, and a page with a trail adds schema.org `BreadcrumbList` data. Private paths (`/account`, `/auth`, `/cart`, `/checkout`, `/wishlist`, `/compare`, `/search`, `/maintenance`, `/s`, `/offers`) get `noindex,follow` and no alternates. A page that knows its canonical better calls `setCanonicalPath()`: the collection page does, so an extra-placement category points everything at its home path. Not-found pages (the catch-all and `/404`, where an unknown product slug also lands) export `routeMeta = notFoundRouteMeta`: they get the same `noindex` treatment, and the server answers them with HTTP `404` instead of a `200` page claiming itself as canonical. A retired address renders the gone page with HTTP `410`, decided from the old-address catalogue described above, which the middleware reads from the API at `serverApiUrl()`.
 
-Analog loads `src/server/middleware/*.ts` **without compiling TypeScript** in development, so a type annotation or `import type` there crashes the server. Keep middleware to valid JavaScript.
+Analog loads `src/server/middleware/*.ts` **without compiling TypeScript** in development, so a type annotation or `import type` there crashes the server. Middleware files hold valid JavaScript only.
 
 `src/server/middleware/seo-files.ts` serves `/sitemap.xml` and `/robots.txt`. The sitemap reads `GET /catalog/sitemap`. On staging and a development server, `search-visibility.ts` adds `X-Robots-Tag: noindex, nofollow` to every answer, and `robots.txt` asks crawlers to stay out.
 
@@ -191,7 +191,7 @@ The configuration is:
 
 The page is complete before any script runs, so the application scripts are not needed for the first paint. Vite links the entry as `<script type="module">` and each script file it imports as `<link rel="modulepreload">`, which a browser fetches at high priority, so on a phone's line about 430 KB of scripts would share the bandwidth with the page's first picture and styles. A build step, `script-priority.vite.ts`, marks those tags `fetchpriority="low"` (the Fetch Priority API; Chrome gives an `async` script the same priority). The browser then gives the first picture, the stylesheets and the preloaded fonts the line first and fetches the scripts straight after; Angular's event replay keeps a tap made before hydration. Inline scripts and module scripts without `src` are left alone, and a tag that already names a priority keeps it.
 
-A replayed tick needs care. When a shopper ticks a box before the page wakes, the browser ticks it at once, but waking draws every box again from the page's state, unticked, and only then does Angular replay the tick to its handler. A handler that reads the box's `checked` then sees the opposite of what the shopper did. The listing's filters (options such as Fabric, Price, Category and Rating) therefore turn the ticked value on or off against the address, never against the box. Any new box whose handler acts on a change should do the same.
+A tick made before hydration is replayed, and its handler must not read the box. When a shopper ticks a box before the page hydrates, the browser ticks it at once, but hydration draws every box again from the page's state, unticked, and only then does Angular replay the tick to its handler. A handler that reads the box's `checked` then sees the opposite of what the shopper did. The listing's filters (options such as Fabric, Price, Category and Rating) therefore turn the ticked value on or off against the address, never against the box. Every box whose handler acts on a change follows the same rule.
 
 ## Browser-only safety
 
@@ -215,7 +215,7 @@ Public API requests run during the server render and pass through Angular's HTTP
 
 The shop's own files (its settings files and dictionaries under `/assets/`) are read from the server's disk by `OwnFilesInterceptor`, never fetched from the site's public address; the browser still loads them from the site. Each copy also limits how many pages it draws at once. Both are described in [Page server under load](./page-server-under-load.md).
 
-Check both direct navigation and client-side navigation after hydration.
+A change to a page's data is checked on both a direct request and a client-side navigation after hydration.
 
 ### Server handlers
 
@@ -228,4 +228,4 @@ Handlers in `src/server/` run in Nitro, outside Angular. The app initializer tha
 3. Add guards through `routeMeta` only when the route needs them.
 4. Read dynamic parameters through the established Angular/Analog route API.
 5. Test direct navigation, client navigation, refresh, unknown parameters and the phone layout.
-6. Update this portal when the route adds a new data source or owner.
+6. Update this portal when the route brings its own data source or owner.

@@ -30,7 +30,7 @@ source_of_truth:
 
 # Page server under load
 
-Each copy of the storefront draws pages on one Node.js thread. Every page in progress holds its HTML, its data and an Angular application in memory until it is sent. This page explains the four things that keep a copy steady when many shoppers arrive at once: it reads its own files from disk, it limits how many pages it draws at once, it keeps each page small, and it leaves the CPU to shoppers' pages after a start or a crowd.
+Each copy of the storefront draws pages on one Node.js thread. Every page in progress holds its HTML, its data and an Angular application in memory until it is sent. Four things keep a copy steady when many shoppers arrive at once: it reads its own files from disk, it limits how many pages it draws at once, it keeps each page small, and it leaves the CPU to shoppers' pages after a start or a crowd.
 
 ## The shop's own files
 
@@ -84,7 +84,7 @@ A copy's throughput is set by its one thread: drawing more pages at once does no
 | 2                   | 14.1             | 0.14 s           | small                            |
 | 120 (no queue)      | 15.9             | 7.1 s            | about 2 GB (about 17 MB a page)  |
 
-So the limit protects memory, not throughput. Keep `ST_PAGE_DRAWS_AT_ONCE × 17 MB` plus about 130 MB at rest well under the copy's heap limit (`--max-old-space-size`, set from the server's layout). With the defaults, six pages in progress hold about 100 MB, and the queue lets a burst of 30 requests through in about two seconds on a laptop core (about twice that on a shared server core).
+The limit therefore protects memory, not throughput. Keep `ST_PAGE_DRAWS_AT_ONCE × 17 MB` plus about 130 MB at rest well under the copy's heap limit (`--max-old-space-size`, set from the server's layout). With the defaults, six pages in progress hold about 100 MB, and the queue lets a burst of 30 requests through in about two seconds on a laptop core (about twice that on a shared server core).
 
 ## Health checks, readiness and stopping
 
@@ -104,7 +104,7 @@ Busy is not unready: a copy taken out because its queue is full would only push 
 ### With Nginx and Docker
 
 - Nginx may send a `GET` that got `503` from one copy to another (`proxy_next_upstream … http_503`), so a shopper sees the busy answer only when every copy is full.
-- The image's health check should ask `/health/live`, and anything that decides whether a copy gets shoppers (a swap, scaling) `/health/ready`. A check of `/` is a page draw, and under a crowd it waits or is turned away like any other page.
+- The image's health check asks `/health/live`, and anything that decides whether a copy gets shoppers (a swap, scaling) asks `/health/ready`. A check of `/` is a page draw, and under a crowd it waits or is turned away like any other page.
 
 ## What a page carries
 
@@ -116,17 +116,17 @@ The header menu's product links show how this keeps pages small. The menu needs 
 
 ### Inline styles
 
-The critical CSS inlined in each page (see [Styles, dark mode and fonts](./styles-and-fonts.md#critical-css)) leaves out the cart's 150 confetti pieces. They sit inside a wrapper that stays hidden until a free-shipping celebration, long after the full stylesheets have loaded, and their rules and keyframes were about a fifth of every answer.
+The critical CSS inlined in each page (see [Styles, dark mode and fonts](./styles-and-fonts.md#critical-css)) leaves out the cart's 150 confetti pieces. They sit inside a wrapper that stays hidden until a free-shipping celebration, long after the full stylesheets have loaded, and their rules and keyframes would be about a fifth of every answer.
 
 ### Sizes
 
-Measured on the demo catalogue, after the critical CSS warm-up (kilobytes of HTML, before compression):
+Measured on the demo catalogue, after the critical CSS warm-up, in kilobytes of HTML before compression. Each part is shown as the page carries it, beside what it would weigh with every finished public query written into the data copy and the confetti rules inlined:
 
-| Page                                | Data copy, before | Data copy, after | Inline styles, before | Inline styles, after | Whole page, before | Whole page, after |
-| ----------------------------------- | ----------------- | ---------------- | --------------------- | -------------------- | ------------------ | ----------------- |
-| Home (`/bn/`)                       | 120.0             | 121.2            | 128.3                 | 97.5                 | 761.5              | 731.9             |
-| Category (`/en/collections/sarees`) | 164.5             | 108.5            | 134.5                 | 104.0                | 549.5              | 463.1             |
-| Product                             | 159.0             | 103.1            | 146.0                 | 120.3                | 477.3              | 395.7             |
+| Page                                | Data copy, every query | Data copy | Inline styles, with confetti | Inline styles | Whole page, with both | Whole page |
+| ----------------------------------- | ---------------------- | --------- | ---------------------------- | ------------- | --------------------- | ---------- |
+| Home (`/bn/`)                       | 120.0                  | 121.2     | 128.3                        | 97.5          | 761.5                 | 731.9      |
+| Category (`/en/collections/sarees`) | 164.5                  | 108.5     | 134.5                        | 104.0         | 549.5                 | 463.1      |
+| Product                             | 159.0                  | 103.1     | 146.0                        | 120.3         | 477.3                 | 395.7      |
 
 ## Critical CSS shared by every copy
 
@@ -139,7 +139,7 @@ A page that its copy's answer does not cover goes to `SharedAnswers` (`src/serve
 3. If no other copy is working the answer out, the API gives this copy the answer's lease (`critical-css:<id>` in `jobLeases`, 10 minutes) and every stored sample. The copy works the answer out in its own worker thread, at the lowest priority, and sends it back with the lease's token. A late answer from a copy whose lease lapsed is refused. When samples came in meanwhile, the next run follows at once.
 4. A copy whose lease another copy holds asks again on a later page of that key, at most every ten seconds (`LOOKUP_GAP_MS`).
 
-So a copy that has just started, or every copy after a release, uses the stored answers from its first pages, and each answer is worked out once, not once per copy. The Page Builder's warm after a switch reaches one copy per language; the answers it fills serve every copy. If the store does not answer, the copy works pages out on its own for a minute (`STORE_DOWN_MS`) and then asks again. Without the key, every copy keeps its own answers, as described in [Styles, dark mode and fonts](./styles-and-fonts.md#critical-css).
+A copy that has just started, or every copy after a release, therefore uses the stored answers from its first pages, and each answer is worked out once, not once per copy. The Page Builder's warm after a switch reaches one copy per language; the answers it fills serve every copy. If the store does not answer, the copy works pages out on its own for a minute (`STORE_DOWN_MS`) and then asks again. Without the key, every copy keeps its own answers, as described in [Styles, dark mode and fonts](./styles-and-fonts.md#critical-css).
 
 An answer's key holds the stylesheets' hashed names, so a release whose CSS changed asks for new answers. Rows not written for a month expire. Raising `STORE_FORMAT` makes every copy ignore the stored answers when the way answers are made changes.
 
@@ -149,12 +149,12 @@ Each copy's old-address resolver reads two lists from the API every 15 seconds: 
 
 ## After a crowd
 
-A crowd used to leave a copy slow for minutes after it had gone, with its memory higher than before. Measured with the heap inspected after a full garbage collection, there is no leak: the JavaScript heap returns to its level from before the crowd (about 120 MB). Two things made it look like one:
+A copy is as fast after a crowd as before it, and its memory settles. The JavaScript heap, inspected after a full garbage collection, returns to its level from before the crowd (about 120 MB), so nothing leaks. Two limits keep a crowd from leaving a copy slow:
 
-- **Memory.** Pages in progress hold their memory until they are sent, and with nothing limiting them a crowd grew the heap to its limit. Node keeps a grown heap for a while after collecting it, so the copy's memory stayed up, and at the limit the copy crashed with every page in progress lost. The page queue now bounds the pages in progress, so the heap stays small and the copy does not crash.
-- **CPU.** After every start (a release, a restart, a crash), each copy works out its critical CSS: it opens its own pages and runs Beasties in a worker thread. On one core that keeps the copy's CPU fully used for several minutes, and the worker took more CPU time than the page draws. A crowd that brings new page shapes starts more runs. A copy that crashed under a crowd started all of it again while shoppers were still arriving. Now the worker runs at the lowest CPU priority on Linux, so it only uses the time page draws leave over; the warm-up opens its pages only while no shopper's page is being drawn or waiting (`WARM_QUIET_MS`), since shoppers' own visits start the runs their pages need; and the queue keeps the copy from crashing in the first place.
+- **Memory.** Pages in progress hold their memory until they are sent. With nothing limiting them, a crowd grows the heap to its limit; Node keeps a grown heap for a while after collecting it, so the copy's memory stays up, and at the limit the copy crashes with every page in progress lost. The page queue bounds the pages in progress, so the heap stays small and the copy does not crash.
+- **CPU.** After every start (a release, a restart, a crash), each copy works out its critical CSS: it opens its own pages and runs Beasties in a worker thread. Left at normal priority on one core, that work keeps the copy's CPU fully used for several minutes and takes more CPU time than the page draws; a crowd that brings other page shapes starts more runs, and a copy that crashes under a crowd starts all of it again while shoppers are arriving. Three rules keep the work behind shoppers' pages. The worker runs at the lowest CPU priority on Linux, so it uses only the time page draws leave over. The warm-up opens its pages only while no shopper's page is being drawn or waiting (`WARM_QUIET_MS`), since shoppers' own visits start the runs their pages need. The queue keeps the copy from crashing in the first place.
 
-One copy run like a production copy (pinned to one core, 768 MB, the built image's Node), with two shoppers browsing all the time and 60 arriving at once for a minute:
+The table compares one copy run like a production copy (pinned to one core, 768 MB, the built image's Node), with two shoppers browsing all the time and 60 arriving at once for a minute:
 
 | Phase                      | Without the queue and priorities                    | With them                                    |
 | -------------------------- | --------------------------------------------------- | -------------------------------------------- |
@@ -169,4 +169,4 @@ To check a copy, run it with `--inspect` and a steady stream of requests, send a
 
 - The queue counts one copy's pages. Spreading requests over copies is Nginx's work.
 - The critical CSS worker's priority is lowered on Linux only, where each thread has its own; on a Mac the worker keeps the process's priority.
-- Shared critical CSS needs `SHOP_SERVER_TOKEN` on both the API and the shop's server; until both have it, each copy keeps its own answers.
+- Shared critical CSS needs `SHOP_SERVER_TOKEN` on both the API and the shop's server; with it missing on either, each copy keeps its own answers.

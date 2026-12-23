@@ -29,6 +29,8 @@ source_of_truth:
 
 # Swatch cuts and look previews
 
+The admin sketches each option look where it is chosen, and a swatch cut turns a square of a product photo into a picture of its own for the picture looks. Staff who edit products and attributes use both.
+
 ## Look preview
 
 Wherever a look is chosen (Admin › Attributes and a product's option groups in Products › Edit › Inventory), a
@@ -40,7 +42,7 @@ through the Media Library for people who may open it; others see the photo's thu
 ## Swatch cuts
 
 A product photo is 3:4 and only ever gets its "As is" version, so its swatch square is always its middle: often a
-face, not the fabric. A swatch cut fixes that: a square of the photo, chosen by hand, made into a picture of its own.
+face, not the fabric. A swatch cut is a square of the photo, chosen by hand and made into a picture of its own.
 The photo never changes and stays whole in the gallery.
 
 ### Making a cut
@@ -79,16 +81,16 @@ open to anyone who may edit products (`product.edit`), without Media Library acc
 A cut exists for the values that use it, so a cut nothing uses is deleted for good with its original, every size and
 its CDN copies (`dropUnusedCut`): when a product or attribute save replaces it (`swatchesLeftBehind` → the worker's
 `drop-cut` job), when Save cut replaces an unsaved one (the request's `replaces`), and in a daily sweep for cuts made
-over a day ago that were never saved (`cut-sweep`, 03:52 IST). A cut still used by another value, product, attribute
+over a day ago that were never saved (`cut-sweep`, 03:52 IST). A cut in use by another value, product, attribute
 or order stays; a product draft's swatch counts as used. Photos and library pictures are never deleted this way. Its details say
 "Cut from …"; a photo's details list its swatch cuts with where each is used. "Where used" and the delete guard count
 a product's own option swatches (`optionGroups.terms.swatchAssetId`) as well as attribute default pictures.
 
 ## Image V2 size
 
-The Image V2 swatch (`swatch_image_v2`) has 120, 240 and 360 px files, so the tile stays sharp on 3× phones. A release migration adds the 360 px file to built-in
-profiles that still hold only 120 and 240 px, under a new profile version, so "Bring older versions up to date" adds
-the file to photos made before it.
+The Image V2 swatch (`swatch_image_v2`) has 120, 240 and 360 px files, so the tile stays sharp on 3× phones. A release migration adds the 360 px file to a
+built-in profile that holds only 120 and 240 px, under a new profile version, so "Bring older versions up to date"
+makes the file for photos on the earlier version.
 
 ## Limitations
 

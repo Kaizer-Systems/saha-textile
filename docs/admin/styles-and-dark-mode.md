@@ -37,7 +37,7 @@ Dark mode is a file of its own: light pages never download it, and it can only c
 
 ## Named colours
 
-Every admin text reaches WCAG AA against what is behind it (4.5 : 1, or 3 : 1 for large text) in both modes. The colours that make that true have names, so theme pieces and components use a name instead of typing a colour, and a fix happens in one place.
+Every admin text reaches WCAG AA against what is behind it (4.5 : 1, or 3 : 1 for large text) in both modes. The colours that make that true have names, so theme pieces and components use a name instead of typing a colour, and a colour is changed in one place.
 
 | Name                   | Light                        | Dark                         | Used for                                                       |
 | ---------------------- | ---------------------------- | ---------------------------- | -------------------------------------------------------------- |
@@ -61,12 +61,12 @@ Light values are in `utils/_admin-colours.scss`, part of the main stylesheet. Da
 
 In Sass, `tc-fill($color)` and `tc-ink($color)` (in `utils/_theme-color.scss`, beside `tc()`) return `var(--theme-strong)` and `var(--theme-ink)` for the theme colour and leave any other colour as it is; the theme's button loop uses them.
 
-Where the fixes live:
+Where the contrast rules live:
 
-- **Theme rules** are changed where they are written: buttons, pagination, badges, the active tab, the status pills, help text, empty states, the sign-in title and subtitle, the bell, and every rule that coloured text with the theme colour. A dropdown menu's current choice (`.dropdown-item.active`, in `themes/_update.scss`) reads at full strength in `--theme-ink`, semibold, in both modes. The line under the cursor, or reached with the keyboard, is a filled `--theme-strong` bar with white text, the chosen line included; its icon turns white with it. The theme dropdown's open list follows the same two looks (`layout/_select2.scss`): the chosen option in `--theme-ink` on white, the option under the cursor a filled bar.
+- **Theme rules** carry the named colours where they are written: buttons, pagination, badges, the active tab, the status pills, help text, empty states, the sign-in title and subtitle, the bell, and every rule that colours text with the theme colour. A dropdown menu's current choice (`.dropdown-item.active`, in `themes/_update.scss`) reads at full strength in `--theme-ink`, semibold, in both modes. The line under the cursor, or reached with the keyboard, is a filled `--theme-strong` bar with white text, the chosen line included; its icon turns white with it. The theme dropdown's open list follows the same two looks (`layout/_select2.scss`): the chosen option in `--theme-ink` on white, the option under the cursor a filled bar.
 - **The side menu's gradient** (`$sidebar-gradient` in `utils/_admin-colours.scss`) keeps its slow movement in three deep shades of the theme colour, so its white text reaches 4.5 : 1 at every moment. Dark mode keeps the theme's dark menu.
 - **`themes/_contrast.scss`** (loaded last) holds what has no theme source: Bootstrap's `.text-muted`, `.text-success`, `.text-danger`, `.text-warning`, `.help-text`, the breadcrumb's last step, select placeholders, yellow badges, and amber links on the warning banner.
-- **`themes/_dark-contrast.scss`** holds dark fixes with no dark rule of their own: light text in tables, popup titles, form labels, menus, select boxes (through ng-select2's `--select2-*-text-color` variables) and page numbers, the warning banner as dark amber instead of purple, and the same chosen and under-the-cursor looks for menus, the theme dropdown's list and the rich text editor's Paragraph and Table lists.
+- **`themes/_dark-contrast.scss`** holds the dark rules the theme's own dark mode lacks: light text in tables, popup titles, form labels, menus, select boxes (through ng-select2's `--select2-*-text-color` variables) and page numbers, the warning banner as dark amber instead of purple, and the same chosen and under-the-cursor looks for menus, the theme dropdown's list and the rich text editor's Paragraph and Table lists.
 
 ## Chart colours
 
@@ -96,17 +96,17 @@ A button with no colour class of its own, such as the × that removes a filter r
 
 Form labels and placeholders read exactly as their words are written, in sentence case ("Leave type", "Why (optional)"). The theme's own rules capitalise every word of them, so these rules set `text-transform: none`:
 
-| Rule                                                                          | File                     |
-| ----------------------------------------------------------------------------- | ------------------------ |
-| `.form-label-title` (labels of `app-form-fields` and most form pages)         | `components/_forms.scss` |
-| `.theme-form` inputs' and text areas' placeholders                            | `components/_forms.scss` |
-| `.theme-form .select2-selection__placeholder`                                 | `components/_forms.scss` |
-| The Roles page's permission switches (`.roles-form ul li`)                    | `components/_forms.scss` |
-| A `select2`'s placeholder inside `.custom-select` (it inherited the capitals) | `layout/_select2.scss`   |
+| Rule                                                                         | File                     |
+| ---------------------------------------------------------------------------- | ------------------------ |
+| `.form-label-title` (labels of `app-form-fields` and most form pages)        | `components/_forms.scss` |
+| `.theme-form` inputs' and text areas' placeholders                           | `components/_forms.scss` |
+| `.theme-form .select2-selection__placeholder`                                | `components/_forms.scss` |
+| The Roles page's permission switches (`.roles-form ul li`)                   | `components/_forms.scss` |
+| A `select2`'s placeholder inside `.custom-select` (it inherits the capitals) | `layout/_select2.scss`   |
 
 So a word carries its own capitals in `en.json`: write "PAN", "GSTIN", "ID" and "URL" in capitals and start a label or placeholder with a capital letter. A label that is only a unit elsewhere (`pn_days`, "days") gets a word of its own for the label (`pnc_days`, "Days"). Bengali is unaffected; the Latin words it keeps ("alt", "px", the clause letter "b") are written as they should read.
 
-Everything else keeps the theme's capitals: page titles, card headers, table headers, badges, the sidebar, and a `select2`'s chosen value and option list (names in person pickers stay capitalised). The `keep-case` modifier keeps an email's case in a `select2`; on inputs its placeholder rule has nothing left to undo (listed for the end-of-project clean-up).
+Everything else keeps the theme's capitals: page titles, card headers, table headers, badges, the sidebar, and a `select2`'s chosen value and option list (names in person pickers stay capitalised). The `keep-case` modifier keeps an email's case in a `select2`; on inputs its placeholder rule has nothing to undo.
 
 What people type is a different matter: names and address lines get their capitals when the field is left, through the `appTitleCase` directive, not through CSS (see [Addresses and country data](../business-flows/addresses-and-geo-data.md#capitals-in-names-and-addresses)).
 
@@ -116,7 +116,7 @@ What people type is a different matter: names and address lines get their capita
 
 ## Where the dark rules come from
 
-The theme writes dark mode by hand as rules under `body.dark-only`, mostly in `themes/_dark.scss`, with small parts in `layout/_rtl.scss` and `pages/_login.scss`. They stay there: the SCSS is edited exactly as before. The build splits them out of the compiled CSS in two places, both using `scripts/dark-theme.mjs`:
+The theme writes dark mode by hand as rules under `body.dark-only`, mostly in `themes/_dark.scss`, with small parts in `layout/_rtl.scss` and `pages/_login.scss`. They stay there, and are edited like any other theme rule. The build splits them out of the compiled CSS in two places, both using `scripts/dark-theme.mjs`:
 
 | Step                                         | What it does                                                                                                                                                             |
 | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -177,4 +177,4 @@ The production admin container (`docker/images/admin-nginx.conf`) marks hashed b
 | Parity                 | `e2e/dark-mode.admin.spec.ts`           | On every admin screen and on sign-in, every visible element on the first screen has the same position, size, padding, margin and font in both modes.                                                                |
 | Contrast               | `e2e/dark-mode.admin.spec.ts`           | Every visible text on every admin screen (the whole page), six screens at phone size, and the delete question, header menus, an open select list, the media upload popup and the search suggestions, in both modes. |
 
-`e2e/colour-checks.ts` holds the page functions both apps' dark-mode specs use: `firstScreen` for parity and `lowContrast` for WCAG AA text contrast. The admin runs `lowContrast` with see-through layers blended as the eye sees them and with text under a popup's backdrop skipped; the shop keeps its original settings.
+`e2e/colour-checks.ts` holds the page functions both apps' dark-mode specs use: `firstScreen` for parity and `lowContrast` for WCAG AA text contrast. The admin runs `lowContrast` with see-through layers blended as the eye sees them and with text under a popup's backdrop skipped; the shop's spec runs it with both switched off.

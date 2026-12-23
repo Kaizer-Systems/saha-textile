@@ -21,14 +21,14 @@ source_of_truth:
 
 # Admin › Worklist
 
-**Worklist** (`/worklist`) is one list of everything in the admin that waits on the signed-in person: attendance changes to approve, payslips that block publishing, stock changes to approve, transfers, money held for a buyer, cash to count, page layouts to review, setup steps still to finish and more. It sits in the sidebar for everyone who is signed in, and a bell in the header shows how many items wait (**N items wait on you**), asked again every two minutes. This page is for staff who work through the list and for developers adding a new kind of row.
+**Worklist** (`/worklist`) is one list of everything in the admin that waits on the signed-in person: attendance changes to approve, payslips that block publishing, stock changes to approve, transfers, money held for a buyer, cash to count, page layouts to review, setup steps to finish and more. It sits in the sidebar for everyone who is signed in, and a bell in the header shows how many items wait (**N items wait on you**), asked again every two minutes. This page is for staff who work through the list and for developers adding a new kind of row.
 
 ## The screen
 
 The page title reads **Worklist** and the subtitle **N waiting on you**. Two scopes switch the list:
 
-- **Waiting on me**: rows that need an answer from you.
-- **Asked by me**: what you asked for that still waits on someone else (days changed and leave asked, penalty corrections, stock changes, transfers and expense claims). These rows read **Waiting** and have no tick or cross.
+- **Waiting on me**: rows that need an answer from the signed-in person.
+- **Asked by me**: what the person asked for that waits on someone else (days changed and leave asked, penalty corrections, stock changes, transfers and expense claims). These rows read **Waiting** and have no tick or cross.
 
 Filters:
 

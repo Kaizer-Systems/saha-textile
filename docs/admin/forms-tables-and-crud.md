@@ -4,7 +4,7 @@ wide: true
 description: Conventions for operator forms, data tables, validation and actions.
 status: implemented
 audience: [beginner, frontend, operator]
-last_verified: '2026-12-19'
+last_verified: '2026-12-23'
 source_of_truth:
     - apps/admin/src/app/shared/ui/table
     - apps/admin/src/app/data-access/interfaces/table.interface.ts
@@ -243,7 +243,7 @@ opened part an `id` when it has none.
 
 ## Product form rules
 
-The product form writes through `POST /admin/catalog/products/:idOrSlug`. Its Go Live button and the product list both call `POST /admin/catalog/products/:idOrSlug/go-live`, which lists what stops the product going live. **Save and next** saves, then opens the next product from the list the form was opened from, or the list after the last one.
+The product form writes through `POST /admin/catalog/products/:idOrSlug`. Its Go Live button and the product list both call `POST /admin/catalog/products/:idOrSlug/go-live`, which lists what stops the product going live. **Save and next** saves, then opens the next product from the list the form was opened from, or the list after the last one. Saving needs `product.edit`; a save that would change a price also needs `product.price`, and one that would change the status or Show on shop needs `product.publish` (refused with `product_price_not_allowed` or `product_publish_not_allowed`). Go Live needs `product.publish`.
 
 - Product status is `live` or `disabled` here. Discontinuing is a separate action that writes a `410`, or a `301` when a live replacement is named. In the same transaction it disables every related, upsell and cross-sell relation that points to the product. Disabling a product leaves its relations alone, because public reads already skip targets that are not live.
 - A product that has ever been live keeps its SKUs.
@@ -262,13 +262,13 @@ A slot takes a desktop image, with optional tablet and phone images. Phone appli
 
 ## Customer screens
 
-Customer list, create and edit (`/customer`, `/customer/create`, `/customer/edit/:id`) and the customer ledger read `/admin/customers/**`. A soft delete hides a customer from the default list. Operators holding `customer.restore` get a Live and Deleted filter in the header. The Deleted view offers only Restore, behind the confirmation modal. If another customer holds the email or phone, the server's message appears in the global error toast.
+Customer list, create and edit (`/customer`, `/customer/create`, `/customer/edit/:id`) and the customer ledger read `/admin/customers/**`. The create page asks for `customer.create` and the edit page for `customer.update`. A soft delete hides a customer from the default list. Operators holding `customer.restore` get a Live and Deleted filter in the header. The Deleted view offers only Restore, behind the confirmation modal. If another customer holds the email or phone, the server's message appears in the global error toast.
 
 ## Names and addresses
 
 Put `appTitleCase` on the `input` or `textarea` of a person's or a business's name and the field starts each word with a capital when it loses focus. On an address line (building and street, area, landmark, city) write `appTitleCase="address"`: the linking words (near, opposite, opp, next to, the, of…) stay small, so `near city centre mall` becomes `near City Centre Mall`. Both ask a phone's keyboard to start each word with a capital. Leave it off PIN code, email, GSTIN and phone fields. The rules are described in [Addresses and country data](../business-flows/addresses-and-geo-data.md#capitals-in-names-and-addresses).
 
-The names rule is on the customer, business, supplier, employee, company profile, GST registration, shop details, bank account (holder), petty cash (supplier), courier and transporter, signature and counter sale names, and on the admin's own name (My account and the invitation). The address mode is on the address form, the customer, business and supplier addresses, the shop details, locations and stores addresses, the counter sale's address and the order's invoice address.
+The names rule is on the customer, business, supplier, employee, company profile, GST registration, shop details, bank account (holder), petty cash (supplier), courier and transporter, signature and counter sale names, and on the admin's own name (My account). The address mode is on the address form, the customer, business and supplier addresses, the shop details, locations and stores addresses, the counter sale's address and the order's invoice address.
 
 In an address form, the calling-code select beside a phone number keeps Bootstrap's room for its arrow (`.theme-form-2 .input-group > select.form-select`), so the arrow does not cover the code.
 

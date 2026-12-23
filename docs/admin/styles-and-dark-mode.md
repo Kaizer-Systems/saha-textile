@@ -4,7 +4,7 @@ wide: true
 description: How the admin's global stylesheet is built, the named colours that keep every text at WCAG AA, how dark mode is split into a colour-only file that loads only in dark mode, how a dark choice is applied before the app starts, and the checks that keep both modes readable and the same layout.
 status: implemented
 audience: [beginner, frontend]
-last_verified: '2026-12-12'
+last_verified: '2026-12-23'
 source_of_truth:
     - apps/admin/scripts/dark-theme.mjs
     - apps/admin/scripts/build-dark-theme.mjs
@@ -16,6 +16,7 @@ source_of_truth:
     - apps/admin/public/assets/scss/themes/_dark-colours.scss
     - apps/admin/public/assets/scss/themes/_dark-contrast.scss
     - apps/admin/src/app/core/brand/theme-mode.ts
+    - apps/admin/src/app/core/brand/theme-shades.ts
     - apps/admin/src/app/core/insights/chart-tokens.ts
     - apps/admin/src/app/layout/header/widgets/mode
     - docker/images/admin-nginx.conf
@@ -62,14 +63,14 @@ In Sass, `tc-fill($color)` and `tc-ink($color)` (in `utils/_theme-color.scss`, b
 
 Where the fixes live:
 
-- **Theme rules** are changed where they are written: buttons, pagination, badges, the active tab, the status pills, help text, empty states, the sign-in title and subtitle, the bell, and every rule that coloured text with the theme colour. A dropdown menu's current choice (`.dropdown-item.active`, in `themes/_update.scss`) reads at full strength in `--theme-ink`, semibold, so every menu marks it in light mode as dark mode already did.
+- **Theme rules** are changed where they are written: buttons, pagination, badges, the active tab, the status pills, help text, empty states, the sign-in title and subtitle, the bell, and every rule that coloured text with the theme colour. A dropdown menu's current choice (`.dropdown-item.active`, in `themes/_update.scss`) reads at full strength in `--theme-ink`, semibold, in both modes. The line under the cursor, or reached with the keyboard, is a filled `--theme-strong` bar with white text, the chosen line included; its icon turns white with it. The theme dropdown's open list follows the same two looks (`layout/_select2.scss`): the chosen option in `--theme-ink` on white, the option under the cursor a filled bar.
 - **The side menu's gradient** (`$sidebar-gradient` in `utils/_admin-colours.scss`) keeps its slow movement in three deep shades of the theme colour, so its white text reaches 4.5 : 1 at every moment. Dark mode keeps the theme's dark menu.
 - **`themes/_contrast.scss`** (loaded last) holds what has no theme source: Bootstrap's `.text-muted`, `.text-success`, `.text-danger`, `.text-warning`, `.help-text`, the breadcrumb's last step, select placeholders, yellow badges, and amber links on the warning banner.
-- **`themes/_dark-contrast.scss`** holds dark fixes with no dark rule of their own: light text in tables, popup titles, form labels, menus, select boxes (through ng-select2's `--select2-*-text-color` variables) and page numbers, and the warning banner as dark amber instead of purple.
+- **`themes/_dark-contrast.scss`** holds dark fixes with no dark rule of their own: light text in tables, popup titles, form labels, menus, select boxes (through ng-select2's `--select2-*-text-color` variables) and page numbers, the warning banner as dark amber instead of purple, and the same chosen and under-the-cursor looks for menus, the theme dropdown's list and the rich text editor's Paragraph and Table lists.
 
 ## Chart colours
 
-Business Insights charts (see [Business Insights](./insights)) read their colours from `--ins-*` custom properties, declared beside the named admin colours: in `utils/_admin-colours.scss` for light and in `themes/_dark-colours.scss` for dark. `core/insights/chart-tokens.ts` (`readChartTokens`) reads them from the page at draw time and falls back to the light values, so a chart redraws in the right colours when the mode changes.
+Business Insights charts (see [Business Insights](./insights)) read their colours from `--ins-*` custom properties, declared beside the named admin colours: in `utils/_admin-colours.scss` for light and in `themes/_dark-colours.scss` for dark. `core/insights/chart-tokens.ts` (`readChartTokens`) reads them from the page at draw time and falls back to the light values, so a chart redraws in the right colours when the mode changes. `ChartTokensStore` in the same file also holds the **Colours + patterns** choice: on unless the person turned it off, and kept for each signed-in person in this browser.
 
 | Name                                                          | Light                                      | Dark                                     | Used for                                                                                                 |
 | ------------------------------------------------------------- | ------------------------------------------ | ---------------------------------------- | -------------------------------------------------------------------------------------------------------- |
@@ -89,11 +90,11 @@ A box picked with its radio (a saved address, a payment method at checkout) carr
 
 ## Plain buttons
 
-A button with no colour class of its own, such as the × that removes a filter row (`btn btn-sm p-0`), takes the text colour around it in dark mode: `themes/_dark.scss` sets Bootstrap's `--bs-btn-color` to `currentColor` for every `.btn` without a colour class. Before 2 Dec 2026 it kept Bootstrap's near-black on the dark card, 1.05 : 1; it now reads like the labels beside it (6.6 : 1). Light mode is unchanged. Buttons with a colour class (theme, outline, Bootstrap's colours, link, close, and the theme's own such as `btn-animation`) keep their own colours; a new button colour class joins the list in that rule. `scripts/dark-theme.spec.ts` checks the rule reaches the dark file.
+A button with no colour class of its own, such as the × that removes a filter row (`btn btn-sm p-0`), takes the text colour around it in dark mode: `themes/_dark.scss` sets Bootstrap's `--bs-btn-color` to `currentColor` for every `.btn` without a colour class. Without the rule such a button keeps Bootstrap's near-black on the dark card (1.05 : 1); with it the button reads like the labels beside it (6.6 : 1). The rule changes nothing in light mode. Buttons with a colour class (theme, outline, Bootstrap's colours, link, close, and the theme's own such as `btn-animation`) keep their own colours; a new button colour class joins the list in that rule. `scripts/dark-theme.spec.ts` checks the rule reaches the dark file.
 
 ## Form labels and placeholders
 
-Form labels and placeholders read exactly as their words are written, in sentence case ("Leave type", "Why (optional)"). The theme used to capitalise every word of them; since 3 Dec 2026 these rules set `text-transform: none`:
+Form labels and placeholders read exactly as their words are written, in sentence case ("Leave type", "Why (optional)"). The theme's own rules capitalise every word of them, so these rules set `text-transform: none`:
 
 | Rule                                                                          | File                     |
 | ----------------------------------------------------------------------------- | ------------------------ |

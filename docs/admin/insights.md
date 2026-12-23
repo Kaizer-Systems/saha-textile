@@ -4,7 +4,7 @@ wide: true
 description: How Admin › Insights summarises sales into daily rows, how every chart reads them, who may see which figures, and how the chart frame, boards, builder and pivot are put together.
 status: implemented
 audience: [frontend, backend, operator]
-last_verified: '2026-12-05'
+last_verified: '2026-12-23'
 source_of_truth:
     - packages/contracts/src/insights.ts
     - packages/contracts/src/insights-customer-map.ts
@@ -53,7 +53,7 @@ flowchart LR
 - `buildSalesRows(order, ctx)` in core is pure: the same order always gives the same rows, so a rewrite is safe. A changed order's rows are deleted by `dims.orderId` and written again.
 - The worker's `insights-refresh` job rewrites orders changed since the watermark kept in `insightSettings/refresh`; `insights-nightly` re-derives the last 35 days. The API refreshes on read when the summaries are more than two minutes old, one refresh at a time, so today's figures stay close to live.
 - The nightly run also catches what the watermark cannot see: it removes the rows of orders that were deleted, and summarises paid orders that have no rows at all (orders saved with a time older than the watermark, such as an import or a back-dated order). Both are found with one `$lookup` each, through the `{ grain, dims.orderId }` index.
-- A delivery address that names its State only in words takes the State code its PIN or city gives in the postal-places reference, so "West Bengal" and "WB" count as one State; the words are kept only when nothing else is known. Rows written before this rule change need **Rebuild the figures** once.
+- A delivery address that names its State only in words takes the State code its PIN or city gives in the postal-places reference, so "West Bengal" and "WB" count as one State; the words are kept only when nothing else is known. Rows that hold a State in words where its code is known are corrected by **Rebuild the figures**.
 - **Rebuild the figures** in Settings › Insights deletes every sales and returns row and writes them again from all orders. Use it after changing which category level is a kind, or which attributes are fabric, colour and occasion, because those are written into the rows.
 - Stock figures (restock, ageing, cover, sell-through, stock-outs) read the stock ledger and cost layers directly; they are bounded by a range or the variants in question.
 - How an order was paid (`dims.payment`) is its largest received payment, with an online payment named by its gateway. A set-off payment (a refund set against a business account's unpaid invoice) is never counted, because no money came in: an order with no other payment reads On account when it was placed on account, otherwise Not paid.

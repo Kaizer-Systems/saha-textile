@@ -4,7 +4,7 @@ wide: true
 description: State ownership, data sources, interceptors and runtime configuration in the admin application.
 status: implemented
 audience: [beginner, frontend, operator]
-last_verified: '2026-12-05'
+last_verified: '2026-12-23'
 source_of_truth:
     - apps/admin/src/app/app.config.ts
     - apps/admin/src/app/core/config/runtime-config.ts
@@ -24,17 +24,17 @@ The admin application combines server-state queries, application stores, two car
 
 ## Ownership map
 
-| Concern                          | Owner                                                    | Examples                                                                                                    |
-| -------------------------------- | -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| Remote list and detail lifecycle | TanStack Angular Query                                   | Products, categories, orders, roles, users, customers, notifications, Insights charts                       |
-| Transport                        | Typed gateways and `HttpClient`                          | Gateways under `core/<area>/`, services under `data-access/services`                                        |
-| Session and shell state          | NgRx SignalStore (`core/state`)                          | `AuthStore`, `MenuStore`, `LoaderStore`, `SettingStore`                                                     |
-| Insights view                    | `InsightsState` (`core/insights`)                        | Dates, compare choice, filters and exclusions, mirrored in the page address                                 |
-| Create order cart                | SignalStore (`OrderDraftStore`)                          | The order being built on Create order: buyer, lines before the server prices them, the open order to add to |
-| Counter-sale bill                | Signals service provided by Create order (`CounterDesk`) | Sold at the counter: the store, the bill's lines, the buyer and the counter quote, until the page is left   |
-| Checkout demo cart               | Classic NgRx (`core/state/cart`)                         | Cart reducer and effects behind the checkout page                                                           |
-| Form interaction                 | Angular reactive forms and signals                       | Product, coupon, user, role, customer and account forms                                                     |
-| Cross-cutting HTTP behaviour     | Interceptors                                             | Cookie credentials, CSRF, loader, error handling, client build header                                       |
+| Concern                          | Owner                                                    | Examples                                                                                                                                                               |
+| -------------------------------- | -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Remote list and detail lifecycle | TanStack Angular Query                                   | Products, categories, orders, roles, users, customers, notifications, Insights charts                                                                                  |
+| Transport                        | Typed gateways and `HttpClient`                          | Gateways under `core/<area>/`, services under `data-access/services`                                                                                                   |
+| Session and shell state          | NgRx SignalStore (`core/state`)                          | `AuthStore` (the session, permissions, the `administrator` flag and the books year), `MenuStore`, `LoaderStore`, `SettingStore`                                        |
+| Insights view                    | `InsightsState` (`core/insights`)                        | Dates, compare choice, filters and exclusions, mirrored in the page address                                                                                            |
+| Create order cart                | SignalStore (`OrderDraftStore`)                          | The order being built on Create order: buyer, lines before the server prices them, the open order to add to, and the order whose held money it uses first (`heldFrom`) |
+| Counter-sale bill                | Signals service provided by Create order (`CounterDesk`) | Sold at the counter: the store, the bill's lines, the buyer and the counter quote, until the page is left                                                              |
+| Checkout demo cart               | Classic NgRx (`core/state/cart`)                         | Cart reducer and effects behind the checkout page                                                                                                                      |
+| Form interaction                 | Angular reactive forms and signals                       | Product, coupon, user, role, customer and account forms                                                                                                                |
+| Cross-cutting HTTP behaviour     | Interceptors                                             | Cookie credentials, CSRF, loader, error handling, client build header                                                                                                  |
 
 ## Insights
 
@@ -48,10 +48,12 @@ The order globe reads through `InsightsGlobeGateway` (`core/insights/insights-gl
 
 Most screens read the API through a gateway or a query. A few older screens read static JSON files from `public/assets/data`:
 
-| Source | Features                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| API    | Auth, roles, operators, customers, businesses and zones, orders and counter sales, notification settings, media library and image profiles, banners, reviews, YouTube, products and bundles, categories, attributes, redirects, add-on templates, FAQ, questions, blog, events, stores, mailboxes and the inbox, languages, legal pages, Page Builder, search words, Storefront settings, shipping rules and couriers, currencies and exchange rates, suppliers, purchasing, stock, transfers, accounts, cash, payroll, e-documents, Insights, the worklist and the home page widgets |
-| JSON   | Checkout demo cart, countries and states, customer ledger wallet figures, the home page's commission chart, navigation badges (product approvals and refunds), the notification inbox, order statuses, points history, product tags, refunds, general settings, shipping countries, taxes and theme options                                                                                                                                                                                                                                                                           |
+| Source | Features                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| API    | Auth, roles, operators, customers, businesses and zones, orders and counter sales, notification settings, media library and image profiles, banners, reviews, YouTube, products and bundles, categories, attributes, redirects, add-on templates, FAQ, questions, blog, events, coupons, gift cards, stores, mailboxes and the inbox, languages, legal pages, Page Builder, search words, Storefront settings, shipping rules and couriers, currencies and exchange rates, suppliers, purchasing, stock, transfers, accounts, cash, payroll, e-documents, Insights, the worklist and the home page widgets |
+| JSON   | Checkout demo cart, countries and states, customer ledger wallet figures, navigation badges (product approvals and refunds), the notification inbox, order statuses, points history, product tags, refunds, general settings, shipping countries, taxes and theme options                                                                                                                                                                                                                                                                                                                                  |
+
+`AuthStore.administrator` is the sign-in answer's flag for the Administrator role on an active account. It shapes screens only; the API decides every request itself. `SettingStore` keeps its last copy in this browser's local storage: missing or blocked storage, or a saved copy that cannot be read, counts as nothing saved, and the screen starts from the defaults until the fetch lands.
 
 ## Read path
 
@@ -59,6 +61,8 @@ Most screens read the API through a gateway or a query. A few older screens read
 flowchart LR
     Feature["Feature component"] --> Params["Reactive params signal"]
     Params --> Query["injectQuery function"]
+    Query --> Gateway["Typed gateway"]
+    Gateway --> API["Saha Textile API"]
     Query --> Service["Feature service"]
     Service --> JSON["Static JSON file"]
     Query --> View["data / pending / error state"]
@@ -114,7 +118,7 @@ The admin application loads `public/config.json` at startup, through `provideApp
 - The auth interceptor sends `withCredentials: true`, and sends the CSRF token as `x-csrf-token` on unsafe methods. The token comes from `GET /auth/admin/csrf` and is held in memory by `core/auth/csrf-tokens.ts`.
 - The idle lock's keep-alive refresh uses the same cross-tab lock as the interceptor's 401 rotation (`core/auth/session-refresh-lock.ts`), so two tabs never rotate one token at once.
 - `@saha-textile/http-transport` provides single-flight refresh, cross-tab locks, CSRF recovery, request ids and error mapping.
-- The client build interceptor (`client-build.interceptor.ts`) adds `x-client-build` (the admin's build, with `-app` for the installed app) to requests that change something, the loader interceptor drives `LoaderStore` (except for requests marked `NO_PAGE_COVER`: the Inbox, Stock and the order globe), and the global error handler turns failed calls into the admin's error messages.
+- The client build interceptor (`client-build.interceptor.ts`) adds `x-client-build` (the admin's build, with `-app` for the installed app) to requests that change something, the loader interceptor drives `LoaderStore` (except for requests marked `NO_PAGE_COVER`: the Inbox, Stock and the order globe), and the global error handler turns failed calls into the admin's error messages. Messages show in the admin's one toast, set up in `app.config.ts`; see [Forms, tables, and CRUD](./forms-tables-and-crud).
 
 ## Security rules
 

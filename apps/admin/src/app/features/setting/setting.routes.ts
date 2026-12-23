@@ -176,4 +176,9 @@ export default [
 		path: 'insights',
 		loadComponent: () => import('./insights-settings/insights-settings').then((m) => m.InsightsSettingsPage),
 	},
+	{
+		// Salesman and commission brief (S2, owner 23 Dec 2026): the rule sets, the builder, Where commission rules apply.
+		path: 'commission-rules',
+		loadChildren: () => import('@features/commission/commission.routes'),
+	},
 ] as Routes;

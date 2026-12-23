@@ -1108,7 +1108,8 @@ export const menu: IMenu[] = [
 		icon: 'ri-settings-3-line',
 		type: 'sub',
 		level: 1,
-		acl_permission: ['setting.index'],
+		// The payroll codes open Commission rules for someone who holds no other Settings permission.
+		acl_permission: ['setting.index', 'payroll.index', 'payroll.edit', 'payroll.post'],
 		children: [
 			{
 				parent_id: 19,
@@ -1301,6 +1302,16 @@ export const menu: IMenu[] = [
 				type: 'link',
 				level: 2,
 				permission: ['insights.manage'],
+			},
+			// Salesman and commission brief (S2): rule sets, the builder and Where commission rules apply. Any one of
+			// the payroll codes reads them; the entry stays while Sales commission is off (R3-6).
+			{
+				parent_id: 19,
+				title: 'scm_commission_rules',
+				path: '/setting/commission-rules',
+				type: 'link',
+				level: 2,
+				acl_permission: ['payroll.index', 'payroll.edit', 'payroll.post'],
 			},
 		],
 	},

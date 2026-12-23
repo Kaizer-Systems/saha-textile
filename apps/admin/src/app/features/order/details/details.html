@@ -229,7 +229,6 @@
 							class="mb-2 rounded border p-2"
 							[class.ms-3]="depth === 1"
 							[class.ms-4]="depth === 2"
-							[class.table-warning]="row?.part === 'left_out'"
 						>
 							<div class="d-flex justify-content-between align-items-start gap-2">
 								<ng-container *ngTemplateOutlet="rowName; context: { line, depth, o, row }" />

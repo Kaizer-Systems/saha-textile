@@ -24,7 +24,24 @@ import { PaymentClearing } from '@site/src/components/PaymentClearing';
 
 # Payments
 
-This section holds provider reference material for payment gateways. The business rules for orders, attempts and callbacks are on [Payment and order lifecycle](/business-flows/payment-and-order-lifecycle).
+This section holds the reference material for the payment gateways: each provider's own documentation, and the calls this project makes to it. It is for developers who work on a gateway adapter and for operators who set a gateway up or follow a payment at the provider. The business rules for orders, attempts and callbacks are on [Payment and order lifecycle](/business-flows/payment-and-order-lifecycle).
+
+## Pages in this section
+
+Every gateway page has two parts: **1. Company-provided documentation**, a faithful reference from the vendor's own kit, and **2. Endpoints we use**, the calls this project makes, with samples and where each one is used.
+
+| Page                                                                                  | What it answers                                                                                           |
+| ------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| [CCAvenue](/payments/ccavenue)                                                        | What the rupee gateway, provided through HDFC Bank, documents, and which of its calls the project makes   |
+| [CCAvenue web integration kit (non-seamless)](/payments/ccavenue/web-integration-kit) | What the integration document and the sample kit say, and which encryption scheme the kit code implements |
+| [CCAvenue hosted checkout](/payments/ccavenue/hosted-checkout)                        | What the integration guide prints about the hosted payment page, with its samples                         |
+| [CCAvenue status enquiry](/payments/ccavenue/status-enquiry)                          | What the guide and the Status API sample kits print about asking for a payment's status                   |
+| [CCAvenue merchant API](/payments/ccavenue/merchant-api)                              | What the merchant API guide prints: the envelope, every command, the status words and the error tables    |
+| [CCAvenue dynamic event notification](/payments/ccavenue/dynamic-event-notification)  | What the gateway posts to a server for each event, and with which parameters                              |
+| [CCAvenue audit and go-live](/payments/ccavenue/audit-and-go-live)                    | What the bank's integration checklist, security checks and go-live steps ask for                          |
+| [Razorpay](/payments/razorpay)                                                        | What the Razorpay slot in the payment settings is; no Razorpay adapter exists                             |
+| [PayPal](/payments/paypal)                                                            | How every currency except rupees is taken: PayPal's settings and the PayPal calls the API makes           |
+| [Gateway simulator](/payments/gateway-simulator)                                      | How local stacks and end-to-end tests play CCAvenue, PayPal and the Contact Us mailbox                    |
 
 ## Gateway roles
 
@@ -40,12 +57,10 @@ Each gateway takes new payments only when its keys are set on the server and a b
 
 In both adapters, `fetchRefunds` asks the gateway itself for a payment's refunds. An empty list means the gateway holds none; a gateway that can't be asked is an error, never an empty list. The timed job `refund-reask-round` asks again about a rupee refund still waiting for its gateway's answer: it reads that list before asking for the refund again under the same reference ([Returns, refunds and notifications](/business-flows/returns-refunds-and-notifications)).
 
-## Gateway pages
+## Where to go next
 
-Every gateway page has two sections: **1. Company-provided documentation**, a faithful reference from the vendor's own kit, and **2. Endpoints we use**, the calls this project makes, with samples and where each one is used.
-
-1. [CCAvenue](/payments/ccavenue): the INR gateway role, provided through HDFC Bank.
-2. [Razorpay](/payments/razorpay): the second INR gateway id; no adapter exists.
-3. [PayPal](/payments/paypal): the non-INR role.
-
-The [Gateway simulator](/payments/gateway-simulator) plays CCAvenue and PayPal for local stacks and end-to-end tests.
+- [Payment and order lifecycle](/business-flows/payment-and-order-lifecycle): attempts, callbacks, order statuses and who owns each record.
+- [Checkout, pricing, tax, currency, and shipping](/business-flows/checkout): how the checkout chooses a gateway and what Pay sends.
+- [Customer wallet, refund rules and payment disputes](/business-flows/wallet-and-disputes): where a refund goes and how a dispute is recorded.
+- [Settlements](/accounts/settlements) and [Payment methods](/accounts/payment-methods): how a gateway's payout reaches the books.
+- [Currencies and payment method](/admin/currencies-and-payments): the screens that set rates and the gateway of each currency.

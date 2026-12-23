@@ -99,13 +99,17 @@ function edgeArgs(folder, { tls, subnet = '172.30.0.0/24', gateway = '172.30.0.1
 	];
 }
 
-/** A stand-in copy: logs each request, drops the connection on /crash, answers its own 503 on /busy when BUSY. */
+/**
+ * A stand-in copy: logs each request, drops the connection on /crash, answers its own 503 on /busy when BUSY, and
+ * closes the connection after each answer when ONE_ANSWER_A_CONNECTION (the edge then keeps none to it).
+ */
 const STUB = `const http = require('http'); const os = require('os');
 http.createServer((req, res) => {
 	req.resume();
 	req.on('end', () => {
 		console.log(JSON.stringify({ method: req.method, url: req.url, connection: req.headers.connection || '' }));
 		if (req.url.startsWith('/crash')) return req.socket.destroy();
+		if (process.env.ONE_ANSWER_A_CONNECTION) res.setHeader('connection', 'close');
 		// A copy whose page queue is full (the shop's own 503, no-store).
 		if (process.env.BUSY && req.url.startsWith('/busy')) { res.statusCode = 503; res.setHeader('cache-control', 'no-store'); return res.end('busy'); }
 		res.setHeader('content-type', 'application/json');
@@ -455,18 +459,21 @@ test(
 				['admin.test', 'GET', '/internal/'],
 			]))
 				assert.equal(answer.status, 404);
+			// The read that crashes its copy is the API's first request here, so each try opens a connection of its own.
+			// A try on a connection the edge had kept is one Nginx does not count: the same read could then reach a copy
+			// a second time, and how often that happens follows the number of worker processes (one per CPU).
 			const api = ask([
+				['api.test', 'GET', '/crash'],
 				['api.test', 'GET', '/a'],
 				['api.test', 'GET', '/b'],
-				['api.test', 'GET', '/crash'],
 				['api.test', 'PUT', '/crash'],
 				['api.test', 'DELETE', '/crash'],
 				['api.test', 'POST', '/crash'],
 				['admin.test', 'GET', '/'],
 			]);
 			// Two copies take turns when neither is busy.
-			assert.notEqual(JSON.parse(api[0].body).host, JSON.parse(api[1].body).host);
-			for (const answer of api.slice(2, 6)) {
+			assert.notEqual(JSON.parse(api[1].body).host, JSON.parse(api[2].body).host);
+			for (const answer of [api[0], ...api.slice(3, 6)]) {
 				assert.equal(answer.status, 503);
 				assert.equal(answer.body, '{"error":"temporarily_unavailable"}');
 			}
@@ -476,16 +483,26 @@ test(
 				.filter((line) => line.includes('"kind":"edge"'))
 				.map((line) => JSON.parse(line));
 			const crash = (method) => lines.find((line) => line.method === method && line.uri === '/crash');
-			// A read that failed before its answer went to the other copy; a save that reached a copy never went again.
-			assert.equal(crash('GET').upstream.split(', ').length, 2);
-			for (const method of ['PUT', 'DELETE', 'POST'])
-				assert.equal(crash(method).upstream.split(', ').length, 1, method);
+			const copyLogs = [1, 2].map((copy) => run('docker', ['logs', `${tag}-api-${copy}`]).stdout);
+			const reached = (method) =>
+				copyLogs.map((log) => log.split(`{"method":"${method}","url":"/crash"`).length - 1);
+			// A read that failed before its answer went to the other copy: each copy once, by the edge's line and by
+			// the copies' own.
+			const tries = crash('GET').upstream.split(', ');
+			assert.equal(tries.length, 2);
+			assert.notEqual(tries[0], tries[1]);
+			for (const one of tries) assert.match(one, /^\d+\.\d+\.\d+\.\d+:4000$/);
+			assert.deepEqual(reached('GET'), [1, 1]);
+			// A save that reached a copy never went again: one copy, once.
+			for (const method of ['PUT', 'DELETE', 'POST']) {
+				assert.match(crash(method).upstream, /^\d+\.\d+\.\d+\.\d+:4000$/, method);
+				assert.deepEqual(reached(method).sort(), [0, 1], method);
+			}
 			assert.match(lines.find((line) => line.uri === '/a').upstream, /^\d+\.\d+\.\d+\.\d+:4000$/);
 			assert.equal(lines.filter((line) => line.edge_cache === 'HIT').length, 1);
 			assert.ok(lines.filter((line) => line.uri.startsWith('/internal/')).every((line) => line.upstream === ''));
 			// The copies were reached on kept connections: no request asked for the connection to close.
-			const copyLog =
-				run('docker', ['logs', `${tag}-api-1`]).stdout + run('docker', ['logs', `${tag}-api-2`]).stdout;
+			const copyLog = copyLogs.join('');
 			assert.ok(copyLog.includes('"connection":""'));
 			assert.ok(!copyLog.includes('"connection":"close"'));
 			// One copy taken out of traffic gets nothing new once the edge reloads.
@@ -571,6 +588,12 @@ test(
 				...(link ? ['--cap-add', 'NET_ADMIN'] : []),
 				'-e',
 				`PORT=${port}`,
+				// No connection to these copies is kept, so each try below opens its own and waits to connect. A read
+				// sent on a kept connection to a copy that then stops answering has reached a copy as far as the edge
+				// can tell: it waits for its answer and is not asked again, which is not what this test is about. Whether
+				// a request meets a kept connection follows the number of worker processes (one per CPU).
+				'-e',
+				'ONE_ANSWER_A_CONNECTION=1',
 				'-v',
 				`${join(folder.dir, 'stub.js')}:/stub.js:ro`,
 				NODE_IMAGE,

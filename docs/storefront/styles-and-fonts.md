@@ -1,5 +1,5 @@
 ---
-title: Styles, Dark Mode and Fonts
+title: Styles, dark mode and fonts
 description: How the storefront's global stylesheet is built and ordered, how the theme's dark mode loads only when it is switched on, and how every text font is served from the apps' own addresses.
 status: implemented
 audience: [beginner, frontend, operations]
@@ -223,7 +223,7 @@ Every visible piece of text on the shop reaches WCAG AA (4.5 : 1) in both modes.
 - **No cost in light mode.** Light pages never request the file, so search engines and Lighthouse see the same page as without it. The service worker's precache list (`injectManifest.globIgnores` in `service-worker.vite.ts`) leaves it out, so light-mode shoppers do not download it in the background either.
 - **Scoping.** `dark.scss` imports the base variables inside `.dark`, so the theme's default `--theme-color` lands under `.dark` and never overrides `theme-color.css`.
 
-The admin has its own dark mode, built the same colour-only way from its own theme rules; see [Admin Styles and Dark Mode](../admin/styles-and-dark-mode.md).
+The admin has its own dark mode, built the same colour-only way from its own theme rules; see [Admin styles and dark mode](../admin/styles-and-dark-mode.md).
 
 ### The light/dark switch
 

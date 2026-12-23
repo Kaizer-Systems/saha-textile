@@ -1,5 +1,5 @@
 ---
-title: Storefront Contributor Recipes
+title: Storefront contributor recipes
 description: Step-by-step recipes for routes, server queries, client state, translations and server-safe UI.
 status: scaffolded
 audience: [beginner, frontend]

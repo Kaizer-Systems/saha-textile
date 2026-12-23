@@ -1,5 +1,5 @@
 ---
-title: Transactions and Generated Catalogue
+title: Transactions and generated catalogue
 wide: true
 description: How atomic writes work, and how the database catalogue is generated.
 status: implemented

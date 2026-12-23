@@ -7,6 +7,7 @@ import type {
 	JournalVoucher,
 	Ledger,
 	PeriodLock,
+	VoucherSourceType,
 } from '@saha-textile/contracts';
 import { StaleRevisionError } from '@saha-textile/core-domain';
 import { describe, expect, it } from 'vitest';
@@ -424,20 +425,27 @@ describe('a document turning its own entry round (brief "Refunds, fees and draft
 	});
 
 	it('tells whether a document may post on a day: its part of the books open, no return locking it filed', async () => {
-		const lock = (part: string, state: string) => ({
+		const lock = (part: PeriodLock['part'], state: PeriodLock['state']): PeriodLock => ({
 			month: '2026-11',
 			part,
 			state,
 			reason: '',
 			by: null,
 			at: null,
+			reopenedOn: null,
 		});
 		expect(await setup().service.dayOpenFor('2026-11-06', 'stockTransfer')).toBe(true);
-		const stockLocked = setup({ locks: [lock('stock', 'locked') as PeriodLock] });
+		const stockLocked = setup({ locks: [lock('stock', 'locked')] });
 		expect(await stockLocked.service.dayOpenFor('2026-11-06', 'stockTransfer')).toBe(false);
 		expect(await stockLocked.service.dayOpenFor('2026-12-06', 'stockTransfer')).toBe(true);
-		const forStaff = setup({ locks: [lock('sales', 'closed_for_staff') as PeriodLock] });
-		expect(await forStaff.service.dayOpenFor('2026-11-06', 'creditNoteRefund', 'reg_wb')).toBe(false);
+		// Each source's part comes from the one source table: a credit note is sales, its refund is money.
+		const forStaff = setup({ locks: [lock('sales', 'closed_for_staff')] });
+		expect(await forStaff.service.dayOpenFor('2026-11-06', 'creditNote', 'reg_wb')).toBe(false);
+		expect(await forStaff.service.dayOpenFor('2026-11-06', 'creditNote', 'reg_wb', true)).toBe(true);
+		expect(await forStaff.service.dayOpenFor('2026-11-06', 'creditNoteRefund', 'reg_wb')).toBe(true);
+		const moneyClosed = setup({ locks: [lock('money', 'closed_for_staff')] });
+		expect(await moneyClosed.service.dayOpenFor('2026-11-06', 'creditNoteRefund', 'reg_wb')).toBe(false);
+		expect(await moneyClosed.service.dayOpenFor('2026-11-06', 'creditNote', 'reg_wb')).toBe(true);
 		const filed = setup({
 			filings: [
 				{ gstRegistrationId: 'reg_wb', returnType: 'GSTR-1', month: '2026-11', months: [] },
@@ -449,7 +457,9 @@ describe('a document turning its own entry round (brief "Refunds, fees and draft
 				},
 			],
 		});
-		expect(await filed.service.dayOpenFor('2026-11-06', 'creditNoteRefund', 'reg_wb')).toBe(false);
+		expect(await filed.service.dayOpenFor('2026-11-06', 'creditNote', 'reg_wb')).toBe(false);
+		// Money carries no GST by itself: a filed return shuts the sales side, never the refund of its money.
+		expect(await filed.service.dayOpenFor('2026-11-06', 'creditNoteRefund', 'reg_wb')).toBe(true);
 		expect(await filed.service.dayOpenFor('2026-11-06', 'purchaseReturn', 'reg_wb')).toBe(true);
 		expect(await filed.service.dayOpenFor('2026-11-06', 'purchaseReturn', 'reg_tr')).toBe(false);
 		// A filed return never locks stock.
@@ -538,7 +548,17 @@ describe('editing a posted entry makes its next version (E1, E1b, E2, E8)', () =
 
 	it('lets only someone who may post there edit in a month closed for staff, nobody in a locked one, and only at their locations', async () => {
 		const closed = setup({
-			locks: [{ month: '2026-11', part: 'cash', state: 'closed_for_staff', reason: 'Nov', by: null, at: null }],
+			locks: [
+				{
+					month: '2026-11',
+					part: 'cash',
+					state: 'closed_for_staff',
+					reason: 'Nov',
+					by: null,
+					at: null,
+					reopenedOn: null,
+				},
+			],
 		});
 		const v1 = await closed.service.postByHand(rentPaid(), owner);
 		await expect(closed.service.edit(v1.id, toRepairs(), manager)).rejects.toThrow(
@@ -548,7 +568,17 @@ describe('editing a posted entry makes its next version (E1, E1b, E2, E8)', () =
 		const locked = setup();
 		const v = await locked.service.postByHand(rentPaid(), owner);
 		const lockedNov = setup({
-			locks: [{ month: '2026-11', part: 'cash', state: 'locked', reason: 'Nov', by: null, at: null }],
+			locks: [
+				{
+					month: '2026-11',
+					part: 'cash',
+					state: 'locked',
+					reason: 'Nov',
+					by: null,
+					at: null,
+					reopenedOn: null,
+				},
+			],
 		});
 		lockedNov.books.vouchers.push(v);
 		await expect(lockedNov.service.edit(v.id, toRepairs(), owner)).rejects.toThrow('voucher_problem:period_locked');
@@ -731,7 +761,7 @@ describe('an entry with tax lines, edited (B6-ED3)', () => {
 		{ ledgerId: 'led_input_sgst', locationId: location, debitPaise: lines[2], creditPaise: 0, narration: '' },
 		{ ledgerId: 'led_cash', locationId: 'loc_bar', debitPaise: 0, creditPaise: lines[3], narration: '' },
 	];
-	const posted = async (service: LedgerService, type = 'bankLine', key = 'bankLine:bl_sms') =>
+	const posted = async (service: LedgerService, type: VoucherSourceType = 'bankLine', key = 'bankLine:bl_sms') =>
 		service.post(
 			{
 				kind: 'payment',

@@ -1,5 +1,5 @@
 ---
-title: Monorepo Map
+title: Monorepo map
 description: Workspace package ownership and responsibilities.
 status: implemented
 audience: [beginner, frontend, backend, operator]

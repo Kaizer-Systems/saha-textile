@@ -1,6 +1,6 @@
-import type { NumberSeriesKey, OpeningNumber } from '@saha-textile/contracts';
-import { NumberAlreadyIssuedError } from '@saha-textile/core-domain';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { IssuedNumber, NumberSeriesKey, OpeningNumber } from '@saha-textile/contracts';
+import { NumberAlreadyIssuedError, type OpeningNumberOutcome } from '@saha-textile/core-domain';
+import { afterAll, assert, beforeAll, describe, expect, it } from 'vitest';
 
 import { expectOneWinner, isDuplicateKeyError, raceAtOnce } from '../../../scripts/test-support/race.mjs';
 import { connectMongo, disconnectMongo } from '../src/connection';
@@ -132,14 +132,16 @@ describe.skipIf(!hasMongoEnv())('document numbers and their register (integratio
 		// and the first number follows it, or the first number is out and the correction is refused. Never both.
 		const racing = key('opening-race');
 		await allocator.setOpeningNumber({ ...opening(100, 'adm_9'), scope: racing.scope }, null);
-		const [issued, lower] = await raceAtOnce(2, (index: number) =>
+		const [issued, lower] = await raceAtOnce<IssuedNumber | OpeningNumberOutcome>(2, (index: number) =>
 			index === 0
 				? post(racing)
 				: new MongoNumberAllocator().setOpeningNumber({ ...opening(50, 'adm_9'), scope: racing.scope }, 100),
 		);
-		expect(issued?.ok && lower?.ok).toBe(true);
-		const first = (issued as { value: { count: number } }).value.count;
-		const outcome = (lower as { value: { outcome: string } }).value.outcome;
+		// Both callers end well, each with its own answer: a number issued, and how the correction ended.
+		assert(issued?.ok && 'count' in issued.value, 'the posting is given a number');
+		assert(lower?.ok && 'outcome' in lower.value, 'the correction is answered, never thrown');
+		const first = issued.value.count;
+		const outcome = lower.value.outcome;
 		expect([first, outcome]).toEqual(first === 51 ? [51, 'set'] : [101, 'already_issued']);
 		expect((await post(racing)).count).toBe(first + 1);
 		// A series that started at 1 by itself has no opening number to set either.

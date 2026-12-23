@@ -1,5 +1,5 @@
 ---
-title: Deploy and Recovery
+title: Deploy and recovery
 description: Release folders, the side-by-side deploy, rollback, first run, secrets, backups, restore and monitoring.
 status: implemented
 audience: [operator, backend]
@@ -305,6 +305,8 @@ The values come from the environment's Infisical project (`/api`, `/backup`, `/i
 
 ## Backups
 
+[Backups and restore](../operations/backups-and-restore.md) is the operator's runbook: what each store holds, the procedures and the restore drill.
+
 ```mermaid
 flowchart LR
     M[("MongoDB:<br/>shop database")] -->|mongodump| E["age<br/>public key"]
@@ -323,7 +325,7 @@ flowchart LR
     - **Redis from its main only:** with standbys, a server whose Redis is a standby saves no Redis (`INFO replication`).
     - A server that saved nothing this time (another server saved the database, and it runs no Redis) prints so and leaves `status/last-backup` as it was.
 - **The shop database only**, not the database users, so a restore on another server keeps that server's passwords. A point-in-time dump is possible only for the whole server, so a write landing during the few seconds of the dump may be caught half-way; the next backup is whole again.
-- **Retention:** 30 daily and 12 monthly by lifecycle rule, with versioning on. A Spaces key is either read-only or read, write and delete, so the server's key could delete backups; versioning undoes accidental deletes.
+- **Retention:** the bucket's lifecycle rules expire `daily/` after 30 days and `monthly/` after a year; the scripts never delete a backup. A Spaces key is either read-only or read, write and delete, so the server's key could delete backups, and versioning on the bucket is what undoes an accidental delete. Lifecycle rules and versioning are settings of the bucket itself: nothing in the repository sets or checks them.
 - **Search** is not backed up, because it rebuilds from MongoDB. **Media** lives in Spaces.
 - A total disk loss can lose up to a day of orders.
 
@@ -370,12 +372,12 @@ It refuses without the confirmation, replaces the shop database, then rebuilds t
 
 ## Monitoring
 
-| What                    | How                                                                       |
-| ----------------------- | ------------------------------------------------------------------------- |
-| CPU, memory, disk, load | DigitalOcean metrics agent and alert policies, emailed                    |
-| The shop from outside   | One DigitalOcean Uptime check on the storefront                           |
-| Backups                 | The last backup time, read by the worker, which emails when it is too old |
-| Logs                    | Docker's own logs on the droplet, read over SSH                           |
+| What                    | How                                                                                                                                                                                                                                                                                                  |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CPU, memory, disk, load | DigitalOcean metrics agent and alert policies, emailed                                                                                                                                                                                                                                               |
+| The shop from outside   | One DigitalOcean Uptime check on the storefront                                                                                                                                                                                                                                                      |
+| Backups                 | The two status files of the nightly backup, sent by the server agent to the Release Console, which raises a "backup failed" alert for a failure under a day old ([Knowing a backup worked](../operations/backups-and-restore.md#knowing-a-backup-worked)). Nothing alerts on a backup that never ran |
+| Logs                    | Docker's own logs on the droplet, read over SSH                                                                                                                                                                                                                                                      |
 
 The Release Console shows the servers (**Run › Servers**) and the logs and database figures. On a server it has linked, each deploy runs the console's server agent, which sends the server's and its containers' figures to the console, signed, and opens no port (see [Release Console](/tooling/release-console)). The console also reads each server through the read-only `observer` login, whose key can run only `bin/observe.sh` (`containers`, `logs`, `releases`, `disk`), and through the API's read-only `/ops` address. The admin application has no server screens.
 

@@ -1,0 +1,92 @@
+---
+title: Attributes
+wide: true
+description: Attributes and their values, the reusable lists that product options are picked from, with the attribute form, default role and style, hiding a value, how a renamed value reaches the products that use it, and the routes.
+status: implemented
+audience: [beginner, frontend, backend, operator]
+last_verified: '2026-12-23'
+search_keywords: attributes attribute values colour size fabric default role style swatch use as a filter hide value search words option groups
+source_of_truth:
+    - apps/admin/src/app/features/attribute
+    - apps/admin/src/app/core/catalog/option-looks.ts
+    - apps/api/src/catalog/admin-taxonomy.controller.ts
+    - apps/api/src/catalog/taxonomy.service.ts
+    - packages/contracts/src/attribute.ts
+---
+
+# Attributes
+
+An attribute is a reusable list of values: Colour with Red, Green and Blue; Size with S, M and L; Blouse design with its designs. Attributes are defined once under **Products › Attributes** (`/attribute`) and then picked on each product as option groups. This page describes the attribute screens and what a change to an attribute does to the products that use it. How a product uses its option groups is on [Products](./products.md#options-and-variants).
+
+## Concepts
+
+| Word         | Meaning                                                                                                                                                         |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Attribute    | A named list of values with a code. The code is made from the English name on creation and never changes.                                                       |
+| Value        | One entry of the list, with a name per language, an address word, and optionally a second line, a colour, a swatch picture and search words.                    |
+| Default role | What an option group made from this attribute does on a product until the product says otherwise: variation, add-on, filter and product fact, or bundle option. |
+| Style        | How the shop draws the values. Also only a default: a product may choose another look for its own group.                                                        |
+
+A product holds its own copy of each value it offers, with its own swatch picture and price. The attribute supplies the names and the defaults.
+
+## The list
+
+Columns: **Name** and the date the attribute was created, with search. **Add Attribute** needs `attribute.create`; the row's Edit needs `attribute.edit` and Delete needs `attribute.destroy`. Reading the list needs `attribute.index` (See attributes and measurements).
+
+## The form
+
+`/attribute/create` and `/attribute/edit/:id`. The Language switch changes the language of the attribute's name and of every value's name and second line.
+
+| Field               | Rule                                                                                                                                                        |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Attribute Name**  | Required in English. Per language.                                                                                                                          |
+| **Default role**    | **Filter and product fact**, **Variation: creates a row per value**, **Add-on: an extra choice** or **Bundle option**.                                      |
+| **Style**           | One of the twelve looks, with a preview that changes as a style is picked. A colour look gives every value a colour box; a picture look gives it a picture. |
+| **Use as a filter** | On: the attribute may be offered as a filter on category pages.                                                                                             |
+
+Each value has:
+
+| Field                      | Rule                                                                                                                                  |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Colour                     | Shown for colour looks. A six-digit hex colour.                                                                                       |
+| **Attribute Value**        | The name, per language. The English name is required.                                                                                 |
+| **Second line (optional)** | Per language, for example "Medium" under "M". Drawn by the Size V2 look.                                                              |
+| **URL slug**               | Edited in English only. A value's code is taken from it when the value is first saved, and stays.                                     |
+| **Search words**           | Other spellings and words in any language that should find the value.                                                                 |
+| Swatch picture             | Shown for picture looks. A default picture from the Media Library, which can be cut to a square; see [Swatch cuts](./swatch-cuts.md). |
+| **Hide** / **Show**        | A hidden value stays on the products that use it and is not offered to other products.                                                |
+| **Remove**                 | Takes the value off the list. Refused on save while a product uses the value.                                                         |
+
+**Add Value** adds a row.
+
+## What a save does to products
+
+- The attribute's name and each value's name, in every language, are copied onto every product that uses them, and each of those products is sent to search again. The copy is written during the request.
+- A product's own choices for the group (its role, its look, its swatch pictures, its prices, its picked values) are left as they are.
+- A value that a product uses cannot be removed: the save is refused and names the values to hide instead.
+- A default swatch picture that the save replaces is deleted once nothing uses it, when it was a swatch cut.
+
+An attribute that any product uses cannot be deleted.
+
+## API
+
+| Method   | Path                              | Permission          | What it does                                       |
+| -------- | --------------------------------- | ------------------- | -------------------------------------------------- |
+| `GET`    | `/admin/catalog/attributes`       | `attribute.index`   | Every attribute and its values                     |
+| `POST`   | `/admin/catalog/attributes`       | `attribute.edit`    | Adds an attribute, or saves the one with that code |
+| `DELETE` | `/admin/catalog/attributes/:code` | `attribute.destroy` | Deletes an attribute no product uses               |
+
+| Refusal                                                             | Cause                               |
+| ------------------------------------------------------------------- | ----------------------------------- |
+| `400` "An attribute needs an English name"                          | An empty English name               |
+| `400` "These values are used by a product, so hide them instead: …" | Removing a value a product offers   |
+| `400` "A product uses this attribute, so it cannot be deleted"      | Deleting an attribute in use        |
+| `404` "Attribute not found: …"                                      | Deleting a code that does not exist |
+
+Saves and deletions write the audit lines `catalog.attribute.save` and `catalog.attribute.delete`. Attributes live in the `attributeDefinitions` collection; the shape is `AttributeDefinition` in `packages/contracts/src/attribute.ts`.
+
+## Limitations
+
+- A value can be the attribute's base value, the one that means "none" (No Stitching, No Design), which a product's add-on group must offer and default to. The form has no field for this mark (`isBase`): a value added here is never a base value, and a value that already carries the mark keeps it.
+- Adding an attribute goes through the same route as saving one, which asks for `attribute.edit`. Someone who holds `attribute.create` without `attribute.edit` can open the Add page but cannot save it.
+- A rename is copied to the products that use the attribute inside the request, one product at a time, so a rename of an attribute used by a very large number of products is slow.

@@ -31,26 +31,12 @@ Stock › Stock by location lists each item's stock on hand at every active loca
 
 **Send stock** (header, for people who work at a location and hold `transfer.manage`) is the same pop-up the other way: from their own location (a chooser when they work at several) to any other, with what is free there. It says which document the move goes on before anything is sent: a delivery challan within one GSTIN, a branch invoice with CGST and SGST to another GSTIN of the same State, or with IGST to another State, and the e-way bill limit. A move to or from another State with no GST registration at that end is refused in the pop-up as on the server. Sending is the approval, so the pieces are kept at once and the transfer opens at its stock-out checklist.
 
-## The locations list
+## Where locations are set up
 
-Settings › Locations has chips for All, Warehouses, Stores and Inactive with their counts, a search by name, code or city, and each location with its kinds in words ("Warehouse · Courier pickup · Ships online", "Store (and warehouse)", "Office (no stock)"), its city, State and PIN, GSTIN, the stock held there at cost (an active warehouse only; the default location for online orders also counts stock placed at no location), its users and its status. The eye opens the location's page; the printer, shown for an active warehouse, prints its stock at cost as a PDF from the export writer.
+A transfer runs between two locations of Settings › Locations. The list of locations, a location's own page with its Stock, Orders, Transfers, Cash, Users and P&L tabs, the form and what switching a location off checks are on [Locations](../admin/locations.md). Two of its rules decide what a transfer may move:
 
-## A location's own page
-
-Settings › Locations › a location's name opens its page. Across the top: what its stock cost, how many pieces it holds, its open orders, and today's cash sheet (open since when, closed, or not opened). Edit opens the location's form; Deactivate is the form's own action, refused while anything is still open or held there. The People here card lists the admin users who work there with their roles.
-
-Its tabs:
-
-- **Stock**: each item held there, with what is held or kept for orders, what is free to sell, and what its cost layers there are worth; a search narrows it, 25 to a page.
-- **Orders**: the open orders shipping from it, newest first.
-- **Transfers**: transfers to or from it, the open ones first.
-- **Cash**: this month's cash sheets at its boxes.
-- **Users**: the people who work there, with their email and roles.
-- **P&L**: its own column of Reports › P&L by location for the financial year so far; the head office's costs stay in their own column there.
-
-Cost layers that carry no location count as the default stock location's (the first active warehouse that ships online, as transfers draw them), so its stock at cost includes them and no other location's does. Staff see only the locations they work at, as in the list.
-
-A stock move whose document names no location goes to the default stock location (`LocationStockMovement`, `apps/api/src/infra/location-stock-movement.ts`). Each API copy keeps the default in memory. Saving a location (add, edit, switch on or off, the first place seeded from Shop details) raises the change record `default-stock-location`, and every copy works the default out again at once. A copy that missed every signal works it out again after 5 minutes (`DEFAULT_STOCK_LOCATION_MAX_AGE_MS`). Stock that has no location yet is placed at the default the first time a copy uses it; placing writes a row only where none exists, so copies placing at once leave the same rows.
+- **Who may send and receive.** A person requests stock for, sends from and receives at only the locations they work at ([Works here and Can only look](../admin/locations.md#works-here-and-can-only-look)).
+- **Stock with no location.** Cost layers that carry no location count as the default stock location's, and a stock move whose document names no location goes there ([The default stock location and website stock](../admin/locations.md#the-default-stock-location-and-website-stock)).
 
 ## Steps
 

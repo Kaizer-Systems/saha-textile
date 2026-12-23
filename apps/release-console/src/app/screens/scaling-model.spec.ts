@@ -443,6 +443,25 @@ describe('Scaling › Activity’s chart (picture 5)', () => {
 		});
 		expect(bare.match(/<path /g)).toBeNull();
 	});
+
+	it('hour ticks fall on whole hours of the screen’s clock, whatever zone the browser is in', () => {
+		const from = NOW - 5 * 3_600_000 + 17_000;
+		const ticksOn = (zone: string) =>
+			[
+				...scalingChartSvg({
+					p95: [],
+					copies: [],
+					from,
+					to: NOW,
+					upLine: 1000,
+					flags: [],
+					clock: (t) => clockOf(t, zone),
+				}).matchAll(/>(\d\d:\d\d)</g),
+			].map((tick) => tick[1]);
+		// Whatever the machine's own zone, at least one of these two is part of an hour away from it.
+		expect(ticksOn(IST)).toEqual(['16:00', '17:00', '18:00', '19:00', '20:00']);
+		expect(ticksOn('UTC')).toEqual(['10:00', '11:00', '12:00', '13:00', '14:00']);
+	});
 });
 
 describe('the phone’s Copies (droplet brief Part 8, pictures 1 and 2)', () => {

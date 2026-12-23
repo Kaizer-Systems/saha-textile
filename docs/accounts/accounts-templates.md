@@ -41,7 +41,7 @@ A template applies to every kind of company (`appliesTo.all`) or to the kinds it
 | `CH-OPC`    | Share capital and reserves (one person company) | one person company    |
 | `RS-RCM`    | Reverse-charge list (a tax rule set)            | every kind, per entry |
 
-The starter charts divide each kind's chart in two: what all five kinds share is in `CH-COMMON`, the rest in the kind's own template. Each is marked `caReview: pending` until the CA confirms it. Version 2 of `CH-COMMON`, `CH-PVT` and `CH-OPC` adds the expense ledgers the reverse-charge list posts to ([self-invoices](./self-invoices.md)). A starter template a library lacks is added to it, and a newer starter version is added to a template no person has published a version of; either way, installing a newer version is a person's choice.
+The starter charts divide each kind's chart in two: what all five kinds share is in `CH-COMMON`, the rest in the kind's own template. Each is marked `caReview: pending` until the CA confirms it. Version 2 of `CH-COMMON`, `CH-PVT` and `CH-OPC` adds the expense ledgers the reverse-charge list posts to ([self-invoices](./self-invoices.md)). A starter template a library lacks is added to it, and a newer starter version is added to a template no person has published a version of; installing a newer chart or report layout is a person's choice, while a newer law rule set version that changes no recorded document installs with the release ([How rule sets and templates install](#how-rule-sets-and-templates-install)).
 
 ## Company setup
 
@@ -134,12 +134,12 @@ A template keeps every version. Each has a `validFrom` and optional `validTo` da
 
 ### Rule dates
 
-A tax rule set is read from the version the company has installed, and each of its entries applies by its own law dates (`from`, `to`) to a document of that date. The version's `validFrom` is only the day it was published: it never decides what applies on a day, and neither does today. So a year still open for correction keeps its own rules while a change from a later date applies from that date, and an entry may start before the day its version is published.
+A tax rule set is read from the version the company has installed, and each of its entries applies by its own law dates (`from`, `to`) to a document of that date. The version's `validFrom` is only the day it was published: it never decides what applies on a day, and neither does today. So a year still open for correction keeps its own rules while a change from a later date applies from that date, and an entry may start before the day its version is published. [Tax rule sets](./tax-rule-sets.md) describes an entry field by field, the sets that ship and how a law change becomes a data change.
 
 - Entries for the same thing (same key and code, overlapping kinds, deductor classes, States, scheme, months, return, document line or price band) may repeat with different dates but never overlap: publishing refuses `template_entry_overlap:<key>`. Each list's own values stay in it (`template_entry_due`, `template_entry_tds`, `template_entry_field`, `template_entry_hsn`, `template_entry_value`), and a TDS deductor test names limits and sections that exist (`template_entry_test`).
 - An entry says which day the law tests it on (`testedOn`): the time of supply for a GST rate, the supplier's invoice date for s.16(4) and rule 37, the original invoice's year for s.34(2), the day the cash moved for s.40A(3) and s.269ST, the earlier of credit and payment for TDS, the year's end for a year's test. `entryTestedOn` refuses a reader that passes another kind of day (`rule_test_date:<key>:<day>`).
-- A calculated document keeps a `RuleEntryRef` (set, version, entry, key, code, first day) of the entry it used.
-- `GET /admin/accounts/templates/:code/impact?version=` and every publish of a tax rule set answer `RuleImpact`: the documents of still-open periods whose figures the version would change, and how many documents of filed or locked periods keep theirs. Nothing is recomputed. Each area that keeps rule references registers a source with `RuleUseRegistry`.
+- `RuleEntryRef` (set, version, entry, key, code, first day) is the shape in which a calculated document names the entry it used. No document keeps one; a self-invoice keeps the code and version of the rule set it was made with.
+- `GET /admin/accounts/templates/:code/impact?version=` and every publish of a tax rule set answer `RuleImpact`: the documents of still-open periods whose figures the version would change, and how many documents of filed or locked periods keep theirs. Nothing is recomputed. The documents come from the sources areas register with `RuleUseRegistry`; none is registered, so an impact lists no documents ([Tax rule sets](./tax-rule-sets.md#limitations)).
 - Readers: `ruleSetEntries(code, day?)`, `rulesOn`, `ruleOn`, `limitOn`, `rcmChoices` and `tdsSectionsOn` in the API; `entriesInForce`, `entryInForce`, `entryTestedOn`, `tdsTestDay`, `tdsDuty`, `tdsSectionsFor`, `yearEndLimitDay`, `daysAfter`, `hsnRateOn`, `caroApplies`, `documentFieldsOn`, `incomeTaxYearOf` and `gstYearOf` in the core.
 
 ### TDS duty
@@ -205,7 +205,7 @@ A waiting version is kept on the install row (`waiting`: version, documents, kep
 
 The release's id comes from `--release <id>`: `deploy.sh`, `deploy-wave.sh` and the search rebuild in `move-step.sh` pass the release folder's name (`yyyymmdd-hhmmss-<commit>`); a run without it is `local-<yyyymmdd-hhmmss>`.
 
-An area that keeps a `RuleEntryRef` on its documents registers a source with `RuleUseRegistry` in its module and in `releaseRuleUseSources()` (`template-installs-release.ts`), naming the rule sets whose every use it reports (`sets`). Until an area does, a newer version of a set it reads that changes days already past waits as `unlisted`.
+An area that keeps a `RuleEntryRef` on its documents registers a source with `RuleUseRegistry` in its module and in `releaseRuleUseSources()` (`template-installs-release.ts`), naming the rule sets whose every use it reports (`sets`). No area registers one (`releaseRuleUseSources()` returns none), so every newer version of a law rule set that changes days already past waits as `unlisted` for a person, and only a version that changes no figure, or only days still to come, installs with the release.
 
 ### The setting
 

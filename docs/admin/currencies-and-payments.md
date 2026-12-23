@@ -1,5 +1,5 @@
 ---
-title: Admin › Currencies and Payment method
+title: Currencies and payment method
 wide: true
 description: Exchange rates (PayPal's own rates or the stored rates), the PayPal markup, the daily rate fetch, and which payment gateway takes each currency.
 status: implemented
@@ -20,9 +20,9 @@ source_of_truth:
     - apps/api/src/common/coded-refusal.ts
 ---
 
-# Admin › Currencies and Payment method
+# Currencies and payment method
 
-Product prices are always stored in rupees. A shopper who picks another currency sees each price converted at the active rate, with the PayPal markup added and the result rounded to two decimals, half away from zero. The currency also chooses the payment gateway: rupees go to the active INR gateway, and every other currency goes to PayPal. The delivery country never changes the currency, and the currency never changes the shipping zone.
+Product prices are always stored in rupees. A shopper who picks another currency sees each price converted at the active rate, with the PayPal markup added and the result rounded to two decimals, half away from zero. The currency also chooses the payment gateway: rupees go to the active INR gateway, and every other currency goes to PayPal. The delivery country never changes the currency, and the currency never changes the shipping zone. The rates are kept on **Currencies** (`/currency`) in the sidebar, and the gateway for each currency on **Settings › General › Payment method**.
 
 ## Currencies page (`/currency`)
 

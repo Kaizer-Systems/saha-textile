@@ -1,5 +1,5 @@
 ---
-title: Admin › Shipping
+title: Shipping screens
 wide: true
 description: Shipping Overview, Rule sets and the rule builder, Where rules apply, Couriers, and Orders sent abroad — how staff set up how shipping is charged.
 status: implemented
@@ -16,7 +16,7 @@ source_of_truth:
     - apps/api/src/common/coded-refusal.ts
 ---
 
-# Admin › Shipping
+# Shipping screens
 
 Shipping is set up under five pages in the Shipping menu. How the engine prices a cart is described in [Shipping rule sets](../business-flows/shipping-rules). Every page reads `/admin/shipping`; reading needs `shipping.index`, and each change needs `shipping.create`, `shipping.edit` or `shipping.destroy`.
 

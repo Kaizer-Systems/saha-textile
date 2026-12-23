@@ -1,5 +1,5 @@
 ---
-title: Marketing Consent
+title: Marketing consent
 description: How the shop collects, keeps and withdraws each person's consent to offers by email and SMS, the stop links in every offer, the newsletter for guests, activation of accounts staff create, and coupons only for people who get offers.
 status: implemented
 audience: [frontend, backend, operator]

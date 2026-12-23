@@ -242,6 +242,11 @@ test('the renewer keeps the lock while the change runs, warns when it cannot, an
 	assert.deepEqual(s.api().released.at(-1).length > 0, true);
 	// The holder's name: this server, the change, who asked, this run; a server with no layout uses its host name.
 	assert.match(renew(null, `env_lock_holder "${s.release}" scale 'ann[bot]'`).stdout, /^web-1:scale:ann-bot-:\d+$/);
+	// A long name is cut at the 160 characters the API takes, and ends there: no line break after it on any system.
+	assert.equal(
+		renew(null, `env_lock_holder "${s.release}" scale "${'x'.repeat(300)}"`).stdout,
+		`web-1:scale:${'x'.repeat(148)}`,
+	);
 	spawnSync('rm', [join(s.release, 'layout', 'server.env')]);
 	assert.match(renew(null, `env_lock_holder "${s.release}" deploy`).stdout, /^[A-Za-z0-9._-]+:deploy:\d+$/);
 });

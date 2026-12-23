@@ -1,5 +1,5 @@
 ---
-title: Search Index
+title: Search index
 description: The versioned Meilisearch index, its copies, the search change queue, search at release time and the nightly check.
 status: implemented
 audience: [backend, operator]

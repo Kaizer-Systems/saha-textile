@@ -1,5 +1,5 @@
 ---
-title: Returns, Refunds, and Notifications
+title: Returns, refunds, and notifications
 wide: true
 description: Item return, financial reversal, shipment consequences, and multi-channel communication boundaries.
 status: implemented

@@ -1,5 +1,5 @@
 ---
-title: Business Insights
+title: Business insights
 wide: true
 description: How Admin › Insights summarises sales into daily rows, how every chart reads them, who may see which figures, and how the chart frame, boards, builder and pivot are put together.
 status: implemented
@@ -33,7 +33,7 @@ source_of_truth:
     - apps/admin/src/app/features/accounts/reports
 ---
 
-# Business Insights
+# Business insights
 
 Admin › Insights (`/insights`) is where the business owner and the Administrator role see how the business is doing. It has three layers: **Everyday** charts that anyone can read, each with two lines in plain words; the **Deep dive**, a set of analytical charts grouped by the question each one answers; and the **builders** — a chart builder, boards a person arranges, and a pivot report. This page is for developers changing a chart, a figure or the summaries behind them, and for administrators deciding who sees what.
 

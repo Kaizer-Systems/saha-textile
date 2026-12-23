@@ -1,5 +1,5 @@
 ---
-title: Admin › Catalogue setup
+title: Catalogue setup
 wide: true
 description: Categories and their tree, add-on templates (the Measurements screen), and Redirects — the Products menu pages that set up how the catalogue is organised and how old shop addresses keep working.
 status: implemented
@@ -25,9 +25,9 @@ source_of_truth:
     - packages/contracts/src/category-placement.ts
 ---
 
-# Admin › Catalogue setup
+# Catalogue setup
 
-Under **Products** in the sidebar, three pages set up the catalogue around the products themselves: **Categories**, **Add-on templates** (also reachable as **Measurements**) and **Redirects**. This page is for staff who organise the catalogue and for developers who change these screens or their API. Product forms are described in [Product bulk actions and drafts](./product-bulk-actions-and-drafts); shipping charges on a category are described in [Shipping](./shipping).
+Under **Products** in the sidebar, three pages set up the catalogue around the products themselves: **Categories**, **Add-on templates** (also reachable as **Measurements**) and **Redirects**. This page is for staff who organise the catalogue and for developers who change these screens or their API. The product form is described in [Products](./products.md) and the product list in [Product bulk actions and drafts](./product-bulk-actions-and-drafts); shipping charges on a category are described in [Shipping](./shipping).
 
 ## Categories
 

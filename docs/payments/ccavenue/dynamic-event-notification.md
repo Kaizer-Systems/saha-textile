@@ -1,5 +1,5 @@
 ---
-title: CCAvenue Dynamic Event Notification
+title: CCAvenue dynamic event notification
 description: CCAvenue's server-to-server event posts (the webhook), transcribed from HDFC's Dynamic Event Notification document, with the parameters of each event.
 status: implemented
 audience: [backend, operator]
@@ -11,7 +11,7 @@ source_of_truth:
     - docs/business-flows/payment-and-order-lifecycle.md
 ---
 
-# CCAvenue Dynamic Event Notification
+# CCAvenue dynamic event notification
 
 Source: **Dynamic Event Notification**, a 9-page PDF from HDFC, the webhook reference for CCAvenue accounts. Sections 1 to 3 transcribe it. Section 4 describes how the adapter relates to it.
 

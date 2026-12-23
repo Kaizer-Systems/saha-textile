@@ -159,6 +159,23 @@ A debit note also bills money charged after an invoice (Section 34(3); a supplem
 - **Print**: a **supplementary invoice**, on its own document format, Settings › Document formats › Sales › **Supplementary invoice** (document `supplementaryInvoice`). Only the paper is its own: the note keeps the debit note's DN number, series, books and GSTR-1 place, and the Documents card's eye and the Accounts debit-note print open it from `GET /admin/accounts/debit-notes/:id/pdf`, which picks the format by the note's kind (`debitNoteFormat`). Its starter format takes the tax invoice's blocks that apply to one extra charge: the seller lines (the GST seller lines), the title with **Original for recipient**, the details (Invoice no. = its DN number, Invoice date, Order, **For tax invoice** "TI/26-27/000005 of 22 Dec 2026", Place of supply, Reverse charge), Billed to and Shipped to (the invoice's buyer, as the note keeps them), the lines table with its one line read as the charge ("Extra delivery for parcel ST-…/P2", quantity 1, the delivery service code 996812), the HSN summary, the totals (a Round off row only when there is one), the amount in words, the payment box, the declaration (offered, off in ours) and signature, and the footer. The note keeps the invoice's date (`invoiceDate`) as issued; a note that holds no invoice date names the invoice by its number alone. Its seller details are kept under the debit note (`documentIssuers` key `debitNote:<id>`). Every other debit note prints on the Debit note format. The payment box prints only on the builder's example: an issued invoice prints no payment line. The order page names it too: the Shipping charge card's extra delivery line reads "Billed on supplementary invoice DN/…, for tax invoice TI/…" (the parcel's `extraBilledBy` keeps both numbers), and the Documents card lists it as Supplementary invoice.
 - **For the orders side**: `BooksDocumentsService.extraChargeDebitNote({ orderId, invoiceId, shipmentId, amountINR, ratePercent, reason }, actorId, context?)` (`ExtraChargeDebitNoteWrite`), exported by the invoicing module. A business buyer's account entry for the charge is the order side's, where the charge is made.
 
+## A parcel the courier lost or damaged
+
+`POST /admin/orders/:id/parcels/:shipmentId/lost` (`order.ship`) makes a credit note draft of kind `lost_in_transit` for exactly the pieces that travelled in that parcel, on the invoice that holds each line. It takes the cause and what happens to the pieces:
+
+| Cause     | Outcome allowed          | What Issue does with the pieces                                             |
+| --------- | ------------------------ | --------------------------------------------------------------------------- |
+| `lost`    | `write_off` only         | Nothing comes back: the pieces are written off and their input tax reversed |
+| `damaged` | `damaged` or `write_off` | Held as damaged at the invoice's location, or written off when past use     |
+
+The buyer's refund goes to the original payment, as for a parcel brought back. One draft exists per parcel and invoice: a second call returns the first draft, and a parcel already credited as undelivered is refused (`credit_note_parcel_already_credited`).
+
+What the courier pays for the parcel is recorded on the issued note with `POST /admin/accounts/credit-notes/:id/courier-claim` (`accounts.post`): the amount, the day it came in, a reference, and the cash, bank or COD receivable ledger it came into. It posts that ledger against Other income, outside GST, once per note (`credit_note_courier_claim_recorded` on a second try; `credit_note_courier_claim_not_open` for a note of another kind or one not issued). The buyer's refund is untouched by it.
+
+## Limitations
+
+- The lost or damaged parcel step and the courier's compensation are API routes only: the order page's Returns and credit notes card has no control for either.
+
 ## Edit log
 
 The issued note's page shows its edit log: When, Who (with their role the first time they appear), What, Field, Before, After and Why. It is read from the audit log (books tier, 8 years) and lists the draft, every changed quantity or reason, Issue with its number, the system's posting, each print, a refused or done Cancel with the reason, the refund, a debit note, and lock take-overs and release requests. Nothing in the app can change it.
@@ -176,27 +193,37 @@ The order page's Documents card lists every document of the order: tax invoices,
 
 ## API
 
-| Method | Path                                                 | Permission                    |
-| ------ | ---------------------------------------------------- | ----------------------------- |
-| GET    | `/admin/orders/:id/returns`                          | `order.index`                 |
-| POST   | `/admin/orders/:id/returns`                          | `order.edit`                  |
-| POST   | `/admin/orders/:id/price-adjustment`                 | `order.edit`                  |
-| POST   | `/admin/orders/:id/parcels/:shipmentId/undelivered`  | `order.edit`                  |
-| GET    | `/admin/returns/:id`                                 | `order.index`                 |
-| GET    | `/admin/returns/:id/pdf` (return note)               | `order.index`                 |
-| POST   | `/admin/returns/:id/step`, `/check`, `/credit-note`  | `order.edit`                  |
-| GET    | `/admin/accounts/credit-notes`, `…/:id`, `…/:id/pdf` | `accounts.index`              |
-| PUT    | `/admin/accounts/credit-notes/:id` (draft)           | `accounts.post`               |
-| DELETE | `/admin/accounts/credit-notes/:id` (draft)           | `accounts.post`               |
-| POST   | `/admin/accounts/credit-notes/:id/issue`             | `accounts.post`               |
-| GET    | `/admin/accounts/credit-notes/:id/log`               | `accounts.index`              |
-| GET    | `/admin/accounts/credit-notes/:id/cancel-checks`     | `accounts.index`              |
-| POST   | `/admin/accounts/credit-notes/:id/cancel`            | `accounts.post` (super admin) |
-| POST   | `/admin/accounts/credit-notes/:id/debit-note`        | `accounts.post`               |
-| POST   | `/admin/accounts/credit-notes/:id/refund`            | `refund.action`               |
-| GET    | `/admin/accounts/debit-notes/:id`, `…/:id/pdf`       | `accounts.index`              |
-| GET    | `/admin/document-locks/:type/:id` (holder and role)  | signed-in admin               |
-| POST   | `/admin/document-locks/ask-release`                  | signed-in admin               |
+| Method | Path                                                         | Permission                        | What                                                                |
+| ------ | ------------------------------------------------------------ | --------------------------------- | ------------------------------------------------------------------- |
+| GET    | `/admin/orders/:id/returns`                                  | `order.index`                     | What can come back, the windows, every return and note of the order |
+| POST   | `/admin/orders/:id/returns`                                  | `order.return`                    | Start a return                                                      |
+| POST   | `/admin/orders/:id/price-adjustment`                         | `order.adjust`                    | A credit note draft for a price agreed lower                        |
+| POST   | `/admin/orders/:id/parcels/:shipmentId/undelivered`          | `order.ship`                      | A credit note draft for a parcel brought back                       |
+| POST   | `/admin/orders/:id/parcels/:shipmentId/lost`                 | `order.ship`                      | A credit note draft for a parcel the courier lost or damaged        |
+| GET    | `/admin/returns/:id`                                         | `order.index`                     | One return                                                          |
+| GET    | `/admin/returns/:id/pdf`                                     | `order.index`                     | The return note (PDF)                                               |
+| POST   | `/admin/returns/:id/step`                                    | `order.return`                    | Pickup booked, Received, or withdrawn                               |
+| POST   | `/admin/returns/:id/check`                                   | `order.return`                    | What happens to each returned piece                                 |
+| POST   | `/admin/returns/:id/credit-note`                             | `order.return`                    | The credit note draft from a checked return                         |
+| GET    | `/admin/accounts/credit-notes`                               | `accounts.index`                  | Credit notes in a period                                            |
+| GET    | `/admin/accounts/credit-notes/kept-for-persons`              | `accounts.index`                  | Notes kept on account for buyers with no business account           |
+| GET    | `/admin/accounts/credit-notes/:id`, `…/:id/pdf`, `…/:id/log` | `accounts.index` or `order.index` | One note, its PDF and its edit log                                  |
+| PUT    | `/admin/accounts/credit-notes/:id`                           | `accounts.post`                   | Save a draft                                                        |
+| DELETE | `/admin/accounts/credit-notes/:id`                           | `accounts.post`                   | Delete a draft                                                      |
+| POST   | `/admin/accounts/credit-notes/:id/issue`                     | `accounts.post`                   | Issue: the number, stock and the books in one transaction           |
+| GET    | `/admin/accounts/credit-notes/:id/cancel-checks`             | `accounts.index`                  | Why the note may or may not be cancelled                            |
+| POST   | `/admin/accounts/credit-notes/:id/cancel`                    | `accounts.post` (super admin)     | Cancel an issued note while its month is open                       |
+| POST   | `/admin/accounts/credit-notes/:id/debit-note`                | `accounts.post`                   | Undo the note with a debit note                                     |
+| GET    | `/admin/accounts/credit-notes/:id/refund-split`              | `refund.action`                   | How the refund splits between the wallet and the rest               |
+| POST   | `/admin/accounts/credit-notes/:id/refund`                    | `refund.action`                   | Refund now                                                          |
+| GET    | `/admin/accounts/credit-notes/:id/refund-undo`               | `refund.action`                   | What reversing the paid refund checks, for a day                    |
+| POST   | `/admin/accounts/credit-notes/:id/refund-undo`               | `refund.action`                   | Reverse the paid refund                                             |
+| POST   | `/admin/accounts/credit-notes/:id/courier-claim`             | `accounts.post`                   | Record what the courier paid for a lost parcel                      |
+| GET    | `/admin/accounts/debit-notes/:id`, `…/:id/pdf`               | `accounts.index`                  | One debit note and its PDF                                          |
+| GET    | `/admin/document-locks/:type/:id`                            | signed-in admin                   | Who holds a draft, and their role                                   |
+| POST   | `/admin/document-locks/ask-release`                          | signed-in admin                   | Ask the holder to let go                                            |
+
+Three permissions cover the order-side steps: `order.return` (Returns and exchanges) starts a return and moves it to its credit note draft, `order.adjust` makes a price adjustment, and `order.ship` records what happened to a parcel. The credit note itself is an accounts document (`accounts.post` to save, issue, cancel or undo), and money going back is always `refund.action`. A person who sees orders but not the books can still open a note, its PDF and its log from the order page.
 
 `GET /admin/orders/:id/returns` also returns the order's `documents` for the Documents card.
 

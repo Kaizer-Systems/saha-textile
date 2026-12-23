@@ -1,5 +1,5 @@
 ---
-title: Troubleshooting Overview
+title: Troubleshooting overview
 description: Common local problems and how to fix them.
 status: implemented
 audience: [beginner, frontend, backend, operator]
@@ -17,7 +17,7 @@ source_of_truth:
 
 # Troubleshooting overview
 
-This page lists common local problems and how to fix them. For failures in business journeys, see [Failure recovery and debugging](/business-flows/failure-recovery-and-debugging).
+This page is for anyone whose local environment, installed app, session or portal build misbehaves. It lists the common problems by symptom, with the likely cause and the fix. For failures in business journeys, see [Failure recovery and debugging](/business-flows/failure-recovery-and-debugging).
 
 ## Start here
 
@@ -76,3 +76,11 @@ This page lists common local problems and how to fix them. For failures in busin
 | Storybook port error                            | The shell is sandboxed and may not listen on local ports    | Run it from an unrestricted terminal                                                                                                                           |
 | "last_verified must equal"                      | An instrument page's date differs from its data             | Set one date on the six instrument pages, `docs/_data/portal-manifest.json`, the files in `docs/_data/instruments/` and the snapshot in `project-progress.mdx` |
 | The live questionnaire cannot reach its answers | The answers program is not running, so `/live/` answers 502 | Run `pnpm portal:answers`                                                                                                                                      |
+
+## Where to go next
+
+- [Failure recovery and debugging](/business-flows/failure-recovery-and-debugging): a journey that fails for a shopper or a member of staff.
+- [Local development](/getting-started/local-development): the set-up the fixes above assume.
+- [Readiness, observability, and verification](/backend/readiness-testing-and-observability): what the health endpoints and the logs report.
+- [Backups and restore](/operations/backups-and-restore) and [Deploy and recovery](/deployment/deploy-and-recovery): problems on a server.
+- [Commands](/reference/commands): every command named on this page.

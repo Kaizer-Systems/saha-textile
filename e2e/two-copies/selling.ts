@@ -1,6 +1,13 @@
 import { expect, request, type APIRequestContext } from '@playwright/test';
 
-import { AdminApi, ensureSahaTextileShipping, ensureShopDetails, type Json } from '../business-setup';
+import {
+	AdminApi,
+	ensureSahaTextileShipping,
+	ensureShopDetails,
+	gstinFor,
+	indianToday,
+	type Json,
+} from '../business-setup';
 import { withDatabase } from '../database';
 import { COPIES, type CopyApi } from './copies';
 
@@ -21,21 +28,7 @@ export const run = Date.now().toString(36);
 export const word = (text: string) => text.replace(/\d/g, (digit) => 'abcdefghij'[Number(digit)] ?? 'x');
 export const key = (label: string) => `race-${label}-${run}-${Math.random().toString(36).slice(2, 10)}`;
 
-/** Today in India, as the API dates a gateway's bank. */
-export const indianToday = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
-
-/** A valid GSTIN for this run (state, PAN with this run's digits, entity, Z, then the check character). */
-const ALPHABET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
-export function gstinFor(state: string, letters: string): string {
-	const digits = String(Date.now() + letters.length).slice(-4);
-	const body = `${state}${letters}${digits}C1Z`;
-	let total = 0;
-	for (const [index, char] of [...body].entries()) {
-		const value = ALPHABET.indexOf(char) * ((index % 2) + 1);
-		total += Math.floor(value / 36) + (value % 36);
-	}
-	return body + ALPHABET[(36 - (total % 36)) % 36];
-}
+export { gstinFor, indianToday };
 
 const listOf = (rows: Json[] | { items: Json[] }): Json[] => (Array.isArray(rows) ? rows : rows.items);
 
@@ -433,6 +426,8 @@ export const giftCardLine = (designId: string) => ({
 		delivery: 'send',
 		recipientName: 'Megha',
 		recipientContact: `megha.race.${run}@example.test`,
+		// Their mobile too (owner, 23 Dec 2026): a card for someone goes by email and, to an Indian mobile, by SMS.
+		recipientMobile: { countryCallingCode: '91', number: '9830012345' },
 		message: '',
 		fromName: 'Sahil',
 		sendAt: null,

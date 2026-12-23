@@ -1,5 +1,5 @@
 ---
-title: Settings › Document numbering
+title: Document numbering
 wide: true
 description: Every number series on one screen — who counts it, the year its count follows, its format with an example, the last number issued and the next — with opening numbers for a go-live in the middle of a year, and the go-live question the worklist asks until it is answered.
 status: implemented
@@ -16,10 +16,9 @@ source_of_truth:
     - apps/admin/src/app/features/setting/document-numbering
 ---
 
-# Settings › Document numbering
+# Document numbering
 
-The screen at `/setting/document-numbering` (menu: Settings › Document numbering) shows every numbered document the
-system issues. It is read with **See Settings pages** (`setting.index`). Changing anything on it needs **Edit Settings
+Settings › Document numbering (`/setting/document-numbering`) shows every numbered document the system issues. It is read with **See Settings pages** (`setting.index`). Changing anything on it needs **Edit Settings
 pages** (`setting.edit`) and the **Administrator** role; the page hides the actions from everyone else and the server
 refuses them (`numbering_super_admin_only`, `opening_number_super_admin_only`).
 
@@ -45,6 +44,56 @@ series, and the screen offers nothing to edit on them.
 
 Everything on the screen comes from `GET /admin/order-settings/numbering`. The screen works out no example, no next
 number and no rule of its own.
+
+## The series
+
+Twenty-four documents have a series of their own. A GST document is counted by each GST registration for itself, in
+the GST financial year of the document's own date, and its number fits 16 characters. Every other document is counted
+for the company as a whole, in the books year of Settings › Company. Which of the two a document is comes from one
+table in core (`PAPER_KINDS` in `packages/core-domain/src/orders/numbering.ts`).
+
+| Document on the screen            | Starting prefix | Counted by            | Type key             |
+| --------------------------------- | --------------- | --------------------- | -------------------- |
+| Tax invoice, bill of supply       | `TI`            | Each GST registration | `taxInvoice`         |
+| Credit note                       | `CN`            | Each GST registration | `creditNote`         |
+| Debit note, supplementary invoice | `DN`            | Each GST registration | `debitNote`          |
+| Receipt voucher (advance)         | `RC`            | Each GST registration | `receipt`            |
+| Refund voucher                    | `RF`            | Each GST registration | `refundVoucher`      |
+| Delivery challan                  | `DC`            | Each GST registration | `deliveryChallan`    |
+| Payment voucher (reverse charge)  | `PV`            | Each GST registration | `paymentVoucher`     |
+| Self-invoice                      | `SI`            | Each GST registration | `selfInvoice`        |
+| Money receipt                     | `MR`            | The company           | `moneyReceipt`       |
+| Supplier payment                  | `SP`            | The company           | `supplierPayment`    |
+| Purchase order                    | `PO`            | The company           | `purchaseOrder`      |
+| Purchase entry                    | `PE`            | The company           | `purchaseEntry`      |
+| Purchase return note              | `PR`            | The company           | `purchaseReturnNote` |
+| Expense bill                      | `EB`            | The company           | `expenseBill`        |
+| Petty cash payment                | `PC`            | The company           | `pettyExpense`       |
+| Staff expense claim               | `EC`            | The company           | `expenseClaim`       |
+| Journal voucher                   | `JV`            | The company           | `journal`            |
+| Stock-out note                    | `SN`            | The company           | `stockOutNote`       |
+| Stock transfer                    | `TR`            | The company           | `stockTransfer`      |
+| Stock adjustment                  | `SA`            | The company           | `stockAdjustment`    |
+| Stock count                       | `SC`            | The company           | `stockCount`         |
+| Opening stock                     | `OS`            | The company           | `openingStock`       |
+| Payslip                           | `PS`            | The company           | `payslip`            |
+| Government correction             | `GC`            | The company           | `govCorrection`      |
+
+Each series starts as its prefix, the year and a count of six digits that starts again each year (`SP/26-27/000001`);
+Stock adjustment and Government correction count in four digits.
+
+Two pairs of series split what looks like one paper:
+
+- **Money received on an order** takes a **Receipt voucher** (`RC`) while the order has no tax invoice, because it is
+  an advance, and a **Money receipt** (`MR`) once it has one
+  ([Payment and order lifecycle](../business-flows/payment-and-order-lifecycle.md#document-numbering)).
+- **Money paid to a supplier** takes a **Payment voucher** (`PV`) when it pays a supply under reverse charge, and a
+  **Supplier payment** (`SP`) for every other payment: a stock bill, an ordinary expense bill or an advance
+  ([Self-invoices](../accounts/self-invoices.md)).
+
+The first of each pair is a GST document; the second is an ordinary paper the company counts. A receipt voucher, a
+refund voucher, a payment voucher, a money receipt and a supplier payment are dated the day they are issued, and
+print the day the money moved beside it when that day differs. Every other document is dated by its own date.
 
 ## Changing a format
 

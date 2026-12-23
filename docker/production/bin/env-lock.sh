@@ -60,10 +60,13 @@ json_field() {
 # The name a run holds a lock under: this server, the kind of change, who asked (a person's login or the scaler) when
 # known, and this run's own process, so two runs on one server never share it.
 env_lock_holder() {
-	local server
+	local server holder
 	server="$(layout_value "$1" LAYOUT_SERVER)"
 	[[ -n "$server" ]] || server="$(hostname 2>/dev/null || printf server)"
-	printf '%s' "$server:$2${3:+:$3}:$$" | tr -c 'A-Za-z0-9._:@/-' '-' | cut -c 1-160
+	holder="$(printf '%s' "$server:$2${3:+:$3}:$$" | tr -c 'A-Za-z0-9._:@/-' '-')"
+	# Cut by the shell, not by `cut`: GNU cut ends its output with a line break of its own, BSD cut does not, and the
+	# name is the same text on every system.
+	printf '%s' "${holder:0:160}"
 }
 
 # Renews the lock every third of its time while <parent> runs; stops when the lock is lost, the parent is gone, or it

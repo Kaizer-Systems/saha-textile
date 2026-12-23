@@ -1,5 +1,5 @@
 ---
-title: Storefront Search
+title: Storefront search
 wide: true
 description: How the menu-bar search, the Search page and the suggestion box work, how the admin's search words and Storefront settings shape results, and what search records.
 status: implemented
@@ -67,7 +67,7 @@ Staff manage search words under Products › Search words. A search word has a n
 
 ## Storefront settings (admin)
 
-Store front › Storefront settings holds small shop-wide settings, one group per side tab. The Search group sets the categories that show first when the words fit two products equally well (`storefront.search` site setting). With Sarees chosen, "banarasi" lists Banarasi sarees before Banarasi suits, while "banarasi suit" still lists suits first. Saving re-indexes the whole shop in place, in the background.
+Store front › Storefront settings holds small shop-wide settings, one group per side tab; see [Theme options and Storefront settings](../admin/theme-options-and-storefront-settings.md#storefront-settings). The Search group sets the categories that show first when the words fit two products equally well (`storefront.search` site setting). With Sarees chosen, "banarasi" lists Banarasi sarees before Banarasi suits, while "banarasi suit" still lists suits first. Saving re-indexes the whole shop in place, in the background.
 
 ## What search records
 

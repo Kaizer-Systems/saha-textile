@@ -1,5 +1,5 @@
 ---
-title: Admin Contributor Recipes
+title: Admin contributor recipes
 description: Step-by-step recipes for routes, lists, forms, API actions and permissions.
 status: scaffolded
 audience: [beginner, frontend, operator]

@@ -1,5 +1,5 @@
 ---
-title: Beginner Path
+title: Beginner path
 description: First-day orientation for the repository, architecture, and contribution workflow.
 status: implemented
 audience: [beginner]

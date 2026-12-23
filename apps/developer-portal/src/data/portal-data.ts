@@ -244,9 +244,7 @@ export type PortalData = {
 export function usePortalData(): PortalData {
 	const data = usePluginData('portal-data-plugin') as PortalData | undefined;
 	if (!data) {
-		throw new Error(
-			'Governed portal data is unavailable. Ensure portal-data-plugin is enabled and validation passes.',
-		);
+		throw new Error('Portal data is unavailable. Ensure portal-data-plugin is enabled and validation passes.');
 	}
 	return data;
 }

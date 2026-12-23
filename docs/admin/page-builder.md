@@ -135,7 +135,7 @@ With the switch on, Home draws `app-page-layout`: the first section at once, wit
 
 Go Live changes what shoppers see, so it has its own permission, `page_builder.go_live`. The Administrator role holds every code (run `seed:system-roles` after pulling a release that adds codes); an Administrator gives it to any other role in Roles. Everyone with Store Front access builds drafts and asks for review.
 
-**Who may change each page.** Two codes cover every page: `theme_option.edit` builds drafts and `page_builder.go_live` goes live. Each page type also has one code of each kind for that page alone, `page_builder.draft_<page>` and `page_builder.go_live_<page>` (Home: `page_builder.draft_home`, `page_builder.go_live_home`), so a role can build or go live on Home without the other pages, from the same Roles screen (core `mayDraftPage`, `mayGoLivePage`). The routes marked "draft code" and "Go Live code" above need `theme_option.index` at the door, then either code for the page in question; a layout's page is looked up from the layout. Saved blocks are shared by every page and stay on `theme_option.edit`; safe mode stays with super admins. Go Live's checks say whether this admin may go live on this page, and the bell shows each reviewer only the requests on pages they may go live on. A page type adds its two codes to the permission registry when it is registered; a test keeps the two in step.
+**Who may change each page.** Two codes cover every page: `theme_option.edit` builds drafts and `page_builder.go_live` goes live. These are the two a role or a person can be given. The rules also know one code of each kind per page type, `page_builder.draft_<page>` and `page_builder.go_live_<page>` (core `mayDraftPage`, `mayGoLivePage`), and the routes marked "draft code" and "Go Live code" above need `theme_option.index` at the door, then either code for the page in question; a layout's page is looked up from the layout. Home's own pair, `page_builder.draft_home` and `page_builder.go_live_home`, is listed in `PERMISSIONS_NOT_IN_USE` (`packages/contracts/src/role.ts`): the Roles screen shows both greyed, and the server refuses to add either to a role, to a person as an extra or to an invitation (`permission_not_in_use`). Saved blocks are shared by every page and stay on `theme_option.edit`; safe mode stays with super admins. Go Live's checks say whether this admin may go live on this page, and the bell shows each reviewer only the requests on pages they may go live on.
 
 **The checks** (`GET …/layouts/:id/go-live`) run on what would go live: the draft with every linked block's current content. They are the builder's own list (every language filled, every picture ready and of one shape per piece, a phone picture for wide art with words) plus:
 
@@ -173,34 +173,24 @@ A page joins the builder by being registered in core (`registerPageType` in `pac
 
 ## The speed gate in CI
 
-`scripts/speed-gate.mjs` runs Lighthouse 12.6.1 on the shop's Home in English and বাংলা, on a 390 × 844 phone and a 1440 × 900 computer, three runs each, and compares the medians with the floor: Performance 97 or more, Accessibility, Best Practices and SEO 100, layout shift 0. `pnpm e2e:stack -- --speed` starts the production builds on a throwaway database and runs it; the CI job **Speed gate** does that on every pull request and writes the table into the job summary. It only reports while the repository variable `SPEED_GATE_ENFORCE` is not `true`; with it set to `true` the gate fails a pull request below the floor. Phone scores are below the floor (see [Speed baseline](#speed-baseline)), so the variable is off. CI's stack has no edge compression, so its numbers sit a little below the production edge's. Other pages go in through `SPEED_GATE_PAGES`.
+`scripts/speed-gate.mjs` runs Lighthouse 12.6.1 on the shop's Home in English and বাংলা, on a 390 × 844 phone and a 1440 × 900 computer, three runs each, and compares the medians with the floor: Performance 97 or more, Accessibility, Best Practices and SEO 100, layout shift 0. `pnpm e2e:stack -- --speed` starts the production builds on a throwaway database and runs it; the CI job **Speed gate** does that on every pull request and writes the table into the job summary. It only reports while the repository variable `SPEED_GATE_ENFORCE` is not `true`; with it set to `true` the gate fails a pull request below the floor. CI's stack has no edge compression, so its numbers sit a little below the production edge's. Other pages go in through `SPEED_GATE_PAGES`.
 
 - **Layouts.** On pull requests the gate measures Home as seeded, then with each template and a stress layout (every section type, 15 sections, sliders of 10 pictures), each made live in turn on the stack's own database by `pnpm --filter @saha-textile/api speed:layouts live <case>` (`apps/api/src/speed-layouts.ts`, which refuses any database but `…_e2e`). The table names the layout in its first column.
 - **Seven parts in parallel.** The pull-request job runs as seven parallel parts, **Speed gate (… part 1)** to **part 7**, each on its own runner with its own stack. Part _n_ measures every layout whose place in `speed:layouts list` is _n_, _n_ + 7, …, set by `SPEED_GATE_PART` and `SPEED_GATE_PARTS` (from the job's matrix), so every layout is measured by exactly one part and a new layout is never left out. The measurements and the floor are the same as one long job's; the run takes about 10 minutes. A part with no layout says so in its summary. A name in `SPEED_GATE_LAYOUT_CASES` that is not a layout stops the gate instead of measuring nothing.
 - **Every night** (`.github/workflows/speed-nightly.yml`, 03:00 India time, also runnable by hand) the same stack measures the full size table: phones 360, 390 and 430 wide, tablets 768 and 820, laptops 1366 and 1440, 1920, 2560 and 3840, each upright and on its side, in light and dark mode (the `st_theme` cookie), one run each, for Home as seeded and the stress layout (`SPEED_GATE_FULL=1`, `SPEED_GATE_RUNS=1`, `SPEED_GATE_LAYOUT_CASES=current,stress`). Report only.
 - **Before a release**, **PageSpeed Insights (before a release)** (`.github/workflows/speed-release.yml`, run by hand) asks Google's own service for each address given, on phone and computer, with the same floor and the real-shopper verdict when Google has one (`scripts/psi-check.mjs`; the optional repository secret `PSI_API_KEY` raises Google's limit; "enforce" fails it below the floor). The floor itself lives in `scripts/speed-floor.mjs`, shared by both scripts.
 
-## Speed baseline
+## How Home keeps its first load small
 
-Lighthouse 12.6.1 on a production build, median of three runs, for Home as seeded:
-
-| Home page                    | Performance | Accessibility | Best Practices | SEO | Layout shift |
-| ---------------------------- | ----------- | ------------- | -------------- | --- | ------------ |
-| Phone 390 × 844, English     | 42          | 100           | 100            | 100 | 0.000        |
-| Phone 390 × 844, বাংলা       | 46          | 100           | 100            | 100 | 0.000        |
-| Computer 1440 × 900, English | 76          | 100           | 100            | 100 | 0.000        |
-| Computer 1440 × 900, বাংলা   | 76          | 100           | 100            | 100 | 0.000        |
-
-The figures come from a local build with no compression, so they sit below the production edge's. On phones the whole stylesheet blocks the first paint (no critical styles are inlined), the hero picture is found late, product pictures in the first row load at once with the carousel's copies, and the icon font is 141 KB. The builder adds nothing before the first paint.
-
-What the page does to keep layout shift at 0 and the first load small:
+The builder adds nothing before the first paint. What the page does to keep layout shift at 0 and the first load small:
 
 - The header's cart and account load their code after the first paint, and the count still follows the cart.
 - Search loads with the page rather than on the first tap, so the box takes the cursor and lists its full suggestions at once (`e2e/search.spec.ts`).
-- বাংলা pages preload their Bengali text font (`core/i18n/locale-fonts.ts`), so the cookie box's heading stays still when it arrives. The preload adds about 106 KB to a phone's simulated first load.
+- বাংলা pages preload their Bengali text font (`core/i18n/locale-fonts.ts`), so the cookie box's heading stays still when it arrives.
 - The video cards' date and title use the blog card's heading markup (`p.h6`, `h3.h5`), so headings stay in order.
 
 ## Limitations
 
 - Home is the only registered page type. The ten other pages in the list cannot be arranged; each row says what registering it needs.
-- Phone Performance scores on Home are below the speed gate's floor, so the gate reports and does not fail pull requests.
+- A role cannot be limited to Home alone: the two Home-only permission codes cannot be given (see [Go Live](#go-live)).
+- The speed gate reports without failing a pull request until the repository variable `SPEED_GATE_ENFORCE` is `true`.

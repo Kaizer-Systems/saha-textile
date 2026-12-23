@@ -23,6 +23,15 @@ An e-invoice is a tax invoice registered with an Invoice Registration Portal (IR
 
 An e-way bill (EWB) is a separate document for goods on the move: Part A describes the goods, Part B the transport.
 
+This section is for developers who work on the e-document adapters and for the people who set the paths up and use them from the order page. This page describes the paths, their settings and the routes; the two pages below hold each path's own reference.
+
+## Pages in this section
+
+| Page                                                             | What it answers                                                                               |
+| ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| [Government e-invoice and e-way bill APIs](./government-apis.md) | How the direct adapters use NIC's e-invoice API, IRIS IRP and NIC's e-way bill API            |
+| [Masters India provider](./provider-masters-india.md)            | How the provider path makes e-invoices and e-way bills through Masters India's plain-JSON API |
+
 ## Where each applies
 
 | Document   | Applies to                                                                                                                                                                                           | Never                    |
@@ -139,3 +148,11 @@ Copies follow CGST Rule 48: Original for recipient, Duplicate for transporter, T
 | E-way bill after the document date | Within 180 days                                                                                                              |
 | E-way bill validity                | One day per 200 km (20 km for over-dimensional cargo); each day ends at midnight, the first at the midnight after generation |
 | Report an e-invoice                | Within 30 days of the document date from ₹10 crore turnover                                                                  |
+
+## Where to go next
+
+- [Tax invoices](../accounts/tax-invoices.md): the invoice an IRN is registered for, and how it prints.
+- [Order fulfilment](../business-flows/order-fulfilment.md): where the e-documents sit between the tax invoice and the parcel.
+- [Stock transfers](../accounts/transfers.md): the delivery challan and the e-way bill of goods moved between locations.
+- [GST returns](../accounts/gst-returns.md): the returns each GSTIN's invoices are reported in.
+- [Pack, invoice and ship an order](../guides/pack-invoice-and-ship-an-order.md): the buttons, step by step.

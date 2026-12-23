@@ -530,7 +530,7 @@ export function FirstFlightHUD(): React.ReactNode {
 							aria-atomic="true"
 						>
 							{targetState === 'found'
-								? 'Planned'
+								? 'Target found'
 								: targetState === 'missing'
 									? 'Target unavailable'
 									: 'Acquiring target'}

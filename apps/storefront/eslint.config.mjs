@@ -11,7 +11,7 @@ import globals from 'globals';
 
 export default [
 	{
-		ignores: ['.angular/**', 'dist/**', 'node_modules/**'],
+		ignores: ['.angular/**', 'coverage/**', 'dist/**', 'node_modules/**'],
 	},
 	{
 		files: ['**/*.ts'],

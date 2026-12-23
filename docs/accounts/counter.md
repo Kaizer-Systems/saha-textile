@@ -77,6 +77,8 @@ Cash › Exchange at the counter finds a counter bill by its order number or the
 
 One transaction then: the return is recorded, received and checked, its credit note is made and issued against the bill, the credit note is paid back in cash from the store's till, and the new items are a new counter sale paid with that cash first. The till's sheet therefore shows two lines (the refund out, the sale in) that net to the difference. Money given back is always cash from the till; a difference the buyer pays may be cash, UPI or card.
 
+The page opens with `cash.count`; the exchange itself needs `order.return` as well, and `refund.action` when the difference goes back to the buyer. Someone without `refund.action` can still do an exchange where the buyer pays the difference or nothing is owed either way.
+
 ## Counter summary
 
 Cash › Counter summary shows a store's day: bills and amounts by cash, UPI and card, returns and exchanges (credit notes issued that day against counter bills, shown as a minus), the new items of exchanges, the net, the bill numbers, the first and last bill, discounts given, and the day's cash sheet. A person without `cash.manage` sees the cashier's copy, with the cash amount and the net left out, as the blind count does. Print uses the browser's print.
@@ -87,22 +89,22 @@ Cash › Counter summary shows a store's day: bills and amounts by cash, UPI and
 
 ## API
 
-| Method | Path                                         | What                                                      |
-| ------ | -------------------------------------------- | --------------------------------------------------------- |
-| GET    | `/admin/counter/here`                        | Stores in reach with a day-sheet box, and each sheet open |
-| GET    | `/admin/counter/scan?code=`                  | What a SKU is                                             |
-| POST   | `/admin/counter/quote`                       | The items priced, with the invoice's tax                  |
-| POST   | `/admin/counter/sales`                       | Sell, invoice and take payment                            |
-| GET    | `/admin/counter/sales?number=`               | A counter bill by order or tax invoice number             |
-| GET    | `/admin/counter/sales/:orderId`              | The bill's lines still returnable                         |
-| GET    | `/admin/counter/sales/:orderId/print?paper=` | The tax invoice, `roll80` or the format's paper (PDF)     |
-| POST   | `/admin/counter/sales/:orderId/exchange`     | Credit note, refund, new sale                             |
-| GET    | `/admin/counter/summary?date=&locationId=`   | The store's day                                           |
-| GET    | `/admin/counter/salesmen?locationId=&q=`     | The shop's own staff, for the bill's salesman             |
-| GET    | `/admin/counter/commission?locationId=`      | Commission on or off at the shop, and its rule set's name |
+| Method | Path                                         | Permission                      | What                                                      |
+| ------ | -------------------------------------------- | ------------------------------- | --------------------------------------------------------- |
+| GET    | `/admin/counter/here`                        | `cash.count`                    | Stores in reach with a day-sheet box, and each sheet open |
+| GET    | `/admin/counter/scan?code=`                  | `cash.count`                    | What a SKU is                                             |
+| POST   | `/admin/counter/quote`                       | `cash.count`                    | The items priced, with the invoice's tax                  |
+| POST   | `/admin/counter/sales`                       | `order.create` and `cash.count` | Sell, invoice and take payment                            |
+| GET    | `/admin/counter/sales?number=`               | `cash.count`                    | A counter bill by order or tax invoice number             |
+| GET    | `/admin/counter/sales/:orderId`              | `cash.count`                    | The bill's lines still returnable                         |
+| GET    | `/admin/counter/sales/:orderId/print?paper=` | `cash.count`                    | The tax invoice, `roll80` or the format's paper (PDF)     |
+| POST   | `/admin/counter/sales/:orderId/exchange`     | `order.return` and `cash.count` | Credit note, refund, new sale                             |
+| GET    | `/admin/counter/summary?date=&locationId=`   | `cash.count`                    | The store's day                                           |
+| GET    | `/admin/counter/salesmen?locationId=&q=`     | `cash.count` or `order.edit`    | The shop's own staff, for the bill's salesman             |
+| GET    | `/admin/counter/commission?locationId=`      | `cash.count`                    | Commission on or off at the shop, and its rule set's name |
 
-Every route needs `cash.count`.
+Every route asks `cash.count` (Count cash), and the two that write ask for a second permission with it: a sale makes an order, so it also asks `order.create`; an exchange is a return and a sale at the till, so it also asks `order.return`. An exchange that hands money back to the buyer is a refund from the till, so the service asks `refund.action` (Give money back) as well, judged on the figures of the credit note just made and before any cash moves; without it the whole exchange is undone with `counter_exchange_money_back_not_allowed`. The salesmen list also opens with `order.edit`, so **Change salesman** on a counter bill's order page needs no cash permission.
 
 ## Refusals
 
-`location_out_of_scope`, `location_unknown`, `counter_salesman_needed`, `counter_salesman_not_here`, `counter_price_changed`, `counter_payments_dont_add_up`, `counter_address_needed`, `counter_line_problem:<problem>:<sku>`, `invoice_problem:<problem>:<sku>`, `cash_receipt_over_limit`, `cash_handed_short`, `cash_sheet_not_open`, `voucher_problem:role_not_mapped:upi_card_clearing`, `tax_invoices_off`, `counter_code_unknown`, `counter_sale_not_found`, `counter_exchange_refund_in_cash`, and the returns' own `return_*` codes for what comes back. Each is shown in words.
+`location_out_of_scope`, `location_unknown`, `counter_salesman_needed`, `counter_salesman_not_here`, `counter_price_changed`, `counter_payments_dont_add_up`, `counter_address_needed`, `counter_line_problem:<problem>:<sku>`, `invoice_problem:<problem>:<sku>`, `cash_receipt_over_limit`, `cash_handed_short`, `cash_sheet_not_open`, `voucher_problem:role_not_mapped:upi_card_clearing`, `tax_invoices_off`, `counter_code_unknown`, `counter_sale_not_found`, `counter_exchange_refund_in_cash`, `counter_exchange_money_back_not_allowed`, and the returns' own `return_*` codes for what comes back. Each is shown in words.

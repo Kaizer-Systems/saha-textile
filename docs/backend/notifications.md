@@ -1,0 +1,271 @@
+---
+title: Notifications
+wide: true
+description: How the system sends email and SMS through NotificationPort - the MSG91 adapter and its stand-ins, what a send checks in order, the switches by channel and by message, one template row per message and channel, consent and hours for offers, the outbox and send-once keys, short links and held offer SMS.
+status: implemented
+audience: [backend, operator]
+last_verified: '2026-12-23'
+search_keywords: notifications NotificationPort MSG91 email SMS WhatsApp template DLT sender SAHAT outbox messageOutbox idempotency key send once claim kill switch plan limit communications switch group consent marketing offer promotional hours held SMS short link attachment console provider sandbox
+source_of_truth:
+    - packages/core-domain/src/ports/notification.port.ts
+    - packages/core-domain/src/ports/governance.repository.ts
+    - packages/core-domain/src/ports/held-offer-sms.repository.ts
+    - packages/core-domain/src/communications/communication-rules.ts
+    - packages/core-domain/src/consent
+    - packages/core-domain/src/templates/promotional-hours.ts
+    - packages/contracts/src/notification.ts
+    - packages/contracts/src/communication-use.ts
+    - packages/adapters-notifications-msg91/src
+    - packages/adapters-db-mongo/src/models/governance.model.ts
+    - apps/api/src/infra/notification-factory.ts
+    - apps/api/src/infra/console-notification.adapter.ts
+    - apps/api/src/infra/unavailable-notification.adapter.ts
+    - apps/api/src/sandbox/sandbox-outbox.adapters.ts
+    - apps/api/src/admin/admin-notifications.controller.ts
+    - apps/api/src/admin/admin-notifications.service.ts
+    - apps/api/src/communications
+    - apps/api/src/events/event-messenger.ts
+    - apps/api/src/events/held-offer-sms.job.ts
+---
+
+# Notifications
+
+Every message the system sends to a person (a sign-in code, an order update, a gift card, an offer) leaves through one port, `NotificationPort`. The MSG91 adapter behind it decides whether the message may go, sends it, and records the attempt. A caller says what to send and to whom; it never talks to the provider. This page is for a developer who adds or changes a message and for an operator who needs to know why one did or did not go.
+
+## The parts
+
+| Part                    | Code                                                                 | What it does                                                                                          |
+| ----------------------- | -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `NotificationPort`      | `packages/core-domain/src/ports/notification.port.ts`                | `send(message)` and `isChannelEnabled(channel, category)`                                             |
+| `NotificationSendCheck` | The same file                                                        | `stoppedNow(kind)`: whether a kind of message would be tried at this moment, without sending          |
+| MSG91 adapter           | `packages/adapters-notifications-msg91`                              | The checks, the outbox row, and MSG91's email, SMS and WhatsApp APIs                                  |
+| Message switches        | `packages/core-domain/src/communications`                            | `CommunicationSendGate`: Settings › Communications, one switch per message and channel                |
+| Offer rules             | `packages/core-domain/src/consent`, `templates/promotional-hours.ts` | Who has agreed to offers, and the hours an offer SMS may be delivered                                 |
+| Composition             | `apps/api/src/infra/notification-factory.ts`                         | `buildNotificationPort`: one choice of adapter for the API and the worker                             |
+| Email templates         | `packages/email-templates`                                           | The HTML registered with MSG91; see [Email templates for MSG91](../business-flows/email-templates.md) |
+
+## Words used here
+
+| Word         | Meaning                                                                                                                           |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| Channel      | `email`, `sms` or `whatsapp`                                                                                                      |
+| Category     | `transactional` (codes, orders, payments, security) or `marketing` (offers, which need the person's consent)                      |
+| Message      | One thing the shop says, named by its template key, such as `otp_login` or `order_shipped`                                        |
+| Template row | The stored row of one message on one channel (`notificationTemplates`), holding the provider's template id and a status           |
+| Group        | `account`, `orders`, `shop` or `marketing`: decides the From address of an email and the heading a message sits under in Settings |
+| Outbox       | `messageOutbox`: one row per attempt, with the destination stored only as a SHA-256 hash                                          |
+| Send key     | The `idempotencyKey` a caller gives so that a message goes at most once                                                           |
+
+## A message request
+
+```ts
+await notifications.send({
+	channel: 'email',
+	category: 'transactional',
+	templateKey: 'order_shipped',
+	destination: buyerEmail, // an email address or an E.164 phone number
+	userId: buyerId, // when the message belongs to a known account
+	idempotencyKey: `order:${orderId}:order_shipped:email:${step}`,
+	variables: { order_number: 'ST-000123', order_url: orderUrl },
+});
+```
+
+- **`templateKey`, never a body.** The words of an SMS live with the provider under their DLT approval, and an email's HTML is registered with MSG91. The system stores the approved ids and sends variables.
+- **`variables`** fill the template. Text and numbers go to every channel. A list (an order's items) and a yes or no flag are for email templates only; the SMS and WhatsApp senders drop them. Variables never carry a secret or card data, and no adapter logs them: codes and reset links travel there.
+- **`destination`** is handed to the provider and nowhere else. Logs and the outbox hold its hash.
+- **`attachments`** are files for an email, sent as the files themselves; see [Email](#email).
+
+The answer is `{ status, providerMessageId, outboxEntryId }`. A message that was stopped by a switch or by missing consent is a normal outcome with its own status, not an error, so a caller never has to treat a switched-off message as a failure.
+
+## Which adapter sends
+
+`buildNotificationPort` picks one implementation at start, the same way in the API and in the worker:
+
+| Condition                                                                                        | Adapter                          | Behaviour                                                                                                 |
+| ------------------------------------------------------------------------------------------------ | -------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| Sandbox mode                                                                                     | `SandboxNotificationOutbox`      | Sends nothing. Records each message, with the destination masked, in the sandbox's "Would have sent" list |
+| `NOTIFICATION_PROVIDER=msg91` and `MSG91_AUTH_KEY` set                                           | `Msg91NotificationAdapter`       | Sends through MSG91 with every check on this page                                                         |
+| `msg91` on a deployed server whose key was left blank on purpose                                 | `UnavailableNotificationAdapter` | Refuses every message and records it as `failed`, so nothing claims that a code went out                  |
+| `NOTIFICATION_PROVIDER=console` (the default), or `msg91` without a key on a developer's machine | `ConsoleNotificationAdapter`     | Logs that a message would be sent, with the destination hashed and the variables left out; answers `sent` |
+
+A deployed server refuses to start with the console provider, and without the key unless the release leaves it blank deliberately. The console and sandbox adapters still obey Settings › Communications, so a switched-off message behaves the same everywhere.
+
+## What a send checks, in order
+
+The MSG91 adapter runs these steps for every message. The first that stops the message decides its status.
+
+1. **Claim the outbox row.** With a send key, `claimSend` writes the row first, as `queued`, under the key's unique index. A second caller with the same key gets that row back and never reaches MSG91. Without a key the row is appended.
+2. **Files.** A message whose files cannot go (a file on SMS or WhatsApp, more than 10 files, more than 10 MB together, a file without a plain name or a content type) is `failed` with the reason. This is the caller's mistake, so it is checked before any switch.
+3. **The channel switch.** The channel is off for this category (Settings › Notifications): `suppressed_channel_disabled`.
+4. **The message switch.** The message is off on this channel (Settings › Communications): `suppressed_use_disabled`.
+5. **The plan.** One conditional write takes a place in the period's plan (`reserveUsage`). When the plan is used up: `suppressed_plan_limit`.
+6. **Consent, for a marketing message.** The person's own switch for this channel must be on for exactly this address; otherwise `suppressed_no_consent`. A marketing SMS outside the promotional hours is stopped with the same status and the note "Outside promotional SMS hours". A marketing WhatsApp message never goes.
+7. **The template row** of this message on this channel. No row: `failed`. A marketing template that is not `approved`: `suppressed_no_consent`. A row set to `disabled`: `failed`. A row without the provider's template id: `failed`, "Provider template id missing".
+8. **MSG91.** The channel's API is called with a 15-second limit. MSG91's answer decides `sent` or `failed`; an answer with HTTP 200 that says no (`hasError`, a `status` other than `success`, `type: "error"`) is a failure.
+9. **Give the place back.** Any outcome other than `sent` returns the place taken in step 5 (`releaseUsage`), so only messages MSG91 took count against the plan.
+
+### Statuses
+
+| Status                        | Meaning                                                                                | Counts against the plan |
+| ----------------------------- | -------------------------------------------------------------------------------------- | ----------------------- |
+| `queued`                      | The row is claimed and the send is under way                                           | —                       |
+| `sent`                        | MSG91 accepted the message; `providerMessageId` holds its id                           | Yes                     |
+| `failed`                      | Refused before or by MSG91; `errorMessage` says why                                    | No                      |
+| `suppressed_channel_disabled` | The channel is off for the category                                                    | No                      |
+| `suppressed_use_disabled`     | The message is off on the channel                                                      | No                      |
+| `suppressed_plan_limit`       | The period's plan is used up                                                           | No                      |
+| `suppressed_no_consent`       | A marketing message without consent, outside the hours or without an approved template | No                      |
+| `delivered`                   | Defined for a delivery receipt; see [Limitations](#limitations)                        | —                       |
+
+## The two levels of switch
+
+**By channel and category** (`notificationChannelSettings`, Settings › Notifications). Six rows: each channel for transactional and for marketing. A row holds `enabled`, an optional `planLimit` for the period with `usedThisPeriod`, and `warnThresholdPct` (80 by default), from which the usage list marks a row as near its limit. A missing row counts as enabled; the list creates the six rows the first time it is read. This switch is the kill switch: it wins over everything else.
+
+**By message and channel** (`communicationSwitches`, Settings › Communications). `COMMUNICATION_USES` in `packages/contracts/src/communication-use.ts` lists every message the shop sends with its group and, per channel, whether the channel can carry it, the recommended state, and the risk of switching it on. `TEMPLATE_USE` in `communication-rules.ts` maps each template key to its message. A stored row exists only for a switch someone changed; a missing row means the recommended state. A template key that is not in the map is never stopped by this level. [Communications](../admin/communications.md) describes the rules for changing a switch: the password for a risky cell, the cells that can never be switched on, and the code rows that must keep a channel.
+
+## Templates: one row per message and channel
+
+`notificationTemplates` has a unique index on `key` and `channel`, so a message has at most one email row, one SMS row and one WhatsApp row, each with its own status and ids. A send reads the row of the channel it goes by.
+
+| Field                                | Channel  | Meaning                                                                           |
+| ------------------------------------ | -------- | --------------------------------------------------------------------------------- |
+| `key`, `channel`, `category`, `name` | All      | The message, its channel, its category and the name staff see                     |
+| `status`                             | All      | `draft`, `pending_approval`, `approved` or `disabled`                             |
+| `emailTemplateId`                    | Email    | The MSG91 email template id, `saha_textile_email_<key>`, sent as `template_id`    |
+| `msg91SmsTemplateId`                 | SMS      | The MSG91 SMS template id, given when the DLT-approved template is added at MSG91 |
+| `dltHeaderId`, `dltTemplateId`       | SMS      | The DLT sender and template id, kept for staff; never sent                        |
+| `whatsappTemplateId`                 | WhatsApp | The approved WhatsApp template name                                               |
+
+The provider's id is always read from the row (`resolveProviderTemplateId`) and never worked out from the key, so a message that is not registered fails before MSG91 is called instead of reaching it under a guessed name. A transactional message sends from a row in any status except `disabled`; a marketing message needs `approved`.
+
+Settings › Notifications edits one message with all its channels in one transaction (`PUT /admin/notifications/messages`): the name and category go on every row of the message, a box left "Not used" adds nothing, and a row is stopped by setting it to `disabled`, never deleted. Every save writes an audit line per row (`notification.template.upsert`).
+
+## Email
+
+- **From address by group.** An email leaves from the address of its message's group: `MSG91_EMAIL_FROM_ACCOUNT`, `MSG91_EMAIL_FROM_ORDERS`, `MSG91_EMAIL_FROM_SHOP` or `MSG91_EMAIL_FROM_MARKETING`. A blank setting takes the group's default address, and a template outside the map sends as `account`.
+- **The call.** `POST https://control.msg91.com/api/v5/email/send` with the template id, the variables and, when set, `MSG91_EMAIL_DOMAIN`. Text and numbers go as text; lists and flags go as JSON values, so a template's `#each` and `#if` work.
+- **Attachments.** Files travel with the send as base64 data, never as a public link. One email carries at most 10 files and 10 MB together; each needs a plain file name of up to 255 characters and a content type. Files and their names are neither stored nor logged.
+- **Links.** Every link in a message is built by the server from the deployment's own shop or admin address, so an email sent from staging opens staging.
+
+[Email templates for MSG91](../business-flows/email-templates.md) lists the templates, what each sender fills, and how the registered HTML is built.
+
+## SMS
+
+- **The call.** `POST https://control.msg91.com/api/v5/flow` with the MSG91 SMS template id, the sender and one recipient with the variables. DLT allows text and numbers only.
+- **The sender** is `MSG91_SENDER_ID`, the header registered on DLT (`SAHAT`); blank means `SAHAT`.
+- **The number** is sent as digits only, country code first.
+- **Short links.** A DLT variable holds about 30 characters, and a page address is longer. When any variable of the SMS is a whole web address (`https://…`), the send carries `short_url: "1"` and MSG91 puts its short link in place of the address; the customer lands on the shop's page. Every other SMS carries `short_url: "0"`, so a code is never rewritten. The choice is made for each send. Emails keep the full address.
+
+## WhatsApp
+
+The adapter can send an approved WhatsApp template through MSG91 from the number in `MSG91_WHATSAPP_NUMBER`. First-run setup and the data migrations give no row a WhatsApp template id; a WhatsApp row is added only when staff enter one, and a send on that channel for a message without a row is `failed`. A marketing message never goes by WhatsApp, because a person has no offer switch for that channel.
+
+## Offers: consent and hours
+
+A marketing message is sent only when both of these hold at the moment of sending:
+
+- **The person's own switch.** `offerAllowedTo` reads the marketing consent record (a customer's by id, a guest's by email): the switch for this channel is on, for exactly this address. An offer SMS goes only to an Indian mobile. The cookie box is never read for messages. [Marketing consent](../business-flows/marketing-consent.md) owns the record and its screens.
+- **The promotional hours, for an SMS.** `withinPromotionalHours` reads dated rule data (`PROMOTIONAL_SMS_HOURS`): each entry has its own from and to dates, its window in India time and its source, and is looked up by the moment of sending. With no entry in force, no offer SMS goes.
+
+### Held offer SMS
+
+An event published outside the hours does not lose its SMS. `EventMessenger.announce` sends the emails at once and holds each person's SMS until the hours next open (`nextPromotionalHoursStart`).
+
+1. **Hold.** One row per person goes into `heldOfferSms` under the key the send would carry, `event:<eventId>:sms:<consentRecordId>`. The key is unique, so holding twice holds once. The row keeps no phone number.
+2. **Release.** The timed job `held-offer-sms` runs every minute in one API copy at a time, and only inside the hours. It takes one due row in a conditional write, so two copies never take the same row.
+3. **Read again.** The event must still be published and not over, and the person's SMS switch still on for their proven Indian mobile. Otherwise the row is dropped with the reason: `event_not_published`, `event_ended` or `no_consent`.
+4. **Send.** The SMS goes through the port under the held key, which runs every check on this page once more and claims the key.
+
+A row left `sending` by a copy that stopped is taken over after five minutes and sent under the same key, so the outbox answers instead of a second SMS. Rows are kept after they end, as the record of what was held, sent and dropped.
+
+## Sending once
+
+Every part of the system runs as several copies, and a caller may retry. Two mechanisms keep a message from going twice:
+
+- **The outbox row is the claim.** `claimSend` writes the row under the send key's unique index before MSG91 is called. A second caller gets the row back: `queued` while the first is still sending, then its result. A `failed` send may be tried again under the same key, on the same row. A row left `queued` by a copy that stopped is taken over 60 seconds after it was claimed, on the database's clock (`MSG91_SEND_CLAIM_MS`).
+- **The plan is taken before sending.** `reserveUsage` adds to the period's count in one write, only while the count stays within the limit, so parallel sends never pass it.
+
+| Sender                                        | Messages                                                                                                                                         | Send key                                                                                 |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
+| `AuthService`                                 | `otp_register`, `otp_login`, `otp_step_up`, `otp_change_contact`, `password_reset`, `verify_email`                                               | None: each code is a new message, limited by the code's own rules                        |
+| `ContactChangeService`                        | `contact_change_requested`                                                                                                                       | None                                                                                     |
+| `AdminInviteService`, `AdminCustomersService` | `admin_invite`, `customer_activation`                                                                                                            | None                                                                                     |
+| `OrderNoticesService`                         | `order_confirmed`, `order_shipped`, `order_delivered`, `order_cancelled`, `order_refunded_sold_out`, `refund_processed`, `payment_not_completed` | `order:<orderId>:<template>:<channel>:<step>`                                            |
+| `OrderNoticesService`                         | `payment_receipt`                                                                                                                                | `receipt:<receiptId>:email`                                                              |
+| `PaymentRequestsService`                      | `order_payment_link`, when staff press Send as SMS or Send as email                                                                              | `<requestId>:<channel>:<number of this send>`                                            |
+| `EventMessenger`                              | `sale_announcement`, `new_launch_announcement`                                                                                                   | `event:<eventId>:email:<consentRecordId>` and `event:<eventId>:sms:<consentRecordId>`    |
+| `GiftCardNotices`                             | `gift_card_received`, `gift_card_to_give`, `gift_card_reminder`                                                                                  | `giftCard:<cardId>:<channel>:<sentAt>` and `giftCardLot:<lotId>:remind:<days>:<channel>` |
+| `ContentService`                              | `product_question_answered`                                                                                                                      | `question-answer:<answerId>`                                                             |
+| `NewsletterService`                           | `newsletter_confirm`                                                                                                                             | `newsletter_confirm:<subjectId>:<requestKey>` when the request carries a key             |
+| `deliverStockAlerts` (worker)                 | `back_in_stock`                                                                                                                                  | One key per alert                                                                        |
+
+The order, gift card and event senders catch a failed send, log the template and channel without the destination, and carry on: a message that cannot go never rolls back the order or the payment it reports.
+
+### Jobs that send many
+
+A job that sends one kind of message to many people asks `stoppedNow(kind)` first. It reads the same checks as a send, in the same order, and writes nothing: the two switches, a place left in the plan, a disabled template. The back-in-stock job uses it, so while that email is switched off the job tries none, keeps its alerts, and records why it skipped the run.
+
+## Admin routes
+
+| Method  | Path                             | Permission      | What it does                                                              |
+| ------- | -------------------------------- | --------------- | ------------------------------------------------------------------------- |
+| `GET`   | `/admin/notifications/provider`  | `setting.index` | Which provider is in use and what is configured; never a key              |
+| `GET`   | `/admin/notifications/channels`  | `setting.index` | The six channel and category rows                                         |
+| `PATCH` | `/admin/notifications/channels`  | `setting.edit`  | Switch a row, or set its plan limit and warning level (audited)           |
+| `GET`   | `/admin/notifications/usage`     | `setting.index` | Usage against the plan per row, with `nearLimit`                          |
+| `GET`   | `/admin/notifications/templates` | `setting.index` | Every template row                                                        |
+| `PUT`   | `/admin/notifications/templates` | `setting.edit`  | Save one row; an id left out keeps the stored one (audited)               |
+| `PUT`   | `/admin/notifications/messages`  | `setting.edit`  | Save one message with its SMS, email and WhatsApp rows in one transaction |
+| `GET`   | `/admin/communications`          | `setting.index` | The table of messages and channel switches                                |
+| `PUT`   | `/admin/communications`          | `setting.edit`  | Change one switch; a risky cell needs the admin's password (audited)      |
+
+These settings belong to the whole company and are not tied to a location. The operations address `GET /ops/messages` answers counts per channel and status and the newest twenty rows without a destination ([Operations counts](./readiness-testing-and-observability.md#operations-counts)).
+
+## Settings
+
+| Setting                                                         | Meaning                                                                                                   |
+| --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `NOTIFICATION_PROVIDER`                                         | `console` (default) or `msg91`. A deployed server must use `msg91`                                        |
+| `MSG91_AUTH_KEY`                                                | The provider key. Read from the server's settings only; no route reads or writes it                       |
+| `MSG91_SENDER_ID`                                               | The SMS sender; blank means `SAHAT`. Not a secret                                                         |
+| `MSG91_EMAIL_FROM_ACCOUNT`, `…_ORDERS`, `…_SHOP`, `…_MARKETING` | The From address of each group                                                                            |
+| `MSG91_EMAIL_DOMAIN`                                            | The sending domain verified at MSG91                                                                      |
+| `MSG91_WHATSAPP_NUMBER`                                         | The WhatsApp number integrated at MSG91                                                                   |
+| `OTP_LOCAL_FIXED_CODE`                                          | A fixed six-digit code for local and test runs; refused in production and with any provider but `console` |
+
+## Collections
+
+| Collection                    | Holds                                                                                                                                   |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `messageOutbox`               | One row per attempt: channel, category, template key, destination hash, status, provider id, error, the send key (unique where present) |
+| `notificationTemplates`       | One row per message and channel (unique on `key` and `channel`)                                                                         |
+| `notificationChannelSettings` | One row per channel and category: the switch, the plan and its use                                                                      |
+| `communicationSwitches`       | One row per message and channel that someone changed, with who and when                                                                 |
+| `heldOfferSms`                | Offer SMS held until the hours open, and what became of each                                                                            |
+
+## Adding a message
+
+1. Choose a template key and add it to `TEMPLATE_USE` in `communication-rules.ts`. Map it to an existing message, or add a new one to `COMMUNICATION_USES` with its group and its cell per channel; a new message also needs its label in both language files of the admin.
+2. For an email, add the template to `packages/email-templates` and register it with MSG91 under `saha_textile_email_<key>`. For an SMS, register the words on DLT, add the approved template at MSG91, and note its id.
+3. Add the template rows through a data migration or first-run setup, so every environment has them, with the email row's `emailTemplateId`. Staff enter an SMS row's MSG91 id in Settings › Notifications.
+4. Send through the port with a send key built from the record the message is about, so a retry or a second copy sends nothing more.
+5. Build every link on the server from the deployment's own address, and keep secrets out of `variables`.
+6. Cover the sender with a test that sends twice under one key and finds one outbox row.
+
+Another provider is a new adapter package that implements `NotificationPort` and `NotificationSendCheck`, plus one branch in `buildNotificationPort`. Callers do not change.
+
+## Limitations
+
+- No route receives MSG91's delivery receipts. The `delivered` status and the `MSG91_RECEIPT_TOKEN` setting are defined, and nothing writes `delivered`: a message's last known state is `sent`.
+- A period's count is not reset by any job, and `autoDisableAtLimit` and `periodResetAt` are stored without being acted on. The limit itself is enforced on every send.
+- `tax_invoice` and `newsletter_issue` have a switch and a template and no sender.
+- `EMAIL_FALLBACK_PROVIDER` and `RESEND_API_KEY` are read into the configuration and no fallback adapter exists: MSG91 is the only provider that sends.
+- The SMS call sends the template id under both `template_id` and `flow_id`, the two names MSG91's v5 API has used for it.
+
+## Related pages
+
+- [Notification settings](../admin/notifications-settings.md): the two settings screens as staff use them.
+- [Communications](../admin/communications.md): the switches by message and the rules for changing one.
+- [Email templates for MSG91](../business-flows/email-templates.md): the templates, their variables and how they are registered.
+- [Marketing consent](../business-flows/marketing-consent.md): who gets an offer, and the unsubscribe links.
+- [Many copies of the API](./many-copies.md): leases, timed jobs and claims.

@@ -1,5 +1,5 @@
 ---
-title: Addresses and Country Data
+title: Addresses and country data
 description: How saved addresses are checked with each country's State list, phone code and postal code, where the country data comes from, and how it is refreshed.
 status: scaffolded
 audience: [beginner, backend, frontend, operator]

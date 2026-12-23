@@ -20,7 +20,9 @@ const B = 'db-2.mongo.production.internal:27018';
 
 /**
  * docker: the services in world.json, a dump or an RDB from exec, the bucket's listing and uploads, the API's locks.
- * A dump and its upload run at once (a pipe), so what each does is appended to a log of its own.
+ * A dump and its upload run at once (a pipe), so what each does is appended to a log of its own. The lock's renewer
+ * calls it while the backup runs too, so world.json is replaced whole (written beside it, then renamed over it), never
+ * read half-written, and only a take or a release writes it: a renewal changes nothing here.
  */
 const DOCKER = `#!/usr/bin/env node
 const fs = require('fs');
@@ -29,7 +31,7 @@ const dir = process.env.STAND_IN;
 const args = process.argv.slice(2);
 const file = path.join(dir, 'world.json');
 const world = JSON.parse(fs.readFileSync(file, 'utf8'));
-const save = () => fs.writeFileSync(file, JSON.stringify(world));
+const save = () => { fs.writeFileSync(file + '.' + process.pid, JSON.stringify(world)); fs.renameSync(file + '.' + process.pid, file); };
 const log = (name, line) => fs.appendFileSync(path.join(dir, name + '.log'), line + '\\n');
 const input = () => { try { return fs.readFileSync(0, 'utf8'); } catch { return ''; } };
 const tail = args.slice(args.indexOf('--file') + 2);
@@ -52,9 +54,9 @@ if (url) {
 		world.takes.push(body);
 		if (held) { code = 409; answer = { holder: held.holder, kind: held.kind, until: held.until }; }
 		else { world.locks[name] = { holder: body.holder, kind: body.kind, token: 'tk' }; code = 200; answer = { token: 'tk', until: 'later' }; }
-	} else if (action === 'release') { if (held && held.token === body.token) delete world.locks[name]; world.released.push(name); }
+		save();
+	} else if (action === 'release') { if (held && held.token === body.token) delete world.locks[name]; world.released.push(name); save(); }
 	else code = 200;
-	save();
 	process.stdout.write((answer ? JSON.stringify(answer) : '') + '\\n' + code);
 	process.exit(0);
 }
@@ -90,7 +92,8 @@ function server({ services = ['mongo'], member = A, members = [A, B], key = KEY,
 	const world = { services, locks, listing, takes: [], released: [] };
 	writeFileSync(join(dir, 'world.json'), JSON.stringify(world));
 	writeFileSync(join(bin, 'docker'), DOCKER);
-	writeFileSync(join(bin, 'sleep'), '#!/bin/sh\nexit 0\n');
+	// The renewer's long waits are short here, so it does not renew in a tight loop; every other wait is none.
+	writeFileSync(join(bin, 'sleep'), '#!/bin/sh\n[ "$1" -ge 30 ] && exec /bin/sleep 1\nexit 0\n');
 	for (const name of ['docker', 'sleep']) chmodSync(join(bin, name), 0o755);
 	const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, SAHA_TEXTILE_ROOT: root, STAND_IN: dir };
 	const backup = (...args) =>

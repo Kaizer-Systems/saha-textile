@@ -1,5 +1,5 @@
 ---
-title: Admin › Users, roles and the audit trail
+title: Users, roles and the audit trail
 wide: true
 description: How back-office users are invited, enabled and given roles, how a role's permission codes are chosen and resolved, and how Settings › Audit trail reads what every user changed.
 status: implemented
@@ -36,7 +36,7 @@ source_of_truth:
     - packages/adapters-db-mongo/src/seed/system-roles.ts
 ---
 
-# Admin › Users, roles and the audit trail
+# Users, roles and the audit trail
 
 **Users** in the sidebar holds **Add User**, **All Users** and **Role**. They manage the people who sign in to the admin (operators). Shop customers are a separate population with their own screens; see [Customers](./customers). The audit trail sits under **Settings**. This page is for administrators who decide who may do what, and for developers who add a permission or change an authority rule.
 
@@ -163,7 +163,7 @@ The card offers only what the signed-in person may give: **Works here** at locat
 
 Below desktop width the header's location pill shows as a pin with the location's short code; what it lists is under "The header pill" below.
 
-Record routes check Works here and Can only look through the place guard (`docs/backend/security-and-identity.md`).
+Record routes check Works here and Can only look through the place guard (`docs/backend/security-and-identity.md`). Locations themselves, their screens and the place mark on every route are in [Locations](./locations.md).
 
 ### How a screen follows a person's locations
 

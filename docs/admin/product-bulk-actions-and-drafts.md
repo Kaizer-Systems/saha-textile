@@ -25,7 +25,7 @@ source_of_truth:
 
 # Product list bulk actions and drafts
 
-The product list acts on many products at once, and the product form keeps unfinished work as a draft. Four rules run through both: Delete is allowed only for a product that never went live; a discount given from the list is a timed sale; the list has no Approve or Store column; and the stored status `draft` shows as "Not live yet".
+The product list acts on many products at once, and the product form (see [Products](./products.md)) keeps unfinished work as a draft. Four rules run through both: Delete is allowed only for a product that never went live; a discount given from the list is a timed sale; the list has no Approve or Store column; and the stored status `draft` shows as "Not live yet".
 
 ## Ticks that stay (every list)
 

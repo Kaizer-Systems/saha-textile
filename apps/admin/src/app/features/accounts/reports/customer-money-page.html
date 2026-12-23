@@ -29,8 +29,8 @@
 	@if (report.error()) {
 	<div class="alert alert-warning py-2">{{ 'statement_problem' | transloco }}</div>
 	} @if (report.data(); as r) {
-	<!-- Order to Invoice brief, picture 20. -->
-	<div class="table-responsive datatable-wrapper border-table">
+	<!-- Order to Invoice brief, picture 20: a table from a tablet up; on a phone a small card per customer (below). -->
+	<div class="d-none d-md-block table-responsive datatable-wrapper border-table">
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
@@ -55,8 +55,8 @@
 					<td class="text-end">
 						{{ money(row.held) }} @for (o of row.heldOrders; track o.orderId) {
 						<small class="d-block text-muted">
-							{{ o.since ? ('cm_held_since' | transloco: { number: o.orderNumber, date: day(o.since) }) :
-							o.orderNumber }}
+							{{ o.since ? ('cm_held_since' | transloco: { number: o.orderNumber, date: since(o.since,
+							r.asAt) }) : o.orderNumber }}
 						</small>
 						}
 					</td>
@@ -69,7 +69,7 @@
 						colspan="5"
 						class="text-muted"
 					>
-						{{ 'cm_none' | transloco }}
+						{{ (q().trim() ? 'cm_none_match' : 'cm_none') | transloco }}
 					</td>
 				</tr>
 				}
@@ -82,6 +82,61 @@
 				</tr>
 			</tbody>
 		</table>
+	</div>
+	<div class="d-md-none">
+		@for (row of rows(); track row.partyId) {
+		<div class="mb-2 rounded border p-2">
+			<a [routerLink]="link(row)">{{ row.name }}</a>
+			<div class="row small g-2 mt-0">
+				<div class="col-6">
+					<span class="d-block text-muted">{{ 'cm_paid_not_invoiced' | transloco }}</span>
+					{{ money(row.paidNotInvoiced) }} @for (o of row.paidOrders; track o.orderId) {
+					<small class="d-block text-muted">{{ o.orderNumber }}</small>
+					}
+				</div>
+				<div class="col-6">
+					<span class="d-block text-muted">{{ 'cm_held' | transloco }}</span>
+					{{ money(row.held) }} @for (o of row.heldOrders; track o.orderId) {
+					<small class="d-block text-muted">
+						{{ o.since ? ('cm_held_since' | transloco: { number: o.orderNumber, date: since(o.since, r.asAt)
+						}) : o.orderNumber }}
+					</small>
+					}
+				</div>
+				<div class="col-6">
+					<span class="d-block text-muted">{{ 'cm_wallet' | transloco }}</span>
+					{{ money(row.wallet) }}
+				</div>
+				<div class="col-6">
+					<span class="d-block text-muted">{{ 'total' | transloco }}</span>
+					{{ money(row.total) }}
+				</div>
+			</div>
+		</div>
+		} @empty {
+		<p class="text-muted">{{ (q().trim() ? 'cm_none_match' : 'cm_none') | transloco }}</p>
+		}
+		<div class="mb-2 rounded border p-2">
+			<b>{{ 'total' | transloco }}</b>
+			<div class="row small g-2 mt-0">
+				<div class="col-6">
+					<span class="d-block text-muted">{{ 'cm_paid_not_invoiced' | transloco }}</span>
+					{{ money(r.totals.paidNotInvoiced) }}
+				</div>
+				<div class="col-6">
+					<span class="d-block text-muted">{{ 'cm_held' | transloco }}</span>
+					{{ money(r.totals.held) }}
+				</div>
+				<div class="col-6">
+					<span class="d-block text-muted">{{ 'cm_wallet' | transloco }}</span>
+					{{ money(r.totals.wallet) }}
+				</div>
+				<div class="col-6">
+					<span class="d-block text-muted">{{ 'total' | transloco }}</span>
+					{{ money(r.totals.total) }}
+				</div>
+			</div>
+		</div>
 	</div>
 	@if (booksLine(); as line) {
 	<p class="help-text mt-3 mb-0">{{ line.key | transloco: line.params }}</p>

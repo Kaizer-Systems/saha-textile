@@ -157,7 +157,8 @@
 						</div>
 					</div>
 					}
-					<div class="table-responsive datatable-wrapper border-table">
+					<!-- Picture 3: a table from a tablet up; on a phone each item is a small card (below). -->
+					<div class="d-none d-md-block table-responsive datatable-wrapper border-table">
 						<table class="all-package theme-table no-footer table">
 							<thead>
 								<tr>
@@ -184,124 +185,70 @@
 									[class.is-depth-2]="depth === 2"
 								>
 									<td>
-										<div class="d-flex align-items-center gap-2 text-start">
-											@if (depth) {
-											<span
-												class="ord-child-elbow"
-												aria-hidden="true"
-											></span>
-											}
-											<img
-												[src]="line.imageUrl ?? 'assets/images/product.png'"
-												alt=""
-												[width]="depth ? 32 : 40"
-												[height]="depth ? 42 : 52"
-												class="object-fit-cover rounded"
-											/>
-											@if (depth) {
-											<div>
-												@if (line.role === 'free') {
-												<span class="badge ord-chip-free">
-													{{ 'ord_child_free' | transloco }}
-												</span>
-												} @else if (line.role === 'extra') {
-												<span class="badge ord-chip-extra">
-													{{ 'ord_child_extra' | transloco }}
-												</span>
-												}
-												<span>
-													@if (line.role === 'piece') { {{ pieceNumber(line) }}. }{{
-													line.title.en }}
-												</span>
-												<br />
-												<small class="text-muted">
-													{{ line.sku }} @for (value of attributeValues(line); track $index) {
-													· {{ value }} }
-												</small>
-											</div>
-											} @else {
-											<div>
-												<h6 class="mb-0">{{ line.title.en }}</h6>
-												@if (line.role === 'bundle') {
-												<span class="badge ord-chip-set">
-													{{ (line.set?.heading === 'choose' ? 'ord_set_chip_choose' :
-													'ord_set_chip_components') | transloco }}
-												</span>
-												<small class="text-muted">{{ line.sku }} · {{ setCounts(line) }}</small>
-												} @else { @if (freeCount(line)) {
-												<span class="badge ord-chip-set">
-													{{ 'ord_free_items_chip' | transloco: { count: freeCount(line) } }}
-												</span>
-												}
-												<small class="text-muted">
-													{{ line.sku }} · {{ linePrice(line) }} @for (addon of line.addons;
-													track addon.code) { · {{ addon.label ?? addon.code }}: {{
-													addon.value }} }
-												</small>
-												}
-											</div>
-											}
-										</div>
+										<ng-container *ngTemplateOutlet="rowName; context: { line, depth, o }" />
 									</td>
 									@if (o.status === 'open') {
 									<td class="text-nowrap">{{ line.addedAt ? day(line.addedAt) : '—' }}</td>
 									}
 									<td class="text-end text-nowrap">
-										@if (line.role === 'bundle') { {{ money(setTotalPaid(line) / line.quantity) }} }
-										@else if (depth) {
-										<small class="text-muted">
-											@if (line.role === 'free') { {{ 'ord_child_free' | transloco }} } @else if
-											(line.role === 'extra') { +{{ money(line.unitPricePaid) }} } @else { {{
-											'ord_child_included' | transloco }} }
-										</small>
-										} @else { {{ money(line.unitPricePaid) }} }
+										<ng-container *ngTemplateOutlet="rowPrice; context: { line, depth, o }" />
 									</td>
 									<td class="text-end text-nowrap">{{ line.quantity }}</td>
 									<td class="text-end text-nowrap">
-										@if (line.role === 'bundle') { {{ money(setTotalPaid(line)) }} } @else if
-										(!depth) { {{ money(line.lineTotalPaid) }} }
+										<ng-container *ngTemplateOutlet="rowTotal; context: { line, depth, o }" />
 									</td>
 									<td>
-										@if (line.held && (o.status === 'open' || o.status === 'awaiting_payment')) {
-										<div class="status-pending">
-											<span>{{ 'ord_line_held' | transloco }}</span>
-										</div>
-										} @else if (lineChips(line); as chips) {
-										<!-- OD11 A8: where the line's pieces are, parcel by parcel. -->
-										@for (chip of chips; track $index) {
-										<div
-											[class]="'status-' + chip.pill"
-											[class.mt-1]="!$first"
-										>
-											<span>{{ chip.key | transloco: chip.params }}</span>
-										</div>
-										} } @else {
-										<div [class]="'status-' + statusPill()">
-											<span>{{ 'ord_status_' + o.status | transloco }}</span>
-										</div>
-										}
+										<ng-container *ngTemplateOutlet="rowStatus; context: { line, depth, o }" />
 									</td>
 									@if (o.status === 'open') {
 									<td class="text-center">
-										@if (line.held && !depth) {
-										<button
-											*hasPermission="'order.open'"
-											type="button"
-											class="btn btn-link text-danger p-0"
-											[title]="'ord_remove_line' | transloco"
-											[attr.aria-label]="'ord_remove_line' | transloco"
-											[disabled]="busy() === 'remove:' + line.lineId"
-											(click)="removeLine(line)"
-										>
-											<i class="ri-close-circle-line"></i>
-										</button>
-										}
+										<ng-container *ngTemplateOutlet="rowRemove; context: { line, depth, o }" />
 									</td>
 									}
 								</tr>
 								}
 							</tbody>
 						</table>
+					</div>
+					<div class="d-md-none">
+						@for (line of o.lines; track line.lineId ?? line.sku) { @let depth = depthOf(line);
+						<div
+							class="mb-2 rounded border p-2"
+							[class.ms-3]="depth === 1"
+							[class.ms-4]="depth === 2"
+						>
+							<div class="d-flex justify-content-between align-items-start gap-2">
+								<ng-container *ngTemplateOutlet="rowName; context: { line, depth, o }" />
+								@if (o.status === 'open') {
+								<ng-container *ngTemplateOutlet="rowRemove; context: { line, depth, o }" />
+								}
+							</div>
+							<div class="row small g-2 mt-0">
+								@if (o.status === 'open') {
+								<div class="col-auto">
+									<span class="d-block text-muted">{{ 'ord_col_added' | transloco }}</span>
+									{{ line.addedAt ? day(line.addedAt) : '—' }}
+								</div>
+								}
+								<div class="col-auto">
+									<span class="d-block text-muted">{{ 'ord_col_price' | transloco }}</span>
+									<ng-container *ngTemplateOutlet="rowPrice; context: { line, depth, o }" />
+								</div>
+								<div class="col-auto">
+									<span class="d-block text-muted">{{ 'ord_col_qty' | transloco }}</span>
+									{{ line.quantity }}
+								</div>
+								<div class="col-auto">
+									<span class="d-block text-muted">{{ 'ord_col_total' | transloco }}</span>
+									<ng-container *ngTemplateOutlet="rowTotal; context: { line, depth, o }" />
+								</div>
+								<div class="col-auto">
+									<span class="d-block text-muted">{{ 'ord_col_line_status' | transloco }}</span>
+									<ng-container *ngTemplateOutlet="rowStatus; context: { line, depth, o }" />
+								</div>
+							</div>
+						</div>
+						}
 					</div>
 					@if (o.status === 'open') {
 					<div
@@ -1794,3 +1741,125 @@
 	</div>
 </div>
 }
+
+<!-- The items table and its phone cards draw each line from the same pieces. -->
+<ng-template
+	#rowName
+	let-line="line"
+	let-depth="depth"
+	let-o="o"
+>
+	<div class="d-flex align-items-center gap-2 text-start">
+		@if (depth) {
+		<span
+			class="ord-child-elbow"
+			aria-hidden="true"
+		></span>
+		}
+		<img
+			[src]="line.imageUrl ?? 'assets/images/product.png'"
+			alt=""
+			[width]="depth ? 32 : 40"
+			[height]="depth ? 42 : 52"
+			class="object-fit-cover rounded"
+		/>
+		@if (depth) {
+		<div>
+			@if (line.role === 'free') {
+			<span class="badge ord-chip-free">{{ 'ord_child_free' | transloco }}</span>
+			} @else if (line.role === 'extra') {
+			<span class="badge ord-chip-extra">{{ 'ord_child_extra' | transloco }}</span>
+			}
+			<span>@if (line.role === 'piece') { {{ pieceNumber(line) }}. }{{ line.title.en }}</span>
+			<br />
+			<small class="text-muted">
+				{{ line.sku }} @for (value of attributeValues(line); track $index) { · {{ value }} }
+			</small>
+		</div>
+		} @else {
+		<div>
+			<h6 class="mb-0">{{ line.title.en }}</h6>
+			@if (line.role === 'bundle') {
+			<span class="badge ord-chip-set">
+				{{ (line.set?.heading === 'choose' ? 'ord_set_chip_choose' : 'ord_set_chip_components') | transloco }}
+			</span>
+			<small class="text-muted">{{ line.sku }} · {{ setCounts(line) }}</small>
+			} @else { @if (freeCount(line)) {
+			<span class="badge ord-chip-set">{{ 'ord_free_items_chip' | transloco: { count: freeCount(line) } }}</span>
+			}
+			<small class="text-muted">
+				{{ line.sku }} · {{ linePrice(line) }} @for (addon of line.addons; track addon.code) { · {{ addon.label
+				?? addon.code }}: {{ addon.value }} }
+			</small>
+			}
+		</div>
+		}
+	</div>
+</ng-template>
+<ng-template
+	#rowPrice
+	let-line="line"
+	let-depth="depth"
+	let-o="o"
+>
+	@if (line.role === 'bundle') { {{ money(setTotalPaid(line) / line.quantity) }} } @else if (depth) {
+	<small class="text-muted">
+		@if (line.role === 'free') { {{ 'ord_child_free' | transloco }} } @else if (line.role === 'extra') { +{{
+		money(line.unitPricePaid) }} } @else { {{ 'ord_child_included' | transloco }} }
+	</small>
+	} @else { {{ money(line.unitPricePaid) }} }
+</ng-template>
+<ng-template
+	#rowTotal
+	let-line="line"
+	let-depth="depth"
+	let-o="o"
+>
+	@if (line.role === 'bundle') { {{ money(setTotalPaid(line)) }} } @else if (!depth) { {{ money(line.lineTotalPaid) }}
+	}
+</ng-template>
+<ng-template
+	#rowStatus
+	let-line="line"
+	let-depth="depth"
+	let-o="o"
+>
+	@if (line.held && (o.status === 'open' || o.status === 'awaiting_payment')) {
+	<div class="status-pending">
+		<span>{{ 'ord_line_held' | transloco }}</span>
+	</div>
+	} @else if (lineChips(line); as chips) {
+	<!-- OD11 A8: where the line's pieces are, parcel by parcel. -->
+	@for (chip of chips; track $index) {
+	<div
+		[class]="'status-' + chip.pill"
+		[class.mt-1]="!$first"
+	>
+		<span>{{ chip.key | transloco: chip.params }}</span>
+	</div>
+	} } @else {
+	<div [class]="'status-' + statusPill()">
+		<span>{{ 'ord_status_' + o.status | transloco }}</span>
+	</div>
+	}
+</ng-template>
+<ng-template
+	#rowRemove
+	let-line="line"
+	let-depth="depth"
+	let-o="o"
+>
+	@if (line.held && !depth) {
+	<button
+		*hasPermission="'order.open'"
+		type="button"
+		class="btn btn-link text-danger p-0"
+		[title]="'ord_remove_line' | transloco"
+		[attr.aria-label]="'ord_remove_line' | transloco"
+		[disabled]="busy() === 'remove:' + line.lineId"
+		(click)="removeLine(line)"
+	>
+		<i class="ri-close-circle-line"></i>
+	</button>
+	}
+</ng-template>

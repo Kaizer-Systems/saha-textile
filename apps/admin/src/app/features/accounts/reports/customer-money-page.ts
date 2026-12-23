@@ -64,6 +64,13 @@ export class CustomerMoneyPage {
 		return shortDate(date);
 	}
 
+	/** "22 Dec" for a day in the report's own year (picture 20), and "22 Dec 2025" for an earlier one. */
+	since(date: string, asAt: string): string {
+		const words = shortDate(date);
+		const year = ` ${asAt.slice(0, 4)}`;
+		return words.endsWith(year) ? words.slice(0, -year.length) : words;
+	}
+
 	/** Whose page a name opens: the customer's, the business account's, or a guest's order. */
 	link(row: Pick<CustomerMoneyRow, 'kind' | 'partyId'>): string[] {
 		if (row.kind === 'business') return ['/businesses', row.partyId];

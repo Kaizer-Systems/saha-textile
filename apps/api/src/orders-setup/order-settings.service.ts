@@ -20,6 +20,8 @@ import {
 	type OpeningNumberSaved,
 	type OpeningNumberWrite,
 	type OrderSettingsWrite,
+	type SeriesFormatPreview,
+	type SeriesFormatPreviewResult,
 } from '@saha-textile/contracts';
 import {
 	COMPANY_NUMBER_SCOPE,
@@ -262,6 +264,23 @@ export class OrderSettingsService {
 			series: changed,
 		});
 		return this.view(saved, years, actor);
+	}
+
+	/**
+	 * A format as it is being typed on Settings › Document numbering: the first number it would print this year, and
+	 * the reasons the save would refuse it (`seriesFormatProblems`, the same check). The screen shows its live example
+	 * and its refusals from this answer, so it keeps no copy of the rules. Saves nothing.
+	 */
+	async previewSeries(input: SeriesFormatPreview): Promise<SeriesFormatPreviewResult> {
+		const settings = await this.numbering.get();
+		const years = await this.numbers.years();
+		const today = istDay(new Date());
+		const year = seriesYearOf(input.type, today, years) ?? orderYearOf(today, years);
+		const next = { ...settings, series: { ...settings.series, [input.type]: input.format } };
+		return {
+			example: renderSeriesNumber(input.format, year, 1),
+			problems: seriesFormatProblems(input.type, input.format, next, settings.series[input.type]),
+		};
 	}
 
 	/**

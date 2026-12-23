@@ -409,3 +409,11 @@ export const NumberingGoLiveConfirm = z.object({
 	revision: z.number().int().nonnegative(),
 });
 export type NumberingGoLiveConfirm = z.infer<typeof NumberingGoLiveConfirm>;
+
+/** A format as it is being typed, to be shown as it would print and checked by the server's own rules. Saves nothing. */
+export const SeriesFormatPreview = z.object({ type: NumberedDocumentType, format: SeriesFormat });
+export type SeriesFormatPreview = z.infer<typeof SeriesFormatPreview>;
+
+/** The first number the format would print this year, and why it could not be saved (none: it could). */
+export const SeriesFormatPreviewResult = z.object({ example: z.string(), problems: z.array(NumberFormatProblem) });
+export type SeriesFormatPreviewResult = z.infer<typeof SeriesFormatPreviewResult>;

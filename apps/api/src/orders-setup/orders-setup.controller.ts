@@ -33,6 +33,7 @@ import {
 	OrderSettingsWrite,
 	PriceZoneStatusWrite,
 	PriceZoneWrite,
+	SeriesFormatPreview,
 	SetOffSettingWrite,
 	SetOffReverseWrite,
 	SetOffWrite,
@@ -284,6 +285,17 @@ export class AdminOrderSettingsController {
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.settings.saveNumbering(body, actor(principal));
+	}
+
+	@Post('numbering/preview')
+	@HttpCode(200)
+	@RequirePermissions('setting.edit')
+	@ApiOperation({
+		operationId: 'previewDocumentNumberFormat',
+		summary: 'A number format as typed: its first number this year and why it could not be saved; saves nothing',
+	})
+	previewSeries(@Body(new ZodValidationPipe(SeriesFormatPreview)) body: SeriesFormatPreview) {
+		return this.settings.previewSeries(body);
 	}
 
 	@Post('numbering/opening-number')

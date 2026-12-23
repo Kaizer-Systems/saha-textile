@@ -58,7 +58,7 @@ Each kind of row appears only for people who hold the permission that lets them 
 | `dispute_to_confirm`                                           | Accounts   | Check   | `accounts.post`                             | No                                                                     |
 | `write_off_to_approve`                                         | Accounts   | Approve | A super admin                               | Yes                                                                    |
 
-A setup row names one missing step in its own words, for example a location with no bank account, a store with no GST registration, a State with employees but no payroll rules, missing payment gateway keys for the environment, MSG91 not set up, or missing PF and ESI numbers on the last payroll.
+A setup row names one missing step in its own words, for example a location with no bank account, a store with no GST registration, a State with employees but no payroll rules, missing payment gateway keys for the environment, MSG91 not set up, missing PF and ESI numbers on the last payroll, or the go-live question on document numbers not yet answered (it opens [Settings › Document numbering](./document-numbering.md)).
 
 The Accounts rows come from the 100 oldest of each kind: disputes PayPal reported that wait to be confirmed (drafts only, however many disputes are already open), and write-offs waiting for a super admin.
 

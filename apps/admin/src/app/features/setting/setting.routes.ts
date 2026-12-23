@@ -94,6 +94,12 @@ export default [
 		loadComponent: () => import('./company/gst-registrations').then((m) => m.GstRegistrationsSettings),
 	},
 	{
+		// Numbering review, 23 Dec 2026 (N6): every number series, its opening numbers and the go-live answer. Read with
+		// See Settings pages; the Administrator role changes it (the page and the server both ask).
+		path: 'document-numbering',
+		loadComponent: () => import('./document-numbering/document-numbering').then((m) => m.DocumentNumberingSettings),
+	},
+	{
 		// Cash boxes, notes and coins, and rules (accounts brief O1, owner-approved 2026-11-23).
 		path: 'cash-boxes',
 		data: asks('cash.settings'),

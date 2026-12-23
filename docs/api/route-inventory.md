@@ -84,7 +84,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1282 routes in 54 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1283 routes in 54 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -937,6 +937,7 @@ Coupons, price zones, order settings and business accounts.
 | `POST`   | `/admin/order-settings`                              | `setting.edit`                  | Save the named order settings                                                                                                                         |
 | `GET`    | `/admin/order-settings/numbering`                    | `setting.index`                 | Document number formats with an example of each, where each series stands (last and next number) and its opening numbers                              |
 | `POST`   | `/admin/order-settings/numbering`                    | `setting.edit`                  | Save the number formats, by the Administrator role (a used series is locked)                                                                          |
+| `POST`   | `/admin/order-settings/numbering/preview`            | `setting.edit`                  | A number format as typed: its first number this year and why it could not be saved; saves nothing                                                     |
 | `POST`   | `/admin/order-settings/numbering/opening-number`     | `setting.edit`                  | Set the last number another system issued in a series for one year (go-live); once, by the Administrator role, and refused once the series has issued |
 | `POST`   | `/admin/order-settings/numbering/opening-confirmed`  | `setting.edit`                  | The go-live answer, by the Administrator role: every series starts at 1, or the opening numbers saved are right                                       |
 | `GET`    | `/admin/businesses`                                  | `business.index`                | Businesses with roles, zone, both balances and standing                                                                                               |

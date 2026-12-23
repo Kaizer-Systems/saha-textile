@@ -1237,6 +1237,14 @@ export const menu: IMenu[] = [
 			},
 			{
 				parent_id: 19,
+				title: 'dn_title',
+				path: '/setting/document-numbering',
+				type: 'link',
+				level: 2,
+				permission: ['setting.index'],
+			},
+			{
+				parent_id: 19,
 				title: 'cash_boxes',
 				path: '/setting/cash-boxes',
 				type: 'link',

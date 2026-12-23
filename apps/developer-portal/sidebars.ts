@@ -165,6 +165,7 @@ const sidebars: SidebarsConfig = {
 						'admin/purchases-and-stock',
 						'admin/bundles',
 						'admin/document-formats',
+						'admin/document-numbering',
 						'admin/shipping',
 						'admin/currencies-and-payments',
 						'admin/languages',

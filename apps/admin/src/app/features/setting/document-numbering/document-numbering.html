@@ -1,0 +1,459 @@
+<app-page-wrapper
+	[gridClass]="'col-sm-12'"
+	[title]="'dn_title'"
+>
+	<p class="small text-muted mb-3">{{ 'dn_sub' | transloco }}</p>
+	@if (view(); as v) {
+	<!-- The go-live question: asked until the Administrator answers it; then who answered, what and when. -->
+	<div class="card">
+		<div class="card-body">
+			<div class="title-header">
+				<h5>{{ 'dn_confirm_title' | transloco }}</h5>
+			</div>
+			@if (v.openingConfirmed; as confirmed) {
+			<p
+				class="mb-0"
+				id="dn_confirmed"
+			>
+				{{ 'dn_confirmed_' + confirmed.answer | transloco }}
+				<small class="d-block text-muted">
+					{{ 'dn_confirmed_by' | transloco: { name: confirmed.byName ?? '—' } }}
+				</small>
+				<small class="d-block text-muted">{{ confirmed.at | date: 'd MMM y, h:mm a' }}</small>
+			</p>
+			} @else {
+			<div
+				class="alert alert-warning mb-3"
+				id="dn_confirm_ask"
+			>
+				{{ 'dn_confirm_ask' | transloco }}
+			</div>
+			<p class="help-text">{{ 'dn_confirm_help' | transloco }}</p>
+			@if (canEdit()) {
+			<div class="d-flex flex-wrap gap-2">
+				<button
+					type="button"
+					class="btn btn-outline"
+					id="dn_confirm_one"
+					[disabled]="busy()"
+					(click)="confirm('starts_at_one')"
+				>
+					{{ 'dn_confirm_starts_at_one' | transloco }}
+				</button>
+				<button
+					type="button"
+					class="btn btn-theme"
+					id="dn_confirm_opening"
+					[disabled]="busy() || !v.openingNumbers.length"
+					(click)="confirm('opening_numbers')"
+				>
+					{{ 'dn_confirm_opening_numbers' | transloco }}
+				</button>
+			</div>
+			} @else {
+			<p class="small text-muted mb-0">{{ 'dn_administrator_only' | transloco }}</p>
+			} }
+		</div>
+	</div>
+	<div class="card">
+		<div class="card-body">
+			<div class="title-header">
+				<h5>{{ 'dn_series' | transloco }}</h5>
+			</div>
+			@if (!canEdit()) {
+			<p class="small text-muted">{{ 'dn_administrator_only' | transloco }}</p>
+			}
+			<div class="d-none d-lg-block table-responsive datatable-wrapper border-table">
+				<table
+					class="all-package theme-table no-footer table"
+					id="dn_table"
+				>
+					<thead>
+						<tr>
+							<th class="text-start">{{ 'dn_col_paper' | transloco }}</th>
+							<th>{{ 'dn_col_counted_by' | transloco }}</th>
+							<th>{{ 'dn_col_year' | transloco }}</th>
+							<th>{{ 'dn_col_example' | transloco }}</th>
+							<th>{{ 'dn_col_last' | transloco }}</th>
+							<th>{{ 'dn_col_next' | transloco }}</th>
+							@if (canEdit()) {
+							<th></th>
+							}
+						</tr>
+					</thead>
+					<tbody>
+						@for (line of lines(); track line.row.type) {
+						<tr>
+							<td class="text-start">
+								{{ 'dn_paper_' + line.row.type | transloco }} @if (line.row.gst) {
+								<small class="d-block text-muted">{{ 'dn_gst_paper' | transloco }}</small>
+								}
+							</td>
+							<td>{{ 'dn_scope_' + line.row.scope | transloco }}</td>
+							<td>
+								@if (line.yearRule) { {{ 'dn_year_rule_' + line.yearRule | transloco }} } @else { — }
+							</td>
+							<td class="text-nowrap">
+								{{ line.row.example }} @if (line.row.locked) {
+								<small class="d-block text-muted">{{ 'dn_locked' | transloco }}</small>
+								}
+							</td>
+							<td class="text-nowrap">
+								<ng-container
+									*ngTemplateOutlet="standing; context: { $implicit: line, what: 'last' }"
+								/>
+							</td>
+							<td class="text-nowrap">
+								<ng-container
+									*ngTemplateOutlet="standing; context: { $implicit: line, what: 'next' }"
+								/>
+							</td>
+							@if (canEdit()) {
+							<td>
+								@if (line.type) {
+								<a
+									href="javascript:void(0)"
+									[id]="'dn_edit_' + line.row.type"
+									[title]="'edit' | transloco"
+									[attr.aria-label]="'edit' | transloco"
+									(click)="open(seriesModal, line)"
+								>
+									<i class="ri-pencil-line"></i>
+								</a>
+								}
+							</td>
+							}
+						</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+			<!-- On a phone and a tablet each paper is a small card. -->
+			<div class="d-lg-none">
+				@for (line of lines(); track line.row.type) {
+				<div class="mb-2 rounded border p-2">
+					<div class="d-flex justify-content-between align-items-start gap-2">
+						<span>
+							{{ 'dn_paper_' + line.row.type | transloco }} @if (line.row.gst) {
+							<small class="d-block text-muted">{{ 'dn_gst_paper' | transloco }}</small>
+							}
+						</span>
+						@if (canEdit() && line.type) {
+						<a
+							href="javascript:void(0)"
+							[title]="'edit' | transloco"
+							[attr.aria-label]="'edit' | transloco"
+							(click)="open(seriesModal, line)"
+						>
+							<i class="ri-pencil-line"></i>
+						</a>
+						}
+					</div>
+					<div class="row small g-2 mt-0">
+						<div class="col-6">
+							<span class="d-block text-muted">{{ 'dn_col_counted_by' | transloco }}</span>
+							{{ 'dn_scope_' + line.row.scope | transloco }}
+						</div>
+						<div class="col-6">
+							<span class="d-block text-muted">{{ 'dn_col_year' | transloco }}</span>
+							@if (line.yearRule) { {{ 'dn_year_rule_' + line.yearRule | transloco }} } @else { — }
+						</div>
+						<div class="col-12">
+							<span class="d-block text-muted">{{ 'dn_col_example' | transloco }}</span>
+							{{ line.row.example }} @if (line.row.locked) {
+							<small class="text-muted">· {{ 'dn_locked' | transloco }}</small>
+							}
+						</div>
+						<div class="col-6">
+							<span class="d-block text-muted">{{ 'dn_col_last' | transloco }}</span>
+							<ng-container *ngTemplateOutlet="standing; context: { $implicit: line, what: 'last' }" />
+						</div>
+						<div class="col-6">
+							<span class="d-block text-muted">{{ 'dn_col_next' | transloco }}</span>
+							<ng-container *ngTemplateOutlet="standing; context: { $implicit: line, what: 'next' }" />
+						</div>
+					</div>
+				</div>
+				}
+			</div>
+			<p class="help-text mt-3 mb-0">{{ 'dn_repeat_note' | transloco }}</p>
+		</div>
+	</div>
+	}
+
+	<!-- The last or the next number of a series this year: one line for each GST registration that counts it. -->
+	<ng-template
+		#standing
+		let-line
+		let-what="what"
+	>
+		@for (stand of line.stands; track stand.gstRegistrationId) {
+		<span class="d-block">
+			@if (stand.gstRegistrationId && line.stands.length > 1) {
+			<small class="text-muted">{{ gstinOf(stand.gstRegistrationId) }}:</small>
+			} {{ what === 'next' ? stand.nextNumber : (stand.lastNumber ?? ('dn_none_issued' | transloco)) }}
+		</span>
+		} @empty { — }
+	</ng-template>
+
+	<ng-template
+		#seriesModal
+		let-modal
+	>
+		@if (editing(); as line) {
+		<div class="modal-header">
+			<h5 class="mb-0">{{ 'dn_paper_' + line.row.type | transloco }}</h5>
+			<button
+				type="button"
+				class="btn btn-close"
+				[title]="'close' | transloco"
+				(click)="modal.dismiss()"
+			></button>
+		</div>
+		<div class="modal-body theme-form theme-form-2">
+			<div class="title-header">
+				<h5>{{ 'dn_format' | transloco }}</h5>
+			</div>
+			@if (line.row.locked) {
+			<div
+				class="alert alert-info py-2"
+				id="dn_format_locked"
+			>
+				{{ 'dn_format_locked' | transloco }}
+			</div>
+			}
+			<div class="row g-3">
+				<div class="col-md-4">
+					<label
+						class="form-label-title"
+						for="dn_prefix"
+					>
+						{{ 'dn_prefix' | transloco }}
+					</label>
+					<input
+						class="form-control text-uppercase"
+						id="dn_prefix"
+						maxlength="6"
+						autocomplete="off"
+						[disabled]="line.row.locked"
+						[ngModel]="format().prefix"
+						(ngModelChange)="setFormat({ prefix: $event.toUpperCase() })"
+					/>
+					<small class="help-text d-block">{{ 'dn_prefix_help' | transloco }}</small>
+				</div>
+				<div class="col-md-4">
+					<label
+						class="form-label-title"
+						for="dn_separator"
+					>
+						{{ 'dn_separator' | transloco }}
+					</label>
+					<select2
+						class="custom-select keep-case d-block"
+						id="dn_separator"
+						[data]="separatorData()"
+						[value]="format().separator"
+						[disabled]="line.row.locked"
+						(update)="pickSeparator($event)"
+					/>
+				</div>
+				<div class="col-md-4">
+					<label
+						class="form-label-title"
+						for="dn_digits"
+					>
+						{{ 'dn_digits' | transloco }}
+					</label>
+					<input
+						numbersOnly
+						class="form-control"
+						id="dn_digits"
+						inputmode="numeric"
+						maxlength="1"
+						[disabled]="line.row.locked"
+						[ngModel]="format().digits"
+						(ngModelChange)="setFormat({ digits: +$event })"
+					/>
+					<small class="help-text d-block">{{ 'dn_digits_help' | transloco }}</small>
+				</div>
+				<div class="col-md-6">
+					<label
+						class="form-label-title"
+						for="dn_reset"
+					>
+						{{ 'dn_reset' | transloco }}
+					</label>
+					<select2
+						class="custom-select keep-case d-block"
+						id="dn_reset"
+						[data]="resetData()"
+						[value]="format().reset"
+						[disabled]="line.row.locked"
+						(update)="pickReset($event)"
+					/>
+					<small class="help-text d-block">
+						{{ (line.row.gst ? 'dn_year_help_gst' : 'dn_year_help_books') | transloco }}
+					</small>
+				</div>
+				<div class="d-flex align-items-center col-md-6 gap-2">
+					<label class="switch mb-0">
+						<input
+							type="checkbox"
+							id="dn_include_year"
+							[checked]="format().includeFinancialYear"
+							[disabled]="line.row.locked"
+							(change)="setFormat({ includeFinancialYear: $any($event.target).checked })"
+						/>
+						<span class="switch-state"></span>
+					</label>
+					<span>{{ 'dn_include_year' | transloco }}</span>
+				</div>
+				<div class="col-12">
+					<span class="form-label-title d-block">{{ 'dn_col_example' | transloco }}</span>
+					<span id="dn_example">{{ example() || '—' }}</span>
+					@for (problem of problems(); track problem) {
+					<div class="alert alert-danger mt-2 mb-0 py-2">
+						{{ 'doc_numbering_err_' + problem | transloco }}
+					</div>
+					}
+				</div>
+			</div>
+
+			<div class="title-header mt-4">
+				<h5>{{ 'dn_opening_title' | transloco }}</h5>
+			</div>
+			<p class="help-text">{{ 'dn_opening_help' | transloco }}</p>
+			<div class="row g-3">
+				@if (registrationData().length) {
+				<div class="col-md-6">
+					<label
+						class="form-label-title"
+						for="dn_opening_registration"
+					>
+						{{ 'gst_registration' | transloco }}
+					</label>
+					<select2
+						class="custom-select keep-case d-block"
+						id="dn_opening_registration"
+						[data]="registrationData()"
+						[value]="openingRegistration()"
+						(update)="pickRegistration($event)"
+					/>
+				</div>
+				}
+				<div class="col-md-6">
+					<label
+						class="form-label-title"
+						for="dn_opening_year"
+					>
+						{{ 'dn_opening_year' | transloco }}
+					</label>
+					<select2
+						class="custom-select keep-case d-block"
+						id="dn_opening_year"
+						[data]="yearData()"
+						[value]="openingYear()"
+						(update)="pickYear($event)"
+					/>
+				</div>
+				@if (stand(); as s) {
+				<div class="col-md-6">
+					<span class="form-label-title d-block">{{ 'dn_col_last' | transloco }}</span>
+					<span id="dn_stand_last">{{ s.lastNumber ?? ('dn_none_issued' | transloco) }}</span>
+				</div>
+				<div class="col-md-6">
+					<span class="form-label-title d-block">{{ 'dn_col_next' | transloco }}</span>
+					<span id="dn_stand_next">{{ s.nextNumber }}</span>
+				</div>
+				@if (s.opening; as opening) {
+				<div class="col-12">
+					<span class="form-label-title d-block">{{ 'dn_opening_saved_title' | transloco }}</span>
+					<span id="dn_opening_now">
+						{{ opening.lastNumber }}
+						<small class="d-block text-muted">
+							{{ 'dn_opening_set_by' | transloco: { name: opening.setByName ?? '—' } }}
+						</small>
+						<small class="d-block text-muted">{{ opening.setAt | date: 'd MMM y, h:mm a' }}</small>
+						@if (opening.note) {
+						<small class="d-block text-muted">{{ opening.note }}</small>
+						}
+					</span>
+				</div>
+				} @if (s.started) {
+				<div class="col-12">
+					<div
+						class="alert alert-info mb-0 py-2"
+						id="dn_opening_locked"
+					>
+						{{ 'dn_opening_locked' | transloco }}
+					</div>
+				</div>
+				} @else {
+				<div class="col-md-4">
+					<label
+						class="form-label-title"
+						for="dn_opening_number"
+					>
+						{{ 'dn_opening_number' | transloco }}
+					</label>
+					<input
+						numbersOnly
+						class="form-control"
+						id="dn_opening_number"
+						inputmode="numeric"
+						maxlength="8"
+						[ngModel]="openingNumber()"
+						(ngModelChange)="openingNumber.set($event)"
+					/>
+					<small class="help-text d-block">{{ 'dn_opening_number_help' | transloco }}</small>
+				</div>
+				<div class="col-md-8">
+					<label
+						class="form-label-title"
+						for="dn_opening_note"
+					>
+						{{ 'dn_opening_note' | transloco }}
+					</label>
+					<input
+						class="form-control"
+						id="dn_opening_note"
+						maxlength="300"
+						[ngModel]="openingNote()"
+						(ngModelChange)="openingNote.set($event)"
+					/>
+				</div>
+				<div class="col-12">
+					<button
+						type="button"
+						class="btn btn-outline"
+						id="dn_opening_save"
+						[disabled]="busy() || !+openingNumber()"
+						(click)="saveOpening()"
+					>
+						{{ (s.opening ? 'dn_opening_correct' : 'dn_opening_set') | transloco }}
+					</button>
+				</div>
+				} }
+			</div>
+		</div>
+		<div class="modal-footer">
+			<button
+				type="button"
+				class="btn btn-outline"
+				(click)="modal.dismiss()"
+			>
+				{{ 'close' | transloco }}
+			</button>
+			<button
+				type="button"
+				class="btn btn-theme"
+				id="dn_format_save"
+				[disabled]="busy() || line.row.locked || !formatChanged() || problems().length > 0"
+				(click)="saveFormat()"
+			>
+				{{ 'dn_format_save' | transloco }}
+			</button>
+		</div>
+		}
+	</ng-template>
+</app-page-wrapper>

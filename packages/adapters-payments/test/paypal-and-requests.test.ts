@@ -355,7 +355,8 @@ describe('PayPal payments (Orders v2)', () => {
 			auditRecord: { refund_id: '', status: '' },
 		});
 		await expect(payments.refundPayment(refund)).rejects.toMatchObject({ failure: 'unavailable' });
-		await expect(payments.fetchRefunds('CAP1')).resolves.toEqual([]);
+		// The refund list is really asked of PayPal now: with no answer it is unknown, never "no refunds" (RR-03).
+		await expect(payments.fetchRefunds('CAP1')).rejects.toMatchObject({ failure: 'unavailable' });
 	});
 });
 

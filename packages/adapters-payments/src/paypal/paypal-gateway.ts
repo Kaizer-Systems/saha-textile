@@ -57,6 +57,27 @@ export interface PayPalPaymentsApi {
 	refundCapturedPayment(args: { captureId: string; paypalRequestId?: string; body?: unknown }): Promise<{
 		result: { id?: string; status?: string };
 	}>;
+	/** A capture by its id, with the PayPal order it belongs to (`supplementaryData.relatedIds.orderId`). */
+	getCapturedPayment(args: { captureId: string }): Promise<{
+		result: { id?: string; supplementaryData?: { relatedIds?: { orderId?: string } } };
+	}>;
+}
+
+/** A refund as the PayPal order lists it, read loosely: PayPal adds fields over time. */
+interface PayPalRefund {
+	id?: string;
+	status?: string;
+	customId?: string;
+	amount?: { value?: string };
+}
+
+/** PayPal's refund status in the port's words; one we do not know yet is "under review", never "made". */
+function refundStateOf(status: string | undefined): RefundRecord['state'] {
+	if (status === 'COMPLETED') return 'completed';
+	if (status === 'PENDING') return 'pending';
+	if (status === 'FAILED') return 'failed';
+	if (status === 'CANCELLED') return 'declined';
+	return 'review';
 }
 
 export interface PayPalGatewayOptions {
@@ -273,7 +294,11 @@ export class PayPalPaymentGateway implements PaymentGatewayPort, PaymentRequestP
 			const { result } = await this.#payments.refundCapturedPayment({
 				captureId: input.gatewayReference,
 				paypalRequestId: input.refundReference,
-				body: { amount: { currencyCode: input.currency, value: paypalValue(input.amountMinor) } },
+				// Our reference travels as the refund's custom id too, so `fetchRefunds` can name our own refunds.
+				body: {
+					amount: { currencyCode: input.currency, value: paypalValue(input.amountMinor) },
+					customId: input.refundReference,
+				},
 			});
 			return {
 				outcome: 'accepted',
@@ -297,10 +322,34 @@ export class PayPalPaymentGateway implements PaymentGatewayPort, PaymentRequestP
 		}
 	}
 
-	/** PayPal lists refunds on the order, not the capture; refunds are read from our own records. */
+	/**
+	 * Every refund on one captured payment, really asked of PayPal (audit verdict, 23 Dec 2026: RR-03). PayPal lists
+	 * refunds on the order, not the capture: the capture names its order, and the order lists its refunds, each with our
+	 * own reference as its custom id (null for a refund made inside PayPal itself). An empty list therefore means PayPal
+	 * was asked and holds none; when PayPal cannot be asked, or its answer names no order, this throws, so an empty hand
+	 * is never read as "no refund was made". A reference kept from before captures had ids is the order's own id.
+	 */
 	async fetchRefunds(gatewayReference: string): Promise<RefundRecord[]> {
-		void gatewayReference;
-		return [];
+		let orderId: string | undefined;
+		try {
+			const { result } = await this.#payments.getCapturedPayment({ captureId: gatewayReference });
+			orderId = result.supplementaryData?.relatedIds?.orderId;
+		} catch (error) {
+			if ((error as { statusCode?: number }).statusCode !== 404)
+				throw new PaymentGatewayError('unavailable', 'PayPal did not answer about the payment');
+			orderId = gatewayReference;
+		}
+		if (!orderId) throw new PaymentGatewayError('unreadable', 'PayPal named no order for the payment');
+		const order = await this.#call(() => this.#orders.getOrder({ id: orderId }));
+		const refunds = (order.purchaseUnits ?? []).flatMap(
+			(unit) => ((unit.payments as { refunds?: PayPalRefund[] } | undefined)?.refunds ?? []) as PayPalRefund[],
+		);
+		return refunds.map((refund) => ({
+			refundReference: refund.customId ?? null,
+			amountMinor: minorOf(refund.amount?.value),
+			state: refundStateOf(refund.status),
+			auditRecord: { refund_id: refund.id ?? '', status: refund.status ?? '' },
+		}));
 	}
 
 	/* ------------------------------------------------------------------ invoicing v2 (REST) */

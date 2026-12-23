@@ -296,9 +296,14 @@ export class GovCorrectionsService {
 		const actor = actorOf(principal);
 		const at = now.toISOString();
 		return this.tx.withTransaction(async (context) => {
-			const number = await this.numbers.issue('govCorrection', { date: now }, context);
+			const correctionId = `gc_${randomUUID()}`;
+			const number = await this.numbers.issue(
+				'govCorrection',
+				{ date: now, holder: { kind: 'govCorrection', id: correctionId }, by: actor },
+				context,
+			);
 			const correction = GovCorrection.parse({
-				id: `gc_${randomUUID()}`,
+				id: correctionId,
 				number,
 				...write,
 				payments: [],

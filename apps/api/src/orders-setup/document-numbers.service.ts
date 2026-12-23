@@ -111,23 +111,7 @@ export class DocumentNumbersService {
 		type: Type,
 		on: NumberFor<Type>,
 		context: TransactionContext,
-	): Promise<string>;
-	/**
-	 * The call shape of before 23 Dec 2026, kept only until the last callers (another builder's files) have moved to
-	 * the one above; removed in the same chunk.
-	 */
-	async issue(type: NumberedDocumentType, context: TransactionContext, at?: Date, scope?: string): Promise<string>;
-	async issue<Type extends NumberedDocumentType>(
-		type: Type,
-		second: NumberFor<Type> | TransactionContext,
-		third?: TransactionContext | Date,
-		scope?: string,
 	): Promise<string> {
-		const moved = 'date' in second && !(third instanceof Date);
-		const on = (
-			moved ? second : { date: (third as Date | undefined) ?? new Date(), gstRegistrationId: scope ?? null }
-		) as NumberFor<Type>;
-		const context = (moved ? third : second) as TransactionContext;
 		const { settings, format, day, year, key } = await this.counter(type, on);
 		const line = await this.take(
 			() =>

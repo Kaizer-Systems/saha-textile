@@ -130,14 +130,6 @@ describe('document numbers', () => {
 		);
 	});
 
-	it('still takes the call shape of before 23 Dec until its last callers have moved', async () => {
-		const { svc, counters } = service();
-		expect(await svc.issue('debitNote', CONTEXT, AT, 'gst_wb')).toBe('DN/26-27/000007');
-		expect(await svc.issue('refundVoucher', CONTEXT, AT)).toBe('RF/26-27/000007');
-		expect(await svc.issue('receipt', CONTEXT)).toMatch(/^RC\//);
-		expect(counters.slice(0, 2)).toEqual(['DN@gst_wb:2026-27', 'doc:refundVoucher:2026-27']);
-	});
-
 	it('makes order numbers in each format: year-month, random groups, by year, or running', async () => {
 		expect(
 			await service({

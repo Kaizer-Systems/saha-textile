@@ -3,7 +3,7 @@ title: Run a month's payroll
 description: Take a month from its attendance to paid salaries - answer every day, lock the attendance, prepare the run, edit a payslip, approve, post, pay, print the payslips and file the statutory returns.
 status: implemented
 audience: [beginner, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 search_keywords: payroll run month attendance lock the month days need an answer closed by the company mark everyone present biometric upload prepare payslip edit payslip checks approve publish post mark paid paid from print payslips statutory returns PF ESI professional tax labour welfare fund TDS 24Q mark filed bonus sales commission
 source_of_truth:
     - apps/admin/src/app/features/payroll/attendance-page.html
@@ -115,7 +115,7 @@ Posting is what the month-end and year-end checks look for: a month whose run is
 ## Step 7: pay and mark paid
 
 1. Pay the net salaries from the bank as you usually do.
-2. On the run, choose the bank under **Paid from**, choose the day it was paid, and press **Mark paid**. The software posts the payment: salary payable debited and the bank credited for the net pay.
+2. On the run, choose the bank under **Paid from**, choose the day it was paid, and press **Mark paid**. The software posts the payment: salary payable debited and the bank credited for the net pay, location by location as the run was posted.
 
 The run becomes **Paid**, and **Open the payment** opens the entry. Each payslip then says which account it was paid to and on which day.
 
@@ -153,6 +153,8 @@ When a statutory bonus applies, the run page shows a **Bonus** card for the year
 | "This month's payroll is already approved, so its attendance can't change."                      | A day was changed after approval.                                 | Carry the correction into the next month.                                |
 | "That step can't come next."                                                                     | The run is not at the step the button belongs to.                 | Reload and read the run's status.                                        |
 | "Pick the bank it was paid from and the day."                                                    | **Mark paid** needs both.                                         | Choose them.                                                             |
+| "Choose the cash or bank account the money left from."                                           | **Paid from** names an account that is neither bank nor cash.     | Choose a bank account or a cash box.                                     |
+| "A payment can't be dated after today."                                                          | The day paid is in the future.                                    | Choose today or an earlier day.                                          |
 | "Someone else changed this payroll. Reload the page."                                            | Two people acted on the run at the same moment.                   | Reload. The first press counted.                                         |
 | "Set up the books first (Settings › Company)."                                                   | The run has no books to post to.                                  | Ask the Administrator to set the books up.                               |
 | "Its period isn't over yet." / "This return is already marked filed."                            | A statutory return was marked too early, or twice.                | Nothing: wait for the period to end, or leave the filed return as it is. |

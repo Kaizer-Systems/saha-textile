@@ -3,7 +3,7 @@ title: Employees and pay
 description: The employee record and its sealed personal numbers, salary structures built from the monthly gross or the yearly CTC, revising pay, increment cycles, arrears, revision letters, advances and money paid over.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 search_keywords: employee record aadhaar bank account sealed masked PAYROLL_PII_KEY pan uan esi number salary structure template ctc gross basic da hra special conveyance revise pay revision increment cycle rating plan arrears extra day arrears revision letter advance loan recovery overpayment paid over minimum wage skill level
 source_of_truth:
     - packages/contracts/src/payroll.ts
@@ -112,7 +112,10 @@ The gross is above the ESI limit, so no employer ESI is inside this CTC.
 
 ### Applying a structure to a person
 
-On the employee form, **Apply a structure** takes a structure and a monthly pay, and fills the six heads (`POST /admin/payroll/structures/preview`). The line under the heads says what share Basic and DA are of the pay. The heads can still be typed.
+On the employee form, **Apply a structure** takes a structure and an amount, and fills the six heads (`POST /admin/payroll/structures/preview`). The line under the heads says what share Basic and DA are of the pay. The heads can still be typed.
+
+- **A structure built from the month's gross** takes the **Monthly pay** and splits it by the structure's lines.
+- **A structure built from the yearly CTC** takes the **Yearly CTC**. The month's CTC is split with the employer's PF, ESI and gratuity inside it, for the person's own **PF** and **ESI** ticks and never for a scheme switched off in Settings › Features: the same heads Salary structures shows for the structure and a revision to a new CTC gives. The person keeps the structure and the CTC (`templateId`, `ctcYearINR`) when the form is saved. A CTC the other heads and the employer's share do not fit in is refused on the form, and the heads stay as they were.
 
 A person's salary is then changed by a revision, which keeps the old salary.
 
@@ -221,7 +224,9 @@ Payroll › Advances and loans lists everyone who was given an advance, with wha
 2. Keeps the advance (`payrollAdvances`).
 3. Adds the amount to what the person owes (`advanceDueINR`) and sets the monthly recovery (`advancePerMonthINR`).
 
-A person who has left is refused (`employee_has_left`). Books without a Staff advance ledger refuse with `books_not_set_up`.
+A person who has left is refused (`employee_has_left`). The ledger paid from must be a bank or overdraft account or cash in hand (`pay_from_cash_or_bank`), and the day given may not be after today (`paid_in_future`). Books without a Staff advance ledger refuse with `books_not_set_up`. Each is checked before anything is posted.
+
+The person is saved over the version the form read, inside the payment's transaction. A second press of the same form finds the version moved on and gives nothing (`employee_changed`, 409); of two presses at the same moment one advance stands and the other's payment is rolled back with that refusal.
 
 **Recovery.** Each run asks for the monthly amount, or what is left if less. It takes what fits under the deduction limit of the payroll rules after PF, ESI, professional tax and TDS, rounded down to the whole rupee. Posting the run credits Staff advance and takes the recovered amount off what the person owes.
 
@@ -243,26 +248,26 @@ Someone still on the roll repays through the payroll (`payroll_overpayment_on_ro
 
 Every route is under `/admin/payroll`, admin audience, not tied to a location.
 
-| Method | Path                                   | Permission      | What it does                                                      |
-| ------ | -------------------------------------- | --------------- | ----------------------------------------------------------------- |
-| GET    | `/employees`                           | `payroll.index` | Everyone, personal numbers masked unless the reader may see them  |
-| POST   | `/employees`                           | `payroll.edit`  | Add an employee (`EmployeeWrite`)                                 |
-| PUT    | `/employees/:id`                       | `payroll.edit`  | Change an employee (`EmployeeEdit`, with `version`)               |
-| GET    | `/structures`                          | `payroll.index` | Salary structures                                                 |
-| POST   | `/structures/preview`                  | `payroll.index` | What a structure gives on a pay, or on a yearly CTC (`ctc: true`) |
-| POST   | `/structures`                          | `payroll.edit`  | Add a structure                                                   |
-| PUT    | `/structures/:id`                      | `payroll.edit`  | Change a structure (with `version`)                               |
-| POST   | `/employees/:id/revision/preview`      | `payroll.edit`  | Work a revision out                                               |
-| POST   | `/employees/:id/revision`              | `payroll.edit`  | Accept a revision                                                 |
-| GET    | `/employees/:id/revision/letters`      | `payroll.index` | The letters issued to a person                                    |
-| GET    | `/employees/:id/revision/letter/:from` | `payroll.index` | The letter of the revision from a day, as a PDF                   |
-| GET    | `/increment-plans`                     | `payroll.index` | Saved plans                                                       |
-| PUT    | `/increment-plans`                     | `payroll.edit`  | Save a plan by its name                                           |
-| DELETE | `/increment-plans/:id`                 | `payroll.edit`  | Remove a plan                                                     |
-| POST   | `/increments/preview`                  | `payroll.edit`  | Work a cycle's rows out                                           |
-| POST   | `/increments/accept`                   | `payroll.edit`  | Accept a cycle's rows; answers each row saved or refused          |
-| GET    | `/advances`, `/advances/:employeeId`   | `payroll.index` | Everyone's schedules, or one person's                             |
-| POST   | `/advances/:employeeId`                | `payroll.post`  | Give an advance                                                   |
+| Method | Path                                   | Permission      | What it does                                                                                                      |
+| ------ | -------------------------------------- | --------------- | ----------------------------------------------------------------------------------------------------------------- |
+| GET    | `/employees`                           | `payroll.index` | Everyone, personal numbers masked unless the reader may see them                                                  |
+| POST   | `/employees`                           | `payroll.edit`  | Add an employee (`EmployeeWrite`)                                                                                 |
+| PUT    | `/employees/:id`                       | `payroll.edit`  | Change an employee (`EmployeeEdit`, with `version`)                                                               |
+| GET    | `/structures`                          | `payroll.index` | Salary structures                                                                                                 |
+| POST   | `/structures/preview`                  | `payroll.index` | What a structure gives on a pay, or on a yearly CTC (`ctc: true`, with `pfOn` and `esiOn` for one person's ticks) |
+| POST   | `/structures`                          | `payroll.edit`  | Add a structure                                                                                                   |
+| PUT    | `/structures/:id`                      | `payroll.edit`  | Change a structure (with `version`)                                                                               |
+| POST   | `/employees/:id/revision/preview`      | `payroll.edit`  | Work a revision out                                                                                               |
+| POST   | `/employees/:id/revision`              | `payroll.edit`  | Accept a revision                                                                                                 |
+| GET    | `/employees/:id/revision/letters`      | `payroll.index` | The letters issued to a person                                                                                    |
+| GET    | `/employees/:id/revision/letter/:from` | `payroll.index` | The letter of the revision from a day, as a PDF                                                                   |
+| GET    | `/increment-plans`                     | `payroll.index` | Saved plans                                                                                                       |
+| PUT    | `/increment-plans`                     | `payroll.edit`  | Save a plan by its name                                                                                           |
+| DELETE | `/increment-plans/:id`                 | `payroll.edit`  | Remove a plan                                                                                                     |
+| POST   | `/increments/preview`                  | `payroll.edit`  | Work a cycle's rows out                                                                                           |
+| POST   | `/increments/accept`                   | `payroll.edit`  | Accept a cycle's rows; answers each row saved or refused                                                          |
+| GET    | `/advances`, `/advances/:employeeId`   | `payroll.index` | Everyone's schedules, or one person's                                                                             |
+| POST   | `/advances/:employeeId`                | `payroll.post`  | Give an advance                                                                                                   |
 
 The overpayment routes are in the table above.
 
@@ -286,6 +291,8 @@ The overpayment routes are in the table above.
 | `payroll_overpayment_not_found` (404), `payroll_overpayment_recorded` (409)                   | The person was not paid over that month, or it is already recorded                      |
 | `payroll_overpayment_over_net`, `payroll_overpayment_over_due`, `payroll_overpayment_on_roll` | The amount is above the month's net or what is owed, or the person is still on the roll |
 | `cash_move_needs_bank`, `paid_in_future`                                                      | A settlement names a ledger that is neither bank nor cash, or a day after today         |
+| `pay_from_cash_or_bank`, `paid_in_future`                                                     | An advance names a ledger that is neither bank nor cash, or a day after today           |
+| `employee_login_taken` (409)                                                                  | The login is already linked to another employee                                         |
 
 ## How to extend it
 
@@ -296,8 +303,7 @@ The overpayment routes are in the table above.
 
 ## Limitations
 
-- No admin control sets an employee's login (`userId`); it is set through the employee write. Without it the person cannot use My attendance.
-- **Apply a structure** on the employee form splits a monthly pay by the structure's lines; a person's yearly CTC and CTC structure are set by a revision.
+- No admin control sets an employee's login (`userId`); it is set through the employee write, which refuses a login already linked to another employee (`employee_login_taken`). Without a login the person cannot use My attendance.
 - An advance carries no interest and has no end date of its own; a leaver's balance stays due until it is received back or written off through the money-paid-over routes, which have no admin screen.
 - The run does not net an advance or money paid over against a leaver's dues.
 

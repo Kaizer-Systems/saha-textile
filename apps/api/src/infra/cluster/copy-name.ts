@@ -14,6 +14,8 @@ export interface CopyNameOptions {
 	/** Asks a name server which names an address record (`4.77.31.172.in-addr.arpa`) has. */
 	readonly ask?: (record: string) => Promise<readonly string[]>;
 	readonly waitMs?: number;
+	/** Told when a copy in a container found no name: its run records then carry the container's id, not `api-2`. */
+	readonly warn?: (message: string) => void;
 }
 
 const ownAddresses = (): string[] =>
@@ -35,6 +37,7 @@ export async function ownCopyName({
 	addresses = ownAddresses,
 	ask = resolvePtr,
 	waitMs = COPY_NAME_WAIT_MS,
+	warn,
 }: CopyNameOptions = {}): Promise<string | null> {
 	if (!inContainer()) return null;
 	let timer: NodeJS.Timeout | undefined;
@@ -49,18 +52,35 @@ export async function ownCopyName({
 				.find(Boolean) ?? null,
 	);
 	try {
-		return await Promise.race([asked, late]);
+		const name = await Promise.race([asked, late]);
+		if (!name)
+			warn?.(
+				`This copy found no container name for itself within ${waitMs / 1000} s (Docker's name server): its timed-job records carry its host name, a container id, where they would say api-<n> or worker-<n>.`,
+			);
+		return name;
 	} finally {
 		clearTimeout(timer);
 	}
 }
 
+/** The random part `clusterHolder` ends a holder name with, and the part a leased run adds after it. */
+const RANDOM_PART = /^[0-9a-f]{8}$/;
+
 /**
  * The copy a holder name stands for: `api-2` of `api-2:1:0a1b2c3d`, `worker-1` of `worker:worker-1:1:0a1b2c3d:9f8e7d6c`,
- * and the host name for a copy that found no container name. The part before the process id.
+ * and the host name for a copy that found no container name. The part before the process id. The process id is the
+ * all-digit part that the random part follows, with nothing after that but a leased run's own part: a host name that
+ * is itself all digits (a container id can be) is then never taken for it.
  */
 export function copyOf(holder: string): string {
 	const parts = holder.split(':');
-	const pid = parts.findIndex((part, index) => index > 0 && /^\d+$/.test(part));
+	const random = (index: number) => RANDOM_PART.test(parts[index] ?? '');
+	const pid = parts.findIndex(
+		(part, index) =>
+			index > 0 &&
+			/^\d+$/.test(part) &&
+			random(index + 1) &&
+			(index + 2 === parts.length || (index + 3 === parts.length && random(index + 2))),
+	);
 	return parts[pid - 1] ?? holder;
 }

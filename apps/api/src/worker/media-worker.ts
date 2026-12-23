@@ -165,7 +165,7 @@ export const composeMediaWorker = async (config: AppConfig) => {
 	// One schedule, any copy (droplet brief R3-A): leases and run records in MongoDB, on the database's clock.
 	const leases = new MongoJobLeaseRepository();
 	const runs = new MongoJobRunRepository();
-	const holder = clusterHolder('worker', await ownCopyName());
+	const holder = clusterHolder('worker', await ownCopyName({ warn: (message) => logger.warn(message) }));
 	const cluster = clusterOptionsFrom(config);
 	const draining = new Draining(cluster);
 	const scheduled = new ScheduledJobs(leases, runs, holder, cluster, draining);

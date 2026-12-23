@@ -2,6 +2,8 @@ import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnApplica
 import type { JobLeasePort, JobRunOutcome, JobRunRepository } from '@saha-textile/core-domain';
 import { z } from 'zod';
 
+import { maskPersonalData } from '../log-masking';
+
 import { type ClusterOptions, errorText, pause } from './cluster-config';
 import { CLUSTER_HOLDER, CLUSTER_OPTIONS, JOB_LEASES, JOB_RUNS } from './cluster-tokens';
 import { copyOf } from './copy-name';
@@ -234,7 +236,8 @@ export class ScheduledJobs implements OnApplicationBootstrap, OnApplicationShutd
 					token: lease.token,
 					startedAt: lease.acquiredAt,
 					outcome,
-					detail,
+					// Kept 14 days in the database: an error's text can carry an email, a phone number or a key.
+					detail: maskPersonalData(detail),
 				});
 		} catch (error) {
 			this.logger.warn(`${job.name}: the run was not recorded (${errorText(error)}).`);

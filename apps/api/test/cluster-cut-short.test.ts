@@ -51,6 +51,12 @@ describe('a copy’s name', () => {
 		expect(copyOf(clusterHolder(undefined, 'api-2'))).toBe('api-2');
 		expect(copyOf(`${clusterHolder('worker', 'worker-1')}:9f8e7d6c`)).toBe('worker-1');
 		expect(copyOf('3f2a9c1b2d4e:1:0a1b2c3d')).toBe('3f2a9c1b2d4e');
+		// A host name that is all digits (a container's id can be) is never taken for the process id, nor is a random
+		// part that happens to be all digits.
+		expect(copyOf('worker:123456789012:1:0a1b2c3d')).toBe('123456789012');
+		expect(copyOf('worker:123456789012:1:0a1b2c3d:9f8e7d6c')).toBe('123456789012');
+		expect(copyOf('123456789012:7:12345678')).toBe('123456789012');
+		expect(copyOf('worker:worker-1:1:12345678:9f8e7d6c')).toBe('worker-1');
 		expect(copyOf('copy-a')).toBe('copy-a');
 		expect(copyOf(clusterHolder(undefined, null))).not.toBe('');
 	});

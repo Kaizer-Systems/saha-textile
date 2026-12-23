@@ -2,6 +2,7 @@ import { MEDIA_SCHEDULES, type MediaJobHandlers, type MediaSchedule } from '@sah
 import type { JobLeasePort, JobRunOutcome, JobRunRepository } from '@saha-textile/core-domain';
 
 import { recordCutShort } from '../infra/cluster';
+import { maskPersonalData } from '../infra/log-masking';
 import { runUnderLease } from './lease-run';
 
 /** A scheduled run's lease: lapses this long after a worker stops, renewed every third of it while the run lasts. */
@@ -109,7 +110,8 @@ export function leaseScheduledHandlers(handlers: MediaJobHandlers, deps: LeasedS
 						token: settled.lease.token,
 						startedAt: settled.lease.acquiredAt,
 						outcome,
-						detail: settled.ok ? describe(settled.value) : messageOf(settled.error),
+						// Kept 14 days in the database: an error's text can carry an email, a phone number or a key.
+						detail: maskPersonalData(settled.ok ? describe(settled.value) : messageOf(settled.error)),
 					})
 					.catch((error: unknown) => deps.warn(`Run of ${name} not recorded: ${messageOf(error)}`));
 			}

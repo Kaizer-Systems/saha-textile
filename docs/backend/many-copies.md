@@ -3,7 +3,7 @@ title: Many Copies of the API
 description: The cluster helpers that keep the API correct with any number of copies on any number of servers - leased timed jobs, start-up tasks, change signals, shared limits, shared GST e-document sign-ins, the MongoDB seed list and the drain on stop.
 status: implemented
 audience: [backend, operator]
-last_verified: '2026-12-16'
+last_verified: '2026-12-23'
 source_of_truth:
     - packages/core-domain/src/ports/job-lease.port.ts
     - packages/core-domain/src/ports/change-signal.port.ts
@@ -19,6 +19,11 @@ source_of_truth:
     - apps/api/src/infra/cluster/draining.ts
     - apps/api/src/infra/cluster/lease-keeper.ts
     - apps/api/src/infra/cluster/release-lease.ts
+    - apps/api/src/infra/cluster/cluster-config.ts
+    - apps/api/src/infra/cluster/copy-name.ts
+    - apps/api/src/infra/cluster/cut-short.ts
+    - apps/api/src/ops/ops-locks.service.ts
+    - apps/api/src/ops/ops-locks.controller.ts
     - apps/api/src/bootstrap.ts
     - apps/api/src/app.module.ts
     - apps/api/src/main.ts
@@ -32,7 +37,7 @@ source_of_truth:
 
 # Many copies of the API
 
-The API runs as several copies at once: two on one server today, and any number on any number of servers later. Every
+The API runs as several copies at once: two by default, and as many as the server layout names, on one server or more. Every
 copy is the same image with the same code, so anything a copy does on its own (a timer, a cache, a counter, work at
 start) would happen once per copy. The helpers in `apps/api/src/infra/cluster/` are the one place such per-copy state
 is allowed; services use them instead of their own timers and caches.
@@ -121,10 +126,12 @@ item.
 | `paypal-disputes`       | every hour      | 10 min | every run                   |
 | `payroll-drafts`        | every 15 min    | 10 min | every run                   |
 | `undo-send`             | every 2 seconds | 1 min  | only when it sent something |
+| `refund-reask-round`    | every 5 minutes | 15 min | only when it did something  |
+| `held-offer-sms`        | every minute    | 2 min  | only when it did something  |
 | `sandbox-nightly-reset` | 03:00 IST       | 30 min | every run                   |
 
-Other areas register their own jobs the same way (contact messages, recurring entries, payment requests, the worker's
-schedules, see [Queues and the Worker](./queues-and-worker.md)).
+Other areas register their own jobs the same way (contact messages, recurring entries, payment requests, the event
+clock, the worker's schedules, see [Queues and the Worker](./queues-and-worker.md)).
 
 `JOB_SPEED` (two-copies CI job only) divides every `every`, so rounds collide often enough to prove they run once.
 
@@ -151,6 +158,10 @@ stops the start.
 | `media-roles`             | `keyed`     | Puts the seeded image roles back to their fixed shape  |
 | `media-image-profiles`    | `keyed`     | Puts the built-in image profiles back                  |
 | `edocs-status`            | `read`      | Loads whether e-invoice and e-way bill are connected   |
+| `sale-price-book`         | `read`      | Loads the sale prices this copy prices from            |
+
+The worker registers one more after its queues are served: `search-catch-up` (`lease`, 5 minutes), which replays the
+search changes the old release took while the new release's index was built.
 
 ## Change signals
 
@@ -233,6 +244,16 @@ longer than an election (about 10 to 12 seconds). See [Mongo Adapter Map](../dat
 The release steps take the `release` lease before their first step and hold it to the end, so two runners (two servers
 deploying at once, a restart beside a deploy) can never work on one database together. See
 [Release Steps](../deployment/release-steps.md#one-runner-at-a-time).
+
+## Locks for the server scripts
+
+The deploy tools take environment-wide locks through the operations address (`POST /ops/locks/:name/take`, `renew` and
+`release`): `environment` (one deploy, restart, scale, traffic change or move at a time across every server), `backup`
+(one backup per database) and `certificate` (one edge renews the public certificate). They are the same database leases
+as the timed jobs, named `ops-lock:<name>`: taken with one conditional write on the database's clock, renewed and given
+back with the token the take answered, and lapsing by themselves at their until time. A refused take answers 409 with
+who holds the lock, what for and until when. Every take, granted or refused, and every release is written to the audit
+trail.
 
 ## The sandbox
 

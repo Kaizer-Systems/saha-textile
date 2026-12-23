@@ -4,7 +4,7 @@ wide: true
 description: High-level architecture and dependency direction.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-07'
+last_verified: '2026-12-23'
 source_of_truth:
     - AGENTS.md
     - apps/api/src/app.module.ts
@@ -41,6 +41,8 @@ flowchart LR
 
 The storefront and admin application call the API over HTTP. The API and the worker run from one image and share the same core and adapters. The API queues photo processing, PDF drawing and other background work in Redis, and the worker consumes it. External services include DigitalOcean Spaces, Cloudflare, MSG91, the payment gateways (CCAvenue and PayPal), Gmail, YouTube, ExchangeRate-API and the e-invoice and e-way bill gateways.
 
+Each part (API, worker, storefront, admin) runs as one copy or several, on one server or more. Code never assumes it is the only copy running: timed work goes through database leases and anything shared lives in MongoDB or Redis. See [Many copies](/backend/many-copies).
+
 The interactive diagram below shows the same architecture. Hover, tap or use the arrow keys to inspect a boundary.
 
 <ArchitectureReactor />
@@ -65,4 +67,5 @@ Configuration is injected at runtime and is not compiled into builds.
 
 - [Monorepo map](./monorepo-map)
 - [Backend platform atlas](/backend/overview)
+- [Many copies](/backend/many-copies)
 - [Deployment overview](/deployment/overview)

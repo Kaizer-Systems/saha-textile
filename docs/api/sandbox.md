@@ -4,7 +4,7 @@ wide: true
 description: The separate copy of the API on demo data that the portal's API reference sends to, how it signs people in, what it never sends, and how its demo data resets.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-05'
+last_verified: '2026-12-23'
 source_of_truth:
     - apps/api/src/sandbox
     - apps/api/src/config/sandbox-mode.ts
@@ -69,12 +69,12 @@ These exist only when `SANDBOX_MODE=true`: `AppModule` imports the sandbox modul
 
 The sandbox makes each demo person on first use, with a password nobody knows:
 
-| Role          | Sign-in                                   | Can do                                                                                                  |
-| ------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| Administrator | `administrator@sandbox.saha-textile.test` | Everything: the seeded Administrator role holds every permission                                        |
-| Store manager | `store-manager@sandbox.saha-textile.test` | The shop day to day; no books, staff access, company settings or cost prices, so Accounts answers `403` |
-| Accountant    | `accountant@sandbox.saha-textile.test`    | The books, GST, cash and money; orders, stock and purchases read-only; attendance to read and export    |
-| Customer      | `customer@sandbox.saha-textile.test`      | A shop session                                                                                          |
+| Role          | Sign-in                                   | Can do                                                                                                                                   |
+| ------------- | ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| Administrator | `administrator@sandbox.saha-textile.test` | Everything: the seeded Administrator role holds every permission                                                                         |
+| Store manager | `store-manager@sandbox.saha-textile.test` | The shop day to day; no books, payroll, staff access, company settings or cost prices, so Accounts answers `403`                         |
+| Accountant    | `accountant@sandbox.saha-textile.test`    | The books, GST, cash, money and payroll (with salesman commission); orders, stock and purchases read-only; attendance to read and export |
+| Customer      | `customer@sandbox.saha-textile.test`      | A shop session                                                                                                                           |
 
 The Store manager and Accountant roles are made from `SANDBOX_ROLE_DEFINITIONS` in `apps/api/src/sandbox/sandbox-people.ts` when the demo data has no role with those keys.
 
@@ -104,7 +104,7 @@ pnpm --filter @saha-textile/api sandbox:snapshot --output demo.json.gz
 
 The sandbox leaves out `seed:local-opening-stock`: `sandbox:demo-orders` loads the demo catalogue's stock as opening stock dated 1 April 2025, before the first demo order, and stops if a load is dated later. The seed scripts accept a database whose name ends in `_sandbox` as well as `_local`. `seed:local-catalog-photos` and `seed:local-home-banners` can add photos and banners; they upload through the media pipeline, so the sandbox's bucket then needs the same files (`pnpm spaces:copy`).
 
-`SANDBOX_SNAPSHOT_FILE` names the saved copy. The sandbox puts it back every night at 03:00 India time, and the Administrator demo role can reset at once with **Reset now** in the bar (`POST /sandbox/reset`). A reset empties every collection (indexes stay) and writes the saved documents back, so sessions end and the outbox empties; then the search index is rebuilt from the database. On a new server, fill the sandbox once with `node dist/sandbox-data.js restore --input <file>`.
+`SANDBOX_SNAPSHOT_FILE` names the saved copy; the sandbox refuses to start without it. The sandbox puts it back every night at 03:00 India time, as the timed job `sandbox-nightly-reset` under its own lease, and the Administrator demo role can reset at once with **Reset now** in the bar (`POST /sandbox/reset`). A reset empties every collection (indexes stay) and writes the saved documents back, so sessions end and the outbox empties; then the search index is rebuilt from the database. The timed-job leases and their run records stay through a reset, and neither they nor the change records are saved into a copy or written back from one. On a new server, fill the sandbox once with `node dist/sandbox-data.js restore --input <file>`.
 
 Reset now is checked on the server, whatever the bar shows:
 

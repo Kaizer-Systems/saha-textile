@@ -4,7 +4,7 @@ wide: true
 description: How the OpenAPI document is built from the API's own contracts and decorators, how Scalar renders it, where Test Request sends, and what the document still leaves out.
 status: implemented
 audience: [beginner, backend, frontend, operator]
-last_verified: '2026-12-05'
+last_verified: '2026-12-23'
 source_of_truth:
     - apps/api/src/openapi.ts
     - apps/api/src/openapi-routes.ts
@@ -17,7 +17,7 @@ source_of_truth:
     - apps/api/scripts/check-openapi.mjs
     - apps/api/src/security
     - apps/developer-portal-scalar
-    - scripts/serve-developer-portal-persistent.mjs
+    - scripts/portal/build-site.mjs
     - packages/contracts/src
 ---
 
@@ -109,7 +109,7 @@ To produce the file yourself, run `pnpm --filter @saha-textile/api generate:open
 - a bearer security scheme, no security scheme at all, or a server that is not HTTPS;
 - a `$ref` that does not resolve.
 
-It also reports, without failing, how many operations describe their request and how many describe their answer. `node scripts/check-openapi.mjs dist/openapi.json --gaps` lists the operations still without an answer shape, by tag. Answers are added area by area with `@Returns`; stock, purchases, locations, transfers, shipping and languages have theirs.
+It also reports, without failing, how many operations describe their request and how many describe their answer. `node scripts/check-openapi.mjs dist/openapi.json --gaps` lists the operations still without an answer shape, by tag. Answers are added area by area with `@Returns`; stock, purchases, locations, transfers, shipping, languages, salesman commission and the `/ops` routes have theirs.
 
 ## Scalar app
 
@@ -117,7 +117,7 @@ It also reports, without failing, how many operations describe their request and
 
 Above Scalar, a title row says what the page is and links back to the portal's Scalar page at `/tools/scalar`, and the sandbox bar chooses where Test Request sends, signs you in as a demo role and, for the Administrator, offers Reset now; see [API sandbox](./sandbox).
 
-Vite builds it with the base path `/api/reference/`. The portal build (`scripts/serve-developer-portal-persistent.mjs`) copies the result into the site at `/api/reference/`, beside the document at `/api/openapi.json`, and records both in `portal-build.json`.
+Vite builds it with the base path `/api/reference/`. The portal build (`scripts/portal/build-site.mjs`, the same steps for `pnpm portal:persistent` and for the portal image) copies the result into the site at `/api/reference/`, beside the document at `/api/openapi.json`, and records both in `portal-build.json`.
 
 | Route               | Content                         |
 | ------------------- | ------------------------------- |

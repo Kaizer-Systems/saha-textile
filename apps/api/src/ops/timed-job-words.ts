@@ -27,6 +27,10 @@ export const TIMED_JOB_WORDS: Readonly<Record<string, TimedJobWords>> = {
 		title: 'Payment links past their date',
 		about: 'Marks a payment link as expired at its time, after asking PayPal whether it was paid',
 	},
+	'refund-reask-round': {
+		title: 'Refunds waiting for the gateway',
+		about: 'Asks CCAvenue again about refunds it has not answered, and saves each answer on its refund voucher',
+	},
 	'undo-send': {
 		title: 'Emails waiting out Undo send',
 		about: 'Sends the Inbox’s emails once their Undo time is over',

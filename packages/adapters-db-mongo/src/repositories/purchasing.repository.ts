@@ -27,6 +27,7 @@ import {
 	type NumberAllocatorPort,
 	NumberAlreadyIssuedError,
 	type NumberIssueFacts,
+	type NumberSeriesStand,
 	type NumberingYears,
 	type OpeningNumberOutcome,
 	type OpeningStockRecord,
@@ -1087,6 +1088,38 @@ export class MongoNumberAllocator implements NumberAllocatorPort {
 			.lean<IssuedNumberDoc[]>()
 			.exec();
 		return docs.map(lineOf);
+	}
+
+	async stands(keys: readonly NumberSeriesKey[]): Promise<NumberSeriesStand[]> {
+		if (!keys.length) return [];
+		const counters = await SequenceModel.find({ _id: { $in: keys.map(counterId) } })
+			.lean()
+			.exec();
+		// The line with the highest count of every series, scope and year asked for, in one read.
+		const tops = await IssuedNumberModel.aggregate<{ top: IssuedNumberDoc }>([
+			{
+				$match: {
+					series: { $in: [...new Set(keys.map((key) => key.series))] },
+					scope: { $in: [...new Set(keys.map((key) => key.scope))] },
+					year: { $in: [...new Set(keys.map((key) => key.year))] },
+				},
+			},
+			{ $sort: { series: 1, scope: 1, year: 1, count: -1 } },
+			{ $group: { _id: { series: '$series', scope: '$scope', year: '$year' }, top: { $first: '$$ROOT' } } },
+		]).exec();
+		return keys.map((key) => {
+			const counter = counters.find((doc) => doc._id === counterId(key));
+			const top = tops.find(
+				({ top: line }) => line.series === key.series && line.scope === key.scope && line.year === key.year,
+			)?.top;
+			return {
+				key,
+				// As `peek`: never at or below the highest count the register holds.
+				nextCount: Math.max(counter?.seq ?? 0, top?.count ?? 0) + 1,
+				last: top ? lineOf(top) : null,
+				opening: counter?.opening ? OpeningNumber.parse(counter.opening) : null,
+			};
+		});
 	}
 
 	async issuedBetween(query: {

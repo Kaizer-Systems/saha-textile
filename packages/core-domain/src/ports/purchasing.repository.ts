@@ -320,6 +320,17 @@ export type OpeningNumberOutcome =
  * it is written to the register of issued numbers by one call, inside the caller's transaction, so a document that is
  * refused or fails keeps neither and the next document takes the same number. Nothing else hands out a count.
  */
+/**
+ * Where a counter stands: the count its next paper would take, the register's line with its highest count (null when
+ * it has issued nothing) and its opening number (null when none was set).
+ */
+export interface NumberSeriesStand {
+	key: NumberSeriesKey;
+	nextCount: number;
+	last: IssuedNumber | null;
+	opening: OpeningNumber | null;
+}
+
 export interface NumberAllocatorPort {
 	/**
 	 * Takes the next count of a series, never at or below the highest count the register holds for it (a counter moved
@@ -359,6 +370,8 @@ export interface NumberAllocatorPort {
 		from: string;
 		to: string;
 	}): Promise<IssuedNumber[]>;
+	/** Where each of some counters stands, in the order asked (Settings › Document numbering). */
+	stands(keys: readonly NumberSeriesKey[]): Promise<NumberSeriesStand[]>;
 	/** The register's line with the highest count of a series and scope, in one year or (without `year`) in any. */
 	highestIssued(key: Pick<NumberSeriesKey, 'series' | 'scope'> & { year?: string }): Promise<IssuedNumber | null>;
 	/**

@@ -11,7 +11,11 @@ import {
 	NumberedDocumentType,
 	OrderSettings,
 	type DocumentNumberingRow,
+	type DocumentNumberingView,
 	type DocumentNumberingWrite,
+	type GstRegistration,
+	type NumberSeriesStanding,
+	type NumberingGoLiveConfirm,
 	type OpeningNumber,
 	type OpeningNumberSaved,
 	type OpeningNumberWrite,
@@ -27,11 +31,13 @@ import {
 	orderYearOf,
 	renderSeriesNumber,
 	seriesFormatProblems,
+	seriesKey,
 	seriesScope,
 	isGstDocument,
 	seriesScopeKind,
 	seriesYearOf,
 	seriesYearsOpen,
+	type AdminUserRepository,
 	type AdminUserRoleAssignmentRepository,
 	type AuditLogRepository,
 	type CompanyRepository,
@@ -45,6 +51,7 @@ import {
 import { AccessService } from '../access/access.service';
 import { codedRefusal } from '../common/coded-refusal';
 import {
+	ADMIN_USER_REPOSITORY,
 	ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
 	COMPANY_REPOSITORY,
@@ -61,7 +68,8 @@ import { auditOrdersChange, refuseStale } from './orders-audit';
  * 2026-11-20 except the order row, which stays a setting). A series that has issued a number is
  * locked; GST formats must fit 16 characters; every series stays unique once separators go; a count that restarts
  * each year carries the year (GL-3); a running order number never starts at or below one already printed (B-24).
- * Opening numbers (go-live in the middle of a year) are set here, once, by the Administrator role.
+ * Opening numbers (go-live in the middle of a year) are set here, once, by the Administrator role, which alone also
+ * changes a number format and answers the go-live question (Settings › Document numbering, N6).
  */
 @Injectable()
 export class OrderSettingsService {
@@ -71,7 +79,7 @@ export class OrderSettingsService {
 		@Inject(NUMBER_ALLOCATOR)
 		private readonly allocator: Pick<
 			NumberAllocatorPort,
-			'peek' | 'highestRunningNumber' | 'setOpeningNumber' | 'openingNumbers'
+			'peek' | 'highestRunningNumber' | 'setOpeningNumber' | 'openingNumbers' | 'stands'
 		>,
 		@Inject(COMPANY_REPOSITORY) private readonly company: Pick<CompanyRepository, 'listRegistrations'>,
 		@Inject(DocumentNumbersService) private readonly numbers: Pick<DocumentNumbersService, 'years'>,
@@ -85,6 +93,10 @@ export class OrderSettingsService {
 		@Optional()
 		@Inject(AccessService)
 		private readonly access: Pick<AccessService, 'isAdministrator'> | null = null,
+		/** N6: the names of the people who set an opening number or answered the go-live question. */
+		@Optional()
+		@Inject(ADMIN_USER_REPOSITORY)
+		private readonly admins: Pick<AdminUserRepository, 'findById'> | null = null,
 	) {}
 
 	getSettings(): Promise<OrderSettings> {
@@ -110,28 +122,116 @@ export class OrderSettingsService {
 		return saved;
 	}
 
-	async getNumbering(): Promise<{
-		settings: DocumentNumberingSettings;
-		rows: DocumentNumberingRow[];
-		openingNumbers: OpeningNumber[];
-	}> {
-		const settings = await this.numbering.get();
+	/** Settings › Document numbering: every series with its format, where it stands and its opening numbers. */
+	async getNumbering(actor: string | null = null): Promise<DocumentNumberingView> {
+		return this.view(await this.numbering.get(), await this.numbers.years(), actor);
+	}
+
+	/** The names of some people, by id (a login's display name, else its email or username). */
+	private async names(ids: ReadonlyArray<string | null>): Promise<Map<string, string>> {
+		const names = new Map<string, string>();
+		for (const id of new Set(ids.filter((value): value is string => !!value))) {
+			const user = await this.admins?.findById(id).catch(() => null);
+			const name = user?.displayName || user?.email || user?.username;
+			if (name) names.set(id, name);
+		}
+		return names;
+	}
+
+	/**
+	 * Where every series stands: per GST registration for a series registrations count, and for each year an opening
+	 * number may be set for (last year, this year and next year as the series names them; one row for a count that
+	 * never restarts). The next number is the allocator's own answer, never worked out here.
+	 */
+	private async standings(
+		settings: DocumentNumberingSettings,
+		years: NumberingYears,
+		registrations: readonly GstRegistration[],
+	): Promise<NumberSeriesStanding[]> {
+		const today = istDay(new Date());
+		const booksYear = orderYearOf(today, years);
+		const wanted = NumberedDocumentType.options.flatMap((type) => {
+			const format = settings.series[type];
+			// A registration series of a company with no GST registration counts for the company (`seriesScope`).
+			const scopes: Array<string | null> =
+				seriesScopeKind(type) === 'gstRegistration' && registrations.length
+					? registrations.map((registration) => registration.id)
+					: [null];
+			const thisYear = seriesYearOf(type, today, years);
+			return scopes.flatMap((gstRegistrationId) =>
+				seriesYearsOpen(type, format, today, years).map((year) => ({
+					type,
+					format,
+					gstRegistrationId,
+					year,
+					current: year === 'all' || year === thisYear,
+					// A count that never restarts still prints the year it is issued in, when its format carries one.
+					printedYear: year === 'all' ? (thisYear ?? booksYear) : year,
+				})),
+			);
+		});
+		const stands = await this.allocator.stands(
+			wanted.map((row) =>
+				seriesKey(row.type, row.format, seriesScope(row.type, row.gstRegistrationId), row.year),
+			),
+		);
+		const names = await this.names(stands.map((stand) => stand.opening?.setBy ?? null));
+		return wanted.map((row, index) => {
+			// `stands` answers in the order asked, one for each key.
+			const stand = stands[index] as (typeof stands)[number];
+			return {
+				type: row.type,
+				gstRegistrationId: row.gstRegistrationId,
+				year: row.year,
+				current: row.current,
+				lastNumber: stand.last?.number ?? null,
+				lastIssuedAt: stand.last?.issuedAt ?? null,
+				nextNumber: renderSeriesNumber(row.format, row.printedYear, stand.nextCount),
+				opening: stand.opening
+					? { ...stand.opening, setByName: names.get(stand.opening.setBy ?? '') ?? null }
+					: null,
+				started: stand.last !== null,
+			};
+		});
+	}
+
+	private async view(
+		settings: DocumentNumberingSettings,
+		years: NumberingYears,
+		actor: string | null,
+	): Promise<DocumentNumberingView> {
+		const registrations = await this.company.listRegistrations();
+		const confirmed = settings.openingConfirmed;
+		const byName = confirmed ? ((await this.names([confirmed.by])).get(confirmed.by ?? '') ?? null) : null;
 		return {
 			settings,
-			rows: this.rows(settings, await this.numbers.years()),
+			rows: this.rows(settings, years),
 			openingNumbers: await this.allocator.openingNumbers(),
+			standings: await this.standings(settings, years, registrations),
+			registrations: registrations.map(({ id, gstin, stateCode }) => ({ id, gstin, stateCode })),
+			administrator: await this.superAdmin(actor),
+			openingConfirmed: confirmed ? { ...confirmed, byName } : null,
 		};
 	}
 
-	async saveNumbering(
-		input: DocumentNumberingWrite,
-		actor: string | null,
-	): Promise<{ settings: DocumentNumberingSettings; rows: DocumentNumberingRow[]; openingNumbers: OpeningNumber[] }> {
+	/** Only the Administrator role changes a number format, sets an opening number or answers the go-live question. */
+	private async administratorOnly(actor: string | null, code: string, words: string): Promise<void> {
+		if (!(await this.superAdmin(actor))) throw new ForbiddenException(codedRefusal(code, words));
+	}
+
+	async saveNumbering(input: DocumentNumberingWrite, actor: string | null): Promise<DocumentNumberingView> {
+		await this.administratorOnly(
+			actor,
+			'numbering_super_admin_only',
+			'Only the Administrator role changes a document number format',
+		);
 		const current = await this.numbering.get();
 		const next = DocumentNumberingSettings.parse({
 			...current,
 			...input,
 			lockedTypes: current.lockedTypes,
+			// The go-live answer is given by its own step, never by a save of the formats.
+			openingConfirmed: current.openingConfirmed,
 			updatedAt: new Date().toISOString(),
 			updatedBy: actor,
 		});
@@ -161,11 +261,35 @@ export class OrderSettingsService {
 			orderBefore: current.order,
 			series: changed,
 		});
-		return {
-			settings: saved,
-			rows: this.rows(saved, years),
-			openingNumbers: await this.allocator.openingNumbers(),
-		};
+		return this.view(saved, years, actor);
+	}
+
+	/**
+	 * Go-live (N6): the Administrator's answer that the opening numbers are as they should be: every series starts at
+	 * 1, or the opening numbers saved are the last numbers the earlier system issued (refused while none is saved).
+	 * Saved over the revision the Administrator read, so two answers at once, or a double click, save one: the second
+	 * is told the settings changed. The worklist's "Setup to finish" row goes once it is answered.
+	 */
+	async confirmOpening(input: NumberingGoLiveConfirm, actor: string | null): Promise<DocumentNumberingView> {
+		await this.administratorOnly(
+			actor,
+			'opening_number_super_admin_only',
+			'Only the Administrator role confirms the opening numbers',
+		);
+		const current = await this.numbering.get();
+		if (input.answer === 'opening_numbers' && !(await this.allocator.openingNumbers()).length) {
+			throw new BadRequestException(
+				codedRefusal('opening_numbers_none_saved', 'No opening number is saved yet', 'answer'),
+			);
+		}
+		const openingConfirmed = { answer: input.answer, by: actor, at: new Date().toISOString() };
+		const saved = await refuseStale(
+			() =>
+				this.numbering.save(DocumentNumberingSettings.parse({ ...current, openingConfirmed }), input.revision),
+			'Someone else changed the number formats first',
+		);
+		await auditOrdersChange(this.audit, actor, 'orders.numbering.confirmed', 'settings', null, openingConfirmed);
+		return this.view(saved, await this.numbers.years(), actor);
 	}
 
 	/**
@@ -190,11 +314,11 @@ export class OrderSettingsService {
 	 * number in that year (lead's decision, 23 Dec 2026); after that it never changes.
 	 */
 	async setOpeningNumber(input: OpeningNumberWrite, actor: string | null): Promise<OpeningNumberSaved> {
-		if (!(await this.superAdmin(actor))) {
-			throw new ForbiddenException(
-				codedRefusal('opening_number_super_admin_only', 'Only the Administrator role sets an opening number'),
-			);
-		}
+		await this.administratorOnly(
+			actor,
+			'opening_number_super_admin_only',
+			'Only the Administrator role sets an opening number',
+		);
 		const settings = await this.numbering.get();
 		const format = settings.series[input.type];
 		const years = await this.numbers.years();

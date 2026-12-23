@@ -1,6 +1,7 @@
 /**
  * Brief 26 B7, B8: the setup steps still to finish, whichever order things were set up in. Each is one row on the
  * worklist's "Setup to finish" tab for administrators, naming what is missing; the facts are read where they are kept.
+ * The go-live question on document numbers (opening numbers confirmed, or every series starts at 1) is one of them.
  */
 
 export type SetupCheck =
@@ -13,7 +14,8 @@ export type SetupCheck =
 	| 'payment_method_bank_missing'
 	| 'messages_not_set_up'
 	| 'pf_numbers_missing'
-	| 'esi_numbers_missing';
+	| 'esi_numbers_missing'
+	| 'opening_numbers_not_confirmed';
 
 export interface SetupFacts {
 	locations: readonly {
@@ -45,6 +47,11 @@ export interface SetupFacts {
 	/** People the latest payroll run took PF or ESI from, with no UAN or ESI number on their record. */
 	pfMissing: number;
 	esiMissing: number;
+	/**
+	 * Go-live (numbering review, 23 Dec 2026, N6): whether the Administrator has answered, on Settings › Document
+	 * numbering, that every series starts at 1 or that the opening numbers saved are right. Left out: not asked here.
+	 */
+	openingNumbersConfirmed?: boolean;
 }
 
 export interface SetupItem {
@@ -94,6 +101,8 @@ export function setupItems(facts: SetupFacts): SetupItem[] {
 		items.push({ check: 'pf_numbers_missing', key: 'uan', params: { count: facts.pfMissing }, recordId: null });
 	if (facts.esiMissing)
 		items.push({ check: 'esi_numbers_missing', key: 'esi', params: { count: facts.esiMissing }, recordId: null });
+	if (facts.openingNumbersConfirmed === false)
+		items.push({ check: 'opening_numbers_not_confirmed', key: 'numbering', params: {}, recordId: null });
 	return items;
 }
 

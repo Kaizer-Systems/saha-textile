@@ -84,7 +84,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1281 routes in 54 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1282 routes in 54 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -935,9 +935,10 @@ Coupons, price zones, order settings and business accounts.
 | `DELETE` | `/admin/zones/:id`                                   | `price_zone.destroy`            | Delete a zone no business uses (never RETAIL)                                                                                                         |
 | `GET`    | `/admin/order-settings`                              | `setting.index`                 | The named order settings                                                                                                                              |
 | `POST`   | `/admin/order-settings`                              | `setting.edit`                  | Save the named order settings                                                                                                                         |
-| `GET`    | `/admin/order-settings/numbering`                    | `setting.index`                 | Document number formats with an example of each                                                                                                       |
-| `POST`   | `/admin/order-settings/numbering`                    | `setting.edit`                  | Save the number formats (a used series is locked)                                                                                                     |
+| `GET`    | `/admin/order-settings/numbering`                    | `setting.index`                 | Document number formats with an example of each, where each series stands (last and next number) and its opening numbers                              |
+| `POST`   | `/admin/order-settings/numbering`                    | `setting.edit`                  | Save the number formats, by the Administrator role (a used series is locked)                                                                          |
 | `POST`   | `/admin/order-settings/numbering/opening-number`     | `setting.edit`                  | Set the last number another system issued in a series for one year (go-live); once, by the Administrator role, and refused once the series has issued |
+| `POST`   | `/admin/order-settings/numbering/opening-confirmed`  | `setting.edit`                  | The go-live answer, by the Administrator role: every series starts at 1, or the opening numbers saved are right                                       |
 | `GET`    | `/admin/businesses`                                  | `business.index`                | Businesses with roles, zone, both balances and standing                                                                                               |
 | `GET`    | `/admin/businesses/buyers`                           | `order.create`                  | Businesses that buy from us, by name, phone or GSTIN                                                                                                  |
 | `GET`    | `/admin/businesses/:id`                              | `business.index`                | One business                                                                                                                                          |

@@ -188,6 +188,19 @@ export const DocumentNumberingSettings = z.object({
 	),
 	/** Types whose first number has been issued; their format can no longer change. */
 	lockedTypes: z.array(NumberedDocumentType).default([]),
+	/**
+	 * Go-live (numbering review, 23 Dec 2026, N6): the Administrator's answer that the opening numbers are as they
+	 * should be, either "every series starts at 1" or "the opening numbers saved are the last numbers the earlier
+	 * system issued". Null until answered: the worklist's "Setup to finish" asks for it.
+	 */
+	openingConfirmed: z
+		.object({
+			answer: z.enum(['starts_at_one', 'opening_numbers']),
+			by: z.string().nullable(),
+			at: IsoDateTime,
+		})
+		.nullable()
+		.default(null),
 	revision: z.number().int().nonnegative().default(0),
 	updatedAt: IsoDateTime.nullable().default(null),
 	updatedBy: z.string().nullable().default(null),
@@ -202,6 +215,7 @@ export const DEFAULT_DOCUMENT_NUMBERING: DocumentNumberingSettings = {
 	paymentRequest: { letter: 'Q', separator: '/' },
 	series: DEFAULT_SERIES,
 	lockedTypes: [],
+	openingConfirmed: null,
 	revision: 0,
 	updatedAt: null,
 	updatedBy: null,
@@ -225,6 +239,7 @@ export type NumberFormatProblem = z.infer<typeof NumberFormatProblem>;
 
 export const DocumentNumberingWrite = DocumentNumberingSettings.omit({
 	lockedTypes: true,
+	openingConfirmed: true,
 	updatedAt: true,
 	updatedBy: true,
 });
@@ -333,3 +348,64 @@ export type OpeningNumberProblem = z.infer<typeof OpeningNumberProblem>;
 /** What the opening-number route answers: the saved opening number and the first number the series will print. */
 export const OpeningNumberSaved = z.object({ opening: OpeningNumber, nextNumber: z.string() });
 export type OpeningNumberSaved = z.infer<typeof OpeningNumberSaved>;
+
+/* ---------------------------------------------------------------------------------------------- */
+/* Settings › Document numbering: what the screen reads (numbering review, 23 Dec 2026, N6)          */
+/* ---------------------------------------------------------------------------------------------- */
+
+/** An opening number with the name of the person who set it. */
+export const OpeningNumberView = OpeningNumber.extend({ setByName: z.string().nullable() });
+export type OpeningNumberView = z.infer<typeof OpeningNumberView>;
+
+/**
+ * Where one series stands for one scope and year: the last number it issued there, the number its next paper would
+ * get, and its opening number when one was set. One row per series, per GST registration for a series registrations
+ * count, and per year an opening number may be set for (last year, this year and next year as the series names them).
+ */
+export const NumberSeriesStanding = z.object({
+	type: NumberedDocumentType,
+	/** The registration that counts it; null for a series the company counts (and for a company with no registration). */
+	gstRegistrationId: Id.nullable(),
+	year: NumberSeriesKey.shape.year,
+	/** The year a paper dated today is numbered in. */
+	current: z.boolean(),
+	lastNumber: z.string().nullable(),
+	lastIssuedAt: IsoDateTime.nullable(),
+	nextNumber: z.string(),
+	opening: OpeningNumberView.nullable(),
+	/** The series has issued a number in this year: its opening number can no longer be set or corrected. */
+	started: z.boolean(),
+});
+export type NumberSeriesStanding = z.infer<typeof NumberSeriesStanding>;
+
+/** What Settings › Document numbering shows. */
+export const DocumentNumberingView = z.object({
+	settings: DocumentNumberingSettings,
+	rows: z.array(DocumentNumberingRow),
+	openingNumbers: z.array(OpeningNumber),
+	standings: z.array(NumberSeriesStanding),
+	/** The company's GST registrations, for the series each one counts for itself. */
+	registrations: z.array(z.object({ id: Id, gstin: z.string(), stateCode: z.string() })),
+	/** The reader holds the Administrator role: only it sets opening numbers and answers the go-live question. */
+	administrator: z.boolean(),
+	/** The go-live answer with the name of the person who gave it; null until answered. */
+	openingConfirmed: z
+		.object({
+			answer: z.enum(['starts_at_one', 'opening_numbers']),
+			by: z.string().nullable(),
+			byName: z.string().nullable(),
+			at: IsoDateTime,
+		})
+		.nullable(),
+});
+export type DocumentNumberingView = z.infer<typeof DocumentNumberingView>;
+
+/**
+ * The go-live answer: every series starts at 1, or the opening numbers saved are right. `revision` is the settings'
+ * revision the Administrator read, so two answers at once cannot both be saved.
+ */
+export const NumberingGoLiveConfirm = z.object({
+	answer: z.enum(['starts_at_one', 'opening_numbers']),
+	revision: z.number().int().nonnegative(),
+});
+export type NumberingGoLiveConfirm = z.infer<typeof NumberingGoLiveConfirm>;

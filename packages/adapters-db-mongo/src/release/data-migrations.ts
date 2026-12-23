@@ -37,6 +37,7 @@ import { seedPremadeCommissionRuleSets } from '../migrations/commission-premade'
 import { addSalesmanToStarterTaxInvoices } from '../migrations/tax-invoice-salesman-line';
 import { fitStarterTemplateSources } from '../migrations/starter-template-sources';
 import { printDocumentsAtTheirLocation } from '../migrations/documents-own-location';
+import { listNumberSeriesThatRepeat } from '../migrations/number-series-that-repeat';
 import { moveStatementsIntoFormats } from '../migrations/statement-formats';
 import { stampLinesWithTheirRegistration } from '../migrations/line-registration-stamps';
 import { keepOnlyWaitingStockAlerts } from '../migrations/stock-alerts-waiting-only';
@@ -385,6 +386,13 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Document numbers (numbering review, 23 Dec 2026, N4; audit A-02): a receipt voucher, a refund voucher, a payment voucher under reverse charge and a self-invoice are counted by each GST registration for itself. Refund vouchers and payment vouchers made before keep the registration they were issued under (and a payment voucher its paper); one number per registration replaces the unique rule on the number alone on refund vouchers, payment vouchers and self-invoices (the new index first, the old one dropped by name after); each registration’s counter of each moved series is raised, year by year, to the company’s counter and to the highest number the register holds for the company, so no number of the year is printed again, with one registration as with several; and issued self-invoices under a registration other than their location’s are listed for a person, never changed. Must run before the release that counts vouchers by registration issues its first one (it is an expand step). Safe to run twice: a paper that has its registration, an index already there and a counter already raised are left alone',
 		half: 'expand',
 		up: () => countVouchersPerRegistration(),
+	},
+	{
+		id: '0053-number-series-that-repeat',
+		description:
+			'Document numbers (numbering review, 23 Dec 2026, N6; audit GL-3): lists every series saved to start again each year with no year in its number that has already issued a number. Such a series is locked on that format and its first number of the next year would repeat this year’s, which the register of issued numbers refuses, so the owner is told before the year turns. Nothing is changed: no format, lock, counter or paper. Safe to run twice: it only reads',
+		half: 'expand',
+		up: () => listNumberSeriesThatRepeat(),
 	},
 	{
 		id: '0055-line-registration-stamps',

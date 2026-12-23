@@ -17309,5 +17309,8 @@
 	"doc_numbering_err_opening_number_too_long": "পরের নম্বরটি এই সিরিজের সংখ্যার ঘরে ধরবে না। আগে ফরম্যাটে সংখ্যার ঘর বাড়ান।",
 	"doc_numbering_err_opening_already_set": "এই সিরিজ ও বছরের জন্য শুরুর নম্বর আগেই সেভ করা আছে: {{lastNumber}}।",
 	"doc_numbering_err_opening_not_higher": "সংশোধনে শুরুর নম্বর শুধু বাড়ানো যায়।",
-	"doc_numbering_err_series_already_issued": "এই সিরিজ ওই বছরে আগেই নম্বর দিয়ে ফেলেছে, তাই এর শুরুর নম্বর আর ঠিক করা যাবে না।"
+	"doc_numbering_err_series_already_issued": "এই সিরিজ ওই বছরে আগেই নম্বর দিয়ে ফেলেছে, তাই এর শুরুর নম্বর আর ঠিক করা যাবে না।",
+	"doc_numbering_err_numbering_super_admin_only": "নথি নম্বরের ফরম্যাট শুধু Administrator রোলের লোক বদলাতে পারেন।",
+	"doc_numbering_err_opening_numbers_none_saved": "এখনও কোনো শুরুর নম্বর সেভ করা নেই। আগে শুরুর নম্বরগুলি ঠিক করুন, অথবা জানান যে প্রতিটি সিরিজ 1 থেকে শুরু হবে।",
+	"wl_setup_opening_numbers_not_confirmed": "নথি নম্বর: প্রথম নথি ইস্যু করার আগে শুরুর নম্বরগুলি নিশ্চিত করুন, অথবা জানান যে প্রতিটি সিরিজ 1 থেকে শুরু হবে"
 }

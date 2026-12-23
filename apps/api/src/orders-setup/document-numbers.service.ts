@@ -263,6 +263,27 @@ export class DocumentNumbersService {
 		return line ? (line.series as VoucherType) : null;
 	}
 
+	/**
+	 * The number issued just before a number in its own series, scope and year, from the register: its text; '' when
+	 * the number is the first there (the first of a year, or the first after an opening number, which carries on from
+	 * another system's last number); false when the count before it was never issued (a gap). A number the register
+	 * does not hold is not judged: ''. Every number of a series is in the register whichever record holds it, so an
+	 * invoice for stock sent to another GST registration, kept on its transfer, is not a gap in the tax invoices.
+	 */
+	async previousInSeries(type: NumberedDocumentType, number: string): Promise<string | false> {
+		const [line] = await this.allocator.findIssued([type], number);
+		if (!line || line.count <= 1) return '';
+		const digits = /\d+$/.exec(number)?.[0] ?? '';
+		const before = `${number.slice(0, number.length - digits.length)}${String(line.count - 1).padStart(digits.length, '0')}`;
+		const sameSeries = (await this.allocator.findIssued([type], before)).some(
+			(other) => other.scope === line.scope && other.year === line.year && other.count === line.count - 1,
+		);
+		if (sameSeries) return before;
+		const { series, scope, year } = line;
+		const [stand] = await this.allocator.stands([{ series, scope, year }]);
+		return stand?.opening?.lastNumber === line.count - 1 ? '' : false;
+	}
+
 	/** The register's refusal of a number already issued, as a coded answer a screen can word. */
 	private async take<T>(work: () => Promise<T>, series: string): Promise<T> {
 		try {

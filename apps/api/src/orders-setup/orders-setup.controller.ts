@@ -28,6 +28,7 @@ import {
 	CouponWrite,
 	DocumentNumberingWrite,
 	LedgerQuery,
+	NumberingGoLiveConfirm,
 	OpeningNumberWrite,
 	OrderSettingsWrite,
 	PriceZoneStatusWrite,
@@ -262,9 +263,13 @@ export class AdminOrderSettingsController {
 	@Get('numbering')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('setting.index')
-	@ApiOperation({ operationId: 'getDocumentNumbering', summary: 'Document number formats with an example of each' })
-	numbering() {
-		return this.settings.getNumbering();
+	@ApiOperation({
+		operationId: 'getDocumentNumbering',
+		summary:
+			'Document number formats with an example of each, where each series stands (last and next number) and its opening numbers',
+	})
+	numbering(@Principal() principal?: AuthenticatedPrincipal) {
+		return this.settings.getNumbering(actor(principal));
 	}
 
 	@Post('numbering')
@@ -272,7 +277,7 @@ export class AdminOrderSettingsController {
 	@RequirePermissions('setting.edit')
 	@ApiOperation({
 		operationId: 'saveDocumentNumbering',
-		summary: 'Save the number formats (a used series is locked)',
+		summary: 'Save the number formats, by the Administrator role (a used series is locked)',
 	})
 	saveNumbering(
 		@Body(new ZodValidationPipe(DocumentNumberingWrite)) body: DocumentNumberingWrite,
@@ -294,6 +299,21 @@ export class AdminOrderSettingsController {
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.settings.setOpeningNumber(body, actor(principal));
+	}
+
+	@Post('numbering/opening-confirmed')
+	@HttpCode(200)
+	@RequirePermissions('setting.edit')
+	@ApiOperation({
+		operationId: 'confirmOpeningDocumentNumbers',
+		summary:
+			'The go-live answer, by the Administrator role: every series starts at 1, or the opening numbers saved are right',
+	})
+	confirmOpening(
+		@Body(new ZodValidationPipe(NumberingGoLiveConfirm)) body: NumberingGoLiveConfirm,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.settings.confirmOpening(body, actor(principal));
 	}
 }
 

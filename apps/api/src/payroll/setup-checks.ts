@@ -1,11 +1,13 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { PaymentRoutingSettings, type WorklistRow } from '@saha-textile/contracts';
 import {
+	NumberingSettingsUnreadableError,
 	locationsNeedingBank,
 	rowsNeedingBank,
 	setupItems,
 	type BankRepository,
 	type CashRepository,
+	type DocumentNumberingRepository,
 	type EmployeeRepository,
 	type LocationRepository,
 	type PayrollRunRepository,
@@ -18,6 +20,7 @@ import { gatewayKeysOf, INR_GATEWAY_NAME } from '../infra/payment-gateway-factor
 import {
 	BANK_REPOSITORY,
 	CASH_REPOSITORY,
+	DOCUMENT_NUMBERING_REPOSITORY,
 	EMPLOYEE_REPOSITORY,
 	LOCATION_REPOSITORY,
 	PAYROLL_RUN_REPOSITORY,
@@ -41,6 +44,7 @@ const OPENS: Record<SetupItem['check'], (item: SetupItem) => string[]> = {
 	messages_not_set_up: () => ['/setting/communications'],
 	pf_numbers_missing: () => ['/payroll/employees'],
 	esi_numbers_missing: () => ['/payroll/employees'],
+	opening_numbers_not_confirmed: () => ['/setting/document-numbering'],
 };
 
 /** Revision 8 (E2): a gateway's row opens Settings on the Payment method tab, at that gateway's own tab. */
@@ -59,7 +63,8 @@ const QUERIES: Partial<Record<SetupItem['check'], (item: SetupItem) => Record<st
 /**
  * Brief 26 B7, B8: the "Setup to finish" tab of the worklist, for administrators. Every step found missing, whatever
  * order things were set up in: a location or store without a bank account, a store without its GST registration,
- * staff in a State with no payroll rules, payment keys and message sending not set, PF and ESI numbers missing.
+ * staff in a State with no payroll rules, payment keys and message sending not set, PF and ESI numbers missing, and the
+ * go-live question on document numbers (opening numbers confirmed, or every series starts at 1) not yet answered.
  */
 @Injectable()
 export class SetupChecksService {
@@ -79,7 +84,25 @@ export class SetupChecksService {
 		@Optional()
 		@Inject(PaymentMethodsService)
 		private readonly paymentMethods: Pick<PaymentMethodsService, 'rows'> | null = null,
+		/** Numbering review N6: the go-live answer on opening numbers, kept with the number formats. */
+		@Optional()
+		@Inject(DOCUMENT_NUMBERING_REPOSITORY)
+		private readonly numbering: Pick<DocumentNumberingRepository, 'get'> | null = null,
 	) {}
+
+	/**
+	 * Whether the go-live question on document numbers is answered; undefined where it is not asked (built by hand
+	 * without the settings). Settings that cannot be read are not confirmed: the row sends the Administrator there.
+	 */
+	private async openingNumbersConfirmed(): Promise<boolean | undefined> {
+		if (!this.numbering) return undefined;
+		try {
+			return (await this.numbering.get()).openingConfirmed !== null;
+		} catch (error) {
+			if (!(error instanceof NumberingSettingsUnreadableError)) throw error;
+			return false;
+		}
+	}
 
 	async items(now = new Date()): Promise<SetupItem[]> {
 		const today = indiaDay(now);
@@ -101,6 +124,7 @@ export class SetupChecksService {
 		const rows = latest?.rows ?? [];
 		const notifications = this.config.notifications;
 		const methodRows = (await this.paymentMethods?.rows(undefined, now)) ?? [];
+		const openingNumbersConfirmed = await this.openingNumbersConfirmed();
 		return setupItems({
 			locations: places.map((l) => ({ ...l, needsBank: needs.has(l.id) })),
 			people: onBooks.map((e) => ({ stateCode: stateOf.get(e.locationId) ?? e.ptState })),
@@ -118,6 +142,7 @@ export class SetupChecksService {
 			messages: notifications.provider === 'msg91' && !!notifications.msg91AuthKey,
 			pfMissing: rows.filter((r) => r.pfEmployeePaise > 0 && !person.get(r.employeeId)?.uan).length,
 			esiMissing: rows.filter((r) => r.esiEmployeePaise > 0 && !person.get(r.employeeId)?.esiNumber).length,
+			...(openingNumbersConfirmed === undefined ? {} : { openingNumbersConfirmed }),
 		});
 	}
 

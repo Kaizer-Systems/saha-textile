@@ -277,22 +277,13 @@ export class InvoicesService {
 	}
 
 	/**
-	 * The number before this one in its GSTIN's series: its text when it exists, '' for the first of a series,
-	 * false when it is missing (a gap). Numbers end in their counter ("TI/26-27/000145").
+	 * The number before this one in its GSTIN's series: its text when it exists, '' for the first of a series (or the
+	 * first after an opening number), false when it is missing (a gap). Read from the register of issued numbers
+	 * (numbering review, 23 Dec 2026): the tax invoice series also numbers invoices for stock sent to another GSTIN of
+	 * ours, kept on their transfers, which the tax invoices alone would show as gaps.
 	 */
-	private async previousInSeries(invoice: TaxInvoice): Promise<string | false> {
-		const digits = /\d+$/.exec(invoice.number)?.[0] ?? '';
-		const n = Number(digits);
-		if (n <= 1) return '';
-		const previous = `${invoice.number.slice(0, -digits.length)}${String(n - 1).padStart(digits.length, '0')}`;
-		const found = await this.invoices.list({
-			from: '2000-01-01',
-			to: '2999-12-31',
-			search: previous,
-			page: 1,
-			pageSize: 5,
-		});
-		return found.items.some((i) => i.number === previous && i.gstin === invoice.gstin) ? previous : false;
+	private previousInSeries(invoice: TaxInvoice): Promise<string | false> {
+		return this.numbers.previousInSeries('taxInvoice', invoice.number);
 	}
 
 	/**

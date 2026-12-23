@@ -3,7 +3,7 @@ title: Blog
 description: How blog posts, categories and tags are written in the admin, checked for every language, published and read by the shop.
 status: implemented
 audience: [frontend, backend, operator]
-last_verified: '2026-12-02'
+last_verified: '2026-12-23'
 source_of_truth:
     - packages/contracts/src/blog.ts
     - packages/core-domain/src/blog
@@ -58,7 +58,7 @@ Live posts join `GET /catalog/sitemap` once per language, so the sitemap pairs e
 
 ## Admin
 
-The admin's blog screens read and write the API. The post form uses the shared Language switch for every language-bound field (title, summary, article, byline, cover alt, title and caption, search title and description); the address, pictures, categories, tags, featured, sticky and publish date are shared. Blog categories reuse the category screen without the product-only fields; blog tags reuse the tag screen with an address field.
+The admin's blog screens read and write the API. Each screen asks for its own permission when it is opened by its address: the post list `blog.index`, a new post `blog.create`, a post's edit page `blog.edit`, the blog category screens `category.index` and `category.edit`, and the blog tag screens `tag.index`, `tag.create` and `tag.edit`; without it the admin shows its No access page, and the API checks every request again. The post form uses the shared Language switch for every language-bound field (title, summary, article, byline, cover alt, title and caption, search title and description); the address, pictures, categories, tags, featured, sticky and publish date are shared. Blog categories reuse the category screen without the product-only fields; blog tags reuse the tag screen with an address field.
 
 The post list has two bulk buttons. **Go Live** runs the form's check on each ticked post and names what stops any of them. **Take off shop** turns ticked live posts back into drafts. Both ask for confirmation first.
 

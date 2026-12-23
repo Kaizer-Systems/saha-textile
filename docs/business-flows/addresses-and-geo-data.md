@@ -3,7 +3,7 @@ title: Addresses and Country Data
 description: How saved addresses are checked with each country's State list, phone code and postal code, where the country data comes from, and how it is refreshed.
 status: scaffolded
 audience: [beginner, backend, frontend, operator]
-last_verified: '2026-12-05'
+last_verified: '2026-12-23'
 source_of_truth:
     - packages/contracts/src/address-book.ts
     - packages/core-domain/src/orders/address-rules.ts
@@ -13,6 +13,8 @@ source_of_truth:
     - apps/api/src/geo/geo.controller.ts
     - packages/adapters-geo/src/geo-data.adapter.ts
     - scripts/geo/build.mjs
+    - scripts/geo/pin-state.mjs
+    - scripts/geo/pin-state-fixes.json
     - scripts/geo/upload.mjs
     - apps/api/src/geo/geo.module.ts
     - .github/workflows/geo-refresh.yml
@@ -54,7 +56,7 @@ There is no customer id in the shop routes: the session names the account, so a 
 
 ## Where the data comes from
 
-The data is stored in each environment's Spaces bucket and served by the API's `/geo` routes. A form never downloads it all: it asks for the country list once, then only the chosen country's States (`/geo/countries/IN`, a few kilobytes), then one PIN at a time (`/geo/pin/700029`).
+The data is stored in each environment's Spaces bucket and served by the API's `/geo` routes. A form never downloads it all: it asks for the country list once, then only the chosen country's States (`/geo/countries/IN`, a few kilobytes), then one PIN at a time (`/geo/pin/700029`, which answers the PIN's city, district and State with its GST code).
 
 The API keeps the data as small files, one per question:
 
@@ -77,7 +79,7 @@ Credit: country subdivision data © dr5hn and contributors, available under the 
 
 `node scripts/geo/build.mjs` rebuilds the files and their index from the pinned sources into a local working folder (`.geo-data/`, not committed), comparing them with the index published last (`node --env-file=<environment file> scripts/geo/upload.mjs --pull-previous` saves it locally). `node --env-file=<environment file> scripts/geo/upload.mjs` then publishes to that environment's bucket: it uploads the files the bucket lacks, runs the safety checks, and only then makes the new index current. `--check` reports whether the bucket has every file its index names; `--rollback <version>` makes an earlier index current again. Each environment has its own bucket and key, so publish once per environment.
 
-The PIN directory (about 19,600 PIN codes, in about 400 slices) keeps, for each PIN, the district (which is also what fills the city box), and the State with its GST code. India Post lists one row per post office, so a PIN served by several post offices takes the first row that names its State and district; the few rows India Post leaves without a district or State keep those empty, and such a PIN is still known. The PIN step runs only when `DATA_GOV_IN_API_KEY` is set. It reads one page every 1.5 seconds and waits and retries a few times when data.gov.in answers that it is busy; a refusal stops the run with data.gov.in's own words, never the key. Without the key the PIN files already named in the manifest are kept; with no PIN data at all, the lookup answers "not loaded" and address checks skip the PIN checks.
+The PIN directory (about 19,600 PIN codes, in about 400 slices) keeps, for each PIN, the district (which is also what fills the city box), and the State with its GST code. India Post lists one row per post office, so for a PIN served by several post offices `scripts/geo/pin-state.mjs` takes the State most of its offices name (a tie goes to the State most PINs with the same first three digits have), and the district of the first office of that State that names one. A PIN whose State no other PIN of its slice has takes the slice's State when one of its own offices names it; otherwise it keeps its own and the build lists it to be checked by hand. A PIN the directory gets wrong is set in `scripts/geo/pin-state-fixes.json`, each with its reason, and that file has the last word. The few rows India Post leaves without a district or State keep those empty, and such a PIN is still known. The PIN step runs only when `DATA_GOV_IN_API_KEY` is set. It reads one page every 1.5 seconds and waits and retries a few times when data.gov.in answers that it is busy; a refusal stops the run with data.gov.in's own words, never the key. Without the key the PIN files already named in the manifest are kept; with no PIN data at all, the lookup answers "not loaded" and address checks skip the PIN checks.
 
 A GitHub Actions job (`.github/workflows/geo-refresh.yml`) runs the same scripts on the 2nd of each month on GitHub's machines. When the data changed, it publishes it to every environment whose Spaces keys GitHub holds and lists any it skipped; with no change it ends quietly. There is no pull request, code change or release: the API picks up the new index within six hours. The safety checks refuse to publish when the countries drop below 200 or by more than 5%, when India has fewer than 30 States and Union Territories or one without its GST code, or when the PIN codes drop by more than 10%.
 

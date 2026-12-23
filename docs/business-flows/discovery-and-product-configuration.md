@@ -4,7 +4,7 @@ wide: true
 description: Category, search, product-detail, semantic option, variant, add-on, bundle, pricing, and stock journey.
 status: scaffolded
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-06'
+last_verified: '2026-12-23'
 source_of_truth:
     - apps/storefront/src/app/pages/collections
     - apps/storefront/src/app/pages/product/[slug].page.ts
@@ -136,7 +136,7 @@ A set is a product of type `bundle`, built in the admin's bundle builder (`apps/
 
 **Choices.** The shopper's choice (`BundleChoice`) holds the picks per level, the variant for items with none pinned, the extras ticked, and the free items picked for a piece.
 
-**Routes.** `GET /admin/catalog/products/:idOrSlug/bundle/builder`, `POST …/bundle/draft`, `PUT …/bundle/build` and `PUT …/bundle/details`; the price methods have `GET`, `POST`, `PUT` and `DELETE` under `/admin/catalog/bundle-price-methods`. Go Live runs the builder's checks. Warnings include a garment piece's share of the set price crossing the ₹2,500 GST line.
+**Routes.** `GET /admin/catalog/products/:idOrSlug/bundle/builder`, `POST …/bundle/draft`, `PUT …/bundle/build` and `PUT …/bundle/details`; the price methods have `GET`, `POST`, `PUT` and `DELETE` under `/admin/catalog/bundle-price-methods`. Go Live runs the builder's checks. Warnings include a garment piece whose share of the set price falls under another GST rate than its own price (`garment_band`); the rates and their price bands are read from the dated HSN rate rule set, never from a figure in code.
 
 In the cart, a set's pieces, free items and extras sit beneath its line. Coupons and sale events treat sets through their own **Sets (bundles)** switch.
 
@@ -177,6 +177,7 @@ Catalogue option, add-on, attribute and taxonomy labels are data, and the storef
 
 - The storefront shows returned display values and performs immediate interaction checks.
 - Canonical price, sale price, promotion eligibility, add-on prices, bundle totals, tax basis and stock belong to the server.
+- The shop, its cart and its checkout count only website stock: on hand less held pieces and pieces kept for orders, at the active locations that ship online orders (`websiteFreeToSell`). An admin order or a counter sale counts every location's stock. A set's pieces follow the same rule.
 - A category card's **Add** opens the options popup for a product with variants or add-ons. A card shows one price only when every counted variant shares the same selling price and MRP. Otherwise it shows a range.
 - Draft, disabled and discontinued products do not appear in public catalogue reads. The API enforces this for lists and direct reads.
 

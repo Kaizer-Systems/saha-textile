@@ -4,7 +4,7 @@ wide: true
 description: The shop checkout's server quote, addresses, shipping line, coupons, currency and gateway choice, Pay, and the popups after a payment that didn't go through.
 status: scaffolded
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-12'
+last_verified: '2026-12-23'
 source_of_truth:
     - apps/storefront/src/app/features/shop/checkout
     - apps/api/src/shop-checkout
@@ -40,7 +40,7 @@ The page is built from the theme's checkout markup (`checkout-section-2`, `check
 1. **Delivery address**: a saved address (the default starts chosen) or a new one with the country rules. The country sets the State list, the phone code and what the postal code is called; in India the PIN code fills the city and State. **Save to my addresses** starts ticked, with **Name this address**.
 2. **Billing address**: **Same as delivery address**, or a saved or new one.
 3. **Address in India (optional)**: only when both addresses are abroad and the shop sends orders abroad with an Indian invoice address. Every field is optional; only a complete address is used. The shop's words never mention invoices or GST.
-4. **Wallet**: shown when the shopper's wallet holds a balance; see [Paying with the wallet](#paying-with-the-wallet).
+4. **Your gift cards and wallet**: the gift card balance first, then the wallet when it holds a balance, and a field to add a gift card code; see [Paying with the wallet](#paying-with-the-wallet).
 5. **Summary**: each line with its MRP note or coupon share, the shipping line with its reason, applied coupons with **Remove**, the total, and **Pay** naming the amount.
 
 ## Buying as a business
@@ -94,7 +94,7 @@ The quote runs again whenever the address, currency or coupons change.
 
 ## Whole rupees
 
-What a buyer is asked to pay is a whole rupee (owner's rule, 19 December 2026). The rule is written once, in `core-domain` (`orders/whole-rupees.ts`), and every checkout calls it: the shop's, Create order's and the counter's.
+What a buyer is asked to pay is a whole rupee. The rule is written once, in `core-domain` (`orders/whole-rupees.ts`), and every checkout calls it: the shop's, Create order's and the counter's.
 
 | Step                  | Rule                                                                                                                                                                                                                                                                         |
 | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -120,7 +120,7 @@ amount = round2(amountINR × rateFromINR × (1 + markupPercent / 100))
 - Prices follow the active rate source as it updates; a payment keeps the rate that priced it.
 - **One list everywhere:** `GET /currency` returns each enabled currency with `shopRateFromINR`, the stored rate with the markup on top (₹ as it is). The top bar's currency picker lists exactly these, and every price on the shop is shown at that rate, so a price seen while browsing is the price the checkout charges. A choice saved in the browser takes today's rate when the list arrives, and one the shop has stopped selling falls back to ₹.
 - A shopper billed in India who pays in another currency sees a quiet **Paying from India? Pay in ₹ instead** note (`payFromIndiaInRupees`). It never blocks Pay.
-- A shopper billed abroad who picks ₹ while the INR gateway doesn't take cards issued abroad (an order setting) gets the currency picker with the billing country's currency first (`currencyPicker.first`). The picker opens only while the shop sells another currency: with rupees alone (PayPal's keys missing) there is nothing to choose, so it stays shut and the shopper can try paying in rupees (owner, 6 Dec 2026).
+- A shopper billed abroad who picks ₹ while the INR gateway doesn't take cards issued abroad (an order setting) gets the currency picker with the billing country's currency first (`currencyPicker.first`). The picker opens only while the shop sells another currency: with rupees alone (PayPal's keys missing) there is nothing to choose, so it stays shut and the shopper can try paying in rupees.
 
 ## Shipping
 
@@ -129,6 +129,8 @@ The delivery country picks the zone: India is domestic, anywhere else internatio
 ## Coupons
 
 The shopper types a code into the coupon box; up to five codes go with the quote. The coupon engine applies them in a fixed order (% first, then ₹ off, then free delivery), each on what is left and never below ₹0. Sale pieces are left out unless the coupon includes them, and only coupons switched to combine are used together. A refused code says why in plain words (`couponRefusals`).
+
+A coupon marked "only for customers who get our offers by" email or SMS is checked against the shopper's own offer switches, read from their consent record when the code is applied and again at Pay; with both channels ticked, either switch is enough. Without one, the code is refused as `needsOffers` ("isn't valid for your account"). See [Marketing consent](./marketing-consent.md).
 
 ## When Pay stays off
 
@@ -150,13 +152,15 @@ A line marked for `lineProblem` is one the cart reports as unavailable, out of s
 
 ## Paying with the wallet
 
-When the shopper's wallet holds a balance, the quote carries `wallet`: the balance (`balanceINR`), what it takes off this order (`takesINR`, and `takes` in the order's currency), what is left to pay (`toPay`), and any rupees an open PayPal dispute holds (`heldINR`, with the orders named in `holds`). Only the balance less the hold can be used. The **Wallet** step starts ticked and the shopper may untick it (`useWallet`). In another currency the step shows the rupee amount at today's rate.
+When the shopper's wallet holds a balance, the quote carries `wallet`: the balance (`balanceINR`), what it takes off this order (`takesINR`, and `takes` in the order's currency), what is left to pay (`toPay`), and any rupees an open PayPal dispute holds (`heldINR`, with the orders named in `holds`). Only the balance less the hold can be used. In the **Your gift cards and wallet** step, **Use my wallet** starts ticked and the shopper may untick it (`useWallet`). In another currency the step shows the rupee amount at today's rate.
 
-Pay sends what the screen showed (`expected`: the total and what the wallet takes). When the server's figures differ because the rate moved, nothing is charged and the call answers `checkout_amount_changed` with the new figures, which the shop shows in a popup. An order the wallet covers in full is placed without a gateway and opens on its paid view. The wallet's share is a payment of its own, never a discount. The rules for the wallet are in [Customer wallet, refund rules and payment disputes](/business-flows/wallet-and-disputes).
+The same step holds the gift card balance (`giftCards` in the quote, `useGiftCards` in the request, ticked at first). It is taken off before the wallet, from the cards that expire first, and is switched off while a gift card is in the bag. See [Gift cards](./gift-cards.md).
+
+Pay sends what the screen showed (`expected`: the total, what the wallet takes and what the gift cards take). When the server's figures differ because the rate moved, nothing is charged and the call answers `checkout_amount_changed` with the new figures, which the shop shows in a popup. An order the wallet covers in full is placed without a gateway and opens on its paid view. The wallet's share is a payment of its own, never a discount. The rules for the wallet are in [Customer wallet, refund rules and payment disputes](/business-flows/wallet-and-disputes).
 
 ## Pay and the return
 
-**Pay** (`POST /storefront/checkout/place`, with an idempotency key) saves the order from the same figures the quote showed, holds its pieces for 15 minutes and hands the browser to the gateway. The gateway comes back to `/checkout/payment-return?attempt=…`, which asks the API to confirm the attempt (`POST /storefront/checkout/attempts/:attemptId/confirm`). The server's status enquiry decides; the browser's word is never taken.
+**Pay** (`POST /storefront/checkout/place`, with an idempotency key) saves the order from the same figures the quote showed, chooses the place or places it goes from, holds its pieces there for 15 minutes and hands the browser to the gateway. A line of a made-to-order product is marked `madeToOrder` on the order as the cart read the product's switch at that moment; no stock is held for it, and a later change to the switch leaves the order as it was sold. The gateway comes back to `/checkout/payment-return?attempt=…`, which asks the API to confirm the attempt (`POST /storefront/checkout/attempts/:attemptId/confirm`). The server's status enquiry decides; the browser's word is never taken.
 
 | Result                  | What the shopper sees                                                                                                            |
 | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
@@ -178,7 +182,7 @@ A coupon's use is counted with its use row (one per coupon and order) written fi
 Both are the shop's confirmation modal (`theme-modal`, `icon-box`, `button-box`) over the checkout:
 
 - **Please choose your currency** (after PayPal returns without a completed payment): ₹ first for shoppers billed in India, each row naming how it pays ("Card, UPI, net banking" or "PayPal"); **Close** and **Continue in ₹**.
-- **Switch to your region's currency** (the INR gateway refused a card from abroad): no ₹, the billing country's currency first and marked "From your billing address"; **Try another card** and **Continue in £**. It opens only while the shop sells another currency; with rupees alone (PayPal's keys missing) the shopper gets the line above Pay saying the payment didn't go through (owner, 6 Dec 2026).
+- **Switch to your region's currency** (the INR gateway refused a card from abroad): no ₹, the billing country's currency first and marked "From your billing address"; **Try another card** and **Continue in £**. It opens only while the shop sells another currency; with rupees alone (PayPal's keys missing) the shopper gets the line above Pay saying the payment didn't go through.
 
 The popups list ₹, £, US$ and € where the shop offers them; **More currencies** adds the shop's other currencies, named by the browser in the page's language. **Continue** sets the shop's currency, so the checkout quotes again in it.
 

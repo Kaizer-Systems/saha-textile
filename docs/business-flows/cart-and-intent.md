@@ -4,7 +4,7 @@ wide: true
 description: Guest cart, authenticated cart, pending-action replay, merge, expiry, and reconnect behavior.
 status: scaffolded
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-02'
+last_verified: '2026-12-23'
 source_of_truth:
     - apps/storefront/src/app/core/state/cart
     - apps/api/src/cart
@@ -69,6 +69,10 @@ A line holds at most 99 pieces. For fabric sold by the metre the quantity is who
 
 A set (bundle) is a line whose chosen pieces, free items and extras show beneath it; core prices them together, and they fold away on phones. Two sets with different picks are two lines.
 
+A gift card is a line of its own every time, one card a line, because each card goes to its own person. The API checks and prices it by the gift card rules (the sale is on, the design is live, the amount is in whole hundreds within the range), refuses an incomplete choice with `gift_card_line_invalid` and a quantity other than one with `gift_card_one_per_line`, and shows the line as `unavailable` once its design or the sale stops. A gift card line is changed by removing it and choosing again on the gift card page. See [Gift cards](/business-flows/gift-cards).
+
+A line of a made-to-order product reads `madeToOrder` in the priced cart, from the product's own switch each time the cart is priced; checkout marks the order line with it.
+
 ## Proceed to checkout
 
 Checkout is for signed-in shoppers. A guest who opens it meets the auth guard, which keeps the address they were on (`redirectUrl`) and sends them to sign in; after sign-in or sign-up the shopper returns to that address.
@@ -76,7 +80,7 @@ Checkout is for signed-in shoppers. A guest who opens it meets the auth guard, w
 At sign-in, sign-up and the social and OTP flows, the API adopts the guest cart (`mergeGuestCartForUser`) and clears the `st_guest` cookie:
 
 - Without a user cart, the guest cart becomes the user's.
-- With a user cart, lines merge and the guest cart is deleted. Lines are the same when product, variant, add-ons, set picks and free items match; their quantities are summed.
+- With a user cart, lines merge and the guest cart is deleted. Lines are the same when product, variant, add-ons, set picks and free items match; their quantities are summed. A gift card line never merges with another.
 - A merged line that does not fit the stock stays in the cart and reads as `limited`.
 - A guest cart that is missing, already adopted or bound to another user is ignored without saying which.
 - A failed merge is logged and never fails the sign-in.

@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import {
 	VoucherKind,
 	type ExpenseBill,
@@ -42,6 +42,7 @@ import {
 import { gstLaw } from './gst-law-entries';
 import { GstLocations, type GstPlaces } from './gst-locations';
 import { Gstr2bService } from './gstr2b.service';
+import { LateInputClaims } from './late-input-claims';
 
 const paise = (inr: number) => Math.round(inr * 100);
 const addHeads = (a: TaxHeads, b: TaxHeads): TaxHeads => ({
@@ -73,6 +74,10 @@ export class Gstr3bInputs {
 		@Inject(PAYMENT_VOUCHER_REPOSITORY) private readonly vouchers: Pick<PaymentVoucherRepository, 'forDocument'>,
 		/** Owner lock 12 Dec 2026: rule 37's days, the non-GST headings and the s.16(4) look-back are RS-GST rule data. */
 		@Inject(AccountsTemplatesService) private readonly templates: Pick<AccountsTemplatesService, 'ruleSetEntries'>,
+		/** Audit A-21: the credit of bills booked late, by the month each claim voucher moved it; without it, none. */
+		@Optional()
+		@Inject(LateInputClaims)
+		private readonly lateClaims: Pick<LateInputClaims, 'at'> | null = null,
 	) {}
 
 	async collect(gstRegistrationId: string, month: string): Promise<Gstr3bBooks> {
@@ -81,12 +86,20 @@ export class Gstr3bInputs {
 		const last = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
 		const [places, law] = await Promise.all([this.places.under(gstRegistrationId), gstLaw(this.templates)]);
 		const bills = await this.billsUnder(places, oldestOpenYearStart(last, law), last);
-		const [invoices, twoB, books, rule] = await Promise.all([
+		const [invoices, twoB, books, rule, late] = await Promise.all([
 			this.selfInvoices.issuedForGstin(gstRegistrationId, first, last),
 			this.gstr2b.rows(gstRegistrationId, month),
 			this.fromBooks(first, last, places.here),
 			this.rule37(month, last, bills, law),
+			this.lateClaims?.at(places.here) ?? [],
 		]);
+		// A-21: a late bill's credit counts in the return of the month its claim voucher is dated, once: there, and
+		// never through any month's 2B. s.16(4) still goes by the bill's own date: only a bill inside the claimable
+		// window read above (`oldestOpenYearStart`, RS-GST) counts.
+		const claimable = new Set([...bills.entries.map((e) => e.id), ...bills.expense.map((b) => b.id)]);
+		const lateClaims = late
+			.filter((claim) => claim.date >= first && claim.date <= last && claimable.has(claim.billId))
+			.reduce((sum, claim) => addHeads(sum, claim.tax), { igst: 0, cgst: 0, sgst: 0 });
 		return {
 			selfInvoices: invoices.map((s) => ({
 				taxable: paise(s.taxableINR),
@@ -98,7 +111,8 @@ export class Gstr3bInputs {
 			})),
 			blockedReverseCharge: await this.blockedReverseCharge(invoices),
 			twoBImported: twoB.doc !== null,
-			itc2b: claimFrom2b(twoB.rows),
+			itc2b: claimFrom2b(twoB.rows, new Set(late.map((claim) => claim.billId))),
+			lateClaims,
 			acceptedNotInBooks: twoB.rows.filter((r) => r.result === 'only_2b' && r.action === 'accept').length,
 			reversedInBooks: books.reversed,
 			rule37: rule.reversed,
@@ -139,19 +153,25 @@ export class Gstr3bInputs {
 	 */
 	async creditTaken(gstRegistrationId: string, from: string, to: string): Promise<Map<string, number>> {
 		const [places, law] = await Promise.all([this.places.under(gstRegistrationId), gstLaw(this.templates)]);
-		const [bills, branches] = await Promise.all([
+		const [bills, branches, late] = await Promise.all([
 			this.billsUnder(places, oldestOpenYearStart(from, law), to),
 			this.gstr2b.receivedBranchInvoices(gstRegistrationId, from, to),
+			this.lateClaims?.at(places.here) ?? [],
 		]);
+		// A-21: a bill booked late took its credit on the day its claim voucher is dated, not on its bill's day.
+		const claimedLate = new Set(late.map((claim) => claim.billId));
 		const byMonth = new Map<string, number>();
 		const add = (day: string, amount: number) =>
 			byMonth.set(day.slice(0, 7), (byMonth.get(day.slice(0, 7)) ?? 0) + amount);
 		const tax = (t: { igstINR: number; cgstINR: number; sgstINR: number }) =>
 			paise(t.igstINR + t.cgstINR + t.sgstINR);
 		const inYear = (day: string) => day >= from && day <= to;
-		for (const e of bills.entries) if (e.itcClaimable && inYear(e.billDate)) add(e.billDate, tax(e.totals));
+		for (const e of bills.entries)
+			if (e.itcClaimable && inYear(e.billDate) && !claimedLate.has(e.id)) add(e.billDate, tax(e.totals));
+		for (const claim of late.filter((c) => inYear(c.date)))
+			add(claim.date, claim.tax.igst + claim.tax.cgst + claim.tax.sgst);
 		for (const b of bills.expense.filter((x) => !x.reverseCharge)) {
-			if (inYear(b.billDate)) add(b.billDate, tax(b));
+			if (inYear(b.billDate) && !claimedLate.has(b.id)) add(b.billDate, tax(b));
 			for (const note of (b.creditNotes ?? []).filter((n) => inYear(n.date))) add(note.date, -tax(note));
 		}
 		for (const { bill, receivedOn } of branches.filter((b) => b.receivedOn <= to))

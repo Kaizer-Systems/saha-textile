@@ -1,4 +1,4 @@
-import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import type {
 	GstLapsedCredit,
 	GstLapsedCreditPost,
@@ -9,6 +9,7 @@ import {
 	LAPSED_CREDIT_LEDGER,
 	annualFiledOn,
 	claimMonths,
+	billMatchKey,
 	defaultStockLocation,
 	financialYear,
 	istDay,
@@ -39,6 +40,7 @@ import { accountsRefusal } from '../ledger/accounts-refusal';
 import { LedgerService } from '../ledger/ledger.service';
 import { gstLaw } from './gst-law-entries';
 import { GstLocations } from './gst-locations';
+import { LateInputClaims } from './late-input-claims';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 const paise = (inr: number) => Math.round(inr * 100);
@@ -69,6 +71,10 @@ export class GstLapsedCreditService {
 			'post' | 'ensureRoleLedger' | 'voucherByKey' | 'closedForInputTax'
 		>,
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
+		/** Audit A-21: a bill booked late is claimed in the month its claim voucher is dated; without it, none. */
+		@Optional()
+		@Inject(LateInputClaims)
+		private readonly lateClaims: Pick<LateInputClaims, 'at'> | null = null,
 	) {}
 
 	/** The GSTIN's lost credit, bill by bill, with each GST year's totals. */
@@ -154,9 +160,21 @@ export class GstLapsedCreditService {
 				.filter((f) => f.gstRegistrationId === registration.id && f.returnType === 'GSTR-3B')
 				.map((f) => [f.month, f.filedOn] as const),
 		);
+		// A-21: a bill booked late claims by its own voucher: the month that voucher is dated is the return it was
+		// claimed in, whatever 2B said of its month.
+		const claims = new Map(claimMonths(imports, bills, law));
+		const billOf = new Map(bills.map((b) => [b.entryId, b]));
+		for (const claim of (await this.lateClaims?.at(places.here)) ?? []) {
+			const late = billOf.get(claim.billId);
+			if (late)
+				claims.set(
+					billMatchKey(late.supplierGstin, late.billNumber, late.billDate, law),
+					claim.date.slice(0, 7),
+				);
+		}
 		const lost = lapsedCredit({
 			bills,
-			claims: claimMonths(imports, bills, law),
+			claims,
 			filed3b,
 			law,
 			annual: annualFiledOn(filings, registration.id, law),

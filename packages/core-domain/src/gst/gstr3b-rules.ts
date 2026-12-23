@@ -171,6 +171,11 @@ export interface Gstr3bInput {
 	twoBImported: boolean;
 	/** Credit from 2B's accepted lines (4A(5)). */
 	itc2b: TaxHeads;
+	/**
+	 * Audit A-21: credit of bills booked late, claimed in this period by their claim vouchers (4A(5) with the rest).
+	 * Such a bill is left out of `itc2b` in every month, so its credit counts once.
+	 */
+	lateClaims?: TaxHeads;
 	/** How many lines are accepted on the portal but not yet entered in our books. */
 	acceptedNotInBooks: number;
 	/** Credit taken back in the books this month: goods lost, stolen or written off (s.17(5)(h), 4B(1)). */
@@ -300,7 +305,7 @@ export function gstr3b(input: Gstr3bInput): Gstr3bResult {
 	const imported = input.selfInvoices.filter((s) => s.importOfServices).reduce((sum, s) => add(sum, s), zero());
 	const adjusted4A = adjusted(input.adjustments, '4A');
 	// Audit V-04: 4(A)(5) is never below nil; a head where 2B's credit notes beat its invoices goes to 4(B)(2).
-	const otherIn = add(add(input.itc2b, input.reclaimed), adjusted4A);
+	const otherIn = add(add(add(input.itc2b, input.lateClaims ?? zero()), input.reclaimed), adjusted4A);
 	const itcOther = nilFloor(otherIn);
 	const isd = input.isdCredit ?? zero();
 	const available = add(add(itcOther, rcm), isd);

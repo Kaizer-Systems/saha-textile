@@ -304,6 +304,30 @@ describe('GSTR-3B’s checks and the accountant’s changes', () => {
 		expect(lowered.problems).toEqual([]);
 	});
 
+	it('A-21: a late bill’s claim adds to 4A(5) with 2B’s credit, once, and a period without one adds nothing', () => {
+		const other = (input: Gstr3bInput) =>
+			(
+				gstr3b(input).portal['itc_elg'] as {
+					itc_avl: { ty: string; iamt: number; camt: number; samt: number }[];
+				}
+			).itc_avl.find((row) => row.ty === 'OTH');
+		// 2B gives ₹100 IGST; a bill booked late is claimed this month: ₹450 CGST and ₹450 SGST.
+		const withClaim = { ...bare, itc2b: heads(10_000, 0, 0), lateClaims: heads(0, 45_000, 45_000) };
+		expect(other(withClaim)).toMatchObject({ iamt: 100, camt: 450, samt: 450 });
+		expect(gstr3b(withClaim).summary.find((row) => row.table === '4C')?.tax).toBe(1_000);
+		// The same month without the claim (the month before, or a bill claimed elsewhere): 2B's credit alone.
+		expect(other({ ...bare, itc2b: heads(10_000, 0, 0) })).toMatchObject({ iamt: 100, camt: 0, samt: 0 });
+		expect(gstr3b({ ...bare, itc2b: heads(10_000, 0, 0) }).summary.find((row) => row.table === '4C')?.tax).toBe(
+			100,
+		);
+		// A claim alone, with nothing in 2B.
+		expect(other({ ...bare, lateClaims: heads(0, 45_000, 45_000) })).toMatchObject({
+			iamt: 0,
+			camt: 450,
+			samt: 450,
+		});
+	});
+
 	it('adds a change to reverse charge to the cash, to 4A’s credit and to its credit taken back', () => {
 		const changed = gstr3b({
 			...bare,

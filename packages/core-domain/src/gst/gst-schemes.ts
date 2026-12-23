@@ -152,6 +152,7 @@ const addInward = (a: InwardSupplies, b: InwardSupplies): InwardSupplies => ({
 export function quarterBooks(months: readonly ThreeBBooks[]): ThreeBBooks {
 	return months.reduce<
 		ThreeBBooks & {
+			lateClaims: TaxHeads;
 			isdCredit: TaxHeads;
 			blockedReverseCharge: TaxHeads;
 			inward: InwardSupplies;
@@ -162,6 +163,7 @@ export function quarterBooks(months: readonly ThreeBBooks[]): ThreeBBooks {
 			selfInvoices: [...sum.selfInvoices, ...m.selfInvoices],
 			twoBImported: sum.twoBImported && m.twoBImported,
 			itc2b: addHeads(sum.itc2b, m.itc2b),
+			lateClaims: addHeads(sum.lateClaims, m.lateClaims ?? zero()),
 			acceptedNotInBooks: sum.acceptedNotInBooks + m.acceptedNotInBooks,
 			reversedInBooks: addHeads(sum.reversedInBooks, m.reversedInBooks),
 			blockedReverseCharge: addHeads(sum.blockedReverseCharge, m.blockedReverseCharge ?? zero()),
@@ -175,6 +177,7 @@ export function quarterBooks(months: readonly ThreeBBooks[]): ThreeBBooks {
 			selfInvoices: [],
 			twoBImported: true,
 			itc2b: zero(),
+			lateClaims: zero(),
 			acceptedNotInBooks: 0,
 			reversedInBooks: zero(),
 			blockedReverseCharge: zero(),

@@ -297,11 +297,16 @@ export function reconcile2b(
  * self-invoice) or a line 2B marks not available. A matched or different bill claims the lower of 2B and our bill per
  * tax; a supplier's credit note takes its credit back, a debit note adds to it. A bill only in 2B claims nothing until it
  * is entered.
+ *
+ * Audit A-21: a bill booked late (`claimedLate`: the ids of bills whose input tax waited on "GST input awaiting claim"
+ * and is claimed by its own voucher) claims nothing here, in any month's 2B: its credit counts once, in the return of
+ * the month that voucher is dated.
  */
-export function claimFrom2b(rows: readonly Gstr2bRow[]): TaxHeads {
+export function claimFrom2b(rows: readonly Gstr2bRow[], claimedLate: ReadonlySet<string> = new Set()): TaxHeads {
 	const claim: TaxHeads = { igst: 0, cgst: 0, sgst: 0 };
 	for (const row of rows) {
 		if (row.action !== 'accept' || row.reverseCharge || !row.itcAvailable || !row.twoB) continue;
+		if (row.entryId && claimedLate.has(row.entryId)) continue;
 		for (const head of ['igst', 'cgst', 'sgst'] as const) {
 			if (row.result === 'note') claim[head] += row.kind === 'credit' ? -row.twoB[head] : row.twoB[head];
 			else if (row.books) claim[head] += Math.min(row.books[head], row.twoB[head]);

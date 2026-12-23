@@ -1,6 +1,13 @@
 import { randomUUID } from 'node:crypto';
 
-import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import {
+	BadRequestException,
+	ConflictException,
+	Inject,
+	Injectable,
+	NotFoundException,
+	Optional,
+} from '@nestjs/common';
 import type {
 	Gstr2bDecision,
 	Gstr2bImport,
@@ -53,6 +60,7 @@ import {
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { gstLaw } from './gst-law-entries';
 import { GstLocations } from './gst-locations';
+import { LateInputClaims } from './late-input-claims';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 const paise = (inr: number) => Math.round(inr * 100);
@@ -86,6 +94,10 @@ export class Gstr2bService {
 		@Inject(PURCHASE_RETURN_REPOSITORY) private readonly returns: Pick<PurchaseReturnRepository, 'forSupplier'>,
 		/** Owner lock 12 Dec 2026: GST's law values (RS-GST), the s.16(4) limit among them, as dated rule data. */
 		@Inject(AccountsTemplatesService) private readonly templates: Pick<AccountsTemplatesService, 'ruleSetEntries'>,
+		/** Audit A-21: bills booked late claim by their own voucher, so 2B's claim leaves them out; without it, none. */
+		@Optional()
+		@Inject(LateInputClaims)
+		private readonly lateClaims: Pick<LateInputClaims, 'at'> | null = null,
 	) {}
 
 	private async registration(id: string) {
@@ -315,6 +327,13 @@ export class Gstr2bService {
 		return notesOnUnclaimedBills(rows, decisions as Readonly<Record<string, ImsAction>>, billOf, claimed);
 	}
 
+	/** A-21: the bills of a GSTIN's locations whose credit is claimed by their own late-claim voucher. */
+	private async claimedLate(gstRegistrationId: string): Promise<Set<string>> {
+		if (!this.lateClaims) return new Set();
+		const { here } = await this.places.under(gstRegistrationId);
+		return new Set((await this.lateClaims.at(here)).map((claim) => claim.billId));
+	}
+
 	/** G5: the month's 2B against our bills, one chip at a time, with the credit 3B may claim. */
 	async view(query: Gstr2bQuery): Promise<Gstr2bView> {
 		const registration = await this.registration(query.gstRegistrationId);
@@ -332,7 +351,7 @@ export class Gstr2bService {
 			notRead: doc?.notRead ?? [],
 			counts: countResults(rows),
 			rows: query.chip === 'all' ? rows : rows.filter((r) => r.result === query.chip),
-			claim: claimFrom2b(rows),
+			claim: claimFrom2b(rows, await this.claimedLate(registration.id)),
 			locked,
 			version: doc?.version ?? 0,
 		};

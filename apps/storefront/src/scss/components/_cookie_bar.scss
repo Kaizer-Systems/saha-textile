@@ -235,6 +235,63 @@
 }
 
 /**=====================
+     Cookie settings rows, shared
+==========================**/
+// A titled row with a line and a switch: the cookie settings popup's categories, and Account › Notifications' offer
+// switches (consent brief, approved 23 Dec 2026: "the cookie settings' row and switch rules move out of the cookie
+// popup's nesting into a shared rule, so the account can use them. The cookie popup looks the same").
+.cookie-group {
+	padding: clamp(14px, 2vw, 18px);
+	border: 1px solid #e6e9ec;
+	border-radius: 12px;
+
+	h4 {
+		margin: 0 0 2px;
+		font-size: 1.0625rem;
+		font-weight: 600;
+	}
+}
+
+.cookie-group-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: 8px 16px;
+
+	> div {
+		flex: 1 1 12rem;
+		min-width: 0;
+	}
+
+	p {
+		margin: 0;
+		font-size: 0.9375rem;
+		line-height: 1.45;
+		color: #4a5568;
+	}
+}
+
+.cookie-switch {
+	flex: none;
+	min-height: 0;
+	padding: 0;
+
+	.form-check-input {
+		float: none;
+		width: 46px;
+		height: 26px;
+		margin: 0;
+		cursor: pointer;
+
+		&:checked {
+			border-color: var(--theme-color);
+			background-color: var(--theme-color);
+		}
+	}
+}
+
+/**=====================
      Cookie settings popup
 ==========================**/
 .cookie-settings-modal {
@@ -325,36 +382,11 @@
 		padding: var(--cookie-gap) var(--cookie-edge);
 	}
 
-	.cookie-group {
-		padding: clamp(14px, 2vw, 18px);
-		border: 1px solid #e6e9ec;
-		border-radius: 12px;
-
-		h4 {
-			margin: 0 0 2px;
-			font-size: 1.0625rem;
-			font-weight: 600;
-		}
-	}
-
-	.cookie-group-head {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: flex-start;
-		justify-content: space-between;
-		gap: 8px 16px;
-
-		> div {
-			flex: 1 1 12rem;
-			min-width: 0;
-		}
-
-		p {
-			margin: 0;
-			font-size: 0.9375rem;
-			line-height: 1.45;
-			color: #4a5568;
-		}
+	// The modal's own `.modal .modal-body p` (14px, 20px under) outranks the shared row rule above, so the rows'
+	// line keeps its size and spacing here, as before the move.
+	.cookie-group-head p {
+		margin: 0;
+		font-size: 0.9375rem;
 	}
 
 	.cookie-state {
@@ -363,25 +395,6 @@
 		font-size: 0.875rem;
 		font-weight: 600;
 		color: var(--theme-color);
-	}
-
-	.cookie-switch {
-		flex: none;
-		min-height: 0;
-		padding: 0;
-
-		.form-check-input {
-			float: none;
-			width: 46px;
-			height: 26px;
-			margin: 0;
-			cursor: pointer;
-
-			&:checked {
-				border-color: var(--theme-color);
-				background-color: var(--theme-color);
-			}
-		}
 	}
 
 	.cookie-effect {

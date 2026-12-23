@@ -10,6 +10,7 @@ import { firstValueFrom } from 'rxjs';
 import { ThemeModeStore } from '@core/brand/theme-mode';
 import { runtimeConfig, runtimeConfigReady } from '@core/config/runtime-config';
 import { ConsentStore } from '@core/consent/consent.store';
+import { NewsletterSignup, type NewsletterNotice } from '@core/consent/newsletter-signup';
 import { ShopEvents } from '@core/events/shop-events';
 import { injectBrandQuery } from '@data-access/queries/brand.queries';
 
@@ -26,8 +27,11 @@ const SESSION_FLAG = 'st_newsletter_shown';
 const SESSION_START = 'st_session_start';
 const DWELL_MS = 30_000;
 const SCROLL_DEPTH = 0.5;
-/** Never interrupt someone mid-purchase (a payment link's page too), signing in, or managing their account. */
-const QUIET_PATHS = ['/cart', '/checkout', '/pay', '/account', '/auth'];
+/**
+ * Never interrupt someone mid-purchase (a payment link's page too), signing in, managing their account, or on the
+ * page their stop or newsletter-confirm link opened.
+ */
+const QUIET_PATHS = ['/cart', '/checkout', '/pay', '/account', '/auth', '/offers'];
 
 interface PopupImage {
 	src: string;
@@ -82,8 +86,10 @@ export class NewsletterModal {
 	private readonly consent = inject(ConsentStore);
 	/** A published event's popup goes first; this one waits for a later visit. */
 	private readonly events = inject(ShopEvents);
-	readonly notice = signal<string | null>(null);
+	private readonly signup = inject(NewsletterSignup);
+	readonly notice = signal<NewsletterNotice | null>(null);
 	readonly neverAgain = signal(false);
+	readonly busy = signal(false);
 
 	private disarm: (() => void) | null = null;
 
@@ -93,11 +99,21 @@ export class NewsletterModal {
 		this.destroyRef.onDestroy(() => this.disarm?.());
 	}
 
-	submit(email: string): void {
-		if (!email.trim()) return;
-		// The subscribe endpoint belongs to the notifications/consent chunk. Until it exists the
-		// popup says so plainly rather than pretending the address was saved.
-		this.notice.set('newsletter_signup_coming_soon');
+	/**
+	 * Submit (consent brief, approved 23 Dec 2026): a guest gets "Check your email" and one confirm link; signed in,
+	 * email offers turn on at once and the popup says so. Either way the visitor is not asked again.
+	 */
+	async submit(email: string): Promise<void> {
+		if (this.busy()) return;
+		this.busy.set(true);
+		try {
+			const notice = await this.signup.join(email);
+			if (!notice) return;
+			this.notice.set(notice);
+			if (notice.joined) this.markSubscribed();
+		} finally {
+			this.busy.set(false);
+		}
 	}
 
 	private arm(): void {
@@ -194,7 +210,7 @@ export class NewsletterModal {
 		this.document.cookie = `${COOKIE}=${value}; Max-Age=${maxAge}; Path=/; SameSite=Lax; Secure`;
 	}
 
-	/** For the subscribe endpoint, once it exists: the visitor is never asked again. */
+	/** Joined (or waiting for the confirmation): the visitor is never asked again. */
 	markSubscribed(): void {
 		this.writeCookie('subscribed', SUBSCRIBED_SECONDS);
 	}

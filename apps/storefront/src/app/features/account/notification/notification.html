@@ -3,8 +3,68 @@
 		<h5>{{ 'notifications' | transloco }}</h5>
 	</div>
 </div>
+<!--
+	Offers by email and SMS (consent brief, approved 23 Dec 2026). Existing parts only: the account's saved-address
+	block and title (dashboard-address, dashboard-title, text-content), the cookie settings' rows and switch
+	(cookie-group, cookie-group-head, cookie-switch form-check form-switch, form-check-input), and "Saved" in the alert
+	Sign-in methods uses (alert alert-success).
+-->
+<div
+	class="dashboard-address"
+	id="offers_block"
+>
+	@if (saved()) {
+	<div
+		class="alert alert-success"
+		role="status"
+		aria-live="polite"
+	>
+		{{ saved()! | transloco }}
+	</div>
+	} @if (refusal()) {
+	<div
+		class="alert alert-danger"
+		role="alert"
+	>
+		{{ refusal()! | transloco }}
+	</div>
+	}
+	<div class="dashboard-title mb-3">
+		<h3>{{ 'ofr_title' | transloco }}</h3>
+	</div>
+	<p class="text-content mb-4">{{ 'ofr_intro' | transloco }}</p>
+	<div class="row g-3">
+		@for (row of rows(); track row.channel) {
+		<div class="col-12">
+			<section
+				class="cookie-group"
+				[id]="'offers_' + row.channel"
+			>
+				<div class="cookie-group-head">
+					<div>
+						<h4>{{ row.title | transloco }}</h4>
+						<p>{{ row.line.key | transloco: row.line.params }}</p>
+					</div>
+					<label class="cookie-switch form-check form-switch m-0">
+						<input
+							class="form-check-input"
+							type="checkbox"
+							role="switch"
+							[id]="'offers_' + row.channel + '_switch'"
+							[attr.aria-label]="row.label | transloco"
+							[checked]="row.on"
+							[disabled]="row.disabled"
+							(change)="toggle(row.channel, $any($event.target))"
+						/>
+					</label>
+				</div>
+			</section>
+		</div>
+		}
+	</div>
+</div>
 @if ((notification$ | async)?.length) {
-<ul class="notification-list">
+<ul class="notification-list mt-4">
 	@for (notification of (notification$ | async); track notification) {
 	<li [class.unread]="!notification.read_at">
 		<h4>{{ notification?.data.message }}</h4>

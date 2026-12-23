@@ -4,6 +4,7 @@ import { TestBed } from '@angular/core/testing';
 import { TranslocoService } from '@jsverse/transloco';
 import { describe, expect, it, vi } from 'vitest';
 
+import { NewsletterSignup } from '@core/consent/newsletter-signup';
 import { SiteConfigStore } from '@core/state/site-config.store';
 import { WishlistStore } from '@core/state/wishlist/wishlist.store';
 import { BlogCategory } from '@features/blog/sidebar/blog-category/blog-category';
@@ -58,6 +59,8 @@ const create = <T>(type: Type<T>): T => {
 			{ provide: SiteConfigStore, useValue: { siteConfig: signal(null) } },
 			{ provide: WishlistStore, useValue: { count: signal(0) } },
 			{ provide: TranslocoService, useValue: { getActiveLang: () => 'en' } },
+			// The newsletter box sends its address through this (its own spec covers what it does).
+			{ provide: NewsletterSignup, useValue: {} },
 		],
 	});
 	TestBed.overrideComponent(type, { set: { imports: [], template: '' } });

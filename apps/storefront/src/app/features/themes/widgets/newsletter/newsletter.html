@@ -12,26 +12,41 @@
 							<div>
 								<h2>{{ data()?.title }}</h2>
 								<p class="h4">{{ data()?.sub_title }}</p>
-								<form class="row g-2">
+								<form
+									class="row g-2"
+									(submit)="$event.preventDefault(); subscribe(classicEmail.value)"
+								>
 									<div class="col-sm-10 col-12">
 										<div class="newsletter-form">
 											<input
 												type="email"
 												class="form-control"
 												id="email"
+												autocomplete="email"
 												placeholder="{{ 'enter_your_email' | transloco }}"
+												[attr.aria-label]="'enter_your_email' | transloco"
+												#classicEmail
 											/>
 											<app-button
 												[type]="'submit'"
 												[class]="'btn bg-white theme-color btn-md fw-500 submit-button'"
 												[spinner]="true"
 												[id]="'subscribe_btn'"
+												[disabled]="busy()"
 											>
 												{{ 'subscribe' | transloco }}
 											</app-button>
 										</div>
 									</div>
 								</form>
+								@if (notice(); as line) {
+								<p
+									class="mt-3 mb-0"
+									role="status"
+								>
+									{{ line.key | transloco: line.params }}
+								</p>
+								}
 							</div>
 						</div>
 					</div>
@@ -60,23 +75,41 @@
 						<div class="newsletter-detail">
 							<h2>{{ data()?.title }}</h2>
 							<p class="h5">{{ data()?.sub_title }}</p>
-							<div class="input-box">
-								<input
-									type="email"
-									class="form-control"
-									placeholder="{{ 'enter_your_email' | transloco }}"
-								/>
-								<i class="ri-mail-line arrow"></i>
-								<app-button
-									[class]="'sub-btn btn-animation'"
-									[id]="'newsletter_subscribe_btn'"
-									[ariaLabel]="'subscribe' | transloco"
-									[spinner]="true"
-								>
-									<span class="d-sm-inline-block d-none">{{ 'subscribe' | transloco }}</span>
-									<i class="ri-arrow-right-line icon"></i>
-								</app-button>
-							</div>
+							<!--
+								Consent brief (approved 23 Dec 2026): Subscribe sends the address; the status line below
+								says what happened ("Check your email" for a guest). Bootstrap's text-white, nothing custom.
+							-->
+							<form (submit)="$event.preventDefault(); subscribe(basicEmail.value)">
+								<div class="input-box">
+									<input
+										type="email"
+										class="form-control"
+										autocomplete="email"
+										placeholder="{{ 'enter_your_email' | transloco }}"
+										[attr.aria-label]="'enter_your_email' | transloco"
+										#basicEmail
+									/>
+									<i class="ri-mail-line arrow"></i>
+									<app-button
+										[class]="'sub-btn btn-animation'"
+										[id]="'newsletter_subscribe_btn'"
+										[ariaLabel]="'subscribe' | transloco"
+										[spinner]="true"
+										[disabled]="busy()"
+									>
+										<span class="d-sm-inline-block d-none">{{ 'subscribe' | transloco }}</span>
+										<i class="ri-arrow-right-line icon"></i>
+									</app-button>
+								</div>
+							</form>
+							@if (notice(); as line) {
+							<p
+								class="mt-3 mb-0 text-white"
+								role="status"
+							>
+								{{ line.key | transloco: line.params }}
+							</p>
+							}
 						</div>
 					</div>
 				</div>

@@ -10,6 +10,7 @@ import { of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ConsentStore } from '@core/consent/consent.store';
+import { NewsletterSignup } from '@core/consent/newsletter-signup';
 
 import { NewsletterModal } from './newsletter-modal';
 
@@ -55,8 +56,10 @@ const render = (
 		noWindow?: boolean;
 		banners?: unknown;
 		result?: Promise<unknown>;
+		join?: (email: string) => Promise<unknown>;
 	} = {},
 ) => {
+	const join = vi.fn(options.join ?? (async (_email: string) => null));
 	const win = fakeWindow(options.fineHover);
 	const docListeners = new Map<string, Listener>();
 	const doc = {
@@ -76,6 +79,7 @@ const render = (
 			{ provide: Router, useValue: { url: options.url ?? '/collections/sarees?page=2' } },
 			{ provide: HttpClient, useValue: { get } },
 			{ provide: TranslocoService, useValue: { getActiveLang: () => 'en' } },
+			{ provide: NewsletterSignup, useValue: { join } },
 			{
 				provide: ConsentStore,
 				useValue: { allows: () => options.functional ?? true, decided: () => options.decided ?? true },
@@ -91,7 +95,7 @@ const render = (
 	});
 	const fixture = TestBed.createComponent(NewsletterModal);
 	fixture.detectChanges();
-	return { fixture, modal: fixture.componentInstance, win, doc, docListeners, open, get };
+	return { fixture, modal: fixture.componentInstance, win, doc, docListeners, open, get, join };
 };
 const flush = async () => {
 	for (let i = 0; i < 12; i += 1) await Promise.resolve();
@@ -291,12 +295,32 @@ describe('NewsletterModal answers', () => {
 		expect(parts.doc.cookie).toBe('st_newsletter=subscribed');
 	});
 
-	it('says plainly that signup is not available yet, and ignores blanks', () => {
-		const { modal } = render();
-		modal.submit('   ');
+	it('says nothing when nothing was sent', async () => {
+		const { modal, join, doc } = render();
+		await modal.submit('   ');
+		expect(join).toHaveBeenCalledWith('   ');
 		expect(modal.notice()).toBeNull();
-		modal.submit('a@b.co');
-		expect(modal.notice()).toBe('newsletter_signup_coming_soon');
+		expect(doc.cookie).toBe('');
+	});
+
+	it('joins, says so in its status line, and stops asking (consent brief, 23 Dec 2026)', async () => {
+		const notice = { key: 'ofr_subscribed', params: { email: 'a@b.co' }, joined: true };
+		const { modal, doc } = render({ join: async () => notice });
+		await modal.submit('a@b.co');
+		expect(modal.notice()).toEqual(notice);
+		expect(doc.cookie).toContain('st_newsletter=subscribed');
+		expect(modal.busy()).toBe(false);
+	});
+
+	it('keeps asking after a refusal, and sends one at a time', async () => {
+		const notice = { key: 'ofr_try_later', joined: false };
+		const { modal, doc, join } = render({ join: async () => notice });
+		await modal.submit('a@b.co');
+		expect(modal.notice()).toEqual(notice);
+		expect(doc.cookie).toBe('');
+		modal.busy.set(true);
+		await modal.submit('a@b.co');
+		expect(join).toHaveBeenCalledOnce();
 	});
 });
 

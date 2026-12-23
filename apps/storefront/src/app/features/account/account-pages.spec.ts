@@ -5,6 +5,7 @@ import { TranslocoService } from '@jsverse/transloco';
 import { firstValueFrom, of } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { OffersGateway } from '@core/consent/offers.gateway';
 import { AccountStore } from '@core/state/account.store';
 import { LoaderStore } from '@core/state/loader.store';
 
@@ -85,6 +86,12 @@ describe('Dashboard', () => {
 describe('Notification page', () => {
 	it('lists the notifications, empty until loaded', async () => {
 		TestBed.resetTestingModule();
+		TestBed.configureTestingModule({
+			providers: [
+				{ provide: OffersGateway, useValue: { accountOffers: () => of(null) } },
+				{ provide: TranslocoService, useValue: { getActiveLang: () => 'en' } },
+			],
+		});
 		TestBed.overrideComponent(Notification, { set: { imports: [], template: '' } });
 		const page = TestBed.createComponent(Notification).componentInstance;
 		TestBed.tick();

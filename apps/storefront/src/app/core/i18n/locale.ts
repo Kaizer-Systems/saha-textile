@@ -185,6 +185,8 @@ const PRIVATE_PREFIXES = [
 	'/maintenance',
 	// Media share links (`/s/{code}`): a link is for the person it was sent to, never a page to find.
 	'/s',
+	// The stop and newsletter-confirm links (`/offers?stop=`, `/offers?confirm=`): personal, never a page to find.
+	'/offers',
 ];
 
 export function isPrivatePath(appPath: string): boolean {

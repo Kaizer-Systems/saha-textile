@@ -161,8 +161,9 @@ stops the start.
 | `edocs-status`            | `read`      | Loads whether e-invoice and e-way bill are connected   |
 | `sale-price-book`         | `read`      | Loads the sale prices this copy prices from            |
 
-The worker registers one more after its queues are served: `search-catch-up` (`lease`, 5 minutes), which replays the
-search changes the old release took while the new release's index was built.
+The worker registers two more after its queues are served, each under a `lease` of 5 minutes: `email-pictures-home`,
+which sends back to be made every photo whose making stopped at the `email/` folder, and `search-catch-up`, which
+replays the search changes the old release took while the new release's index was built.
 
 ## Change signals
 

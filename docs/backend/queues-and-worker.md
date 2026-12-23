@@ -3,7 +3,7 @@ title: Queues and the worker
 description: The BullMQ queues, the one Redis connection builder, the worker's leased recurring jobs, the Redis safety net, start-up tasks, health answers and the drain on stop.
 status: implemented
 audience: [backend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 source_of_truth:
     - packages/adapters-queue-bullmq/src/redis-connection.ts
     - packages/adapters-queue-bullmq/src/bullmq-media-queue.ts
@@ -96,7 +96,8 @@ Work the safety net does not need to cover:
 The worker runs its start-up work through the cluster's start-up task registry:
 
 - `media-roles` (keyed, same result twice) before it takes jobs, so the first photo is made with every size;
-- `search-catch-up` (under a lease, once per release) after the queues are served: the changes the old release took while this one's search index was built or switched in. Jobs never wait for it.
+- `email-pictures-home` (under a lease, once per release) after the queues are served: every photo whose making stopped at the `email/` folder is sent back as a `reprocess` job ([Media pipeline](./media-pipeline.md#pictures-made-once-per-photo));
+- `search-catch-up` (under a lease, once per release) after it: the changes the old release took while this one's search index was built or switched in. Jobs never wait for it.
 
 ## Health and the drain
 

@@ -3,7 +3,7 @@ title: Languages and Bengali text
 description: How the shop and the admin get one list of languages from the API, how languages are named, listed and counted, and the rules for Bengali text, names and numbers.
 status: implemented
 audience: [frontend, backend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 source_of_truth:
     - packages/core-domain/src/catalog/languages.ts
     - packages/core-domain/src/catalog/language-rules.ts

@@ -4,7 +4,7 @@ wide: true
 description: Exchange rates (PayPal's own rates or the stored rates), the PayPal markup, the daily rate fetch, and which payment gateway takes each currency.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 source_of_truth:
     - packages/contracts/src/fx.ts
     - packages/core-domain/src/fx/rates.ts

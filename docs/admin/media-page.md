@@ -4,7 +4,7 @@ wide: true
 description: The admin Media page as a file manager — views kept in the address, picking items, the right-click and ⋮ menus, Move to, Rename, Trash with the in-use block, Undo, dragging onto folders, keyboard keys, uploading with the duplicate and storage checks, the upload tray, sharing, storage details, Preview and Download.
 status: implemented
 audience: [beginner, frontend, backend]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 source_of_truth:
     - packages/contracts/src/media-library.ts
     - packages/core-domain/src/media/library.ts
@@ -255,9 +255,9 @@ The API takes a picture for a place when it holds a ready version of that place'
 
 ## Email pictures
 
-Order emails do not carry their pictures: they carry addresses, and the mail app fetches each picture when the email is opened, often again on every opening. So the picture an order email shows is kept for good. It is written under its own prefix (`email/…`, a 150 and 300 px JPEG made while the photo is a product's main photo), and nothing removes it: not Replace, a focal point, a change of web file name, bringing versions up to date, nor deleting the photo for good. When a photo is deleted for good, or replaced or renamed so that its email picture is made again, the email picture it had is recorded (`emailPictures`, with the photo's name, when, who, and the order emails that showed it once those are sent).
+Order emails do not carry their pictures: they carry addresses, and the mail app fetches each picture when the email is opened, often again on every opening. So the picture an order email shows is kept for good. It is written in the email pictures' own folder (`media/email/…`, a 150 and 300 px JPEG made while the photo is a product's main photo), and nothing removes it: not Replace, a focal point, a change of web file name, bringing versions up to date, nor deleting the photo for good. When a photo is deleted for good, or replaced or renamed so that its email picture is made again, the email picture it had is recorded (`emailPictures`, with the photo's name, when, who, and the order emails that showed it once those are sent).
 
-**Clean up › Email pictures** (`FmCleanUp`), in the Media sidebar, lists those records: a note that they are kept for good and that nothing here is deleted automatically, a filter by when a picture was last sent in an email (any time, never, more than a year, more than 2 years), and a table with the photo's name, when and by whom it was deleted or replaced, and the order emails that show it ("Not sent yet" until an order email shows it). Rows can be chosen one by one or all at once; **Delete email pictures** opens the warning that order emails already sent will lose these pictures, with the emails that show them, when they were sent and what it frees, and the red button stays off until the box is ticked. Only recorded pictures can be deleted, never one a photo still has; the deletion goes into Activity. Routes: `GET /email-pictures`, `POST /email-pictures/delete`.
+**Clean up › Email pictures** (`FmCleanUp`), in the Media sidebar, lists those records: a note that they are kept for good and that nothing here is deleted automatically, a filter by when a picture was last sent in an email (any time, never, more than a year, more than 2 years), and a table with the photo's name, when and by whom it was deleted or replaced, and the order emails that show it ("Not sent yet" until an order email shows it). Rows can be chosen one by one or all at once; **Delete email pictures** opens the warning that order emails already sent will lose these pictures, with the emails that show them, when they were sent and what it frees, and the red button stays off until the box is ticked. Only recorded pictures can be deleted, never one a photo still has; the deletion goes into Activity. A recorded picture whose address begins `email/` lies in the bucket folder that holds the email logos, where the app never deletes: it stays listed, and choosing it for deletion leaves it and its file as they are. Routes: `GET /email-pictures`, `POST /email-pictures/delete`.
 
 ## Clean up
 

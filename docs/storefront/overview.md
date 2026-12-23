@@ -4,7 +4,7 @@ wide: true
 description: What the storefront is, what a shopper can do in it, how its code is organised, and which page of this section describes each part.
 status: scaffolded
 audience: [beginner, frontend]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 source_of_truth:
     - apps/storefront/src/app
     - apps/storefront/vite.config.ts
@@ -189,7 +189,7 @@ The shop is built on a theme, and some of the theme's demonstration pages and da
 | My account: Bank Details                           | An empty form; **Save** writes nothing                                                                                                     | `payment-account.json`                                |
 | My account: Earning Points                         | A sample balance and entries                                                                                                               | `point.json`                                          |
 | My account: Refund History (`/account/refund`)     | Sample refunds; the page has no menu entry                                                                                                 | `refund.json`                                         |
-| My account: Dashboard tiles                        | **Balance**, **Total Points** and **Total Orders** show 0                                                                                  | Fields the account API does not supply                |
+| My account: Dashboard tiles                        | **Total Points** shows 0. **Balance** and **Total Orders** are the shopper's own wallet balance and number of orders                       | The shop keeps no points                              |
 
 Two settings files ship with the build and are read by every page: `site-config.json` (layout switches, the top bar's line, footer links, support number and email) and `setting.json` (the default currency and the maintenance switch). They are edited in the repository, not in the admin.
 

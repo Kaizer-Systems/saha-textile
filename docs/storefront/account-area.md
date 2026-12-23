@@ -4,7 +4,7 @@ wide: true
 description: The shop's sign-up, sign-in and recovery pages, the pages under My account, the wishlist and the compare list, with their routes, labels, data and limits.
 status: scaffolded
 audience: [beginner, frontend, backend]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 search_keywords: sign up register verify code otp sign in log in password forgot reset activate account verify email google facebook social sign-in methods step-up dashboard profile edit email phone saved address wallet gift cards offers notifications points bank details refund wishlist compare logout guard session
 source_of_truth:
     - apps/storefront/src/app/pages/auth
@@ -150,18 +150,18 @@ After a sign-in the shopper returns to the route a guard interrupted, else to `/
 
 `/account` is a shell (`features/account/account.ts`) with a sidebar and a content area. The sidebar shows the shopper's initial, name and email above the menu. On phones and tablets the sidebar is closed and **Show Menu** opens it. The content area shows the Brand Kit's Account loader while a page loads, the breadcrumb reads Dashboard on every page, and the browser tab is named after the page inside ("My Wallet | Saha Textile").
 
-| Menu entry                | Route                    | What it shows                                                    | Data                                                                                |
-| ------------------------- | ------------------------ | ---------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| **Dashboard**             | `/account/dashboard`     | A greeting, three tiles, the profile and the sign-in details     | `AccountStore` (`GET /auth/storefront/me`)                                          |
-| **Sign-in methods**       | `/account/login-methods` | One-time code, password, Google and Facebook                     | `GET /auth/storefront/login-methods`                                                |
-| **Notifications**         | `/account/notifications` | The two offer switches, then a notification list                 | `GET`, `PUT /storefront/account/offers`; the list reads a JSON file                 |
-| **Bank Details**          | `/account/bank-details`  | A bank and PayPal form                                           | A JSON file; nothing is saved                                                       |
-| **My Wallet**             | `/account/wallet`        | The wallet balance and its entries                               | `GET /storefront/wallet`                                                            |
-| **Earning Points**        | `/account/point`         | A points balance and its entries                                 | A JSON file                                                                         |
-| **My Orders**             | `/account/order`         | The shopper's orders; `/account/order/details/<number>` for one  | `GET /orders/mine`, `GET /orders/mine/:orderNumber`                                 |
-| **Gift cards and wallet** | `/account/gift-cards`    | Both balances, Add a gift card, My gift cards, Statement, Wallet | `/storefront/gift-cards` routes                                                     |
-| **Saved Address**         | `/account/addresses`     | Saved addresses with Add, Edit and Remove                        | `AccountStore`; writes through `/storefront/account/address-book` and `…/addresses` |
-| **Logout**                |                          | "Are you sure you want to proceed", then **Yes**                 | `POST /auth/storefront/logout`, then `/auth/login`                                  |
+| Menu entry                | Route                    | What it shows                                                    | Data                                                                                                       |
+| ------------------------- | ------------------------ | ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| **Dashboard**             | `/account/dashboard`     | A greeting, three tiles, the profile and the sign-in details     | `AccountStore` (`GET /auth/storefront/me`); the tiles read `GET /storefront/wallet` and `GET /orders/mine` |
+| **Sign-in methods**       | `/account/login-methods` | One-time code, password, Google and Facebook                     | `GET /auth/storefront/login-methods`                                                                       |
+| **Notifications**         | `/account/notifications` | The two offer switches, then a notification list                 | `GET`, `PUT /storefront/account/offers`; the list reads a JSON file                                        |
+| **Bank Details**          | `/account/bank-details`  | A bank and PayPal form                                           | A JSON file; nothing is saved                                                                              |
+| **My Wallet**             | `/account/wallet`        | The wallet balance and its entries                               | `GET /storefront/wallet`                                                                                   |
+| **Earning Points**        | `/account/point`         | A points balance and its entries                                 | A JSON file                                                                                                |
+| **My Orders**             | `/account/order`         | The shopper's orders; `/account/order/details/<number>` for one  | `GET /orders/mine`, `GET /orders/mine/:orderNumber`                                                        |
+| **Gift cards and wallet** | `/account/gift-cards`    | Both balances, Add a gift card, My gift cards, Statement, Wallet | `/storefront/gift-cards` routes                                                                            |
+| **Saved Address**         | `/account/addresses`     | Saved addresses with Add, Edit and Remove                        | `AccountStore`; writes through `/storefront/account/address-book` and `…/addresses`                        |
+| **Logout**                |                          | "Are you sure you want to proceed", then **Yes**                 | `POST /auth/storefront/logout`, then `/auth/login`                                                         |
 
 `/account/refund` (Refund History) is a route with no menu entry.
 
@@ -279,7 +279,7 @@ The gateway also tells the transport which routes are credential routes (a `401`
 
 ## Limitations
 
-- The dashboard's three tiles (**Balance**, **Total Points**, **Total Orders**) read fields the account API does not supply, so they show 0. The wallet balance is on My Wallet, and the orders are on My Orders.
+- Of the dashboard's three tiles, **Balance** shows the wallet's balance in rupees (the wallet's own first page, as My Wallet reads it) and **Total Orders** the number of the shopper's orders (the total of My Orders). **Total Points** shows 0: the shop keeps no points.
 - The notification list on Notifications, **Bank Details**, **Earning Points** and Refund History read the theme's demo files in `public/assets/data` (`notification.json`, `payment-account.json`, `point.json`, `refund.json`), the same for every shopper. **Save** on Bank Details writes nothing. The unread count beside Notifications in the menu comes from the same demo file.
 - The shop has no screen for the shopper's active sessions and none for closing an account. Only staff delete a customer, from the admin.
 - A guest's compare list and wishlist end when the browser closes.

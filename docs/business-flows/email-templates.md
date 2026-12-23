@@ -3,7 +3,7 @@ title: Email templates for MSG91
 description: The 29 HTML email templates registered with MSG91, their names and look, the rules each must pass, how the registrable HTML is built and filled, and what a template needs to be sent.
 status: scaffolded
 audience: [backend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 source_of_truth:
     - packages/email-templates/src/templates.mjs
     - packages/email-templates/src/layout.mjs
@@ -153,7 +153,7 @@ An approved MSG91 template cannot change a picture's address, so the email logos
 
 Each is served from the production bucket's CDN, `https://saha-textile-media-production.sgp1.cdn.digitaloceanspaces.com/email/<file>`. That address belongs to the bucket, so it keeps working when a domain such as `cdn.sahatextile.com` is put in front of the bucket.
 
-- **The app never touches them.** `email/` is a permanent folder (`PERMANENT_PREFIXES` in `packages/adapters-storage-spaces/src/storage-key.ts`): every call of the Spaces adapter that writes, deletes or changes who may read a file refuses a key there, so no media job or clean-up can overwrite, move or delete them. Reading them is allowed. The nightly Spaces check and every clean-up only list `media/`.
+- **The app never touches them.** `email/` is a permanent folder (`PERMANENT_PREFIXES` in `packages/adapters-storage-spaces/src/storage-key.ts`): every call of the Spaces adapter that writes, deletes or changes who may read a file refuses a key there, so no media job or clean-up can overwrite, move or delete them. Reading them is allowed. The nightly Spaces check and every clean-up only list `media/`. The pictures of products that order emails show are not kept in this folder: they have their own, `media/email/` ([Media pipeline](../backend/media-pipeline.md#pictures-made-once-per-photo)).
 - **A new logo gets a new file name**, put in by hand the same way, and the templates that use it are registered again. The old files stay, because approved templates keep pointing at them.
 
 ## Sending

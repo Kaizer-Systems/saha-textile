@@ -61,7 +61,7 @@ function gatewayPersona(symbol: ChildToolSymbol): GatewayPersona {
 			};
 		case 'request-wormhole':
 			return {
-				mode: 'GOVERNED REQUEST CHANNEL',
+				mode: 'CHECKED REQUEST CHANNEL',
 				awakening: 'Request Wormhole opening',
 				phases: [
 					'Assembling the operation packet',
@@ -762,7 +762,7 @@ function SchemaObservatoryScene() {
 				</div>
 			</div>
 			<div className={styles.evidenceConsole}>
-				<span>SOURCE EVIDENCE</span>
+				<span>SOURCE MODELS</span>
 				<i />
 				<i />
 				<i />
@@ -1024,7 +1024,7 @@ function TypeLatticeTransition({ persona }: { persona: GatewayPersona }) {
 					<div className={styles.referenceTree}>
 						<small>contracts/src</small>
 						<span data-on="true">insights.ts</span>
-						<span>orders.ts</span>
+						<span>order.ts</span>
 						<span>reports.ts</span>
 						<small>core-domain/src</small>
 						<span>insights</span>

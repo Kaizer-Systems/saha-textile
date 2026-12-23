@@ -45,12 +45,13 @@ const atlases: Record<Application, AtlasItem[]> = {
 				'apps/storefront/src/app/data-access/services/product.service.ts',
 				'apps/storefront/src/app/data-access/queries/product.queries.ts',
 			],
-			caution: 'Check the service behind a screen. Tags and settings read JSON files.',
+			caution:
+				'Check the service behind a screen: the Offers page’s coupons and the shop settings read JSON files.',
 		},
 		{
 			name: 'Product detail',
 			summary:
-				'The slug route, gallery, options, related and trending products, reviews, FAQ, questions and stock alerts are present.',
+				'The slug route with the gallery, options, related and trending products, reviews, FAQ, questions and stock alerts.',
 			status: 'scaffolded',
 			runtime: 'Dynamic /<locale>/product/[slug] route',
 			data: 'Product, gallery, relations, trending, reviews, FAQ and questions use the API, as do review submission, editing and photo upload.',
@@ -74,22 +75,25 @@ const atlases: Record<Application, AtlasItem[]> = {
 		},
 		{
 			name: 'Checkout and payment handoff',
-			summary: 'Checkout is closed: the page says so. Order placement and payment do not exist yet.',
-			status: 'planned',
-			runtime: 'Checkout page showing the closed notice',
-			data: 'None.',
+			summary:
+				'The checkout page shows the totals the API quotes, places the order and hands the shopper to the payment gateway. The return page reads the payment’s outcome.',
+			status: 'scaffolded',
+			runtime: 'Checkout page, checkout gateway and payment return page',
+			data: 'POST /storefront/checkout/quote and /storefront/checkout/place, then the attempt routes under /storefront/checkout/attempts. The browser sends choices and an idempotency key, never prices.',
 			sources: [
-				'apps/storefront/src/app/pages/checkout.page.ts',
+				'apps/storefront/src/app/pages/checkout/index.page.ts',
 				'apps/storefront/src/app/features/shop/checkout',
+				'apps/storefront/src/app/core/checkout/checkout.gateway.ts',
 			],
-			caution: 'No order, payment, stock reservation or shipping quote happens here.',
+			caution:
+				'The API prices the cart again when the order is placed and refuses a total that differs from the one shown.',
 		},
 		{
 			name: 'Authentication and account',
 			summary: 'Signup, sign-in, social sign-in, recovery and the account screens are routed.',
 			status: 'scaffolded',
 			runtime: 'Cookie auth gateway, SignalStore and account pages',
-			data: 'Sign-in, profile, addresses, sign-in methods, sessions and contact changes use the API. Order, wallet, points, refund and notification screens read JSON files.',
+			data: 'Sign-in, profile, addresses, sign-in methods, sessions, contact changes, orders, the wallet and gift cards use the API. The points, refund, notification and bank details screens read JSON files.',
 			sources: [
 				'apps/storefront/src/app/core/state/auth.store.ts',
 				'apps/storefront/src/app/pages/auth',
@@ -104,12 +108,12 @@ const atlases: Record<Application, AtlasItem[]> = {
 			runtime: 'Transloco HTTP loader and locale routing',
 			data: 'English and Bengali dictionaries. Catalogue labels come from the API.',
 			sources: ['apps/storefront/src/app/app.config.ts', 'apps/storefront/src/app/core/i18n'],
-			caution: 'Bengali needs locale configuration and translated content.',
+			caution: 'A key goes into both dictionaries: `pnpm check:i18n-parity` fails when they differ.',
 		},
 		{
 			name: 'Installable app',
 			summary:
-				'The shop installs as an app, with Get the App links and a how-to popup. Offline catalogue and cart are not built.',
+				'The shop installs as an app, with Get the App links and a how-to popup. It has no offline catalogue or offline cart.',
 			status: 'scaffolded',
 			runtime: 'Web app manifest and a service worker without fetch handling',
 			data: 'A manifest per language built from the Brand Kit; the service worker has no fetch handler, so it caches nothing.',
@@ -121,7 +125,7 @@ const atlases: Record<Application, AtlasItem[]> = {
 		},
 		{
 			name: 'Search, wishlist and compare',
-			summary: 'The menu-bar search with suggestions, the Search page, saved hearts and the compare page work.',
+			summary: 'The menu-bar search with suggestions, the Search page, saved hearts and the compare page.',
 			status: 'scaffolded',
 			runtime: 'Header search widget, wishlist store and compare page',
 			data: 'GET /catalog/search and /catalog/search/trending; /storefront/wishlist for signed-in shoppers, the st_wishlist session cookie for guests.',
@@ -150,7 +154,7 @@ const atlases: Record<Application, AtlasItem[]> = {
 		{
 			name: 'Application shell and lazy routing',
 			summary:
-				'The authenticated content shell, full-page shell, permission-filtered sidebar, quick add button, fallbacks and about fifty lazy feature families work.',
+				'The authenticated content shell, full-page shell, permission-filtered sidebar, quick add button, fallbacks and about fifty lazy feature families.',
 			status: 'implemented',
 			runtime: 'Angular Router and standalone lazy components',
 			data: 'Route configuration and menu state are client-owned. Menu badges for product approvals and refunds read a JSON file; the Stock and Inbox badges read the API.',
@@ -161,7 +165,7 @@ const atlases: Record<Application, AtlasItem[]> = {
 				'apps/admin/src/app/shared/data/menu.ts',
 			],
 			caution:
-				'The permission guard exists but no route uses it. The menu hides items, and the API enforces access.',
+				'The permission guard checks every page under the content shell against the permission its route names; a page opened without it shows No access. The API enforces access on every request.',
 		},
 		{
 			name: 'Dashboard and reporting widgets',
@@ -244,7 +248,7 @@ const atlases: Record<Application, AtlasItem[]> = {
 				'Order list and page, counter sale, create order, packing, payments and refunds, shipping documents and the order routing settings.',
 			status: 'implemented',
 			runtime: 'Order feature family and orders gateway',
-			data: 'API routes under /admin/orders. Order statuses and the older checkout page read JSON files.',
+			data: 'API routes under /admin/orders. Order statuses and the checkout demo cart read JSON files.',
 			sources: [
 				'apps/admin/src/app/features/order',
 				'apps/admin/src/app/core/orders',
@@ -259,7 +263,7 @@ const atlases: Record<Application, AtlasItem[]> = {
 				'Shipping rule sets and builder, where rules apply, couriers, orders sent abroad, tax rates, currencies and exchange rates, and coupons.',
 			status: 'implemented',
 			runtime: 'Lazy feature routes and gateways',
-			data: 'Shipping and currencies use the API. The tax list reads a JSON file.',
+			data: 'Shipping, currencies and coupons use the API. The tax list reads a JSON file.',
 			sources: [
 				'apps/admin/src/app/features/shipping',
 				'apps/admin/src/app/core/shipping',
@@ -320,8 +324,7 @@ const atlases: Record<Application, AtlasItem[]> = {
 		},
 		{
 			name: 'Operators, roles and sign-in',
-			summary:
-				'Password and PIN sign-in, recovery, invites, idle lock, roles, operators and Account Security are connected.',
+			summary: 'Password and PIN sign-in, recovery, invites, idle lock, roles, operators and Account Security.',
 			status: 'implemented',
 			runtime: 'Cookie auth gateway, guarded shells and routed forms',
 			data: 'API routes under /auth/admin, /admin/users, /admin/roles and /admin/permissions.',
@@ -369,7 +372,7 @@ const atlases: Record<Application, AtlasItem[]> = {
 		},
 		{
 			name: 'JSON-backed screens',
-			summary: 'Screens that still read static files from public/assets/data.',
+			summary: 'Screens that read static files from public/assets/data.',
 			status: 'scaffolded',
 			runtime: 'Services under data-access/services',
 			data: 'Refunds, taxes, order statuses, theme options, the points history, product tags, countries and states, the customer ledger and general settings read JSON files.',

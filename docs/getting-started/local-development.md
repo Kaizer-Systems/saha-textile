@@ -4,7 +4,7 @@ description: Local setup checklist for the monorepo and developer portal.
 search_keywords: 'mongo rs0 config.json env docker setup pnpm mongo:up check:naming replica set'
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-05'
+last_verified: '2026-12-23'
 source_of_truth:
     - package.json
     - pnpm-workspace.yaml
@@ -31,6 +31,8 @@ source_of_truth:
     - apps/developer-portal/.env.example
     - scripts/developer-portal-local-auth.mjs
     - scripts/serve-developer-portal-persistent.mjs
+    - scripts/portal/build-site.mjs
+    - apps/portal-answers/mac.mjs
     - apps/storefront/public/config.example.json
 ---
 
@@ -49,7 +51,7 @@ This page explains how to set up and run the Saha Textile monorepo on a develope
 | MongoDB replica set                 | `127.0.0.1:27017`        |
 | Meilisearch                         | `127.0.0.1:7700`         |
 
-The storefront and admin serve TLS from the certificates that `pnpm setup:local-https` issues from a machine-local mkcert authority. When the certificates are missing they fall back to HTTP. The production-build servers (`pnpm start:storefront`, `pnpm start:admin`) keep the same ports. `pnpm e2e:stack` serves its own production build of the storefront on port 4210.
+The storefront and admin serve TLS from the certificates that `pnpm setup:local-https` issues from a machine-local mkcert authority. When the certificates are missing they fall back to HTTP. The production-build servers (`pnpm start:storefront`, `pnpm start:admin`) keep the same ports. `pnpm e2e:stack` serves its own production build of the storefront on port 4210. With `-- --two-copies` it also starts two API copies (ports 4101 and 4102, behind 4000) and two storefront copies (4211 and 4212, behind 4210). The media worker answers health checks on port 4001; a second worker on the same machine runs without them.
 
 ## Repository commands
 
@@ -64,6 +66,7 @@ pnpm turbo run lint typecheck test
 
 | Guard                       | What it rejects                                                               |
 | --------------------------- | ----------------------------------------------------------------------------- |
+| `check:nitro-handlers`      | A file in the storefront's server routes or middleware that is not a handler  |
 | `check:naming`              | Identifiers and text that use the brand name in shortened form                |
 | `check:account-naming`      | Customer and operator naming mix-ups                                          |
 | `check:browser-auth`        | Browser tokens, bearer headers, browser session storage, cross-audience calls |
@@ -72,9 +75,13 @@ pnpm turbo run lint typecheck test
 | `check:route-authorization` | Admin routes without a declared permission                                    |
 | `check:route-inventory`     | A route inventory page that differs from the controllers                      |
 | `check:permission-registry` | Permission codes outside the registry                                         |
+| `check:icon-titles`         | An icon-only admin action without a translated hover name                     |
+| `check:law-values`          | A new State code, date, rate or money limit written into shipping source      |
+| `check:single-copy`         | Code that is only right while one copy of a part runs                         |
+| `check:infisical-names`     | API settings that differ from the Infisical name inventory                    |
 | `check:e2e-types`           | Type errors in the Playwright specs and their helpers                         |
 
-Each script documents its allow marker for deliberate exceptions. Run the root lint command before you finish a change.
+Each script documents its allow marker or allowlist file for deliberate exceptions. Run the root lint command before you finish a change.
 
 `pnpm typecheck` compiles each app's code with `ngc` and then its test files with `tsconfig.spec.json`, so a test written against an old shape fails the check even though Vitest, which strips types, still runs it.
 
@@ -90,6 +97,9 @@ Each script documents its allow marker for deliberate exceptions. Run the root l
 | `pnpm e2e`                                                                                                   | Run the Playwright suite against a running shop         |
 | `pnpm e2e:session-rotation`                                                                                  | Run the session rotation end-to-end suite               |
 | `pnpm e2e:stack`                                                                                             | Build, seed a throwaway database, serve and test        |
+| `pnpm e2e:stack -- --two-copies`                                                                             | The same with two of every app part, then the races     |
+| `pnpm split-server:proof`                                                                                    | Run the production images on three stand-in servers     |
+| `pnpm report:single-copy`                                                                                    | List every single-copy finding without failing          |
 | `pnpm local:refresh`                                                                                         | Run the release steps on this machine (below)           |
 | `pnpm secrets:status`, `pnpm secrets:pull`, `pnpm secrets:setup-local`                                       | Read, pull and prepare settings through Infisical       |
 | `pnpm stack:status`, `pnpm stack:logs`, `pnpm stack:down`                                                    | Inspect or stop the full local stack                    |
@@ -102,12 +112,16 @@ Each script documents its allow marker for deliberate exceptions. Run the root l
 
 `pnpm local:refresh` runs the same release steps a deploy runs before the apps switch, against the database in `apps/api/.env`. In order, it:
 
-1. seeds the system roles;
+1. seeds the system roles and permissions;
 2. reconciles the database indexes with the models;
 3. runs the pending data migrations;
-4. refreshes the search index.
+4. builds the one-gift-card-per-order-line key and sets coupon use counts back to their use rows;
+5. lists orders whose refunds do not tie with their payments;
+6. builds the one-tax-invoice-per-order-line key, and lists orders under way that have no place to go from or hold pieces that were never on a stock-out note;
+7. installs new law rule sets and templates;
+8. refreshes the search index.
 
-A step with nothing to do reports that and is skipped. The command stops at the first step that fails. Run it after you pull changes that add a model, an index, a migration or a role. Add `-- --without-search` when no Meilisearch is running, and `-- --json` for machine-readable output.
+[Release steps](/deployment/release-steps) describes each step. A step with nothing to do reports that and is skipped. The command stops at the first step that fails. The run holds the `release` lease on the database from its first step to its last, so a second run started meanwhile stops at once and names the holder. Run it after you pull changes that add a model, an index, a migration or a role. Add `-- --without-search` when no Meilisearch is running, and `-- --json` for machine-readable output.
 
 ## The local pipeline
 
@@ -225,10 +239,10 @@ Four local-only tools keep accounts testable; each refuses to run without `--i-a
 pnpm --filter @saha-textile/api seed:local-auth-accounts -- --i-am-local
 pnpm --filter @saha-textile/api reset:local-customer -- --i-am-local --email you@example.com
 pnpm --filter @saha-textile/api set:local-credentials -- --i-am-local --audience admin --email you@example.com
-pnpm --filter @saha-textile/api invite:local-admin -- --i-am-local --email you@example.com [--role staff|admin]
+pnpm --filter @saha-textile/api invite:local-admin -- --i-am-local --email you@example.com [--role staff|admin | --role-key store-manager]
 ```
 
-`invite:local-admin` runs the real invite service, with the same token, hash and audit record, and prints the accept link once (`--admin-url` overrides the default `https://localhost:4300`). It exists because an invite link only ever travels in the `admin_invite` email, and locally there is no MSG91. The accepted account has no permissions until you assign a role on the user's edit screen. It also refuses databases whose names do not end in `_local`.
+`invite:local-admin` runs the real invite service, with the same token, hash and audit record, and prints the accept link once (`--admin-url` overrides the default `https://localhost:4300`). It exists because an invite link only ever travels in the `admin_invite` email, and locally there is no MSG91. The invitation gives a role and follows the grant rules: it is sent in the name of an active Administrator in the local database, so create one first with `pnpm --filter @saha-textile/api bootstrap:first-admin -- --email you@example.com`. `--role staff` gives the system Staff role, `--role admin` the Administrator role, and `--role-key` any other role by its key. `--first-name` and `--surname` set the names the staff ID is made from. It also refuses databases whose names do not end in `_local`.
 
 `seed:local-auth-accounts` writes one account per sign-in shape. `reset:local-customer` returns a real Google or Facebook account to "never signed up" (soft delete plus unlinking its identities) between test rounds. `set:local-credentials` sets a known password, and for admins optionally a PIN, using the API's own argon2 hasher.
 
@@ -286,6 +300,12 @@ pnpm portal:persistent
 ```
 
 The persistent server accepts loopback connections only. Its sign-in screen protects Docusaurus, every generated child site, assets, the OpenAPI and catalogue output, and reload events with an in-memory session. Credentials are removed from child build environments. Locking the portal, closing the browser session or restarting the server requires a new sign-in. This sign-in is independent of the Saha Textile API and MongoDB.
+
+Each rebuild runs the same composite build as the portal image (`scripts/portal/build-site.mjs`): the content validator, then Docusaurus with Storybook, TypeDoc, the Scalar API reference and the database catalogue mounted under it.
+
+The persistent server passes requests under `/live/` to the answers program of the live CA questionnaire, which `pnpm portal:answers` starts on `127.0.0.1:8090` (`PORTAL_ANSWERS_URL` names another loopback address). Without the program those requests answer 502 and the rest of the portal works. See [Live CA questionnaire](/tooling/live-ca-questionnaire#running-it-on-the-mac).
+
+`pnpm portal:serve` runs the portal's release image on this machine at `http://127.0.0.1:8081` instead. See [Developer portal](/deployment/overview#developer-portal).
 
 Use the package commands below for Docusaurus authoring and build checks. They do not build or serve the generated child sites:
 

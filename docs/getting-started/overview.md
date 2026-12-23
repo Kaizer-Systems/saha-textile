@@ -3,7 +3,7 @@ title: Overview
 description: Start here when maintaining the Saha Textile platform.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-07'
+last_verified: '2026-12-23'
 source_of_truth:
     - docs/_data/portal-manifest.json
     - scripts/serve-developer-portal-persistent.mjs
@@ -21,10 +21,10 @@ The portal contains:
 - Business journeys for shoppers and operators.
 - Guides for the storefront, admin application, API and database.
 - Provider reference material for payments.
-- Tooling pages for the Release Console and the generated references.
+- Tooling pages for the Release Console, the generated references and the live CA questionnaire.
 - Generated references for components, TypeScript types, HTTP operations and database models.
 
-Engineering Live Context is a separate section. It holds the project roadmap, the decision log and the progress record.
+Engineering Live Context is a separate section. It holds the project roadmap, the decision log, the progress record and the CA questionnaire rounds, with **Questions for our CA** as their live page.
 
 ## Generated references
 
@@ -39,7 +39,7 @@ The command palette (⌘K) searches every page. Its index is generated from page
 
 ## Access
 
-The complete portal runs on a local server that accepts loopback connections only and requires a local username and password. See [Developer portal commands](/getting-started/local-development#developer-portal-commands). These credentials belong to the portal server and are unrelated to storefront or admin accounts.
+The complete portal runs on a local server that accepts loopback connections only and requires a local username and password. See [Developer portal commands](/getting-started/local-development#developer-portal-commands). These credentials belong to the portal server and are unrelated to storefront or admin accounts. The local server passes requests under `/live/` to the answers program of the [live CA questionnaire](/tooling/live-ca-questionnaire), when that program runs on the same machine.
 
 The portal can also run from its own image, on a server or this Mac, where it is reached only through a Cloudflare tunnel with Cloudflare Access over the whole host. See [Developer portal](/deployment/overview#developer-portal) in the deployment overview.
 

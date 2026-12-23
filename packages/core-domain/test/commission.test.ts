@@ -192,6 +192,7 @@ const entryOf = (input: Partial<CommissionEntry> & { id: string }): CommissionEn
 	takesBack: null,
 	recovered: [],
 	status: 'open',
+	writtenOffBy: null,
 	createdAt: '2026-05-02T10:00:00.000Z',
 	createdBy: null,
 	version: 0,

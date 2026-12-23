@@ -6,6 +6,9 @@
  * over themselves. Paise throughout.
  */
 
+import type { CommissionEarningCounts } from '@saha-textile/contracts';
+
+import { wagesWithCommission } from './commission-earning';
 import {
 	codeWages,
 	CODE_WAGE_HEADS,
@@ -54,6 +57,12 @@ export interface KeptLines {
 	lwfEmployeePaise: number;
 	/** The run's own PF wages (rounded as it rounds them, arrears' in them), kept while no head is typed over. */
 	pfWagesPaise?: number;
+	/**
+	 * Sales commission (Salesman and commission brief, d3), which no edit types over: the month's earning inside the
+	 * gross, counted for PF, ESI and professional tax as the run counts it (the payroll rules' dated flags), and a
+	 * take-back deducted from the net when no commission covered it.
+	 */
+	commission?: { paise: number; counts: CommissionEarningCounts; deductionPaise: number };
 }
 
 const EARNING_KINDS: readonly AddedLineKind[] = ['taxable', 'exempt', 'arrears'];
@@ -71,6 +80,8 @@ export function headsPaid(row: {
 	arrearsPfWagesPaise?: number;
 	arrearsExtraPaise?: number;
 	extraDayPaise?: number;
+	/** Sales commission in the gross, and what it added to the PF wages: pay beside the heads, as extra-day pay is. */
+	commission?: { earnedPaise: number; pfWagesPaise?: number };
 	edits?: { added: readonly { kind: AddedLineKind; paise: number }[] };
 }): { paise: number; pfWagesPaise: number } {
 	const added = (kinds: readonly AddedLineKind[]) =>
@@ -81,8 +92,13 @@ export function headsPaid(row: {
 			(row.arrearsPaise ?? 0) -
 			(row.arrearsExtraPaise ?? 0) -
 			(row.extraDayPaise ?? 0) -
+			(row.commission?.earnedPaise ?? 0) -
 			added(EARNING_KINDS),
-		pfWagesPaise: row.pfWagesPaise - (row.arrearsPfWagesPaise ?? 0) - added(['arrears']),
+		pfWagesPaise:
+			row.pfWagesPaise -
+			(row.arrearsPfWagesPaise ?? 0) -
+			(row.commission?.pfWagesPaise ?? 0) -
+			added(['arrears']),
 	};
 }
 
@@ -104,10 +120,20 @@ export function keptLinesOf(
 		arrearsExtraPaise?: number;
 		extraDayPaise?: number;
 		lwfEmployeePaise?: number;
+		commission?: { earnedPaise: number; deductionPaise: number; counts: CommissionEarningCounts };
 	},
 	pfWagesPaise: number | undefined,
 ): KeptLines {
 	return {
+		...(row.commission
+			? {
+					commission: {
+						paise: row.commission.earnedPaise,
+						counts: row.commission.counts,
+						deductionPaise: row.commission.deductionPaise,
+					},
+				}
+			: {}),
 		arrearsPaise: (row.arrearsPaise ?? 0) + (row.arrearsExtraPaise ?? 0),
 		arrearsPfWagesPaise: row.arrearsPfWagesPaise ?? 0,
 		extraDayPaise: row.extraDayPaise ?? 0,
@@ -138,6 +164,8 @@ export interface PayslipLines {
 	/** Added deductions (after or before tax, tax adjustments), and reimbursements paid beside the wages. */
 	otherDeductionsPaise: number;
 	reimbursementsPaise: number;
+	/** The gross professional tax is worked on: the gross, less the Sales commission when the rules leave it out. */
+	ptGrossPaise: number;
 	netPaise: number;
 }
 
@@ -165,23 +193,43 @@ export function payslipFromLines(input: {
 	for (const h of HEADS) if (edits.heads[h] !== undefined) heads[h] = edits.heads[h] as number;
 	const added = (kinds: readonly AddedLineKind[]) =>
 		edits.added.filter((l) => kinds.includes(l.kind)).reduce((sum, l) => sum + l.paise, 0);
-	// The pay without the run's arrears and extra-day pay: what ESI coverage is judged on, as in the run.
-	const ownPaise = HEADS.reduce((sum, h) => sum + heads[h], 0) + added(EARNING_KINDS);
-	const grossPaise = ownPaise + kept.arrearsPaise + kept.extraDayPaise;
+	// The pay without the run's arrears, extra-day pay and commission: what ESI coverage is judged on, as in the run.
+	const headsPaise = HEADS.reduce((sum, h) => sum + heads[h], 0);
+	const ownPaise = headsPaise + added(EARNING_KINDS);
+	const commission = kept.commission?.paise ?? 0;
+	const counts = kept.commission?.counts;
+	const grossPaise = ownPaise + kept.arrearsPaise + kept.extraDayPaise + commission;
 	const pfHeads = r.pfUsesCodeWages ? (r.wageHeads ?? CODE_WAGE_HEADS) : BASIC_DA_HEADS;
 	const headTyped = HEADS.some((h) => edits.heads[h] !== undefined);
 	const pfWagesPaise =
 		(!headTyped && kept.pfWagesPaise !== undefined
 			? kept.pfWagesPaise
-			: codeWages(heads as SalaryStructure, pfHeads) + kept.arrearsPfWagesPaise) + added(['arrears']);
+			: wagesWithCommission(
+					codeWages(heads as SalaryStructure, pfHeads),
+					headsPaise,
+					commission,
+					!!counts?.pfWages,
+					!!counts?.halfPayAddBack,
+				) + kept.arrearsPfWagesPaise) + added(['arrears']);
 	const pfBase = Math.min(pfWagesPaise, r.pfWageCapPaise);
+	// As the run works them: commission is in the ESI wages and the professional tax gross only as the rules count it.
+	const esiBase = counts?.esi
+		? grossPaise
+		: wagesWithCommission(
+				grossPaise - commission,
+				grossPaise - commission,
+				commission,
+				false,
+				!!counts?.halfPayAddBack,
+			);
+	const ptGrossPaise = counts && !counts.pt ? grossPaise - commission : grossPaise;
 	const ruled = {
 		pf: input.pfOn ? rupee((pfBase * r.pfRatePct) / 100) : 0,
 		esi:
 			input.esiOn && grossPaise > 0 && ownPaise <= r.esiGrossLimitPaise
-				? rupeeUp((grossPaise * r.esiEmployeePct) / 100)
+				? rupeeUp((esiBase * r.esiEmployeePct) / 100)
 				: 0,
-		pt: grossPaise > 0 ? input.ptFor(grossPaise) : 0,
+		pt: ptGrossPaise > 0 ? input.ptFor(ptGrossPaise) : 0,
 		tds: input.tdsPaise,
 		advance: input.advancePaise,
 	};
@@ -196,7 +244,8 @@ export function payslipFromLines(input: {
 		take('tds') +
 		take('advance') +
 		otherDeductionsPaise +
-		kept.lwfEmployeePaise;
+		kept.lwfEmployeePaise +
+		(kept.commission?.deductionPaise ?? 0);
 	return {
 		heads,
 		grossPaise,
@@ -205,7 +254,7 @@ export function payslipFromLines(input: {
 		pfEmployerPaise: input.pfOn ? rupee((pfBase * r.pfRatePct) / 100) : 0,
 		epsPaise: input.pfOn ? Math.min(rupee((pfBase * r.epsRatePct) / 100), r.epsCapPaise) : 0,
 		esiEmployeePaise: take('esi'),
-		esiEmployerPaise: esiDue ? rupeeUp((grossPaise * r.esiEmployerPct) / 100) : 0,
+		esiEmployerPaise: esiDue ? rupeeUp((esiBase * r.esiEmployerPct) / 100) : 0,
 		lawPfPaise: ruled.pf,
 		lawEsiPaise: ruled.esi,
 		ptPaise: take('pt'),
@@ -213,6 +262,7 @@ export function payslipFromLines(input: {
 		advancePaise: take('advance'),
 		otherDeductionsPaise,
 		reimbursementsPaise,
+		ptGrossPaise,
 		netPaise: grossPaise - deductions + reimbursementsPaise,
 	};
 }
@@ -259,7 +309,7 @@ export function payslipChecks(input: {
 	for (const key of [...Object.keys(edits.heads), ...Object.keys(edits.deductions)])
 		if (key !== 'tds' && !edits.reasons[key]?.trim())
 			out.push({ code: 'reason_needed', blocking: false, line: key });
-	if (edited.ptPaise !== (edited.grossPaise > 0 ? input.ptFor(edited.grossPaise) : 0))
+	if (edited.ptPaise !== (edited.ptGrossPaise > 0 ? input.ptFor(edited.ptGrossPaise) : 0))
 		out.push({ code: 'pt_off_slab', blocking: false, line: 'pt' });
 	if (input.minimumWageShortfallPaise > 0) out.push({ code: 'below_minimum_wage', blocking: false });
 	return out;

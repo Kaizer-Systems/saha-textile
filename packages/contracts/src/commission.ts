@@ -508,6 +508,15 @@ export const CommissionEntry = z.object({
 	 * recovered because the person has left (S8: a return after leaving is written off).
 	 */
 	status: z.enum(['open', 'cancelled', 'writtenOff']).default('open'),
+	/**
+	 * A take-back a full and final settlement could not recover: the payroll run that wrote the rest off, and how much,
+	 * so that run's posting moves it from the on-hold ledger to the expense. Null on one written off the day it was
+	 * made (the person had already left: the books never held it).
+	 */
+	writtenOffBy: z
+		.object({ month: YearMonth, runId: Id, amountINR: z.number().nonnegative() })
+		.nullable()
+		.default(null),
 	createdAt: IsoDateTime,
 	createdBy: z.string().nullable().default(null),
 	/** Optimistic concurrency: a write names the version it read. */

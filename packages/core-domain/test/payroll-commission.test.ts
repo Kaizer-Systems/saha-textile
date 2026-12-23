@@ -5,8 +5,12 @@ import {
 	PAYROLL_RULES_2026,
 	PAYROLL_SCHEMES_2026,
 	SALES_COMMISSION_COUNTS_2026,
+	NO_EDITS,
 	commissionGratuityPaise,
+	headsPaid,
+	keptLinesOf,
 	monthPay,
+	payslipFromLines,
 	wagesWithCommission,
 	type PayInput,
 } from '../src/payroll/index';
@@ -117,5 +121,62 @@ describe('Sales commission in the books and on the bill', () => {
 			'dfm_taxInvoice_standard',
 		]);
 		for (const format of ours) expect(format.blocks.find((b) => b.type === 'facts')?.fields).toContain('salesman');
+	});
+});
+
+describe('Sales commission on an edited payslip (PE2 with d3)', () => {
+	// The run's row: ₹18,000 of heads (basic 9,000, special 9,000), ₹45.71 commission in the gross, ₹22.85 taken back
+	// from the salary. With the half-of-pay add-back the PF wages are ₹9,023 (₹23 of them from the commission).
+	const structure = { basic: rs(9000), da: 0, hra: 0, special: rs(9000), conveyance: 0, other: 0 };
+	const commission = { paise: 4571, counts: reading };
+	const run = monthPay(input({ structure, commission }));
+	const row = {
+		...run,
+		commission: { earnedPaise: 4571, deductionPaise: 2285, counts: reading, pfWagesPaise: 2300 },
+	};
+	const lines = (edits = NO_EDITS, pfWagesPaise: number | undefined = run.pfWagesPaise) =>
+		payslipFromLines({
+			rulesHeads: structure,
+			edits,
+			pfOn: true,
+			esiOn: true,
+			rules: PAYROLL_RULES_2026,
+			ptFor: (gross) => (gross === run.grossPaise ? run.ptPaise : -1),
+			tdsPaise: 0,
+			advancePaise: 0,
+			kept: keptLinesOf(row, pfWagesPaise),
+		});
+
+	it('keeps the commission in the gross and the take-back off the net when nothing is typed over', () => {
+		const slip = lines();
+		expect(slip.grossPaise).toBe(run.grossPaise);
+		expect([slip.pfWagesPaise, slip.pfEmployeePaise, slip.esiEmployeePaise, slip.ptPaise]).toEqual([
+			run.pfWagesPaise,
+			run.pfEmployeePaise,
+			run.esiEmployeePaise,
+			run.ptPaise,
+		]);
+		// The run's net, less the ₹22.85 taken back from the salary.
+		expect(slip.netPaise).toBe(run.netPaise - 2285);
+	});
+
+	it('works a typed head out with the commission still counted as the rules count it', () => {
+		// Basic typed up to ₹10,000: heads ₹19,000, gross ₹19,045.71; basic is now over half the pay, so PF wages are
+		// the ₹10,000 of basic and the commission adds nothing to them; ESI is on the ₹19,000, never on the commission.
+		const slip = lines({ ...NO_EDITS, heads: { basic: rs(10_000) } });
+		expect(slip.grossPaise).toBe(rs(19_000) + 4571);
+		expect(slip.pfWagesPaise).toBe(rs(10_000));
+		expect(slip.pfEmployeePaise).toBe(rs(1_200));
+		expect(slip.esiEmployeePaise).toBe(
+			Math.ceil((rs(19_000) * PAYROLL_RULES_2026.esiEmployeePct) / 100 / 100) * 100,
+		);
+		expect(slip.ptGrossPaise).toBe(slip.grossPaise);
+		expect(slip.netPaise).toBe(
+			slip.grossPaise - slip.pfEmployeePaise - slip.esiEmployeePaise - slip.ptPaise - 2285,
+		);
+	});
+
+	it('reads what the salary heads paid without the commission or its share of the PF wages', () => {
+		expect(headsPaid(row)).toEqual({ paise: rs(18_000), pfWagesPaise: rs(9_000) });
 	});
 });

@@ -88,6 +88,7 @@ describe.runIf(hasMongoEnv())('commission persistence (rs0)', () => {
 		takesBack: null,
 		recovered: [],
 		status: 'open',
+		writtenOffBy: null,
 		createdAt: at,
 		createdBy: null,
 		version: 0,

@@ -75,6 +75,8 @@ export function commissionFigures(
 			else if (inYear(entry.paidMonth)) figures.paidINR += entry.amountINR;
 			continue;
 		}
+		// A minus line dropped since (its credit note was cancelled) took nothing back.
+		if (entry.status === 'cancelled') continue;
 		if (inYear(entry.payDate)) figures.takenBackINR += -entry.amountINR;
 		if (entry.status === 'open' && entry.payDate <= lastDayOf(month)) figures.dueINR -= takeBackLeftINR(entry);
 	}

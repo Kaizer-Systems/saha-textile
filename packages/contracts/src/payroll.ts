@@ -676,6 +676,11 @@ export const PayrollRowCommission = z.object({
 	/** The full and final settlement: everything on hold paid now (S8). */
 	finalSettlement: z.boolean().default(false),
 	counts: CommissionEarningCounts,
+	/**
+	 * What the commission added to the month's PF wages (when the rules count it as wages, or through the half-of-pay
+	 * add-back), so a later revision's arrears are owed against what the salary heads paid, never against commission.
+	 */
+	pfWagesPaise: z.number().int().nonnegative().default(0),
 });
 export type PayrollRowCommission = z.infer<typeof PayrollRowCommission>;
 

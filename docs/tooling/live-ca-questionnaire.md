@@ -39,18 +39,18 @@ source_of_truth:
 
 ## Questions
 
-The questions are never typed twice. The plugin reads the round pages in `docs/engineering-live-context` at every portal build, so a reworded question shows on the live page with the next build. Each question has a key (`r2:A1.1`, `r4:W1.2`), its options (a part and a letter, such as `ia`), the empty table cells to fill in, and a hash of its words. An answer keeps the hash it was given for: when the words change later, the card says the question was reworded until someone saves again.
+The questions are never typed twice. The plugin reads the round pages in `docs/engineering-live-context` at every portal build, so a reworded question shows on the live page with the next build. Each question has a key (`r2:A1.1`, `r4:W1.2`), its options (a part and a letter, such as `ia`), the empty table cells to fill in, and a hash of its words. An answer keeps the hash it was given for: when the words change, the card says the question was reworded until someone saves again.
 
 ## Answers
 
 - **One shared answer per question.** Anyone of the three can change it. Each save records who and when, and nothing is deleted: the card's History lists every save, newest first.
 - **Answered** means a saved answer with an option ticked, a note, or a table cell filled in. Final, Provisional (with a date) and Out of scope (with who should answer) are optional and shown on the card's badge.
 - **Unsaved changes** give the card an orange border and "Not saved yet". The card stays where it is, even with Unanswered on, until it is saved. Leaving the page with unsaved changes asks first.
-- **Two people at once.** Each save carries the version it started from. If someone saved the same question meanwhile, the save is refused and the card offers their answer, or saving yours over it.
+- **Two people at once.** Each save carries the version it started from. If someone saved the same question meanwhile, the save is refused and the card offers their answer, or saving this one over it.
 - **Live.** Each save and comment reaches every open page as a server-sent event. The top of the page shows who else has it open.
 - **Undo** puts back the answer before a save, as one more line in History, for a few seconds after the save.
-- **Download answers** (the developer only): the Word form of the round with every answer filled in, built by the same code as the form the CA first had, and a JSON file of all answers, history and comments.
-- **Round 4 and round 2.** A question round 4 moves (B6.4) shows a grey card that counts as answered in round 2, with a link to its round 4 question. One it changes keeps its answer, with a strip naming the round 4 question.
+- **Download answers** (the developer only): the Word form of the round with every answer filled in, built by the same code as the blank form sent to the CA, and a JSON file of all answers, history and comments.
+- **Round 4 and round 2.** A round 2 question that round 4 moves, such as `B6.4`, shows a grey card that counts as answered in round 2, with a link to its round 4 question. One that round 4 changes keeps its answer, with a strip naming the round 4 question.
 
 ## Signing in
 
@@ -70,7 +70,7 @@ The answers program keeps answers, history and comments in one SQLite file (`ans
 pnpm portal:answers
 ```
 
-This writes the questions file into the data folder (`~/Library/Application Support/Portal Answers/`) and starts the program on `127.0.0.1:8090`, allowing requests from this computer as the developer. The owner's first answers come from a file kept outside the repository and are loaded once:
+This writes the questions file into the data folder (`~/Library/Application Support/Portal Answers/`, or `PORTAL_ANSWERS_DATA_DIR`) and starts the program on `127.0.0.1:8090`, allowing requests from this computer as the developer. Answers the owner gave on a filled copy of the form are loaded once, from a file kept outside the repository:
 
 ```bash
 pnpm portal:answers seed <answers.json>
@@ -80,7 +80,7 @@ pnpm portal:answers seed <answers.json>
 
 ## On the tools server
 
-The program ships with the portal. **Deploy tools · start · portal** builds or finds two images for the commit, the portal and `saha-textile-portal-answers` (`docker/developer-portal/answers.Dockerfile`, which writes the questions file at build time from the same round pages). It writes the answers program's settings from `/tools` into `env/answers.env` (`PORTAL_ACCESS_TEAM`, `PORTAL_ACCESS_AUD`, `PORTAL_ANSWERS_PEOPLE`, each checked) and ships them with the portal's files. On the server, `receive-console.sh portal start` checks every line, makes `portal-answers/` on the Release Console's DigitalOcean volume, owned by the program's user, and starts the portal, the program and the tunnel connector together. The portal's Nginx passes `/live/` to the program by name, unbuffered for the live updates. The portal still serves its pages while the program is down; the page then says the answers can't be reached.
+The program ships with the portal. **Deploy tools · start · portal** builds or finds two images for the commit, the portal and `saha-textile-portal-answers` (`docker/developer-portal/answers.Dockerfile`, which writes the questions file at build time from the same round pages). It writes the answers program's settings from `/tools` into `env/answers.env` (`PORTAL_ACCESS_TEAM`, `PORTAL_ACCESS_AUD`, `PORTAL_ANSWERS_PEOPLE`, each checked) and ships them with the portal's files. On the server, `receive-console.sh portal start` checks every line, makes `portal-answers/` on the Release Console's DigitalOcean volume, owned by the program's user, and starts the portal, the program and the tunnel connector together. The portal's Nginx passes `/live/` to the program by name, unbuffered for the live updates. The portal serves its pages while the program is down; the page then says the answers can't be reached.
 
 To move the answers from the Mac to the server once it runs there:
 
@@ -88,11 +88,11 @@ To move the answers from the Mac to the server once it runs there:
 pnpm portal:answers send https://docs.sahatextile.com
 ```
 
-This reads the Mac's answers file and sends it, with your own Access sign-in (`cloudflared access curl`), to the server's program, which takes it only while it holds no answers yet. Stop answering on the Mac after that: the server's copy is the one.
+This reads the Mac's answers file and sends it, with your own Access sign-in (`cloudflared access curl`), to the server's program, which takes it only while it holds no answers. Stop answering on the Mac after that: the server's copy is the one.
 
 On the Mac, `pnpm portal:serve -- up --tunnel` runs the same compose file, with the program on the Mac's own answers folder. Stop `pnpm portal:answers` first: one program per answers file.
 
 ## Limitations
 
 - The program keeps its data on the tools server's volume, so it runs as one copy. That is deliberate for a questionnaire that ends; it is not a pattern for the shop's services.
-- `pnpm portal:persistent` builds only once the portal's checker passes, so while it fails, the page is tried with the dev server: the launch entries `portal-answers` and `dev-portal-caq`.
+- `pnpm portal:persistent` builds only when the portal's checker passes. Without that build, the page runs on the Docusaurus dev server: the launch entries `portal-answers` and `dev-portal-caq`.

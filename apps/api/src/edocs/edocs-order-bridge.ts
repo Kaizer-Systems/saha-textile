@@ -120,7 +120,10 @@ export class EDocsOrderBridge implements OnModuleInit {
 		await this.refresh();
 		if (!auto) return { kind: 'notConnected' };
 		const issued = (await this.invoices.listForOrder(order.id)).filter((i) => i.status === 'issued');
-		const invoice = issued.find((i) => !i.shipmentId) ?? issued.at(-1) ?? null;
+		// OS-11: an IRN goes to the order's first invoice that has none yet (an order from two places has two); an
+		// e-way bill, as before, to the invoice waiting for its parcel, else the latest.
+		const withoutIrn = kind === 'eInvoice' ? await this.edocs.invoicesWithoutIrn(issued) : [];
+		const invoice = withoutIrn[0] ?? issued.find((i) => !i.shipmentId) ?? issued.at(-1) ?? null;
 		const log = (ok: boolean, code: string | null, message: string | null, durationMs: number | null = null) =>
 			this.edocs.log({
 				gstin: auto.gstin,

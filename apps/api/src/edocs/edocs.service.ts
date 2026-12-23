@@ -325,6 +325,17 @@ export class EDocsService {
 	}
 
 	/**
+	 * OS-11 (audit verdict, 23 Dec 2026): an order can have a tax invoice for each place it goes from, and each needs
+	 * its own IRN. The invoices given that have no active IRN on record yet, in the order given.
+	 */
+	async invoicesWithoutIrn<T extends { id: string }>(invoices: readonly T[]): Promise<T[]> {
+		const missing: T[] = [];
+		for (const invoice of invoices)
+			if (!(await this.repo.findActive('eInvoice', invoice.id))) missing.push(invoice);
+		return missing;
+	}
+
+	/**
 	 * Keeps the record of an IRN or e-way bill made for an order, by hand or automatically, against the order's
 	 * tax invoice (accounts brief D1). Without one (the switch off, or an order Generated before it was packed) the
 	 * order stands in for its invoice, as before D1.

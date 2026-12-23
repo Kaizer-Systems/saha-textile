@@ -170,6 +170,11 @@ export interface MachineFacts {
 	/** The pieces of each line on the order's issued tax invoices (`invoicedPieces`). */
 	invoiced?: ReadonlyMap<string, number>;
 	taxInvoicesOn?: boolean;
+	/**
+	 * OS-11: whether an issued tax invoice of the order still has no IRN on record (an order from two places has two
+	 * invoices, and each needs its own). Left out when the order has no issued invoice: its own copy decides, as before.
+	 */
+	irnMissing?: boolean;
 }
 
 /** The status machine's view of an order. */
@@ -193,7 +198,7 @@ export function machineOrder(
 		// OS-04: with a tax invoice standing, a cancel goes with its credit note.
 		invoiced: invoiced.size > 0,
 		placeable: isPlaceable(order.paymentStatus),
-		hasEInvoice: !!order.eInvoice,
+		hasEInvoice: facts.irnMissing === undefined ? !!order.eInvoice : !facts.irnMissing,
 		hasEWayBill: !!order.eWayBill,
 		goodsINR: order.balance?.goodsINR ?? order.subtotalINR,
 		packListIncomplete: packListIncomplete(order),
@@ -476,10 +481,24 @@ export class AdminOrdersService implements OnModuleInit {
 
 	/** What the status machine reads beside the order: its issued invoices, and whether tax invoices are on. */
 	private async machineFacts(orderId: string): Promise<MachineFacts> {
+		const issued = ((await this.taxInvoices?.listForOrder(orderId)) ?? []).filter((i) => i.status === 'issued');
 		return {
-			invoiced: invoicedPieces((await this.taxInvoices?.listForOrder(orderId)) ?? []),
+			invoiced: invoicedPieces(issued),
 			taxInvoicesOn: (await this.invoicesSvc?.enabled()) ?? false,
+			...(issued.length && this.edocs
+				? { irnMissing: (await this.edocs.invoicesWithoutIrn(issued)).length > 0 }
+				: {}),
 		};
+	}
+
+	/**
+	 * OS-11: the tax invoice an IRN typed or raised now is recorded against: the order's first issued invoice with no
+	 * IRN yet; when every one has its own (an IRN entered again), the invoice waiting for its parcel, else the latest.
+	 */
+	private async eInvoiceTarget(orderId: string) {
+		const issued = ((await this.taxInvoices?.listForOrder(orderId)) ?? []).filter((i) => i.status === 'issued');
+		const [first] = this.edocs ? await this.edocs.invoicesWithoutIrn(issued) : [];
+		return first ?? (await this.invoicesSvc?.currentFor(orderId)) ?? null;
 	}
 
 	/**
@@ -1459,6 +1478,9 @@ export class AdminOrdersService implements OnModuleInit {
 		// The portal needs the tax invoice's number: on a packed order it is issued now (D1, EI5B).
 		await this.invoicesSvc?.issueBeforeDispatch(order, actor.id ?? null, now.toISOString());
 		const port = kind === 'eInvoice' ? this.eInvoice : this.eWayBill;
+		// OS-11: the invoice this record is for, read before the IRN exists (the port picks the same one).
+		const invoice =
+			kind === 'eInvoice' ? await this.eInvoiceTarget(id) : ((await this.invoicesSvc?.currentFor(id)) ?? null);
 		const outcome = await port.raise(order);
 		if (outcome.kind === 'notConnected') return { outcome: 'notConnected' };
 		if (outcome.kind === 'refused') return { outcome: 'refused', message: outcome.message };
@@ -1477,13 +1499,15 @@ export class AdminOrdersService implements OnModuleInit {
 			kind,
 			kind === 'eInvoice' ? 'irpDirect' : 'ewbDirect',
 			actor.id ?? 'unknown',
-			(await this.invoicesSvc?.currentFor(id)) ?? null,
+			invoice,
 		);
 		return { outcome: 'raised', order: saved };
 	}
 
 	async setEInvoice(id: string, input: EInvoiceWrite, actor: Actor, now = new Date()) {
 		const order = await this.get(id);
+		// OS-11: the invoice this IRN is for, read before it is recorded.
+		const invoice = await this.eInvoiceTarget(id);
 		const at = now.toISOString();
 		const { revision, ...fields } = input;
 		const next: Order = {
@@ -1499,13 +1523,7 @@ export class AdminOrdersService implements OnModuleInit {
 			'Someone else changed this order first',
 		);
 		const saved = await this.get(id);
-		await this.edocs?.recordForOrder(
-			saved,
-			'eInvoice',
-			'manual',
-			actor.id ?? 'unknown',
-			(await this.invoicesSvc?.currentFor(id)) ?? null,
-		);
+		await this.edocs?.recordForOrder(saved, 'eInvoice', 'manual', actor.id ?? 'unknown', invoice);
 		return this.detail(id, now);
 	}
 

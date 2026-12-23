@@ -3,6 +3,7 @@ import type { ExecutionContext } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { AccessService } from '../src/access/access.service';
 import { AdminDashboardController } from '../src/admin/admin-dashboard.controller';
 import { AdminDashboardService } from '../src/admin/admin-dashboard.service';
 import { PERMISSIONS_KEY, SessionGuard } from '../src/auth/session.guard';
@@ -391,8 +392,22 @@ describe('admin dashboard routes', () => {
 						permissionsVersion: 0,
 					})),
 				} as never,
-				{ findById: vi.fn() } as never,
-				{ listActiveForUser: vi.fn(async () => []) } as never,
+				new AccessService(
+					{ findById: vi.fn() } as never,
+					{ listActiveForUser: vi.fn(async () => []) } as never,
+					{ listLiveForUser: async () => [] } as never,
+					{
+						findAuthStateById: vi.fn(async () => ({
+							id: 'adm_1',
+							status: 'active',
+							role: 'staff',
+							permissions,
+							tokenVersion: 0,
+							permissionsVersion: 0,
+						})),
+					} as never,
+					{} as never,
+				),
 				{ findLiveById: vi.fn(async () => ({ id: 'sess_1' })) } as never,
 			);
 

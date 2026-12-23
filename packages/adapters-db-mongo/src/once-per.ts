@@ -1,4 +1,5 @@
 import { COLLECTION_NAMES } from './collection-names';
+import { ACCOUNT_STAFF_ID_KEY } from './models/admin-user.model';
 import { COMMISSION_ENTRY_KEY } from './models/commission.model';
 import { MESSAGE_CHANNEL_KEY } from './models/governance.model';
 import { HELD_OFFER_SMS_KEY } from './models/held-offer-sms.model';
@@ -6,6 +7,7 @@ import { ISSUED_NUMBER_KEY } from './models/issued-number.model';
 import { SOLD_CARD_LINE_KEY } from './models/guarded-indexes';
 import { CONSENT_CUSTOMER_KEY, CONSENT_GUEST_KEY, CONSENT_REQUEST_KEY } from './models/marketing-consent.model';
 import { WELCOME_COUPON_KEY } from './models/orders-build.model';
+import { LIVE_EXTRA_KEY } from './models/rbac.model';
 import { REFUND_VOUCHER_EVENT_KEY } from './models/returns.model';
 import { OPEN_NOTE_KEY } from './models/stock-out-note.model';
 
@@ -55,6 +57,19 @@ export const ONCE_PER: readonly OncePerRule[] = [
 		rule: 'one issued document number per series, scope, year and count (numbering review, 23 Dec 2026)',
 		collection: COLLECTION_NAMES.IssuedNumber,
 		key: ISSUED_NUMBER_KEY.key,
+	},
+	{
+		rule: 'one live extra permission per person and permission (Users and Roles, 23 Dec 2026)',
+		collection: COLLECTION_NAMES.AdminUserExtraPermission,
+		key: LIVE_EXTRA_KEY.key,
+		partialFilterExpression: LIVE_EXTRA_KEY.partialFilterExpression,
+	},
+	{
+		// The reservation that gives IDs out (`staffIdReservations`) is keyed by `_id`, unique by nature.
+		rule: 'one account per staff ID (Users and Roles round 2)',
+		collection: COLLECTION_NAMES.AdminUser,
+		key: ACCOUNT_STAFF_ID_KEY.key,
+		partialFilterExpression: ACCOUNT_STAFF_ID_KEY.partialFilterExpression,
 	},
 	{
 		rule: 'one coupon use per coupon and order (MC-12, N-08)',

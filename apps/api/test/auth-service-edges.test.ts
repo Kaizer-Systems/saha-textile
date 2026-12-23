@@ -198,18 +198,18 @@ describe('password reset', () => {
 	const ok = 'Strong-Pass-123!';
 
 	it('starts only for an active account with an email', async () => {
-		await h.service.startPasswordReset('a', 'storefront');
+		await h.service.queuePasswordReset('a', 'storefront');
 		h.customerAuth.findAuthStateByIdentifier.mockResolvedValue({ status: 'disabled', email: 'a@example.test' });
-		await h.service.startPasswordReset('a', 'storefront');
+		await h.service.queuePasswordReset('a', 'storefront');
 		h.customerAuth.findAuthStateByIdentifier.mockResolvedValue({ status: 'active', email: null });
-		await h.service.startPasswordReset('a', 'storefront');
+		await h.service.queuePasswordReset('a', 'storefront');
 		expect(h.resets.create).not.toHaveBeenCalled();
 		h.customerAuth.findAuthStateByIdentifier.mockResolvedValue({
 			id: 'cus_1',
 			status: 'active',
 			email: 'A@Example.test',
 		});
-		await h.service.startPasswordReset(' a ', 'storefront');
+		await h.service.queuePasswordReset(' a ', 'storefront');
 		expect(h.resets.create).toHaveBeenCalledTimes(1);
 		// The code sends the whole link on this deployment's shop (owner, 23 Dec 2026), and the token alone for the
 		// MSG91 version that still builds the link itself.

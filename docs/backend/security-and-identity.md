@@ -178,7 +178,7 @@ Operators hold one coarse role, `staff` or `admin`, plus permissions. Permission
 - Hiding UI is a convenience, not a control.
 - Every privileged write produces an audit record.
 
-Effective permissions are the union of the account's embedded grants and its active role assignments. `resolveEffectivePermissions` ignores revoked assignments and caps each role at the holder's tier. The guard resolves them only for routes that declare a permission. Each code a route names in `@RequirePermissions` must be held; a list among them is met by any one of its codes, so the reads of Payroll › Attendance take `['attendance.index', 'attendance.export']`. If assignments cannot be read, the account keeps only its embedded grants.
+Effective permissions are the codes of the person's role plus their extra permissions (`adminUserExtraPermissions`). `resolveEffectivePermissions` ignores revoked assignments and extras taken away, and caps each role at the holder's level. The guard resolves them for every admin request, whether or not the route declares a permission, and sets `principal.permissions` and `principal.administrator`. Each code a route names in `@RequirePermissions` must be held; a list among them is met by any one of its codes, so the reads of Payroll › Attendance take `['attendance.index', 'attendance.export']`. If the permissions cannot be worked out, the request fails; it never falls back to a smaller or larger set. The grant rules are described in [Users, roles and the audit trail](../admin/users-roles-and-audit).
 
 ### Admin authority controls
 
@@ -259,10 +259,13 @@ A restore is refused with `customer_identifier_taken` when another live customer
 
 ## Admin identity
 
-- Operators sign in with a password or a six-digit PIN, using email or username. There is no self-registration and no social sign-in.
+- Operators sign in with a password or a six-digit PIN, using their email, their staff ID or an older username. A staff ID with a PIN works only in a browser that has signed in as that person before (the `st_admin_known` cookie, a keyed hash set at each successful sign-in); in any other browser the password is asked for. There is no self-registration and no social sign-in.
 - An operator account comes from an invite, valid for seven days, or from the first-administrator command.
 - Account Security at `/account` manages the PIN, password and sessions.
-- Five failed PIN attempts lock PIN use for 15 minutes. Password sign-in stays available.
+- Five failed PIN attempts lock PIN use for 15 minutes. Password sign-in stays available. Each attempt is counted by one atomic write before the PIN is checked, so guesses sent together are checked five times between them.
+- Every failed PIN sign-in answers the same words after the same work: an unknown name, an account switched off, no PIN, a locked PIN and a wrong PIN all compute one PIN hash and answer `Invalid credentials`. A person learns of a locked PIN from Account Security after a password sign-in. A suspended PIN is said only after the correct PIN is typed.
+- Failed password sign-ins are counted per account, whichever name was typed, and the attempt is reserved before the password is checked.
+- Forgot password, for operators and shoppers, takes from the limiter and answers; the account is looked up and the email sent after the answer, so the request does the same work whether or not the account exists. The limiter takes in one atomic step (`AuthRateLimitRepository.take`).
 - The preferred sign-in method reads as `password` when the account has no PIN, so a stored `pin` preference never leaves an operator facing a PIN form they cannot use.
 - The sign-in screen says the credentials are wrong only for a 401. Any other failure shows a generic error. The hint about a locked PIN appears only on the PIN form.
 - A password reset suspends the PIN until the new password has been used once.

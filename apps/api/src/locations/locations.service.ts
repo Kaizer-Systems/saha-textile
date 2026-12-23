@@ -16,10 +16,12 @@ import {
 	type LocationStockHereQuery,
 	type LocationWrite,
 	AdminUserLocations,
-	type AdminUserLocationsWrite,
 } from '@saha-textile/contracts';
 import {
 	defaultStockLocation,
+	everyPlaceOf,
+	placeIn,
+	placeReach,
 	type AdminUserRepository,
 	type AdminUserRoleAssignmentRepository,
 	type BankRepository,
@@ -424,26 +426,13 @@ export class LocationsService {
 		return next;
 	}
 
+	/**
+	 * Where a person works. Setting it is a grant and lives with the other grants (`PeoplePlacesService`, Users and
+	 * Roles round 3): this service only reads it.
+	 */
 	async adminUserLocations(userId: string): Promise<AdminUserLocations> {
 		await this.ensureSeeded();
 		return (await this.repo.adminUserLocations(userId)) ?? AdminUserLocations.parse({ userId });
-	}
-
-	async saveAdminUserLocations(userId: string, write: AdminUserLocationsWrite): Promise<AdminUserLocations> {
-		const known = new Set((await this.repo.list()).map((l) => l.id));
-		if (write.worksAt.some((id) => !known.has(id))) throw new BadRequestException('location_unknown');
-		if (write.homeLocationId && !write.worksAt.includes(write.homeLocationId))
-			throw new BadRequestException('home_location_not_worked_at');
-		const current = await this.adminUserLocations(userId);
-		const next = AdminUserLocations.parse({
-			...current,
-			...write,
-			homeLocationId: write.homeLocationId ?? write.worksAt[0] ?? null,
-			currentLocationId: null,
-			updatedAt: new Date().toISOString(),
-		});
-		await this.repo.saveAdminUserLocations(next);
-		return next;
 	}
 
 	/** The header chip (L2, L3). */
@@ -454,14 +443,24 @@ export class LocationsService {
 		const all = await this.repo.list();
 		const pick = (l: Location) => ({ id: l.id, name: l.name, shortCode: l.shortCode });
 		const current = scope.current ? all.find((l) => l.id === scope.current) : null;
-		const maySeeAll = superAdmin || !!user?.maySeeAll;
+		const maySeeAll = superAdmin || everyPlaceOf(user) === 'work';
+		const choices = all.filter((l) => l.active && scope.ids.includes(l.id)).map(pick);
+		// Users and Roles round 3: the locations the person can only look at, for the pill to list with an eye.
+		const reach = placeReach(user, {
+			administrator: superAdmin,
+			activeIds: all.filter((l) => l.active).map((l) => l.id),
+		});
+		const lookOnly = all.filter((l) => l.active && !scope.ids.includes(l.id) && placeIn(reach.see, l.id)).map(pick);
 		return {
 			current: current ? pick(current) : null,
 			allLocations: scope.all && !scope.current,
-			choices: all.filter((l) => l.active && scope.ids.includes(l.id)).map(pick),
+			choices,
 			// §3 (brief "Locations, refunds and money from abroad", 2026-12-07): the rest, listed greyed with a lock.
-			elsewhere: all.filter((l) => l.active && !scope.ids.includes(l.id)).map(pick),
-			maySwitch: maySeeAll || !!user?.maySwitch,
+			elsewhere: all.filter((l) => l.active && !scope.ids.includes(l.id) && !placeIn(reach.see, l.id)).map(pick),
+			lookOnly,
+			// "May switch" is no longer a rule a person is given (round 3): the pill moves for anyone with two or more
+			// locations, and what the server allows comes from the Works here and Can only look marks alone.
+			maySwitch: maySeeAll || choices.length > 1,
 			maySeeAll,
 		};
 	}
@@ -469,16 +468,12 @@ export class LocationsService {
 	async setChip(principal: AuthenticatedPrincipal | undefined, locationId: string | null): Promise<LocationChip> {
 		if (!principal) throw new ForbiddenException('location_switch_refused');
 		const chip = await this.chip(principal);
-		if (!chip.maySwitch) throw new ForbiddenException('location_switch_refused');
 		if (locationId === null && !chip.maySeeAll) throw new ForbiddenException('location_all_refused');
 		if (locationId !== null && !chip.choices.some((c) => c.id === locationId))
 			throw new ForbiddenException('location_switch_refused');
-		const current = await this.adminUserLocations(principal.userId);
-		await this.repo.saveAdminUserLocations({
-			...current,
-			currentLocationId: locationId,
-			updatedAt: new Date().toISOString(),
-		});
+		// Only the pill's choice is written. Rewriting the whole record from the copy read above could put back
+		// locations an Administrator took away in between.
+		await this.repo.setChip(principal.userId, locationId, new Date().toISOString());
 		return this.chip(principal);
 	}
 }

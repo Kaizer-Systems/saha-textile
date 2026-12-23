@@ -60,6 +60,12 @@ const invite: AdminInvite = {
 	emailNormalized: 'new.admin@example.com',
 	role: 'staff',
 	permissions: ['catalog.read'],
+	roleId: null,
+	extras: [],
+	places: null,
+	firstName: null,
+	surname: null,
+	staffId: null,
 	invitedByUserId: 'user_admin',
 	tokenHash: 'hash(tok)',
 	createdAt: new Date().toISOString(),
@@ -100,6 +106,12 @@ function buildInviteService() {
 		audit as never,
 		notifications as never,
 		transactions as never,
+		{} as never,
+		{} as never,
+		{} as never,
+		{} as never,
+		{} as never,
+		{} as never,
 	);
 	return { service, consume, setPinHash };
 }

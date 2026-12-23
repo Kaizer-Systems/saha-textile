@@ -55,6 +55,12 @@ const invite: AdminInvite = {
 	emailNormalized: 'new.admin@example.com',
 	role: 'staff',
 	permissions: [],
+	roleId: null,
+	extras: [],
+	places: null,
+	firstName: null,
+	surname: null,
+	staffId: null,
 	invitedByUserId: 'user_admin',
 	tokenHash: 'hash(tok)',
 	createdAt: new Date().toISOString(),
@@ -86,6 +92,12 @@ function buildInviteService() {
 		{ append: async (entry: AuditLog) => entry } as never,
 		{ send: async () => ({ status: 'sent' as const }) } as never,
 		{ withTransaction: async (work: (ctx: object) => Promise<unknown>) => work({}) } as never,
+		{} as never,
+		{} as never,
+		{} as never,
+		{} as never,
+		{} as never,
+		{} as never,
 	);
 	return { service, consume };
 }

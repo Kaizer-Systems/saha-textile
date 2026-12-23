@@ -130,25 +130,53 @@ export type LocationWrite = z.infer<typeof LocationWrite>;
 export const LocationActiveWrite = z.object({ active: z.boolean() });
 export type LocationActiveWrite = z.infer<typeof LocationActiveWrite>;
 
-/** Where a user works (L1). Owners and admins may switch and see all; staff see only their locations. */
+/**
+ * The one choice with three answers (Users and Roles round 3, R3-1 as decided 23 Dec 2026): only the locations
+ * chosen, looks at every location, or works at every location. Both "every" answers include locations added later.
+ * Only an Administrator may give "works at every location".
+ */
+export const EveryPlace = z.enum(['none', 'look', 'work']);
+export type EveryPlace = z.infer<typeof EveryPlace>;
+
+/**
+ * Where a user works (L1), and since Users and Roles round 3 where they can only look. Each location a person has
+ * is marked Works here (`worksAt`) or Can only look (`looksAt`); anything else is no access. What the server allows
+ * comes from these marks and `everyPlace` alone.
+ *
+ * `maySwitch` is no longer a rule: it is kept as stored for old rows, and the location pill shows for anyone with
+ * two or more locations. `maySeeAll` is the older spelling of `everyPlace: 'work'`: a row written before round 3 has
+ * no `everyPlace` and reads through it, and every save writes both, so an older API copy still reads the same reach.
+ */
 export const AdminUserLocations = z.object({
 	userId: Id,
 	worksAt: z.array(Id).max(200).default([]),
+	/** Locations the person sees and never acts at. Never one that is also in `worksAt`. */
+	looksAt: z.array(Id).max(200).default([]),
 	homeLocationId: Id.nullable().default(null),
 	maySwitch: z.boolean().default(false),
 	maySeeAll: z.boolean().default(false),
-	/** The location chip's choice (L2); null = all locations (only with maySeeAll). */
+	everyPlace: EveryPlace.optional(),
+	/** The location chip's choice (L2); null = all of the person's locations. */
 	currentLocationId: Id.nullable().default(null),
 	updatedAt: IsoDateTime.nullable().default(null),
 });
 export type AdminUserLocations = z.infer<typeof AdminUserLocations>;
 
-export const AdminUserLocationsWrite = AdminUserLocations.pick({
-	worksAt: true,
-	homeLocationId: true,
-	maySwitch: true,
-	maySeeAll: true,
-});
+/**
+ * Set where a person works (`PUT /admin/locations/users/:userId`, and the places an invitation carries). A grant:
+ * the server checks it against what the giver has. `maySeeAll` and `maySwitch` are still accepted from the Works at
+ * card drawn before round 3 (`maySeeAll: true` reads as "works at every location" when `everyPlace` is not sent).
+ */
+export const AdminUserLocationsWrite = z
+	.object({
+		worksAt: z.array(Id).max(200).default([]),
+		looksAt: z.array(Id).max(200).default([]),
+		homeLocationId: Id.nullable().default(null),
+		everyPlace: EveryPlace.optional(),
+		maySwitch: z.boolean().optional(),
+		maySeeAll: z.boolean().optional(),
+	})
+	.refine((value) => !value.looksAt.some((id) => value.worksAt.includes(id)), { message: 'place_marked_twice' });
 export type AdminUserLocationsWrite = z.infer<typeof AdminUserLocationsWrite>;
 
 /** The location chip (L2, L3): what the signed-in user is looking at and what they may pick. */
@@ -161,6 +189,9 @@ export const LocationChip = z.object({
 	 * 2026-12-07): the switch lists them greyed with a lock, never to pick.
 	 */
 	elsewhere: z.array(z.object({ id: Id, name: z.string(), shortCode: z.string() })).default([]),
+	/** Users and Roles round 3: the locations the person can only look at (the pill lists them with an eye). */
+	lookOnly: z.array(z.object({ id: Id, name: z.string(), shortCode: z.string() })).default([]),
+	/** Whether the pill can move: the person has two or more locations, or every location. */
 	maySwitch: z.boolean(),
 	maySeeAll: z.boolean(),
 });

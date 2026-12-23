@@ -71,6 +71,10 @@ export const COLLECTION_NAMES = {
 	AdminInvite: 'adminInvites',
 	Role: 'roles',
 	AdminUserRoleAssignment: 'adminUserRoleAssignments',
+	/** Users and Roles (23 Dec 2026): a person's extra permissions, each with who gave it and when. */
+	AdminUserExtraPermission: 'adminUserExtraPermissions',
+	/** Users and Roles: one record per staff ID ever given, to an invitation or an account; never deleted. */
+	StaffIdReservation: 'staffIdReservations',
 	/** Adapter/runtime abuse counters — intentionally NOT a Schema Nebula node. */
 	AuthRateLimit: 'authRateLimits',
 	/** Which data migrations ran on this database (release-steps runner). */

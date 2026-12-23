@@ -81,6 +81,12 @@ function buildService(overrides: Partial<Record<string, unknown>> = {}) {
 		audit as never,
 		notifications as never,
 		transactions as never,
+		{} as never,
+		{} as never,
+		{} as never,
+		{} as never,
+		{} as never,
+		{} as never,
 	);
 }
 
@@ -88,7 +94,7 @@ describe('AdminInviteService.create', () => {
 	it('persists only the token hash and mails the plaintext exactly once', async () => {
 		const service = buildService();
 		const invite = await service.create({
-			request: { email: 'New.Admin@Example.com', role: 'staff' },
+			request: { email: 'New.Admin@Example.com', role: 'staff' } as never,
 			invitedByUserId: 'user_admin',
 		});
 
@@ -108,13 +114,19 @@ describe('AdminInviteService.create', () => {
 
 	it('names an Admin invitation’s role as the admin shows it', async () => {
 		const service = buildService();
-		await service.create({ request: { email: 'boss@example.com', role: 'admin' }, invitedByUserId: 'user_admin' });
+		await service.create({
+			request: { email: 'boss@example.com', role: 'admin' } as never,
+			invitedByUserId: 'user_admin',
+		});
 		expect(captured.notifications.at(-1)?.variables?.role).toBe('Admin');
 	});
 
 	it('audits the grant under the seven-year tier', async () => {
 		const service = buildService();
-		await service.create({ request: { email: 'a@example.com', role: 'admin' }, invitedByUserId: 'user_admin' });
+		await service.create({
+			request: { email: 'a@example.com', role: 'admin' } as never,
+			invitedByUserId: 'user_admin',
+		});
 
 		const entry = captured.audits.at(-1);
 		expect(entry?.action).toBe('admin.invite.create');
@@ -129,16 +141,25 @@ describe('AdminInviteService.create', () => {
 	it('refuses to invite an address that already has an account', async () => {
 		const service = buildService({ findAuthStateByIdentifier: async () => ({ id: 'adm_existing' }) });
 		await expect(
-			service.create({ request: { email: 'taken@example.com', role: 'staff' }, invitedByUserId: 'user_admin' }),
+			service.create({
+				request: { email: 'taken@example.com', role: 'staff' } as never,
+				invitedByUserId: 'user_admin',
+			}),
 		).rejects.toBeInstanceOf(BadRequestException);
 	});
 
 	it('refuses a second invite while the first is still live, in words rather than a 500', async () => {
 		const service = buildService();
-		await service.create({ request: { email: 'twice@example.com', role: 'staff' }, invitedByUserId: 'user_admin' });
+		await service.create({
+			request: { email: 'twice@example.com', role: 'staff' } as never,
+			invitedByUserId: 'user_admin',
+		});
 
 		await expect(
-			service.create({ request: { email: 'Twice@Example.com', role: 'staff' }, invitedByUserId: 'user_admin' }),
+			service.create({
+				request: { email: 'Twice@Example.com', role: 'staff' } as never,
+				invitedByUserId: 'user_admin',
+			}),
 		).rejects.toThrow('An invitation is already pending for that address');
 		expect(captured.notifications).toHaveLength(1);
 	});
@@ -146,13 +167,13 @@ describe('AdminInviteService.create', () => {
 	it('revokes an expired invite, audited, so the address can be invited again', async () => {
 		const service = buildService();
 		const stale = await service.create({
-			request: { email: 'late@example.com', role: 'staff' },
+			request: { email: 'late@example.com', role: 'staff' } as never,
 			invitedByUserId: 'user_admin',
 		});
 		stale.expiresAt = new Date(Date.now() - 1000).toISOString();
 
 		const fresh = await service.create({
-			request: { email: 'late@example.com', role: 'staff' },
+			request: { email: 'late@example.com', role: 'staff' } as never,
 			invitedByUserId: 'user_admin',
 		});
 
@@ -164,7 +185,7 @@ describe('AdminInviteService.create', () => {
 	it('sets an expiry in the future', async () => {
 		const service = buildService();
 		const invite = await service.create({
-			request: { email: 'b@example.com', role: 'staff' },
+			request: { email: 'b@example.com', role: 'staff' } as never,
 			invitedByUserId: 'user_admin',
 		});
 		expect(new Date(invite.expiresAt).getTime()).toBeGreaterThan(Date.now());
@@ -177,6 +198,12 @@ describe('AdminInviteService.accept', () => {
 		emailNormalized: 'new.admin@example.com',
 		role: 'staff',
 		permissions: ['catalog.read'],
+		roleId: null,
+		extras: [],
+		places: null,
+		firstName: null,
+		surname: null,
+		staffId: null,
 		invitedByUserId: 'user_admin',
 		tokenHash: 'hash(tok)',
 		createdAt: new Date().toISOString(),

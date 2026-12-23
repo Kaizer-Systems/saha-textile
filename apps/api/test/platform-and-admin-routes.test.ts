@@ -3,6 +3,7 @@ import type { ExecutionContext } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { describe, expect, it, vi } from 'vitest';
 
+import { AccessService } from '../src/access/access.service';
 import { AdminCustomersController } from '../src/admin/admin-customers.controller';
 import { AdminNotificationsController } from '../src/admin/admin-notifications.controller';
 import { AdminUsersController } from '../src/admin/admin-users.controller';
@@ -288,8 +289,13 @@ describe('SessionGuard on public routes', () => {
 			auth as never,
 			customerAuth as never,
 			adminAuth as never,
-			{ findById: vi.fn() } as never,
-			assignments as never,
+			new AccessService(
+				{ findById: vi.fn() } as never,
+				assignments as never,
+				{ listLiveForUser: async () => [] } as never,
+				adminAuth as never,
+				{} as never,
+			),
 			sessions as never,
 		);
 		return { value, auth, customerAuth, adminAuth, sessions, ...overrides };

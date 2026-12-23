@@ -3,6 +3,7 @@ import type { Role } from '@saha-textile/contracts';
 import { AssignmentAlreadyActiveError } from '@saha-textile/core-domain';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { AccessService } from '../src/access/access.service';
 import { AdminUsersService } from '../src/admin/admin-users.service';
 
 const ACTOR = 'user_actor';
@@ -65,6 +66,18 @@ describe('AdminUsersService', () => {
 			adminUsers as never,
 			sessions as never,
 			audit as never,
+			{ listLiveForUser: async () => [], listLiveForUsers: async () => [] } as never,
+			{} as never,
+			{} as never,
+			{ withTransaction: async (work: (context: object) => unknown) => work({}) } as never,
+			new AccessService(
+				roles as never,
+				assignments as never,
+				{ listLiveForUser: async () => [] } as never,
+				users as never,
+				{} as never,
+			),
+			{} as never,
 		);
 
 	beforeEach(() => {
@@ -83,7 +96,7 @@ describe('AdminUsersService', () => {
 			);
 			roles.findById.mockResolvedValue(roleFixture({ id: 'r1', baseRole: 'admin' }));
 
-			await expect(service().assignRole(ACTOR, TARGET, 'r1', null)).rejects.toBeInstanceOf(ForbiddenException);
+			await expect(service().setRole(ACTOR, TARGET, 'r1', null)).rejects.toBeInstanceOf(ForbiddenException);
 			expect(assignments.assign).not.toHaveBeenCalled();
 		});
 
@@ -95,7 +108,7 @@ describe('AdminUsersService', () => {
 			roles.findById.mockResolvedValue(roleFixture({ id: 'r1', baseRole: 'admin' }));
 
 			const refusal = await service()
-				.assignRole(ACTOR, TARGET, 'r1', null)
+				.setRole(ACTOR, TARGET, 'r1', null)
 				.catch((error: { getResponse(): unknown }) => error.getResponse());
 			expect(refusal).toMatchObject({ issues: [{ code: 'role_above_user_tier' }] });
 			expect(assignments.assign).not.toHaveBeenCalled();
@@ -111,7 +124,7 @@ describe('AdminUsersService', () => {
 			);
 			roles.findById.mockResolvedValue(roleFixture({ id: 'r1', permissions: ['role.destroy'] }));
 
-			await expect(service().assignRole(ACTOR, TARGET, 'r1', null)).rejects.toBeInstanceOf(ForbiddenException);
+			await expect(service().setRole(ACTOR, TARGET, 'r1', null)).rejects.toBeInstanceOf(ForbiddenException);
 			expect(assignments.assign).not.toHaveBeenCalled();
 		});
 
@@ -120,7 +133,7 @@ describe('AdminUsersService', () => {
 			users.findAuthStateById.mockImplementation(async (id: string) => userFixture(id, { permissions: [] }));
 			roles.findById.mockResolvedValue(roleFixture({ id: 'r1', permissions: ['role.destroy'] }));
 
-			await expect(service().assignRole(ACTOR, TARGET, 'r1', null)).rejects.toThrow(
+			await expect(service().setRole(ACTOR, TARGET, 'r1', null)).rejects.toThrow(
 				/^You cannot grant permissions you do not hold$/,
 			);
 		});
@@ -131,7 +144,7 @@ describe('AdminUsersService', () => {
 			);
 			roles.findById.mockResolvedValue(roleFixture({ id: 'r1', permissions: ['admin_user.index'] }));
 
-			await service().assignRole(ACTOR, TARGET, 'r1', null);
+			await service().setRole(ACTOR, TARGET, 'r1', null);
 
 			expect(assignments.assign).toHaveBeenCalledTimes(1);
 			expect(users.bumpPermissionsVersion).toHaveBeenCalledWith(TARGET);
@@ -147,7 +160,7 @@ describe('AdminUsersService', () => {
 			roles.findById.mockResolvedValue(roleFixture({ id: 'r1' }));
 			assignments.assign.mockRejectedValue(new AssignmentAlreadyActiveError(TARGET, 'r1'));
 
-			await expect(service().assignRole(ACTOR, TARGET, 'r1', null)).rejects.toBeInstanceOf(ConflictException);
+			await expect(service().setRole(ACTOR, TARGET, 'r1', null)).rejects.toBeInstanceOf(ConflictException);
 		});
 	});
 

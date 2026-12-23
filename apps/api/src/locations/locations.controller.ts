@@ -1,4 +1,16 @@
-import { Body, Controller, Get, Header, HttpCode, Param, Post, Put, Query } from '@nestjs/common';
+import {
+	Body,
+	Controller,
+	Get,
+	Header,
+	HttpCode,
+	Param,
+	Post,
+	Put,
+	Query,
+	Req,
+	UnauthorizedException,
+} from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
 	AdminUserLocationsWrite,
@@ -13,6 +25,9 @@ import {
 	LocationChip,
 } from '@saha-textile/contracts';
 
+import type { FastifyRequest } from 'fastify';
+
+import { PeoplePlacesService } from '../access/people-places.service';
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
@@ -27,7 +42,10 @@ const by = (principal: AuthenticatedPrincipal | undefined): string | null => pri
 @Audience('admin')
 @Controller('admin/locations')
 export class LocationsController {
-	constructor(private readonly locations: LocationsService) {}
+	constructor(
+		private readonly locations: LocationsService,
+		private readonly places: PeoplePlacesService,
+	) {}
 
 	@Get()
 	@Header('Cache-Control', 'no-store')
@@ -113,18 +131,27 @@ export class LocationsController {
 		return this.locations.adminUserLocations(userId);
 	}
 
+	/**
+	 * Setting a person's places is a grant (Users and Roles round 3): the service holds it to the grant rules (only
+	 * locations the giver has; "works at every location" by an Administrator only; never on a person who holds more)
+	 * and writes the audit row in the same transaction.
+	 */
 	@Put('users/:userId')
 	@RequirePermissions('location.edit')
 	@Returns(AdminUserLocations)
 	@ApiOperation({
 		operationId: 'saveUserLocations',
-		summary: 'Set where an admin user works, their home, may switch, may see all',
+		summary:
+			'Set where an admin user works and where they can only look, their home, and "every location" (grant rules; audited)',
 	})
 	saveAdminUserLocations(
 		@Param('userId') userId: string,
 		@Body(new ZodValidationPipe(AdminUserLocationsWrite)) body: AdminUserLocationsWrite,
+		@Principal() principal: AuthenticatedPrincipal | undefined,
+		@Req() request: FastifyRequest,
 	) {
-		return this.locations.saveAdminUserLocations(userId, body);
+		if (!principal) throw new UnauthorizedException('Authentication required');
+		return this.places.save(principal.userId, userId, body, typeof request.id === 'string' ? request.id : null);
 	}
 }
 

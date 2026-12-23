@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { AdminRole, AdminUserId, AdminUserStatus } from './admin-role';
 import { Password } from './auth';
 import { Id, IsoDateTime } from './common';
+import { AdminUserLocationsWrite } from './locations';
 import { PermissionGrant } from './permission';
 import { FinancialYearSpan } from './reports';
 import { SessionInfo } from './session';
@@ -69,7 +70,8 @@ export type AdminProfile = z.infer<typeof AdminProfile>;
 
 /** `PATCH /auth/admin/profile` — operator self-service profile fields only. */
 export const AdminSelfProfileUpdateRequest = z.object({
-	displayName: z.string().min(1).max(120),
+	/** Trimmed, so a name of spaces is refused (audit B-22). */
+	displayName: z.string().trim().min(1).max(120),
 	phone: z.string().min(1).max(32).nullable().optional(),
 });
 export type AdminSelfProfileUpdateRequest = z.infer<typeof AdminSelfProfileUpdateRequest>;
@@ -83,6 +85,13 @@ export const AdminUserProfile = z.object({
 	email: z.email().nullable().default(null),
 	emailVerified: z.boolean().default(false),
 	username: z.string().nullable().default(null),
+	/**
+	 * The staff ID (Users and Roles round 2): two letters of the surname, two of the first name and four digits
+	 * (`pamo4004`). Given once and never changed or reused. Null while an older account waits for its names.
+	 */
+	staffId: z.string().nullable().optional(),
+	firstName: z.string().nullable().optional(),
+	surname: z.string().nullable().optional(),
 	displayName: z.string().optional(),
 	phone: z.string().min(1).max(32).nullable().optional(),
 	role: AdminRole,
@@ -143,27 +152,62 @@ export const AdminPasswordResetRequest = z.object({
 });
 export type AdminPasswordResetRequest = z.infer<typeof AdminPasswordResetRequest>;
 
-/** `POST /admin/users/invite` — no admin self-registration; invite-only (auth plan §7.9). */
+/**
+ * `POST /auth/admin/invites` — no admin self-registration; invite-only (auth plan §7.9).
+ *
+ * The invitation carries what Add user sets (Users and Roles, picture 2): the person's names, their role, any extra
+ * permissions and where they work. There is no level and no free permission list: the level comes from the role,
+ * and every part follows the same rules as Edit user (only what the inviter holds; never a role above their own
+ * level), checked when it is sent and again when it is accepted.
+ */
 export const AdminInviteRequest = z.object({
 	email: z.email(),
-	role: AdminRole,
-	/**
-	 * Validated against the canonical registry, so an unknown or mistyped code is refused
-	 * here rather than stored and silently authorizing nothing. Strict on the way IN only:
-	 * the persisted `AdminInvite` and `AdminUserAuthState` keep a permissive `string[]`,
-	 * because rows written before this registry existed must still parse on read. Tightening
-	 * those would turn a historical grant into an unreadable document.
-	 */
-	permissions: PermissionGrant.optional(),
+	firstName: z.string().trim().min(1).max(60),
+	surname: z.string().trim().min(1).max(60),
+	roleId: Id,
+	/** Validated against the canonical registry, so an unknown or mistyped code is refused here. */
+	extras: PermissionGrant.optional(),
+	places: AdminUserLocationsWrite.optional(),
 });
 export type AdminInviteRequest = z.infer<typeof AdminInviteRequest>;
 
-/** Invite acceptance — sets the initial password (policy floor applies); PIN setup is optional/skippable. */
+/** An invitation still waiting, as the Users list shows it (picture 1, the "Invited" row). Never the link's secret. */
+export const AdminInviteView = z.object({
+	id: Id,
+	emailNormalized: z.string(),
+	firstName: z.string().nullable(),
+	surname: z.string().nullable(),
+	staffId: z.string().nullable(),
+	/** The level, kept for the screens drawn before the build. */
+	role: AdminRole,
+	roleId: Id.nullable(),
+	roleLabel: z.string().nullable(),
+	extras: z.array(z.string()),
+	places: z
+		.object({
+			worksAt: z.array(Id),
+			looksAt: z.array(Id),
+			homeLocationId: Id.nullable(),
+			everyPlace: z.enum(['none', 'look', 'work']),
+		})
+		.nullable(),
+	invitedByUserId: Id,
+	createdAt: IsoDateTime,
+	expiresAt: IsoDateTime,
+});
+export type AdminInviteView = z.infer<typeof AdminInviteView>;
+
+export const AdminInviteListResponse = z.object({ items: z.array(AdminInviteView) });
+export type AdminInviteListResponse = z.infer<typeof AdminInviteListResponse>;
+
+/**
+ * Invite acceptance — sets the initial password (policy floor applies); PIN setup is optional/skippable. The name
+ * and the staff ID come from the invitation. No username is taken any more: the staff ID is the short sign-in name,
+ * and a second free-text name could collide with someone's ID.
+ */
 export const AdminInviteAcceptRequest = z.object({
 	token: z.string().min(1),
 	password: Password,
-	displayName: z.string().min(1).max(120).optional(),
-	username: z.string().min(3).max(60).optional(),
 	/** Optional onboarding PIN setup (owner lock 2026-07-23: skippable). */
 	pin: AdminPin.optional(),
 	preferredLoginMethod: PreferredLoginMethod.optional(),

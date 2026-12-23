@@ -141,6 +141,12 @@ const fakeAdminUsers = {
 	findByUsername: notImplemented,
 	list: notImplemented,
 	save: notImplemented,
+	namesOf: notImplemented,
+	create: notImplemented,
+	setProfile: notImplemented,
+	setName: notImplemented,
+	setStaffId: notImplemented,
+	listWithoutStaffId: notImplemented,
 } as AdminUserRepository;
 
 const fakeCustomerAuth = {
@@ -158,6 +164,12 @@ const fakeCustomerAuth = {
 const fakeAdminUserAuth = {
 	findAuthStateById: notImplemented,
 	findAuthStateByIdentifier: notImplemented,
+	findStanding: notImplemented,
+	activeAmong: notImplemented,
+	setLevel: notImplemented,
+	changeStatus: notImplemented,
+	bumpPermissionsVersions: notImplemented,
+	reservePinAttempt: notImplemented,
 	setPasswordHash: notImplemented,
 	setPinHash: notImplemented,
 	setPreferredLoginMethod: notImplemented,

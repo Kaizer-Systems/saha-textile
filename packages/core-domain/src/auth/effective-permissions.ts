@@ -1,4 +1,6 @@
-import type { AdminRole, Role, AdminUserRoleAssignment } from '@saha-textile/contracts';
+import type { AdminRole, AdminUserExtraPermission, AdminUserRoleAssignment, Role } from '@saha-textile/contracts';
+
+import { SUPER_ADMIN_ROLE_KEY } from '../media/library';
 
 /**
  * Coarse operator tier ordering (`DEC-ACCOUNT-SEPARATION` D2 / D7).
@@ -13,32 +15,60 @@ export function isWithinTier(role: AdminRole, ceiling: AdminRole): boolean {
 	return (TIER_RANK[role] ?? 0) <= (TIER_RANK[ceiling] ?? 0);
 }
 
+/** What the one function needs to know about a person. */
+export interface AccessInput {
+	/** The account's level (Staff or Admin). It comes from the person's role and caps what a role may contribute. */
+	role: AdminRole;
+	assignments: readonly AdminUserRoleAssignment[];
+	/** Role definitions for the assignments above. Missing roles contribute nothing. */
+	roles: readonly Role[];
+	/** The person's extra permissions; rows taken away are ignored here too. */
+	extras: readonly Pick<AdminUserExtraPermission, 'code' | 'takenAwayAt'>[];
+}
+
+/** The roles of a person that count right now: live, still defined, and not above the person's own level. */
+export function liveRoles(input: Pick<AccessInput, 'role' | 'assignments' | 'roles'>): Role[] {
+	const byId = new Map(input.roles.map((role) => [role.id, role]));
+	const live: Role[] = [];
+	for (const assignment of input.assignments) {
+		if (assignment.revokedAt !== null) continue;
+		const role = byId.get(assignment.roleId);
+		// A dangling assignment grants nothing. Silently ignoring it is right: the alternative
+		// is failing a request because of a deleted role, which would lock people out.
+		if (!role) continue;
+		if (!isWithinTier(role.baseRole, input.role)) continue;
+		if (!live.includes(role)) live.push(role);
+	}
+	return live;
+}
+
 /**
- * The permissions an operator actually holds right now.
+ * The permissions an operator actually holds right now: their role plus their extras (Users and Roles Q1 and Q2,
+ * approved 22 Dec 2026). The ONE place this is worked out; the session guard calls it for every admin request, and
+ * every screen that shows what a person can do shows its answer.
  *
- * ## The union, and why it is a union
+ * ## A union that only adds
  *
- * Two sources exist during the migration from embedded grants to explicit assignments: the
- * `permissions` array on the operator, which is what everything read before, and the role
- * definitions behind that operator's ACTIVE assignments. Taking the union means an assignment
- * can only ever ADD authority, so introducing assignments cannot take away access that already
- * worked. The embedded array is transitional and retires once assignments are the only writer;
- * until then, preferring one over the other would silently revoke permissions the moment an
- * operator received their first assignment.
+ * An extra can add a permission and never take one away, so the answer is a plain union. A take-away list is where
+ * access bugs hide: a check that forgets it fails open.
  *
- * ## The tier ceiling
+ * ## The level ceiling
  *
- * A role contributes nothing if its `baseRole` sits above the holder's own coarse role. That
- * is a real escalation guard, not bookkeeping: demoting somebody from `admin` to `staff` while
- * an admin-tier assignment survives would otherwise restore their old authority in full, and
- * the demotion would look applied while changing nothing.
+ * A role contributes nothing if its `baseRole` sits above the holder's own level. Since the build the level is
+ * written from the role in the same step that gives it, so the two agree; the ceiling stays for accounts from
+ * before, where a role given above the person's level has always granted nothing and must not start to at release.
  *
- * ## Revoked assignments
+ * ## Revoked rows
  *
  * Filtered here as well as in the repository query. The repository is the fast path; this is
- * the correct one. A caller that passes every assignment — an audit view, a test fixture, a
+ * the correct one. A caller that passes every row — an audit view, a test fixture, a
  * future bulk read — must not accidentally grant revoked authority because it used the wrong
  * finder.
+ *
+ * ## The person's old permission list
+ *
+ * Not an input. Nothing ever wrote it, routes with no permission mark read only it, and it cannot say who gave a
+ * permission or when. Extras are their own records.
  *
  * ## Unknown codes
  *
@@ -47,29 +77,21 @@ export function isWithinTier(role: AdminRole, ceiling: AdminRole): boolean {
  * Filtering here would also mean importing the registry as a VALUE, which core-domain may not
  * do (G-CORE-CONTRACTS: `import type` only).
  */
-export function resolveEffectivePermissions(input: {
-	/** The holder's coarse operator tier, which caps what any assignment may contribute. */
-	role: AdminRole;
-	/** Transitional embedded grants from the operator document. */
-	embedded: readonly string[];
-	assignments: readonly AdminUserRoleAssignment[];
-	/** Role definitions for the assignments above. Missing roles contribute nothing. */
-	roles: readonly Role[];
-}): string[] {
-	const byId = new Map(input.roles.map((role) => [role.id, role]));
-	const effective = new Set<string>(input.embedded);
-
-	for (const assignment of input.assignments) {
-		if (assignment.revokedAt !== null) continue;
-
-		const role = byId.get(assignment.roleId);
-		// A dangling assignment grants nothing. Silently ignoring it is right: the alternative
-		// is failing a request because of a deleted role, which would lock people out.
-		if (!role) continue;
-		if (!isWithinTier(role.baseRole, input.role)) continue;
-
-		for (const permission of role.permissions) effective.add(permission);
-	}
-
+export function resolveEffectivePermissions(input: AccessInput): string[] {
+	const effective = new Set<string>();
+	for (const role of liveRoles(input)) for (const permission of role.permissions) effective.add(permission);
+	for (const extra of input.extras) if (extra.takenAwayAt === null) effective.add(extra.code);
 	return [...effective].sort((a, b) => a.localeCompare(b));
+}
+
+/**
+ * Whether a person is an Administrator: an ACTIVE account holding the system Administrator role (its key is
+ * `SUPER_ADMIN_ROLE_KEY`), live and within its level. One definition for the session guard, the grant rules and the last-Administrator check; a switched-off
+ * account that still holds the role is not one.
+ */
+export function isAdministrator(
+	input: Pick<AccessInput, 'role' | 'assignments' | 'roles'> & { status: string },
+): boolean {
+	if (input.status !== 'active') return false;
+	return liveRoles(input).some((role) => role.isSystem && role.key === SUPER_ADMIN_ROLE_KEY);
 }

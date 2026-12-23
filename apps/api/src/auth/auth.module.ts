@@ -1,5 +1,6 @@
 import { Global, Module } from '@nestjs/common';
 
+import { AccessModule } from '../access/access.module';
 import { CartModule } from '../cart/cart.module';
 import { ActivationService } from './activation.service';
 import { AdminAuthController } from './admin-auth.controller';
@@ -19,7 +20,9 @@ import { StorefrontAuthController } from './storefront-auth.controller';
  */
 @Global()
 @Module({
-	imports: [CartModule],
+	// The access module (who may do what) is global; it is brought into the application here, beside the guard that
+	// reads it for every admin request.
+	imports: [CartModule, AccessModule],
 	controllers: [StorefrontAuthController, AdminAuthController],
 	providers: [
 		AuthService,

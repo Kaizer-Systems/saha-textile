@@ -1,6 +1,7 @@
 import { HttpException, UnauthorizedException } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 
+import { AccessService } from '../src/access/access.service';
 import { AdminAuthController } from '../src/auth/admin-auth.controller';
 import { AuthModule } from '../src/auth/auth.module';
 import { SignInAuditService } from '../src/auth/sign-in-audit';
@@ -34,8 +35,16 @@ const harness = (withAudit = true) => {
 		sessions as never,
 		{} as never,
 		{} as never,
+		new AccessService(
+			{} as never,
+			{} as never,
+			{ listLiveForUser: async () => [] } as never,
+			{} as never,
+			{} as never,
+		),
 		{} as never,
-		{} as never,
+		{ withTransaction: async (work: (context: object) => unknown) => work({}) } as never,
+		{ append: async () => ({}) } as never,
 		withAudit ? (signIns as never) : null,
 	);
 	return { controller, auth, sessions, signIns };

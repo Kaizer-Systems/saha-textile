@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import {
 	Body,
 	Controller,
@@ -30,14 +32,15 @@ import {
 	type GenericAcceptedResponse,
 	AdminPasswordChangeRequest,
 	AdminPinRemovalRequest,
+	type AdminInviteListResponse,
+	type AdminInviteView,
 	type AdminSecuritySettingsResponse,
-	type Role,
 	type SessionInfo,
 	type SessionListResponse,
 	type SessionRevokeResponse,
 } from '@saha-textile/contracts';
-import { financialYearOfDay, istDay, resolveEffectivePermissions } from '@saha-textile/core-domain';
-import type { CompanyRepository, RoleRepository, AdminUserRoleAssignmentRepository } from '@saha-textile/core-domain';
+import { financialYearOfDay, istDay } from '@saha-textile/core-domain';
+import type { AuditLogRepository, CompanyRepository, TransactionManagerPort } from '@saha-textile/core-domain';
 
 type AdminAuthSessionResponse = { user: AdminUser; session: SessionInfo };
 import type { CsrfTokenResponse, SessionNoticeResponse } from '@saha-textile/contracts';
@@ -47,7 +50,10 @@ import { ChangeSignals } from '../infra/cluster/change-signals';
 import { STAFF_NAMES_TOPIC } from '../common/change-topics';
 import { yearStartMonthOf } from '../common/company-year';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
-import { ROLE_REPOSITORY, ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY, COMPANY_REPOSITORY } from '../infra/tokens';
+import { AccessService } from '../access/access.service';
+import { APP_CONFIG, type AppConfig } from '../config/app-config';
+import { AUDIT_LOG_REPOSITORY, COMPANY_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
+import { isKnownDevice, rememberDevice } from './known-device';
 import { SignInAuditService, type SignInEvent } from './sign-in-audit';
 import { AdminInviteService } from './admin-invite.service';
 import { AdminSecurityService } from './admin-security.service';
@@ -92,8 +98,10 @@ export class AdminAuthController {
 		private readonly sessions: SessionService,
 		private readonly adminInvites: AdminInviteService,
 		private readonly security: AdminSecurityService,
-		@Inject(ROLE_REPOSITORY) private readonly roles: RoleRepository,
-		@Inject(ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY) private readonly assignments: AdminUserRoleAssignmentRepository,
+		private readonly access: AccessService,
+		@Inject(APP_CONFIG) private readonly config: AppConfig,
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
+		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: AuditLogRepository,
 		// Brief 26 N10: sign-ins, failures, lock-outs and sign-outs in the audit trail (optional for older setups).
 		@Optional() @Inject(SignInAuditService) private readonly signIns: SignInAuditService | null = null,
 		// Owner lock (12 Dec 2026): the company's books year for every admin screen (optional for older setups).
@@ -149,7 +157,10 @@ export class AdminAuthController {
 	@Post('login')
 	@Public()
 	@HttpCode(HttpStatus.OK)
-	@ApiOperation({ operationId: 'loginAdminWithPassword', summary: 'Admin password login by email or username' })
+	@ApiOperation({
+		operationId: 'loginAdminWithPassword',
+		summary: 'Admin password login by email, staff ID or username',
+	})
 	async login(
 		@Body(new ZodValidationPipe(AdminLoginRequest)) body: AdminLoginRequest,
 		@Req() request: FastifyRequest,
@@ -158,35 +169,42 @@ export class AdminAuthController {
 		// A bucket of its own, separate from the storefront's. They shared one, so a burst of
 		// customer traffic could exhaust the budget the back office depends on — staff locked
 		// out of admin by shoppers on the same office address.
-		const scopes = { identifier: body.identifier.toLowerCase(), ip: request.ip };
-		const limit = await this.auth.checkRateLimit('admin_login', scopes);
+		const typed = body.identifier.toLowerCase();
+		const limit = await this.auth.checkRateLimit('admin_login', { ip: request.ip });
 		if (!limit.allowed) {
 			await this.signIn(request, 'locked', null, 'password', 'too_many_attempts');
-			if (limit.scope === 'ip') throw tooManyRequests(limit, reply);
-			throw new UnauthorizedException('Invalid credentials');
+			throw tooManyRequests(limit, reply);
 		}
 
 		const user = await this.auth.findAuthUserByIdentifier(body.identifier);
-		const valid = await this.auth.verifyPassword(user, body.password);
+		// Counted per ACCOUNT, not per name typed: an account has one budget whether its email, its staff ID or an older
+		// username is used. A name no account answers to is counted under what was typed. The attempt is reserved
+		// before the password is looked at, in one atomic step, so guesses sent together get the limit between them;
+		// a correct password gives the whole budget back below.
+		const counted = user?.id ?? typed;
+		const reserved = await this.auth.reserveRateLimitAttempt('admin_login', counted);
+		// Spent or not, one password hash is computed, so the answer takes as long either way.
+		const valid = (await this.auth.verifyPassword(user, body.password)) && reserved;
 
 		// A customer account must not be able to open an admin session, and the refusal
 		// looks identical to a wrong password.
 		if (!user || !valid || user.status !== 'active') {
-			await this.auth.recordRateLimitFailure('admin_login', scopes);
+			await this.auth.recordRateLimitFailure('admin_login', { ip: request.ip });
 			await this.signIn(
 				request,
-				'failed',
+				reserved ? 'failed' : 'locked',
 				user?.id ?? null,
 				'password',
-				!user ? 'no_such_login' : !valid ? 'wrong_password' : 'account_off',
+				!reserved ? 'too_many_attempts' : !user ? 'no_such_login' : !valid ? 'wrong_password' : 'account_off',
 			);
 			throw new UnauthorizedException('Invalid credentials');
 		}
 
-		await this.auth.clearRateLimitIdentifier('admin_login', scopes.identifier);
+		await this.auth.clearRateLimitIdentifier('admin_login', counted);
 
 		await this.auth.adminAuthRepository.recordSuccessfulLogin(user.id, new Date().toISOString());
 		await this.signIn(request, 'success', user.id, 'password');
+		rememberDevice(request, reply, this.config, user.id);
 		const { session } = await this.sessions.establish({
 			user: {
 				id: user.id,
@@ -218,7 +236,7 @@ export class AdminAuthController {
 	@HttpCode(HttpStatus.OK)
 	@ApiOperation({
 		operationId: 'loginAdminWithPin',
-		summary: 'Admin PIN login (5 failures lock PIN use for 15 minutes)',
+		summary: 'Admin PIN login (5 failures lock PIN use for 15 minutes; a staff ID needs a known device)',
 	})
 	async pinLogin(
 		@Body(new ZodValidationPipe(AdminPinLoginRequest)) body: AdminPinLoginRequest,
@@ -236,36 +254,52 @@ export class AdminAuthController {
 			throw tooManyRequests(limit, reply);
 		}
 
-		const user = await this.auth.findAuthUserByIdentifier(body.identifier);
-		if (!user || user.status !== 'active') {
+		/**
+		 * Every failure answers the same words after the same work (Users and Roles R2, the review of 23 Dec 2026). An
+		 * unknown name, an account switched off, no PIN, a locked PIN and a wrong PIN are all "Invalid credentials", and
+		 * each computes exactly one PIN hash (`verifyAdminPin`), so neither the words nor the time say whether a sign-in
+		 * name exists or its PIN is locked. Before, a locked or suspended PIN had its own message and an unknown name
+		 * answered without the hash.
+		 *
+		 * A person learns their PIN is locked from Security Settings after signing in with the password, and from the
+		 * audit trail; they are told PIN use is suspended only after typing the CORRECT PIN.
+		 */
+		const typed = body.identifier.trim().toLowerCase();
+		const found = await this.auth.findAuthUserByIdentifier(body.identifier);
+		const user = found?.status === 'active' ? found : null;
+		// A staff ID is short and guessable, so with a PIN it works only on a device that has signed in as that person
+		// before; anywhere else the password is asked for. The PIN is then not checked and no attempt is counted
+		// against the person, so an outsider who knows a staff ID cannot keep that person's PIN locked.
+		const mayUsePin = !!user && (typed !== user.staffId || isKnownDevice(request, this.config, user.id));
+		const outcome = await this.auth.verifyAdminPin(user, body.pin, mayUsePin);
+		if (!user || outcome !== 'ok') {
+			if (user && outcome === 'revalidation_required') {
+				// Only reached with the correct PIN: the person may be told why it did not sign them in.
+				await this.signIn(request, 'failed', user.id, 'pin', 'pin_suspended');
+				throw new UnauthorizedException('PIN use is suspended; sign in with your password to re-enable it');
+			}
 			await this.auth.recordRateLimitFailure('admin_pin_login', { ip: request.ip });
-			await this.signIn(request, 'failed', user?.id ?? null, 'pin', user ? 'account_off' : 'no_such_login');
-			throw new UnauthorizedException('Invalid credentials');
-		}
-
-		const outcome = await this.auth.verifyAdminPin(user, body.pin);
-		if (outcome === 'revalidation_required') {
-			// Named separately from the brute-force lock: this one does not expire, and the
-			// operator needs to know the password is the only way to clear it.
-			await this.signIn(request, 'failed', user.id, 'pin', 'pin_suspended');
-			throw new UnauthorizedException('PIN use is suspended; sign in with your password to re-enable it');
-		}
-		if (outcome === 'locked') {
-			// Named explicitly: the operator needs to know password login still works.
-			await this.signIn(request, 'locked', user.id, 'pin', 'pin_locked');
-			throw new UnauthorizedException('PIN is temporarily locked; sign in with your password');
-		}
-		if (outcome !== 'ok') {
-			// A wrong PIN is the failure this bucket exists to count. The lock and suspension
-			// above are already-decided states rather than fresh guesses, so they do not add
-			// to it.
-			await this.auth.recordRateLimitFailure('admin_pin_login', { ip: request.ip });
-			await this.signIn(request, 'failed', user.id, 'pin', 'wrong_pin');
+			await this.signIn(
+				request,
+				outcome === 'locked' ? 'locked' : 'failed',
+				found?.id ?? null,
+				'pin',
+				!found
+					? 'no_such_login'
+					: !user
+						? 'account_off'
+						: !mayUsePin
+							? 'new_device_needs_password'
+							: outcome === 'locked'
+								? 'pin_locked'
+								: 'wrong_pin',
+			);
 			throw new UnauthorizedException('Invalid credentials');
 		}
 
 		await this.auth.adminAuthRepository.recordSuccessfulLogin(user.id, new Date().toISOString());
 		await this.signIn(request, 'success', user.id, 'pin');
+		rememberDevice(request, reply, this.config, user.id);
 		const { session } = await this.sessions.establish({
 			user: {
 				id: user.id,
@@ -419,7 +453,9 @@ export class AdminAuthController {
 		// administrator, the other throttles sweeping many. Exceeding either still returns
 		// the same accepted body, so probing the limiter reveals nothing either.
 		const limit = await this.auth.consumeRateLimit('password_reset', { identifier, ip: request.ip });
-		if (limit.allowed) await this.auth.startAdminPasswordReset(identifier);
+		// The account is looked up, and the email sent, after this request is answered (audit N-1): the request does
+		// the same work for a name that exists and one that does not, so its timing says nothing either.
+		if (limit.allowed) this.auth.queueAdminPasswordReset(identifier);
 
 		return ADMIN_RECOVERY_ACCEPTED;
 	}
@@ -507,10 +543,9 @@ export class AdminAuthController {
 			audience: 'admin',
 		});
 
-		// Same union SessionGuard uses for RequirePermissions: embedded ∪ active role
-		// assignments. Returning only the embedded array hid the system-administrator grant
-		// when first-admin left permissions: [] and assigned the role instead.
-		const permissions = await this.effectivePermissionsFor(authState);
+		// Worked out by the one resolver the session guard uses (role plus extras), read again here so a route reached
+		// while locked answers the same. The screens gate on exactly what the server enforces.
+		const { permissions } = await this.access.resolve(authState);
 		// The books year: Settings › Company's start month (its own default until saved), never read from permissions.
 		const startMonth = yearStartMonthOf((await this.company?.getProfile()) ?? null);
 
@@ -570,42 +605,45 @@ export class AdminAuthController {
 		@Body(new ZodValidationPipe(AdminSelfProfileUpdateRequest)) body: AdminSelfProfileUpdateRequest,
 	): Promise<AdminUser> {
 		if (!principal) throw new UnauthorizedException('Authentication required');
-		const user = await this.auth.adminUserRepository.findById(principal.userId);
-		if (!user || user.status !== 'active') throw new UnauthorizedException('Account is not active');
-		const next: AdminUser = {
-			...user,
-			displayName: body.displayName,
-			...(body.phone !== undefined ? { phone: body.phone } : {}),
-		};
-		const saved = await this.auth.adminUserRepository.save(next);
+		// Only the two profile fields are written (a save of the whole record from a copy read earlier could switch a
+		// person just switched off back on), and a changed name is written to the audit trail in the same transaction
+		// (audit B-22). The first name and surname, which the staff ID was made from, are changed on Edit user by someone
+		// allowed to edit users; names already stamped on approvals and papers are kept as issued on purpose.
+		const saved = await this.transactions.withTransaction(async (context) => {
+			const before = await this.auth.adminAuthRepository.findStanding(principal.userId, context);
+			if (!before || before.status !== 'active') throw new UnauthorizedException('Account is not active');
+			const user = await this.auth.adminUserRepository.setProfile(
+				principal.userId,
+				{ displayName: body.displayName, ...(body.phone !== undefined ? { phone: body.phone } : {}) },
+				context,
+			);
+			if (!user) throw new UnauthorizedException('Account is not active');
+			if (before.displayName !== body.displayName) {
+				await this.audit.append(
+					{
+						id: `audit_${randomUUID()}`,
+						actorUserId: principal.userId,
+						targetUserId: principal.userId,
+						audience: 'admin',
+						action: 'admin.user.name.change',
+						entityType: 'adminUser',
+						entityId: principal.userId,
+						severity: 'warn',
+						retentionTier: 'financial_security',
+						diffs: [{ field: 'displayName', before: before.displayName, after: body.displayName }],
+						metadata: { by: 'self' },
+						requestId: null,
+						ipHash: null,
+						userAgentHash: null,
+						createdAt: new Date().toISOString(),
+					},
+					context,
+				);
+			}
+			return user;
+		});
 		await this.signals?.bump(STAFF_NAMES_TOPIC);
 		return saved;
-	}
-
-	/**
-	 * Union of embedded grants and active role assignments (tier-capped), matching SessionGuard.
-	 * Fail closed to embedded-only if assignments cannot be resolved.
-	 */
-	private async effectivePermissionsFor(user: {
-		id: string;
-		role: AdminUser['role'];
-		permissions: string[];
-	}): Promise<string[]> {
-		try {
-			const assignments = await this.assignments.listActiveForUser(user.id);
-			if (assignments.length === 0) return user.permissions;
-			const roles = (await Promise.all(assignments.map((a) => this.roles.findById(a.roleId)))).filter(
-				(role): role is Role => role !== null,
-			);
-			return resolveEffectivePermissions({
-				role: user.role,
-				embedded: user.permissions,
-				assignments,
-				roles,
-			});
-		} catch {
-			return user.permissions;
-		}
 	}
 
 	/**
@@ -666,18 +704,24 @@ export class AdminAuthController {
 		return { revoked: await this.sessions.revokeOtherSessions(principal) };
 	}
 
+	/**
+	 * An invitation gives a role (and may give extras and places), so sending one asks for the permission to invite
+	 * AND the permission to give a role; places on it also need "set where people work", checked in the service with
+	 * the grant rules.
+	 */
 	@Post('invites')
-	@RequirePermissions('admin_user.create')
+	@RequirePermissions('admin_user.create', 'admin_user_role.assign')
 	@HttpCode(HttpStatus.CREATED)
 	@ApiOperation({
 		operationId: 'createAdminInvite',
-		summary: 'Invite a staff/admin account (admin_user.create; audited)',
+		summary:
+			'Invite a person with their role, extras and places (admin_user.create + admin_user_role.assign; audited)',
 	})
 	async createInvite(
 		@Body(new ZodValidationPipe(AdminInviteRequest)) body: AdminInviteRequest,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 		@Req() request: FastifyRequest,
-	): Promise<{ id: string; emailNormalized: string; role: string; expiresAt: string }> {
+	): Promise<{ id: string; emailNormalized: string; role: string; staffId: string | null; expiresAt: string }> {
 		if (!principal) throw new UnauthorizedException('Authentication required');
 
 		const invite = await this.adminInvites.create({
@@ -691,6 +735,7 @@ export class AdminAuthController {
 			id: invite.id,
 			emailNormalized: invite.emailNormalized,
 			role: invite.role,
+			staffId: invite.staffId,
 			expiresAt: invite.expiresAt,
 		};
 	}
@@ -699,20 +744,35 @@ export class AdminAuthController {
 	@RequirePermissions('admin_user.create')
 	@ApiOperation({
 		operationId: 'listAdminInvites',
-		summary: 'List outstanding invites (admin_user.create; same ACL as invite create)',
+		summary: 'List outstanding invites with their names, staff ID, role and places (admin_user.create)',
 	})
-	async listInvites(): Promise<{
-		items: Array<{ id: string; emailNormalized: string; role: string; expiresAt: string }>;
-	}> {
-		const invites = await this.adminInvites.listPending();
-		// Projected field-by-field: `tokenHash` must never reach a response.
+	async listInvites(): Promise<AdminInviteListResponse> {
+		return { items: await this.adminInvites.listPending() };
+	}
+
+	@Post('invites/:id/resend')
+	@RequirePermissions('admin_user.create', 'admin_user_role.assign')
+	@HttpCode(HttpStatus.OK)
+	@ApiOperation({
+		operationId: 'resendAdminInvite',
+		summary: 'Send an invitation again: the old link ends and a new one starts in one step (audited)',
+	})
+	async resendInvite(
+		@Param('id') inviteId: string,
+		@Principal() principal: AuthenticatedPrincipal | undefined,
+		@Req() request: FastifyRequest,
+	): Promise<{ sent: boolean; invite: Pick<AdminInviteView, 'id' | 'emailNormalized' | 'expiresAt'> | null }> {
+		if (!principal) throw new UnauthorizedException('Authentication required');
+		const invite = await this.adminInvites.resend(
+			inviteId,
+			principal.userId,
+			typeof request.id === 'string' ? request.id : null,
+		);
 		return {
-			items: invites.map((invite) => ({
-				id: invite.id,
-				emailNormalized: invite.emailNormalized,
-				role: invite.role,
-				expiresAt: invite.expiresAt,
-			})),
+			sent: invite !== null,
+			invite: invite
+				? { id: invite.id, emailNormalized: invite.emailNormalized, expiresAt: invite.expiresAt }
+				: null,
 		};
 	}
 
@@ -746,11 +806,12 @@ export class AdminAuthController {
 	})
 	async acceptInvite(
 		@Body(new ZodValidationPipe(AdminInviteAcceptRequest)) body: AdminInviteAcceptRequest,
-	): Promise<{ userId: string; role: string }> {
+	): Promise<{ userId: string; role: string; staffId: string | null }> {
 		const user = await this.adminInvites.accept(body);
 		// No session is issued here: the new admin signs in explicitly, which exercises the
-		// credential they just set rather than trusting the invite link twice.
-		return { userId: user.id, role: user.role };
+		// credential they just set rather than trusting the invite link twice. The staff ID is
+		// returned so the acceptance page can show the person their sign-in name.
+		return { userId: user.id, role: user.role, staffId: user.staffId ?? null };
 	}
 
 	/**
@@ -786,6 +847,8 @@ export class AdminAuthController {
 			const limit = await this.auth.checkRateLimit('admin_pin_login', { ip: request.ip });
 			if (!limit.allowed) throw tooManyRequests(limit, reply);
 
+			// The session is this person's own, so there is no name to give away here: the lock and the suspension are
+			// said in words. The attempt is still reserved before the PIN is checked (`verifyAdminPin`).
 			const outcome = await this.auth.verifyAdminPin(user, body.pin);
 			if (outcome === 'revalidation_required') {
 				throw new UnauthorizedException('PIN use is suspended; sign in with your password to re-enable it');

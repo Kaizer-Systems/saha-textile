@@ -3,7 +3,8 @@ import { z } from 'zod';
 import { AdminUser } from './admin-auth';
 import { AdminRole, AdminUserId, AdminUserStatus } from './admin-role';
 import { Id, IsoDateTime, MAX_PAGE_SIZE, paginated } from './common';
-import { PermissionCode } from './permission';
+import { EveryPlace } from './locations';
+import { PermissionCode, PermissionGrant } from './permission';
 
 /**
  * Grant a role to an operator (`POST /admin/users/:userId/roles`).
@@ -44,6 +45,25 @@ export const AdminUserRoleSummary = z.object({
 });
 export type AdminUserRoleSummary = z.infer<typeof AdminUserRoleSummary>;
 
+/** One extra permission a person holds (Users and Roles, picture 4: "Extra: Approve write-offs", who gave it, when). */
+export const AdminUserExtraSummary = z.object({
+	code: PermissionCode,
+	givenAt: IsoDateTime,
+	givenByUserId: Id.nullable(),
+	/** The giver's name as it is today; null for an extra carried over at release. */
+	givenByName: z.string().nullable(),
+});
+export type AdminUserExtraSummary = z.infer<typeof AdminUserExtraSummary>;
+
+/** A person's places, as the Users list and the person's page show them. */
+export const AdminUserPlacesSummary = z.object({
+	everyPlace: EveryPlace,
+	worksAt: z.array(Id),
+	looksAt: z.array(Id),
+	homeLocationId: Id.nullable(),
+});
+export type AdminUserPlacesSummary = z.infer<typeof AdminUserPlacesSummary>;
+
 /**
  * An operator's authority, as one answer.
  *
@@ -56,8 +76,21 @@ export const AdminUserAuthorityResponse = z.object({
 	userId: AdminUserId,
 	role: AdminRole,
 	status: AdminUserStatus,
+	/** One role for a person set up since the Users and Roles build; an older account may still hold several. */
 	roles: z.array(AdminUserRoleSummary),
 	effectivePermissions: z.array(PermissionCode),
+	/** The staff ID (pamo4004), or null while the account waits for a first name and surname. */
+	staffId: z.string().nullable().default(null),
+	firstName: z.string().nullable().default(null),
+	surname: z.string().nullable().default(null),
+	displayName: z.string().nullable().default(null),
+	email: z.string().nullable().default(null),
+	/** Holds the Administrator role on an active account: everything, at every location. */
+	administrator: z.boolean().default(false),
+	/** The extra permissions in force, each with who gave it and when. */
+	extras: z.array(AdminUserExtraSummary).default([]),
+	/** Where the person works and where they can only look. */
+	places: AdminUserPlacesSummary.nullable().default(null),
 });
 export type AdminUserAuthorityResponse = z.infer<typeof AdminUserAuthorityResponse>;
 
@@ -78,13 +111,53 @@ export type AdminUserRoleAboveTier = z.infer<typeof AdminUserRoleAboveTier>;
 export const AdminUserRolesAboveTierResponse = z.object({ items: z.array(AdminUserRoleAboveTier) });
 export type AdminUserRolesAboveTierResponse = z.infer<typeof AdminUserRolesAboveTierResponse>;
 
-/** Query for `GET /admin/users` — coerces string query params from HTTP. */
+/**
+ * Query for `GET /admin/users` — coerces string query params from HTTP. The filters are the Users list's three
+ * boxes and its search (Users and Roles, picture 1): a role, a location the person works at or looks at, a status,
+ * and words found in the name, email or staff ID.
+ */
 export const AdminUserListQuery = z.object({
 	page: z.coerce.number().int().positive().default(1),
 	pageSize: z.coerce.number().int().positive().max(MAX_PAGE_SIZE).default(24),
+	search: z.string().trim().max(120).optional(),
+	status: AdminUserStatus.optional(),
+	roleId: Id.optional(),
+	locationId: Id.optional(),
 });
 export type AdminUserListQuery = z.infer<typeof AdminUserListQuery>;
 
-/** Paginated operator list (`GET /admin/users`) — sanitized `AdminUser` rows only. */
-export const AdminUserListResponse = paginated(AdminUser);
+/** One person on the Users list: the sanitized account, its role, how many extras, and its places. */
+export const AdminUserDirectoryRow = AdminUser.extend({
+	roles: z.array(z.object({ roleId: Id, key: z.string(), label: z.string(), baseRole: AdminRole })).default([]),
+	extras: z.number().int().nonnegative().default(0),
+	places: AdminUserPlacesSummary.nullable().default(null),
+});
+export type AdminUserDirectoryRow = z.infer<typeof AdminUserDirectoryRow>;
+
+/** Paginated operator list (`GET /admin/users`): sanitized rows only. */
+export const AdminUserListResponse = paginated(AdminUserDirectoryRow);
 export type AdminUserListResponse = z.infer<typeof AdminUserListResponse>;
+
+/**
+ * Give a person their role (`PUT /admin/users/:userId/role`; Users and Roles Q1 and Q4). One step on the server:
+ * the role they held ends, this one starts, the account's level becomes the role's, and the audit row is written,
+ * together or not at all.
+ */
+export const SetAdminUserRoleRequest = z.object({ roleId: Id });
+export type SetAdminUserRoleRequest = z.infer<typeof SetAdminUserRoleRequest>;
+
+/** Give a person extra permissions (`POST /admin/users/:userId/extras`). Only codes the giver holds, and in use. */
+export const GiveExtraPermissionsRequest = z.object({
+	codes: PermissionGrant.refine((codes) => codes.length > 0, { message: 'at least one permission' }),
+});
+export type GiveExtraPermissionsRequest = z.infer<typeof GiveExtraPermissionsRequest>;
+
+/** A person's first name or surname: trimmed, never blank. */
+export const PersonName = z.string().trim().min(1).max(60);
+
+/**
+ * Set a person's first name and surname (`PATCH /admin/users/:userId/name`; audit B-22). The staff ID is made from
+ * them the first time and never changes after.
+ */
+export const AdminUserNameRequest = z.object({ firstName: PersonName, surname: PersonName });
+export type AdminUserNameRequest = z.infer<typeof AdminUserNameRequest>;

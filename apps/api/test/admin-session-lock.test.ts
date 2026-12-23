@@ -3,6 +3,7 @@ import type { Reflector } from '@nestjs/core';
 import type { AuthSession } from '@saha-textile/contracts';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { AccessService } from '../src/access/access.service';
 import type { SessionRefusal } from '../src/auth/session-refusal';
 import { ALLOW_WHILE_LOCKED_KEY, SessionGuard } from '../src/auth/session.guard';
 import {
@@ -86,8 +87,13 @@ describe('SessionGuard and the lock', () => {
 			auth as never,
 			{ findAuthStateById: vi.fn() } as never,
 			adminAuth as never,
-			{ findById: vi.fn() } as never,
-			{ listActiveForUser: vi.fn(async (): Promise<unknown[]> => []) } as never,
+			new AccessService(
+				{ findById: vi.fn() } as never,
+				{ listActiveForUser: vi.fn(async (): Promise<unknown[]> => []) } as never,
+				{ listLiveForUser: async () => [] } as never,
+				adminAuth as never,
+				{} as never,
+			),
 			sessions as unknown as SessionService,
 		);
 	const context = () =>

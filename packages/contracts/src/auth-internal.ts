@@ -113,8 +113,31 @@ export type EmailVerificationToken = z.infer<typeof EmailVerificationToken>;
 export const AdminInvite = z.object({
 	id: Id,
 	emailNormalized: z.string().min(1),
+	/** The level, as the role had it when the invitation was sent. Read again from the role on acceptance. */
 	role: AdminRole,
+	/** Rows from before the Users and Roles build carried a permission list nothing ever applied; kept readable. */
 	permissions: z.array(z.string()).default([]),
+	/**
+	 * The role the person gets on acceptance (Users and Roles: the invitation follows the same rules as Edit user).
+	 * Null only on a row from before the build, which a release step withdraws.
+	 */
+	roleId: Id.nullable().default(null),
+	/** Extra permissions given with the invitation; checked against the inviter again on acceptance. */
+	extras: z.array(z.string()).default([]),
+	/** Where the person will work, as `AdminUserLocationsWrite`; null when the inviter set none. */
+	places: z
+		.object({
+			worksAt: z.array(Id).default([]),
+			looksAt: z.array(Id).default([]),
+			homeLocationId: Id.nullable().default(null),
+			everyPlace: z.enum(['none', 'look', 'work']).default('none'),
+		})
+		.nullable()
+		.default(null),
+	firstName: z.string().nullable().default(null),
+	surname: z.string().nullable().default(null),
+	/** Reserved when the invitation was sent, so the email can show it; the account takes it on acceptance. */
+	staffId: z.string().nullable().default(null),
 	invitedByUserId: Id,
 	tokenHash: z.string().min(1),
 	createdAt: IsoDateTime,
@@ -192,6 +215,8 @@ export const AdminUserAuthState = z.object({
 	email: z.string().nullable().default(null),
 	emailVerified: z.boolean().default(false),
 	username: z.string().nullable().default(null),
+	/** The staff ID (pamo4004): a sign-in name beside the email and an older username. */
+	staffId: z.string().nullable().default(null),
 	role: AdminRole,
 	status: AdminUserStatus,
 	/** argon2id hash, or null until invite acceptance sets a password. */
@@ -199,6 +224,11 @@ export const AdminUserAuthState = z.object({
 	/** argon2id hash of the six-digit admin PIN. */
 	pinHash: z.string().nullable().default(null),
 	preferredLoginMethod: z.enum(['password', 'pin']).default('password'),
+	/**
+	 * The person's old permission list. Nothing reads it for access since the Users and Roles build: a person's
+	 * permissions are their role plus their extras (`resolveEffectivePermissions`). Kept readable so the release step
+	 * that turns a non-empty list into extras has something to read.
+	 */
 	permissions: z.array(z.string()).default([]),
 	tokenVersion: z.number().int().nonnegative().default(0),
 	permissionsVersion: z.number().int().nonnegative().default(0),

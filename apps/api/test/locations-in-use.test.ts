@@ -26,12 +26,24 @@ class MemoryLocations implements LocationRepository {
 	async save(l: Location) {
 		this.rows.set(l.id, l);
 	}
-	async adminUserLocations() {
+	async adminUserLocations(_userId?: string) {
 		return null;
 	}
 	async saveAdminUserLocations(_v: AdminUserLocations) {}
 	async allAdminUserLocations() {
 		return [];
+	}
+	async saveAdminUserPlaces(userId: string, places: Partial<AdminUserLocations>, options: { resetChip: boolean }) {
+		const current = (await this.adminUserLocations(userId)) ?? ({ userId } as AdminUserLocations);
+		await this.saveAdminUserLocations({
+			...current,
+			...places,
+			...(options.resetChip ? { currentLocationId: null } : {}),
+		} as AdminUserLocations);
+	}
+	async setChip(userId: string, currentLocationId: string | null) {
+		const current = (await this.adminUserLocations(userId)) ?? ({ userId } as AdminUserLocations);
+		await this.saveAdminUserLocations({ ...current, currentLocationId } as AdminUserLocations);
 	}
 }
 

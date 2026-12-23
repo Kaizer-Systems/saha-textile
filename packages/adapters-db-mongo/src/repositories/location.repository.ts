@@ -1,8 +1,12 @@
 import { Location, AdminUserLocations } from '@saha-textile/contracts';
-import { type LocationRepository, StaleVersionError } from '@saha-textile/core-domain';
+import { type LocationRepository, StaleVersionError, type TransactionContext } from '@saha-textile/core-domain';
 
 import { LocationModel, AdminUserLocationsModel, LocationVersionModel } from '../models/locations.model';
 import type { AggregateDoc } from '../models/purchasing.model';
+import { sessionFrom } from '../transaction-manager';
+
+/** A read or write joins a transaction only when the caller hands its context over (see `role.repository.ts`). */
+const within = (context?: TransactionContext) => (context ? sessionFrom(context) : undefined);
 
 const strip = (doc: AggregateDoc): Record<string, unknown> => {
 	const { _id, ...rest } = doc;
@@ -11,8 +15,12 @@ const strip = (doc: AggregateDoc): Record<string, unknown> => {
 };
 
 export class MongoLocationRepository implements LocationRepository {
-	async list(): Promise<Location[]> {
-		const docs = await LocationModel.find({}).sort({ active: -1, name: 1 }).lean<AggregateDoc[]>().exec();
+	async list(context?: TransactionContext): Promise<Location[]> {
+		const docs = await LocationModel.find({})
+			.sort({ active: -1, name: 1 })
+			.session(within(context) ?? null)
+			.lean<AggregateDoc[]>()
+			.exec();
 		return docs.map((doc) => Location.parse({ ...strip(doc), id: doc._id }));
 	}
 
@@ -53,14 +61,54 @@ export class MongoLocationRepository implements LocationRepository {
 		});
 	}
 
-	async adminUserLocations(userId: string): Promise<AdminUserLocations | null> {
-		const doc = await AdminUserLocationsModel.findById(userId).lean<AggregateDoc>().exec();
+	async adminUserLocations(userId: string, context?: TransactionContext): Promise<AdminUserLocations | null> {
+		const doc = await AdminUserLocationsModel.findById(userId)
+			.session(within(context) ?? null)
+			.lean<AggregateDoc>()
+			.exec();
 		return doc ? AdminUserLocations.parse({ ...strip(doc), userId: doc._id }) : null;
 	}
 
 	async saveAdminUserLocations(value: AdminUserLocations): Promise<void> {
 		const { userId, ...rest } = value;
 		await AdminUserLocationsModel.updateOne({ _id: userId }, { $set: rest }, { upsert: true }).exec();
+	}
+
+	/** Only the fields named: the pill's choice and anything else on the record stay as they are. */
+	async saveAdminUserPlaces(
+		userId: string,
+		places: Pick<
+			AdminUserLocations,
+			'worksAt' | 'looksAt' | 'homeLocationId' | 'everyPlace' | 'maySeeAll' | 'maySwitch' | 'updatedAt'
+		>,
+		options: { resetChip: boolean },
+		context?: TransactionContext,
+	): Promise<void> {
+		await AdminUserLocationsModel.updateOne(
+			{ _id: userId },
+			{
+				$set: {
+					worksAt: places.worksAt,
+					looksAt: places.looksAt,
+					homeLocationId: places.homeLocationId,
+					everyPlace: places.everyPlace,
+					maySeeAll: places.maySeeAll,
+					maySwitch: places.maySwitch,
+					updatedAt: places.updatedAt,
+					...(options.resetChip ? { currentLocationId: null } : {}),
+				},
+			},
+			{ upsert: true, session: within(context) },
+		).exec();
+	}
+
+	/** One field. A person with no places record yet gets one holding only the choice. */
+	async setChip(userId: string, currentLocationId: string | null, at: string): Promise<void> {
+		await AdminUserLocationsModel.updateOne(
+			{ _id: userId },
+			{ $set: { currentLocationId, updatedAt: at } },
+			{ upsert: true },
+		).exec();
 	}
 
 	/** §9b: this save as a version, from its `updatedAt` (saving the same moment twice keeps one). */

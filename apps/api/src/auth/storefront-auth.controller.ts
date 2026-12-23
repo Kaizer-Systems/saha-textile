@@ -1071,9 +1071,9 @@ export class StorefrontAuthController {
 		// Refused or not, the answer is identical: this endpoint must never confirm that an
 		// address is known, and a rate-limit response would do exactly that.
 		const limit = await this.auth.consumeRateLimit('password_reset', { identifier, ip: request.ip });
-		if (limit.allowed) {
-			await this.auth.startPasswordReset(identifier, 'storefront');
-		}
+		// The account is looked up, and the email sent, after this request is answered (audit N-1): the request does
+		// the same work for a known address and an unknown one, so its timing says nothing either.
+		if (limit.allowed) this.auth.queuePasswordReset(identifier, 'storefront');
 		return ACCEPTED;
 	}
 

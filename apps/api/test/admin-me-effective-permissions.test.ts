@@ -2,6 +2,7 @@ import { UnauthorizedException } from '@nestjs/common';
 import { CompanyProfile } from '@saha-textile/contracts';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { AccessService } from '../src/access/access.service';
 import { AdminAuthController } from '../src/auth/admin-auth.controller';
 
 /**
@@ -72,8 +73,16 @@ describe('AdminAuthController.me effective permissions', () => {
 			sessions as never,
 			{} as never,
 			{} as never,
-			roles as never,
-			assignments as never,
+			new AccessService(
+				roles as never,
+				assignments as never,
+				{ listLiveForUser: async () => [] } as never,
+				{} as never,
+				{} as never,
+			),
+			{} as never,
+			{ withTransaction: async (work: (context: object) => unknown) => work({}) } as never,
+			{ append: async () => ({}) } as never,
 		);
 	});
 
@@ -140,8 +149,16 @@ describe('AdminAuthController.me effective permissions', () => {
 				sessions as never,
 				{} as never,
 				{} as never,
-				roles as never,
-				assignments as never,
+				new AccessService(
+					roles as never,
+					assignments as never,
+					{ listLiveForUser: async () => [] } as never,
+					{} as never,
+					{} as never,
+				),
+				{} as never,
+				{ withTransaction: async (work: (context: object) => unknown) => work({}) } as never,
+				{ append: async () => ({}) } as never,
 				null,
 				{ getProfile: async () => ({ financialYearStartMonth: 7 }) } as never,
 			);
@@ -155,8 +172,16 @@ describe('AdminAuthController.me effective permissions', () => {
 				sessions as never,
 				{} as never,
 				{} as never,
-				roles as never,
-				assignments as never,
+				new AccessService(
+					roles as never,
+					assignments as never,
+					{ listLiveForUser: async () => [] } as never,
+					{} as never,
+					{} as never,
+				),
+				{} as never,
+				{ withTransaction: async (work: (context: object) => unknown) => work({}) } as never,
+				{ append: async () => ({}) } as never,
 				null,
 				{ getProfile: async () => null } as never,
 			);

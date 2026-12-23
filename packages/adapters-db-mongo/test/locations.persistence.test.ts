@@ -52,6 +52,7 @@ describe.skipIf(!hasMongoEnv())('locations persistence (integration, rs0)', () =
 		await repo.saveAdminUserLocations({
 			userId: 'usr_1',
 			worksAt: ['loc_1'],
+			looksAt: [],
 			homeLocationId: 'loc_1',
 			maySwitch: false,
 			maySeeAll: false,

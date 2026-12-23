@@ -549,6 +549,18 @@ class MemoryLocations implements LocationRepository {
 	async allAdminUserLocations() {
 		return [...this.users.values()];
 	}
+	async saveAdminUserPlaces(userId: string, places: Partial<AdminUserLocations>, options: { resetChip: boolean }) {
+		const current = (await this.adminUserLocations(userId)) ?? ({ userId } as AdminUserLocations);
+		await this.saveAdminUserLocations({
+			...current,
+			...places,
+			...(options.resetChip ? { currentLocationId: null } : {}),
+		} as AdminUserLocations);
+	}
+	async setChip(userId: string, currentLocationId: string | null) {
+		const current = (await this.adminUserLocations(userId)) ?? ({ userId } as AdminUserLocations);
+		await this.saveAdminUserLocations({ ...current, currentLocationId } as AdminUserLocations);
+	}
 }
 
 describe('locations: the header switch and the website’s stock (§2–3)', () => {

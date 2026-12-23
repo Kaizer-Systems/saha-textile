@@ -1,13 +1,34 @@
 import type { Location, AdminUserLocations } from '@saha-textile/contracts';
 
+import type { TransactionContext } from './transaction-manager.port';
+
 /** Locations and who works where (accounts brief K, L). */
 export interface LocationRepository {
-	list(): Promise<Location[]>;
+	/** Read inside the caller's transaction when its context is passed (a grant of places re-reads them there). */
+	list(context?: TransactionContext): Promise<Location[]>;
 	get(id: string): Promise<Location | null>;
 	/** Optimistic: refused with StaleVersionError when someone saved in between (null expected = a new location). */
 	save(location: Location, expectedUpdatedAt: string | null): Promise<void>;
-	adminUserLocations(userId: string): Promise<AdminUserLocations | null>;
+	adminUserLocations(userId: string, context?: TransactionContext): Promise<AdminUserLocations | null>;
 	saveAdminUserLocations(value: AdminUserLocations): Promise<void>;
+	/**
+	 * Writes where a person works and looks, and nothing else of their record, inside the caller's transaction. The
+	 * pill's choice is not touched unless `resetChip` asks (a location taken away may be what the pill was on).
+	 */
+	saveAdminUserPlaces(
+		userId: string,
+		places: Pick<
+			AdminUserLocations,
+			'worksAt' | 'looksAt' | 'homeLocationId' | 'everyPlace' | 'maySeeAll' | 'maySwitch' | 'updatedAt'
+		>,
+		options: { resetChip: boolean },
+		context?: TransactionContext,
+	): Promise<void>;
+	/**
+	 * Writes the pill's choice and nothing else. A pill click that rewrote the whole record from a copy read earlier
+	 * could put back locations an Administrator had just taken away.
+	 */
+	setChip(userId: string, currentLocationId: string | null, at: string): Promise<void>;
 	/** Everyone's assignments, for the locations list's "people at each". */
 	allAdminUserLocations(): Promise<AdminUserLocations[]>;
 	/**

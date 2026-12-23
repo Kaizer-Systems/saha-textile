@@ -65,41 +65,168 @@ export function locationProblems(
 	return problems;
 }
 
+/** The older `maySeeAll` and the round-3 `everyPlace` as one answer: a row from before round 3 reads through the flag. */
+export function everyPlaceOf(
+	user: Pick<AdminUserLocations, 'maySeeAll' | 'everyPlace'> | null | undefined,
+): 'none' | 'look' | 'work' {
+	return user?.everyPlace ?? (user?.maySeeAll ? 'work' : 'none');
+}
+
+/**
+ * A set of locations as every list filter and place check takes it: every location, or exactly these. Two shapes,
+ * never one list with a special meaning: an empty list means nothing, and "every location" is said in so many words
+ * (audit IB-1: an empty list read as "no filter" showed every location's ledger to a person with none).
+ */
+export type PlaceSet = { readonly every: true } | { readonly every: false; readonly ids: readonly string[] };
+
+export const EVERY_PLACE: PlaceSet = { every: true };
+export const noPlace = (): PlaceSet => ({ every: false, ids: [] });
+
+/** Whether a location is in a set. */
+export const placeIn = (set: PlaceSet, locationId: string): boolean => set.every || set.ids.includes(locationId);
+
+/** The locations of `ids` that are in a set; with `every`, all of them. */
+export const placesIn = (set: PlaceSet, ids: readonly string[]): string[] =>
+	set.every ? [...ids] : ids.filter((id) => set.ids.includes(id));
+
+/**
+ * Where a person may look and where they may act (Users and Roles round 3, as decided 23 Dec 2026). It comes from
+ * the marks alone: each location a person has is Works here or Can only look, and anything else is no access;
+ * "looks at every location" and "works at every location" include locations added later. The pill and the old
+ * "May switch" switch change nothing here.
+ */
+export interface PlaceReach {
+	/** Locations whose lists and records the person may see. Always holds every location of `act`. */
+	see: PlaceSet;
+	/** Locations where the person may change something. */
+	act: PlaceSet;
+}
+
+/**
+ * A person's reach. An Administrator sees and acts everywhere. Only ACTIVE locations of a person's marks count: a
+ * location switched off drops out of both sets (its records stay reachable to those who see every location).
+ */
+export function placeReach(
+	user: Pick<AdminUserLocations, 'worksAt' | 'looksAt' | 'maySeeAll' | 'everyPlace'> | null,
+	options: { administrator: boolean; activeIds: readonly string[] },
+): PlaceReach {
+	const every = options.administrator ? 'work' : everyPlaceOf(user);
+	if (every === 'work') return { see: EVERY_PLACE, act: EVERY_PLACE };
+	const active = new Set(options.activeIds);
+	const works = (user?.worksAt ?? []).filter((id) => active.has(id));
+	const act: PlaceSet = { every: false, ids: works };
+	if (every === 'look') return { see: EVERY_PLACE, act };
+	const looks = (user?.looksAt ?? []).filter((id) => active.has(id) && !works.includes(id));
+	return { see: { every: false, ids: [...works, ...looks] }, act };
+}
+
+/**
+ * Whether a person may see a record at a location. A record with no location yet (an order nobody has assigned)
+ * is seen by anyone who may see at least one location.
+ */
+export function maySeeAt(reach: PlaceReach, locationId: string | null | undefined): boolean {
+	if (!locationId) return reach.see.every || reach.see.ids.length > 0;
+	return placeIn(reach.see, locationId);
+}
+
+/**
+ * Whether a person may act on a record at a location. A record with no location yet needs at least one Works here
+ * location: looking alone never acts.
+ */
+export function mayActAt(reach: PlaceReach, locationId: string | null | undefined): boolean {
+	if (!locationId) return reach.act.every || reach.act.ids.length > 0;
+	return placeIn(reach.act, locationId);
+}
+
+/** Why a change to a person's places is refused; null when it may be saved. */
+export type PlacesRefusal =
+	/** A location that does not exist, or is switched off, among the ones newly given. */
+	| 'location_unknown'
+	/** Home must be one of the Works here locations. */
+	| 'home_location_not_worked_at'
+	/** A location marked both Works here and Can only look. */
+	| 'place_marked_twice'
+	/** A location, or an "every location" answer, beyond what the giver has themselves. */
+	| 'places_beyond_own'
+	/** "Works at every location" is given by an Administrator only. */
+	| 'works_everywhere_by_administrator_only';
+
+/** A person's places as they are saved. */
+export interface PlacesWrite {
+	worksAt: readonly string[];
+	looksAt: readonly string[];
+	homeLocationId: string | null;
+	everyPlace: 'none' | 'look' | 'work';
+}
+
+/**
+ * Setting where a person works is a grant, under the same rules as a role: you can give only what you hold.
+ * Works here at a location needs the giver to work there; Can only look needs the giver to see it; "looks at every
+ * location" needs the giver to see every location; "works at every location" needs an Administrator. Only what is
+ * ADDED is checked, so anyone allowed to set places may take one away, or save a card that still holds a location
+ * given earlier by someone with more reach. `before` is null for a person with no places yet (and an invitation).
+ */
+export function placesRefusal(
+	giver: { administrator: boolean; reach: PlaceReach },
+	before: Pick<AdminUserLocations, 'worksAt' | 'looksAt' | 'maySeeAll' | 'everyPlace'> | null,
+	after: PlacesWrite,
+	knownActiveIds: readonly string[],
+): PlacesRefusal | null {
+	if (after.looksAt.some((id) => after.worksAt.includes(id))) return 'place_marked_twice';
+	if (after.homeLocationId && !after.worksAt.includes(after.homeLocationId)) return 'home_location_not_worked_at';
+	const hadWork = new Set(before?.worksAt ?? []);
+	const hadLook = new Set([...(before?.looksAt ?? []), ...hadWork]);
+	const newWork = after.worksAt.filter((id) => !hadWork.has(id));
+	const newLook = after.looksAt.filter((id) => !hadLook.has(id));
+	const known = new Set(knownActiveIds);
+	if ([...newWork, ...newLook].some((id) => !known.has(id))) return 'location_unknown';
+	const had = everyPlaceOf(before);
+	if (after.everyPlace === 'work' && had !== 'work' && !giver.administrator)
+		return 'works_everywhere_by_administrator_only';
+	if (giver.administrator) return null;
+	if (after.everyPlace === 'look' && had === 'none' && !giver.reach.see.every) return 'places_beyond_own';
+	if (newWork.some((id) => !placeIn(giver.reach.act, id))) return 'places_beyond_own';
+	if (newLook.some((id) => !placeIn(giver.reach.see, id))) return 'places_beyond_own';
+	return null;
+}
+
+/** Home as saved: the one picked, or the first Works here location (the server's fallback since L1). */
+export const homeOf = (write: Pick<PlacesWrite, 'worksAt' | 'homeLocationId'>): string | null =>
+	write.homeLocationId ?? write.worksAt[0] ?? null;
+
 export interface LocationScope {
-	/** Every location (owners, admins with "may see all", and the chip on All locations). */
+	/** Every location (Administrators, people who work at every location, and the chip on All locations). */
 	all: boolean;
-	/** The locations this user may see; with `all` false, lists show only these. */
+	/** The locations this user may ACT at; with `all` false, lists show only these. */
 	ids: readonly string[];
 	/** What the chip is on: one location, or null for all. */
 	current: string | null;
 }
 
 /**
- * What a user may see (L1–L3). A super admin sees everything. Others see where they work; with "may see all"
- * they may also pick All locations; with "may switch" they move the chip between their locations.
+ * The scope the place checks written before Users and Roles round 3 read (L1–L3): the locations a person works at,
+ * and the chip. It is exactly where the person may ACT, so a check that lists or changes by `ids` never lets a
+ * look-only location be acted at; the route guard of the roles build reads `placeReach` for what may be SEEN, and
+ * callers move to it as each module learns "look" from "act".
+ *
+ * The chip moves for anyone with two or more locations ("May switch" is no longer a rule). A super admin sees
+ * everything; so does a person who works at every location.
  */
 export function locationScope(
 	user: Pick<
 		AdminUserLocations,
-		'worksAt' | 'homeLocationId' | 'maySeeAll' | 'maySwitch' | 'currentLocationId'
+		'worksAt' | 'homeLocationId' | 'maySeeAll' | 'everyPlace' | 'maySwitch' | 'currentLocationId'
 	> | null,
 	options: { superAdmin: boolean; activeIds: readonly string[] },
 ): LocationScope {
 	const active = new Set(options.activeIds);
-	if (options.superAdmin) {
+	if (options.superAdmin || everyPlaceOf(user) === 'work') {
 		const current = user?.currentLocationId && active.has(user.currentLocationId) ? user.currentLocationId : null;
 		return { all: current === null, ids: [...active], current };
 	}
 	const works = (user?.worksAt ?? []).filter((id) => active.has(id));
-	if (user?.maySeeAll) {
-		const current = user.currentLocationId && active.has(user.currentLocationId) ? user.currentLocationId : null;
-		return { all: current === null, ids: [...active], current };
-	}
 	const home = user?.homeLocationId && works.includes(user.homeLocationId) ? user.homeLocationId : (works[0] ?? null);
-	const current =
-		user?.maySwitch && user.currentLocationId && works.includes(user.currentLocationId)
-			? user.currentLocationId
-			: home;
+	const current = user?.currentLocationId && works.includes(user.currentLocationId) ? user.currentLocationId : home;
 	return { all: false, ids: works, current };
 }
 

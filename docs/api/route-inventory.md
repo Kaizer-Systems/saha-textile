@@ -84,7 +84,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1271 routes in 54 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1277 routes in 54 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -230,54 +230,60 @@ pnpm --filter @saha-textile/api bootstrap:first-admin -- --email owner@example.c
 
 The command generates a password, prints it once, stores only its Argon2 hash and writes a critical audit event. It refuses to run if administrative authority already exists.
 
-| Method   | Route                                | Access                 | Purpose                                                                              |
-| -------- | ------------------------------------ | ---------------------- | ------------------------------------------------------------------------------------ |
-| `GET`    | `/auth/admin/csrf`                   | Public                 | Issue the admin session's double-submit CSRF token                                   |
-| `GET`    | `/auth/admin/session-notice`         | Public                 | Whether this browser was signed out when everyone was, after a key leak              |
-| `POST`   | `/auth/admin/login`                  | Public                 | Admin password login by email or username                                            |
-| `POST`   | `/auth/admin/login/pin`              | Public                 | Admin PIN login (5 failures lock PIN use for 15 minutes)                             |
-| `POST`   | `/auth/admin/pin`                    | Staff or admin session | Set or change the admin PIN (requires password proof; weak PINs are refused)         |
-| `GET`    | `/auth/admin/security`               | Staff or admin session | Credential state for Security Settings                                               |
-| `POST`   | `/auth/admin/pin/remove`             | Staff or admin session | Remove the admin PIN (requires password proof)                                       |
-| `POST`   | `/auth/admin/password/change`        | Staff or admin session | Change the password; every session is revoked (audited)                              |
-| `POST`   | `/auth/admin/password/forgot`        | Public                 | Start admin password recovery (always answers generically)                           |
-| `POST`   | `/auth/admin/password/reset`         | Public                 | Complete admin recovery; revokes sessions and suspends PIN use                       |
-| `POST`   | `/auth/admin/refresh`                | Public                 | Rotate the admin session                                                             |
-| `POST`   | `/auth/admin/logout`                 | Public                 | Revoke the admin session                                                             |
-| `GET`    | `/auth/admin/me`                     | Staff or admin session | Current admin profile — sanitized, never credential material                         |
-| `POST`   | `/auth/admin/lock`                   | Staff or admin session | Lock the admin session until the PIN or password                                     |
-| `POST`   | `/auth/admin/activity`               | Staff or admin session | Record that the operator is present                                                  |
-| `PATCH`  | `/auth/admin/profile`                | Staff or admin session | Update the signed-in operator’s display name and phone                               |
-| `GET`    | `/auth/admin/sessions`               | Staff or admin session | List the caller’s own live sessions                                                  |
-| `DELETE` | `/auth/admin/sessions/:id`           | Staff or admin session | Revoke one of the caller’s own sessions                                              |
-| `POST`   | `/auth/admin/sessions/revoke-others` | Staff or admin session | Revoke every session except this one                                                 |
-| `POST`   | `/auth/admin/invites`                | `admin_user.create`    | Invite a staff/admin account (admin_user.create; audited)                            |
-| `GET`    | `/auth/admin/invites`                | `admin_user.create`    | List outstanding invites (admin_user.create; same ACL as invite create)              |
-| `DELETE` | `/auth/admin/invites/:id`            | `admin_user.create`    | Revoke an outstanding invite (admin_user.create; audited)                            |
-| `POST`   | `/auth/admin/invites/accept`         | Public                 | Accept an admin invitation and set credentials (optional PIN; weak PINs are refused) |
-| `POST`   | `/auth/admin/resume`                 | Staff or admin session | Quick-resume an idle admin session with PIN or password                              |
+| Method   | Route                                | Access                                        | Purpose                                                                                                  |
+| -------- | ------------------------------------ | --------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `GET`    | `/auth/admin/csrf`                   | Public                                        | Issue the admin session's double-submit CSRF token                                                       |
+| `GET`    | `/auth/admin/session-notice`         | Public                                        | Whether this browser was signed out when everyone was, after a key leak                                  |
+| `POST`   | `/auth/admin/login`                  | Public                                        | Admin password login by email, staff ID or username                                                      |
+| `POST`   | `/auth/admin/login/pin`              | Public                                        | Admin PIN login (5 failures lock PIN use for 15 minutes; a staff ID needs a known device)                |
+| `POST`   | `/auth/admin/pin`                    | Staff or admin session                        | Set or change the admin PIN (requires password proof; weak PINs are refused)                             |
+| `GET`    | `/auth/admin/security`               | Staff or admin session                        | Credential state for Security Settings                                                                   |
+| `POST`   | `/auth/admin/pin/remove`             | Staff or admin session                        | Remove the admin PIN (requires password proof)                                                           |
+| `POST`   | `/auth/admin/password/change`        | Staff or admin session                        | Change the password; every session is revoked (audited)                                                  |
+| `POST`   | `/auth/admin/password/forgot`        | Public                                        | Start admin password recovery (always answers generically)                                               |
+| `POST`   | `/auth/admin/password/reset`         | Public                                        | Complete admin recovery; revokes sessions and suspends PIN use                                           |
+| `POST`   | `/auth/admin/refresh`                | Public                                        | Rotate the admin session                                                                                 |
+| `POST`   | `/auth/admin/logout`                 | Public                                        | Revoke the admin session                                                                                 |
+| `GET`    | `/auth/admin/me`                     | Staff or admin session                        | Current admin profile — sanitized, never credential material                                             |
+| `POST`   | `/auth/admin/lock`                   | Staff or admin session                        | Lock the admin session until the PIN or password                                                         |
+| `POST`   | `/auth/admin/activity`               | Staff or admin session                        | Record that the operator is present                                                                      |
+| `PATCH`  | `/auth/admin/profile`                | Staff or admin session                        | Update the signed-in operator’s display name and phone                                                   |
+| `GET`    | `/auth/admin/sessions`               | Staff or admin session                        | List the caller’s own live sessions                                                                      |
+| `DELETE` | `/auth/admin/sessions/:id`           | Staff or admin session                        | Revoke one of the caller’s own sessions                                                                  |
+| `POST`   | `/auth/admin/sessions/revoke-others` | Staff or admin session                        | Revoke every session except this one                                                                     |
+| `POST`   | `/auth/admin/invites`                | `admin_user.create`, `admin_user_role.assign` | Invite a person with their role, extras and places (admin_user.create + admin_user_role.assign; audited) |
+| `GET`    | `/auth/admin/invites`                | `admin_user.create`                           | List outstanding invites with their names, staff ID, role and places (admin_user.create)                 |
+| `POST`   | `/auth/admin/invites/:id/resend`     | `admin_user.create`, `admin_user_role.assign` | Send an invitation again: the old link ends and a new one starts in one step (audited)                   |
+| `DELETE` | `/auth/admin/invites/:id`            | `admin_user.create`                           | Revoke an outstanding invite (admin_user.create; audited)                                                |
+| `POST`   | `/auth/admin/invites/accept`         | Public                                        | Accept an admin invitation and set credentials (optional PIN; weak PINs are refused)                     |
+| `POST`   | `/auth/admin/resume`                 | Staff or admin session                        | Quick-resume an idle admin session with PIN or password                                                  |
 
 ## Admin users, roles and audit routes
 
 Every route needs an admin session and the named permission. Effective permissions combine the account's embedded grants with active role assignments, capped by the account's role tier.
 
-| Method   | Route                                | Access                   | Purpose                                                                          |
-| -------- | ------------------------------------ | ------------------------ | -------------------------------------------------------------------------------- |
-| `GET`    | `/admin/users`                       | `admin_user.index`       | Paginated operator directory                                                     |
-| `GET`    | `/admin/users/roles-above-tier`      | `admin_user.index`       | Roles held above the person’s own tier, which grant nothing (F-02, read-only)    |
-| `GET`    | `/admin/users/:userId/authority`     | `admin_user.index`       | Roles held and the resolved permission set                                       |
-| `POST`   | `/admin/users/:userId/roles`         | `admin_user_role.assign` | Grant a role; refused above the actor’s own authority (audited)                  |
-| `DELETE` | `/admin/users/:userId/roles/:roleId` | `admin_user_role.revoke` | Revoke a role; refused for the last administrator (audited)                      |
-| `PATCH`  | `/admin/users/:userId/status`        | `admin_user.update`      | Enable or disable an account; disabling revokes every session (audited)          |
-| `GET`    | `/admin/audit-logs`                  | `audit.index`            | Read the admin audit trail (newest first, filterable, bounded page size)         |
-| `GET`    | `/admin/audit-logs/people`           | `audit.index`            | Everyone who can appear in the trail, by name                                    |
-| `GET`    | `/admin/audit-logs/records`          | `audit.index`            | The employees and locations records are about, by name, so the trail shows names |
-| `GET`    | `/admin/permissions`                 | `permission.index`       | The full permission registry                                                     |
-| `GET`    | `/admin/roles`                       | `role.index`             | List every role definition                                                       |
-| `GET`    | `/admin/roles/:id`                   | `role.index`             | Get one role definition                                                          |
-| `POST`   | `/admin/roles`                       | `role.create`            | Create a role (audited)                                                          |
-| `PATCH`  | `/admin/roles/:id`                   | `role.update`            | Edit a role; live holders are re-authorized (audited)                            |
-| `DELETE` | `/admin/roles/:id`                   | `role.destroy`           | Delete a role; live holders are re-authorized (audited)                          |
+| Method   | Route                                | Access                   | Purpose                                                                                |
+| -------- | ------------------------------------ | ------------------------ | -------------------------------------------------------------------------------------- |
+| `GET`    | `/admin/users`                       | `admin_user.index`       | Paginated operator directory                                                           |
+| `GET`    | `/admin/users/roles-above-tier`      | `admin_user.index`       | Roles held above the person’s own tier, which grant nothing (F-02, read-only)          |
+| `GET`    | `/admin/users/without-staff-id`      | `admin_user.index`       | Accounts still waiting for a first name and surname, so for their staff ID             |
+| `GET`    | `/admin/users/:userId/authority`     | `admin_user.index`       | The role, extras, places and the resolved permission set of one person                 |
+| `PUT`    | `/admin/users/:userId/role`          | `admin_user_role.assign` | Give a person their one role; the level follows it, in one step (audited)              |
+| `POST`   | `/admin/users/:userId/roles`         | `admin_user_role.assign` | Give a role, replacing the one held; refused above the actor’s own authority (audited) |
+| `DELETE` | `/admin/users/:userId/roles/:roleId` | `admin_user_role.revoke` | Take a role away; refused for the last Administrator (audited)                         |
+| `POST`   | `/admin/users/:userId/extras`        | `admin_user_role.assign` | Give extra permissions; only ones the giver holds and that are in use (audited)        |
+| `DELETE` | `/admin/users/:userId/extras/:code`  | `admin_user_role.revoke` | Take one extra permission away (audited)                                               |
+| `PATCH`  | `/admin/users/:userId/name`          | `admin_user.update`      | Set a person’s first name and surname; an account with no staff ID gets one (audited)  |
+| `PATCH`  | `/admin/users/:userId/status`        | `admin_user.update`      | Enable or disable an account; disabling revokes every session (audited)                |
+| `GET`    | `/admin/audit-logs`                  | `audit.index`            | Read the admin audit trail (newest first, filterable, bounded page size)               |
+| `GET`    | `/admin/audit-logs/people`           | `audit.index`            | Everyone who can appear in the trail, by name                                          |
+| `GET`    | `/admin/audit-logs/records`          | `audit.index`            | The employees and locations records are about, by name, so the trail shows names       |
+| `GET`    | `/admin/permissions`                 | `permission.index`       | The full permission registry                                                           |
+| `GET`    | `/admin/roles`                       | `role.index`             | List every role definition                                                             |
+| `GET`    | `/admin/roles/:id`                   | `role.index`             | Get one role definition                                                                |
+| `POST`   | `/admin/roles`                       | `role.create`            | Create a role (audited)                                                                |
+| `PATCH`  | `/admin/roles/:id`                   | `role.update`            | Edit a role; live holders are re-authorized (audited)                                  |
+| `DELETE` | `/admin/roles/:id`                   | `role.destroy`           | Delete a role; live holders are re-authorized (audited)                                |
 
 ## Admin dashboard routes
 
@@ -639,18 +645,18 @@ The guard on most builder routes asks for `theme_option.index`; a few ask for `t
 
 ## Admin location routes
 
-| Method | Route                            | Access          | Purpose                                                               |
-| ------ | -------------------------------- | --------------- | --------------------------------------------------------------------- |
-| `GET`  | `/admin/locations`               | `setting.index` | Locations with their kinds, GSTIN and people (staff see only theirs)  |
-| `GET`  | `/admin/locations/:id/page`      | `setting.index` | A location's page: its figures, people, open orders and transfers     |
-| `GET`  | `/admin/locations/:id/stock`     | `setting.index` | The items held at a location, with their cost                         |
-| `POST` | `/admin/locations`               | `location.edit` | Add a warehouse, store or office                                      |
-| `PUT`  | `/admin/locations/:id`           | `location.edit` | Save a location over the copy read                                    |
-| `POST` | `/admin/locations/:id/active`    | `location.edit` | Switch a location off or on (never deleted once used)                 |
-| `GET`  | `/admin/locations/users/:userId` | `setting.index` | Where an admin user works                                             |
-| `PUT`  | `/admin/locations/users/:userId` | `location.edit` | Set where an admin user works, their home, may switch, may see all    |
-| `GET`  | `/admin/me/location`             | Admin session   | The location chip: current location, choices, may switch, may see all |
-| `PUT`  | `/admin/me/location`             | Admin session   | Move the chip to one location, or all (null) when allowed             |
+| Method | Route                            | Access          | Purpose                                                                                                             |
+| ------ | -------------------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `GET`  | `/admin/locations`               | `setting.index` | Locations with their kinds, GSTIN and people (staff see only theirs)                                                |
+| `GET`  | `/admin/locations/:id/page`      | `setting.index` | A location's page: its figures, people, open orders and transfers                                                   |
+| `GET`  | `/admin/locations/:id/stock`     | `setting.index` | The items held at a location, with their cost                                                                       |
+| `POST` | `/admin/locations`               | `location.edit` | Add a warehouse, store or office                                                                                    |
+| `PUT`  | `/admin/locations/:id`           | `location.edit` | Save a location over the copy read                                                                                  |
+| `POST` | `/admin/locations/:id/active`    | `location.edit` | Switch a location off or on (never deleted once used)                                                               |
+| `GET`  | `/admin/locations/users/:userId` | `setting.index` | Where an admin user works                                                                                           |
+| `PUT`  | `/admin/locations/users/:userId` | `location.edit` | Set where an admin user works and where they can only look, their home, and "every location" (grant rules; audited) |
+| `GET`  | `/admin/me/location`             | Admin session   | The location chip: current location, choices, may switch, may see all                                               |
+| `PUT`  | `/admin/me/location`             | Admin session   | Move the chip to one location, or all (null) when allowed                                                           |
 
 ## Admin shipping routes
 

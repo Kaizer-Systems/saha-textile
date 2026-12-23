@@ -3,6 +3,7 @@ import type { ExecutionContext } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { AccessService } from '../src/access/access.service';
 import type { SessionRefusal } from '../src/auth/session-refusal';
 import { AUDIENCE_KEY, IDENTITY_PROBE_KEY, SessionGuard } from '../src/auth/session.guard';
 import type { SessionService } from '../src/auth/session.service';
@@ -71,8 +72,13 @@ describe('SessionGuard — AuthSession sid binding', () => {
 			auth as never,
 			customerAuth as never,
 			adminAuth as never,
-			roles as never,
-			assignments as never,
+			new AccessService(
+				roles as never,
+				assignments as never,
+				{ listLiveForUser: async () => [] } as never,
+				adminAuth as never,
+				{} as never,
+			),
 			sessions as unknown as SessionService,
 		);
 

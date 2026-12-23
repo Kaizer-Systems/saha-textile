@@ -12,28 +12,15 @@ import type {
 	AdminUserAuthState,
 	CustomerAuthState,
 	PermissionCode,
-	Role,
 	SessionAudience,
 } from '@saha-textile/contracts';
-import type {
-	AdminUserAuthRepository,
-	AuthPort,
-	CustomerAuthRepository,
-	RoleRepository,
-	AdminUserRoleAssignmentRepository,
-} from '@saha-textile/core-domain';
-import { resolveEffectivePermissions } from '@saha-textile/core-domain';
+import type { AdminUserAuthRepository, AuthPort, CustomerAuthRepository } from '@saha-textile/core-domain';
 import type { FastifyRequest } from 'fastify';
 
+import { AccessService } from '../access/access.service';
 import { cookieNames, requestCookieAudience } from '../common/cookies';
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
-import {
-	ADMIN_USER_AUTH_REPOSITORY,
-	AUTH_PORT,
-	CUSTOMER_AUTH_REPOSITORY,
-	ROLE_REPOSITORY,
-	ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY,
-} from '../infra/tokens';
+import { ADMIN_USER_AUTH_REPOSITORY, AUTH_PORT, CUSTOMER_AUTH_REPOSITORY } from '../infra/tokens';
 import { SessionRefusal } from './session-refusal';
 import { isAdminSessionLocked, SessionService } from './session.service';
 
@@ -78,10 +65,6 @@ export const RequireRoles = (...roles: AdminRole[]) => SetMetadata(ROLES_KEY, ro
  * the route keeps working for nobody, or — if the typo lands in the grant instead — for
  * everybody, and neither shows up in a passing test suite.
  *
- * No route uses this yet. `SessionGuard` holds that grants are authoritative and a role
- * implies nothing, so requiring a permission before one can be granted would 403 every
- * administrator out of the back office (auth pass 5a; enforcement lands in 5c).
- *
  * Each argument must be held. An argument that is a list is met by any one of its codes: Payroll › Attendance is
  * read with `attendance.index` (the stores in one's charge, asking for changes) or `attendance.export` (read only,
  * for payroll; AC A, owner 5 Dec 2026), so its reads take `['attendance.index', 'attendance.export']`.
@@ -96,10 +79,10 @@ export const meets = (need: PermissionNeed, held: readonly string[]): boolean =>
 export const RESOLVE_PERMISSIONS_KEY = 'auth:resolve-permissions';
 
 /**
- * For a route that reads the person's permissions without asking for one (the worklist shows each person what waits
- * on them by what they may do): the guard works out their full permissions, role assignments included, as it does for
- * `RequirePermissions`. Without it such a route sees only the grants embedded on the user record, which for someone
- * whose access comes from a role is none.
+ * Kept for the routes that carry it (the worklist, the bell): it says the handler reads the person's permissions
+ * without asking for one. Since the Users and Roles build the guard works out the full permissions (role plus
+ * extras) for EVERY admin request, marked or not, so the mark no longer changes anything; before, a route without
+ * it saw only the person's old own list, which was empty for everyone whose access came from a role.
  */
 export const ResolvePermissions = () => SetMetadata(RESOLVE_PERMISSIONS_KEY, true);
 
@@ -109,7 +92,13 @@ export interface AuthenticatedPrincipal {
 	sessionId: string;
 	audience: SessionAudience;
 	role: AdminRole | null;
+	/** Everything the person holds, role plus extras, worked out for this request. Empty for a shopper. */
 	permissions: string[];
+	/**
+	 * An active account holding the Administrator role (set by the guard for every admin request). The one answer to
+	 * "is this person an Administrator": the level (`role`) is not authority, a store manager has Admin level too.
+	 */
+	administrator?: boolean;
 }
 
 /** `@fastify/cookie` adds `cookies`; the session guard adds `principal`. */
@@ -142,8 +131,7 @@ export class SessionGuard implements CanActivate {
 		@Inject(AUTH_PORT) private readonly auth: AuthPort,
 		@Inject(CUSTOMER_AUTH_REPOSITORY) private readonly customerAuth: CustomerAuthRepository,
 		@Inject(ADMIN_USER_AUTH_REPOSITORY) private readonly adminAuth: AdminUserAuthRepository,
-		@Inject(ROLE_REPOSITORY) private readonly roles: RoleRepository,
-		@Inject(ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY) private readonly assignments: AdminUserRoleAssignmentRepository,
+		private readonly access: AccessService,
 		private readonly sessions: SessionService,
 	) {}
 
@@ -225,12 +213,18 @@ export class SessionGuard implements CanActivate {
 			throw new SessionRefusal('permissions_changed', 'Permissions changed; re-authentication required');
 		}
 
+		// The person's permissions are their role plus their extras, worked out by the one core function for EVERY admin
+		// request, whether or not the route asks for a permission. A handler that reads `principal.permissions` (an
+		// ownership check, the bell, the worklist) therefore reads the same answer a permission mark is checked
+		// against, never the person's old own list. If it cannot be worked out the request fails: it never fails open.
+		const access = audience === 'admin' ? await this.access.resolve(authState as AdminUserAuthState) : null;
 		const principal: AuthenticatedPrincipal = {
 			userId,
 			sessionId,
 			audience,
 			role: audience === 'admin' ? (authState as AdminUserAuthState).role : null,
-			permissions: audience === 'admin' ? (authState as AdminUserAuthState).permissions : [],
+			permissions: access?.permissions ?? [],
+			...(access ? { administrator: access.administrator } : {}),
 		};
 		request.principal = principal;
 
@@ -259,36 +253,13 @@ export class SessionGuard implements CanActivate {
 			context.getHandler(),
 			context.getClass(),
 		]);
-		const resolve = this.reflector.getAllAndOverride<boolean | undefined>(RESOLVE_PERMISSIONS_KEY, [
-			context.getHandler(),
-			context.getClass(),
-		]);
-		if (requiredPermissions?.length || resolve) {
-			// Resolved ONLY when a route asks for a permission, or says it reads them. Every authenticated request
-			// would otherwise pay two extra queries to answer a question nobody asked, so the common path stays as
-			// cheap as it was.
-			const effective = await this.effectivePermissionsFor(authState as AdminUserAuthState);
-			principal.permissions = effective;
-
-			const missing = (requiredPermissions ?? []).filter((need) => !meets(need, effective));
-			// An admin role does not imply every permission — the grant list is authoritative.
-			if (missing.length > 0) throw new ForbiddenException('Insufficient permissions');
-		}
+		const missing = (requiredPermissions ?? []).filter((need) => !meets(need, principal.permissions));
+		// An Admin level does not imply every permission: the role and the extras are what count.
+		if (missing.length > 0) throw new ForbiddenException('Insufficient permissions');
 
 		return true;
 	}
 
-	/**
-	 * The union of the user's embedded grants and the roles behind their ACTIVE assignments.
-	 *
-	 * Union, not replacement: the embedded array is transitional, and preferring assignments
-	 * over it would silently revoke working access the moment somebody received their first
-	 * assignment. `resolveEffectivePermissions` also caps each role at the holder's own coarse
-	 * tier, so a surviving admin-tier assignment cannot restore authority after a demotion.
-	 *
-	 * A failure to read assignments must not fail OPEN. If the roles cannot be resolved the
-	 * caller keeps only what the user document already granted, which is the smaller set.
-	 */
 	private authStateForAudience(
 		userId: string,
 		audience: SessionAudience,
@@ -296,25 +267,5 @@ export class SessionGuard implements CanActivate {
 		return audience === 'admin'
 			? this.adminAuth.findAuthStateById(userId)
 			: this.customerAuth.findAuthStateById(userId);
-	}
-
-	private async effectivePermissionsFor(user: {
-		id: string;
-		role: AdminRole;
-		permissions: string[];
-	}): Promise<string[]> {
-		const assignments = await this.assignments.listActiveForUser(user.id);
-		if (assignments.length === 0) return user.permissions;
-
-		const roles = (await Promise.all(assignments.map((a) => this.roles.findById(a.roleId)))).filter(
-			(role): role is Role => role !== null,
-		);
-
-		return resolveEffectivePermissions({
-			role: user.role,
-			embedded: user.permissions,
-			assignments,
-			roles,
-		});
 	}
 }

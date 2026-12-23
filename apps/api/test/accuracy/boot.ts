@@ -3,7 +3,13 @@ import 'reflect-metadata';
 
 import { randomUUID } from 'node:crypto';
 
-import { AdminUser, AdminUserRoleAssignment, gstinCheckCharacter, PERMISSION_CODES } from '@saha-textile/contracts';
+import {
+	AdminUser,
+	AdminUserLocations,
+	AdminUserRoleAssignment,
+	gstinCheckCharacter,
+	PERMISSION_CODES,
+} from '@saha-textile/contracts';
 import {
 	buildMongoConfig,
 	connectMongo,
@@ -12,6 +18,7 @@ import {
 	getMongoose,
 	MongoAdminUserRepository,
 	MongoAdminUserRoleAssignmentRepository,
+	MongoLocationRepository,
 	SYSTEM_ROLE_IDS,
 } from '@saha-textile/adapters-db-mongo';
 import { NestFactory } from '@nestjs/core';
@@ -22,7 +29,6 @@ import { AppModule } from '../../src/app.module';
 import { buildAdapter } from '../../src/bootstrap';
 import { loadConfig } from '../../src/config/app-config';
 import { LedgerService } from '../../src/ledger/ledger.service';
-import { LocationsService } from '../../src/locations/locations.service';
 
 /**
  * Brief 26 B13: the accuracy suites run the whole API, composed as in production, on a test database of
@@ -121,12 +127,11 @@ export async function addStaff(
 			status: 'active',
 		}),
 	);
-	await service(app, LocationsService).saveAdminUserLocations(userId, {
-		worksAt: [...worksAt],
-		homeLocationId: worksAt[0] ?? null,
-		maySwitch: false,
-		maySeeAll: false,
-	});
+	// Written straight to the record: setting a person's places is a grant with an actor (`PeoplePlacesService`,
+	// Users and Roles round 3), and this helper only sets a new person up.
+	await new MongoLocationRepository().saveAdminUserLocations(
+		AdminUserLocations.parse({ userId, worksAt: [...worksAt], homeLocationId: worksAt[0] ?? null }),
+	);
 	return principal(userId, permissions);
 }
 

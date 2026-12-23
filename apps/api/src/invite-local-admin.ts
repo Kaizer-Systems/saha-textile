@@ -4,21 +4,33 @@ import 'reflect-metadata';
 import {
 	MongoAdminInviteRepository,
 	MongoAdminUserAuthRepository,
+	MongoAdminUserExtraPermissionRepository,
 	MongoAdminUserRepository,
+	MongoAdminUserRoleAssignmentRepository,
 	MongoAuditLogRepository,
 	MongoAuthRateLimitRepository,
 	MongoCustomerAuthRepository,
 	MongoCustomerRepository,
 	MongoEmailVerificationTokenRepository,
+	MongoLocationRepository,
 	MongoOtpChallengeRepository,
 	MongoPasswordResetTokenRepository,
+	MongoRoleRepository,
+	MongoStaffIdReservationRepository,
 	MongoTransactionManager,
 	connectMongo,
 	disconnectMongo,
 } from '@saha-textile/adapters-db-mongo';
 import { AdminRole } from '@saha-textile/contracts';
-import type { NotificationMessage, NotificationPort, NotificationResult } from '@saha-textile/core-domain';
+import {
+	isAdministratorRole,
+	type NotificationMessage,
+	type NotificationPort,
+	type NotificationResult,
+} from '@saha-textile/core-domain';
 
+import { AccessService } from './access/access.service';
+import { StaffIdService } from './access/staff-id.service';
 import { AdminInviteService } from './auth/admin-invite.service';
 import { AuthService } from './auth/auth.service';
 import { loadConfig } from './config/app-config';
@@ -28,8 +40,13 @@ import { Argon2JwtAuth } from './infra/argon2-jwt.auth';
  * LOCAL-ONLY: creates an admin invitation and prints its accept link once.
  *
  *   pnpm --filter @saha-textile/api invite:local-admin -- \
- *     --i-am-local --email pin-check@saha-textile.test [--role staff|admin] \
- *     [--admin-url https://localhost:4300]
+ *     --i-am-local --email pin-check@saha-textile.test [--role staff|admin | --role-key store-manager] \
+ *     [--first-name Pin --surname Check] [--admin-url https://localhost:4300]
+ *
+ * Since the Users and Roles build an invitation gives a ROLE and is held to the grant rules, here as everywhere: it
+ * is sent in the name of an active Administrator found in the local database (make one first with
+ * `bootstrap:first-admin`). `--role staff` gives the system Staff role and `--role admin` the Administrator role;
+ * `--role-key` names any other role by its key. The staff ID comes from the two names.
  *
  * ## Why this exists
  *
@@ -88,7 +105,10 @@ async function main(): Promise<void> {
 
 	const email = readArgument('--email');
 	if (!email || !email.includes('@')) throw new Error('Refused: --email is required.');
-	const role = AdminRole.parse(readArgument('--role') ?? 'staff');
+	const level = AdminRole.parse(readArgument('--role') ?? 'staff');
+	const roleKey = readArgument('--role-key');
+	const firstName = readArgument('--first-name') ?? 'Local';
+	const surname = readArgument('--surname') ?? 'Tester';
 	const adminUrl = new URL(readArgument('--admin-url') ?? 'https://localhost:4300');
 
 	await connectMongo();
@@ -108,17 +128,44 @@ async function main(): Promise<void> {
 			new MongoAuthRateLimitRepository(),
 			notifications,
 		);
+		const roles = new MongoRoleRepository();
+		const assignments = new MongoAdminUserRoleAssignmentRepository();
+		const extras = new MongoAdminUserExtraPermissionRepository();
+		const adminAuth = new MongoAdminUserAuthRepository();
+		const locations = new MongoLocationRepository();
+		const access = new AccessService(roles, assignments, extras, adminAuth, locations);
 		const invites = new AdminInviteService(
 			auth,
 			new MongoAdminInviteRepository(),
-			new MongoAdminUserAuthRepository(),
+			adminAuth,
 			new MongoAdminUserRepository(),
 			new MongoAuditLogRepository(),
 			notifications,
 			new MongoTransactionManager(),
+			roles,
+			assignments,
+			extras,
+			locations,
+			access,
+			new StaffIdService(new MongoStaffIdReservationRepository()),
 		);
 
-		const invite = await invites.create({ request: { email, role }, invitedByUserId: 'local_invite_tool' });
+		const all = await roles.listAll();
+		const administratorRole = all.find(isAdministratorRole);
+		const role = roleKey
+			? all.find((candidate) => candidate.key === roleKey)
+			: level === 'admin'
+				? administratorRole
+				: all.find((candidate) => candidate.isSystem && candidate.baseRole === 'staff');
+		if (!role) throw new Error(`Refused: no role "${roleKey ?? level}" in this database (run the release steps).`);
+		const holders = administratorRole ? await assignments.listActiveForRole(administratorRole.id) : [];
+		const [inviter] = await adminAuth.activeAmong(holders.map((holder) => holder.userId));
+		if (!inviter) throw new Error('Refused: no active Administrator to send it as (run bootstrap:first-admin).');
+
+		const invite = await invites.create({
+			request: { email, firstName, surname, roleId: role.id },
+			invitedByUserId: inviter,
+		});
 		const token = notifications.captured?.variables?.['token'];
 		if (typeof token !== 'string') throw new Error('The invitation was created but no token was captured.');
 
@@ -130,7 +177,8 @@ async function main(): Promise<void> {
 				'Local admin invitation created (link shown once).',
 				'',
 				`  email:   ${invite.emailNormalized}`,
-				`  role:    ${invite.role}`,
+				`  role:    ${role.label}`,
+				`  staff ID: ${invite.staffId ?? ''}`,
 				`  expires: ${invite.expiresAt}`,
 				`  link:    ${link.toString()}`,
 				'',

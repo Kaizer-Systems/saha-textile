@@ -92,6 +92,13 @@ export interface AdminInviteDoc {
 	emailNormalized: string;
 	role: string;
 	permissions: string[];
+	/** Users and Roles: the role, extras, places, names and staff ID the invitation carries (absent on older rows). */
+	roleId?: string | null;
+	extras?: string[];
+	places?: Record<string, unknown> | null;
+	firstName?: string | null;
+	surname?: string | null;
+	staffId?: string | null;
 	invitedByUserId: string;
 	tokenHash: string;
 	createdAt: Date;
@@ -106,6 +113,12 @@ const AdminInviteSchema = new Schema<AdminInviteDoc>(
 		emailNormalized: { type: String, required: true },
 		role: { type: String, enum: AdminRole.options, required: true },
 		permissions: { type: [String], default: [] },
+		roleId: { type: String, default: null },
+		extras: { type: [String], default: [] },
+		places: { type: Schema.Types.Mixed, default: null },
+		firstName: { type: String, default: null },
+		surname: { type: String, default: null },
+		staffId: { type: String, default: null },
 		invitedByUserId: { type: String, required: true },
 		tokenHash: { type: String, required: true, select: false },
 		expiresAt: { type: Date, required: true },
@@ -121,6 +134,8 @@ AdminInviteSchema.index(
 	{ emailNormalized: 1 },
 	{ unique: true, partialFilterExpression: { acceptedAt: null, revokedAt: null } },
 );
+/** The invitations a person sent that still wait: switching the person off withdraws them. */
+AdminInviteSchema.index({ invitedByUserId: 1, acceptedAt: 1, revokedAt: 1 });
 /**
  * NO TTL index here on purpose: an accepted invite is part of the admin-account audit
  * trail (who invited whom, with which role) and is governed by the 7-year

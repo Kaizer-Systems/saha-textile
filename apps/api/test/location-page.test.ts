@@ -262,7 +262,7 @@ describe('the stock at a location (K3 Stock tab)', () => {
 
 describe('the location page routes (K3)', () => {
 	it('answers the page and the stock tab for the person asking', async () => {
-		const routes = new LocationsController(service());
+		const routes = new LocationsController(service(), {} as never);
 		expect((await routes.page('loc_grh', owner)).pieces).toBe(412);
 		expect((await routes.stock('loc_grh', { search: '', page: 1, pageSize: 25 }, owner)).total).toBe(4);
 	});

@@ -2,6 +2,7 @@ import { ConflictException, NotFoundException } from '@nestjs/common';
 import type { Role } from '@saha-textile/contracts';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { AccessService } from '../src/access/access.service';
 import { RolesService } from '../src/admin/roles.service';
 
 const ACTOR = 'user_actor';
@@ -32,7 +33,21 @@ describe('RolesService', () => {
 	const users = { bumpPermissionsVersion: vi.fn(async () => 2) };
 	const audit = { append: vi.fn(async (entry: unknown) => entry) };
 
-	const service = () => new RolesService(roles as never, assignments as never, users as never, audit as never);
+	const service = () =>
+		new RolesService(
+			roles as never,
+			assignments as never,
+			users as never,
+			audit as never,
+			{ withTransaction: async (work: (context: object) => unknown) => work({}) } as never,
+			new AccessService(
+				roles as never,
+				assignments as never,
+				{ listLiveForUser: async () => [] } as never,
+				users as never,
+				{} as never,
+			),
+		);
 
 	beforeEach(() => {
 		vi.clearAllMocks();

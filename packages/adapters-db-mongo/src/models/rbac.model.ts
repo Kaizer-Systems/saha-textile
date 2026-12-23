@@ -12,6 +12,10 @@ export interface RoleDoc {
 	baseRole: 'staff' | 'admin';
 	permissions: string[];
 	isSystem: boolean;
+	/** Raised by every change to who holds the role (`markHoldersChanging`), so two such changes cannot cross. */
+	holdersRevision?: number;
+	/** The permission splits already carried to this role (`PERMISSION_SPLITS` ids), so a second run adds nothing. */
+	splitsApplied?: string[];
 	createdAt: Date;
 	updatedAt: Date;
 }
@@ -30,6 +34,8 @@ const RoleSchema = new Schema<RoleDoc>(
 		 */
 		permissions: { type: [String], default: [] },
 		isSystem: { type: Boolean, default: false },
+		holdersRevision: { type: Number, default: 0 },
+		splitsApplied: { type: [String], default: [] },
 	},
 	{ collection: COLLECTION_NAMES.Role, timestamps: true },
 );
@@ -93,3 +99,47 @@ AdminUserRoleAssignmentSchema.index({ roleId: 1, revokedAt: 1 });
 export const AdminUserRoleAssignmentModel: Model<AdminUserRoleAssignmentDoc> =
 	(models.AdminUserRoleAssignment as Model<AdminUserRoleAssignmentDoc>) ??
 	model<AdminUserRoleAssignmentDoc>('AdminUserRoleAssignment', AdminUserRoleAssignmentSchema);
+
+/** An extra permission given to one person (`adminUserExtraPermissions`). */
+export interface AdminUserExtraPermissionDoc {
+	_id: string;
+	userId: string;
+	code: string;
+	givenByUserId: string | null;
+	givenAt: Date;
+	takenAwayAt: Date | null;
+	takenAwayByUserId: string | null;
+}
+
+const AdminUserExtraPermissionSchema = new Schema<AdminUserExtraPermissionDoc>(
+	{
+		_id: { type: String, required: true },
+		userId: { type: String, required: true },
+		// A plain string, like a role's permissions: a row written before a code was retired must still read.
+		code: { type: String, required: true },
+		givenByUserId: { type: String, default: null },
+		givenAt: { type: Date, required: true },
+		takenAwayAt: { type: Date, default: null },
+		takenAwayByUserId: { type: String, default: null },
+	},
+	{ collection: COLLECTION_NAMES.AdminUserExtraPermission, timestamps: false },
+);
+
+/**
+ * One LIVE extra per person and permission (`once-per.ts`): a person may be given a permission again after it was
+ * taken away, so the rule is on live rows only, and two requests giving the same extra end with one row.
+ */
+export const LIVE_EXTRA_KEY = {
+	key: { userId: 1, code: 1 },
+	partialFilterExpression: { takenAwayAt: null },
+} as const;
+AdminUserExtraPermissionSchema.index(LIVE_EXTRA_KEY.key, {
+	unique: true,
+	partialFilterExpression: LIVE_EXTRA_KEY.partialFilterExpression,
+});
+/** "Who holds this permission as an extra" (approver lookups). */
+AdminUserExtraPermissionSchema.index({ code: 1, takenAwayAt: 1 });
+
+export const AdminUserExtraPermissionModel: Model<AdminUserExtraPermissionDoc> =
+	(models.AdminUserExtraPermission as Model<AdminUserExtraPermissionDoc>) ??
+	model<AdminUserExtraPermissionDoc>('AdminUserExtraPermission', AdminUserExtraPermissionSchema);

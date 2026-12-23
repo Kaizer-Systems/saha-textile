@@ -32,7 +32,42 @@ class MemoryLocations implements LocationRepository {
 	async allAdminUserLocations() {
 		return [...this.users.values()];
 	}
+	async saveAdminUserPlaces(userId: string, places: Partial<AdminUserLocations>, options: { resetChip: boolean }) {
+		const current = (await this.adminUserLocations(userId)) ?? ({ userId } as AdminUserLocations);
+		await this.saveAdminUserLocations({
+			...current,
+			...places,
+			...(options.resetChip ? { currentLocationId: null } : {}),
+		} as AdminUserLocations);
+	}
+	async setChip(userId: string, currentLocationId: string | null) {
+		const current = (await this.adminUserLocations(userId)) ?? ({ userId } as AdminUserLocations);
+		await this.saveAdminUserLocations({ ...current, currentLocationId } as AdminUserLocations);
+	}
 }
+
+/**
+ * Setting a person's places moved to `PeoplePlacesService` with the grant rules (Users and Roles round 3); the cases
+ * here only need a person's places to be there, so they write the record itself.
+ */
+const savePlaces = async (
+	repo: { saveAdminUserLocations(value: AdminUserLocations): Promise<void> },
+	userId: string,
+	write: { worksAt: string[]; homeLocationId: string | null; maySwitch?: boolean; maySeeAll?: boolean },
+): Promise<AdminUserLocations> => {
+	const next = {
+		userId,
+		worksAt: write.worksAt,
+		looksAt: [],
+		homeLocationId: write.homeLocationId ?? write.worksAt[0] ?? null,
+		maySwitch: write.maySwitch ?? false,
+		maySeeAll: write.maySeeAll ?? false,
+		currentLocationId: null,
+		updatedAt: null,
+	} as AdminUserLocations;
+	await repo.saveAdminUserLocations(next);
+	return next;
+};
 
 const shopWith = (details: Record<string, unknown> | null): ShopDetailsRepository => ({
 	get: async () => details as never,
@@ -153,17 +188,17 @@ describe('locations: the remaining cases', () => {
 		const made = await svc.create(write(), null);
 		const base = { maySwitch: false, maySeeAll: false };
 		await expect(
-			svc.saveAdminUserLocations('usr_staff', { ...base, worksAt: ['loc_none'], homeLocationId: null } as never),
+			savePlaces(repo, 'usr_staff', { ...base, worksAt: ['loc_none'], homeLocationId: null } as never),
 		).rejects.toBeInstanceOf(BadRequestException);
 		await expect(
-			svc.saveAdminUserLocations('usr_staff', {
+			savePlaces(repo, 'usr_staff', {
 				...base,
 				worksAt: [made.id],
 				homeLocationId: 'loc_other',
 			} as never),
 		).rejects.toBeInstanceOf(BadRequestException);
 		expect(
-			(await svc.saveAdminUserLocations('usr_staff', { ...base, worksAt: [], homeLocationId: null } as never))
+			(await savePlaces(repo, 'usr_staff', { ...base, worksAt: [], homeLocationId: null } as never))
 				.homeLocationId,
 		).toBeNull();
 	});
@@ -173,14 +208,14 @@ describe('locations: the remaining cases', () => {
 		const svc = service(repo);
 		const made = await svc.create(write(), null);
 		await expect(svc.setChip(undefined, made.id)).rejects.toBeInstanceOf(ForbiddenException);
-		await svc.saveAdminUserLocations('usr_staff', {
+		await savePlaces(repo, 'usr_staff', {
 			worksAt: [made.id],
 			homeLocationId: null,
 			maySwitch: false,
 			maySeeAll: false,
 		} as never);
 		await expect(svc.setChip(staff, made.id)).rejects.toBeInstanceOf(ForbiddenException);
-		await svc.saveAdminUserLocations('usr_staff', {
+		await savePlaces(repo, 'usr_staff', {
 			worksAt: [made.id],
 			homeLocationId: null,
 			maySwitch: true,

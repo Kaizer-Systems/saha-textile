@@ -34,7 +34,42 @@ class MemoryLocations implements LocationRepository {
 	async allAdminUserLocations() {
 		return [...this.users.values()];
 	}
+	async saveAdminUserPlaces(userId: string, places: Partial<AdminUserLocations>, options: { resetChip: boolean }) {
+		const current = (await this.adminUserLocations(userId)) ?? ({ userId } as AdminUserLocations);
+		await this.saveAdminUserLocations({
+			...current,
+			...places,
+			...(options.resetChip ? { currentLocationId: null } : {}),
+		} as AdminUserLocations);
+	}
+	async setChip(userId: string, currentLocationId: string | null) {
+		const current = (await this.adminUserLocations(userId)) ?? ({ userId } as AdminUserLocations);
+		await this.saveAdminUserLocations({ ...current, currentLocationId } as AdminUserLocations);
+	}
 }
+
+/**
+ * Setting a person's places moved to `PeoplePlacesService` with the grant rules (Users and Roles round 3); the cases
+ * here only need a person's places to be there, so they write the record itself.
+ */
+const savePlaces = async (
+	repo: { saveAdminUserLocations(value: AdminUserLocations): Promise<void> },
+	userId: string,
+	write: { worksAt: string[]; homeLocationId: string | null; maySwitch?: boolean; maySeeAll?: boolean },
+): Promise<AdminUserLocations> => {
+	const next = {
+		userId,
+		worksAt: write.worksAt,
+		looksAt: [],
+		homeLocationId: write.homeLocationId ?? write.worksAt[0] ?? null,
+		maySwitch: write.maySwitch ?? false,
+		maySeeAll: write.maySeeAll ?? false,
+		currentLocationId: null,
+		updatedAt: null,
+	} as AdminUserLocations;
+	await repo.saveAdminUserLocations(next);
+	return next;
+};
 
 const shop: ShopDetailsRepository = {
 	get: async () =>
@@ -127,7 +162,7 @@ describe('locations (accounts brief K, L)', () => {
 		const service = new LocationsService(repo, shop, company('19'), roles, assignments);
 		const [first] = await service.list(admin);
 		const second = await service.create(write(), null);
-		await service.saveAdminUserLocations('usr_staff', {
+		await savePlaces(repo, 'usr_staff', {
 			worksAt: [second.id],
 			homeLocationId: null,
 			maySwitch: false,

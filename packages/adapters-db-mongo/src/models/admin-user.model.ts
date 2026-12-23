@@ -14,6 +14,10 @@ export interface AdminUserDoc {
 	email: string | null;
 	emailVerified: boolean;
 	username: string | null;
+	/** The staff ID (pamo4004): given once, never changed. Absent while an older account waits for its names. */
+	staffId?: string | null;
+	firstName?: string | null;
+	surname?: string | null;
 	displayName?: string;
 	phone?: string | null;
 	role: 'staff' | 'admin';
@@ -35,6 +39,9 @@ const AdminUserSchema = new Schema<AdminUserDoc>(
 		email: { type: String, default: null },
 		emailVerified: { type: Boolean, default: false },
 		username: { type: String, default: null },
+		staffId: { type: String, default: null },
+		firstName: { type: String, default: null },
+		surname: { type: String, default: null },
 		displayName: { type: String },
 		phone: { type: String, default: null },
 		role: { type: String, enum: AdminRole.options, required: true },
@@ -56,7 +63,42 @@ const AdminUserSchema = new Schema<AdminUserDoc>(
 
 AdminUserSchema.index({ email: 1 }, { unique: true, partialFilterExpression: { email: { $type: 'string' } } });
 AdminUserSchema.index({ username: 1 }, { unique: true, partialFilterExpression: { username: { $type: 'string' } } });
+/** One account per staff ID (`once-per.ts`); the reservation below is what keeps it unique across invitations too. */
+export const ACCOUNT_STAFF_ID_KEY = {
+	key: { staffId: 1 },
+	partialFilterExpression: { staffId: { $type: 'string' } },
+} as const;
+AdminUserSchema.index(ACCOUNT_STAFF_ID_KEY.key, {
+	unique: true,
+	partialFilterExpression: ACCOUNT_STAFF_ID_KEY.partialFilterExpression,
+});
 AdminUserSchema.index({ role: 1, status: 1 });
 
 export const AdminUserModel: Model<AdminUserDoc> =
 	(models.AdminUser as Model<AdminUserDoc>) ?? model<AdminUserDoc>('AdminUser', AdminUserSchema);
+
+/**
+ * One record per staff ID ever given (`staffIdReservations`, `_id` = the ID). Claimed with one insert when an
+ * invitation is sent or an older account gets its ID, and never deleted: an ID is never reused. The `_id` is unique
+ * by nature, so two API copies drawing the same number end with one claim.
+ */
+export interface StaffIdReservationDoc {
+	_id: string;
+	reservedFor: 'invite' | 'account';
+	refId: string;
+	reservedAt: Date;
+}
+
+const StaffIdReservationSchema = new Schema<StaffIdReservationDoc>(
+	{
+		_id: { type: String, required: true },
+		reservedFor: { type: String, enum: ['invite', 'account'], required: true },
+		refId: { type: String, required: true },
+		reservedAt: { type: Date, required: true },
+	},
+	{ collection: COLLECTION_NAMES.StaffIdReservation, timestamps: false },
+);
+
+export const StaffIdReservationModel: Model<StaffIdReservationDoc> =
+	(models.StaffIdReservation as Model<StaffIdReservationDoc>) ??
+	model<StaffIdReservationDoc>('StaffIdReservation', StaffIdReservationSchema);

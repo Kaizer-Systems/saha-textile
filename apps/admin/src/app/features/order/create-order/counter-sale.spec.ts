@@ -16,12 +16,16 @@ import { OrdersGateway } from '@core/orders/orders.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
+import { CounterDesk, addressLine, counterWrites } from './counter-desk';
 import { CounterPayment, rupeesTyped, type CounterPaymentStart } from './counter-payment';
-import { CounterSale, counterWrites } from './counter-sale';
+import { CounterSale } from './counter-sale';
 
-import type { AdminProductCard } from '@saha-textile/contracts';
+import type { AdminProductCard, BusinessBuyerOption, CustomerBuyerOption } from '@saha-textile/contracts';
 
-/** Counter mode in Create order (accounts brief P1) and its Take payment popup (P2). */
+/**
+ * Counter mode in Create order (accounts brief P1; Order to Invoice brief, picture 12 as redrawn on 22 Dec): the
+ * switch card on top, what the counter holds (`CounterDesk`), and its Take payment popup (P2).
+ */
 
 const opened: Blob[] = [];
 vi.mock('@core/purchasing/purchasing-format', async (original) => ({
@@ -62,6 +66,29 @@ const card = (patch: Partial<AdminProductCard> = {}): AdminProductCard =>
 		setsPossible: null,
 		...patch,
 	}) as AdminProductCard;
+const SHREYA: CustomerBuyerOption = {
+	id: 'cus_1',
+	name: 'Shreya Ghosh',
+	email: null,
+	phone: '+919831122334',
+	addressCount: 1,
+};
+const NANDINI = {
+	id: 'biz_1',
+	legalName: 'Nandini Boutique LLP',
+	tradeName: 'Nandini Boutique',
+	gstin: '19AAAAA0000A1Z5',
+	phone: '+91 90000 11111',
+} as BusinessBuyerOption;
+const ADDRESS = {
+	id: 'adr_1',
+	fullName: 'Shreya Ghosh',
+	line1: '5 Lake Road',
+	city: 'Kolkata',
+	postalCode: '700029',
+	country: 'IN',
+	isDefault: true,
+};
 
 /** The methods taken at the Gariahat counter (revision 9, F3). */
 const COUNTER_METHODS = [
@@ -76,7 +103,7 @@ function setup(
 		quote?: (write: { lines: unknown[] }) => unknown;
 		answers?: unknown[];
 		scan?: (code: string) => unknown;
-		customers?: () => unknown;
+		addresses?: () => unknown;
 		print?: () => unknown;
 		/** Revision 9 (F3): the counter's methods from Settings › Payment methods. */
 		methods?: () => unknown;
@@ -121,15 +148,7 @@ function setup(
 		print: vi.fn(() => (options.print ? (options.print() as never) : of(new Blob(['%PDF'])))),
 	};
 	const orders = {
-		cards: vi.fn(() => of({ items: [card()], total: 1 })),
-		searchCustomers: vi.fn(() =>
-			options.customers
-				? (options.customers() as never)
-				: of([
-						{ id: 'c0', name: 'Other', phone: null, email: null, addressCount: 0 },
-						{ id: 'c1', name: 'Shreya Ghosh', phone: '+91 98311 22334', email: null, addressCount: 0 },
-					]),
-		),
+		buyerAddresses: vi.fn(() => (options.addresses ? (options.addresses() as never) : of([ADDRESS]))),
 	};
 	const notifier = { showError: vi.fn(), showSuccess: vi.fn() };
 	TestBed.resetTestingModule();
@@ -144,6 +163,8 @@ function setup(
 		],
 		providers: [
 			provideTanStackQuery(new QueryClient()),
+			// Create order provides the desk; here the switch card and the test share one.
+			CounterDesk,
 			{ provide: CounterGateway, useValue: gateway },
 			{
 				provide: PaymentMethodsGateway,
@@ -161,121 +182,112 @@ function setup(
 	});
 	const fixture = TestBed.createComponent(CounterSale);
 	fixture.detectChanges();
-	return { fixture, page: fixture.componentInstance, gateway, orders, modals, notifier, instance };
+	const desk = TestBed.inject(CounterDesk);
+	return { fixture, desk, gateway, orders, modals, notifier, instance };
 }
 
 const settle = async (fixture: { whenStable: () => Promise<unknown>; detectChanges: () => void }) => {
 	for (let i = 0; i < 6; i++) {
 		await new Promise((resolve) => setTimeout(resolve, 0));
+		TestBed.tick();
 		await fixture.whenStable();
 		fixture.detectChanges();
 	}
 };
 
-describe('counter mode is offered at a store (P1)', () => {
+describe('the Sold at the counter switch (P1, picture 12)', () => {
 	it('stays hidden without the counter permission or a store with a till', async () => {
 		const none = setup({ permissions: [] });
 		await settle(none.fixture);
 		expect(none.gateway.here).not.toHaveBeenCalled();
-		expect(none.page.stores()).toEqual([]);
+		expect(none.desk.stores()).toEqual([]);
 		const noStore = setup({ stores: [] });
 		await settle(noStore.fixture);
 		expect(noStore.fixture.nativeElement.textContent.trim()).toBe('');
 	});
 
-	it('switches on and off, telling Create order, at the one store or the chip’s, or the one picked', async () => {
-		const { fixture, page } = setup();
+	it('switches on and off, then says the shop you are in, its cash sheet, and that only its stock sells', async () => {
+		const { fixture, desk } = setup();
 		await settle(fixture);
-		expect(page.store()).toEqual(GAR);
-		const told: boolean[] = [];
-		page.active.subscribe((on) => told.push(on));
-		(fixture.nativeElement.querySelector('#counter_on') as HTMLInputElement).dispatchEvent(new Event('change'));
+		expect(desk.store()).toEqual(GAR);
+		const el = fixture.nativeElement as HTMLElement;
+		expect(el.querySelector('#counter_here')).toBeNull();
+		const toggle = el.querySelector('#counter_on') as HTMLInputElement;
+		toggle.checked = true;
+		toggle.dispatchEvent(new Event('change'));
 		await settle(fixture);
-		expect(page.on()).toBe(true);
-		expect(fixture.nativeElement.querySelector('#counter_store')).toBeNull();
-		(fixture.nativeElement.querySelector('#counter_off') as HTMLInputElement).dispatchEvent(new Event('change'));
-		expect(told).toEqual([true, false]);
+		expect(desk.on()).toBe(true);
+		expect(el.querySelector('#counter_store')).toBeNull();
+		expect(el.querySelector('#counter_here')?.textContent).toContain('counter_sheet_open');
+		expect(el.querySelector('#counter_here')?.textContent).toContain('counter_only_here');
+		toggle.checked = false;
+		toggle.dispatchEvent(new Event('change'));
+		expect(desk.on()).toBe(false);
+	});
 
+	it('asks which store when the chip is on all locations and there are several, or takes the chip’s', async () => {
 		const two = setup({ stores: [GAR, BAR] });
 		await settle(two.fixture);
-		two.page.toggle(true);
+		two.desk.toggle(true);
 		await settle(two.fixture);
-		expect(two.page.store()).toBeNull();
+		expect(two.desk.store()).toBeNull();
 		const select = two.fixture.nativeElement.querySelector('#counter_store') as HTMLSelectElement;
 		select.value = 'loc_bar';
 		select.dispatchEvent(new Event('change'));
 		await settle(two.fixture);
-		expect(two.page.store()).toEqual(BAR);
+		expect(two.desk.store()).toEqual(BAR);
 		expect(two.fixture.nativeElement.textContent).toContain('counter_sheet_not_open');
 		select.value = '';
 		select.dispatchEvent(new Event('change'));
-		expect(two.page.picked()).toBeNull();
+		expect(two.desk.picked()).toBeNull();
 
 		const chip = setup({ stores: [GAR, BAR], current: 'loc_bar' });
 		await settle(chip.fixture);
-		expect(chip.page.store()).toEqual(BAR);
+		expect(chip.desk.store()).toEqual(BAR);
 	});
 });
 
-describe('the counter’s bill (P1)', () => {
-	it('adds a scanned SKU, again to the same line, fabric by the metre, and searches what isn’t a SKU', async () => {
-		const { fixture, page, orders } = setup();
+describe('the counter’s bill (P1, picture 12)', () => {
+	it('adds a scanned SKU, again to the same line, fabric by the metre; anything else stays a search', async () => {
+		const { fixture, desk } = setup();
 		await settle(fixture);
-		page.toggle(true);
-		await page.scan();
-		page.code.set('TNT-WHT');
-		await page.scan();
-		page.code.set(' TNT-WHT ');
-		await page.scan();
-		page.code.set('HLC');
-		await page.scan();
-		expect(page.lines().map((l) => [l.productId, l.variationId, l.quantity, l.scanned])).toEqual([
+		desk.toggle(true);
+		expect(await desk.scan('  ')).toBe(false);
+		expect(await desk.scan('TNT-WHT')).toBe(true);
+		expect(await desk.scan(' TNT-WHT ')).toBe(true);
+		expect(await desk.scan('HLC')).toBe(true);
+		expect(await desk.scan('tant')).toBe(false);
+		expect(desk.lines().map((l) => [l.productId, l.variationId, l.quantity, l.scanned])).toEqual([
 			['p_tnt', 'v_wht', 2, true],
 			['p_hlc', null, 10, true],
 		]);
-		expect(page.code()).toBe('');
-		page.code.set('tant');
-		await settle(fixture);
-		const input = fixture.nativeElement.querySelector('#counter_scan') as HTMLInputElement;
-		input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
-		await settle(fixture);
-		expect(page.search()).toBe('tant');
-		// Part 7 (locations brief §8): the cards count the counter store's own stock.
-		expect(orders.cards).toHaveBeenCalledWith({ q: 'tant', page: 1, pageSize: 12, currency: 'INR', at: 'loc_gar' });
-		expect(fixture.nativeElement.textContent).toContain('counter_found');
-		expect(page.quantityWords(page.lines()[0]!)).toBe('2');
-		expect(page.quantityWords(page.lines()[1]!)).toBe('ord_metres');
+		expect(desk.quantityWords(desk.lines()[0]!)).toBe('2');
+		expect(desk.quantityWords(desk.lines()[1]!)).toBe('ord_metres');
+		expect(desk.rupees(1250)).toBe('₹1,250');
 	});
 
-	it('changes and removes lines, and shows no cards when a search finds none', async () => {
-		const { fixture, page, orders } = setup();
-		orders.cards.mockReturnValue(of({ items: [], total: 0 }));
+	it('changes lines, and − to nothing takes one off', async () => {
+		const { fixture, desk } = setup();
 		await settle(fixture);
-		page.toggle(true);
-		page.addLine({ productId: 'p_a', variationId: null, soldBy: 'piece', scanned: false });
-		page.addLine({ productId: 'p_b', variationId: null, soldBy: 'piece', scanned: false });
-		const [a, b] = page.lines();
-		page.change(a!.key, 1);
-		page.change(b!.key, -1);
-		expect(page.lines().map((l) => l.quantity)).toEqual([2]);
-		page.remove(a!.key);
-		expect(page.lines()).toEqual([]);
-		page.search.set('nothing');
-		await settle(fixture);
-		expect(fixture.nativeElement.querySelector('app-no-data')).not.toBeNull();
+		desk.addLine({ productId: 'p_a', variationId: null, soldBy: 'piece', scanned: false });
+		desk.addLine({ productId: 'p_b', variationId: null, soldBy: 'piece', scanned: false });
+		const [a, b] = desk.lines();
+		desk.change(a!.key, 1);
+		desk.change(b!.key, -1);
+		expect(desk.lines().map((l) => l.quantity)).toEqual([2]);
 	});
 
 	it('adds from a card: a plain piece, a variant picked, a set configured, and nothing when a popup is closed', async () => {
 		const bundle = { levels: [] };
-		const { fixture, page, instance } = setup({
+		const { fixture, desk, instance } = setup({
 			answers: [{ variationId: 'v_red' }, undefined, bundle, undefined],
 		});
 		await settle(fixture);
-		await page.add(card({ soldBy: 'metre' }));
-		await page.add(card({ hasVariants: true }));
-		await page.add(card({ hasVariants: true, productId: 'p_x' }));
-		await page.add(card({ isBundle: true, productId: 'p_set' }));
-		await page.add(card({ isBundle: true, productId: 'p_set2' }));
+		await desk.add(card({ soldBy: 'metre' }));
+		await desk.add(card({ hasVariants: true }));
+		await desk.add(card({ hasVariants: true, productId: 'p_x' }));
+		await desk.add(card({ isBundle: true, productId: 'p_set' }));
+		await desk.add(card({ isBundle: true, productId: 'p_set2' }));
 		expect(instance.start).toHaveBeenCalledTimes(4);
 		// §8: a variant is picked with each variant's stock at this store.
 		expect(instance.start).toHaveBeenCalledWith(
@@ -284,68 +296,68 @@ describe('the counter’s bill (P1)', () => {
 			null,
 			'loc_gar',
 		);
-		expect(page.lines().map((l) => [l.productId, l.variationId, l.quantity, !!l.bundle])).toEqual([
+		expect(desk.lines().map((l) => [l.productId, l.variationId, l.quantity, !!l.bundle])).toEqual([
 			['p_tnt', null, 10, false],
 			['p_tnt', 'v_red', 1, false],
 			['p_set', null, 1, true],
 		]);
 		// A set is always its own line.
-		page.addLine({
+		desk.addLine({
 			productId: 'p_set',
 			variationId: null,
 			soldBy: 'piece',
 			scanned: false,
 			bundle: bundle as never,
 		});
-		expect(page.lines()).toHaveLength(4);
-		expect(counterWrites(page.lines()).at(-1)).toMatchObject({ productId: 'p_set', bundle });
+		expect(desk.lines()).toHaveLength(4);
+		expect(counterWrites(desk.lines()).at(-1)).toMatchObject({ productId: 'p_set', bundle });
 	});
 
-	it('without a store, searches every location’s stock and picks a variant the same way (§8)', async () => {
-		const { fixture, page, orders, instance } = setup({ stores: [], answers: [undefined] });
+	it('without a store, picks a variant from every location’s stock (§8)', async () => {
+		const { fixture, desk, instance } = setup({ stores: [], answers: [undefined] });
 		await settle(fixture);
-		expect(page.store()).toBeNull();
-		page.search.set('tant');
-		await settle(fixture);
-		expect(orders.cards).toHaveBeenCalledWith({ q: 'tant', page: 1, pageSize: 12, currency: 'INR' });
-		await page.add(card({ hasVariants: true }));
+		expect(desk.store()).toBeNull();
+		expect(desk.write()).toBeNull();
+		await desk.add(card({ hasVariants: true }));
 		expect(instance.start).toHaveBeenCalledWith(expect.objectContaining({ hasVariants: true }), 'INR', null, null);
 	});
 
 	it('prices the bill with its tax, and lets payment start only for lines the invoice can take', async () => {
 		const quote = vi.fn((write: { lines: unknown[] }) => ({
 			lines: write.lines.map((_l, i) => priced(`S${i}`, 30_000, i === 1 ? 'limited' : null)),
-			taxableINR: 0,
-			cgstINR: 0,
-			sgstINR: 0,
+			taxableINR: 28_571.43 * write.lines.length,
+			cgstINR: 714.29 * write.lines.length,
+			sgstINR: 714.28 * write.lines.length,
 			totalINR: 30_000 * write.lines.length,
 			problems: [],
 			// Rule 46's limit as the API reads it from RS-GST for today.
 			addressLimitINR: 50_000,
 		}));
-		const { fixture, page } = setup({ quote });
+		const { fixture, desk } = setup({ quote });
 		await settle(fixture);
-		expect(page.total()).toBe(0);
-		page.toggle(true);
-		page.addLine({ productId: 'p_a', variationId: null, soldBy: 'piece', scanned: true });
+		expect([desk.total(), desk.taxable(), desk.gst()]).toEqual([0, 0, 0]);
+		desk.toggle(true);
+		desk.addLine({ productId: 'p_a', variationId: null, soldBy: 'piece', scanned: true });
 		await settle(fixture);
-		expect(page.total()).toBe(30_000);
-		expect(page.rows()[0]?.priced?.sku).toBe('S0');
-		expect(page.canPay()).toBe(true);
-		page.gstin.set('19AAAAA0000A1Z5');
-		expect(page.addressNeeded()).toBe(true);
-		expect(page.canPay()).toBe(false);
-		page.address.set('5 Lake Rd');
-		expect(page.canPay()).toBe(true);
-		page.gstin.set('');
-		page.addLine({ productId: 'p_b', variationId: null, soldBy: 'piece', scanned: false });
+		expect([desk.total(), desk.taxable(), desk.gst()]).toEqual([30_000, 28_571.43, 1428.57]);
+		expect(desk.rows()[0]?.priced?.sku).toBe('S0');
+		expect(desk.canPay()).toBe(true);
+		desk.addLine({ productId: 'p_b', variationId: null, soldBy: 'piece', scanned: false });
 		await settle(fixture);
-		expect(page.total()).toBeGreaterThanOrEqual(50_000);
-		expect(page.addressNeeded()).toBe(true);
-		expect(fixture.nativeElement.textContent).toContain('counter_scanned');
+		// ₹60,000 is at or above the limit: the bill needs the buyer's name and address.
+		expect(desk.addressNeeded()).toBe(true);
+		expect(desk.nameMissing()).toBe(true);
+		expect(desk.addressWhy()).toBe('counter_needs_address_value');
+		expect(desk.canPay()).toBe(false);
+		desk.setBillBuyer({ name: 'Shreya', phone: '9831122334' });
+		expect(desk.nameMissing()).toBe(false);
+		expect(desk.canPay()).toBe(false);
+		desk.address.set('5 Lake Rd');
+		expect(desk.canPay()).toBe(true);
+		expect(desk.buyer()).toEqual({ phone: '9831122334', name: 'Shreya', address: '5 Lake Rd', gstin: '' });
 	});
 
-	it('asks for no address by value when the API says no limit is in force (rule 46 from RS-GST)', async () => {
+	it('asks for no address by value when the API says no limit is in force, only for a GSTIN (rule 46)', async () => {
 		const quote = vi.fn((write: { lines: unknown[] }) => ({
 			lines: write.lines.map((_l, i) => priced(`S${i}`, 90_000, null)),
 			taxableINR: 0,
@@ -355,15 +367,30 @@ describe('the counter’s bill (P1)', () => {
 			problems: [],
 			addressLimitINR: null,
 		}));
-		const { fixture, page } = setup({ quote });
+		const { fixture, desk } = setup({ quote });
 		await settle(fixture);
-		page.toggle(true);
-		page.addLine({ productId: 'p_a', variationId: null, soldBy: 'piece', scanned: true });
+		desk.toggle(true);
+		desk.addLine({ productId: 'p_a', variationId: null, soldBy: 'piece', scanned: true });
 		await settle(fixture);
-		expect(page.total()).toBe(90_000);
-		expect(page.addressNeeded()).toBe(false);
-		page.gstin.set('19AAAAA0000A1Z5');
-		expect(page.addressNeeded()).toBe(true);
+		expect(desk.total()).toBe(90_000);
+		expect(desk.addressNeeded()).toBe(false);
+		expect(desk.addressWhy()).toBe('');
+		// Typed while it was needed, then not needed: the address stays off the bill.
+		desk.address.set('5 Lake Rd');
+		expect(desk.buyer().address).toBe('');
+		desk.setKind('business');
+		expect(desk.canPay()).toBe(false);
+		desk.pickBusiness(NANDINI);
+		await settle(fixture);
+		expect(desk.addressNeeded()).toBe(true);
+		expect(desk.addressWhy()).toBe('counter_needs_address_gstin');
+		expect(desk.buyer()).toEqual({
+			phone: '+91 90000 11111',
+			name: 'Nandini Boutique LLP',
+			address: '5 Lake Road, Kolkata, 700029',
+			gstin: '19AAAAA0000A1Z5',
+		});
+		expect(desk.canPay()).toBe(true);
 	});
 
 	it('holds payment back for a line that can’t be sold, a line the invoice can’t take, or prices still coming', async () => {
@@ -378,11 +405,10 @@ describe('the counter’s bill (P1)', () => {
 			}),
 		});
 		await settle(blocked.fixture);
-		blocked.page.toggle(true);
-		blocked.page.addLine({ productId: 'p_a', variationId: null, soldBy: 'piece', scanned: false });
+		blocked.desk.toggle(true);
+		blocked.desk.addLine({ productId: 'p_a', variationId: null, soldBy: 'piece', scanned: false });
 		await settle(blocked.fixture);
-		expect(blocked.page.canPay()).toBe(false);
-		expect(blocked.fixture.nativeElement.textContent).toContain('ord_cart_problem_out_of_stock');
+		expect(blocked.desk.canPay()).toBe(false);
 
 		const noHsn = setup({
 			quote: () => ({
@@ -395,46 +421,65 @@ describe('the counter’s bill (P1)', () => {
 			}),
 		});
 		await settle(noHsn.fixture);
-		noHsn.page.toggle(true);
-		noHsn.page.addLine({ productId: 'p_a', variationId: null, soldBy: 'piece', scanned: false });
+		noHsn.desk.toggle(true);
+		noHsn.desk.addLine({ productId: 'p_a', variationId: null, soldBy: 'piece', scanned: false });
 		await settle(noHsn.fixture);
-		expect(noHsn.page.canPay()).toBe(false);
-		expect(noHsn.fixture.nativeElement.textContent).toContain('counter_problem_invoice_hsn_missing');
+		expect(noHsn.desk.canPay()).toBe(false);
 
 		const short = setup({
 			quote: () => ({ lines: [], taxableINR: 0, cgstINR: 0, sgstINR: 0, totalINR: 0, problems: [] }),
 		});
 		await settle(short.fixture);
-		short.page.toggle(true);
-		short.page.addLine({ productId: 'p_a', variationId: null, soldBy: 'piece', scanned: false });
+		short.desk.toggle(true);
+		short.desk.addLine({ productId: 'p_a', variationId: null, soldBy: 'piece', scanned: false });
 		await settle(short.fixture);
-		expect(short.page.rows()[0]?.priced).toBeNull();
-		expect(short.page.canPay()).toBe(false);
-		expect(setup({ stores: [GAR, BAR] }).page.canPay()).toBe(false);
+		expect(short.desk.rows()[0]?.priced).toBeNull();
+		expect(short.desk.canPay()).toBe(false);
+		expect(setup({ stores: [GAR, BAR] }).desk.canPay()).toBe(false);
 	});
 });
 
-describe('the customer at the counter (P1)', () => {
-	it('fills the name of a past customer found by phone, only when the name is still empty', async () => {
-		const { fixture, page, orders } = setup();
+describe('the buyer at the counter (picture 12)', () => {
+	it('starts as the walk-in customer; a past buyer brings their saved address, a typed one is kept', async () => {
+		const { fixture, desk, orders } = setup();
 		await settle(fixture);
-		page.phone.set('98311');
-		await page.lookUp();
-		expect(orders.searchCustomers).not.toHaveBeenCalled();
-		page.phone.set('+91 98311 22334');
-		await page.lookUp();
-		expect(orders.searchCustomers).toHaveBeenCalledWith('9831122334');
-		expect(page.name()).toBe('Shreya Ghosh');
-		await page.lookUp();
-		expect(orders.searchCustomers).toHaveBeenCalledTimes(1);
+		expect(desk.buyer()).toEqual({ phone: '', name: '', address: '', gstin: '' });
+		desk.pickCustomer(SHREYA);
+		await settle(fixture);
+		expect(orders.buyerAddresses).toHaveBeenCalledWith('person', 'cus_1');
+		expect(desk.address()).toBe('5 Lake Road, Kolkata, 700029');
+		expect(desk.buyer().name).toBe('Shreya Ghosh');
+		desk.pickCustomer({ ...SHREYA, id: 'cus_2', addressCount: 0 });
+		expect(orders.buyerAddresses).toHaveBeenCalledTimes(1);
+		desk.address.set('Typed');
+		desk.pickBusiness(null);
+		expect(desk.business()).toBeNull();
+		desk.walkIn();
+		expect([desk.customer(), desk.billBuyer(), desk.address()]).toEqual([null, null, '']);
+	});
 
-		const nobody = setup({ customers: () => of([]) });
-		nobody.page.phone.set('9000000000');
-		await nobody.page.lookUp();
-		expect(nobody.page.name()).toBe('');
-		const down = setup({ customers: () => throwError(() => new Error('down')) });
-		down.page.phone.set('9000000000');
-		await expect(down.page.lookUp()).resolves.toBeUndefined();
+	it('keeps an address typed while the saved one was still coming, and types one when none is found', async () => {
+		let answer: (rows: unknown[]) => void = () => undefined;
+		const { fixture, desk } = setup({ addresses: () => new Promise((resolve) => (answer = resolve)) });
+		await settle(fixture);
+		desk.pickCustomer(SHREYA);
+		desk.address.set('Typed meanwhile');
+		answer([ADDRESS]);
+		await settle(fixture);
+		expect(desk.address()).toBe('Typed meanwhile');
+
+		const down = setup({ addresses: () => throwError(() => new Error('down')) });
+		await settle(down.fixture);
+		down.desk.pickBusiness(NANDINI);
+		await settle(down.fixture);
+		expect(down.desk.address()).toBe('');
+	});
+
+	it('puts a saved address on one line: the default one, else the first, else nothing', () => {
+		const second = { ...ADDRESS, id: 'adr_2', line1: 'Flat 2', line2: 'Gariahat', isDefault: false };
+		expect(addressLine([second, ADDRESS])).toBe('5 Lake Road, Kolkata, 700029');
+		expect(addressLine([second])).toBe('Flat 2, Gariahat, Kolkata, 700029');
+		expect(addressLine([])).toBe('');
 	});
 });
 
@@ -451,24 +496,22 @@ describe('taking payment from the counter (P2)', () => {
 	};
 
 	it('hands the popup the bill, then clears it, says so and prints the invoice', async () => {
-		const { fixture, page, instance, notifier, gateway } = setup({ answers: [sold] });
+		const { fixture, desk, instance, notifier, gateway } = setup({ answers: [sold] });
 		await settle(fixture);
-		await page.takePayment();
+		await desk.takePayment();
 		expect(instance.start).not.toHaveBeenCalled();
-		page.toggle(true);
-		page.addLine({ productId: 'p_a', variationId: null, soldBy: 'piece', scanned: true });
-		page.addLine({ productId: 'p_m', variationId: null, soldBy: 'metre', scanned: false });
-		page.phone.set('9831122334');
-		page.name.set('Shreya');
+		desk.toggle(true);
+		desk.addLine({ productId: 'p_a', variationId: null, soldBy: 'piece', scanned: true });
+		desk.addLine({ productId: 'p_m', variationId: null, soldBy: 'metre', scanned: false });
+		desk.setBillBuyer({ name: 'Shreya', phone: '9831122334' });
 		await settle(fixture);
-		(fixture.nativeElement.querySelector('#counter_take_payment') as HTMLButtonElement).click();
-		await settle(fixture);
+		await desk.takePayment();
 		const start = (instance.start.mock.calls[0] as unknown[])[0] as CounterPaymentStart;
 		expect(start).toMatchObject({ store: GAR, totalINR: 2000, gstINR: 95.24, pieces: 2 });
 		expect(start.methods).toEqual(COUNTER_METHODS);
 		expect(start.sale.buyer).toEqual({ phone: '9831122334', name: 'Shreya', address: '', gstin: '' });
-		expect(page.lines()).toEqual([]);
-		expect(page.name()).toBe('');
+		expect(desk.lines()).toEqual([]);
+		expect(desk.billBuyer()).toBeNull();
 		expect(notifier.showSuccess).toHaveBeenCalledWith('counter_sold');
 		expect(gateway.print).toHaveBeenCalledWith('ord_1', 'roll80');
 		expect(opened).toHaveLength(1);
@@ -477,11 +520,11 @@ describe('taking payment from the counter (P2)', () => {
 	it('keeps the bill when the popup is closed, and says when the print fails after a sale', async () => {
 		const closed = setup({ answers: [undefined] });
 		await settle(closed.fixture);
-		closed.page.toggle(true);
-		closed.page.addLine({ productId: 'p_a', variationId: null, soldBy: 'piece', scanned: true });
+		closed.desk.toggle(true);
+		closed.desk.addLine({ productId: 'p_a', variationId: null, soldBy: 'piece', scanned: true });
 		await settle(closed.fixture);
-		await closed.page.takePayment();
-		expect(closed.page.lines()).toHaveLength(1);
+		await closed.desk.takePayment();
+		expect(closed.desk.lines()).toHaveLength(1);
 
 		const noPrint = setup({
 			answers: [sold],
@@ -489,10 +532,10 @@ describe('taking payment from the counter (P2)', () => {
 			methods: () => throwError(() => new Error('older API')),
 		});
 		await settle(noPrint.fixture);
-		noPrint.page.toggle(true);
-		noPrint.page.addLine({ productId: 'p_a', variationId: null, soldBy: 'piece', scanned: true });
+		noPrint.desk.toggle(true);
+		noPrint.desk.addLine({ productId: 'p_a', variationId: null, soldBy: 'piece', scanned: true });
 		await settle(noPrint.fixture);
-		await noPrint.page.takePayment();
+		await noPrint.desk.takePayment();
 		expect(noPrint.notifier.showError).toHaveBeenCalledWith('counter_print_failed');
 		expect(((noPrint.instance.start.mock.calls[0] as unknown[])[0] as CounterPaymentStart).methods).toBeNull();
 	});

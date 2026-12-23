@@ -24,16 +24,17 @@ The admin application combines server-state queries, application stores, two car
 
 ## Ownership map
 
-| Concern                          | Owner                              | Examples                                                                                                    |
-| -------------------------------- | ---------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| Remote list and detail lifecycle | TanStack Angular Query             | Products, categories, orders, roles, users, customers, notifications, Insights charts                       |
-| Transport                        | Typed gateways and `HttpClient`    | Gateways under `core/<area>/`, services under `data-access/services`                                        |
-| Session and shell state          | NgRx SignalStore (`core/state`)    | `AuthStore`, `MenuStore`, `LoaderStore`, `SettingStore`                                                     |
-| Insights view                    | `InsightsState` (`core/insights`)  | Dates, compare choice, filters and exclusions, mirrored in the page address                                 |
-| Counter-sale cart                | SignalStore (`OrderDraftStore`)    | The order being built on Create order: buyer, lines before the server prices them, the open order to add to |
-| Checkout demo cart               | Classic NgRx (`core/state/cart`)   | Cart reducer and effects behind the checkout page                                                           |
-| Form interaction                 | Angular reactive forms and signals | Product, coupon, user, role, customer and account forms                                                     |
-| Cross-cutting HTTP behaviour     | Interceptors                       | Cookie credentials, CSRF, loader, error handling, client build header                                       |
+| Concern                          | Owner                                                    | Examples                                                                                                    |
+| -------------------------------- | -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Remote list and detail lifecycle | TanStack Angular Query                                   | Products, categories, orders, roles, users, customers, notifications, Insights charts                       |
+| Transport                        | Typed gateways and `HttpClient`                          | Gateways under `core/<area>/`, services under `data-access/services`                                        |
+| Session and shell state          | NgRx SignalStore (`core/state`)                          | `AuthStore`, `MenuStore`, `LoaderStore`, `SettingStore`                                                     |
+| Insights view                    | `InsightsState` (`core/insights`)                        | Dates, compare choice, filters and exclusions, mirrored in the page address                                 |
+| Create order cart                | SignalStore (`OrderDraftStore`)                          | The order being built on Create order: buyer, lines before the server prices them, the open order to add to |
+| Counter-sale bill                | Signals service provided by Create order (`CounterDesk`) | Sold at the counter: the store, the bill's lines, the buyer and the counter quote, until the page is left   |
+| Checkout demo cart               | Classic NgRx (`core/state/cart`)                         | Cart reducer and effects behind the checkout page                                                           |
+| Form interaction                 | Angular reactive forms and signals                       | Product, coupon, user, role, customer and account forms                                                     |
+| Cross-cutting HTTP behaviour     | Interceptors                                             | Cookie credentials, CSRF, loader, error handling, client build header                                       |
 
 ## Insights
 

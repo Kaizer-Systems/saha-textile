@@ -13,6 +13,7 @@ import { OrdersGateway } from '@core/orders/orders.gateway';
 import { LoaderStore } from '@core/state/loader.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
+import { CounterDesk } from './counter-desk';
 import { CreateOrder } from './create-order';
 import { OrderBuyerCard } from './order-buyer-card';
 
@@ -62,6 +63,11 @@ function make<T>(type: new (...args: never[]) => T, lang = 'en', gateway: object
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
 		providers: [
+			// Counter mode stays off here; its own specs cover it (picture 12).
+			{
+				provide: CounterDesk,
+				useValue: { on: signal(false), kind: signal('person'), store: signal(null), rows: signal([]) },
+			},
 			{ provide: OrdersGateway, useValue: gateway },
 			{ provide: CouponsGateway, useValue: { checkoutOptions: vi.fn(() => of([])) } },
 			{ provide: NotificationService, useValue: { showSuccess: vi.fn(), showError: vi.fn() } },
@@ -73,7 +79,7 @@ function make<T>(type: new (...args: never[]) => T, lang = 'en', gateway: object
 			{ provide: ActivatedRoute, useValue: { snapshot: { queryParamMap: convertToParamMap({}) } } },
 		],
 	});
-	TestBed.overrideComponent(type, { set: { imports: [], template: '' } });
+	TestBed.overrideComponent(type, { set: { imports: [], template: '', providers: [] } });
 	const draft = TestBed.inject(OrderDraftStore);
 	draft.clear();
 	const fixture = TestBed.createComponent(type);

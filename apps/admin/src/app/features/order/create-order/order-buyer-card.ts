@@ -1,7 +1,9 @@
-import { Component, computed, inject, signal, viewChild } from '@angular/core';
+import { Component, computed, inject, input, signal, viewChild } from '@angular/core';
+import { FormsModule } from '@angular/forms';
 import { RouterModule } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { Select2, Select2Data, Select2SearchEvent, Select2UpdateEvent } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
@@ -11,8 +13,17 @@ import { OrdersGateway, injectOrderCurrenciesQuery } from '@core/orders/orders.g
 import { RupeesPipe } from '@core/purchasing/purchasing-format';
 import { AddCustomerModal } from '@features/order/checkout/modal/add-customer-modal/add-customer-modal';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
+import { TitleCaseDirective } from '@shared/directives/title-case.directive';
+
+import { CounterCustomerPopup } from './counter-customer-popup';
+import { type CounterBillBuyer, CounterDesk } from './counter-desk';
 
 import type { BusinessBuyerOption, CustomerBuyerOption } from '@saha-textile/contracts';
+
+/** The counter's walk-in customer, as the picker shows it (picture 12): no account, the default. */
+export const WALK_IN = 'walk_in';
+/** A buyer added at the counter with phone and name only. */
+export const BILL_BUYER = 'bill';
 
 /** The words a picked buyer shows in the picker (oc01, oc03). */
 export function buyerLabel(buyer: DraftBuyer): string {
@@ -35,16 +46,38 @@ export function buyerLabel(buyer: DraftBuyer): string {
  * with the admin's search select (select2) by name, phone or email, or a business by name, phone or
  * GSTIN, searched on the server as staff type; the currency, switchable at any time. A business
  * shows its credit, standing and the GSTIN its invoices go to.
+ *
+ * At the counter (`counter`; Order to Invoice brief, picture 12) the same three controls hold the counter's buyer
+ * (`CounterDesk`): the customer starts as "Walk-in customer", a phone number finds a past buyer, "+ Add customer"
+ * takes a phone and a name only; Business finds a business by its GSTIN and fills in its name and address; the
+ * currency stays rupees. The address appears only when the bill needs one.
  */
 @Component({
 	selector: 'app-order-buyer-card',
 	templateUrl: './order-buyer-card.html',
-	imports: [AddCustomerModal, HasPermissionDirective, RouterModule, RupeesPipe, Select2, TranslocoModule],
+	imports: [
+		AddCustomerModal,
+		FormsModule,
+		HasPermissionDirective,
+		RouterModule,
+		RupeesPipe,
+		Select2,
+		TitleCaseDirective,
+		TranslocoModule,
+	],
 })
 export class OrderBuyerCard {
 	readonly draft = inject(OrderDraftStore);
+	readonly desk = inject(CounterDesk);
 	private readonly gateway = inject(OrdersGateway);
 	private readonly transloco = inject(TranslocoService);
+	private readonly modals = inject(NgbModal);
+
+	/** Picture 12: the card in counter mode. */
+	readonly counter = input(false);
+	readonly kind = computed(() => (this.counter() ? this.desk.kind() : this.draft.buyerKind()));
+	/** A counter sale is always in rupees. */
+	readonly currency = computed(() => (this.counter() ? 'INR' : this.draft.currency()));
 
 	readonly currencies = injectOrderCurrenciesQuery();
 	readonly addCustomer = viewChild<AddCustomerModal>('addCustomerModal');
@@ -57,18 +90,39 @@ export class OrderBuyerCard {
 		const buyer = this.draft.buyer();
 		return buyer?.kind === 'business' ? buyer.business : null;
 	});
+	/** The counter's buyer as the picker shows it; none is the walk-in customer (or no business yet). */
+	readonly counterChosen = computed<{ value: string; label: string } | null>(() => {
+		const desk = this.desk;
+		if (desk.kind() === 'business') {
+			const business = desk.business();
+			return business ? { value: business.id, label: buyerLabel({ kind: 'business', business }) } : null;
+		}
+		const customer = desk.customer();
+		if (customer) return { value: customer.id, label: buyerLabel({ kind: 'person', customer }) };
+		const bill = desk.billBuyer();
+		return bill ? { value: BILL_BUYER, label: `${bill.name} · ${bill.phone}` } : null;
+	});
 	/** The picker's rows: the current buyer first, so it stays shown, then what the search found. */
 	readonly options = computed<Select2Data>(() => {
-		const buyer = this.draft.buyer();
 		const rows: Select2Data = [];
-		if (buyer) rows.push({ value: this.idOf(buyer), label: buyerLabel(buyer) });
+		const counter = this.counter();
+		const buyer = counter ? null : this.draft.buyer();
+		const chosen = counter
+			? this.counterChosen()
+			: buyer
+				? { value: this.idOf(buyer), label: buyerLabel(buyer) }
+				: null;
+		if (chosen) rows.push(chosen);
+		if (counter && this.desk.kind() === 'person')
+			rows.push({ value: WALK_IN, label: this.transloco.translate('counter_walk_in') });
 		for (const row of this.found()) {
-			if (buyer && row.id === this.idOf(buyer)) continue;
+			if (chosen && row.id === chosen.value) continue;
 			rows.push({ value: row.id, label: buyerLabel(this.asBuyer(row)) });
 		}
 		return rows;
 	});
 	readonly selected = computed(() => {
+		if (this.counter()) return this.counterChosen()?.value ?? (this.desk.kind() === 'person' ? WALK_IN : null);
 		const buyer = this.draft.buyer();
 		return buyer ? this.idOf(buyer) : null;
 	});
@@ -90,7 +144,8 @@ export class OrderBuyerCard {
 	}
 
 	setKind(kind: 'person' | 'business'): void {
-		this.draft.setBuyerKind(kind);
+		if (this.counter()) this.desk.setKind(kind);
+		else this.draft.setBuyerKind(kind);
 		this.found.set([]);
 	}
 
@@ -106,6 +161,10 @@ export class OrderBuyerCard {
 
 	pick(event: Select2UpdateEvent): void {
 		const id = event.value === null || event.value === undefined ? '' : String(event.value);
+		if (this.counter()) {
+			this.pickAtCounter(id);
+			return;
+		}
 		if (!id) {
 			this.draft.setBuyer(null);
 			return;
@@ -120,13 +179,36 @@ export class OrderBuyerCard {
 		this.draft.setBuyer(null);
 	}
 
+	/** Cleared, or Walk-in customer picked: the walk-in again; a found buyer becomes the bill's. */
+	private pickAtCounter(id: string): void {
+		if (id === this.counterChosen()?.value) return;
+		const row = this.found().find((option) => option.id === id);
+		if (!row) {
+			if (!id || id === WALK_IN) this.desk.walkIn();
+			return;
+		}
+		if ('legalName' in row) this.desk.pickBusiness(row);
+		else this.desk.pickCustomer(row);
+	}
+
+	/** At the counter: phone and name only, kept on the bill (no account); elsewhere the Add customer pop-up. */
 	async newCustomer(): Promise<void> {
-		await this.addCustomer()?.openModal();
+		if (!this.counter()) {
+			await this.addCustomer()?.openModal();
+			return;
+		}
+		const popup = this.modals.open(CounterCustomerPopup, {
+			centered: true,
+			windowClass: 'theme-modal',
+			ariaLabelledBy: 'counter_customer_title',
+		});
+		const added = (await popup.result.catch(() => null)) as CounterBillBuyer | null;
+		if (added) this.desk.setBillBuyer(added);
 	}
 
 	private async lookUp(q: string): Promise<void> {
 		const asked = ++this.asked;
-		const kind = this.draft.buyerKind();
+		const kind = this.kind();
 		try {
 			const rows =
 				kind === 'person'

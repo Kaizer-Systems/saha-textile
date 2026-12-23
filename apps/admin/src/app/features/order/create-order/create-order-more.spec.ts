@@ -16,6 +16,7 @@ import { LoaderStore } from '@core/state/loader.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { OrderCouponPopup } from '@features/order/checkout/order-coupon-popup';
 
+import { CounterDesk } from './counter-desk';
 import { CreateOrder } from './create-order';
 import { OrderBuyerCard, buyerLabel } from './order-buyer-card';
 import { OrderProductCard } from './order-product-card';
@@ -100,6 +101,11 @@ function make<T>(type: Type<T>, options: { addTo?: string; heldFrom?: string; la
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
 		providers: [
+			// Counter mode stays off here; its own specs cover it (picture 12).
+			{
+				provide: CounterDesk,
+				useValue: { on: signal(false), kind: signal('person'), store: signal(null), rows: signal([]) },
+			},
 			{ provide: OrdersGateway, useValue: gateway },
 			{ provide: CouponsGateway, useValue: coupons },
 			{ provide: NotificationService, useValue: notifier },
@@ -121,7 +127,7 @@ function make<T>(type: Type<T>, options: { addTo?: string; heldFrom?: string; la
 			},
 		],
 	});
-	TestBed.overrideComponent(type, { set: { imports: [], template: '' } });
+	TestBed.overrideComponent(type, { set: { imports: [], template: '', providers: [] } });
 	const draft = TestBed.inject(OrderDraftStore);
 	if (!options.addTo && !options.heldFrom) draft.clear();
 	const fixture = TestBed.createComponent(type);
@@ -269,7 +275,7 @@ describe('Create order: cards, variants and coupons (oc02, cp06)', () => {
 				{ provide: NotificationService, useValue: notifier },
 			],
 		});
-		TestBed.overrideComponent(OrderProductCard, { set: { imports: [], template: '' } });
+		TestBed.overrideComponent(OrderProductCard, { set: { imports: [], template: '', providers: [] } });
 		const fixture = TestBed.createComponent(OrderProductCard);
 		const set = (value: AdminProductCard) => fixture.componentRef.setInput('card', value);
 		set(card({ price: null }));

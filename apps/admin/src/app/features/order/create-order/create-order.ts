@@ -27,6 +27,7 @@ import { Pagination } from '@shared/ui/pagination/pagination';
 import { ProductBoxSkeleton } from '@shared/ui/skeleton/product-box-skeleton/product-box-skeleton';
 
 import { cartKidRows, CartKidRow } from './cart-kids';
+import { CounterDesk } from './counter-desk';
 import { CounterSale } from './counter-sale';
 import { OrderBuyerCard } from './order-buyer-card';
 import { OrderProductCard } from './order-product-card';
@@ -45,16 +46,33 @@ export interface CartRow {
 	priced: AdminCartLine | null;
 }
 
+/** A cart row as the cart lists it, online or at the counter. */
+export interface ShownRow {
+	key: string;
+	priced: AdminCartLine | null;
+	amount: string;
+	quantity: string;
+	/** Found by scanning its SKU (counter only). */
+	scanned: boolean;
+	problem: string | null;
+}
+
 /**
  * Admin › Orders › Create order (brief oc01–oc03): the ported theme screen made real. Who the order is
  * for and its currency sit on top; the categories, search and product cards come from the server,
  * priced for that buyer (a business by its zone); the cart is priced by the server exactly as the
  * shop prices it, and is kept for this tab while staff go to checkout and back.
+ *
+ * Sold at the counter (Order to Invoice brief, picture 12 as redrawn on 22 Dec): the same screen with what the counter
+ * needs in it (`CounterDesk`): the buyer card in counter mode, "Scan or search an item" (Enter adds a scanned SKU),
+ * the cards counting the store's own stock ("2 here · 4 elsewhere", "Not here"), and the cart priced at the store with
+ * Taxable, CGST + SGST and Total, ending in "Take payment", which takes the money and issues the tax invoice at once.
  */
 @Component({
 	selector: 'app-create-order',
 	templateUrl: './create-order.html',
 	styleUrls: ['./create-order.scss'],
+	providers: [CounterDesk],
 	imports: [
 		Loader,
 		CarouselModule,
@@ -85,8 +103,8 @@ export class CreateOrder {
 	private readonly notifier = inject(NotificationService);
 	/** True while the cart is being added to an open order. */
 	readonly addingBusy = signal(false);
-	/** Counter mode (accounts brief P1) replaces this screen while it is on. */
-	readonly counterOn = signal(false);
+	/** Counter mode (accounts brief P1, picture 12): what the counter puts in this screen while it is on. */
+	readonly desk = inject(CounterDesk);
 
 	private readonly categoriesQuery = injectCategoriesQuery(() => ({ type: 'product', status: 1 }));
 	category$: Observable<ICategoryModel | undefined> = toObservable(this.categoriesQuery.data);
@@ -97,13 +115,14 @@ export class CreateOrder {
 	readonly pageSize = PAGE_SIZE;
 	readonly skeletonItems = Array.from({ length: 8 }, (_, index) => index);
 
+	/** Part 7 (locations brief §8): at the counter the cards count the store's own stock, in rupees, at shop prices. */
 	readonly cards = injectAdminCardsQuery(() => ({
 		page: this.page(),
 		pageSize: PAGE_SIZE,
-		currency: this.draft.currency(),
+		currency: this.desk.on() ? 'INR' : this.draft.currency(),
 		...(this.search() ? { q: this.search() } : {}),
 		...(this.categoryId() ? { categoryId: this.categoryId() as string } : {}),
-		...(this.draft.businessId() ? { businessId: this.draft.businessId() as string } : {}),
+		...(this.desk.on() ? this.counterStock() : this.businessPrices()),
 	}));
 	readonly cart = injectAdminCartQuery(() => this.draft.cartWrite());
 
@@ -123,6 +142,27 @@ export class CreateOrder {
 		const view = this.cart.data();
 		return view && this.draft.count() ? this.money(view.subtotal) : this.money(0);
 	});
+	/** The cart's rows: the counter's bill while counter mode is on, else the order's draft. */
+	readonly shownRows = computed<ShownRow[]>(() =>
+		this.desk.on()
+			? this.desk.rows().map(({ line, priced }) => ({
+					key: line.key,
+					priced,
+					amount: priced ? this.rupees(priced.lineTotalINR) : '—',
+					quantity: this.desk.quantityWords(line),
+					scanned: line.scanned,
+					// The counter sells what the store holds; "limited" says only that, so it is not shown.
+					problem: priced?.problem && priced.problem !== 'limited' ? priced.problem : null,
+				}))
+			: this.rows().map((row) => ({
+					key: row.key,
+					priced: row.priced,
+					amount: row.priced ? this.money(row.priced.lineTotal) : '—',
+					quantity: this.quantityWords(row),
+					scanned: false,
+					problem: row.priced?.problem ?? null,
+				})),
+	);
 	/** Checkout needs a buyer and every line sellable. */
 	readonly canCheckout = computed(
 		() =>
@@ -205,6 +245,34 @@ export class CreateOrder {
 		const found = await firstValueFrom(this.gateway.searchCustomers(buyer.email ?? buyer.name));
 		const customer = found.find((row) => row.id === buyer.customerId);
 		return customer ? { kind: 'person', customer } : null;
+	}
+
+	private counterStock(): { at?: string } {
+		const store = this.desk.store();
+		return store ? { at: store.locationId } : {};
+	}
+
+	private businessPrices(): { businessId?: string } {
+		const businessId = this.draft.businessId();
+		return businessId ? { businessId } : {};
+	}
+
+	/** Enter in "Scan or search an item" at the counter: a SKU joins the bill and the box clears; else it searches. */
+	async scanTerm(event: Event): Promise<void> {
+		if (!this.desk.on()) return;
+		event.preventDefault();
+		if (await this.desk.scan(this.term.value ?? '')) this.term.setValue('');
+	}
+
+	/** A card's Add: onto the counter's bill, or the order's draft. */
+	addCard(card: AdminProductCard): Promise<void> {
+		return this.desk.on() ? this.desk.add(card) : this.add(card);
+	}
+
+	/** − and + on a cart row. */
+	step(key: string, direction: 1 | -1): void {
+		if (this.desk.on()) this.desk.change(key, direction);
+		else this.draft.change(key, direction);
 	}
 
 	stopAdding(): void {

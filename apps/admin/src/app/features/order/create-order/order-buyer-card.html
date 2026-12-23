@@ -1,6 +1,11 @@
 <div class="card">
 	<div class="card-body">
-		<div class="row g-3 align-items-end">
+		<!-- Picture 12: at the counter the three controls sit side by side, each with what the counter does with it. -->
+		<div
+			class="row g-3"
+			[class.align-items-end]="!counter()"
+			[class.align-items-start]="counter()"
+		>
 			<div class="col-xl-4">
 				<label class="form-label-title d-block mb-2">{{ 'ord_order_for' | transloco }}</label>
 				<div
@@ -11,9 +16,9 @@
 					<button
 						type="button"
 						class="btn btn-sm"
-						[class.btn-theme]="draft.buyerKind() === 'person'"
-						[class.btn-outline]="draft.buyerKind() !== 'person'"
-						[attr.aria-pressed]="draft.buyerKind() === 'person'"
+						[class.btn-theme]="kind() === 'person'"
+						[class.btn-outline]="kind() !== 'person'"
+						[attr.aria-pressed]="kind() === 'person'"
 						(click)="setKind('person')"
 					>
 						{{ 'ord_shop_customer' | transloco }}
@@ -21,31 +26,40 @@
 					<button
 						type="button"
 						class="btn btn-sm"
-						[class.btn-theme]="draft.buyerKind() === 'business'"
-						[class.btn-outline]="draft.buyerKind() !== 'business'"
-						[attr.aria-pressed]="draft.buyerKind() === 'business'"
+						[class.btn-theme]="kind() === 'business'"
+						[class.btn-outline]="kind() !== 'business'"
+						[attr.aria-pressed]="kind() === 'business'"
 						(click)="setKind('business')"
 					>
 						{{ 'ord_business_chip' | transloco }}
 					</button>
 				</div>
+				@if (counter()) {
+				<p class="help-text mt-1 mb-0">{{ 'counter_business_help' | transloco }}</p>
+				}
 			</div>
-			<div class="col-xl-5">
+			<div
+				[class.col-xl-5]="!counter()"
+				[class.col-xl-4]="counter()"
+			>
 				<label class="form-label-title d-block mb-2">
-					{{ (draft.buyerKind() === 'person' ? 'ord_customer' : 'ord_business_chip') | transloco }} @if
-					(draft.buyerKind() === 'person') {
+					{{ (kind() === 'person' ? 'ord_customer' : 'ord_business_chip') | transloco }} @if (kind() ===
+					'person') {
 					<a
 						href="javascript:void(0)"
 						class="fw-bold small ms-2"
+						id="order_add_customer"
 						(click)="newCustomer()"
 					>
 						<i class="ri-add-line"></i>
 						{{ 'ord_add_customer' | transloco }}
 					</a>
 					} @else {
+					<!-- At the counter a new tab keeps the bill while the business is added. -->
 					<a
 						*hasPermission="'business.create'"
 						class="fw-bold small ms-2"
+						[attr.target]="counter() ? '_blank' : null"
 						[routerLink]="['/businesses/create']"
 					>
 						<i class="ri-add-line"></i>
@@ -56,7 +70,7 @@
 				<!-- keep-case: the buyer's email keeps its own case (the theme capitalises select2 text otherwise). -->
 				<select2
 					class="custom-select keep-case"
-					[placeholder]="(draft.buyerKind() === 'person' ? 'ord_find_customer' : 'ord_find_business') | transloco"
+					[placeholder]="(kind() === 'person' ? 'ord_find_customer' : 'ord_find_business') | transloco"
 					[data]="options()"
 					[value]="selected() ?? ''"
 					[customSearchEnabled]="true"
@@ -65,8 +79,21 @@
 					(search)="search($event)"
 					(update)="pick($event)"
 				/>
+				@if (counter()) { @if (kind() === 'person') {
+				<p class="help-text mt-1 mb-0">{{ 'counter_customer_help' | transloco }}</p>
+				} @if (desk.nameMissing()) {
+				<p
+					class="small text-danger mt-1 mb-0"
+					id="counter_name_missing"
+				>
+					{{ 'counter_needs_name' | transloco }}
+				</p>
+				} }
 			</div>
-			<div class="col-xl-3">
+			<div
+				[class.col-xl-3]="!counter()"
+				[class.col-xl-4]="counter()"
+			>
 				<label
 					class="form-label-title d-block mb-2"
 					for="order_currency"
@@ -76,20 +103,50 @@
 				<select
 					class="form-select"
 					id="order_currency"
-					[value]="draft.currency()"
+					[disabled]="counter()"
+					[value]="currency()"
 					(change)="draft.setCurrency($any($event.target).value)"
 				>
 					@for (row of currencyRows(); track row.code) {
 					<option
 						[value]="row.code"
-						[selected]="row.code === draft.currency()"
+						[selected]="row.code === currency()"
 					>
 						{{ row.symbol }} · {{ currencyName(row.code) }}
 					</option>
 					}
 				</select>
+				@if (counter()) {
+				<p class="help-text mt-1 mb-0">{{ 'counter_rupees_help' | transloco }}</p>
+				}
 			</div>
-			@if (rateNote(); as note) {
+			@if (counter()) { @if (desk.addressNeeded()) {
+			<!-- Picture 12: the address appears only when the bill needs one (CGST rule 46). -->
+			<div class="col-12">
+				<label
+					class="form-label-title"
+					for="counter_address"
+				>
+					{{ 'counter_billing_address' | transloco }}
+				</label>
+				<input
+					class="form-control"
+					id="counter_address"
+					maxlength="500"
+					appTitleCase="address"
+					[class.is-invalid]="!desk.address().trim()"
+					[ngModel]="desk.address()"
+					(ngModelChange)="desk.address.set($event)"
+				/>
+				<p class="help-text mb-0">{{ desk.addressWhy() }}</p>
+			</div>
+			} @if (desk.kind() === 'business' && desk.business()?.gstin) {
+			<div class="col-12">
+				<span class="small text-muted">
+					{{ 'ord_invoices_go_to' | transloco: { gstin: desk.business()?.gstin } }}
+				</span>
+			</div>
+			} } @else { @if (rateNote(); as note) {
 			<div class="col-12">
 				<p class="help-text mb-0">
 					<i class="ri-information-line"></i>
@@ -115,7 +172,7 @@
 					}
 				</div>
 			</div>
-			}
+			} }
 		</div>
 	</div>
 </div>

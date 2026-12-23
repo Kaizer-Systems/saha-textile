@@ -12,6 +12,7 @@ import { OrdersGateway } from '@core/orders/orders.gateway';
 import { LoaderStore } from '@core/state/loader.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
+import { CounterDesk } from './counter-desk';
 import { CreateOrder } from './create-order';
 import { buyerLabel } from './order-buyer-card';
 import { stockWords } from './order-product-card';
@@ -65,6 +66,11 @@ function render(chosen: unknown = null, addTo: string | null = null, gateway: Re
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
 		providers: [
+			// Counter mode stays off here; its own specs cover it (picture 12).
+			{
+				provide: CounterDesk,
+				useValue: { on: signal(false), kind: signal('person'), store: signal(null), rows: signal([]) },
+			},
 			{ provide: LoaderStore, useValue: { status: () => false } },
 			{ provide: NgbModal, useValue: modal },
 			{ provide: TranslocoService, useValue: { translate: (key: string) => key, getActiveLang: () => 'en' } },
@@ -77,7 +83,7 @@ function render(chosen: unknown = null, addTo: string | null = null, gateway: Re
 			{ provide: NotificationService, useValue: notifier },
 		],
 	});
-	TestBed.overrideComponent(CreateOrder, { set: { imports: [], template: '' } });
+	TestBed.overrideComponent(CreateOrder, { set: { imports: [], template: '', providers: [] } });
 	const draft = TestBed.inject(OrderDraftStore);
 	if (!addTo) draft.clear();
 	const fixture = TestBed.createComponent(CreateOrder);

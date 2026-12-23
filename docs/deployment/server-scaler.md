@@ -21,7 +21,7 @@ source_of_truth:
 
 # Server scaler
 
-Each server that runs a part in copies (shop, API, admin, worker) has its own scaler. It checks every copy every 5 seconds and takes a failing one out of the edge's traffic. Within the layout's `scaling:` block, it also changes how many copies each part runs. It works while the Release Console and the Mac are off, inside the limits a reviewed layout pull request set, and only through the server's own lock.
+Each server that runs a part in copies (shop, API, admin, worker) has its own scaler. It checks every copy every 5 seconds and takes a failing one out of the edge's traffic. Within the layout's `scaling:` block, it also changes how many copies each part runs. It needs neither the Release Console nor an operator's computer: it works inside the limits of the layout file, which changes only through a reviewed pull request, and only through the server's own lock.
 
 ## Two halves
 
@@ -61,7 +61,7 @@ In `on` mode the decider asks for the scale (`scale <part> <n>`, who `scaler`, w
 
 ## Server health watchers
 
-On a layout of several servers, each scaler also runs a watcher (droplet brief R3-E d). Every 10 seconds it checks every server that holds a public address, itself included, at that server's edge on the private network: `http://<private address>:8091/ready/<part>` for each public part the server serves (shop, API, admin). That listener answers through the edge's own list of copies, so a server counts as well while its edge can still serve its names.
+On a layout of several servers, each scaler also runs a watcher. Every 10 seconds it checks every server that holds a public address, itself included, at that server's edge on the private network: `http://<private address>:8091/ready/<part>` for each public part the server serves (shop, API, admin). That listener answers through the edge's own list of copies, so a server counts as well while its edge can still serve its names.
 
 The watchers share what they see through the API's operations address, with the scaler's operations key:
 
@@ -105,8 +105,8 @@ The server agent mounts `scaler/out` read-only and adds three fields to each fra
 ## Installing and running
 
 - The image `saha-textile-server-scaler` is built with the others (`publish-images.yml`, optional like the agent's). A deploy finds it by the code's tree tag and writes `SCALER_IMAGE` into `release.env`. The part runs only where the release names it.
-- Its one setting, the API's operations key (`OPS_TOKEN`, for queue counts, sale events and the watchers' routes), comes in `env/scaler.env`. Without it the decider runs, reading neither, and its watcher stays idle.
-- The host helper's unit is in `first-boot.yaml`; the deploy installs it on servers made before that.
+- Its one setting, the API's operations key (`OPS_TOKEN`, for queue counts, sale events and the watchers' routes), comes in `env/scaler.env`. Without it the decider runs without queue counts or sale events, and its watcher stays idle.
+- The host helper's unit is in `first-boot.yaml`; the deploy installs it on a server that lacks it.
 
 ## Tests
 

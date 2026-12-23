@@ -9,7 +9,6 @@ import { firstValueFrom } from 'rxjs';
 
 import { AdminAuthGateway } from '@core/auth/auth-gateway';
 import { NotificationService } from '@data-access/services/notification.service';
-import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 import { Alert } from '@shared/ui/alert/alert';
 import { Button } from '@shared/ui/button/button';
 import { PinPad } from '@shared/ui/pin-pad/pin-pad';
@@ -19,7 +18,9 @@ const PASSWORD_MIN_LENGTH = 12;
 const PIN_LENGTH = 6;
 
 /**
- * Accepts a back-office invitation: the invitee sets a password and, optionally, a PIN.
+ * Accepts a back-office invitation: the invitee sets a password and, optionally, a PIN. Their name and their staff
+ * ID come from the invitation (Users and Roles round 2), so no name is asked for here; once the account is made the
+ * staff ID is shown, as the short name they sign in with beside their email.
  *
  * The token arrives in `?token=` from the `admin_invite` email, whose link the API builds from
  * this deployment's own admin address (`invite_url`). Like the recovery token it is the entire authorization
@@ -37,7 +38,7 @@ const PIN_LENGTH = 6;
 	selector: 'app-accept-invite',
 	templateUrl: './accept-invite.html',
 	styleUrls: ['./accept-invite.scss'],
-	imports: [Alert, ReactiveFormsModule, NgClass, Button, PinPad, TranslocoModule, TitleCaseDirective],
+	imports: [Alert, ReactiveFormsModule, NgClass, Button, PinPad, TranslocoModule],
 })
 export class AcceptInvite {
 	private gateway = inject(AdminAuthGateway);
@@ -66,7 +67,6 @@ export class AcceptInvite {
 
 	constructor() {
 		this.form = this.formBuilder.group({
-			displayName: new FormControl('', [Validators.maxLength(120)]),
 			// Mirrors the server policy so the failure is visible before a round trip. The
 			// server remains the authority; this is convenience only.
 			newPassword: new FormControl('', [Validators.required, Validators.minLength(PASSWORD_MIN_LENGTH)]),
@@ -96,27 +96,31 @@ export class AcceptInvite {
 			return;
 		}
 
-		const displayName = (this.form.value.displayName as string).trim();
 		this.pending.set(true);
 		this.error.set(null);
+		let staffId: string | null = null;
 		try {
-			await firstValueFrom(
+			const made = await firstValueFrom(
 				this.gateway.acceptInvite({
 					token: this.token(),
 					password: this.form.value.newPassword as string,
-					...(displayName ? { displayName } : {}),
 					...(this.settingPin()
 						? { pin: this.pin(), preferredLoginMethod: this.preferPin() ? 'pin' : 'password' }
 						: {}),
 				}),
 			);
+			staffId = made ? made.staffId : null;
 		} catch (error) {
 			this.pending.set(false);
 			this.error.set(this.refusalMessage(error));
 			return;
 		}
 
-		this.notificationService.showSuccess(this.transloco.translate('account_created_sign_in'));
+		this.notificationService.showSuccess(
+			staffId
+				? this.transloco.translate('ur_account_created_staff_id', { staffId })
+				: this.transloco.translate('account_created_sign_in'),
+		);
 		await this.router.navigateByUrl('/auth/login');
 	}
 
@@ -127,6 +131,9 @@ export class AcceptInvite {
 	 */
 	private refusalMessage(error: unknown): string {
 		if (error instanceof HttpErrorResponse) {
+			// The role, an extra or a location on the invitation can no longer be given: said in the reader's words.
+			if (error.error?.error?.issues?.[0]?.code === 'invitation_void')
+				return this.transloco.translate('ur_refused_invitation_void');
 			const issue = error.error?.error?.issues?.[0]?.message;
 			if (typeof issue === 'string') return issue;
 			if (error.status === 400 && typeof error.error?.error?.message === 'string') {

@@ -16708,5 +16708,9 @@
 	"doc_numbering_err_opening_number_too_long": "The next number would not fit this series' digits. Use more digits in the format first.",
 	"doc_numbering_err_opening_already_set": "An opening number is already saved for this series and year: {{lastNumber}}.",
 	"doc_numbering_err_opening_not_higher": "A correction can only raise the opening number.",
-	"doc_numbering_err_series_already_issued": "This series has already given a number in that year, so its opening number can no longer be set."
+	"doc_numbering_err_series_already_issued": "This series has already given a number in that year, so its opening number can no longer be set.",
+	"ur_sign_in_name": "Email, staff ID or username",
+	"ur_sign_in_name_needed": "Type your email or staff ID.",
+	"ur_pin_failed_use_password": "If your PIN is locked, or you have not signed in on this device before, sign in with your password.",
+	"ur_account_created_staff_id": "Your account is ready. Your staff ID is {{staffId}}: sign in with it or your email."
 }

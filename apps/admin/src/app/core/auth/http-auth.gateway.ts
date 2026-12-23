@@ -15,6 +15,7 @@ import {
 	type AdminPinLoginInput,
 	type AdminPinSetupInput,
 	type AdminInviteAcceptInput,
+	type AdminInviteAccepted,
 	type AdminInviteInput,
 	type AdminSecurityState,
 	type AdminSessionResult,
@@ -196,8 +197,10 @@ export class HttpAdminAuthGateway extends AdminAuthGateway {
 		return this.http.post<unknown>(this.url(ROUTES.invites), input).pipe(map(() => undefined));
 	}
 
-	override acceptInvite(input: AdminInviteAcceptInput): Observable<void> {
-		return this.http.post<unknown>(this.url(ROUTES.inviteAccept), input).pipe(map(() => undefined));
+	override acceptInvite(input: AdminInviteAcceptInput): Observable<AdminInviteAccepted> {
+		return this.http
+			.post<{ staffId?: string | null } | null>(this.url(ROUTES.inviteAccept), input)
+			.pipe(map((body) => ({ staffId: body?.staffId ?? null })));
 	}
 
 	override logout(): Observable<void> {

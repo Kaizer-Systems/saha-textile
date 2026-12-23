@@ -16708,5 +16708,9 @@
 	"doc_numbering_err_opening_number_too_long": "পরের নম্বরটি এই সিরিজের সংখ্যার ঘরে ধরবে না। আগে ফরম্যাটে সংখ্যার ঘর বাড়ান।",
 	"doc_numbering_err_opening_already_set": "এই সিরিজ ও বছরের জন্য শুরুর নম্বর আগেই সেভ করা আছে: {{lastNumber}}।",
 	"doc_numbering_err_opening_not_higher": "সংশোধনে শুরুর নম্বর শুধু বাড়ানো যায়।",
-	"doc_numbering_err_series_already_issued": "এই সিরিজ ওই বছরে আগেই নম্বর দিয়ে ফেলেছে, তাই এর শুরুর নম্বর আর ঠিক করা যাবে না।"
+	"doc_numbering_err_series_already_issued": "এই সিরিজ ওই বছরে আগেই নম্বর দিয়ে ফেলেছে, তাই এর শুরুর নম্বর আর ঠিক করা যাবে না।",
+	"ur_sign_in_name": "ইমেল, স্টাফ আইডি বা ইউজারনেম",
+	"ur_sign_in_name_needed": "আপনার ইমেল বা স্টাফ আইডি লিখুন।",
+	"ur_pin_failed_use_password": "আপনার PIN লক হয়ে থাকলে, অথবা এই ডিভাইসে আগে কখনও সাইন ইন না করে থাকলে, পাসওয়ার্ড দিয়ে সাইন ইন করুন।",
+	"ur_account_created_staff_id": "আপনার অ্যাকাউন্ট তৈরি। আপনার স্টাফ আইডি {{staffId}}: এটা বা ইমেল দিয়ে সাইন ইন করুন।"
 }

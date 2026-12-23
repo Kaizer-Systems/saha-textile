@@ -30,9 +30,7 @@
 						role="alert"
 					>
 						{{ error()! | transloco }} @if (method() === 'pin') {
-						<div class="small mt-1">
-							{{ 'if_your_pin_is_locked_sign_in_with_your_password' | transloco }}
-						</div>
+						<div class="small mt-1">{{ 'ur_pin_failed_use_password' | transloco }}</div>
 						}
 					</div>
 					} @if (signedOutDay(); as day) {
@@ -58,12 +56,14 @@
 										id="identifier"
 										formControlName="identifier"
 										autocomplete="username"
-										placeholder="{{ 'email_or_username' | transloco }}"
+										placeholder="{{ 'ur_sign_in_name' | transloco }}"
 									/>
-									<label for="identifier">{{ 'email_or_username' | transloco }}</label>
+									<label for="identifier">{{ 'ur_sign_in_name' | transloco }}</label>
 									@if (form.controls['identifier'].touched &&
 									form.controls['identifier'].errors?.['required']) {
-									<div class="invalid-feedback d-block">{{ 'email_is_required' | transloco }}</div>
+									<div class="invalid-feedback d-block">
+										{{ 'ur_sign_in_name_needed' | transloco }}
+									</div>
 									}
 								</div>
 							</div>

@@ -130,12 +130,16 @@ export interface AdminPasswordChangeInput {
 export type AdminInviteInput = Pick<AdminInviteRequest, 'email' | 'firstName' | 'surname' | 'roleId'> &
 	Partial<Pick<AdminInviteRequest, 'extras' | 'places'>>;
 
+/** What accepting an invitation answers: the new person's staff ID, their short sign-in name. */
+export interface AdminInviteAccepted {
+	staffId: string | null;
+}
+
 /** Redeems an invitation. `pin` and `preferredLoginMethod` travel together or not at all. */
 export interface AdminInviteAcceptInput {
 	/** The single-use token from the invitation email. Never persisted client-side. */
 	token: string;
 	password: string;
-	displayName?: string;
 	pin?: string;
 	preferredLoginMethod?: 'password' | 'pin';
 }
@@ -246,7 +250,7 @@ export abstract class AdminAuthGateway {
 	 * Accepts an invitation and creates the account. Issues no session: the invitee signs in
 	 * afterwards, which exercises the credential they just set.
 	 */
-	abstract acceptInvite(input: AdminInviteAcceptInput): Observable<void>;
+	abstract acceptInvite(input: AdminInviteAcceptInput): Observable<AdminInviteAccepted | void>;
 
 	abstract logout(): Observable<void>;
 

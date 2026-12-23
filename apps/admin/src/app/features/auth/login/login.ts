@@ -19,9 +19,11 @@ const PIN_LENGTH = 6;
 /**
  * Admin sign-in.
  *
- * The launch methods are exactly two, and they are the ones the owner locked:
- * **email-or-username plus password**, and **email-or-username plus a configured
- * six-digit PIN**. There is no social login, no self-registration and no OTP login on this
+ * The launch methods are exactly two, and they are the ones the owner locked: a **sign-in name plus password**, and
+ * a **sign-in name plus a configured six-digit PIN**. The sign-in name is the email, the staff ID (`pamo4004`;
+ * Users and Roles round 2) or, for an older account, its username. From a device that has never signed in, the staff
+ * ID works with the password only: the server refuses the PIN there, and answers every refused sign-in alike, so
+ * this screen shows one message for all of them and, under the PIN pad, one hint that fits every case. There is no social login, no self-registration and no OTP login on this
  * screen — those are excluded by decision, not pending implementation.
  *
  * The identifier field accepts either an email address or a username, so it is validated as
@@ -71,7 +73,7 @@ export class Login {
 
 	constructor() {
 		this.form = this.formBuilder.group({
-			// Email OR username: validated as present, not as an email address.
+			// Email, staff ID or username: validated as present, not as an email address.
 			identifier: new FormControl('', [Validators.required]),
 			password: new FormControl(''),
 		});

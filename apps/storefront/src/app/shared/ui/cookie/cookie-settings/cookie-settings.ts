@@ -71,6 +71,16 @@ export class CookieSettings {
 		this.finish(this.functional());
 	}
 
+	/**
+	 * The box's own answer (Necessary only, Accept all). It never closes this popup. The footer is awake before the box,
+	 * so on a slow device a tap on the box is carried out after the visitor's later tap on Cookie settings has opened
+	 * the popup; closing it then threw that later request away. The popup stays, and its switch shows the answer saved.
+	 */
+	answerFromBox(functional: boolean) {
+		this.consent.save({ functional });
+		this.functional.set(functional);
+	}
+
 	private finish(functional: boolean) {
 		this.consent.save({ functional });
 		this.ref?.close();

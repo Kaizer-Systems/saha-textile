@@ -111,10 +111,24 @@ describe('CookieSettings', () => {
 		expect(consent.save).toHaveBeenLastCalledWith({ functional: true });
 	});
 
-	it('saves from the box with the popup never opened', () => {
-		const { page, consent } = setup();
-		page.acceptAll();
-		expect(consent.save).toHaveBeenCalledOnce();
+	it('saves the box’s answer with the popup never opened', () => {
+		const { page, consent, close } = setup();
+		page.answerFromBox(true);
+		expect(consent.save).toHaveBeenCalledExactlyOnceWith({ functional: true });
+		expect(close).not.toHaveBeenCalled();
+	});
+
+	it('keeps a popup the visitor asked for open when the box’s answer arrives after it, and shows that answer', () => {
+		const { page, consent, close } = setup();
+		consent.settingsRequests.set(1);
+		TestBed.tick();
+		expect(page.functional()).toBe(false);
+		page.answerFromBox(true);
+		expect(consent.save).toHaveBeenCalledExactlyOnceWith({ functional: true });
+		expect(close).not.toHaveBeenCalled();
+		expect(page.functional()).toBe(true);
+		page.answerFromBox(false);
+		expect(page.functional()).toBe(false);
 	});
 });
 
@@ -122,7 +136,8 @@ describe('Cookie', () => {
 	const setup = () => {
 		const consent = consentDouble();
 		const isAuthenticated = signal(false);
-		const open = vi.fn(() => ({ close: vi.fn(), result: new Promise<void>(() => {}) }));
+		const close = vi.fn();
+		const open = vi.fn(() => ({ close, result: new Promise<void>(() => {}) }));
 		TestBed.resetTestingModule();
 		TestBed.configureTestingModule({
 			providers: [
@@ -137,7 +152,7 @@ describe('Cookie', () => {
 		});
 		const fixture = TestBed.createComponent(Cookie);
 		fixture.detectChanges();
-		return { box: fixture.componentInstance, consent, isAuthenticated, open };
+		return { box: fixture.componentInstance, consent, isAuthenticated, open, close };
 	};
 
 	it('answers an early tap once when it arrives twice: carried out from the note, then replayed late', () => {
@@ -206,6 +221,19 @@ describe('Cookie', () => {
 		expect(consent.save).not.toHaveBeenCalled();
 		expect(consent.openSettings).not.toHaveBeenCalled();
 		expect(document.documentElement.hasAttribute(CONSENT_TAP_ATTRIBUTE)).toBe(false);
+	});
+
+	it('carries an early Accept all out after a later tap on Cookie settings, and leaves that popup open', () => {
+		const { box, consent, open, close } = setup();
+		document.documentElement.setAttribute(CONSENT_TAP_ATTRIBUTE, 'cookie_accept_btn');
+		// The footer was awake first: its Cookie settings link has already asked, and the popup opens as the box wakes.
+		consent.settingsRequests.set(1);
+		TestBed.tick();
+		expect(open).toHaveBeenCalledOnce();
+		box.carryOutEarlyTap(document);
+		expect(consent.save).toHaveBeenCalledExactlyOnceWith({ functional: true });
+		expect(close).not.toHaveBeenCalled();
+		expect(box.settings().functional()).toBe(true);
 	});
 
 	it('opens the settings for a noted Choose tap', () => {

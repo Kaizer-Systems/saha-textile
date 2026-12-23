@@ -4,7 +4,7 @@ wide: true
 description: The shop's cookie box and Cookie settings popup, the categories, the one list of everything the shop stores, what a refusal removes, what runs only after consent, the record kept on the server and the table in the Privacy Policy.
 status: implemented
 audience: [beginner, frontend, backend]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 search_keywords: cookie consent box banner cookie settings necessary functional analytics targeting marketing promotional not in use st_consent policy version cookie list privacy policy table refuse accept all necessary only consent record consentEvents st_locale st_theme st_recent st_search st_newsletter st_events youtube
 source_of_truth:
     - apps/storefront/src/app/core/consent/consent.store.ts
@@ -117,6 +117,8 @@ A box drawn by the browser after the scripts would arrive seconds after the page
 3. **The box's code loads once the page is idle**, or at once when the box is tapped first. When it has run, it removes the mark, and from then `boxOpen` alone decides.
 
 **A tap before the box wakes.** Angular queues a tap made before the box's code has loaded and replays it. A tap that arrives while the box is already waking is not replayed, so the head script also notes on `<html>` which button was tapped first (`data-st-consent-tap`), and the box carries that tap out once awake when no replay did. On a slow phone both can arrive. The box's buttons therefore act only while no decision exists, and the popup opens once however often it is asked, so a decision is never saved or recorded twice.
+
+The footer is awake from the start and the box is not, so on a slow device a tap on the box's **Accept all** or **Necessary only** can be carried out after a later tap on the footer's **Cookie settings** has already opened the popup. The box's answer is saved and never closes the popup (`CookieSettings.answerFromBox`): the popup the visitor asked for stays open, with its switch showing the answer just saved. Only the popup's own buttons close it.
 
 ## The record on the server
 

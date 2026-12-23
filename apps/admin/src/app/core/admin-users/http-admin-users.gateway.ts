@@ -10,6 +10,12 @@ import { QUIET_ERRORS } from '@core/interceptors/global-error-handler.intercepto
 import {
 	AdminUsersGateway,
 	type AdminUserAuthority,
+	type InviteToSend,
+	type PendingInvite,
+	type PeoplePage,
+	type PeopleQuery,
+	type PersonAuthority,
+	type RoleWithPermissions,
 	type AdminUserListResponse,
 	type AdminUserStatusInput,
 	type RoleListItem,
@@ -23,7 +29,17 @@ const ROUTES = {
 	assignRole: (userId: string) => `/admin/users/${userId}/roles`,
 	revokeRole: (userId: string, roleId: string) => `/admin/users/${userId}/roles/${roleId}`,
 	roles: '/admin/roles',
+	role: (userId: string) => `/admin/users/${userId}/role`,
+	extras: (userId: string) => `/admin/users/${userId}/extras`,
+	extra: (userId: string, code: string) => `/admin/users/${userId}/extras/${encodeURIComponent(code)}`,
+	name: (userId: string) => `/admin/users/${userId}/name`,
+	invites: '/auth/admin/invites',
+	invite: (inviteId: string) => `/auth/admin/invites/${encodeURIComponent(inviteId)}`,
+	inviteResend: (inviteId: string) => `/auth/admin/invites/${encodeURIComponent(inviteId)}/resend`,
 } as const;
+
+/** The screens of the Users and Roles build word each refusal themselves, so the shared toast stays out of it. */
+const QUIET = { context: new HttpContext().set(QUIET_ERRORS, true) };
 
 @Injectable({ providedIn: 'root' })
 export class HttpAdminUsersGateway extends AdminUsersGateway {
@@ -89,5 +105,64 @@ export class HttpAdminUsersGateway extends AdminUsersGateway {
 				permissions: body.effectivePermissions ?? body.permissions ?? [],
 			})),
 		);
+	}
+
+	override people(query: PeopleQuery): Observable<PeoplePage> {
+		const params: Record<string, string> = {};
+		for (const [key, value] of Object.entries(query))
+			if (value !== undefined && value !== null && value !== '') params[key] = String(value);
+		return this.http.get<PeoplePage>(this.url(ROUTES.list), { params, ...QUIET });
+	}
+
+	override person(userId: string): Observable<PersonAuthority> {
+		return this.http.get<PersonAuthority>(this.url(ROUTES.authority(userId)), QUIET);
+	}
+
+	override setRole(userId: string, roleId: string): Observable<PersonAuthority> {
+		return this.http.put<PersonAuthority>(this.url(ROUTES.role(userId)), { roleId }, QUIET);
+	}
+
+	override giveExtras(userId: string, codes: string[]): Observable<PersonAuthority> {
+		return this.http.post<PersonAuthority>(this.url(ROUTES.extras(userId)), { codes }, QUIET);
+	}
+
+	override takeExtraAway(userId: string, code: string): Observable<PersonAuthority> {
+		return this.http.delete<PersonAuthority>(this.url(ROUTES.extra(userId, code)), QUIET);
+	}
+
+	override setName(userId: string, name: { firstName: string; surname: string }): Observable<PersonAuthority> {
+		return this.http.patch<PersonAuthority>(this.url(ROUTES.name(userId)), name, QUIET);
+	}
+
+	override switchPerson(userId: string, status: 'active' | 'disabled'): Observable<PersonAuthority> {
+		return this.http.patch<PersonAuthority>(this.url(ROUTES.status(userId)), { status }, QUIET);
+	}
+
+	override roles(): Observable<RoleWithPermissions[]> {
+		return this.http
+			.get<{ items: RoleWithPermissions[] }>(this.url(ROUTES.roles), QUIET)
+			.pipe(map((body) => body.items ?? []));
+	}
+
+	override invites(): Observable<PendingInvite[]> {
+		return this.http
+			.get<{ items: PendingInvite[] }>(this.url(ROUTES.invites), QUIET)
+			.pipe(map((body) => body.items ?? []));
+	}
+
+	override invite(body: InviteToSend): Observable<{ id: string; staffId: string | null; expiresAt: string }> {
+		return this.http.post<{ id: string; staffId: string | null; expiresAt: string }>(
+			this.url(ROUTES.invites),
+			body,
+			QUIET,
+		);
+	}
+
+	override resendInvite(inviteId: string): Observable<{ sent: boolean }> {
+		return this.http.post<{ sent: boolean }>(this.url(ROUTES.inviteResend(inviteId)), {}, QUIET);
+	}
+
+	override withdrawInvite(inviteId: string): Observable<void> {
+		return this.http.delete<void>(this.url(ROUTES.invite(inviteId)), QUIET);
 	}
 }

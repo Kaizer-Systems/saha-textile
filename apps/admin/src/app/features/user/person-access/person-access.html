@@ -1,0 +1,226 @@
+<div class="container-fluid">
+	@if (person(); as p) {
+	<div class="row">
+		<div class="col-xl-8">
+			<div
+				class="card"
+				id="access_card"
+			>
+				<div class="card-body">
+					<div class="title-header">
+						<div class="d-flex align-items-center flex-wrap gap-2">
+							<h5>{{ 'ur_can_do_name' | transloco: { name: name() } }}</h5>
+						</div>
+						@if (canOpenEdit()) {
+						<div class="d-flex flex-wrap gap-2">
+							<a
+								class="btn btn-outline btn-sm"
+								[routerLink]="['/admin-user/edit', p.userId]"
+							>
+								<i class="ri-pencil-line me-1"></i>
+								{{ 'edit_user' | transloco }}
+							</a>
+						</div>
+						}
+					</div>
+					<div
+						class="d-flex mb-3 flex-wrap gap-2"
+						id="access_summary"
+					>
+						<div [class]="p.status === 'active' ? 'status-success' : 'status-danger'">
+							<span>{{ (p.status === 'active' ? 'active' : 'ur_switched_off') | transloco }}</span>
+						</div>
+						@if (p.staffId) {
+						<span class="badge bg-light text-dark border">
+							{{ 'ur_staff_id' | transloco }} {{ p.staffId }}
+						</span>
+						} @if (role()) {
+						<span class="badge badge-theme">{{ role() }}</span>
+						} @if (p.extras.length) {
+						<span class="badge bg-light text-dark border">
+							{{ 'ur_n_extra' | transloco: { n: p.extras.length } }}
+						</span>
+						}
+						<span class="badge bg-light text-dark border">{{ level() | transloco }}</span>
+					</div>
+					<p class="text-muted mb-3">{{ 'ur_access_worked_out' | transloco: { name: first() } }}</p>
+
+					<!-- A table on a desktop and a tablet. -->
+					<div class="d-none d-md-block table-responsive datatable-wrapper border-table">
+						<table
+							class="all-package theme-table no-footer table"
+							id="access_table"
+						>
+							<thead>
+								<tr>
+									<th>{{ 'ur_module' | transloco }}</th>
+									<th class="text-start">{{ 'ur_access_what' | transloco: { name: first() } }}</th>
+									<th>{{ 'ur_access_from' | transloco }}</th>
+								</tr>
+							</thead>
+							<tbody>
+								@for (module of modules(); track module.nameKey) {
+								<tr>
+									<td><b>{{ module.nameKey | transloco }}</b></td>
+									<td>
+										<div class="text-start">
+											@for (key of module.can; track key; let last = $last) { {{ key | transloco
+											}}@if (!last) {, } }
+										</div>
+									</td>
+									<td>
+										{{ role() }} @if (module.extras.length) {
+										<br />
+										<span class="badge bg-light text-dark border">
+											{{ 'ur_extra_colon' | transloco }} @for (key of module.extras; track key;
+											let last = $last) { {{ key | transloco }}@if (!last) {, } }
+										</span>
+										}
+									</td>
+								</tr>
+								} @empty {
+								<tr>
+									<td colspan="3">
+										<div class="no-data-added">
+											<h4>{{ 'ur_access_nothing' | transloco }}</h4>
+										</div>
+									</td>
+								</tr>
+								}
+							</tbody>
+						</table>
+					</div>
+					<!-- Small cards on a phone. -->
+					<div class="d-md-none">
+						@for (module of modules(); track module.nameKey) {
+						<div class="mb-2 rounded border p-2">
+							<b>{{ module.nameKey | transloco }}</b>
+							<div class="small mt-1">
+								<span class="text-muted d-block">
+									{{ 'ur_access_what' | transloco: { name: first() } }}
+								</span>
+								@for (key of module.can; track key; let last = $last) { {{ key | transloco }}@if (!last)
+								{, } }
+							</div>
+							<div class="small mt-1">
+								<span class="text-muted d-block">{{ 'ur_access_from' | transloco }}</span>
+								{{ role() }} @if (module.extras.length) {
+								<span class="badge bg-light text-dark border">
+									{{ 'ur_extra_colon' | transloco }} @for (key of module.extras; track key; let last =
+									$last) { {{ key | transloco }}@if (!last) {, } }
+								</span>
+								}
+							</div>
+						</div>
+						} @empty {
+						<p class="text-muted mb-0">{{ 'ur_access_nothing' | transloco }}</p>
+						}
+					</div>
+				</div>
+			</div>
+		</div>
+		<div class="col-xl-4">
+			<div
+				class="card"
+				id="access_where"
+			>
+				<div class="card-body">
+					<div class="title-header">
+						<h5>{{ 'ur_access_where' | transloco }}</h5>
+					</div>
+					<ul class="list-unstyled mb-0">
+						@if (where().every === 'work') {
+						<li class="d-flex justify-content-between border-bottom gap-2 py-2">
+							<span class="text-muted">{{ 'ur_loc_reach' | transloco }}</span>
+							<b class="text-end">{{ 'ur_loc_every_work' | transloco }}</b>
+						</li>
+						} @else {
+						<li class="d-flex justify-content-between border-bottom gap-2 py-2">
+							<span class="text-muted">{{ 'ur_loc_works_here' | transloco }}</span>
+							<b class="text-end">
+								@if (canSeeLocations() && !where().unnamedWorks) { {{ where().works.join(', ') || '—' }}
+								} @else { {{ 'ur_n_locations' | transloco: { n: where().works.length +
+								where().unnamedWorks } }} }
+							</b>
+						</li>
+						@if (where().home; as home) {
+						<li class="d-flex justify-content-between border-bottom gap-2 py-2">
+							<span class="text-muted">{{ 'user_loc_home' | transloco }}</span>
+							<b class="text-end">{{ home }}</b>
+						</li>
+						}
+						<li class="d-flex justify-content-between border-bottom gap-2 py-2">
+							<span class="text-muted">{{ 'ur_loc_can_only_look' | transloco }}</span>
+							<b class="text-end">
+								@if (where().every === 'look') {
+								<i
+									class="ri-eye-line"
+									aria-hidden="true"
+								></i>
+								{{ 'ur_loc_every_look' | transloco }} } @else if (canSeeLocations() &&
+								!where().unnamedLooks) { @if (where().looks.length) {
+								<i
+									class="ri-eye-line"
+									aria-hidden="true"
+								></i>
+								} {{ where().looks.join(', ') || '—' }} } @else { {{ 'ur_n_locations' | transloco: { n:
+								where().looks.length + where().unnamedLooks } }} }
+							</b>
+						</li>
+						}
+					</ul>
+				</div>
+			</div>
+			<div class="card">
+				<div class="card-body">
+					<div class="title-header">
+						<h5>{{ 'ur_access_limits' | transloco }}</h5>
+					</div>
+					<ul class="list-unstyled mb-0">
+						@for (limit of limits(); track limit.label) {
+						<li class="d-flex justify-content-between border-bottom gap-2 py-2">
+							<span class="text-muted">{{ limit.label | transloco }}</span>
+							<span class="text-end">{{ limit.value | transloco }}</span>
+						</li>
+						}
+					</ul>
+				</div>
+			</div>
+			<div
+				class="card"
+				id="access_only"
+			>
+				<div class="card-body">
+					<div class="title-header">
+						<h5>{{ 'ur_admin_only' | transloco }}</h5>
+					</div>
+					<p class="small text-muted">
+						{{ (p.administrator ? 'ur_admin_only_is_one' : 'ur_admin_only_about') | transloco: { name:
+						first() } }}
+					</p>
+					<ul class="list-unstyled mb-0">
+						@for (step of steps; track step) {
+						<li class="border-bottom py-1">
+							<i
+								class="text-muted me-1"
+								[class.ri-lock-line]="!p.administrator"
+								[class.ri-check-line]="p.administrator"
+								aria-hidden="true"
+							></i>
+							{{ step | transloco }}
+						</li>
+						}
+					</ul>
+				</div>
+			</div>
+		</div>
+	</div>
+	} @else if (personQuery.isError()) {
+	<div
+		class="alert alert-warning"
+		role="status"
+	>
+		{{ 'ur_person_failed' | transloco }}
+	</div>
+	}
+</div>

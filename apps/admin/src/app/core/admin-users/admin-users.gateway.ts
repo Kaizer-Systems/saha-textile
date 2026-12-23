@@ -1,5 +1,29 @@
 import { Observable } from 'rxjs';
 
+import type {
+	AdminInviteRequest,
+	AdminInviteView,
+	AdminUserAuthorityResponse,
+	AdminUserListQuery,
+	AdminUserListResponse as PeopleListResponse,
+	AdminUserLocationsWrite,
+	Role,
+} from '@saha-textile/contracts';
+
+/** One page of the Users list as the server sends it: each person with their role, extras count and locations. */
+export type PeoplePage = PeopleListResponse;
+export type PersonRow = PeopleListResponse['items'][number];
+/** Everything one person holds: role, extras with who gave each, locations, and the resolved permissions. */
+export type PersonAuthority = AdminUserAuthorityResponse;
+export type PeopleQuery = Partial<AdminUserListQuery>;
+/** An invitation to send: names, the one role, and optionally extras and locations. */
+export type InviteToSend = Pick<AdminInviteRequest, 'email' | 'firstName' | 'surname' | 'roleId'> & {
+	extras?: string[];
+	places?: AdminUserLocationsWrite;
+};
+export type PendingInvite = AdminInviteView;
+export type RoleWithPermissions = Role;
+
 export interface AdminUserListItem {
 	id: string;
 	email: string;
@@ -79,4 +103,37 @@ export abstract class AdminUsersGateway {
 	abstract assignRole(userId: string, roleId: string): Observable<AdminUserAuthority>;
 
 	abstract revokeRole(userId: string, roleId: string): Observable<AdminUserAuthority>;
+
+	// ---- Users and Roles build (23 Dec 2026). Every call below is quiet: the screen words a refusal itself. ----
+
+	/** The Users list, with its role, location and status filters and its search. */
+	abstract people(query: PeopleQuery): Observable<PeoplePage>;
+
+	/** One person: role, extras, locations and what it all comes to. */
+	abstract person(userId: string): Observable<PersonAuthority>;
+
+	/** Gives a person their one role; the role held ends and the level follows, in one step on the server. */
+	abstract setRole(userId: string, roleId: string): Observable<PersonAuthority>;
+
+	abstract giveExtras(userId: string, codes: string[]): Observable<PersonAuthority>;
+
+	abstract takeExtraAway(userId: string, code: string): Observable<PersonAuthority>;
+
+	/** First name and surname; an account without a staff ID gets one from them. */
+	abstract setName(userId: string, name: { firstName: string; surname: string }): Observable<PersonAuthority>;
+
+	/** Switches a person on or off. Refused for the last active Administrator and for one's own account. */
+	abstract switchPerson(userId: string, status: 'active' | 'disabled'): Observable<PersonAuthority>;
+
+	/** Every role with its permissions (needs "See roles"). */
+	abstract roles(): Observable<RoleWithPermissions[]>;
+
+	abstract invites(): Observable<PendingInvite[]>;
+
+	abstract invite(body: InviteToSend): Observable<{ id: string; staffId: string | null; expiresAt: string }>;
+
+	/** Sends an invitation again: the old link ends and a new one starts. `sent` is false when it no longer waits. */
+	abstract resendInvite(inviteId: string): Observable<{ sent: boolean }>;
+
+	abstract withdrawInvite(inviteId: string): Observable<void>;
 }

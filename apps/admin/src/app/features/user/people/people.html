@@ -1,0 +1,411 @@
+<div class="container-fluid">
+	<div class="row">
+		<div class="col-sm-12">
+			<div class="card">
+				<div class="card-body">
+					<div class="title-header">
+						<div class="d-flex align-items-center">
+							<h5>{{ 'users' | transloco }}</h5>
+						</div>
+						@if (canInvite() && canGive()) {
+						<a
+							[routerLink]="['/admin-user/create']"
+							class="align-items-center btn btn-theme"
+							id="people_add"
+						>
+							<i class="ri-add-line"></i>
+							{{ 'add_user' | transloco }}
+						</a>
+						}
+					</div>
+					<div class="show-box">
+						<div class="selection-box">
+							<label for="people_size">{{ 'show' | transloco }} :</label>
+							<select
+								class="form-select w-auto"
+								id="people_size"
+								(change)="setFilter('size', $any($event.target).value)"
+							>
+								@for (size of pageSizes; track size) {
+								<option
+									[value]="size"
+									[selected]="pageSize() === size"
+								>
+									{{ size }}
+								</option>
+								}
+							</select>
+							<label>{{ 'items_per_page' | transloco }}</label>
+							<div
+								class="d-flex align-items-center flex-wrap gap-2"
+								id="people_filters"
+							>
+								@if (canSeeRoles()) {
+								<select
+									class="form-select w-auto"
+									id="people_role"
+									[attr.aria-label]="'role' | transloco"
+									(change)="setFilter('role', $any($event.target).value)"
+								>
+									<option
+										value=""
+										[selected]="!roleId()"
+									>
+										{{ 'ur_all_roles' | transloco }}
+									</option>
+									@for (role of roles(); track role.id) {
+									<option
+										[value]="role.id"
+										[selected]="roleId() === role.id"
+									>
+										{{ role.label }}
+									</option>
+									}
+								</select>
+								} @if (canSeeLocations()) {
+								<select
+									class="form-select w-auto"
+									id="people_location"
+									[attr.aria-label]="'user_loc_title' | transloco"
+									(change)="setFilter('location', $any($event.target).value)"
+								>
+									<option
+										value=""
+										[selected]="!locationId()"
+									>
+										{{ 'location_all' | transloco }}
+									</option>
+									@for (l of locations(); track l.id) {
+									<option
+										[value]="l.id"
+										[selected]="locationId() === l.id"
+									>
+										{{ l.name }}
+									</option>
+									}
+								</select>
+								}
+								<select
+									class="form-select w-auto"
+									id="people_status"
+									[attr.aria-label]="'status' | transloco"
+									(change)="setFilter('status', $any($event.target).value)"
+								>
+									<option
+										value=""
+										[selected]="status() === ''"
+									>
+										{{ 'ur_everyone' | transloco }}
+									</option>
+									<option
+										value="active"
+										[selected]="status() === 'active'"
+									>
+										{{ 'active' | transloco }}
+									</option>
+									<option
+										value="disabled"
+										[selected]="status() === 'disabled'"
+									>
+										{{ 'ur_switched_off' | transloco }}
+									</option>
+									@if (canInvite()) {
+									<option
+										value="invited"
+										[selected]="status() === 'invited'"
+									>
+										{{ 'ur_invited' | transloco }}
+									</option>
+									}
+								</select>
+							</div>
+						</div>
+						<div class="table-search">
+							<label
+								for="people_search"
+								class="form-label"
+							>
+								{{ 'search' | transloco }} :
+							</label>
+							<input
+								type="search"
+								class="form-control"
+								id="people_search"
+								[value]="search()"
+								(change)="setFilter('search', $any($event.target).value)"
+								(search)="setFilter('search', $any($event.target).value)"
+							/>
+						</div>
+					</div>
+
+					@if (failed()) {
+					<div
+						class="alert alert-warning"
+						role="status"
+					>
+						{{ 'ur_people_failed' | transloco }}
+					</div>
+					}
+
+					<!-- A table on a desktop. -->
+					<div class="d-none d-lg-block table-responsive datatable-wrapper border-table">
+						<table
+							class="all-package theme-table no-footer table"
+							id="people_table"
+						>
+							<thead>
+								<tr>
+									<th class="text-start">{{ 'name' | transloco }}</th>
+									<th>{{ 'ur_staff_id' | transloco }}</th>
+									<th>{{ 'role' | transloco }}</th>
+									<th>{{ 'user_loc_works_at' | transloco }}</th>
+									<th>{{ 'ur_last_signed_in' | transloco }}</th>
+									<th>{{ 'status' | transloco }}</th>
+									<th>{{ 'actions' | transloco }}</th>
+								</tr>
+							</thead>
+							<tbody>
+								@for (line of lines(); track line.id) {
+								<tr>
+									<td>
+										<div class="text-start">
+											<b class="d-block">{{ line.name }}</b>
+											<small class="text-muted">{{ line.email }}</small>
+										</div>
+									</td>
+									<td><ng-container *ngTemplateOutlet="staffId; context: { $implicit: line }" /></td>
+									<td><ng-container *ngTemplateOutlet="role; context: { $implicit: line }" /></td>
+									<td><ng-container *ngTemplateOutlet="places; context: { $implicit: line }" /></td>
+									<td><ng-container *ngTemplateOutlet="last; context: { $implicit: line }" /></td>
+									<td><ng-container *ngTemplateOutlet="state; context: { $implicit: line }" /></td>
+									<td><ng-container *ngTemplateOutlet="actions; context: { $implicit: line }" /></td>
+								</tr>
+								} @empty {
+								<tr>
+									<td colspan="7">
+										<div class="no-data-added">
+											<h4>{{ (loading() ? 'please_wait' : 'no_records_found') | transloco }}</h4>
+										</div>
+									</td>
+								</tr>
+								}
+							</tbody>
+						</table>
+					</div>
+
+					<!-- Small cards on a tablet and a phone. -->
+					<div
+						class="d-lg-none row g-2 text-start"
+						id="people_cards"
+					>
+						@for (line of lines(); track line.id) {
+						<div class="col-md-6 col-12">
+							<div class="h-100 rounded border p-2">
+								<div class="d-flex justify-content-between align-items-start gap-2">
+									<div>
+										<b class="d-block">{{ line.name }}</b>
+										<small class="text-muted">{{ line.email }}</small>
+									</div>
+									<ng-container *ngTemplateOutlet="actions; context: { $implicit: line }" />
+								</div>
+								<div class="row row-cols-2 row-cols-sm-3 small gx-2 gy-2 mt-0">
+									<div class="col">
+										<span class="text-muted d-block">{{ 'ur_staff_id' | transloco }}</span>
+										<ng-container *ngTemplateOutlet="staffId; context: { $implicit: line }" />
+									</div>
+									<div class="col">
+										<span class="text-muted d-block">{{ 'role' | transloco }}</span>
+										<ng-container *ngTemplateOutlet="role; context: { $implicit: line }" />
+									</div>
+									<div class="col">
+										<span class="text-muted d-block">{{ 'user_loc_works_at' | transloco }}</span>
+										<ng-container *ngTemplateOutlet="places; context: { $implicit: line }" />
+									</div>
+									<div class="col">
+										<span class="text-muted d-block">{{ 'ur_last_signed_in' | transloco }}</span>
+										<ng-container *ngTemplateOutlet="last; context: { $implicit: line }" />
+									</div>
+									<div class="col">
+										<span class="text-muted d-block">{{ 'status' | transloco }}</span>
+										<ng-container *ngTemplateOutlet="state; context: { $implicit: line }" />
+									</div>
+								</div>
+							</div>
+						</div>
+						} @empty {
+						<div class="col-12">
+							<div class="no-data-added">
+								<h4>{{ (loading() ? 'please_wait' : 'no_records_found') | transloco }}</h4>
+							</div>
+						</div>
+						}
+					</div>
+
+					@if (status() !== 'invited') {
+					<nav class="custom-pagination">
+						<app-pagination
+							[total]="total()"
+							[currentPage]="page()"
+							[pageSize]="pageSize()"
+							(setPage)="page.set($event)"
+						/>
+					</nav>
+					}
+				</div>
+			</div>
+		</div>
+	</div>
+</div>
+
+<ng-template
+	#staffId
+	let-line
+>
+	@if (line.staffId) {
+	<span class="text-nowrap">{{ line.staffId }}</span>
+	} @else {
+	<small class="text-muted">{{ 'ur_staff_id_waiting' | transloco }}</small>
+	}
+</ng-template>
+
+<ng-template
+	#role
+	let-line
+>
+	@if (line.role) {
+	<div>
+		{{ line.role }} @if (line.extras) {
+		<span class="badge bg-light text-dark ms-1 border text-nowrap">
+			{{ 'ur_n_extra' | transloco: { n: line.extras } }}
+		</span>
+		} @if (line.level) {
+		<small class="d-block text-muted">
+			{{ (line.level === 'admin' ? 'ur_level_admin' : 'ur_level_staff') | transloco }}
+		</small>
+		}
+	</div>
+	} @else {
+	<small class="text-muted">{{ 'ur_no_role' | transloco }}</small>
+	}
+</ng-template>
+
+<ng-template
+	#places
+	let-line
+>
+	<div>
+		@if (line.places.all) { {{ 'location_all' | transloco }} } @else { @if (line.places.works) { {{
+		line.places.works }} } @else if (!line.places.looks && !line.places.looksEverywhere) {
+		<span class="text-muted">{{ 'ur_no_location' | transloco }}</span>
+		} @if (line.places.looksEverywhere) {
+		<small class="d-block text-muted">
+			<i
+				class="ri-eye-line"
+				aria-hidden="true"
+			></i>
+			{{ 'ur_loc_every_look' | transloco }}
+		</small>
+		} @else if (line.places.looks) {
+		<small class="d-block text-muted">
+			<i
+				class="ri-eye-line"
+				aria-hidden="true"
+			></i>
+			{{ 'ur_looks_at' | transloco: { names: line.places.looks } }}
+		</small>
+		} }
+	</div>
+</ng-template>
+
+<ng-template
+	#last
+	let-line
+>
+	@if (line.invite) {
+	<small class="text-muted">
+		{{ 'ur_invited_dates' | transloco: { sent: (line.sentAt | date: 'd MMM'), ends: (line.endsAt | date: 'd MMM') }
+		}}
+	</small>
+	} @else if (line.lastLoginAt) {
+	<span>{{ line.lastLoginAt | date: 'd MMM y, h:mm a' }}</span>
+	} @else {
+	<small class="text-muted">{{ 'ur_never_signed_in' | transloco }}</small>
+	}
+</ng-template>
+
+<ng-template
+	#state
+	let-line
+>
+	@if (line.invite) {
+	<div class="status-pending"><span>{{ 'ur_invited' | transloco }}</span></div>
+	} @else if (line.status === 'active' || line.status === 'disabled') {
+	<div class="form-check form-switch ps-0">
+		<label class="switch switch-sm">
+			<input
+				type="checkbox"
+				[attr.aria-label]="(line.status === 'active' ? 'active' : 'ur_switched_off') | transloco"
+				[checked]="line.status === 'active'"
+				[disabled]="!canEdit() || line.id === ownId() || busy() === line.id"
+				(change)="switchPerson(line, $any($event.target).checked)"
+			/>
+			<span class="switch-state"></span>
+		</label>
+	</div>
+	} @else {
+	<div class="status-pending"><span>{{ 'ur_status_' + line.status | transloco }}</span></div>
+	}
+</ng-template>
+
+<ng-template
+	#actions
+	let-line
+>
+	<ul
+		id="actions"
+		class="mb-0"
+	>
+		@if (line.invite) { @if (canInvite() && canGive()) {
+		<li>
+			<a
+				href="javascript:void(0)"
+				[title]="'ur_invite_send_again' | transloco"
+				[attr.aria-label]="'ur_invite_send_again' | transloco"
+				(click)="resend(line)"
+			>
+				<i class="ri-mail-send-line"></i>
+			</a>
+		</li>
+		} @if (canInvite()) {
+		<li>
+			<a
+				href="javascript:void(0)"
+				[title]="'ur_invite_withdraw' | transloco"
+				[attr.aria-label]="'ur_invite_withdraw' | transloco"
+				(click)="withdraw(line)"
+			>
+				<i class="ri-close-circle-line"></i>
+			</a>
+		</li>
+		} } @else {
+		<li>
+			<a
+				[routerLink]="['/admin-user/edit', line.id]"
+				[title]="'edit' | transloco"
+				[attr.aria-label]="'edit' | transloco"
+			>
+				<i class="ri-pencil-line"></i>
+			</a>
+		</li>
+		<li>
+			<a
+				[routerLink]="['/admin-user/access', line.id]"
+				[title]="'ur_can_do' | transloco"
+				[attr.aria-label]="'ur_can_do' | transloco"
+			>
+				<i class="ri-shield-user-line"></i>
+			</a>
+		</li>
+		}
+	</ul>
+</ng-template>

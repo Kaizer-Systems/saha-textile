@@ -1,6 +1,6 @@
 ---
-title: Email Templates for MSG91
-description: The 29 HTML email templates registered with MSG91, their names and look, the rules each must pass, how the registrable HTML is built and filled, and how emails and SMS are sent.
+title: Email templates for MSG91
+description: The 29 HTML email templates registered with MSG91, their names and look, the rules each must pass, how the registrable HTML is built and filled, and what a template needs to be sent.
 status: scaffolded
 audience: [backend, operator]
 last_verified: '2026-12-23'
@@ -158,50 +158,15 @@ Each is served from the production bucket's CDN, `https://saha-textile-media-pro
 
 ## Sending
 
-The MSG91 adapter (`packages/adapters-notifications-msg91`) sends an email with MSG91's send API: the template's ID, the variables, the From address of the template's group and any files.
+The MSG91 adapter (`packages/adapters-notifications-msg91`) sends an email with MSG91's send API: the template's ID, the variables its sender fills, the From address of the template's group and any files. [Notifications](../backend/notifications.md) owns the send itself: the checks in order and the status each gives, the switches, consent, the outbox, the settings and MSG91's answer. This section keeps what a person working on a template needs.
 
-- **Which template.** Each email row in `notificationTemplates` names the MSG91 template it is sent as in `emailTemplateId`: `saha_textile_email_<key>`, such as `saha_textile_email_otp_login`. The adapter sends that value as `template_id` and never works it out from the key: a row with none fails with `Provider template id missing for email/<key>` and nothing reaches MSG91. First-run setup writes it for the rows it adds, and data migration `0030-email-template-ids` fills it in for every email row that has none. A template registered under another name is entered in the message's edit form in Settings › Notifications or with `PUT /admin/notifications/templates` (`emailTemplateId`); a save that leaves the field out keeps the stored one.
-- **MSG91's answer.** A queued email comes back with `data.unique_id`, kept as the outbox row's `providerMessageId`. An answer with `hasError: true`, a `status` other than `success`, or `type: "error"` is a failure even with HTTP 200; its first listed error, or else its message, becomes the row's `errorMessage`.
-
-### Attachments
-
-Nothing is set up at MSG91 for attachments: a template has no attachment setting, and the files go with each send. A caller puts them on the message, and the adapter sends each one as the file itself, a base64 data URI (`{ "fileName": "…", "file": "data:application/pdf;base64,…" }`), never as a public link, so a document such as an invoice is never left at an address anyone can open:
-
-```ts
-await notifications.send({
-	channel: 'email',
-	category: 'transactional',
-	templateKey: 'tax_invoice',
-	destination: buyerEmail,
-	userId: buyerId,
-	idempotencyKey: `tax_invoice:${invoiceId}`,
-	variables: invoiceEmailVariables,
-	attachments: [{ fileName: 'INV-25-26-000123.pdf', contentType: 'application/pdf', bytes: invoicePdf }],
-});
-```
-
-- **Email only.** An SMS or WhatsApp message carrying files is recorded as `failed` ("Attachments go by email only") before any switch, plan or MSG91 call.
-- **What one email carries** (`MSG91_EMAIL_ATTACHMENTS`): up to 10 files and 10 MB together. MSG91 documents no limit; Outlook.com takes messages up to 20 MB and Gmail up to 25 MB, and base64 makes files a third bigger inside the message. Each file needs a plain name (no `/`, `\` or line break, up to 255 characters), a content type such as `application/pdf`, and at least one byte. A refused message is recorded as `failed` with the reason, which names a file by its place in the list only.
-- **Never kept.** The files and their names are not stored in the outbox and not logged.
-- **Who attaches.** No sender attaches a file: the tax invoice email (`tax_invoice`), the one the example shows, has no sender. A file name made from an invoice number must leave out its `/`, which a file name does not allow.
-
-### Text messages (SMS)
-
-The same adapter sends an SMS with MSG91's v5 Send SMS API (`POST https://control.msg91.com/api/v5/flow`, docs.msg91.com/sms/send-sms): the SMS template's ID, the sender and the variables, which DLT allows as text and numbers only.
-
-- **Sender `SAHAT`.** The header registered on DLT. `MSG91_SENDER_ID` carries it in every environment and is not a secret; blank means `SAHAT`.
-- **Short links.** A DLT variable holds about 30 characters and the shop's page addresses run to 60–114, so an SMS with a variable that is a whole web address (`https://…`, such as `order_url`, `pay_url` or `activate_url`) is sent with `short_url: "1"`: MSG91 puts a short link in its place, `https://m.9m.io/SAHAT/<code>`, which is whitelisted on DLT, and the customer lands on the shop's page. Every other SMS is sent with `short_url: "0"`, so a code is never rewritten. The decision is made for each send. No `short_url_expiry` is sent, so MSG91's own expiry applies (it allows up to a year). Emails keep the full address. MSG91 never shortens an address on localhost.
-- **Short links at MSG91.** The MSG91 account needs **URL Shortener › Enable Service** switched on, and **Sender mapping** for `SAHAT`, so links carry `/SAHAT/`. Without them MSG91's own settings decide what a short link looks like.
-- **The admin's SMS preview** (Send as SMS on an order's payment request) shows the full address; the customer gets the short one.
+- **Which template.** Each email row in `notificationTemplates` names the MSG91 template it is sent as in `emailTemplateId`: `saha_textile_email_<key>`, such as `saha_textile_email_otp_login`. The adapter sends that value as `template_id` and never works it out from the key: a row with none fails with `Provider template id missing for email/<key>` and nothing reaches MSG91. First-run setup writes it for the rows it adds, and data migration `0030-email-template-ids` fills it in for every email row that has none. A template registered under another name is entered in the message's edit form in Settings › Notification settings or with `PUT /admin/notifications/templates` (`emailTemplateId`); a save that leaves the field out keeps the stored one.
+- **Attachments.** Nothing is set up at MSG91 for attachments: a template has no attachment setting, and the files go with each send as base64 data, never as a public link, so a document such as an invoice is never left at an address anyone can open. The limits are in [Notifications › Email](../backend/notifications.md#email). No sender attaches a file: the tax invoice email (`tax_invoice`) has no sender. A file name made from an invoice number must leave out its `/`, which a file name does not allow.
+- **Text messages.** The same adapter sends an SMS with the row's MSG91 SMS template ID and the sender `SAHAT` ([Notifications › SMS](../backend/notifications.md#sms)). An SMS whose variable is a whole web address (`order_url`, `pay_url`, `activate_url`) is sent with a short link in its place, `https://m.9m.io/SAHAT/<code>`, which is whitelisted on DLT; emails keep the full address. No `short_url_expiry` is sent, so MSG91's own expiry applies, and MSG91 never shortens an address on localhost. The MSG91 account needs **URL Shortener › Enable Service** switched on and **Sender mapping** for `SAHAT`, so links carry `/SAHAT/`; without them MSG91's own settings decide what a short link looks like. The admin's SMS preview (Send as SMS on an order's payment request) shows the full address; the customer gets the short one.
 
 ### One row per message and channel
 
-`notificationTemplates` keeps one row per message and channel: a message can have an SMS row, an email row and a WhatsApp row, each with its own status and template ID. The unique index is on `key` and `channel` (listed in `once-per.ts`), and a send reads the row of the channel it goes by. So `contact_change_requested` on a mobile change sends the SMS to the old number from its SMS row and the email from its email row.
-
-- **Email** sends the MSG91 email template ID (`emailTemplateId`).
-- **SMS** sends the MSG91 SMS template ID (`msg91SmsTemplateId`), which MSG91 gives when a DLT-approved template is added there. The DLT header (`dltHeaderId`, `SAHAT`) and the DLT template ID (`dltTemplateId`) are kept for staff and are never sent. An SMS row without its MSG91 ID fails before MSG91 is called.
-- **Settings › Notifications** lists one row per message, grouped Account, Orders, Shop and Offers, with an SMS column and an Email column. Its edit form saves the message's SMS box, Email box and WhatsApp field together, in one transaction (`PUT /admin/notifications/messages`); the name and category go on every channel row of the message. A box left "Not used" adds nothing, and a stored row is stopped with the status `disabled`, never deleted.
-- **Sale and launch.** The event sender sends the key of its event's kind, `sale_announcement` or `new_launch_announcement` (see [What each sender fills](#what-each-sender-fills)). The earlier-parcel emails go under the shipped and delivered keys.
+`notificationTemplates` keeps one row per message and channel, each with its own status and template ID, and a send reads the row of the channel it goes by ([Notifications › Templates](../backend/notifications.md#templates-one-row-per-message-and-channel) lists the fields). So `contact_change_requested` on a mobile change sends the SMS to the old number from its SMS row and the email from its email row. The event sender sends the key of its event's kind, `sale_announcement` or `new_launch_announcement` (see [What each sender fills](#what-each-sender-fills)), and the earlier-parcel emails go under the shipped and delivered keys.
 
 Two data migrations bring a stored collection to this shape:
 

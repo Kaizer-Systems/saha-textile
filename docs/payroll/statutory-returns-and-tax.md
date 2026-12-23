@@ -1,5 +1,5 @@
 ---
-title: Statutory Returns and Tax
+title: Statutory returns and tax
 description: How payroll works out provident fund, ESI, professional tax, the labour welfare fund, gratuity and bonus, income tax under both regimes and the month's TDS, and the returns that follow - portal files, due days, marking filed, paying, and Form 16 Part B.
 status: implemented
 audience: [backend, frontend, operator]

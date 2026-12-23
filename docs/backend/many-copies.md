@@ -243,7 +243,7 @@ longer than an election (about 10 to 12 seconds). See [Mongo adapter map](../dat
 
 The release steps take the `release` lease before their first step and hold it to the end, so two runners (two servers
 deploying at once, a restart beside a deploy) can never work on one database together. See
-[Release Steps](../deployment/release-steps.md#one-runner-at-a-time).
+[Release steps](../deployment/release-steps.md#one-runner-at-a-time).
 
 ## Locks for the server scripts
 

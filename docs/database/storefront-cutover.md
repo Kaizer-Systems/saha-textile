@@ -1,5 +1,5 @@
 ---
-title: Storefront Data and Search
+title: Storefront data and search
 description: How the storefront's catalogue data, search, old addresses, stock alerts and product relations fit together.
 status: implemented
 audience: [beginner, backend, operator]

@@ -1,5 +1,5 @@
 ---
-title: Payroll Runs and Payslips
+title: Payroll runs and payslips
 description: A month's payroll run from the locked attendance to the paid payslip - how each person's pay is worked out, editing payslips and their checks, Approve, Post, Mark paid, what posts to the books, Sales commission in a run, and the payslip documents.
 status: implemented
 audience: [backend, frontend, operator]

@@ -1,5 +1,5 @@
 ---
-title: Attendance and Leave
+title: Attendance and leave
 description: Attendance day by day - marking in and out, shifts, weekly offs, holidays, closures and extra working days, leave types, balances and requests, penalties, the biometric report, the month lock, My attendance and the calendars.
 status: implemented
 audience: [backend, frontend, operator]

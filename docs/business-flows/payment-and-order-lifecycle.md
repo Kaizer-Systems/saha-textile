@@ -1,5 +1,5 @@
 ---
-title: Payment and Order Lifecycle
+title: Payment and order lifecycle
 wide: true
 description: Gateway selection, hosted payment, idempotency, atomic order records, status transitions, and ownership.
 status: scaffolded

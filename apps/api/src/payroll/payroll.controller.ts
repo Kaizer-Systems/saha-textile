@@ -125,8 +125,10 @@ export class PayrollController {
 		return this.payroll.prepare(month);
 	}
 
+	// Either permission opens the route; each step then asks for its own (the service): Approve for "Approve
+	// payroll", Post and Mark paid for "Pay payroll". Someone may approve a run without being able to pay it.
 	@Post('runs/:month/step')
-	@RequirePermissions('payroll.post')
+	@RequirePermissions(['payroll.approve', 'payroll.post'])
 	@ApiOperation({ operationId: 'payrollStep', summary: 'Approve, post or pay a month’s payroll' })
 	step(
 		@Param('month', new ZodValidationPipe(YearMonth)) month: string,

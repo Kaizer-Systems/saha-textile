@@ -1193,8 +1193,8 @@ export class PayrollService {
 	}
 
 	/**
-	 * S5: Approve (the Approve payroll permission), Post (one journal, its lines location by location), Paid (net pay
-	 * from a cash or bank ledger, location by location as it was posted).
+	 * S5: Approve (the Approve payroll permission alone), Post (one journal, its lines location by location) and Paid
+	 * (net pay from a cash or bank ledger, location by location as it was posted), both the Pay payroll permission's.
 	 */
 	async step(month: string, write: PayrollStep, principal: AuthenticatedPrincipal | undefined, now = new Date()) {
 		const run = await this.runs.get(month);
@@ -1203,8 +1203,8 @@ export class PayrollService {
 		const by = principal?.userId ?? null;
 		if (write.to === 'approved') {
 			if (run.status !== 'draft') throw refuse('payroll_wrong_step');
-			// Owner, 23 Dec 2026: approving a run is its own permission, apart from preparing it, paying it, and from
-			// closing and locking months.
+			// Approving a run is its own permission, apart from preparing it, paying it, and from closing and locking
+			// months: it asks for "Approve payroll" alone, never also for "Pay payroll".
 			if (!principal?.permissions.includes('payroll.approve')) throw refuse('payroll_approver_only');
 			// ST1: someone works in a State the rules don't cover yet; add its set, then prepare the run again.
 			if (run.statesMissing?.length) throw refuse('payroll_state_rules_missing');
@@ -1232,6 +1232,8 @@ export class PayrollService {
 				);
 			});
 		}
+		// Posting and paying are the "Pay payroll" permission's; the route also lets in someone who may only approve.
+		if (!principal?.permissions.includes('payroll.post')) throw refuse('payroll_payer_only');
 		if (write.to === 'posted') {
 			if (run.status !== 'approved') throw refuse('payroll_wrong_step');
 			const ids = {

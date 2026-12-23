@@ -30,7 +30,7 @@ source_of_truth:
 
 A payroll run is one month's pay for everyone on the locked attendance. It is prepared as a draft, checked and where needed edited, approved, posted to the books as one journal, and paid from a bank. Each row of the run is one person's payslip, and the row keeps every figure it printed.
 
-The screen is Payroll › Payroll runs. Reading asks `payroll.index`; preparing and editing ask `payroll.edit`; the steps ask `payroll.post`, and Approve also `payroll.approve`. [Run a month's payroll](../guides/run-a-months-payroll.md) walks through the same month as a task.
+The screen is Payroll › Payroll runs. Reading asks `payroll.index`; preparing and editing ask `payroll.edit`; Approve asks `payroll.approve` alone; Post and Mark paid ask `payroll.post`; Publish, which approves and posts, asks both. [Run a month's payroll](../guides/run-a-months-payroll.md) walks through the same month as a task.
 
 ## The run
 
@@ -167,7 +167,7 @@ The run page shows the four statuses as one path. Its buttons follow the status.
 
 | Step                  | Button (who sees it)                                           | Refused when                                                                                                                                                                                       |
 | --------------------- | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `draft` → `approved`  | **Approve** (`payroll.approve` and `payroll.post`)             | Not a draft, the person lacks `payroll.approve` (`payroll_approver_only`), a State set is missing, someone is paid beyond their employment, a payslip has a blocking check, the commission changed |
+| `draft` → `approved`  | **Approve** (`payroll.approve`)                                | Not a draft, the person lacks `payroll.approve` (`payroll_approver_only`), a State set is missing, someone is paid beyond their employment, a payslip has a blocking check, the commission changed |
 | `approved` → `posted` | **Post** (`payroll.post`)                                      | Not approved; the books lack a ledger the journal needs (`books_not_set_up`)                                                                                                                       |
 | `posted` → `paid`     | **Mark paid**, with **Paid from** and the day (`payroll.post`) | Not posted; no ledger or day sent (`payroll_bank_needed`)                                                                                                                                          |
 
@@ -296,16 +296,16 @@ The run page shows a **Sales commission** column, and **Sales commission taken b
 
 Every route is under `/admin/payroll`, admin audience, not tied to a location.
 
-| Method | Path                                  | Permission                                     | What it does                                        |
-| ------ | ------------------------------------- | ---------------------------------------------- | --------------------------------------------------- |
-| GET    | `/runs`                               | `payroll.index`                                | Every run                                           |
-| GET    | `/runs/:month`                        | `payroll.index`                                | A month's run, or null                              |
-| POST   | `/runs/:month`                        | `payroll.edit`                                 | Prepare the month                                   |
-| POST   | `/runs/:month/step`                   | `payroll.post`; Approve also `payroll.approve` | Approve, post or mark paid (`PayrollStep`)          |
-| PUT    | `/runs/:month/rows/:employeeId/edits` | `payroll.edit`                                 | Edit a payslip on a draft                           |
-| POST   | `/runs/:month/keep-figures`           | `payroll.edit`                                 | Keep a published run's edited figures as the salary |
-| GET    | `/runs/:month/payslips/:employeeId`   | `payroll.index`                                | One person's payslip                                |
-| GET    | `/runs/:month/payslips.pdf`           | `payroll.index`                                | The run's payslips, or one person's, as a PDF       |
+| Method | Path                                  | Permission                                                       | What it does                                        |
+| ------ | ------------------------------------- | ---------------------------------------------------------------- | --------------------------------------------------- |
+| GET    | `/runs`                               | `payroll.index`                                                  | Every run                                           |
+| GET    | `/runs/:month`                        | `payroll.index`                                                  | A month's run, or null                              |
+| POST   | `/runs/:month`                        | `payroll.edit`                                                   | Prepare the month                                   |
+| POST   | `/runs/:month/step`                   | `payroll.approve` or `payroll.post`; each step then asks its own | Approve, post or mark paid (`PayrollStep`)          |
+| PUT    | `/runs/:month/rows/:employeeId/edits` | `payroll.edit`                                                   | Edit a payslip on a draft                           |
+| POST   | `/runs/:month/keep-figures`           | `payroll.edit`                                                   | Keep a published run's edited figures as the salary |
+| GET    | `/runs/:month/payslips/:employeeId`   | `payroll.index`                                                  | One person's payslip                                |
+| GET    | `/runs/:month/payslips.pdf`           | `payroll.index`                                                  | The run's payslips, or one person's, as a PDF       |
 
 ## Refusals
 
@@ -317,6 +317,7 @@ Every route is under `/admin/payroll`, admin audience, not tied to a location.
 | `payroll_run_changed` (409)        | Someone changed the run since it was read                                                              |
 | `payroll_wrong_step`               | That step cannot come next                                                                             |
 | `payroll_approver_only`            | Approving needs the Approve payroll permission                                                         |
+| `payroll_payer_only`               | Posting and marking paid need the Pay payroll permission                                               |
 | `payroll_state_rules_missing`      | Someone works in a State the rules do not cover. Add its set, then prepare again                       |
 | `payroll_paid_beyond_employment`   | Someone is paid for days before joining or after leaving. Put the attendance right, then prepare again |
 | `payroll_payslip_checks_blocking`  | An edited payslip has a blocking check                                                                 |

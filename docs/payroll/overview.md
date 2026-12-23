@@ -49,7 +49,7 @@ Access is by permission code. A role holds a set of codes; a person can hold ext
 | `attendance.export`  | Read and export for payroll           | Payroll › Attendance read only: the month, its calendar, its penalties and the Export menu                                                              |
 | `payroll.index`      | See payroll                           | Employees, salary structures, runs, payslips, advances, statutory returns, Form 16, Settings › Payroll rules                                            |
 | `payroll.edit`       | Prepare payroll                       | Add and change employees and structures, revise pay, run increment cycles, prepare a run, edit payslips, save the month's payroll sheet                 |
-| `payroll.approve`    | Approve payroll                       | The Approve step of a run (asked together with `payroll.post`)                                                                                          |
+| `payroll.approve`    | Approve payroll                       | The Approve step of a run, asked alone: a person may approve a run without being able to post or pay it                                                 |
 | `payroll.post`       | Pay payroll                           | A run's steps (Approve, Post, Mark paid), advances, the year's bonus, marking a return filed or paid, recording money paid over                         |
 | `accounts.lock`      | Close and lock months                 | Save a payroll rules version; see Aadhaar and bank account numbers whole                                                                                |
 

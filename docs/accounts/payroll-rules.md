@@ -26,8 +26,9 @@ The payroll area as a whole, from a day's attendance to the paid payslip and the
 
 Payroll is run for the whole company, so its routes are not tied to a location: reading asks `payroll.index`;
 employees, salary structures, the month's payroll sheet, preparing a run, payslip edits, pay revisions and increments
-ask `payroll.edit`; a run's steps, paying bonus, advances, overpayments and marking a statutory return filed or paid
-ask `payroll.post`, and the Approve step also `payroll.approve` (`payroll_approver_only`); saving a rules version
+ask `payroll.edit`; posting and paying a run, paying bonus, advances, overpayments and marking a statutory return filed
+or paid ask `payroll.post` (`payroll_payer_only` on a run's step); the Approve step of a run asks `payroll.approve` alone
+(`payroll_approver_only`); saving a rules version
 asks `accounts.lock`. Attendance follows the person's locations through
 [the place guard](../backend/security-and-identity.md): the grid, the calendars and the lock need a location the person
 works at, and a day, a leave request or a penalty is changed only for an employee of such a location.

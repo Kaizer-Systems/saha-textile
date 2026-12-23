@@ -263,7 +263,7 @@ export const PERMISSION_CODES: readonly PermissionCode[] = PermissionCode.option
  */
 export const SERVER_ONLY_PERMISSION_CODES: Readonly<Partial<Record<PermissionCode, string>>> = {
 	'payroll.approve':
-		"Approve payroll (owner, 23 Dec 2026): approve a month's payroll run before it is paid, apart from preparing it (payroll.edit) and paying it (payroll.post). The approve step of POST /admin/payroll/runs/:month/step asks for it since 23 Dec 2026 (accounts.lock before); a role that holds accounts.lock is given this code at release, so nobody loses the step.",
+		"Approve payroll (owner, 23 Dec 2026): approve a month's payroll run before it is paid, apart from preparing it (payroll.edit) and paying it (payroll.post). The approve step of POST /admin/payroll/runs/:month/step asks for it alone (accounts.lock before 23 Dec 2026), so a person may approve a run without being able to post or pay it; a role that holds accounts.lock is given this code at release, so nobody loses the step.",
 	'gst_return.approve':
 		'Approve GST returns (owner, 23 Dec 2026; audit A-14): the Approve step on a prepared and checked GSTR-1 or GSTR-3B (POST /admin/accounts/gst/returns/:id/step), apart from closing and locking months. On that step since 23 Dec 2026 (accounts.lock before); a role that holds accounts.lock is given this code at release.',
 	'order.check':

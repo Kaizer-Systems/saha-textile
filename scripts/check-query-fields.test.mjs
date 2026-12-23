@@ -506,7 +506,7 @@ describe('the writes report (never a refusal)', () => {
 			result.undeclaredDocumentFields().map((entry) => `${entry.binding} ${entry.fields.join(',')}`),
 			['ThingModel ghostInType', 'FreeModel title', 'ShapeModel title'],
 		);
-		assert.deepEqual(result.writesRead(), { read: 8, partlyUnread: 0 });
+		assert.deepEqual(result.writesRead(), { read: 8, partlyUnread: [] });
 	});
 });
 

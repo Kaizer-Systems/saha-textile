@@ -408,7 +408,7 @@ export function analyse(program, files, models, root = ROOT) {
 	const writes = [];
 	const siteLog = [];
 	let writesRead = 0;
-	let writesUnread = 0;
+	const writesUnread = [];
 	let sites = 0;
 	let keysRead = 0;
 	let callIndex = null;
@@ -1247,7 +1247,13 @@ export function analyse(program, files, models, root = ROOT) {
 		const sink = { keys: [], opaque: [] };
 		collect(written, sink, { depth: 0, seen: new Set() });
 		writesRead += 1;
-		if (sink.opaque.length) writesUnread += 1;
+		if (sink.opaque.length)
+			writesUnread.push({
+				file: rel(call.getSourceFile().fileName),
+				line: lineOf(call),
+				models: strict.map((model) => model.modelName),
+				method,
+			});
 		for (const model of strict)
 			for (const { key, open } of sink.keys)
 				if (!open && isWriteDropped(model, key)) {

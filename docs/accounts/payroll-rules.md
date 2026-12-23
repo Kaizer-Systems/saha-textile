@@ -21,6 +21,9 @@ can't start on or before a month whose payroll is approved, posted or paid. The 
 the company's own first version starts; a month before every version uses the built-in rules as they stood on its
 day (the same figures back to April 2025, with the bonus law of that day).
 
+The payroll area as a whole, from a day's attendance to the paid payslip and the filed return, is described under
+[Payroll and attendance](../payroll/overview.md).
+
 Payroll is run for the whole company, so its routes are not tied to a location: reading asks `payroll.index`;
 employees, salary structures, the month's payroll sheet, preparing a run, payslip edits, pay revisions and increments
 ask `payroll.edit`; a run's steps, paying bonus, advances, overpayments and marking a statutory return filed or paid

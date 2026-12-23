@@ -46,6 +46,7 @@ const sidebars: SidebarsConfig = {
 				'business-flows/shipping-rules',
 				'business-flows/addresses-and-geo-data',
 				'business-flows/email-templates',
+				'business-flows/marketing-consent',
 				'business-flows/blog',
 				'business-flows/events',
 				'business-flows/identity-account-and-admin-resume',

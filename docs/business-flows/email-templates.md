@@ -28,14 +28,14 @@ source_of_truth:
 
 # Email templates for MSG91
 
-`packages/email-templates` holds the shop's 28 email templates, in four groups:
+`packages/email-templates` holds the shop's 29 email templates, in four groups:
 
 | Group     | Templates                                                                                                                                                                                                                                              |
 | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Account   | `otp_register`, `otp_login`, `otp_step_up`, `otp_change_contact`, `contact_change_requested`, `customer_activation`, `password_reset`, `verify_email`, `admin_invite`                                                                                  |
 | Orders    | `order_confirmed`, `order_payment_link`, `order_extra_delivery`, `payment_not_completed`, `order_on_backorder`, `order_refunded_sold_out`, `order_shipped`, `order_delivered`, `order_cancelled`, `refund_processed`, `tax_invoice`, `payment_receipt` |
 | Shop      | `product_question_answered`, `back_in_stock`, `gift_card_received`, `gift_card_to_give`, `gift_card_reminder`                                                                                                                                          |
-| Marketing | `shop_event_announcement`, `newsletter_issue`                                                                                                                                                                                                          |
+| Marketing | `shop_event_announcement`, `newsletter_issue`, `newsletter_confirm` (transactional: a guest's confirm link)                                                                                                                                            |
 
 The three gift card templates are described in [Gift cards](/business-flows/gift-cards#issuing-and-sending); the card always goes by email, and `gift_card_received` and `gift_card_reminder` also go by SMS to an Indian mobile once their DLT templates are added to MSG91 (owner, 23 Dec 2026, templates brief question h). `order_payment_link` and `payment_receipt` serve admin orders; `order_extra_delivery` serves a split shipment's extra delivery charge. `order_confirmed` has a `business_line` variable, empty for a personal order, that shows a "Business" row for an order bought as a business. Each template is registered with MSG91 as `saha_textile_email_<name>` (for example `saha_textile_email_otp_login`; `registeredName` in `register.mjs`), which is also its MSG91 id. MSG91 template IDs are unique across all its customers, so the name starts with the brand (owner, 22 Dec 2026, after MSG91 offered `email_password_reset_2`), and it says `email` so it never mixes with the SMS templates, which are onboarded into MSG91 after their DLT approval, and it has no version suffix: a later change is saved in MSG91 as an edit of the same template, which MSG91 approves again, so a change made in development never reaches customers before that. When a template is registered, its MSG91 id goes in the notification templates collection, and which messages go out on each order step is listed in [Admin ordering, zones and payments](/business-flows/admin-ordering-and-zones#customer-messages).
 
@@ -100,8 +100,15 @@ with MSG91). Four did not until 23 Dec 2026, so their emails came out with empty
 - **A product deleted since the question** gets no answer email: there is no page to read the answer on.
 - **Kept as issued.** Each email keeps the names, words, amounts and links of its send; renaming a product or editing
   an event later never changes an email already sent.
-- **Not sent yet: `unsubscribe_url`.** The sale and launch email's footer link has no page to open until the shop's
-  unsubscribe page is built (consent brief), so the sender leaves it out.
+- **`unsubscribe_url` is the person's own stop link** (consent brief, approved 23 Dec 2026): `EventMessenger` fills it
+  per person with a signed link to the shop's `/offers?stop=…` page (email offers only picked), and sends the sale and
+  launch email only to people whose own email offers switch is on, read from `marketingConsents`. Until the shop's
+  `/offers` page is built (consent build B) the link opens a page that does not exist yet.
+- **`newsletter_confirm`** (C29, transactional, from the newsletter sender): `NewsletterService` sends it to a guest who
+  joins the newsletter, with `confirm_url` (their own link to `/offers?confirm=…`, good for 7 days) and
+  `has_welcome_coupon` (true while a welcome coupon is offered; the line names no code or amount). Its row is added as a
+  draft by migration 0033; it sends once the template is registered at MSG91 and its ID is entered in Settings ›
+  Notifications.
 - **No sender yet** for `order_on_backorder`, `order_extra_delivery`, `tax_invoice` and `newsletter_issue`: nothing in
   the API sends them today.
 

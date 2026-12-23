@@ -1,0 +1,91 @@
+---
+title: Marketing Consent
+description: How the shop collects, keeps and withdraws each person's consent to offers by email and SMS, the stop links in every offer, the newsletter for guests, activation of accounts staff create, and coupons only for people who get offers.
+status: implemented
+audience: [frontend, backend, operator]
+last_verified: '2026-12-23'
+source_of_truth:
+    - packages/contracts/src/marketing-consent.ts
+    - packages/core-domain/src/consent
+    - packages/core-domain/src/templates/promotional-hours.ts
+    - packages/adapters-db-mongo/src/models/marketing-consent.model.ts
+    - packages/adapters-db-mongo/src/repositories/marketing-consent.repository.ts
+    - apps/api/src/consent
+    - apps/api/src/auth/activation.service.ts
+---
+
+# Marketing consent
+
+The owner approved the consent brief on 23 Dec 2026. The shop keeps its own record of each person's yes and no to
+offers, because DLT has no consent template for promotional SMS: our records are the consent. This page describes the
+server side (build A); the shop screens (build B) and the admin screens (build C) use the routes below.
+
+## The record
+
+- **One record per person** (`marketingConsents`): a customer, or a guest known only by a confirmed or waiting email,
+  with an email switch (`off`, `waiting`, `on`) and an SMS switch (`off`, `on`). Each switch keeps since when, the
+  address it is for and the history row that set it. Records are made on the first change; no record means both off.
+- **One shared history** (`marketingConsentEvents`), added to and never changed: each action is one row naming the
+  channels it changed, where it happened (`source`), the addresses, the exact words shown with their key, date and
+  language, hashes of the IP and browser, staff details for a staff stop, and a request key (a double tap or a retry
+  writes one row).
+- **Terms ticks** (`termsAcceptances`), add-only: who ticked the terms box at sign-up or activation, when, and the
+  versions of the Terms and Privacy pages agreed to.
+- The cookie box's Marketing category is never read for messages. It stays a cookie category.
+
+The words of every consent text live in `CONSENT_WORDINGS` (contracts), each with a key and a wording date. A screen
+says which version it showed (`wording.date`); the server stores the text of that version. Changing the words means a
+new dated entry.
+
+## Who gets an offer
+
+- Email offers go to active customers and confirmed guests whose email switch is on, at the address the yes was given
+  for, which the customer has proven. A guest whose email now belongs to an account is left to the account's record.
+- Offer SMS go only to Indian mobiles, proven, with the SMS switch on, inside the promotional hours of the dated rule
+  data (`PROMOTIONAL_SMS_HOURS`, 09:00 to 21:00 India time). The MSG91 adapter checks the switch for the exact address
+  and the hours again before anything leaves, and a marketing template must be approved.
+- Every offer email carries the person's own Unsubscribe link (`unsubscribe_url`) and every offer SMS their own stop
+  link (`stop_url`), both signed, never stored, naming no address, opening the shop's `/offers` page.
+
+## Routes
+
+| Route                                   | Who                         | What                                                                                            |
+| --------------------------------------- | --------------------------- | ----------------------------------------------------------------------------------------------- |
+| `GET /storefront/account/offers`        | signed-in customer          | Both switches (`AccountOffersResponse`)                                                         |
+| `PUT /storefront/account/offers`        | signed-in customer (CSRF)   | One switch on or off (`AccountOffersUpdateRequest`), saved at once                              |
+| `POST /offers/link`                     | public, limited             | What a stop link would stop: `choose`, `confirm` or `already_off`, with the address part-hidden |
+| `POST /offers/stop`                     | public, limited             | Confirm: this channel or all offers; answers the channels stopped and a signed Undo token       |
+| `POST /offers/undo`                     | public, limited             | Undo: turns back on exactly what that stop turned off                                           |
+| `POST /offers/resume`                   | public, limited             | Turn back on, for a link whose channel is already off                                           |
+| `POST /offers/one-click?token=`         | public, limited             | RFC 8058 one-click Unsubscribe from a mail app (form body); stops email offers                  |
+| `POST /newsletter/subscribe`            | public, limited per address | Guest: always `check_email` and a confirm email. Signed in: `subscribed` at once                |
+| `POST /newsletter/confirm`              | public, limited             | The confirm link: `confirmed` or `already`, the welcome coupon read now, `couponEnded`          |
+| `POST /auth/storefront/activate/read`   | public, limited             | The activation form's values, which address the link proves, the current terms versions         |
+| `POST /auth/storefront/activate`        | public, limited             | Terms (needed), offers (optional), optional password typed twice; signs in                      |
+| `POST /auth/storefront/email/verify`    | public, limited             | Marks the email proven; signs in an active account                                              |
+| `POST /auth/storefront/signup/finalise` | signup cookie               | Now needs `termsAccepted: true`; takes `offers` and the wording and terms versions shown        |
+| `GET /admin/customers/:id/offers`       | `customer.index`            | Both switches, how each was set, and the history                                                |
+| `POST /admin/customers/:id/offers/stop` | `customer.update`           | Stop at the customer's request (how they asked, a note); staff never start offers               |
+
+Refusals travel as issue codes (`ConsentErrorCode`, `AccountLinkErrorCode`, the coupon refusal `needsOffers`).
+
+## Links that say why they did nothing
+
+Activation links (one per channel, 48 hours) and "verify your email" links (24 hours) keep their row 30 days after they
+stop working, so a late tap is told `link_expired` rather than `link_invalid`; a spent link is `link_used`. Activating
+claims the link and ends the account's other activation links in one transaction, turns the account active only if it
+was waiting (an account staff blocked stays blocked), marks only the address the link came to as proven, and writes the
+terms row and, when ticked, both offer switches. Staff-created accounts always start waiting for activation.
+
+## Coupons
+
+- `newsletterWelcome`: at most one coupon holds the welcome mark (a unique index); saving another with it moves the
+  mark in one transaction. It is offered while the coupon is on, inside its dates and not used up.
+- `onlyForOffersBy`: Email and SMS ticks; the code works only for a person whose ticked switch is on, read live when the
+  code is applied and again at Pay (both checkouts rebuild the quote); both ticked, either is enough; never for a
+  business. The refusal is `needsOffers` ("{{code}} isn't valid for your account.").
+
+## Contact changes and closed accounts
+
+A changed email or mobile turns that channel's offers off in the same transaction as the change (the yes named the old
+address). A blocked or deleted account turns both off.

@@ -16,7 +16,7 @@ source_of_truth:
 
 # Database overview
 
-MongoDB is the platform's system of record. It runs as a self-hosted Docker replica set named `rs0`, so that multi-document transactions are available: one member locally and at launch, three members on three servers when the server layout lists them ([Mongo adapter map](./current-adapter-map#connection-behaviour)).
+MongoDB is the platform's system of record. It runs as a self-hosted Docker replica set named `rs0`, so that multi-document transactions are available: one member locally and by default when deployed, three members on three servers when the server layout lists them ([Mongo adapter map](./current-adapter-map#connection-behaviour)).
 
 Applications reach MongoDB only through `packages/adapters-db-mongo`, which implements the repository ports in `packages/core-domain`.
 
@@ -56,7 +56,7 @@ The adapter defines a model for every collection below. [Mongo adapter map](./cu
 | [Schema Nebula](./schema-nebula)                                      | Explore collections and their relationships                   |
 | [Mongo adapter map](./current-adapter-map)                            | Find models, repositories, mappers and local commands         |
 | [Transactions and generated catalogue](./transactions-and-generation) | Understand atomic writes and the generated field reference    |
-| [Storefront cutover](./storefront-cutover)                            | See how catalogue data, search and old addresses fit together |
+| [Storefront data and search](./storefront-cutover)                    | See how catalogue data, search and old addresses fit together |
 | [Database catalogue](/tools/database-catalogue)                       | Read fields, links, indexes and routes for every collection   |
 | [Contracts and validation](../backend/contracts-and-validation)       | Compare persistence, request, domain and response shapes      |
 

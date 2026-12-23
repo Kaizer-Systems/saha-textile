@@ -1,6 +1,6 @@
 ---
-title: Storefront Cutover
-description: How catalogue data, search, old addresses and stock alerts fit together.
+title: Storefront Data and Search
+description: How the storefront's catalogue data, search, old addresses, stock alerts and product relations fit together.
 status: implemented
 audience: [beginner, backend, operator]
 last_verified: '2026-12-23'
@@ -19,9 +19,9 @@ source_of_truth:
     - packages/core-domain/src/catalog/weekly-insight.ts
 ---
 
-# Storefront cutover
+# Storefront data and search
 
-This page explains how the storefront's catalogue data, search, old addresses and related features fit together.
+This page explains how the storefront reads its catalogue, how search follows MongoDB, how an address from the previous website resolves, how a back-in-stock request is answered, and where FAQ entries and product relations come from.
 
 ## Catalogue data
 
@@ -47,7 +47,7 @@ The storefront resolves an old address in one hop, with the rules in `packages/c
 - **Deleted customers.** A request whose customer is gone or deleted is never sent and stays waiting.
 - **Never twice.** Each email carries the key `stock:<request id>`, which the notification outbox claims before sending. Two copies of the job, or the run after a send whose removal failed, get the outbox's earlier answer under that key instead of a second email, and then remove the request. Because each request has its own id, a new request never reuses an earlier email's key.
 - **A refused send moves to the next key.** The outbox keeps a suppressed answer for good under its key, so a request refused while emails were off would get that refusal on every later run. A suppressed send never reached the provider, so the job sends such a request under its next key, `stock:<request id>:2`, then `:3`, skipping every key the outbox refused. A key that was sent, is being sent or failed is kept, so the no-second-email rule above still holds.
-- **What is kept after the email.** No list of who was told is kept beside the outbox, which already records each sent email under its key. Business Insights' demand score counts the requests asked within a range, sent or not, so a sent request leaves its product, variant and dates, without the customer, in `sentStockAlerts`. Release migration `0032-stock-alerts-waiting-only` moves the requests that earlier releases marked as emailed (`notifiedAt` set) there.
+- **What is kept after the email.** No list of who was told is kept beside the outbox, which already records each sent email under its key. Business Insights' demand score counts the requests asked within a range, sent or not, so a sent request leaves its product, variant and dates, without the customer, in `sentStockAlerts`. Release migration `0032-stock-alerts-waiting-only` moves any request marked as emailed (`notifiedAt` set) there.
 
 ## Content and relations
 

@@ -602,6 +602,8 @@
 									} @if (form.controls['price'].touched &&
 									form.controls['price'].errors?.['invalidPrice']) {
 									<div class="invalid-feedback">{{ 'please_enter_a_valid_price' | transloco }}</div>
+									} @if (!mayPrice()) {
+									<p class="help-text">{{ 'prod_problem_product_price_not_allowed' | transloco }}</p>
 									}
 								</app-form-fields>
 								} @if (form.controls['type'].value === 'simple' && !catalogProduct) {
@@ -835,6 +837,11 @@
 												type="number"
 												formControlName="addon_price_inr"
 											/>
+											@if (!mayPrice()) {
+											<p class="help-text">
+												{{ 'prod_problem_product_price_not_allowed' | transloco }}
+											</p>
+											}
 										</app-form-fields>
 										<h3 class="form-label-title mb-2">{{ 'variants' | transloco }}</h3>
 										<ng-container formArrayName="variations">
@@ -936,7 +943,12 @@
 																		/>
 																		<span class="input-group-text">%</span>
 																	</div>
-																	@if (percentPreview(variation); as preview) {
+																	@if (!mayPrice()) {
+																	<p class="help-text">
+																		{{ 'prod_problem_product_price_not_allowed' |
+																		transloco }}
+																	</p>
+																	} @if (percentPreview(variation); as preview) {
 																	<p class="help-text">
 																		{{ 'price_preview' | transloco: { price:
 																		(preview.price | currencySymbol), percent:
@@ -2014,6 +2026,11 @@
 											<span class="switch-state"></span>
 										</label>
 										<p class="help-text">{{ 'show_on_shop_help' | transloco }}</p>
+										@if (!mayPublish()) {
+										<p class="help-text">
+											{{ 'prod_problem_product_publish_not_allowed' | transloco }}
+										</p>
+										}
 									</div>
 								</app-form-fields>
 								<app-form-fields
@@ -2163,8 +2180,8 @@
 										}
 									</ul>
 								</div>
-								} @if (catalogProduct && catalogProduct.status !== 'live' && catalogProduct.status !==
-								'discontinued') {
+								} @if (mayPublish() && catalogProduct && catalogProduct.status !== 'live' &&
+								catalogProduct.status !== 'discontinued') {
 								<button
 									type="button"
 									id="go_live_btn"
@@ -2190,6 +2207,10 @@
 										noResultMessage="{{ 'no_data_found' | transloco }}"
 										formControlName="status"
 									/>
+									} @if (!mayPublish()) {
+									<p class="help-text">
+										{{ 'prod_problem_product_publish_not_allowed' | transloco }}
+									</p>
 									}
 								</app-form-fields>
 								@if (isDiscontinuing) {

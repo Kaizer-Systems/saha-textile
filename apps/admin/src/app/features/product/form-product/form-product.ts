@@ -71,6 +71,7 @@ import {
 } from '@core/i18n/localized-fields';
 import { StockGateway } from '@core/purchasing/stock.gateway';
 import { injectShippingExceptionsQuery, injectShippingOverviewQuery } from '@core/shipping/shipping.gateway';
+import { AuthStore } from '@core/state/auth.store';
 import { MenuStore } from '@core/state/menu.store';
 import {
 	CATALOG_BADGE_CODES,
@@ -270,6 +271,16 @@ export class FormProduct implements DraftMarks {
 	private stockGateway = inject(StockGateway);
 	private drafts = inject(ProductDraftService);
 	private menu = inject(MenuStore);
+	private auth = inject(AuthStore);
+
+	/**
+	 * The product save's two field rules on the server (`product_price_not_allowed`, `product_publish_not_allowed`):
+	 * a price is changed only with Change prices, and a product is put live, taken off the shop or hidden only with
+	 * Put products live or take them off. Without the permission the boxes are read only and say why; the save
+	 * still sends their stored values (`getRawValue`), which is exactly what the server lets through.
+	 */
+	readonly mayPrice = computed(() => this.auth.permissions().includes('product.price'));
+	readonly mayPublish = computed(() => this.auth.permissions().includes('product.publish'));
 
 	// ── Save as draft (product bulk actions brief § 7) ──────────────────────────────────────
 	/** The draft open on the form, if any. */
@@ -695,6 +706,32 @@ export class FormProduct implements DraftMarks {
 		});
 
 		this.transloco.selectTranslation().subscribe(() => this.buildOptions());
+		// The price and live-state boxes follow the person's permissions, also when those arrive or change later.
+		effect(() => {
+			this.mayPrice();
+			this.mayPublish();
+			untracked(() => this.followRights());
+		});
+	}
+
+	/**
+	 * Makes the price boxes (the new product's price and discount, the add-on price, each variant's MRP, selling
+	 * price and percent) and the live-state boxes (Show on shop, Status) read only without their permission, and
+	 * open again with it. Called whenever those boxes are made anew: the form, a product's variant rows, a new
+	 * simple product's own price. Nothing else switches these boxes off, so switching them on again is safe.
+	 */
+	private followRights(): void {
+		const set = (control: AbstractControl | null | undefined, allowed: boolean) => {
+			if (!control || control.enabled === allowed) return;
+			if (allowed) control.enable({ emitEvent: false });
+			else control.disable({ emitEvent: false });
+		};
+		const price = this.mayPrice();
+		for (const name of ['price', 'discount', 'addon_price_inr']) set(this.form.get(name), price);
+		for (const row of this.variationControl?.controls ?? [])
+			for (const name of ['mrp', 'price', 'discount']) set(row.get(name), price);
+		const publish = this.mayPublish();
+		for (const name of ['show_on_shop', 'status']) set(this.form.get(name), publish);
 	}
 
 	private buildOptions() {
@@ -899,6 +936,7 @@ export class FormProduct implements DraftMarks {
 			);
 			this.variationControl.push(group);
 		}
+		this.followRights();
 	}
 
 	get variationControl(): FormArray {
@@ -979,6 +1017,7 @@ export class FormProduct implements DraftMarks {
 				this.form.setControl('quantity', new FormControl(0));
 				this.form.setControl('price', new FormControl('', [Validators.required]));
 				this.form.setControl('discount', new FormControl());
+				this.followRights();
 			} else {
 				this.form.removeControl('quantity');
 				this.form.removeControl('price');

@@ -118,3 +118,4 @@ The Auditor role reads the screens of the books, payroll, cash, stock, purchases
 - [Locations](../admin/locations.md): locations, working at one or only looking at it, and the location shown in the header.
 - [Worklist](../admin/worklist.md): what the Worklist lists and for whom.
 - [Business flows](../business-flows/overview.mdx): how an order travels from the shop to the buyer.
+- [Glossary](../reference/glossary.md): the words the guides use, such as stock-out note, credit note and held stock, each with the page that explains it.

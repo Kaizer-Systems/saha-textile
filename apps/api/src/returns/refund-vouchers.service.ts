@@ -139,6 +139,13 @@ interface Intent {
 
 const toPaise = (rupees: number): number => Math.round(rupees * 100);
 
+/**
+ * Where a "not sent" credit note's money goes: an order on account was never paid for, so the note is kept on the
+ * business's account (it takes the invoice off what the business owes); any other order's goes back the way it came.
+ */
+const creditTo = (order: Pick<Order, 'placedWith' | 'buyer'>): 'customer_account' | 'original_payment' =>
+	order.placedWith === 'onAccount' && order.buyer?.businessId ? 'customer_account' : 'original_payment';
+
 /** A voucher's own time stamp always moves on, so a save over the copy read can never match a later copy. */
 const stamp = (before: Pick<RefundVoucher, 'updatedAt'>, now: Date): string =>
 	new Date(Math.max(now.getTime(), Date.parse(before.updatedAt) + 1)).toISOString();
@@ -300,7 +307,8 @@ export class RefundVouchersService {
 			throw new ConflictException(accountsRefusal('refund_after_invoice_needs_credit_note'));
 		// A payment part given back already (pieces cancelled, OD11 Q2) gives back only what is left.
 		const paid = this.open(await this.adminOrders.moneyOf(before));
-		if (!paid.length) throw new ConflictException(accountsRefusal('nothing_to_refund'));
+		// An invoiced order on credit has nothing to refund yet still needs this step: only it makes the credit note.
+		if (!paid.length && !invoices.length) throw new ConflictException(accountsRefusal('nothing_to_refund'));
 		const asked = write.refund.how === 'set_off' ? null : refundingOf(write.refund, actor, now);
 		// W24: checked before anything is cancelled.
 		const setOff =
@@ -350,7 +358,7 @@ export class RefundVouchersService {
 							// Every piece still on the invoice: the note's own rule takes off what earlier notes credited.
 							pieces: invoice.lines.map((line) => ({ lineId: line.lineId, quantity: line.quantity })),
 							delivery: true,
-							refundTo: 'original_payment',
+							refundTo: creditTo(before),
 						},
 						actor.id,
 						now,
@@ -785,7 +793,7 @@ export class RefundVouchersService {
 								.map(({ lineId, quantity }) => ({ lineId, quantity })),
 							// A parcel has left: the delivery was supplied.
 							delivery: false,
-							refundTo: 'original_payment',
+							refundTo: creditTo(before),
 						},
 						actor.id,
 						now,

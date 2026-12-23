@@ -600,6 +600,82 @@ describe.skipIf(!hasMongoEnv())('Order to Invoice, raced by two API copies on th
 		expect(await CreditNoteModel.countDocuments({})).toBe(1);
 	});
 
+	it('OS-04, OS-09: an invoiced order on credit, nothing paid yet, is cancelled with its credit note and the account ends at nought', async () => {
+		await orders.create(
+			makeOrder([line('a', 2, { held: false, unitCostINR: 900 })], 100, {
+				status: 'packed',
+				placedWith: 'onAccount',
+				paymentStatus: 'on_account',
+				buyer: { kind: 'business', businessId: 'biz_1', name: 'Rang Mahal Textiles' },
+				balance: {
+					goodsINR: 4_200,
+					couponINR: 0,
+					shippingINR: 100,
+					totalINR: 4_300,
+					paidINR: 0,
+					dueINR: 4_300,
+					paidAheadINR: 0,
+				},
+			}),
+			null,
+		);
+		const bill = invoice('ti_000001', { a: 2 }, 100);
+		await invoices.insert(bill);
+		// As the invoice left the account: the order's hold let go of, the invoice charged.
+		for (const row of [
+			{ id: 'led_order', kind: 'orderOnAccount', amountINR: 4_300, documentType: 'order', documentId: 'ord_1' },
+			{
+				id: 'led_hold_ti_000001',
+				kind: 'orderHoldRelease',
+				amountINR: -4_300,
+				documentType: 'order',
+				documentId: 'ord_1',
+			},
+			{
+				id: 'led_inv_ti_000001',
+				kind: 'invoice',
+				amountINR: 4_300,
+				documentType: 'taxInvoice',
+				documentId: 'ti_000001',
+			},
+		])
+			await account.append(
+				LedgerEntry.parse({
+					...row,
+					businessId: 'biz_1',
+					side: 'receivable',
+					documentNumber: 'x',
+					at: '2026-12-22T06:00:00.000Z',
+					by: 'adm_1',
+				}),
+			);
+		expect(await account.balance('biz_1', 'receivable')).toBe(4_300);
+		const cancel = () =>
+			copy().refunds.cancelAndRefund(
+				'ord_1',
+				{
+					comment: null,
+					cancel: { reason: 'customerAsked', note: null },
+					revision: 0,
+					refund: { how: 'bank_transfer', ledgerId: 'led_hdfc', reference: 'NEFT-1', paidOn: '2026-12-23' },
+				} as never,
+				actor,
+				NOW,
+			);
+		const results = await raceAtOnce(2, cancel);
+		expect(results.filter((result) => result.ok)).toHaveLength(1);
+		expect((await stored()).status).toBe('cancelled');
+		// One credit note for the whole invoice, kept on the account: nothing was paid, so nothing is refunded.
+		const made = await allNotes();
+		expect(made.map((n) => [n.kind, n.status, n.totalINR, n.refund?.status])).toEqual([
+			['not_sent', 'issued', 4_300, 'kept'],
+		]);
+		expect(await vouchers.listForOrder('ord_1')).toEqual([]);
+		// The business owed the invoice's ₹4,300; the note takes it off, once.
+		expect(await account.balance('biz_1', 'receivable')).toBe(0);
+		expect((await stored()).balance).toMatchObject({ paidINR: 0, dueINR: 0, paidAheadINR: 0 });
+	});
+
 	it('OS-03: Cancel pieces still waiting, for a piece its invoice sold, pressed twice at once: one credit note, one piece back', async () => {
 		// 2 sarees invoiced (₹4,200 + ₹100 delivery); the first left in parcel 1, the second still waits.
 		await orders.create(

@@ -25,7 +25,7 @@ source_of_truth:
 
 # Product list bulk actions and drafts
 
-The product list acts on many products at once, and the product form keeps unfinished work as a draft. Delete is allowed only for products that never went live, "discount" means a timed sale, the list has no Approve or Store column, and the stored status `draft` shows as "Not live yet".
+The product list acts on many products at once, and the product form keeps unfinished work as a draft. Four rules run through both: Delete is allowed only for a product that never went live; a discount given from the list is a timed sale; the list has no Approve or Store column; and the stored status `draft` shows as "Not live yet".
 
 ## Ticks that stay (every list)
 
@@ -43,7 +43,7 @@ The header box ticks or unticks the rows on the current page only. A table may c
 
 Columns: No., Image, Name, SKU, Price, Stock, Status and **Show on shop**. The Status column's switch is on only for a live product, with the status in words beside it: Live, Not live yet (never been live), Off shop (taken off after being live) or Discontinued (switch locked). Switching on runs Go Live; switching off takes the product off the shop. Both ask first through the table's confirmation, and the switch is locked for someone without `product.publish` (Put products live or take them off). The **Show on shop** column says whether the shop lists a live product: off, it stays live and stocked for sets, extras and free items, but the shop never lists it and its page answers "not found".
 
-Your drafts of changes show as a "Draft of changes" chip under the product's name.
+A product on which the signed-in person has a draft of changes shows a "Draft of changes" chip under its name.
 
 ## The six bulk actions
 
@@ -62,7 +62,7 @@ Every route takes up to 200 product ids. Each product is done on its own inside 
 
 ## Put on sale
 
-The products join a sale from Events as product lines of their own, so they get everything sales already do. The popup lists the sales that have not ended (running first, then scheduled and drafts) and **New sale with these products**:
+The products join a sale from Events as product lines of their own, so every sale rule applies to them. The popup lists the sales that have not ended (running first, then scheduled and drafts) and **New sale with these products**:
 
 - **% off** and **₹ off** take one number for every product;
 - **Fixed sale price** gives every product its own price box; a product with colours can take one price or a price per colour (stored as the rule's `skuPrices`). "Same price for all" only fills the empty boxes. A price above the product's current price is red and the button waits.
@@ -81,12 +81,12 @@ A draft holds the form's own values, the text of every language-bound field in e
 - **Changes to an existing product** (live, off shop or not live yet). The draft keeps the whole form, a link to the product and the changed fields with their values when the draft began. The product is not touched. Changed fields get an amber outline and "Changed · was: …" under them; their tabs get an amber dot. **Update Product** runs every check and writes the product (which then differs only in the changed fields), then removes the draft. **Discard draft** throws the copy away. There is one draft of changes per product per person.
 - **When someone else saved the product after the draft began**, opening the draft lays its changed fields over the product as it is, and Update Product first asks, per field both changed, which value to keep ("Mine" / "Theirs"). The full checks still run after.
 - **Leaving with unsaved work** asks "Keep your work on this product?" — Leave without saving, Stay, or Save as draft and go. Closing the browser tab shows the browser's own "Leave site?" box.
-- Opening a product that has a draft says so: yours with Continue draft and Discard draft, a colleague's as a note. A draft is never applied without asking.
+- Opening a product that has a draft says so: the person's own with Continue draft and Discard draft, a colleague's as a note. A draft is never applied without asking.
 
 Rights: a new-product draft needs `product.create`, a draft of changes `product.edit` (checked by the API per draft); listing needs `product.index`. Saves and discards write `catalog.product-draft.save` and `catalog.product-draft.discard` audit lines. Deleting a product removes its drafts.
 
 ## Products › Drafts
 
-`/product/drafts`, under Products in the menu with a count of your drafts. One list for both kinds: New product and Changes (with the product's status), the picture, "Where it stands" (what still blocks Save, or ready), and the last save. **Mine / Everyone's** is the same switch as Media favourites; Everyone's names who saved each draft, so someone can finish a colleague's work. ✎ or a click opens the form exactly as it was left; 🗑 asks first and discards the draft only.
+`/product/drafts`, under Products in the menu with a count of the signed-in person's drafts. One list for both kinds: New product and Changes (with the product's status), the picture, "Where it stands" (what still blocks Save, or ready), and the last save. **Mine / Everyone's** is the same switch as Media favourites; Everyone's names who saved each draft, so someone can finish a colleague's work. ✎ or a click opens the form exactly as it was left; 🗑 asks first and discards the draft only.
 
 API: `GET /admin/catalog/product-drafts?scope=mine|everyone&productId&search&page&pageSize`, `GET /admin/catalog/product-drafts/:id`, `POST /admin/catalog/product-drafts` (new, or the person's existing draft of changes for that product), `POST /admin/catalog/product-drafts/:id`, `DELETE /admin/catalog/product-drafts/:id`. A draft's form is capped at 512 KB.

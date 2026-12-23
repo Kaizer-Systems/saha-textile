@@ -76,3 +76,7 @@ docker/release-console-agent/env/
 .geo-previous-manifest.json
 # The order globe's map build: downloads, working files and output (scripts/geo/build-order-atlas.mjs); kept in Spaces
 .geo-atlas/
+.claude
+!.claude/launch.json
+!.claude/settings.local.json
+_artwork

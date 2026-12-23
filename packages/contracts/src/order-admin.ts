@@ -911,6 +911,36 @@ export const AdminOrderDetail = z.object({
 			availableINR: z.number(),
 			standing: z.string(),
 			creditDays: z.number().int(),
+			/**
+			 * Order to Invoice brief, picture 18: the order's tax invoice on credit that is not paid yet (the earliest
+			 * due, when an order from two places has two): the day its money is due, what is still due on it, the
+			 * days its email reminders go (before, on the day, after, then every `everyDays`), and whether the
+			 * reminder message is switched on. Read at each request, never stored; absent when no invoice of the order
+			 * is on credit and unpaid.
+			 */
+			/**
+			 * Every issued tax invoice of the order that is on credit, with what is still due on it now (0 once paid):
+			 * the Tax invoice card's "Not paid yet". Worked out at each request by the order money rule (money received
+			 * settles the order's invoices oldest first); never stored.
+			 */
+			invoices: z.array(z.object({ invoiceId: Id, dueOn: IsoDate, dueINR: z.number().nonnegative() })).optional(),
+			unpaid: z
+				.object({
+					invoiceId: Id,
+					invoiceNumber: z.string(),
+					dueOn: IsoDate,
+					dueINR: z.number().nonnegative(),
+					reminders: z.object({
+						before: IsoDate.nullable(),
+						due: IsoDate,
+						after: IsoDate,
+						everyDays: z.number().int().positive(),
+						/** False while "Payment reminder" is off in Settings › Communications: none go by themselves. */
+						on: z.boolean(),
+						lastSentAt: IsoDateTime.nullable(),
+					}),
+				})
+				.optional(),
 		})
 		.nullable(),
 	/**

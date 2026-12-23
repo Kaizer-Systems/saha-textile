@@ -60,6 +60,26 @@ export const InvoiceExport = z.object({
 });
 export type InvoiceExport = z.infer<typeof InvoiceExport>;
 
+/** The three reminders of an invoice on credit, and one a person sent by hand ("Send a reminder now"). */
+export const InvoiceReminderStage = z.enum(['before', 'due', 'overdue', 'asked']);
+export type InvoiceReminderStage = z.infer<typeof InvoiceReminderStage>;
+
+/**
+ * A payment reminder that went out for an invoice on credit (Order to Invoice brief, picture 18). `key` names the one
+ * reminder (`before`, `due`, `overdue:0`, `overdue:1`…, or `asked:<time>`); it is claimed on the invoice by one guarded
+ * write before the email is sent, so two API copies, or a second run, send it once.
+ */
+export const InvoiceReminder = z.object({
+	key: z.string().min(1).max(64),
+	stage: InvoiceReminderStage,
+	/** The day the reminder was due to go (India); for one sent by hand, the day it was sent. */
+	on: IsoDate,
+	at: IsoDateTime,
+	/** Who pressed "Send a reminder now"; null for the timed job. */
+	by: Id.nullable().default(null),
+});
+export type InvoiceReminder = z.infer<typeof InvoiceReminder>;
+
 export const TaxInvoice = z.object({
 	id: Id,
 	number: z.string().min(1),
@@ -99,6 +119,27 @@ export const TaxInvoice = z.object({
 	cancellation: z.object({ at: IsoDateTime, by: Id.nullable(), reason: z.string() }).nullable().default(null),
 	/** The voucher that posted it to the books. */
 	voucherId: Id.nullable().default(null),
+	/**
+	 * A buyer on credit (Order to Invoice brief, picture 18; "Credit days count from the invoice date"): the days the
+	 * business was allowed on the day the invoice was made, and the day the money is due, which is the invoice's date
+	 * plus those days. Copied values, kept as issued on purpose: a later change to the business's credit days never
+	 * moves the due day of an invoice already made. Absent on every invoice that is not for an order on account.
+	 */
+	credit: z
+		.object({
+			days: z.number().int().nonnegative(),
+			dueOn: IsoDate,
+			/**
+			 * The day the reminder round found nothing left due on the invoice; from then the round reads it no more.
+			 * Copied value: it follows the order's money by a queued refresh (the round itself); nothing reads it to
+			 * decide money, and the order page works the dues out live.
+			 */
+			settledOn: IsoDate.optional(),
+		})
+		.nullable()
+		.optional(),
+	/** The payment reminders sent for it, oldest first; absent until one is sent. */
+	reminders: z.array(InvoiceReminder).optional(),
 	createdBy: Id.nullable().default(null),
 	createdAt: IsoDateTime,
 });

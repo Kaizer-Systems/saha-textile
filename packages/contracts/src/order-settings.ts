@@ -75,6 +75,19 @@ export const OrderSettings = z.object({
 	 * answer on the same refund voucher. No screen yet, like `paymentLinkDays`.
 	 */
 	refundReaskAfterMinutes: z.number().int().min(5).max(1440).default(60),
+	/**
+	 * Payment reminders for a tax invoice on credit (Order to Invoice brief: "by email 3 days before, on the day, 7
+	 * days after, then every 7 days until it is paid. You can change the days"). `daysBefore` 0 sends none before the
+	 * due day. The message itself is switched in Settings › Communications ("Payment reminder", off until switched
+	 * on). No screen yet, like `paymentLinkDays`: changed through the order settings API.
+	 */
+	creditReminders: z
+		.object({
+			daysBefore: z.number().int().min(0).max(60),
+			daysAfter: z.number().int().min(1).max(60),
+			repeatEveryDays: z.number().int().min(1).max(60),
+		})
+		.default({ daysBefore: 3, daysAfter: 7, repeatEveryDays: 7 }),
 	/** A refund with no answer from its gateway this many days after its voucher was made goes on the Worklist. */
 	refundWaitingWorklistAfterDays: z.number().int().min(1).max(60).default(3),
 	/** "Out for delivery" shows only when a connected courier reports it. */

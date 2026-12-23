@@ -1,6 +1,7 @@
 export * from './tax-invoice-rules';
 export * from './invoice-edoc';
 export * from './credit-note-rules';
+export * from './credit-reminders';
 export * from './paypal-refund-rules';
 export * from './refund-voucher-rules';
 export * from './self-invoice-rules';

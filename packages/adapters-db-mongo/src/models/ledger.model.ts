@@ -125,6 +125,8 @@ TaxInvoiceSchema.index(
 );
 TaxInvoiceSchema.index({ orderId: 1 });
 TaxInvoiceSchema.index({ date: -1, number: -1 });
+/** Invoices on credit by the day their money is due: the payment reminder round reads them (not a "once per" rule). */
+TaxInvoiceSchema.index({ 'credit.dueOn': 1 }, { partialFilterExpression: { 'credit.dueOn': { $type: 'string' } } });
 export const TaxInvoiceModel: Model<AggregateDoc> =
 	(models.TaxInvoice as Model<AggregateDoc>) ?? model<AggregateDoc>('TaxInvoice', TaxInvoiceSchema);
 

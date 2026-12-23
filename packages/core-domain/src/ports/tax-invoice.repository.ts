@@ -1,4 +1,4 @@
-import type { TaxInvoice } from '@saha-textile/contracts';
+import type { InvoiceReminder, TaxInvoice } from '@saha-textile/contracts';
 
 import type { TransactionContext } from './transaction-manager.port';
 
@@ -22,4 +22,19 @@ export interface TaxInvoiceRepository {
 		cancellation: NonNullable<TaxInvoice['cancellation']>,
 		context?: TransactionContext,
 	): Promise<void>;
+	/**
+	 * Issued invoices on credit (`credit.dueOn` set) not yet found settled, whose due day is on or before `dueBy`,
+	 * oldest due first: the ones a payment reminder may be due for. A page at a time.
+	 */
+	listOnCredit(query: { dueBy: string; page: number; pageSize: number }): Promise<TaxInvoice[]>;
+	/** Records the day the reminder round found nothing left due on an invoice on credit (once; a repeat changes nothing). */
+	markCreditSettled(id: string, day: string): Promise<void>;
+	/**
+	 * Claims one reminder on an invoice by a single guarded write: true when this call recorded it, false when a
+	 * reminder with that key is already there (another API copy, or an earlier run, has it) or the invoice is no longer
+	 * issued. The email is sent only by the caller that got true.
+	 */
+	claimReminder(id: string, reminder: InvoiceReminder): Promise<boolean>;
+	/** Gives a claim back when its email did not go, so the next run tries again. */
+	releaseReminder(id: string, key: string): Promise<void>;
 }

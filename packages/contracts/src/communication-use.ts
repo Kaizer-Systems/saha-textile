@@ -106,6 +106,17 @@ export const COMMUNICATION_USES: readonly CommunicationUse[] = [
 		group: 'orders',
 		cells: { email: ON, sms: warning('comm_reason_sms_no_file'), whatsapp: ON },
 	},
+	// Order to Invoice brief, picture 18: reminders for a tax invoice on credit, by email with the invoice attached.
+	// Off until the owner switches it on: its email template waits for his approval (templates brief, item l).
+	{
+		key: 'payment_reminder',
+		group: 'orders',
+		cells: {
+			email: { available: true, on: false, risk: 'none' },
+			sms: unavailable('comm_reason_payment_reminder_email_only'),
+			whatsapp: unavailable('comm_reason_payment_reminder_email_only'),
+		},
+	},
 	{
 		key: 'question_answered',
 		group: 'shop',

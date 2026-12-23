@@ -51,6 +51,8 @@ const TEMPLATE_USE: Readonly<Record<string, string>> = {
 	order_cancelled: 'order_cancelled',
 	refund_processed: 'refund_processed',
 	tax_invoice: 'tax_invoice',
+	// Order to Invoice brief, picture 18: reminders for an invoice on credit obey their own Communications row.
+	payment_reminder: 'payment_reminder',
 };
 
 export function communicationUseForTemplate(templateKey: string): string | null {

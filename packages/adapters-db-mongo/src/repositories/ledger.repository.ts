@@ -9,6 +9,7 @@ import {
 	LawUpdateSettings,
 	Ledger,
 	PeriodLock,
+	InvoiceReminder,
 	TaxInvoice,
 	TemplateInstall,
 	VoucherDraft,
@@ -551,6 +552,52 @@ export class MongoTaxInvoiceRepository implements TaxInvoiceRepository {
 			TaxInvoiceModel.countDocuments(filter).exec(),
 		]);
 		return { items: docs.map(invoiceOf), total };
+	}
+
+	async listOnCredit(query: { dueBy: string; page: number; pageSize: number }): Promise<TaxInvoice[]> {
+		const docs = await TaxInvoiceModel.find({
+			status: 'issued',
+			'credit.dueOn': { $lte: query.dueBy },
+			'credit.settledOn': { $exists: false },
+		})
+			.setOptions({ strictQuery: false })
+			.sort({ 'credit.dueOn': 1, _id: 1 })
+			.skip((query.page - 1) * query.pageSize)
+			.limit(query.pageSize)
+			.lean<AggregateDoc[]>()
+			.exec();
+		return docs.map(invoiceOf);
+	}
+
+	/**
+	 * One guarded write: the reminder is pushed only while no reminder with its key is on the invoice, so of two API
+	 * copies (or two runs) asking at once exactly one is answered true.
+	 */
+	async claimReminder(id: string, reminder: InvoiceReminder): Promise<boolean> {
+		const result = await TaxInvoiceModel.updateOne(
+			{ _id: id, status: 'issued', 'reminders.key': { $ne: reminder.key } },
+			{ $push: { reminders: reminder } },
+			{ strict: false },
+		)
+			.setOptions({ strictQuery: false })
+			.exec();
+		return result.modifiedCount === 1;
+	}
+
+	async markCreditSettled(id: string, day: string): Promise<void> {
+		await TaxInvoiceModel.updateOne(
+			{ _id: id, 'credit.dueOn': { $type: 'string' }, 'credit.settledOn': { $exists: false } },
+			{ $set: { 'credit.settledOn': day } },
+			{ strict: false },
+		)
+			.setOptions({ strictQuery: false })
+			.exec();
+	}
+
+	async releaseReminder(id: string, key: string): Promise<void> {
+		await TaxInvoiceModel.updateOne({ _id: id }, { $pull: { reminders: { key } } }, { strict: false })
+			.setOptions({ strictQuery: false })
+			.exec();
 	}
 
 	async cancel(id: string, cancellation: NonNullable<TaxInvoice['cancellation']>, context?: TransactionContext) {

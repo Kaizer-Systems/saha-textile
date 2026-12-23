@@ -17,12 +17,9 @@ import { CurrencyController } from '../src/currency/currency.controller';
 import { CurrencyService } from '../src/currency/currency.service';
 import { HealthController } from '../src/health/health.controller';
 import { readinessProbes } from '../src/health/readiness-probe';
-import { OrdersController } from '../src/orders/orders.controller';
-import { OrdersService } from '../src/orders/orders.service';
 import { PrivacyController } from '../src/privacy/privacy.controller';
 import { PromotionsController } from '../src/promotions/promotions.controller';
 import { PromotionsService } from '../src/promotions/promotions.service';
-import { LanguageStore } from '../src/languages/language-store';
 
 const { readyState } = vi.hoisted(() => ({ readyState: { value: 1 } }));
 
@@ -36,16 +33,6 @@ const config = {
 	jwt: { refreshSecret: 'refresh' },
 } as never;
 
-const product = {
-	id: 'p1',
-	sku: 'SKU',
-	title: { en: 'Red' },
-	basePriceINR: 1000,
-	variations: [
-		{ id: 'v1', sku: 'V1', priceINR: 800, salePriceINR: 700, attributes: { size: 's' } },
-		{ id: 'v2', sku: 'V2', priceINR: 900, salePriceINR: null, attributes: {} },
-	],
-};
 const line = (overrides: Record<string, unknown> = {}) => ({
 	id: 'l1',
 	productId: 'p1',
@@ -53,162 +40,6 @@ const line = (overrides: Record<string, unknown> = {}) => ({
 	quantity: 2,
 	addons: [],
 	...overrides,
-});
-
-const ordersHarness = () => {
-	const orders = {
-		findById: vi.fn(async () => ({ id: 'o1', userId: 'cus_1' }) as unknown),
-		listByUser: vi.fn(async () => 'page'),
-		updateStatus: vi.fn(async () => 'updated' as unknown),
-		save: vi.fn(async (row: unknown) => row),
-	};
-	const products = { findById: vi.fn(async () => product as unknown) };
-	const currencies = { findByCode: vi.fn(async () => ({ enabled: true, rateFromINR: 0.5 }) as unknown) };
-	const promotions = { findByCouponCode: vi.fn(async () => null as unknown) };
-	const transactions = { withTransaction: vi.fn(async (work: (context: unknown) => Promise<unknown>) => work({})) };
-	const carts = {
-		getCartForOrder: vi.fn(async () => ({ id: 'c1', currency: 'INR', lines: [line()] }) as unknown),
-		consumeCart: vi.fn(async () => {}),
-	};
-	const service = new OrdersService(
-		orders as never,
-		products as never,
-		currencies as never,
-		promotions as never,
-		transactions as never,
-		carts as never,
-	);
-	return { service, orders, products, currencies, promotions, carts };
-};
-
-describe('OrdersService', () => {
-	let h: ReturnType<typeof ordersHarness>;
-	const input = (overrides: Record<string, unknown> = {}) =>
-		({ cartId: 'c1', principal: shopper, ...overrides }) as never;
-
-	beforeEach(() => {
-		h = ordersHarness();
-	});
-
-	it('refuses an empty cart, a missing product, and a missing variation', async () => {
-		h.carts.getCartForOrder.mockResolvedValue({ id: 'c1', lines: [] });
-		await expect(h.service.createFromCart(input())).rejects.toBeInstanceOf(BadRequestException);
-		h.carts.getCartForOrder.mockResolvedValue({ id: 'c1', lines: [line()] });
-		h.products.findById.mockResolvedValue(null);
-		await expect(h.service.createFromCart(input())).rejects.toThrow('Product not found');
-		h.products.findById.mockResolvedValue(product);
-		h.carts.getCartForOrder.mockResolvedValue({ id: 'c1', lines: [line({ variationId: 'gone' })] });
-		await expect(h.service.createFromCart(input())).rejects.toThrow('Variation not found');
-	});
-
-	it('prices from the base, a sale, or a variation', async () => {
-		h.carts.getCartForOrder.mockResolvedValue({
-			id: 'c1',
-			currency: 'INR',
-			lines: [
-				line(),
-				line({ variationId: 'v1', addons: [{ code: 'fall', value: 'yes' }] }),
-				line({ variationId: 'v2', quantity: 1 }),
-			],
-		});
-		const order = await h.service.createFromCart(input());
-		expect(order.lines.map((row) => row.unitPriceINR)).toEqual([1000, 700, 900]);
-		expect(order.lines[1]).toMatchObject({
-			sku: 'V1',
-			attributes: { size: 's' },
-			addons: [{ code: 'fall', value: 'yes' }],
-		});
-		expect(order).toMatchObject({ subtotalINR: 4300, totalINR: 4300, status: 'awaiting_payment', currency: 'INR' });
-		expect(h.carts.consumeCart).toHaveBeenCalledTimes(1);
-	});
-
-	it('converts to the chosen currency', async () => {
-		const order = await h.service.createFromCart(input({ currency: 'usd' }));
-		expect(order).toMatchObject({ currency: 'USD', totalPaid: 1000 });
-	});
-
-	it('falls back to the cart currency, then to rupees', async () => {
-		h.carts.getCartForOrder.mockResolvedValue({ id: 'c1', currency: 'eur', lines: [line()] });
-		expect((await h.service.createFromCart(input())).currency).toBe('EUR');
-		h.carts.getCartForOrder.mockResolvedValue({ id: 'c1', lines: [line()] });
-		expect((await h.service.createFromCart(input())).currency).toBe('INR');
-	});
-
-	it('refuses a currency that is off or unknown', async () => {
-		h.currencies.findByCode.mockResolvedValue(null);
-		await expect(h.service.createFromCart(input({ currency: 'USD' }))).rejects.toThrow('Unsupported currency');
-		h.currencies.findByCode.mockResolvedValue({ enabled: false });
-		await expect(h.service.createFromCart(input({ currency: 'USD' }))).rejects.toThrow('Unsupported currency');
-	});
-
-	it('applies a coupon, and refuses a bad or small one', async () => {
-		await expect(h.service.createFromCart(input({ couponCode: 'x' }))).rejects.toThrow('Invalid coupon');
-		const promo = { id: 'pr', couponCode: 'SAVE', type: 'fixed', value: 100, conditions: { minCartINR: 5000 } };
-		h.promotions.findByCouponCode.mockResolvedValue(promo);
-		await expect(h.service.createFromCart(input({ couponCode: 'save' }))).rejects.toThrow('below the minimum');
-		h.promotions.findByCouponCode.mockResolvedValue({ ...promo, conditions: { minCartINR: 0 } });
-		const order = await h.service.createFromCart(input({ couponCode: ' save ' }));
-		expect(order).toMatchObject({
-			totalINR: 1900,
-			promotionsApplied: [{ promotionId: 'pr', code: 'SAVE', amountINR: 100 }],
-		});
-		expect(h.promotions.findByCouponCode).toHaveBeenLastCalledWith('SAVE');
-	});
-
-	it('reads orders', async () => {
-		expect(await h.service.getOrder('o1')).toMatchObject({ id: 'o1' });
-		h.orders.findById.mockResolvedValue(null);
-		await expect(h.service.getOrder('o1')).rejects.toBeInstanceOf(NotFoundException);
-		expect(await h.service.listByUser('cus_1', {} as never)).toBe('page');
-	});
-
-	it('turns a missing order into a 404 and leaves other failures alone', async () => {
-		expect(await h.service.updateStatus('o1', 'paid' as never)).toBe('updated');
-		h.orders.updateStatus.mockRejectedValue(new Error('Order not found: o1'));
-		await expect(h.service.updateStatus('o1', 'paid' as never)).rejects.toBeInstanceOf(NotFoundException);
-		h.orders.updateStatus.mockRejectedValue(new Error('disk full'));
-		await expect(h.service.updateStatus('o1', 'paid' as never)).rejects.toThrow('disk full');
-		h.orders.updateStatus.mockRejectedValue('text');
-		await expect(h.service.updateStatus('o1', 'paid' as never)).rejects.toBe('text');
-	});
-});
-
-describe('OrdersController', () => {
-	const service = () => ({
-		createFromCart: vi.fn(async () => 'created'),
-		listByUser: vi.fn(async () => 'page'),
-		getOrder: vi.fn(async () => ({ userId: 'cus_1' })),
-		updateStatus: vi.fn(async () => 'updated'),
-	});
-
-	it('needs a session', () => {
-		const controller = new OrdersController(service() as never, config, LanguageStore.fixed(['en', 'bn']));
-		expect(() => controller.create(undefined, {} as never, {} as never)).toThrow(UnauthorizedException);
-		expect(() => controller.listMine(undefined)).toThrow(UnauthorizedException);
-	});
-
-	it('creates with the guest cookie when there is one', async () => {
-		const orders = service();
-		const controller = new OrdersController(orders as never, config, LanguageStore.fixed(['en', 'bn']));
-		await controller.create(shopper, { cartId: 'c' } as never, { cookies: { st_guest: 'g' } } as never);
-		expect(orders.createFromCart).toHaveBeenLastCalledWith(expect.objectContaining({ guestToken: 'g' }));
-		await controller.create(shopper, { cartId: 'c' } as never, {} as never);
-		expect(orders.createFromCart).toHaveBeenLastCalledWith(expect.objectContaining({ guestToken: null }));
-	});
-
-	it('pages, reads with ownership, and updates a status', async () => {
-		const orders = service();
-		const controller = new OrdersController(orders as never, config, LanguageStore.fixed(['en', 'bn']));
-		await controller.listMine(shopper, '2', '5');
-		expect(orders.listByUser).toHaveBeenLastCalledWith('cus_1', { page: 2, pageSize: 5 });
-		await controller.listMine(shopper);
-		expect(orders.listByUser).toHaveBeenLastCalledWith('cus_1', { page: undefined, pageSize: undefined });
-		expect(await controller.get('o1', shopper)).toEqual({ userId: 'cus_1' });
-		await expect(
-			controller.get('o1', { userId: 'x', audience: 'storefront', permissions: [] } as never),
-		).rejects.toBeInstanceOf(NotFoundException);
-		expect(await controller.updateStatus('o1', { status: 'paid', note: 'n' } as never)).toBe('updated');
-	});
 });
 
 describe('assertOwnership', () => {

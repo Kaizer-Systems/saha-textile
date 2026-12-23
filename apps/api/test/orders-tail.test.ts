@@ -124,7 +124,7 @@ describe('the shopper’s own orders over the shop’s routes', () => {
 
 	it('lists a page of the shopper’s orders, 10 to a page by default and never more than 50', async () => {
 		const orders = { shopList: vi.fn(async () => ({ items: [] })), shopView: vi.fn(async () => ({})) };
-		const controller = new OrdersController(orders as never, {} as never, {} as never);
+		const controller = new OrdersController(orders as never);
 		await controller.mine(shopper);
 		await controller.mine(shopper, '3', '200');
 		await controller.mine(shopper, 'x', '0');

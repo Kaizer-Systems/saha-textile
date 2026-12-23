@@ -61,11 +61,12 @@ describe('CatalogLocaleInterceptor', () => {
 		expect(run(new HttpRequest('POST', 'https://api.test/catalog/x', {})).params.has('locale')).toBe(false);
 	});
 
-	it('names the language when an account is created or an order placed, so both record it', () => {
+	it('names the language when an account is created, so it is recorded', () => {
 		environment.apiUrl = 'https://api.test';
 		const finalise = new HttpRequest('POST', 'https://api.test/auth/storefront/signup/finalise', {});
 		expect(run(finalise).params.get('locale')).toBe('bn');
-		expect(run(new HttpRequest('POST', 'https://api.test/orders', {})).params.get('locale')).toBe('bn');
+		// The old POST /orders route is gone (owner, 23 Dec 2026), so an order call is like any other.
+		expect(run(new HttpRequest('POST', 'https://api.test/orders', {})).params.has('locale')).toBe(false);
 		expect(run(new HttpRequest('GET', 'https://api.test/orders')).params.has('locale')).toBe(false);
 		expect(run(new HttpRequest('POST', 'https://api.test/catalog/search/clicks', {})).params.get('locale')).toBe(
 			'bn',

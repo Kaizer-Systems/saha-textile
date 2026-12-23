@@ -84,7 +84,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1275 routes in 54 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1271 routes in 54 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -1722,14 +1722,10 @@ Checkout holds the order's pieces for 15 minutes and hands the browser to the pa
 
 These routes need a session but not a particular audience; ownership decides the answer. Order creation validates cart ownership, then saves the order and removes the cart in one transaction. Reads return 404 for an order the caller does not own, unless the caller is an admin holding `order.index`.
 
-| Method  | Route                       | Access         | Purpose                                                    |
-| ------- | --------------------------- | -------------- | ---------------------------------------------------------- |
-| `POST`  | `/orders`                   | Any session    | Create an order from a cart                                |
-| `GET`   | `/orders`                   | Any session    | List the authenticated user’s orders                       |
-| `GET`   | `/orders/mine`              | Any session    | The signed-in shopper’s own orders, as the shop shows them |
-| `GET`   | `/orders/mine/:orderNumber` | Any session    | One of the signed-in shopper’s own orders                  |
-| `GET`   | `/orders/:id`               | Any session    | Get one of the caller’s own orders                         |
-| `PATCH` | `/orders/:id/status`        | `order.update` | Update an order’s status (admin audience only)             |
+| Method | Route                       | Access             | Purpose                                                    |
+| ------ | --------------------------- | ------------------ | ---------------------------------------------------------- |
+| `GET`  | `/orders/mine`              | Storefront session | The signed-in shopper’s own orders, as the shop shows them |
+| `GET`  | `/orders/mine/:orderNumber` | Storefront session | One of the signed-in shopper’s own orders                  |
 
 ## Privacy routes
 

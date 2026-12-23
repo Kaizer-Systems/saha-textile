@@ -310,9 +310,14 @@ export class TransfersService implements OnModuleInit {
 		if (write.forOrderId && !order) throw refuse('transfer_order_unknown');
 		const at = now.toISOString();
 		return this.tx.withTransaction(async (context) => {
+			const transferId = `tr_${randomUUID()}`;
 			const transfer: StockTransfer = {
-				id: `tr_${randomUUID()}`,
-				number: await this.numbers.issue('stockTransfer', { date: now }, context),
+				id: transferId,
+				number: await this.numbers.issue(
+					'stockTransfer',
+					{ date: now, holder: { kind: 'transfer', id: transferId }, by: scope.userId },
+					context,
+				),
 				status: 'requested',
 				fromLocationId: write.fromLocationId,
 				toLocationId: write.toLocationId,
@@ -971,7 +976,11 @@ export class TransfersService implements OnModuleInit {
 			if (threshold !== null && built.totalINR >= threshold && !transfer.ewayBillNumber)
 				throw refuse('transfer_cannot_dispatch:eway_bill_missing');
 			invoice = {
-				number: await this.numbers.issue('taxInvoice', { date: now, gstRegistrationId: sender.id }, context),
+				number: await this.numbers.issue(
+					'taxInvoice',
+					{ date: now, gstRegistrationId: sender.id, holder: { kind: 'transfer', id: transfer.id }, by },
+					context,
+				),
 				date: istDay(now),
 				fromGstin: sender.gstin,
 				toGstin: receiver.gstin,
@@ -990,7 +999,7 @@ export class TransfersService implements OnModuleInit {
 			const series = await this.gst.registrationIdAt(transfer.fromLocationId);
 			challanNumber = await this.numbers.issue(
 				'deliveryChallan',
-				{ date: now, gstRegistrationId: series },
+				{ date: now, gstRegistrationId: series, holder: { kind: 'transfer', id: transfer.id }, by },
 				context,
 			);
 		}

@@ -52,9 +52,15 @@ export function payrollTotals(rows: readonly PayrollRow[]) {
 	};
 }
 
-/** The bank and cash ledgers the net pay can leave from. */
-export function payingFrom(chart: ChartOfAccounts): { id: string; name: string }[] {
-	const keys = new Set(['cash_in_hand', 'bank_accounts', 'bank_od']);
+/** Bank and overdraft accounts: what a payment to a fund, a State or the tax department leaves from. */
+export const BANK_GROUPS: readonly string[] = ['bank_accounts', 'bank_od'];
+
+/** The bank and cash ledgers the net pay can leave from; or only the ledgers under the groups named. */
+export function payingFrom(
+	chart: ChartOfAccounts,
+	under: readonly string[] = ['cash_in_hand', ...BANK_GROUPS],
+): { id: string; name: string }[] {
+	const keys = new Set(under);
 	const groups = new Map(chart.groups.map((g) => [g.id, g]));
 	const placed = (groupId: string): boolean => {
 		const group = groups.get(groupId);

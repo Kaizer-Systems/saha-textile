@@ -248,6 +248,8 @@ A due day that the following month does not have falls on that month's last day.
 
 ### Paying a return
 
+On Payroll › Statutory returns every PF, ESI, professional tax and welfare fund row has **Record payment** (`payroll.post`). It opens on what the return still has payable and takes the challan: **Paid on**, **Paid from** (a bank or overdraft account), the **Challan number, TRRN or CRN**, what it pays of the return, and **Interest** and **Damages**. A row that has been paid in part says "Paid ₹… of ₹…"; the last challan is named under it with **Undo this**.
+
 `POST /admin/payroll/statutory/:kind/:period/paid` (`payroll.post`, body `StatutoryPaymentWrite`) records a challan that pays a PF, ESI, professional tax or welfare fund return: the day paid, the challan's reference, what it pays of the return, the bank ledger, and any interest and damages the challan or the authority's order shows.
 
 In one transaction it:
@@ -272,6 +274,8 @@ The returns list then shows, per monthly return, what its challans paid so far (
 A payment recorded wrongly is undone on **Statutory returns**: **Undo** beside "Paid: <reference>", with a reason (`POST /admin/payroll/statutory/:kind/:period/paid/undo` with `{ reference, stateCode, reason }`, `payroll.post`). The payment's entry is turned round; the payment leaves the payments that count and is kept with its mark; and the filing the payment itself made by being recorded goes back with it, while a return marked filed by hand stays filed. The same challan can then be recorded again: its entry posts under the next key (`statutoryPayment:<key>:1`). It is refused while a bank line is matched to the payment (`undo_bank_matched`).
 
 ### Employees' contributions paid late
+
+The **Paid late** tab of Payroll › Statutory returns shows the list for this financial year or the one before: the return, its month, the due day, the employees' share, the day paid, and **On time**, the days late, or **Not paid**.
 
 `GET /admin/payroll/statutory/late?year=2025-26` (`payroll.index`) lists, for a financial year, each month's employees' own PF and ESI, its due day, the day it was paid and the days late; an unpaid month counts its days to today. A month marked filed with no payment recorded counts its filing day as the day paid. The employees' share paid after the due day is not deductible under the Income-tax Act (s.36(1)(va)), and the tax audit report asks for this list.
 
@@ -317,7 +321,7 @@ Records: `statutoryFilings` (one per return marked filed, with the State for pro
 
 ## Limitations
 
-- Paying a return, the list of contributions paid late and the statutory dues list are API routes with no admin screen; the Statutory returns page marks returns filed.
+- The statutory dues list (`GET /admin/accounts/statutory-dues`) is an API route with no admin screen.
 - The salary TDS file is the return's data as CSV, for the person who prepares the 24Q in the tax department's utility. It is not the utility's own file.
 - Gratuity is provided, not paid: no route pays a leaver's gratuity or uses up the provision.
 - The form number printed on Form 16 Part B under the Income-tax Rules 2026 is not confirmed with the company's chartered accountant.

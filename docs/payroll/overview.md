@@ -194,7 +194,7 @@ The [worklist](../admin/worklist.md) carries payroll and attendance rows: `atten
 ## Limitations
 
 - There is no final-settlement run. A leaver's last month is an ordinary run; leave encashment and gratuity are not paid through payroll.
-- Paying a statutory return, the list of employees' contributions paid late, the statutory dues list, recording money paid over and saving the month's payroll sheet by hand are API routes with no admin screen.
+- The statutory dues list and the month's payroll sheet are API routes with no admin screen.
 - Leave rules hold year-end encashment and each credit's own validity; the balance applies carry-forward at the year's end, and nothing pays an encashment.
 
 ## Where to go next

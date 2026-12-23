@@ -4,8 +4,10 @@ import { FormsModule } from '@angular/forms';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
+import { Select2, type Select2Option } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
+import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
 import { PAYROLL_KEYS, PayrollGateway } from '@core/accounts/payroll.gateway';
 import { apiProblem, saveBlob, shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -13,38 +15,92 @@ import { askUndo } from '@features/accounts/document-undo';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
+import { NumberDirective } from '@shared/directives/numbers-only.directive';
+import { translateCount } from '@shared/pipes/language.pipes';
 
-import { periodLabel, splitReturns } from './payroll-format';
+import { currentMonth } from './attendance-page';
+import { yearOf } from './employees-page';
+import { monthLabel, periodLabel, splitReturns } from './payroll-format';
 import { stateName } from './payroll-rules-page';
+import { BANK_GROUPS, payingFrom } from './payroll-run-page';
 
-import type { StatutoryReturn } from '@saha-textile/contracts';
+import type { LateContribution, StatutoryReturn } from '@saha-textile/contracts';
 
 const istToday = (): string => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 
 /**
  * Statutory returns (accounts brief S7): PF ECR, ESI, professional tax and the labour welfare fund each month, TDS on
  * salary each quarter; each with its due day, the file its portal takes, and a filed mark with the portal's reference.
+ * A monthly return is paid here too: Record payment takes the challan (the day, the bank, its number, what it pays of
+ * the return, and any interest and damages); several challans may pay one return. Paid late lists the employees' own
+ * PF and ESI of a financial year with the day each was due and the day it was paid.
  */
 @Component({
 	selector: 'app-statutory-returns-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective],
+	imports: [PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective, Select2, NumberDirective],
 	templateUrl: './statutory-returns-page.html',
 })
 export class StatutoryReturnsPage {
 	private readonly gateway = inject(PayrollGateway);
+	private readonly ledger = inject(LedgerGateway);
 	private readonly modals = inject(NgbModal);
 	private readonly transloco = inject(TranslocoService);
 	private readonly notifier = inject(NotificationService);
 	private readonly queries = inject(QueryClient);
 
 	readonly money = rupees;
-	readonly tab = signal<'due' | 'filed'>('due');
+	readonly tab = signal<'due' | 'filed' | 'late'>('due');
 	readonly returns = injectQuery(() => ({
 		queryKey: PAYROLL_KEYS.statutory,
 		queryFn: () => firstValueFrom(this.gateway.statutory()),
 	}));
 	readonly split = computed(() => splitReturns(this.returns.data() ?? []));
-	readonly shown = computed(() => this.split()[this.tab()]);
+	readonly shown = computed(() => {
+		const tab = this.tab();
+		return tab === 'late' ? [] : this.split()[tab];
+	});
+
+	/** Record payment: the bank accounts a challan is paid from (a fund or a State is never paid in cash). */
+	readonly chart = injectQuery(() => ({
+		queryKey: LEDGER_KEYS.chart,
+		queryFn: () => firstValueFrom(this.ledger.chart()),
+	}));
+	readonly bankOptions = computed<Select2Option[]>(() => {
+		const chart = this.chart.data();
+		return [
+			{ value: '', label: '—' },
+			...(chart ? payingFrom(chart, BANK_GROUPS) : []).map((b) => ({ value: b.id, label: b.name })),
+		];
+	});
+	readonly paying = signal<StatutoryReturn | null>(null);
+	readonly payment = signal({
+		paidOn: istToday(),
+		reference: '',
+		amountINR: 0,
+		paidFromLedgerId: '',
+		interestINR: 0,
+		damagesINR: 0,
+	});
+	/** A challan needs its number and its bank, and pays something: of the return, or interest or damages alone. */
+	readonly payReady = computed(() => {
+		const p = this.payment();
+		return (
+			!!p.reference.trim() && !!p.paidFromLedgerId && p.amountINR + p.interestINR + p.damagesINR > 0 && !!p.paidOn
+		);
+	});
+
+	/** Paid late: this financial year and the one before. */
+	readonly years = [
+		yearOf(currentMonth()),
+		yearOf(`${Number(currentMonth().slice(0, 4)) - 1}${currentMonth().slice(4)}`),
+	];
+	readonly yearOptions: Select2Option[] = this.years.map((year) => ({ value: year, label: year }));
+	readonly lateYear = signal(this.years[0] as string);
+	readonly late = injectQuery(() => ({
+		queryKey: [...PAYROLL_KEYS.statutory, 'late', this.lateYear()],
+		queryFn: () => firstValueFrom(this.gateway.statutoryLate(this.lateYear())),
+		enabled: this.tab() === 'late',
+	}));
 	readonly filing = signal<StatutoryReturn | null>(null);
 	readonly reference = signal('');
 	readonly filedOn = signal(istToday());
@@ -66,6 +122,67 @@ export class StatutoryReturnsPage {
 
 	day(date: string | null): string {
 		return shortDate(date);
+	}
+
+	/** A month in the reader's words, for the Paid late list. */
+	month(period: string): string {
+		return monthLabel(period, this.transloco.getActiveLang());
+	}
+
+	/** What a return's challans have still to pay. */
+	left(r: StatutoryReturn): number {
+		return Math.max(0, r.amountPaise - (r.paidPaise ?? 0));
+	}
+
+	payingName(): string {
+		const r = this.paying();
+		if (!r) return '';
+		const name = this.transloco.translate(`payroll_return_${r.kind}`);
+		return `${r.stateCode ? `${name} · ${stateName(r.stateCode)}` : name} · ${this.period(r)}`;
+	}
+
+	/** A late row's last column: on time, not paid yet, or the days late. */
+	lateness(row: LateContribution): string {
+		if (!row.daysLate)
+			return this.transloco.translate(row.paidOn ? 'payroll_statutory_on_time' : 'payroll_statutory_not_paid');
+		const days = translateCount(this.transloco, 'days_late', row.daysLate);
+		return row.paidOn ? days : `${this.transloco.translate('payroll_statutory_not_paid')} · ${days}`;
+	}
+
+	patchPayment(fields: Partial<ReturnType<StatutoryReturnsPage['payment']>>): void {
+		this.payment.update((p) => ({ ...p, ...fields }));
+	}
+
+	/** Record payment opens on what is still payable, today, with no challan typed. */
+	openPay(template: TemplateRef<unknown>, r: StatutoryReturn): void {
+		this.paying.set(r);
+		this.payment.set({
+			paidOn: istToday(),
+			reference: '',
+			amountINR: this.left(r) / 100,
+			paidFromLedgerId: '',
+			interestINR: 0,
+			damagesINR: 0,
+		});
+		this.modal = this.modals.open(template, { centered: true });
+	}
+
+	async recordPayment(): Promise<void> {
+		const r = this.paying();
+		if (!r || r.kind === 'tds') return;
+		this.busy.set(true);
+		try {
+			await firstValueFrom(
+				this.gateway.payStatutory(r.kind, r.period, { ...this.payment(), stateCode: r.stateCode }),
+			);
+			this.notifier.showSuccess(this.transloco.translate('payroll_statutory_paid_saved'));
+			await this.queries.invalidateQueries({ queryKey: PAYROLL_KEYS.statutory });
+			this.modal?.close();
+		} catch (error) {
+			this.notifier.showError(this.transloco.translate(`payroll_problem_${apiProblem(error, 'failed')}`));
+		} finally {
+			this.busy.set(false);
+		}
 	}
 
 	async download(r: StatutoryReturn): Promise<void> {

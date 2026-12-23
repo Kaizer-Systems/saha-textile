@@ -12,6 +12,11 @@ import type {
 	BonusPay,
 	BonusYear,
 	EmployeeLoginChoice,
+	LateContribution,
+	OverpaymentRecord,
+	OverpaymentSettle,
+	PayrollOverpayment,
+	StatutoryPaymentWriteInput,
 	EmployeeView,
 	Form16Year,
 	EmployeeWriteInput,
@@ -45,6 +50,7 @@ export const PAYROLL_KEYS = {
 	all: ['payroll'] as const,
 	employees: ['payroll', 'employees'] as const,
 	logins: ['payroll', 'employees', 'logins'] as const,
+	overpayments: ['payroll', 'overpayments'] as const,
 	attendance: (month: string) => ['payroll', 'attendance', month] as const,
 	runs: ['payroll', 'runs'] as const,
 	run: (month: string) => ['payroll', 'run', month] as const,
@@ -272,6 +278,16 @@ export class PayrollGateway {
 		return this.http.post<{ undone: boolean }>(this.api(`statutory/${kind}/${period}/paid/undo`), write, QUIET);
 	}
 
+	/** A challan paying a PF, ESI, professional tax or welfare fund return; one challan is kept once. */
+	payStatutory(kind: StatutoryKind, period: string, write: StatutoryPaymentWriteInput): Observable<StatutoryReturn> {
+		return this.http.post<StatutoryReturn>(this.api(`statutory/${kind}/${period}/paid`), write, QUIET);
+	}
+
+	/** The employees' own PF and ESI of a financial year: when each was due and when it was paid. */
+	statutoryLate(year: string): Observable<LateContribution[]> {
+		return this.http.get<LateContribution[]>(this.api('statutory/late'), { params: { year } });
+	}
+
 	markFiled(kind: StatutoryKind, period: string, write: StatutoryFiling): Observable<StatutoryReturn> {
 		return this.http.post<StatutoryReturn>(this.api(`statutory/${kind}/${period}/filed`), write);
 	}
@@ -282,6 +298,29 @@ export class PayrollGateway {
 
 	advance(employeeId: string): Observable<AdvanceSchedule> {
 		return this.http.get<AdvanceSchedule>(this.api(`advances/${encodeURIComponent(employeeId)}`));
+	}
+
+	/** Everyone a posted or paid run paid for more days than they were employed that month, newest month first. */
+	overpayments(): Observable<PayrollOverpayment[]> {
+		return this.http.get<PayrollOverpayment[]>(this.api('overpayments'));
+	}
+
+	/** The money paid over for a month already run, recorded once for recovery through the staff advance. */
+	recordOverpayment(month: string, employeeId: string, write: OverpaymentRecord): Observable<AdvanceSchedule> {
+		return this.http.post<AdvanceSchedule>(
+			this.api(`overpayments/${month}/${encodeURIComponent(employeeId)}`),
+			write,
+			QUIET,
+		);
+	}
+
+	/** Money paid over to someone who has left: received back into cash or bank, or written off with its reason. */
+	settleOverpayment(employeeId: string, write: OverpaymentSettle): Observable<AdvanceSchedule> {
+		return this.http.post<AdvanceSchedule>(
+			this.api(`overpayments/settle/${encodeURIComponent(employeeId)}`),
+			write,
+			QUIET,
+		);
 	}
 
 	giveAdvance(employeeId: string, write: Omit<AdvanceGive, 'note'> & { note?: string }): Observable<AdvanceSchedule> {

@@ -21,9 +21,19 @@ import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { monthLabel } from './payroll-format';
 import { payingFrom } from './payroll-run-page';
 
-import type { AdvanceSchedule } from '@saha-textile/contracts';
+import type { AdvanceSchedule, PayrollOverpayment } from '@saha-textile/contracts';
 
 const istToday = (): string => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
+
+/**
+ * What was paid over, as a first figure for the form: the month's net pay for the days paid beyond the days employed,
+ * to the whole rupee and never above the net. The person recording it types the real figure over it.
+ */
+export function paidOverGuess(o: Pick<PayrollOverpayment, 'netPaise' | 'paidDays' | 'daysEmployed'>): number {
+	if (o.paidDays <= 0) return 0;
+	const share = Math.max(0, o.paidDays - o.daysEmployed) / o.paidDays;
+	return Math.min(o.netPaise, Math.round((o.netPaise * share) / 100) * 100) / 100;
+}
 
 /** An advance's state: still being recovered, or all recovered. */
 export function advanceState(a: Pick<AdvanceSchedule, 'leftPaise'>): 'recovering' | 'recovered' {
@@ -32,7 +42,9 @@ export function advanceState(a: Pick<AdvanceSchedule, 'leftPaise'>): 'recovering
 
 /**
  * Advances and loans (accounts brief S9): everyone given an advance, and one person's schedule (each month's recovery,
- * actual from posted payrolls and planned after). Giving one pays it from cash or bank to Staff advance.
+ * actual from posted payrolls and planned after). Giving one pays it from cash or bank to Staff advance. Paid over
+ * lists everyone a month already run paid for more days than they were employed: the money is recorded for recovery
+ * (the payroll takes it back like an advance), and from someone who has left it is received back or written off.
  */
 @Component({
 	selector: 'app-advances-page',
@@ -76,6 +88,107 @@ export class AdvancesPage {
 		return chart ? payingFrom(chart) : [];
 	});
 	readonly staff = computed(() => (this.employees.data() ?? []).filter((e) => !e.leftOn));
+
+	/** The list's two tabs: advances given, and money paid over for months already run. */
+	readonly tab = signal<'advances' | 'paid_over'>('advances');
+	readonly overpayments = injectQuery(() => ({
+		queryKey: PAYROLL_KEYS.overpayments,
+		queryFn: () => firstValueFrom(this.gateway.overpayments()),
+		enabled: !this.employeeId(),
+	}));
+	readonly recording = signal<PayrollOverpayment | null>(null);
+	readonly record = signal({ amountINR: 0, perMonthINR: 0, note: '' });
+	readonly settling = signal<PayrollOverpayment | null>(null);
+	readonly settle = signal({
+		how: 'collected' as 'collected' | 'written_off',
+		amountINR: 0,
+		on: istToday(),
+		ledgerId: '',
+		reason: '',
+	});
+	readonly howOptions = computed<Select2Option[]>(() => [
+		{ value: 'collected', label: this.transloco.translate('payroll_paid_over_collected') },
+		{ value: 'written_off', label: this.transloco.translate('payroll_paid_over_written_off') },
+	]);
+	readonly settleReady = computed(() => {
+		const s = this.settle();
+		return s.amountINR > 0 && s.reason.trim().length >= 3 && !!s.on && (s.how === 'written_off' || !!s.ledgerId);
+	});
+
+	/** The person a row is about, for their version and what they still owe. */
+	person(employeeId: string) {
+		return this.employees.data()?.find((e) => e.id === employeeId) ?? null;
+	}
+
+	/** Someone who has left and still owes: their money is received back or written off, never recovered from pay. */
+	owes(o: PayrollOverpayment): number {
+		const e = this.person(o.employeeId);
+		return e?.leftOn && o.recordedPaise !== null ? Math.round(e.advanceDueINR * 100) : 0;
+	}
+
+	patchRecord(fields: Partial<ReturnType<AdvancesPage['record']>>): void {
+		this.record.update((r) => ({ ...r, ...fields }));
+	}
+
+	patchSettle(fields: Partial<ReturnType<AdvancesPage['settle']>>): void {
+		this.settle.update((s) => ({ ...s, ...fields }));
+	}
+
+	openRecord(template: TemplateRef<unknown>, o: PayrollOverpayment): void {
+		this.recording.set(o);
+		this.record.set({ amountINR: paidOverGuess(o), perMonthINR: 0, note: '' });
+		this.modal = this.modals.open(template, { centered: true });
+	}
+
+	openSettle(template: TemplateRef<unknown>, o: PayrollOverpayment): void {
+		this.settling.set(o);
+		this.settle.set({ how: 'collected', amountINR: this.owes(o) / 100, on: istToday(), ledgerId: '', reason: '' });
+		this.modal = this.modals.open(template, { centered: true });
+	}
+
+	/** After money paid over is recorded or settled: the lists, the person and their schedule are read again. */
+	private async done(word: string): Promise<void> {
+		this.notifier.showSuccess(this.transloco.translate(word));
+		await this.queries.invalidateQueries({ queryKey: PAYROLL_KEYS.all });
+		this.modal?.close();
+	}
+
+	async saveRecord(): Promise<void> {
+		const o = this.recording();
+		if (!o) return;
+		const version = this.person(o.employeeId)?.version ?? 0;
+		this.busy.set(true);
+		try {
+			await firstValueFrom(this.gateway.recordOverpayment(o.month, o.employeeId, { ...this.record(), version }));
+			await this.done('payroll_paid_over_recorded');
+		} catch (error) {
+			this.notifier.showError(this.transloco.translate(`payroll_problem_${apiProblem(error, 'failed')}`));
+		} finally {
+			this.busy.set(false);
+		}
+	}
+
+	async saveSettle(): Promise<void> {
+		const o = this.settling();
+		if (!o) return;
+		const { ledgerId, ...rest } = this.settle();
+		const version = this.person(o.employeeId)?.version ?? 0;
+		this.busy.set(true);
+		try {
+			await firstValueFrom(
+				this.gateway.settleOverpayment(o.employeeId, {
+					...rest,
+					ledgerId: rest.how === 'collected' ? ledgerId : null,
+					version,
+				}),
+			);
+			await this.done('payroll_paid_over_settled');
+		} catch (error) {
+			this.notifier.showError(this.transloco.translate(`payroll_problem_${apiProblem(error, 'failed')}`));
+		} finally {
+			this.busy.set(false);
+		}
+	}
 	/** Give an advance: Employee and Paid from as theme dropdowns (brief "Dropdowns, alerts and screen polish", dd-u_adv_give). */
 	readonly staffOptions = computed<Select2Option[]>(() => [
 		{ value: '', label: '—' },

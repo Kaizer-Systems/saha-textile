@@ -237,6 +237,11 @@ The person is saved over the version the form read, inside the payment's transac
 
 A month already run is never worked out again. When a joining or leaving day is entered after a month was posted, the person may have been paid for days they were not employed.
 
+Payroll › Advances and loans has a second tab, **Paid over**, that lists them: the person, the month, the days paid and the days employed, the net paid and what is recorded for recovery.
+
+- **Record for recovery** (`payroll.post`) on a row not yet recorded takes the amount paid over, what each later month recovers, and a note. The form opens on the month's net pay for the days paid beyond the days employed, to the whole rupee; the real figure is typed over it. For someone who has left there is no monthly recovery to set.
+- **Receive back or write off** (`payroll.post`) appears for someone who has left and still owes: **Received back** with the day and the cash or bank account it came into, or **Written off**, each with its reason.
+
 | Route                                                 | Permission      | What it does                                                                                                                                                                             |
 | ----------------------------------------------------- | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /admin/payroll/overpayments`                     | `payroll.index` | Everyone a posted or paid run paid for more days than they were employed, newest month first: days paid and employed, the month's net, gross and TDS, what is already recorded           |
@@ -305,7 +310,7 @@ The overpayment routes are in the table above.
 
 ## Limitations
 
-- An advance carries no interest and has no end date of its own; a leaver's balance stays due until it is received back or written off through the money-paid-over routes, which have no admin screen.
+- An advance carries no interest and has no end date of its own; a leaver's balance stays due until it is received back or written off on the **Paid over** tab.
 - The run does not net an advance or money paid over against a leaver's dues.
 
 ## Related pages

@@ -355,8 +355,10 @@ export class FormProduct implements DraftMarks {
 	readonly chargeKinds: ShippingChargeKind[] = ['domestic', 'internationalFirst', 'internationalFurther'];
 
 	/** Shop-wide default charges and the exceptions, for what this product inherits (shipping brief prd01). */
-	private readonly shippingOverview = injectShippingOverviewQuery();
-	private readonly shippingExceptions = injectShippingExceptionsQuery();
+	/** The shop's shipping set-up is read only for someone who holds See shipping, which its routes ask. */
+	private readonly seesShipping = () => this.auth.permissions().includes('shipping.index');
+	private readonly shippingOverview = injectShippingOverviewQuery(this.seesShipping);
+	private readonly shippingExceptions = injectShippingExceptionsQuery(this.seesShipping);
 	/** The main category, then its parents nearest first. */
 	private readonly shippingChain = computed(() =>
 		categoryChain(

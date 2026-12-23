@@ -13,6 +13,7 @@ import { BLOG_GO_LIVE_WORDS, gapsFromError, goLiveToast } from '@core/catalog/go
 import { ActiveLanguages } from '@core/i18n/active-languages';
 import { focusField, gapsByLocale, type LanguageGap, LocalizedFields } from '@core/i18n/localized-fields';
 import { ShippingGateway } from '@core/shipping/shipping.gateway';
+import { AuthStore } from '@core/state/auth.store';
 import { IAttachment } from '@data-access/interfaces/attachment.interface';
 import { ICategory } from '@data-access/interfaces/category.interface';
 import { BlogService } from '@data-access/services/blog.service';
@@ -61,6 +62,7 @@ const picked = (id: unknown): string | null => (id ? String(id) : null);
 export class FormCategory {
 	private page = inject<Document>(DOCUMENT);
 	private route = inject(ActivatedRoute);
+	private auth = inject(AuthStore);
 	private router = inject(Router);
 	private formBuilder = inject(FormBuilder);
 	private categoryService = inject(CategoryService);
@@ -203,6 +205,8 @@ export class FormCategory {
 
 	/** Who reads this category's charges, and its own exception; both need the shipping permission. */
 	private loadShipping(id: string) {
+		// Read only for someone who holds See shipping, which the three routes ask; anyone else sees no shipping part.
+		if (!this.auth.permissions().includes('shipping.index')) return;
 		this.shipping.categoryUsage(id).subscribe({
 			next: (usage) => this.shippingUsage.set(usage),
 			error: () => this.shippingUsage.set(null),

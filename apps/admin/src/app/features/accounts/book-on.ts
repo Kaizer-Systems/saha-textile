@@ -35,3 +35,28 @@ export async function askBookOn(modals: NgbModal, error: unknown): Promise<strin
 	});
 	return yes ? offer.day : null;
 }
+
+/** A posting the person chose not to book on the first open day: why its own month could not take it. */
+export class BookOnDeclined extends Error {
+	constructor(readonly why: BookOnWhy) {
+		super(`book_on_declined_${why}`);
+	}
+}
+
+/**
+ * Sends a posting, and when it is refused because its own month is shut, asks "Book it on <day>?" (saying why: the
+ * month is locked, closed for staff, or its GST return is filed, and which day) and sends it again with that day.
+ * The answer of whichever send went through. A refusal that offers no day is thrown as it came; a day offered and
+ * declined is thrown as `BookOnDeclined`, whose message is the word key of the sentence to show.
+ */
+export async function sendOrBookOn<T>(modals: NgbModal, send: (bookOn: string | null) => Promise<T>): Promise<T> {
+	try {
+		return await send(null);
+	} catch (error) {
+		const offer = bookOnOffer(error);
+		if (!offer) throw error;
+		const day = await askBookOn(modals, error);
+		if (!day) throw new BookOnDeclined(offer.why);
+		return send(day);
+	}
+}

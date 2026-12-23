@@ -2,7 +2,7 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
-import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
+import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { rupeesCredited } from '@saha-textile/core-domain/shipping';
 import { firstValueFrom } from 'rxjs';
 
@@ -10,6 +10,7 @@ import { booksWords } from '@core/accounts/books-refusal';
 import { currencyDisplayName } from '@core/fx/fx.gateway';
 import { OrdersGateway } from '@core/orders/orders.gateway';
 import { RupeesPipe, apiProblem, rupees } from '@core/purchasing/purchasing-format';
+import { BookOnDeclined, sendOrBookOn } from '@features/accounts/book-on';
 import { parseRupees } from '@features/purchasing/shared/payment-popup';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { PaymentMethodPickerComponent, type PaymentPick } from '@shared/ui/payment-method-picker/payment-method-picker';
@@ -64,6 +65,7 @@ const foreign = (value: number) => value.toLocaleString('en-US', { maximumFracti
 })
 export class OrderPaymentPopup {
 	readonly modal = inject(NgbActiveModal);
+	private readonly modals = inject(NgbModal);
 	private readonly gateway = inject(OrdersGateway);
 	private readonly transloco = inject(TranslocoService);
 
@@ -275,14 +277,19 @@ export class OrderPaymentPopup {
 		this.busy.set(true);
 		this.error.set(null);
 		try {
-			const saved = await firstValueFrom(this.gateway.recordPayment(order.id, body));
+			// A-21: a payment whose day lies in a shut month is offered the first open day; it keeps its own day.
+			const saved = await sendOrBookOn(this.modals, (bookOn) =>
+				firstValueFrom(this.gateway.recordPayment(order.id, { ...body, bookOn })),
+			);
 			this.modal.close(saved);
 		} catch (error) {
 			// A step the books refused says why in words (Postings and Convert brief AP2).
 			this.error.set(
-				booksWords(apiProblem(error, this.transloco.translate('ord_action_failed')), (key, params) =>
-					this.transloco.translate(key, params),
-				),
+				error instanceof BookOnDeclined
+					? this.transloco.translate(error.message)
+					: booksWords(apiProblem(error, this.transloco.translate('ord_action_failed')), (key, params) =>
+							this.transloco.translate(key, params),
+						),
 			);
 		} finally {
 			this.busy.set(false);

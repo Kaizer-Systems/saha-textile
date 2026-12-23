@@ -1,11 +1,12 @@
 import { Component, computed, inject, signal } from '@angular/core';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
-import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
+import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { firstValueFrom } from 'rxjs';
 
 import { BusinessesGateway } from '@core/business/businesses.gateway';
 import { RupeesPipe, apiProblem, rupees, shortDate } from '@core/purchasing/purchasing-format';
+import { BookOnDeclined, sendOrBookOn } from '@features/accounts/book-on';
 import { indiaToday } from '@features/order/details/order-status-popup';
 import { parseRupees } from '@features/purchasing/shared/payment-popup';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
@@ -276,6 +277,7 @@ export function oldestFirst(orders: readonly BusinessOpenOrder[], amountINR: num
 })
 export class BusinessReceiptPopup {
 	readonly modal = inject(NgbActiveModal);
+	private readonly modals = inject(NgbModal);
 	private readonly gateway = inject(BusinessesGateway);
 	private readonly transloco = inject(TranslocoService);
 
@@ -393,26 +395,34 @@ export class BusinessReceiptPopup {
 		this.busy.set(true);
 		this.error.set(null);
 		try {
-			const saved = await firstValueFrom(
-				this.gateway.recordReceipt(business.id, {
-					method: this.method(),
-					amountINR: value,
-					reference: this.reference().trim(),
-					receivedOn: this.receivedOn(),
-					note: null,
-					...this.pick(),
-					...(this.tdsValue() > 0
-						? { tdsDeducted: { amountINR: this.tdsValue(), section: this.tdsSection() } }
-						: {}),
-					allocations: this.allocations()
-						// canSave() holds, so every share is a number.
-						.filter((row) => (row.value as number) > 0)
-						.map((row) => ({ orderId: row.orderId, amountINR: row.value as number })),
-				}),
+			// A-21: a receipt whose day lies in a shut month is offered the first open day; it keeps its own day.
+			const saved = await sendOrBookOn(this.modals, (bookOn) =>
+				firstValueFrom(
+					this.gateway.recordReceipt(business.id, {
+						method: this.method(),
+						amountINR: value,
+						reference: this.reference().trim(),
+						receivedOn: this.receivedOn(),
+						bookOn,
+						note: null,
+						...this.pick(),
+						...(this.tdsValue() > 0
+							? { tdsDeducted: { amountINR: this.tdsValue(), section: this.tdsSection() } }
+							: {}),
+						allocations: this.allocations()
+							// canSave() holds, so every share is a number.
+							.filter((row) => (row.value as number) > 0)
+							.map((row) => ({ orderId: row.orderId, amountINR: row.value as number })),
+					}),
+				),
 			);
 			this.modal.close(saved ?? true);
 		} catch (error) {
-			this.error.set(apiProblem(error, this.transloco.translate('ord_action_failed')));
+			this.error.set(
+				error instanceof BookOnDeclined
+					? this.transloco.translate(error.message)
+					: apiProblem(error, this.transloco.translate('ord_action_failed')),
+			);
 		} finally {
 			this.busy.set(false);
 		}

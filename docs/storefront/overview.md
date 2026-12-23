@@ -70,7 +70,7 @@ The page layer stays thin. A route identifies the customer journey and composes 
 | Brand           | Logos, icons, the browser bar colour, footer profiles and app badges come from `/storefront/brand`; a badge shows only when its link is saved                                    |
 | Sharing         | The product page's share button uses the phone's share sheet where there is one, else a popover; its apps come from `/catalog/share-settings`                                    |
 | Short address   | `/p/<product code>` looks up the slug through `/catalog/code/:code` and answers with a 301 to the product page, for Instagram captions                                           |
-| Newsletter      | The popup opens on half-page scroll, after 30 seconds or on desktop exit intent, and never on cart, checkout, account, sign-in or pay pages                                      |
+| Newsletter      | The popup opens on half-page scroll, after 30 seconds or on desktop exit intent; on cart, checkout, pay, account, `/auth` and `/offers` pages it waits for an ordinary page      |
 | SEO             | Canonical and `hreflang` tags, `/sitemap.xml`, `/robots.txt`, redirects and `410` answers                                                                                        |
 | Home banners    | The hero and the promo row read `/storefront/banners`; see [Home page banners](#home-page-banners)                                                                               |
 | Header menu     | Fixed menu entries plus the live category tree; see [Header menu](#header-menu)                                                                                                  |

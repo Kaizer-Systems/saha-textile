@@ -91,6 +91,21 @@ const cartHarness = (pepper: string | undefined = 'pepper') => {
 		findByGuestToken: vi.fn(async () => null as unknown),
 		save: vi.fn(async (row: unknown) => row),
 		deleteById: vi.fn(async () => {}),
+		// The store's one step, as the stand-in can do it: the account's bag with the guest's lines added by `merge`.
+		adoptGuestCart: vi.fn(
+			async (input: {
+				guestCartId: string;
+				guestTokenHash: string;
+				userId: string;
+				merge: (account: unknown[], guest: unknown[]) => unknown[];
+			}) => {
+				const guest = (await carts.findByGuestToken()) as { lines: unknown[] };
+				const account = (await carts.findByUserId()) as { lines: unknown[] } | null;
+				return account
+					? { ...account, lines: input.merge(account.lines, guest.lines) }
+					: { ...guest, id: input.guestCartId, userId: input.userId, guestToken: null };
+			},
+		),
 	};
 	const service = new CartService(
 		carts as never,
@@ -176,6 +191,7 @@ describe('CartService', () => {
 			expect(await h.service.mergeGuestCartForUser('cus_1', 'raw')).toMatchObject({ id: 'c1' });
 			h.carts.findByGuestToken.mockResolvedValue(owned({ id: 'g', userId: 'other' }));
 			expect(await h.service.mergeGuestCartForUser('cus_1', 'raw')).toMatchObject({ id: 'c1' });
+			expect(h.carts.adoptGuestCart).not.toHaveBeenCalled();
 		});
 
 		it('adopts the guest cart when the user has none', async () => {
@@ -201,12 +217,18 @@ describe('CartService', () => {
 				owned({
 					id: 'g',
 					userId: null,
+					guestToken: 'x',
 					lines: [line({ id: 'g1', addons: [...addons].reverse() }), line({ id: 'g2', productId: 'p2' })],
 				}),
 			);
 			const merged = await h.service.mergeGuestCartForUser('cus_1', 'raw');
 			expect(merged?.lines.map((row) => row.quantity)).toEqual([4, 2, 2]);
-			expect(h.carts.deleteById).toHaveBeenCalledWith('g');
+			// The guest bag is taken and its lines added in the store's one step, never as a save and a delete.
+			expect(h.carts.adoptGuestCart).toHaveBeenCalledWith(
+				expect.objectContaining({ guestCartId: 'g', guestTokenHash: 'x', userId: 'cus_1' }),
+			);
+			expect(h.carts.save).not.toHaveBeenCalled();
+			expect(h.carts.deleteById).not.toHaveBeenCalled();
 		});
 	});
 });

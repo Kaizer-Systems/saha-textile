@@ -60,7 +60,10 @@ const config: Config = {
 				"try{if(sessionStorage.getItem('saha_textile_developer_portal_arrival')==='granted'){var d=document.documentElement;d.setAttribute('data-portal-arrival','pending');setTimeout(function(){d.removeAttribute('data-portal-arrival')},3000)}}catch(e){}",
 		},
 	],
-	plugins: ['./plugins/portal-data', './plugins/portal-search'],
+	plugins: ['./plugins/portal-data', './plugins/portal-search', './plugins/ca-questionnaire'],
+	// Where the live CA questionnaire reaches its answers program: /live/ on the portal's own host. A dev server on
+	// another port sets PORTAL_ANSWERS_BASE to the program's own address (it allows that one origin).
+	customFields: { caAnswersBase: process.env.PORTAL_ANSWERS_BASE ?? '/live' },
 	themes: ['@docusaurus/theme-mermaid'],
 	themeConfig: {
 		image: 'img/social-card.png',

@@ -1,0 +1,192 @@
+// The live CA questionnaire's rules (apps/developer-portal/src/components/CaQuestionnaire/logic.ts), run by Node
+// directly: the file has no imports and only types Node can strip.
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+
+import {
+	EMPTY_DRAFT,
+	STATUS_ORDER,
+	counts,
+	day,
+	described,
+	differs,
+	draftOf,
+	hasContent,
+	hereLabel,
+	inline,
+	isAnswered,
+	roleLabel,
+	roleName,
+	roundKeys,
+	sectionKeys,
+	shows,
+	statusLabel,
+	tick,
+	when,
+} from '../../apps/developer-portal/src/components/CaQuestionnaire/logic.ts';
+
+const links = { moved: { 'r2:B6.4': 'r4:W1.4' }, changes: {}, replaces: { 'r4:W1.4': ['r2:B6.4'] } };
+const answer = (over = {}) => ({
+	qkey: 'r2:A1.1',
+	rev: 1,
+	ticked: ['b'],
+	note: '',
+	status: null,
+	statusNote: '',
+	cells: {},
+	qhash: 'h',
+	by: 'owner',
+	at: '2026-12-18T16:43:31.000Z',
+	from: 'pdf',
+	...over,
+});
+const question = {
+	key: 'r2:B4.3',
+	round: 'r2',
+	id: 'B4.3',
+	text: 'Two things',
+	blocks: [],
+	options: [
+		{ key: 'ia', part: 'i' },
+		{ key: 'ib', part: 'i' },
+		{ key: 'iia', part: 'ii' },
+		{ key: 'iib', part: 'ii' },
+	],
+	cells: [],
+	hash: 'h',
+};
+const plain = {
+	...question,
+	options: [
+		{ key: 'a', part: null },
+		{ key: 'b', part: null },
+	],
+};
+
+describe('what counts as answered', () => {
+	it('an option, a note or a filled cell; nothing else', () => {
+		assert.equal(hasContent(undefined), false);
+		assert.equal(hasContent(EMPTY_DRAFT), false);
+		assert.equal(hasContent({ ...EMPTY_DRAFT, note: '   ' }), false);
+		assert.equal(hasContent({ ...EMPTY_DRAFT, cells: { t0r0c1: ' ' } }), false);
+		assert.equal(hasContent({ ...EMPTY_DRAFT, ticked: ['a'] }), true);
+		assert.equal(hasContent({ ...EMPTY_DRAFT, note: 'x' }), true);
+		assert.equal(hasContent({ ...EMPTY_DRAFT, cells: { t0r0c1: '5%' } }), true);
+	});
+
+	it('a question round 4 moved counts as answered in its own round', () => {
+		assert.equal(isAnswered('r2:B6.4', {}, links), true);
+		assert.equal(isAnswered('r2:A1.1', { 'r2:A1.1': answer() }, links), true);
+		assert.equal(isAnswered('r2:A1.1', { 'r2:A1.1': answer({ ticked: [] }) }, links), false);
+		assert.equal(isAnswered('r2:A1.2', {}, links), false);
+	});
+
+	it('counts a round and its switch', () => {
+		const got = counts(['r2:A1.1', 'r2:A1.2', 'r2:B6.4'], { 'r2:A1.1': answer() }, links);
+		assert.deepEqual(got, { all: 3, answered: 2, unanswered: 1 });
+	});
+});
+
+describe('the switch', () => {
+	const answers = { 'r2:A1.1': answer() };
+	it('All shows everything; Answered and Unanswered split', () => {
+		const none = new Set();
+		assert.equal(shows('r2:A1.2', 'all', answers, links, none), true);
+		assert.equal(shows('r2:A1.1', 'answered', answers, links, none), true);
+		assert.equal(shows('r2:A1.2', 'answered', answers, links, none), false);
+		assert.equal(shows('r2:A1.2', 'unanswered', answers, links, none), true);
+		assert.equal(shows('r2:A1.1', 'unanswered', answers, links, none), false);
+	});
+	it('a card being changed, or held for its saved line, stays where it is', () => {
+		assert.equal(shows('r2:A1.1', 'unanswered', answers, links, new Set(['r2:A1.1'])), true);
+	});
+});
+
+describe('sections', () => {
+	const round = {
+		key: 'r2',
+		title: 'Rounds 2 and 3',
+		intro: [],
+		sections: [
+			{
+				id: 'caq-r2-a',
+				title: 'A',
+				items: [
+					{ kind: 'subsection', title: 'A1' },
+					{ kind: 'question', key: 'r2:A1.1' },
+					{ kind: 'block', block: { kind: 'paragraph', text: 'x' } },
+				],
+			},
+			{ id: 'caq-r2-b', title: 'B', items: [{ kind: 'question', key: 'r2:B1.1' }] },
+		],
+	};
+	it('keys in page order', () => {
+		assert.deepEqual(sectionKeys(round.sections[0]), ['r2:A1.1']);
+		assert.deepEqual(roundKeys(round), ['r2:A1.1', 'r2:B1.1']);
+	});
+});
+
+describe('drafts', () => {
+	it('starts from the saved answer, or empty', () => {
+		assert.deepEqual(draftOf(undefined), EMPTY_DRAFT);
+		const saved = answer({ cells: { t0r0c1: 'x' } });
+		const draft = draftOf(saved);
+		assert.deepEqual(draft, { ticked: ['b'], note: '', status: null, statusNote: '', cells: { t0r0c1: 'x' } });
+		draft.cells.t0r0c1 = 'changed';
+		assert.equal(saved.cells.t0r0c1, 'x');
+	});
+	it('differs only on a real change; an emptied cell is no change', () => {
+		const saved = answer({ cells: { t0r0c1: 'x' } });
+		assert.equal(differs(draftOf(saved), saved), false);
+		assert.equal(differs({ ...draftOf(saved), ticked: ['a'] }, saved), true);
+		assert.equal(differs({ ...draftOf(saved), note: 'n' }, saved), true);
+		assert.equal(differs({ ...draftOf(saved), status: 'final' }, saved), true);
+		assert.equal(differs({ ...draftOf(saved), statusNote: 'by Friday' }, saved), true);
+		assert.equal(differs({ ...draftOf(saved), cells: { t0r0c1: 'y' } }, saved), true);
+		assert.equal(differs({ ...EMPTY_DRAFT, cells: { t0r0c1: '' } }, undefined), false);
+		assert.equal(
+			differs({ ...EMPTY_DRAFT, cells: { b: '1', a: '2' } }, answer({ ticked: [], cells: { a: '2', b: '1' } })),
+			false,
+		);
+	});
+	it('one tick per part, a second tick clears it, unknown keys do nothing', () => {
+		assert.deepEqual(tick(question, [], 'ia'), ['ia']);
+		assert.deepEqual(tick(question, ['ia'], 'ib'), ['ib']);
+		assert.deepEqual(tick(question, ['ia'], 'iia'), ['ia', 'iia']);
+		assert.deepEqual(tick(question, ['ia', 'iia'], 'ia'), ['iia']);
+		assert.deepEqual(tick(question, ['ia'], 'zz'), ['ia']);
+		assert.deepEqual(tick(plain, ['a'], 'b'), ['b']);
+	});
+});
+
+describe('words', () => {
+	it('people, statuses and who else is here', () => {
+		assert.equal(roleLabel('ca'), 'the CA');
+		assert.equal(roleName('developer'), 'Developer');
+		assert.equal(statusLabel('out_of_scope'), 'Out of scope');
+		assert.deepEqual(STATUS_ORDER, ['final', 'provisional', 'out_of_scope']);
+		assert.equal(hereLabel(['ca'], 'ca'), 'nobody else');
+		assert.equal(hereLabel(['ca', 'owner', 'owner'], 'ca'), 'the owner');
+		assert.equal(hereLabel(['developer', 'owner', 'ca'], 'ca'), 'the developer and the owner');
+		assert.equal(hereLabel(['developer', 'owner', 'ca'], 'developer'), 'the owner and the CA');
+	});
+	it('times in India time', () => {
+		assert.equal(when('2026-12-23T10:32:00.000Z'), '23 Dec, 16:02');
+		assert.equal(when('not a date'), '');
+		assert.equal(day('2026-12-18T16:43:31.000Z'), '18 Dec');
+	});
+	it('the questionnaire marks, everything else escaped', () => {
+		assert.equal(
+			inline('**(a) A discount.** For: `x` < y & "z" [see](https://example.com)'),
+			'<b>(a) A discount.</b> For: <code>x</code> &lt; y &amp; &quot;z&quot; see',
+		);
+	});
+	it('a history line', () => {
+		assert.equal(
+			described({ ticked: ['a'], note: ' Agreed ', status: 'final' }),
+			'chose (a), Final, wrote “Agreed”',
+		);
+		assert.equal(described({ ticked: [], note: '', status: null }), 'chose no option');
+		assert.equal(described({ ticked: ['ia', 'iib'], note: '', status: null }), 'chose (ia) and (iib)');
+	});
+});

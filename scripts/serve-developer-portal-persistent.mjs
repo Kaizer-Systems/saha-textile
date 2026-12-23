@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { createReadStream } from 'node:fs';
 import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
-import { createServer } from 'node:http';
+import { createServer, request as httpRequest } from 'node:http';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
@@ -28,6 +28,10 @@ const defaultPort = 3457;
 const host = readArgument('--host') ?? '127.0.0.1';
 const port = parsePort(readArgument('--port') ?? process.env.PORTAL_PORT ?? String(defaultPort));
 const debounceMilliseconds = 450;
+// The live CA questionnaire's answers program (apps/portal-answers, `pnpm portal:answers`), reached under /live/ as the
+// tools server's Nginx reaches it. Only a loopback address is taken: this server never forwards anywhere else.
+const answersOrigin = new URL(process.env.PORTAL_ANSWERS_URL ?? 'http://127.0.0.1:8090');
+assertLoopbackHost(answersOrigin.hostname);
 
 assertLoopbackHost(host);
 const portalOrigin = formatPortalOrigin(host, port);
@@ -508,6 +512,11 @@ async function handleRequest(request, response) {
 		return;
 	}
 
+	if (requestUrl.pathname.startsWith('/live/')) {
+		proxyAnswers(request, response);
+		return;
+	}
+
 	if (request.url?.startsWith('/__portal/events')) {
 		response.writeHead(200, {
 			'Cache-Control': 'no-cache, no-transform',
@@ -577,6 +586,40 @@ async function handleRequest(request, response) {
 
 	response.writeHead(200);
 	createReadStream(filePath).pipe(response);
+}
+
+/**
+ * Passes a /live/ request to the answers program and streams its reply back (server-sent events included). The
+ * program sees a request from this computer, with no Cloudflare header and the browser's own loopback Host (kept, so
+ * it matches the page's Origin), so it answers as the developer, who signed in here. The local session cookie stays
+ * here.
+ */
+function proxyAnswers(request, response) {
+	const headers = Object.fromEntries(
+		Object.entries(request.headers).filter(([name]) => name !== 'cookie' && !name.startsWith('cf-')),
+	);
+	const upstream = httpRequest(
+		{
+			hostname: answersOrigin.hostname,
+			port: answersOrigin.port,
+			method: request.method,
+			path: request.url,
+			headers,
+		},
+		(reply) => {
+			response.writeHead(reply.statusCode ?? 502, reply.headers);
+			reply.pipe(response);
+		},
+	);
+	upstream.on('error', () => {
+		if (response.headersSent) {
+			response.end();
+			return;
+		}
+		sendJson(response, 502, { error: 'answers_unreachable', message: 'The answers program is not running.' });
+	});
+	response.on('close', () => upstream.destroy());
+	request.pipe(upstream);
 }
 
 async function shutdown(signal) {

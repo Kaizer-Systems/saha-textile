@@ -1,0 +1,19 @@
+---
+title: 'Questions for our CA'
+description: 'The live CA questionnaire: rounds 2 and 3 (one page; round 3 is its section T) and round 4, answered together by the developer, the owner and the CA, with every answer saved, shared as it happens and kept with who made it and when.'
+audience: [engineering, product, operator, agent]
+document_role: canonical
+last_verified: '2026-12-23'
+sidebar_position: 1
+search_keywords: 'ca questionnaire live answers chartered accountant tax compliance round 2 round 3 round 4 owner answers unanswered answered final provisional out of scope comments history'
+---
+
+{/* The live questionnaire (approved brief https://claude.ai/artifact/UWhrjUF13qMM7Eeo7Coomo, developer's "Approve all four", 23 Dec 2026). */}
+{/* Questions: the round 2 and round 4 pages beside this one, read at build time by plugins/ca-questionnaire. Answers: apps/portal-answers under /live/. */}
+
+import live from '@generated/ca-questionnaire-plugin/default/live-questions.json';
+import CaQuestionnaire from '@site/src/components/CaQuestionnaire';
+
+export const toc = live.rounds[0].sections.map((section) => ({ value: section.title, id: section.id, level: 2 }));
+
+<CaQuestionnaire />

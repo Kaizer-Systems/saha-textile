@@ -1,0 +1,11 @@
+{
+	"about": "Round 2 answers that round 4 section W moves or changes (the owner's invoicing decision of 21 Dec 2026). moved: nothing to answer in round 2, it counts as answered there; changes: the round 2 answer stays, with a pointer.",
+	"moved": { "r2:B6.4": "r4:W1.4" },
+	"changes": {
+		"r2:B5.3": "r4:W1.1",
+		"r2:B5.5": "r4:W1.1",
+		"r2:B5.6": "r4:W1.2",
+		"r2:B6.6": "r4:W1.2",
+		"r2:D20.2": "r4:W1.5"
+	}
+}

@@ -238,6 +238,7 @@ const sidebars: SidebarsConfig = {
 				'deployment/server-scaler',
 				'deployment/release-steps',
 				'tooling/release-console',
+				'tooling/live-ca-questionnaire',
 				'deployment/compose-and-kubernetes',
 				'operations/overview',
 				'troubleshooting/overview',

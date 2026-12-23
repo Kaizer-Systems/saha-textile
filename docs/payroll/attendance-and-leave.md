@@ -68,7 +68,7 @@ The screens are Payroll › My attendance for each person and Payroll › Attend
 The first of these that exists is the person's shift:
 
 1. Their **own times** on the employee form: start, end, hours for a full day, grace minutes and weekly offs.
-2. The **named shift** of their location picked on the employee form (Settings › Locations › **Shifts here**).
+2. The **named shift** of their location picked on the employee form (Settings › Locations › **Shifts here**; see [Locations](../admin/locations.md)).
 3. The location's first named shift.
 4. The **store shift** of the payroll rules version in force (Settings › Payroll rules › **Store shifts**).
 5. The default: 10:00 to 19:00, 8 hours for a full day, no grace, Sunday off.
@@ -407,4 +407,6 @@ Other refusals: `employee_not_found` (404), `attendance_nothing_waiting` (404), 
 - [Payroll and attendance](./overview.md)
 - [Payroll rules](../accounts/payroll-rules.md): store shifts, holidays, leave types and penalty rule sets
 - [Payroll runs and payslips](./payroll-runs-and-payslips.md): what the run does with the locked rows
+- [Locations](../admin/locations.md): a location's State, opening hours and named shifts, and who works there
+- [Run a month's payroll](../guides/run-a-months-payroll.md): answering every day and locking attendance, as a task
 - [Worklist](../admin/worklist.md)

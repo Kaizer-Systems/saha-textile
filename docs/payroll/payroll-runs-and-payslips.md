@@ -30,7 +30,7 @@ source_of_truth:
 
 A payroll run is one month's pay for everyone on the locked attendance. It is prepared as a draft, checked and where needed edited, approved, posted to the books as one journal, and paid from a bank. Each row of the run is one person's payslip, and the row keeps every figure it printed.
 
-The screen is Payroll › Payroll runs. Reading asks `payroll.index`; preparing and editing ask `payroll.edit`; the steps ask `payroll.post`, and Approve also `payroll.approve`.
+The screen is Payroll › Payroll runs. Reading asks `payroll.index`; preparing and editing ask `payroll.edit`; the steps ask `payroll.post`, and Approve also `payroll.approve`. [Run a month's payroll](../guides/run-a-months-payroll.md) walks through the same month as a task.
 
 ## The run
 
@@ -342,3 +342,5 @@ Every route is under `/admin/payroll`, admin audience, not tied to a location.
 - [Attendance and leave](./attendance-and-leave.md#locking-the-month): the rows a run reads
 - [Statutory returns and tax](./statutory-returns-and-tax.md): the schemes behind each deduction and the returns that follow a posted run
 - [General ledger](../accounts/general-ledger.md): vouchers, roles and month locks
+- [TDS](../accounts/tds.md#tds-payable-and-challans): where the salary TDS a run credits is paid
+- [Run a month's payroll](../guides/run-a-months-payroll.md)

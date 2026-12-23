@@ -27,7 +27,7 @@ source_of_truth:
 
 A product is one thing the shop sells: a saree, a blouse, a length of fabric, or a set built from other products. Staff create and edit products in **Products › Add Product** and **Products › All Products**. This page describes the product form field by field, the rules the API applies on every save, and the checks a product passes before it goes on sale. It is for the people who maintain the catalogue and for developers who change the form or its API.
 
-The product list, its bulk actions and drafts are on [Product list bulk actions and drafts](./product-bulk-actions-and-drafts.md). Sets are built in their own screen; see [Bundles](./bundles.md).
+The product list, its bulk actions and drafts are on [Product list bulk actions and drafts](./product-bulk-actions-and-drafts.md). Sets are built in their own screen; see [Bundles](./bundles.md). To add a product as a task, step by step, follow the guide [Add a product and put it on sale](../guides/add-a-product-and-put-it-on-sale.md).
 
 ## Concepts
 

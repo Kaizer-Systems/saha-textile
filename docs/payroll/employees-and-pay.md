@@ -306,4 +306,5 @@ The overpayment routes are in the table above.
 - [Payroll and attendance](./overview.md)
 - [Payroll runs and payslips](./payroll-runs-and-payslips.md)
 - [Payroll rules](../accounts/payroll-rules.md): minimum wages, the deduction limit and the wage heads
+- [Locations](../admin/locations.md): the work location that gives a person their State and named shifts
 - [Document formats](../admin/document-formats.md)

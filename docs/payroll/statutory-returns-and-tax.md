@@ -106,7 +106,7 @@ Professional tax is a State's law, so it follows the State of each person's work
 - **Women's slabs** apply to an employee whose gender is "woman", in a State that keeps separate slabs.
 - **Nobody is charged** who was not paid, who has reached the State's exempt age on the month's last day, who has a disability of 40% or more in a State that exempts it, or who is marked not charged for another reason.
 
-The run keeps the State it used on each row (`stateCode`). A person in a State the version has no set for stops the run's approval. Saving a version refuses a State set under which one person could pay more in a year than the yearly cap of the limits rule set (`professional_tax_year_cap` in `RS-LIMITS`).
+The run keeps the State it used on each row (`stateCode`). A person in a State the version has no set for stops the run's approval. Saving a version refuses a State set under which one person could pay more in a year than the yearly cap of the limits rule set (`professional_tax_year_cap` in `RS-LIMITS`; see [Tax rule sets](../accounts/tax-rule-sets.md#rs-limits-limits)).
 
 The return is one per State per month. Its file (`PT-<state>-<month>.csv`) lists Employee, PAN, Gross salary and Professional tax for everyone charged.
 
@@ -192,9 +192,9 @@ The row keeps the working the month used (`tax`): the regime, the year's salary,
 
 ### TDS payable and the salary TDS return
 
-Posting a run credits the month's TDS to TDS payable. The money is paid by challan on Accounts › TDS payable, which lists the posted runs' salary TDS beside the other deductions ([General ledger](../accounts/general-ledger.md#tds)).
+Posting a run credits the month's TDS to TDS payable. The money is paid by challan on Accounts › TDS payable, which lists the posted runs' salary TDS beside the other deductions ([TDS payable and challans](../accounts/tds.md#tds-payable-and-challans)).
 
-The return of TDS on salary (24Q) is one per return period. The periods and the return's due day come from the TDS due-date rules (`RS-TDS-DUE`, its `TDS-RETURN` entries), read for the period's last month; with the rule set not installed, the returns list is refused with `tds_due_dates_not_installed`. A period's return is **Ready** once its last month is over. Its file (`24Q-<from>-to-<to>.csv`) lists, per person and month with TDS: PAN, Employee, Month, Paid on, Salary paid and TDS deducted.
+The return of TDS on salary (24Q) is one per return period. The periods and the return's due day come from the TDS due-date rules (`RS-TDS-DUE`, its `TDS-RETURN` entries; see [Tax rule sets](../accounts/tax-rule-sets.md#rs-tds-due-tds-and-tan-due-dates)), read for the period's last month; with the rule set not installed, the returns list is refused with `tds_due_dates_not_installed`. A period's return is **Ready** once its last month is over. Its file (`24Q-<from>-to-<to>.csv`) lists, per person and month with TDS: PAN, Employee, Month, Paid on, Salary paid and TDS deducted.
 
 ## Form 16 Part B
 
@@ -324,5 +324,6 @@ Records: `statutoryFilings` (one per return marked filed, with the State for pro
 - [Payroll and attendance](./overview.md)
 - [Payroll rules](../accounts/payroll-rules.md): every figure a version holds, per State and for everyone
 - [Payroll runs and payslips](./payroll-runs-and-payslips.md): the journal that credits each payable
-- [General ledger](../accounts/general-ledger.md#tds): TDS payable and challans
-- [Accounts templates](../accounts/accounts-templates.md#rule-dates): how a tax rule set's entries apply by their own dates
+- [TDS](../accounts/tds.md): TDS payable, challans and the due day, for salary and for payments to suppliers
+- [Tax rule sets](../accounts/tax-rule-sets.md): how an entry of `RS-TDS-DUE` or `RS-LIMITS` applies by its own dates
+- [Run a month's payroll](../guides/run-a-months-payroll.md): the month as a task, with the statutory returns at its end

@@ -397,6 +397,9 @@ test("the link's settings: out over TLS to private addresses, in with client cer
 	);
 	const db = renderLinkConf(serverOf(plan, 'db-1'), { environment: 'production', addresses });
 	assert.match(db, /# In: mongo here, for app-1\.\n\tserver \{\n\t\tlisten 37017 ssl;\n\t\tset \$part mongo:27017;/);
+	// Every link asks for a name again a second after an answer it could not use (the running link below shows it).
+	for (const conf of [app, db])
+		assert.match(conf, /\n\tresolver 127\.0\.0\.11 valid=5s ipv6=off;\n\t# [^\n]+\n\tresolver_timeout 1s;\n/);
 	assert.match(app, /ssl_verify_client on;/);
 	assert.throws(
 		() => renderLinkConf(serverOf(plan, 'app-1'), { environment: 'production', addresses: { 'db-1': '8.8.8.8' } }),
@@ -412,6 +415,121 @@ test("the link's settings: out over TLS to private addresses, in with client cer
 	for (const bad of ['172.32.0.1', '8.8.8.8', '10.0.0.256', '192.169.0.1'])
 		assert.ok(!PRIVATE_ADDRESS.test(bad), bad);
 });
+
+/**
+ * A stand-in for the server's own resolver, which Docker's DNS asks about a name no container answers to: every
+ * question gets a failure (code 2) and no record.
+ */
+const FAILING_RESOLVER = `const socket = require('dgram').createSocket('udp4');
+socket.on('message', (question, from) => {
+	// The header is 12 bytes; the name's labels end at a zero byte, and the type and class follow in 4 more.
+	let end = 12;
+	while (question[end]) end += question[end] + 1;
+	const answer = Buffer.from(question.subarray(0, end + 5));
+	answer[2] = 0x81; answer[3] = 0x82;
+	answer.writeUInt16BE(0, 6); answer.writeUInt16BE(0, 8); answer.writeUInt16BE(0, 10);
+	socket.send(answer, from.port, from.address);
+}).bind(53);
+`;
+
+test(
+	'a running link asks for a public part’s copies again a second after the server’s resolver answered a failure',
+	{ skip: !docker && 'Docker is not installed', timeout: 120_000 },
+	() => {
+		// app-1's link of the grouped example, as a release holds it: its settings, its certificate, and the API's list
+		// by name as bin/lib.sh writes it at first. No container answers to `api` here, so Docker's DNS passes the link's
+		// question on to the server's resolver, which is the stand-in.
+		const server = serverOf(buildPlan(example('grouped')), 'app-1');
+		const dir = mkdtempSync(join(tmpdir(), 'link-resolver-'));
+		const tls = (args) => {
+			const made = spawnSync('bash', [join(ROOT, 'scripts/deploy/internal-tls.sh'), ...args], {
+				encoding: 'utf8',
+			});
+			assert.equal(made.status, 0, made.stderr);
+		};
+		tls(['ca', join(dir, 'authority'), 'production']);
+		tls(['issue', join(dir, 'authority'), join(dir, 'link', 'certs'), ...server.certificate]);
+		const conf = renderLinkConf(server, {
+			environment: 'production',
+			addresses: { 'web-1': '10.0.0.11', 'app-1': '10.0.0.12', 'db-1': '10.0.0.21' },
+		});
+		assert.deepEqual(conf.match(/upstreams\/\w+\.conf/g), ['upstreams/api.conf']);
+		writeFileSync(join(dir, 'link', 'nginx.conf'), conf);
+		mkdirSync(join(dir, 'link', 'upstreams'));
+		writeFileSync(
+			join(dir, 'link', 'upstreams', 'api.conf'),
+			'server api:4000 resolve max_fails=3 fail_timeout=10s;\n',
+		);
+		writeFileSync(join(dir, 'resolver.js'), FAILING_RESOLVER);
+		const image = /^\s+image: (\S+)$/m.exec(
+			readFileSync(join(ROOT, 'docker/production/parts/link.yaml'), 'utf8'),
+		)?.[1];
+		const nodeImage = /^ARG NODE_IMAGE=(\S+)$/m.exec(
+			readFileSync(join(ROOT, 'docker/images/Dockerfile'), 'utf8'),
+		)?.[1];
+		assert.ok(image && nodeImage);
+		const tag = `saha-textile-link-test-${process.pid}`;
+		const run = (args) => spawnSync('docker', args, { encoding: 'utf8' });
+		const names = [`${tag}-resolver`, `${tag}-link`];
+		try {
+			assert.equal(run(['network', 'create', tag]).status, 0);
+			const resolver = run([
+				'run',
+				'-d',
+				'--name',
+				names[0],
+				'--network',
+				tag,
+				'-v',
+				`${join(dir, 'resolver.js')}:/resolver.js:ro`,
+				nodeImage,
+				'node',
+				'/resolver.js',
+			]);
+			assert.equal(resolver.status, 0, resolver.stderr);
+			const address = run([
+				'inspect',
+				'--format',
+				'{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}',
+				names[0],
+			]).stdout.trim();
+			const link = run([
+				'run',
+				'-d',
+				'--name',
+				names[1],
+				'--network',
+				tag,
+				// The resolver Docker's DNS asks, for this container, about a name it does not know itself.
+				'--dns',
+				address,
+				'-v',
+				`${join(dir, 'link')}:/etc/nginx/link:ro`,
+				image,
+				'nginx',
+				'-c',
+				'/etc/nginx/link/nginx.conf',
+				'-g',
+				'daemon off;',
+			]);
+			assert.equal(link.status, 0, link.stderr);
+			// The link's own lines, each with Nginx's time: wait for the second one.
+			const wrote = () => run(['logs', names[1]]).stderr;
+			const heard = () =>
+				[
+					...wrote().matchAll(/^(\S+) (\S+) \[error\] .* api could not be resolved \(2: Server failure\)$/gm),
+				].map(([, day, time]) => Date.parse(`${day.replaceAll('/', '-')}T${time}Z`));
+			for (let i = 0; i < 150 && heard().length < 2; i += 1) spawnSync('sleep', ['0.1']);
+			const [first, second] = heard();
+			assert.ok(second, `the link asked for the API's copies a second time. It wrote:\n${wrote()}`);
+			// A second apart by the setting (a little more on a busy machine); 30 with Nginx's own limit.
+			assert.ok(second - first < 10_000, `asked again ${(second - first) / 1000} s later. It wrote:\n${wrote()}`);
+		} finally {
+			run(['rm', '-f', ...names]);
+			run(['network', 'rm', tag]);
+		}
+	},
+);
 
 test('the Cloud Firewall: the edge from Cloudflare, each link port from its named servers only', () => {
 	const plan = buildPlan(example('grouped'));

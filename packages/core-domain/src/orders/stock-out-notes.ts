@@ -27,6 +27,20 @@ export function invoicedPieces(
 	return pieces;
 }
 
+/**
+ * What an order's issued tax invoices come to: each total as its invoice states it (whole rupees with its round
+ * off), added in paise so two invoices never differ from their sum by a paisa. Null until one is issued: the order
+ * page's "On the invoice" then stays off, and never shows a figure no invoice carries. A cancelled invoice counts for
+ * nothing.
+ */
+export function invoicedTotalINR(
+	invoices: readonly { status: TaxInvoice['status']; totalINR: number }[],
+): number | null {
+	const issued = invoices.filter((invoice) => invoice.status === 'issued');
+	if (!issued.length) return null;
+	return issued.reduce((paise, invoice) => paise + Math.round(invoice.totalINR * 100), 0) / 100;
+}
+
 /** A line's pieces a stock-out note left out. */
 export const leftOutOf = (line: Pick<OrderLine, 'leftOut'>): number =>
 	(line.leftOut ?? []).reduce((sum, piece) => sum + piece.quantity, 0);
@@ -149,6 +163,25 @@ export function cantGoStock(reason: StockOutReason): 'hold_damaged' | 'hold_chec
 	if (reason === 'missing' || reason === 'wrong_item') return 'remove_missing';
 	if (reason === 'other') return 'hold_check';
 	return 'hold_damaged';
+}
+
+/**
+ * The pieces of a note that can't go, by what happens to their stock (`cantGoStock`): held as damaged, held to be
+ * checked, or taken off stock as missing. A piece replaced by another of the same counts too: the bad one is still
+ * held or taken off. "Make the tax invoice" says it in its Stock line.
+ */
+export function noteHeldAs(rows: readonly Pick<StockOutRow, 'check' | 'reason' | 'quantity'>[]): {
+	damaged: number;
+	check: number;
+	missing: number;
+} {
+	const held = { damaged: 0, check: 0, missing: 0 };
+	for (const row of rows) {
+		if (row.check !== 'cant_go' || !row.reason) continue;
+		const stock = cantGoStock(row.reason);
+		held[stock === 'hold_damaged' ? 'damaged' : stock === 'hold_check' ? 'check' : 'missing'] += row.quantity;
+	}
+	return held;
 }
 
 /** One line's outcome once its place's note becomes the invoice. */

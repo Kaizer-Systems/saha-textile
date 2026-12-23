@@ -46,7 +46,7 @@
 							</div>
 						</div>
 					</td>
-					<td class="text-end">{{ row.quantity }}</td>
+					<td class="text-end">{{ row.quantity | stockQty: row.unit ?? 'piece' }}</td>
 					<td class="text-end">
 						@if (out) {
 						<span class="text-danger">{{ 'mi_left_out' | transloco }}</span>

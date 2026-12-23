@@ -8,12 +8,7 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { injectQueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
-import {
-	INVOICE_KEYS,
-	InvoicesGateway,
-	injectOrderInvoicesQuery,
-	invoiceProblemKey,
-} from '@core/accounts/invoices.gateway';
+import { INVOICE_KEYS, invoiceProblemKey } from '@core/accounts/invoices.gateway';
 import { giftCardBound, paidFromOf, rupeeChosen } from '@core/accounts/refund-choice';
 import { refundToast } from '@core/accounts/refund-result';
 import { ORDER_STATUS_PILL, money, shippingReason } from '@core/orders/order-format';
@@ -127,7 +122,6 @@ export class Details {
 	private readonly route = inject(ActivatedRoute);
 	private readonly router = inject(Router);
 	private readonly gateway = inject(OrdersGateway);
-	private readonly invoices = inject(InvoicesGateway);
 	private readonly modals = inject(NgbModal);
 	private readonly notifier = inject(NotificationService);
 	private readonly transloco = inject(TranslocoService);
@@ -155,18 +149,12 @@ export class Details {
 	 * agrees with the tax invoice and with Held to the paisa.
 	 */
 	readonly leftOutINR = computed(() => this.order()?.balance?.leftOutINR ?? 0);
-	/** The order's tax invoices, as the Tax invoice card reads them (one request, shared by its key). */
-	private readonly invoiceList = injectOrderInvoicesQuery(() => this.id());
 	/**
 	 * Picture 3's "On the invoice": what the order's issued tax invoices come to, each total as its invoice states it
-	 * (whole rupees with its round off); null until one is issued, so the row never shows a figure no invoice carries.
+	 * (whole rupees with its round off). The server adds them with the order's balance; null until one is issued, so
+	 * the row never shows a figure no invoice carries.
 	 */
-	readonly invoicedINR = computed(() => {
-		const issued = (this.invoiceList.data() ?? []).filter((invoice) => invoice.status === 'issued');
-		return issued.length
-			? issued.reduce((sum, invoice) => sum + Math.round(invoice.totalINR * 100), 0) / 100
-			: null;
-	});
+	readonly invoicedINR = computed(() => this.order()?.balance?.invoicedINR ?? null);
 	/**
 	 * OS-11: every issued tax invoice of the order has its IRN, as the server reads its e-document records (the order's
 	 * own `eInvoice` is only the latest one). An order that needs none and has one typed in reads as done.
@@ -193,12 +181,6 @@ export class Details {
 	 */
 	readonly places = computed(() => orderLocations(this.order()));
 	readonly busy = signal<string | null>(null);
-	/** OA-14: the order's own picture of each line, by line id, for the Ships from card's phone cards. */
-	readonly lineImages = computed<Readonly<Record<string, string | null>>>(() =>
-		Object.fromEntries(
-			(this.order()?.lines ?? []).flatMap((line) => (line.lineId ? [[line.lineId, line.imageUrl ?? null]] : [])),
-		),
-	);
 
 	readonly steps = STEPS;
 	readonly stepAt = computed(() => {
@@ -1448,11 +1430,10 @@ export class Details {
 				return;
 			}
 			// Generate on a packed order issues its tax invoice first (D1, EI5B): the card shows it, and the
-			// by-hand popup names it, since its number is what goes on the portal.
+			// by-hand popup names the invoice the server will record the details against (OS-11), since its number
+			// is what goes on the portal. The server says which; the page picks none itself.
 			await this.queryClient.invalidateQueries({ queryKey: INVOICE_KEYS.forOrder(order.id) });
-			const invoices = await firstValueFrom(this.invoices.forOrder(order.id)).catch(() => []);
-			const issued = invoices.filter((invoice) => invoice.status === 'issued');
-			const invoice = issued.find((i) => !i.shipmentId) ?? issued.at(-1) ?? null;
+			const invoice = raised.outcome === 'notConnected' ? (raised.invoice ?? null) : null;
 			// No integration yet: the details are typed in by hand (owner, 2026-11-20).
 			const popup = this.modals.open(OrderEDocPopup, {
 				centered: true,

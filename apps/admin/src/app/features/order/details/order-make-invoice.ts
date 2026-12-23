@@ -12,29 +12,17 @@ import { runtimeConfig } from '@core/config/runtime-config';
 import { orderRefusal } from '@core/orders/order-refusal';
 import { ORDERS_KEY, OrdersGateway } from '@core/orders/orders.gateway';
 import { paidViaKey } from '@core/orders/paid-via';
-import { RupeesPipe } from '@core/purchasing/purchasing-format';
+import { RupeesPipe, StockQuantityPipe } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { heldMoneyRights } from './order-money-rights';
 import { NOTE_ERRORS, NOTE_STALE } from './order-stock-out-notes';
 
-import type { AdminOrderDetail, StockOutInvoiceWrite, StockOutNoteView, StockOutReason } from '@saha-textile/contracts';
+import type { AdminOrderDetail, StockOutInvoiceWrite, StockOutNoteView } from '@saha-textile/contracts';
 import type { AdminToastFix } from '@shared/ui/toast/admin-toast';
 
 type Choice = StockOutInvoiceWrite['moneyLeft'];
-
-/**
- * How a can't-go piece is held, for the pop-up's Stock line. The rule is the server's (core `cantGoStock`); the note's
- * preview does not carry the counts yet, so they are counted here from each row's reason.
- */
-const HELD: Record<StockOutReason, 'damaged' | 'missing' | 'check'> = {
-	damaged: 'damaged',
-	stained: 'damaged',
-	missing: 'missing',
-	wrong_item: 'missing',
-	other: 'check',
-};
 
 /** The server's refusals the pop-up words itself besides the note's own (`NOTE_ERRORS`) and the invoice's reasons. */
 const ERRORS: Record<string, string> = {
@@ -60,7 +48,7 @@ export interface InvoiceRefusal {
  */
 @Component({
 	selector: 'app-order-make-invoice',
-	imports: [TranslocoModule, RupeesPipe],
+	imports: [TranslocoModule, RupeesPipe, StockQuantityPipe],
 	templateUrl: './order-make-invoice.html',
 })
 export class OrderMakeInvoice {
@@ -119,13 +107,11 @@ export class OrderMakeInvoice {
 	readonly goodPieces = computed(() => this.good().reduce((sum, row) => sum + row.quantity, 0));
 	/** "2 pieces become …; the piece that can't go is held as damaged at Barasat warehouse" (counted per way it is held). */
 	readonly held = computed(() => {
-		const out = new Map<'damaged' | 'missing' | 'check', number>();
-		for (const row of this.note()?.rows ?? [])
-			if (row.check === 'cant_go' && row.reason) {
-				const way = HELD[row.reason];
-				out.set(way, (out.get(way) ?? 0) + row.quantity);
-			}
-		return [...out].map(([way, count]) => ({ way, count }));
+		// Counted by the server with the note (core `noteHeldAs`); the screen keeps no copy of the rule.
+		const counts = this.note()?.preview.heldAs;
+		return (['damaged', 'missing', 'check'] as const)
+			.map((way) => ({ way, count: counts?.[way] ?? 0 }))
+			.filter((held) => held.count > 0);
 	});
 	readonly left = computed(() => {
 		const value = this.note()?.preview.leftINR;

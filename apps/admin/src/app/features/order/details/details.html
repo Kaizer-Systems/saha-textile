@@ -287,12 +287,11 @@
 			</div>
 
 			<!-- Picture 7: where the order goes from sits directly above its stock-out notes, so Confirm, Change and
-				 "Two places" are read before the notes (OA-14). The pictures of the order's lines go to its phone cards. -->
+				 "Two places" are read before the notes (OA-14). -->
 			<app-order-ships-from
 				[orderId]="o.id"
 				[orderNumber]="o.orderNumber"
 				[expected]="packing()"
-				[images]="lineImages()"
 			/>
 
 			<!-- Order to Invoice brief (pictures 1, 3 and 7): a stock-out note per place, in place of the Pack list and its

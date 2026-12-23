@@ -814,9 +814,17 @@ export const EWayBillWrite = z.object({
 });
 export type EWayBillWrite = z.infer<typeof EWayBillWrite>;
 
-/** Raise e-invoice / Raise e-way bill: the integration's answer, or "not connected" → manual popup. */
+/**
+ * Raise e-invoice / Raise e-way bill: the integration's answer, or "not connected" → manual popup. Not connected
+ * names the tax invoice the details typed by hand will be recorded against (OS-11: the order's first issued invoice
+ * with no IRN yet; for an e-way bill, the invoice waiting for its parcel), so the pop-up shows that number and no
+ * screen picks one itself; null when the order has no issued invoice.
+ */
 export const RaiseEDocumentResult = z.discriminatedUnion('outcome', [
-	z.object({ outcome: z.literal('notConnected') }),
+	z.object({
+		outcome: z.literal('notConnected'),
+		invoice: z.object({ id: Id, number: z.string() }).nullable().optional(),
+	}),
 	z.object({ outcome: z.literal('raised'), order: Order }),
 	z.object({ outcome: z.literal('refused'), message: z.string() }),
 ]);

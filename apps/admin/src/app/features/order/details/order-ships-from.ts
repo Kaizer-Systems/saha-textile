@@ -67,8 +67,6 @@ export class OrderShipsFromCard {
 	readonly orderNumber = input<string>('');
 	/** The order is being packed, so the card is expected: it says so while it is read (OA-21). */
 	readonly expected = input(false);
-	/** The order's own picture of each line, by line id, for the phone cards (pictures 7 and 16); the view has none. */
-	readonly images = input<Readonly<Record<string, string | null>>>({});
 	private readonly url = computed(
 		() => `${runtimeConfig.apiUrl}/admin/orders/${encodeURIComponent(this.orderId())}/ships-from`,
 	);

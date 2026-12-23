@@ -23,6 +23,7 @@ import {
 	invoicedPieces,
 	type LocationRepository,
 	noteCounts,
+	noteHeldAs,
 	noteLines,
 	noteNothingToInvoice,
 	noteOutcomes,
@@ -276,6 +277,8 @@ export class StockOutNotesService {
 			});
 		}
 		const closed = { piecesINR: 0, deliveryINR: 0, totalINR: 0, paidINR, leftINR: null, invoiceNumber: null };
+		// How each row's quantity is counted: pieces, or tenths of a metre for cloth sold by the metre.
+		const metre = await this.metreLines(order.lines);
 		const lastChecks = new Map<string, StockOutNoteView['lastCheck']>();
 		for (const note of notes) {
 			const latest = [...note.rows]
@@ -288,7 +291,10 @@ export class StockOutNotesService {
 		}
 		return notes.map((note) => ({
 			...note,
-			preview: previews.get(note.id) ?? closed,
+			// Users and Roles round 3: whether the reader works at this note's location (else they can only look).
+			mine: scope.all || scope.ids.includes(note.locationId),
+			// The can't-go pieces by what happens to their stock, counted by the rule (the screens keep no copy of it).
+			preview: { ...(previews.get(note.id) ?? closed), heldAs: noteHeldAs(note.rows) },
 			lastCheck: lastChecks.get(note.id) ?? null,
 			locationName: all.find((l) => l.id === note.locationId)?.name ?? note.locationId,
 			rows: note.rows.map((row) => {
@@ -299,6 +305,7 @@ export class StockOutNotesService {
 					title: line ? titleOf(line) : row.lineId,
 					sku: line?.sku ?? '',
 					imageUrl: line?.imageUrl ?? null,
+					unit: line && metre.has(line.productId) ? ('metre' as const) : ('piece' as const),
 					unitPriceINR: line?.unitPriceINR ?? 0,
 					amountINR: line ? partOfLine(line, row.quantity) : 0,
 					// OS-02: a made-to-order piece has no spare to send instead.

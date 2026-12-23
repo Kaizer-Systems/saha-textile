@@ -96,10 +96,21 @@ export type StockOutInvoiceWrite = z.infer<typeof StockOutInvoiceWrite>;
 /** A note as the order page shows it: each row with its item and what the place still holds for a swap. */
 export const StockOutNoteView = StockOutNote.extend({
 	locationName: z.string(),
+	/**
+	 * The reader works at this note's location, so they may mark its pieces, print it, make its invoice or close it;
+	 * false: they can only look (Users and Roles round 3). Worked out for the reader at each request, never stored;
+	 * always sent by the API (absent, from an older copy, reads as theirs and the server still decides).
+	 */
+	mine: z.boolean().optional(),
 	rows: z.array(
 		StockOutRow.extend({
 			title: z.string(),
 			sku: z.string(),
+			/**
+			 * How the row's quantity is counted: pieces, or tenths of a metre for cloth sold by the metre (its whole cut
+			 * is one row). Read from the product at each request, never stored; absent reads as pieces.
+			 */
+			unit: z.enum(['piece', 'metre']).optional(),
 			imageUrl: z.string().nullable(),
 			unitPriceINR: z.number().nonnegative(),
 			/** This row's share of its line after coupons, to the paisa ("₹2,100 will be left"). */
@@ -131,6 +142,17 @@ export const StockOutNoteView = StockOutNote.extend({
 		paidINR: z.number().nonnegative(),
 		leftINR: z.number().nullable(),
 		invoiceNumber: z.string().nullable(),
+		/**
+		 * The pieces that can't go, by what happens to their stock (core `cantGoStock`): held as damaged, held to be
+		 * checked, or taken off stock as missing. Counted from the rows at each request; the pop-up's Stock line reads it.
+		 */
+		heldAs: z
+			.object({
+				damaged: z.number().int().nonnegative(),
+				check: z.number().int().nonnegative(),
+				missing: z.number().int().nonnegative(),
+			})
+			.optional(),
 	}),
 	counts: z.object({
 		checked: z.number().int(),

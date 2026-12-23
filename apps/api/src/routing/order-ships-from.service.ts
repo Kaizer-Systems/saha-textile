@@ -177,17 +177,19 @@ export class OrderShipsFromService {
 			splitByHand: order.history.some((entry) => entry.kind === 'shipsFrom' && entry.detail['split'] === true),
 			open: !CLOSED.includes(order.status),
 			locations: shipping.map((l) => ({ id: l.id, name: l.name, shortCode: l.shortCode })),
-			lines: lines.map((line) => ({
-				lineId: line.lineId,
-				sku: line.sku,
-				title: line.title,
-				quantity: line.quantity,
-				free: Object.fromEntries(ids.map((id) => [id, freeAt(line.variantId, id)])),
-				goesFrom: lineFrom(
-					order,
-					order.lines.find((l) => orderLineKey(l) === line.lineId) as Order['lines'][number],
-				),
-			})),
+			lines: lines.map((line) => {
+				const own = order.lines.find((l) => orderLineKey(l) === line.lineId) as Order['lines'][number];
+				return {
+					lineId: line.lineId,
+					sku: line.sku,
+					title: line.title,
+					// The order line's own picture, read with the order at this request (nothing copied).
+					imageUrl: own.imageUrl ?? null,
+					quantity: line.quantity,
+					free: Object.fromEntries(ids.map((id) => [id, freeAt(line.variantId, id)])),
+					goesFrom: lineFrom(order, own),
+				};
+			}),
 			candidates: routed.candidates,
 			suggestion: routed.suggestion,
 			afterTransfer:

@@ -384,6 +384,12 @@ export const OrderBalance = z.object({
 	usedElsewhereINR: PriceINR.optional(),
 	onItsWayINR: PriceINR.optional(),
 	heldINR: PriceINR.optional(),
+	/**
+	 * What the order's issued tax invoices come to, each total as its invoice states it (whole rupees with its round
+	 * off): the order page's "On the invoice". Sent by the admin's order page read only, added from the invoices at
+	 * that request and never stored on the order; absent until one is issued.
+	 */
+	invoicedINR: PriceINR.optional(),
 });
 export type OrderBalance = z.infer<typeof OrderBalance>;
 

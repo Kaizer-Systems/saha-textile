@@ -10,7 +10,7 @@ import { firstValueFrom } from 'rxjs';
 import { runtimeConfig } from '@core/config/runtime-config';
 import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
 import { ORDERS_KEY } from '@core/orders/orders.gateway';
-import { apiIssues, openPdf, RupeesPipe } from '@core/purchasing/purchasing-format';
+import { apiIssues, openPdf, RupeesPipe, StockQuantityPipe } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
@@ -98,7 +98,7 @@ const waitsForNote = (mark: PieceMark): boolean =>
  */
 @Component({
 	selector: 'app-order-stock-out-notes',
-	imports: [TranslocoModule, RupeesPipe, NgTemplateOutlet, AdminDatePipe],
+	imports: [TranslocoModule, RupeesPipe, StockQuantityPipe, NgTemplateOutlet, AdminDatePipe],
 	templateUrl: './order-stock-out-notes.html',
 })
 export class OrderStockOutNotes {
@@ -141,8 +141,6 @@ export class OrderStockOutNotes {
 	readonly marks = signal<Readonly<Record<string, PieceMark>>>({});
 	/** A save is waiting or on its way: the invoice and close buttons wait for it. */
 	readonly saving = signal(false);
-	/** Notes at a place the person doesn't work at, learnt from the server's refusal: looked at, not marked (OA-18). */
-	readonly notMine = signal<readonly string[]>([]);
 	/** The newest revision an answer gave for each note; the read's own is used when it is newer. */
 	private readonly revisions = new Map<string, number>();
 	/** Marks the server has saved, waiting for the read that shows them. */
@@ -157,7 +155,6 @@ export class OrderStockOutNotes {
 	/** A refusal in words; one that means the screen's copy is old reads the notes again first. */
 	private async refused(error: unknown, noteId: string | null, fallback: string): Promise<void> {
 		const code = apiIssues(error)[0]?.code ?? '';
-		if (code === 'location_out_of_scope' && noteId) this.notMine.update((ids) => [...new Set([...ids, noteId])]);
 		if (NOTE_STALE.includes(code)) {
 			if (noteId) this.revisions.delete(noteId);
 			await this.refresh();
@@ -174,9 +171,17 @@ export class OrderStockOutNotes {
 		return this.marks()[row.rowId] ?? savedMark(row);
 	}
 
-	/** Whether the person may mark this note's pieces: the permission, and a place they work at. */
+	/**
+	 * A note at a location the person can only look at (OA-18): the server says so with each note (`mine`), so it
+	 * is drawn look-only before any press. An older API copy that sends nothing reads as theirs; the server decides.
+	 */
+	notMine(note: StockOutNoteView): boolean {
+		return note.mine === false;
+	}
+
+	/** Whether the person may mark this note's pieces: the permission, and a location they work at. */
 	canMark(note: StockOutNoteView): boolean {
-		return this.canCheck() && !this.notMine().includes(note.id);
+		return this.canCheck() && !this.notMine(note);
 	}
 
 	private drop(rowId: string): void {

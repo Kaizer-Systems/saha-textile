@@ -1,9 +1,6 @@
 import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 
-import { injectQuery } from '@tanstack/angular-query-experimental';
-import { firstValueFrom } from 'rxjs';
-
 import { runtimeConfig } from '@core/config/runtime-config';
 import { ORDERS_KEY } from '@core/orders/orders.gateway';
 
@@ -53,19 +50,6 @@ export class InvoicesGateway {
 	accounting(id: string): Observable<TaxInvoiceAccounting> {
 		return this.http.get<TaxInvoiceAccounting>(`${this.accounts(id)}/accounting`);
 	}
-}
-
-/**
- * An order's tax invoices, for the order page's Summary ("On the invoice"): the same request and key as the Tax invoice
- * card, so it is read once and refreshed with the order.
- */
-export function injectOrderInvoicesQuery(orderId: () => string | null) {
-	const gateway = inject(InvoicesGateway);
-	return injectQuery(() => ({
-		queryKey: INVOICE_KEYS.forOrder(orderId() ?? ''),
-		queryFn: () => firstValueFrom(gateway.forOrder(orderId() as string)),
-		enabled: !!orderId(),
-	}));
 }
 
 /**

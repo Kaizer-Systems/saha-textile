@@ -53,6 +53,7 @@ import {
 	disputeMoney,
 	giftCardUndoneOnCancel,
 	invoicedPieces,
+	invoicedTotalINR,
 	invoicesAfterShippedOn,
 	leftOutOf,
 	lineFrom,
@@ -860,8 +861,14 @@ export class AdminOrdersService implements OnModuleInit {
 			activeRequest: requests.some((request) => isRequestActive(request, now)),
 			pendingAtBank: payments.some((payment) => payment.state === 'pending'),
 		});
+		const invoicedINR = await this.invoicedTotal(id);
 		return {
-			order: { ...order, ...live },
+			// "On the invoice" is what the issued tax invoices state, added here so no screen adds invoices up itself.
+			order: {
+				...order,
+				...live,
+				balance: live.balance && invoicedINR !== null ? { ...live.balance, invoicedINR } : live.balance,
+			},
 			payments,
 			requests,
 			shipments,
@@ -1080,6 +1087,14 @@ export class AdminOrdersService implements OnModuleInit {
 	 * The order's first tax invoice that stands (issued, not cancelled), as the order page names it; null with none, or
 	 * none can be read without the repository.
 	 */
+	/**
+	 * What the order's issued tax invoices come to, each total as its invoice states it; null until one is issued.
+	 * Read from the invoices at each request, never kept on the order.
+	 */
+	private async invoicedTotal(id: string): Promise<number | null> {
+		return invoicedTotalINR((await this.taxInvoices?.listForOrder(id)) ?? []);
+	}
+
 	private async issuedInvoice(id: string): Promise<{ invoiceIssued: { id: string; number: string } } | null> {
 		const issued = ((await this.taxInvoices?.listForOrder(id)) ?? []).find(
 			(invoice) => invoice.status === 'issued',
@@ -1521,7 +1536,12 @@ export class AdminOrdersService implements OnModuleInit {
 		const invoice =
 			kind === 'eInvoice' ? await this.eInvoiceTarget(id) : ((await this.invoicesSvc?.currentFor(id)) ?? null);
 		const outcome = await port.raise(order);
-		if (outcome.kind === 'notConnected') return { outcome: 'notConnected' };
+		// Typed by hand next: the answer names the invoice it will be recorded against (the one read just above).
+		if (outcome.kind === 'notConnected')
+			return {
+				outcome: 'notConnected',
+				invoice: invoice?.number ? { id: invoice.id, number: invoice.number } : null,
+			};
 		if (outcome.kind === 'refused') return { outcome: 'refused', message: outcome.message };
 		const at = now.toISOString();
 		const record = { ...outcome.record, by: actor.id ?? 'unknown', at };

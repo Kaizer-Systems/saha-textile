@@ -79,7 +79,7 @@
 					<i class="ri-printer-line me-1"></i>
 					{{ 'sn_print' | transloco }}
 				</button>
-				} @if (canInvoice() && !notMine().includes(note.id)) { @if (note.nothingToInvoice) { @if (several()) {
+				} @if (canInvoice() && !notMine(note)) { @if (note.nothingToInvoice) { @if (several()) {
 				<!-- OS-06 / OA-12: no piece can go from this place, so its note is closed with nothing to invoice and the
 					 order goes on with its other place. An order with no other note is cancelled from Update status. -->
 				<button
@@ -107,7 +107,7 @@
 			<b>{{ note.locationName }}</b>
 			· {{ (pieces(note) === 1 ? 'sn_piece' : 'sn_pieces') | transloco: { count: pieces(note) } }}
 		</p>
-		@if (notMine().includes(note.id)) {
+		@if (notMine(note)) {
 		<p class="help-text">{{ 'sn_not_your_place' | transloco: { place: note.locationName } }}</p>
 		} @else if (!canCheck()) {
 		<p class="help-text">{{ 'sn_look_only' | transloco }}</p>
@@ -148,7 +148,7 @@
 						<td>
 							<ng-container *ngTemplateOutlet="piece; context: { row, mark, card: false }" />
 						</td>
-						<td class="text-end">{{ row.quantity }}</td>
+						<td class="text-end">{{ row.quantity | stockQty: row.unit ?? 'piece' }}</td>
 						<td>
 							@if (mark.check === 'cant_go') {
 							<ng-container *ngTemplateOutlet="wrong; context: { note, row, mark }" />
@@ -261,7 +261,9 @@
 		<div>
 			<h6 class="mb-0">{{ row.title }}</h6>
 			<!-- Pictures 1 and 7, tablet and phone: "TANT-MAR-01 · × 1" (the table has its own Qty column). -->
-			<small class="text-muted">{{ row.sku }}@if (card) { · × {{ row.quantity }} }</small>
+			<small class="text-muted">
+				{{ row.sku }}@if (card) { · × {{ row.quantity | stockQty: row.unit ?? 'piece' }} }
+			</small>
 			@if (row.madeToOrder && mark.check === 'unchecked') {
 			<small class="d-block text-muted">{{ 'sn_being_made_help' | transloco }}</small>
 			}

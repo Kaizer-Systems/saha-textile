@@ -103,6 +103,9 @@ export function roundLeave(days: number, rounding: LeaveRule['rounding']): numbe
 	return Math.round(days * 100) / 100;
 }
 
+/** Days worked over a run of calendar days where no attendance says: each week counts six worked, one off. */
+const workedByCalendar = (calendarDays: number) => Math.round((calendarDays * 6) / 7);
+
 /**
  * OB1, OB2: leave credited in the type's current year up to a day, as the rules give it. Days worked come from the
  * attendance when given; before the books held any (a person added at go-live), each week's calendar days count six
@@ -113,7 +116,7 @@ export function creditSoFar(rule: LeaveRule, input: { joinedOn: string; asOf: st
 	const from = input.joinedOn > year.start ? input.joinedOn : year.start;
 	if (from > input.asOf) return 0;
 	const elapsed = daysBetween(from, input.asOf);
-	const worked = input.daysWorked ?? Math.round((elapsed * 6) / 7);
+	const worked = input.daysWorked ?? workedByCalendar(elapsed);
 	if (rule.waitDays && worked < rule.waitDays) return 0;
 	const c = rule.credit;
 	let days = 0;
@@ -164,10 +167,45 @@ export interface OpeningLeave {
 const dayAfter = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
 
 /**
+ * The attendance a person's days worked are counted from: the first day it holds for them, and the days worked
+ * between two days (both counted; a day present is one, a half day half).
+ */
+export interface DaysWorked {
+	since: string;
+	between: (from: string, to: string) => number;
+}
+
+/**
+ * The days a person worked in a type's year up to a day, for a rule that credits by days worked or waits for them:
+ * counted from the attendance from the day it begins for them, and by the calendar (six of every seven) for the days
+ * before it. An opening balance was worked out by the calendar up to its day, so the count begins after that day:
+ * the credit earned since is then what the attendance earned. Nothing to say (the calendar alone) where no
+ * attendance is kept, the rule reads no days worked, or the attendance begins after the day.
+ */
+function daysWorkedTo(
+	rule: LeaveRule,
+	year: { start: string; end: string },
+	input: { joinedOn: string; worked?: DaysWorked | null },
+	opening: OpeningLeave | null,
+	upTo: string,
+): number | undefined {
+	const attendance = input.worked;
+	if (!attendance || (rule.credit.kind !== 'per_days_worked' && !rule.waitDays)) return undefined;
+	const from = input.joinedOn > year.start ? input.joinedOn : year.start;
+	const afterOpening = opening && opening.asOf >= from ? dayAfter(opening.asOf) : from;
+	const counted = [from, afterOpening, attendance.since].sort().at(-1) as string;
+	if (counted > upTo) return undefined;
+	const before = counted > from ? workedByCalendar(daysBetween(from, counted) - 1) : 0;
+	return before + attendance.between(counted, upTo);
+}
+
+/**
  * AT1: a type's leave left on a day. From the opening balance (or, without one, the joining day), each of the type's
  * years is credited by its rules (the current one up to the day) less the leave taken in it (leave already approved
- * for later in the year included), and what is left carries into the next year as its year-end rule says. A credit's
- * own validity in days or months is applied at the year's end for now.
+ * for later in the year included), and what is left carries into the next year as its year-end rule says. A type
+ * credited by days worked, or one that waits for days worked, counts them from the attendance where it is kept
+ * (`worked`) and by the calendar before it began. A credit's own validity in days or months is applied at the year's
+ * end for now.
  */
 export function leaveLeft(
 	rule: LeaveRule,
@@ -177,6 +215,8 @@ export function leaveLeft(
 		opening: OpeningLeave | null;
 		/** Leave of this type taken between two days, both counted. */
 		taken: (from: string, to: string) => number;
+		/** The attendance kept for the person, when there is any: days worked are counted from it. */
+		worked?: DaysWorked | null;
 	},
 ): number {
 	let opening = input.opening;
@@ -184,7 +224,12 @@ export function leaveLeft(
 	let carry = opening?.carried ?? 0;
 	for (;;) {
 		const upTo = year.end < input.today ? year.end : input.today;
-		const worked = creditSoFar(rule, { joinedOn: input.joinedOn, asOf: upTo });
+		const daysWorked = daysWorkedTo(rule, year, input, opening, upTo);
+		const worked = creditSoFar(rule, {
+			joinedOn: input.joinedOn,
+			asOf: upTo,
+			...(daysWorked === undefined ? {} : { daysWorked }),
+		});
 		const balance = opening
 			? carry +
 				opening.credited +

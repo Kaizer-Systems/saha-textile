@@ -132,6 +132,19 @@ export function locationShift(
 	return closed ? { ...base, weeklyOff: closed } : base;
 }
 
+/**
+ * PN2, N4: the shift a person works: their own times when they have them, else the named shift they work at their
+ * location (its first when none is picked), else the store's shift from the payroll rules. One answer for marking a
+ * day, counting the month and the penalty rules, so a person is late, out early and short of hours by the same clock.
+ */
+export function personShift(
+	person: { locationId: string; shift?: Shift | null; shiftKey?: string | null },
+	location: LocationTimes | undefined,
+	storeShifts: readonly StoreShift[] | undefined,
+): Shift {
+	return person.shift ?? locationShift(location, person.shiftKey, shiftOf(storeShifts, person.locationId));
+}
+
 const minutesOf = (hhmm: string) => {
 	const [h, m] = hhmm.split(':').map(Number) as [number, number];
 	return h * 60 + m;

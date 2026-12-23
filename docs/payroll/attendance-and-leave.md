@@ -3,7 +3,7 @@ title: Attendance and leave
 description: Attendance day by day - marking in and out, shifts, weekly offs, holidays, closures and extra working days, leave types, balances and requests, penalties, the biometric report, the month lock, My attendance and the calendars.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 search_keywords: attendance mark in mark out shift grace late half day absent incomplete weekly off holiday closure closed by the company extra working day comp off compensatory leave type balance request approve withdraw notice half day opening leave penalty late marks correction biometric machine report upload lock the month my attendance my calendar organisation calendar week roster payroll sheet
 source_of_truth:
     - packages/contracts/src/payroll.ts
@@ -76,6 +76,8 @@ The first of these that exists is the person's shift:
 Weekly offs come from the person's own times when they have them. Otherwise they are the location's closed days once its opening hours are set, else the store shift's weekly offs, else Sunday.
 
 A shift may cross midnight (22:00 to 06:00); only a shift whose start equals its end is refused (`shift_ends_before_start`). All clock times are India's.
+
+One function gives this answer everywhere (`personShift` in `packages/core-domain/src/payroll/attendance-days.ts`): marking a day, counting the month, the calendars and the [penalty rules](#penalties) all read it, so a person is late, out early and short of hours by the same clock.
 
 ### What a marked day becomes
 
@@ -224,6 +226,8 @@ A kept type's leave left on a day is worked out, never stored (`leaveLeft`):
 2. For each of the type's years up to today: the credit the rule gives (the current year up to today), plus what was carried in, less the leave taken in that year. Leave already approved for later in the year counts as taken.
 3. At each year's end, what is left carries forward up to the rule's cap; a type whose credits never lapse carries all of it.
 
+**Days worked.** A type credited per days worked, and a type that waits for a number of days worked, count the person's days from the attendance: a day marked present is one, a half day is half; leave, holidays, weekly offs and absences are none. The count starts on the first day the attendance holds for the person. The days of the leave year before that day, and every day of a person for whom no attendance is kept, are counted by the calendar: six days worked of every seven. An opening balance was worked out by the calendar up to its day, so with one the count starts on the day after it, and the credit added since is what the attendance earned.
+
 Leave taken is the person's set days of the type (a whole day 1, a half day 0.5), plus leave the month locks took for penalties, less compensatory days off credited on extra working days. Leave asked for and still waiting is counted apart as **Waiting**; what may still be asked is what is left less what waits.
 
 ### Opening leave
@@ -273,13 +277,13 @@ Each day counted is saved as its own record, a half day with its half (`halfOf`)
 
 From the calendars the same form opens in a panel with the days filled in: from days picked on a person's calendar, and from a drag along a person's row on the week roster.
 
-The API also keeps a range request (`POST /admin/attendance/me/leave` and `POST /admin/attendance/leave/:employeeId`, body `LeaveAsk`): a type, a first and last day, and a half day for a single day (`leave_dates_backwards`, `leave_half_one_day`). It is held to the same rules.
+The API also keeps a range request (`POST /admin/attendance/me/leave` and `POST /admin/attendance/leave/:employeeId`, body `LeaveAsk`): a type, a first and last day, and a half day for a single day (`leave_dates_backwards`, `leave_half_one_day`). It is held to the same rules, and it leaves out the same days as the leave form unless the type counts them: the person's weekly offs, holidays and the days their location is closed.
 
 ## Penalties
 
 A penalty rule counts working days that break the shift and, when enough of them come together, takes leave or pay. The rule sets are per State in the payroll rules; a person follows the set chosen on their form, the State's default set, or none.
 
-**What a rule counts.** Any of: late in, early out, short hours (each by more than the rule's minutes), a day left incomplete, absent without leave. Days off, holidays and leave days are not working days, so they neither count nor break a run. A rule may be limited to locations, designations, departments or days of the week.
+**What a rule counts.** Any of: late in, early out, short hours (each by more than the rule's minutes), a day left incomplete, absent without leave. Early outs and short hours are measured against [the shift the person works](#which-shift-a-person-works), the same one their days are marked by. Days off, holidays and leave days are not working days, so they neither count nor break a run. A rule may be limited to locations, designations, departments or days of the week.
 
 **When it fires.** Its steps are read in order, If then Else if. A step fires when its count of counted days is reached within its window: in a row, in the month, in any n days, or in the year (the financial year, from April or from joining). The first step that fires on a day wins.
 
@@ -396,10 +400,7 @@ Other refusals: `employee_not_found` (404), `attendance_nothing_waiting` (404), 
 
 ## Limitations
 
-- Leave credited per days worked is worked out from the calendar days since the year began (six of every seven), not from the days marked.
 - A credit's own validity in days or months is applied at the leave year's end. Leave above the carry-forward cap is neither paid as encashment nor recorded as lapsed; it stops counting.
-- The penalty rules measure early outs and short hours against the person's own times or the store shift of the payroll rules, not against a location's named shift.
-- The range request (`LeaveAsk`) skips weekly offs and holidays; the leave form's request skips closures as well.
 - The payroll sheet has no admin screen.
 
 ## Related pages

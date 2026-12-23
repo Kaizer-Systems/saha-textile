@@ -59,6 +59,7 @@ import {
 	leaveYearOn,
 	markedStatus,
 	monthFromDays,
+	personShift,
 	readDay,
 	readTime,
 	ruleFor,
@@ -247,7 +248,7 @@ export class AttendanceDaysService {
 		const shift = (locationId: string) => locationShift(locationOf(locationId), null, shiftOf(shifts, locationId));
 		// PN2, N4: a person's own times, else the named shift they work, else their location's.
 		const shiftFor = (e: Pick<Employee, 'locationId' | 'shift' | 'shiftKey'>) =>
-			e.shift ?? locationShift(locationOf(e.locationId), e.shiftKey, shiftOf(shifts, e.locationId));
+			personShift(e, locationOf(e.locationId), shifts);
 		return {
 			marked,
 			shift,
@@ -291,13 +292,26 @@ export class AttendanceDaysService {
 						sum + (d?.leaveKey !== key ? 0 : d.status === 'leave' ? 1 : d.status === 'half' ? 0.5 : 0),
 					waiting ? 0 : byPenalty(key, from, to),
 				);
+		// Days worked, for a type credited by them: counted from the days marked (a day present is one, a half day half)
+		// from the first day the attendance holds for the person; the calendar stands in before it, and where none is kept.
+		const marked = days.filter(isSet);
+		const since = marked.map((d) => d.day).sort()[0];
+		const worked = since
+			? {
+					since,
+					between: (from: string, to: string) =>
+						marked
+							.filter((d) => d.day >= from && d.day <= to)
+							.reduce((sum, d) => sum + (d.status === 'present' ? 1 : d.status === 'half' ? 0.5 : 0), 0),
+				}
+			: null;
 		return types.flatMap((type) => {
 			const rule = ruleFor(type, e);
 			if (!rule) return [];
 			const kept = rule.credit.kind !== 'on_request' && type.paid !== 'unpaid';
 			const opening = e.openingLeave?.find((o) => o.typeKey === type.key) ?? null;
 			const left = kept
-				? leaveLeft(rule, { joinedOn: e.joinedOn, today, opening, taken: taken(type.key, false) })
+				? leaveLeft(rule, { joinedOn: e.joinedOn, today, opening, taken: taken(type.key, false), worked })
 				: null;
 			// K A: this leave year's leave taken, counted as the balance counts it (from the opening, when it is in it).
 			const year = leaveYearOn(rule.year, today, e.joinedOn);
@@ -734,9 +748,15 @@ export class AttendanceDaysService {
 		return out;
 	}
 
-	/** AT1: the days a leave asked for covers: weekly offs and holidays left out unless the type counts them. */
+	/**
+	 * AT1: the days a leave asked for covers: the person's weekly offs, holidays and the days their location is closed
+	 * are left out unless the type counts them, as the leave form leaves them out (one count for both ways of asking).
+	 */
 	private async leaveDays(e: Employee, ask: LeaveAsk, rule: LeaveRule): Promise<string[]> {
-		const calendars = new Map<string, { offDays: string[]; holidays: { day: string }[] }>();
+		const calendars = new Map<
+			string,
+			{ offDays: string[]; holidays: { day: string }[]; closures: { day: string }[] }
+		>();
 		const out: string[] = [];
 		for (let d = ask.from; d <= ask.to; d = nextDay(d)) {
 			if (!rule.taking.countOffsBetween) {
@@ -744,7 +764,11 @@ export class AttendanceDaysService {
 				// The person's own weekly offs (their own shift), not only the store's.
 				const calendar = calendars.get(month) ?? (await this.monthContext(month)).calendarFor(e);
 				calendars.set(month, calendar);
-				if (calendar.offDays.includes(d) || calendar.holidays.some((h) => h.day === d)) continue;
+				const nobodyWorks =
+					calendar.offDays.includes(d) ||
+					calendar.holidays.some((h) => h.day === d) ||
+					calendar.closures.some((c) => c.day === d);
+				if (nobodyWorks) continue;
 			}
 			out.push(d);
 		}

@@ -50,6 +50,7 @@ import { accountsRefusal } from '../ledger/accounts-refusal';
 import { API_TAGS } from '../openapi-tags';
 import { PayrollRulesService } from './payroll-rules.service';
 import { SalaryRevisionsService } from './salary-revisions';
+import { NotPlaceBound } from '../locations/place.decorator';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 const monthEnd = (month: string) =>
@@ -349,12 +350,15 @@ export class PayslipEditsService {
 
 @ApiTags(API_TAGS.payroll)
 @Audience('admin')
+@NotPlaceBound(
+	'payroll is run for the whole company by the people given the Payroll permissions (Users and Roles round 2); a person’s shop decides their attendance, not who prepares their pay',
+)
 @Controller('admin/payroll/runs/:month')
 export class PayslipEditsController {
 	constructor(private readonly edits: PayslipEditsService) {}
 
 	@Post('keep-figures')
-	@RequirePermissions('accounts.edit')
+	@RequirePermissions('payroll.edit')
 	@ApiOperation({
 		operationId: 'payrollKeepFigures',
 		summary: 'Keep a published run’s edited figures as the salary (PE4)',
@@ -368,7 +372,7 @@ export class PayslipEditsController {
 	}
 
 	@Put('rows/:employeeId/edits')
-	@RequirePermissions('accounts.edit')
+	@RequirePermissions('payroll.edit')
 	@ApiOperation({ operationId: 'payrollPayslipEdit', summary: 'Edit a payslip on a draft run (PE2)' })
 	edit(
 		@Param(new ZodValidationPipe(PayslipEditRowParams)) p: z.infer<typeof PayslipEditRowParams>,

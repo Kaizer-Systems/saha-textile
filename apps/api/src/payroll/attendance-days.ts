@@ -97,6 +97,7 @@ import { API_TAGS } from '../openapi-tags';
 import { PenaltiesService } from './penalties';
 import { readReport } from './biometric-report';
 import { PayrollRulesService } from './payroll-rules.service';
+import { AtPlace, NotPlaceBound, PlaceNamed, WithinReach } from '../locations/place.decorator';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 export const istDay = (now: Date) => new Date(now.getTime() + 5.5 * 3_600_000).toISOString().slice(0, 10);
@@ -1434,6 +1435,7 @@ export class AttendanceDaysService {
 export class AttendanceDaysController {
 	constructor(private readonly attendance: AttendanceDaysService) {}
 
+	@NotPlaceBound('the reader’s own attendance')
 	@Get('me')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('attendance.use')
@@ -1442,6 +1444,7 @@ export class AttendanceDaysController {
 		return this.attendance.summary(principal);
 	}
 
+	@NotPlaceBound('the reader marks themselves in')
 	@Post('me/in')
 	@RequirePermissions('attendance.use')
 	@ApiOperation({ operationId: 'attendanceMarkIn', summary: 'Mark my day in (AT1)' })
@@ -1449,6 +1452,7 @@ export class AttendanceDaysController {
 		return this.attendance.markIn(principal);
 	}
 
+	@NotPlaceBound('the reader marks themselves out')
 	@Post('me/out')
 	@RequirePermissions('attendance.use')
 	@ApiOperation({ operationId: 'attendanceMarkOut', summary: 'Mark my day out (AT1)' })
@@ -1456,6 +1460,7 @@ export class AttendanceDaysController {
 		return this.attendance.markOut(principal);
 	}
 
+	@NotPlaceBound('the reader’s own month of attendance')
 	@Get('me/:month')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('attendance.use')
@@ -1467,6 +1472,7 @@ export class AttendanceDaysController {
 		return this.attendance.mine(principal, month);
 	}
 
+	@NotPlaceBound('the reader asks for their own leave')
 	@Post('me/leave')
 	@RequirePermissions('attendance.use')
 	@ApiOperation({ operationId: 'attendanceAskLeave', summary: 'Ask for leave (AT1)' })
@@ -1474,6 +1480,7 @@ export class AttendanceDaysController {
 		return this.attendance.askLeave(principal, body);
 	}
 
+	@AtPlace('employee', 'see', 'employeeId')
 	@Get('leave/:employeeId')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('attendance.index')
@@ -1482,6 +1489,7 @@ export class AttendanceDaysController {
 		return this.attendance.personLeave(principal, employeeId);
 	}
 
+	@AtPlace('employee', 'act', 'employeeId')
 	@Post('leave/:employeeId')
 	@RequirePermissions('attendance.index')
 	@ApiOperation({ operationId: 'attendanceLeaveFor', summary: 'Apply leave for someone, or ask for it (N3)' })
@@ -1493,6 +1501,7 @@ export class AttendanceDaysController {
 		return this.attendance.leaveForOther(principal, employeeId, body);
 	}
 
+	@WithinReach('act')
 	@Get('grid')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions(['attendance.index', 'attendance.export'])
@@ -1504,6 +1513,7 @@ export class AttendanceDaysController {
 		return this.attendance.grid(principal, q.month, q.locationId);
 	}
 
+	@AtPlace('employee', 'act', 'employeeId')
 	@Put('days/:employeeId/:day')
 	@RequirePermissions('attendance.index')
 	@ApiOperation({ operationId: 'attendanceChange', summary: 'Change a day, or ask for the change (AT3)' })
@@ -1515,6 +1525,7 @@ export class AttendanceDaysController {
 		return this.attendance.change(principal, p.employeeId, p.day, body);
 	}
 
+	@WithinReach('act')
 	@Post('lock/:month')
 	@RequirePermissions('attendance.edit')
 	@ApiOperation({ operationId: 'attendanceLock', summary: 'Lock a month from the days, for the payroll run (AT2)' })
@@ -1525,6 +1536,7 @@ export class AttendanceDaysController {
 		return this.attendance.lock(principal, month);
 	}
 
+	@WithinReach('act')
 	@Get('stores')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions(['attendance.index', 'attendance.export'])
@@ -1533,6 +1545,7 @@ export class AttendanceDaysController {
 		return this.attendance.stores(principal);
 	}
 
+	@WithinReach('act')
 	@Get('pending')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('attendance.approve')
@@ -1541,6 +1554,7 @@ export class AttendanceDaysController {
 		return this.attendance.pending(principal);
 	}
 
+	@AtPlace('employee', 'act', 'employeeId')
 	@Post('days/:employeeId/:day/approve')
 	@RequirePermissions('attendance.approve')
 	@ApiOperation({ operationId: 'attendanceApprove', summary: 'Approve a waiting change (AT3)' })
@@ -1551,6 +1565,7 @@ export class AttendanceDaysController {
 		return this.attendance.decide(principal, p.employeeId, p.day, true);
 	}
 
+	@AtPlace('employee', 'act', 'employeeId')
 	@Post('days/:employeeId/:day/reject')
 	@RequirePermissions('attendance.approve')
 	@ApiOperation({ operationId: 'attendanceReject', summary: 'Turn down a waiting change (AT3)' })
@@ -1561,6 +1576,7 @@ export class AttendanceDaysController {
 		return this.attendance.decide(principal, p.employeeId, p.day, false);
 	}
 
+	@WithinReach('act')
 	@Get('calendar')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions(['attendance.index', 'attendance.export'])
@@ -1572,6 +1588,7 @@ export class AttendanceDaysController {
 		return this.attendance.calendar(principal, q.month, q.locationId);
 	}
 
+	@WithinReach('act')
 	@Post('calendar/:day')
 	@RequirePermissions('attendance.edit')
 	@ApiOperation({ operationId: 'attendanceMarkDay', summary: 'Mark an extra working day or a closure (N6, N7)' })
@@ -1583,6 +1600,7 @@ export class AttendanceDaysController {
 		return this.attendance.markDay(principal, day, body);
 	}
 
+	@PlaceNamed('act', 'params', 'locationId')
 	@Delete('calendar/:locationId/:day')
 	@RequirePermissions('attendance.edit')
 	@ApiOperation({ operationId: 'attendanceUnmarkDay', summary: 'Take a mark off a calendar day (N6, N7)' })
@@ -1593,6 +1611,7 @@ export class AttendanceDaysController {
 		return this.attendance.unmarkDay(principal, p.locationId, p.day);
 	}
 
+	@PlaceNamed('act', 'params', 'locationId')
 	@Post('everyone/:locationId/:day')
 	@RequirePermissions('attendance.edit')
 	@ApiOperation({ operationId: 'attendanceMarkEveryone', summary: 'Mark everyone not yet marked on a day (N8)' })
@@ -1604,6 +1623,7 @@ export class AttendanceDaysController {
 		return this.attendance.markEveryone(principal, p.locationId, p.day, body);
 	}
 
+	@WithinReach('act')
 	@Post('biometric')
 	@RequirePermissions('attendance.edit')
 	@ApiOperation({
@@ -1617,6 +1637,7 @@ export class AttendanceDaysController {
 		return this.attendance.biometric(principal, body);
 	}
 
+	@WithinReach('act')
 	@Get('penalties')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions(['attendance.index', 'attendance.export'])
@@ -1628,6 +1649,7 @@ export class AttendanceDaysController {
 		return this.attendance.penaltyView(principal, q.month, q.locationId);
 	}
 
+	@AtPlace('employee', 'act', 'employeeId')
 	@Post('penalties/:employeeId/:month')
 	@RequirePermissions('attendance.index')
 	@ApiOperation({ operationId: 'attendancePenaltyCorrect', summary: 'Correct a month’s penalties, or ask to (PN3)' })
@@ -1639,6 +1661,7 @@ export class AttendanceDaysController {
 		return this.attendance.correctPenalty(principal, p.employeeId, p.month, body);
 	}
 
+	@AtPlace('employee', 'act', 'employeeId')
 	@Post('penalties/:employeeId/:month/:correctionId/approve')
 	@RequirePermissions('attendance.approve')
 	@ApiOperation({ operationId: 'attendancePenaltyApprove', summary: 'Approve a waiting penalty correction (PN3)' })
@@ -1650,6 +1673,7 @@ export class AttendanceDaysController {
 		return this.attendance.decidePenalty(principal, p.employeeId, p.month, p.correctionId, true);
 	}
 
+	@AtPlace('employee', 'act', 'employeeId')
 	@Post('penalties/:employeeId/:month/:correctionId/reject')
 	@RequirePermissions('attendance.approve')
 	@ApiOperation({ operationId: 'attendancePenaltyReject', summary: 'Turn down a waiting penalty correction (PN3)' })

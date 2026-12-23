@@ -79,6 +79,7 @@ import { accountsRefusal } from '../ledger/accounts-refusal';
 import { API_TAGS } from '../openapi-tags';
 import { PayrollRulesService } from './payroll-rules.service';
 import { switchedOffSchemes } from './switched-off';
+import { NotPlaceBound } from '../locations/place.decorator';
 
 const paise = (inr: number) => Math.round(inr * 100);
 const inr = (p: number) => p / 100;
@@ -500,12 +501,15 @@ export class SalaryRevisionsService {
 
 @ApiTags(API_TAGS.payroll)
 @Audience('admin')
+@NotPlaceBound(
+	'payroll is run for the whole company by the people given the Payroll permissions (Users and Roles round 2); a person’s shop decides their attendance, not who prepares their pay',
+)
 @Controller('admin/payroll/employees/:id/revision')
 export class SalaryRevisionsController {
 	constructor(private readonly revisions: SalaryRevisionsService) {}
 
 	@Post('preview')
-	@RequirePermissions('accounts.edit')
+	@RequirePermissions('payroll.edit')
 	@ApiOperation({ operationId: 'payrollRevisionPreview', summary: 'Work out a pay revision (SR2)' })
 	preview(@Param('id') id: string, @Body(new ZodValidationPipe(SalaryRevisionInput)) body: SalaryRevisionInput) {
 		return this.revisions.preview(id, body);
@@ -513,14 +517,14 @@ export class SalaryRevisionsController {
 
 	@Get('letters')
 	@Header('Cache-Control', 'no-store')
-	@RequirePermissions('accounts.index')
+	@RequirePermissions('payroll.index')
 	@ApiOperation({ operationId: 'payrollRevisionLetters', summary: 'The revision letters issued to a person (N12)' })
 	letters(@Param('id') id: string) {
 		return this.revisions.letters(id);
 	}
 
 	@Get('letter/:from')
-	@RequirePermissions('accounts.index')
+	@RequirePermissions('payroll.index')
 	@ApiOperation({
 		operationId: 'payrollRevisionLetter',
 		summary: 'The revision letter for a saved revision, as a PDF (SR2)',
@@ -539,7 +543,7 @@ export class SalaryRevisionsController {
 	}
 
 	@Post()
-	@RequirePermissions('accounts.edit')
+	@RequirePermissions('payroll.edit')
 	@ApiOperation({ operationId: 'payrollRevisionAccept', summary: 'Accept a pay revision (SR2)' })
 	accept(
 		@Param('id') id: string,

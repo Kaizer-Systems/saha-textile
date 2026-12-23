@@ -15,17 +15,21 @@ import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../au
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { PayrollService } from './payroll.service';
+import { NotPlaceBound } from '../locations/place.decorator';
 
 /** Payroll (accounts brief S): employees, attendance and the monthly run. */
 @ApiTags(API_TAGS.payroll)
 @Audience('admin')
+@NotPlaceBound(
+	'payroll is run for the whole company by the people given the Payroll permissions (Users and Roles round 2); a person’s shop decides their attendance, not who prepares their pay',
+)
 @Controller('admin/payroll')
 export class PayrollController {
 	constructor(private readonly payroll: PayrollService) {}
 
 	@Get('employees')
 	@Header('Cache-Control', 'no-store')
-	@RequirePermissions('accounts.index')
+	@RequirePermissions('payroll.index')
 	@ApiOperation({
 		operationId: 'payrollEmployees',
 		summary: 'Employees, numbers masked unless the person may see them (S3)',
@@ -35,14 +39,14 @@ export class PayrollController {
 	}
 
 	@Post('employees')
-	@RequirePermissions('accounts.edit')
+	@RequirePermissions('payroll.edit')
 	@ApiOperation({ operationId: 'payrollEmployeeCreate', summary: 'Add an employee (S3)' })
 	createEmployee(@Body(new ZodValidationPipe(EmployeeWrite)) body: EmployeeWrite) {
 		return this.payroll.createEmployee(body);
 	}
 
 	@Put('employees/:id')
-	@RequirePermissions('accounts.edit')
+	@RequirePermissions('payroll.edit')
 	@ApiOperation({ operationId: 'payrollEmployeeUpdate', summary: 'Change an employee (S3, S4)' })
 	updateEmployee(@Param('id') id: string, @Body(new ZodValidationPipe(EmployeeEdit)) body: EmployeeEdit) {
 		return this.payroll.updateEmployee(id, body);
@@ -50,7 +54,7 @@ export class PayrollController {
 
 	@Get('employees/:id/income-tax/:month')
 	@Header('Cache-Control', 'no-store')
-	@RequirePermissions('accounts.index')
+	@RequirePermissions('payroll.index')
 	@ApiOperation({
 		operationId: 'payrollIncomeTax',
 		summary: 'An employee’s year of income tax worked both ways (TX1)',
@@ -61,14 +65,14 @@ export class PayrollController {
 
 	@Get('bonus/:year')
 	@Header('Cache-Control', 'no-store')
-	@RequirePermissions('accounts.index')
+	@RequirePermissions('payroll.index')
 	@ApiOperation({ operationId: 'payrollBonusYear', summary: 'The year’s statutory bonus per person (BN1)' })
 	bonusYear(@Param('year', new ZodValidationPipe(FinancialYear)) year: string) {
 		return this.payroll.bonusYear(year);
 	}
 
 	@Post('bonus/:year/pay')
-	@RequirePermissions('accounts.post')
+	@RequirePermissions('payroll.post')
 	@ApiOperation({ operationId: 'payrollBonusPay', summary: 'Pay the year’s statutory bonus (BN1)' })
 	payBonus(
 		@Param('year', new ZodValidationPipe(FinancialYear)) year: string,
@@ -80,14 +84,14 @@ export class PayrollController {
 
 	@Get('attendance/:month')
 	@Header('Cache-Control', 'no-store')
-	@RequirePermissions('accounts.index')
+	@RequirePermissions('payroll.index')
 	@ApiOperation({ operationId: 'payrollAttendance', summary: 'A month’s attendance (S8)' })
 	attendance(@Param('month', new ZodValidationPipe(YearMonth)) month: string) {
 		return this.payroll.getAttendance(month);
 	}
 
 	@Put('attendance/:month')
-	@RequirePermissions('accounts.edit')
+	@RequirePermissions('payroll.edit')
 	@ApiOperation({ operationId: 'payrollAttendanceSave', summary: 'Save or lock a month’s attendance (S8)' })
 	saveAttendance(
 		@Param('month', new ZodValidationPipe(YearMonth)) month: string,
@@ -99,7 +103,7 @@ export class PayrollController {
 
 	@Get('runs')
 	@Header('Cache-Control', 'no-store')
-	@RequirePermissions('accounts.index')
+	@RequirePermissions('payroll.index')
 	@ApiOperation({ operationId: 'payrollRuns', summary: 'Payroll runs (S5)' })
 	runs() {
 		return this.payroll.listRuns();
@@ -107,21 +111,21 @@ export class PayrollController {
 
 	@Get('runs/:month')
 	@Header('Cache-Control', 'no-store')
-	@RequirePermissions('accounts.index')
+	@RequirePermissions('payroll.index')
 	@ApiOperation({ operationId: 'payrollRun', summary: 'A month’s payroll run, or null (S5)' })
 	run(@Param('month', new ZodValidationPipe(YearMonth)) month: string) {
 		return this.payroll.getRun(month);
 	}
 
 	@Post('runs/:month')
-	@RequirePermissions('accounts.edit')
+	@RequirePermissions('payroll.edit')
 	@ApiOperation({ operationId: 'payrollPrepare', summary: 'Prepare a month’s payroll from its attendance (S5)' })
 	prepare(@Param('month', new ZodValidationPipe(YearMonth)) month: string) {
 		return this.payroll.prepare(month);
 	}
 
 	@Post('runs/:month/step')
-	@RequirePermissions('accounts.post')
+	@RequirePermissions('payroll.post')
 	@ApiOperation({ operationId: 'payrollStep', summary: 'Approve, post or pay a month’s payroll (S5)' })
 	step(
 		@Param('month', new ZodValidationPipe(YearMonth)) month: string,

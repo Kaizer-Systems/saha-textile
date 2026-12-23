@@ -41,8 +41,10 @@ import {
 	type LocationRepository,
 	type PayrollRunRepository,
 	type RoleRepository,
+	everyPlaceOf,
 } from '@saha-textile/core-domain';
 
+import { AccessService } from '../access/access.service';
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
@@ -60,6 +62,7 @@ import {
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { API_TAGS } from '../openapi-tags';
 import { AttendanceDaysService, blankDay, isSet, istDay, shiftWords } from './attendance-days';
+import { AtPlace, NotPlaceBound, WithinReach } from '../locations/place.decorator';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 const monthOf = (day: string) => day.slice(0, 7);
@@ -115,6 +118,8 @@ export class AttendanceCalendarsService {
 		@Optional()
 		@Inject(ADMIN_USER_REPOSITORY)
 		private readonly users: Pick<AdminUserRepository, 'findById'> | null = null,
+		// Who holds a permission in effect, role plus extras (without it, as in a unit test built by hand, none is named).
+		@Optional() @Inject(AccessService) private readonly access: Pick<AccessService, 'holdersOf'> | null = null,
 	) {}
 
 	/**
@@ -224,7 +229,8 @@ export class AttendanceCalendarsService {
 		const e = (await this.employees.list()).find((x) => x.id === employeeId);
 		if (!e) throw new NotFoundException(accountsRefusal('employee_not_found'));
 		const who = await this.attendance.inScope(principal, e.locationId);
-		return this.calendarOf(e, query, now, who.permissions.includes('accounts.index'));
+		// Users and Roles round 2: the payroll detail on a person's calendar is See payroll, no longer See the books.
+		return this.calendarOf(e, query, now, who.permissions.includes('payroll.index'));
 	}
 
 	/** My calendar: the signed-in person's own, with their own payslips. */
@@ -353,16 +359,18 @@ export class AttendanceCalendarsService {
 	 * managers); when none, those who see every location. Named as Users names them.
 	 */
 	private async approversAt(locationId: string): Promise<string[]> {
-		const { roles, assignments, users } = this;
-		if (!roles || !assignments || !users) return [];
-		const approving = (await roles.listAll()).filter((r) => r.permissions.includes('attendance.approve'));
-		const holders = new Set(
-			(await Promise.all(approving.map((r) => assignments.listActiveForRole(r.id)))).flat().map((a) => a.userId),
-		);
+		const { access, users } = this;
+		if (!access || !users) return [];
+		// Whoever holds Approve attendance in effect, by their role or as an extra permission (`AccessService`).
+		const holding = await access.holdersOf('attendance.approve');
+		const holders = new Set(holding.map((holder) => holder.userId));
+		const administrators = new Set(holding.filter((holder) => holder.administrator).map((holder) => holder.userId));
 		const places = await this.locations.allAdminUserLocations();
 		const at = (userId: string) => places.find((p) => p.userId === userId);
-		const local = [...holders].filter((id) => !at(id)?.maySeeAll && !!at(id)?.worksAt.includes(locationId));
-		const chosen = local.length ? local : [...holders].filter((id) => !!at(id)?.maySeeAll);
+		// Looking adds no approver: only an Administrator, or someone who WORKS at every location, answers for all.
+		const all = (id: string) => administrators.has(id) || everyPlaceOf(at(id)) === 'work';
+		const local = [...holders].filter((id) => !all(id) && !!at(id)?.worksAt.includes(locationId));
+		const chosen = local.length ? local : [...holders].filter(all);
 		const named = await Promise.all(chosen.map((id) => users.findById(id)));
 		return named.flatMap((u) => (u?.status === 'active' && u.displayName ? [u.displayName] : [])).sort();
 	}
@@ -427,6 +435,7 @@ export class AttendanceCalendarsService {
 export class AttendanceCalendarsController {
 	constructor(private readonly calendars: AttendanceCalendarsService) {}
 
+	@WithinReach('act')
 	@Get('calendars/org')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions(['attendance.index', 'attendance.export'])
@@ -438,6 +447,7 @@ export class AttendanceCalendarsController {
 		return this.calendars.overview(principal, query);
 	}
 
+	@AtPlace('employee', 'see', 'employeeId')
 	@Get('calendars/person/:employeeId')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions(['attendance.index', 'attendance.export'])
@@ -450,6 +460,7 @@ export class AttendanceCalendarsController {
 		return this.calendars.person(principal, employeeId, query);
 	}
 
+	@NotPlaceBound('the reader’s own attendance calendar')
 	@Get('me/calendar')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('attendance.use')
@@ -461,6 +472,7 @@ export class AttendanceCalendarsController {
 		return this.calendars.mine(principal, query);
 	}
 
+	@NotPlaceBound('the reader asks for a change to their own day')
 	@Post('me/days/:day/ask')
 	@RequirePermissions('attendance.use')
 	@ApiOperation({ operationId: 'attendanceAskMyChange', summary: 'Ask for a change to one of my past days (K A)' })
@@ -472,6 +484,7 @@ export class AttendanceCalendarsController {
 		return this.calendars.askMine(principal, day, change);
 	}
 
+	@NotPlaceBound('the reader withdraws their own request')
 	@Delete('me/days/:day/ask')
 	@RequirePermissions('attendance.use')
 	@ApiOperation({ operationId: 'attendanceWithdrawMine', summary: 'Withdraw what I asked for on a day (K A)' })

@@ -17,6 +17,7 @@ import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { INCREMENT_PLAN_REPOSITORY } from '../infra/tokens';
 import { API_TAGS } from '../openapi-tags';
 import { SalaryRevisionsService } from './salary-revisions';
+import { NotPlaceBound } from '../locations/place.decorator';
 
 /** A refusal's code, as the API words it, or `failed`. */
 const problemOf = (error: unknown) =>
@@ -103,41 +104,44 @@ export class IncrementsService {
 
 @ApiTags(API_TAGS.payroll)
 @Audience('admin')
+@NotPlaceBound(
+	'payroll is run for the whole company by the people given the Payroll permissions (Users and Roles round 2); a person’s shop decides their attendance, not who prepares their pay',
+)
 @Controller('admin/payroll')
 export class IncrementsController {
 	constructor(private readonly increments: IncrementsService) {}
 
 	@Get('increment-plans')
 	@Header('Cache-Control', 'no-store')
-	@RequirePermissions('accounts.index')
+	@RequirePermissions('payroll.index')
 	@ApiOperation({ operationId: 'payrollIncrementPlans', summary: 'Increment plans saved by name (SR3)' })
 	plans() {
 		return this.increments.plansList();
 	}
 
 	@Put('increment-plans')
-	@RequirePermissions('accounts.edit')
+	@RequirePermissions('payroll.edit')
 	@ApiOperation({ operationId: 'payrollIncrementPlanSave', summary: 'Save an increment plan by its name (SR3)' })
 	savePlan(@Body(new ZodValidationPipe(IncrementPlanWrite)) body: IncrementPlanWrite) {
 		return this.increments.savePlan(body);
 	}
 
 	@Delete('increment-plans/:id')
-	@RequirePermissions('accounts.edit')
+	@RequirePermissions('payroll.edit')
 	@ApiOperation({ operationId: 'payrollIncrementPlanDelete', summary: 'Remove an increment plan (SR3)' })
 	deletePlan(@Param('id') id: string) {
 		return this.increments.deletePlan(id);
 	}
 
 	@Post('increments/preview')
-	@RequirePermissions('accounts.edit')
+	@RequirePermissions('payroll.edit')
 	@ApiOperation({ operationId: 'payrollIncrementsPreview', summary: 'Work out an increment cycle (SR3)' })
 	preview(@Body(new ZodValidationPipe(IncrementRowsInput)) body: IncrementRowsInput) {
 		return this.increments.preview(body);
 	}
 
 	@Post('increments/accept')
-	@RequirePermissions('accounts.edit')
+	@RequirePermissions('payroll.edit')
 	@ApiOperation({ operationId: 'payrollIncrementsAccept', summary: 'Accept an increment cycle’s rows (SR3)' })
 	accept(
 		@Body(new ZodValidationPipe(IncrementRowsInput)) body: IncrementRowsInput,

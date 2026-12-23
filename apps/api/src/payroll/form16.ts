@@ -32,6 +32,7 @@ import { accountsRefusal } from '../ledger/accounts-refusal';
 import { API_TAGS } from '../openapi-tags';
 import { PayrollRulesService } from './payroll-rules.service';
 import { taxWorkingFor, yearToDate } from './payroll.service';
+import { NotPlaceBound } from '../locations/place.decorator';
 
 const paise = (rupees: number) => Math.round(rupees * 100);
 
@@ -154,13 +155,16 @@ export class Form16Service {
 
 @ApiTags(API_TAGS.payroll)
 @Audience('admin')
+@NotPlaceBound(
+	'payroll is run for the whole company by the people given the Payroll permissions (Users and Roles round 2); a person’s shop decides their attendance, not who prepares their pay',
+)
 @Controller('admin/payroll/employees/:id/form16')
 export class Form16Controller {
 	constructor(@Inject(Form16Service) private readonly form16: Pick<Form16Service, 'years' | 'pdf'>) {}
 
 	@Get()
 	@Header('Cache-Control', 'no-store')
-	@RequirePermissions('accounts.index')
+	@RequirePermissions('payroll.index')
 	@ApiOperation({
 		operationId: 'payrollForm16Years',
 		summary: 'The years a person’s Form 16 Part B can be made for (C6)',
@@ -170,7 +174,7 @@ export class Form16Controller {
 	}
 
 	@Get(':year')
-	@RequirePermissions('accounts.index')
+	@RequirePermissions('payroll.index')
 	@ApiOperation({ operationId: 'payrollForm16', summary: 'A person’s Form 16 Part B for a year, as a PDF (C6)' })
 	async pdf(@Param('id') id: string, @Param('year') year: string, @Res() reply: FastifyReply) {
 		const file = await this.form16.pdf(id, year);

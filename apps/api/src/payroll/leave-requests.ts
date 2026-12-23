@@ -25,8 +25,8 @@ import {
 	type LeaveRequestView,
 } from '@saha-textile/contracts';
 import {
-	SUPER_ADMIN_ROLE_KEY,
 	checkLeave,
+	everyPlaceOf,
 	leaveMost,
 	type AdminUserRepository,
 	type AdminUserRoleAssignmentRepository,
@@ -39,6 +39,7 @@ import {
 	type RoleRepository,
 } from '@saha-textile/core-domain';
 
+import { AccessService } from '../access/access.service';
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
@@ -55,6 +56,7 @@ import { accountsRefusal } from '../ledger/accounts-refusal';
 import { API_TAGS } from '../openapi-tags';
 import { AttendanceDaysService, blankDay, istDay } from './attendance-days';
 import { monthsOf } from './attendance-calendars';
+import { AtPlace, NotPlaceBound } from '../locations/place.decorator';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 /** The day after the last any leave can be asked for. */
@@ -119,6 +121,8 @@ export class LeaveRequestsService {
 		@Optional()
 		@Inject(ADMIN_USER_REPOSITORY)
 		private readonly users: Pick<AdminUserRepository, 'findById'> | null = null,
+		// Who holds a permission in effect, role plus extras (without it, as in a unit test built by hand, none is named).
+		@Optional() @Inject(AccessService) private readonly access: Pick<AccessService, 'holdersOf'> | null = null,
 	) {}
 
 	/** The person a manager acts for: on the payroll today, at a store in their charge. */
@@ -190,20 +194,17 @@ export class LeaveRequestsService {
 	 * Users names them, with the role that lets them.
 	 */
 	private async approvers(locationId: string, asker: string | null): Promise<LeaveFormView['approvers']> {
-		const { roles, assignments, users } = this;
-		if (!roles || !assignments || !users) return [];
-		const approving = (await roles.listAll()).filter((r) => r.permissions.includes('attendance.approve'));
-		const roleOf = new Map<string, string>();
-		const administrators = new Set<string>();
-		for (const r of approving)
-			for (const a of await assignments.listActiveForRole(r.id)) {
-				if (!roleOf.has(a.userId)) roleOf.set(a.userId, r.label);
-				if (r.key === SUPER_ADMIN_ROLE_KEY) administrators.add(a.userId);
-			}
-		const holders = [...roleOf.keys()].filter((id) => id !== asker);
+		const { access, users } = this;
+		if (!access || !users) return [];
+		// Whoever holds Approve attendance in effect, by their role or as an extra permission (`AccessService`).
+		const holding = (await access.holdersOf('attendance.approve')).filter((holder) => holder.userId !== asker);
+		const roleOf = new Map(holding.map((holder) => [holder.userId, holder.roleLabel ?? '']));
+		const administrators = new Set(holding.filter((holder) => holder.administrator).map((holder) => holder.userId));
+		const holders = [...roleOf.keys()];
 		const places = await this.locations.allAdminUserLocations();
 		const at = (userId: string) => places.find((p) => p.userId === userId);
-		const all = (id: string) => administrators.has(id) || !!at(id)?.maySeeAll;
+		// Looking adds no approver: only an Administrator, or someone who WORKS at every location, answers for all.
+		const all = (id: string) => administrators.has(id) || everyPlaceOf(at(id)) === 'work';
 		const local = holders.filter((id) => !all(id) && !!at(id)?.worksAt.includes(locationId));
 		const chosen = local.length ? local : holders.filter(all);
 		const named = await Promise.all(chosen.map(async (id) => ({ id, user: await users.findById(id) })));
@@ -371,6 +372,7 @@ export class LeaveRequestsService {
 export class LeaveRequestsController {
 	constructor(private readonly leave: LeaveRequestsService) {}
 
+	@NotPlaceBound('the reader’s own leave form')
 	@Get('me/leave/form')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('attendance.use')
@@ -379,6 +381,7 @@ export class LeaveRequestsController {
 		return this.leave.form(principal, null);
 	}
 
+	@NotPlaceBound('the reader asks for their own leave')
 	@Post('me/leave/requests')
 	@RequirePermissions('attendance.use')
 	@ApiOperation({ operationId: 'attendanceAskMyLeave', summary: 'Ask for leave, days apart or together (L A)' })
@@ -389,6 +392,7 @@ export class LeaveRequestsController {
 		return this.leave.askMine(principal, write);
 	}
 
+	@NotPlaceBound('the reader withdraws their own leave request')
 	@Delete('me/leave/requests/:day')
 	@RequirePermissions('attendance.use')
 	@ApiOperation({ operationId: 'attendanceWithdrawMyLeave', summary: 'Withdraw my waiting leave request (L A)' })
@@ -399,6 +403,7 @@ export class LeaveRequestsController {
 		return this.leave.withdrawMine(principal, day);
 	}
 
+	@AtPlace('employee', 'see', 'employeeId')
 	@Get('leave/:employeeId/form')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('attendance.index')
@@ -407,6 +412,7 @@ export class LeaveRequestsController {
 		return this.leave.form(principal, employeeId);
 	}
 
+	@AtPlace('employee', 'act', 'employeeId')
 	@Post('leave/:employeeId/requests')
 	@RequirePermissions('attendance.index')
 	@ApiOperation({ operationId: 'attendanceLeaveRequestFor', summary: 'Apply leave for someone, or ask for it (L A)' })
@@ -418,6 +424,7 @@ export class LeaveRequestsController {
 		return this.leave.askFor(principal, employeeId, write);
 	}
 
+	@AtPlace('employee', 'act', 'employeeId')
 	@Delete('leave/:employeeId/requests/:day')
 	@RequirePermissions('attendance.index')
 	@ApiOperation({ operationId: 'attendanceWithdrawLeaveFor', summary: 'Withdraw a leave request I asked for (L A)' })

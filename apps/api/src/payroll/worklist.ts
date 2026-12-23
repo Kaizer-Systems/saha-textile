@@ -16,7 +16,13 @@ import {
 	Post,
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import { WorklistAnswer, type AttendanceDay, type Employee, type WorklistRow } from '@saha-textile/contracts';
+import {
+	WorklistAnswer,
+	type AttendanceDay,
+	type Employee,
+	type PermissionCode,
+	type WorklistRow,
+} from '@saha-textile/contracts';
 import {
 	minimumWageShortfall,
 	ruleFor,
@@ -54,6 +60,7 @@ import { TransfersService } from '../transfers/transfers.service';
 import { AttendanceDaysService } from './attendance-days';
 import { PayrollRulesService } from './payroll-rules.service';
 import { SetupChecksService } from './setup-checks';
+import { WithinReach } from '../locations/place.decorator';
 
 const paise = (inr: number) => Math.round(inr * 100);
 const istDay = (now: Date) => new Date(now.getTime() + 5.5 * 3_600_000).toISOString().slice(0, 10);
@@ -255,9 +262,11 @@ export class WorklistService {
 	/** N2: transfers asked for between locations, waiting for approval. */
 	private async transferRows(principal: AuthenticatedPrincipal | undefined, today: string): Promise<WorklistRow[]> {
 		if (!this.transfers) return [];
+		// Work to do, so only where the person works: without the place guard's reach the list keeps to those
+		// locations (with it, it would also show the ones they may only look at).
 		const page = await this.transfers.list(
 			{ from: WorklistService.SINCE, to: today, chip: 'requested', search: '', page: 1, pageSize: 100 },
-			principal,
+			principal ? { ...principal, reach: undefined } : principal,
 		);
 		return page.items.map((t) => ({
 			id: `transfer_request:${t.id}`,
@@ -293,8 +302,9 @@ export class WorklistService {
 	}
 
 	async rows(principal: AuthenticatedPrincipal | undefined, now = new Date()): Promise<WorklistRow[]> {
-		const may = (code: string) => !!principal?.permissions.includes(code);
-		const people = may('attendance.approve') || may('accounts.edit') ? await this.employees.list() : [];
+		// Typed with the registry's codes, so a permission that does not exist no longer compiles (audit IB-2).
+		const may = (code: PermissionCode) => !!principal?.permissions.includes(code);
+		const people = may('attendance.approve') || may('payroll.edit') ? await this.employees.list() : [];
 		const name = (id: string) => people.find((e) => e.id === id)?.name ?? id;
 		const out: WorklistRow[] = [];
 		if (may('attendance.approve'))
@@ -350,7 +360,7 @@ export class WorklistService {
 					answerable: true,
 				});
 			}
-		if (may('accounts.edit')) {
+		if (may('payroll.edit')) {
 			for (const run of (await this.runs.list()).filter((r) => r.status === 'draft'))
 				for (const r of run.rows.filter((x) => x.checks?.some((c) => c.blocking)))
 					out.push({
@@ -387,7 +397,8 @@ export class WorklistService {
 				});
 		}
 		const today = istDay(now);
-		if (may('transfer.approve')) out.push(...(await this.transferRows(principal, today)));
+		// Audit IB-2: this asked for 'transfer.approve', which no role can hold; deciding a transfer is transfer.manage.
+		if (may('transfer.manage')) out.push(...(await this.transferRows(principal, today)));
 		if (may('cash.manage')) out.push(...(await this.claimRows(principal, today)));
 		if (may('setting.edit') && this.setup) out.push(...(await this.setup.rows(now)));
 		if ((may('cash.count') || may('cash.manage')) && this.cashMoves)
@@ -589,7 +600,8 @@ export class WorklistService {
 		typeKey: string,
 		now = new Date(),
 	): Promise<{ done: true }> {
-		if (!principal?.permissions.includes('accounts.edit'))
+		// Users and Roles round 2: accepting opening leave is preparing payroll.
+		if (!principal?.permissions.includes('payroll.edit'))
 			throw new ForbiddenException(accountsRefusal('forbidden'));
 		const e = await this.employees.get(employeeId);
 		if (!e) throw new NotFoundException(accountsRefusal('employee_not_found'));
@@ -684,6 +696,7 @@ export class WorklistService {
 export class WorklistController {
 	constructor(private readonly worklist: WorklistService) {}
 
+	@WithinReach('see')
 	@Get()
 	@Header('Cache-Control', 'no-store')
 	@ApiOperation({ operationId: 'worklist', summary: 'Everything waiting on me (WL1)' })
@@ -691,6 +704,7 @@ export class WorklistController {
 		return this.worklist.rows(principal);
 	}
 
+	@WithinReach('see')
 	@Get('count')
 	@Header('Cache-Control', 'no-store')
 	@ApiOperation({ operationId: 'worklistCount', summary: 'How many items wait on me, for the bell (WL1)' })
@@ -698,12 +712,14 @@ export class WorklistController {
 		return this.worklist.count(principal);
 	}
 
+	@WithinReach('act')
 	@Post(':id/approve')
 	@ApiOperation({ operationId: 'worklistApprove', summary: 'Answer a yes-or-no row with ✓ (WL1)' })
 	approve(@Param('id') id: string, @Principal() principal?: AuthenticatedPrincipal) {
 		return this.worklist.answer(principal, id, true);
 	}
 
+	@WithinReach('act')
 	@Post(':id/reject')
 	@ApiOperation({ operationId: 'worklistReject', summary: 'Answer a yes-or-no row with ✕, with a reason (WL1)' })
 	reject(
@@ -714,6 +730,7 @@ export class WorklistController {
 		return this.worklist.answer(principal, id, false, body.reason);
 	}
 
+	@WithinReach('see')
 	@Get('mine')
 	@Header('Cache-Control', 'no-store')
 	@ApiOperation({ operationId: 'worklistMine', summary: 'What I asked for that still waits (N1)' })

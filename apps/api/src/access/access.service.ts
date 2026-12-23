@@ -5,6 +5,7 @@ import type {
 	AdminUserLocations,
 	AdminUserRoleAssignment,
 	AdminUserStatus,
+	PermissionCode,
 	Role,
 } from '@saha-textile/contracts';
 import {
@@ -126,6 +127,30 @@ export class AccessService {
 	/** The one "is this person an Administrator" (the role AND an active account). */
 	async isAdministrator(userId: string | null | undefined, context?: TransactionContext): Promise<boolean> {
 		return userId ? ((await this.of(userId, context))?.administrator ?? false) : false;
+	}
+
+	/**
+	 * Everyone who holds a permission in effect, by their role or as an extra (Users and Roles, the reviews of 23 Dec
+	 * 2026: "who may approve" asked which ROLE holds a permission, so a person given it as an extra was never
+	 * offered). The candidates are the people on a role that lists the code and the people holding it as an extra; each
+	 * is then worked out by the same `of` every check reads, so a switched-off account, a role above the person's
+	 * level or an extra taken away never counts. `roleLabel` is the name of the role they hold, for the screens that
+	 * name an approver with their role.
+	 */
+	async holdersOf(
+		code: PermissionCode,
+	): Promise<{ userId: string; administrator: boolean; roleLabel: string | null }[]> {
+		const candidates = new Set<string>();
+		for (const role of (await this.roles.listAll()).filter((r) => r.permissions.includes(code)))
+			for (const held of await this.assignments.listActiveForRole(role.id)) candidates.add(held.userId);
+		for (const extra of await this.extras.listLiveForCode(code)) candidates.add(extra.userId);
+		const holders: { userId: string; administrator: boolean; roleLabel: string | null }[] = [];
+		for (const userId of candidates) {
+			const access = await this.of(userId);
+			if (!access || access.status !== 'active' || !access.permissions.includes(code)) continue;
+			holders.push({ userId, administrator: access.administrator, roleLabel: access.roles[0]?.label ?? null });
+		}
+		return holders;
 	}
 
 	/** A person as the one giving, for the grant rules. */

@@ -60,6 +60,7 @@ import { TdsService } from '../ledger/tds.service';
 import { API_TAGS } from '../openapi-tags';
 import { PayrollReturnsService } from './payroll-returns.service';
 import { payrollLedger } from './payroll.service';
+import { EveryPlaceOnly, NotPlaceBound } from '../locations/place.decorator';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 const paise = (inr: number) => Math.round(inr * 100);
@@ -299,6 +300,9 @@ export class StatutoryDuesService {
 /** F-19: Payroll › Statutory returns: pay a return, and the employees' contributions paid late. */
 @ApiTags(API_TAGS.payroll)
 @Audience('admin')
+@NotPlaceBound(
+	'payroll is run for the whole company by the people given the Payroll permissions (Users and Roles round 2); a person’s shop decides their attendance, not who prepares their pay',
+)
 @Controller('admin/payroll/statutory')
 export class StatutoryPaymentsController {
 	constructor(
@@ -307,7 +311,7 @@ export class StatutoryPaymentsController {
 
 	@Get('late')
 	@Header('Cache-Control', 'no-store')
-	@RequirePermissions('accounts.index')
+	@RequirePermissions('payroll.index')
 	@ApiOperation({
 		operationId: 'payrollStatutoryLate',
 		summary: 'Employees’ PF and ESI of a year with the day each was paid: the s.36(1)(va) list (F-19)',
@@ -317,7 +321,7 @@ export class StatutoryPaymentsController {
 	}
 
 	@Post(':kind/:period/paid')
-	@RequirePermissions('accounts.post')
+	@RequirePermissions('payroll.post')
 	@ApiOperation({
 		operationId: 'payrollStatutoryPaid',
 		summary: 'Pay a PF, ESI, professional tax or welfare fund return (F-19)',
@@ -339,6 +343,7 @@ export class StatutoryPaymentsController {
 export class StatutoryDuesController {
 	constructor(@Inject(StatutoryDuesService) private readonly service: Pick<StatutoryDuesService, 'dues'>) {}
 
+	@EveryPlaceOnly('see')
 	@Get()
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')

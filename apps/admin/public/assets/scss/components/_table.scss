@@ -397,6 +397,17 @@ th {
 		min-width: 0;
 		width: auto;
 	}
+
+	// A fitted table that is also Bootstrap's compact table (`table-sm`): narrower gaps between its columns, so a
+	// list of many short number columns (the stock list) fits a desktop screen without scrolling sideways.
+	&.table-sm {
+		> thead > tr > th,
+		> tbody > tr > td {
+			padding-left: 9px !important;
+			padding-right: 9px !important;
+			letter-spacing: 0;
+		}
+	}
 }
 
 .table {

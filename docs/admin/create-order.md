@@ -71,7 +71,7 @@ The note above the cards reads "Stock from every location that ships online orde
 
 The cart lists each line with its picture, options, add-ons such as stitching at the price charged, measurements, and the pieces of a set beneath it. Quantity is changed with the − and + buttons. Under each line the cart says where it would go from ("Goes from Barasat warehouse"); with two places it says "Goes from two places. Two parcels and two tax invoices. Delivery is charged once."
 
-The totals show **Subtotal**, **Shipping** ("At checkout, from the delivery address") and **GST** ("Included": prices include GST). **Proceed to Checkout** stays off until a buyer is chosen.
+The totals show **Subtotal**, **Shipping** ("At checkout") and **GST** ("Included": prices include GST). **Proceed to Checkout** stays off until a buyer is chosen.
 
 The order being built is kept for the browser tab, so going to the checkout and back, or reloading, keeps it. Prices are never kept: the server prices the cart on every change (`POST /admin/orders/cart`).
 

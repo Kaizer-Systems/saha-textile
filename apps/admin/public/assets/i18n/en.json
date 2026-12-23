@@ -7042,7 +7042,7 @@
 	"ord_cart_problem_limited": "Fewer in stock than asked for.",
 	"ord_cart_problem_unavailable": "No longer on sale: remove it.",
 	"ord_cart_problem_noZonePrice": "Price not set for this zone: remove it.",
-	"ord_shipping_at_checkout": "At checkout, from the delivery address",
+	"ord_shipping_at_checkout": "At checkout",
 	"ord_choose_buyer_first": "Choose who the order is for before checkout.",
 	"ord_change": "Change",
 	"ord_add_new": "Add new",

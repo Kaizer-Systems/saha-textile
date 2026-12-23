@@ -93,10 +93,12 @@
 				<div class="card-body">
 					<div class="title-header">
 						<div class="d-flex align-items-center flex-wrap gap-2">
+							<!-- Headings draw a capital on every word, so the time is its own part and keeps "am" and "pm" small. -->
+							@let heading = titleOf(o);
 							<h5>
-								{{ (o.status === 'open' ? 'ord_order_title_open' : o.channel === 'shop' ?
-								'ord_order_title_placed' : 'ord_order_title') | transloco: { number: o.orderNumber,
-								date: when(o.createdAt) } }}
+								{{ heading.before }}{{ heading.day }}@if (heading.time) {,
+								<span class="text-lowercase">{{ heading.time }}</span>
+								}{{ heading.after }}
 							</h5>
 							@if (o.status !== 'open') {
 							<div [class]="'status-' + statusPill()">
@@ -133,7 +135,7 @@
 					@if (o.status !== 'open') {
 					<div class="mb-4">
 						<div class="tracking-panel">
-							<ul>
+							<ul #strip>
 								@for (step of steps; track step.status; let i = $index) {
 								<li [class.active]="i <= stepAt()">
 									<div class="panel-content">
@@ -167,7 +169,8 @@
 					}
 					<!-- Picture 3: a table from a tablet up; on a phone each item is a small card (below). -->
 					<div class="d-none d-md-block table-responsive datatable-wrapper border-table">
-						<table class="all-package theme-table no-footer table">
+						<!-- Columns sized to what they hold, so a name or a heading is never squeezed into a narrow column. -->
+						<table class="all-package theme-table no-footer table-fit table">
 							<thead>
 								<tr>
 									<th>{{ 'ord_col_item' | transloco }}</th>
@@ -818,7 +821,8 @@
 						}
 					</div>
 					<div class="table-responsive datatable-wrapper border-table d-none d-lg-block">
-						<table class="all-package theme-table no-footer table">
+						<!-- Columns sized to what they hold, so a name or a heading is never squeezed into a narrow column. -->
+						<table class="all-package theme-table no-footer table-fit table">
 							<thead>
 								<tr>
 									<th>{{ 'ord_col_method' | transloco }}</th>
@@ -1195,7 +1199,8 @@
 					</p>
 					}
 					<div class="d-none d-md-block table-responsive datatable-wrapper border-table">
-						<table class="all-package theme-table no-footer table">
+						<!-- Columns sized to what they hold, so a name or a heading is never squeezed into a narrow column. -->
+						<table class="all-package theme-table no-footer table-fit table">
 							<thead>
 								<tr>
 									<th>{{ 'ord_col_parcel' | transloco }}</th>

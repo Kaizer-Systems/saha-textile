@@ -2205,9 +2205,9 @@
 										font-weight: 500;
 										font-family: $public-sans;
 										transition: all 0.3s ease;
-										white-space: nowrap;
-										overflow: hidden;
-										text-overflow: ellipsis;
+										// A long name ("Input credit check (GSTR-2B)") wraps onto a second line; it is never cut off.
+										white-space: normal;
+										line-height: 1.35;
 										padding-left: 44px !important;
 
 										&.active {

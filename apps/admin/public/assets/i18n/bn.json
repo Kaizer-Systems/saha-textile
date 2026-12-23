@@ -7042,7 +7042,7 @@
 	"ord_cart_problem_limited": "যত চাওয়া হয়েছে, স্টকে তার চেয়ে কম আছে।",
 	"ord_cart_problem_unavailable": "আর বিক্রি হচ্ছে না: সরিয়ে দিন।",
 	"ord_cart_problem_noZonePrice": "এই জোনের জন্য দাম ঠিক করা নেই: সরিয়ে দিন।",
-	"ord_shipping_at_checkout": "চেকআউটে, ডেলিভারির ঠিকানা থেকে",
+	"ord_shipping_at_checkout": "চেকআউটে",
 	"ord_choose_buyer_first": "চেকআউটের আগে অর্ডার কার জন্য, বেছে নিন।",
 	"ord_change": "বদলান",
 	"ord_add_new": "নতুন যোগ করুন",

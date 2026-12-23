@@ -3,7 +3,7 @@ title: Take an order for a customer
 description: Place an order on a customer's behalf in Create order, choose how it is paid, send a payment request, and record money that arrives by UPI, card, bank transfer or cash.
 status: implemented
 audience: [beginner, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 search_keywords: create order phone order whatsapp order admin order checkout payment link payment request upi utr bank transfer card cash on delivery on account credit keep the order open add pieces close the order record payment mark received coupon wallet
 source_of_truth:
     - apps/admin/src/app/features/order/create-order

@@ -68,9 +68,10 @@ Pass `tableConfig` as a signal and replace it with `tableConfig.set({ ...base, d
 | `bulkDelete`   | False hides the table's own bulk Delete, for a page whose bulk actions include it                                                                                                                                                                   |
 | `actionsWidth` | The Actions column's width in pixels                                                                                                                                                                                                                |
 | `fit`          | Sizes each column to what it holds, with headings on one line (the theme's `table-fit`), instead of sharing the width out equally                                                                                                                   |
+| `compact`      | With `fit`: narrower gaps between the columns (Bootstrap's `table-sm`), for a list of many short number columns that would otherwise scroll sideways on a desktop screen                                                                            |
 | `cards`        | Below desktop width (1200 pixels) draws each row as a small card: the first column is the card's name, the row actions sit in its corner and every other column is a label with its value. For tables of text or markup columns with no tick boxes  |
 
-A page's own filters go in the `tableFilters` slot beside **Show**; on a phone they drop under it at the screen's width. Columns accept `align: 'end'` for numbers, a `width` in pixels (the table lays out fixed unless `fit` is set), and for a `switch` column `labelField`, `labelClassField` and `lockField`. A row may carry `rowTone: 'danger'` to draw it red.
+A page's own filters go in the `tableFilters` slot beside **Show**; on a phone they drop under it at the screen's width. Columns accept `align: 'end'` for numbers, a `width` in pixels (the table lays out fixed unless `fit` is set), `wrapTitle` to let a heading of a `fit` table break onto a second line, and for a `switch` column `labelField`, `labelClassField` and `lockField`. A row may carry `rowTone: 'danger'` to draw it red.
 
 ## Table request lifecycle
 

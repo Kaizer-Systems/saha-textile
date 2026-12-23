@@ -400,6 +400,7 @@
 		<table
 			class="all-package theme-table no-footer table"
 			[class.table-fit]="tableConfig?.fit"
+			[class.table-sm]="tableConfig?.fit && tableConfig?.compact"
 		>
 			<thead>
 				<tr>
@@ -427,6 +428,7 @@
 					<th
 						[class.sm-width]="columnHead?.type === 'no' || columnHead?.type === 'image'"
 						[class.text-end]="columnHead?.align === 'end'"
+						[class.text-wrap]="columnHead?.wrapTitle"
 						[style.width.px]="columnHead?.width"
 						[class.cursor-pointer]="columnHead?.sortable"
 						(click)="columnHead?.sortable && onChangeTable(columnHead, 'sort')"

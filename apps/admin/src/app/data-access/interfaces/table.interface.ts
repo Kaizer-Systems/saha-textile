@@ -17,6 +17,11 @@ export interface ITableConfig<T extends IBaseRow = IBaseRow> {
 	/** Columns sized to what they hold, headings on one line (the theme's `table-fit`), instead of equal widths. */
 	fit?: boolean;
 	/**
+	 * With `fit`: narrower gaps between the columns (Bootstrap's `table-sm`), for a list of many short number columns
+	 * that would otherwise scroll sideways on a desktop screen.
+	 */
+	compact?: boolean;
+	/**
 	 * Below desktop width (1200) each row is drawn as a small card instead of a table that scrolls sideways: the first
 	 * column is the card's name, the row actions sit in its corner, and every other column is a label with its value.
 	 * For tables whose columns are all text or markup (no switch, image, price, date or rating column) and that have no
@@ -76,6 +81,8 @@ export interface ITableColumn {
 	align?: 'end';
 	/** A set width in pixels: `theme-table` lays out fixed, so item columns need one. */
 	width?: number;
+	/** In a `fit` table: this column's heading may break onto a second line ("Sold, to ship") to keep it narrow. */
+	wrapTitle?: boolean;
 	/** A `switch` column: the row field holding a translation key shown as a pill beside it. */
 	labelField?: string;
 	/** A `switch` column: the row field holding that pill's `status-*` class. */

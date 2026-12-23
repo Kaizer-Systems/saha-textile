@@ -1,5 +1,5 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, type ElementRef, afterRenderEffect, computed, inject, signal, viewChild } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 
@@ -222,6 +222,14 @@ export class Details {
 		const order = this.order();
 		return order ? (STEP_AT[order.status] ?? -1) : -1;
 	});
+	/** On a phone the progress strip scrolls sideways; it is brought to the step the order is at. */
+	private readonly strip = viewChild<ElementRef<HTMLElement>>('strip');
+	protected readonly stripAtStep = afterRenderEffect(() => {
+		const list = this.strip()?.nativeElement;
+		const now = list?.children.item(this.stepAt());
+		if (list && now instanceof HTMLElement && list.scrollWidth > list.clientWidth + 2)
+			list.scrollLeft = Math.max(0, now.offsetLeft - 8);
+	});
 	readonly statusPill = computed(() => {
 		const order = this.order();
 		return order ? ORDER_STATUS_PILL[order.status] : 'pending';
@@ -436,6 +444,36 @@ export class Details {
 
 	when(value: string | null | undefined): string {
 		return shortDateTime(value);
+	}
+
+	/**
+	 * The page's heading in parts: the words before the order's day, the day, its time, and the words after. The
+	 * template draws the time by itself, in small letters ("12:10 am"), where the heading's style would write "Am".
+	 */
+	titleOf(order: Pick<Order, 'status' | 'channel' | 'orderNumber' | 'createdAt'>): {
+		before: string;
+		day: string;
+		time: string;
+		after: string;
+	} {
+		const key =
+			order.status === 'open'
+				? 'ord_order_title_open'
+				: order.channel === 'shop'
+					? 'ord_order_title_placed'
+					: 'ord_order_title';
+		const mark = '\u0001';
+		const text = this.t(key, { number: order.orderNumber, date: mark });
+		const at = text.indexOf(mark);
+		// A title with no date in it (an open order) is all "before".
+		if (at < 0) return { before: text, day: '', time: '', after: '' };
+		const before = text.slice(0, at);
+		const after = text.slice(at + mark.length);
+		const when = this.when(order.createdAt);
+		const cut = when.lastIndexOf(', ');
+		return cut < 0
+			? { before, day: when, time: '', after }
+			: { before, day: when.slice(0, cut), time: when.slice(cut + 2), after };
 	}
 
 	address(address: OrderAddress | null | undefined): string {

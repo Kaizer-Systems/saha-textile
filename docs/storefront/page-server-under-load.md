@@ -4,7 +4,7 @@ wide: true
 description: How the storefront's page server reads its own files from disk, limits the pages it draws at once, reports whether it is ready, stops without dropping pages, keeps each page small and stays steady after a crowd.
 status: implemented
 audience: [frontend, operations]
-last_verified: '2026-12-16'
+last_verified: '2026-12-23'
 source_of_truth:
     - apps/storefront/src/server/own-files.ts
     - apps/storefront/src/app/core/interceptors/own-files.interceptor.ts
@@ -97,7 +97,7 @@ So the limit protects memory, not throughput. Keep `ST_PAGE_DRAWS_AT_ONCE × 17 
 
 Busy is not unready: a copy taken out because its queue is full would only push its shoppers onto the others, so swaps and scaling read `/health/ready` and the queue's own `503` stays a page answer.
 
-**Ready.** The first page a copy draws loads its page renderer, which takes a moment. Right after it starts, the readiness plugin (`src/server/plugins/readiness.ts`) draws the copy's own Home in process, marked as the critical CSS warm-up's so its CSS run waits behind a visitor's, and tries again every five seconds until a page answers below `500` (`READY_CHECK_RETRY_MS`). Any shopper's page counts too. The API need not be up: a page drawn without its data still answers.
+**Ready.** The first page a copy draws loads its page renderer, which takes a moment. Right after it starts, the readiness plugin (`src/server/plugins/readiness.ts`) draws the copy's own Home in process, marked as the critical CSS warm-up's so its CSS run waits behind a visitor's, and tries again every five seconds until a page answers below `500` (`READY_CHECK_RETRY_MS`). Any shopper's page counts too: the page queue middleware marks the copy ready when a drawn page (HTML, below `500`) is sent (`markServedWhenDrawn`), which is also what turns `/health/ready` ready under the development server, where the middleware and Nitro's plugins each load their own copy of `readiness.ts`. The API need not be up: a page drawn without its data still answers.
 
 **Stopping.** On `SIGTERM` (a container stop) or `SIGINT` the copy becomes unready at once (`watchForStop` in `src/server/readiness.ts`, registered before Nitro's own shutdown so it runs first) and the page queue answers any new page request `503`. Nitro's shutdown then closes the server to new connections, lets the requests it has already read finish, waits at most `NITRO_SHUTDOWN_TIMEOUT` (30 seconds, inside the container's 35-second stop grace) and exits. A request the copy had not read yet when it stopped is refused or reset, which Nginx retries on another copy. With Nitro's shutdown switched off (`NITRO_SHUTDOWN_DISABLED`) the copy stops at once, as a Node.js process does on that signal.
 
@@ -130,7 +130,7 @@ Measured on the demo catalogue, after the critical CSS warm-up (kilobytes of HTM
 
 ## Critical CSS shared by every copy
 
-With `SHOP_SERVER_TOKEN` set, the copies share their critical CSS answers through the API instead of each working out its own. The store is MongoDB behind the API (`criticalCssAnswers`); the shop's server never talks to a database. It calls the API's internal routes at `ST_API_INTERNAL_URL` (default `http://api:4000`, the private network), with the key as a bearer token. The edge answers 404 for `/internal/` on every public host.
+With `SHOP_SERVER_TOKEN` set, the copies share their critical CSS answers through the API instead of each working out its own. The store is MongoDB behind the API (`criticalCssAnswers`); the shop's server never talks to a database. It calls the API's internal routes at `ST_API_INTERNAL_URL` (default `http://api:4000`, the private network), with the key as a bearer token, and checks every answer against shapes written in `critical-css-store.ts` (the shop's code imports only types from the contracts package, and the build fails if a shape drifts from its contract type). The edge answers 404 for `/internal/` on every public host.
 
 A page that its copy's answer does not cover goes to `SharedAnswers` (`src/server/critical-css-shared.ts`):
 

@@ -4,7 +4,7 @@ wide: true
 description: Practical rules for TanStack Query, SignalStore, classic NgRx, services, and local component state.
 status: scaffolded
 audience: [beginner, frontend]
-last_verified: '2026-12-16'
+last_verified: '2026-12-23'
 source_of_truth:
     - apps/storefront/src/app/app.config.ts
     - apps/storefront/src/app/core/config/runtime-config.ts
@@ -17,6 +17,8 @@ source_of_truth:
     - apps/storefront/src/app/core/query/query-transfer.server.ts
     - apps/storefront/src/app/core/checkout/checkout.gateway.ts
     - apps/storefront/src/app/core/state/currency-switch.ts
+    - apps/storefront/src/app/core/gift-cards/gift-cards.gateway.ts
+    - apps/storefront/src/app/core/consent/offers.gateway.ts
 ---
 
 # Storefront state and data ownership
@@ -58,10 +60,10 @@ The server also writes finished public queries into the page, and the browser hy
 
 ## Data sources
 
-| Source                       | Services                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| API                          | `product` (listings, home, search, search clicks, trending), `category` (the menu), `blog`, `cart`, `wishlist`, `review`, `questions-answers`, `store-location`, `contact-message`, `account` and `account-address`, `contact-change`, `order` (`/orders/mine`), `wallet` (`/storefront/wallet`), `currency`, legal and FAQ pages in `page`, `share-link`, banners in `banner.queries`, launch and sale events in `core/events`, stock alerts, review photo upload, sign-in through `core/auth`, and checkout and pay pages through `CheckoutGateway` (`/storefront/checkout/*`, `/storefront/pay/*`) |
-| JSON in `public/assets/data` | `attribute`, `country`, `coupon`, `notification`, `order-status`, `payment-details`, `point`, `refund`, `setting`, `site-config`, `state`, `store`, `tag`                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Source                       | Services                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| API                          | `product` (listings, home, search, search clicks, trending), `category` (the menu), `blog`, `cart`, `wishlist`, `review`, `questions-answers`, `store-location`, `contact-message`, `account` and `account-address`, `contact-change`, `order` (`/orders/mine`, and a tax invoice's PDF read with the session), `wallet` (`/storefront/wallet`), gift cards through `core/gift-cards/gift-cards.gateway.ts` (`/storefront/gift-cards`), offer switches, stop links and the newsletter through `core/consent/offers.gateway.ts` (`/offers/*`, `/newsletter/*`), `currency`, legal and FAQ pages in `page`, `share-link`, banners in `banner.queries`, launch and sale events in `core/events`, stock alerts, review photo upload, sign-in through `core/auth`, and checkout and pay pages through `CheckoutGateway` (`/storefront/checkout/*`, `/storefront/pay/*`) |
+| JSON in `public/assets/data` | `attribute`, `country`, `coupon`, `notification`, `order-status`, `payment-details`, `point`, `refund`, `setting`, `site-config`, `state`, `store`, `tag`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 
 Always trace the exact query and service method before you edit a screen.
 
@@ -93,7 +95,7 @@ The wallet is read from `GET /storefront/wallet` and checked again by the server
 
 ## Currency
 
-`core/state/currency-switch.ts` changes the shop's currency without a reload. It reads the day's rates from `GET /currency`, reads the cart again and keeps the scroll position. The selected currency (`selectedCurrency`) is strictly necessary, so it is stored whatever the cookie choice is.
+`core/state/currency-switch.ts` changes the shop's currency without a reload. It reads the day's rates from `GET /currency`, reads the cart again and keeps the scroll position. The selected currency (`selectedCurrency`) is strictly necessary, so it is stored whatever the cookie choice is. A saved currency that cannot be read (storage the browser blocks, or a value that is not a currency) counts as none saved: the shop starts in the settings' default currency, and the shopper's next choice writes over it.
 
 ## SignalStore path
 

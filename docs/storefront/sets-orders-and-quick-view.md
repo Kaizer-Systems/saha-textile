@@ -4,7 +4,7 @@ wide: true
 description: How the shop shows sets on cards, in the cart and in orders, how a shopper's own orders read on phones and laptops, and how the quick view reuses the product page.
 status: implemented
 audience: [beginner, frontend]
-last_verified: '2026-12-02'
+last_verified: '2026-12-23'
 source_of_truth:
     - packages/contracts/src/catalog-read.ts
     - packages/contracts/src/shop-orders.ts
@@ -76,9 +76,13 @@ adds that the link went by email and SMS, or by email alone for a £ or $ link, 
 
 An order that was never paid and was cancelled shows **Cancelled because it wasn’t paid. Nothing was charged.**
 
+### Gift cards on an order
+
+The Summary lists what the gift card balance paid and from which cards (`giftCardPaid`: "Gift card balance · cards ending 7Q4R ₹750"), and what a refund gave back to the balance with the day it is usable until (`giftCardBack`). The gift cards bought on the order are listed in a block of their own (`giftCards`). See [Gift cards](../business-flows/gift-cards.md#on-the-shop).
+
 ### Pieces that couldn't be sent, and the tax invoices
 
-Since the Order to Invoice flow (pictures 6 and 10 of its brief, approved 22 December 2026) the page also shows what became of every piece and every rupee:
+The page also shows what became of every piece and every rupee:
 
 - A line with pieces that couldn't be sent is drawn as two rows (two cards on phones and tablets): the pieces being sent, and the pieces that couldn't be, with the total crossed out, "1 of 3 couldn't be sent: damaged" and, when the shopper chose another item with the money, "Replaced by order ST-… at your choice" linking to that order. The rows come from the server (`lines[].trail`); `order-trail.ts` only lays them out.
 - The facts line says "2 items · 4 pieces" and the parcel chip counts only the pieces being sent.

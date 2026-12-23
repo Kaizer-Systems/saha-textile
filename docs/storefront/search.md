@@ -4,7 +4,7 @@ wide: true
 description: How the menu-bar search, the Search page and the suggestion box work, how the admin's search words and Storefront settings shape results, and what search records.
 status: implemented
 audience: [beginner, frontend, backend]
-last_verified: '2026-12-05'
+last_verified: '2026-12-23'
 source_of_truth:
     - apps/storefront/src/app/shared/ui/search-suggest
     - apps/storefront/src/app/layout/header/widgets/search
@@ -24,6 +24,8 @@ source_of_truth:
 # Storefront search
 
 Shoppers search from two places: the bar that opens from the search icon in the header (tablet and desktop), and the Search page at `/search` (every width; the phone's bottom bar opens it). Both use one suggestion box, `app-search-suggest`, and both read `GET /catalog/search`, which Meilisearch answers behind `SearchPort`. English and Bengali titles are indexed together, so either script finds the same products.
+
+The index can run as several Meilisearch copies (`MEILISEARCH_HOSTS`, this server's own first; without it `MEILISEARCH_HOST` is the one copy). Every product, settings and search-word change goes to every copy through the search queue, and a search goes to a copy that is in step, skipping one that fails. How copies are built, kept in step and rebuilt is in [Search index](../backend/search-index.md).
 
 ## The suggestion box
 
@@ -59,8 +61,8 @@ Staff manage search words under Products › Search words. A search word has a n
 - Every live search word's names and spellings, in all languages, are synonyms of each other in the index, so "pujo" also finds a title that says "puja".
 - They are also written onto every product the word tags, in the `searchTerms` field, so a search for any of them, or a near-miss typo, finds those products even when no title says the word ("puja" finds Laal Paar and Red & White sarees).
 - Go Live needs the name in every language and at least one category or product; the list has bulk Go Live and Take off shop.
-- A save re-indexes only the products the word tags or used to tag, in the background, and replaces the synonyms at once. A category change refreshes the vocabulary too. Every save is in the audit log.
-- Permissions: `search_term.index`, `.create`, `.edit`, `.destroy`. Run `seed:system-roles` after deploying so the Administrator role holds them.
+- A save re-indexes only the products the word tags or used to tag, in the background, and replaces the synonyms at once. Whenever the index's settings are applied, the synonyms are read from MongoDB, never from an API copy's memory, so one copy cannot undo another's search words. A category change refreshes the vocabulary too. Every save is in the audit log.
+- Permissions: `search_term.index`, `.create`, `.edit`, `.destroy`. Opened by its address, the Add page asks for `search_term.create` and the Edit page for `search_term.edit`. Run `seed:system-roles` after deploying so the Administrator role holds them.
 - A spelling makes two words mean the same thing everywhere. Keep a distinct style out of a broader word's spellings: "dhakai" as a spelling of Jamdani made every Jamdani match a Dhakai search equally.
 
 ## Storefront settings (admin)

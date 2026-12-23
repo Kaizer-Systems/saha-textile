@@ -3,7 +3,7 @@ title: Styles, Dark Mode and Fonts
 description: How the storefront's global stylesheet is built and ordered, how the theme's dark mode loads only when it is switched on, and how every text font is served from the apps' own addresses.
 status: implemented
 audience: [beginner, frontend, operations]
-last_verified: '2026-12-16'
+last_verified: '2026-12-23'
 source_of_truth:
     - apps/storefront/src/styles.css
     - apps/storefront/src/scss/app.scss
@@ -239,7 +239,7 @@ Pressing it calls `ThemeModeStore.toggle()`, which writes `st_theme=dark|light`:
 
 A later refusal shortens an existing `st_theme` to the visit instead of deleting it (`VISIT_ONLY_WHEN_REFUSED` in `cookie-catalogue.ts`), so the switch never undoes itself on the next page. Cookie settings list it under Functional.
 
-The server reads the cookie from the request, so the page arrives in the chosen mode with no flash. Because pages differ by this cookie, a cache placed in front of the storefront's HTML must vary on it or skip pages that carry it; the Nginx setup does not cache pages.
+The server reads the cookie from the request, so the page arrives in the chosen mode with no flash. Because pages differ by this cookie, a cache placed in front of the storefront's HTML must vary on it or skip pages that carry it. The edge Nginx keeps a page drawn for a visitor who is not signed in for 60 seconds, and its cache key holds the address, the colour mode (`st_theme`: `light` or `dark`) and the currency cookie; a signed-in shopper's pages and the Page Builder's preview skip the cache.
 
 ### Dark pictures
 
@@ -284,7 +284,7 @@ Until Public Sans has arrived, a browser draws text in the next font of the stac
 
 ### Fallback pages
 
-The "back in a moment" pages that Nginx shows when an app is down copy that app's built stylesheet (`scripts/build-fallback-pages.mjs`). Because `/assets/` belongs to the app that is down, the script copies every font file the stylesheet asks for into the fallback folder and points the stylesheet at `/__fallback/fonts/`.
+The "back in a moment" pages that Nginx shows when an app is down copy that app's built stylesheet (`scripts/build-fallback-pages.mjs`). A read whose try never reached a copy is asked once more before the page shows, and a cached page past its minute is never served in place of it. Because `/assets/` belongs to the app that is down, the script copies every font file the stylesheet asks for into the fallback folder and points the stylesheet at `/__fallback/fonts/`.
 
 ### Content Security Policy
 

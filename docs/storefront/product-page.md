@@ -4,7 +4,7 @@ wide: true
 description: How the shop's product page lays out its first screen on phones and laptops, the photo gallery, option looks and table, the measurement row, the buy bar and its sheets, and set pages with their piece rows, picks, optional pieces and set price.
 status: implemented
 audience: [beginner, frontend, backend]
-last_verified: '2026-12-02'
+last_verified: '2026-12-23'
 source_of_truth:
     - apps/storefront/src/app/features/shop/product-detail/product-detail.ts
     - apps/storefront/src/app/features/shop/product-detail/buy-box/buy-box.ts
@@ -42,7 +42,9 @@ the buttons.
 The buy box puts the decision first, so Buy now and Add to cart sit in the first screen at common laptop sizes:
 
 - **Price line**: price, MRP and % off, "Inclusive of all taxes", a stock chip ("In stock · 3 left", amber at two
-  or fewer, red when sold out) and the wishlist, compare and share icons.
+  or fewer, red when sold out) and the wishlist, compare and share icons. The count is the website's stock:
+  what is free to sell at the locations that ship online orders (`CatalogPublicService.page`, reach `website`), and
+  a set's pieces are counted the same way.
 - **Description**: two lines with an ellipsis (`.st-clamp-2`); the whole text stays in the page and in the
   Description tab, so search engines read all of it.
 - **Choices**: the option looks (below), then add-ons.

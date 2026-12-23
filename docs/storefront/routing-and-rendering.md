@@ -4,7 +4,7 @@ wide: true
 description: How AnalogJS file routes, route metadata, dynamic SSR, and browser-only code fit together.
 status: implemented
 audience: [beginner, frontend]
-last_verified: '2026-12-16'
+last_verified: '2026-12-23'
 source_of_truth:
     - apps/storefront/src/app/app.config.ts
     - apps/storefront/src/app/app.config.server.ts
@@ -82,6 +82,12 @@ The guards decide what to draw. The API authorizes every request against the ses
 
 The registration route carries both guards. `guestOnlyGuard` keeps a signed-in customer on `/account/dashboard`. Its `canDeactivate` guard distinguishes in-app abandonment from a browser reload. Leaving discards server-held pending signup state without blocking navigation; reload does not run the guard and the page resumes through `GET /auth/storefront/signup`. Login, one-time-code, and forgot-password use the same guest-only activation guard.
 
+Three pages are opened from a link in a message and carry no guard:
+
+- `auth/activate?token=…` is the registration feature in its activation mode (`routeMeta.data.activation`): the form filled from the link and disabled, the terms and offers boxes and an optional password.
+- `auth/verify-email?token=…` has no screen of its own: it sends the token after it opens and lands on the home page with a message.
+- `offers?stop=…` and `offers?confirm=…` are the stop link of an offer email or SMS and a guest's newsletter confirmation. The coupons page is `offer`.
+
 ## Scroll position after navigation
 
 `ScrollMemory` (`core/navigation/scroll-memory.ts`), started by `App`, decides where the page sits after a navigation:
@@ -102,6 +108,10 @@ The router's own `withInMemoryScrolling` is set to `disabled`. Angular only scro
 ## Page changes
 
 A tap on a link inside the shop swaps the page without a reload. When the next page has not arrived within 0.5 s, the Brand Kit's Page change loader covers the page on a see-through veil (`core/navigation/page-change-cover.ts`) and leaves as soon as the page is there. The page the server drew is never covered, and the cover never runs on the server. There is no progress bar at the top of the page. The loader's files, timing and reduced-motion seal are described in [Sharing and brand](./sharing-and-brand.md#loading-animations).
+
+### Quiet pages
+
+`core/navigation/quiet-pages.ts` holds the one list of pages no popup opens on (`QUIET_PATHS`: `/cart`, `/checkout`, `/pay`, `/account`, `/auth`, `/offers`, and everything under them, in either language). The newsletter popup and the event popup both ask `injectPopupMustWait()` when their moment comes: before the router's first navigation ends, or on a quiet page, the popup waits and opens on the next ordinary page. The page is read from the address shown (`Location.path()`), since `Router.url` reads `/` until the first navigation ends.
 
 ### Pay links
 
@@ -144,7 +154,7 @@ Until each list has loaded once, every request starts a load, or joins the one i
 
 **The switcher is a set of real links** (`layout/header/widgets/language`): each option links to the same page under the other prefix, so choosing a language is a full navigation the server renders, and clicking records the choice in the `st_locale` cookie — which is the only input `/` reads.
 
-**Head tags** (`LocaleSeo`, `core/i18n/locale-seo.ts`): every public page gets a canonical in its own language plus reciprocal `hreflang` for each locale, and an `x-default` naming the English version of the same page. Every page carries `og:locale`, and a public page also lists its other languages as `og:locale:alternate`. Each navigation clears the previous page's title, description, share picture and robots tag before the new page sets its own, and a page with a trail adds schema.org `BreadcrumbList` data. Private paths (`/account`, `/auth`, `/cart`, `/checkout`, `/wishlist`, `/compare`, `/search`, `/maintenance`, `/s`) get `noindex,follow` and no alternates. A page that knows its canonical better calls `setCanonicalPath()` — the collection page does, so an extra-placement category points everything at its home path. Not-found pages (the catch-all and `/404`, where an unknown product slug also lands) export `routeMeta = notFoundRouteMeta`: they get the same `noindex` treatment, and the server answers them with HTTP `404` instead of a `200` page claiming itself as canonical. A retired address renders the gone page with HTTP `410`. The middleware keeps a copy of the redirect rows and live paths, read from the API at `serverApiUrl()` and refreshed every 15 seconds, and a `410` is not cached until the first load has finished. Only the first load after the server starts holds a request back, for at most 3 seconds; a failed load retries with backoff in the background, so a slow or absent API never delays later pages.
+**Head tags** (`LocaleSeo`, `core/i18n/locale-seo.ts`): every public page gets a canonical in its own language plus reciprocal `hreflang` for each locale, and an `x-default` naming the English version of the same page. Every page carries `og:locale`, and a public page also lists its other languages as `og:locale:alternate`. Each navigation clears the previous page's title, description, share picture and robots tag before the new page sets its own, and a page with a trail adds schema.org `BreadcrumbList` data. Private paths (`/account`, `/auth`, `/cart`, `/checkout`, `/wishlist`, `/compare`, `/search`, `/maintenance`, `/s`, `/offers`) get `noindex,follow` and no alternates. A page that knows its canonical better calls `setCanonicalPath()` — the collection page does, so an extra-placement category points everything at its home path. Not-found pages (the catch-all and `/404`, where an unknown product slug also lands) export `routeMeta = notFoundRouteMeta`: they get the same `noindex` treatment, and the server answers them with HTTP `404` instead of a `200` page claiming itself as canonical. A retired address renders the gone page with HTTP `410`. The middleware keeps a copy of the redirect rows and live paths, read from the API at `serverApiUrl()` and refreshed every 15 seconds, and a `410` is not cached until the first load has finished. Only the first load after the server starts holds a request back, for at most 3 seconds; a failed load retries with backoff in the background, so a slow or absent API never delays later pages.
 
 Analog loads `src/server/middleware/*.ts` **without compiling TypeScript** in development, so a type annotation or `import type` there crashes the server. Keep middleware to valid JavaScript.
 

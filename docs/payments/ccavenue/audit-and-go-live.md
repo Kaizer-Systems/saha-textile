@@ -15,7 +15,7 @@ source_of_truth:
 
 Two sources are transcribed here. The integration checklist is the three-page "Non Seamless Merchant & Seamless Merchant" PDF. Sections 4, 5, and 6 are from the HDFC VAS CCAvenue integration guide.
 
-The security audit takes place at an account's original go-live. For an account that is already live and active, HDFC states that a new integration needs no further audit ([Account settings and behaviour](/payments/ccavenue#account-settings-and-behaviour)). The checks below still describe what a correct integration does.
+The security audit takes place at an account's original go-live. For an account that is already live and active, HDFC states that a new integration needs no further audit ([Account settings and behaviour](/payments/ccavenue#account-settings-and-behaviour)). In both cases the checks below describe what a correct integration does.
 
 ## Requirements for integration
 
@@ -27,7 +27,7 @@ The checklist note says status API implementation is mandatory and is used for d
 
 ## Requirements for security audit
 
-The checklist asks the merchant to implement the checks below to avoid tampering in the security audit phase, and to confirm each point before the audit proceeds. The status column in the form is Yes / No. No answers were filled in on the copy received.
+The checklist asks the merchant to implement the checks below to avoid tampering in the security audit phase, and to confirm each point before the audit proceeds. The form has a status column, Yes / No, for the merchant to fill in against each point.
 
 | Sr No | Key point as printed                                                                                                                                                             |
 | ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -101,7 +101,7 @@ Webhook, as printed: Dynamic Event Notification is a server-to-server response c
 
 Go-live steps for Web / iOS / Android:
 
-1. Refer to the attached password-protected Excel file for live account details. That Excel file was not in the three PDFs received.
+1. Refer to the attached password-protected Excel file for live account details. The Excel file is not part of the guide.
 2. Configure the VAS Account ID, Access Code, and Working Key provided by the bank.
 3. Change the post action URL.
 
@@ -118,7 +118,7 @@ Go-live steps for plugin-based integration:
 
 Merchant dashboard link as printed: `https://dashboard.ccavenue.com/jsp/merchant/hdfcLogin.jsp`
 
-Steps to download transaction details from the console, with the numbering printed in the guide (there is no step 2):
+Steps to download transaction details from the console. The guide's own numbering of these steps has no step 2:
 
 1. Click Orders, then Order Lookup, to open the Order Lookup pop up.
 2. Choose the date range.

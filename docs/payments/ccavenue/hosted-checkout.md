@@ -145,7 +145,7 @@ The guide says the merchant developer updates these sample pages provided by the
 - `CcavResponseHandler` — acces code and working key
 - `CcavRequestHandler` — working key
 
-Those sample pages were not in the PDF attachments.
+The guide does not include the sample pages. The web integration kit has a form and handlers of the same names ([Kit inventory](/payments/ccavenue/web-integration-kit#kit-inventory)).
 
 ## 2.5 Sample reference API
 

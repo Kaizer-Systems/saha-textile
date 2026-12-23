@@ -185,15 +185,19 @@
 							</thead>
 							<tbody>
 								<!-- A set's line, then its pieces, their free items and its extras, indented (brief E07). -->
-								@for (line of o.lines; track line.lineId ?? line.sku) { @let depth = depthOf(line);
+								<!-- Picture 5, "Nothing is lost": a line with pieces left out is two rows, what goes and what was left
+									 out (crossed out, with why); the ordered quantity stays on both. -->
+								@for (item of itemRows(); track item.key) { @let line = item.line; @let row = item.row;
+								@let depth = depthOf(line);
 								<tr
 									[class.ord-group-line]="line.role === 'bundle' || (!depth && freeCount(line) > 0)"
 									[class.ord-child-line]="depth > 0"
 									[class.is-free]="line.role === 'free'"
 									[class.is-depth-2]="depth === 2"
+									[class.table-warning]="row?.part === 'left_out'"
 								>
 									<td>
-										<ng-container *ngTemplateOutlet="rowName; context: { line, depth, o }" />
+										<ng-container *ngTemplateOutlet="rowName; context: { line, depth, o, row }" />
 									</td>
 									@if (o.status === 'open') {
 									<td class="text-nowrap">{{ line.addedAt ? day(line.addedAt) : '—' }}</td>
@@ -201,12 +205,12 @@
 									<td class="text-end text-nowrap">
 										<ng-container *ngTemplateOutlet="rowPrice; context: { line, depth, o }" />
 									</td>
-									<td class="text-end text-nowrap">{{ line.quantity }}</td>
+									<td class="text-end text-nowrap">{{ row?.quantity ?? line.quantity }}</td>
 									<td class="text-end text-nowrap">
-										<ng-container *ngTemplateOutlet="rowTotal; context: { line, depth, o }" />
+										<ng-container *ngTemplateOutlet="rowTotal; context: { line, depth, o, row }" />
 									</td>
 									<td>
-										<ng-container *ngTemplateOutlet="rowStatus; context: { line, depth, o }" />
+										<ng-container *ngTemplateOutlet="rowStatus; context: { line, depth, o, row }" />
 									</td>
 									@if (o.status === 'open') {
 									<td class="text-center">
@@ -219,14 +223,16 @@
 						</table>
 					</div>
 					<div class="d-md-none">
-						@for (line of o.lines; track line.lineId ?? line.sku) { @let depth = depthOf(line);
+						@for (item of itemRows(); track item.key) { @let line = item.line; @let row = item.row; @let
+						depth = depthOf(line);
 						<div
 							class="mb-2 rounded border p-2"
 							[class.ms-3]="depth === 1"
 							[class.ms-4]="depth === 2"
+							[class.table-warning]="row?.part === 'left_out'"
 						>
 							<div class="d-flex justify-content-between align-items-start gap-2">
-								<ng-container *ngTemplateOutlet="rowName; context: { line, depth, o }" />
+								<ng-container *ngTemplateOutlet="rowName; context: { line, depth, o, row }" />
 								@if (o.status === 'open') {
 								<ng-container *ngTemplateOutlet="rowRemove; context: { line, depth, o }" />
 								}
@@ -244,15 +250,15 @@
 								</div>
 								<div class="col-auto">
 									<span class="d-block text-muted">{{ 'ord_col_qty' | transloco }}</span>
-									{{ line.quantity }}
+									{{ row?.quantity ?? line.quantity }}
 								</div>
 								<div class="col-auto">
 									<span class="d-block text-muted">{{ 'ord_col_total' | transloco }}</span>
-									<ng-container *ngTemplateOutlet="rowTotal; context: { line, depth, o }" />
+									<ng-container *ngTemplateOutlet="rowTotal; context: { line, depth, o, row }" />
 								</div>
 								<div class="col-auto">
 									<span class="d-block text-muted">{{ 'ord_col_line_status' | transloco }}</span>
-									<ng-container *ngTemplateOutlet="rowStatus; context: { line, depth, o }" />
+									<ng-container *ngTemplateOutlet="rowStatus; context: { line, depth, o, row }" />
 								</div>
 							</div>
 						</div>
@@ -1321,41 +1327,31 @@
 							<h5>{{ 'ord_history' | transloco }}</h5>
 						</div>
 					</div>
-					<div class="table-responsive datatable-wrapper border-table">
-						<table class="all-package theme-table no-footer table">
-							<thead>
-								<tr>
-									<th>{{ 'ord_col_when' | transloco }}</th>
-									<th>{{ 'ord_col_what' | transloco }}</th>
-									<th>{{ 'ord_col_by' | transloco }}</th>
-									<th>{{ 'ord_col_customer_told' | transloco }}</th>
-								</tr>
-							</thead>
-							<tbody>
-								@for (entry of historyRows(); track $index) {
-								<tr>
-									<td class="text-nowrap">{{ when(entry.at) }}</td>
-									<td>
-										@if (entry.lead) {
-										<b>{{ entry.lead }}</b>
-										@if (entry.text) { · {{ entry.text }} } } @else { {{ entry.text }} } @if
-										(entry.placed) { ·
-										<b>{{ 'ord_status_placed' | transloco }}</b>
-										} @if (entry.comment) { · “{{ entry.comment }}” }
-									</td>
-									<td>{{ entry.by }}</td>
-									<td>
-										@for (message of entry.messages; track $index) {
-										<span class="fm-chip me-1">
-											{{ 'ord_channel_msg_' + message.channel | transloco }}
-										</span>
-										} @empty { — }
-									</td>
-								</tr>
-								}
-							</tbody>
-						</table>
-					</div>
+					<!-- Picture 5: who did what, and when, as a list (it fits a phone with no sideways scroll). Each row keeps
+						 what the table's four columns said: when and by whom above, what happened, and the messages that
+						 went to the customer with it. -->
+					<ul class="list-unstyled mb-0">
+						@for (entry of historyRows(); track $index) {
+						<li class="border-bottom py-2">
+							<small class="text-muted d-block">
+								{{ when(entry.at) }}@if (entry.by && entry.by !== '—') { · {{ entry.by }} }
+							</small>
+							@if (entry.lead) {
+							<b>{{ entry.lead }}</b>
+							@if (entry.text) { · {{ entry.text }} } } @else { {{ entry.text }} } @if (entry.placed) { ·
+							<b>{{ 'ord_status_placed' | transloco }}</b>
+							} @if (entry.comment) { · “{{ entry.comment }}” } @for (message of entry.messages; track
+							$index) {
+							<span
+								class="fm-chip ms-1"
+								[title]="'ord_col_customer_told' | transloco"
+							>
+								{{ 'ord_channel_msg_' + message.channel | transloco }}
+							</span>
+							}
+						</li>
+						}
+					</ul>
 				</div>
 			</div>
 		</div>
@@ -1529,6 +1525,12 @@
 								<span class="text-muted">{{ 'ord_refund_still_due_label' | transloco }}</span>
 								<b class="text-danger">{{ refundStillDue() | rupees }}</b>
 							</li>
+							} @if ((balance.usedElsewhereINR ?? 0) > 0) {
+							<!-- Picture 5: held money the buyer used on another item (the Money left over card says where). -->
+							<li class="d-flex justify-content-between">
+								<span class="text-muted">{{ 'ord_moved_to_order' | transloco }}</span>
+								<b>{{ balance.usedElsewhereINR ?? 0 | rupees }}</b>
+							</li>
 							} @if (o.moneyLeft; as left) { @if (o.status !== 'cancelled' && !left.settledAt &&
 							left.amountINR > 0) {
 							<!-- Picture 3: the buyer's money left from the pieces that couldn't go, until it goes back or is used. -->
@@ -1572,6 +1574,10 @@
 					[detail]="d"
 					(changed)="moneyChanged($event)"
 				/>
+				}
+				<!-- Picture 5, "Money left over": where held money went when the buyer chose another item. -->
+				@if (detail(); as d) {
+				<app-order-money-used [detail]="d" />
 				}
 				<!-- Salesman and commission brief: a counter bill's salesman, and its change with a reason. -->
 				<app-order-salesman [order]="o" />
@@ -1780,6 +1786,7 @@
 	let-line="line"
 	let-depth="depth"
 	let-o="o"
+	let-row="row"
 >
 	<div class="d-flex align-items-center gap-2 text-start">
 		@if (depth) {
@@ -1821,7 +1828,8 @@
 			}
 			<small class="text-muted">
 				{{ line.sku }} · {{ linePrice(line) }} @for (addon of line.addons; track addon.code) { · {{ addon.label
-				?? addon.code }}: {{ addon.value }} }
+				?? addon.code }}: {{ addon.value }} } @if (row?.ofOrdered) { · {{ 'ord_line_of_ordered' | transloco: {
+				count: row.quantity, of: row.ofOrdered } }} }
 			</small>
 			}
 		</div>
@@ -1846,17 +1854,38 @@
 	let-line="line"
 	let-depth="depth"
 	let-o="o"
+	let-row="row"
 >
-	@if (line.role === 'bundle') { {{ money(setTotalPaid(line)) }} } @else if (!depth) { {{ money(line.lineTotalPaid) }}
-	}
+	@if (line.role === 'bundle') { {{ money(setTotalPaid(line)) }} } @else if (!depth) { @if (row?.part === 'left_out')
+	{
+	<!-- Picture 5: a left-out row keeps its amount, crossed out. -->
+	<s class="text-muted">{{ money(row.totalPaid) }}</s>
+	} @else { {{ money(row ? row.totalPaid : line.lineTotalPaid) }} } }
 </ng-template>
 <ng-template
 	#rowStatus
 	let-line="line"
 	let-depth="depth"
 	let-o="o"
+	let-row="row"
 >
-	@if (line.held && (o.status === 'open' || o.status === 'awaiting_payment')) {
+	@if (row?.part === 'left_out') {
+	<!-- Picture 5: the pieces a stock-out note left out, why, and the order that took their place. -->
+	<div class="status-danger">
+		<span>{{ 'ord_left_out' | transloco }}</span>
+	</div>
+	<small class="d-block text-muted">{{ leftOutWhy(row) }}</small>
+	@for (other of replacedBy(); track other.orderId) {
+	<small class="d-block">
+		{{ 'ord_line_replaced_by' | transloco }}
+		<a
+			class="text-nowrap"
+			[routerLink]="['/order/details', other.orderId]"
+		>
+			{{ other.orderNumber }}
+		</a>
+	</small>
+	} } @else if (line.held && (o.status === 'open' || o.status === 'awaiting_payment')) {
 	<div class="status-pending">
 		<span>{{ 'ord_line_held' | transloco }}</span>
 	</div>
@@ -1869,10 +1898,17 @@
 	>
 		<span>{{ chip.key | transloco: chip.params }}</span>
 	</div>
-	} } @else {
+	} } @else if (waitsToShip(row)) {
+	<!-- Picture 5: on its tax invoice (sold), and no parcel has taken it yet. -->
+	<div class="status-success">
+		<span>{{ 'ord_line_waiting_ship' | transloco }}</span>
+	</div>
+	} @else {
 	<div [class]="'status-' + statusPill()">
 		<span>{{ 'ord_status_' + o.status | transloco }}</span>
 	</div>
+	} @if (swappedWords(row); as swapped) {
+	<small class="d-block text-muted">{{ swapped }}</small>
 	}
 </ng-template>
 <ng-template

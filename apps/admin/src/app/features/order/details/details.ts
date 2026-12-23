@@ -31,8 +31,10 @@ import { OrderEDocPopup } from './order-edoc-popup';
 import { HISTORY_WORDS, flowHistoryLine } from './order-history-words';
 import { INVOICE_CONFIRMED_HOW, OrderInvoiceAddressPopup } from './order-invoice-address-popup';
 import { OrderInvoicesCard } from './order-invoices';
+import { itemRows, leftOutWhy, swappedWords } from './order-line-trail';
 import { OrderMakeInvoice } from './order-make-invoice';
 import { OrderMoneyHeld, openGiveBack } from './order-money-held';
+import { OrderMoneyUsed } from './order-money-used';
 import { OrderPapers } from './order-papers';
 import { OrderParcelChallans } from './order-parcel-challans';
 import { OrderPaymentPopup } from './order-payment-popup';
@@ -51,6 +53,7 @@ import type {
 	OrderAddress,
 	OrderHistoryEntry,
 	OrderLine,
+	OrderLineTrailRow,
 	OrderPayment,
 	PaymentDispute,
 	PaymentRequest,
@@ -110,6 +113,7 @@ function firstName(name: string): string {
 		OrderShipsFromCard,
 		OrderStockOutNotes,
 		OrderMoneyHeld,
+		OrderMoneyUsed,
 		OrderSalesmanCard,
 		OrderParcelChallans,
 		OrderPapers,
@@ -852,6 +856,33 @@ export class Details {
 	async moneyChanged(done: boolean): Promise<void> {
 		if (done) await this.refresh('gb_done');
 		else await this.queryClient.invalidateQueries({ queryKey: [...ORDERS_KEY] });
+	}
+
+	/**
+	 * Order to Invoice brief, picture 5 ("Nothing is lost from an order"): the items as rows. The server sends each
+	 * line's rows (`lineTrail`): a line with pieces left out is two, what goes and what was left out.
+	 */
+	readonly itemRows = computed(() => itemRows(this.order()?.lines ?? [], this.detail()?.lineTrail));
+	/** Picture 5, "Replaced by ST-…": the orders this order's held money was used on (the server's list). */
+	readonly replacedBy = computed(() => this.detail()?.replacedBy ?? []);
+
+	/** Why a left-out row's pieces couldn't go, in the stock-out note's own words. */
+	leftOutWhy(row: OrderLineTrailRow): string {
+		return leftOutWhy(row, this.t);
+	}
+
+	/** "Piece swapped: the first was stained" under a row whose piece was swapped; null otherwise. */
+	swappedWords(row: OrderLineTrailRow | null | undefined): string | null {
+		return row ? swappedWords(row, this.t) : null;
+	}
+
+	/**
+	 * Picture 5, "Waiting to ship": the row's pieces are on a tax invoice and the order has not moved past Packed (once
+	 * a parcel exists, the parcel chips say where each piece is).
+	 */
+	waitsToShip(row: OrderLineTrailRow | null | undefined): boolean {
+		const status = this.order()?.status;
+		return !!row && row.part === 'going' && row.invoiced && (status === 'processing' || status === 'packed');
 	}
 
 	/** OD11 A8: where a line's pieces are, one chip per parcel holding some and one for those still waiting. */

@@ -10,7 +10,7 @@ import type {
 } from '@saha-textile/contracts';
 
 import { EINVOICE_TURNOVER, GSTR9C_TURNOVER, GSTR9_TURNOVER } from '../company/registration-limits';
-import { PAYROLL_EXPENSE_ROLES } from './first-use-roles';
+import { COMMISSION_LEDGERS, PAYROLL_EXPENSE_ROLES } from './first-use-roles';
 
 /**
  * The starter packs authored for every kind of business (accounts templates plan T8, AT-D1): what each kind's chart adds
@@ -906,6 +906,20 @@ export const SCHEDULE_III_PROFIT_AND_LOSS_V4: ReportTemplateContent = {
 	),
 };
 
+/**
+ * Version 5 of the company statement of profit and loss (Salesman and commission, decision S9, 24 Dec 2026): Employee
+ * benefits expense also reads the Sales commission ledger by its role. Commission is paid to the shop's own staff
+ * through payroll, so it is an employee benefit; until this version it was read only by Other expenses' catch-all, which
+ * takes what no other line reads and so leaves it to this line from here on. The role is made at first use: before any
+ * commission is booked it adds nothing. Versions 1 to 4 stay.
+ */
+export const SCHEDULE_III_PROFIT_AND_LOSS_V5: ReportTemplateContent = {
+	...SCHEDULE_III_PROFIT_AND_LOSS_V4,
+	lines: SCHEDULE_III_PROFIT_AND_LOSS_V4.lines.map((l) =>
+		l.key === 'employees' ? { ...l, sources: [...l.sources, ...roles(COMMISSION_LEDGERS.expense.role)] } : l,
+	),
+};
+
 /** The report templates the starter library ships, with the kinds each is for and its source. */
 export const STARTER_REPORTS: {
 	code: string;
@@ -1029,6 +1043,11 @@ export const STARTER_REPORTS: {
 				content: SCHEDULE_III_PROFIT_AND_LOSS_V4,
 				source: `Other expenses also take every ledger under Indirect expenses that no other line reads, named one by one in the note, so an expense ledger made later is never in the profit and on no line above it (audit A-25, 23 Dec 2026). ${SCHEDULE_III}`,
 				validFrom: '2026-12-23',
+			},
+			{
+				content: SCHEDULE_III_PROFIT_AND_LOSS_V5,
+				source: `Employee benefits expense also reads the Sales commission ledger (commission paid to the company's own staff through payroll), which Other expenses then leaves to it (Salesman and commission, 24 Dec 2026); to be confirmed by the CA. ${SCHEDULE_III}`,
+				validFrom: '2026-12-24',
 			},
 		],
 	},

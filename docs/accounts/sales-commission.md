@@ -89,7 +89,7 @@ Changing a bill's salesman (`PATCH /admin/orders/:orderId/salesman`, `order.edit
 | Payroll posts (a take-back recovered)   | Salary payable (a lower net, or less commission) | Commission payable — on hold |
 | Payroll posts (a take-back written off) | Sales commission                                 | Commission payable — on hold |
 
-The two ledgers (roles `sales_commission` and `commission_on_hold`) are made the first time something posts to them. Payroll debits Salaries and wages with the gross less the commission, since its expense was booked on the sale day, and clears the on-hold ledger at the shop each entry was earned at. A minus line for someone who had already left is written off the day it is made and never reaches the books.
+The two ledgers (roles `sales_commission` and `commission_on_hold`) are made the first time something posts to them. On the statements, a company's profit and loss (the Schedule III layout `RP-SCH3-PL`, from its version 5) reads Sales commission under Employee benefits expense; on an earlier version it sits in Other expenses, which takes every indirect expense no other line reads. The non-corporate and LLP layouts read it through its group, Indirect expenses. A layout's newer version is installed by a person from the library, where the Worklist raises it as an update; it is never installed by itself ([Accounts templates](./accounts-templates.md#updates)). Payroll debits Salaries and wages with the gross less the commission, since its expense was booked on the sale day, and clears the on-hold ledger at the shop each entry was earned at. A minus line for someone who had already left is written off the day it is made and never reaches the books.
 
 ## Statements
 
@@ -107,7 +107,6 @@ Payroll › Sales commission lists each person's figures for a payroll month (ea
 
 - Only counter sales earn commission.
 - A person whose leaving date is entered after their leaving month's run was approved has no later run to pay what is on hold: there is no final-settlement run.
-- The company profit and loss layout (Schedule III) does not list Sales commission under employee benefits; the partnership layout shows it through its group.
 - The salesman's sales of the month, which a rule can read, count sales made while commission was on, and two bills made for one salesman at the same moment may each read the month's sales without the other.
 - A price-adjustment credit note does not change commission.
 

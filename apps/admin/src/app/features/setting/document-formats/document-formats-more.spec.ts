@@ -227,6 +227,7 @@ describe('Settings › Document formats list (F01–F04)', () => {
 			'payslip',
 			'revisionLetter',
 			'form16',
+			'commissionStatement',
 		]);
 		// Order to Invoice brief, picture 24: the supplementary invoice is a sales document, after the debit note.
 		const sales = popup.columns.flat().find((part) => part.group === 'sales')?.docs ?? [];

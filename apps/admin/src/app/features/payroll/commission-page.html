@@ -12,7 +12,21 @@
 			{{ (v.runStatus && v.runStatus !== 'draft' ? 'scm_month_line_taken' : 'scm_month_line') | transloco: {
 			month: monthWords(v.month), name: monthOnly(v.month), day: monthEndDay() } }}
 		</p>
-		<ng-container [ngTemplateOutlet]="monthPicker" />
+		<div class="d-flex align-items-center flex-wrap gap-2">
+			<ng-container [ngTemplateOutlet]="monthPicker" />
+			@if (v.rows.length) {
+			<button
+				type="button"
+				class="btn btn-outline"
+				id="scm_print"
+				[disabled]="printing()"
+				(click)="print()"
+			>
+				<i class="ri-printer-line"></i>
+				{{ 'print_document' | transloco }}
+			</button>
+			}
+		</div>
 	</div>
 	<div
 		class="d-none d-lg-block table-responsive datatable-wrapper border-table"
@@ -152,6 +166,16 @@
 				{{ 'scm_all_salesmen' | transloco }}
 			</a>
 			}
+			<button
+				type="button"
+				class="btn btn-theme"
+				id="scm_print_statement"
+				[disabled]="printing()"
+				(click)="print()"
+			>
+				<i class="ri-printer-line"></i>
+				{{ 'scm_print_statement' | transloco }}
+			</button>
 		</div>
 	</div>
 	<div

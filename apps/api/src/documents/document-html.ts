@@ -100,6 +100,8 @@ export const FIELD_LABELS: Record<string, string> = {
 	daysInMonth: 'Days in month',
 	paidDays: 'Paid days',
 	lossOfPay: 'Loss of pay',
+	// A sales commission statement: the shop's commission rule set the person sells under.
+	commissionRuleSet: 'Commission rule set',
 };
 
 /** A payslip table's headings: the first column carries the block's own title. */
@@ -155,6 +157,14 @@ export const COLUMN_LABELS: Record<string, string> = {
 	account: 'Account',
 	debit: 'Debit',
 	credit: 'Credit',
+	// A sales commission statement's lines.
+	saleDate: 'Sale',
+	bill: 'Bill',
+	commissionItem: 'Item',
+	commissionRule: 'Rule',
+	payDate: 'Pay date',
+	payrollMonth: 'Payroll',
+	standing: 'Status',
 };
 
 /** Signature lines' captions. */

@@ -134,6 +134,28 @@ export class CommissionGateway {
 		});
 	}
 
+	/**
+	 * The month's Print: the statement of everyone the month lists, each from a new page, on the active commission
+	 * statement format (Settings › Document formats).
+	 */
+	statementsPdf(month: string): Observable<Blob> {
+		return this.http.get(this.payroll('/statements.pdf'), {
+			responseType: 'blob',
+			params: { month },
+			...PAGE_EXPLAINS_ERRORS,
+		});
+	}
+
+	/** Print statement: one person's, or (My commission) the signed-in employee's own. */
+	statementPdf(employeeId: string | null, month: string): Observable<Blob> {
+		const whose = employeeId ? `/${this.id(employeeId)}` : '/mine';
+		return this.http.get(this.payroll(`${whose}/statement.pdf`), {
+			responseType: 'blob',
+			params: { month },
+			...PAGE_EXPLAINS_ERRORS,
+		});
+	}
+
 	/** Changes a counter bill's salesman, with a reason (order.edit, S13). */
 	changeSalesman(orderId: string, body: OrderSalesmanWrite): Observable<Order> {
 		return this.http.patch<Order>(

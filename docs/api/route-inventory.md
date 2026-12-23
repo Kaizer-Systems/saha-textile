@@ -84,7 +84,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1301 routes in 54 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1304 routes in 54 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -1535,27 +1535,30 @@ Payroll runs, employees, pay revisions, attendance and the worklist.
 
 Commission rule sets and where they apply (Settings › Commission rules), the counter's Sold by list, a counter bill's salesman, and the commission statements (Payroll › Sales commission, My commission). Every write to a rule set or to Where commission rules apply names the revision it started from; a stale write answers `409` with who changed it and when. Pre-made rule sets answer `403` to a save, an activation or a delete.
 
-| Method   | Route                                      | Access                                              | Purpose                                                                                    |
-| -------- | ------------------------------------------ | --------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| `GET`    | `/admin/commission/rule-sets`              | `payroll.index` or `payroll.edit` or `payroll.post` | Every commission rule set, pre-made and own, with where each is used                       |
-| `POST`   | `/admin/commission/rule-sets`              | `payroll.edit` or `payroll.post`                    | Start a commission rule set: blank, or a copy of another                                   |
-| `POST`   | `/admin/commission/try`                    | `payroll.edit` or `payroll.post`                    | Work a rule set body out on a sale of real products, without saving anything               |
-| `GET`    | `/admin/commission/rule-sets/:id`          | `payroll.index` or `payroll.edit` or `payroll.post` | A commission rule set with its versions, its checks and where it is used                   |
-| `PUT`    | `/admin/commission/rule-sets/:id`          | `payroll.edit` or `payroll.post`                    | Save a commission rule set’s working copy; the active version keeps working                |
-| `POST`   | `/admin/commission/rule-sets/:id/activate` | `payroll.post`                                      | Make the saved working copy the next active version, after the checks and test sales       |
-| `DELETE` | `/admin/commission/rule-sets/:id`          | `payroll.post`                                      | Delete a commission rule set that no shop or exception uses                                |
-| `GET`    | `/admin/commission/where`                  | `payroll.index` or `payroll.edit` or `payroll.post` | Where commission rules apply: the Sales commission switch, each shop, the exceptions       |
-| `PUT`    | `/admin/commission/switch`                 | `payroll.post`                                      | Turn Sales commission on or off for the whole business                                     |
-| `PUT`    | `/admin/commission/shops`                  | `payroll.post`                                      | Save each shop’s own switch and rule set                                                   |
-| `POST`   | `/admin/commission/exceptions`             | `payroll.post`                                      | Give a person or a designation their own rule set, or no commission                        |
-| `PUT`    | `/admin/commission/exceptions/:id`         | `payroll.post`                                      | Change a commission exception                                                              |
-| `DELETE` | `/admin/commission/exceptions/:id`         | `payroll.post`                                      | Remove a commission exception                                                              |
-| `GET`    | `/admin/counter/salesmen`                  | `cash.count` or `order.edit`                        | The Sold by list: this shop’s own staff, by name or employee code                          |
-| `GET`    | `/admin/counter/commission`                | `cash.count`                                        | Whether commission is worked out at this shop now, and by which rule set (never an amount) |
-| `PATCH`  | `/admin/orders/:orderId/salesman`          | `order.edit`                                        | Change a counter bill’s salesman; its commission moves with it                             |
-| `GET`    | `/admin/payroll/commission`                | `payroll.index`                                     | Each person’s commission for a payroll month: earned, on hold, due, paid, taken back       |
-| `GET`    | `/admin/payroll/commission/mine`           | `attendance.use`                                    | The signed-in person’s own commission statement                                            |
-| `GET`    | `/admin/payroll/commission/:employeeId`    | `payroll.index`                                     | One person’s commission, sale by sale                                                      |
+| Method   | Route                                                 | Access                                              | Purpose                                                                                    |
+| -------- | ----------------------------------------------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `GET`    | `/admin/commission/rule-sets`                         | `payroll.index` or `payroll.edit` or `payroll.post` | Every commission rule set, pre-made and own, with where each is used                       |
+| `POST`   | `/admin/commission/rule-sets`                         | `payroll.edit` or `payroll.post`                    | Start a commission rule set: blank, or a copy of another                                   |
+| `POST`   | `/admin/commission/try`                               | `payroll.edit` or `payroll.post`                    | Work a rule set body out on a sale of real products, without saving anything               |
+| `GET`    | `/admin/commission/rule-sets/:id`                     | `payroll.index` or `payroll.edit` or `payroll.post` | A commission rule set with its versions, its checks and where it is used                   |
+| `PUT`    | `/admin/commission/rule-sets/:id`                     | `payroll.edit` or `payroll.post`                    | Save a commission rule set’s working copy; the active version keeps working                |
+| `POST`   | `/admin/commission/rule-sets/:id/activate`            | `payroll.post`                                      | Make the saved working copy the next active version, after the checks and test sales       |
+| `DELETE` | `/admin/commission/rule-sets/:id`                     | `payroll.post`                                      | Delete a commission rule set that no shop or exception uses                                |
+| `GET`    | `/admin/commission/where`                             | `payroll.index` or `payroll.edit` or `payroll.post` | Where commission rules apply: the Sales commission switch, each shop, the exceptions       |
+| `PUT`    | `/admin/commission/switch`                            | `payroll.post`                                      | Turn Sales commission on or off for the whole business                                     |
+| `PUT`    | `/admin/commission/shops`                             | `payroll.post`                                      | Save each shop’s own switch and rule set                                                   |
+| `POST`   | `/admin/commission/exceptions`                        | `payroll.post`                                      | Give a person or a designation their own rule set, or no commission                        |
+| `PUT`    | `/admin/commission/exceptions/:id`                    | `payroll.post`                                      | Change a commission exception                                                              |
+| `DELETE` | `/admin/commission/exceptions/:id`                    | `payroll.post`                                      | Remove a commission exception                                                              |
+| `GET`    | `/admin/counter/salesmen`                             | `cash.count` or `order.edit`                        | The Sold by list: this shop’s own staff, by name or employee code                          |
+| `GET`    | `/admin/counter/commission`                           | `cash.count`                                        | Whether commission is worked out at this shop now, and by which rule set (never an amount) |
+| `PATCH`  | `/admin/orders/:orderId/salesman`                     | `order.edit`                                        | Change a counter bill’s salesman; its commission moves with it                             |
+| `GET`    | `/admin/payroll/commission`                           | `payroll.index`                                     | Each person’s commission for a payroll month: earned, on hold, due, paid, taken back       |
+| `GET`    | `/admin/payroll/commission/mine`                      | `attendance.use`                                    | The signed-in person’s own commission statement                                            |
+| `GET`    | `/admin/payroll/commission/statements.pdf`            | `payroll.index`                                     | The commission statement of everyone the month lists, each from a new page, as a PDF       |
+| `GET`    | `/admin/payroll/commission/mine/statement.pdf`        | `attendance.use`                                    | The signed-in person’s own commission statement, as a PDF                                  |
+| `GET`    | `/admin/payroll/commission/:employeeId`               | `payroll.index`                                     | One person’s commission, sale by sale                                                      |
+| `GET`    | `/admin/payroll/commission/:employeeId/statement.pdf` | `payroll.index`                                     | One person’s commission statement, as a PDF                                                |
 
 ## Admin Insights routes
 

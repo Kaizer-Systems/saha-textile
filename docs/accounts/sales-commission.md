@@ -94,6 +94,8 @@ The two ledgers (roles `sales_commission` and `commission_on_hold`) are made the
 
 Payroll › Sales commission lists each person's figures for a payroll month (earned this year, on hold, due in the month, paid, taken back), for the people of the reader's own shops, and one person's commission sale by sale with where each line stands. Payroll › My commission shows the signed-in person their own.
 
+**Printing.** A statement prints on the active **Sales commission statement** format (Settings › Document formats › Payroll; see [Document formats](../admin/document-formats.md)). **Print** on the month's list makes one PDF with the statement of everyone listed, each from a new page; **Print statement** on a person's statement, and on My commission, makes that person's. A statement carries the payroll month and the day it is printed, and the seller lines of the person's work location as they are that day. It is a reading of the books on the day of print, so it has no number and no copy of it is kept: a second print after a return or a payroll run shows the later figures.
+
 ## Right with any number of copies
 
 - Each entry carries a key that a unique index holds to one row (`once-per.ts`: one commission entry per sale line and step, salesman change, or credit note and entry), so the same bill, change or credit note never writes twice.
@@ -110,28 +112,31 @@ Payroll › Sales commission lists each person's figures for a payroll month (ea
 
 ## API
 
-| Method | Path                                           | Needs                                             | What                                            |
-| ------ | ---------------------------------------------- | ------------------------------------------------- | ----------------------------------------------- |
-| GET    | `/admin/commission/rule-sets`                  | `payroll.index`, `payroll.edit` or `payroll.post` | Every rule set, with where each is used         |
-| POST   | `/admin/commission/rule-sets`                  | `payroll.edit` or `payroll.post`                  | A new rule set: blank, or a copy                |
-| GET    | `/admin/commission/rule-sets/:id`              | `payroll.index`, `payroll.edit` or `payroll.post` | A rule set with its versions and checks         |
-| PUT    | `/admin/commission/rule-sets/:id`              | `payroll.edit` or `payroll.post`                  | Save the working copy                           |
-| POST   | `/admin/commission/try`                        | `payroll.edit` or `payroll.post`                  | Try a body on a sale, saving nothing            |
-| POST   | `/admin/commission/rule-sets/:id/activate`     | `payroll.post`                                    | Make the working copy the next active version   |
-| DELETE | `/admin/commission/rule-sets/:id?revision=`    | `payroll.post`                                    | Delete a rule set nothing uses                  |
-| GET    | `/admin/commission/where`                      | `payroll.index`, `payroll.edit` or `payroll.post` | The switch, each shop, the exceptions           |
-| PUT    | `/admin/commission/switch`                     | `payroll.post`                                    | Sales commission on or off for the business     |
-| PUT    | `/admin/commission/shops`                      | `payroll.post`                                    | Each shop's switch and rule set                 |
-| POST   | `/admin/commission/exceptions`                 | `payroll.post`                                    | Add an exception                                |
-| PUT    | `/admin/commission/exceptions/:id`             | `payroll.post`                                    | Change an exception                             |
-| DELETE | `/admin/commission/exceptions/:id`             | `payroll.post`                                    | Remove an exception                             |
-| GET    | `/admin/counter/salesmen?locationId=&q=`       | `cash.count`                                      | The Sold by list for a shop                     |
-| GET    | `/admin/counter/commission?locationId=`        | `cash.count`                                      | On or off at this shop, and the rule set's name |
-| PATCH  | `/admin/orders/:orderId/salesman`              | `order.edit`                                      | Change a counter bill's salesman, with a reason |
-| GET    | `/admin/payroll/commission?month=`             | `payroll.index`                                   | Everyone's commission for a payroll month       |
-| GET    | `/admin/payroll/commission/:employeeId?month=` | `payroll.index`                                   | One person's statement                          |
-| GET    | `/admin/payroll/commission/mine?month=`        | `attendance.use`                                  | The signed-in person's own statement            |
+| Method | Path                                                         | Needs                                             | What                                            |
+| ------ | ------------------------------------------------------------ | ------------------------------------------------- | ----------------------------------------------- |
+| GET    | `/admin/commission/rule-sets`                                | `payroll.index`, `payroll.edit` or `payroll.post` | Every rule set, with where each is used         |
+| POST   | `/admin/commission/rule-sets`                                | `payroll.edit` or `payroll.post`                  | A new rule set: blank, or a copy                |
+| GET    | `/admin/commission/rule-sets/:id`                            | `payroll.index`, `payroll.edit` or `payroll.post` | A rule set with its versions and checks         |
+| PUT    | `/admin/commission/rule-sets/:id`                            | `payroll.edit` or `payroll.post`                  | Save the working copy                           |
+| POST   | `/admin/commission/try`                                      | `payroll.edit` or `payroll.post`                  | Try a body on a sale, saving nothing            |
+| POST   | `/admin/commission/rule-sets/:id/activate`                   | `payroll.post`                                    | Make the working copy the next active version   |
+| DELETE | `/admin/commission/rule-sets/:id?revision=`                  | `payroll.post`                                    | Delete a rule set nothing uses                  |
+| GET    | `/admin/commission/where`                                    | `payroll.index`, `payroll.edit` or `payroll.post` | The switch, each shop, the exceptions           |
+| PUT    | `/admin/commission/switch`                                   | `payroll.post`                                    | Sales commission on or off for the business     |
+| PUT    | `/admin/commission/shops`                                    | `payroll.post`                                    | Each shop's switch and rule set                 |
+| POST   | `/admin/commission/exceptions`                               | `payroll.post`                                    | Add an exception                                |
+| PUT    | `/admin/commission/exceptions/:id`                           | `payroll.post`                                    | Change an exception                             |
+| DELETE | `/admin/commission/exceptions/:id`                           | `payroll.post`                                    | Remove an exception                             |
+| GET    | `/admin/counter/salesmen?locationId=&q=`                     | `cash.count`                                      | The Sold by list for a shop                     |
+| GET    | `/admin/counter/commission?locationId=`                      | `cash.count`                                      | On or off at this shop, and the rule set's name |
+| PATCH  | `/admin/orders/:orderId/salesman`                            | `order.edit`                                      | Change a counter bill's salesman, with a reason |
+| GET    | `/admin/payroll/commission?month=`                           | `payroll.index`                                   | Everyone's commission for a payroll month       |
+| GET    | `/admin/payroll/commission/:employeeId?month=`               | `payroll.index`                                   | One person's statement                          |
+| GET    | `/admin/payroll/commission/mine?month=`                      | `attendance.use`                                  | The signed-in person's own statement            |
+| GET    | `/admin/payroll/commission/statements.pdf?month=`            | `payroll.index`                                   | Everyone's statements for the month, as one PDF |
+| GET    | `/admin/payroll/commission/:employeeId/statement.pdf?month=` | `payroll.index`                                   | One person's statement, as a PDF                |
+| GET    | `/admin/payroll/commission/mine/statement.pdf?month=`        | `attendance.use`                                  | The signed-in person's own statement, as a PDF  |
 
 ## Refusals
 
-`counter_salesman_needed`, `counter_salesman_not_here`, `order_salesman_same`, `counter_sale_not_found`, `location_out_of_scope`, `premade_locked`, `rule_set_in_use`, `rule_set_not_active`, `stale_revision`, `commission_shop_unknown`, `commission_shop_twice`, `commission_try_line_unpriced`, `employee_not_found`, `commission_entry_exists`, `commission_entry_changed`, `payroll_commission_changed`.
+`counter_salesman_needed`, `counter_salesman_not_here`, `order_salesman_same`, `counter_sale_not_found`, `location_out_of_scope`, `premade_locked`, `rule_set_in_use`, `rule_set_not_active`, `stale_revision`, `commission_shop_unknown`, `commission_shop_twice`, `commission_try_line_unpriced`, `employee_not_found`, `commission_entry_exists`, `commission_entry_changed`, `payroll_commission_changed`, `commission_statement_none` (Print for a month in which nobody the reader may see has commission).

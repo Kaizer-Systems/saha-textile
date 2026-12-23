@@ -57,6 +57,9 @@ const has = (code: string, prefixes: readonly string[]) => prefixes.some((prefix
 /** Books, staff access, company settings and the admin's own setup stay with the Administrator. */
 const NOT_FOR_STORE_MANAGER = [
 	'accounts.',
+	// Users and Roles round 2 (approved 22 Dec 2026): payroll, with the commission rules and statements, is the
+	// accountant's and the Administrator's.
+	'payroll.',
 	'accounts_template.',
 	'admin_user.',
 	'admin_user_role.',
@@ -80,6 +83,7 @@ const NOT_FOR_STORE_MANAGER = [
  */
 const FOR_ACCOUNTANT = [
 	'accounts.',
+	'payroll.',
 	'attendance.export',
 	'accounts_template.',
 	'cash.',

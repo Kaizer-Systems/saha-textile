@@ -34,13 +34,20 @@ export type FieldLink = { to: readonly string[] } | { outside: string } | { depe
 const customers = { to: ['customers'] } as const;
 const staff = { to: ['adminUsers'] } as const;
 const anyone = { to: ['customers', 'adminUsers'] } as const;
+const staffIds = { to: ['staffIdReservations'] } as const;
 
 /** Keyed `collection.path`. */
 export const FIELD_LINKS: Readonly<Record<string, FieldLink>> = {
 	'adminInvites.invitedByUserId': staff,
+	// A staff ID is the `_id` of its reservation, claimed once and never reused.
+	'adminInvites.staffId': staffIds,
+	'adminUserExtraPermissions.givenByUserId': staff,
+	'adminUserExtraPermissions.takenAwayByUserId': staff,
+	'adminUserExtraPermissions.userId': staff,
 	'adminUserRoleAssignments.assignedByUserId': staff,
 	'adminUserRoleAssignments.revokedByUserId': staff,
 	'adminUserRoleAssignments.userId': staff,
+	'adminUsers.staffId': staffIds,
 	'auditLogs.actorUserId': staff,
 	'auditLogs.entityId': { dependsOn: 'entityType' },
 	'auditLogs.requestId': { outside: 'the request that made the change' },
@@ -118,6 +125,8 @@ export const FIELD_LINKS: Readonly<Record<string, FieldLink>> = {
 	'seoRedirects.entityId': { dependsOn: 'entityType' },
 	'seoRoutes.entityId': { dependsOn: 'entityType' },
 	'shippingRuleSets.copiedFromId': { to: ['shippingRuleSets'] },
+	// The invitation or the account the ID was claimed for, as `reservedFor` says.
+	'staffIdReservations.refId': { dependsOn: 'reservedFor' },
 	'storageReservations.userId': staff,
 	'supplierPayments.purchaseEntryId': { to: ['purchaseInvoices'] },
 };

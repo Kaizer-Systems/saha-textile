@@ -80,7 +80,12 @@ export class BooksDocumentsService {
 			const id = `dn_${randomUUID()}`;
 			const number = await this.numbers.issue(
 				'debitNote',
-				{ date: now, gstRegistrationId: invoice.gstRegistrationId },
+				{
+					date: now,
+					gstRegistrationId: invoice.gstRegistrationId,
+					holder: { kind: 'debitNote', id },
+					by: actorId,
+				},
 				ctx,
 			);
 			const voucher = await this.ledger.post(

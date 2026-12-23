@@ -515,7 +515,12 @@ export class InvoicesService {
 		const id = `ti_${randomUUID()}`;
 		const number = await this.numbers.issue(
 			'taxInvoice',
-			{ date: new Date(at), gstRegistrationId: registration.id },
+			{
+				date: new Date(at),
+				gstRegistrationId: registration.id,
+				holder: { kind: 'taxInvoice', id },
+				by: actorId,
+			},
 			context,
 		);
 		const costINR = shipped.reduce((sum, line) => sum + (line.unitCostINR ?? 0) * line.quantity, 0);

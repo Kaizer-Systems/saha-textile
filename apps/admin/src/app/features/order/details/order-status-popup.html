@@ -357,6 +357,7 @@
 						<input
 							class="form-control form-control-sm"
 							type="number"
+							numbersOnly
 							min="0"
 							[max]="row.left"
 							[id]="'parcel_count_' + row.lineId"
@@ -389,6 +390,7 @@
 				class="form-control"
 				id="parcel_extra"
 				type="number"
+				numbersOnly="2"
 				min="0"
 				step="1"
 				[ngModel]="extraINR()"

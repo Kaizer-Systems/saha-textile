@@ -25,6 +25,7 @@ import { money } from '@core/orders/order-format';
 import { OrdersGateway } from '@core/orders/orders.gateway';
 import { apiIssues, apiProblem, rupees, shortDate } from '@core/purchasing/purchasing-format';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
+import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
 import { bankLedgers, cashAndBankLedgers } from '../../accounts/cash-bank-ledgers';
 import { RefundByHandPopup } from '../../accounts/refund-by-hand-popup';
@@ -76,7 +77,7 @@ export const indiaToday = (): string => new Date(Date.now() + 330 * 60_000).toIS
 @Component({
 	selector: 'app-order-status-popup',
 	templateUrl: './order-status-popup.html',
-	imports: [FormsModule, TranslocoModule, SetOffChoice, TitleCaseDirective, RefundWaysTable],
+	imports: [FormsModule, TranslocoModule, NumberDirective, SetOffChoice, TitleCaseDirective, RefundWaysTable],
 })
 export class OrderStatusPopup {
 	readonly modal = inject(NgbActiveModal);

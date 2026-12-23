@@ -240,6 +240,10 @@ export function toOrder(doc: OrderDoc): Order {
 		// return; read back so a cancel can give it back. Older orders, and orders paid without it, have neither.
 		...(row.giftCardDiscounts ? { giftCardDiscounts: row.giftCardDiscounts as Order['giftCardDiscounts'] } : {}),
 		...(row.promoBacks ? { promoBacks: row.promoBacks as Order['promoBacks'] } : {}),
+		// A counter bill's salesman (Salesman and commission brief): saved with the order and read back, so the bill
+		// prints the name, a return finds whose commission to take back, and reports know who sold what. Orders not made
+		// at a counter, and counter bills from before salesmen were kept, have none.
+		...(row.salesman ? { salesman: row.salesman as Order['salesman'] } : {}),
 		revision: (row.revision ?? 0) as number,
 		createdAt: iso(doc.createdAt),
 		updatedAt: iso(doc.updatedAt),

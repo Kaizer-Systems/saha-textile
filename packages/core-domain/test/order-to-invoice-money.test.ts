@@ -19,6 +19,7 @@ import {
 	lineDecided,
 	noteLines,
 	noteNothingToInvoice,
+	sameParcelPossible,
 	swapsShort,
 	undecidedLines,
 } from '../src/orders/stock-out-notes';
@@ -310,5 +311,30 @@ describe('OS-05, OS-02, OS-06, OS-12: a line is decided once', () => {
 			{ variantId: 'v_a', short: 2 },
 			{ variantId: 'v_b', short: 1 },
 		]);
+	});
+});
+
+describe('OS-22: free delivery "in the same parcel" is the server\'s to give', () => {
+	const home = { line1: '10 Sample Street', city: 'Kolkata', postalCode: '700016', countryCode: 'IN' };
+
+	it('only while the first order has pieces in no parcel and both go to the same address', () => {
+		// ₹150 delivery on the new order is waived only in the first row.
+		expect(sameParcelPossible({ waitingPieces: 2, firstDelivery: home, newDelivery: { ...home } })).toBe(true);
+		expect(
+			sameParcelPossible({
+				waitingPieces: 1,
+				firstDelivery: home,
+				newDelivery: { ...home, line1: ' 10  sample street ', city: 'KOLKATA' },
+			}),
+		).toBe(true);
+		expect(sameParcelPossible({ waitingPieces: 0, firstDelivery: home, newDelivery: home })).toBe(false);
+		expect(
+			sameParcelPossible({
+				waitingPieces: 2,
+				firstDelivery: home,
+				newDelivery: { ...home, postalCode: '700124' },
+			}),
+		).toBe(false);
+		expect(sameParcelPossible({ waitingPieces: 2, firstDelivery: null, newDelivery: home })).toBe(false);
 	});
 });

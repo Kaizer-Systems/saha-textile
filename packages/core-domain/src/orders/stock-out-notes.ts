@@ -189,6 +189,28 @@ export function partOfLine(line: Pick<OrderLine, 'lineTotalINR' | 'couponINR' | 
 	return Math.round((total * quantity) / line.quantity) / 100;
 }
 
+type ParcelAddress = Partial<
+	Record<'line1' | 'line2' | 'city' | 'postalCode' | 'country' | 'countryCode', string | null>
+>;
+
+/**
+ * OS-22 (audit verdict, 23 Dec 2026): a new order made with money held on another order may go in that order's parcel,
+ * with no delivery charge of its own, only while that order still has pieces in no parcel and both go to the same
+ * delivery address (the same lines, town, PIN and country, however they are spaced or cased).
+ */
+export function sameParcelPossible(input: {
+	/** Pieces of the first order no parcel holds yet. */
+	waitingPieces: number;
+	firstDelivery: ParcelAddress | null | undefined;
+	newDelivery: ParcelAddress | null | undefined;
+}): boolean {
+	if (input.waitingPieces <= 0 || !input.firstDelivery || !input.newDelivery) return false;
+	const words = (value: string | null | undefined) => (value ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+	const key = (a: ParcelAddress) =>
+		[a.line1, a.line2, a.city, a.postalCode, a.countryCode || a.country].map(words).join('|');
+	return key(input.firstDelivery) === key(input.newDelivery);
+}
+
 /**
  * Order to Invoice brief, picture 4: money held on another order of the buyer, used first on a new order, as a payment of
  * its own there: received at once, in rupees, with its receipt and the order it came from. A tender, never a discount; it

@@ -58,6 +58,9 @@ import {
 	heldMoneyPayment,
 	walletTake,
 	warnIndiaBillingForeignCurrency,
+	sameParcelPossible,
+	shipmentProgress,
+	type ShipmentRepository,
 } from '@saha-textile/core-domain';
 
 import { MarketingConsentService } from '../consent/marketing-consent.service';
@@ -72,6 +75,7 @@ import {
 	CUSTOMER_REPOSITORY,
 	LEDGER_REPOSITORY,
 	ORDER_PAYMENT_REPOSITORY,
+	SHIPMENT_REPOSITORY,
 	ORDER_SETTINGS_REPOSITORY,
 	SHIPPING_RULE_REPOSITORY,
 	TRANSACTION_MANAGER,
@@ -84,7 +88,7 @@ import { DocumentNumbersService } from '../orders-setup/document-numbers.service
 import { ZonePricingService } from '../orders-setup/zone-pricing.service';
 import { DEFAULT_SHIPPING_SETTINGS, ShippingAdminService } from '../shipping/shipping-admin.service';
 import { AdminCartService } from './admin-cart.service';
-import { historyEntry, linesSummary, metaOf, type Actor } from './admin-orders.service';
+import { AdminOrdersService, historyEntry, linesSummary, metaOf, type Actor } from './admin-orders.service';
 import { refuseStale } from '../orders-setup/orders-audit';
 import { OrderNoticesService } from './order-notices.service';
 import { childLines, keepsStock, parcelUnits, setLine, type TreeLine } from '../orders/order-tree';
@@ -165,7 +169,25 @@ export class AdminOrderCreateService {
 		@Optional()
 		@Inject(MarketingConsentService)
 		private readonly consents: Pick<MarketingConsentService, 'offersOf'> | null = null,
+		/** Held money is the order money rule's own figure (OS-01, OS-08), read where it is used; last, as optional. */
+		@Optional()
+		@Inject(AdminOrdersService)
+		private readonly orderMoney: Pick<AdminOrdersService, 'moneyOf' | 'summary'> | null = null,
+		/** OS-22: the first order's parcels, to know whether a new order can still travel with it. */
+		@Optional()
+		@Inject(SHIPMENT_REPOSITORY)
+		private readonly shipments: Pick<ShipmentRepository, 'listByOrder'> | null = null,
 	) {}
+
+	/**
+	 * What an order holds for its buyer now: the order money rule's figure (OS-01, OS-08), read where the caller stands
+	 * (inside a transaction, that transaction's own view); the order's own copy only without the rule's service.
+	 */
+	private async heldNow(order: Order): Promise<number> {
+		const left = order.moneyLeft;
+		if (order.status === 'cancelled' || !left || left.settledAt) return 0;
+		return this.orderMoney ? (await this.orderMoney.moneyOf(order)).money.heldINR : left.amountINR;
+	}
 
 	/** The shop-customer picker on Create order: name, phone or email, active customers only. */
 	async searchCustomers(q: string, limit: number): Promise<CustomerBuyerOption[]> {
@@ -712,11 +734,11 @@ export class AdminOrderCreateService {
 		orderId: string,
 		buyer: Built['buyer'],
 		currency: string,
-	): Promise<{ order: Order; availableINR: number }> {
+	): Promise<{ order: Order; availableINR: number; waitingPieces: number }> {
 		const order = await this.orders.findById(orderId);
-		// A cancelled order's money went back with its cancel.
-		const left = order?.status === 'cancelled' ? null : order?.moneyLeft;
-		if (!order || !left || left.settledAt || left.amountINR <= 0)
+		// A cancelled order's money went back with its cancel. What is held is the rule's figure, never a stored one.
+		const availableINR = order ? await this.heldNow(order) : 0;
+		if (!order || availableINR <= 0)
 			throw new ConflictException(
 				codedRefusal('held_money_none', 'Nothing is held on that order any more', 'heldFrom'),
 			);
@@ -732,13 +754,20 @@ export class AdminOrderCreateService {
 			throw new ConflictException(
 				codedRefusal('held_money_rupees_only', 'Held money can be used on a rupee order only', 'heldFrom'),
 			);
-		return { order, availableINR: left.amountINR };
+		// OS-22: pieces of that order no parcel holds yet (a new order can travel only with those).
+		const progress = shipmentProgress(order.lines, (await this.shipments?.listByOrder(order.id)) ?? []);
+		return { order, availableINR, waitingPieces: progress.orderItems - progress.shippedItems };
 	}
 
 	/**
 	 * Picture 4: what the new order used comes off what the first order holds, in the same transaction; it is settled once
 	 * nothing is left, and a remainder stays held for the buyer to decide. Someone changing the first order meanwhile stops
 	 * the new one.
+	 *
+	 * OS-07, OS-08: what the first order still holds is read by the order money rule inside this transaction, the new
+	 * order is refused if it took more than that, and the first order's summary is worked out again with it. Copied
+	 * values: `usedOn` keeps the new order's number and the amount as issued on purpose; the held amount and the summary
+	 * follow the rule in this same transaction.
 	 */
 	private async useHeld(
 		first: Order,
@@ -749,8 +778,13 @@ export class AdminOrderCreateService {
 		context: TransactionContext,
 	): Promise<void> {
 		const left = first.moneyLeft as NonNullable<Order['moneyLeft']>;
-		const remaining = round2(left.amountINR - payment.amountINR);
-		const next: Order = {
+		const heldINR = await this.heldNow(first);
+		if (payment.amountINR > heldINR)
+			throw new ConflictException(
+				codedRefusal('held_money_none', 'Nothing is held on that order any more', 'heldFrom'),
+			);
+		const remaining = round2(heldINR - payment.amountINR);
+		const spent: Order = {
 			...first,
 			moneyLeft: {
 				...left,
@@ -775,6 +809,8 @@ export class AdminOrderCreateService {
 				}),
 			],
 		};
+		// The first order's summary (what it holds, what was used elsewhere) follows in this same transaction.
+		const next: Order = { ...spent, ...((await this.orderMoney?.summary(spent, new Date(at))) ?? {}) };
 		await refuseStale(
 			() => this.orders.update(next, first.revision, context, metaOf(next)),
 			'Someone else changed the first order meanwhile',
@@ -973,7 +1009,16 @@ export class AdminOrderCreateService {
 		// Order to Invoice brief, picture 4: money held on another order of this buyer is used first (rupees only), and the
 		// new order goes in that order's parcel unless staff untick it, so delivery isn't charged twice.
 		const heldOrder = input.heldFrom ? await this.heldOrder(input.heldFrom.orderId, buyer, view.currency) : null;
-		const sameParcel = !!heldOrder && input.heldFrom?.sameParcel === true;
+		// OS-22: free delivery "in the same parcel" is the server's to give, never the screen's: only while the first
+		// order still has pieces in no parcel and both orders go to the same address.
+		const sameParcelOpen =
+			!!heldOrder &&
+			sameParcelPossible({
+				waitingPieces: heldOrder.waitingPieces,
+				firstDelivery: heldOrder.order.addresses?.delivery,
+				newDelivery: delivery,
+			});
+		const sameParcel = sameParcelOpen && input.heldFrom?.sameParcel === true;
 		const shippingINR = sameParcel ? 0 : round2(Math.max(0, (shippingResult.amountINR ?? 0) - deliveryOffINR));
 		const totalINR = round2(goodsINR - couponINR + shippingINR);
 		const heldTakesINR = heldOrder ? Math.min(heldOrder.availableINR, totalINR) : 0;
@@ -1062,6 +1107,7 @@ export class AdminOrderCreateService {
 						takesINR: heldTakesINR,
 						toPayINR: round2(totalINR - heldTakesINR - takesINR),
 						sameParcel,
+						sameParcelPossible: sameParcelOpen,
 					}
 				: null,
 			currency: view.currency,

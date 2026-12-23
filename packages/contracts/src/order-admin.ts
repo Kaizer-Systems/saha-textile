@@ -546,6 +546,11 @@ export const AdminCheckoutQuote = z.object({
 			takesINR: PriceINR,
 			toPayINR: PriceINR,
 			sameParcel: z.boolean(),
+			/**
+			 * OS-22: whether the new order can still go in the first order's parcel: that order has pieces in no parcel
+			 * yet and goes to the same delivery address. When false the tick is not offered and delivery is charged.
+			 */
+			sameParcelPossible: z.boolean().optional(),
 		})
 		.nullable()
 		.default(null),

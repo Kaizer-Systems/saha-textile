@@ -105,7 +105,8 @@ feed the Release Console's Schedules page (`GET /ops/timed-jobs`) and the overla
 
 - **The copy's name.** In a container a copy asks Docker's name server for its own address's name when it starts, so its
   rows say `api-2` or `worker-1` (`ownCopyName`). Elsewhere, or when no name comes within 2 seconds, they carry the host
-  name. Two servers of one environment can each have an `api-1`: the process id and random part after the name tell them
+  name; a copy in a container that found no name says so in its log once, at start. What a run said is masked for
+  emails, phone numbers, keys and tokens before it is written, and again when the operations address reads it. Two servers of one environment can each have an `api-1`: the process id and random part after the name tell them
   apart in the database, the page does not.
 - **A round ended by a stopping copy.** A copy that is told to stop (a deploy's drain, a restart) asks its running
   rounds to stop, and a job that honours the signal returns what it did so far. Such a round is written as `lost`

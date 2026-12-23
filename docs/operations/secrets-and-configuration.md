@@ -3,7 +3,7 @@ title: Secrets and configuration
 description: Where every setting comes from in each way the shop runs, how Infisical projects become the files each place reads, and how to check, generate, rotate and add a setting.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 search_keywords: infisical secrets configuration settings folders api backup infrastructure deployment renderer release folder api.env release.env secrets:status secrets:pull secrets:generate secrets:rotate grace previous key allow blank deploy identity config.json runtime config names only inventory variable-names required-secrets
 source_of_truth:
     - docker/infisical/variable-names.json

@@ -4,7 +4,7 @@ wide: true
 description: The separate copy of the API on demo data that the portal's API reference sends to, how it signs people in, what it never sends, and how its demo data resets.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 source_of_truth:
     - apps/api/src/sandbox
     - apps/api/src/config/sandbox-mode.ts

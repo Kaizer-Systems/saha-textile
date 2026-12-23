@@ -60,7 +60,7 @@ Both applications read public, non-secret configuration at startup from `/config
 - The file holds non-secret values only: API and site URLs, locales and public client IDs.
 - The committed `config.json` holds localhost defaults. Deployments supply their own.
 - During server rendering the loader reads `SAHA_TEXTILE_PUBLIC_CONFIG` from the environment, then falls back to defaults.
-- On a deployed host the storefront refuses to start when `apiUrl` or `siteUrl` is missing, unreadable or still a local address. A development host starts with the defaults even when the fetch fails. See [State and data ownership](../storefront/state-and-data.md#runtime-configuration).
+- On a deployed host the storefront refuses to start when `apiUrl` or `siteUrl` is missing, unreadable or still a local address. A local host (`localhost` or a `*.localhost` name) starts with the defaults even when the fetch fails. The storefront's page server refuses the same on every server: with `DEPLOY_ENV` of `development`, `staging` or `production` it does not start on a missing or local config. See [State and data ownership](../storefront/state-and-data.md#runtime-configuration).
 
 The auth interceptor sends `withCredentials: true` so that cookie sessions flow, and sends the CSRF token as `x-csrf-token` on unsafe methods. The token comes from the API's reply and lives in memory. No bearer token exists, because the API reads the access cookie only.
 

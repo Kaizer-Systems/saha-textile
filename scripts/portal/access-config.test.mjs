@@ -53,14 +53,19 @@ test('names every way a file breaks the baseline', () => {
 		[(c) => (c.serviceTokens[0].duration = '8760h'), /duration must be non-expiring/],
 		[(c) => (c.policies[0].include = { everyone: true }), /everyone/],
 		[(c) => (c.policies[0].include = { emailDomain: 'gmail.com' }), /whole e-mail domain/],
-		[(c) => (c.policies[1].include = { anyValidServiceToken: true }), /any service token/],
+		[(c) => (c.policies[2].include = { anyValidServiceToken: true }), /any service token/],
 		[(c) => delete c.policies[0].include, /Access group only/],
 		[(c) => (c.policies[0].require = {}), /enrolled device/],
 		[(c) => delete c.policies[0].require, /enrolled device/],
-		[(c) => (c.policies[1].include.serviceToken = 'saha-textile-other'), /one of serviceTokens/],
-		[(c) => (c.policies[1].action = 'bypass'), /no bypass/],
-		[(c) => (c.policies[1] = null), /no bypass/],
-		[(c) => (c.policies = [c.policies[1]]), /one allow policy/],
+		[(c) => (c.policies[2].include.serviceToken = 'saha-textile-other'), /one of serviceTokens/],
+		[(c) => (c.policies[2].action = 'bypass'), /no bypass/],
+		[(c) => (c.policies[2] = null), /no bypass/],
+		[(c) => (c.policies = [c.policies[2]]), /one allow policy/],
+		// The emailed code stands in for an enrolled device only with a note saying when the policy goes.
+		[(c) => delete c.policies[1].temporary, /emailed code with a temporary note/],
+		[(c) => (c.policies[1].temporary = '  '), /emailed code with a temporary note/],
+		[(c) => (c.policies[1].require = { loginMethod: 'github' }), /enrolled device \(WARP\)/],
+		[(c) => (c.policies[1].include = { everyone: true }), /everyone/],
 		[(c) => delete c.policies, /one allow policy/],
 		[(c) => (c.releaseGate.otherHosts = ['docs.sahatextile.com']), /otherHosts/],
 		[(c) => (c.releaseGate.otherHosts = [7]), /otherHosts/],
@@ -107,6 +112,9 @@ test("the owner's steps name every setting and every Infisical place, and nothin
 		'Allow; include the Access group saha-textile-developers; require WARP',
 		'; session 12h.',
 		'Service Auth; include the service token saha-textile-portal-link-check.',
+		'Access groups: create "saha-textile-ca-questionnaire"',
+		'Allow; include the Access group saha-textile-ca-questionnaire; require the login method One-time PIN',
+		'no device check; session 12h. Temporary: ',
 		'no Bypass, no Everyone rule',
 		'pnpm portal:gate',
 	]) {
@@ -118,11 +126,13 @@ test("the owner's steps name every setting and every Infisical place, and nothin
 	delete plain.application.cookies.sameSite;
 	delete plain.application.cookies.bindingCookie;
 	delete plain.policies[0].sessionDuration;
+	delete plain.policies[1].sessionDuration;
 	const bare = stepsOf(plain).join('\n');
 	assert.ok(bare.includes('(non-expiring)'));
 	assert.ok(bare.includes('cookies HttpOnly. Save'));
 	assert.ok(bare.includes('require WARP (an enrolled device: the Gateway selector or a WARP device-posture check).'));
 	assert.ok(!bare.includes('Access groups'));
+	assert.ok(bare.includes('no device check. Temporary: '));
 });
 
 test('prints numbered steps with the policies under the application', () => {

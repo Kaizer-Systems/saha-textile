@@ -5,6 +5,10 @@
  * no "Everyone" rule, people only from an enrolled device, machines only by a named service token) and printed as
  * the steps to take in Zero Trust. The release gate (access-gate.mjs) reads the same file.
  *
+ * One narrow exception (the developer, 23 Dec 2026, "Emailed code, no WARP"): an allow policy may take Cloudflare's
+ * emailed one-time code instead of an enrolled device when it lets in a named Access group and says, in `temporary`,
+ * when it goes. It exists for the live CA questionnaire's owner and CA and is deleted once it is answered.
+ *
  *   node scripts/portal/access-config.mjs [--file <access.json>]     (pnpm portal:access)
  */
 import { readFileSync } from 'node:fs';
@@ -116,7 +120,15 @@ export function problemsOf(config, text = JSON.stringify(config)) {
 			if (typeof include.accessGroup !== 'string' || include.accessGroup === '') {
 				problems.push(`${where} lets people in by an Access group only.`);
 			}
-			if (policy.require?.warp !== true) problems.push(`${where} must require an enrolled device (WARP).`);
+			const emailedCode =
+				policy.require?.loginMethod === 'one-time-pin' &&
+				typeof policy.temporary === 'string' &&
+				policy.temporary.trim() !== '';
+			if (policy.require?.warp !== true && !emailedCode) {
+				problems.push(
+					`${where} must require an enrolled device (WARP), or the emailed code with a temporary note saying when it goes.`,
+				);
+			}
 		} else if (policy?.action === 'service-auth') {
 			if (!tokenNames.has(include.serviceToken)) {
 				problems.push(`${where} must name one of serviceTokens.`);
@@ -177,9 +189,11 @@ export function stepsOf(config) {
 	);
 	for (const policy of config.policies) {
 		steps.push(
-			policy.action === 'allow'
-				? `  Policy "${policy.name}": Allow; include the Access group ${policy.include.accessGroup}; require WARP (an enrolled device: the Gateway selector or a WARP device-posture check)${policy.sessionDuration ? `; session ${policy.sessionDuration}` : ''}.`
-				: `  Policy "${policy.name}": Service Auth; include the service token ${policy.include.serviceToken}.`,
+			policy.action !== 'allow'
+				? `  Policy "${policy.name}": Service Auth; include the service token ${policy.include.serviceToken}.`
+				: policy.require?.warp === true
+					? `  Policy "${policy.name}": Allow; include the Access group ${policy.include.accessGroup}; require WARP (an enrolled device: the Gateway selector or a WARP device-posture check)${policy.sessionDuration ? `; session ${policy.sessionDuration}` : ''}.`
+					: `  Policy "${policy.name}": Allow; include the Access group ${policy.include.accessGroup}; require the login method One-time PIN (Cloudflare's emailed code, turned on under Settings › Authentication), no device check${policy.sessionDuration ? `; session ${policy.sessionDuration}` : ''}. Temporary: ${policy.temporary}`,
 		);
 	}
 	steps.push(

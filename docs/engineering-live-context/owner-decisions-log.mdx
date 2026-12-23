@@ -3584,7 +3584,6 @@ decided page https://claude.ai/artifact/1Yg9P6ui5EFuf52N3oX91n, the answers are 
   R3-4, the owner's pop-up "The salesman's name"); a "Sales by salesman" Insights report gets its own picture round (R4-1); build
   from the pictures once the counter is in (R4-2). The build started on 23 Dec after Order to Invoice chunk G.
 
-
 ## Owner decision (2026-12-23) — Stock transfers keep their own TR/ number
 
 Asked in the refunds brief chat why a stock transfer has its own TR/ series beside the delivery challan's DC/, the owner
@@ -3607,3 +3606,24 @@ operationally accurate or not ... make sure which one is which one is the rule t
 built in the code and what needs to be corrected". The cross-check (read-only): https://claude.ai/artifact/4YWZdmrxmewxeyKLrTRnGG
 and `.claude/audit-findings-brief/numbering-check/`. Words in `.claude/audit-findings-brief/REQUEST.md`.
 
+## Developer decision (2026-12-23) — the live CA questionnaire, and the owner and the CA by emailed code
+
+For the CA questionnaire, the developer chose one live page inside the developer portal instead of the Word and PDF
+round trip: **Questions for our CA** (Engineering Live Context), holding rounds 2 and 3 and round 4, with the answers in
+one SQLite file kept by a small answers program beside the portal (apps/portal-answers; "Use a SQLite file"). Brief
+https://claude.ai/artifact/UWhrjUF13qMM7Eeo7Coomo was approved with all four recommended answers ("Approve all four"):
+a card turns green once its answer is saved, one shared answer per question, one green with Final or Provisional on
+the badge, and answered cards full height. The owner's answers from the filled PDF of 18 December are loaded on the
+Mac as the starting answers. Twenty-one questions the owner did not understand, wanted to discuss, or answered in
+conflict are rewritten in fuller words and asked again.
+
+- **Access, a narrow exception to `DEC-PORTAL-PRIVATE-ACCESS`** ("Emailed code, no WARP"): the owner and the CA sign in
+  to the portal with Cloudflare's emailed one-time code, without an enrolled device, through their own Access group
+  (saha-textile-ca-questionnaire) and policy. The developers' WARP policy stays as it is. The checker
+  (scripts/portal/access-config.mjs) allows an emailed-code policy only for a named group with a note saying when it
+  goes. The policy, its group, and the two people's entries in PORTAL_ANSWERS_PEOPLE are deleted once the
+  questionnaire is answered. The portal's pages are rendered from the public repository, so the CA reaching them shows
+  nothing that is not already public; only the answers program decides who may answer, by role.
+- **One copy on purpose:** the answers file lives on the tools server under the Release Console's DigitalOcean volume
+  (portal-answers/), outside the layout part. It moves from the Mac with `pnpm portal:answers send`.
+- Words and details: `.claude/ca-live-answers/REQUEST.md` and `HANDOVER.md`.

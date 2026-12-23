@@ -1,6 +1,5 @@
 import { Component, computed, inject, input, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { RouterModule } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
@@ -11,6 +10,8 @@ import { currencyDisplayName } from '@core/fx/fx.gateway';
 import { OrderDraftStore, type DraftBuyer } from '@core/orders/order-draft.store';
 import { OrdersGateway, injectOrderCurrenciesQuery } from '@core/orders/orders.gateway';
 import { RupeesPipe } from '@core/purchasing/purchasing-format';
+import { NotificationService } from '@data-access/services/notification.service';
+import { BusinessFormPopup } from '@features/business/business-form-popup';
 import { AddCustomerModal } from '@features/order/checkout/modal/add-customer-modal/add-customer-modal';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
@@ -18,7 +19,7 @@ import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 import { CounterCustomerPopup } from './counter-customer-popup';
 import { type CounterBillBuyer, CounterDesk } from './counter-desk';
 
-import type { BusinessBuyerOption, CustomerBuyerOption } from '@saha-textile/contracts';
+import type { Business, BusinessBuyerOption, CustomerBuyerOption } from '@saha-textile/contracts';
 
 /** The counter's walk-in customer, as the picker shows it (picture 12): no account, the default. */
 export const WALK_IN = 'walk_in';
@@ -59,7 +60,6 @@ export function buyerLabel(buyer: DraftBuyer): string {
 		AddCustomerModal,
 		FormsModule,
 		HasPermissionDirective,
-		RouterModule,
 		RupeesPipe,
 		Select2,
 		TitleCaseDirective,
@@ -72,6 +72,7 @@ export class OrderBuyerCard {
 	private readonly gateway = inject(OrdersGateway);
 	private readonly transloco = inject(TranslocoService);
 	private readonly modals = inject(NgbModal);
+	private readonly notifier = inject(NotificationService);
 
 	/** Picture 12: the card in counter mode. */
 	readonly counter = input(false);
@@ -204,6 +205,49 @@ export class OrderBuyerCard {
 		});
 		const added = (await popup.result.catch(() => null)) as CounterBillBuyer | null;
 		if (added) this.desk.setBillBuyer(added);
+	}
+
+	/**
+	 * "+ Add business" (owner, 23 Dec 2026: "save it first ... as a popup ... without leaving the order screen"): the
+	 * business form in a pop-up. The business saved becomes the buyer, found as the Business box finds it (its legal
+	 * name, GSTIN and saved address fill in at the counter); the cart stays. Cancel leaves the bill as it was.
+	 */
+	async newBusiness(): Promise<void> {
+		const popup = this.modals.open(BusinessFormPopup, {
+			centered: true,
+			size: 'xl',
+			scrollable: true,
+			windowClass: 'theme-modal',
+			ariaLabelledBy: 'business_form_popup_title',
+		});
+		const saved = (await popup.result.catch(() => null)) as Business | null;
+		if (saved) await this.chooseSaved(saved);
+	}
+
+	/** The business just saved as the buyer; one that doesn't buy from us, or isn't found, is said so. */
+	private async chooseSaved(saved: Business): Promise<void> {
+		const name = saved.tradeName || saved.legalName;
+		if (!saved.roles.customer) {
+			this.notifier.showWarning(this.transloco.translate('ord_added_business_not_buyer', { name }));
+			return;
+		}
+		const rows = await firstValueFrom(this.gateway.searchBusinesses(saved.gstin ?? saved.legalName)).catch(
+			() => [] as BusinessBuyerOption[],
+		);
+		this.pickSaved(
+			name,
+			rows.find((row) => row.id === saved.id),
+		);
+	}
+
+	/** Kept out of the async chooseSaved() so V8 counts both outcomes (it miscounts a branch right after an await). */
+	private pickSaved(name: string, row: BusinessBuyerOption | undefined): void {
+		if (!row) {
+			this.notifier.showWarning(this.transloco.translate('ord_added_business_find_it', { name }));
+			return;
+		}
+		if (this.counter()) this.desk.pickBusiness(row);
+		else this.draft.setBuyer({ kind: 'business', business: row });
 	}
 
 	private async lookUp(q: string): Promise<void> {

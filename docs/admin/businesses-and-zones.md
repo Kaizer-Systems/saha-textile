@@ -4,7 +4,7 @@ wide: true
 description: How businesses that buy from or sell to Saha Textile are kept (details, credit, standing, receipts, set-offs, addresses) and how price zones set what each business pays.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-05'
+last_verified: '2026-12-23'
 source_of_truth:
     - apps/admin/src/app/features/business
     - apps/admin/src/app/features/zone
@@ -56,7 +56,7 @@ A set-off settles what a business owes us against what we owe it, as one journal
 
 ### The form
 
-**Add business** and **Edit business** (`/businesses/create`, `/businesses/:id/edit`) hold:
+**Add business** and **Edit business** (`/businesses/create`, `/businesses/:id/edit`) hold the fields below. The same form opens as a pop-up from **+ Add business** on Create order and at the counter (`BusinessFormPopup`; owner, 23 Dec 2026): Save hands the new business back to the order screen, which makes it the buyer (found through `GET /admin/businesses/buyers`), and Cancel closes it; the GSTIN check's **Open it** link then opens in a new tab. A business saved there with **Buys from us** off can't be the buyer, and the screen says so.
 
 | Field                             | Rule                                                                                                                                                                                                                                       |
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

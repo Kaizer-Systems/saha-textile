@@ -55,12 +55,13 @@
 						{{ 'ord_add_customer' | transloco }}
 					</a>
 					} @else {
-					<!-- At the counter a new tab keeps the bill while the business is added. -->
+					<!-- Owner, 23 Dec 2026: the business form opens in a pop-up, so the bill and the cart stay. -->
 					<a
 						*hasPermission="'business.create'"
+						href="javascript:void(0)"
 						class="fw-bold small ms-2"
-						[attr.target]="counter() ? '_blank' : null"
-						[routerLink]="['/businesses/create']"
+						id="order_add_business"
+						(click)="newBusiness()"
 					>
 						<i class="ri-add-line"></i>
 						{{ 'biz_add_business' | transloco }}

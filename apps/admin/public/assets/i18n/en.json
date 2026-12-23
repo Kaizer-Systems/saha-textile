@@ -6060,6 +6060,8 @@
 	"ord_find_customer": "Name, phone or email",
 	"ord_find_business": "Name, phone or GSTIN",
 	"ord_no_buyer_found": "No one found. Type a name, phone number or email.",
+	"ord_added_business_not_buyer": "{{name}} is saved, but “Buys from us” is off, so it can’t go on this bill.",
+	"ord_added_business_find_it": "{{name}} is saved. Find it in the Business box to put it on this bill.",
 	"ord_currency_note": "Prices in this currency use {{rate}} per {{symbol}} plus the PayPal markup. Switch the currency any time; the cart is priced again. A payment taken by hand (UPI, bank transfer, cash) is always in ₹, at ₹ prices.",
 	"ord_buyer_credit": "Credit: {{available}} available of {{limit}} · {{days}} days",
 	"ord_standing_active": "Active",

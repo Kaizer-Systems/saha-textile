@@ -1,4 +1,12 @@
+<!-- In a pop-up (Create order, the counter) the form has no page around it; on its own route it has its page. -->
+@if (inPopup()) {
+<ng-container [ngTemplateOutlet]="businessForm" />
+} @else {
 <app-page-wrapper [title]="id() ? 'biz_edit_business' : 'biz_add_business'">
+	<ng-container [ngTemplateOutlet]="businessForm" />
+</app-page-wrapper>
+}
+<ng-template #businessForm>
 	<form
 		class="theme-form theme-form-2 mega-form"
 		[formGroup]="form"
@@ -96,6 +104,7 @@
 				{{ 'gstin_already_saved' | transloco: { name: $any(verdict()).name } }}
 				<a
 					class="text-decoration-underline"
+					[attr.target]="inPopup() ? '_blank' : null"
 					[routerLink]="['/businesses', $any(verdict()).id]"
 				>
 					{{ 'open_it' | transloco }}
@@ -608,4 +617,4 @@
 			</button>
 		</div>
 	</form>
-</app-page-wrapper>
+</ng-template>

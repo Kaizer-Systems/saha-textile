@@ -1,4 +1,5 @@
-import { Component, DestroyRef, computed, effect, inject, signal } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
+import { Component, DestroyRef, computed, effect, inject, input, output, signal } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { FormArray, FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
@@ -60,6 +61,10 @@ const RETAIL_ZONE = 'zone_retail';
  * (credit limit, credit days, zone and standing) and contacts, the accounts contact getting payment
  * links and statements. Zone and credit save only for staff with their permissions; a standing
  * change asks for a reason and is saved through its own route.
+ *
+ * The same form adds a business in a pop-up (`inPopup`, `BusinessFormPopup`; owner, 23 Dec 2026: "add a business is
+ * allowed as a popup ... without leaving the order screen"): without the page around it, Save hands the new business
+ * to the screen that opened it (`saved`) and Cancel closes it (`cancelled`), instead of going to its page.
  */
 @Component({
 	selector: 'app-business-form',
@@ -68,6 +73,7 @@ const RETAIL_ZONE = 'zone_retail';
 		NumberDirective,
 		FormFields,
 		HasPermissionDirective,
+		NgTemplateOutlet,
 		PageWrapper,
 		ReactiveFormsModule,
 		RouterModule,
@@ -88,6 +94,12 @@ export class BusinessForm {
 	private readonly auth = inject(AuthStore);
 
 	readonly id = signal<string | null>(this.route.snapshot.paramMap.get('id'));
+	/** The form in a pop-up (Create order, the counter): no page around it, and it never leaves the screen. */
+	readonly inPopup = input(false);
+	/** In a pop-up: the business just saved. */
+	readonly saved = output<Business>();
+	/** In a pop-up: Cancel. */
+	readonly cancelled = output<void>();
 	readonly types = BUSINESS_TYPES;
 	readonly states = toSignal(this.purchasing.states(), {
 		initialValue: [] as Array<{ code: string; name: string }>,
@@ -525,7 +537,8 @@ export class BusinessForm {
 			void this.queryClient.invalidateQueries({ queryKey: [...BUSINESSES_KEY] });
 			void this.queryClient.invalidateQueries({ queryKey: PURCHASING_KEYS.suppliers });
 			this.notifier.showSuccess(this.transloco.translate(this.id() ? 'biz_updated' : 'biz_created'));
-			void this.router.navigate(['/businesses', saved.id]);
+			if (this.inPopup()) this.saved.emit(saved);
+			else void this.router.navigate(['/businesses', saved.id]);
 		} catch (error) {
 			const errors: Record<string, string> = {};
 			for (const issue of apiIssues(error)) {
@@ -540,6 +553,10 @@ export class BusinessForm {
 	}
 
 	cancel(): void {
+		if (this.inPopup()) {
+			this.cancelled.emit();
+			return;
+		}
 		const id = this.id();
 		void this.router.navigate(id && this.loaded ? ['/businesses', id] : ['/businesses']);
 	}

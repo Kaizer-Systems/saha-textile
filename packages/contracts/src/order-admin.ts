@@ -885,9 +885,11 @@ export const AdminOrderDetail = z.object({
 				id: Id,
 				number: z.string(),
 				paymentId: Id,
-				status: z.enum(['waiting_for_gateway', 'failed']),
+				status: z.enum(['to_send', 'waiting_for_gateway', 'failed']),
 				amountINR: z.number().nonnegative(),
 				refusal: z.string().nullable(),
+				/** What may be done to it now (send, ask the gateway again, pay by bank); older clients may ignore it. */
+				actions: z.array(z.enum(['send', 'ask_gateway', 'pay_by_bank'])).default([]),
 			}),
 		)
 		.optional(),

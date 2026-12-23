@@ -611,7 +611,7 @@ export class MongoOrderPaymentRepository implements OrderPaymentRepository {
 		await PaymentModel.updateOne(
 			{ _id: paymentId },
 			[{ $set: { refundClaimedPaise: { $max: [0, { $subtract: [CLAIMED_PAISE, paise] }] } } }],
-			{ session: sessionFrom(context) },
+			{ session: sessionFrom(context), updatePipeline: true },
 		).exec();
 	}
 
@@ -634,7 +634,7 @@ export class MongoOrderPaymentRepository implements OrderPaymentRepository {
 				},
 				{ $unset: 'refundedGonePaise' },
 			],
-			{ new: true, session: sessionFrom(context) },
+			{ new: true, session: sessionFrom(context), updatePipeline: true },
 		)
 			.lean<OrdersBuildDoc>()
 			.exec();

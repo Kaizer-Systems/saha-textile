@@ -100,6 +100,11 @@ export const RefundVoucher = z.object({
 	gatewayReference: z.string().nullable().optional(),
 	/** When the gateway was last asked about this refund (sent, or its refund list read). */
 	askedAt: IsoDateTime.nullable().optional(),
+	/**
+	 * Why our own step stopped the last time this voucher was sent (the books refused the entry, the wallet could not take
+	 * it), as the server's refusal code; cleared when it goes through. Never the gateway's words: those are `refusal`.
+	 */
+	stoppedWhy: z.string().max(300).nullable().optional(),
 	/** The cash or bank ledger a bank transfer, UPI or cash refund was paid from; a card machine refund's clearing. */
 	ledgerId: Id.nullable().default(null),
 	/** Rupees kept as "PayPal charges" on a cancelled PayPal order (6%, a setting); the rest went to the wallet. */
@@ -123,6 +128,18 @@ export const RefundVoucher = z.object({
 	updatedAt: IsoDateTime,
 });
 export type RefundVoucher = z.infer<typeof RefundVoucher>;
+
+/**
+ * What may be done to a voucher now, worked out by the server from its way and status (core-domain
+ * `refundVoucherActions`): `send` a voucher still to send, `ask_gateway` again with the same reference, `pay_by_bank`
+ * once the gateway has answered that it made no refund. The screens offer exactly these and nothing else.
+ */
+export const RefundVoucherAction = z.enum(['send', 'ask_gateway', 'pay_by_bank']);
+export type RefundVoucherAction = z.infer<typeof RefundVoucherAction>;
+
+/** A refund voucher as its page reads it: the voucher, and what may be done to it now. Never stored. */
+export const RefundVoucherView = RefundVoucher.extend({ actions: z.array(RefundVoucherAction).default([]) });
+export type RefundVoucherView = z.infer<typeof RefundVoucherView>;
 
 /** Paid by bank transfer instead (C1 second choice, or a failed gateway refund): from which ledger, with its UTR. */
 export const RefundByHand = z.object({

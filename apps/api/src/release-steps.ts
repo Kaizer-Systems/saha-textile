@@ -7,6 +7,7 @@ import {
 	databaseIndexesStep,
 	disconnectMongo,
 	giftCardLineKeyStep,
+	refundMoneyCheckStep,
 	MongoChangeSignalRepository,
 	MongoJobLeaseRepository,
 	systemRolesStep,
@@ -56,6 +57,9 @@ function releaseSteps(guard: ReleaseGuard): ReleaseStep[] {
 		// (lines that do are listed for a person, never a stop), and coupon use counts set back to their use rows.
 		giftCardLineKeyStep(),
 		couponCountsStep(),
+		// Audit verdict, 23 Dec 2026 (A-38, A-76, RR-01): orders whose refunds do not tie with their payments are listed
+		// for the accountant at every release; nothing is changed and the release never stops for them.
+		refundMoneyCheckStep(),
 		// RI (owner-approved 12 Dec 2026): new law rule sets, and newer law versions that change no recorded document.
 		templateInstallsReleaseStep(releaseIdOf(process.argv)),
 	];

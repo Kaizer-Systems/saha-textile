@@ -728,21 +728,11 @@ describe('pack list, comments and the invoice address', () => {
 		expect(current().history.at(-1)).toMatchObject({ kind: 'comment', comment: 'Called her' });
 	});
 
-	it('settles money held for left-out pieces once it has gone back, and changes nothing when none is held', async () => {
-		const none = harness();
-		const before = none.current();
-		expect(await none.service.settleMoneyLeft('ord_1', 'wallet', actor, NOW)).toEqual(before);
-		const held = { amountINR: 2_100, since: '2026-12-22T00:52:00.000Z', choice: 'hold' as const, settledAt: null };
-		const { service, current } = harness({ order: { ...makeOrder({ status: 'packed' }), moneyLeft: held } });
-		await service.settleMoneyLeft('ord_1', 'each', actor, NOW);
-		expect(current().moneyLeft).toEqual({ ...held, settledAt: NOW.toISOString() });
-		expect(current().history.at(-1)).toMatchObject({
-			kind: 'moneyLeft',
-			detail: { amountINR: 2_100, how: 'each' },
-		});
-		const again = current();
-		expect(await service.settleMoneyLeft('ord_1', 'each', actor, NOW)).toEqual(again);
-	});
+	// Owed (audit verdict S1, 23 Dec 2026): `settleMoneyLeft` is replaced by `giveHeldBack`, which claims the held money,
+	// saves the vouchers and settles the record in one transaction; its cases are in the test pass's list.
+	it.todo(
+		'gives held money back in one transaction: the rule’s own figure, the vouchers to send, the record settled',
+	);
 
 	it('ticks and unticks a piece while packing, and refuses other orders or unknown pieces', async () => {
 		const { service, current } = harness({ order: makeOrder({ status: 'processing' }) });

@@ -164,7 +164,7 @@ describe('a cancelled order owes nothing (B7-RF3)', () => {
 	it('works it out again in the refund’s own transaction once money has gone back: part refunded, then refunded', async () => {
 		const order = { ...baseOrder, status: 'cancelled' as const };
 		const part = harness({ order, payments: [payment({ state: 'refunded' }), online()] });
-		await part.service.refundSettled('ord_1', { tx: 2 } as never);
+		await part.service.moneyMoved('ord_1', { tx: 2 } as never);
 		expect(part.update).toHaveBeenCalledWith(expect.anything(), 0, { tx: 2 }, expect.anything());
 		expect(part.stored().balance).toMatchObject({
 			paidINR: 5_000,
@@ -174,17 +174,17 @@ describe('a cancelled order owes nothing (B7-RF3)', () => {
 		});
 		expect(part.stored().paymentStatus).toBe('part_refunded');
 		const all = harness({ order, payments: [payment({ state: 'refunded' }), online({ state: 'refunded' })] });
-		await all.service.refundSettled('ord_1', {} as never);
+		await all.service.moneyMoved('ord_1', {} as never);
 		expect(all.stored().balance).toMatchObject({ paidINR: 5_000, refundedINR: 5_000, dueINR: 0 });
 		expect(all.stored().paymentStatus).toBe('refunded');
 	});
 
 	it('leaves an order that is not cancelled, or is gone, as it is', async () => {
 		const open = harness({ payments: [payment({ state: 'refunded' })] });
-		await open.service.refundSettled('ord_1', {} as never);
+		await open.service.moneyMoved('ord_1', {} as never);
 		const gone = harness();
 		gone.drop();
-		await gone.service.refundSettled('ord_1', {} as never);
+		await gone.service.moneyMoved('ord_1', {} as never);
 		expect(open.update).not.toHaveBeenCalled();
 		expect(gone.update).not.toHaveBeenCalled();
 	});

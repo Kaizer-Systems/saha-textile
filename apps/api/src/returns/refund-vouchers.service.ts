@@ -18,6 +18,8 @@ import {
 	type RefundByHand,
 	type RefundHowWrite,
 	type RefundVoucherReason,
+	type RefundVoucherStatus,
+	type RefundVoucherView,
 	type RefundWay,
 	type WaitingPiecesCancelResult,
 	type WaitingPiecesCancelWrite,
@@ -32,7 +34,9 @@ import {
 	ledgerClass,
 	type LocationRepository,
 	leftOutPieces,
+	type OrderMoney,
 	type OrderPaymentRepository,
+	payByBankRefusal,
 	PIECES_CANCELLED_REASON,
 	promoCarryingPaise,
 	promoLeftPaise,
@@ -40,14 +44,19 @@ import {
 	promoShareOf,
 	proRataParts,
 	refundablePayments,
+	refundEvent,
 	refundInPaymentCurrency,
 	refundLedgerRefusal,
 	refundLeft,
-	refundStatusOf,
+	type RefundLookup,
+	refundLookup,
 	refundsToGiftCard,
 	refundsToWallet,
+	refundVoucherActions,
 	refundVoucherPosting,
 	refundWayRefusal,
+	statusAfterAsking,
+	statusAfterLookup,
 	GIFT_CARDS_OUTSTANDING_LEDGER_NAME,
 	type RefundVoucherRepository,
 	roundMoney,
@@ -60,7 +69,7 @@ import {
 } from '@saha-textile/core-domain';
 
 import { accountsRefusal } from '../ledger/accounts-refusal';
-import { type Actor, AdminOrdersService, metaOf } from '../admin-orders/admin-orders.service';
+import { type Actor, AdminOrdersService } from '../admin-orders/admin-orders.service';
 import { PaymentRequestsService } from '../admin-orders/payment-requests.service';
 import { type CheckoutGateways, gatewayNamed } from '../infra/payment-gateway-factory';
 import {
@@ -75,7 +84,6 @@ import {
 import { EditLogService } from '../ledger/edit-log';
 import { LedgerService } from '../ledger/ledger.service';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
-import { refuseStale } from '../orders-setup/orders-audit';
 import { WalletService } from '../wallet/wallet.service';
 import { GiftCardsService } from '../gift-cards/gift-cards.service';
 import { PaymentMethodsService } from '../payment-methods/payment-methods.service';
@@ -116,6 +124,25 @@ type Refunding =
 /** How a refund was asked: one way for all the rupee money, or (19 Dec 2026) one way per payment. */
 type Asked = Refunding | { how: 'each'; ways: ReadonlyMap<string, Refunding> };
 
+/**
+ * One refund to make: a payment, its way back, how much (in rupees and in the payment's own currency), the refund event
+ * it belongs to, and whether the buyer chose it (so a PayPal mark-up is kept).
+ */
+interface Intent {
+	payment: OrderPayment;
+	how: Refunding;
+	amount: { inr: number; minor: number };
+	eventKey: string;
+	reason: RefundVoucherReason;
+	buyerAsked: boolean;
+}
+
+const toPaise = (rupees: number): number => Math.round(rupees * 100);
+
+/** A voucher's own time stamp always moves on, so a save over the copy read can never match a later copy. */
+const stamp = (before: Pick<RefundVoucher, 'updatedAt'>, now: Date): string =>
+	new Date(Math.max(now.getTime(), Date.parse(before.updatedAt) + 1)).toISOString();
+
 /** Paid back by hand from one of our cash or bank ledgers. */
 const byHand = (how: Refunding): how is Extract<Refunding, { how: 'bank_transfer' | 'upi' | 'cash' }> =>
 	how.how === 'bank_transfer' || how.how === 'upi' || how.how === 'cash';
@@ -146,10 +173,20 @@ const walletAtRequest = (asked: Asked | null): boolean =>
 		: asked?.how === 'wallet' && !!asked.buyerAsked;
 
 /**
- * Refund vouchers (accounts brief C, Rule 51): money given back before anything was invoiced. Cancel and refund
- * runs the order's own cancel step unchanged, then gives back each received payment in full, through its gateway
- * (our own reference, so a retry never refunds twice) or by a bank transfer typed in, each with an RF voucher.
- * A voucher is never edited or cancelled; a refused or unanswered gateway refund is tried again or paid by hand.
+ * Refund vouchers (accounts brief C, Rule 51): money given back before anything was invoiced.
+ *
+ * Intent first, then the gateway, then the answer (audit verdict, 23 Dec 2026: RR-01 to RR-05, A-76, A-38, A-50):
+ * 1. The intent. In ONE transaction with the order's own change (the cancel, the pieces cancelled, the held money
+ *    claimed) each payment's refund is saved as a voucher "to send", under its refund event's key (one voucher per
+ *    payment and event), and takes its part of the payment's cap by a guarded update. How much goes back is the order
+ *    money rule's figure, read inside that transaction. If any of it fails, nothing happened.
+ * 2. The gateway. Only then is each voucher sent, one by one: its gateway is asked with the voucher's own reference
+ *    (a retry never refunds twice), or its entry is posted. Nothing is asked of a gateway before its voucher exists.
+ * 3. The answer is saved on that voucher alone, in its own transaction (owner, 22 Dec 2026: each saved on its own, so
+ *    one gateway's failure never undoes another's success), over the copy that was read.
+ * A voucher that stopped anywhere says where (to send, waiting for the gateway, refused) and is resumed from its own
+ * row: sent, asked again, or paid by bank transfer once the gateway has answered that it made no refund. A second
+ * voucher is never made for the same refund. A voucher is never edited or cancelled.
  */
 @Injectable()
 export class RefundVouchersService {
@@ -157,7 +194,10 @@ export class RefundVouchersService {
 		private readonly adminOrders: AdminOrdersService,
 		@Inject(ADMIN_ORDER_REPOSITORY) private readonly orders: Pick<AdminOrderRepository, 'findById' | 'update'>,
 		@Inject(ORDER_PAYMENT_REPOSITORY)
-		private readonly payments: Pick<OrderPaymentRepository, 'listByOrder' | 'findById' | 'save'>,
+		private readonly payments: Pick<
+			OrderPaymentRepository,
+			'listByOrder' | 'findById' | 'save' | 'claimRefund' | 'settleRefund'
+		>,
 		@Inject(TAX_INVOICE_REPOSITORY) private readonly invoices: Pick<TaxInvoiceRepository, 'listForOrder'>,
 		@Inject(REFUND_VOUCHER_REPOSITORY) private readonly vouchers: RefundVoucherRepository,
 		@Inject(LOCATION_REPOSITORY) private readonly locations: Pick<LocationRepository, 'list'>,
@@ -219,6 +259,12 @@ export class RefundVouchersService {
 		return voucher;
 	}
 
+	/** A voucher as its page reads it: with what may be done to it now. */
+	async view(id: string): Promise<RefundVoucherView> {
+		const voucher = await this.get(id);
+		return { ...voucher, actions: refundVoucherActions(voucher) };
+	}
+
 	listForOrder(orderId: string): Promise<RefundVoucher[]> {
 		return this.vouchers.listForOrder(orderId);
 	}
@@ -234,16 +280,18 @@ export class RefundVouchersService {
 		if (refusal) throw new BadRequestException(accountsRefusal(refusal));
 	}
 
-	/** C1: cancel a paid order that has no tax invoice yet, and give its money back with a voucher for each payment. */
+	/**
+	 * C1: cancel a paid order that has no tax invoice yet, and give its money back with a voucher for each payment.
+	 * The cancel, the vouchers "to send" and the payments' caps are one transaction; the vouchers are then sent one by one.
+	 * A-74: bought gift cards that can still be undone are undone in that transaction and refunded with the rest; a card
+	 * someone has added or spent is kept, and its money is not refunded.
+	 */
 	async cancelAndRefund(orderId: string, write: CancelAndRefundWrite, actor: Actor, now = new Date()) {
 		const before = await this.order(orderId);
 		const invoiced = (await this.invoices.listForOrder(orderId)).some((i) => i.status === 'issued');
 		if (invoiced) throw new ConflictException(accountsRefusal('refund_after_invoice_needs_credit_note'));
 		// A payment part given back already (pieces cancelled, OD11 Q2) gives back only what is left.
-		const earlier = await this.vouchers.listForOrder(orderId);
-		const paid = refundablePayments(await this.payments.listByOrder(orderId)).filter(
-			(p) => refundLeft(p, earlier).inrPaise > 0,
-		);
+		const paid = this.open(await this.adminOrders.moneyOf(before));
 		if (!paid.length) throw new ConflictException(accountsRefusal('nothing_to_refund'));
 		const asked = write.refund.how === 'set_off' ? null : refundingOf(write.refund, actor, now);
 		// W24: checked before anything is cancelled.
@@ -252,16 +300,17 @@ export class RefundVouchersService {
 				? await this.setOffPlan(
 						orderId,
 						paid,
-						earlier,
 						write.refund.rest ? refundingOf(write.refund.rest, actor, now) : null,
 					)
 				: null;
 		// The rest's route is checked as any refund's is, for the payments it gives back; all of it set off needs no route.
 		const route = setOff ? setOff.rest : asked;
-		if (route) await this.refuseFor(setOff ? setOff.restPaid : paid, route, before);
+		if (route) await this.refuseFor(setOff ? setOff.restPaid : paid.map(({ payment }) => payment), route, before);
 		// Every voucher is kept at a location: with none, refused before the order is cancelled, never after it (found by
 		// the W24 browser check: the order stayed cancelled with its money neither refunded nor set off).
 		await this.locationOf(before);
+		const buyerAsked = write.cancel.reason === 'customerAsked';
+		let made: RefundVoucher[] = [];
 		await this.adminOrders.changeStatus(
 			orderId,
 			{
@@ -281,56 +330,321 @@ export class RefundVouchersService {
 				...(setOff ? { setOffINR: setOff.setOffINR } : {}),
 				...(walletAtRequest(route) ? { toWalletAtRequest: true } : {}),
 			},
+			// The intent: in the cancel's own transaction, after its gift cards are undone. What goes back is what the
+			// cancelled order owes back by the rule (all it holds, less a gift card it can no longer take back).
+			async (context, cancelled) => {
+				const worked = await this.adminOrders.moneyOf(cancelled);
+				const shares = this.shares(worked, toPaise(worked.money.toRefundINR));
+				let owedPaise = setOff ? toPaise(setOff.owedINR) : 0;
+				const intents: Intent[] = [];
+				for (const { payment, amount } of shares) {
+					// W24: each payment's money is set off first, up to what is owed; the rest goes back the way asked.
+					const setOffPaise = Math.min(toPaise(amount.inr), owedPaise);
+					owedPaise -= setOffPaise;
+					const restPaise = toPaise(amount.inr) - setOffPaise;
+					// In the payment's own currency the two parts add up to the share exactly.
+					const setOffMinor =
+						restPaise > 0 ? refundInPaymentCurrency(payment, setOffPaise / 100).amountMinor : amount.minor;
+					if (setOffPaise > 0)
+						intents.push({
+							payment,
+							how: { how: 'set_off' },
+							amount: { inr: setOffPaise / 100, minor: setOffMinor },
+							eventKey: refundEvent.cancelSetOff(orderId),
+							reason: 'order_cancelled',
+							buyerAsked,
+						});
+					if (restPaise > 0)
+						intents.push({
+							payment,
+							how: this.howFor(payment, route as Asked),
+							amount:
+								setOffPaise > 0
+									? { inr: restPaise / 100, minor: Math.max(0, amount.minor - setOffMinor) }
+									: amount,
+							eventKey: refundEvent.cancel(orderId),
+							reason: 'order_cancelled',
+							buyerAsked,
+						});
+				}
+				made = await this.saveIntents(cancelled, intents, actor, now, context);
+			},
 		);
-		const order = await this.order(orderId);
-		const made: RefundVoucher[] = [];
 		// B10-PROMO: the order's promotional gift card money went back to its cards in the cancel's own step.
-		if (setOff) return this.cancelBySetOff(order, paid, earlier, setOff, write, actor, now);
-		for (const payment of paid)
-			made.push(
-				await this.refund(
-					order,
-					payment,
-					this.howFor(payment, asked as Asked),
-					'order_cancelled',
-					actor,
-					now,
-					undefined,
-					write.cancel.reason === 'customerAsked',
-				),
-			);
+		return this.sendAll(made, actor.id, now);
+	}
+
+	/** The payments that can still give money back, each with what is left on it by the rule (and the database's cap). */
+	private open(worked: {
+		money: OrderMoney;
+		payments: readonly OrderPayment[];
+	}): { payment: OrderPayment; leftPaise: number }[] {
+		return refundablePayments(worked.payments).flatMap((payment) => {
+			const leftPaise = toPaise(worked.money.payments.find((row) => row.id === payment.id)?.leftINR ?? 0);
+			return leftPaise > 0 ? [{ payment, leftPaise }] : [];
+		});
+	}
+
+	/** `paise` of a payment in rupees and in its own currency (FX8): the same share of what was paid, never a new rate. */
+	private part(
+		payment: OrderPayment,
+		vouchers: readonly RefundVoucher[],
+		paise: number,
+	): { inr: number; minor: number } {
+		const left = refundLeft(payment, vouchers);
+		return paise >= left.inrPaise
+			? { inr: paise / 100, minor: left.minor }
+			: { inr: paise / 100, minor: refundInPaymentCurrency(payment, paise / 100).amountMinor };
+	}
+
+	/**
+	 * `backPaise` shared over the payments that still have money (wallet brief Q5 A): in the proportion the order was
+	 * paid, each part capped at what is left on its payment, the whole of a payment when it takes all that is left.
+	 */
+	private shares(
+		worked: { money: OrderMoney; payments: readonly OrderPayment[]; vouchers: readonly RefundVoucher[] },
+		backPaise: number,
+	): { payment: OrderPayment; amount: { inr: number; minor: number } }[] {
+		const open = this.open(worked);
+		const byId = new Map(open.map((row) => [row.payment.id, row.payment]));
+		return proRataParts(
+			open.map(({ payment, leftPaise }) => ({
+				id: payment.id,
+				paidPaise: toPaise(payment.amountINR),
+				leftPaise,
+			})),
+			backPaise,
+		).map((share) => {
+			const payment = byId.get(share.id) as OrderPayment;
+			return { payment, amount: this.part(payment, worked.vouchers, share.paise) };
+		});
+	}
+
+	/**
+	 * Step 1, the intent: each refund saved as a voucher "to send" in the caller's transaction, numbered, under its event
+	 * key, with its part of the payment's cap taken by the guarded update. Refused, undoing the caller's whole step, when
+	 * a payment has not that much left (`refund_more_than_payment`) or already has a voucher for this event
+	 * (`refund_already_started`: a second press or a second copy). Nothing is asked of any gateway here.
+	 * Copied values: the voucher keeps the order's number, the payee's name and the receipt's number and date as issued
+	 * on purpose; the payment's cap moves in this same transaction.
+	 */
+	private async saveIntents(
+		order: Order,
+		intents: readonly Intent[],
+		actor: Actor,
+		now: Date,
+		context: TransactionContext,
+	): Promise<RefundVoucher[]> {
+		if (!intents.length) return [];
+		const locationId = await this.locationOf(order);
+		const at = now.toISOString();
+		const made: RefundVoucher[] = [];
+		for (const intent of intents) {
+			const { payment, amount, reason } = intent;
+			// R2: a card machine refund goes against the clearing the payment waited in (its machine's), else the shared one.
+			const how: Refunding =
+				intent.how.how === 'card_machine'
+					? { ...intent.how, ledgerId: await this.machineClearing(payment, actor.id) }
+					: intent.how;
+			if (!(await this.payments.claimRefund(payment.id, toPaise(amount.inr), context)))
+				throw new ConflictException(accountsRefusal('refund_more_than_payment'));
+			const id = `rf_${randomUUID()}`;
+			// The voucher's own id is its reference at the gateway, so asking again can never refund twice.
+			const reference =
+				byHand(how) || how.how === 'card_machine'
+					? how.reference
+					: gatewayRefundReference(
+							how.how === 'wallet'
+								? 'W'
+								: how.how === 'gift_card'
+									? 'G'
+									: how.how === 'set_off'
+										? 'S'
+										: '',
+							id,
+						);
+			const voucher = RefundVoucher.parse({
+				id,
+				number: await this.numbers.issue('refundVoucher', { date: now }, context),
+				date: istDay(now),
+				orderId: order.id,
+				orderNumber: order.orderNumber,
+				paymentId: payment.id,
+				eventKey: intent.eventKey,
+				receiptNumber: payment.receiptNumber,
+				receiptDate: payment.receivedOn,
+				payee: order.buyer?.name ?? order.orderNumber,
+				amountINR: round2(amount.inr),
+				// Owner, 30 Nov (CA A2.10): the 6% is the PayPal mark-up already in the price. The buyer's own cancel keeps
+				// it by refunding the rupee value; when the shop stops the sale, the mark-up goes back to the wallet too.
+				markupINR: intent.buyerAsked ? 0 : markupBack(order, payment, how, amount.inr),
+				currency: payment.currency,
+				amount: amount.minor / 100,
+				how: how.how,
+				reference,
+				reason,
+				status: 'to_send',
+				ledgerId: byHand(how) || how.how === 'card_machine' ? (how.ledgerId ?? null) : null,
+				buyerAsked: how.how === 'wallet' ? how.buyerAsked : null,
+				locationId,
+				createdAt: at,
+				createdBy: actor.id,
+				updatedAt: at,
+			});
+			await this.vouchers.insert(voucher, context).catch((error: Error) => {
+				if (error.message === 'duplicate_refund_voucher')
+					throw new ConflictException(accountsRefusal('refund_already_started'));
+				throw error;
+			});
+			await this.log.append(actor.id, 'refundVoucher.issue', 'refundVoucher', id, [], {
+				number: voucher.number,
+				order: order.orderNumber,
+				reason,
+			});
+			// Owner, 7 Dec 2026: the buyer's request for the wallet is kept in the voucher's log, for an audit.
+			if (voucher.buyerAsked)
+				await this.log.append(actor.id, 'refundVoucher.buyer_asked', 'refundVoucher', id, [], {
+					how: voucher.buyerAsked.how,
+					words: voucher.buyerAsked.words,
+				});
+			made.push(voucher);
+		}
 		return made;
+	}
+
+	/**
+	 * Steps 2 and 3 for the vouchers one request made, one by one. A voucher that cannot be sent now (its gateway is
+	 * down, the books refuse the entry) stays as it is, to be resumed from its own row: it never undoes another's
+	 * success, and the request still answers with every voucher as it stands.
+	 */
+	private async sendAll(made: readonly RefundVoucher[], actorId: string | null, now: Date): Promise<RefundVoucher[]> {
+		const out: RefundVoucher[] = [];
+		for (const voucher of made)
+			out.push(
+				await this.send(voucher, actorId, now).catch((error: unknown) => this.stopped(voucher, error, now)),
+			);
+		return out;
+	}
+
+	/**
+	 * A voucher whose send failed in our own step keeps why on its row, so its page says where it stopped. Best effort:
+	 * the voucher as it stands is returned whether or not the note could be saved.
+	 */
+	private async stopped(voucher: RefundVoucher, error: unknown, now: Date): Promise<RefundVoucher> {
+		const current = await this.get(voucher.id);
+		if (current.status !== 'to_send') return current;
+		const why = (error instanceof Error ? error.message : String(error)).slice(0, 300);
+		const next: RefundVoucher = { ...current, stoppedWhy: why, updatedAt: stamp(current, now) };
+		return this.vouchers
+			.save(next, current.updatedAt)
+			.then(() => next)
+			.catch(() => this.get(voucher.id));
+	}
+
+	/**
+	 * Step 2 and 3 for one voucher: its gateway is asked with the voucher's own reference (never inside a transaction),
+	 * or, for money that needs no gateway, it is simply due to be posted; then the answer is saved on it. "Duplicate"
+	 * means the gateway already holds this reference, so its own refund list says what became of it; no answer is never
+	 * read as a refusal.
+	 */
+	private async send(voucher: RefundVoucher, actorId: string | null, now: Date): Promise<RefundVoucher> {
+		if (voucher.how !== 'gateway')
+			return this.answer(voucher, { status: voucher.how === 'set_off' ? 'kept' : 'refunded' }, actorId, now);
+		const payment = await this.payment(voucher.paymentId);
+		const asked = await this.askGateway(payment, voucher.reference, toPaise(voucher.amount));
+		const found = asked.outcome === 'duplicate' ? await this.lookup(payment, voucher.reference) : null;
+		return this.answer(
+			voucher,
+			{ status: statusAfterAsking(asked.outcome, found), refusal: asked.refusal, askedAt: now.toISOString() },
+			actorId,
+			now,
+		);
+	}
+
+	/**
+	 * Step 3, the answer, on this voucher alone and in its own transaction: once refunded (or set off) the money moves
+	 * (wallet, gift card lots, set-off, the payment's refunded total, the books), the voucher is saved over the copy that
+	 * was read (two copies answering at once: one saves, the other's whole step is undone), and the order's summary is
+	 * worked out again. A refusal keeps the gateway's words in the log, as the Edit Log's Why (B7-RF3).
+	 */
+	private async answer(
+		before: RefundVoucher,
+		change: Partial<RefundVoucher> & { status: RefundVoucherStatus },
+		actorId: string | null,
+		now: Date,
+		action = 'refundVoucher.outcome',
+	): Promise<RefundVoucher> {
+		const next: RefundVoucher = {
+			...before,
+			refusal: null,
+			stoppedWhy: null,
+			...change,
+			date: istDay(now),
+			updatedAt: stamp(before, now),
+		};
+		return this.tx.withTransaction(async (context) => {
+			const gone = next.status === 'refunded' || next.status === 'kept';
+			const done = gone ? await this.settle(next, actorId, context, now) : next;
+			await this.vouchers.save(done, before.updatedAt, context).catch((error: Error) => {
+				throw new ConflictException(accountsRefusal(error.message));
+			});
+			if (gone) await this.adminOrders.moneyMoved(done.orderId, context, now);
+			await this.log.append(
+				actorId,
+				action,
+				'refundVoucher',
+				before.id,
+				[{ field: 'status', before: before.status, after: done.status }],
+				{
+					status: done.status,
+					how: done.how,
+					number: done.number,
+					...(done.refusal ? { refusal: done.refusal } : {}),
+				},
+			);
+			return done;
+		});
+	}
+
+	private async payment(id: string): Promise<OrderPayment> {
+		const payment = await this.payments.findById(id);
+		if (!payment) throw new NotFoundException('payment_not_found');
+		return payment;
+	}
+
+	/**
+	 * What the gateway's own refund list says about one of our refunds. "Unknown" whenever the gateway could not really
+	 * be asked (none set up, no answer, an answer that cannot be read): an empty hand is never read as "no refund".
+	 */
+	private async lookup(payment: OrderPayment, reference: string): Promise<RefundLookup> {
+		const port = payment.gateway ? gatewayNamed(this.gateways, payment.gateway.id) : null;
+		if (!port || !payment.gateway?.reference) return 'unknown';
+		try {
+			return refundLookup(await port.fetchRefunds(payment.gateway.reference), reference);
+		} catch {
+			return 'unknown';
+		}
 	}
 
 	/**
 	 * B10-PROMO (owner, 22 Dec 2026: "Give it back to the card as promotional balance, usable until the promotion's own
 	 * date; no money entry"): `sharePaise` of the order's promotional money back to its cards (or ended) for pieces
-	 * cancelled or left out, in one transaction with the order's record of it. Copied values: the draws' `refundedINR` and `promoBacks` on the order
-	 * follow the lots made in that same transaction; the order's revision stops a second copy, the entries' keys a retry.
+	 * cancelled or left out, inside the caller's transaction, which saves what this returns on the order with its own
+	 * change (RR-08: no longer a later step of its own that could be lost). Copied values: the draws' `refundedINR` and
+	 * `promoBacks` on the order follow the lots made in that same transaction; the entries' keys stop a retry.
 	 * Nothing is posted: promotional money was a discount on the goods, never money in the books.
 	 */
 	private async promoBack(
-		orderId: string,
+		order: Order,
 		sharePaise: number,
 		input: { key: string; reason: 'pieces_cancelled' | 'pieces_left_out'; valuePaise?: number },
 		actor: Actor,
 		now: Date,
-	): Promise<void> {
-		if (sharePaise <= 0 || !this.giftCards) return;
-		const giftCards = this.giftCards;
-		const order = await this.order(orderId);
-		await this.tx.withTransaction(async (context) => {
-			const given = await giftCards.givePromoBack(order, sharePaise, { ...input, by: actor.id }, context, now);
-			const next: Order = {
-				...order,
-				giftCardDiscounts: given.draws,
-				promoBacks: [...(order.promoBacks ?? []), ...given.backs],
-			};
-			await refuseStale(
-				() => this.orders.update(next, order.revision, context, metaOf(next)),
-				'Someone else changed this order first',
-			);
-		});
+		context: TransactionContext,
+	): Promise<Pick<Order, 'giftCardDiscounts' | 'promoBacks'> | undefined> {
+		if (sharePaise <= 0 || !this.giftCards) return undefined;
+		const given = await this.giftCards.givePromoBack(order, sharePaise, { ...input, by: actor.id }, context, now);
+		return { giftCardDiscounts: given.draws, promoBacks: [...(order.promoBacks ?? []), ...given.backs] };
 	}
 
 	/**
@@ -383,85 +697,89 @@ export class RefundVouchersService {
 				.filter((i) => i.status === 'issued')
 				.flatMap((i) => i.lines.map((l) => [l.lineId, i.id] as const)),
 		);
-		const made = await this.vouchers.listForOrder(orderId);
-		const paid = refundablePayments(await this.payments.listByOrder(orderId)).filter(
-			(p) => refundLeft(p, made).inrPaise > 0,
-		);
+		const paid = this.open(await this.adminOrders.moneyOf(before)).map(({ payment }) => payment);
 		await this.refuseFor(paid, asked, before);
 		// Money to give back needs a location to keep its voucher at: refused before any piece is cancelled.
 		if (paid.length) await this.locationOf(before);
-		const saved = await this.adminOrders.cancelWaiting(orderId, write, actor, now);
 		// Pieces already on a tax invoice are credited at what the buyer paid for each (after the line's coupon share),
-		// with one note per invoice (review A2, A4).
+		// with one note per invoice (review A2, A4). NA-30: each line says how many pieces it cancels.
 		const credit = write.pieces.flatMap((piece) => {
 			const line = before.lines.find((row) => row.lineId === piece.lineId);
 			const invoiceId = invoiceOf.get(piece.lineId);
 			return line && invoiceId
-				? [{ invoiceId, lineId: piece.lineId, lowerByINR: round2(paidPerPiece(line) * piece.quantity) }]
+				? [
+						{
+							invoiceId,
+							lineId: piece.lineId,
+							lowerByINR: round2(paidPerPiece(line) * piece.quantity),
+							piecesCancelled: piece.quantity,
+						},
+					]
 				: [];
 		});
-		const notes = [];
-		for (const invoiceId of new Set(credit.map((row) => row.invoiceId)))
-			if (this.creditNotes)
-				notes.push(
-					await this.creditNotes.priceAdjustment(
-						orderId,
-						{
-							lines: credit
-								.filter((row) => row.invoiceId === invoiceId)
-								.map(({ lineId, lowerByINR }) => ({ lineId, lowerByINR })),
-							reason: PIECES_CANCELLED_REASON,
-							refundTo: 'original_payment',
-						},
-						actor.id,
-						now,
-					),
-				);
-		const creditedINR = credit.reduce((sum, line) => sum + line.lowerByINR, 0);
-		const backPaise = Math.max(0, Math.round(((saved.balance?.paidAheadINR ?? 0) - creditedINR) * 100));
-		// Wallet brief Q5 A: shared in the proportion the order was paid, each part back where it came from.
-		const byId = new Map(paid.map((payment) => [payment.id, payment]));
-		const parts = proRataParts(
-			paid.map((payment) => ({
-				id: payment.id,
-				paidPaise: Math.round(payment.amountINR * 100),
-				leftPaise: refundLeft(payment, made).inrPaise,
-			})),
-			backPaise,
-		);
-		const vouchers = [];
-		for (const part of parts) {
-			const payment = byId.get(part.id) as OrderPayment;
-			vouchers.push(
-				await this.refund(
-					saved,
+		const notes: { id: string }[] = [];
+		let made: RefundVoucher[] = [];
+		// One transaction: the pieces leave the lines, their credit notes are drafted, the vouchers are saved "to send"
+		// with the payments' caps, and the order's money is worked out. A second press on the same revision changes nothing.
+		await this.adminOrders.cancelWaiting(orderId, write, actor, now, async (context, shrunk) => {
+			notes.length = 0;
+			for (const invoiceId of new Set(credit.map((row) => row.invoiceId)))
+				if (this.creditNotes)
+					notes.push(
+						await this.creditNotes.priceAdjustment(
+							orderId,
+							{
+								lines: credit
+									.filter((row) => row.invoiceId === invoiceId)
+									.map(({ lineId, lowerByINR, piecesCancelled }) => ({
+										lineId,
+										lowerByINR,
+										piecesCancelled,
+									})),
+								reason: PIECES_CANCELLED_REASON,
+								refundTo: 'original_payment',
+							},
+							actor.id,
+							now,
+						),
+					);
+			// RR-05: what goes back now is what the order owes back with no document yet, by the rule: the pieces of this
+			// press that were not invoiced. Earlier presses' money is on its vouchers or notes, whatever became of them.
+			const worked = await this.adminOrders.moneyOf(shrunk);
+			made = await this.saveIntents(
+				shrunk,
+				this.shares(worked, toPaise(worked.money.toRefundINR)).map(({ payment, amount }) => ({
 					payment,
-					this.howFor(payment, asked),
-					'line_cancelled',
-					actor,
-					now,
-					part.paise / 100,
-					write.cancel.reason === 'customerAsked',
-				),
+					how: this.howFor(payment, asked),
+					amount,
+					eventKey: refundEvent.pieces(orderId, write.revision),
+					reason: 'line_cancelled' as const,
+					buyerAsked: write.cancel.reason === 'customerAsked',
+				})),
+				actor,
+				now,
+				context,
 			);
-		}
-		// B10-PROMO: the promotional share of the pieces not invoiced yet goes back to its cards now, measured on the lines
-		// as they were before the cancel; pieces on a tax invoice come back with their credit note's refund.
-		const { valuePaise } = promoMeasure(
-			before.lines,
-			write.pieces.filter((piece) => !invoiceOf.has(piece.lineId)),
-		);
-		await this.promoBack(
-			orderId,
-			promoShareOf({
-				leftPaise: promoLeftPaise(before.giftCardDiscounts),
-				carryingPaise: promoCarryingPaise(before),
-				valuePaise,
-			}),
-			{ key: `order:${orderId}:promo:pieces~${saved.revision}`, reason: 'pieces_cancelled' },
-			actor,
-			now,
-		);
+			// B10-PROMO: the promotional share of the pieces not invoiced yet goes back to its cards now, measured on the
+			// lines as they were before the cancel; pieces on a tax invoice come back with their credit note's refund.
+			const { valuePaise } = promoMeasure(
+				before.lines,
+				write.pieces.filter((piece) => !invoiceOf.has(piece.lineId)),
+			);
+			return this.promoBack(
+				before,
+				promoShareOf({
+					leftPaise: promoLeftPaise(before.giftCardDiscounts),
+					carryingPaise: promoCarryingPaise(before),
+					valuePaise,
+				}),
+				{ key: `order:${orderId}:promo:pieces~${write.revision}`, reason: 'pieces_cancelled' },
+				actor,
+				now,
+				context,
+			);
+		});
+		const vouchers = await this.sendAll(made, actor.id, now);
 		// SC6: a link still open for more than is now due (a dropped extra charge) stops; best effort, after the money.
 		await this.requests?.cancelBeyondDue(orderId, actor, now).catch(() => null);
 		return { vouchers, creditNoteId: notes[0]?.id ?? null, creditNoteIds: notes.map((note) => note.id) };
@@ -470,8 +788,11 @@ export class RefundVouchersService {
 	/**
 	 * Order to Invoice brief (picture 3's Held card): money held for pieces a stock-out note left out goes back the way
 	 * the buyer chose, shared across the order's payments in the proportion it was paid, each part back where it came
-	 * from (PayPal and wallet money to the wallet). The shop's fault, so a PayPal share is never kept. The refund voucher
-	 * takes the money out of the buyer's advance; the order's held money is then settled in its History.
+	 * from (PayPal and wallet money to the wallet). The shop's fault, so a PayPal share is never kept.
+	 *
+	 * OS-07, OS-08, NA-31: the held record is claimed, the vouchers are saved "to send" and the payments' caps are taken
+	 * in one transaction, over the order's revision, so it cannot race "use on a new order" or a second press; what is
+	 * held is the rule's own figure there. The vouchers are then sent one by one; one that fails is resumed from its row.
 	 */
 	async giveBackLeft(
 		orderId: string,
@@ -481,57 +802,59 @@ export class RefundVouchersService {
 	): Promise<RefundVoucher[]> {
 		const order = await this.order(orderId);
 		const left = order.moneyLeft;
-		if (!left || left.settledAt || left.amountINR <= 0)
-			throw new BadRequestException(accountsRefusal('money_left_none'));
+		if (!left || left.settledAt) throw new BadRequestException(accountsRefusal('money_left_none'));
 		if (write.revision !== order.revision) throw new ConflictException(accountsRefusal('order_changed'));
 		const asked = refundingOf(write.refund, actor, now);
-		const made = await this.vouchers.listForOrder(orderId);
-		const paid = refundablePayments(await this.payments.listByOrder(orderId)).filter(
-			(p) => refundLeft(p, made).inrPaise > 0,
+		await this.refuseFor(
+			this.open(await this.adminOrders.moneyOf(order)).map(({ payment }) => payment),
+			asked,
+			order,
 		);
-		await this.refuseFor(paid, asked, order);
 		await this.locationOf(order);
-		const byId = new Map(paid.map((payment) => [payment.id, payment]));
-		const parts = proRataParts(
-			paid.map((payment) => ({
-				id: payment.id,
-				paidPaise: Math.round(payment.amountINR * 100),
-				leftPaise: refundLeft(payment, made).inrPaise,
-			})),
-			Math.round(left.amountINR * 100),
-		);
-		const vouchers = [];
-		for (const part of parts) {
-			const payment = byId.get(part.id) as OrderPayment;
-			vouchers.push(
-				await this.refund(
-					order,
-					payment,
-					this.howFor(payment, asked),
-					'pieces_left_out',
-					actor,
-					now,
-					part.paise / 100,
-					false,
-				),
-			);
-		}
-		await this.adminOrders.settleMoneyLeft(orderId, write.refund.how, actor, now);
-		// B10-PROMO: pieces left out were never supplied, so, as on a cancel, their promotional share goes back to its
-		// cards. The pieces stay on the order's lines, so their value is kept with it.
-		const { valuePaise } = promoMeasure(order.lines, leftOutPieces(order.lines));
-		await this.promoBack(
+		let made: RefundVoucher[] = [];
+		await this.adminOrders.giveHeldBack(
 			orderId,
-			promoShareOf({
-				leftPaise: promoLeftPaise(order.giftCardDiscounts),
-				carryingPaise: promoCarryingPaise(order),
-				valuePaise,
-			}),
-			{ key: `order:${orderId}:promo:left`, reason: 'pieces_left_out', valuePaise },
+			{ revision: write.revision, how: write.refund.how },
 			actor,
 			now,
+			async (context, fresh, heldINR) => {
+				const worked = await this.adminOrders.moneyOf(fresh);
+				const shares = this.shares(worked, toPaise(heldINR));
+				// Held money is never more than the order's payments still hold; if they cannot give it all back, stop.
+				if (shares.reduce((sum, share) => sum + toPaise(share.amount.inr), 0) !== toPaise(heldINR))
+					throw new ConflictException(accountsRefusal('refund_more_than_payment'));
+				made = await this.saveIntents(
+					fresh,
+					shares.map(({ payment, amount }) => ({
+						payment,
+						how: this.howFor(payment, asked),
+						amount,
+						eventKey: refundEvent.held(orderId, left.since),
+						reason: 'pieces_left_out' as const,
+						buyerAsked: false,
+					})),
+					actor,
+					now,
+					context,
+				);
+				// B10-PROMO: pieces left out were never supplied, so, as on a cancel, their promotional share goes back to
+				// its cards. The pieces stay on the order's lines, so their value is kept with it.
+				const { valuePaise } = promoMeasure(fresh.lines, leftOutPieces(fresh.lines));
+				return this.promoBack(
+					fresh,
+					promoShareOf({
+						leftPaise: promoLeftPaise(fresh.giftCardDiscounts),
+						carryingPaise: promoCarryingPaise(fresh),
+						valuePaise,
+					}),
+					{ key: `order:${orderId}:promo:left`, reason: 'pieces_left_out', valuePaise },
+					actor,
+					now,
+					context,
+				);
+			},
 		);
-		return vouchers;
+		return this.sendAll(made, actor.id, now);
 	}
 
 	/**
@@ -541,77 +864,26 @@ export class RefundVouchersService {
 	 */
 	private async setOffPlan(
 		orderId: string,
-		paid: OrderPayment[],
-		earlier: RefundVoucher[],
+		paid: readonly { payment: OrderPayment; leftPaise: number }[],
 		rest: Asked | null,
 	): Promise<{ owedINR: number; setOffINR: number; rest: Asked | null; restPaid: OrderPayment[] }> {
 		if (!this.setOff) throw new ConflictException(accountsRefusal('set_off_unavailable'));
 		const view = await this.setOff.view(orderId);
 		if (view.blocked) throw new ConflictException(accountsRefusal('set_off_paypal_off'));
 		if (!view.rows.length) throw new ConflictException(accountsRefusal('set_off_nothing_owed'));
-		const leftPaise = paid.reduce((sum, payment) => sum + refundLeft(payment, earlier).inrPaise, 0);
-		const owedPaise = Math.round(view.owedINR * 100);
+		const leftPaise = paid.reduce((sum, row) => sum + row.leftPaise, 0);
+		const owedPaise = toPaise(view.owedINR);
 		if (owedPaise < leftPaise && !rest) throw new BadRequestException(accountsRefusal('set_off_rest_needed'));
 		// The payments the rest gives back: what each has left once the set-off has taken its part, payment by payment.
 		let owed = owedPaise;
-		const restPaid = paid.filter((payment) => {
-			const left = refundLeft(payment, earlier).inrPaise;
-			const taken = Math.min(left, owed);
-			owed -= taken;
-			return left > taken;
-		});
+		const restPaid = paid
+			.filter((row) => {
+				const taken = Math.min(row.leftPaise, owed);
+				owed -= taken;
+				return row.leftPaise > taken;
+			})
+			.map(({ payment }) => payment);
 		return { owedINR: view.owedINR, setOffINR: Math.min(owedPaise, leftPaise) / 100, rest, restPaid };
-	}
-
-	/**
-	 * W24: each payment's money set off, up to what is owed, on a kept refund voucher (Dr Customer advances, Cr Sundry
-	 * debtors, under the voucher's usual key so a later invoice never takes the advance again); the rest of each payment
-	 * goes back the way `rest` says.
-	 */
-	private async cancelBySetOff(
-		order: Order,
-		paid: OrderPayment[],
-		earlier: RefundVoucher[],
-		plan: { owedINR: number; setOffINR: number; rest: Asked | null },
-		write: CancelAndRefundWrite,
-		actor: Actor,
-		now: Date,
-	): Promise<RefundVoucher[]> {
-		const made: RefundVoucher[] = [];
-		let owedPaise = Math.round(plan.owedINR * 100);
-		const buyerAsked = write.cancel.reason === 'customerAsked';
-		for (const payment of paid) {
-			const leftPaise = refundLeft(payment, earlier).inrPaise;
-			const sharePaise = Math.min(leftPaise, owedPaise);
-			owedPaise -= sharePaise;
-			if (sharePaise > 0)
-				made.push(
-					await this.refund(
-						order,
-						payment,
-						{ how: 'set_off' },
-						'order_cancelled',
-						actor,
-						now,
-						sharePaise / 100,
-						buyerAsked,
-					),
-				);
-			if (leftPaise > sharePaise)
-				made.push(
-					await this.refund(
-						order,
-						payment,
-						this.howFor(payment, plan.rest as Asked),
-						'order_cancelled',
-						actor,
-						now,
-						undefined,
-						buyerAsked,
-					),
-				);
-		}
-		return made;
 	}
 
 	/** Asks the payment's gateway to give it back; null when it gave no answer (or there is no gateway to ask). */
@@ -645,79 +917,6 @@ export class RefundVouchersService {
 	}
 
 	/**
-	 * One payment back, with its voucher: what is left on it (all of it, unless part went back before), or `partINR` of
-	 * it, the same share in the currency it was paid in (FX8). The books move only once the money has gone.
-	 */
-	private async refund(
-		order: Order,
-		payment: OrderPayment,
-		how: Refunding,
-		reason: RefundVoucherReason,
-		actor: Actor,
-		now: Date,
-		partINR?: number,
-		/**
-		 * Owner, 30 Nov: the PayPal share (6%) is kept only when the buyer asked to cancel; when the shop stops the sale
-		 * (out of stock, fraud, other) or the courier is at fault, the full amount goes back.
-		 */
-		buyerAsked = false,
-	): Promise<RefundVoucher> {
-		const locationId = await this.locationOf(order);
-		// R2: a card machine refund goes against the clearing the payment waited in (its machine's), else the shared one.
-		if (how.how === 'card_machine') how = { ...how, ledgerId: await this.machineClearing(payment, actor.id) };
-		const left = refundLeft(payment, await this.vouchers.listForOrder(order.id));
-		const rest = partINR === undefined || Math.round(partINR * 100) >= left.inrPaise;
-		const amount = rest
-			? { inr: left.inrPaise / 100, minor: left.minor }
-			: { inr: partINR, minor: refundInPaymentCurrency(payment, partINR).amountMinor };
-		// Each refund of a payment has its own reference: the first keeps the one it always had.
-		const prefix = left.count ? `RF${left.count + 1}` : 'RF';
-		const reference =
-			byHand(how) || how.how === 'card_machine'
-				? how.reference
-				: gatewayRefundReference(
-						how.how === 'wallet' ? `W${prefix}` : how.how === 'gift_card' ? `G${prefix}` : prefix,
-						payment.id,
-					);
-		const answer =
-			how.how === 'gateway'
-				? await this.askGateway(payment, reference, amount.minor)
-				: { outcome: 'accepted' as const, refusal: null };
-		// Owner, 30 Nov (CA A2.10): the 6% is the PayPal mark-up already in the price. The buyer's own cancel keeps it by
-		// refunding the rupee value; when the shop stops the sale, the mark-up goes back to the wallet as well.
-		const markupINR = buyerAsked ? 0 : markupBack(order, payment, how, amount.inr);
-		return this.tx.withTransaction(async (context) => {
-			const done = await this.issue(
-				{
-					order,
-					payment,
-					how,
-					reason,
-					reference,
-					answer,
-					locationId,
-					amount,
-					markupINR,
-				},
-				actor,
-				now,
-				context,
-			);
-			// W24: the money set off settles the business account's unpaid invoices in the same step.
-			if (how.how === 'set_off')
-				await (this.setOff as Pick<SetOffService, 'apply'>).apply(
-					order.id,
-					done.amountINR,
-					order.orderNumber,
-					actor,
-					context,
-					now,
-				);
-			return done;
-		});
-	}
-
-	/**
 	 * Gift cards decision 3 (a): a bought card's money back to its buyer, within 7 days while nobody has added it. The
 	 * card's amount goes back from the order's payments, through the gateway that took it (PayPal money to the wallet),
 	 * each with its RF voucher; checked first, so nothing moves when a payment can't take it back that way.
@@ -727,16 +926,22 @@ export class RefundVouchersService {
 		amountINR: number,
 	): Promise<{ order: Order; parts: [OrderPayment, number][] }> {
 		const order = await this.order(orderId);
-		const earlier = await this.vouchers.listForOrder(orderId);
-		let left = Math.round(amountINR * 100);
+		return { order, parts: this.giftCardParts(await this.adminOrders.moneyOf(order), amountINR) };
+	}
+
+	/** The card's amount over the order's payments, gateway payments first, each up to what is left on it. */
+	private giftCardParts(
+		worked: { money: OrderMoney; payments: readonly OrderPayment[] },
+		amountINR: number,
+	): [OrderPayment, number][] {
+		let left = toPaise(amountINR);
 		const parts: [OrderPayment, number][] = [];
-		const paid = refundablePayments(await this.payments.listByOrder(orderId)).sort(
-			(a, b) => Number(b.method === 'gateway') - Number(a.method === 'gateway'),
+		const open = this.open(worked).sort(
+			(a, b) => Number(b.payment.method === 'gateway') - Number(a.payment.method === 'gateway'),
 		);
-		for (const payment of paid) {
+		for (const { payment, leftPaise } of open) {
 			if (left <= 0) break;
-			const take = Math.min(left, refundLeft(payment, earlier).inrPaise);
-			if (take <= 0) continue;
+			const take = Math.min(left, leftPaise);
 			const how = this.howFor(payment, { how: 'gateway' });
 			if (how.how === 'gateway' && refundWayRefusal(payment, 'gateway'))
 				throw new ConflictException(accountsRefusal('gift_card_refund_needs_gateway'));
@@ -744,36 +949,50 @@ export class RefundVouchersService {
 			left -= take;
 		}
 		if (left > 0) throw new ConflictException(accountsRefusal('gift_card_refund_more_than_paid'));
-		return { order, parts };
+		return parts;
 	}
 
-	/** Pays a planned gift card refund back, payment by payment, each with its voucher. */
-	async giftCardRefund(
-		plan: { order: Order; parts: [OrderPayment, number][] },
+	/**
+	 * The intent of a gift card given back to its buyer, in the caller's transaction (which undoes the card's sale and
+	 * works the order's money out again): one voucher "to send" per payment, under the card's own event key, so the same
+	 * card can never be given back twice. `sendGiftCardRefund` then sends them.
+	 */
+	async giftCardIntents(
+		order: Order,
+		cardId: string,
+		amountINR: number,
 		actor: Actor,
-		now = new Date(),
+		now: Date,
+		context: TransactionContext,
 	): Promise<RefundVoucher[]> {
-		const made: RefundVoucher[] = [];
-		for (const [payment, amountINR] of plan.parts)
-			made.push(
-				await this.refund(
-					plan.order,
-					payment,
-					this.howFor(payment, { how: 'gateway' }),
-					'gift_card_refunded',
-					actor,
-					now,
-					amountINR,
-					true,
-				),
-			);
-		return made;
+		const worked = await this.adminOrders.moneyOf(order);
+		return this.saveIntents(
+			order,
+			this.giftCardParts(worked, amountINR).map(([payment, partINR]) => ({
+				payment,
+				how: this.howFor(payment, { how: 'gateway' }),
+				amount: this.part(payment, worked.vouchers, toPaise(partINR)),
+				eventKey: refundEvent.giftCard(cardId),
+				reason: 'gift_card_refunded' as const,
+				buyerAsked: true,
+			})),
+			actor,
+			now,
+			context,
+		);
+	}
+
+	/** Sends the vouchers a gift card's give-back saved, one by one; one that fails waits on its own row. */
+	sendGiftCardRefund(made: readonly RefundVoucher[], actor: Actor, now = new Date()): Promise<RefundVoucher[]> {
+		return this.sendAll(made, actor.id, now);
 	}
 
 	/**
 	 * The shop's own refunds (OD1): money paid for pieces that sold out first, or paid after the order was cancelled.
-	 * The shop has asked the gateway already; this gives that refund its RF voucher, numbered and posted once the money
-	 * has gone. A payment that has its voucher keeps it; with no location to keep one at, none is made.
+	 * The shop has asked the gateway already, with its own reference; this gives that refund its RF voucher, under that
+	 * reference as its event key, so the same refund reported twice (a webhook again, a second check of the attempt)
+	 * keeps the one voucher it has. The voucher takes its part of the payment's cap; with no location to keep it at, or
+	 * nothing left on the payment, none is made. Its status is the gateway's answer as the shop got it.
 	 */
 	async automatic(
 		order: Order,
@@ -787,130 +1006,105 @@ export class RefundVouchersService {
 		/** The caller's transaction, when the voucher must stand or fall with what it did (a PayPal refund is this). */
 		within?: TransactionContext,
 	): Promise<RefundVoucher | null> {
-		// What is left on the payment goes back: a retry finds nothing left and keeps the voucher it made; a payment
-		// part-refunded earlier (pieces cancelled) gives back only the rest.
-		const own = (await this.vouchers.listForOrder(order.id)).filter((voucher) => voucher.paymentId === payment.id);
-		const left = refundLeft(payment, own);
-		const last = own.at(-1);
-		if (last && left.inrPaise <= 0) return last;
-		const locationId = order.shipsFromLocationId ?? defaultStockLocation(await this.locations.list());
-		if (!locationId) return null;
-		const answer = { outcome: refund.outcome === 'unknown' ? null : refund.outcome, refusal: null };
-		// Sold out first, or paid after the shop cancelled it: our side, so PayPal money goes to the wallet in full,
-		// its mark-up too (owner, 30 Nov; CA A2.10).
-		const how: Refunding = refundsToGiftCard(payment)
-			? { how: 'gift_card' }
-			: refundsToWallet(payment)
-				? { how: 'wallet', buyerAsked: null }
-				: { how: 'gateway' };
-		const run = (context: TransactionContext) =>
-			this.issue(
-				{
-					order,
-					payment,
-					how,
-					reason: refund.reason,
-					reference: refund.reference,
-					answer,
-					locationId,
-					...(own.length ? { amount: { inr: left.inrPaise / 100, minor: left.minor } } : {}),
-					markupINR: markupBack(order, payment, how, own.length ? left.inrPaise / 100 : payment.amountINR),
-				},
-				{ id: null, name: 'System' },
-				now,
-				context,
-			);
+		const eventKey = refundEvent.automatic(refund.reference);
+		const run = async (context: TransactionContext): Promise<RefundVoucher | null> => {
+			const kept = await this.vouchers.findByEvent(payment.id, eventKey);
+			if (kept) return kept;
+			// What is left on the payment goes back: a payment part-refunded earlier (pieces cancelled) gives the rest.
+			const own = (await this.vouchers.listForOrder(order.id)).filter((v) => v.paymentId === payment.id);
+			const left = refundLeft(payment, own);
+			if (left.inrPaise <= 0) return own.at(-1) ?? null;
+			const locationId = order.shipsFromLocationId ?? defaultStockLocation(await this.locations.list());
+			if (!locationId) return null;
+			if (!(await this.payments.claimRefund(payment.id, left.inrPaise, context))) return own.at(-1) ?? null;
+			// Sold out first, or paid after the shop cancelled it: our side, so PayPal money goes to the wallet in full,
+			// its mark-up too (owner, 30 Nov; CA A2.10).
+			const how: Refunding = refundsToGiftCard(payment)
+				? { how: 'gift_card' }
+				: refundsToWallet(payment)
+					? { how: 'wallet', buyerAsked: null }
+					: { how: 'gateway' };
+			const id = `rf_${randomUUID()}`;
+			const at = now.toISOString();
+			const status: RefundVoucherStatus =
+				refund.outcome === 'accepted' || refund.outcome === 'duplicate'
+					? 'refunded'
+					: refund.outcome === 'refused'
+						? 'failed'
+						: 'waiting_for_gateway';
+			const voucher = RefundVoucher.parse({
+				id,
+				number: await this.numbers.issue('refundVoucher', { date: now }, context),
+				date: istDay(now),
+				orderId: order.id,
+				orderNumber: order.orderNumber,
+				paymentId: payment.id,
+				eventKey,
+				receiptNumber: payment.receiptNumber,
+				receiptDate: payment.receivedOn,
+				payee: order.buyer?.name ?? order.orderNumber,
+				amountINR: left.inrPaise / 100,
+				markupINR: markupBack(order, payment, how, left.inrPaise / 100),
+				currency: payment.currency,
+				amount: left.minor / 100,
+				how: how.how,
+				reference: refund.reference,
+				reason: refund.reason,
+				status,
+				locationId,
+				createdAt: at,
+				createdBy: null,
+				updatedAt: at,
+				...(how.how === 'gateway' ? { askedAt: at } : {}),
+			});
+			const done = status === 'refunded' ? await this.settle(voucher, null, context, now, order) : voucher;
+			await this.vouchers.insert(done, context);
+			await this.adminOrders.moneyMoved(order.id, context, now);
+			await this.log.append(null, 'refundVoucher.issue', 'refundVoucher', id, [], {
+				number: done.number,
+				order: order.orderNumber,
+				reason: refund.reason,
+			});
+			await this.log.append(null, 'refundVoucher.outcome', 'refundVoucher', id, [], {
+				status: done.status,
+				how: done.how,
+				number: done.number,
+			});
+			return done;
+		};
 		return within ? run(within) : this.tx.withTransaction(run);
 	}
 
-	/** The voucher itself: numbered, settled (posted) when refunded, saved and logged, in the caller's transaction. */
-	private async issue(
-		input: {
-			order: Order;
-			payment: OrderPayment;
-			how: Refunding;
-			reason: RefundVoucherReason;
-			reference: string;
-			answer: { outcome: 'accepted' | 'duplicate' | 'refused' | null; refusal: string | null };
-			locationId: string;
-			/** What goes back, in rupees and in the payment's currency (minor units); left out = the whole payment. */
-			amount?: { inr: number; minor: number };
-			/** The PayPal mark-up given back on top of `amount` (CA A2.10); 0 when none. */
-			markupINR: number;
-		},
-		actor: Actor,
-		now: Date,
-		context: TransactionContext,
-	): Promise<RefundVoucher> {
-		const { order, payment, how, reason, reference, answer, locationId } = input;
-		const id = `rf_${randomUUID()}`;
-		const at = now.toISOString();
-		const voucher = RefundVoucher.parse({
-			id,
-			number: await this.numbers.issue('refundVoucher', { date: now }, context),
-			date: istDay(now),
-			orderId: order.id,
-			orderNumber: order.orderNumber,
-			paymentId: payment.id,
-			receiptNumber: payment.receiptNumber,
-			receiptDate: payment.receivedOn,
-			payee: order.buyer?.name ?? order.orderNumber,
-			amountINR: round2(input.amount?.inr ?? payment.amountINR),
-			markupINR: input.markupINR,
-			currency: payment.currency,
-			amount: input.amount ? input.amount.minor / 100 : payment.amount,
-			how: how.how,
-			reference,
-			reason,
-			// W24: money set off is kept on the business account: nothing paid out.
-			status: how.how === 'set_off' ? 'kept' : refundStatusOf(answer.outcome),
-			refusal: answer.refusal,
-			ledgerId: byHand(how) || how.how === 'card_machine' ? (how.ledgerId ?? null) : null,
-			buyerAsked: how.how === 'wallet' ? how.buyerAsked : null,
-			locationId,
-			createdAt: at,
-			createdBy: actor.id,
-			updatedAt: at,
-		});
-		const done = await this.settle(voucher, payment, actor.id, context, order);
-		await this.vouchers.insert(done, context);
-		await this.log.append(actor.id, 'refundVoucher.issue', 'refundVoucher', id, [], {
-			number: done.number,
-			order: order.orderNumber,
-			reason,
-		});
-		// Owner, 7 Dec 2026: the buyer's request for the wallet is kept in the voucher's log, for an audit.
-		if (done.buyerAsked)
-			await this.log.append(actor.id, 'refundVoucher.buyer_asked', 'refundVoucher', id, [], {
-				how: done.buyerAsked.how,
-				words: done.buyerAsked.words,
-			});
-		// B7-RF3: a refusal keeps the gateway's words in the log, as the Edit Log's Why (kept as said that day).
-		await this.log.append(null, 'refundVoucher.outcome', 'refundVoucher', id, [], {
-			status: done.status,
-			how: done.how,
-			number: done.number,
-			...(done.refusal ? { refusal: done.refusal } : {}),
-		});
-		return done;
-	}
-
-	/** Once refunded: the payment reads Refunded and the voucher posts (Customer advance against where it went). */
+	/**
+	 * The money of a refunded (or set-off) voucher moves, in the caller's transaction: to the wallet, back to the gift
+	 * cards as new lots, or onto what the business owes; the payment's refunded total rises by one update (never from a
+	 * copy read earlier) and it reads Refunded once nothing is left; the voucher posts (Customer advance against where
+	 * the money went) under its own key, so it can post once only.
+	 */
 	private async settle(
 		voucher: RefundVoucher,
-		paid: OrderPayment,
 		actorId: string | null,
 		context: TransactionContext,
-		order?: Order,
+		now: Date,
+		known?: Order,
 	): Promise<RefundVoucher> {
-		if (voucher.status !== 'refunded' && voucher.status !== 'kept') return voucher;
-		let payment = paid;
+		const order = known ?? (await this.order(voucher.orderId));
 		if (voucher.how === 'wallet') await this.toWallet(voucher, order, actorId, context);
+		// W24: the money set off settles the business account's unpaid invoices in the same step.
+		if (voucher.how === 'set_off')
+			await (this.setOff as Pick<SetOffService, 'apply'>).apply(
+				order.id,
+				voucher.amountINR,
+				order.orderNumber,
+				{ id: actorId, name: null },
+				context,
+				now,
+			);
 		// A gift card payment: back to the cards it was drawn from, as new lots (dated, once per amount).
 		let giftCardLots: RefundVoucher['giftCardLots'];
 		if (voucher.how === 'gift_card') {
 			const back = await (this.giftCards as Pick<GiftCardsService, 'refundToCards'>).refundToCards(
-				payment,
+				await this.payment(voucher.paymentId),
 				voucher.amountINR,
 				{
 					orderId: voucher.orderId,
@@ -921,22 +1115,17 @@ export class RefundVouchersService {
 				context,
 				new Date(voucher.createdAt),
 			);
-			payment = back.payment;
+			// Its draws record what came back; the refunded total itself is raised below, from the stored figure.
+			await this.payments.save(back.payment, context);
 			giftCardLots = back.lots;
 		}
-		// The payment reads Refunded once nothing is left on it; a part refund (OD11 Q2) leaves it received.
-		// A part refund records what has gone back on the payment, so the order's balance stops counting it and a later
-		// cancel gives back only the rest (review A1, 30 Nov).
-		const others = (await this.vouchers.listForOrder(voucher.orderId)).filter((v) => v.id !== voucher.id);
-		const left = refundLeft(payment, [...others, voucher]).inrPaise;
-		await this.payments.save(
-			left <= 0
-				? { ...payment, state: 'refunded' }
-				: { ...payment, refundedINR: (Math.round(payment.amountINR * 100) - left) / 100 },
+		// A part refund records what has gone back on the payment, so a later cancel gives back only the rest (review A1,
+		// 30 Nov); a cancelled PayPal order's kept charge is settled with it.
+		await this.payments.settleRefund(
+			voucher.paymentId,
+			toPaise(voucher.amountINR) + toPaise(voucher.chargeINR),
 			context,
 		);
-		// B7-RF3: a cancelled order's balance follows its payments in this same transaction.
-		await this.adminOrders.refundSettled(voucher.orderId, context);
 		const posted = await this.ledger.post(
 			{
 				date: voucher.date,
@@ -1022,77 +1211,80 @@ export class RefundVouchersService {
 		);
 	}
 
-	/**
-	 * A voucher Try again or Pay by bank transfer may act on. Gift card and wallet money goes back to its balance at once,
-	 * never through a gateway or by hand (owner's note on B10-RF3), so such a voucher is refused by name whatever its
-	 * status says; then one whose money has gone back already.
-	 */
-	private async open(id: string): Promise<{ voucher: RefundVoucher; payment: OrderPayment }> {
-		const voucher = await this.get(id);
+	/** Why nothing can be done to a voucher from its page, in the server's own words. */
+	private nothingToDo(voucher: RefundVoucher): ConflictException {
+		if (voucher.status === 'refunded' || voucher.status === 'kept')
+			return new ConflictException(accountsRefusal('refund_voucher_already_refunded'));
+		// Gift card and wallet money goes back to its balance, set-off stays on the account: never through a gateway or
+		// by hand (owner's note on B10-RF3; RR-04).
+		if (voucher.how === 'set_off') return new ConflictException(accountsRefusal('refund_voucher_set_off'));
 		if (voucher.how === 'gift_card' || voucher.how === 'wallet')
-			throw new ConflictException(accountsRefusal('refund_voucher_to_balance'));
-		if (voucher.status === 'refunded')
-			throw new ConflictException(accountsRefusal('refund_voucher_already_refunded'));
-		const payment = await this.payments.findById(voucher.paymentId);
-		if (!payment) throw new NotFoundException('payment_not_found');
-		return { voucher, payment };
+			return new ConflictException(accountsRefusal('refund_voucher_to_balance'));
+		return new ConflictException(accountsRefusal('refund_voucher_not_by_gateway'));
 	}
 
-	private async update(
-		before: RefundVoucher,
-		next: RefundVoucher,
-		payment: OrderPayment,
-		action: string,
+	/**
+	 * The voucher's own resume button ("Send it" / "Ask the gateway again"). A voucher still to send is sent. A refusal
+	 * is tried again with the same reference. A voucher waiting for the gateway's answer first has the gateway's own
+	 * refund list read: a refund the gateway made is recorded, one it did not make is recorded as refused, one it is
+	 * still deciding keeps waiting; only when the gateway holds none (or cannot say) is the refund asked for again, with
+	 * the same reference. It never makes a second voucher.
+	 */
+	async retry(id: string, actorId: string | null, now = new Date()): Promise<RefundVoucherView> {
+		const voucher = await this.get(id);
+		const actions = refundVoucherActions(voucher);
+		const done = async (): Promise<RefundVoucher> => {
+			if (actions.includes('send')) return this.send(voucher, actorId, now);
+			if (!actions.includes('ask_gateway')) throw this.nothingToDo(voucher);
+			if (voucher.status === 'failed') return this.send(voucher, actorId, now);
+			const read = statusAfterLookup(await this.lookup(await this.payment(voucher.paymentId), voucher.reference));
+			if (read === 'refunded' || read === 'failed')
+				return this.answer(
+					voucher,
+					{ status: read, askedAt: now.toISOString() },
+					actorId,
+					now,
+					'refundVoucher.retry',
+				);
+			return this.send(voucher, actorId, now);
+		};
+		const next = await done();
+		return { ...next, actions: refundVoucherActions(next) };
+	}
+
+	/**
+	 * Paid by bank transfer instead (from a cash or bank ledger, with its UTR). Allowed only once the gateway has answered
+	 * that it made no refund, or, for a voucher still to send or waiting, when the gateway's own refund list is read now
+	 * and holds no such refund (owner's rule: bank transfer never on an unanswered gateway refund; RR-03). Never for a
+	 * set-off voucher (RR-04), or wallet or gift card money. The voucher keeps the reference the gateway was asked with.
+	 */
+	async byHand(
+		id: string,
+		write: RefundByHand,
 		actorId: string | null,
-	): Promise<RefundVoucher> {
-		return this.tx.withTransaction(async (context) => {
-			const done = await this.settle(next, payment, actorId, context);
-			await this.vouchers.save(done, before.updatedAt, context).catch((error: Error) => {
-				throw new ConflictException(accountsRefusal(error.message));
-			});
-			// B7-RF3: a retry the gateway refused again keeps its words in the log (the Edit Log's Why).
-			await this.log.append(
-				actorId,
-				action,
-				'refundVoucher',
-				before.id,
-				[{ field: 'status', before: before.status, after: done.status }],
-				done.refusal ? { refusal: done.refusal } : undefined,
-			);
-			return done;
-		});
-	}
-
-	/** "Failed: try again": the gateway is asked again with the same reference. */
-	async retry(id: string, actorId: string | null, now = new Date()): Promise<RefundVoucher> {
-		const { voucher, payment } = await this.open(id);
-		if (voucher.how !== 'gateway') throw new ConflictException(accountsRefusal('refund_voucher_not_by_gateway'));
-		const answer = await this.askGateway(payment, voucher.reference, Math.round(voucher.amount * 100));
-		const next = {
-			...voucher,
-			status: refundStatusOf(answer.outcome),
-			refusal: answer.refusal,
-			date: istDay(now),
-			updatedAt: now.toISOString(),
-		};
-		return this.update(voucher, next, payment, 'refundVoucher.retry', actorId);
-	}
-
-	/** A refund the gateway wouldn't make, paid by bank transfer instead (from a cash or bank ledger, with its UTR). */
-	async byHand(id: string, write: RefundByHand, actorId: string | null, now = new Date()): Promise<RefundVoucher> {
-		const { voucher, payment } = await this.open(id);
+		now = new Date(),
+	): Promise<RefundVoucherView> {
+		const voucher = await this.get(id);
+		const unanswered =
+			voucher.how === 'gateway' && (voucher.status === 'to_send' || voucher.status === 'waiting_for_gateway');
+		const found = unanswered ? await this.lookup(await this.payment(voucher.paymentId), voucher.reference) : null;
+		const refusal = payByBankRefusal(voucher, found);
+		if (refusal) throw new ConflictException(accountsRefusal(refusal));
 		await this.refuseLedger('bank_transfer', write.ledgerId);
-		const next: RefundVoucher = {
-			...voucher,
-			how: 'bank_transfer',
-			reference: write.reference,
-			ledgerId: write.ledgerId,
-			status: 'refunded',
-			refusal: null,
-			date: istDay(now),
-			updatedAt: now.toISOString(),
-		};
-		return this.update(voucher, next, payment, 'refundVoucher.by_hand', actorId);
+		const next = await this.answer(
+			voucher,
+			{
+				how: 'bank_transfer',
+				reference: write.reference,
+				ledgerId: write.ledgerId,
+				status: 'refunded',
+				...(voucher.how === 'gateway' ? { gatewayReference: voucher.reference } : {}),
+			},
+			actorId,
+			now,
+			'refundVoucher.by_hand',
+		);
+		return { ...next, actions: refundVoucherActions(next) };
 	}
 
 	/** Q11: every print is in the voucher's log. */

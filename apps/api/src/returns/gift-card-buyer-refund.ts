@@ -13,9 +13,11 @@ import { RefundVouchersService } from './refund-vouchers.service';
 
 /**
  * Gift cards decision 3 (a), stated on the gift card page before paying: a buyer may have their money back on a card
- * they bought within 7 days, only while nobody has added it. The way back is checked first; then the card is refunded
- * (its lot emptied, its sale undone in the books, the order no longer counting it) and the money goes back through the
- * order's own payments, each with its RF voucher; the order's money is worked out again.
+ * they bought within 7 days, only while nobody has added it. The way back is checked first. Then ONE transaction undoes
+ * the card (its lot emptied, its sale out of the books, the order no longer counting it), saves the refund vouchers
+ * "to send" under the card's own event key with the payments' caps, and works the order's money out again; a second
+ * press or a second copy finds the card already refunded, or the key taken, and changes nothing (A-76, RR-02). The
+ * vouchers are then sent one by one through the order's own payments.
  */
 @Injectable()
 export class GiftCardBuyerRefundService {
@@ -34,23 +36,19 @@ export class GiftCardBuyerRefundService {
 		const card = await this.giftCards.card(cardId);
 		const plan = await this.vouchers.giftCardRefundPlan(card.orderId ?? '', card.amountINR);
 		const at = now.toISOString();
-		const refunded = await this.tx.withTransaction((context) =>
-			this.giftCards.undoSale(cardId, actor, context, now),
-		);
-		const vouchers = await this.vouchers.giftCardRefund(
-			{ ...plan, order: await this.orders.get(plan.order.id) },
-			actor,
-			now,
-		);
-		// The order no longer counts the card and its money went back: its balance is worked out again.
-		await this.tx.withTransaction(async (context) => {
+		const { refunded, made } = await this.tx.withTransaction(async (context) => {
+			const refunded = await this.giftCards.undoSale(cardId, actor, context, now);
+			// The order as the undo left it (the card's line marked), read in this transaction.
 			const order = await this.orders.get(plan.order.id);
+			const made = await this.vouchers.giftCardIntents(order, cardId, card.amountINR, actor, now, context);
+			// The order no longer counts the card and its money is on its way back: its money is worked out again.
 			await this.orders.settle(order, order.revision, actor, at, context, {
 				kind: 'payment',
 				detail: { giftCardRefunded: card.last4, amountINR: card.amountINR },
 			});
+			return { refunded, made };
 		});
-		return { card: refunded, vouchers };
+		return { card: refunded, vouchers: await this.vouchers.sendGiftCardRefund(made, actor, now) };
 	}
 }
 

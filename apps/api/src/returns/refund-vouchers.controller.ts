@@ -102,7 +102,7 @@ export class RefundVouchersController {
 	@RequirePermissions('accounts.index')
 	@ApiOperation({ operationId: 'getRefundVoucher', summary: 'One refund voucher' })
 	get(@Param('id') id: string) {
-		return this.refunds.get(id);
+		return this.refunds.view(id);
 	}
 
 	@Get(':id/log')
@@ -138,7 +138,10 @@ export class RefundVouchersController {
 	@Post(':id/retry')
 	@HttpCode(200)
 	@RequirePermissions('refund.action')
-	@ApiOperation({ operationId: 'retryRefundVoucher', summary: 'Ask the gateway again (same reference)' })
+	@ApiOperation({
+		operationId: 'retryRefundVoucher',
+		summary: 'Send a refund still to send, or ask its gateway again (same reference)',
+	})
 	retry(@Param('id') id: string, @Principal() principal?: AuthenticatedPrincipal) {
 		return this.refunds.retry(id, principal?.userId ?? null);
 	}
@@ -146,7 +149,10 @@ export class RefundVouchersController {
 	@Post(':id/by-hand')
 	@HttpCode(200)
 	@RequirePermissions('refund.action')
-	@ApiOperation({ operationId: 'refundVoucherByHand', summary: 'Pay a refused refund by bank transfer instead' })
+	@ApiOperation({
+		operationId: 'refundVoucherByHand',
+		summary: 'Pay a refund the gateway did not make by bank transfer instead',
+	})
 	byHand(
 		@Param('id') id: string,
 		@Body(new ZodValidationPipe(RefundByHand)) body: RefundByHand,

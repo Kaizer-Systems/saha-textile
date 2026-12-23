@@ -1,4 +1,4 @@
-import type { RefundVoucher, RefundVoucherStatus } from '@saha-textile/contracts';
+import type { RefundVoucher, RefundVoucherAction, RefundVoucherStatus } from '@saha-textile/contracts';
 
 import type { RefundRecord } from '../ports/payment-gateway.port';
 
@@ -25,9 +25,6 @@ export const refundEvent = {
 	giftCard: (cardId: string): string => `gift_card:${cardId}`,
 	automatic: (reference: string): string => `auto:${reference}`,
 } as const;
-
-/** What a person may do to a voucher from its page or the order's "Refund still due" list. */
-export type RefundVoucherAction = 'send' | 'ask_gateway' | 'pay_by_bank';
 
 type Voucher = Pick<RefundVoucher, 'how' | 'status'>;
 

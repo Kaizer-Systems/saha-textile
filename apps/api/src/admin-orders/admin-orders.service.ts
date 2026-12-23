@@ -25,6 +25,7 @@ import {
 	type OrderListResponse,
 	type OrderListRow,
 	type OrderPayment,
+	type RefundVoucher,
 	type OrderSettings,
 	type ParcelProgress,
 	type ParcelStatusWrite,
@@ -44,8 +45,15 @@ import {
 	type BankRepository,
 	type BankStatementRepository,
 	type BusinessRepository,
+	buyerRefundAllowed,
 	canMoveTo,
+	type CreditNoteRepository,
 	derivePaymentStatus,
+	disputeMoney,
+	noteMoney,
+	type OrderMoney,
+	orderMoney,
+	orderSummary,
 	eDocumentsRequired,
 	eWayBillGateReached,
 	exportOn,
@@ -78,6 +86,7 @@ import {
 	promoLeftPaise,
 	refundablePayments,
 	refundLeft,
+	refundVoucherActions,
 	type RefundVoucherRepository,
 	remittanceFigures,
 	roundMoney,
@@ -121,6 +130,7 @@ import {
 	LOCATION_REPOSITORY,
 	ORDER_PAYMENT_REPOSITORY,
 	ORDER_SETTINGS_REPOSITORY,
+	CREDIT_NOTE_REPOSITORY,
 	PAYMENT_DISPUTE_REPOSITORY,
 	PAYMENT_REQUEST_REPOSITORY,
 	PAYPAL_REFUND_REPOSITORY,
@@ -419,7 +429,11 @@ export class AdminOrdersService implements OnModuleInit {
 		/** B10-PROMO: a cancelled order's promotional gift card money goes back to its cards in the cancel's step; last. */
 		@Optional()
 		@Inject(GiftCardsService)
-		private readonly giftCards: Pick<GiftCardsService, 'givePromoBack'> | null = null,
+		private readonly giftCards: Pick<GiftCardsService, 'givePromoBack' | 'card' | 'undoSale'> | null = null,
+		/** The order money rule reads every credit note of the order (audit verdict, 23 Dec 2026); last, as optional. */
+		@Optional()
+		@Inject(CREDIT_NOTE_REPOSITORY)
+		private readonly creditNotes: Pick<CreditNoteRepository, 'listForOrder'> | null = null,
 	) {}
 
 	/**
@@ -728,8 +742,14 @@ export class AdminOrdersService implements OnModuleInit {
 		const exporting = await this.exportFacts(order);
 		const giftCardRefunds = giftCardRefundPreviews(payments, istDay(now));
 		const refundsDue = await this.refundsDue(id);
+		// The page shows the order money rule's own figures, worked out at this read: no stored copy is trusted, so an
+		// event that has not saved the order yet still shows right.
+		const live = this.summaryOf(order, (await this.moneyOf(order)).money, {
+			activeRequest: requests.some((request) => isRequestActive(request, now)),
+			pendingAtBank: payments.some((payment) => payment.state === 'pending'),
+		});
 		return {
-			order,
+			order: { ...order, ...live },
 			payments,
 			requests,
 			shipments,
@@ -773,13 +793,14 @@ export class AdminOrdersService implements OnModuleInit {
 	}
 
 	/**
-	 * B7-RF3 (owner, 22 Dec 2026): the order's refund vouchers whose money has not gone back yet, with the gateway's words
-	 * when it refused. Read from the vouchers at each request (no copy is kept); none without the repository.
+	 * B7-RF3 (owner, 22 Dec 2026): the order's refund vouchers whose money has not gone back yet (still to send, waiting
+	 * for the gateway, or refused), with the gateway's words when it refused. Read from the vouchers at each request (no
+	 * copy is kept); none without the repository.
 	 */
 	private async refundsDue(id: string): Promise<NonNullable<AdminOrderDetail['refundsDue']>> {
 		const vouchers = (await this.refundVouchers?.listForOrder(id)) ?? [];
 		return vouchers.flatMap((voucher) =>
-			voucher.status === 'failed' || voucher.status === 'waiting_for_gateway'
+			voucher.status === 'failed' || voucher.status === 'waiting_for_gateway' || voucher.status === 'to_send'
 				? [
 						{
 							id: voucher.id,
@@ -788,6 +809,8 @@ export class AdminOrdersService implements OnModuleInit {
 							status: voucher.status,
 							amountINR: voucher.amountINR,
 							refusal: voucher.refusal,
+							// What may be done to it now, by the one rule the voucher's own page uses.
+							actions: refundVoucherActions(voucher),
 						},
 					]
 				: [],
@@ -795,44 +818,85 @@ export class AdminOrdersService implements OnModuleInit {
 	}
 
 	/**
-	 * B7-RF3 (owner, 22 Dec 2026: "Paid so far = paid − refunded … Due now ₹0, since a cancelled order owes nothing"): a
-	 * cancelled order's money, worked out from its payments. What was paid and what has gone back are counted as for any
-	 * order; nothing is due and nothing is paid ahead, since what it still holds goes back through its refund vouchers.
-	 * The payment status follows once money has gone back (Part refunded, Refunded); before that it stays as it was.
+	 * The order money rule's figures for an order as it stands (core-domain `orderMoney`; audit verdict, 23 Dec 2026):
+	 * its payments, refund vouchers, credit notes and lost disputes are read where the caller stands, so inside a
+	 * transaction they are that transaction's own view. One read after the other: a session takes one operation at a time.
 	 */
-	private cancelledMoney(order: Order, payments: readonly OrderPayment[]): Pick<Order, 'balance' | 'paymentStatus'> {
-		const worked = orderBalance({
-			lineTotalsINR: order.lines.map((line) => line.lineTotalINR),
+	async moneyOf(order: Order): Promise<{ money: OrderMoney; payments: OrderPayment[]; vouchers: RefundVoucher[] }> {
+		const payments = await this.payments.listByOrder(order.id);
+		const vouchers = (await this.refundVouchers?.listForOrder(order.id)) ?? [];
+		const notes = (await this.creditNotes?.listForOrder(order.id)) ?? [];
+		const disputes = (await this.disputes?.listForOrder(order.id)) ?? [];
+		const money = orderMoney({
+			cancelled: order.status === 'cancelled',
+			lines: order.lines,
 			couponINR: order.balance?.couponINR ?? 0,
 			shippingINR: order.balance?.shippingINR ?? 0,
+			// Gift cards bought on the order count in its total, less any given back to the buyer (7 Dec 2026).
 			giftCardsINR: orderGiftCardsINR(order.giftCards),
 			payments,
+			refundVouchers: vouchers,
+			creditNotes: notes.map(noteMoney),
+			disputesLost: disputes.flatMap(disputeMoney),
+			heldUsedINR: round2((order.moneyLeft?.usedOn ?? []).reduce((sum, used) => sum + used.amountINR, 0)),
 		});
+		return { money, payments, vouchers };
+	}
+
+	/**
+	 * The summary an order keeps of its money, from the rule's figures. Copied values: `balance`, `paymentStatus` and the
+	 * held amount follow their sources in the same transaction as the event that moved one (every caller saves the
+	 * order in its own transaction). B7-RF3 (owner, 22 Dec 2026): a cancelled order owes nothing and is never paid
+	 * ahead; its payment status follows once money has gone back (Part refunded, Refunded) and stays as it was before.
+	 * Held money not yet settled shows the rule's own figure, never "paid less invoiced" (OS-08).
+	 */
+	private summaryOf(
+		order: Order,
+		money: OrderMoney,
+		flags: { activeRequest: boolean; pendingAtBank: boolean },
+	): Pick<Order, 'balance' | 'paymentStatus'> & Partial<Pick<Order, 'moneyLeft'>> {
+		const cancelled = order.status === 'cancelled';
+		const balance = orderSummary(money, cancelled);
+		const left = order.moneyLeft;
 		return {
-			balance: { ...worked, dueINR: 0, paidAheadINR: 0 },
+			balance,
 			paymentStatus:
-				worked.refundedINR > 0
-					? derivePaymentStatus({
-							balance: worked,
-							cashOnDelivery: false,
-							onAccount: false,
-							activeRequest: false,
-							pendingAtBank: false,
-						})
-					: order.paymentStatus,
+				cancelled && money.goneBackINR <= 0
+					? order.paymentStatus
+					: derivePaymentStatus({
+							balance,
+							cashOnDelivery: !cancelled && order.placedWith === 'cashOnDelivery',
+							onAccount: !cancelled && order.placedWith === 'onAccount',
+							activeRequest: !cancelled && flags.activeRequest,
+							pendingAtBank: !cancelled && flags.pendingAtBank,
+						}),
+			...(left && !left.settledAt ? { moneyLeft: { ...left, amountINR: money.heldINR } } : {}),
 		};
 	}
 
 	/**
-	 * B7-RF3: a refund voucher's money went back (refunded, or set off) on this order. A cancelled order's balance and
-	 * payment status are worked out again from its payments. Copied value: the order's balance follows its payments in
-	 * the same transaction as the refund that moved them (`context`); an order not cancelled is left as it is.
+	 * Money moved on this order without the order itself changing: a refund voucher's intent or answer, a credit note
+	 * issued, cancelled, refunded or its refund undone, a debit note, a lost dispute. The order's summary is worked out
+	 * again from the rule and saved in the caller's transaction (`context`), whatever the order's status (L-06, RR-11:
+	 * no longer only when cancelled). The order is read inside that transaction and saved over the revision read there;
+	 * when nothing changed, nothing is written.
 	 */
-	async refundSettled(orderId: string, context: TransactionContext): Promise<void> {
+	async moneyMoved(orderId: string, context: TransactionContext, now = new Date()): Promise<void> {
 		const order = await this.orders.findById(orderId);
-		if (order?.status !== 'cancelled') return;
-		const payments = await this.payments.listByOrder(orderId);
-		const next: Order = { ...order, ...this.cancelledMoney(order, payments) };
+		if (!order) return;
+		const { money, payments } = await this.moneyOf(order);
+		const requests = await this.requests.listByOrder(orderId);
+		const next: Order = {
+			...order,
+			...this.summaryOf(order, money, {
+				activeRequest: requests.some((request) => isRequestActive(request, now)),
+				pendingAtBank: payments.some((payment) => payment.state === 'pending'),
+			}),
+		};
+		const same =
+			JSON.stringify([next.balance, next.paymentStatus, next.moneyLeft ?? null]) ===
+			JSON.stringify([order.balance, order.paymentStatus, order.moneyLeft ?? null]);
+		if (same) return;
 		await refuseStale(
 			() => this.orders.update(next, order.revision, context, metaOf(next)),
 			'Someone else changed this order first',
@@ -923,6 +987,12 @@ export class AdminOrdersService implements OnModuleInit {
 		actor: Actor,
 		now = new Date(),
 		noticeFacts: Pick<OrderNoticeFacts, 'setOffINR' | 'toWalletAtRequest'> = {},
+		/**
+		 * Cancel and refund's own part of a cancel, run inside the cancel's transaction once the order's gift cards are
+		 * undone and before its money is worked out: it saves the refund vouchers "to send" and takes each payment's cap,
+		 * so the order's change, the vouchers and the caps stand or fall together (RR-02, A-76).
+		 */
+		within?: (context: TransactionContext, cancelled: Order) => Promise<void>,
 	): Promise<AdminOrderDetail> {
 		const order = await this.get(id);
 		const settings = await this.settings.get();
@@ -975,7 +1045,10 @@ export class AdminOrdersService implements OnModuleInit {
 			let lines = order.lines;
 			let parcelsAfter: readonly Shipment[] = parcelsBefore;
 			let promo: Pick<Order, 'giftCardDiscounts' | 'promoBacks'> = {};
+			// A-74: what undoing the order's bought gift cards changed on it (the cards, and the order's revision).
+			let cards: Pick<Order, 'giftCards' | 'revision'> = { revision: input.revision };
 			if (input.to === 'cancelled') {
+				cards = await this.undoGiftCards(order, input.revision, actor, now, context);
 				promo = await this.promoBackOnCancel(order, actor, now, context);
 				// Cancelled: the kept pieces go back on sale at once.
 				await this.stock.release(order, lines, actor.id, context, at);
@@ -1027,13 +1100,20 @@ export class AdminOrdersService implements OnModuleInit {
 					parcelsAfter = parcelsAfter.map((shipment) => (shipment.id === done.id ? done : shipment));
 				}
 			}
-			// B7-RF3: a cancelled order owes nothing; its balance is worked out from its payments in this same step.
-			const money =
-				input.to === 'cancelled' ? this.cancelledMoney(order, await this.payments.listByOrder(id)) : {};
+			// B7-RF3: a cancelled order owes nothing; its money is worked out by the one rule in this same step, after
+			// Cancel and refund has saved its vouchers (so they count as money on its way back).
+			let money: Partial<Pick<Order, 'balance' | 'paymentStatus' | 'moneyLeft'>> = {};
+			if (input.to === 'cancelled') {
+				const cancelled: Order = { ...order, ...promo, ...cards, lines, status: 'cancelled' };
+				await within?.(context, cancelled);
+				const worked = await this.moneyOf(cancelled);
+				money = this.summaryOf(cancelled, worked.money, { activeRequest: false, pendingAtBank: false });
+			}
 			const next: Order = {
 				...order,
 				...money,
 				...promo,
+				...(cards.giftCards ? { giftCards: cards.giftCards } : {}),
 				lines,
 				// OD11 version 5: what the list's Part shipped and Part delivered read.
 				parcelState: parcelStateOf(lines, parcelsAfter),
@@ -1073,7 +1153,7 @@ export class AdminOrdersService implements OnModuleInit {
 				],
 			};
 			const updated = await refuseStale(
-				() => this.orders.update(next, input.revision, context, metaOf(next)),
+				() => this.orders.update(next, cards.revision, context, metaOf(next)),
 				'Someone else changed this order first',
 			);
 			return leaving.parcel && leaving.parcel.shipment.extraDeliveryINR > 0
@@ -1094,6 +1174,41 @@ export class AdminOrdersService implements OnModuleInit {
 				totalINR: order.totalINR,
 			});
 		return this.detail(id, now);
+	}
+
+	/**
+	 * A-74 (audit verdict, 23 Dec 2026): cancelling an order that holds bought gift cards undoes each card the rules
+	 * still allow to be undone (sold, nobody has added it, within the buyer's refund days: `buyerRefundAllowed`), inside
+	 * the cancel's own transaction: its lot is emptied, its sale leaves the books, a scheduled send is stopped, and the
+	 * order stops counting it, so its money goes back with the rest. A card someone has added or spent is kept: the
+	 * order stays worth that card and its money is not refunded. Each undo saves the order (the card's line), so the
+	 * cancel then saves over the revision the undos left; the caller's own revision is checked first, as a version
+	 * check for the whole step. Copied value: the order's `giftCards[].refundedAt` follows the card in this transaction.
+	 */
+	private async undoGiftCards(
+		order: Order,
+		revision: number,
+		actor: Actor,
+		now: Date,
+		context: TransactionContext,
+	): Promise<Pick<Order, 'giftCards' | 'revision'>> {
+		const giftCards = this.giftCards;
+		const bought = (order.giftCards ?? []).filter((line) => line.cardId && !line.refundedAt);
+		if (!giftCards || !bought.length) return { revision };
+		if (order.revision !== revision)
+			throw new ConflictException(
+				codedRefusal('stale_revision', 'Someone else changed this order first', 'revision'),
+			);
+		let undone = 0;
+		for (const line of bought) {
+			const card = await giftCards.card(line.cardId as string, context);
+			if (!buyerRefundAllowed(card, now)) continue;
+			await giftCards.undoSale(card.id, actor, context, now);
+			undone += 1;
+		}
+		if (!undone) return { revision };
+		const fresh = await this.get(order.id);
+		return { giftCards: fresh.giftCards, revision: fresh.revision };
 	}
 
 	/**
@@ -1122,26 +1237,58 @@ export class AdminOrdersService implements OnModuleInit {
 	}
 
 	/**
-	 * Order to Invoice brief: money held for left-out pieces has gone back (or to another order); the order says so in
-	 * its History, and the Held card closes. Nothing to settle returns the order as it is.
+	 * Order to Invoice brief, the Held card's Refund (OS-07, OS-08, NA-31): the held money is claimed and its refund
+	 * vouchers are saved in ONE transaction. The order is read inside it and saved over the revision the screen sent, so
+	 * a second press, or a new order using the same held money at that moment (which also saves this order), loses on
+	 * the revision and changes nothing. What is held is the rule's own figure at that moment, never a stored amount.
+	 * `within` saves the vouchers "to send" for exactly that amount and takes each payment's cap; then the order records
+	 * the give-back in its History with what was really given back, and the Held card closes. Copied values: the settled
+	 * record keeps the amount given back as issued on purpose; the summary is worked out again in this transaction.
 	 */
-	async settleMoneyLeft(id: string, how: string, actor: Actor, now = new Date()): Promise<Order> {
-		const order = await this.get(id);
-		const left = order.moneyLeft;
-		if (!left || left.settledAt) return order;
-		const at = now.toISOString();
-		const next: Order = {
-			...order,
-			moneyLeft: { ...left, settledAt: at },
-			history: [
-				...order.history,
-				historyEntry(actor, at, 'moneyLeft', { detail: { amountINR: left.amountINR, how } }),
-			],
-		};
-		return refuseStale(
-			() => this.orders.update(next, order.revision, undefined, metaOf(next)),
-			'Someone else changed this order first',
-		);
+	async giveHeldBack(
+		id: string,
+		input: { revision: number; how: string },
+		actor: Actor,
+		now: Date,
+		within: (
+			context: TransactionContext,
+			order: Order,
+			heldINR: number,
+		) => Promise<Pick<Order, 'giftCardDiscounts' | 'promoBacks'> | void>,
+	): Promise<Order> {
+		return this.transactions.withTransaction(async (context) => {
+			const order = await this.get(id);
+			const left = order.moneyLeft;
+			if (!left || left.settledAt || order.status === 'cancelled')
+				throw new BadRequestException(accountsRefusal('money_left_none'));
+			if (input.revision !== order.revision) throw new ConflictException(accountsRefusal('order_changed'));
+			const heldINR = (await this.moneyOf(order)).money.heldINR;
+			if (heldINR <= 0) throw new BadRequestException(accountsRefusal('money_left_none'));
+			const promo = (await within(context, order, heldINR)) ?? {};
+			const at = now.toISOString();
+			const settled: Order = {
+				...order,
+				...promo,
+				moneyLeft: { ...left, amountINR: heldINR, settledAt: at },
+				history: [
+					...order.history,
+					historyEntry(actor, at, 'moneyLeft', { detail: { amountINR: heldINR, how: input.how } }),
+				],
+			};
+			const worked = await this.moneyOf(settled);
+			const requests = await this.requests.listByOrder(id);
+			const next: Order = {
+				...settled,
+				...this.summaryOf(settled, worked.money, {
+					activeRequest: requests.some((request) => isRequestActive(request, now)),
+					pendingAtBank: worked.payments.some((payment) => payment.state === 'pending'),
+				}),
+			};
+			return refuseStale(
+				() => this.orders.update(next, order.revision, context, metaOf(next)),
+				'Someone else changed this order first',
+			);
+		});
 	}
 
 	async comment(
@@ -2026,6 +2173,16 @@ export class AdminOrdersService implements OnModuleInit {
 		},
 		actor: Actor,
 		now = new Date(),
+		/**
+		 * Cancel pieces' own part, run inside this transaction once the pieces are off the lines and before the order's
+		 * money is worked out: it drafts the credit notes for pieces already invoiced, saves the refund vouchers "to send"
+		 * and takes each payment's cap, so they stand or fall with the cancel (RR-02, RR-05). What it returns is saved on
+		 * the order with the cancel (promotional money given back for the pieces).
+		 */
+		within?: (
+			context: TransactionContext,
+			shrunk: Order,
+		) => Promise<Pick<Order, 'giftCardDiscounts' | 'promoBacks'> | void>,
 	): Promise<Order> {
 		const order = await this.get(id);
 		const shipments = await this.shipments.listByOrder(id);
@@ -2083,37 +2240,37 @@ export class AdminOrdersService implements OnModuleInit {
 				couponINR: round2(Math.max(0, order.balance.couponINR - (lineCoupons(order.lines) - couponINR))),
 				shippingINR: round2(Math.max(0, order.balance.shippingINR - droppedINR)),
 			};
-			const settled = await this.settle(
-				{ ...order, lines, parcelState: parcelStateOf(lines, shipments), ...(balance ? { balance } : {}) },
-				input.revision,
-				actor,
-				at,
-				context,
-				{
-					kind: 'lineRemoved',
-					comment: input.comment ?? input.cancel.note,
-					detail: {
-						reason: input.cancel.reason,
-						waiting: true,
-						sku: cancelled.map(({ line }) => line.sku).join(','),
-						quantity: cancelled.reduce((sum, { count }) => sum + count, 0),
-						title: cancelled.map(({ line }) => line.title.en).join(', '),
-						amountINR: round2(
-							cancelled.reduce(
-								(sum, { line, count }) =>
-									sum + ((line.lineTotalINR - line.couponINR) * count) / line.quantity,
-								0,
-							),
+			const shrunk: Order = {
+				...order,
+				lines,
+				parcelState: parcelStateOf(lines, shipments),
+				...(balance ? { balance } : {}),
+			};
+			const promo = (await within?.(context, shrunk)) ?? {};
+			const settled = await this.settle({ ...shrunk, ...promo }, input.revision, actor, at, context, {
+				kind: 'lineRemoved',
+				comment: input.comment ?? input.cancel.note,
+				detail: {
+					reason: input.cancel.reason,
+					waiting: true,
+					sku: cancelled.map(({ line }) => line.sku).join(','),
+					quantity: cancelled.reduce((sum, { count }) => sum + count, 0),
+					title: cancelled.map(({ line }) => line.title.en).join(', '),
+					amountINR: round2(
+						cancelled.reduce(
+							(sum, { line, count }) =>
+								sum + ((line.lineTotalINR - line.couponINR) * count) / line.quantity,
+							0,
 						),
-						...(droppedINR > 0
-							? {
-									extraDroppedINR: droppedINR,
-									extraParcels: dropped.map((parcel) => parcel.number).join(','),
-								}
-							: {}),
-					},
+					),
+					...(droppedINR > 0
+						? {
+								extraDroppedINR: droppedINR,
+								extraParcels: dropped.map((parcel) => parcel.number).join(','),
+							}
+						: {}),
 				},
-			);
+			});
 			// The last waiting pieces gone and every parcel delivered: the order is delivered now (review A5), as a
 			// parcel's own Delivered would have made it.
 			if (!shipmentProgress(settled.lines, shipments).allDelivered) return { order: settled, delivered: false };
@@ -2186,29 +2343,20 @@ export class AdminOrdersService implements OnModuleInit {
 	): Promise<Order> {
 		// One read after the other: settle runs inside the caller's transaction, and both reads join its session, which
 		// takes one operation at a time (MC-04).
-		const payments = await this.payments.listByOrder(order.id);
+		const { money, payments } = await this.moneyOf(order);
 		const requests = await this.requests.listByOrder(order.id);
-		const balance = orderBalance({
-			lineTotalsINR: order.lines.map((line) => line.lineTotalINR),
-			couponINR: order.balance?.couponINR ?? 0,
-			shippingINR: order.balance?.shippingINR ?? 0,
-			// Gift cards bought on the order count in its total, less any given back to the buyer (7 Dec 2026).
-			giftCardsINR: orderGiftCardsINR(order.giftCards),
-			payments,
-		});
-		const paymentStatus = derivePaymentStatus({
-			balance,
-			cashOnDelivery: order.placedWith === 'cashOnDelivery',
-			onAccount: order.placedWith === 'onAccount',
+		// The one order money rule: refund vouchers, credit notes, lost disputes, left-out pieces and held money count
+		// with the payments (A-38, A-58, L-06).
+		const summary = this.summaryOf(order, money, {
 			activeRequest: requests.some((request) => isRequestActive(request, new Date(at))),
 			pendingAtBank: payments.some((payment) => payment.state === 'pending'),
 		});
+		const { paymentStatus } = summary;
 		const placeNow = order.status === 'awaiting_payment' && isPlaceable(paymentStatus);
 		const { kind, ...extra } = entry;
 		const next: Order = {
 			...order,
-			balance,
-			paymentStatus,
+			...summary,
 			status: placeNow ? 'placed' : order.status,
 			statusTimeline: placeNow ? [...order.statusTimeline, { status: 'placed', at }] : order.statusTimeline,
 			history: [

@@ -256,6 +256,13 @@ export class PayrollReturnsService {
 				wagesPaise: null,
 				recovery: n > 0 ? { n, of: recoveries.length } : null,
 			},
+			// Sales commission taken back from salary: no commission this month covered it (S7).
+			{
+				key: 'commission_taken_back' as const,
+				paise: row.commission?.deductionPaise ?? 0,
+				wagesPaise: null,
+				recovery: null,
+			},
 		].filter((d) => d.paise > 0);
 		// Payfix (T A, bug 3): lines added on the edit page, by their sections, so the payslip adds up to its gross
 		// and net. Arrears and extra day pay are in the gross of every payslip, an edited one too (payfix: an edit
@@ -269,6 +276,10 @@ export class PayrollReturnsService {
 				? [{ key: 'arrears_extra' as const, name: '', paise: row.arrearsExtraPaise }]
 				: []),
 			...(row.extraDayPaise ? [{ key: 'extra_day' as const, name: '', paise: row.extraDayPaise }] : []),
+			// d3: the month's Sales commission, less what was taken back from it.
+			...(row.commission?.earnedPaise
+				? [{ key: 'sales_commission' as const, name: 'Sales commission', paise: row.commission.earnedPaise }]
+				: []),
 			...addedOf(['taxable', 'exempt', 'arrears']).map((l) => ({ key: 'added' as const, ...l })),
 		];
 		const otherDeductions = addedOf(['after_tax', 'before_tax', 'tax_adjustment']);
@@ -302,6 +313,8 @@ export class PayrollReturnsService {
 			schemesFrom: run.schemesFrom ?? null,
 			status: run.status,
 			payslipNo: row.payslipNo ?? null,
+			// d3's note: what is still on hold for later months, as the run saw it (a reprint never changes).
+			...(row.commission?.onHold.length ? { commissionOnHold: row.commission.onHold } : {}),
 		};
 	}
 

@@ -5,6 +5,7 @@ import {
 	gstStateName,
 	type PayrollRulesVersion,
 	type PayrollRulesWrite,
+	type CommissionEarningCounts,
 	type StatePayrollRules,
 } from '@saha-textile/contracts';
 import {
@@ -19,6 +20,7 @@ import {
 	RENT_CITIES_2026,
 	rulesInUse,
 	rulesInUseCode,
+	SALES_COMMISSION_COUNTS_2026,
 	stateRulesOf,
 	type AuditLogRepository,
 	type CalendarDayRepository,
@@ -86,6 +88,8 @@ export const BUILT_IN_PAYROLL_RULES: PayrollRulesVersion = {
 	})),
 	incomeTax: BUILT_IN_INCOME_TAX,
 	bonus: { ...BONUS_2026 },
+	// Salesman and commission brief (CA round 4 X1.2): which parts of payroll the Sales commission earning counts in.
+	earnings: { salesCommission: { ...SALES_COMMISSION_COUNTS_2026 } },
 	from: PAYROLL_RULES_2026.from,
 	note: '',
 	id: 'prs_built_in',
@@ -128,6 +132,8 @@ export function rulesOf(
 	states: StateRules[];
 	incomeTax: IncomeTaxRules;
 	bonus: BonusRules;
+	/** Which parts of payroll each earning that isn't a salary head counts in (dated rule data, CA X1.2). */
+	earnings: { salesCommission: CommissionEarningCounts };
 	shifts: StoreShift[];
 	from: string;
 } {
@@ -140,6 +146,8 @@ export function rulesOf(
 		incomeTax: v.incomeTax ?? BUILT_IN_INCOME_TAX,
 		// BN1: likewise the built-in bonus figures; brief 26 BN-D2: the law and wage basis follow the version's date.
 		bonus: bonusRulesOn(v.bonus ?? BONUS_2026, v.from),
+		// A version saved before Sales commission was an earning uses the built-in reading.
+		earnings: v.earnings ?? { salesCommission: SALES_COMMISSION_COUNTS_2026 },
 		pay: {
 			from: v.from,
 			pfRatePct: v.pfRatePct,
@@ -272,6 +280,7 @@ export class PayrollRulesService {
 			states: v.states?.length ? v.states : (rulesOf(v, home).states as StatePayrollRules[]),
 			incomeTax: v.incomeTax ?? BUILT_IN_INCOME_TAX,
 			bonus: v.bonus ?? { ...BONUS_2026 },
+			earnings: v.earnings ?? { salesCommission: { ...SALES_COMMISSION_COUNTS_2026 } },
 		}));
 	}
 

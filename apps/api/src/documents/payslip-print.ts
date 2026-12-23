@@ -195,6 +195,18 @@ export function payslipData(input: PayslipInput): DocumentData {
 		},
 		zero: !row.extraDayPaise,
 	});
+	// Salesman and commission brief, d3: the month's Sales commission (less what was taken back from it), in the gross.
+	// Only on the payslip of someone it was paid to this month: most people never earn one.
+	if (row.commission?.earnedPaise)
+		earnings.push({
+			cells: {
+				head: 'Sales commission',
+				monthlyRate: money(0),
+				thisMonth: money(row.commission.earnedPaise),
+				yearToDate: money(ytd((r) => r.commission?.earnedPaise ?? 0)),
+			},
+			zero: false,
+		});
 	// Payfix (T A, bug 3): lines added on the payslip's edit page, each under its own name, in its section.
 	const added = row.edits?.added ?? [];
 	const addedRows = (kinds: readonly string[], label: (name: string) => string) =>
@@ -216,6 +228,7 @@ export function payslipData(input: PayslipInput): DocumentData {
 		r.tdsPaise +
 		(r.lwfEmployeePaise ?? 0) +
 		r.advancePaise +
+		(r.commission?.deductionPaise ?? 0) +
 		(r.otherDeductionsPaise ?? 0);
 	const employerPf = row.pfEmployerPaise - row.epsPaise;
 	const pfCharges = input.pfChargesPaise;
@@ -285,6 +298,8 @@ export function payslipData(input: PayslipInput): DocumentData {
 					deduction('Income tax (TDS)', (r) => r.tdsPaise),
 					deduction('Labour welfare fund', (r) => r.lwfEmployeePaise ?? 0),
 					deduction('Advance recovery', (r) => r.advancePaise),
+					// S7: commission taken back from salary when the month's commission didn't cover it.
+					deduction('Sales commission taken back', (r) => r.commission?.deductionPaise ?? 0),
 					...addedRows(['after_tax', 'before_tax', 'tax_adjustment'], (name) => name).map(({ cells }) => ({
 						cells: { head: cells.head, thisMonth: cells.thisMonth },
 					})),

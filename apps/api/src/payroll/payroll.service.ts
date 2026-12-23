@@ -37,6 +37,8 @@ import {
 	bonusWages,
 	CODE_WAGE_HEADS,
 	codeWages,
+	commissionEarning,
+	commissionGratuityPaise,
 	daysOfMonth,
 	daysOnRoll,
 	employedOn,
@@ -61,7 +63,10 @@ import {
 	structureOn,
 	toppedUpBy,
 	schemesOffThatApply,
+	settleCommissionRun,
+	wagesWithCommission,
 	type AttendanceRepository,
+	type CommissionRunPlan,
 	type CompanyRepository,
 	type SwitchedScheme,
 	type AuditLogRepository,
@@ -69,6 +74,7 @@ import {
 	type IncomeTaxRules,
 	type LocationRepository,
 	type PayrollRules,
+	type PayInput,
 	type PayrollRunRepository,
 	type SalaryStructure,
 	type TransactionManagerPort,
@@ -76,6 +82,8 @@ import {
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { codedRefusal } from '../common/coded-refusal';
+import { commissionLedgers } from '../commission/commission-ledgers';
+import { CommissionPayrollService } from '../commission/commission-payroll.service';
 import {
 	ATTENDANCE_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
@@ -184,7 +192,9 @@ export interface YearToDate {
 export function yearToDate(runs: readonly PayrollRun[], employeeId: string): YearToDate {
 	const out: YearToDate = { grossPaise: 0, tdsPaise: 0, pfPaise: 0, ptPaise: 0, hraPaise: 0, basicDaPaise: 0 };
 	for (const row of runs.flatMap((r) => r.rows).filter((r) => r.employeeId === employeeId)) {
-		out.grossPaise += row.grossPaise;
+		// Sales commission is salary for TDS only when the payroll rules of its month count it (CA X1.2).
+		const notSalary = row.commission && !row.commission.counts.tds ? row.commission.earnedPaise : 0;
+		out.grossPaise += row.grossPaise - notSalary;
 		out.tdsPaise += row.tdsPaise;
 		out.pfPaise += row.pfEmployeePaise;
 		out.ptPaise += row.ptPaise;
@@ -307,6 +317,13 @@ export class PayrollService {
 		@Optional()
 		@Inject(AttendanceDaysService)
 		private readonly leaveRecord: Pick<AttendanceDaysService, 'fromLeaveRecord'> | null = null,
+		/**
+		 * Salesman and commission brief (d3, S6–S8): what each person's Sales commission adds to the run, the claim that
+		 * marks it paid on approval, and what the posting clears from the on-hold ledger.
+		 */
+		@Optional()
+		@Inject(CommissionPayrollService)
+		private readonly commission: Pick<CommissionPayrollService, 'plans' | 'claim' | 'clearing'> | null = null,
 	) {}
 
 	switchedOff(): Promise<Set<SwitchedScheme>> {
@@ -745,8 +762,16 @@ export class PayrollService {
 		const attendance = await this.attendance.get(month);
 		if (!attendance?.lockedAt) throw refuse('payroll_attendance_not_locked');
 		const people = new Map((await this.employees.list()).map((e) => [e.id, e]));
-		const { pay: rules, schemes, states, incomeTax, bonus } = await this.rules.forMonth(month);
+		const { pay: rules, schemes, states, incomeTax, bonus, earnings } = await this.rules.forMonth(month);
 		const off = await this.switchedOff();
+		// Sales commission: what falls due by the month's end, the take-backs to recover and what stays on hold; in the
+		// leaving month, everything (S8). Earned commission is paid whether or not Sales commission is still on (R3-5).
+		const plans: ReadonlyMap<string, CommissionRunPlan> = this.commission
+			? await this.commission.plans(
+					month,
+					attendance.rows.flatMap((a) => people.get(a.employeeId) ?? []),
+				)
+			: new Map();
 		// TX: the year so far, from the runs of the financial year before this month.
 		const fyStart = `${financialYearOf(month).slice(0, 4)}-04`;
 		const allRuns = await this.runs.list();
@@ -810,29 +835,45 @@ export class PayrollService {
 						? statePt(month, gross, stateRules, person, { grossPaise: paidBefore + gross, leaving })
 						: 0,
 			};
-			const figures = (paidDays: number): MonthFigures => {
-				const p = monthPay({ ...base, paidDays, tdsPaise: 0 });
-				const h = payslipHeads(structure, attendance.daysInMonth, paidDays, p.grossPaise);
+			// Sales commission due this month, less the take-backs it covers: an earning inside the gross, counted for PF,
+			// ESI, bonus, gratuity, TDS and professional tax as the payroll rules of the month say (dated rule data).
+			const plan = plans.get(e.id) ?? null;
+			const commissionPaise = plan ? commissionEarning(plan) : 0;
+			const commission: PayInput['commission'] =
+				commissionPaise > 0 ? { paise: commissionPaise, counts: earnings.salesCommission } : undefined;
+			const figures = (paidDays: number, earning?: PayInput['commission']): MonthFigures => {
+				const p = monthPay({ ...base, paidDays, tdsPaise: 0, ...(earning ? { commission: earning } : {}) });
+				const headsGross = p.grossPaise - (earning?.paise ?? 0);
+				const h = payslipHeads(structure, attendance.daysInMonth, paidDays, headsGross);
 				return {
-					grossPaise: p.grossPaise,
+					// Salary for the year's tax only when the rules count it.
+					grossPaise: earning && !earning.counts.tds ? headsGross : p.grossPaise,
 					pfPaise: p.pfEmployeePaise,
 					ptPaise: p.ptPaise,
 					hraPaise: h.hra,
 					basicDaPaise: h.basic + h.da,
 				};
 			};
-			const thisMonth = figures(a.paidDays);
+			const headsOnly = figures(a.paidDays);
+			const thisMonth = commission ? figures(a.paidDays, commission) : headsOnly;
 			// Brief 26 BN2: the month's wages as the Code defines them, earned and for a full month.
 			const wageHeads = rules.wageHeads ?? CODE_WAGE_HEADS;
-			const earnedHeads = payslipHeads(structure, attendance.daysInMonth, a.paidDays, thisMonth.grossPaise);
+			const earnedHeads = payslipHeads(structure, attendance.daysInMonth, a.paidDays, headsOnly.grossPaise);
 			const wages = bonusApplies
 				? bonusWages(
 						{
-							basicDaPaise: thisMonth.basicDaPaise,
+							basicDaPaise:
+								headsOnly.basicDaPaise + (commission?.counts.bonusWages ? commissionPaise : 0),
 							fullBasicDaPaise: structure.basic + structure.da,
 							paidDays: a.paidDays,
 							daysInMonth: attendance.daysInMonth,
-							codeWagesPaise: codeWages(earnedHeads, wageHeads),
+							codeWagesPaise: wagesWithCommission(
+								codeWages(earnedHeads, wageHeads),
+								headsOnly.grossPaise,
+								commissionPaise,
+								!!commission?.counts.bonusWages,
+								!!commission?.counts.halfPayAddBack,
+							),
 							fullCodeWagesPaise: codeWages(structure, wageHeads),
 						},
 						bonus,
@@ -857,7 +898,7 @@ export class PayrollService {
 				paise: extraDayPaise(x.pay, dayPay, x.share),
 			}));
 			const extraPaise = extraDays.reduce((sum, x) => sum + x.paise, 0);
-			const pay = monthPay({
+			const payInput: PayInput = {
 				...base,
 				paidDays: a.paidDays,
 				tdsPaise: tax.monthPaise,
@@ -866,12 +907,24 @@ export class PayrollService {
 					? { arrears: { grossPaise: owed.paise + owed.extraPaise, pfWagesPaise: owed.pfWagesPaise } }
 					: {}),
 				...(extraPaise ? { extraPaise } : {}),
-			});
+			};
+			const pay = monthPay({ ...payInput, ...(commission ? { commission } : {}) });
 			const due = stateRules
 				? stateLwf(month, pay.grossPaise, stateRules)
 				: { employeePaise: 0, employerPaise: 0 };
 			lwfDue ||= due.employeePaise + due.employerPaise > 0;
 			const lwf = off.has('lwf') ? { employeePaise: 0, employerPaise: 0 } : due;
+			// S7: a take-back the month's commission doesn't cover comes off the salary, within what the limit on
+			// deductions (the payroll rules' dated figure) leaves after PF, ESI, professional tax, TDS, the welfare fund
+			// and the advance; what doesn't fit waits a month, or is written off in the full and final settlement (S8).
+			const room =
+				Math.floor((pay.grossPaise * rules.maxDeductionPct) / 100) -
+				(pay.pfEmployeePaise + pay.esiEmployeePaise + pay.ptPaise + pay.tdsPaise) -
+				lwf.employeePaise -
+				pay.advancePaise;
+			const settled = plan ? settleCommissionRun(plan, room) : null;
+			const onPayslip =
+				!!plan && !!settled && (plan.duePaise > 0 || plan.takeBacks.length > 0 || plan.onHold.length > 0);
 			const made: PayrollRow = {
 				employeeId: e.id,
 				name: e.name,
@@ -879,16 +932,39 @@ export class PayrollService {
 				stateCode,
 				paidDays: a.paidDays,
 				...pay,
-				netPaise: pay.netPaise - lwf.employeePaise,
+				netPaise: pay.netPaise - lwf.employeePaise - (settled?.deductionPaise ?? 0),
 				lwfEmployeePaise: lwf.employeePaise,
 				lwfEmployerPaise: lwf.employerPaise,
-				gratuityPaise: gratuityProvision(structure, gratuityApplies, schemes),
+				gratuityPaise:
+					gratuityProvision(structure, gratuityApplies, schemes) +
+					(commission
+						? commissionGratuityPaise(commissionPaise, commission.counts, gratuityApplies, schemes)
+						: 0),
 				headsPaise: payslipHeads(
 					structure,
 					attendance.daysInMonth,
 					a.paidDays,
-					pay.grossPaise - owed.paise - owed.extraPaise - extraPaise,
+					pay.grossPaise - owed.paise - owed.extraPaise - extraPaise - commissionPaise,
 				),
+				...(onPayslip
+					? {
+							commission: {
+								earnedPaise: settled.earnedPaise,
+								duePaise: plan.duePaise,
+								takenBackPaise: settled.takenBackPaise,
+								deductionPaise: settled.deductionPaise,
+								carriedPaise: settled.carriedPaise,
+								writtenOffPaise: settled.writtenOffPaise,
+								entries: plan.entries,
+								takeBacks: settled.takeBacks,
+								onHold: plan.onHold,
+								finalSettlement: plan.finalSettlement,
+								counts: earnings.salesCommission,
+								// What the commission added to the PF wages (counted as wages, or the half-of-pay add-back).
+								pfWagesPaise: commission ? pay.pfWagesPaise - monthPay(payInput).pfWagesPaise : 0,
+							},
+						}
+					: {}),
 				...(extraPaise ? { extraDayPaise: extraPaise, extraDays } : {}),
 				...(owed.paise
 					? { arrearsPaise: owed.paise, arrearsFor: owed.byMonth, arrearsPfWagesPaise: owed.pfWagesPaise }
@@ -977,16 +1053,24 @@ export class PayrollService {
 			// Brief 26 PE-D2: an edited payslip with a blocking check is put right before publishing.
 			if (run.rows.some((r) => r.checks?.some((c) => c.blocking)))
 				throw refuse('payroll_payslip_checks_blocking');
-			return this.save(
-				{
-					...run,
-					status: 'approved',
-					approvedBy: by,
-					approvedAt: now.toISOString(),
-					updatedAt: now.toISOString(),
-				},
-				run.version,
-			);
+			// The run takes its Sales commission in the approval's own transaction: each entry it pays is marked paid by
+			// this run over the version read, so an entry reaches payroll once. A second approval, another month's run
+			// prepared on the same entries, or a return since the run was prepared is refused; the run saved over its own
+			// version decides between two approvals at once, and the loser's claims roll back with it.
+			return this.transactions.withTransaction(async (context) => {
+				await this.commission?.claim(run, context);
+				return this.save(
+					{
+						...run,
+						status: 'approved',
+						approvedBy: by,
+						approvedAt: now.toISOString(),
+						updatedAt: now.toISOString(),
+					},
+					run.version,
+					context,
+				);
+			});
 		}
 		if (write.to === 'posted') {
 			if (run.status !== 'approved') throw refuse('payroll_wrong_step');
@@ -1040,7 +1124,11 @@ export class PayrollService {
 			);
 			const lines = groups.flatMap(([locationId, rows], index) =>
 				[
-					{ ledger: { id: ids.salaries }, debitPaise: sum(rows, (r) => r.grossPaise) },
+					// Sales commission in the gross was booked as its own expense on the sale day (S9): not salaries again.
+					{
+						ledger: { id: ids.salaries },
+						debitPaise: sum(rows, (r) => r.grossPaise - (r.commission?.earnedPaise ?? 0)),
+					},
 					{
 						ledger: { id: ids.employerPf },
 						debitPaise: sum(rows, (r) => r.pfEmployerPaise) + (pfShare[index] as number),
@@ -1075,6 +1163,26 @@ export class PayrollService {
 					.filter((l) => ((l.debitPaise ?? l.creditPaise) as number) > 0)
 					.map((l) => ({ ...l, locationId })),
 			);
+			// S9: the commission the run pays comes off "Commission payable — on hold" at the shop it was earned at; a
+			// take-back recovered (from commission or from salary) goes back onto it; one a full and final settlement
+			// could not recover moves from it to the expense.
+			const clearing = this.commission ? await this.commission.clearing(run) : [];
+			if (clearing.length) {
+				const held = await commissionLedgers(this.ledger, by);
+				for (const shop of clearing) {
+					const net = shop.paidPaise - shop.recoveredPaise - shop.writtenOffPaise;
+					if (net > 0)
+						lines.push({ ledger: { id: held.onHold }, debitPaise: net, locationId: shop.locationId });
+					if (net < 0)
+						lines.push({ ledger: { id: held.onHold }, creditPaise: -net, locationId: shop.locationId });
+					if (shop.writtenOffPaise > 0)
+						lines.push({
+							ledger: { id: held.expense },
+							debitPaise: shop.writtenOffPaise,
+							locationId: shop.locationId,
+						});
+				}
+			}
 			return this.transactions.withTransaction(async (context) => {
 				const voucher = await this.ledger.post(
 					{

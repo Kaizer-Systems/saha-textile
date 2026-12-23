@@ -13082,6 +13082,7 @@
 	"payroll_problem_payroll_run_approved": "This month's payroll is already approved.",
 	"payroll_problem_payroll_attendance_not_locked": "Lock the month's attendance first.",
 	"payroll_problem_payroll_run_changed": "Someone else changed this payroll. Reload the page.",
+	"payroll_problem_payroll_commission_changed": "Sales commission changed after this payroll was prepared (a return, or another month’s payroll took it). Prepare the payroll again.",
 	"payroll_problem_payroll_run_not_found": "There's no payroll for this month yet.",
 	"payroll_problem_payroll_wrong_step": "That step can't come next.",
 	"payroll_problem_payroll_approver_only": "Only someone who can lock the books may approve payroll.",

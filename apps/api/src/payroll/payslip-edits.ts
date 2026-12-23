@@ -93,9 +93,11 @@ export function applyEdits(
 	const { edits: _e, byRules: _b, checks: _c, otherDeductionsPaise: _o, reimbursementsPaise: _r, ...plain } = row;
 	if (unedited(edits)) return { ...plain, ...restore(base) };
 	const person = ptPersonOf(ctx.e, ctx.month);
-	// The State's tax on a changed gross; the run's own figure while the gross is the rules'.
+	// The State's tax on a changed gross; the run's own figure while the gross is the rules' (the gross professional
+	// tax is worked on: without the Sales commission when the payroll rules leave it out).
+	const ptOutside = row.commission && !row.commission.counts.pt ? row.commission.earnedPaise : 0;
 	const ptFor = (gross: number) =>
-		gross === base.grossPaise
+		gross === base.grossPaise - ptOutside
 			? base.ptPaise
 			: ctx.stateRules
 				? statePt(ctx.month, gross, ctx.stateRules, person)

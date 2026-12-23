@@ -27,6 +27,7 @@ import {
 	STATUTORY_FILING_REPOSITORY,
 } from '../infra/tokens';
 import { CashModule } from '../cash/cash.module';
+import { CommissionModule } from '../commission/commission.module';
 import { MoneyHeldModule } from '../admin-orders/money-held.module';
 import { DisputesModule } from '../disputes/disputes.module';
 import { DocumentsModule } from '../documents/documents.module';
@@ -77,6 +78,8 @@ export { employeeStoreFor };
 		OrdersSetupModule,
 		TransfersModule,
 		CashModule,
+		// Salesman and commission brief: the run's Sales commission earning, its claim on approval, its posting.
+		CommissionModule,
 		// Wallet brief W20: the worklist's dispute and write-off rows.
 		DisputesModule,
 		// Audit fix V-20 (12 Dec 2026): the GST calendar joins the statutory dues; the TDS due-date rules (RS-TDS-DUE).

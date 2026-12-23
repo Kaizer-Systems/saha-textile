@@ -75,15 +75,15 @@ The category filter on Product Stock Report reads categories, so it shows only w
 - A purchased order has a status in `PURCHASED_ORDER_STATUSES`: `paid`, `processing`, `shipped` or `delivered`. Revenue, order counts and top sellers leave out pending, cancelled and refunded orders.
 - Recent Orders lists orders in any status, newest first, so the operator also sees pending and cancelled orders. A row opens `/order/details/:order_number`.
 - Monthly Revenue groups orders by calendar month in India time (`Asia/Kolkata`), so an order placed late at night lands in the right month. A month without sales shows zero.
-- The chart draws four lines, each with a legend entry that turns it off and on: **Revenue**; **Same month last year** (dashed grey), the whole of each month a year earlier, which stays at zero until the shop has that much history; **Orders (right-hand scale)**, the number of purchased orders, on its own scale on the right; and **Returns and refunds**, the total of issued credit notes (returns, undelivered and lost parcels, price adjustments) by the month of their own date. Cancelled and draft credit notes are left out. Each legend mark is a short piece of the line it names, in the same colour and thickness, dashed for the same month last year. On a tablet or phone the legend sits under the chart, and a phone draws the chart taller so the legend's rows leave the lines their room.
+- The chart draws four lines, each with a legend entry that turns it off and on: **Revenue**; **Same month last year** (dashed grey), the whole of each month a year earlier, which reads zero where the shop had no sales a year earlier; **Orders (right-hand scale)**, the number of purchased orders, on its own scale on the right; and **Returns and refunds**, the total of issued credit notes (returns, undelivered and lost parcels, price adjustments) by the month of their own date. Cancelled and draft credit notes are left out. Each legend mark is a short piece of the line it names, in the same colour and thickness, dashed for the same month last year. On a tablet or phone the legend sits under the chart, and a phone draws the chart taller so the legend's rows leave the lines their room.
 - The chart has its own period picker (`?period=` on `revenue/monthly`): **Last 12 months**, **This financial year** (from its first month to now), **Last financial year** (all twelve months) and **Custom range** (every month the range touches). The financial year starts in the month set in Settings › Company ("Financial year starts"); the API reads it through `yearStartMonthOf` and `resolveDashboardMonths` (`packages/core-domain/src/dashboard/period.ts`), so no month is assumed in code.
-- **Sales by store** sits to the right of the chart. It adds up the last 12 months' purchased orders by the location they ship from (`shipsFromLocationId`); an order with no location counts for the default stock location (`defaultStockLocation`), and when the business has no warehouse yet those orders show apart as "No location yet". Every active store and warehouse is listed, the best first, each with a bar against the best one, its amount and its order count, and the card links to Insights › Sales.
+- **Sales by store** sits to the right of the chart. It adds up the last 12 months' purchased orders by the location they ship from (`shipsFromLocationId`); an order with no location counts for the default stock location (`defaultStockLocation`), and when the business has no warehouse, those orders show apart as "No location yet". Every active store and warehouse is listed, the best first, each with a bar against the best one, its amount and its order count, and the card links to Insights › Sales.
 - **Top Selling Products** ranks products by pieces sold. **Avg. price** is the amount divided by the pieces, in whole rupees; **Pieces** says how many were sold and in how many orders, each order counted once however many of its lines carry the product; **Amount** adds up every line.
 - From 1200 px wide, Top Selling Products and Recent Orders share the row half and half, and the home page's table columns take only the room they need, so neither card scrolls sideways. Recent Orders heads its status column **Status**.
 
 ### Periods
 
-The Total Revenue and Total Orders tiles each carry their own period picker (`app-period-picker` in `shared/ui/period-picker`). Both default to the last 12 months. The picker's `choices` input sets the presets it offers: the home page uses the dashboard's six, and the accounts lists pass their own (`today`, `last_7_days`, `this_month`, `this_fy` and `last_fy` as well). Two more inputs suit a picker placed elsewhere: `displayMonths` shows that many months side by side in the custom range calendar (one by default), and `placement` says where its menu opens (below, then above, by default). The attendance calendars' Custom button shows two months and opens its menu below it, running right over the calendar where it fits. Custom range shows one box and the calendar inside the menu: the first click sets the first day, the days up to the one under the pointer are shaded, and the second click (the same day or a later one) sets the last day, sends the range and closes the menu; a click before the first day starts again there. The box reads `2026-11-09 → …`, then `2026-11-09 → 2026-11-20`. The calendar is drawn afresh each time the menu opens, on the range already picked or on this month. With `single` one click picks the day. `rangeOnAnchor` false keeps "Custom range…" on the link after dates are picked, for a page that shows the dates itself (the order globe card). The query string is `?period=<value>`, plus `from` and `to` for a custom period.
+The Total Revenue and Total Orders tiles each carry their own period picker. Both default to the last 12 months. The query string is `?period=<value>`, plus `from` and `to` for a custom period.
 
 | `period`          | Range read                                                       |
 | ----------------- | ---------------------------------------------------------------- |
@@ -101,6 +101,22 @@ The Total Revenue and Total Orders tiles each carry their own period picker (`ap
 - `last_12_months` covers the same months as the Monthly Revenue chart, so the tile and the chart add up to the same figure.
 - A custom period spans at most `DASHBOARD_CUSTOM_RANGE_MAX_MONTHS` (24) months, and `from` must not be after `to`. The contract refuses anything else with 400.
 - The picker repeats the limit as `CUSTOM_RANGE_MAX_MONTHS`, because the admin imports only types from `@saha-textile/contracts`. A spec holds the two values equal.
+
+### Period picker
+
+The picker is `app-period-picker` in `shared/ui/period-picker`, shared by the home page and other screens. Its inputs fit it to each page:
+
+| Input           | Effect                                                                                                                                                                  |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `choices`       | The presets offered. The home page uses the dashboard's six; the accounts lists pass their own (`today`, `last_7_days`, `this_month`, `this_fy` and `last_fy` as well). |
+| `displayMonths` | How many months the custom range calendar shows side by side (one by default).                                                                                          |
+| `placement`     | Where the menu opens (below, then above, by default).                                                                                                                   |
+| `single`        | One click picks the day.                                                                                                                                                |
+| `rangeOnAnchor` | False keeps "Custom range…" on the link after dates are picked, for a page that shows the dates itself (the order globe card).                                          |
+
+The attendance calendars' Custom button shows two months and opens its menu below it, running right over the calendar where it fits.
+
+Custom range shows one box and the calendar inside the menu. The first click sets the first day, and the days up to the one under the pointer are shaded. The second click, on the same day or a later one, sets the last day, sends the range and closes the menu; a click before the first day starts again there. The box reads `2026-11-09 → …`, then `2026-11-09 → 2026-11-20`. The calendar is drawn afresh each time the menu opens, on the picked range or on the current month.
 
 ### Stock states
 
@@ -134,13 +150,13 @@ Only live variants of live products with tracked stock appear, sorted by quantit
 
 ### Give the administrator role new widget codes
 
-New codes reach the `administrator` role only when you run the seed:
+Codes added to the registry reach the `administrator` role only through the seed:
 
 ```bash
 pnpm --filter @saha-textile/adapters-db-mongo seed:system-roles
 ```
 
-Until you run it, the administrator's new widgets stay hidden and their routes return 403.
+Until the seed runs, the widgets behind those codes stay hidden from the administrator and their routes return 403.
 
 ### Add a widget
 
@@ -155,8 +171,8 @@ Until you run it, the administrator's new widgets stay hidden and their routes r
 ## Limitations
 
 - The response shapes in `packages/contracts/src/dashboard.ts` serve the home page only, so nothing else should depend on them.
-- Insights has no Monthly Revenue view with the home page's measure yet; Insights › Sales over time measures sales after coupons from the daily summary.
-- `injectRevenueChartQuery` and `DashboardService.getRevenueChart` (the demo commission line's data) are unused by the home page; they stay until the end-of-project clean-up.
+- Insights has no Monthly Revenue view with the home page's measure: Insights › Sales over time measures sales after coupons, from the daily summary.
+- `injectRevenueChartQuery` and `DashboardService.getRevenueChart` (the demo commission line's data) are in the code and unused by the home page.
 - The home page's charts use ApexCharts.
 
 ## Related pages

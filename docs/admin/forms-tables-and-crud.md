@@ -19,7 +19,7 @@ source_of_truth:
 
 # Admin forms, tables, and CRUD
 
-This page describes the shared tables and forms in the admin application and how to use them. Prefer these components to building new ones.
+The admin application builds its screens from shared tables, forms, dropdowns, toolbars and toasts. This page describes each of them, the rules a feature follows when it uses them, and the rules the product, banner and customer forms apply. Use these components before building another.
 
 ## Shared table responsibilities
 
@@ -36,7 +36,7 @@ The shared table coordinates:
 - permission-shaped action visibility; and
 - confirmation/delete modal hooks.
 
-Feature components should provide table configuration and translate emitted table parameters into a query. They should not duplicate pagination/search state unless their workflow genuinely differs.
+A feature component provides the table configuration and turns the table's emitted parameters into a query. It keeps no pagination or search state of its own unless its workflow differs.
 
 ## Row actions and table inputs
 
@@ -97,7 +97,7 @@ Large forms such as product editing combine:
 - product-type and variation logic; and
 - tab/accordion presentation.
 
-That complexity makes separation important. A form component may coordinate the form, but mapping, validation, variant generation, and mutation payload construction should move into small typed helpers when they become independently testable concerns.
+Keep the parts of such a form separate. The form component coordinates the form; mapping, validation, variant generation and mutation payload construction move into small typed helpers once they can be tested on their own.
 
 ## Dropdowns
 
@@ -110,7 +110,7 @@ browser's own `<select>`. The same component shows a search box once its list is
   a large number never shows it.
 - **Words that follow the language.** `translatedOptions(() => [...])` (`shared/ui/select/translated-options.ts`)
   builds a list's options from translation keys (`{ value, key, params?, suffix? }`), or from words the screen
-  already has (`{ value, label }`, such as a name staff typed). It rebuilds when the admin's language changes. Add
+  holds (`{ value, label }`, such as a name staff typed). It rebuilds when the admin's language changes. Add
   `keep-case` to the class so the words keep their own capitals; without it the theme capitalises every word.
 - **Under the cursor and chosen.** The option under the cursor, or reached with the arrow keys, is a filled
   theme-colour bar with white text. The chosen option is theme-colour text on white. The menus built on
@@ -134,7 +134,7 @@ Client validation improves the experience. It never replaces API validation.
 
 ## CRUD state model
 
-Every real mutation UI should make these states explicit:
+A screen that writes through the API makes each of these states explicit:
 
 1. **Idle** — safe to edit or invoke.
 2. **Submitting** — duplicate submission prevented.
@@ -146,7 +146,7 @@ Every real mutation UI should make these states explicit:
 
 ## Bulk actions
 
-The blog list's **Go Live** and **Take off shop** buttons follow this pattern, and the product list's six actions follow it end to end ([Product list bulk actions and drafts](./product-bulk-actions-and-drafts.md)). Bulk delete, approval, publish, and status actions require more than a selected-ID array:
+The blog list's **Go Live** and **Take off shop** buttons follow this pattern, and the product list's six actions follow it end to end ([Product list bulk actions and drafts](./product-bulk-actions-and-drafts.md)). Bulk delete, approval, publish and status actions need more than an array of selected ids:
 
 - explicit scope and item count;
 - confirmation for destructive operations;
@@ -198,8 +198,8 @@ this.notifier.showError(text, { title, fix: { label, link: '/setting/cash-boxes'
 - A toast with a fix link or an action has no timer. Only its × or its action closes it. Following the fix link
   closes the toast and opens the page. A timed action, such as Undo before a mail goes, keeps its timer
   (`payload.timed`), so the toast never offers an action that has stopped working.
-- Moving to another page closes every toast already on screen. A toast raised by the step that moves you, such as
-  "Saved" before the list opens, goes with you. A filter change in the address is not another page.
+- Moving to another page closes every toast on screen. A toast raised by the step that opens the next page, such as
+  "Saved" before the list opens, stays. A filter change in the address is not another page.
 - The same words are not shown twice: a repeated message restarts the clock of the one on screen. A failed read that
   is retried three times shows one toast.
 - Light mode draws a filled box per kind with its icon: the theme colour's deep shade (`--theme-deep`, `#096e5a` for
@@ -238,14 +238,14 @@ opened part an `id` when it has none.
 - Do not use table configuration as an authorization mechanism.
 - Keep destructive actions recoverable or explicitly confirmed.
 - Do not show a success message for a method with no backend.
-- Give every icon-only action a translated hover name: `[title]="'edit' | transloco"` on the button, link or click target. Use the same key for `aria-label` when one is set. `pnpm check:icon-titles` fails the lint on a missing one .
+- Give every icon-only action a translated hover name: `[title]="'edit' | transloco"` on the button, link or click target. Use the same key for `aria-label` when one is set. `pnpm check:icon-titles` fails the lint on a missing one.
 - Write table `rowActions` and `bulkActions` labels as translation keys (`edit`, `delete`, `view`, `go_live`). The shared table shows the row-action label as the icon's hover name and screen-reader name.
 
 ## Product form rules
 
 The product form writes through `POST /admin/catalog/products/:idOrSlug`. Its Go Live button and the product list both call `POST /admin/catalog/products/:idOrSlug/go-live`, which lists what stops the product going live. **Save and next** saves, then opens the next product from the list the form was opened from, or the list after the last one. Saving needs `product.edit`; a save that would change a price also needs `product.price`, and one that would change the status or Show on shop needs `product.publish` (refused with `product_price_not_allowed` or `product_publish_not_allowed`). Go Live needs `product.publish`.
 
-- Product status is `live` or `disabled` here. Discontinuing is a separate action that writes a `410`, or a `301` when a live replacement is named. In the same transaction it disables every related, upsell and cross-sell relation that points to the product. Disabling a product leaves its relations alone, because public reads already skip targets that are not live.
+- Product status is `live` or `disabled` here. Discontinuing is a separate action that writes a `410`, or a `301` when a live replacement is named. In the same transaction it disables every related, upsell and cross-sell relation that points to the product. Disabling a product leaves its relations alone, because public reads skip targets that are not live.
 - A product that has ever been live keeps its SKUs.
 - Changing the address writes a redirect from the old one.
 - A made-to-order product must be live and needs a lead time.

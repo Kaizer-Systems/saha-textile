@@ -41,7 +41,7 @@ A table with one row for each document, which becomes one small card for each do
 | Next number        | The number the next document would get, as the allocator itself answers it.                                                 |
 
 The order number and its parcel, return and payment request numbers are listed with their examples. They are not
-series and have nothing to edit here.
+series, and the screen offers nothing to edit on them.
 
 Everything on the screen comes from `GET /admin/order-settings/numbering`. The screen works out no example, no next
 number and no rule of its own.
@@ -67,7 +67,7 @@ else's newer change is refused (`stale_revision`).
 The second part of the pop-up is the series' opening number, for a business that starts in the middle of a year after
 another system issued documents in that series. The Administrator picks the GST registration (for a series each
 registration counts) and the year (last year, this year or next year as the series names them), and types the last
-number the earlier system issued, with a note. Ours is the next.
+number the earlier system issued, with a note. The series continues from the number after it.
 
 - For the registration and year chosen the pop-up shows the last number issued, the next number, and the opening
   number saved with who set it and when.
@@ -92,6 +92,6 @@ the worklist's **Setup to finish** tab carries the row "Document numbers: confir
 series starts at 1, before the first paper is issued", which opens this screen
 (`opening_numbers_not_confirmed`, see [Worklist](./worklist.md)).
 
-## Words
+## Translation keys
 
-All words are in `en.json` and `bn.json` under `dn_*`; refusals under `doc_numbering_err_*`.
+The screen's words are in `en.json` and `bn.json` under `dn_*`, and its refusals under `doc_numbering_err_*`.

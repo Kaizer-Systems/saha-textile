@@ -620,7 +620,7 @@ for (const [said, code, heard] of [
 			writeFileSync(join(folder.dir, 'client.js'), CLIENT);
 			writeFileSync(join(folder.dir, 'resolver.js'), RESOLVER);
 			const names = [];
-			const copy = (service, number, port, { alias = true, link = false } = {}) => {
+			const copy = (service, number, port, { alias = true, routes = false } = {}) => {
 				const name = `${tag}-${service}-${number}`;
 				names.push(name);
 				const started = run('docker', [
@@ -630,8 +630,8 @@ for (const [said, code, heard] of [
 					name,
 					// A copy still to come waits on Docker's default network, out of the edge's sight.
 					...(alias ? ['--network', tag, '--network-alias', service] : []),
-					// So the test can take its link down: the copy stops answering, and its address stays in the list.
-					...(link ? ['--cap-add', 'NET_ADMIN'] : []),
+					// So the test can change its routes: the copy stops answering, and its address stays in the list.
+					...(routes ? ['--cap-add', 'NET_ADMIN'] : []),
 					'-e',
 					`PORT=${port}`,
 					// No connection to these copies is kept, so each try below opens its own and waits to connect. A read
@@ -677,9 +677,9 @@ for (const [said, code, heard] of [
 			try {
 				assert.equal(run('docker', ['network', 'create', tag]).status, 0);
 				const subnet = JSON.parse(run('docker', ['network', 'inspect', tag]).stdout)[0].IPAM.Config[0];
-				const shop1 = copy('storefront', 1, 4200, { link: true });
+				const shop1 = copy('storefront', 1, 4200, { routes: true });
 				const shop2 = copy('storefront', 2, 4200, { alias: false });
-				const api1 = copy('api', 1, 4000, { link: true });
+				const api1 = copy('api', 1, 4000, { routes: true });
 				const api2 = copy('api', 2, 4000, { alias: false });
 				copy('admin', 1, 8080);
 				names.push(`${tag}-resolver`);
@@ -756,8 +756,28 @@ for (const [said, code, heard] of [
 				// Nginx gives up a request's other tries when its list changes under it: each read is asked once more, from
 				// the list as it is now; the save never.
 				assert.equal(ask([['api.test', 'GET', '/a']])[0].status, 200);
-				for (const name of [shop1, api1])
-					assert.equal(run('docker', ['exec', name, 'ip', 'link', 'set', 'eth0', 'down']).status, 0);
+				// Stops answering: whatever the copy sends to the edge is thrown away, so a try waits to connect for the
+				// whole connect limit. Its link stays up and its network card still answers for its address. With the link
+				// down, the edge loses the card's address within seconds and from then on gives a try up as unreachable
+				// after 3 s, which on a slow machine was before the list had changed.
+				const edgeAddress = run('docker', [
+					'inspect',
+					'--format',
+					'{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}',
+					`${tag}-edge`,
+				]).stdout.trim();
+				for (const name of [shop1, api1]) {
+					const silent = run('docker', [
+						'exec',
+						name,
+						'ip',
+						'route',
+						'add',
+						'blackhole',
+						`${edgeAddress}/32`,
+					]);
+					assert.equal(silent.status, 0, silent.stderr);
+				}
 				names.push(`${tag}-client`);
 				const waiting = run('docker', [
 					'run',

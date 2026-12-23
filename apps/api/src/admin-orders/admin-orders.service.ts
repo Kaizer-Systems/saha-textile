@@ -1452,7 +1452,7 @@ export class AdminOrdersService implements OnModuleInit {
 				collector: input.method === 'cashOnDelivery' ? (input.collector ?? 'staff') : null,
 				collectedBy: input.method === 'cashOnDelivery' ? (input.collectedBy ?? null) : null,
 				receivedOn: input.received ? input.receivedOn : null,
-				receiptNumber: input.received ? await this.numbers.issue('receipt', context, now) : null,
+				receiptNumber: input.received ? await this.numbers.issue('receipt', { date: now }, context) : null,
 				note: input.note,
 				proofMediaId: input.proofMediaId,
 				...(picked
@@ -1536,7 +1536,7 @@ export class AdminOrdersService implements OnModuleInit {
 				state: 'received',
 				reference: input.reference,
 				receivedOn: input.receivedOn,
-				receiptNumber: await this.numbers.issue('receipt', context, now),
+				receiptNumber: await this.numbers.issue('receipt', { date: now }, context),
 			};
 			await this.payments.save(received, context);
 			await this.books?.paymentReceived(received, order, context, actor.id);

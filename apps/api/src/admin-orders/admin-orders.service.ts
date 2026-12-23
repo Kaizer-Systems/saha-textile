@@ -1787,7 +1787,8 @@ export class AdminOrdersService implements OnModuleInit {
 					? await this.numbers.issue(
 							{ money: 'order', orderId: id },
 							{
-								date: now,
+								// N7: the day it was received, as typed; core `PAPER_KINDS` says which day dates the paper.
+								date: input.receivedOn ?? now,
 								locationId: order.shipsFromLocationId ?? place?.locationId ?? null,
 								holder: { kind: 'payment', id: paymentId },
 								by: actor.id,
@@ -1882,7 +1883,8 @@ export class AdminOrdersService implements OnModuleInit {
 				receiptNumber: await this.numbers.issue(
 					{ money: 'order', orderId: id },
 					{
-						date: now,
+						// N7: the day it was received, as typed; core `PAPER_KINDS` says which day dates the paper.
+						date: input.receivedOn ?? now,
 						locationId: order.shipsFromLocationId ?? payment.placeLocationId ?? null,
 						holder: { kind: 'payment', id: payment.id },
 						by: actor.id,

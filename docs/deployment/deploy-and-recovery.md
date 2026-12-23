@@ -305,6 +305,8 @@ The values come from the environment's Infisical project (`/api`, `/backup`, `/i
 
 ## Backups
 
+[Backups and restore](../operations/backups-and-restore.md) is the operator's runbook: what each store holds, the procedures and the restore drill.
+
 ```mermaid
 flowchart LR
     M[("MongoDB:<br/>shop database")] -->|mongodump| E["age<br/>public key"]

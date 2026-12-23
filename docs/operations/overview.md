@@ -92,14 +92,16 @@ Secrets reach only the containers that need them, and Angular applications recei
 
 ## Runbooks
 
-| Procedure                     | Where                                                          |
-| ----------------------------- | -------------------------------------------------------------- |
-| Deployment and rollback       | [Deploy and recovery](/deployment/deploy-and-recovery)         |
-| Backup and restore            | [Deploy and recovery](/deployment/deploy-and-recovery#backups) |
-| Secret rotation               | [Deploy and recovery](/deployment/deploy-and-recovery#secrets) |
-| Hosting and access            | [Hosting topology](/deployment/production-topology)            |
-| Reading a server and its logs | [Release Console](/tooling/release-console)                    |
-| Symptoms and fixes            | [Troubleshooting overview](/troubleshooting/overview)          |
+| Procedure                      | Where                                                              |
+| ------------------------------ | ------------------------------------------------------------------ |
+| Deployment and rollback        | [Deploy and recovery](/deployment/deploy-and-recovery)             |
+| Backup and restore             | [Backups and restore](/operations/backups-and-restore)             |
+| Settings, secrets and rotation | [Secrets and configuration](/operations/secrets-and-configuration) |
+| Every setting by name          | [Environment variables](/operations/environment-variables)         |
+| Every command by task          | [Commands](/reference/commands)                                    |
+| Hosting and access             | [Hosting topology](/deployment/production-topology)                |
+| Reading a server and its logs  | [Release Console](/tooling/release-console)                        |
+| Symptoms and fixes             | [Troubleshooting overview](/troubleshooting/overview)              |
 
 Monitoring uses DigitalOcean's metrics agent with emailed alert policies, one DigitalOcean Uptime check on the storefront, and the Release Console's server screens. On a server the Release Console has linked, every deploy also starts the console's server agent, which sends that server's and its containers' figures to the console; a problem with the agent is a warning in the deploy log and never stops the deploy.
 

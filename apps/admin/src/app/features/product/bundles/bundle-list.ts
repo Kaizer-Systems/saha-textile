@@ -82,7 +82,8 @@ export class BundleList {
 			{ title: 'status', dataField: 'status' },
 			{ title: 'show_on_shop', dataField: 'shop' },
 		],
-		rowActions: [{ label: 'edit', actionToPerform: 'edit', icon: 'ri-pencil-line', permission: 'product.index' }],
+		// The pencil opens the builder, which asks Edit products as its own reads and its Save do on the server.
+		rowActions: [{ label: 'edit', actionToPerform: 'edit', icon: 'ri-pencil-line', permission: 'product.edit' }],
 		data: [],
 		total: 0,
 	});

@@ -22,7 +22,9 @@ left and the shop's own set block on the right. -->
 						{{ 'save' | transloco }}
 					</button>
 					@if (v.product.status !== 'live') {
+					<!-- Go live asks the server for Put products live or take them off, as on the products list. -->
 					<button
+						*hasPermission="'product.publish'"
 						type="button"
 						class="btn btn-theme"
 						[disabled]="saving() || errors().length > 0"

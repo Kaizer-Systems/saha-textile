@@ -8,6 +8,7 @@ import { firstValueFrom } from 'rxjs';
 import { BundleService } from '@data-access/services/bundle.service';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 
 import type { BundlePriceMethodRow } from '@saha-textile/contracts';
 
@@ -23,7 +24,9 @@ import type { BundlePriceMethodRow } from '@saha-textile/contracts';
 			[title]="'bundle_price_methods'"
 		>
 			<div button>
+				<!-- Adding and removing a price method ask the server for Edit products and Change prices together. -->
 				<a
+					*hasPermission="['product.edit', 'product.price']"
 					[routerLink]="['/product/bundle-price-methods', 'new']"
 					class="align-items-center btn btn-theme d-flex"
 				>
@@ -72,6 +75,7 @@ import type { BundlePriceMethodRow } from '@saha-textile/contracts';
 										<i class="ri-pencil-line"></i>
 									</a>
 									<button
+										*hasPermission="['product.edit', 'product.price']"
 										type="button"
 										class="btn btn-sm btn-outline-danger"
 										[disabled]="row.usedBy > 0"
@@ -88,7 +92,7 @@ import type { BundlePriceMethodRow } from '@saha-textile/contracts';
 			</div>
 		</app-page-wrapper>
 	`,
-	imports: [PageWrapper, RouterModule, TranslocoModule],
+	imports: [HasPermissionDirective, PageWrapper, RouterModule, TranslocoModule],
 })
 export class PriceMethodList {
 	private readonly bundles = inject(BundleService);

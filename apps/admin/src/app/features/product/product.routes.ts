@@ -63,6 +63,9 @@ export default [
 	},
 	{
 		path: 'bundle/:id',
+		// The builder is a bundle's edit page (All Products' Edit lands here): its own read of the shop preview and
+		// its Save ask the server for Edit products, as `edit/:id` does.
+		data: asks('product.edit'),
 		loadComponent: () => import('./bundles/bundle-builder').then((m) => m.BundleBuilder),
 	},
 	{

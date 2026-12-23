@@ -5,7 +5,9 @@
 	[title]="'bundle_price_method'"
 >
 	<div button>
+		<!-- A price method is a price: saving one asks the server for Edit products and Change prices together. -->
 		<button
+			*hasPermission="['product.edit', 'product.price']"
 			type="button"
 			class="btn btn-theme"
 			(click)="save()"

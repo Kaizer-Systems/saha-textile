@@ -14,6 +14,7 @@ import { injectTagsQuery } from '@data-access/queries/tag.queries';
 import { BundleService } from '@data-access/services/bundle.service';
 import { NotificationService } from '@data-access/services/notification.service';
 import { ProductService } from '@data-access/services/product.service';
+import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { AdvancedDropdown } from '@shared/ui/advanced-dropdown/advanced-dropdown';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
 import { ImageUpload, type PickedAttachment, ImageUploadValue, onePicture } from '@shared/ui/image-upload/image-upload';
@@ -56,6 +57,7 @@ type Lang = (typeof LANGS)[number];
 		BundleRuleRows,
 		FormFields,
 		FormsModule,
+		HasPermissionDirective,
 		ImageUpload,
 		NgTemplateOutlet,
 		NgxEditorModule,

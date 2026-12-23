@@ -30,6 +30,7 @@ import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
 import { AuthStore } from '@core/state/auth.store';
 import { ErrorService } from '@data-access/services/error.service';
 import { NotificationService } from '@data-access/services/notification.service';
+import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 
 import { PersonPlaces, type PlacesDraft } from '../person-places/person-places';
 
@@ -69,7 +70,7 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 @Component({
 	selector: 'app-person-page',
 	templateUrl: './person-page.html',
-	imports: [RouterModule, TranslocoModule, Select2, PersonPlaces, AdminDatePipe],
+	imports: [RouterModule, TranslocoModule, Select2, PersonPlaces, AdminDatePipe, TitleCaseDirective],
 })
 export class PersonPage {
 	private readonly gateway = inject(AdminUsersGateway);

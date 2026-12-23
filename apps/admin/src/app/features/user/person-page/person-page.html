@@ -57,6 +57,7 @@
 									type="text"
 									id="person_first_name"
 									maxlength="60"
+									appTitleCase
 									[value]="firstName()"
 									[disabled]="mode() === 'edit' && !canName()"
 									(input)="firstName.set($any($event.target).value)"
@@ -79,6 +80,7 @@
 									type="text"
 									id="person_surname"
 									maxlength="60"
+									appTitleCase
 									[value]="surname()"
 									[disabled]="mode() === 'edit' && !canName()"
 									(input)="surname.set($any($event.target).value)"

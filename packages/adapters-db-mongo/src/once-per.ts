@@ -129,6 +129,10 @@ export const ONCE_PER: readonly OncePerRule[] = [
 		key: { key: 1 },
 		partialFilterExpression: hasString('key'),
 	},
+	// The rule every document's own undo rests on (NB-01, A-31): a reversal carries a key of its own, so a double
+	// click or two API copies make one. Among them `businessReceipt:<id>:undo` and `:bounced` (a receipt on account
+	// entered wrongly, or bounced), `receipt:<paymentId>:undo` and `:bounced` (an order payment typed by hand), and
+	// `<documentKey>:undo` for a challan, a return's postings, a credit note, a fee invoice, a payroll run.
 	{
 		rule: 'one journal voucher per idempotency key',
 		collection: COLLECTION_NAMES.JournalVoucher,

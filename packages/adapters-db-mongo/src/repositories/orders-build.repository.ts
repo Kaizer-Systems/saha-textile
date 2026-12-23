@@ -610,6 +610,37 @@ export class MongoOrderPaymentRepository implements OrderPaymentRepository {
 		);
 	}
 
+	async listByReceiptNumber(receiptNumber: string, context?: TransactionContext): Promise<OrderPayment[]> {
+		const docs = await PaymentModel.find({ receiptNumber })
+			.setOptions({ strictQuery: false })
+			.sort({ recordedAt: 1 })
+			.session(sessionFrom(context) ?? null)
+			.lean<OrdersBuildDoc[]>()
+			.exec();
+		return docs.map((doc) => paymentOf(doc) as OrderPayment);
+	}
+
+	/**
+	 * A-31: the claim that takes a payment back once. Only a payment still received, with nothing refunded and nothing
+	 * a refund has claimed, goes to `void` with its mark; anything else is left as it is.
+	 */
+	async voidPayment(
+		paymentId: string,
+		voided: NonNullable<OrderPayment['voided']>,
+		context: TransactionContext,
+	): Promise<boolean> {
+		const none = (field: string) => ({ $or: [{ [field]: { $exists: false } }, { [field]: null }, { [field]: 0 }] });
+		const result = await PaymentModel.updateOne(
+			{ _id: paymentId, state: 'received', $and: [none('refundClaimedPaise'), none('refundedINR')] },
+			{ $set: { state: 'void', voided } },
+			{ session: sessionFrom(context), strict: false },
+		)
+			// The refund figures are not declared paths: without this the guard on them would be dropped from the filter.
+			.setOptions({ strictQuery: false })
+			.exec();
+		return result.modifiedCount === 1;
+	}
+
 	/**
 	 * One cap per payment (A-76, A-38): the claim is taken only while claimed + this refund stays within the amount paid,
 	 * in one conditional update, so two copies refunding the same payment at once cannot both pass.

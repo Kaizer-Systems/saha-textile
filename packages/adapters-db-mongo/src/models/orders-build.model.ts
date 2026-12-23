@@ -32,12 +32,16 @@ const PaymentSchema = new Schema<OrdersBuildDoc>(
 		gatewayKey: { type: String, default: null },
 		/** Lower-case reference, for the orders list search. */
 		referenceKey: { type: String, default: null },
+		/** A-31: declared so a receipt's shares can be found by its number (an undeclared path is dropped from a filter). */
+		receiptNumber: { type: String },
 	},
 	{ ...loose, collection: COLLECTION_NAMES.Payment },
 );
 PaymentSchema.index({ orderId: 1, recordedAt: 1 });
 PaymentSchema.index({ gatewayKey: 1 }, { unique: true, partialFilterExpression: { gatewayKey: { $type: 'string' } } });
 PaymentSchema.index({ referenceKey: 1 });
+// A-31: a business receipt's shares are found by its number when the receipt is taken back.
+PaymentSchema.index({ receiptNumber: 1 }, { partialFilterExpression: { receiptNumber: { $type: 'string' } } });
 
 export const PaymentModel: Model<OrdersBuildDoc> =
 	(models.Payment as Model<OrdersBuildDoc>) ?? model<OrdersBuildDoc>('Payment', PaymentSchema);

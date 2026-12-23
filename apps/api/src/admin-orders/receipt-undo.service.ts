@@ -1,0 +1,620 @@
+import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import {
+	LedgerEntry,
+	type OrderPayment,
+	type ReceiptBounced,
+	type ReceiptEnteredWrongly,
+	type ReceiptUndoWay,
+	type ReceiptUndone,
+} from '@saha-textile/contracts';
+import {
+	bounceDayRefusal,
+	istDay,
+	paymentUndoRefusal,
+	rolesOf,
+	roundMoney,
+	tdsKeptShares,
+	type LedgerRepository,
+	type OrderPaymentRepository,
+	type TaxInvoiceRepository,
+	type TdsRepository,
+	type TransactionContext,
+	type TransactionManagerPort,
+} from '@saha-textile/core-domain';
+
+import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import {
+	LEDGER_REPOSITORY,
+	ORDER_PAYMENT_REPOSITORY,
+	TAX_INVOICE_REPOSITORY,
+	TDS_REPOSITORY,
+	TRANSACTION_MANAGER,
+} from '../infra/tokens';
+import { accountsRefusal } from '../ledger/accounts-refusal';
+import { LedgerService } from '../ledger/ledger.service';
+import { BusinessesService } from '../orders-setup/businesses.service';
+import { AdminOrdersService, type Actor } from './admin-orders.service';
+
+const refuse = (code: string, params?: Record<string, string | number>) =>
+	new BadRequestException(accountsRefusal(code, params));
+const paise = (inr: number): number => Math.round(inr * 100);
+
+/**
+ * A second run meeting what the first one wrote (the same account row by its id, the same voucher by its key, a
+ * payment already taken back): the first one stands and this one changed nothing.
+ */
+const metTheFirst = (error: unknown): boolean =>
+	(error as { code?: number } | null)?.code === 11000 ||
+	/duplicate|receipt_changed/i.test((error as Error | null)?.message ?? '');
+
+/** The key of the entry a business receipt posted, and of the entry an order payment posted (books-posting). */
+const receiptKey = (receiptId: string): string => `businessReceipt:${receiptId}`;
+const paymentKey = (paymentId: string): string => `receipt:${paymentId}`;
+
+/**
+ * "Cheque bounced" and "Receipt entered wrongly" (audit A-31, C-03; owner, 23 and 24 Dec 2026): the two ways a
+ * recorded receipt is taken back, on a business's receipt on account and on an order payment a person typed in.
+ *
+ * - **Entered wrongly**: the receipt never happened. All of it goes back: its entry (and the TDS leg, when it was
+ *   booked apart) is turned round, the customer's account gets its reversing rows, the TDS row is marked reversed,
+ *   and every order it settled stops counting it. Dated the day asked (today by default), in an open month; refused
+ *   when an accepted bank line is matched to it (the money did come: it is a bounce, or the match is wrong).
+ * - **Bounced**: the money came and failed. The entry is turned round on the bank's return day (never after today,
+ *   never before the receipt); when that month is shut the person is offered the first open day (`bookOn`). TDS the
+ *   customer deducted stands: it is booked again against the customer and keeps settling the same orders, oldest
+ *   first. A bank's charge passed on is an ordinary entry, only when the person adds it with its amount and ledger.
+ *
+ * Both are linked reversals through `LedgerService.reverseByKey`, each under its own key (`<key>:undo`,
+ * `<key>:bounced`: one journal voucher per idempotency key, `once-per.ts`), and each payment is taken back by one
+ * guarded write (`voidPayment`). Everything is one transaction: a double click or two API copies make one.
+ *
+ * The order's money is never patched: a voided payment simply stops counting in the one order money rule, and
+ * `AdminOrdersService.settle` works the balance out again from it. An on-account invoice's due is not stored either;
+ * its "nothing left due" mark is taken off so the reminder round reads it again.
+ */
+@Injectable()
+export class ReceiptUndoService {
+	constructor(
+		private readonly businesses: BusinessesService,
+		private readonly orders: AdminOrdersService,
+		@Inject(LEDGER_REPOSITORY) private readonly accounts: Pick<LedgerRepository, 'forDocument' | 'append'>,
+		@Inject(ORDER_PAYMENT_REPOSITORY)
+		private readonly payments: Pick<OrderPaymentRepository, 'findById' | 'listByReceiptNumber' | 'voidPayment'>,
+		@Inject(TDS_REPOSITORY) private readonly tds: Pick<TdsRepository, 'reverseReceivables'>,
+		@Inject(TAX_INVOICE_REPOSITORY) private readonly invoices: Pick<TaxInvoiceRepository, 'reopenCredit'>,
+		@Inject(LedgerService)
+		private readonly books: Pick<
+			LedgerService,
+			'voucherByKey' | 'chart' | 'post' | 'undoHold' | 'reverseByKey' | 'lateDayFor'
+		>,
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
+	) {}
+
+	/** The day a bounce's entries are dated: the return day, or the first open day the person accepted. */
+	private async bounceDay(
+		write: ReceiptBounced,
+		receivedOn: string,
+		sourceType: 'businessReceipt' | 'orderPayment',
+		mayPostWhenClosed: boolean,
+		today: string,
+	): Promise<string> {
+		const badDay = bounceDayRefusal(write.returnedOn, receivedOn, today);
+		if (badDay) throw refuse(badDay);
+		const { postOn, why } = await this.books.lateDayFor(write.returnedOn, sourceType, mayPostWhenClosed, today);
+		if (!why) return write.returnedOn;
+		// The return day's month is shut: offered once, taken only when the person sends that same day back.
+		if (!postOn || write.bookOn !== postOn)
+			throw refuse(`voucher_problem:${why}`, postOn ? { bookOn: postOn } : undefined);
+		return postOn;
+	}
+
+	/**
+	 * Takes each payment back by its guarded write and works each order's money out again by the order money rule,
+	 * inside the caller's transaction. A payment that no longer stands as it was read undoes the whole transaction.
+	 */
+	private async takeBack(
+		shares: readonly OrderPayment[],
+		voided: NonNullable<OrderPayment['voided']>,
+		/** What each order keeps settled after it (a bounced receipt's TDS), written as a payment of its own. */
+		kept: readonly { orderId: string; amountINR: number }[],
+		receipt: { number: string | null; receivedOn: string },
+		actor: Actor,
+		context: TransactionContext,
+		now: Date,
+	): Promise<string[]> {
+		for (const share of shares)
+			if (!(await this.payments.voidPayment(share.id, voided, context)))
+				throw new ConflictException(accountsRefusal('receipt_changed'));
+		const orderIds = [...new Set(shares.map((share) => share.orderId))];
+		for (const orderId of orderIds) {
+			const order = await this.orders.get(orderId);
+			await this.orders.settle(order, order.revision, actor, now.toISOString(), context, {
+				kind: 'payment',
+				comment: voided.reason,
+				detail: {
+					undone: voided.why,
+					amountINR: -roundMoney(
+						shares.filter((s) => s.orderId === orderId).reduce((sum, s) => sum + s.amountINR, 0),
+					),
+					receipt: receipt.number,
+					on: voided.on,
+				},
+			});
+			const stays = kept.find((share) => share.orderId === orderId);
+			if (stays)
+				// The TDS that stands is a payment of its own on the order; recording it settles the order again.
+				await this.orders.settleFromReceipt(
+					orderId,
+					{
+						amountINR: stays.amountINR,
+						receiptNumber: receipt.number,
+						reference: 'TDS deducted',
+						receivedOn: receipt.receivedOn,
+					},
+					actor,
+					context,
+					now,
+				);
+			// What an invoice on credit still owes is worked out from the order's money, never stored: it is read again.
+			await this.invoices.reopenCredit(orderId, context);
+		}
+		return orderIds;
+	}
+
+	/** A business receipt's rows on the account, and how it stands. */
+	private async receiptOf(businessId: string, receiptId: string) {
+		await this.businesses.get(businessId);
+		const rows = (await this.accounts.forDocument(receiptId)).filter((row) => row.businessId === businessId);
+		const receipt = rows.find((row) => row.kind === 'receipt');
+		if (!receipt) throw new NotFoundException(accountsRefusal('receipt_not_found'));
+		const tdsRow = rows.find((row) => row.kind === 'tdsDeducted') ?? null;
+		const standing: ReceiptUndoWay | null = rows.some((row) => row.kind === 'receiptBounced')
+			? 'bounced'
+			: rows.some((row) => row.kind === 'receiptReversed')
+				? 'entered_wrongly'
+				: null;
+		return { receipt, tdsRow, standing, amountINR: -receipt.amountINR, tdsINR: tdsRow ? -tdsRow.amountINR : 0 };
+	}
+
+	/** The receipt's shares of its orders that still count, each checked: one a refund reached stops the undo. */
+	private async sharesOf(receiptNumber: string | null): Promise<OrderPayment[]> {
+		if (!receiptNumber) return [];
+		const shares = (await this.payments.listByReceiptNumber(receiptNumber)).filter(
+			(payment) => payment.method === 'onAccount' && payment.state !== 'void',
+		);
+		for (const share of shares) {
+			const why = paymentUndoRefusal(share, 'receipt');
+			if (why) throw refuse(why);
+		}
+		return shares;
+	}
+
+	/**
+	 * A row on the customer's account for a receipt taken back. Its id is made from the receipt and what the row is,
+	 * so the same row can be written once only (an `_id` is unique by nature): a second run, or another API copy at
+	 * the same moment, meets a duplicate and its whole transaction is undone.
+	 */
+	private accountRow(
+		receipt: LedgerEntry,
+		what: 'bounced' | 'reversed' | 'reversed_tds' | 'bounce_charge',
+		kind: LedgerEntry['kind'],
+		amountINR: number,
+		note: string,
+		reversalOf: string | null,
+		actor: Actor,
+		now: Date,
+	): LedgerEntry {
+		return LedgerEntry.parse({
+			id: `led_${receipt.documentId}_${what}`,
+			businessId: receipt.businessId,
+			side: 'receivable',
+			kind,
+			amountINR,
+			documentType: 'receipt',
+			documentId: receipt.documentId,
+			documentNumber: receipt.documentNumber,
+			note: note.slice(0, 500),
+			reversalOf,
+			at: now.toISOString(),
+			by: actor.id ?? 'system',
+		});
+	}
+
+	/** "Receipt entered wrongly" on a business's receipt on account. */
+	async receiptEnteredWrongly(
+		businessId: string,
+		receiptId: string,
+		write: ReceiptEnteredWrongly,
+		principal: AuthenticatedPrincipal | undefined,
+		actor: Actor,
+		now = new Date(),
+	): Promise<ReceiptUndone> {
+		const found = await this.receiptOf(businessId, receiptId);
+		const today = istDay(now);
+		const on = write.on ?? today;
+		const key = receiptKey(receiptId);
+		if (found.standing === 'bounced') throw refuse('receipt_already_bounced');
+		if (found.standing === 'entered_wrongly') return this.done('entered_wrongly', on, key, []);
+		// The TDS leg of a receipt recorded before it was booked with the receipt has its own entry (books-catch-up).
+		const keys = [key, `${key}:tds`];
+		const hold = await this.books.undoHold(keys, on, today);
+		if (hold) throw refuse(hold);
+		const shares = await this.sharesOf(found.receipt.documentNumber);
+		const mayPost = !!principal?.permissions.includes('accounts.lock');
+		const receivedOn = istDay(new Date(found.receipt.at));
+		const result = await this.once('entered_wrongly', on, key, async (context) => {
+			let voucherId: string | null = null;
+			for (const each of keys) {
+				const reversal = await this.books.reverseByKey(
+					each,
+					{
+						date: on,
+						reason: `Receipt ${found.receipt.documentNumber ?? ''} entered wrongly: ${write.reason}`,
+						idempotencyKey: `${each}:undo`,
+					},
+					context,
+					actor.id,
+					mayPost,
+				);
+				voucherId = voucherId ?? reversal?.id ?? null;
+			}
+			const voided = {
+				why: 'entered_wrongly' as const,
+				on,
+				reason: write.reason,
+				at: now.toISOString(),
+				by: actor.id,
+				voucherId,
+			};
+			const orderIds = await this.takeBack(
+				shares,
+				voided,
+				[],
+				{ number: found.receipt.documentNumber, receivedOn },
+				actor,
+				context,
+				now,
+			);
+			// Copied values: the reversing rows carry the receipt's own number and amounts, kept as issued.
+			await this.accounts.append(
+				this.accountRow(
+					found.receipt,
+					'reversed',
+					'receiptReversed',
+					found.amountINR,
+					write.reason,
+					found.receipt.id,
+					actor,
+					now,
+				),
+				context,
+			);
+			if (found.tdsRow)
+				await this.accounts.append(
+					this.accountRow(
+						found.receipt,
+						'reversed_tds',
+						'reversal',
+						found.tdsINR,
+						`TDS ${found.tdsRow.note ?? ''}: ${write.reason}`,
+						found.tdsRow.id,
+						actor,
+						now,
+					),
+					context,
+				);
+			await this.tds.reverseReceivables(receiptId, context);
+			return { way: 'entered_wrongly' as const, on, bookedOn: on, voucherId, orderIds };
+		});
+		return result;
+	}
+
+	/** "Cheque bounced" on a business's receipt on account. */
+	async receiptBounced(
+		businessId: string,
+		receiptId: string,
+		write: ReceiptBounced,
+		principal: AuthenticatedPrincipal | undefined,
+		actor: Actor,
+		now = new Date(),
+	): Promise<ReceiptUndone> {
+		const found = await this.receiptOf(businessId, receiptId);
+		const today = istDay(now);
+		const key = receiptKey(receiptId);
+		if (found.standing === 'entered_wrongly') throw refuse('receipt_already_reversed');
+		if (found.standing === 'bounced') return this.done('bounced', write.returnedOn, key, []);
+		const original = await this.books.voucherByKey(key);
+		const receivedOn = original?.date ?? istDay(new Date(found.receipt.at));
+		const mayPost = !!principal?.permissions.includes('accounts.lock');
+		const asked = await this.bounceDay(write, receivedOn, 'businessReceipt', mayPost, today);
+		// A receipt booked late sits after its own day: its reversal is never dated before it.
+		const postOn = original && original.date > asked ? original.date : asked;
+		const shares = await this.sharesOf(found.receipt.documentNumber);
+		const chart = await this.books.chart();
+		const charge = write.charge;
+		if (charge) {
+			const ledger = chart.ledgers.find((l) => l.id === charge.ledgerId);
+			if (!ledger || ledger.active === false || !ledger.handPosting) throw refuse('bounce_charge_ledger');
+		}
+		// The TDS the receipt's own entry booked (a leg booked apart, `<key>:tds`, is not touched by a bounce).
+		const tdsLedgers = new Set(chart.ledgers.filter((l) => rolesOf(l).includes('tds_receivable')).map((l) => l.id));
+		const tdsLines = (original?.lines ?? []).filter((line) => tdsLedgers.has(line.ledgerId) && line.debitPaise > 0);
+		const debtors = original?.lines.find((line) => line.creditPaise > 0) ?? null;
+		const number = found.receipt.documentNumber ?? '';
+		const source = { type: 'businessReceipt' as const, id: receiptId, number: found.receipt.documentNumber };
+		const result = await this.once('bounced', write.returnedOn, key, async (context) => {
+			const reversal = await this.books.reverseByKey(
+				key,
+				{
+					date: postOn,
+					reason: `Cheque bounced on ${write.returnedOn}, receipt ${number}: ${write.reason}`,
+					idempotencyKey: `${key}:bounced`,
+				},
+				context,
+				actor.id,
+				mayPost,
+			);
+			// The whole entry went back, as a linked reversal; the TDS the customer deducted stands, so it is booked
+			// again against them on the same day: TDS receivable and Debtors end where the bounce leaves them.
+			if (reversal && debtors && tdsLines.length)
+				await this.books.post(
+					{
+						kind: 'journal',
+						date: postOn,
+						narration: `TDS deducted on receipt ${number}, kept after the cheque bounced`,
+						source,
+						idempotencyKey: `${key}:bounced:tds`,
+						lines: [
+							...tdsLines.map((line) => ({
+								ledger: { id: line.ledgerId },
+								locationId: line.locationId,
+								debitPaise: line.debitPaise,
+							})),
+							{
+								ledger: { id: debtors.ledgerId },
+								locationId: debtors.locationId,
+								creditPaise: tdsLines.reduce((sum, line) => sum + line.debitPaise, 0),
+							},
+						],
+						mayPostWhenClosed: mayPost,
+						// The day was settled above (the return day, or the first open day the person accepted).
+						late: 'never',
+					},
+					context,
+					actor.id,
+				);
+			if (charge && debtors)
+				await this.books.post(
+					{
+						kind: 'journal',
+						date: postOn,
+						narration: `Bank's charge for the cheque returned on ${write.returnedOn}, receipt ${number}, to recover`,
+						source,
+						idempotencyKey: `${key}:bounced:charge`,
+						lines: [
+							{
+								ledger: { id: debtors.ledgerId },
+								locationId: debtors.locationId,
+								debitPaise: paise(charge.amountINR),
+							},
+							{
+								ledger: { id: charge.ledgerId },
+								locationId: debtors.locationId,
+								creditPaise: paise(charge.amountINR),
+							},
+						],
+						mayPostWhenClosed: mayPost,
+						late: 'never',
+					},
+					context,
+					actor.id,
+				);
+			const voided = {
+				why: 'bounced' as const,
+				on: write.returnedOn,
+				reason: write.reason,
+				at: now.toISOString(),
+				by: actor.id,
+				voucherId: reversal?.id ?? null,
+			};
+			const orderIds = await this.takeBack(
+				shares,
+				voided,
+				tdsKeptShares(shares, found.tdsINR),
+				{ number: found.receipt.documentNumber, receivedOn },
+				actor,
+				context,
+				now,
+			);
+			// Copied values: the rows carry the receipt's own number and the amounts of the day, kept as issued.
+			await this.accounts.append(
+				this.accountRow(
+					found.receipt,
+					'bounced',
+					'receiptBounced',
+					found.amountINR,
+					`Returned on ${write.returnedOn}: ${write.reason}`,
+					found.receipt.id,
+					actor,
+					now,
+				),
+				context,
+			);
+			if (charge)
+				await this.accounts.append(
+					this.accountRow(
+						found.receipt,
+						'bounce_charge',
+						'bounceCharge',
+						charge.amountINR,
+						`Bank's charge, cheque returned on ${write.returnedOn}`,
+						null,
+						actor,
+						now,
+					),
+					context,
+				);
+			return {
+				way: 'bounced' as const,
+				on: write.returnedOn,
+				bookedOn: postOn,
+				voucherId: reversal?.id ?? null,
+				orderIds,
+			};
+		});
+		return result;
+	}
+
+	/**
+	 * Runs an action's one transaction. A run that meets what an earlier one wrote (a double click, a retry, another
+	 * API copy at the same moment) is undone whole by the database, and answers what the first one did.
+	 */
+	private async once(
+		way: ReceiptUndoWay,
+		on: string,
+		key: string,
+		work: (context: TransactionContext) => Promise<ReceiptUndone>,
+	): Promise<ReceiptUndone> {
+		try {
+			return await this.transactions.withTransaction(work);
+		} catch (error) {
+			if (metTheFirst(error)) return this.done(way, on, key, []);
+			throw error;
+		}
+	}
+
+	/** An order payment a person typed in, read for either action; one already taken back answers how it stands. */
+	private async paymentOf(orderId: string, paymentId: string): Promise<OrderPayment> {
+		const payment = await this.payments.findById(paymentId);
+		if (!payment || payment.orderId !== orderId) throw new NotFoundException(accountsRefusal('payment_not_found'));
+		return payment;
+	}
+
+	private async done(way: ReceiptUndoWay, on: string, key: string, orderIds: string[]): Promise<ReceiptUndone> {
+		// Asked again (a second press, another copy): what the first one did.
+		const original = await this.books.voucherByKey(key);
+		const reversal = await this.books.voucherByKey(`${key}:${way === 'bounced' ? 'bounced' : 'undo'}`);
+		return {
+			way,
+			on,
+			bookedOn: reversal?.date ?? on,
+			voucherId: reversal?.id ?? original?.reversedById ?? null,
+			orderIds,
+		};
+	}
+
+	/** Either action on an order payment a person typed in: its whole entry turned round, the order worked out again. */
+	private async orderPaymentUndone(
+		orderId: string,
+		paymentId: string,
+		way: ReceiptUndoWay,
+		write: { on: string; postOn: string; reason: string },
+		mayPost: boolean,
+		actor: Actor,
+		now: Date,
+	): Promise<ReceiptUndone> {
+		const payment = await this.paymentOf(orderId, paymentId);
+		const key = paymentKey(payment.id);
+		const original = await this.books.voucherByKey(key);
+		const postOn = original && original.date > write.postOn ? original.date : write.postOn;
+		return this.once(way, write.on, key, async (context) => {
+			const reversal = await this.books.reverseByKey(
+				key,
+				{
+					date: postOn,
+					reason:
+						way === 'bounced'
+							? `Cheque bounced on ${write.on}: ${write.reason}`
+							: `Payment entered wrongly: ${write.reason}`,
+					idempotencyKey: `${key}:${way === 'bounced' ? 'bounced' : 'undo'}`,
+				},
+				context,
+				actor.id,
+				mayPost,
+			);
+			const voided = {
+				why: way,
+				on: write.on,
+				reason: write.reason,
+				at: now.toISOString(),
+				by: actor.id,
+				voucherId: reversal?.id ?? null,
+			};
+			const orderIds = await this.takeBack(
+				[payment],
+				voided,
+				[],
+				{
+					number: payment.receiptNumber,
+					receivedOn: payment.receivedOn ?? istDay(new Date(payment.recordedAt)),
+				},
+				actor,
+				context,
+				now,
+			);
+			return { way, on: write.on, bookedOn: postOn, voucherId: reversal?.id ?? null, orderIds };
+		});
+	}
+
+	/** "Receipt entered wrongly" on an order payment typed in by hand. */
+	async paymentEnteredWrongly(
+		orderId: string,
+		paymentId: string,
+		write: ReceiptEnteredWrongly,
+		principal: AuthenticatedPrincipal | undefined,
+		actor: Actor,
+		now = new Date(),
+	): Promise<ReceiptUndone> {
+		const payment = await this.paymentOf(orderId, paymentId);
+		const today = istDay(now);
+		const on = write.on ?? today;
+		if (payment.state === 'void' && payment.voided) {
+			if (payment.voided.why !== 'entered_wrongly') throw refuse('receipt_already_bounced');
+			return this.done('entered_wrongly', payment.voided.on, paymentKey(payment.id), [orderId]);
+		}
+		const why = paymentUndoRefusal(payment, 'order');
+		if (why) throw refuse(why);
+		const hold = await this.books.undoHold([paymentKey(payment.id)], on, today);
+		if (hold) throw refuse(hold);
+		return this.orderPaymentUndone(
+			orderId,
+			paymentId,
+			'entered_wrongly',
+			{ on, postOn: on, reason: write.reason },
+			!!principal?.permissions.includes('accounts.lock'),
+			actor,
+			now,
+		);
+	}
+
+	/** "Cheque bounced" on an order payment typed in by hand. A bank's charge is not offered here: the order's buyer has no account to carry it. */
+	async paymentBounced(
+		orderId: string,
+		paymentId: string,
+		write: ReceiptBounced,
+		principal: AuthenticatedPrincipal | undefined,
+		actor: Actor,
+		now = new Date(),
+	): Promise<ReceiptUndone> {
+		const payment = await this.paymentOf(orderId, paymentId);
+		if (payment.state === 'void' && payment.voided) {
+			if (payment.voided.why !== 'bounced') throw refuse('receipt_already_reversed');
+			return this.done('bounced', payment.voided.on, paymentKey(payment.id), [orderId]);
+		}
+		const why = paymentUndoRefusal(payment, 'order');
+		if (why) throw refuse(why);
+		if (write.charge) throw refuse('bounce_charge_needs_account');
+		const mayPost = !!principal?.permissions.includes('accounts.lock');
+		const receivedOn = payment.receivedOn ?? istDay(new Date(payment.recordedAt));
+		const postOn = await this.bounceDay(write, receivedOn, 'orderPayment', mayPost, istDay(now));
+		return this.orderPaymentUndone(
+			orderId,
+			paymentId,
+			'bounced',
+			{ on: write.returnedOn, postOn, reason: write.reason },
+			mayPost,
+			actor,
+			now,
+		);
+	}
+}

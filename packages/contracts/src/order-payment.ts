@@ -55,6 +55,59 @@ export type ManualPaymentMethod = z.infer<typeof ManualPaymentMethod>;
 export const PaymentRecordState = z.enum(['received', 'pending', 'failed', 'refunded', 'partRefunded', 'void']);
 export type PaymentRecordState = z.infer<typeof PaymentRecordState>;
 
+/** A-31: the two ways a recorded receipt is taken back. */
+export const RECEIPT_UNDO_WAYS = ['bounced', 'entered_wrongly'] as const;
+export const ReceiptUndoWay = z.enum(RECEIPT_UNDO_WAYS);
+export type ReceiptUndoWay = z.infer<typeof ReceiptUndoWay>;
+
+/** A-31: the mark a payment keeps once it was bounced or found entered wrongly. */
+export const PaymentVoided = z.object({
+	why: ReceiptUndoWay,
+	/** The day it stopped counting: the bank's return day, or the day the wrong entry was taken back. */
+	on: IsoDate,
+	reason: z.string(),
+	at: IsoDateTime,
+	by: Id.nullable(),
+	/** The entry that turned the payment's own round; null when the payment never reached the books. */
+	voucherId: Id.nullable(),
+});
+export type PaymentVoided = z.infer<typeof PaymentVoided>;
+
+/**
+ * A-31 "Cheque bounced": the money came in and failed. `returnedOn` is the bank's return day (never after today,
+ * never before the receipt). When that month is shut the refusal offers the first open day, sent back as `bookOn`.
+ * `charge`: the bank's charge passed on to the customer, only when the person adds it: the amount they type and the
+ * ledger they pick; nothing about it is fixed in code.
+ */
+export const ReceiptBounced = z.object({
+	returnedOn: IsoDate,
+	reason: z.string().trim().min(3).max(300),
+	bookOn: IsoDate.nullable().default(null),
+	charge: z
+		.object({ amountINR: EnteredINR.positive().max(1_000_000), ledgerId: Id })
+		.nullable()
+		.default(null),
+});
+export type ReceiptBounced = z.infer<typeof ReceiptBounced>;
+
+/** A-31 "Receipt entered wrongly": the receipt never happened; all of it is taken back, dated `on` (left out: today). */
+export const ReceiptEnteredWrongly = z.object({
+	reason: z.string().trim().min(3).max(300),
+	on: IsoDate.optional(),
+});
+export type ReceiptEnteredWrongly = z.infer<typeof ReceiptEnteredWrongly>;
+
+/** A-31: what either action answers: how it now stands and the orders whose money was worked out again. */
+export const ReceiptUndone = z.object({
+	way: ReceiptUndoWay,
+	on: IsoDate,
+	/** The day its entry in the books is dated (the first open day when `on`'s month was shut). */
+	bookedOn: IsoDate,
+	voucherId: Id.nullable(),
+	orderIds: z.array(Id),
+});
+export type ReceiptUndone = z.infer<typeof ReceiptUndone>;
+
 /** PayPal's own figures for one captured payment (seller_receivable_breakdown). */
 export const PayPalReceivable = z.object({
 	grossAmount: z.number().nonnegative(),
@@ -199,6 +252,12 @@ export const OrderPayment = z.object({
 	placeName: z.string().max(120).nullable().optional(),
 	/** Money from abroad: the bank's figures for a transfer from a buyer abroad. Absent on every other payment. */
 	abroad: ForeignRemittance.nullable().optional(),
+	/**
+	 * A-31 (owner, 23 Dec 2026): why a received payment no longer counts. `bounced`: the money came and failed (a
+	 * cheque returned), on `on`, the bank's return day. `entered_wrongly`: the receipt never happened. Set once, by a
+	 * guarded write that also puts the payment to `void`; the order money rule then stops counting it. Kept as issued.
+	 */
+	voided: PaymentVoided.optional(),
 	/** A gift card payment: the lots it drew from, soonest expiry first. Absent on every other payment. */
 	giftCardDraws: z.array(GiftCardDraw).optional(),
 	/**

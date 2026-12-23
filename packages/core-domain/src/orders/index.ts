@@ -1,6 +1,7 @@
 export * from './status-machine';
 export * from './balance';
 export * from './order-money';
+export * from './receipt-undo';
 export * from './whole-rupees';
 export * from './refund-steps';
 export * from './payment-policies';

@@ -74,6 +74,9 @@ const ownPosting = (
  * - gstSetOff, gstChallan, compositionTax, isdDistribution: Undo the postings, until the return is marked filed and
  *   while no later return used what it paid in (gst/gst-set-off.service.ts undo); once filed, the next return
  * - tdsChallan: Undo this challan (ledger/tds.service.ts undoChallan)
+ * - orderPayment, businessReceipt: "Cheque bounced" and "Receipt entered wrongly", on the order page for a payment
+ *   typed by hand and on the business's account for a receipt (admin-orders/receipt-undo.service.ts, audit A-31);
+ *   the unpaid sweep voids an order's gift card payments (gift-cards/gift-cards.service.ts returnSpend)
  * - yearClose, profitShare: posted again (ledger/year-close.ts postClosing); import: undone (ledger/books-import.ts)
  *
  * Never undone, corrected by the next document (`next_document`):
@@ -84,8 +87,6 @@ const ownPosting = (
  * - payrollPay: salaries that left the bank are put right in the next run
  *
  * Not built yet (`owed`), locked all the same:
- * - orderPayment: the unpaid sweep voids an order's gift card payments (gift-cards/gift-cards.service.ts
- *   returnSpend); a staff undo of a received payment ("Cheque bounced", audit A-31) is owed
  * - purchaseItcReversal: it belongs to a stock count booked to the closing year (purchasing/stock-counts)
  * - bonus (payroll/payroll.service.ts); gstLapsedCredit (gst/gst-lapsed-credit.service.ts)
  */
@@ -97,8 +98,8 @@ export const VOUCHER_SOURCES: Readonly<Record<VoucherSourceType, VoucherSourceRu
 	debitNote: document('sales', 'next_document'),
 	courierClaim: byHand('journal'),
 	// Money: receipts, refunds and gift cards are no supply by themselves (a voucher is neither goods nor services).
-	orderPayment: document('money', 'owed'),
-	businessReceipt: byHand('money'),
+	orderPayment: document('money'),
+	businessReceipt: document('money'),
 	refundVoucher: document('money', 'next_document'),
 	creditNoteRefund: document('money'),
 	paypalRefund: byHand('money'),

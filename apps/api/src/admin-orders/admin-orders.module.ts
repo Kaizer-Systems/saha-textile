@@ -31,6 +31,8 @@ import {
 import { AdminOrdersService } from './admin-orders.service';
 import { BusinessAddressesService } from './business-addresses.service';
 import { BusinessReceiptsService } from './business-receipts.service';
+import { BusinessReceiptUndoController, OrderPaymentUndoController } from './receipt-undo.controller';
+import { ReceiptUndoService } from './receipt-undo.service';
 import { OrderNoticesService } from './order-notices.service';
 import { InvoicingModule } from '../invoicing/invoicing.module';
 import { LedgerModule } from '../ledger/ledger.module';
@@ -77,11 +79,15 @@ import { PaymentRequestsService } from './payment-requests.service';
 		AdminBusinessReceiptsController,
 		AdminBusinessAddressesController,
 		PayPageController,
+		// A-31: "Cheque bounced" and "Receipt entered wrongly", on an order payment and on a business receipt.
+		OrderPaymentUndoController,
+		BusinessReceiptUndoController,
 	],
 	providers: [
 		AdminCartService,
 		AdminOrdersService,
 		BusinessReceiptsService,
+		ReceiptUndoService,
 		BusinessAddressesService,
 		AdminOrderCreateService,
 		OrderStock,

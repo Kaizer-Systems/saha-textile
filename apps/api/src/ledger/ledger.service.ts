@@ -90,6 +90,7 @@ import {
 	type YearCloseRepository,
 	ledgerClass,
 	monthOf,
+	monthsBetween,
 	monthTakes,
 	GST_INPUT_AWAITING_CLAIM,
 	INPUT_TAX_HEAD_ROLES,
@@ -1391,6 +1392,28 @@ export class LedgerService {
 			(filed) =>
 				filed.gstRegistrationId === gstRegistrationId && filed.month === month && filed.parts.includes(part),
 		);
+	}
+
+	/**
+	 * A-31: the day an entry with no GST lines of this source is dated when a person asks for `day`: that day while
+	 * its month takes the posting from them; else the first day of the first later month, up to today's, that does
+	 * (the late-document rule's fall-back), with why the asked month is shut. `postOn` is null when no month up to
+	 * today's takes it. The caller offers `postOn` to the person ("Book it on <day>?") before using it.
+	 */
+	async lateDayFor(
+		day: string,
+		sourceType: string,
+		mayPostWhenClosed = false,
+		today = istDay(new Date()),
+	): Promise<{ postOn: string | null; why: 'period_locked' | 'period_closed_for_staff' | null }> {
+		const locks = await this.periods.list();
+		const part = bookPartOf('document', [], sourceType);
+		if (monthTakes(locks, monthOf(day), part, mayPostWhenClosed)) return { postOn: day, why: null };
+		const why = periodStateOf(locks, monthOf(day), part) === 'locked' ? 'period_locked' : 'period_closed_for_staff';
+		const later = monthsBetween(monthOf(day), monthOf(today))
+			.slice(1)
+			.find((month) => monthTakes(locks, month, part, mayPostWhenClosed));
+		return { postOn: later ? `${later}-01` : null, why };
 	}
 
 	/** D5: the step beneath a voucher when something reverses it: why, on what day, and by which reversal. */

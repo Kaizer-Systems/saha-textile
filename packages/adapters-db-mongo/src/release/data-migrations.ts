@@ -24,6 +24,7 @@ import {
 	listPenaltyMonthsOnNamedShifts,
 	listSalaryPaymentsBookedAtOneLocation,
 } from '../migrations/payroll-records-to-check';
+import { listReceiptsReversedApartFromTheirOrders } from '../migrations/receipts-reversed-apart';
 import {
 	addCardWidth600,
 	addProfileSizes,
@@ -438,6 +439,13 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Settings › Features (24 Dec 2026): a new database starts with Tax invoices on, so a new shop can invoice, pack and sell at the counter from its first order. A database is new when Settings › Features was never saved, no GST registration was added and no order exists; only then is the Features record written with that switch on. A database in use is never changed: one with Tax invoices off keeps it off, and Worklist › Setup to finish goes on asking an administrator. Safe to run twice: the record is written only when it is missing',
 		half: 'expand',
 		up: () => startNewDatabaseWithFeaturesOn(),
+	},
+	{
+		id: '0060-receipts-reversed-apart-from-their-orders',
+		description:
+			'Receipts (audit A-31, 24 Dec 2026): a receipt is now taken back on its own document, by "Cheque bounced" or "Receipt entered wrongly", which turn its entry round and put its orders back to due together. Before, the only way was Reverse on the voucher’s page, which left the order paid and the customer’s account clear. This step lists every order payment and business receipt whose entry was reversed that way while its order or account still counts the money, for the accountant to put right on the document. Nothing is changed: no voucher, payment, order, account row or month, filed or not. Safe to run twice: it only reads',
+		half: 'expand',
+		up: () => listReceiptsReversedApartFromTheirOrders(),
 	},
 	{
 		id: '0061-email-pictures-first-home',

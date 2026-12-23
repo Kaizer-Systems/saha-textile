@@ -30,6 +30,12 @@ export interface TaxInvoiceRepository {
 	/** Records the day the reminder round found nothing left due on an invoice on credit (once; a repeat changes nothing). */
 	markCreditSettled(id: string, day: string): Promise<void>;
 	/**
+	 * A-31: an order's invoices on credit are read by the reminder round again: the "nothing left due" mark is taken
+	 * off, because money that had settled them was taken back (a cheque bounced, a receipt entered wrongly). What is
+	 * due is never stored; the round works it out again from the order's money.
+	 */
+	reopenCredit(orderId: string, context?: TransactionContext): Promise<void>;
+	/**
 	 * Claims one reminder on an invoice by a single guarded write: true when this call recorded it, false when a
 	 * reminder with that key is already there (another API copy, or an earlier run, has it) or the invoice is no longer
 	 * issued. The email is sent only by the caller that got true.

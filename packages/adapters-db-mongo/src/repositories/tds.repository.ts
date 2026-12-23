@@ -92,6 +92,17 @@ export class MongoTdsRepository implements TdsRepository {
 		return challanOf(doc);
 	}
 
+	async reverseReceivables(receiptId: string, context?: TransactionContext): Promise<void> {
+		await TdsReceivableModel.updateMany(
+			{ receiptId },
+			{ $set: { reversed: true } },
+			{ session: sessionFrom(context) },
+		)
+			// Never without its filter: a path the schema does not declare must not be dropped from it.
+			.setOptions({ strictQuery: false })
+			.exec();
+	}
+
 	async challans(): Promise<TdsChallan[]> {
 		const docs = await TdsChallanModel.find({}).sort({ month: -1, paidOn: -1 }).lean<AggregateDoc[]>().exec();
 		return docs.map(challanOf);

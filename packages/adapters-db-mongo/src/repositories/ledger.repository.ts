@@ -584,6 +584,16 @@ export class MongoTaxInvoiceRepository implements TaxInvoiceRepository {
 		return result.modifiedCount === 1;
 	}
 
+	async reopenCredit(orderId: string, context?: TransactionContext): Promise<void> {
+		await TaxInvoiceModel.updateMany(
+			{ orderId, 'credit.settledOn': { $exists: true } },
+			{ $unset: { 'credit.settledOn': 1 } },
+			{ strict: false, session: sessionFrom(context) },
+		)
+			.setOptions({ strictQuery: false })
+			.exec();
+	}
+
 	async markCreditSettled(id: string, day: string): Promise<void> {
 		await TaxInvoiceModel.updateOne(
 			{ _id: id, 'credit.dueOn': { $type: 'string' }, 'credit.settledOn': { $exists: false } },

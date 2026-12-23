@@ -192,6 +192,22 @@ export interface OrderPaymentRepository {
 	/** Never writes the refund cap (`refundClaimedINR`): only `claimRefund` and `releaseRefund` move it. */
 	save(payment: OrderPayment, context?: TransactionContext): Promise<OrderPayment>;
 	/**
+	 * A-31: the payments recorded under a receipt's number (a business receipt's share of each order it settled),
+	 * oldest first; joins the caller's transaction.
+	 */
+	listByReceiptNumber(receiptNumber: string, context?: TransactionContext): Promise<OrderPayment[]>;
+	/**
+	 * A-31: takes a received payment back ("Cheque bounced", "Receipt entered wrongly") by one guarded write: it goes
+	 * to `void` with its mark only while it is still received and no refund has claimed or paid from it. True when
+	 * this call did it; false when it no longer stands that way (someone took it back first, or a refund reached it):
+	 * nothing is changed then. Two calls at once leave one.
+	 */
+	voidPayment(
+		paymentId: string,
+		voided: NonNullable<OrderPayment['voided']>,
+		context: TransactionContext,
+	): Promise<boolean>;
+	/**
 	 * One cap per payment, held by the database (audit verdict, 23 Dec 2026: A-76, A-38, RR-01): takes `paise` of the
 	 * payment for a refund's intent in one guarded update, so what refunds have claimed never goes above what was paid,
 	 * whoever else is refunding the same payment at that moment. False when it would: nothing was taken. Called in the

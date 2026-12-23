@@ -211,6 +211,15 @@ export const LedgerEntryKind = z.enum([
 	 */
 	'tdsDeducted',
 	/**
+	 * A-31: a receipt taken back. `receiptBounced`: the cheque was returned (the money part only: TDS the customer
+	 * deducted stays). `receiptReversed`: the receipt never happened (its TDS row is turned round by its own
+	 * `reversal` row). `bounceCharge`: the bank's charge passed on to the customer. Each is a positive amount owed to
+	 * us again, on the receipt's own document.
+	 */
+	'receiptBounced',
+	'receiptReversed',
+	'bounceCharge',
+	/**
 	 * OS-09 (audit verdict, 23 Dec 2026; lead's decision): an order on account is charged from its tax invoices
 	 * (`invoice` rows, due from the invoice's day). The order's own row (`orderOnAccount`) is only a hold against the
 	 * credit limit; this row lets go of that hold as invoices are made, pieces are left out or the order is cancelled.

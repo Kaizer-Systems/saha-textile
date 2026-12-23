@@ -14832,6 +14832,7 @@
 	"payroll_problem_employee_state_unknown": "কাজের লোকেশন বেছে নিন: সেই রাজ্য অনুযায়ী প্রফেশনাল ট্যাক্স কাটা হয়।",
 	"payroll_problem_paid_in_future": "আজকের পরের তারিখে পেমেন্ট দেওয়া যায় না।",
 	"payroll_problem_cash_move_needs_bank": "একটা ব্যাংক অ্যাকাউন্ট বেছে নিন।",
+	"payroll_problem_pay_from_cash_or_bank": "টাকা যে ক্যাশ বা ব্যাংক অ্যাকাউন্ট থেকে গেছে, সেটা বেছে নিন।",
 	"payroll_problem_books_need_a_location": "আগে খাতায় একটা লোকেশন লাগবে।",
 	"payroll_problem_payroll_paid_beyond_employment": "কেউ চাকরি ছাড়ার পরের বা যোগ দেওয়ার আগের দিনের বেতন পাচ্ছেন। মাসের হাজিরা ঠিক করে আবার রান তৈরি করুন।",
 	"payroll_problem_payroll_overpayment_not_found": "এই কর্মী সেই মাসে কাজের দিনের চেয়ে বেশি দিনের বেতন পাননি।",

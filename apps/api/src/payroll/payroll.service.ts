@@ -106,6 +106,7 @@ import { accountsRefusal } from '../ledger/accounts-refusal';
 import { LedgerService } from '../ledger/ledger.service';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 import { AttendanceDaysService } from './attendance-days';
+import { isCashOrBank } from './money-ledger';
 import { PayrollRulesService } from './payroll-rules.service';
 import { applyEdits } from './payslip-edits';
 import { switchedOffSchemes } from './switched-off';
@@ -665,10 +666,16 @@ export class PayrollService {
 	 * BN1 Pay bonus: once a year, each covered person's bonus as the Act asks; what was provided comes off the payable,
 	 * anything more is the year's bonus expense; paid from a bank at each person's last location.
 	 */
-	async payBonus(year: string, write: BonusPay, principal: AuthenticatedPrincipal | undefined): Promise<BonusYear> {
+	async payBonus(
+		year: string,
+		write: BonusPay,
+		principal: AuthenticatedPrincipal | undefined,
+		now = new Date(),
+	): Promise<BonusYear> {
 		const view = await this.bonusYear(year);
 		if (view.paidVoucherId) throw new ConflictException(accountsRefusal('bonus_paid'));
 		if (!view.rows.length) throw refuse('bonus_nothing');
+		await this.paidFrom(write.bankLedgerId, write.paidOn, now);
 		const by = principal?.userId ?? null;
 		// Each person's last location in the year's posted or paid runs, as the year's bonus reads them.
 		const runs = (await this.runs.list()).filter(
@@ -1059,6 +1066,15 @@ export class PayrollService {
 		}
 	}
 
+	/**
+	 * Money that left the company (net pay, the bonus) left a cash or bank ledger, on a day that has come: any other
+	 * ledger, or a day after today, is refused before anything is posted.
+	 */
+	private async paidFrom(ledgerId: string, paidOn: string, now: Date): Promise<void> {
+		if (paidOn > istDay(now)) throw refuse('paid_in_future');
+		if (!isCashOrBank(await this.ledger.chart(), ledgerId)) throw refuse('pay_from_cash_or_bank');
+	}
+
 	/** A payroll ledger by its role, else by name in its group, made (with its role) when the chart doesn't have it. */
 	private ledgerFor(which: keyof typeof PAYROLL_LEDGERS, by: string | null): Promise<string> {
 		return payrollLedger(this.ledger, which, by);
@@ -1166,7 +1182,10 @@ export class PayrollService {
 		});
 	}
 
-	/** S5: Approve (the Approve payroll permission), Post (one journal per location), Paid (net pay from a bank). */
+	/**
+	 * S5: Approve (the Approve payroll permission), Post (one journal, its lines location by location), Paid (net pay
+	 * from a cash or bank ledger, location by location as it was posted).
+	 */
 	async step(month: string, write: PayrollStep, principal: AuthenticatedPrincipal | undefined, now = new Date()) {
 		const run = await this.runs.get(month);
 		if (!run) throw new NotFoundException(accountsRefusal('payroll_run_not_found'));
@@ -1353,10 +1372,20 @@ export class PayrollService {
 		}
 		if (run.status !== 'posted') throw refuse('payroll_wrong_step');
 		if (!write.bankLedgerId || !write.paidOn) throw refuse('payroll_bank_needed');
+		if (!run.rows.length) throw refuse('payroll_wrong_step');
+		const bank = write.bankLedgerId;
+		await this.paidFrom(bank, write.paidOn, now);
 		const payable = await this.ledgerFor('salaryPayable', by);
-		const total = run.rows.reduce((s, r) => s + r.netPaise, 0);
-		const location = run.rows[0]?.locationId;
-		if (!location) throw refuse('payroll_wrong_step');
+		// Post credited Salary payable location by location, each with its own people's net pay; paying it clears the
+		// same amount at the same location, so the payable of every location comes to nothing.
+		const netAt = new Map<string, number>();
+		for (const row of run.rows) netAt.set(row.locationId, (netAt.get(row.locationId) ?? 0) + row.netPaise);
+		const lines = [...netAt]
+			.filter(([, paise]) => paise > 0)
+			.flatMap(([locationId, paise]) => [
+				{ ledger: { id: payable }, locationId, debitPaise: paise },
+				{ ledger: { id: bank }, locationId, creditPaise: paise },
+			]);
 		return this.transactions.withTransaction(async (context) => {
 			const voucher = await this.ledger.post(
 				{
@@ -1366,10 +1395,7 @@ export class PayrollService {
 					source: { type: 'payrollPay', id: run.id, number: null },
 					idempotencyKey: `payrollPay:${month}`,
 					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
-					lines: [
-						{ ledger: { id: payable }, locationId: location, debitPaise: total },
-						{ ledger: { id: write.bankLedgerId as string }, locationId: location, creditPaise: total },
-					],
+					lines,
 				},
 				context,
 				by,

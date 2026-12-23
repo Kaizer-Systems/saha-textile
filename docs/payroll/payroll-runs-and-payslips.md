@@ -260,7 +260,9 @@ The example payslip above, for a business of one employee below the gratuity and
 
 ### What Mark paid writes
 
-A payment voucher on the day paid, narration "Salaries paid for" and the month, key `payrollPay:<month>`: Salary payable Dr, the ledger it was paid from Cr, for the run's net pay. The page offers the bank and cash ledgers.
+A payment voucher on the day paid, narration "Salaries paid for" and the month, key `payrollPay:<month>`. For each location with net pay, Salary payable is debited and the ledger paid from is credited with that location's net pay, both lines at that location. Post credited Salary payable location by location with the same amounts, so the payable of every location comes to nothing.
+
+The ledger paid from must be a bank or overdraft account or cash in hand, found by the role its group plays; any other ledger is refused with `pay_from_cash_or_bank`. A day after today is refused with `paid_in_future`. Both are checked before anything is posted. The page offers the bank and cash ledgers.
 
 In the same transaction every payslip takes its number from the payslip series (`PS/26-27/000124`, Settings › Document numbering), in the financial year of the day paid. A payslip that has a number keeps it, so a reprint carries the same one.
 
@@ -320,6 +322,8 @@ Every route is under `/admin/payroll`, admin audience, not tied to a location.
 | `payroll_payslip_checks_blocking`  | An edited payslip has a blocking check                                                                 |
 | `payroll_commission_changed` (409) | Sales commission changed after the run was prepared. Prepare again                                     |
 | `payroll_bank_needed`              | Mark paid needs the ledger and the day                                                                 |
+| `pay_from_cash_or_bank`            | The ledger paid from is neither a bank or overdraft account nor cash in hand                           |
+| `paid_in_future`                   | The day paid is after today                                                                            |
 | `books_not_set_up`                 | The chart lacks a group or role the posting needs                                                      |
 | `payroll_row_not_found` (404)      | That person is not on the run                                                                          |
 | `payroll_run_not_published`        | Figures are kept only from a run that is approved or further                                           |
@@ -345,7 +349,6 @@ Every route is under `/admin/payroll`, admin audience, not tied to a location.
 - A run covers the whole company for the month. There is no run for one location, no second run in a month and no final-settlement run.
 - A run that has left `draft` is never reversed or worked out again. A mistake found later is put right in a later month, as arrears, as an advance, or as money paid over.
 - The kind of an added line decides where it is listed and which ledger it posts to. It does not change the month's tax: to change the tax, type the Income tax (TDS) line with a reason.
-- The payment voucher is booked at the location of the run's first row.
 
 ## Related pages
 

@@ -14834,6 +14834,7 @@
 	"payroll_problem_employee_state_unknown": "Choose a work location: its State decides the person's professional tax.",
 	"payroll_problem_paid_in_future": "A payment can't be dated after today.",
 	"payroll_problem_cash_move_needs_bank": "Choose a bank account.",
+	"payroll_problem_pay_from_cash_or_bank": "Choose the cash or bank account the money left from.",
 	"payroll_problem_books_need_a_location": "The books need a location first.",
 	"payroll_problem_payroll_paid_beyond_employment": "Someone is paid for days after leaving or before joining. Put the month's attendance right, then prepare the run again.",
 	"payroll_problem_payroll_overpayment_not_found": "This person wasn't paid for more days than they were employed that month.",

@@ -111,7 +111,7 @@ export class LedgerController {
 		return this.ledger.statement(id, query, principal);
 	}
 
-	@WithinReach('see')
+	@EveryPlaceOnly('see')
 	@Get('vouchers')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')

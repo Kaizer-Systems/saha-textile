@@ -7,7 +7,7 @@ import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../au
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { SettlementsService } from './settlements.service';
-import { AtPlace, EveryPlaceOnly, PlaceNamed, WithinReach } from '../locations/place.decorator';
+import { AtPlace, EveryPlaceOnly, PlaceNamed } from '../locations/place.decorator';
 
 /** Gateway payouts and courier COD remittances (accounts brief Q10). */
 @ApiTags(API_TAGS.accounts)
@@ -26,7 +26,7 @@ export class SettlementsController {
 	}
 
 	@PlaceNamed('act', 'body', 'locationId', { required: false })
-	@WithinReach('act')
+	@AtPlace('bankAccount', 'act', 'bankAccountId', 'body')
 	@Post('preview')
 	@RequirePermissions('accounts.edit')
 	@ApiOperation({
@@ -38,7 +38,7 @@ export class SettlementsController {
 	}
 
 	@PlaceNamed('act', 'body', 'locationId', { required: false })
-	@WithinReach('act')
+	@AtPlace('bankAccount', 'act', 'bankAccountId', 'body')
 	@Post()
 	@RequirePermissions('accounts.edit')
 	@ApiOperation({ operationId: 'settlementImport', summary: 'Import a payout file and post each payout (Q10)' })

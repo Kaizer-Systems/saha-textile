@@ -30,7 +30,7 @@ import { PurchaseEntriesService } from './purchase-entries.service';
 import { PurchaseItemsService } from './purchase-items.service';
 import { PurchaseLocations } from './purchase-locations';
 import { actorOf } from './purchasing-support';
-import { AtPlace, NotPlaceBound, PlaceNamed, WithinReach } from '../locations/place.decorator';
+import { AtPlace, EveryPlaceOnly, NotPlaceBound, PlaceNamed, WithinReach } from '../locations/place.decorator';
 
 /** Items for purchase lines: search, variant grid, spreadsheet import, draft products (p03–p05, p13). */
 @ApiTags(API_TAGS.purchases)
@@ -179,7 +179,7 @@ export class PurchaseEntriesController {
 		return this.entries.list(query, await this.places.listReach(principal));
 	}
 
-	@WithinReach('see')
+	@EveryPlaceOnly('see')
 	@Get('differences')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('purchase.index')

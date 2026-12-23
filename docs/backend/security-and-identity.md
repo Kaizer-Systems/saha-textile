@@ -271,6 +271,42 @@ A restore is refused with `customer_identifier_taken` when another live customer
 - A password reset suspends the PIN until the new password has been used once.
 - A password change ends every session, including the current one.
 
+### Locations: what a person may see and change
+
+What a person may see and change comes only from the mark each location has on their card: **Works here** (see and
+change), **Can only look** (see), anything else no access. The header pill only narrows what the screens show. An
+Administrator has every location.
+
+Every admin route says how it stands to locations, in a decorator on the route or on its controller
+(`apps/api/src/locations/place.decorator.ts`):
+
+| Mark                                           | Meaning                                                                                                                                                                                                               |
+| ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@AtPlace(kind, 'see' \| 'act' \| 'actEvery')` | The route works on one record, judged by the record's own location. `see` reads it; `act` changes it; `actEvery` changes every location's part of it (cancelling an order split between two locations).               |
+| `@PlaceNamed('see' \| 'act', where, field)`    | The request names the location: a new record's location must be one the person works at. A write that names none is refused with `location_needed`; the server never picks one.                                       |
+| `@WithinReach('see' \| 'act')`                 | The handler limits a list, or a step over several records, to the person's reach.                                                                                                                                     |
+| `@EveryPlaceOnly('see' \| 'act')`              | A figure of the whole company (the trial balance, a GST return, Insights). It opens only for people who have every location: said on their card, or simply true because they have each location the company has open. |
+| `@NotPlaceBound(reason)`                       | The route has nothing to do with a location, and says why.                                                                                                                                                            |
+
+One guard reads the marks (`LocationReachGuard`), one resolver per record kind answers the record's locations
+(`PlaceResolvers`; it is the only place that knows which field holds a record's location), and one core rule decides
+(`placeVerdict`). A record with several locations (an order split between two, a transfer) is read by anyone who may
+see one of them.
+
+How the guard answers:
+
+- A record outside the person's reach gets the same not-found answer as a record that does not exist. The guard
+  makes both, so the answer never tells whether another location holds such a record.
+- A change at a Can only look location gets 403 with the code `location_out_of_scope`.
+- A new record with no location gets 400 with the code `location_needed`.
+
+The reach travels on the request's principal (`principal.reach`), so a service that limits a list reads exactly what
+the guard used (`seeList`, `seesPlace`, `mustWorkAt` in `location-reach.guard.ts`). List filters take "every location,
+or exactly these": an empty list means nothing, never everything.
+
+`apps/api/test/place-marks.test.ts` walks every admin route and fails when one has no mark. To add a route, give it
+a mark; to add a record kind, add it to `PLACE_KINDS` and give it a resolver (a kind without one does not compile).
+
 ### Admin idle lock
 
 After 15 minutes without operator activity the admin session locks. The server holds the lock, so a reload, a new tab or a laptop waking from sleep comes back to the lock screen on the same page.

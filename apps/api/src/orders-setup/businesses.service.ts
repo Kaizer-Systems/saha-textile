@@ -427,7 +427,14 @@ export class BusinessesService {
 			// settles; nothing asks those copies to be unique, and the register keeps the number itself once.
 			const number = await this.numbers.issue(
 				{ money: 'businessAccount' },
-				{ date: new Date(), locationId: null, holder: { kind: 'businessReceipt', id: receiptId }, by: actor },
+				// N7: the day the money was received, as typed; whether the paper is dated and numbered by it or by the
+				// day it is issued is the paper's one entry in core `PAPER_KINDS` (the allocator reads it).
+				{
+					date: input.receivedOn,
+					locationId: null,
+					holder: { kind: 'businessReceipt', id: receiptId },
+					by: actor,
+				},
 				context,
 			);
 			const at = entryMoment(input.receivedOn);
@@ -556,15 +563,22 @@ export class BusinessesService {
 					payableINR: payable,
 				}),
 			);
+		// N7: the day typed dates the journal and decides the year of its number, so it is never after today in India.
+		if (input.on && input.on > istDay(new Date()))
+			throw new BadRequestException(
+				codedRefusal('setoff_on_after_today', 'A set-off cannot be dated after today', 'on'),
+			);
 		const agreement =
 			input.basis.kind === 'oneOff'
 				? { reference: input.basis.reference, signedOn: input.basis.signedOn, mediaId: input.basis.mediaId }
 				: null;
 		const entries = await this.transactions.withTransaction(async (context) => {
 			const documentId = `jv_${randomUUID()}`;
+			// N7: a journal is dated and numbered by its own date (core `PAPER_KINDS`): the day of the entry when one
+			// was typed (so02), today otherwise.
 			const number = await this.numbers.issue(
 				'journal',
-				{ date: new Date(), holder: { kind: 'businessJournal', id: documentId }, by: actor },
+				{ date: input.on ?? new Date(), holder: { kind: 'businessJournal', id: documentId }, by: actor },
 				context,
 			);
 			const at = input.on ? entryMoment(input.on) : new Date().toISOString();

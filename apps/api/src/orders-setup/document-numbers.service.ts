@@ -13,6 +13,7 @@ import {
 	orderMoneyNature,
 	orderSeriesKey,
 	orderYearOf,
+	paperDay,
 	renderChildNumber,
 	renderRandomOrderNumber,
 	renderYearMonthOrderNumber,
@@ -46,7 +47,9 @@ import {
 
 /**
  * What a document says of itself when it takes its number (numbering review, 23 Dec 2026). The date is required and
- * is the document's own date (India day): it alone decides the year in the number. The scope is fixed by the type:
+ * is the document's own date (India day). Which day is the paper's one date, and so decides the year in the number,
+ * is fixed by the type in core `PAPER_KINDS` (N7): the document's own date, or, for a receipt, a refund or a payment
+ * paper, the day it is issued. The scope is fixed by the type:
  * a series each GST registration counts for itself must name the registration that issues the paper (null only for a
  * company with no GST registration, which then counts for itself); a series the company counts takes none. The money
  * papers and vouchers (core `VOUCHER_TYPES`) always name it, whichever way they are counted today, so moving one
@@ -55,7 +58,7 @@ import {
 export type NumberFor<Type extends NumberedDocumentType> = {
 	/**
 	 * The document's own date: an India day (`YYYY-MM-DD`), or the instant the document is made (a `Date` or an ISO
-	 * time), which is read as its India day.
+	 * time), which is read as its India day. For a money paper it is the day the money was received or paid, as typed.
 	 */
 	date: string | Date;
 	/** The record the number is printed on, for the register of issued numbers. */
@@ -71,7 +74,10 @@ export type NumberFor<Type extends NumberedDocumentType> = {
  * paid, the record the number is printed on and the person.
  */
 export interface MoneyPaperOn {
-	/** The paper's own date, as `NumberFor.date`. */
+	/**
+	 * The day the money was received or paid (an India day as typed, or the moment it is recorded), as `NumberFor.date`.
+	 * Whether the paper is dated and numbered by it or by the day it is issued is the paper's entry in core `PAPER_KINDS`.
+	 */
 	date: string | Date;
 	/**
 	 * The place the money was taken or paid at: its GST registration issues the paper, by the one location rule
@@ -145,7 +151,9 @@ export class DocumentNumbersService {
 	private async counter<Type extends NumberedDocumentType>(type: Type, on: NumberFor<Type>) {
 		const settings = await this.settings();
 		const format = settings.series[type];
-		const day = typeof on.date === 'string' && INDIA_DAY.test(on.date) ? on.date : istDay(on.date);
+		const own = typeof on.date === 'string' && INDIA_DAY.test(on.date) ? on.date : istDay(on.date);
+		// N7: the paper's one date, by its type: its own date, or the day it is issued (today in India).
+		const day = paperDay(type, own, istDay(new Date()));
 		const year = seriesYearOf(type, day, await this.years());
 		if (!year) {
 			throw new BadRequestException(

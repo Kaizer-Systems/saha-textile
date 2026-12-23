@@ -494,7 +494,9 @@ export class PaymentDisputesService {
 			// `MONEY_PAPERS`), which the company counts.
 			const receiptNumber = await this.numbers.issue(
 				{ money: 'disputeRecovered' },
-				{ date: now, locationId: null, holder: { kind: 'paymentDispute', id: record.id }, by: actorId },
+				// N7: the day it was received, as typed; core `PAPER_KINDS` dates and numbers a money receipt by the day it
+				// is issued (the accounts chat's choice of 1 Dec, now one table entry), with "received on" beside it in print.
+				{ date: write.on, locationId: null, holder: { kind: 'paymentDispute', id: record.id }, by: actorId },
 				context,
 			);
 			const recovery: ChargebackRecovery = {

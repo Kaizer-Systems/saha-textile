@@ -139,7 +139,8 @@ export class SupplierPrepaymentsService {
 			// which the company counts (core `MONEY_PAPERS`, where the CA's answer on advances would move it).
 			const issued = await this.numbers.issueMoney(
 				{ money: 'supplierAdvance' },
-				{ date: now, locationId, holder: { kind: 'paymentVoucher', id: voucherId }, by },
+				// N7: the day it was paid, as typed; core `PAPER_KINDS` says which day dates and numbers the paper.
+				{ date: write.paidOn, locationId, holder: { kind: 'paymentVoucher', id: voucherId }, by },
 				context,
 			);
 			const number = issued.number;

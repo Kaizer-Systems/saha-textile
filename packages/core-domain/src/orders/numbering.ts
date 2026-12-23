@@ -31,51 +31,89 @@ const GST_MAX = 16;
 export type PaperKind = 'gst' | 'ordinary';
 
 /**
- * THE table of which numbered paper is a GST paper (numbering review, 23 Dec 2026, N4). A GST paper is counted by each
- * GST registration for itself, in GST's financial year, within 16 characters, and is listed in GSTR-1 table 13; an
- * ordinary paper is counted for the company, in its books year. Everything that asks either question reads this one
- * table (`isGstDocument`, `seriesScopeKind`, `seriesYearOf`, the format check's 16 characters, and the allocator's
- * typed call through `GstPaperType`), so moving a paper between the two is a change of its one entry here, with a
- * release step that seeds the counters it moves to when the series has already issued in the year.
+ * Which day is a paper's one date (numbering review, 23 Dec 2026, N7; fix F10): the date printed on it as its date,
+ * and the date that decides the year of its number. A paper never has two.
  *
- * The CA has not yet confirmed which vouchers are GST papers (questionnaire round 4). As built: a receipt voucher for
- * an advance (s.31(3)(d)), a refund voucher (s.31(3)(e)), a self-invoice (s.31(3)(f)) and a payment voucher under
- * reverse charge (s.31(3)(g)) are GST papers; a money receipt and a supplier payment are not.
+ * - `own`: the document's own date, as its record keeps it: a tax invoice's, a note's, a challan's or a self-invoice's
+ *   date, a journal's or a bill's books date.
+ * - `issued`: the India day the paper is issued (its number taken). The day the money was received or paid, when it
+ *   was typed as another day, prints beside it ("received on", "paid on") and never decides the year.
+ */
+export type PaperDate = 'own' | 'issued';
+
+/**
+ * THE table of the numbered papers (numbering review, 23 Dec 2026, N4 and N7): for each, whether it is a GST paper,
+ * and which day is its one date.
+ *
+ * `kind`: a GST paper is counted by each GST registration for itself, in GST's financial year, within 16 characters,
+ * and is listed in GSTR-1 table 13; an ordinary paper is counted for the company, in its books year. Everything that
+ * asks either question reads this one table (`isGstDocument`, `seriesScopeKind`, `seriesYearOf`, the format check's 16
+ * characters, and the allocator's typed call through `GstPaperType`), so moving a paper between the two is a change of
+ * its one entry here, with a release step that seeds the counters it moves to when the series has already issued in
+ * the year.
+ *
+ * `date`: the allocator and the prints both read it (`paperDay`, `moneyMovedDay`), and every caller hands the
+ * allocator the document's own date, so changing a paper's date is a change of its one entry too. As built: a
+ * receipt, a refund and a payment voucher (rules 50 to 52 ask for the date of issue) and the ordinary money papers
+ * beside them are dated the day they are issued; every other paper by its own date.
+ *
+ * The CA has not yet confirmed which vouchers are GST papers, nor the date of a receipt or a payment entered later
+ * than the money moved (questionnaire round 4). As built: a receipt voucher for an advance (s.31(3)(d)), a refund
+ * voucher (s.31(3)(e)), a self-invoice (s.31(3)(f)) and a payment voucher under reverse charge (s.31(3)(g)) are GST
+ * papers; a money receipt and a supplier payment are not.
  */
 export const PAPER_KINDS = {
-	taxInvoice: 'gst',
-	creditNote: 'gst',
-	debitNote: 'gst',
-	receipt: 'gst',
-	refundVoucher: 'gst',
-	deliveryChallan: 'gst',
-	paymentVoucher: 'gst',
-	selfInvoice: 'gst',
-	purchaseOrder: 'ordinary',
-	purchaseEntry: 'ordinary',
-	purchaseReturnNote: 'ordinary',
-	journal: 'ordinary',
-	stockAdjustment: 'ordinary',
-	stockCount: 'ordinary',
-	openingStock: 'ordinary',
-	pettyExpense: 'ordinary',
-	expenseClaim: 'ordinary',
-	stockTransfer: 'ordinary',
-	payslip: 'ordinary',
-	expenseBill: 'ordinary',
-	govCorrection: 'ordinary',
-	stockOutNote: 'ordinary',
-	moneyReceipt: 'ordinary',
-	supplierPayment: 'ordinary',
-} as const satisfies Record<NumberedDocumentType, PaperKind>;
+	taxInvoice: { kind: 'gst', date: 'own' },
+	creditNote: { kind: 'gst', date: 'own' },
+	debitNote: { kind: 'gst', date: 'own' },
+	receipt: { kind: 'gst', date: 'issued' },
+	refundVoucher: { kind: 'gst', date: 'issued' },
+	deliveryChallan: { kind: 'gst', date: 'own' },
+	paymentVoucher: { kind: 'gst', date: 'issued' },
+	selfInvoice: { kind: 'gst', date: 'own' },
+	purchaseOrder: { kind: 'ordinary', date: 'own' },
+	purchaseEntry: { kind: 'ordinary', date: 'own' },
+	purchaseReturnNote: { kind: 'ordinary', date: 'own' },
+	journal: { kind: 'ordinary', date: 'own' },
+	stockAdjustment: { kind: 'ordinary', date: 'own' },
+	stockCount: { kind: 'ordinary', date: 'own' },
+	openingStock: { kind: 'ordinary', date: 'own' },
+	pettyExpense: { kind: 'ordinary', date: 'own' },
+	expenseClaim: { kind: 'ordinary', date: 'own' },
+	stockTransfer: { kind: 'ordinary', date: 'own' },
+	payslip: { kind: 'ordinary', date: 'own' },
+	expenseBill: { kind: 'ordinary', date: 'own' },
+	govCorrection: { kind: 'ordinary', date: 'own' },
+	stockOutNote: { kind: 'ordinary', date: 'own' },
+	moneyReceipt: { kind: 'ordinary', date: 'issued' },
+	supplierPayment: { kind: 'ordinary', date: 'issued' },
+} as const satisfies Record<NumberedDocumentType, { kind: PaperKind; date: PaperDate }>;
 
 /** The document types that are GST papers, as a type: the allocator's call asks each for its GST registration. */
 export type GstPaperType = {
-	[Type in NumberedDocumentType]: (typeof PAPER_KINDS)[Type] extends 'gst' ? Type : never;
+	[Type in NumberedDocumentType]: (typeof PAPER_KINDS)[Type]['kind'] extends 'gst' ? Type : never;
 }[NumberedDocumentType];
 
 /** Whether a paper is a GST paper or an ordinary one: its entry in the one table. */
-export const paperKind = (type: NumberedDocumentType): PaperKind => PAPER_KINDS[type];
+export const paperKind = (type: NumberedDocumentType): PaperKind => PAPER_KINDS[type].kind;
+
+/** Which day is a paper's one date: its entry in the one table. */
+export const paperDate = (type: NumberedDocumentType): PaperDate => PAPER_KINDS[type].date;
+
+/**
+ * N7: a paper's one date, which it prints as its date and which decides the year of its number. `ownDay` is the
+ * document's own date as its record keeps it (for a money paper, the day the money was received or paid);
+ * `issuedDay` the India day the paper is issued.
+ */
+export const paperDay = (type: NumberedDocumentType, ownDay: string, issuedDay: string): string =>
+	paperDate(type) === 'issued' ? issuedDay : ownDay;
+
+/**
+ * N7: the day the money moved, when it prints beside the paper's date ("received on", "paid on"): for a paper dated
+ * the day it is issued whose money was received or paid on another day. Null when the paper's date already is that day.
+ */
+export const moneyMovedDay = (type: NumberedDocumentType, ownDay: string, issuedDay: string): string | null =>
+	paperDate(type) === 'issued' && ownDay !== issuedDay ? ownDay : null;
 
 export const isGstDocument = (type: NumberedDocumentType): boolean => paperKind(type) === 'gst';
 

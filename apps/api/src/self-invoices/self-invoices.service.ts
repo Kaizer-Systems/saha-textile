@@ -464,7 +464,8 @@ export class SelfInvoicesService {
 			const issued = await this.numbers.issueMoney(
 				{ money: 'reverseChargePayment' },
 				{
-					date: now,
+					// N7: the day it was paid, as typed; core `PAPER_KINDS` says which day dates and numbers the paper.
+					date: write.paidOn,
 					gstRegistrationId: invoice.gstRegistrationId,
 					holder: { kind: 'paymentVoucher', id: voucherId },
 					by: actor,
@@ -626,7 +627,8 @@ export class SelfInvoicesService {
 			const issued = await this.numbers.issueMoney(
 				{ money: 'supplierBill' },
 				{
-					date: now,
+					// N7: the day it was paid, as the payment keeps it; core `PAPER_KINDS` says which day dates the paper.
+					date: payment.paidOn,
 					locationId: entry.locationId ?? null,
 					holder: { kind: 'paymentVoucher', id: voucherId },
 					by: actor,

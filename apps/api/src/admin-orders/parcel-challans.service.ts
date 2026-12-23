@@ -34,7 +34,7 @@ export class ParcelChallansService {
 	/**
 	 * The challans a parcel leaves with, one per invoice whose pieces it carries and that goes in several parcels.
 	 * `invoice`: the one this parcel's dispatch issued or tied to it, which a read may not show yet. `at`: when the
-	 * parcel left, which dates the challans and picks their year's series.
+	 * parcel left, which dates the challans and picks their year's series, never before each challan's own invoice.
 	 */
 	async issue(
 		input: {
@@ -62,20 +62,26 @@ export class ParcelChallansService {
 			// Copy check: everything below is kept as issued on purpose. The invoice's number and date, the parcel count
 			// worked out now, the courier, the address and the share are what the challan said the day the parcel left.
 			const challanId = `dc_${randomUUID()}`;
+			// N7 (numbering review, 23 Dec 2026): the challan's one date, which it prints and which decides the year of
+			// its number. It is the day the parcel left, which the server keeps between the order's day and today
+			// (OS-16), and never before the invoice whose pieces it carries (rule 55(5): the invoice is made before the
+			// first parcel), so a shipped day typed earlier than the invoice cannot back-date the challan or its number.
+			const left = istDay(input.at);
+			const day = left < invoice.date ? invoice.date : left;
 			challans.push(
 				ParcelChallan.parse({
 					id: challanId,
 					number: await this.numbers.issue(
 						'deliveryChallan',
 						{
-							date: input.at,
+							date: day,
 							gstRegistrationId: invoice.gstRegistrationId,
 							holder: { kind: 'parcelChallan', id: challanId },
 							by: input.by ?? null,
 						},
 						context,
 					),
-					date: istDay(input.at),
+					date: day,
 					invoiceId: invoice.id,
 					invoiceNumber: invoice.number,
 					invoiceDate: invoice.date,

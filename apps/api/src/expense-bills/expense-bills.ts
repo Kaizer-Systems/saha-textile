@@ -653,7 +653,8 @@ export class ExpenseBillsService {
 			const issued = await this.numbers.issueMoney(
 				{ money: bill.reverseCharge ? 'reverseChargePayment' : 'supplierBill' },
 				{
-					date: now,
+					// N7: the day it was paid, as typed; core `PAPER_KINDS` says which day dates and numbers the paper.
+					date: write.paidOn,
 					locationId: bill.locationId,
 					holder: { kind: 'paymentVoucher', id: voucherId },
 					by,

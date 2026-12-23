@@ -46,7 +46,12 @@ export function toCouponRow(row: CouponListRow, translate: (key: string, params?
 			: translate('cpn_always');
 	return {
 		id: row.id,
-		code: `<h6 class="mb-0">${escapeHtml(row.code)}</h6><small class="text-muted">${escapeHtml(row.title)}</small>`,
+		// Consent brief (23 Dec 2026): the welcome coupon wears the Businesses list's label under its title.
+		code: `<h6 class="mb-0">${escapeHtml(row.code)}</h6><small class="text-muted">${escapeHtml(row.title)}</small>${
+			row.newsletterWelcome
+				? `<div class="mt-1"><span class="badge badge-theme">${escapeHtml(translate('cpn_welcome_badge'))}</span></div>`
+				: ''
+		}`,
 		gives: escapeHtml(gives),
 		appliesTo: escapeHtml(row.appliesTo),
 		combines: escapeHtml(translate(row.combines ? 'cpn_yes' : 'cpn_no')),

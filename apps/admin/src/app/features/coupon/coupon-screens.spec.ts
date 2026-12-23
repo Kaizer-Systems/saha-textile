@@ -1,10 +1,11 @@
+import { HttpClient } from '@angular/common/http';
 import { type Type } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router } from '@angular/router';
 
 import { TranslocoService } from '@jsverse/transloco';
 import { QueryClient } from '@tanstack/angular-query-experimental';
-import { of, throwError } from 'rxjs';
+import { firstValueFrom, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CouponsGateway } from '@core/coupons/coupons.gateway';
@@ -12,7 +13,7 @@ import { OrdersGateway } from '@core/orders/orders.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
 import { ProductService } from '@data-access/services/product.service';
 
-import { CouponBuilder, blankCoupon, couponFieldsOf, couponWords } from './coupon-builder';
+import { CouponBuilder, blankCoupon, couponFieldsOf, couponProblemKey, couponWords } from './coupon-builder';
 import { CouponList, toCouponRow } from './coupon-list';
 
 import type { Coupon, CouponListRow, CouponWrite } from '@saha-textile/contracts';
@@ -21,6 +22,7 @@ const h = vi.hoisted(() => ({
 	categories: undefined as unknown,
 	list: undefined as unknown,
 	listQuery: null as null | (() => unknown),
+	welcome: null as unknown,
 }));
 vi.mock('@data-access/queries/category.queries', async () => {
 	const { signal: make } = await import('@angular/core');
@@ -40,6 +42,7 @@ vi.mock('@core/coupons/coupons.gateway', async (original) => {
 			query();
 			return { data: make(h.list) };
 		},
+		injectWelcomeCouponQuery: () => ({ data: make(h.welcome) }),
 	};
 });
 
@@ -119,6 +122,7 @@ afterEach(() => {
 	vi.useRealTimers();
 	h.categories = undefined;
 	h.list = undefined;
+	h.welcome = null;
 });
 
 describe('coupons in plain words (cp02, cp04)', () => {
@@ -191,6 +195,7 @@ describe('the coupons list rows (cp01)', () => {
 		totalUses: null,
 		validFrom: '2026-11-01T00:00:00.000Z',
 		validUntil: null,
+		newsletterWelcome: false,
 		appliesTo: 'All',
 		expired: false,
 	};
@@ -542,5 +547,127 @@ describe('the coupons list', () => {
 		await settle();
 		c.onAction({ actionToPerform: 'nothing' } as never);
 		expect(queryClient.invalidateQueries).toHaveBeenCalled();
+	});
+});
+
+describe('the welcome coupon and coupons only for customers who get our offers (consent brief, 23 Dec 2026)', () => {
+	const words = (change: Partial<CouponWrite>) => couponWords({ ...blankCoupon(), ...change }, t);
+
+	it('reads the offers limit after who can use it, and the welcome mark last', () => {
+		expect(words({})).not.toContain('cpn_words_welcome');
+		const email = words({ onlyForOffersBy: { email: true, sms: false }, totalUses: 50 });
+		expect(email[email.indexOf('cpn_words_offers_email') - 1]).toContain('cpn_words_audience_everyone');
+		expect(email[email.indexOf('cpn_words_offers_email') + 1]).toBe('cpn_words_total(50)');
+		expect(words({ onlyForOffersBy: { email: false, sms: true } })).toContain('cpn_words_offers_sms');
+		expect(words({ onlyForOffersBy: { email: true, sms: true } })).toContain('cpn_words_offers_either');
+		expect(words({ newsletterWelcome: true }).at(-1)).toBe('cpn_words_welcome');
+	});
+
+	it('explains the two refusals the builder knows, and leaves any other to the server', () => {
+		expect(couponProblemKey({ error: { issues: [{ code: 'welcome_coupon_taken', message: 'Reload' }] } })).toBe(
+			'cpn_problem_welcome_coupon_taken',
+		);
+		expect(
+			couponProblemKey({
+				error: { issues: [{ path: ['onlyForOffersBy'], message: 'offers_not_for_businesses' }] },
+			}),
+		).toBe('cpn_problem_offers_not_for_businesses');
+		expect(couponProblemKey(refused)).toBeNull();
+		expect(couponProblemKey(new Error('down'))).toBeNull();
+	});
+
+	it('names the coupon holding the mark only when this one takes it', async () => {
+		const { c } = builder();
+		await settle();
+		expect(c.welcomeElsewhere()).toBeNull();
+		c.patch({ newsletterWelcome: true });
+		expect(c.welcomeElsewhere()).toBeNull();
+		h.welcome = { id: 'cpn_9', code: 'HELLO10', enabled: true, newsletterWelcome: true };
+		const other = builder();
+		await settle();
+		other.c.patch({ newsletterWelcome: true });
+		expect(other.c.welcomeElsewhere()).toMatchObject({ code: 'HELLO10' });
+		other.c.patch({ newsletterWelcome: false });
+		expect(other.c.welcomeElsewhere()).toBeNull();
+		h.welcome = { id: 'cpn_1', code: 'WEDDING10', enabled: true, newsletterWelcome: true };
+		const self = builder();
+		await settle();
+		expect(self.c.welcomeElsewhere()).toBeNull();
+	});
+
+	it('ticks email and SMS, and clears them for chosen businesses', async () => {
+		const { c } = builder({ id: null });
+		await settle();
+		c.setOffersBy('email', true);
+		c.setOffersBy('sms', true);
+		c.setOffersBy('email', false);
+		expect(c.draft().onlyForOffersBy).toEqual({ email: false, sms: true });
+		c.setAudience('customers');
+		expect(c.draft().onlyForOffersBy).toEqual({ email: false, sms: true });
+		c.setAudience('businesses');
+		expect(c.draft().onlyForOffersBy).toEqual({ email: false, sms: false });
+	});
+
+	it('says when a save makes this the welcome coupon, and explains the refusals', async () => {
+		const created = builder({ id: null });
+		await settle();
+		created.c.patch({ code: 'WELCOME5', title: 'Welcome', newsletterWelcome: true });
+		created.gateway.save.mockReturnValueOnce(of(coupon({ code: 'WELCOME5', newsletterWelcome: true })));
+		await created.c.save(true);
+		expect(created.notifier.showSuccess).toHaveBeenCalledWith('cpn_saved_welcome(WELCOME5)');
+		const kept = builder({ loaded: coupon({ newsletterWelcome: true }) });
+		await settle();
+		kept.gateway.save.mockReturnValueOnce(of(coupon({ newsletterWelcome: true })));
+		await kept.c.save(false);
+		expect(kept.notifier.showSuccess).toHaveBeenCalledWith('cpn_saved_draft');
+		kept.gateway.save.mockReturnValueOnce(
+			throwError(() => ({ error: { issues: [{ code: 'welcome_coupon_taken', message: 'Reload' }] } })),
+		);
+		await kept.c.save(true);
+		expect(kept.c.error()).toBe('cpn_problem_welcome_coupon_taken');
+	});
+
+	it('labels the welcome coupon in the list', () => {
+		const row = {
+			id: 'cpn_1',
+			code: 'WELCOME5',
+			title: 'Welcome offer',
+			kind: 'percentOff',
+			value: 5,
+			capINR: null,
+			combines: false,
+			enabled: true,
+			usedCount: 0,
+			totalUses: null,
+			validFrom: null,
+			validUntil: null,
+			newsletterWelcome: true,
+			appliesTo: 'Whole order',
+			expired: false,
+		} satisfies CouponListRow;
+		expect(toCouponRow(row, t).code).toContain(
+			'<div class="mt-1"><span class="badge badge-theme">cpn_welcome_badge</span></div>',
+		);
+		expect(toCouponRow({ ...row, newsletterWelcome: false }, t).code).not.toContain('badge');
+	});
+
+	it('finds the welcome coupon in the server’s answer', async () => {
+		const pages = [
+			{
+				items: [
+					{ id: 'a', newsletterWelcome: false },
+					{ id: 'b', newsletterWelcome: true },
+				],
+			},
+			{ items: [] },
+		];
+		const http = { get: vi.fn(() => of(pages.shift())) };
+		TestBed.resetTestingModule();
+		TestBed.configureTestingModule({ providers: [{ provide: HttpClient, useValue: http }] });
+		const gateway = TestBed.inject(CouponsGateway);
+		await expect(firstValueFrom(gateway.welcome())).resolves.toEqual({ id: 'b', newsletterWelcome: true });
+		await expect(firstValueFrom(gateway.welcome())).resolves.toBeNull();
+		const params = (http.get.mock.calls[0] as unknown[])[1] as { params: { get: (key: string) => string } };
+		expect([params.params.get('welcome'), params.params.get('filter')]).toEqual(['true', 'all']);
 	});
 });

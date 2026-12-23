@@ -8,16 +8,21 @@ import { QueryClient } from '@tanstack/angular-query-experimental';
 import { Select2, Select2Data, Select2SearchEvent, Select2UpdateEvent } from 'ng-select2-component';
 import { Subject, debounceTime, firstValueFrom, switchMap } from 'rxjs';
 
-import { COUPONS_KEY, CouponsGateway, injectCouponListQuery } from '@core/coupons/coupons.gateway';
+import {
+	COUPONS_KEY,
+	CouponsGateway,
+	injectCouponListQuery,
+	injectWelcomeCouponQuery,
+} from '@core/coupons/coupons.gateway';
 import { OrdersGateway } from '@core/orders/orders.gateway';
-import { apiProblem, rupees } from '@core/purchasing/purchasing-format';
+import { apiIssues, apiProblem, rupees } from '@core/purchasing/purchasing-format';
 import { ICategory } from '@data-access/interfaces/category.interface';
 import { injectCategoriesQuery } from '@data-access/queries/category.queries';
 import { NotificationService } from '@data-access/services/notification.service';
 import { ProductService } from '@data-access/services/product.service';
 import { isoToLocalInput, localInputToIso } from '@features/zone/zone-editor';
 
-import type { Coupon, CouponFields, CouponTryResult, CouponWrite } from '@saha-textile/contracts';
+import type { Coupon, CouponFields, CouponTryResult, CouponWrite, OfferChannel } from '@saha-textile/contracts';
 
 export type CouponTab = 'general' | 'discount' | 'items' | 'who' | 'dates' | 'combining';
 
@@ -77,6 +82,15 @@ export function couponFieldsOf(source: CouponFields): CouponFields {
 	return Object.fromEntries(FIELD_KEYS.map((key) => [key, source[key]])) as CouponFields;
 }
 
+/** The builder's own words for a save refusal it can explain; null leaves the server's sentence. */
+export function couponProblemKey(error: unknown): string | null {
+	for (const issue of apiIssues(error)) {
+		if (issue.code === 'welcome_coupon_taken') return 'cpn_problem_welcome_coupon_taken';
+		if (issue.message === 'offers_not_for_businesses') return 'cpn_problem_offers_not_for_businesses';
+	}
+	return null;
+}
+
 /** The coupon in plain words, line by line (cp02 "In plain words"). */
 export function couponWords(
 	coupon: CouponWrite,
@@ -124,6 +138,12 @@ export function couponWords(
 				? t('cpn_words_once_per_customer')
 				: t('cpn_words_per_customer', { count: coupon.usesPerCustomer });
 	lines.push(`${who}, ${channels}, ${uses}`);
+	// Consent brief (23 Dec 2026): "Only for customers who get our offers by email" (or "by SMS", or "by email or SMS").
+	const { email, sms } = coupon.onlyForOffersBy;
+	if (email || sms)
+		lines.push(
+			t(email && sms ? 'cpn_words_offers_either' : email ? 'cpn_words_offers_email' : 'cpn_words_offers_sms'),
+		);
 	if (coupon.totalUses !== null) lines.push(t('cpn_words_total', { count: coupon.totalUses }));
 	// cp04: name the switched-on coupons this one can and can't be used with.
 	if (coupon.combines && others && (others.combining.length || others.alone.length)) {
@@ -133,6 +153,7 @@ export function couponWords(
 	} else lines.push(t(coupon.combines ? 'cpn_words_combines' : 'cpn_words_alone'));
 	if (coupon.usableOnZonePrices) lines.push(t('cpn_words_zone'));
 	if (coupon.kind !== 'freeDelivery') lines.push(t('cpn_words_never_delivery'));
+	if (coupon.newsletterWelcome) lines.push(t('cpn_words_welcome'));
 	return lines;
 }
 
@@ -170,6 +191,8 @@ export class CouponBuilder {
 	readonly id = signal<string | null>(this.route.snapshot.paramMap.get('id'));
 	/** cp04: the switched-on coupons, so the plain words can name what this one combines with. */
 	private readonly switchedOn = injectCouponListQuery(() => ({ filter: 'on', page: 1, pageSize: 100 }));
+	/** The coupon holding the welcome mark now, for the General tab's note. */
+	private readonly welcomeQuery = injectWelcomeCouponQuery();
 	readonly saved = signal<Coupon | null>(null);
 	readonly draft = signal<CouponWrite>(blankCoupon());
 	active: CouponTab = 'discount';
@@ -192,6 +215,14 @@ export class CouponBuilder {
 			.filter((row) => row.id !== this.id() && !row.expired && row.combines)
 			.map((row) => row.code),
 	);
+	/**
+	 * Consent brief (23 Dec 2026): with the welcome switch on, the coupon that holds the mark now when it is another one.
+	 * Saving moves the mark to this coupon; the other keeps its own on/off switch.
+	 */
+	readonly welcomeElsewhere = computed(() => {
+		const holder = this.welcomeQuery.data();
+		return this.draft().newsletterWelcome && holder && holder.id !== this.id() ? holder : null;
+	});
 	/** cp02: "Cart: 3 pieces · delivery ₹100". */
 	readonly tryPieces = computed(() => this.tryItems().reduce((sum, row) => sum + row.quantity, 0));
 
@@ -314,8 +345,18 @@ export class CouponBuilder {
 	setAudience(kind: CouponWrite['audience']['kind']): void {
 		this.buyerOptions.set([]);
 		if (kind === 'customers') this.patch({ audience: { kind, customerIds: [] as unknown as [string] } });
-		else if (kind === 'businesses') this.patch({ audience: { kind, businessIds: [] as unknown as [string] } });
+		// A business has no offer switches: the "only for customers who get our offers" choice is hidden and cleared.
+		else if (kind === 'businesses')
+			this.patch({
+				audience: { kind, businessIds: [] as unknown as [string] },
+				onlyForOffersBy: { email: false, sms: false },
+			});
 		else this.patch({ audience: { kind } });
+	}
+
+	/** "Only for customers who get our offers by": one tick changed. */
+	setOffersBy(channel: OfferChannel, on: boolean): void {
+		this.patch({ onlyForOffersBy: { ...this.draft().onlyForOffersBy, [channel]: on } });
 	}
 
 	audienceIds(): string[] {
@@ -423,11 +464,19 @@ export class CouponBuilder {
 				}),
 			);
 			void this.queryClient.invalidateQueries({ queryKey: [...COUPONS_KEY] });
-			this.notifier.showSuccess(this.transloco.translate(enabled ? 'cpn_saved_on' : 'cpn_saved_draft'));
+			// Consent brief: a save that puts the welcome mark on this coupon says so ("Saved. WELCOME5 is now the welcome coupon.").
+			const tookMark = saved.newsletterWelcome && !this.saved()?.newsletterWelcome;
+			this.notifier.showSuccess(
+				tookMark
+					? this.transloco.translate('cpn_saved_welcome', { code: saved.code })
+					: this.transloco.translate(enabled ? 'cpn_saved_on' : 'cpn_saved_draft'),
+			);
 			void this.router.navigate(['/coupon']);
-			return void saved;
 		} catch (error) {
-			this.error.set(apiProblem(error, this.transloco.translate('ord_action_failed')));
+			const key = couponProblemKey(error);
+			this.error.set(
+				key ? this.transloco.translate(key) : apiProblem(error, this.transloco.translate('ord_action_failed')),
+			);
 		} finally {
 			this.saving.set(false);
 		}

@@ -22,6 +22,7 @@ describe('coupons list (cp01)', () => {
 			totalUses: 500,
 			validFrom: null,
 			validUntil: null,
+			newsletterWelcome: false,
 			appliesTo: 'Sarees · not sale items',
 			expired: false,
 		};

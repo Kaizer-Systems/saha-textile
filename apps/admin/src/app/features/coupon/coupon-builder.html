@@ -80,6 +80,45 @@
 														/>
 														<p class="help-text mb-0">{{ 'cpn_title_help' | transloco }}</p>
 													</div>
+													<!-- Consent brief (23 Dec 2026): the welcome coupon for newsletter guests, one coupon at a time. -->
+													<div class="col-12">
+														<div class="d-flex align-items-center mb-2 gap-3">
+															<label class="switch mb-0">
+																<input
+																	type="checkbox"
+																	id="cpn_welcome"
+																	[checked]="d.newsletterWelcome"
+																	(change)="patch({ newsletterWelcome: $any($event.target).checked })"
+																/>
+																<span class="switch-state"></span>
+															</label>
+															<label
+																class="form-label mb-0"
+																for="cpn_welcome"
+															>
+																{{ 'cpn_welcome_label' | transloco }}
+															</label>
+														</div>
+														<p class="help-text mb-0">
+															{{ 'cpn_welcome_help' | transloco }}
+														</p>
+													</div>
+													@if (welcomeElsewhere(); as holder) {
+													<div class="col-12">
+														<div
+															class="alert alert-info d-flex align-items-start mb-0 gap-2"
+															role="status"
+														>
+															<i class="ri-information-line mt-1"></i>
+															<div>
+																{{ (holder.enabled ? 'cpn_welcome_moves' :
+																'cpn_welcome_moves_off') | transloco: { other:
+																holder.code, code: d.code || ('cpn_this_coupon' |
+																transloco) } }}
+															</div>
+														</div>
+													</div>
+													}
 												</div>
 											</ng-template>
 										</li>
@@ -321,6 +360,47 @@
 													(search)="searchBuyers($event)"
 													(update)="setAudienceIds($event)"
 												/>
+												}
+												<!-- Consent brief: a business has no offer switches, so the choice is hidden for it. -->
+												@if (d.audience.kind !== 'businesses') {
+												<div class="mb-3">
+													<label class="form-label">
+														{{ 'cpn_offers_only' | transloco }}
+													</label>
+													<div class="d-flex flex-wrap gap-4">
+														<div class="form-check">
+															<input
+																class="form-check-input"
+																type="checkbox"
+																id="cpn_offers_email"
+																[checked]="d.onlyForOffersBy.email"
+																(change)="setOffersBy('email', $any($event.target).checked)"
+															/>
+															<label
+																class="form-check-label"
+																for="cpn_offers_email"
+															>
+																{{ 'email' | transloco }}
+															</label>
+														</div>
+														<div class="form-check">
+															<input
+																class="form-check-input"
+																type="checkbox"
+																id="cpn_offers_sms"
+																[checked]="d.onlyForOffersBy.sms"
+																(change)="setOffersBy('sms', $any($event.target).checked)"
+															/>
+															<label
+																class="form-check-label"
+																for="cpn_offers_sms"
+															>
+																{{ 'sms' | transloco }}
+															</label>
+														</div>
+													</div>
+													<p class="help-text mb-0">{{ 'cpn_offers_help' | transloco }}</p>
+												</div>
 												}
 												<label class="form-label">{{ 'cpn_where' | transloco }}</label>
 												<div class="d-flex flex-wrap gap-4">

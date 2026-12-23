@@ -2,7 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 
 import { injectQuery } from '@tanstack/angular-query-experimental';
-import { firstValueFrom, Observable } from 'rxjs';
+import { firstValueFrom, map, Observable } from 'rxjs';
 
 import { runtimeConfig } from '@core/config/runtime-config';
 import { queryParams } from '@core/purchasing/purchasing.gateway';
@@ -15,6 +15,7 @@ import type {
 	CouponBulkResult,
 	CouponListQuery,
 	CouponListResponse,
+	CouponListRow,
 	CouponOption,
 	CouponTryRequest,
 	CouponTryResult,
@@ -33,6 +34,17 @@ export class CouponsGateway {
 
 	list(query: Partial<CouponListQuery>): Observable<CouponListResponse> {
 		return this.http.get<CouponListResponse>(this.api(), { params: queryParams(query) });
+	}
+
+	/**
+	 * The coupon holding the welcome mark, or null (consent brief, 23 Dec 2026: the builder's note names it). The server
+	 * answers only that coupon; picking it from the answer keeps this right while an older copy of the API, which lists
+	 * every coupon, is still serving during a release.
+	 */
+	welcome(): Observable<CouponListRow | null> {
+		return this.list({ filter: 'all', welcome: true, page: 1, pageSize: 100 }).pipe(
+			map((page) => page.items.find((row) => row.newsletterWelcome) ?? null),
+		);
 	}
 
 	get(id: string): Observable<Coupon> {
@@ -77,5 +89,14 @@ export function injectCouponListQuery(query: () => Partial<CouponListQuery>) {
 		queryKey: [...COUPONS_KEY, 'list', query()],
 		queryFn: () => firstValueFrom(gateway.list(query())),
 		placeholderData: (previous: CouponListResponse | undefined) => previous,
+	}));
+}
+
+/** The welcome coupon now (the builder's note when another coupon holds the mark). */
+export function injectWelcomeCouponQuery() {
+	const gateway = inject(CouponsGateway);
+	return injectQuery(() => ({
+		queryKey: [...COUPONS_KEY, 'welcome'],
+		queryFn: () => firstValueFrom(gateway.welcome()),
 	}));
 }

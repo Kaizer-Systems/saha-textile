@@ -159,13 +159,27 @@ export class LocationsService {
 		await this.bundleStock?.refreshContaining(productIds);
 	}
 
-	/** K3: a location this person may see, or not found (staff see only theirs, as in the list). */
-	private async seen(id: string, principal: AuthenticatedPrincipal | undefined): Promise<Location> {
+	/**
+	 * K3: a location this person may see, or not found. It is exactly the list's rule, so every row the list links
+	 * opens: a location they work at, one they can only look at (Users and Roles round 3), or one switched off.
+	 * `works` says whether they work there: cost follows where a person works, as on the list and on All stock.
+	 */
+	private async seen(
+		id: string,
+		principal: AuthenticatedPrincipal | undefined,
+	): Promise<{ location: Location; works: boolean }> {
 		const location = await this.repo.get(id);
+		if (!location) throw new NotFoundException('location_not_found');
 		const scope = await this.scope(principal);
-		if (!location || !(scope.all || scope.ids.includes(id) || !location.active))
-			throw new NotFoundException('location_not_found');
-		return location;
+		const works = scope.all || scope.ids.includes(id);
+		if (works || !location.active) return { location, works };
+		const user = principal ? await this.repo.adminUserLocations(principal.userId) : null;
+		const reach = placeReach(user, {
+			administrator: await this.isSuperAdmin(principal),
+			activeIds: await this.activeIds(),
+		});
+		if (!placeIn(reach.see, id)) throw new NotFoundException('location_not_found');
+		return { location, works: false };
 	}
 
 	/** K3: cost layers placed before locations count as the default stock location's (F4), as transfers draw them. */
@@ -175,7 +189,7 @@ export class LocationsService {
 
 	/** K3: a location's page: its four figures, the people working there, and its open orders and transfers. */
 	async page(id: string, principal: AuthenticatedPrincipal | undefined, now = new Date()): Promise<LocationPage> {
-		const location = await this.seen(id, principal);
+		const { location, works } = await this.seen(id, principal);
 		const today = istDay(now);
 		const use = this.use;
 		const unplaced = await this.holdsUnplaced(id);
@@ -183,7 +197,8 @@ export class LocationsService {
 			await Promise.all([
 				location.gstRegistrationId ? this.company.getRegistration(location.gstRegistrationId) : null,
 				use?.usage(id, today) ?? null,
-				use?.stockValuePaise(id, unplaced) ?? 0,
+				// No value at a location the reader can only look at, as on the list.
+				works ? (use?.stockValuePaise(id, unplaced) ?? 0) : null,
 				use?.cashToday(id, today) ?? { state: 'none' as const, openedAt: null },
 				use?.openOrders(id, 50) ?? [],
 				use?.transfers(id, 50) ?? [],
@@ -229,7 +244,7 @@ export class LocationsService {
 		query: LocationStockHereQuery,
 		principal: AuthenticatedPrincipal | undefined,
 	): Promise<LocationStockHere> {
-		await this.seen(id, principal);
+		const { works } = await this.seen(id, principal);
 		if (!this.use || !this.items) return { items: [], total: 0 };
 		const matched = query.search ? (await this.items.search(query.search, 200)).map((i) => i.variantId) : null;
 		const { lines, total } = await this.use.stockLines(id, {
@@ -250,7 +265,8 @@ export class LocationsService {
 					onHand: line.onHand,
 					held: line.held + line.reserved,
 					free: line.onHand - line.held - line.reserved,
-					valuePaise: line.valuePaise,
+					// Quantities for everyone who may see the location; cost only where the reader works.
+					valuePaise: works ? line.valuePaise : null,
 				};
 			}),
 			total,
@@ -392,11 +408,15 @@ export class LocationsService {
 		if (normal.gstRegistrationId && !registration)
 			throw new BadRequestException('location_problem:gst_registration_unknown');
 		const current = id ? await this.repo.get(id) : null;
+		// F4: a location that holds stock cannot stop being a warehouse. The pieces are read now, from the stock
+		// kept there, and only when the save would turn Warehouse off; with no stock port there is nothing to hold.
+		const stopsHolding = !!id && !!current?.warehouse && !normal.warehouse;
+		const stockUnits = stopsHolding && this.use ? (await this.use.usage(id, istDay(new Date()))).stockUnits : 0;
 		const problems = locationProblems(normal, {
 			otherShortCodes: others,
 			registrationStateCode: registration?.stateCode ?? null,
 			wasWarehouse: current?.warehouse ?? false,
-			stockUnits: 0,
+			stockUnits,
 		});
 		if (problems.length) throw new BadRequestException(`location_problem:${problems[0]}`);
 		return normal;

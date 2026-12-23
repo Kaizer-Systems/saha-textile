@@ -124,7 +124,15 @@ export class LocationsListPage {
 					fileName: `stock-${l.shortCode}`,
 					title: `${t('location_page_stock_value')} · ${l.name}`,
 					header: [t('item'), 'SKU', t('on_hand'), t('held'), t('free_to_sell'), t('value')],
-					rows: lines.map((s) => [s.title, s.sku, s.onHand, s.held, s.free, s.valuePaise / 100]),
+					// No cost at a location the reader can only look at: the server sends none, and the column stays empty.
+					rows: lines.map((s) => [
+						s.title,
+						s.sku,
+						s.onHand,
+						s.held,
+						s.free,
+						s.valuePaise === null ? null : s.valuePaise / 100,
+					]),
 					kinds: { 2: 'number', 3: 'number', 4: 'number', 5: 'money' },
 				},
 				'pdf',

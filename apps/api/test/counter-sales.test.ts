@@ -126,6 +126,17 @@ function setup(
 		} as never,
 		{ withTransaction: (work: (context: object) => Promise<unknown>) => work({}) } as never,
 		(options.methods ?? null) as never,
+		// Salesman and commission: every counter sale names one of the shop's staff; commission is off in these cases.
+		{
+			salesmanAt: async (id: string | undefined) => {
+				if (!id) throw new Error('counter_salesman_needed');
+				return { id, name: 'Sohini Pal', code: 'E015', designation: 'Sales' };
+			},
+			withCategories: async (lines: unknown[]) => lines,
+			ready: async () => null,
+			decide: async () => ({ on: false, ruleSetId: null }),
+			earn: async () => undefined,
+		} as never,
 	);
 	return { service, saved, posted, moves };
 }
@@ -146,6 +157,7 @@ const sale = (patch: Record<string, unknown> = {}) =>
 		cashHandedINR: 1500,
 		print: 'roll80',
 		expectedTotalINR: 1950,
+		salesmanEmployeeId: 'emp_sohini',
 		...patch,
 	}) as never;
 

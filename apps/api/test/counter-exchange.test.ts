@@ -286,6 +286,8 @@ describe('a counter bill for the exchange page', () => {
 			deliveredOn: '2026-11-23',
 			windowOpen: true,
 			lines: [{ lineId: 'a', sku: 'TNT', title: 'Tant', bought: 1, returnedBefore: 0, returnable: true }],
+			// A bill made before salesmen were kept has none.
+			salesman: null,
 		});
 		expect(returns.view).toHaveBeenCalledWith('ord_c', '2026-11-24');
 		expect((await service.bill('ord_anon', principal, NOW)).buyerName).toBe('');

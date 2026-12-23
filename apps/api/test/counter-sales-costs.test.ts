@@ -75,6 +75,18 @@ function setup() {
 		{ list: async () => [STORE] } as never,
 		{ boxes: async () => [], openSheet: async () => null } as never,
 		{ withTransaction: (work: (context: object) => Promise<unknown>) => work({}) } as never,
+		null,
+		// Salesman and commission: every counter sale names one of the shop's staff; commission is off in these cases.
+		{
+			salesmanAt: async (id: string | undefined) => {
+				if (!id) throw new Error('counter_salesman_needed');
+				return { id, name: 'Sohini Pal', code: 'E015', designation: 'Sales' };
+			},
+			withCategories: async (lines: unknown[]) => lines,
+			ready: async () => null,
+			decide: async () => ({ on: false, ruleSetId: null }),
+			earn: async () => undefined,
+		} as never,
 	);
 	return { service, sell, issueAtCounter, created };
 }
@@ -95,6 +107,7 @@ describe('the cost a counter sale books', () => {
 				cashHandedINR: 0,
 				print: 'roll80',
 				expectedTotalINR: 2450,
+				salesmanEmployeeId: 'emp_sohini',
 			} as never,
 			{ userId: 'adm_priya' } as never,
 			NOW,

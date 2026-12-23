@@ -1,5 +1,13 @@
 import type { PaymentMode, PaymentVoucher, SelfInvoice, TdsDeduction } from '@saha-textile/contracts';
-import { gstStateName, roundMoney, rupeesInWords } from '@saha-textile/core-domain';
+import {
+	VOUCHER_TITLES,
+	gstStateName,
+	istDay,
+	moneyMovedDay,
+	paperDay,
+	roundMoney,
+	rupeesInWords,
+} from '@saha-textile/core-domain';
 
 import { longDate } from '../purchasing/purchase-order-document';
 import type { DocumentData } from './document-data';
@@ -68,21 +76,29 @@ export function selfInvoiceData(invoice: SelfInvoice, seller: { name: string; li
 /**
  * D3, D4 print (Rule 52): who was paid, how, against what; the reverse-charge tax where it applies. Revision 6, C4:
  * when TDS was deducted, the bill amount it settles and the TDS with its section, rate and base print above it.
+ *
+ * Numbering review, 23 Dec 2026 (N4, N7): the title is the paper's own, a GST payment voucher or a supplier payment
+ * (one issued before the two were split is a payment voucher). The date is the paper's one date by core `PAPER_KINDS`
+ * (the day it is issued), with the day it was paid beside it when that is another day.
  */
 export function paymentVoucherData(
 	voucher: PaymentVoucher,
 	seller: { name: string; lines: string[] },
 	tds: TdsDeduction | null = null,
 ): DocumentData {
+	const paper = voucher.paper ?? 'paymentVoucher';
+	const issuedOn = istDay(voucher.createdAt);
+	const day = paperDay(paper, voucher.date, issuedOn);
+	const paidOn = moneyMovedDay(paper, voucher.date, issuedOn);
 	return {
 		doc: 'paymentVoucher',
-		title: 'Payment voucher',
+		title: VOUCHER_TITLES[paper],
 		number: voucher.number,
-		date: longDate(voucher.date),
+		date: longDate(day),
 		seller,
 		values: {
 			voucherNo: voucher.number,
-			date: longDate(voucher.date),
+			date: paidOn ? `${longDate(day)} (paid on ${longDate(paidOn)})` : longDate(day),
 			against: voucher.against.number,
 			amount: money(voucher.amountINR),
 			method: PAYMENT_MODE_WORDS[voucher.mode],

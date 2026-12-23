@@ -21,6 +21,7 @@ import {
 	type DocumentIssuer,
 	type DocumentOutput,
 	type DocumentPaper,
+	type NumberedDocumentType,
 } from '@saha-textile/contracts';
 import {
 	type CompanyRepository,
@@ -40,9 +41,12 @@ import {
 	DOCUMENT_SPECS,
 	documentSpec,
 	type DocumentFieldRules,
-	fiscalYearOf,
+	GST_YEAR_SET,
 	istDay,
+	type NumberAllocatorPort,
 	numberingExamples,
+	orderYearOf,
+	seriesYearOf,
 	ourBlocks,
 	printedBlocks,
 	seedDocumentFormats,
@@ -61,11 +65,14 @@ import {
 	DOCUMENT_RENDERER,
 	DOCUMENT_SIGNATURE_REPOSITORY,
 	LOCATION_REPOSITORY,
+	NUMBER_ALLOCATOR,
 	SHOP_DETAILS_REPOSITORY,
 } from '../infra/tokens';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
+import { yearStartMonthOf } from '../common/company-year';
 import { PurchaseOrderDocument } from '../purchasing/purchase-order-document';
 import type { DocumentData } from './document-data';
+import type { IssuedReceipt } from './record-prints';
 import { documentHtml, documentHtmlPages, eInvoiceBand, type PrintFormat, type RenderBrand } from './document-html';
 import { buildIssuer, issuerSeller } from './document-issuers';
 import { previewDocument } from './document-previews';
@@ -153,7 +160,40 @@ export class DocumentFormatsService {
 		@Optional()
 		@Inject(AccountsTemplatesService)
 		private readonly documentLines: Pick<AccountsTemplatesService, 'ruleSetEntries'> | null = null,
+		/** Numbering review N4, N7: the register says which paper a receipt's number was issued on, and on which day. */
+		@Optional()
+		@Inject(NUMBER_ALLOCATOR)
+		private readonly register: Pick<NumberAllocatorPort, 'findIssued'> | null = null,
 	) {}
+
+	/**
+	 * The paper a receipt's number was issued on (a GST receipt voucher or a money receipt) and the India day it was
+	 * issued, from the register of issued numbers; null for a number from before the register, which prints as a
+	 * receipt voucher. `holderId` picks the record's own line when the number was copied onto several.
+	 */
+	async issuedReceipt(number: string | null | undefined, holderId?: string): Promise<IssuedReceipt | null> {
+		if (!number || !this.register) return null;
+		const lines = await this.register.findIssued(['receipt', 'moneyReceipt'], number);
+		const line = lines.find((row) => row.holder?.id === holderId) ?? lines[0];
+		return line
+			? { paper: line.series === 'moneyReceipt' ? 'moneyReceipt' : 'receipt', issuedOn: istDay(line.issuedAt) }
+			: null;
+	}
+
+	/**
+	 * The year each sample number is shown in (numbering review, 23 Dec 2026): a GST paper in GST's financial year, read
+	 * from the rule set RS-YEARS, every other paper and the order number in the company's books year (Settings ›
+	 * Company). No month is written here; a GST paper shows in the books year while no GST year is in force.
+	 */
+	private async sampleYears(): Promise<(type: NumberedDocumentType | 'order') => string> {
+		const today = istDay(new Date());
+		const years = {
+			gstYears: (await this.documentLines?.ruleSetEntries(GST_YEAR_SET)) ?? [],
+			booksStartMonth: yearStartMonthOf((await this.company?.getProfile()) ?? null),
+		};
+		const booksYear = orderYearOf(today, years);
+		return (type) => (type === 'order' ? booksYear : (seriesYearOf(type, today, years) ?? booksYear));
+	}
 
 	/**
 	 * §9b: a document's seller details: the copy kept for it (from its first print on), or its location's (as they were
@@ -301,7 +341,7 @@ export class DocumentFormatsService {
 			this.numbering.get().catch(() => null),
 			this.lineRules(),
 		]);
-		const examples = settings ? numberingExamples(settings, fiscalYearOf(istDay(new Date()))) : {};
+		const examples = settings ? numberingExamples(settings, await this.sampleYears()) : {};
 		return {
 			groups: DocumentGroup.options.map((group) => ({
 				group,

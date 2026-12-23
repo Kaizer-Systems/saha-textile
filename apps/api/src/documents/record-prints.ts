@@ -7,7 +7,16 @@ import {
 	type StockCount,
 	gstStateName,
 } from '@saha-textile/contracts';
-import { type OpeningStockRecord, formatQuantity, istDay, rupeesInWords } from '@saha-textile/core-domain';
+import {
+	type OpeningStockRecord,
+	type VoucherType,
+	VOUCHER_TITLES,
+	formatQuantity,
+	istDay,
+	moneyMovedDay,
+	paperDay,
+	rupeesInWords,
+} from '@saha-textile/core-domain';
 
 import { longDate } from '../purchasing/purchase-order-document';
 import type { DocumentData, DocumentRow } from './document-data';
@@ -65,9 +74,46 @@ function addressLines(address: OrderAddress | null | undefined): string[] {
 /** The day in India: a moment after 18:30 UTC is already the next day there. */
 const dayOf = (iso: string): string => istDay(iso);
 
-/** A receipt voucher for money received against an order (RC series, Rule 50). */
-export function orderReceiptData(order: Order, payment: ReceiptPayment, seller: DocumentData['seller']): DocumentData {
+/** The paper a receipt's number was issued on and the India day it was issued, from the register of issued numbers. */
+export interface IssuedReceipt {
+	paper: Extract<VoucherType, 'receipt' | 'moneyReceipt'>;
+	issuedOn: string;
+}
+
+/**
+ * What a receipt prints as its title and its date (numbering review, 23 Dec 2026, N4 and N7). The title is the
+ * paper's: a GST receipt voucher, or a money receipt, which never prints as a voucher. The date is the paper's one
+ * date by core `PAPER_KINDS` (the day it is issued), with the day the money was received beside it when that is
+ * another day. A number from before the register reads as a receipt voucher issued when its record was made.
+ */
+function receiptHead(issued: IssuedReceipt | null, receivedOn: string, recordedOn: string) {
+	const paper = issued?.paper ?? 'receipt';
+	const issuedOn = issued?.issuedOn ?? recordedOn;
+	const day = paperDay(paper, receivedOn, issuedOn);
+	const moved = moneyMovedDay(paper, receivedOn, issuedOn);
+	return {
+		paper,
+		title: VOUCHER_TITLES[paper],
+		date: longDate(day),
+		dateLine: moved ? `${longDate(day)} (received on ${longDate(moved)})` : longDate(day),
+		// Only an advance is a receipt voucher, and only it says what tax an advance carries.
+		taxOnAdvance: paper === 'receipt' ? ADVANCE_TAX : '',
+	};
+}
+
+/**
+ * The paper for money received against an order: a receipt voucher (RC series, rule 50) for an advance, a money
+ * receipt (MR) for money against an invoice already made.
+ */
+export function orderReceiptData(
+	order: Order,
+	payment: ReceiptPayment,
+	seller: DocumentData['seller'],
+	issued: IssuedReceipt | null = null,
+): DocumentData {
 	const number = payment.receiptNumber ?? '';
+	const recordedOn = dayOf(payment.recordedAt);
+	const head = receiptHead(issued, payment.receivedOn ?? recordedOn, recordedOn);
 	const billing = order.addresses?.billing ?? order.addresses?.delivery ?? null;
 	const payer = order.buyer?.gstin
 		? [...addressLines(billing), `GSTIN ${order.buyer.gstin}`]
@@ -76,19 +122,19 @@ export function orderReceiptData(order: Order, payment: ReceiptPayment, seller: 
 			: [order.buyer?.name ?? ''].filter(Boolean);
 	return {
 		doc: 'receipt',
-		title: 'Receipt voucher',
+		title: head.title,
 		number,
-		date: longDate(payment.receivedOn ?? dayOf(payment.recordedAt)),
+		date: head.date,
 		seller,
 		values: {
 			receiptNo: number,
-			date: longDate(payment.receivedOn ?? dayOf(payment.recordedAt)),
+			date: head.dateLine,
 			orderNo: order.orderNumber,
 			placeOfSupply: placeOfSupply(order.addresses?.delivery),
 			amount: money(payment.amountINR),
 			method: PAYMENT_METHOD_WORDS[payment.method] ?? payment.method,
 			reference: payment.reference ?? payment.gateway?.reference ?? '',
-			taxOnAdvance: ADVANCE_TAX,
+			taxOnAdvance: head.taxOnAdvance,
 			amountInWords: rupeesInWords(payment.amountINR),
 		},
 		parties: { payer: { heading: 'Received from', lines: payer } },
@@ -108,25 +154,30 @@ function businessBox(business: Business, heading: string) {
 	};
 }
 
-/** A receipt on a business's customer account: money received, not tied to one order. */
+/**
+ * A receipt on a business's customer account: money received, not tied to one order. Its entry is kept at the day the
+ * money was received; the day the paper was issued comes from the register.
+ */
 export function businessReceiptData(
 	business: Business,
 	entry: LedgerEntry,
 	seller: DocumentData['seller'],
+	issued: IssuedReceipt | null = null,
 ): DocumentData {
 	const amount = Math.abs(entry.amountINR);
+	const head = receiptHead(issued, dayOf(entry.at), dayOf(entry.at));
 	// A split always gives at least one part, so the method is always a word (perhaps empty).
 	const [method, reference] = (entry.note ?? '').split(' · ') as [string, string?];
 	const number = entry.documentNumber ?? '';
 	return {
 		doc: 'receipt',
-		title: 'Receipt voucher',
+		title: head.title,
 		number,
-		date: longDate(dayOf(entry.at)),
+		date: head.date,
 		seller,
 		values: {
 			receiptNo: number,
-			date: longDate(dayOf(entry.at)),
+			date: head.dateLine,
 			orderNo: 'On account',
 			placeOfSupply: business.gstin
 				? `${gstStateName(business.gstin.slice(0, 2)) ?? ''} (${business.gstin.slice(0, 2)})`
@@ -134,7 +185,7 @@ export function businessReceiptData(
 			amount: money(amount),
 			method: PAYMENT_METHOD_WORDS[method] ?? method,
 			reference: reference ?? '',
-			taxOnAdvance: ADVANCE_TAX,
+			taxOnAdvance: head.taxOnAdvance,
 			amountInWords: rupeesInWords(amount),
 		},
 		parties: { payer: businessBox(business, 'Received from') },

@@ -57,7 +57,10 @@ const KINDS: Partial<Record<AccountsListTab, DocumentKind>> = {
 export class AccountsPrints {
 	constructor(
 		@Inject(DocumentFormatsService)
-		private readonly formats: Pick<DocumentFormatsService, 'seller' | 'sellerOf' | 'renderEachActive'>,
+		private readonly formats: Pick<
+			DocumentFormatsService,
+			'seller' | 'sellerOf' | 'renderEachActive' | 'issuedReceipt'
+		>,
 		@Inject(ORDER_PAYMENT_REPOSITORY) private readonly payments: Pick<OrderPaymentRepository, 'findById'>,
 		@Inject(ADMIN_ORDER_REPOSITORY) private readonly orders: Pick<AdminOrderRepository, 'findById'>,
 		@Inject(PAYMENT_VOUCHER_REPOSITORY) private readonly paymentVouchers: Pick<PaymentVoucherRepository, 'get'>,
@@ -110,7 +113,12 @@ export class AccountsPrints {
 					locationId: order.shipsFromLocationId ?? null,
 					issuedAt: payment.recordedAt,
 				});
-				return orderReceiptData(order, payment, seller);
+				return orderReceiptData(
+					order,
+					payment,
+					seller,
+					await this.formats.issuedReceipt(payment.receiptNumber, payment.id),
+				);
 			}
 			case 'paymentVouchers': {
 				const voucher = await this.paymentVouchers.get(id);

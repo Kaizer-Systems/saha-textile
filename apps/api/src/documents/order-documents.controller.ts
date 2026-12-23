@@ -91,7 +91,9 @@ export class OrderDocumentsController {
 			locationId: order.shipsFromLocationId ?? null,
 			issuedAt: payment.recordedAt,
 		});
-		const pdf = await this.formats.renderActive('receipt', orderReceiptData(order, payment, seller));
+		// The paper (receipt voucher or money receipt) and the day it was issued, from the register of issued numbers.
+		const issued = await this.formats.issuedReceipt(payment.receiptNumber, payment.id);
+		const pdf = await this.formats.renderActive('receipt', orderReceiptData(order, payment, seller, issued));
 		void reply
 			.header('Content-Type', 'application/pdf')
 			.header(

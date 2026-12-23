@@ -362,9 +362,10 @@ const ConfigSchema = z.object({
 	 * `consoleToken` (OPS_CONSOLE_TOKEN) is the Release Console's key: it opens the console's reads and its one
 	 * notice, and nothing the servers do. A route answers 404 while no key that opens it is set, and the two keys
 	 * are never the same value.
-	 * `msg91ReceiptToken` (MSG91_RECEIPT_TOKEN) is the secret in MSG91's delivery-receipt address,
-	 * sent as its `token` query value so every log shows it as `{{token}}`; blank turns that address
-	 * off. Both are never logged.
+	 * `msg91ReceiptToken` (MSG91_RECEIPT_TOKEN) is kept for a delivery-receipt address MSG91 would call, as its
+	 * `token` query value so every log shows it as `{{token}}`. No route receives receipts and nothing reads this
+	 * value: it guards nothing, and a route that takes receipts must check it (constant time, a shared limit, a
+	 * keyed status write) before it is given to MSG91. None of the three is ever logged.
 	 */
 	ops: z
 		.object({

@@ -23,10 +23,10 @@ The storefront is the public Saha Textile shop. It is an Angular 22 application 
 
 ## Recommended reading sequence
 
-1. [Application atlas](./application-atlas): see what exists and which parts are complete.
+1. [Application atlas](./application-atlas): every customer capability with its status and source files.
 2. [Routing and rendering](./routing-and-rendering): how a URL becomes a rendered page.
-3. [State and data ownership](./state-and-data): choose between TanStack Query, SignalStore, classic NgRx and local signals.
-4. [Contributor recipes](./contributor-recipes): step-by-step checklists.
+3. [State and data ownership](./state-and-data): when to use TanStack Query, SignalStore, classic NgRx or local signals.
+4. [Contributor recipes](./contributor-recipes): step-by-step checklists for common changes.
 
 ## Mental model
 
@@ -82,11 +82,11 @@ The page layer stays thin. A route identifies the customer journey and composes 
 
 A production build is an installable app on Android, desktop Chrome and Edge, and iPhone and iPad through Add to Home Screen.
 
-- **Manifest.** `/manifest.webmanifest` is built by `src/server/middleware/web-manifest.ts` from the Brand Kit, so a shop's name and icons change without a rebuild. It finds the API through `src/server/api-url.ts`, which reads `SAHA_TEXTILE_PUBLIC_CONFIG`, because Nitro handlers never run Angular's start-up and the shared `environment` keeps its localhost default there. Each language has its own `start_url`, and `id` stays the same, so a browser sees one app. Built-in icons in `public/assets/images/app-icon-*.png` cover a shop with no seal yet.
+- **Manifest.** `/manifest.webmanifest` is built by `src/server/middleware/web-manifest.ts` from the Brand Kit, so a shop's name and icons change without a rebuild. It finds the API through `src/server/api-url.ts`, which reads `SAHA_TEXTILE_PUBLIC_CONFIG`, because Nitro handlers never run Angular's start-up and the shared `environment` keeps its localhost default there. Each language has its own `start_url`, and `id` stays the same, so a browser sees one app. Built-in icons in `public/assets/images/app-icon-*.png` cover a shop whose Brand Kit has no seal.
 - **Service worker.** `src/service-worker/sw.ts` builds to `/sw.js` in production only. It has no `fetch` listener, so no request passes through it and nothing is cached.
 - **Updates.** `core/pwa/app-update.ts` registers the worker after the page loads and checks for a new build hourly. When one is live, the next in-app link becomes a normal page load. A long-open page that asks for a file the new build removed reloads the same way.
 - **Get the App.** The top bar and the footer's Customer Service list share `shared/ui/modal/install-help-modal/install-app.ts`. A browser that has offered to install gets its own prompt, and any other browser gets the how-to popup, with steps for iPhone and iPad, Safari on a Mac, or anything else. The offer's default is left alone, so Android Chrome still shows its install bar. Nothing appears until a shopper clicks, and nothing is stored. Both links carry `hide-when-installed`, a CSS rule on `display-mode: standalone`, so they never flash inside the installed app.
-- **Offline work.** New offline features go in `sw.ts` as their own routes. They must never cache API responses, auth, account, cart or checkout data, signed URLs or `/config.json`. Once the worker serves files, revisit taking over at once with `skipWaiting`, because a page could then mix files from two builds.
+- **Offline rules.** An offline feature goes in `sw.ts` as its own route. A route must never cache API responses, auth, account, cart or checkout data, signed URLs or `/config.json`. The worker takes over as soon as it is installed (`skipWaiting`, then `clients.claim`), which is safe only while it serves no files: a worker that serves files could give one page files from two builds, so the first route that serves files must settle how the worker takes over.
 
 ## Home page banners
 
@@ -113,15 +113,15 @@ A production build is an installable app on Android, desktop Chrome and Edge, an
 - **Product links.** Entries whose path starts with `product/` are rewritten in turn to real product slugs from the menu's own query (`injectMenuProductSlugsQuery()`), which works them out from the home rails through the shared cache, so they never point at a missing product and a page other than Home carries only the list of slugs in its data copy. Until that query answers they keep their written paths. The Mega Menu picture opens the first of those products, or `/collections` when there is none.
 - **Blog post link.** The blog details entry opens the newest live post.
 
-To add a menu entry, add it to `shared/data/menu.ts` with a translation key in both locale files. Do not hard-code a product or post slug: it goes stale when the catalogue changes.
+A fixed entry is added in `shared/data/menu.ts` with a translation key in both locale files. An entry never names a product or post slug, which goes stale when the catalogue changes; see the [recipe](./contributor-recipes.md#recipe-add-a-header-menu-entry).
 
 ## Cookie box
 
 `shared/ui/cookie` holds the first-visit box and the Cookie settings popup. `core/consent/consent.store.ts` keeps the choice in the `st_consent` cookie, and optional features check `ConsentStore.allows(category)` before they run.
 
-The box is drawn with the page. The server draws it in every page with `hidden`, so the HTML is the same for every visitor and can be cached. A small script in the page head (`consent-ask.vite.ts`, added to `index.html` at build) runs before the first paint: when the visitor has no `st_consent` decision for the current `COOKIE_POLICY_VERSION`, it adds `st-consent-ask` to `<html>`, and the box's own style shows it. A first-time visitor therefore sees the page and the box together, and a returning visitor never sees the box, not even for a moment. The script sits right after the charset line, before any stylesheet, so it never waits for one. The box is in its own `@defer (on idle; hydrate on idle)` block in `layout.html`: the server draws it, its code loads once the page is idle, a tap before then is replayed, and once it has run it removes the mark so `[hidden]` follows `ConsentStore.boxOpen` alone. Drawing the box in the browser after the scripts would make it the largest thing on a phone's first screen on the category page and set Largest Contentful Paint. `e2e/consent.spec.ts` checks the first paint with every app script blocked.
+The box is drawn with the page. The server draws it in every page with `hidden`, so the HTML is the same for every visitor and can be cached. A small script in the page head (`consent-ask.vite.ts`, added to `index.html` at build) runs before the first paint: when the visitor has no `st_consent` decision for the current `COOKIE_POLICY_VERSION`, it adds `st-consent-ask` to `<html>`, and the box's own style shows it. A first-time visitor therefore sees the page and the box together, and a returning visitor never sees the box. The script sits right after the charset line, before any stylesheet, so it never waits for one. The box is in its own `@defer (on idle; hydrate on idle)` block in `layout.html`: the server draws it, its code loads once the page is idle, a tap before then is replayed, and once it has run it removes the mark so `[hidden]` follows `ConsentStore.boxOpen` alone. Drawing the box in the browser after the scripts would make it the largest thing on a phone's first screen on the category page and set Largest Contentful Paint. `e2e/consent.spec.ts` checks the first paint with every app script blocked.
 
-A tap before the box wakes can reach it twice on a slow phone. The head script notes which button was tapped, and the box carries that tap out once awake in case Angular dropped its replay; Angular's replay of the same tap can still arrive after that. So the box's buttons act only while no decision exists (a decision is never saved or recorded twice), and the Cookie settings popup opens once however often it is asked, again after it closes. The box also stops its pending carry-out when it is destroyed.
+A tap made before the box's code has loaded can reach it twice on a slow phone. The head script notes which button was tapped, and the box carries that tap out once its code runs, in case Angular drops its replay; Angular's replay of the same tap can arrive after that. The box's buttons therefore act only while no decision exists, so a decision is never saved or recorded twice, and the Cookie settings popup opens once however often it is asked, and again after it closes. The box also stops its pending carry-out when it is destroyed.
 
 The layout in `scss/components/_cookie_bar.scss` keeps every button label whole at any screen size, language and browser text size:
 
@@ -129,7 +129,7 @@ The layout in `scss/components/_cookie_bar.scss` keeps every button label whole 
 - Sizes are in `rem`, so the box grows with the browser's text size. The box is at most 23.125rem wide and scrolls inside itself when it would be taller than the screen. On phones it sits above the bottom navigation bar.
 - On screens under 30rem tall, such as phones on their side, the whole Cookie settings popup scrolls.
 
-When you change a label or a size, check the box and the popup from 320 px to 4K wide, in both orientations, in every locale and at 200% browser text size. A label may wrap onto a second line but must never be cut off.
+After a change to a label or a size, check the box and the popup from 320 px to 4K wide, in both orientations, in every locale and at 200% browser text size. A label may wrap onto a second line but must never be cut off.
 
 ### The cookie list and its version
 
@@ -141,7 +141,7 @@ The currency a shopper picks (`selectedCurrency`) is strictly necessary: it is s
 
 ## Changing the currency
 
-The top bar's currency picker changes the currency without reloading the tab (`core/state/currency-switch.ts`). The server gives today's rates (`GET /currency`), the cart is read again, and the prices change; the scroll position stays. When that takes over 0.5 s, the Currency change loader covers the page with a see-through veil, on the same timing as a slow page change (see Sharing and Brand › Loading animations); with no answer in 10 s the currency stays as it was and a message says so. A tab that comes back into view after an hour or more fetches today's rates quietly. Checkout always prices on the server with that day's rate.
+The top bar's currency picker changes the currency without reloading the tab (`core/state/currency-switch.ts`). The server gives today's rates (`GET /currency`), the cart is read again, and the prices change; the scroll position stays. When that takes over 0.5 s, the Currency change loader covers the page with a see-through veil, on the same timing as a slow page change (see [Loading animations](./sharing-and-brand.md#loading-animations)); with no answer in 10 s the currency stays as it was and a message says so. A tab that comes back into view after an hour or more fetches today's rates quietly. Checkout always prices on the server with that day's rate.
 
 ## Account
 
@@ -184,7 +184,7 @@ The gateway returns the shopper to `/checkout/payment-return`; see [Routing and 
 
 ## Card sliders
 
-Every slider of cards (Home's product rows, videos and posts, You may also like, the products a shopper has viewed, the Page Builder's rows, category rows, a product page's posts and videos, About us) passes its settings through `fitSlides` (`shared/pipes/fit-slides.pipe.ts`): `[options]="slider | fitSlides: cards.length"`. Cards per view stay what the screen width sets, however few cards there are, so two bestsellers are as wide as twenty new arrivals. Owl would otherwise lower cards per view to the number of cards and stretch each one; `skip_validateItems` stops that. At every breakpoint where all the cards already fit, looping (which would repeat the cards to fill the row), arrows, dots, autoplay and dragging are switched off, and the cards sit at the row's start. Rows with more cards than fit keep their settings exactly. A new slider of cards uses the pipe too; single-picture sliders (the hero, the product photo) do not need it.
+Every slider of cards (Home's product rows, videos and posts, You may also like, the products a shopper has viewed, the Page Builder's rows, category rows, a product page's posts and videos, About us) passes its settings through `fitSlides` (`shared/pipes/fit-slides.pipe.ts`): `[options]="slider | fitSlides: cards.length"`. Cards per view stay what the screen width sets, however few cards there are, so two bestsellers are as wide as twenty new arrivals. Owl would otherwise lower cards per view to the number of cards and stretch each one; `skip_validateItems` stops that. At every breakpoint where all the cards already fit, looping (which would repeat the cards to fill the row), arrows, dots, autoplay and dragging are switched off, and the cards sit at the row's start. Rows with more cards than fit keep their settings exactly. Every slider of cards uses the pipe; single-picture sliders (the hero, the product photo) do not need it.
 
 ## Directory ownership
 
@@ -213,7 +213,7 @@ Every slider of cards (Home's product rows, videos and posts, You may also like,
 ## Limitations
 
 - Notifications, bank details, points and refunds in the account read JSON files, not the API.
-- Offline catalogue, offline cart and image caching are planned. The service worker has no `fetch` listener until then.
+- The shop does not work offline. The service worker has no `fetch` listener, so the catalogue, the cart and pictures are not cached; an offline catalogue, an offline cart and image caching are planned.
 
 :::warning A finished-looking screen may not be connected
 A polished screen can be JSON-backed or have no write path. Check the [state and data page](./state-and-data#data-sources) before you depend on it.

@@ -23,7 +23,7 @@ source_of_truth:
 
 # Storefront state and data ownership
 
-The storefront uses more than one state tool. To choose, ask who owns the value, how it changes and how long it lives.
+The storefront uses more than one state tool. The choice follows from who owns the value, how it changes and how long it lives.
 
 ## Decision table
 
@@ -56,7 +56,7 @@ Each server render gets its own query client, so one visitor's data cannot reach
 
 The server also writes finished public queries into the page, and the browser hydrates them. An allow-list of query roots (`isPublicQuery`) decides what is shipped, so a personal query stays out unless it is added to the list. Only queries the drawn page reads go, meaning those with an observer while the state is written: a query read only to work out another (the home rows behind the menu's product addresses, `injectMenuProductSlugsQuery`) stays out, and the browser asks for it if it needs it. Queries are fresh for 30 seconds, and a `4xx` answer is not retried. A server render stays open while any query is fetching, so crawlers receive the data.
 
-`provideQueryTransfer()` in `core/query/query-transfer.server.ts` writes that state through `TransferState.onSerialize`, which runs while the page's state is being written. Do not move it to a `BEFORE_APP_SERIALIZED` callback. That callback runs after the write, so the queries never reach the page and the browser renders empty first. To confirm on a product page, view the source and check that the `ng-state` script contains `st-query-state`.
+`provideQueryTransfer()` in `core/query/query-transfer.server.ts` writes that state through `TransferState.onSerialize`, which runs while the page's state is being written. A `BEFORE_APP_SERIALIZED` callback cannot do this work: it runs after the write, so the queries would never reach the page and the browser would render empty first. To confirm the transfer on a product page, view the source and check that the `ng-state` script contains `st-query-state`.
 
 ## Data sources
 
@@ -65,7 +65,7 @@ The server also writes finished public queries into the page, and the browser hy
 | API                          | `product` (listings, home, search, search clicks, trending), `category` (the menu), `blog`, `cart`, `wishlist`, `review`, `questions-answers`, `store-location`, `contact-message`, `account` and `account-address`, `contact-change`, `order` (`/orders/mine`, and a tax invoice's PDF read with the session), `wallet` (`/storefront/wallet`), gift cards through `core/gift-cards/gift-cards.gateway.ts` (`/storefront/gift-cards`), offer switches, stop links and the newsletter through `core/consent/offers.gateway.ts` (`/offers/*`, `/newsletter/*`), `currency`, legal and FAQ pages in `page`, `share-link`, banners in `banner.queries`, launch and sale events in `core/events`, stock alerts, review photo upload, sign-in through `core/auth`, and checkout and pay pages through `CheckoutGateway` (`/storefront/checkout/*`, `/storefront/pay/*`) |
 | JSON in `public/assets/data` | `attribute`, `country`, `coupon`, `notification`, `order-status`, `payment-details`, `point`, `refund`, `setting`, `site-config`, `state`, `store`, `tag`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 
-Always trace the exact query and service method before you edit a screen.
+Before editing a screen, trace its exact query and service method to find which source it reads.
 
 `core/catalog/from-api.ts` maps API catalogue responses to the view models that product cards and pages use.
 
@@ -99,9 +99,7 @@ The wallet is read from `GET /storefront/wallet` and checked again by the server
 
 ## SignalStore path
 
-SignalStore suits a compact state object with colocated methods. Examples include auth, account, loader, settings and site configuration.
-
-Use it when:
+SignalStore suits a compact state object with colocated methods, such as auth, account, loader, settings and site configuration. It fits when:
 
 - The browser owns the state.
 - Several components need reactive reads.
@@ -136,7 +134,7 @@ Repeated templates track stable entity ids. Presentation-only lists with no uniq
 
 - Query keys are internal contracts. Keep them stable and structured.
 - Invalidate the narrowest affected query after a write.
-- Do not copy query results into SignalStore just to make them global.
+- Do not copy query results into SignalStore only to make them global.
 - Do not cache personalized or sensitive data indefinitely.
 - Do not persist authoritative prices without server revalidation.
 

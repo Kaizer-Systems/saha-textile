@@ -9,6 +9,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { StorefrontAuthGateway } from '@core/auth/auth-gateway';
 import { ProviderSdkLoader } from '@core/auth/provider-sdk.loader';
 import { AuthStore } from '@core/state/auth.store';
+import { NotificationService } from '@data-access/services/notification.service';
 
 import { Register } from './register';
 
@@ -56,7 +57,15 @@ const render = async (pending: unknown = null, platform = 'browser') => {
 			{ provide: AuthStore, useValue: store },
 			{ provide: Router, useValue: router },
 			{ provide: PLATFORM_ID, useValue: platform },
-			{ provide: TranslocoService, useValue: { selectTranslate: () => of('Title') } },
+			{
+				provide: TranslocoService,
+				useValue: {
+					selectTranslate: () => of('Title'),
+					getActiveLang: () => 'de',
+					translate: (key: string) => key,
+				},
+			},
+			{ provide: NotificationService, useValue: { showError: vi.fn(), showSuccess: vi.fn() } },
 		],
 	});
 	TestBed.overrideComponent(Register, { set: { imports: [], template: '' } });
@@ -144,13 +153,13 @@ describe('Register.verify', () => {
 	it('starts the signup, then sends a code', async () => {
 		const { screen, gateway } = await render();
 		screen.form.patchValue({ name: 'Asha', email: 'a@b.co', phone: '9000000000' });
-		screen.marketingOptIn.setValue(true);
+		// The offers box no longer rides the first Verify: it goes with Sign Up (consent brief, 23 Dec 2026).
+		screen.offers.setValue(true);
 		await screen.verify('email');
 		expect(gateway.startSignup).toHaveBeenCalledWith({
 			email: 'a@b.co',
 			phone: '+919000000000',
 			displayName: 'Asha',
-			marketingOptIn: true,
 		});
 		expect(gateway.requestSignupOtp).toHaveBeenCalledWith('email');
 		expect(screen.busyField()).toBeNull();
@@ -305,7 +314,10 @@ describe('Register.submit', () => {
 		const { screen, store } = await ready();
 		screen.form.patchValue({ password: null });
 		await screen.submit();
-		expect(store.finaliseSignup).toHaveBeenCalledWith('');
+		// A page in a language with no consent words of its own sends none, so the API keeps English.
+		expect(store.finaliseSignup).toHaveBeenCalledWith(
+			expect.objectContaining({ password: '', termsAccepted: true, offers: false, locale: undefined }),
+		);
 	});
 
 	it('reports a generic refusal when the store has no code', async () => {

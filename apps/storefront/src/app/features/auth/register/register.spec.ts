@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { StorefrontAuthGateway, type PendingSignupView } from '@core/auth/auth-gateway';
 import { ProviderSdkLoader } from '@core/auth/provider-sdk.loader';
 import { AuthStore } from '@core/state/auth.store';
+import { NotificationService } from '@data-access/services/notification.service';
 
 import { Register } from './register';
 
@@ -119,7 +120,15 @@ function harness(pending: PendingSignupView | null, options: HarnessOptions = {}
 				},
 			},
 			{ provide: Router, useValue: { navigateByUrl: result.navigate } },
-			{ provide: TranslocoService, useValue: { selectTranslate: () => of('Sign in') } },
+			{
+				provide: TranslocoService,
+				useValue: {
+					selectTranslate: () => of('Sign in'),
+					getActiveLang: () => 'en',
+					translate: (key: string) => key,
+				},
+			},
+			{ provide: NotificationService, useValue: { showError: vi.fn(), showSuccess: vi.fn() } },
 		],
 	});
 	TestBed.overrideComponent(Register, { set: { template: TEMPLATE_STAND_IN } });
@@ -212,7 +221,7 @@ describe('finalisation sends only what the origin requires', () => {
 		// `undefined`, not `''`. The API branches on whether a password is PRESENT, and an empty
 		// string is present — it would be measured against the length policy and refused, for a
 		// credential this flow never asked anybody to choose.
-		expect(h.finalise).toHaveBeenCalledWith(undefined);
+		expect(h.finalise).toHaveBeenCalledWith(expect.objectContaining({ password: undefined }));
 	});
 
 	it('sends the typed password when the signup began with one', async () => {
@@ -223,7 +232,27 @@ describe('finalisation sends only what the origin requires', () => {
 
 		await h.component.submit();
 
-		expect(h.finalise).toHaveBeenCalledWith('a-very-long-password');
+		expect(h.finalise).toHaveBeenCalledWith(expect.objectContaining({ password: 'a-very-long-password' }));
+	});
+
+	/**
+	 * Consent brief (owner, 23 Dec 2026): the terms box (needed) and the ONE optional offers box go with Sign Up, read
+	 * when it is pressed (the box used to go with the first Verify only, so a later tick was lost).
+	 */
+	it('sends the terms box, the offers box as it is when Sign Up is pressed, the language and one request key', async () => {
+		const h = harness({ ...PASSWORD_PENDING, complete: true });
+		await settle();
+		h.component.tnc.setValue(true);
+		h.component.form.get('password')?.setValue('a-very-long-password');
+		expect(h.component.offers.value).toBe(false);
+		h.component.offers.setValue(true);
+
+		await h.component.submit();
+
+		const sent = h.finalise.mock.lastCall?.[0] as Record<string, unknown>;
+		expect(sent).toMatchObject({ termsAccepted: true, offers: true, locale: 'en' });
+		expect(sent['requestKey']).toMatch(/^[0-9a-f-]{36}$/);
+		expect(sent).not.toHaveProperty('email');
 	});
 });
 

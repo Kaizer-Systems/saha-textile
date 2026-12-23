@@ -8,6 +8,7 @@ import { runtimeConfig } from '@core/config/runtime-config';
 import {
 	type AuthSessionResult,
 	type AuthUser,
+	type EmailLinkResult,
 	type LoginOtpVerifyInput,
 	type PasswordLoginInput,
 	type PasswordResetInput,
@@ -23,7 +24,12 @@ import {
 } from './auth-gateway';
 import { CsrfTokens } from './csrf-tokens';
 
-import type { SessionNoticeResponse } from '@saha-textile/contracts';
+import type {
+	ActivateCustomerRequest,
+	ActivationReadResponse,
+	FinaliseSignupRequest,
+	SessionNoticeResponse,
+} from '@saha-textile/contracts';
 
 /**
  * The single place storefront authentication route paths exist in this application.
@@ -57,6 +63,8 @@ const ROUTES = {
 	passwordReset: '/auth/storefront/password/reset',
 	passwordSet: '/auth/storefront/password/set',
 	activate: '/auth/storefront/activate',
+	activateRead: '/auth/storefront/activate/read',
+	emailVerify: '/auth/storefront/email/verify',
 	logout: '/auth/storefront/logout',
 	refresh: '/auth/storefront/refresh',
 } as const;
@@ -95,6 +103,9 @@ const CREDENTIAL_ROUTES: readonly string[] = [
 	ROUTES.passwordForgot,
 	ROUTES.passwordReset,
 	ROUTES.activate,
+	// The account links: a refusal there is a used, expired or broken link, never a lapsed session.
+	ROUTES.activateRead,
+	ROUTES.emailVerify,
 	ROUTES.logout,
 	ROUTES.refresh,
 ];
@@ -119,6 +130,9 @@ const SESSION_ESTABLISHING_ROUTES: readonly string[] = [
 	// A provider token may sign an existing customer in, so this one CAN establish a session.
 	ROUTES.oauthGoogle,
 	ROUTES.oauthFacebook,
+	// Activating an account staff created, and a "verify your email" link, sign the customer in.
+	ROUTES.activate,
+	ROUTES.emailVerify,
 ];
 
 /** Wire shape of the API's `/me`. Declared here so no other file depends on it. */
@@ -189,10 +203,10 @@ export class HttpStorefrontAuthGateway extends StorefrontAuthGateway {
 		return this.http.post<SignupOtpVerifyResult>(this.url(ROUTES.signupOtpVerify), { field, code });
 	}
 
-	override finaliseSignup(password?: string): Observable<AuthSessionResult> {
+	override finaliseSignup(input: FinaliseSignupRequest): Observable<AuthSessionResult> {
 		// No identifiers. The server finalises from what it verified, so there is nothing here
 		// for a tampered form to substitute.
-		return this.http.post<AuthSessionResult>(this.url(ROUTES.signupFinalise), password ? { password } : {});
+		return this.http.post<AuthSessionResult>(this.url(ROUTES.signupFinalise), input);
 	}
 
 	override signInFromSignup(field: 'email' | 'phone'): Observable<AuthSessionResult> {
@@ -265,8 +279,16 @@ export class HttpStorefrontAuthGateway extends StorefrontAuthGateway {
 		return this.http.post<void>(this.url(ROUTES.passwordReset), input);
 	}
 
-	override activateAccount(input: PasswordResetInput): Observable<void> {
-		return this.http.post<void>(this.url(ROUTES.activate), input);
+	override readActivation(token: string): Observable<ActivationReadResponse> {
+		return this.http.post<ActivationReadResponse>(this.url(ROUTES.activateRead), { token });
+	}
+
+	override activateAccount(input: ActivateCustomerRequest): Observable<AuthSessionResult> {
+		return this.http.post<AuthSessionResult>(this.url(ROUTES.activate), input);
+	}
+
+	override verifyEmail(token: string): Observable<EmailLinkResult> {
+		return this.http.post<EmailLinkResult>(this.url(ROUTES.emailVerify), { token });
 	}
 
 	override logout(): Observable<void> {

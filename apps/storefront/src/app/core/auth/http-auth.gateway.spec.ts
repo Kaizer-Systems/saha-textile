@@ -65,7 +65,10 @@ describe('HttpStorefrontAuthGateway credential classification', () => {
 	// Typed explicitly: the methods return differently-shaped observables, and an inferred
 	// union of their `subscribe` signatures is not callable.
 	const credentialCalls: [string, () => Observable<unknown>][] = [
-		['registration', () => gateway.finaliseSignup('x'.repeat(12))],
+		[
+			'registration',
+			() => gateway.finaliseSignup({ password: 'x'.repeat(12), termsAccepted: true, offers: false }),
+		],
 		[
 			'password login',
 			() => gateway.loginWithPassword({ identifier: 'customer@example.test', password: 'x'.repeat(12) }),
@@ -75,6 +78,9 @@ describe('HttpStorefrontAuthGateway credential classification', () => {
 		['password recovery request', () => gateway.requestPasswordReset('customer@example.test')],
 		['password reset', () => gateway.resetPassword({ token: 'tok', newPassword: 'x'.repeat(12) })],
 		['logout', () => gateway.logout()],
+		['activation read', () => gateway.readActivation('tok')],
+		['activation', () => gateway.activateAccount({ token: 'tok', termsAccepted: true, offers: false })],
+		['email link', () => gateway.verifyEmail('tok')],
 	];
 
 	it.each(credentialCalls)('treats %s as a credential endpoint', (_label, call) => {
@@ -106,12 +112,17 @@ describe('HttpStorefrontAuthGateway credential classification', () => {
 	});
 
 	const establishingCalls: [string, () => Observable<unknown>][] = [
-		['registration', () => gateway.finaliseSignup('x'.repeat(12))],
+		[
+			'registration',
+			() => gateway.finaliseSignup({ password: 'x'.repeat(12), termsAccepted: true, offers: false }),
+		],
 		[
 			'password login',
 			() => gateway.loginWithPassword({ identifier: 'customer@example.test', password: 'x'.repeat(12) }),
 		],
 		['OTP verification', () => gateway.verifyLoginOtp({ identifier: 'customer@example.test', code: '123456' })],
+		['activation', () => gateway.activateAccount({ token: 'tok', termsAccepted: true, offers: false })],
+		['email link', () => gateway.verifyEmail('tok')],
 	];
 
 	const endingCalls: [string, () => Observable<unknown>][] = [

@@ -1,38 +1,92 @@
 import { randomUUID } from 'node:crypto';
 
-import { ConflictException, ForbiddenException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import type {
-	AdminUserListResponse,
-	AdminUserAuthorityResponse,
-	AuditLog,
-	PageQuery,
-	PermissionCode,
-	Role,
-	AdminUserStatus,
-} from '@saha-textile/contracts';
-import type {
-	AdminUserRepository,
-	AuditLogRepository,
-	AdminUserAuthRepository,
-	AuthSessionRepository,
-	RoleRepository,
-	AdminUserRoleAssignmentRepository,
-} from '@saha-textile/core-domain';
-import { AssignmentAlreadyActiveError, isWithinTier, resolveEffectivePermissions } from '@saha-textile/core-domain';
-
+import { ForbiddenException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import {
+	type AdminGivableResponse,
+	type AdminUser,
+	type AdminUserAuthorityResponse,
+	type AdminUserAuthState,
+	type AdminUserListQuery,
+	type AdminUserListResponse,
+	type AdminUserLocations,
+	type AdminUserPlacesSummary,
+	type AdminUserRolesAboveTierResponse,
+	type AdminUserStatus,
+	type AuditLog,
+	type PermissionCode,
+	PERMISSION_CODES,
+	PERMISSIONS_NOT_IN_USE,
+	type Role,
+} from '@saha-textile/contracts';
+import {
+	type AdminInviteRepository,
+	type AdminUserAuthRepository,
+	type AdminUserExtraPermissionRepository,
+	type AdminUserRepository,
+	type AdminUserRoleAssignmentRepository,
+	type AuditLogRepository,
+	type AuthSessionRepository,
+	everyPlaceOf,
+	ExtraAlreadyGivenError,
+	isAdministratorRole,
+	isWithinTier,
+	type LocationRepository,
+	mayActOnPerson,
+	mayGivePermissions,
+	mayGiveRole,
+	type RoleRepository,
+	type TransactionContext,
+	type TransactionManagerPort,
+} from '@saha-textile/core-domain';
+
+import { codedRefusal } from '../common/coded-refusal';
+import { AccessService, type PersonAccess, refuseGrant } from '../access/access.service';
+import { EXTRA_PERMISSION_REPOSITORY } from '../access/access.tokens';
+import { StaffIdService } from '../access/staff-id.service';
+import { STAFF_NAMES_TOPIC } from '../common/change-topics';
+import { ChangeSignals } from '../infra/cluster/change-signals';
+import {
+	ADMIN_INVITE_REPOSITORY,
+	ADMIN_USER_AUTH_REPOSITORY,
 	ADMIN_USER_REPOSITORY,
+	ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
 	AUTH_SESSION_REPOSITORY,
-	ADMIN_USER_AUTH_REPOSITORY,
+	LOCATION_REPOSITORY,
 	ROLE_REPOSITORY,
-	ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY,
+	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 
+const placesOf = (places: AdminUserLocations | null | undefined): AdminUserPlacesSummary | null =>
+	places
+		? {
+				everyPlace: everyPlaceOf(places),
+				worksAt: places.worksAt,
+				looksAt: places.looksAt,
+				homeLocationId: places.homeLocationId,
+			}
+		: null;
+
+/**
+ * People in the admin: who they are, what they hold, and every change to it (Users and Roles, approved 22 Dec 2026,
+ * built to the review of 23 Dec).
+ *
+ * ## One transaction per change
+ *
+ * Every change here (a role, an extra, a status, a name) reads the actor and the person INSIDE its transaction,
+ * decides by core's grant rules, writes, and writes its audit row, all in that one transaction. Nothing read before
+ * the transaction is trusted inside it, and the audit row cannot be missing for a change that happened. A change
+ * that is already in place (a double click, a retry, the same request reaching a second API copy) finds it so on
+ * its read and writes nothing: one change, one audit row.
+ *
+ * ## The grant rules
+ *
+ * You can give only what you hold; never a role above your own level; an Administrator can give anything; you cannot
+ * change a person who holds more than you; the last active Administrator is never removed, demoted or switched off.
+ * The rules are core's (`grant-rules.ts`); this service only gathers the facts they need.
+ */
 @Injectable()
 export class AdminUsersService {
-	private readonly logger = new Logger('AdminUsersService');
-
 	constructor(
 		@Inject(ROLE_REPOSITORY) private readonly roles: RoleRepository,
 		@Inject(ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY) private readonly assignments: AdminUserRoleAssignmentRepository,
@@ -40,29 +94,134 @@ export class AdminUsersService {
 		@Inject(ADMIN_USER_REPOSITORY) private readonly adminUsers: AdminUserRepository,
 		@Inject(AUTH_SESSION_REPOSITORY) private readonly sessions: AuthSessionRepository,
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: AuditLogRepository,
+		@Inject(EXTRA_PERMISSION_REPOSITORY) private readonly extras: AdminUserExtraPermissionRepository,
+		@Inject(ADMIN_INVITE_REPOSITORY) private readonly invites: AdminInviteRepository,
+		@Inject(LOCATION_REPOSITORY) private readonly locations: LocationRepository,
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
+		private readonly access: AccessService,
+		private readonly staffIds: StaffIdService,
+		// Every API copy drops the staff names it keeps when one person's name changes.
+		@Optional() @Inject(ChangeSignals) private readonly signals: ChangeSignals | null = null,
 	) {}
 
-	/** Paginated operator directory — sanitized public shape only. */
-	list(query: PageQuery): Promise<AdminUserListResponse> {
-		return this.adminUsers.list(query);
+	/**
+	 * The Users list: the sanitized account with its role, how many extras, and its places. The role box and the
+	 * location box are turned into the people they name first, so the page and its count are of the filtered list.
+	 */
+	async list(query: AdminUserListQuery): Promise<AdminUserListResponse> {
+		const everyonesPlaces = await this.locations.allAdminUserLocations();
+		let ids: Set<string> | null = null;
+		const narrow = (next: string[]) => {
+			ids = ids ? new Set(next.filter((id) => (ids as Set<string>).has(id))) : new Set(next);
+		};
+		if (query.roleId) narrow((await this.assignments.listActiveForRole(query.roleId)).map((row) => row.userId));
+		if (query.locationId) {
+			const at = query.locationId;
+			narrow(
+				everyonesPlaces
+					.filter((p) => everyPlaceOf(p) !== 'none' || p.worksAt.includes(at) || p.looksAt.includes(at))
+					.map((p) => p.userId),
+			);
+		}
+		const page = await this.adminUsers.list({
+			page: query.page,
+			pageSize: query.pageSize,
+			...(query.search ? { search: query.search } : {}),
+			...(query.status ? { status: query.status } : {}),
+			...(ids ? { ids: [...(ids as Set<string>)] } : {}),
+		});
+		const shown = page.items.map((user) => user.id);
+		const held = await this.assignments.listActiveForUsers(shown);
+		const roles = new Map((held.length ? await this.roles.listAll() : []).map((role) => [role.id, role]));
+		const extras = await this.extras.listLiveForUsers(shown);
+		const places = new Map(everyonesPlaces.map((p) => [p.userId, p]));
+		return {
+			...page,
+			items: page.items.map((user) => ({
+				...user,
+				roles: held
+					.filter((row) => row.userId === user.id)
+					.flatMap((row) => {
+						const role = roles.get(row.roleId);
+						return role
+							? [{ roleId: role.id, key: role.key, label: role.label, baseRole: role.baseRole }]
+							: [];
+					}),
+				extras: extras.filter((extra) => extra.userId === user.id).length,
+				places: placesOf(places.get(user.id)),
+			})),
+		};
 	}
 
-	/** A user's roles plus the RESOLVED permission set, so a screen never re-derives the rules. */
-	async authority(userId: string): Promise<AdminUserAuthorityResponse> {
-		const user = await this.users.findAuthStateById(userId);
-		if (!user) throw new NotFoundException('User not found');
-
-		const active = await this.assignments.listActiveForUser(userId);
-		const roles = (await Promise.all(active.map((a) => this.roles.findById(a.roleId)))).filter(
-			(role): role is Role => role !== null,
+	/**
+	 * What the signed-in person may give: the roles and the extra permissions that pass the same core grant rules the
+	 * server applies when one is given (`mayGiveRole`, `mayGivePermissions`). For the role list of Add user and Edit
+	 * user and the Extra permissions pop-up, so giving roles does not need the right to see the Roles pages.
+	 */
+	async givable(actorUserId: string): Promise<AdminGivableResponse> {
+		const actor = await this.access.of(actorUserId);
+		if (!actor || actor.status !== 'active') return { roles: [], extras: [], administrator: false };
+		const giver = this.access.giver(actor);
+		const roles = (await this.roles.listAll()).filter((role) => mayGiveRole(giver, role) === null);
+		const extras = PERMISSION_CODES.filter(
+			(code) => mayGivePermissions(giver, [code], PERMISSIONS_NOT_IN_USE) === null,
 		);
-		const byId = new Map(roles.map((role) => [role.id, role]));
+		return { roles, extras, administrator: actor.administrator };
+	}
 
+	/** Accounts still waiting for a first name and surname, so for their staff ID (Users and Roles R3). */
+	withoutStaffId(): Promise<AdminUser[]> {
+		return this.adminUsers.listWithoutStaffId();
+	}
+
+	/**
+	 * Audit F-02 (option a): every live role held above its holder's own level, given before such a grant was refused.
+	 * Such a role grants nothing (`resolveEffectivePermissions` drops it), so the list is for settling them on Edit
+	 * user, where giving a role writes the level with it. Read-only.
+	 */
+	async rolesAboveTier(): Promise<AdminUserRolesAboveTierResponse> {
+		const holders = new Map<string, AdminUserAuthState | null>();
+		const items: AdminUserRolesAboveTierResponse['items'] = [];
+		for (const role of await this.roles.listAll()) {
+			for (const assignment of await this.assignments.listActiveForRole(role.id)) {
+				if (!holders.has(assignment.userId))
+					holders.set(assignment.userId, await this.users.findAuthStateById(assignment.userId));
+				const user = holders.get(assignment.userId);
+				if (!user || isWithinTier(role.baseRole, user.role)) continue;
+				items.push({
+					roleId: role.id,
+					key: role.key,
+					label: role.label,
+					baseRole: role.baseRole,
+					assignedAt: assignment.assignedAt,
+					assignedByUserId: assignment.assignedByUserId,
+					userId: user.id,
+					email: user.email,
+					userRole: user.role,
+					userStatus: user.status,
+				});
+			}
+		}
+		return { items };
+	}
+
+	/**
+	 * A person's role, extras, places and the RESOLVED permission set, so a screen never re-derives the rules: it is
+	 * the same answer the session guard enforces for that person.
+	 */
+	async authority(userId: string): Promise<AdminUserAuthorityResponse> {
+		const access = await this.access.of(userId);
+		const user = access ? await this.adminUsers.findById(userId) : null;
+		if (!access || !user) throw new NotFoundException('User not found');
+		const byId = new Map(access.roles.map((role) => [role.id, role]));
+		const givers = await this.adminUsers.namesOf(
+			access.extras.flatMap((extra) => (extra.givenByUserId ? [extra.givenByUserId] : [])),
+		);
 		return {
 			userId,
-			role: user.role,
-			status: user.status,
-			roles: active.flatMap((assignment) => {
+			role: access.level,
+			status: access.status,
+			roles: access.assignments.flatMap((assignment) => {
 				const role = byId.get(assignment.roleId);
 				return role
 					? [
@@ -77,98 +236,96 @@ export class AdminUsersService {
 						]
 					: [];
 			}),
-			effectivePermissions: resolveEffectivePermissions({
-				role: user.role,
-				embedded: user.permissions,
-				assignments: active,
-				roles,
-			}) as PermissionCode[],
+			effectivePermissions: access.permissions as PermissionCode[],
+			staffId: user.staffId ?? null,
+			firstName: user.firstName ?? null,
+			surname: user.surname ?? null,
+			displayName: user.displayName ?? null,
+			email: user.email,
+			administrator: access.administrator,
+			extras: access.extras.map((extra) => ({
+				code: extra.code,
+				givenAt: extra.givenAt,
+				givenByUserId: extra.givenByUserId,
+				givenByName: extra.givenByUserId ? (givers.get(extra.givenByUserId) ?? null) : null,
+			})),
+			places: placesOf(await this.locations.adminUserLocations(userId)),
 		};
 	}
 
 	/**
-	 * Grants a role.
+	 * Gives a person their role (Users and Roles Q1, Q4): one role per person, and the level comes from the role.
 	 *
-	 * ## No delegation above self
+	 * One indivisible step: every role the person held ends, this one starts, the account's level becomes the role's
+	 * (with the permission version, so their next request re-reads what they hold), and the audit row is written,
+	 * together or not at all. A crash can no longer leave a person with no role, or a grant with no audit row.
 	 *
-	 * Two conditions, and both are needed. The role's `baseRole` must sit within the actor's
-	 * own tier, and the role's permissions must be a SUBSET of what the actor effectively
-	 * holds. The tier check alone would let a staff administrator hand out a staff-tier role
-	 * carrying permissions they do not have themselves; the subset check alone would let
-	 * somebody grant an admin-tier role once its permission list happened to be narrow, and
-	 * tier governs what a holder may later be granted. Together they mean nobody can create
-	 * authority they do not already possess, which is the property that keeps a compromised
-	 * mid-level account from bootstrapping itself upward.
+	 * The role must be one the actor may give (within their level, nothing they do not hold; the Administrator role
+	 * only by an Administrator), the person one they may change, and an Administrator is never the last one demoted.
 	 */
-	async assignRole(
+	async setRole(
 		actorUserId: string,
 		targetUserId: string,
 		roleId: string,
 		requestId: string | null,
 	): Promise<AdminUserAuthorityResponse> {
-		const [actor, target, role] = await Promise.all([
-			this.users.findAuthStateById(actorUserId),
-			this.users.findAuthStateById(targetUserId),
-			this.roles.findById(roleId),
-		]);
-		if (!actor) throw new NotFoundException('Actor not found');
-		if (!target) throw new NotFoundException('User not found');
-		if (!role) throw new NotFoundException('Role not found');
+		await this.transactions.withTransaction(async (context) => {
+			const { actor, target } = await this.parties(actorUserId, targetUserId, context);
+			const role = await this.roles.findById(roleId, context);
+			if (!role) throw new NotFoundException('Role not found');
+			this.allow(mayActOnPerson(this.access.giver(actor), this.held(target)));
+			this.allow(mayGiveRole(this.access.giver(actor), role));
 
-		if (!isWithinTier(role.baseRole, actor.role)) {
-			throw new ForbiddenException('You cannot grant a role above your own tier');
-		}
+			const alreadyTheirs =
+				target.assignments.length === 1 &&
+				target.assignments[0]?.roleId === role.id &&
+				target.level === role.baseRole;
+			if (alreadyTheirs) return;
 
-		const actorPermissions = new Set(await this.effectivePermissionsOf(actorUserId));
-		const beyond = role.permissions.filter((permission) => !actorPermissions.has(permission));
-		if (beyond.length > 0) {
-			// The codes are deliberately NOT echoed: naming what the actor lacks turns a refusal
-			// into a map of the permission space for somebody probing it.
-			throw new ForbiddenException('You cannot grant permissions you do not hold');
-		}
+			// The role's own record is written first: giving a role and deleting it, or two changes of who holds the
+			// Administrator role, can then never both commit on what each read.
+			if (!(await this.roles.markHoldersChanging(role.id, context)))
+				throw new NotFoundException('Role not found');
+			if (target.roles.some(isAdministratorRole) && !isAdministratorRole(role))
+				await this.access.assertAdministratorRemains(targetUserId, context);
 
-		try {
-			await this.assignments.assign({
-				id: `ura_${randomUUID()}`,
-				userId: targetUserId,
-				roleId,
-				assignedByUserId: actorUserId,
-				assignedAt: new Date().toISOString(),
-				revokedAt: null,
-				revokedByUserId: null,
-				revokeReason: null,
-			});
-		} catch (error) {
-			if (error instanceof AssignmentAlreadyActiveError) {
-				throw new ConflictException('That role is already assigned to this user');
-			}
-			throw error;
-		}
-
-		await this.invalidate(targetUserId);
-		await this.audit.append(
-			this.entry(actorUserId, targetUserId, 'admin.user.role.assign', roleId, requestId, [
-				{ field: 'roleKey', after: role.key },
-				{ field: 'baseRole', after: role.baseRole },
-			]),
-		);
+			const at = new Date().toISOString();
+			const ended = await this.assignments.revokeAllForUser(
+				{ userId: targetUserId, revokedByUserId: actorUserId, reason: 'role_changed', revokedAt: at },
+				context,
+			);
+			await this.assignments.assign(
+				{
+					id: `ura_${randomUUID()}`,
+					userId: targetUserId,
+					roleId: role.id,
+					assignedByUserId: actorUserId,
+					assignedAt: at,
+					revokedAt: null,
+					revokedByUserId: null,
+					revokeReason: null,
+				},
+				context,
+			);
+			await this.users.setLevel(targetUserId, role.baseRole, context);
+			const before = this.roleKeys(
+				target.roles,
+				ended.map((row) => row.roleId),
+			);
+			await this.audit.append(
+				this.entry(actorUserId, targetUserId, 'admin.user.role.assign', role.id, requestId, [
+					{ field: 'roleKey', before: before.length ? before.join(', ') : null, after: role.key },
+					{ field: 'baseRole', before: target.level, after: role.baseRole },
+				]),
+				context,
+			);
+		});
 		return this.authority(targetUserId);
 	}
 
 	/**
-	 * Revokes a role.
-	 *
-	 * ## Last-administrator protection
-	 *
-	 * Refuses when this is the final live admin-tier assignment anywhere in the system.
-	 * Without it, the surface that manages authority can remove the last authority able to
-	 * manage it, and — with no first-administrator bootstrap yet (6a) — nobody could get back
-	 * in without direct database access.
-	 *
-	 * The count is over ASSIGNMENTS, which is the authoritative model going forward. During
-	 * the migration an account could still hold administrative power through the embedded
-	 * `permissions` array, so this can refuse a revocation that would in fact have been
-	 * survivable. Refusing too often is the safe direction for this particular check.
+	 * Takes a role away, leaving the person with none (their extras stay). Their level is left as it is: it follows a
+	 * role when one is given.
 	 */
 	async revokeRole(
 		actorUserId: string,
@@ -176,39 +333,123 @@ export class AdminUsersService {
 		roleId: string,
 		requestId: string | null,
 	): Promise<AdminUserAuthorityResponse> {
-		const role = await this.roles.findById(roleId);
-		if (!role) throw new NotFoundException('Role not found');
+		await this.transactions.withTransaction(async (context) => {
+			const { actor, target } = await this.parties(actorUserId, targetUserId, context);
+			const role = await this.roles.findById(roleId, context);
+			if (!role) throw new NotFoundException('Role not found');
+			this.allow(mayActOnPerson(this.access.giver(actor), this.held(target)));
 
-		if (role.baseRole === 'admin' && (await this.isLastAdminAssignment(targetUserId, roleId))) {
-			throw new ConflictException('This is the last administrator; grant another before revoking this one');
-		}
+			await this.roles.markHoldersChanging(role.id, context);
+			if (isAdministratorRole(role) && target.roles.some(isAdministratorRole))
+				await this.access.assertAdministratorRemains(targetUserId, context);
 
-		const revoked = await this.assignments.revoke({
-			userId: targetUserId,
-			roleId,
-			revokedByUserId: actorUserId,
-			reason: 'admin_revoked',
-			revokedAt: new Date().toISOString(),
+			const revoked = await this.assignments.revoke(
+				{
+					userId: targetUserId,
+					roleId,
+					revokedByUserId: actorUserId,
+					reason: 'admin_revoked',
+					revokedAt: new Date().toISOString(),
+				},
+				context,
+			);
+			if (!revoked) throw new NotFoundException('That role is not assigned to this user');
+			await this.users.bumpPermissionsVersion(targetUserId, context);
+			await this.audit.append(
+				this.entry(actorUserId, targetUserId, 'admin.user.role.revoke', roleId, requestId, [
+					{ field: 'roleKey', before: role.key },
+				]),
+				context,
+			);
 		});
-		if (!revoked) throw new NotFoundException('That role is not assigned to this user');
+		return this.authority(targetUserId);
+	}
 
-		await this.invalidate(targetUserId);
-		await this.audit.append(
-			this.entry(actorUserId, targetUserId, 'admin.user.role.revoke', roleId, requestId, [
-				{ field: 'roleKey', before: role.key },
-			]),
-		);
+	/**
+	 * Gives extra permissions (Users and Roles Q1, Q2: extras only add). Each code must be one the actor holds and in
+	 * use. A code the person already holds as an extra is left alone, so sending the same request twice gives it once
+	 * and writes one audit row: one live row per person and permission is the database's own rule.
+	 */
+	async giveExtras(
+		actorUserId: string,
+		targetUserId: string,
+		codes: readonly PermissionCode[],
+		requestId: string | null,
+	): Promise<AdminUserAuthorityResponse> {
+		const give = () =>
+			this.transactions.withTransaction(async (context) => {
+				const { actor, target } = await this.parties(actorUserId, targetUserId, context);
+				this.allow(mayGivePermissions(this.access.giver(actor), codes, PERMISSIONS_NOT_IN_USE));
+				const has = new Set(target.extras.map((extra) => extra.code));
+				const added = codes.filter((code) => !has.has(code));
+				if (!added.length) return;
+				const at = new Date().toISOString();
+				for (const code of added) {
+					await this.extras.give(
+						{
+							id: `xp_${randomUUID()}`,
+							userId: targetUserId,
+							code,
+							givenByUserId: actorUserId,
+							givenAt: at,
+							takenAwayAt: null,
+							takenAwayByUserId: null,
+						},
+						context,
+					);
+				}
+				await this.users.bumpPermissionsVersion(targetUserId, context);
+				await this.audit.append(
+					this.entry(actorUserId, targetUserId, 'admin.user.extra.give', null, requestId, [
+						{ field: 'extras', before: [...has].sort(), after: [...has, ...added].sort() },
+					]),
+					context,
+				);
+			});
+		try {
+			await give();
+		} catch (error) {
+			// Another request gave one of these at the same moment and committed first: this one starts again on what is
+			// there now, and gives only what is still missing.
+			if (!(error instanceof ExtraAlreadyGivenError)) throw error;
+			await give();
+		}
+		return this.authority(targetUserId);
+	}
+
+	/** Takes one extra away. The row is kept, marked with who took it and when. */
+	async takeExtraAway(
+		actorUserId: string,
+		targetUserId: string,
+		code: string,
+		requestId: string | null,
+	): Promise<AdminUserAuthorityResponse> {
+		await this.transactions.withTransaction(async (context) => {
+			const { actor, target } = await this.parties(actorUserId, targetUserId, context);
+			this.allow(mayActOnPerson(this.access.giver(actor), this.held(target)));
+			const taken = await this.extras.takeAway(
+				{ userId: targetUserId, code, takenAwayByUserId: actorUserId, takenAwayAt: new Date().toISOString() },
+				context,
+			);
+			if (!taken) throw new NotFoundException('This person does not hold that extra permission');
+			await this.users.bumpPermissionsVersion(targetUserId, context);
+			const before = target.extras.map((extra) => extra.code).sort();
+			await this.audit.append(
+				this.entry(actorUserId, targetUserId, 'admin.user.extra.take_away', null, requestId, [
+					{ field: 'extras', before, after: before.filter((held) => held !== code) },
+				]),
+				context,
+			);
+		});
 		return this.authority(targetUserId);
 	}
 
 	/**
 	 * Changes an account's lifecycle status — the offboarding path.
 	 *
-	 * Disabling revokes every session outright rather than only bumping a version. The guard
-	 * already refuses a non-active account on the next request, so the bump alone would be
-	 * enough for correctness; revoking as well means the refresh tokens are dead too, and an
-	 * offboarded operator's stolen cookie cannot be replayed against a system that has simply
-	 * not re-read their status yet.
+	 * Switching a person off also withdraws the invitations they sent that still wait (an invitation is that
+	 * person's grant, and is checked against them again when it is accepted), bumps their token version, and after
+	 * the transaction ends every session outright, so the refresh tokens are dead too.
 	 */
 	async setStatus(
 		actorUserId: string,
@@ -220,96 +461,139 @@ export class AdminUsersService {
 		// Self-disabling is the one action from which an operator cannot recover through this
 		// surface: the very next request would fail the account-active check.
 		if (actorUserId === targetUserId && status !== 'active') {
-			throw new ForbiddenException('You cannot disable your own account');
+			throw new ForbiddenException(codedRefusal('own_account', 'You cannot disable your own account', 'status'));
 		}
+		const changed = await this.transactions.withTransaction(async (context) => {
+			const { actor, target } = await this.parties(actorUserId, targetUserId, context);
+			this.allow(mayActOnPerson(this.access.giver(actor), this.held(target)));
+			if (target.status === status) return false;
+			if (status !== 'active' && target.administrator)
+				await this.access.assertAdministratorRemains(targetUserId, context);
+			// Only while the status is still the one read in this transaction.
+			if (!(await this.users.changeStatus(targetUserId, target.status, status, context))) return false;
 
-		const target = await this.users.findAuthStateById(targetUserId);
-		if (!target) throw new NotFoundException('User not found');
-
-		if (status !== 'active' && (await this.isLastAdminAccount(targetUserId))) {
-			throw new ConflictException('This is the last administrator; grant another before disabling this one');
-		}
-
-		await this.users.setStatus(targetUserId, status);
-
-		if (status !== 'active') {
-			await this.users.bumpTokenVersion(targetUserId);
+			const at = new Date().toISOString();
+			if (status !== 'active') {
+				await this.users.bumpTokenVersion(targetUserId, context);
+				for (const invite of await this.invites.listPending(context)) {
+					if (invite.invitedByUserId !== targetUserId) continue;
+					if (!(await this.invites.revoke(invite.id, at, context))) continue;
+					await this.audit.append(
+						{
+							...this.entry(actorUserId, null, 'admin.invite.revoke', invite.id, requestId, [
+								{ field: 'emailNormalized', before: invite.emailNormalized },
+							]),
+							entityType: 'adminInvite',
+							metadata: { reason: 'inviter_switched_off', inviterUserId: targetUserId },
+						},
+						context,
+					);
+				}
+			}
+			await this.audit.append(
+				this.entry(actorUserId, targetUserId, 'admin.user.status.change', null, requestId, [
+					{ field: 'status', before: target.status, after: status },
+					...(reason ? [{ field: 'reason', after: reason }] : []),
+				]),
+				context,
+			);
+			return true;
+		});
+		if (changed && status !== 'active')
 			await this.sessions.revokeAllForUser(targetUserId, 'disabled_user', new Date().toISOString());
-		}
-
-		await this.audit.append(
-			this.entry(actorUserId, targetUserId, 'admin.user.status.change', null, requestId, [
-				{ field: 'status', before: target.status, after: status },
-				...(reason ? [{ field: 'reason', after: reason }] : []),
-			]),
-		);
 		return this.authority(targetUserId);
 	}
 
-	/** True when revoking this assignment would leave no live admin-tier assignment anywhere. */
-	private async isLastAdminAssignment(targetUserId: string, roleId: string): Promise<boolean> {
-		const adminRoles = (await this.roles.listAll()).filter((role) => role.baseRole === 'admin');
-		const holders = new Set<string>();
-
-		for (const role of adminRoles) {
-			for (const assignment of await this.assignments.listActiveForRole(role.id)) {
-				// The assignment about to be revoked does not count towards what would remain.
-				if (assignment.userId === targetUserId && role.id === roleId) continue;
-				holders.add(assignment.userId);
+	/**
+	 * Sets a person's first name and surname (audit B-22: a name is changed by someone allowed to edit users, under
+	 * the grant rules, trimmed and written to the audit trail). The display name is made from the two. An account
+	 * with no staff ID gets one from these names, once: an ID never changes when the name does. Names stamped on
+	 * approvals and papers already issued are kept as issued on purpose; lists that show the name today read the
+	 * account, and every API copy drops the names it keeps (the staff-names signal).
+	 */
+	async setName(
+		actorUserId: string,
+		targetUserId: string,
+		name: { firstName: string; surname: string },
+		requestId: string | null,
+	): Promise<AdminUserAuthorityResponse> {
+		// A person with a one-word name has no surname: no trailing space.
+		const displayName = `${name.firstName} ${name.surname}`.trim();
+		const waitsForId = await this.transactions.withTransaction(async (context) => {
+			const { actor, target } = await this.parties(actorUserId, targetUserId, context);
+			this.allow(mayActOnPerson(this.access.giver(actor), this.held(target)));
+			const standing = await this.users.findStanding(targetUserId, context);
+			const saved = await this.adminUsers.setName(targetUserId, { ...name, displayName }, context);
+			if (!saved || !standing) throw new NotFoundException('User not found');
+			if (standing.displayName !== displayName) {
+				await this.audit.append(
+					this.entry(actorUserId, targetUserId, 'admin.user.name.change', null, requestId, [
+						{ field: 'displayName', before: standing.displayName, after: displayName },
+					]),
+					context,
+				);
 			}
-		}
-		return holders.size === 0;
+			return !standing.staffId;
+		});
+		if (waitsForId) await this.giveStaffId(actorUserId, targetUserId, name, requestId);
+		await this.signals?.bump(STAFF_NAMES_TOPIC);
+		return this.authority(targetUserId);
 	}
 
-	/** True when disabling this account would leave no live admin-tier assignment anywhere. */
-	private async isLastAdminAccount(targetUserId: string): Promise<boolean> {
-		const adminRoles = (await this.roles.listAll()).filter((role) => role.baseRole === 'admin');
-		const holders = new Set<string>();
-
-		for (const role of adminRoles) {
-			for (const assignment of await this.assignments.listActiveForRole(role.id)) {
-				if (assignment.userId === targetUserId) continue;
-				holders.add(assignment.userId);
-			}
-		}
-		// Only meaningful if the target actually holds admin authority in the first place.
-		const targetIsAdmin = (await this.assignments.listActiveForUser(targetUserId)).some((assignment) =>
-			adminRoles.some((role) => role.id === assignment.roleId),
-		);
-		return targetIsAdmin && holders.size === 0;
-	}
-
-	private async effectivePermissionsOf(userId: string): Promise<string[]> {
-		const user = await this.users.findAuthStateById(userId);
-		if (!user) return [];
-
-		const active = await this.assignments.listActiveForUser(userId);
-		const roles = (await Promise.all(active.map((a) => this.roles.findById(a.roleId)))).filter(
-			(role): role is Role => role !== null,
-		);
-		return resolveEffectivePermissions({
-			role: user.role,
-			embedded: user.permissions,
-			assignments: active,
-			roles,
+	/**
+	 * Claims an ID through the one reservation, then writes it to the account only while it has none. Two requests
+	 * for the same person each claim a number, one write wins, and the other number is simply never used.
+	 */
+	private async giveStaffId(
+		actorUserId: string,
+		targetUserId: string,
+		name: { firstName: string; surname: string },
+		requestId: string | null,
+	): Promise<void> {
+		const staffId = await this.staffIds.reserve({ ...name, reservedFor: 'account', refId: targetUserId });
+		await this.transactions.withTransaction(async (context) => {
+			if (!(await this.adminUsers.setStaffId(targetUserId, staffId, context))) return;
+			await this.audit.append(
+				this.entry(actorUserId, targetUserId, 'admin.user.staff_id.give', null, requestId, [
+					{ field: 'staffId', before: null, after: staffId },
+				]),
+				context,
+			);
 		});
 	}
 
-	/** A failed bump is logged, never thrown: the grant itself already succeeded. */
-	private async invalidate(userId: string): Promise<void> {
-		try {
-			await this.users.bumpPermissionsVersion(userId);
-		} catch (error) {
-			this.logger.error(
-				`Failed to invalidate permissions for user ${userId} after an assignment change`,
-				error instanceof Error ? error.stack : String(error),
-			);
-		}
+	/** The actor and the person, read inside the transaction. An actor no longer active acts on nobody. */
+	private async parties(
+		actorUserId: string,
+		targetUserId: string,
+		context: TransactionContext,
+	): Promise<{ actor: PersonAccess; target: PersonAccess }> {
+		const actor = await this.access.of(actorUserId, context);
+		if (!actor || actor.status !== 'active') throw new ForbiddenException('Your account is not active');
+		const target = actorUserId === targetUserId ? actor : await this.access.of(targetUserId, context);
+		if (!target) throw new NotFoundException('User not found');
+		return { actor, target };
+	}
+
+	/**
+	 * The person as the grant rules see them. Whether they are an Administrator is read from their role, not from
+	 * their status, so a switched-off Administrator is still not for a store manager to switch back on.
+	 */
+	private held(target: PersonAccess) {
+		return { ...this.access.held(target), administrator: target.roles.some(isAdministratorRole) };
+	}
+
+	private allow(refusal: ReturnType<typeof mayActOnPerson>): void {
+		if (refusal) refuseGrant(refusal);
+	}
+
+	private roleKeys(roles: readonly Role[], ids: readonly string[]): string[] {
+		return roles.filter((role) => ids.includes(role.id)).map((role) => role.key);
 	}
 
 	private entry(
 		actorUserId: string,
-		targetUserId: string,
+		targetUserId: string | null,
 		action: string,
 		entityId: string | null,
 		requestId: string | null,

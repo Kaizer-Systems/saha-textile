@@ -1,0 +1,22 @@
+<!-- Section 15 (L A): Ask for leave (P11) and Apply leave for someone (P12), each as a page. -->
+<app-page-wrapper
+	[gridClass]="'col-12'"
+	[title]="mode() === 'self' ? 'att_ask_leave' : 'att_leave_for'"
+>
+	@if (mayView()) {
+	<app-leave-form
+		[mode]="mode()"
+		[(employeeId)]="employeeId"
+		[start]="start()"
+		(done)="back()"
+		(cancelled)="back()"
+	/>
+	} @else {
+	<div
+		class="no-data-added"
+		id="lv_no_access"
+	>
+		<h4>{{ 'att_no_access' | transloco }}</h4>
+	</div>
+	}
+</app-page-wrapper>

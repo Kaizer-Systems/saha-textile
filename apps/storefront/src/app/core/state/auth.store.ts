@@ -9,6 +9,8 @@ import { refusalCode } from '@core/auth/refusal-code';
 
 import { AccountStore } from './account.store';
 
+import type { ActivateCustomerRequest, FinaliseSignupRequest } from '@saha-textile/contracts';
+
 /**
  * Storefront session facade.
  *
@@ -61,7 +63,12 @@ const ERROR_KEYS = {
 	generic: 'something_went_wrong_please_try_again',
 	otpCode: 'invalid_or_expired_code',
 	resetToken: 'invalid_or_expired_reset_link',
+	/** An account link (activation, "verify your email") that did nothing and gave no reason. */
+	link: 'link_invalid',
 } as const;
+
+/** What a "verify your email" link did: signed in or not, or the reason it did nothing (`link_used`, …). */
+export type EmailLinkOutcome = { signedIn: boolean } | { refusal: string };
 
 export const AuthStore = signalStore(
 	{ providedIn: 'root' },
@@ -129,16 +136,16 @@ export const AuthStore = signalStore(
 				/**
 				 * Completes a signup that the SERVER already verified.
 				 *
-				 * Takes only a password, and only when the signup began with one — the social
-				 * paths set one later from the account page. There are no identifiers here
-				 * because there are none in the request: the API finalises from the values it
-				 * proved, so nothing the form holds can be substituted at the moment an
+				 * Takes a password only when the signup began with one — the social paths set one
+				 * later from the account page — plus the terms box and the offers box. There are no
+				 * identifiers here because there are none in the request: the API finalises from the
+				 * values it proved, so nothing the form holds can be substituted at the moment an
 				 * account is minted.
 				 */
-				async finaliseSignup(password?: string): Promise<boolean> {
+				async finaliseSignup(input: FinaliseSignupRequest): Promise<boolean> {
 					patchState(store, { pending: true, error: null });
 					try {
-						const result = await firstValueFrom(gateway.finaliseSignup(password));
+						const result = await firstValueFrom(gateway.finaliseSignup(input));
 						applySession(result.user);
 						accountStore.loadUser();
 						await firstValueFrom(gateway.ensureCsrfToken());
@@ -243,15 +250,39 @@ export const AuthStore = signalStore(
 					}
 				},
 
-				async activateAccount(input: { token: string; newPassword: string }): Promise<boolean> {
+				/**
+				 * Activate Account, for a customer staff created: the API turns the account active and
+				 * signs the customer in. A refusal keeps its stable code as the error (`link_used`,
+				 * `link_expired`, `link_invalid`, or a password rule) for the screen to say.
+				 */
+				async activateAccount(input: ActivateCustomerRequest): Promise<boolean> {
 					patchState(store, { pending: true, error: null });
 					try {
-						await firstValueFrom(gateway.activateAccount(input));
-						applyAnonymous();
+						const result = await firstValueFrom(gateway.activateAccount(input));
+						applySession(result.user);
+						accountStore.loadUser();
+						await firstValueFrom(gateway.ensureCsrfToken());
 						return true;
-					} catch {
-						patchState(store, { pending: false, error: ERROR_KEYS.resetToken });
+					} catch (error) {
+						patchState(store, { pending: false, error: refusalCode(error, ERROR_KEYS.link) });
 						return false;
+					}
+				},
+
+				/**
+				 * A "verify your email" link: the address is proven, and an account that may sign in
+				 * is signed in. Says which, or why the link did nothing.
+				 */
+				async verifyEmail(token: string): Promise<EmailLinkOutcome> {
+					try {
+						const result = await firstValueFrom(gateway.verifyEmail(token));
+						if (!result.user) return { signedIn: false };
+						applySession(result.user);
+						accountStore.loadUser();
+						await firstValueFrom(gateway.ensureCsrfToken());
+						return { signedIn: true };
+					} catch (error) {
+						return { refusal: refusalCode(error, ERROR_KEYS.link) };
 					}
 				},
 

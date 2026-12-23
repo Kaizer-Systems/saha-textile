@@ -17,8 +17,14 @@
 			<app-sidebar />
 		</div>
 		<div class="page-body">
+			<!-- While a Redis move pauses background jobs, at the top of every page (round-7 brief part F). -->
+			<app-jobs-paused />
 			<router-outlet />
 			<app-footer />
 		</div>
 	</div>
 </div>
+<!-- The Media page's upload tray stays on every page while files upload (B08). -->
+<app-fm-tray />
+<!-- Add Product and Add Order, floating on every page (Admin Quick Add brief). -->
+<app-quick-add />

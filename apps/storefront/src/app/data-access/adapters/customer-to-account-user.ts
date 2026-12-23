@@ -1,8 +1,7 @@
-import { countryCodes } from '@shared/data/country-code';
-
 import { IAccountUser } from '@data-access/interfaces/account.interface';
 import { ICustomer, ICustomerAddress } from '@data-access/interfaces/customer.interface';
 import { IUserAddress } from '@data-access/interfaces/user.interface';
+import { countryCodes } from '@shared/data/country-code';
 
 /**
  * Maps the customer OUR API returns onto the shape the ported account views read.
@@ -108,7 +107,11 @@ function toViewAddress(address: ICustomerAddress): IUserAddress {
 		pincode: address.postalCode,
 		state_id: 0,
 		state: { name: address.state ?? '' } as IUserAddress['state'],
-		country: { name: address.country } as IUserAddress['country'],
+		// The ISO code tells the checkout where the bill goes (OD7); older rows may hold only a name.
+		country: {
+			name: address.country,
+			iso_3166_2: address.countryCode ?? (address.country.length === 2 ? address.country.toUpperCase() : ''),
+		} as IUserAddress['country'],
 		country_code: Number(countryCode),
 		phone: Number(national),
 		country_id: 0,

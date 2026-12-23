@@ -1,0 +1,115 @@
+# =============================================================================
+#  "Business flows with two of every part": the CI job of NCOPY-DESIGN §3.4
+#  (owner pick R3-F a: on every pull request).
+#
+#  WIRED: the live job is `two-copies` in .github/workflows/ci.yml (19 Dec 2026), with a second Meilisearch service
+#  and the two-server search copies test added. This prepared copy stays until the end-of-project clean-up; change
+#  ci.yml, not this file. A person makes the job a required check in the dev ruleset once it passes on dev. The nightly
+#  pull-the-plug run is .github/workflows/two-copies-nightly.yml.
+#
+#  Which job uses which file:
+#   - This job runs on the e2e stack, like the "Browser tests on production builds" job: `pnpm e2e:stack --
+#     --two-copies` (e2e/stack/run.mjs) starts two API copies (4101, 4102) behind a round-robin front on 4000 and two
+#     storefront copies behind one on 4210 (e2e/stack/copies-proxy.mjs), two workers, and JOB_SPEED=60. It runs the
+#     whole browser suite, the gateway round, the races between the API copies (playwright `--project=races`,
+#     e2e/two-copies, listed in docker/two-copies/race-specs.json), then scripts/assert-no-duplicates.mjs on the run's
+#     database.
+#   - docker/two-copies/two-copies.compose.yaml (two of every part on the production compose) is for the nightly
+#     split-server job of NCOPY-DESIGN §3.5, not this one.
+#
+#  Expected time: the browser job's, plus about 8 minutes for the races and the duplicate checks.
+# =============================================================================
+
+two-copies:
+  name: Business flows with two of every part
+  runs-on: ubuntu-latest
+  timeout-minutes: 60
+  env:
+    MONGODB_PORT: 27017
+    MEILISEARCH_HOST: http://127.0.0.1:7700
+    MEILISEARCH_API_KEY: ci-only-search-key
+    # LocalStack's published test identity, accepted only by the runner's loopback endpoint.
+    SPACES_KEY: test
+    SPACES_SECRET: test
+    SPACES_BUCKET: saha-textile-e2e
+    SPACES_REGION: us-east-1
+    SPACES_ENDPOINT: https://127.0.0.1:9000
+    SPACES_CDN_URL: https://saha-textile-media.sgp1.cdn.digitaloceanspaces.com
+  services:
+    meilisearch:
+      image: getmeili/meilisearch:v1.16.0
+      ports:
+        - 7700:7700
+      env:
+        MEILI_MASTER_KEY: ci-only-search-key
+        MEILI_ENV: development
+  steps:
+    - name: Checkout
+      uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+    - name: Setup pnpm
+      uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+
+    - name: Setup Node
+      uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+      with:
+        node-version-file: .nvmrc
+        cache: pnpm
+
+    - name: Install dependencies
+      run: pnpm install --frozen-lockfile
+
+    - name: Start MongoDB and Redis
+      run: |
+        pnpm mongo:up
+        pnpm redis:up
+
+    # The next three steps are the browser job's own, word for word; keep them in step with it.
+    - name: Local HTTPS certificates
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y mkcert libnss3-tools
+        nss_db="sql:$HOME/.pki/nssdb"
+        mkdir -p "$HOME/.pki/nssdb"
+        certutil -L -d "$nss_db" >/dev/null 2>&1 || certutil -N --empty-password -d "$nss_db"
+        pnpm setup:local-https
+        certutil -A -d "$nss_db" -n saha-textile-e2e -t 'C,,' -i "$(mkcert -CAROOT)/rootCA.pem"
+
+    - name: API settings for this run
+      run: |
+        cp apps/api/.env.example apps/api/.env
+        echo "JWT_ACCESS_SECRET=$(openssl rand -hex 32)" >> apps/api/.env
+        echo "JWT_REFRESH_SECRET=$(openssl rand -hex 32)" >> apps/api/.env
+        echo "CSRF_SECRET=$(openssl rand -hex 32)" >> apps/api/.env
+        echo "GEO_DATA_DIR=$GITHUB_WORKSPACE/e2e/fixtures/geo" >> "$GITHUB_ENV"
+
+    - name: Start isolated media storage
+      run: |
+        umask 077
+        cat certs/localhost-cert.pem certs/localhost-key.pem > "$RUNNER_TEMP/storage-tls.pem"
+        docker run --detach --rm --name saha-textile-e2e-storage \
+          -p 127.0.0.1:9000:4566 \
+          -e SERVICES=s3 -e SKIP_SSL_CERT_DOWNLOAD=1 -e CUSTOM_SSL_CERT_PATH=/certs/server.pem \
+          -e S3_SKIP_SIGNATURE_VALIDATION=1 \
+          -v "$RUNNER_TEMP/storage-tls.pem:/certs/server.pem:ro" \
+          localstack/localstack:4.9.2@sha256:59373b4a27dba3ec15c4db0b7455f0cb68c8a42300e2cbbe362b440f9a131697
+        export AWS_MAX_ATTEMPTS=1
+        export AWS_CA_BUNDLE="$(mkcert -CAROOT)/rootCA.pem"
+        export AWS_ACCESS_KEY_ID="$SPACES_KEY" AWS_SECRET_ACCESS_KEY="$SPACES_SECRET"
+        for attempt in {1..30}; do
+          if aws --endpoint-url "$SPACES_ENDPOINT" --region "$SPACES_REGION" --cli-connect-timeout 2 \
+            --cli-read-timeout 2 s3api create-bucket --bucket "$SPACES_BUCKET"; then
+            break
+          fi
+          if [[ "$attempt" == 30 ]]; then
+            docker logs saha-textile-e2e-storage
+            exit 1
+          fi
+          sleep 1
+        done
+        aws --endpoint-url "$SPACES_ENDPOINT" --region "$SPACES_REGION" s3api put-bucket-cors \
+          --bucket "$SPACES_BUCKET" \
+          --cors-configuration '{"CORSRules":[{"AllowedOrigins":["https://localhost:4200","https://localhost:4300"],"AllowedMethods":["GET","HEAD","PUT"],"AllowedHeaders":["*"],"ExposeHeaders":["ETag"]}]}'
+
+    - name: Browser tests, races and duplicate checks with two of every part
+      run: pnpm e2e:stack -- --two-copies

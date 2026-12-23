@@ -130,7 +130,7 @@
 					<h2 class="center">{{ 'we_are_trusted_by_clients' | transloco }}</h2>
 				</div>
 				<div class="slider-dots">
-					<owl-carousel-o [options]="clientsOptions">
+					<owl-carousel-o [options]="clientsOptions | fitSlides: clients.length">
 						@for (client of clients; track client) {
 						<ng-template carouselSlide>
 							<div class="slider-3_1 product-wrapper">
@@ -168,7 +168,7 @@
 		<div class="row">
 			<div class="col-12">
 				<div class="slider-dots">
-					<owl-carousel-o [options]="teamOptions">
+					<owl-carousel-o [options]="teamOptions | fitSlides: teamMembers.length">
 						@for (team of teamMembers; track team) {
 						<ng-template carouselSlide>
 							<div>
@@ -241,7 +241,7 @@
 		<div class="row">
 			<div class="col-12">
 				<div class="slider-dots">
-					<owl-carousel-o [options]="testimonialsOptions">
+					<owl-carousel-o [options]="testimonialsOptions | fitSlides: testimonials.length">
 						@for (team of testimonials; track team) {
 						<ng-template carouselSlide>
 							<div>
@@ -314,8 +314,9 @@
 		<div class="row">
 			<div class="col-12">
 				<div class="slider-dots">
-					<owl-carousel-o [options]="blogOptions">
-						@for (blog of (blog$ | async)?.data; track blog) {
+					@let aboutPosts = (blog$ | async)?.data ?? [];
+					<owl-carousel-o [options]="blogOptions | fitSlides: aboutPosts.length">
+						@for (blog of aboutPosts; track blog.id) {
 						<ng-template carouselSlide>
 							<div>
 								<div class="blog-box">
@@ -324,7 +325,7 @@
 											<a [routerLink]="['/blog/', blog?.slug]">
 												<img
 													[src]="blog?.blog_thumbnail?.original_url
-                                                ? blog?.blog_thumbnail?.original_url
+                                                ? blog?.blog_thumbnail.original_url
                                                 : 'assets/images/blog.png'"
 													[alt]="blog.title"
 												/>
@@ -335,7 +336,7 @@
 										[routerLink]="['/blog/', blog?.slug]"
 										class="blog-detail d-block"
 									>
-										<h6>{{ blog?.created_by?.name }}</h6>
+										<h6>{{ blog.author }}</h6>
 										<h5>{{ blog?.title }}</h5>
 									</a>
 								</div>

@@ -1,17 +1,23 @@
 ---
 title: Maintenance Overview
 description: Routine maintenance for dependencies, schemas, permissions and translations.
-status: planned
+status: implemented
 audience: [frontend, backend, operator]
-last_verified: '2026-11-07'
+last_verified: '2026-12-23'
 source_of_truth:
     - package.json
-    - docs/engineering-live-context/execution-roadmap.mdx
+    - apps/api/package.json
+    - packages/adapters-db-mongo/src/release/data-migrations.ts
+    - scripts/check-i18n-parity.mjs
+    - scripts/check-icon-titles.mjs
+    - scripts/check-single-copy.mjs
+    - scripts/check-permission-registry.mjs
+    - apps/api/src/locations/place.decorator.ts
 ---
 
 # Maintenance overview
 
-This page describes routine maintenance for the platform.
+This page describes the routine maintenance of the platform: upgrading dependencies, changing schemas, adding permissions and translations, and the checks that keep law values, copies and secrets in order.
 
 ## Dependency upgrades
 
@@ -26,16 +32,18 @@ Versions are pinned. Do not upgrade a major version silently.
 
 Follow [Migration discipline](/database/transactions-and-generation#migration-discipline). After changing a model:
 
-1. Update `collection-names.ts` for a new collection.
+1. Update `packages/adapters-db-mongo/src/collection-names.ts` for a new collection.
 2. Update `docs/_data/instruments/schema-nebula.json`.
-3. Regenerate the catalogue.
-4. Run `pnpm mongo:reconcile-indexes` in each environment.
+3. Regenerate the database catalogue; see [Generated catalogue](/database/transactions-and-generation#generated-catalogue).
+4. Run `pnpm local:refresh` locally. A deploy reconciles indexes and runs pending data migrations itself, in its [release steps](/deployment/release-steps). `pnpm mongo:reconcile-indexes` runs the index step alone.
+5. For a change to existing data, add a migration to `packages/adapters-db-mongo/src/release/data-migrations.ts`, in two halves across two releases (add, then remove).
 
 ## Adding a permission
 
 1. Add the code to `packages/contracts/src/permission.ts`.
 2. Declare it on the route with `@RequirePermissions`.
-3. Run `seed:system-roles` in each environment, or existing administrators will not hold it.
+3. Give the route its place mark from `apps/api/src/locations/place.decorator.ts`: `@AtPlace`, `@PlaceNamed`, `@WithinReach` or `@EveryPlaceOnly` for a route that reads or changes a location's records, or `@NotPlaceBound('<why>')` for one that belongs to the whole company. `apps/api/test/place-marks.test.ts` fails on an admin route with no mark.
+4. Run `pnpm local:refresh` locally. Every deploy runs the system-roles release step, which gives the Administrator role every permission code the release knows. `pnpm check:permission-registry` fails when the registry and the codes the admin menu uses differ; a code that only the server checks goes in `SERVER_ONLY_PERMISSION_CODES` in the same file, with its reason. Add the code to the menu entry it opens, or to that list. `pnpm check:route-authorization` fails when an admin route declares no permission.
 
 ## API compatibility
 
@@ -43,14 +51,36 @@ Follow the [evolution rules](/backend/contracts-and-validation#evolution-rules).
 
 ## Translations
 
-Add every key to both `en.json` and `fr.json`. `pnpm check:i18n-parity` enforces this.
+Add every key to both `en.json` and `bn.json`. `pnpm check:i18n-parity` enforces this; see [Languages](/maintenance/languages).
+
+An icon-only admin action takes its hover name from a translation key. `pnpm check:icon-titles` fails the lint when one is missing.
+
+## Law values
+
+A law value never sits in code: time limits, rates and rate lists, thresholds, legal dates and States live in dated rule data read by the document's own date, and a State comes from the GST registration, the location or the employee. `pnpm check:law-values` (part of `pnpm lint`) reads the git-tracked shipping source under `apps/*/src` and `packages/*/src` with TypeScript's scanner and fails on a new one:
+
+| Kind    | What it catches                                                                                                   |
+| ------- | ----------------------------------------------------------------------------------------------------------------- |
+| `state` | A GST State code (01–38) as a string literal on a line about a State, such as `stateCode: shop.stateCode ?? '19'` |
+| `date`  | An ISO date as a string literal, such as `'2026-11-30'` or `'2026-04-01T00:00:00Z'`                               |
+| `rate`  | A `*_RATE` or `*_RATES` constant, `* 0.18` or `* 18 / 100` on a line about tax or money, or `max(28)` on a rate   |
+| `limit` | A constant named `*_LIMIT*`, `*_ABOVE*` or `*_FROM_INR` holding a number of four or more digits                   |
+
+Tests, the dated rule data itself (`packages/core-domain/src/templates`, the turnover limits beside the registration checks, the professional tax starting sets), sample and seed data, and the tools that handle no tax law (Release Console, developer portal, gateway simulator) are left out. Known cases are in `scripts/law-values-allowlist.json`, each with its path, kind, line text and reason. An entry whose reason starts with LAW is a law value that belongs in rule data. A finding passes when its path, kind and line text match an entry, so edits elsewhere in a file never trip it. When a value moves into rule data, delete its entry (`node scripts/check-law-values.mjs --prune` lists entries that match nothing). A line that only looks like a law value, such as a sample row, can carry `law-values:allow` with the reason.
+
+## Any number of copies
+
+Code must stay right with any number of copies of each part. `pnpm check:single-copy` (part of `pnpm lint` and CI) refuses timers
+outside the lease registry, start-up work, state held in one copy, local disk, fixed hosts, per-copy limits and
+unclaimed effects in timed jobs; see [Any number of copies](/maintenance/any-number-of-copies) for its rules, the "once
+per" index list, the race helper and the two-copy CI job.
 
 ## Security
 
 - Run `pnpm audit` regularly.
-- Rotate secrets on the schedule in the operations runbook, and at once after a suspected leak.
+- Rotate secrets through Infisical and a deploy with `rotate`, and at once after a suspected leak. See [Deploy and recovery](/deployment/deploy-and-recovery#secrets).
 - Keep Docker base images pinned.
 
-## Planned coverage
+## Limitations
 
-Release checklists and payment-provider change procedures are planned.
+There is no written release checklist and no written procedure for changing a payment provider.

@@ -9,6 +9,7 @@ import type {
 } from '@saha-textile/contracts';
 import type {
 	AuditLogRepository,
+	MessageOutboxClaim,
 	MessageOutboxFilter,
 	MessageOutboxRepository,
 	NotificationSettingsRepository,
@@ -71,6 +72,8 @@ export class MongoAuditLogRepository implements AuditLogRepository {
 		if (query.actorUserId) filter.actorUserId = query.actorUserId;
 		if (query.targetUserId) filter.targetUserId = query.targetUserId;
 		if (query.action) filter.action = query.action;
+		// Brief 26 AU1: a module is the action's first part (checked as letters by the contract).
+		else if (query.module) filter.action = { $regex: `^${query.module}\\.` };
 		if (query.entityType) filter.entityType = query.entityType;
 		if (query.entityId) filter.entityId = query.entityId;
 		if (query.severity) filter.severity = query.severity;
@@ -166,6 +169,39 @@ export class MongoNotificationSettingsRepository implements NotificationSettings
 			.exec();
 		return doc?.usedThisPeriod ?? 0;
 	}
+
+	async reserveUsage(input: {
+		channel: NotificationChannel;
+		category: NotificationCategory;
+		by: number;
+	}): Promise<boolean> {
+		const { channel, category, by } = input;
+		const doc = await NotificationChannelSettingsModel.findOneAndUpdate(
+			{
+				channel,
+				category,
+				// Within the plan after this send, or no plan limit: one write, so parallel sends can't both take the last one.
+				$or: [{ planLimit: null }, { $expr: { $lte: [{ $add: ['$usedThisPeriod', by] }, '$planLimit'] } }],
+			},
+			{ $inc: { usedThisPeriod: by } },
+			{ returnDocument: 'after' },
+		)
+			.lean<NotificationChannelSettingsDoc>()
+			.exec();
+		if (doc) return true;
+		return !(await NotificationChannelSettingsModel.exists({ channel, category }).exec());
+	}
+
+	async releaseUsage(input: {
+		channel: NotificationChannel;
+		category: NotificationCategory;
+		by: number;
+	}): Promise<void> {
+		await NotificationChannelSettingsModel.updateOne(
+			{ channel: input.channel, category: input.category, usedThisPeriod: { $gte: input.by } },
+			{ $inc: { usedThisPeriod: -input.by } },
+		).exec();
+	}
 }
 
 const toTemplate = (doc: NotificationTemplateDoc): NotificationTemplate =>
@@ -178,7 +214,9 @@ const toTemplate = (doc: NotificationTemplateDoc): NotificationTemplate =>
 		description: doc.description,
 		dltHeaderId: doc.dltHeaderId ?? null,
 		dltTemplateId: doc.dltTemplateId ?? null,
+		msg91SmsTemplateId: doc.msg91SmsTemplateId ?? null,
 		whatsappTemplateId: doc.whatsappTemplateId ?? null,
+		emailTemplateId: doc.emailTemplateId ?? null,
 		emailSubject: doc.emailSubject,
 		emailBody: doc.emailBody,
 		status: doc.status,
@@ -187,24 +225,33 @@ const toTemplate = (doc: NotificationTemplateDoc): NotificationTemplate =>
 	}) as NotificationTemplate;
 
 export class MongoNotificationTemplateRepository implements NotificationTemplateRepository {
-	async findByKey(key: string): Promise<NotificationTemplate | null> {
-		const doc = await NotificationTemplateModel.findOne({ key }).lean<NotificationTemplateDoc>().exec();
+	async findByKey(key: string, channel: NotificationChannel): Promise<NotificationTemplate | null> {
+		const doc = await NotificationTemplateModel.findOne({ key, channel }).lean<NotificationTemplateDoc>().exec();
 		return doc ? toTemplate(doc) : null;
 	}
 
 	async list(): Promise<NotificationTemplate[]> {
-		const docs = await NotificationTemplateModel.find().sort({ key: 1 }).lean<NotificationTemplateDoc[]>().exec();
+		const docs = await NotificationTemplateModel.find()
+			.sort({ key: 1, channel: 1 })
+			.lean<NotificationTemplateDoc[]>()
+			.exec();
 		return docs.map(toTemplate);
 	}
 
-	async upsert(template: NotificationTemplate): Promise<NotificationTemplate> {
-		const { id, createdAt: _createdAt, updatedAt: _updatedAt, ...rest } = template;
-		await NotificationTemplateModel.findByIdAndUpdate(
-			id,
-			{ $set: rest },
-			{ upsert: true, setDefaultsOnInsert: true },
-		).exec();
-		return template;
+	/**
+	 * Keyed by message and channel, the unique index (`once-per.ts`), so two saves of a new row racing end with one row:
+	 * MongoDB retries an upsert that meets its own duplicate on that key. A new row takes the template's id.
+	 */
+	async upsert(template: NotificationTemplate, context?: TransactionContext): Promise<NotificationTemplate> {
+		const { id, key, channel, createdAt: _createdAt, updatedAt: _updatedAt, ...rest } = template;
+		const doc = await NotificationTemplateModel.findOneAndUpdate(
+			{ key, channel },
+			{ $set: rest, $setOnInsert: { _id: id } },
+			{ upsert: true, setDefaultsOnInsert: true, returnDocument: 'after', session: sessionFrom(context) },
+		)
+			.lean<NotificationTemplateDoc>()
+			.exec();
+		return toTemplate(doc as NotificationTemplateDoc);
 	}
 }
 
@@ -243,6 +290,54 @@ export class MongoMessageOutboxRepository implements MessageOutboxRepository {
 			{ session: sessionFrom(context) },
 		);
 		return entry;
+	}
+
+	async claimSend(entry: MessageOutboxEntry, idempotencyKey: string, forMs: number): Promise<MessageOutboxClaim> {
+		const { id, createdAt, sentAt: _sentAt, ...rest } = entry;
+		try {
+			// A fresh id never matches, so this inserts; a second row under the key is refused by its unique index.
+			const doc = await MessageOutboxModel.findOneAndUpdate(
+				{ _id: id },
+				{
+					$setOnInsert: {
+						...rest,
+						status: 'queued',
+						idempotencyKey,
+						createdAt: new Date(createdAt),
+						sentAt: null,
+					},
+					$currentDate: { claimedAt: true },
+				},
+				{ upsert: true, returnDocument: 'after', timestamps: false },
+			)
+				.lean<MessageOutboxDoc>()
+				.exec();
+			return { claimed: toOutboxEntry(doc as MessageOutboxDoc) };
+		} catch (error) {
+			if ((error as { code?: number }).code !== 11000) throw error;
+		}
+		// Under the key already: a failed send is tried again, and a send left `queued` past its time by a copy that
+		// stopped is taken over (database clock); anything else is the answer.
+		const taken = await MessageOutboxModel.findOneAndUpdate(
+			{
+				idempotencyKey,
+				$or: [
+					{ status: 'failed' },
+					{ status: 'queued', $expr: { $lt: [{ $add: ['$claimedAt', forMs] }, '$$NOW'] } },
+				],
+			},
+			{
+				$set: { status: 'queued', providerMessageId: null, errorMessage: null, sentAt: null },
+				$currentDate: { claimedAt: true },
+			},
+			{ returnDocument: 'after' },
+		)
+			.lean<MessageOutboxDoc>()
+			.exec();
+		if (taken) return { claimed: toOutboxEntry(taken) };
+		// The insert was refused for this key's row, and outbox rows are never deleted, so it is there.
+		const existing = await MessageOutboxModel.findOne({ idempotencyKey }).lean<MessageOutboxDoc>().exec();
+		return { existing: toOutboxEntry(existing as MessageOutboxDoc) };
 	}
 
 	/**

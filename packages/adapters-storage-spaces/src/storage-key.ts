@@ -37,6 +37,25 @@ export function assertValidStorageKey(key: string): void {
 }
 
 /**
+ * Folders whose files were put there by hand, once, and are read by the outside world for good: `email/` holds the
+ * logos every registered email template points at (owner, 22 Dec 2026: "it will stay as a permanent thing for emails
+ * to read through, so that that can never be harmed, touched, or moved by any other code changes or logic changes").
+ * An approved email template cannot change its picture address, so the app may read these files but never write,
+ * overwrite, delete or re-permission them. A new logo goes in by hand under a new name.
+ */
+export const PERMANENT_PREFIXES: readonly string[] = ['email/'];
+
+/** `assertValidStorageKey`, and refuses every key in a permanent folder: for any call that writes or deletes. */
+export function assertWritableStorageKey(key: string): void {
+	assertValidStorageKey(key);
+	if (PERMANENT_PREFIXES.some((prefix) => key.startsWith(prefix))) {
+		throw new Error(
+			`storage key "${key}" is in a permanent folder and is never written, changed or deleted by the app`,
+		);
+	}
+}
+
+/**
  * Percent-encodes a key for use in a URL path while preserving its `/` separators.
  *
  * `encodeURIComponent` on the whole key would escape the slashes into `%2F` and produce a

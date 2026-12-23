@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
 import type {
-	ConsentRepository,
 	MessageOutboxRepository,
 	NotificationSettingsRepository,
 	NotificationTemplateRepository,
@@ -25,6 +24,13 @@ function memoryOutbox(): MessageOutboxRepository & {
 				}
 			}
 			return null;
+		},
+		async claimSend(entry, idempotencyKey) {
+			const earlier = await this.findByIdempotencyKey(idempotencyKey);
+			if (earlier && earlier.status !== 'failed') return { existing: earlier };
+			const row = { ...(earlier ?? entry), status: 'queued' as const, idempotencyKey };
+			entries.set(row.id, row);
+			return { claimed: row };
 		},
 		async updateStatus(input) {
 			const current = entries.get(input.entryId);
@@ -63,28 +69,25 @@ describe('Msg91NotificationAdapter', () => {
 			listSettings: async () => [],
 			upsertSettings: async (s) => s,
 			incrementUsage: async () => 0,
+			reserveUsage: async () => true,
+			releaseUsage: async () => undefined,
 		};
 		const templates: NotificationTemplateRepository = {
 			findByKey: async () => null,
 			list: async () => [],
 			upsert: async (t) => t,
 		};
-		const consent: ConsentRepository = {
-			findLatestForUser: async () => null,
-			findLatestForGuest: async () => null,
-			append: async (e) => e,
-			listForUser: async () => ({ items: [], total: 0, page: 1, pageSize: 20 }),
-		};
+		const offers = { findByCustomer: async () => null, findByGuestEmail: async () => null };
 
 		const adapter = new Msg91NotificationAdapter({
 			config: {
 				authKey: 'test-key',
-				emailFrom: 'no-reply@sahatextile.com',
+				emailFromFor: () => 'no-reply@sahatextile.com',
 			},
 			settings,
 			templates,
 			outbox,
-			consent,
+			offers,
 			fetchImpl,
 			idFactory: () => 'outbox_test_1',
 		});
@@ -131,6 +134,13 @@ describe('Msg91NotificationAdapter', () => {
 				usage += by;
 				return usage;
 			},
+			reserveUsage: async ({ by }) => {
+				usage += by;
+				return true;
+			},
+			releaseUsage: async ({ by }) => {
+				usage -= by;
+			},
 		};
 		const templates: NotificationTemplateRepository = {
 			findByKey: async () =>
@@ -143,28 +153,24 @@ describe('Msg91NotificationAdapter', () => {
 					dltHeaderId: null,
 					dltTemplateId: null,
 					whatsappTemplateId: null,
+					emailTemplateId: 'saha_textile_email_otp_login',
 					status: 'approved',
 				}) as never,
 			list: async () => [],
 			upsert: async (t) => t,
 		};
-		const consent: ConsentRepository = {
-			findLatestForUser: async () => null,
-			findLatestForGuest: async () => null,
-			append: async (e) => e,
-			listForUser: async () => ({ items: [], total: 0, page: 1, pageSize: 20 }),
-		};
+		const offers = { findByCustomer: async () => null, findByGuestEmail: async () => null };
 
 		const adapter = new Msg91NotificationAdapter({
 			config: {
 				authKey: 'test-key',
-				emailFrom: 'no-reply@sahatextile.com',
+				emailFromFor: () => 'no-reply@sahatextile.com',
 				emailDomain: 'sahatextile.com',
 			},
 			settings,
 			templates,
 			outbox,
-			consent,
+			offers,
 			fetchImpl,
 			idFactory: () => 'outbox_test_2',
 		});
@@ -189,7 +195,7 @@ describe('Msg91NotificationAdapter', () => {
 			template_id: string;
 			recipients: Array<{ variables: Record<string, string> }>;
 		};
-		expect(body.template_id).toBe('otp_login');
+		expect(body.template_id).toBe('saha_textile_email_otp_login');
 		expect(body.recipients[0]?.variables.code).toBe('654321');
 
 		const replay = await adapter.send({
@@ -222,6 +228,8 @@ describe('Msg91NotificationAdapter', () => {
 			listSettings: async () => [],
 			upsertSettings: async (s) => s,
 			incrementUsage: async () => 0,
+			reserveUsage: async () => true,
+			releaseUsage: async () => undefined,
 		};
 		const templates: NotificationTemplateRepository = {
 			findByKey: async () =>
@@ -232,44 +240,36 @@ describe('Msg91NotificationAdapter', () => {
 					category: 'marketing',
 					name: 'Sale',
 					dltHeaderId: null,
-					dltTemplateId: 'flow_1',
+					dltTemplateId: '1777179795511148022',
+					msg91SmsTemplateId: 'flow_1',
 					whatsappTemplateId: null,
 					status: 'approved',
 				}) as never,
 			list: async () => [],
 			upsert: async (t) => t,
 		};
-		const consent: ConsentRepository = {
-			findLatestForUser: async () =>
+		// The customer's SMS offers are off: the cookie box is never read for messages.
+		const offers = {
+			findByCustomer: async () =>
 				({
-					id: 'consent_1',
-					userId: 'cus_1',
-					guestId: null,
-					categories: {
-						necessary: true,
-						functional: false,
-						analytics: false,
-						targeting: false,
-						marketing: false,
-						promotional: false,
-					},
-					policyVersion: '1',
-					source: 'storefront',
-					ipHash: null,
-					userAgentHash: null,
-					createdAt: new Date().toISOString(),
+					id: 'mc_1',
+					customerId: 'cus_1',
+					guestEmail: null,
+					email: { state: 'on', since: null, address: 'a@x.in', eventId: null },
+					sms: { state: 'off', since: null, address: '+919876543210', eventId: null },
+					expireAt: null,
+					createdAt: '2026-12-23T00:00:00.000Z',
+					updatedAt: '2026-12-23T00:00:00.000Z',
 				}) as never,
-			findLatestForGuest: async () => null,
-			append: async (e) => e,
-			listForUser: async () => ({ items: [], total: 0, page: 1, pageSize: 20 }),
+			findByGuestEmail: async () => null,
 		};
 
 		const adapter = new Msg91NotificationAdapter({
-			config: { authKey: 'test-key', emailFrom: 'no-reply@sahatextile.com', senderId: 'SAHATX' },
+			config: { authKey: 'test-key', emailFromFor: () => 'no-reply@sahatextile.com', senderId: 'SAHAT' },
 			settings,
 			templates,
 			outbox,
-			consent,
+			offers,
 			fetchImpl,
 			idFactory: () => 'outbox_mkt',
 		});
@@ -284,5 +284,54 @@ describe('Msg91NotificationAdapter', () => {
 
 		expect(result.status).toBe('suppressed_no_consent');
 		expect(fetchImpl).not.toHaveBeenCalled();
+	});
+});
+
+describe('Msg91NotificationAdapter and Settings › Communications', () => {
+	const build = (enabled: boolean, allows: (templateKey: string) => Promise<boolean>) => {
+		const outbox = memoryOutbox();
+		const fetchImpl = vi.fn();
+		const settings: NotificationSettingsRepository = {
+			findSettings: async () => ({ enabled, planLimit: null, usedThisPeriod: 0 }) as never,
+			listSettings: async () => [],
+			upsertSettings: async (s) => s,
+			incrementUsage: async () => 0,
+			reserveUsage: async () => true,
+			releaseUsage: async () => undefined,
+		};
+		const adapter = new Msg91NotificationAdapter({
+			config: { authKey: 'test-key', emailFromFor: () => 'no-reply@example.test' },
+			settings,
+			templates: { findByKey: async () => null, list: async () => [], upsert: async (t) => t },
+			outbox,
+			offers: { findByCustomer: async () => null, findByGuestEmail: async () => null },
+			gate: { allows: vi.fn(async (templateKey: string) => allows(templateKey)) },
+			fetchImpl,
+			idFactory: () => 'outbox_gate_1',
+		});
+		return { adapter, outbox, fetchImpl };
+	};
+	const message = {
+		channel: 'sms' as const,
+		category: 'transactional' as const,
+		templateKey: 'password_reset',
+		destination: '+919800000000',
+	};
+
+	it('records a message switched off as suppressed_use_disabled and never calls MSG91', async () => {
+		const { adapter, outbox, fetchImpl } = build(true, async () => false);
+		expect((await adapter.send(message)).status).toBe('suppressed_use_disabled');
+		expect(outbox.entries.get('outbox_gate_1')?.['status']).toBe('suppressed_use_disabled');
+		expect(fetchImpl).not.toHaveBeenCalled();
+	});
+
+	it('lets the channel kill switch win', async () => {
+		const { adapter } = build(false, async () => false);
+		expect((await adapter.send(message)).status).toBe('suppressed_channel_disabled');
+	});
+
+	it('goes on to the template when the message is switched on', async () => {
+		const { adapter } = build(true, async () => true);
+		expect((await adapter.send(message)).status).toBe('failed');
 	});
 });

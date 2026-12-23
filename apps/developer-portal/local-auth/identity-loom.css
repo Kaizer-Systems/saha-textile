@@ -443,7 +443,29 @@ button {
 
 .field-shell input[type='password'] {
 	color: transparent;
-	caret-color: var(--portal-dark-accent);
+	/* The masked dot is wider than the font's own, so the native caret drifts from the cells;
+	 * the field draws its caret right after the last cell instead. */
+	caret-color: transparent;
+	letter-spacing: calc(20px - 0.6em);
+}
+
+.field-shell:focus-within .encrypted-cells::after {
+	flex: 0 0 2px;
+	height: 22px;
+	margin-left: -3px;
+	background: var(--portal-dark-accent);
+	box-shadow: 0 0 8px rgba(var(--loom-blue-rgb), 0.6);
+	content: '';
+	animation: loomCaret 1.06s steps(1) infinite;
+}
+
+@keyframes loomCaret {
+	0% {
+		opacity: 1;
+	}
+	50% {
+		opacity: 0;
+	}
 }
 
 .field-shell:focus-within {
@@ -461,22 +483,24 @@ button {
 
 .field-weave {
 	position: absolute;
-	inset: auto 0 0 42px;
+	bottom: 0;
+	left: var(--caret-x, 60px);
 	z-index: 4;
-	height: 1px;
+	width: 44px;
+	height: 2px;
+	margin-left: -22px;
 	background: linear-gradient(90deg, transparent, var(--portal-dark-accent), transparent);
 	transform: scaleX(0);
-	transform-origin: 0 50%;
+	transform-origin: 50% 50%;
 	opacity: 0;
 }
 
 .loom-field-control[data-pulse='insert'] .field-weave {
-	animation: fieldWeave 420ms cubic-bezier(0.2, 0.75, 0.2, 1);
+	animation: fieldWeave 380ms cubic-bezier(0.2, 0.75, 0.2, 1);
 }
 
 .loom-field-control[data-pulse='delete'] .field-weave {
-	transform-origin: 100% 50%;
-	animation: fieldUnweave 360ms ease-out;
+	animation: fieldUnweave 300ms ease-out;
 }
 
 .loom-field-control[data-pulse='burst'] .field-weave {
@@ -517,7 +541,7 @@ button {
 	top: 0;
 	right: 18px;
 	bottom: 0;
-	left: 60px;
+	left: 63px;
 	z-index: 2;
 	display: flex;
 	align-items: center;
@@ -538,7 +562,17 @@ button {
 	box-shadow:
 		0 0 9px rgba(var(--loom-blue-rgb), 0.13),
 		inset 0 0 4px rgba(var(--loom-blue-rgb), 0.12);
-	animation: cellResolve 280ms cubic-bezier(0.15, 0.8, 0.2, 1) both;
+}
+
+/* Only the cell just typed weaves in, and only the cell just removed folds away. */
+.encrypted-cells i[data-cell='in'] {
+	transform-origin: 0 50%;
+	animation: cellWeaveIn 170ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.encrypted-cells i[data-cell='out'] {
+	transform-origin: 0 50%;
+	animation: cellFoldOut 150ms ease-in both;
 }
 
 .encrypted-cells i:nth-child(3n + 2) {
@@ -785,7 +819,7 @@ body[data-state='verifying'] .button-scan {
 	visibility: visible;
 	opacity: 1;
 	pointer-events: auto;
-	animation: launchCanvas 5s linear both;
+	animation: launchCanvas 4s linear both;
 }
 
 /* ========================================================================
@@ -842,7 +876,7 @@ body[data-state='verifying'] .button-scan {
 }
 
 .launch-sequence[data-active='true'][data-phase='lock'] .launch-fibre-bank {
-	animation: fibreMaterialize 800ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	animation: fibreMaterialize 640ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 
 .launch-sequence[data-active='true'][data-phase='tension'] .launch-fibre-bank,
@@ -1062,6 +1096,25 @@ body[data-state='verifying'] .button-scan {
 	opacity: 1;
 }
 
+.launch-reactor svg {
+	transition: opacity 300ms ease;
+}
+
+.launch-sequence[data-active='true'][data-phase='breach'] .launch-reactor {
+	opacity: 0;
+	transform: translate(-50%, -50%) scale(0.92);
+	transition:
+		opacity 360ms ease,
+		transform 360ms ease;
+}
+
+.launch-sequence[data-active='true'][data-phase='breach'] .launch-reactor svg,
+.launch-sequence[data-active='true'][data-phase='breach'] .launch-readout,
+.launch-sequence[data-active='true'][data-phase='breach'] .launch-timeline {
+	opacity: 0;
+	transition: opacity 300ms ease;
+}
+
 .launch-sequence[data-active='true'] .reactor-orbit-outer {
 	transform-box: fill-box;
 	transform-origin: center;
@@ -1115,7 +1168,7 @@ body[data-state='verifying'] .button-scan {
 }
 
 .launch-sequence[data-active='true'][data-phase='breach'] .launch-aperture {
-	animation: apertureBreach 600ms cubic-bezier(0.1, 0.78, 0.14, 1) both;
+	animation: apertureBreach 480ms cubic-bezier(0.1, 0.78, 0.14, 1) both;
 }
 
 .launch-readout {
@@ -1253,13 +1306,13 @@ body[data-state='denied'] .loom-instrument {
 }
 
 body[data-state='launching'] .loom-instrument {
-	animation: instrumentDeconstruct 800ms cubic-bezier(0.16, 0.82, 0.18, 1) both;
+	animation: instrumentDeconstruct 400ms cubic-bezier(0.16, 0.82, 0.18, 1) both;
 }
 
 body[data-state='launching'] .brand-lockup,
 body[data-state='launching'] .loom-telemetry,
 body[data-state='launching'] .loom-spectrum {
-	animation: peripheralCollapse 720ms ease both;
+	animation: peripheralCollapse 400ms ease both;
 }
 
 .no-script-note {
@@ -1336,14 +1389,25 @@ body[data-state='launching'] .loom-spectrum {
 	}
 }
 
-@keyframes cellResolve {
+@keyframes cellWeaveIn {
 	from {
-		transform: translateX(22px) scaleX(0.3);
+		transform: scaleX(0);
 		opacity: 0;
 	}
 	to {
-		transform: translateX(0) scaleX(1);
+		transform: scaleX(1);
 		opacity: 1;
+	}
+}
+
+@keyframes cellFoldOut {
+	from {
+		transform: scaleX(1);
+		opacity: 1;
+	}
+	to {
+		transform: scaleX(0);
+		opacity: 0;
 	}
 }
 
@@ -1393,16 +1457,16 @@ body[data-state='launching'] .loom-spectrum {
 @keyframes launchCanvas {
 	0% {
 		opacity: 0;
-		background: rgba(3, 6, 10, 0.18);
+		background: rgba(15, 15, 15, 0.4);
 	}
-	8%,
-	88% {
+	14%,
+	80% {
 		opacity: 1;
-		background: rgba(3, 6, 10, 0.74);
+		background: rgba(15, 15, 15, 0.94);
 	}
 	100% {
 		opacity: 1;
-		background: rgba(222, 246, 255, 0.88);
+		background: rgb(15, 15, 15);
 	}
 }
 
@@ -1487,20 +1551,17 @@ body[data-state='launching'] .loom-spectrum {
 
 @keyframes apertureBreach {
 	0% {
-		transform: translate(-50%, -50%) scale(0.02);
+		transform: translate(-50%, -50%) scale(0.6);
 		opacity: 0;
 	}
-	18% {
+	25% {
 		opacity: 1;
 	}
 	100% {
-		background: rgba(230, 248, 255, 0.94);
-		box-shadow:
-			0 0 120px rgba(var(--loom-blue-rgb), 1),
-			0 0 0 110vmax rgba(226, 246, 255, 0.96),
-			inset 0 0 70px rgba(255, 255, 255, 0.86);
+		background: transparent;
+		box-shadow: 0 0 60px rgba(var(--loom-blue-rgb), 0.4);
 		transform: translate(-50%, -50%) scale(3.1);
-		opacity: 1;
+		opacity: 0;
 	}
 }
 
@@ -1685,4 +1746,13 @@ body[data-state='launching'] .loom-spectrum {
 	.launch-sequence[data-active='true'] {
 		animation-duration: 180ms !important;
 	}
+}
+
+/* The Saha Textile seal is red on white; on the dark loom it sits in its own white disc. */
+.brand-lockup img,
+.reactor-core img {
+	border-radius: 50%;
+	background: #ffffff;
+	box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.9);
+	object-fit: cover;
 }

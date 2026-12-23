@@ -1,7 +1,9 @@
 import { ForbiddenException, HttpException, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import type { ExecutionContext } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
 import { describe, expect, it, vi } from 'vitest';
 
+import { AccessService } from '../src/access/access.service';
 import { AdminCustomersController } from '../src/admin/admin-customers.controller';
 import { AdminNotificationsController } from '../src/admin/admin-notifications.controller';
 import { AdminUsersController } from '../src/admin/admin-users.controller';
@@ -66,9 +68,11 @@ describe('admin user and role routes', () => {
 			assignRole: vi.fn(async () => 'assigned'),
 			revokeRole: vi.fn(async () => 'revoked'),
 			setStatus: vi.fn(async () => 'status'),
+			rolesAboveTier: vi.fn(async () => 'above'),
 		};
 		const controller = new AdminUsersController(users as never);
 		expect(await controller.list({} as never)).toBe('list');
+		expect(await controller.rolesAboveTier()).toBe('above');
 		expect(await controller.authority('u')).toBe('authority');
 		await controller.assign('u', { roleId: 'r' } as never, principal, request());
 		expect(users.assignRole).toHaveBeenCalledWith('adm_1', 'u', 'r', 'req-1');
@@ -113,6 +117,7 @@ describe('admin user and role routes', () => {
 			usage: vi.fn(async () => ['u']),
 			listTemplates: vi.fn(async () => ['t']),
 			upsertTemplate: vi.fn(async () => 'saved'),
+			upsertMessage: vi.fn(async () => ['email row', 'sms row']),
 		};
 		const controller = new AdminNotificationsController(notifications as never);
 		expect(controller.provider()).toBe('status');
@@ -123,6 +128,13 @@ describe('admin user and role routes', () => {
 		expect(await controller.upsertTemplate({} as never, principal, request(7))).toBe('saved');
 		expect(() => controller.toggle({} as never, undefined, request())).toThrow(UnauthorizedException);
 		expect(() => controller.upsertTemplate({} as never, undefined, request())).toThrow(UnauthorizedException);
+		expect(await controller.upsertMessage({ key: 'k' } as never, principal, request('req-8'))).toEqual({
+			items: ['email row', 'sms row'],
+		});
+		expect(notifications.upsertMessage).toHaveBeenCalledWith('adm_1', { key: 'k' }, 'req-8');
+		await expect(controller.upsertMessage({} as never, undefined, request())).rejects.toBeInstanceOf(
+			UnauthorizedException,
+		);
 	});
 
 	it('reads the audit trail and the permission list', async () => {
@@ -277,8 +289,13 @@ describe('SessionGuard on public routes', () => {
 			auth as never,
 			customerAuth as never,
 			adminAuth as never,
-			{ findById: vi.fn() } as never,
-			assignments as never,
+			new AccessService(
+				{ findById: vi.fn() } as never,
+				assignments as never,
+				{ listLiveForUser: async () => [] } as never,
+				adminAuth as never,
+				{} as never,
+			),
 			sessions as never,
 		);
 		return { value, auth, customerAuth, adminAuth, sessions, ...overrides };
@@ -452,8 +469,13 @@ describe('small platform rules', () => {
 			resolveLiveSessionFromRequest: vi.fn(async () => ({ id: 's1' })),
 			verifyCsrfForSession: vi.fn(() => true),
 		};
-		const guard = new CsrfGuard(config, sessions as never);
-		const contextFor = (req: unknown) => ({ switchToHttp: () => ({ getRequest: () => req }) }) as never;
+		const guard = new CsrfGuard(new Reflector(), config, sessions as never);
+		const contextFor = (req: unknown) =>
+			({
+				switchToHttp: () => ({ getRequest: () => req }),
+				getHandler: () => contextFor,
+				getClass: () => Object,
+			}) as never;
 		const names = cookieNames(config);
 		await expect(
 			guard.canActivate(

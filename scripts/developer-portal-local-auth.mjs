@@ -1,5 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { parseEnv } from 'node:util';
 
 export const developerPortalSessionCookie = 'st_developer_portal_session';
@@ -20,6 +21,30 @@ function credentialDigest(value) {
 function constantTimeCredentialMatch(provided, expectedDigest) {
 	const providedDigest = credentialDigest(typeof provided === 'string' ? provided : '');
 	return timingSafeEqual(providedDigest, expectedDigest);
+}
+
+/**
+ * The files the sign-in page loads before anyone is signed in, by the path the page asks for. Nothing else
+ * under `/__portal/login/` is served. `resolveModule` finds a file inside an installed package (the fonts).
+ */
+export function developerPortalLoginAssets({ repositoryRoot, resolveModule }) {
+	const portalDirectory = join(repositoryRoot, 'apps', 'developer-portal');
+	const localAuthDirectory = join(portalDirectory, 'local-auth');
+	return new Map([
+		['/__portal/login/theme.css', join(portalDirectory, 'src', 'css', 'nextgen-theme.css')],
+		['/__portal/login/identity-loom.css', join(localAuthDirectory, 'identity-loom.css')],
+		['/__portal/login/identity-loom.js', join(localAuthDirectory, 'identity-loom.js')],
+		// The Saha Textile seal: the tab icon, the card's header and the reactor's core.
+		['/__portal/login/seal.png', join(portalDirectory, 'static', 'img', 'saha-textile-seal.png')],
+		[
+			'/__portal/login/inter.woff2',
+			resolveModule('@fontsource-variable/inter/files/inter-latin-wght-normal.woff2'),
+		],
+		[
+			'/__portal/login/jetbrains-mono.woff2',
+			resolveModule('@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2'),
+		],
+	]);
 }
 
 export function assertLoopbackHost(host) {
@@ -200,11 +225,8 @@ export async function readUrlEncodedBody(request, maximumBytes = 4_096) {
 				return;
 			}
 			settled = true;
-			try {
-				resolvePromise(new URLSearchParams(Buffer.concat(chunks).toString('utf8')));
-			} catch (error) {
-				rejectPromise(error);
-			}
+			// URLSearchParams reads any string, so a finished body always parses.
+			resolvePromise(new URLSearchParams(Buffer.concat(chunks).toString('utf8')));
 		});
 		request.on('error', (error) => {
 			if (!settled) {

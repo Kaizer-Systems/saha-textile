@@ -1537,11 +1537,12 @@ body {
 /* Scroll reveal — the initial hidden state is applied by JS only, so pages stay
    fully visible without JavaScript. */
 .reveal-init {
-	opacity: 0;
-	transform: translateY(18px);
+	/* Readable before it settles: a fast scroll never shows an empty gap. */
+	opacity: 0.4;
+	transform: translateY(10px);
 	transition:
-		opacity 620ms cubic-bezier(0.2, 0.8, 0.2, 1),
-		transform 620ms cubic-bezier(0.2, 0.8, 0.2, 1);
+		opacity 420ms cubic-bezier(0.2, 0.8, 0.2, 1),
+		transform 420ms cubic-bezier(0.2, 0.8, 0.2, 1);
 	will-change: opacity, transform;
 }
 
@@ -1704,4 +1705,19 @@ body {
 .theme-doc-markdown :is(ul, ol)[class] > li {
 	margin-top: 0;
 	margin-bottom: 0;
+}
+
+/* Sign-in hand-off: a dark cover from the first paint until the arrival iris takes over. */
+html[data-portal-arrival='pending']::after {
+	position: fixed;
+	z-index: 499;
+	inset: 0;
+	background: var(--portal-dark-canvas, #0f0f0f);
+	content: '';
+}
+
+/* The Saha Textile seal in the navbar: red on white, in its own disc on either theme. */
+.navbar__logo img {
+	border-radius: 50%;
+	background: #ffffff;
 }

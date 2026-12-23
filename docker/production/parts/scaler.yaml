@@ -1,0 +1,38 @@
+#: Layout part "scaler" (README.md in this folder): the server's scaler, the decider (scaler design §1). Added to a
+#: server that runs a part that scales, only when its release names SCALER_IMAGE; never written in a layout file.
+services:
+  # The server's scaler: it decides and never acts. It checks each copy over the private network, reads the edge's
+  # per-request lines (UDP syslog to its fixed address), /proc and the cgroup tree read only, and writes its requests
+  # and its state into scaler/requests and scaler/out, which the host helper (saha-textile-scaler-host) carries to
+  # receive-release.sh. No Docker socket, no capability, a read-only file system.
+  scaler:
+    <<: *hardened
+    image: ${SCALER_IMAGE}
+    init: true
+    # The host's cgroup namespace, so each copy's cgroup path resolves under the tree mounted below.
+    cgroup: host
+    volumes:
+      # Its one setting, the API's operations key for /ops (written by the deploy, readable by its user only).
+      - ./env/scaler.env:/run/secrets/scaler.env:ro
+      - ${SAHA_TEXTILE_ROOT}/scaler/host:/scaler/host:ro
+      - ${SAHA_TEXTILE_ROOT}/scaler/requests:/scaler/requests
+      - ${SAHA_TEXTILE_ROOT}/scaler/out:/scaler/out
+      # Who is out of traffic (traffic.json) and the last scale (scale.json, for its cool-down), read only.
+      - ${SAHA_TEXTILE_ROOT}/status:/host/status:ro
+      - /proc:/host/proc:ro
+      - /sys/fs/cgroup:/host/sys/fs/cgroup:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    # It peaks near 75 MB as it starts with its watchers and /ops, then holds 43 to 45 MB; its heap stops at 32 MB
+    # (its image's own start), well inside this.
+    mem_limit: 96m
+    cpus: 0.25
+    stop_grace_period: 10s
+    networks:
+      private:
+        # The edge sends its per-request lines here: the last address of the private network (split.mjs), which
+        # Docker hands no other container while the scaler holds it.
+        ipv4_address: ${PRIVATE_SCALER_ADDRESS:?the deploy sets PRIVATE_SCALER_ADDRESS}

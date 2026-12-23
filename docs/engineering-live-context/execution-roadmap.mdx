@@ -3,7 +3,7 @@ title: 'Execution Roadmap'
 description: 'Canonical whole-program delivery order and definition-of-done contract.'
 audience: [engineering, operator, agent]
 document_role: canonical
-last_verified: 2026-08-09
+last_verified: 2026-12-06
 search_keywords: 'execution roadmap delivery phases definition of done verification'
 ---
 
@@ -241,7 +241,7 @@ For every coherent unit:
 - **DONE:** canonical Engineering Live Context, build-indexed LIVE/search surfaces, one Angular Storybook with 141/141 reusable-component coverage, warning-as-error TypeDoc, shared theme contract, four unique symbolic child gateways, and the atomic persistent local composite runner. Identity Loom adds a loopback-only, in-memory local entrance without API, MongoDB, commerce-auth, or hosted-deployment coupling.
 - **SCAFFOLDED:** Scalar and mandatory Test Request are mounted with the deterministic 120-path/142-operation OpenAPI evidence and the declared `https://localhost:4000` server. Contract completeness, operation security/response semantics, examples, CI drift proof, and approved interaction configuration remain promotion gates.
 - **SCAFFOLDED:** the deterministic source-only MongoDB catalogue renders all 40 implemented Mongoose models, 479 fields, 107 indexes, 27 temporary-shape warnings, and sanitized synthetic examples that omit all 13 excluded-by-default fields. Schema Nebula separately publishes 67 nodes / 37 graph-backed current / 30 target; `authRateLimits`, `pendingSignups`, and `pendingContactChanges` are current runtime-only collections outside the graph. Stable target schemas, mappings, migrations, and target-only collections remain promotion gates.
-- **BLOCKED:** any portal deployment waits for `DEC-PORTAL-PRIVATE-ACCESS` and verified whole-host default-deny protection, including static assets and direct-origin bypass.
+- **READY TO DEPLOY:** `DEC-PORTAL-PRIVATE-ACCESS` answered 2026-12-03 (tunnel and Access over the whole host); the image, the Compose part and the bypass gate are built (6 Dec). A deployment waits for the owner's Zero Trust steps and a passing `pnpm portal:gate`.
 - **PARTIAL:** measured Storybook/Scalar size warnings remain visible through explicit budgets, while repository-level product/deployment work remains independent of portal lifecycle status; these are not grounds to mislabel gated surfaces as implemented.
 
 ### Definition of Done
@@ -255,6 +255,14 @@ For every coherent unit:
 - Security, payment, webhook, checkout, and rollback E2E pass in approved environments.
 - Human owner approves production promotion.
 
+## Later open chunks (taken up after the application is complete)
+
+Recorded on the owner's instruction of 2026-12-06. None of these is started; each starts with its own brief.
+
+1. **Guides for admin staff** (Servers Anywhere brief, part E). Step-by-step guides built from real admin-panel screenshots, stored on the server's own disk (not Spaces). A picture brief comes first.
+2. **Admin roles and permissions, full pass.** Go through every admin module, screen, view and button. Give each module granular permissions (view only, edit, delete, and create, approve or export where a module has them). Then group permissions, or whole modules, into roles: staff, manager, accountant, CA and owner. Owner stays the Administrator role (the super admin).
+3. **DigitalOcean v5 droplets in the Release Console's create wizard.** Separate vCPU, memory and storage pickers. Take this up once DigitalOcean offers v5 in Singapore (SGP1) or Bangalore (BLR1); today it offers neither.
+
 ## Open-decision gates
 
 Open choices live only in `pending-decisions.mdx`. Roadmaps and code may build reversible seams, but final policy behavior must wait for the relevant decision ID.
@@ -263,8 +271,8 @@ Highest-leverage gates:
 
 1. `DEC-NUMBERING`
 2. `DEC-TAX-HSN`
-3. `DEC-STOCK-RESERVE`
-4. `DEC-BACKORDER`
+3. ~~`DEC-STOCK-RESERVE`~~ — resolved 2026-11-17 (owner log § orders round)
+4. ~~`DEC-BACKORDER`~~ — resolved 2026-11-04, replaced 2026-11-17 (owner log § orders round)
 5. `DEC-SHIPPING`
 6. `DEC-RETURNS`
 7. ~~`DEC-I18N-ROUTES`~~ — resolved 2026-10-31 (owner log § Locale URLs)

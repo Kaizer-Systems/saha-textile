@@ -30,7 +30,7 @@
 	const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 	const mutedStorageKey = 'saha_textile_developer_portal_sound_muted';
 	const arrivalStorageKey = 'saha_textile_developer_portal_arrival';
-	const fullLaunchDuration = 5_000;
+	const fullLaunchDuration = 4_000;
 	const reducedLaunchDuration = 180;
 	const maximumWovenThreads = 120;
 
@@ -53,7 +53,7 @@
 			title: 'Warp tension',
 			detail: 'Pulling every accumulated identity thread across the full viewport',
 			compiler: 'Warp synchronized',
-			startsAt: 800,
+			startsAt: 640,
 		},
 		{
 			phase: 'compile',
@@ -61,7 +61,7 @@
 			title: 'Jacquard compile',
 			detail: 'Resolving the woven identity through the computational punch-card matrix',
 			compiler: 'Pattern resolving',
-			startsAt: 2_000,
+			startsAt: 1_600,
 		},
 		{
 			phase: 'reactor',
@@ -69,7 +69,7 @@
 			title: 'Architecture fold',
 			detail: 'Folding the textile into the Saha Textile portal reactor',
 			compiler: 'Reactor geometry stable',
-			startsAt: 3_200,
+			startsAt: 2_560,
 		},
 		{
 			phase: 'breach',
@@ -77,7 +77,7 @@
 			title: 'Portal breach',
 			detail: 'Opening the authenticated route through the reactor core',
 			compiler: 'Route aperture open',
-			startsAt: 4_400,
+			startsAt: 3_520,
 		},
 	];
 
@@ -103,7 +103,6 @@
 	]);
 
 	const wovenThreads = [];
-	const shuttles = [];
 	const sparks = [];
 	const punchBursts = [];
 	const pointer = { x: window.innerWidth / 2, y: window.innerHeight / 2, active: false };
@@ -189,22 +188,6 @@
 		};
 	}
 
-	function pointOnThread(thread, progress) {
-		const geometry = threadGeometry(thread);
-		if (progress <= 0.5) {
-			return quadraticPoint(geometry.start, geometry.controlStart, geometry.mid, progress * 2);
-		}
-		return quadraticPoint(geometry.mid, geometry.controlEnd, geometry.end, (progress - 0.5) * 2);
-	}
-
-	function traceThread(thread) {
-		const geometry = threadGeometry(thread);
-		context.beginPath();
-		context.moveTo(geometry.start.x, geometry.start.y);
-		context.quadraticCurveTo(geometry.controlStart.x, geometry.controlStart.y, geometry.mid.x, geometry.mid.y);
-		context.quadraticCurveTo(geometry.controlEnd.x, geometry.controlEnd.y, geometry.end.x, geometry.end.y);
-	}
-
 	function emitSparks(x, y, color, amount) {
 		for (let index = 0; index < Math.min(34, amount); index += 1) {
 			const angle = Math.random() * Math.PI * 2;
@@ -220,43 +203,118 @@
 		}
 	}
 
-	function emitShuttle(thread, operation, delay = 0) {
-		shuttles.push({
-			thread,
-			operation,
-			progress: operation === 'delete' ? 1 : 0,
-			delay,
-		});
+	const weaveDuration = 440;
+	const retractDuration = 320;
+
+	function easeOutCubic(value) {
+		return 1 - Math.pow(1 - clamp(value), 3);
+	}
+
+	function easeInCubic(value) {
+		const bounded = clamp(value);
+		return bounded * bounded * bounded;
+	}
+
+	function instrumentRect() {
+		const bounds = document.querySelector('.loom-instrument')?.getBoundingClientRect();
+		return bounds ?? { left: width / 2, right: width / 2, top: height / 2, bottom: height / 2 };
+	}
+
+	function measureHalf(points, card) {
+		const lengths = [0];
+		for (let index = 1; index < points.length; index += 1) {
+			const previous = points[index - 1];
+			const point = points[index];
+			lengths.push(lengths[index - 1] + Math.hypot(point.x - previous.x, point.y - previous.y));
+		}
+		// The thread starts under the card; its visible life begins where it leaves the card.
+		let hidden = 0;
+		for (let index = 0; index < points.length; index += 1) {
+			const point = points[index];
+			const covered = point.x > card.left && point.x < card.right && point.y > card.top && point.y < card.bottom;
+			if (!covered) {
+				hidden = lengths[index];
+				break;
+			}
+		}
+		return { points, lengths, total: lengths[lengths.length - 1], hidden };
+	}
+
+	function threadHalves(thread) {
+		if (thread.cache && thread.cache.width === width && thread.cache.height === height) return thread.cache.halves;
+		const geometry = threadGeometry(thread);
+		const card = instrumentRect();
+		const left = [];
+		const right = [];
+		for (let index = 0; index <= 40; index += 1) {
+			const progress = index / 40;
+			left.push(quadraticPoint(geometry.mid, geometry.controlStart, geometry.start, progress));
+			right.push(quadraticPoint(geometry.mid, geometry.controlEnd, geometry.end, progress));
+		}
+		const halves = [measureHalf(left, card), measureHalf(right, card)];
+		thread.cache = { width, height, halves };
+		return halves;
+	}
+
+	function pointAtLength(half, distance) {
+		const { points, lengths } = half;
+		const target = clamp(distance, 0, half.total);
+		let index = 1;
+		while (index < lengths.length - 1 && lengths[index] < target) index += 1;
+		const span = Math.max(0.0001, lengths[index] - lengths[index - 1]);
+		const amount = (target - lengths[index - 1]) / span;
+		const from = points[index - 1];
+		const to = points[index];
+		return {
+			x: lerp(from.x, to.x, amount),
+			y: lerp(from.y, to.y, amount),
+			angle: Math.atan2(to.y - from.y, to.x - from.x),
+		};
+	}
+
+	function strokeHalf(half, from, to) {
+		if (to <= from) return;
+		const start = pointAtLength(half, from);
+		context.beginPath();
+		context.moveTo(start.x, start.y);
+		for (let index = 0; index < half.points.length; index += 1) {
+			if (half.lengths[index] <= from) continue;
+			if (half.lengths[index] >= to) break;
+			context.lineTo(half.points[index].x, half.points[index].y);
+		}
+		const end = pointAtLength(half, to);
+		context.lineTo(end.x, end.y);
 	}
 
 	function addWovenThreads(field, amount, operation = 'insert', silent = false) {
 		const count = Math.min(Math.max(1, amount), 48);
+		const now = performance.now();
 		for (let index = 0; index < count; index += 1) {
-			const thread = {
+			wovenThreads.push({
 				id: nextThreadId,
 				field,
 				laneSeed: hashUnit(nextThreadId * 1.913 + (field === 'password' ? 19 : 3)),
-				bornAt: performance.now() + index * (operation === 'burst' ? 24 : 0),
+				bornAt: silent ? now - weaveDuration : now + index * (operation === 'burst' ? 24 : 0),
 				retractStartedAt: 0,
-			};
+				sparked: silent,
+			});
 			nextThreadId += 1;
-			wovenThreads.push(thread);
-			if (!silent) emitShuttle(thread, operation, index * (operation === 'burst' ? 0.026 : 0));
 		}
 		while (wovenThreads.length > maximumWovenThreads) wovenThreads.shift();
 
 		if (operation === 'burst' && !silent) {
-			punchBursts.push({ field, amount: count, startedAt: performance.now() });
+			punchBursts.push({ field, amount: count, startedAt: now });
 		}
 	}
 
 	function retractWovenThreads(field, amount) {
 		let remaining = Math.min(Math.max(1, amount), 48);
+		const now = performance.now();
 		for (let index = wovenThreads.length - 1; index >= 0 && remaining > 0; index -= 1) {
 			const thread = wovenThreads[index];
 			if (thread.field !== field || thread.retractStartedAt > 0) continue;
-			thread.retractStartedAt = performance.now();
-			emitShuttle(thread, 'delete', (amount - remaining) * 0.022);
+			// Several at once (a cleared field) unthread one after another, newest first.
+			thread.retractStartedAt = now + (amount - remaining) * 18;
 			remaining -= 1;
 		}
 	}
@@ -268,8 +326,8 @@
 		const laneCount = Math.min(132, Math.max(82, Math.round(height / 9)));
 		const denialProgress = denialStartedAt ? clamp((timestamp - denialStartedAt) / 680) : 0;
 		const launchElapsed = launchStartedAt ? timestamp - launchStartedAt : 0;
-		const tension = launchStartedAt ? easeInOutCubic(clamp((launchElapsed - 800) / 1_200)) : 0;
-		const fold = launchStartedAt ? easeInOutCubic(clamp((launchElapsed - 3_200) / 1_200)) : 0;
+		const tension = launchStartedAt ? easeInOutCubic(clamp((launchElapsed - 640) / 960)) : 0;
+		const fold = launchStartedAt ? easeInOutCubic(clamp((launchElapsed - 2_560) / 960)) : 0;
 
 		const canvasWash = context.createRadialGradient(
 			centerX,
@@ -346,9 +404,26 @@
 		}
 	}
 
+	function drawShuttleHead(point, outward, color) {
+		context.save();
+		context.translate(point.x, point.y);
+		context.rotate(point.angle + (outward ? 0 : Math.PI));
+		context.fillStyle = `rgba(${color}, 1)`;
+		context.shadowColor = `rgba(${color}, 1)`;
+		context.shadowBlur = 20;
+		context.beginPath();
+		context.moveTo(16, 0);
+		context.lineTo(-10, -4);
+		context.lineTo(-3, 0);
+		context.lineTo(-10, 4);
+		context.closePath();
+		context.fill();
+		context.restore();
+	}
+
 	function drawWovenThreads(timestamp) {
 		const launchElapsed = launchStartedAt ? timestamp - launchStartedAt : 0;
-		const fold = launchStartedAt ? easeInOutCubic(clamp((launchElapsed - 3_200) / 1_200)) : 0;
+		const fold = launchStartedAt ? easeInOutCubic(clamp((launchElapsed - 2_560) / 960)) : 0;
 		context.save();
 		if (fold > 0) {
 			context.translate(width / 2, height / 2);
@@ -359,79 +434,47 @@
 
 		for (let index = wovenThreads.length - 1; index >= 0; index -= 1) {
 			const thread = wovenThreads[index];
-			const age = Math.max(0, timestamp - thread.bornAt);
-			const weaveProgress = easeInOutCubic(clamp(age / 620));
-			const retractProgress = thread.retractStartedAt ? clamp((timestamp - thread.retractStartedAt) / 480) : 0;
-			const opacity = (thread.field === 'password' ? 0.62 : 0.72) * (1 - retractProgress);
+			const age = timestamp - thread.bornAt;
+			if (age < 0) continue;
+			const weave = easeOutCubic(age / weaveDuration);
+			const retractAge = thread.retractStartedAt ? timestamp - thread.retractStartedAt : -1;
+			const retract = retractAge > 0 ? easeInCubic(retractAge / retractDuration) : 0;
+			const visible = weave * (1 - retract);
 			const color = thread.field === 'password' ? '34, 185, 130' : '62, 166, 255';
-			const approximateLength = Math.max(width * 1.75, 900);
+			const opacity = thread.field === 'password' ? 0.62 : 0.72;
+			const moving = (age < weaveDuration || retractAge > 0) && visible > 0;
 
-			context.save();
-			traceThread(thread);
-			context.setLineDash([approximateLength, approximateLength]);
-			context.lineDashOffset = approximateLength * (1 - weaveProgress + retractProgress);
-			context.strokeStyle = `rgba(${color}, ${opacity * 0.24})`;
-			context.lineWidth = 5;
-			context.shadowColor = `rgba(${color}, 0.56)`;
-			context.shadowBlur = 13;
-			context.stroke();
-			traceThread(thread);
-			context.strokeStyle = `rgba(${color}, ${opacity})`;
-			context.lineWidth = thread.field === 'password' ? 1.15 : 1.35;
-			context.shadowBlur = 5;
-			context.stroke();
-			context.restore();
-
-			if (retractProgress >= 1) wovenThreads.splice(index, 1);
+			for (const half of threadHalves(thread)) {
+				const head = half.hidden + (half.total - half.hidden) * visible;
+				context.save();
+				strokeHalf(half, half.hidden, head);
+				context.strokeStyle = `rgba(${color}, ${opacity * 0.24})`;
+				context.lineWidth = 5;
+				context.shadowColor = `rgba(${color}, 0.56)`;
+				context.shadowBlur = 13;
+				context.stroke();
+				strokeHalf(half, half.hidden, head);
+				context.strokeStyle = `rgba(${color}, ${opacity})`;
+				context.lineWidth = thread.field === 'password' ? 1.15 : 1.35;
+				context.shadowBlur = 5;
+				context.stroke();
+				context.restore();
+				if (moving) {
+					drawShuttleHead(
+						pointAtLength(half, head),
+						retractAge <= 0,
+						retractAge > 0 ? '255, 156, 50' : color,
+					);
+				}
+				if (!thread.sparked && age < 60) {
+					const exit = pointAtLength(half, half.hidden);
+					emitSparks(exit.x, exit.y, color, 5);
+				}
+			}
+			if (age >= 60) thread.sparked = true;
+			if (retractAge >= retractDuration) wovenThreads.splice(index, 1);
 		}
 		context.restore();
-	}
-
-	function drawShuttles(deltaSeconds) {
-		for (let index = shuttles.length - 1; index >= 0; index -= 1) {
-			const shuttle = shuttles[index];
-			if (shuttle.delay > 0) {
-				shuttle.delay -= deltaSeconds;
-				continue;
-			}
-			const speed = shuttle.operation === 'burst' ? 2.25 : shuttle.operation === 'delete' ? 2.6 : 1.82;
-			shuttle.progress += (shuttle.operation === 'delete' ? -1 : 1) * speed * deltaSeconds;
-			const targetProgress = shuttle.operation === 'delete' ? Math.max(0.5, shuttle.progress) : shuttle.progress;
-			const point = pointOnThread(shuttle.thread, clamp(targetProgress));
-			const nextPoint = pointOnThread(
-				shuttle.thread,
-				clamp(targetProgress + (shuttle.operation === 'delete' ? -0.006 : 0.006)),
-			);
-			const angle = Math.atan2(nextPoint.y - point.y, nextPoint.x - point.x);
-			const color =
-				shuttle.operation === 'delete'
-					? '255, 156, 50'
-					: shuttle.thread.field === 'password'
-						? '34, 185, 130'
-						: '112, 198, 255';
-
-			context.save();
-			context.translate(point.x, point.y);
-			context.rotate(angle + (shuttle.operation === 'delete' ? Math.PI : 0));
-			context.fillStyle = `rgba(${color}, 1)`;
-			context.shadowColor = `rgba(${color}, 1)`;
-			context.shadowBlur = 24;
-			context.beginPath();
-			context.moveTo(20, 0);
-			context.lineTo(-12, -5);
-			context.lineTo(-4, 0);
-			context.lineTo(-12, 5);
-			context.closePath();
-			context.fill();
-			context.fillRect(-44, -0.7, 50, 1.4);
-			context.restore();
-
-			const complete = shuttle.operation === 'delete' ? shuttle.progress <= 0.5 : shuttle.progress >= 1;
-			if (complete) {
-				emitSparks(point.x, point.y, color, shuttle.operation === 'burst' ? 11 : 6);
-				shuttles.splice(index, 1);
-			}
-		}
 	}
 
 	function drawSparks(deltaSeconds) {
@@ -486,9 +529,9 @@
 	function drawLaunchEnergy(timestamp) {
 		if (!launchStartedAt) return;
 		const elapsed = timestamp - launchStartedAt;
-		const compileProgress = easeInOutCubic(clamp((elapsed - 2_000) / 1_200));
-		const reactorProgress = easeInOutCubic(clamp((elapsed - 3_200) / 1_200));
-		const breachProgress = easeInOutCubic(clamp((elapsed - 4_400) / 600));
+		const compileProgress = easeInOutCubic(clamp((elapsed - 1_600) / 960));
+		const reactorProgress = easeInOutCubic(clamp((elapsed - 2_560) / 960));
+		const breachProgress = easeInOutCubic(clamp((elapsed - 3_520) / 480));
 		const centerX = width / 2;
 		const centerY = height / 2;
 
@@ -533,12 +576,8 @@
 		}
 
 		if (breachProgress > 0) {
-			const radius = lerp(8, Math.hypot(width, height) * 0.62, breachProgress);
-			const breach = context.createRadialGradient(centerX, centerY, 0, centerX, centerY, radius);
-			breach.addColorStop(0, `rgba(235, 250, 255, ${0.92 * breachProgress})`);
-			breach.addColorStop(0.2, `rgba(62, 166, 255, ${0.62 * breachProgress})`);
-			breach.addColorStop(1, 'rgba(62, 166, 255, 0)');
-			context.fillStyle = breach;
+			// The next page opens on the same dark canvas (#0f0f0f), so the hand-off has no flash.
+			context.fillStyle = `rgba(15, 15, 15, ${breachProgress})`;
 			context.fillRect(0, 0, width, height);
 		}
 	}
@@ -564,7 +603,6 @@
 		drawWarpField(timestamp);
 		drawWovenThreads(timestamp);
 		drawPunchBursts(timestamp);
-		drawShuttles(deltaSeconds);
 		drawSparks(deltaSeconds);
 		drawLaunchEnergy(timestamp);
 		updateLaunchPhase(timestamp);
@@ -801,12 +839,36 @@
 	function updateEncryptedCells(length) {
 		const container = document.querySelector('.encrypted-cells');
 		if (!container) return;
-		container.replaceChildren();
-		const visibleCount = Math.min(length, 26);
-		for (let index = 0; index < visibleCount; index += 1) {
+		const target = Math.min(length, 26);
+		const live = [...container.children].filter((cell) => cell.dataset.cell !== 'out');
+		for (let index = live.length; index < target; index += 1) {
 			const cell = document.createElement('i');
+			cell.dataset.cell = 'in';
 			container.append(cell);
 		}
+		for (let index = live.length - 1; index >= target; index -= 1) {
+			const cell = live[index];
+			cell.dataset.cell = 'out';
+			cell.style.animationDelay = `${(live.length - 1 - index) * 18}ms`;
+			cell.addEventListener('animationend', () => cell.remove(), { once: true });
+		}
+	}
+
+	const measureContext = document.createElement('canvas').getContext('2d');
+
+	function caretOffset(input) {
+		const style = window.getComputedStyle(input);
+		const before = input.value.slice(0, input.selectionStart ?? input.value.length);
+		const spacing = Number.parseFloat(style.letterSpacing) || 0;
+		let advance = 0;
+		if (input.type === 'password') {
+			// Masked characters advance one cell each (letter-spacing makes the advance 20px).
+			advance = before.length * 20;
+		} else if (measureContext) {
+			measureContext.font = style.font;
+			advance = measureContext.measureText(before).width + spacing * before.length;
+		}
+		return input.offsetLeft + Number.parseFloat(style.paddingLeft || '0') + advance - input.scrollLeft;
 	}
 
 	function updateFieldCount(field, length) {
@@ -818,6 +880,8 @@
 	function pulseField(field, operation) {
 		const control = document.querySelector(`.loom-field-control[data-field="${field}"]`);
 		if (!control) return;
+		const input = fieldState.get(field)?.input;
+		if (input) control.style.setProperty('--caret-x', `${caretOffset(input)}px`);
 		control.removeAttribute('data-pulse');
 		window.requestAnimationFrame(() => control.setAttribute('data-pulse', operation));
 	}

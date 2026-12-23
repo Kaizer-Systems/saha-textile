@@ -46,7 +46,7 @@ export class Msg91HttpClient {
 				}
 			}
 			const providerMessageId = extractProviderMessageId(parsed);
-			if (!response.ok) {
+			if (!response.ok || refusedInside(parsed)) {
 				return {
 					ok: false,
 					providerMessageId,
@@ -74,10 +74,26 @@ export class Msg91HttpClient {
 	}
 }
 
+/**
+ * MSG91 can answer HTTP 200 and still refuse: its email and WhatsApp answers carry `hasError` and `status`
+ * (`"success"` when queued), and its older answers `type: "error"`. Any of those saying no is a failure.
+ */
+function refusedInside(payload: unknown): boolean {
+	if (!payload || typeof payload !== 'object') return false;
+	const record = payload as Record<string, unknown>;
+	const status = record['status'];
+	return (
+		record['hasError'] === true ||
+		(typeof status === 'string' && status !== 'success') ||
+		record['type'] === 'error'
+	);
+}
+
+/** MSG91's email answer names the queued message `data.unique_id`; the other APIs use the older names. */
 function extractProviderMessageId(payload: unknown): string | null {
 	if (!payload || typeof payload !== 'object') return null;
 	const record = payload as Record<string, unknown>;
-	for (const key of ['request_id', 'requestId', 'message_id', 'messageId', 'id']) {
+	for (const key of ['unique_id', 'request_id', 'requestId', 'message_id', 'messageId', 'id']) {
 		const value = record[key];
 		if (typeof value === 'string' && value.length > 0) return value;
 	}
@@ -88,13 +104,25 @@ function extractProviderMessageId(payload: unknown): string | null {
 	return null;
 }
 
+/** The first error MSG91 lists (`errors` is text, a list or a field-by-field map), then its message. */
 function summarizeProviderError(payload: unknown, status: number): string {
 	if (payload && typeof payload === 'object') {
 		const record = payload as Record<string, unknown>;
-		const message = record['message'] ?? record['error'] ?? record['type'];
+		const message =
+			firstText(record['errors']) ?? record['message'] ?? record['error'] ?? record['type'] ?? record['status'];
 		if (typeof message === 'string' && message.length > 0) {
 			return `MSG91 HTTP ${status}: ${message.slice(0, 200)}`;
 		}
 	}
 	return `MSG91 HTTP ${status}`;
+}
+
+function firstText(value: unknown): string | null {
+	if (typeof value === 'string') return value.length > 0 ? value : null;
+	if (!value || typeof value !== 'object') return null;
+	for (const item of Object.values(value)) {
+		const found = firstText(item);
+		if (found) return found;
+	}
+	return null;
 }

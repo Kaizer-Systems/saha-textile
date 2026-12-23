@@ -1,9 +1,9 @@
 import { isPlatformBrowser } from '@angular/common';
 import { Component, PLATFORM_ID, computed, inject, signal } from '@angular/core';
 import { FormBuilder, FormControl, FormGroup, Validators, ReactiveFormsModule } from '@angular/forms';
-import { Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
-import { TranslocoModule } from '@jsverse/transloco';
+import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbTooltip } from '@ng-bootstrap/ng-bootstrap';
 import { Select2, type Select2Option } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
@@ -12,14 +12,20 @@ import { StorefrontAuthGateway, type PendingSignupView } from '@core/auth/auth-g
 import { ProviderSdkLoader } from '@core/auth/provider-sdk.loader';
 import { refusalCode } from '@core/auth/refusal-code';
 import { ResendCountdown } from '@core/auth/resend-countdown';
+import { ACCOUNT_LINK_REFUSALS, accountLinkWords, consentLocale, newRequestKey } from '@core/consent/consent-words';
 import { AuthStore } from '@core/state/auth.store';
+import { NotificationService } from '@data-access/services/notification.service';
+import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 import { Breadcrumb } from '@shared/ui/breadcrumb/breadcrumb';
 import { Button } from '@shared/ui/button/button';
 import { SocialSignIn } from '@shared/ui/social-sign-in/social-sign-in';
 import { translatedBreadcrumb } from '@shared/util/breadcrumb-i18n';
+import { englishLetters } from '@shared/validators/english-letters';
 import { CustomValidators } from '@shared/validators/password-match';
 
 import * as data from '../../../shared/data/country-code';
+
+import type { ActivationReadResponse } from '@saha-textile/contracts';
 
 /** Owner lock: minimum 12 characters for storefront and admin alike. */
 const PASSWORD_MIN_LENGTH = 12;
@@ -59,6 +65,11 @@ function splitPhone(e164: string): { country_code: string; phone: string } {
 		: { country_code: '91', phone: digits };
 }
 
+/** What a text control holds, or empty when it holds nothing (a reset control holds null). */
+function typedText(value: unknown): string {
+	return typeof value === 'string' ? value : '';
+}
+
 /**
  * Verified-before-creation registration (`DEC-SIGNUP-VERIFICATION`).
  *
@@ -91,12 +102,35 @@ function splitPhone(e164: string): { country_code: string; phone: string } {
  * offering another provider inside a signup already begun by one is an invitation to throw the
  * first one away — clicking it would replace the pending record, and with it the proof already
  * earned.
+ *
+ * ## Consent (consent brief, approved by the owner on 23 Dec 2026)
+ *
+ * A plain line says account and order messages come by SMS and email (part of the service, no consent needed), and
+ * ONE optional, unticked box asks for offers by email and SMS. Both boxes are read when Sign Up is pressed: the terms
+ * box (needed) and the offers box go with the finalise call.
+ *
+ * ## Activation mode (`/auth/activate?token=`)
+ *
+ * A customer staff created activates on this same form: every field filled in from the link and disabled, the address
+ * the link came to shown Verified, the terms box (needed), the line and the offers box, and an OPTIONAL password typed
+ * twice (owner's question 6 note). Activate Account signs them in and lands on the home page with the success toast;
+ * a used, expired or broken link lands on the home page with the toast saying which, and changes nothing.
  */
 @Component({
 	selector: 'app-register',
 	templateUrl: './register.html',
 	styleUrls: ['./register.scss'],
-	imports: [Breadcrumb, ReactiveFormsModule, Select2, Button, RouterLink, TranslocoModule, NgbTooltip, SocialSignIn],
+	imports: [
+		Breadcrumb,
+		ReactiveFormsModule,
+		Select2,
+		Button,
+		RouterLink,
+		TranslocoModule,
+		NgbTooltip,
+		SocialSignIn,
+		TitleCaseDirective,
+	],
 })
 export class Register {
 	private authStore = inject(AuthStore);
@@ -105,12 +139,19 @@ export class Register {
 	private router = inject(Router);
 	private formBuilder = inject(FormBuilder);
 	private platformId = inject<Object>(PLATFORM_ID);
+	private transloco = inject(TranslocoService);
+	private notifications = inject(NotificationService);
+	private route = inject(ActivatedRoute, { optional: true });
+
+	/** The activation page (`/auth/activate`, its page file says so in the route's data), not a new signup. */
+	public readonly activation = this.route?.snapshot.data['activation'] === true;
 
 	public form: FormGroup;
-	public breadcrumb = translatedBreadcrumb('sign_in');
+	public breadcrumb = translatedBreadcrumb(this.activation ? 'activate_account' : 'sign_in');
 	public codes = data.countryCodes;
 	public tnc = new FormControl(false, [Validators.requiredTrue]);
-	public marketingOptIn = new FormControl(false);
+	/** The one optional offers box: unticked, read when Sign Up (or Activate Account) is pressed. */
+	public offers = new FormControl(false);
 	public isBrowser: boolean;
 
 	public readonly error = this.authStore.error;
@@ -135,6 +176,10 @@ export class Register {
 	public readonly existingAccountField = signal<'email' | 'phone' | null>(null);
 	/** True while the first `GET` is in flight, so the form is not rendered and then rewritten. */
 	public readonly loading = signal(false);
+	/** What the activation link shows, once read; null before (and on the signup page). */
+	public readonly activationView = signal<ActivationReadResponse | null>(null);
+	/** One key per screen, so a double press or a retry is saved once. */
+	private readonly requestKey = newRequestKey();
 
 	public readonly emailState = computed(() => this.signup()?.email ?? null);
 	public readonly phoneState = computed(() => this.signup()?.phone ?? null);
@@ -183,7 +228,7 @@ export class Register {
 	 * arrival from a provider button. That was the stray state rows and Google's "initialize() is
 	 * called multiple times" warning on the next screen.
 	 */
-	public readonly showSocial = computed(() => !this.loading() && this.signup() === null);
+	public readonly showSocial = computed(() => !this.activation && !this.loading() && this.signup() === null);
 
 	/** Google asserted this address, so the form displays it and will not invite a re-entry. */
 	public readonly emailLocked = computed(() => this.emailState()?.locked === true);
@@ -215,7 +260,7 @@ export class Register {
 		this.isBrowser = isPlatformBrowser(this.platformId);
 		this.form = this.formBuilder.group(
 			{
-				name: new FormControl('', [Validators.required]),
+				name: new FormControl('', [Validators.required, englishLetters('name')]),
 				email: new FormControl('', [Validators.required, Validators.email]),
 				// Phone is now collected AND verified at registration — the earlier
 				// collect-at-checkout lock was superseded by `DEC-SIGNUP-VERIFICATION`, because
@@ -231,10 +276,97 @@ export class Register {
 			{ validator: CustomValidators.MatchValidator('password', 'password_confirmation') },
 		);
 
+		if (this.activation) {
+			this.applyActivationRules();
+			// Read in the browser only: the page sends the link after it opens, so a mail system
+			// that merely fetches links reads nothing, and a server render has no session to set.
+			if (this.isBrowser) void this.readActivationLink();
+			return;
+		}
+
 		// SSR renders the empty form; only a browser holds the `st_signup` cookie that this
 		// question is answered against, so asking on the server would answer "none" every time
 		// and then be overwritten on hydration.
 		if (this.isBrowser) void this.resume();
+	}
+
+	/**
+	 * The activation form: the details come from the link and are not edited here, and the password is optional —
+	 * left empty, or typed twice under sign-up's rules (the group's match check catches one field filled alone).
+	 */
+	private applyActivationRules(): void {
+		for (const field of ['name', 'email', 'phone', 'country_code'])
+			this.form.get(field)?.disable({ emitEvent: false });
+		const password = this.form.get('password');
+		const confirmation = this.form.get('password_confirmation');
+		password?.setValidators([Validators.minLength(PASSWORD_MIN_LENGTH)]);
+		confirmation?.clearValidators();
+		password?.updateValueAndValidity({ emitEvent: false });
+		confirmation?.updateValueAndValidity({ emitEvent: false });
+	}
+
+	/** Asks what the activation link shows. Opening it changes nothing; a bad link goes home with the toast. */
+	async readActivationLink(): Promise<void> {
+		const token = this.activationToken();
+		if (!token) return this.leaveActivation('link_invalid');
+		try {
+			const view = await firstValueFrom(this.gateway.readActivation(token));
+			this.activationView.set(view);
+			this.form.patchValue({ name: view.displayName ?? '', email: view.email ?? '' });
+			if (view.phone) this.form.patchValue(splitPhone(view.phone));
+		} catch (error) {
+			await this.leaveActivation(refusalCode(error, 'link_invalid'));
+		}
+	}
+
+	/** The address the activation link came to is proven by opening it; the other is proven if it already was. */
+	activationVerified(field: 'email' | 'phone'): boolean {
+		const view = this.activationView();
+		if (!view) return false;
+		return field === 'email'
+			? view.proves === 'email' || view.emailVerified
+			: view.proves === 'sms' || view.phoneVerified;
+	}
+
+	private activationToken(): string {
+		return this.route?.snapshot.queryParamMap.get('token') ?? '';
+	}
+
+	/** A link that did nothing: the home page, with the shop's toast saying why. */
+	private async leaveActivation(code: string): Promise<void> {
+		this.notifications.showError(this.transloco.translate(accountLinkWords(code)));
+		await this.router.navigateByUrl('/');
+	}
+
+	/**
+	 * Activate Account: the terms box (needed), the offers box and the optional password, then signed in and home with
+	 * the success toast. A link refusal goes home with its toast; anything else stays on the form, said beside it.
+	 */
+	private async activate(): Promise<void> {
+		const view = this.activationView();
+		if (this.tnc.invalid || this.form.invalid || !view || this.pending()) return;
+
+		this.clearRefusal();
+		const raw = this.form.getRawValue();
+		const password = typedText(raw.password);
+		const activated = await this.authStore.activateAccount({
+			token: this.activationToken(),
+			termsAccepted: true,
+			offers: this.offers.value === true,
+			termsVersions: view.terms,
+			// Both typed, so the API checks the pair again under sign-up's rules.
+			...(password ? { password, passwordConfirm: typedText(raw.password_confirmation) } : {}),
+			locale: consentLocale(this.transloco.getActiveLang()),
+			requestKey: this.requestKey,
+		});
+		if (activated) {
+			this.notifications.showSuccess(this.transloco.translate('account_ready_welcome'));
+			await this.router.navigateByUrl('/');
+			return;
+		}
+		const code = this.error() ?? 'link_invalid';
+		if (ACCOUNT_LINK_REFUSALS.includes(code)) return this.leaveActivation(code);
+		this.refusal.set(code);
 	}
 
 	/**
@@ -481,7 +613,6 @@ export class Register {
 							email: this.emailValue(),
 							phone: this.phoneValue(),
 							displayName: String(this.form.getRawValue().name ?? '') || undefined,
-							marketingOptIn: this.marketingOptIn.value === true,
 						}),
 					),
 				);
@@ -534,11 +665,13 @@ export class Register {
 	/**
 	 * Creates the account.
 	 *
-	 * Sends only the password. Every identifier comes from what the server verified, so there is
-	 * nothing here for a tampered form to substitute at the moment an account is minted.
+	 * Sends the password, the terms box and the offers box: no identifier. Every identifier comes
+	 * from what the server verified, so there is nothing here for a tampered form to substitute at
+	 * the moment an account is minted. On the activation page, activates instead.
 	 */
 	async submit(): Promise<void> {
 		this.form.markAllAsTouched();
+		if (this.activation) return this.activate();
 		if (this.tnc.invalid || !this.canSubmit() || this.pending()) return;
 
 		this.clearRefusal();
@@ -546,7 +679,13 @@ export class Register {
 		// a password is PRESENT, and `''` is present. Sending one would fail the length policy
 		// for a credential the flow never asked anybody to choose.
 		const password = this.needsPassword() ? String(this.form.getRawValue().password ?? '') : undefined;
-		const created = await this.authStore.finaliseSignup(password);
+		const created = await this.authStore.finaliseSignup({
+			password,
+			termsAccepted: true,
+			offers: this.offers.value === true,
+			locale: consentLocale(this.transloco.getActiveLang()),
+			requestKey: this.requestKey,
+		});
 		if (!created) {
 			// The store keeps the API's stable code; showing it here, beside the form, is the only
 			// place a refusal at this last step is ever explained.

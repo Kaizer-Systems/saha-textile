@@ -1,0 +1,25 @@
+<app-page-wrapper
+	[gridClass]="'col-sm-12'"
+	[title]="'gift_card'"
+>
+	<ul
+		class="nav nav-tabs mb-3"
+		id="gh_tabs"
+	>
+		@for (tab of tabs(); track tab.path) {
+		<li class="nav-item">
+			<a
+				class="nav-link"
+				routerLinkActive="active"
+				[routerLink]="['/product/gift-card', tab.path]"
+				[id]="'gh_tab_' + tab.path"
+			>
+				@if (tab.path === 'occasions') { {{ 'gh_tab_occasions' | transloco: { occasions: occasionCount(),
+				designs: designCount() } }} } @else { {{ (tab.path === 'amounts' ? 'gh_tab_rules' : 'gh_tab_sold') |
+				transloco }} }
+			</a>
+		</li>
+		}
+	</ul>
+	<router-outlet />
+</app-page-wrapper>

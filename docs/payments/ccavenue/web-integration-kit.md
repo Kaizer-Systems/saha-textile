@@ -1,26 +1,25 @@
 ---
 title: CCAvenue web integration kit (non-seamless)
 description: The CCAvenue Integration Document v3.1 and the seven-language non-seamless sample kit, transcribed, with the encryption scheme the kit code implements.
-status: planned
+status: implemented
 audience: [backend, operator]
-last_verified: '2026-11-07'
+last_verified: '2026-12-23'
 search_keywords: CCAvenue non-seamless initiateTransaction encRequest encResp working key AES-128-CBC MD5 IV redirect_url cancel_url Direct Connect initiatePayloadTransaction vault standing instruction
 source_of_truth:
     - packages/core-domain/src/ports/payment-gateway.port.ts
+    - packages/adapters-payments/src/ccavenue
     - docs/business-flows/payment-and-order-lifecycle.md
-    - docs/engineering-live-context/owner-decisions-log.mdx
-    - docs/engineering-live-context/pending-decisions.mdx
 ---
 
 # CCAvenue web integration kit (non-seamless)
 
-Source: `Web_Integration_Non_Seamless.zip`, the integration kit from HDFC for merchant **K R MARKETING ONLINE**.
+Source: `Web_Integration_Non_Seamless.zip`, the integration kit from HDFC.
 
-The archive holds one PDF, **CCAvenue Integration Document, Version 3.1** (47 pages, created 2023-04-10), and seven sample kits: ASP.NET, JSP, Node JS, Perl (folder printed "Pearl"), PHP, Python (folder printed "Phyton"), and Ruby on Rails. Sections 1 to 8 below transcribe the PDF. Section 9 records what the kit source code does, because the PDF never states the cipher mode, IV, padding, or key derivation.
+The archive holds one PDF, **CCAvenue Integration Document, Version 3.1** (47 pages, created 2023-04-10), and seven sample kits: ASP.NET, JSP, Node JS, Perl (folder printed "Pearl"), PHP, Python (folder printed "Phyton"), and Ruby on Rails. Sections 1 to 8 below transcribe the PDF. Section 9 describes what the kit source code does, because the PDF never states the cipher mode, IV, padding, or key derivation.
 
-Every merchant ID, access code, and working key that appears in the kit or the PDF has been replaced with a placeholder on this page. The real values were not copied into this repository.
+Every merchant ID, access code, and working key that appears in the kit or the PDF is replaced with a placeholder on this page. The real values are not in this repository.
 
-No CCAvenue adapter exists, and `PaymentGatewayPort` defines only `createPayment` and `verifyCallback`.
+The adapter that implements this flow is described on [CCAvenue](/payments/ccavenue#2-endpoints-we-use).
 
 ## 1. Introduction
 
@@ -51,7 +50,7 @@ Printed: CCAvenue supports collecting payment information using following method
 2. **Custom checkout form.** Merchants can build a custom checkout form to collect order and payment information and pass the same to CCAvenue server for payment processing. CCAvenue can also store the payment information of the customer to expedite the payment process in future.
 3. **CCAvenue "Direct Connect".** This integration enables you to deliver payment services directly through your website without redirecting your users to CCAvenue. This integration is fast and secure. It gives you control to not only build your own custom checkout form, but also control the payment request process with the banks.
 
-The kit received is the non-seamless one, method 1. Methods 2 and 3 have the customer's card number, expiry, and CVV posted by the merchant, which conflicts with the rule that card data never touches our servers.
+The kit is the non-seamless one, method 1. Methods 2 and 3 have the customer's card number, expiry, and CVV posted by the merchant, which conflicts with the rule that card data never touches our servers.
 
 ## 4. Processing orders using the CCAvenue billing page (non-seamless)
 
@@ -394,7 +393,7 @@ For any assistance in integrating CCAvenue payment gateway kindly contact CCAven
 
 ## 9. What the kit source code does
 
-The PDF says only "AES 128 bit algorithm which is provided in the integration kit". All seven kits implement the same scheme. This section reads it from the code; it is not printed in any document received.
+The PDF says only "AES 128 bit algorithm which is provided in the integration kit". All seven kits implement the same scheme. This section reads it from the code; none of the documents prints it.
 
 ### Encryption scheme
 
@@ -441,7 +440,7 @@ exports.encrypt = function (plainText, keyBase64, ivBase64) {
 
 Each kit also has a `dataFrom` HTML form with the fields of section 4: `merchant_id`, `order_id`, `currency`, `amount`, `redirect_url`, `cancel_url`, `language`, the billing and delivery fields, `merchant_param1`–`5`, `promo_code`, and `customer_identifier`. The PHP, JSP, ASP.NET and Perl forms add `tid`, filled by `new Date().getTime()`. The Perl form adds `integration_type`. The ASP.NET form omits `language`.
 
-The request handlers encrypt every posted field, so `merchant_id` travels inside `encRequest`. Only `encRequest` and `access_code` are sent in clear. The response handlers read the form field `encResp`. The Node kit is the one HDFC named in the earlier helpdesk mail.
+The request handlers encrypt every posted field, so `merchant_id` travels inside `encRequest`. Only `encRequest` and `access_code` are sent in clear. The response handlers read the form field `encResp`. Of the seven kits, the Node kit is the one HDFC's helpdesk names.
 
 ### Things in the kit code not to copy
 

@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Msg91HttpClient } from '../src/client.js';
 import { sendEmailViaMsg91 } from '../src/tools/email.tool.js';
 import { dispatchMsg91Tool } from '../src/tools/registry.js';
-import { normalizeE164Digits, sendSmsFlowViaMsg91 } from '../src/tools/sms-flow.tool.js';
+import { isWebAddress, normalizeE164Digits, sendSmsFlowViaMsg91 } from '../src/tools/sms-flow.tool.js';
 import { sendWhatsappViaMsg91 } from '../src/tools/whatsapp.tool.js';
 import type { Msg91AdapterConfig, Msg91ToolDispatch } from '../src/types.js';
 
@@ -14,10 +14,15 @@ const recorder = () => {
 	return { postJson, client: { postJson } as unknown as Msg91HttpClient };
 };
 
-const config: Msg91AdapterConfig = { authKey: 'test-key', emailFrom: 'no-reply@sahatextile.com' };
+const config: Msg91AdapterConfig = {
+	authKey: 'test-key',
+	emailFromFor: (templateKey) =>
+		templateKey === 'back_in_stock' ? 'notifications@sahatextile.com' : 'no-reply@sahatextile.com',
+};
 
 const dispatch = (overrides: Partial<Msg91ToolDispatch>): Msg91ToolDispatch => ({
 	tool: 'email.send',
+	templateKey: 'otp_login',
 	providerTemplateId: 'tpl_1',
 	destination: 'buyer@example.test',
 	variables: { code: 123456, name: 'Asha' },
@@ -36,6 +41,64 @@ describe('email tool', () => {
 			from: { email: 'no-reply@sahatextile.com' },
 			template_id: 'tpl_1',
 		});
+	});
+
+	it('keeps an order email’s item list and yes/no flags as JSON (Handlebars #each and #if)', async () => {
+		const { client, postJson } = recorder();
+		await sendEmailViaMsg91(
+			client,
+			config,
+			dispatch({
+				templateKey: 'order_confirmed',
+				variables: {
+					order_number: 'ST-2611-482190',
+					items: [{ name: 'Red Banarasi', quantity: 2, total: '₹20,400' }],
+					has_cancel_note: false,
+				},
+			}),
+		);
+		expect(bodyOf(postJson)).toMatchObject({
+			recipients: [
+				{
+					variables: {
+						order_number: 'ST-2611-482190',
+						items: [{ name: 'Red Banarasi', quantity: '2', total: '₹20,400' }],
+						has_cancel_note: false,
+					},
+				},
+			],
+		});
+	});
+
+	it("sends from the address of the template's group", async () => {
+		const { client, postJson } = recorder();
+		await sendEmailViaMsg91(client, config, dispatch({ templateKey: 'back_in_stock' }));
+		expect(bodyOf(postJson)).toMatchObject({ from: { email: 'notifications@sahatextile.com' } });
+	});
+
+	it('sends files as base64 data URIs, the files themselves', async () => {
+		const { client, postJson } = recorder();
+		const bytes = new TextEncoder().encode('%PDF-1.7');
+		await sendEmailViaMsg91(
+			client,
+			config,
+			dispatch({
+				templateKey: 'tax_invoice',
+				attachments: [{ fileName: 'INV-25-26-000123.pdf', contentType: 'application/pdf', bytes }],
+			}),
+		);
+		expect(bodyOf(postJson)['attachments']).toEqual([
+			{
+				fileName: 'INV-25-26-000123.pdf',
+				file: `data:application/pdf;base64,${Buffer.from(bytes).toString('base64')}`,
+			},
+		]);
+	});
+
+	it('leaves attachments out when the list is empty', async () => {
+		const { client, postJson } = recorder();
+		await sendEmailViaMsg91(client, config, dispatch({ attachments: [] }));
+		expect(bodyOf(postJson)).not.toHaveProperty('attachments');
 	});
 
 	it('adds the sender name and domain when configured', async () => {
@@ -64,14 +127,77 @@ describe('SMS flow tool', () => {
 		expect(bodyOf(postJson)).toEqual({
 			template_id: 'tpl_1',
 			flow_id: 'tpl_1',
+			short_url: '0',
 			recipients: [{ mobiles: '919830012345', code: '123456', name: 'Asha' }],
 		});
 	});
 
+	it('asks MSG91 to shorten the link when a variable carries a web address', async () => {
+		const { client, postJson } = recorder();
+		await sendSmsFlowViaMsg91(
+			client,
+			config,
+			dispatch({
+				tool: 'sms.flow',
+				destination: '+919830012345',
+				variables: {
+					order_number: 'ST2611482190',
+					order_url: 'https://sahatextile.com/en/account/orders/ST-2611-482190',
+				},
+			}),
+		);
+		// The address goes whole; MSG91 sends the customer https://m.9m.io/SAHAT/<code> in its place.
+		expect(bodyOf(postJson)).toMatchObject({
+			short_url: '1',
+			recipients: [
+				{
+					mobiles: '919830012345',
+					order_number: 'ST2611482190',
+					order_url: 'https://sahatextile.com/en/account/orders/ST-2611-482190',
+				},
+			],
+		});
+	});
+
+	it('shortens nothing in an SMS without a link, such as a code or the last digits of a number', async () => {
+		const { client, postJson } = recorder();
+		await sendSmsFlowViaMsg91(
+			client,
+			config,
+			dispatch({ tool: 'sms.flow', variables: { var: '4417', note: 'see sahatextile.com', amount: 23_050 } }),
+		);
+		expect(bodyOf(postJson)['short_url']).toBe('0');
+	});
+
+	it('takes a whole http or https address as a link, and nothing else', () => {
+		expect(isWebAddress('https://sahatextile.com/pay/abc')).toBe(true);
+		expect(isWebAddress('HTTP://localhost:4200/pay/abc')).toBe(true);
+		expect(isWebAddress('sahatextile.com/pay/abc')).toBe(false);
+		expect(isWebAddress('Pay at https://sahatextile.com/pay/abc')).toBe(false);
+		expect(isWebAddress('https://sahatextile.com/a b')).toBe(false);
+		expect(isWebAddress('https://')).toBe(false);
+	});
+
+	it('sends text only: an email-only list or flag never reaches a DLT template', async () => {
+		const { client, postJson } = recorder();
+		await sendSmsFlowViaMsg91(
+			client,
+			config,
+			dispatch({
+				tool: 'sms.flow',
+				destination: '+919830012345',
+				variables: { order_number: 'ST2611482190', amount: 23_050, items: [{ name: 'x' }], has_refund: true },
+			}),
+		);
+		expect(bodyOf(postJson)['recipients']).toEqual([
+			{ mobiles: '919830012345', order_number: 'ST2611482190', amount: '23050' },
+		]);
+	});
+
 	it('passes the DLT sender when configured', async () => {
 		const { client, postJson } = recorder();
-		await sendSmsFlowViaMsg91(client, { ...config, senderId: 'SAHATX' }, dispatch({ tool: 'sms.flow' }));
-		expect(bodyOf(postJson)['sender']).toBe('SAHATX');
+		await sendSmsFlowViaMsg91(client, { ...config, senderId: 'SAHAT' }, dispatch({ tool: 'sms.flow' }));
+		expect(bodyOf(postJson)['sender']).toBe('SAHAT');
 	});
 });
 

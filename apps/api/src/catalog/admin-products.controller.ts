@@ -3,6 +3,8 @@ import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
 	AdminProductListQuery,
 	DiscontinueProduct,
+	ProductBulkDiscontinueWrite,
+	ProductBulkWrite,
 	ProductBundleWrite,
 	ProductCreate,
 	ProductMerchandisingWrite,
@@ -14,14 +16,19 @@ import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { CatalogService } from './catalog.service';
 import { ProductBuilderService } from './product-builder.service';
+import { ProductBulkService } from './product-bulk.service';
+import { NotPlaceBound } from '../locations/place.decorator';
+import { priceNotAllowed, productRightsOf } from './product-rights';
 
 @ApiTags(API_TAGS.catalog)
 @Audience('admin')
+@NotPlaceBound('products belong to the catalogue, the same at every location; stock by location has its own routes')
 @Controller('admin/catalog/products')
 export class AdminProductsController {
 	constructor(
 		private readonly catalog: CatalogService,
 		private readonly builder: ProductBuilderService,
+		private readonly bulk: ProductBulkService,
 	) {}
 
 	@Get()
@@ -59,13 +66,88 @@ export class AdminProductsController {
 		@Body(new ZodValidationPipe(ProductCreate)) body: ProductCreate,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	) {
+		// Field rule (ROLES-A change 5): a new product's price is a price; without Change prices it starts at 0.
+		if (body.basePriceINR > 0 && !productRightsOf(principal).price) throw priceNotAllowed('basePriceINR');
 		return this.builder.create(body, principal?.userId ?? null);
+	}
+
+	// ── Bulk actions on the product list (product bulk actions brief, 2026-11-19) ──
+	// Up to 200 products; each answers for itself. `dryRun` says what would happen and changes nothing.
+
+	@Post('bulk/go-live')
+	@HttpCode(200)
+	@Header('Cache-Control', 'no-store')
+	// Users and Roles round 2: putting products live or taking them off the shop has its own permission.
+	@RequirePermissions('product.publish')
+	@ApiOperation({
+		operationId: 'bulkGoLiveProducts',
+		summary: 'Go Live for many products, each checked as on the form',
+	})
+	bulkGoLive(
+		@Body(new ZodValidationPipe(ProductBulkWrite)) body: ProductBulkWrite,
+		@Principal() principal: AuthenticatedPrincipal | undefined,
+	) {
+		return this.bulk.goLive(body, principal?.userId ?? null);
+	}
+
+	@Post('bulk/take-off')
+	@HttpCode(200)
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('product.publish')
+	@ApiOperation({ operationId: 'bulkTakeOffProducts', summary: 'Take live products off the shop' })
+	bulkTakeOff(
+		@Body(new ZodValidationPipe(ProductBulkWrite)) body: ProductBulkWrite,
+		@Principal() principal: AuthenticatedPrincipal | undefined,
+	) {
+		return this.bulk.takeOff(body, principal?.userId ?? null);
+	}
+
+	@Post('bulk/discontinue')
+	@HttpCode(200)
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('product.publish')
+	@ApiOperation({
+		operationId: 'bulkDiscontinueProducts',
+		summary: 'Discontinue many products, one redirect for all',
+	})
+	bulkDiscontinue(
+		@Body(new ZodValidationPipe(ProductBulkDiscontinueWrite)) body: ProductBulkDiscontinueWrite,
+		@Principal() principal: AuthenticatedPrincipal | undefined,
+	) {
+		return this.bulk.discontinue(body, principal?.userId ?? null);
+	}
+
+	@Post('bulk/duplicate')
+	@HttpCode(200)
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('product.create')
+	@ApiOperation({ operationId: 'bulkDuplicateProducts', summary: 'Copy products as products that are not live yet' })
+	bulkDuplicate(
+		@Body(new ZodValidationPipe(ProductBulkWrite)) body: ProductBulkWrite,
+		@Principal() principal: AuthenticatedPrincipal | undefined,
+	) {
+		return this.bulk.duplicate(body, principal?.userId ?? null);
+	}
+
+	@Post('bulk/delete')
+	@HttpCode(200)
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('product.destroy')
+	@ApiOperation({
+		operationId: 'bulkDeleteProducts',
+		summary: 'Delete products that were never live, stocked or ordered; the rest are refused',
+	})
+	bulkDelete(
+		@Body(new ZodValidationPipe(ProductBulkWrite)) body: ProductBulkWrite,
+		@Principal() principal: AuthenticatedPrincipal | undefined,
+	) {
+		return this.bulk.delete(body, principal?.userId ?? null);
 	}
 
 	@Post(':idOrSlug/go-live')
 	@HttpCode(200)
 	@Header('Cache-Control', 'no-store')
-	@RequirePermissions('product.edit')
+	@RequirePermissions('product.publish')
 	@ApiOperation({
 		operationId: 'goLiveProduct',
 		summary: 'Put a product on sale, or list what stops it. The form and the list both call this',
@@ -96,7 +178,7 @@ export class AdminProductsController {
 
 	@Post(':idOrSlug/discontinue')
 	@Header('Cache-Control', 'no-store')
-	@RequirePermissions('product.edit')
+	@RequirePermissions('product.publish')
 	@ApiOperation({ operationId: 'discontinueProduct', summary: 'Discontinue a product and write its redirect' })
 	discontinue(
 		@Param('idOrSlug') idOrSlug: string,
@@ -115,6 +197,7 @@ export class AdminProductsController {
 		@Body(new ZodValidationPipe(ProductMerchandisingWrite)) body: ProductMerchandisingWrite,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	) {
-		return this.catalog.updateMerchandising(idOrSlug, body, principal?.userId ?? null);
+		// The save asks for Edit products; its prices and its live state are checked field by field inside.
+		return this.catalog.updateMerchandising(idOrSlug, body, principal?.userId ?? null, productRightsOf(principal));
 	}
 }

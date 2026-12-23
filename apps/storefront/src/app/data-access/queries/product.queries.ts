@@ -1,13 +1,13 @@
 import { inject } from '@angular/core';
 
 import { cleanListingParams } from '@saha-textile/core-domain/listing';
-import { injectQuery, keepPreviousData } from '@tanstack/angular-query-experimental';
+import { injectQuery, injectQueryClient, keepPreviousData } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
-import { ICatalogResponse } from '@data-access/interfaces/catalog.interface';
+import { ApiHome } from '@core/catalog/from-api';
 import { Params } from '@data-access/interfaces/core.interface';
 import { IProduct } from '@data-access/interfaces/product.interface';
-import { ProductService } from '@data-access/services/product.service';
+import { homeProducts, ProductService } from '@data-access/services/product.service';
 
 const RECENT_PURCHASES_REFRESH_MS = 5 * 60 * 1000;
 
@@ -23,18 +23,50 @@ function toCatalogParams(f?: Params): Params {
 	};
 }
 
+/** The home rows: the cache (and the page's data copy) holds the API's lean cards; products are made when read. */
+const homeCardsQuery = (productService: ProductService) => ({
+	queryKey: ['catalog', 'home', 'cards'],
+	queryFn: () => firstValueFrom(productService.homeCards()),
+});
+
+/** The home page's product rails. */
+export function injectHomeRailsQuery() {
+	const productService = inject(ProductService);
+	return injectQuery(() => ({ ...homeCardsQuery(productService), select: homeProducts }));
+}
+
+/** The home rows' products, in order, each once: the addresses the header menu's product links open. */
+export const homeProductSlugs = (home: ApiHome): string[] => [
+	...new Set([...home.newArrivals, ...home.bestsellers, ...home.featured, ...home.sale].map((card) => card.slug)),
+];
+
+/**
+ * The header menu's product addresses. Its own small query, read from the home rows through the shared cache (Home
+ * asks the API once): a page carries only the queries it draws in its data copy, so every page but Home now carries
+ * this list instead of every home card (about 52 KB on each product and category page, 16 Dec 2026).
+ */
+export function injectMenuProductSlugsQuery() {
+	const productService = inject(ProductService);
+	const client = injectQueryClient();
+	return injectQuery(() => ({
+		queryKey: ['catalog', 'home', 'product-slugs'],
+		queryFn: async () => homeProductSlugs(await client.fetchQuery(homeCardsQuery(productService))),
+	}));
+}
+
 /**
  * Category-listing query: the catalogue API's server-side filtered, paginated slice with
  * disjunctive facets. Keyed on the filter params; keepPreviousData holds the old page
  * visible while the next one loads.
  */
-export function injectCatalogQuery(params: () => Params | undefined) {
+export function injectCatalogQuery(params: () => Params | undefined, enabled: () => boolean = () => true) {
 	const productService = inject(ProductService);
 	return injectQuery(() => ({
 		queryKey: ['catalog', toCatalogParams(params())],
 		queryFn: () => firstValueFrom(productService.getCatalog(toCatalogParams(params()))),
 		placeholderData: keepPreviousData,
 		staleTime: Infinity,
+		enabled: enabled(),
 	}));
 }
 
@@ -91,5 +123,18 @@ export function injectRelatedProductsData() {
 		queryFn: () => Promise.resolve<IProduct[]>([]),
 		enabled: false,
 		staleTime: Infinity,
+	}));
+}
+
+/**
+ * The product page's Trending list. Public catalogue data under the `catalog` root, so it is
+ * read on the server and its links are in the page source.
+ */
+export function injectProductTrendingQuery(slug: () => string | undefined) {
+	const productService = inject(ProductService);
+	return injectQuery(() => ({
+		queryKey: ['catalog', 'trending', slug()],
+		queryFn: () => firstValueFrom(productService.trendingFor(slug() ?? '')),
+		enabled: !!slug(),
 	}));
 }

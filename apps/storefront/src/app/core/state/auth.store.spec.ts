@@ -25,7 +25,8 @@ const setup = () => {
 		verifyLoginOtp: vi.fn(() => session),
 		requestPasswordReset: vi.fn(() => of<unknown>(undefined)),
 		resetPassword: vi.fn(() => of<unknown>(undefined)),
-		activateAccount: vi.fn(() => of<unknown>(undefined)),
+		activateAccount: vi.fn(() => session),
+		verifyEmail: vi.fn(() => of<unknown>({ user, session: {} })),
 		logout: vi.fn(() => of<unknown>(undefined)),
 	};
 	const account = { loadUser: vi.fn(), clear: vi.fn() };
@@ -71,8 +72,9 @@ describe('AuthStore.bootstrap', () => {
 describe('AuthStore sign-in methods', () => {
 	const signIns = [
 		['loginWithPassword', { identifier: 'a@b.co', password: 'x' }],
-		['finaliseSignup', 'pass'],
+		['finaliseSignup', { password: 'pass', termsAccepted: true, offers: true }],
 		['signInFromSignup', 'email'],
+		['activateAccount', { token: 't', termsAccepted: true, offers: false }],
 		['verifyLoginOtp', { identifier: 'a@b.co', code: '123456' }],
 	] as const;
 
@@ -100,7 +102,7 @@ describe('AuthStore sign-in methods', () => {
 	it('keeps the stable refusal code from signup, or the generic key', async () => {
 		const { store, gateway } = setup();
 		gateway.finaliseSignup.mockReturnValue(refusal as never);
-		await expect(store.finaliseSignup()).resolves.toBe(false);
+		await expect(store.finaliseSignup({ termsAccepted: true, offers: false })).resolves.toBe(false);
 		expect(store.error()).toBe('SIGNUP_EXPIRED');
 		gateway.signInFromSignup.mockReturnValue(failure as never);
 		await expect(store.signInFromSignup('phone')).resolves.toBe(false);
@@ -142,20 +144,60 @@ describe('AuthStore requests', () => {
 		expect(store.pending()).toBe(false);
 	});
 
-	it.each(['resetPassword', 'activateAccount'] as const)('%s leaves the browser signed out', async (method) => {
+	it('resetPassword leaves the browser signed out', async () => {
 		const { store, gateway } = setup();
 		gateway.currentUser.mockReturnValue(of(user));
 		await store.bootstrap();
-		await expect(store[method]({ token: 't', newPassword: 'p' })).resolves.toBe(true);
+		await expect(store.resetPassword({ token: 't', newPassword: 'p' })).resolves.toBe(true);
 		expect(store.status()).toBe('anonymous');
 	});
 
-	it.each(['resetPassword', 'activateAccount'] as const)('%s reports an expired link', async (method) => {
+	it('resetPassword reports an expired link', async () => {
 		const { store, gateway } = setup();
-		gateway[method].mockReturnValue(failure as never);
-		await expect(store[method]({ token: 't', newPassword: 'p' })).resolves.toBe(false);
+		gateway.resetPassword.mockReturnValue(failure as never);
+		await expect(store.resetPassword({ token: 't', newPassword: 'p' })).resolves.toBe(false);
 		expect(store.error()).toBe('invalid_or_expired_reset_link');
 		expect(store.pending()).toBe(false);
+	});
+
+	it('activateAccount keeps the link refusal for the screen, or says the link is not valid', async () => {
+		const { store, gateway } = setup();
+		const used = throwError(() => ({
+			error: { error: { code: 'validation_failed', issues: [{ code: 'link_used' }] } },
+		}));
+		gateway.activateAccount.mockReturnValue(used as never);
+		await expect(store.activateAccount({ token: 't', termsAccepted: true, offers: false })).resolves.toBe(false);
+		expect(store.error()).toBe('link_used');
+		expect(store.pending()).toBe(false);
+		gateway.activateAccount.mockReturnValue(failure as never);
+		await expect(store.activateAccount({ token: 't', termsAccepted: true, offers: false })).resolves.toBe(false);
+		expect(store.error()).toBe('link_invalid');
+	});
+});
+
+describe('AuthStore.verifyEmail: the "verify your email" link', () => {
+	it('signs an active account in', async () => {
+		const { store, account, gateway } = setup();
+		await expect(store.verifyEmail('t')).resolves.toEqual({ signedIn: true });
+		expect(store.user()).toEqual(user);
+		expect(account.loadUser).toHaveBeenCalledOnce();
+		expect(gateway.ensureCsrfToken).toHaveBeenCalledOnce();
+	});
+
+	it('proves the address of an account still waiting, without a session', async () => {
+		const { store, gateway } = setup();
+		gateway.verifyEmail.mockReturnValue(of({ user: null, session: null }));
+		await expect(store.verifyEmail('t')).resolves.toEqual({ signedIn: false });
+		expect(store.isAuthenticated()).toBe(false);
+	});
+
+	it('says why a link did nothing', async () => {
+		const { store, gateway } = setup();
+		const expired = throwError(() => ({ error: { error: { issues: [{ code: 'link_expired' }] } } }));
+		gateway.verifyEmail.mockReturnValue(expired as never);
+		await expect(store.verifyEmail('t')).resolves.toEqual({ refusal: 'link_expired' });
+		gateway.verifyEmail.mockReturnValue(failure as never);
+		await expect(store.verifyEmail('t')).resolves.toEqual({ refusal: 'link_invalid' });
 	});
 });
 

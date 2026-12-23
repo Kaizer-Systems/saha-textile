@@ -48,18 +48,19 @@ export class CollectionAttributes {
 		return (this.parse()[this.facetKey()!] ?? []).includes(value);
 	}
 
+	/**
+	 * A tick turns its value on or off against the address, never against the box: a tick made before the page wakes
+	 * is replayed once it does (Angular's event replay), and by then waking has drawn the box from the address again,
+	 * unticked, so the box read as the opposite of what the shopper did and the tick undid itself (CI, 5 Dec 2026).
+	 */
 	applyFilter(event: Event) {
-		const target = event.target as HTMLInputElement;
-		const val = target.value;
+		const val = (event.target as HTMLInputElement).value;
 		const key = this.facetKey()!;
 		const map = this.parse();
 		const arr = map[key] ?? [];
-		if (target.checked) {
-			if (!arr.includes(val)) arr.push(val);
-		} else {
-			const i = arr.indexOf(val);
-			if (i > -1) arr.splice(i, 1);
-		}
+		const at = arr.indexOf(val);
+		if (at < 0) arr.push(val);
+		else arr.splice(at, 1);
 		map[key] = arr;
 
 		void this.router.navigate([], {

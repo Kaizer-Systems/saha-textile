@@ -2,7 +2,7 @@ import { HttpErrorResponse, HttpRequest } from '@angular/common/http';
 import { PLATFORM_ID, TransferState } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
-import { dehydrate, QueryClient } from '@tanstack/angular-query-experimental';
+import { dehydrate, QueryClient, QueryObserver } from '@tanstack/angular-query-experimental';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { QUERY_CLIENT, QUERY_STATE, isPublicQuery, isPublicRequest } from './query-client';
@@ -21,6 +21,10 @@ afterEach(() => vi.useRealTimers());
 describe('isPublicQuery', () => {
 	it('allows catalogue data and refuses everything else', () => {
 		expect(isPublicQuery(['catalog', 'home'])).toBe(true);
+		expect(isPublicQuery(['store-locations', 'en'])).toBe(true);
+		expect(isPublicQuery(['brand'])).toBe(true);
+		// The Page Builder layout: the browser draws what the server drew, never the fixed page first.
+		expect(isPublicQuery(['page-layout', 'home', 'en'])).toBe(true);
 		expect(isPublicQuery(['orders'])).toBe(false);
 		expect(isPublicQuery([1])).toBe(false);
 	});
@@ -32,6 +36,7 @@ describe('isPublicRequest', () => {
 	it('allows public reads', () => {
 		expect(isPublicRequest(request('https://api.test/catalog/home'))).toBe(true);
 		expect(isPublicRequest(request('/assets/i18n/en.json'))).toBe(true);
+		expect(isPublicRequest(request('https://api.test/storefront/pages/home/layout?locale=bn'))).toBe(true);
 	});
 
 	it('refuses credentialed and private requests', () => {
@@ -68,11 +73,18 @@ describe('QUERY_CLIENT', () => {
 });
 
 describe('provideQueryTransfer', () => {
-	it('serialises only finished public queries', () => {
+	it('serialises only finished public queries the page reads', () => {
 		const held = new QueryClient();
+		const observe = (queryKey: unknown[]) =>
+			new QueryObserver(held, { queryKey, queryFn: () => new Promise(() => undefined) }).subscribe(
+				() => undefined,
+			);
 		held.setQueryData(['catalog', 'x'], 1);
 		held.setQueryData(['orders'], 2);
+		// Read only to work out another query (the menu's product addresses from the home rows): not on the page.
+		held.setQueryData(['catalog', 'unread'], 3);
 		void held.prefetchQuery({ queryKey: ['catalog', 'slow'], queryFn: () => new Promise(() => undefined) });
+		for (const key of [['catalog', 'x'], ['orders'], ['catalog', 'slow']]) observe(key);
 		TestBed.resetTestingModule();
 		TestBed.configureTestingModule({
 			providers: [{ provide: QUERY_CLIENT, useValue: held }, provideQueryTransfer()],

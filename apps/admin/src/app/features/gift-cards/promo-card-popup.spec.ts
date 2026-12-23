@@ -1,0 +1,141 @@
+import { TestBed } from '@angular/core/testing';
+
+import { TranslocoTestingModule } from '@jsverse/transloco';
+import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
+import { of, throwError } from 'rxjs';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { type AdminCustomer, AdminCustomersGateway } from '@core/admin-customers/admin-customers.gateway';
+import { GiftCardsGateway } from '@core/gift-cards/gift-cards.gateway';
+
+import { PromoCardPopup } from './promo-card-popup';
+
+/** Issue a promotional card: whole hundreds, a reason, a customer or a code, a last day; the code shows once. */
+
+function render() {
+	TestBed.resetTestingModule();
+	const modal = { close: vi.fn(), dismiss: vi.fn() };
+	const gateway = {
+		promotional: vi.fn(() => of({ card: { last4: 'PJ7D' }, code: 'ABCD2345EFGH7Q4R' })),
+	};
+	const customers = {
+		list: vi.fn(() =>
+			of({ items: [{ id: 'c1', displayName: 'Meera Sharma', email: 'meera@example.test', phone: null }] }),
+		),
+	};
+	TestBed.configureTestingModule({
+		imports: [
+			PromoCardPopup,
+			TranslocoTestingModule.forRoot({
+				langs: { en: {} },
+				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
+				preloadLangs: true,
+			}),
+		],
+		providers: [
+			{ provide: NgbActiveModal, useValue: modal },
+			{ provide: GiftCardsGateway, useValue: gateway },
+			{ provide: AdminCustomersGateway, useValue: customers },
+		],
+	});
+	const fixture = TestBed.createComponent(PromoCardPopup);
+	fixture.detectChanges();
+	return {
+		fixture,
+		popup: fixture.componentInstance,
+		el: fixture.nativeElement as HTMLElement,
+		modal,
+		gateway,
+		customers,
+	};
+}
+
+describe('Issue a promotional card', () => {
+	afterEach(() => vi.unstubAllGlobals());
+
+	it('is ready with whole hundreds, a reason, a customer or a code, and a last day', () => {
+		const { popup } = render();
+		expect(popup.ready()).toBe(false);
+		popup.reason.set('Puja offer');
+		popup.expiresOn.set('2026-12-31');
+		expect(popup.ready()).toBe(false);
+		popup.customerId.set('c1');
+		expect(popup.ready()).toBe(true);
+		popup.to.set('code');
+		popup.customerId.set('');
+		expect(popup.ready()).toBe(true);
+		popup.amount.set(550);
+		expect(popup.ready()).toBe(false);
+		popup.amount.set(0);
+		expect(popup.ready()).toBe(false);
+		popup.amount.set(500);
+		popup.reason.set('Puja');
+		expect(popup.ready()).toBe(false);
+		popup.reason.set('Puja offer');
+		popup.expiresOn.set('');
+		expect(popup.ready()).toBe(false);
+		popup.expiresOn.set('2026-12-31');
+		popup.busy.set(true);
+		expect(popup.ready()).toBe(false);
+		expect(popup.dayShown('2026-12-31')).toContain('2026');
+	});
+
+	it('finds customers from two letters, and finds none when the search fails', async () => {
+		const { popup, customers } = render();
+		popup.query.set(' m ');
+		await popup.find();
+		expect(customers.list).not.toHaveBeenCalled();
+		expect(popup.found()).toEqual([]);
+		popup.query.set('meera');
+		await popup.find();
+		expect(customers.list).toHaveBeenCalledWith({ q: 'meera', pageSize: 10 });
+		expect(popup.name(popup.found()[0] as AdminCustomer)).toBe('Meera Sharma · meera@example.test');
+		expect(popup.name({ displayName: 'Ravi', email: null, phone: '+91 98300 00000' } as AdminCustomer)).toBe(
+			'Ravi · +91 98300 00000',
+		);
+		customers.list.mockReturnValueOnce(throwError(() => new Error('down')));
+		await popup.find();
+		expect(popup.found()).toEqual([]);
+	});
+
+	it('issues to a customer’s account, then shows the code once and closes with the card', async () => {
+		const { popup, gateway, modal, fixture, el } = render();
+		popup.amount.set(500);
+		popup.reason.set('  Puja offer ');
+		popup.customerId.set('c1');
+		popup.expiresOn.set('2026-12-31');
+		await popup.issue();
+		expect(gateway.promotional).toHaveBeenCalledWith({
+			amountINR: 500,
+			reason: 'Puja offer',
+			customerId: 'c1',
+			recipientName: '',
+			expiresOn: '2026-12-31',
+		});
+		expect(popup.code()).toBe('ABCD-2345-EFGH-7Q4R');
+		fixture.detectChanges();
+		expect(el.textContent).toContain('ABCD-2345-EFGH-7Q4R');
+		const writeText = vi.fn(async () => undefined);
+		vi.stubGlobal('navigator', { clipboard: { writeText } });
+		await popup.copy();
+		expect(writeText).toHaveBeenCalledWith('ABCD-2345-EFGH-7Q4R');
+		vi.stubGlobal('navigator', {});
+		await popup.copy();
+		popup.done();
+		expect(modal.close).toHaveBeenCalledWith({ card: { last4: 'PJ7D' }, code: 'ABCD2345EFGH7Q4R' });
+	});
+
+	it('issues a code to hand out, and says why when it is refused', async () => {
+		const { popup, gateway } = render();
+		popup.to.set('code');
+		popup.customerId.set('c1');
+		await popup.issue();
+		expect(gateway.promotional).toHaveBeenCalledWith(expect.objectContaining({ customerId: null }));
+		gateway.promotional.mockReturnValueOnce(throwError(() => new Error('refused')));
+		popup.issued.set(null);
+		await popup.issue();
+		expect(popup.problem()).not.toBe('');
+		expect(popup.busy()).toBe(false);
+		expect(popup.code()).toBe('');
+	});
+});

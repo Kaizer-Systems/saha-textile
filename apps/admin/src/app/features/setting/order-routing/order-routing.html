@@ -1,0 +1,87 @@
+<app-page-wrapper
+	[gridClass]="'col-sm-12'"
+	[title]="'routing_title'"
+>
+	@if (query.isError()) {
+	<!-- OA-21: a failed read says so, with a way to try again. -->
+	<div class="alert alert-warning d-flex align-items-center justify-content-between flex-wrap gap-2 py-2">
+		<span>{{ 'routing_read_failed' | transloco }}</span>
+		<button
+			type="button"
+			class="btn btn-outline btn-sm"
+			(click)="query.refetch()"
+		>
+			{{ 'try_again' | transloco }}
+		</button>
+	</div>
+	} @else if (query.isPending()) {
+	<p class="text-muted">{{ 'loading' | transloco }}</p>
+	} @if (form(); as f) {
+	<div class="d-flex justify-content-between align-items-start mb-3 flex-wrap gap-2">
+		<small
+			class="text-muted"
+			id="routing_scope"
+		>
+			{{ 'routing_sub' | transloco }}
+		</small>
+		@if (canEdit()) {
+		<button
+			type="button"
+			class="btn btn-theme"
+			id="routing_save"
+			[disabled]="saving()"
+			(click)="save()"
+		>
+			{{ 'save' | transloco }}
+		</button>
+		}
+	</div>
+	<div class="card">
+		<div class="card-body">
+			<b class="d-block mb-3">{{ 'routing_question' | transloco }}</b>
+			@for (m of modes; track m) {
+			<div class="mb-3">
+				<label
+					class="form-check d-block"
+					[id]="'routing_mode_' + m"
+				>
+					<input
+						class="form-check-input"
+						type="radio"
+						name="routing_mode"
+						[disabled]="!canEdit()"
+						[checked]="f.mode === m"
+						(change)="set(m)"
+					/>
+					<b>{{ 'routing_mode_' + m | transloco }}</b>
+					<small class="help-text d-block mb-1">{{ 'routing_mode_' + m + '_help' | transloco }}</small>
+				</label>
+			</div>
+			}
+			<p class="help-text mb-1">{{ 'routing_several' | transloco }}</p>
+			<p class="help-text mb-0">{{ 'routing_waits' | transloco }}</p>
+		</div>
+	</div>
+	<div class="card">
+		<div class="card-body">
+			<div class="title-header option-title">
+				<h5>{{ 'routing_who' | transloco }}</h5>
+			</div>
+			<!-- Order to Invoice brief, round 3 (owner, 22 Dec 2026): a permission, never a fixed role table. -->
+			<p
+				class="help-text mb-0"
+				id="routing_who_line"
+			>
+				<span [innerHTML]="'routing_who_line' | transloco"></span>
+				<a
+					class="txt-primary"
+					routerLink="/role"
+				>
+					{{ 'routing_who_roles' | transloco }}
+				</a>
+				<span>{{ 'routing_who_line_end' | transloco }}</span>
+			</p>
+		</div>
+	</div>
+	}
+</app-page-wrapper>

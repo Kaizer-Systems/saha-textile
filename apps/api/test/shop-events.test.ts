@@ -1,0 +1,1310 @@
+import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { type Category, type Product, type ProductVariant, ShopEvent } from '@saha-textile/contracts';
+import type { ShopEventRepository } from '@saha-textile/core-domain';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { AdminEventsController } from '../src/events/admin-events.controller';
+import { EventCatalog } from '../src/events/event-catalog';
+import { EVENT_SWEEP_MS, EventClock } from '../src/events/event-clock';
+import { EVENT_TEMPLATE_KEYS, EventMessenger } from '../src/events/event-messenger';
+import { EventsAdminService } from '../src/events/events-admin.service';
+import { EventsPublicController } from '../src/events/events-public.controller';
+import { EventsPublicService } from '../src/events/events-public.service';
+import { SaleAwareVariantRepository } from '../src/events/sale-aware-variant.repository';
+import { SALE_BOOK_MAX_AGE_MS, SALE_PRICE_BOOK_TOPIC, SalePriceBook, descendants } from '../src/events/sale-price-book';
+import type { ChangeSignals } from '../src/infra/cluster/change-signals';
+import { StartupTasks } from '../src/infra/cluster/startup-tasks';
+import { LanguageStore } from '../src/languages/language-store';
+import { clusterHarness } from './cluster-harness';
+import { MemoryLeases, MemorySignals } from './cluster-memory-ports';
+
+const config = LanguageStore.fixed(['en', 'bn']);
+const HOUR = 3_600_000;
+
+const category = (id: string, parentId: string | null = null): Category =>
+	({
+		id,
+		name: { en: id },
+		slug: id,
+		parentId,
+		path: parentId ? [parentId, id] : [id],
+		ancestors: parentId ? [parentId] : [],
+		depth: parentId ? 1 : 0,
+	}) as never;
+
+const product = (id: string, categoryIds: string[], status = 'live'): Product =>
+	({ id, sku: id.toUpperCase(), title: { en: `Saree ${id}` }, categoryIds, status }) as never;
+
+const variant = (
+	productId: string,
+	sku: string,
+	priceINR: number,
+	salePriceINR: number | null = null,
+): ProductVariant => ({ id: `v_${sku}`, productId, sku, priceINR, salePriceINR, compareAtPriceINR: null }) as never;
+
+class MemoryEvents implements ShopEventRepository {
+	readonly rows = new Map<string, ShopEvent>();
+	async findById(id: string) {
+		return this.rows.get(id) ?? null;
+	}
+	async list() {
+		const items = [...this.rows.values()];
+		return { items, total: items.length, page: 1, pageSize: 20 };
+	}
+	async listPublished() {
+		return [...this.rows.values()].filter((row) => row.status === 'scheduled' || row.status === 'live');
+	}
+	async save(event: ShopEvent) {
+		this.rows.set(event.id, ShopEvent.parse(event));
+		return this.rows.get(event.id) as ShopEvent;
+	}
+	async transition(id: string, from: ShopEvent['status'], patch: Partial<ShopEvent>) {
+		const row = this.rows.get(id);
+		if (!row || row.status !== from) return null;
+		return this.save({ ...row, ...patch });
+	}
+	async remove(id: string) {
+		this.rows.delete(id);
+	}
+	readonly previews = new Map<string, { id: string; expiresAt: string }>();
+	async setPreview(id: string, tokenHash: string, expiresAt: string) {
+		for (const [hash, row] of this.previews) if (row.id === id) this.previews.delete(hash);
+		this.previews.set(tokenHash, { id, expiresAt });
+	}
+	async findByPreview(tokenHash: string, now: string) {
+		const row = this.previews.get(tokenHash);
+		return row && row.expiresAt > now ? (this.rows.get(row.id) ?? null) : null;
+	}
+}
+
+function harness() {
+	const now = Date.now();
+	const tree = [category('cat_saree'), category('cat_silk', 'cat_saree'), category('cat_cotton')];
+	const products = new Map<string, Product>([
+		['p1', product('p1', ['cat_silk'])],
+		['p2', product('p2', ['cat_saree', 'cat_cotton'])],
+		['p3', product('p3', ['cat_cotton'])],
+		['d1', product('d1', ['cat_new'], 'draft')],
+		['d2', product('d2', ['cat_new'], 'draft')],
+	]);
+	const variants = [
+		variant('p1', 'P1-A', 5_000),
+		variant('p1', 'P1-B', 6_000, 5_500),
+		variant('p2', 'P2-A', 10_000),
+		variant('p3', 'P3-A', 2_000),
+	];
+	const productRepo = {
+		findById: async (id: string) => products.get(id) ?? null,
+		list: async (filter: { categoryIds?: string[]; page: number }) => {
+			const items = [...products.values()].filter((row) =>
+				row.categoryIds.some((id) => filter.categoryIds?.includes(id)),
+			);
+			return { items: filter.page === 1 ? items : [], total: items.length, page: filter.page, pageSize: 500 };
+		},
+		save: vi.fn(async (row: Product) => {
+			products.set(row.id, row);
+			return row;
+		}),
+	};
+	const categoryRepo = { tree: async () => [...tree, category('cat_new')] };
+	const variantRepo = {
+		findById: async () => null,
+		findBySku: async (sku: string) => variants.find((row) => row.sku === sku) ?? null,
+		findByOptionSelectionHash: async () => null,
+		listForProduct: async (id: string) => variants.filter((row) => row.productId === id),
+		listForProducts: async (ids: readonly string[]) => variants.filter((row) => ids.includes(row.productId)),
+		list: async () => ({ items: variants, total: variants.length, page: 1, pageSize: 50 }),
+		save: vi.fn(async (row: ProductVariant) => row),
+		saveMany: vi.fn(async (rows: readonly ProductVariant[]) => [...rows]),
+		deleteById: vi.fn(async () => undefined),
+	};
+	const placements = {
+		listForCategory: async (id: string) =>
+			id === 'cat_new' ? [{ id: 'plc_new', categoryId: id, status: 'draft' }] : [],
+		save: vi.fn(async (row: unknown) => row),
+	};
+	const events = new MemoryEvents();
+	const book = new SalePriceBook(events, productRepo as never, categoryRepo as never);
+	const builder = {
+		gapsFor: vi.fn(async (row: Product) => (row.id === 'd2' ? [{ field: 'description', locale: 'bn' }] : [])),
+		goLive: vi.fn(async (id: string) => {
+			if (id === 'd2') return { live: false, gaps: [{ field: 'description', locale: 'bn' }] };
+			products.set(id, { ...(products.get(id) as Product), status: 'live' });
+			return { live: true, gaps: [] };
+		}),
+	};
+	const catalogService = { syncSearchMany: vi.fn(async (rows: readonly Product[]) => rows.length) };
+	const orders = {
+		listPaidLinesBetween: vi.fn(async () => [
+			{ orderId: 'o1', productId: 'p3', sku: 'P3-A', quantity: 2, unitPriceINR: 1_600 },
+		]),
+	};
+	const catalog = new EventCatalog(
+		productRepo as never,
+		variantRepo as never,
+		categoryRepo as never,
+		placements as never,
+		events,
+		builder as never,
+	);
+	const clock = new EventClock(
+		events,
+		book,
+		productRepo as never,
+		catalog,
+		builder as never,
+		catalogService as never,
+		orders as never,
+		null,
+	);
+	const messenger = { count: vi.fn(async () => 7), announce: vi.fn(async () => 7), test: vi.fn() };
+	const admin = new EventsAdminService(events, config, catalog, clock, messenger as never, null);
+	return {
+		now,
+		events,
+		book,
+		variantRepo,
+		admin,
+		clock,
+		builder,
+		catalogService,
+		placements,
+		messenger,
+		products,
+		catalog,
+		productRepo,
+		categoryRepo,
+		orders,
+		variants,
+	};
+}
+
+const saleBody = (startsAt: number, endsAt: number) => ({
+	type: 'sale' as const,
+	name: 'Puja Sale',
+	title: { en: 'Puja Sale', bn: 'পুজোর সেল' },
+	message: { en: 'Up to 30% off', bn: '৩০% পর্যন্ত ছাড়' },
+	startsAt: new Date(startsAt).toISOString(),
+	endsAt: new Date(endsAt).toISOString(),
+	linkHref: '/collections/saree',
+	showCountdown: true,
+	showPopup: true,
+	popupAssetIds: [] as string[],
+	imageVersions: {} as Record<string, string>,
+	popupImageSide: 'right' as const,
+	nowLiveDays: 3,
+	launch: { categoryIds: [], productIds: [], heldProductIds: [] },
+	sale: {
+		categories: [
+			{
+				categoryId: 'cat_saree',
+				rule: { kind: 'percent' as const, value: 20, skuPrices: {} },
+				exceptions: [{ productId: 'p2', mode: 'held' as const, rule: null }],
+			},
+			{ categoryId: 'cat_cotton', rule: { kind: 'amount' as const, value: 400, skuPrices: {} }, exceptions: [] },
+		],
+		products: [],
+		includeSets: false,
+	},
+});
+
+describe('descendants', () => {
+	it('puts every category under its ancestors', () => {
+		const below = descendants([category('a'), category('b', 'a')]);
+		expect([...(below.get('a') ?? [])]).toEqual(['a', 'b']);
+		expect([...(below.get('b') ?? [])]).toEqual(['b']);
+	});
+});
+
+describe('sale prices', () => {
+	let h: ReturnType<typeof harness>;
+	beforeEach(() => {
+		h = harness();
+	});
+
+	it('applies only between start and end, and never on admin reads or saves', async () => {
+		const created = await h.admin.create(saleBody(h.now + HOUR, h.now + 5 * HOUR), 'admin_1');
+		await h.events.save({ ...created, status: 'scheduled' });
+		await h.book.refresh();
+		const repo = new SaleAwareVariantRepository(h.variantRepo as never, h.book);
+		const before = await repo.listForProduct('p1', 'public');
+		expect(before.map((row) => row.salePriceINR)).toEqual([null, 5_500]);
+
+		const during = new Date(h.now + 2 * HOUR);
+		const row = h.book.overlay(variant('p1', 'P1-A', 5_000), during);
+		expect(row.salePriceINR).toBe(4_000);
+		// A % off rule follows the normal selling price, here the admin's own 5,500.
+		expect(h.book.priceFor(variant('p1', 'P1-B', 6_000, 5_500), during)?.saleINR).toBe(4_400);
+		expect(h.book.endsAtFor('p1', during)).toBe(new Date(h.now + 5 * HOUR).toISOString());
+		expect(h.book.overlay(variant('p1', 'P1-A', 5_000), new Date(h.now + 6 * HOUR)).salePriceINR).toBeNull();
+		expect((await repo.listForProduct('p1', 'admin'))[0]?.salePriceINR).toBeNull();
+		await repo.save(row);
+		expect(h.variantRepo.save).toHaveBeenCalledWith(row, undefined);
+	});
+
+	it('holds a product back and gives the lower price across categories', async () => {
+		const body = saleBody(h.now - HOUR, h.now + HOUR);
+		body.sale.categories[0]!.exceptions = [];
+		const created = await h.admin.create(body, null);
+		await h.events.save({ ...created, status: 'live' });
+		await h.book.refresh();
+		// p2 sits in both: 20% off 10,000 is 8,000; ₹ 400 off is 9,600. The lower wins.
+		expect(h.book.priceFor(variant('p2', 'P2-A', 10_000))?.saleINR).toBe(8_000);
+		const held = await h.admin.create(saleBody(h.now - HOUR, h.now + HOUR), null);
+		await h.events.save({ ...held, status: 'live' });
+		await h.events.remove(created.id);
+		await h.book.refresh();
+		expect(h.book.priceFor(variant('p2', 'P2-A', 10_000))).toBeNull();
+	});
+});
+
+describe('the event form and Publish', () => {
+	let h: ReturnType<typeof harness>;
+	beforeEach(() => {
+		h = harness();
+	});
+
+	it('refuses a rule that can never apply on Save', async () => {
+		const body = saleBody(h.now + HOUR, h.now + 2 * HOUR);
+		body.sale.categories[0]!.rule = { kind: 'percent', value: 0, skuPrices: {} };
+		await expect(h.admin.create(body, null)).rejects.toBeInstanceOf(BadRequestException);
+	});
+
+	it('lists what stops Publish, then publishes and messages once', async () => {
+		const body = saleBody(h.now + HOUR, h.now + 2 * HOUR);
+		const created = await h.admin.create({ ...body, message: { en: 'Up to 30% off' } }, null);
+		const refused = await h.admin.publish(created.id, null);
+		expect(refused.published).toBe(false);
+		expect(refused.problems.map((row) => row.target)).toEqual(['message:bn']);
+
+		await h.admin.update(created.id, body, null);
+		const review = await h.admin.review(created.id);
+		expect(review.recipients).toBe(7);
+		expect(review.prices.find((row) => row.sku === 'P2-A')).toMatchObject({ source: 'held', saleINR: null });
+		expect(review.prices.find((row) => row.sku === 'P3-A')).toMatchObject({ source: 'category', saleINR: 1_600 });
+
+		const published = await h.admin.publish(created.id, 'admin_1');
+		expect(published).toMatchObject({ published: true, recipients: 7 });
+		expect(published.event?.status).toBe('scheduled');
+		expect(published.event?.messageSentAt).not.toBeNull();
+
+		await h.admin.unpublish(created.id, null);
+		await h.admin.publish(created.id, null);
+		expect(h.messenger.announce).toHaveBeenCalledTimes(1);
+	});
+
+	it('refuses a second sale on the same products over the same time', async () => {
+		const first = await h.admin.create(saleBody(h.now + HOUR, h.now + 3 * HOUR), null);
+		await h.admin.publish(first.id, null);
+		const second = await h.admin.create(saleBody(h.now + 2 * HOUR, h.now + 4 * HOUR), null);
+		const result = await h.admin.publish(second.id, null);
+		expect(result.published).toBe(false);
+		expect(new Set(result.problems.map((row) => row.code))).toEqual(new Set(['overlap']));
+	});
+
+	it('deletes drafts only', async () => {
+		const created = await h.admin.create(saleBody(h.now + HOUR, h.now + 2 * HOUR), null);
+		await h.admin.publish(created.id, null);
+		await expect(h.admin.remove(created.id, null)).rejects.toBeInstanceOf(BadRequestException);
+	});
+});
+
+describe('the clock', () => {
+	let h: ReturnType<typeof harness>;
+	beforeEach(() => {
+		h = harness();
+	});
+
+	it('starts a sale once, re-reads search, then ends it with a record', async () => {
+		const created = await h.admin.create(saleBody(h.now + HOUR, h.now + 2 * HOUR), null);
+		await h.events.save({ ...created, status: 'scheduled' });
+		await h.book.refresh();
+		await Promise.all([h.clock.sweep(new Date(h.now + HOUR)), h.clock.sweep(new Date(h.now + HOUR))]);
+		expect(h.events.rows.get(created.id)?.status).toBe('live');
+		expect(h.catalogService.syncSearchMany).toHaveBeenCalledTimes(1);
+
+		await h.clock.sweep(new Date(h.now + 2 * HOUR));
+		const ended = h.events.rows.get(created.id);
+		expect(ended?.status).toBe('ended');
+		expect(ended?.sale).toEqual({ categories: [], products: [], includeSets: false });
+		expect(ended?.saleRecord).toMatchObject({ orders: 1, unitsSold: 2, revenueINR: 3_200, discountINR: 800 });
+	});
+
+	it('puts a launch live item by item and lists the one that is not ready', async () => {
+		const created = await h.admin.create(
+			{
+				...saleBody(h.now + HOUR, h.now + 2 * HOUR),
+				type: 'launch',
+				endsAt: null,
+				launch: { categoryIds: ['cat_new'], productIds: ['p1'], heldProductIds: [] },
+			},
+			null,
+		);
+		await h.events.save({ ...created, status: 'scheduled' });
+		await h.clock.sweep(new Date(h.now + HOUR));
+		const report = h.events.rows.get(created.id)?.launchReport;
+		expect(report).toMatchObject({
+			liveProductIds: ['d1'],
+			liveCategoryIds: ['cat_new'],
+			skippedProductIds: ['p1'],
+			failed: [{ productId: 'd2' }],
+		});
+		expect(h.events.rows.get(created.id)?.status).toBe('live');
+	});
+
+	it('cancels a running sale and restores prices at once', async () => {
+		const created = await h.admin.create(saleBody(h.now - HOUR, h.now + HOUR), null);
+		await h.events.save({ ...created, status: 'live' });
+		await h.book.refresh();
+		expect(h.book.priceFor(variant('p3', 'P3-A', 2_000))?.saleINR).toBe(1_600);
+		const cancelled = await h.admin.cancel(created.id, null);
+		expect(cancelled.status).toBe('cancelled');
+		expect(h.book.priceFor(variant('p3', 'P3-A', 2_000))).toBeNull();
+	});
+});
+
+describe('what the shop reads', () => {
+	it('lists published events with the server clock', async () => {
+		const h = harness();
+		const created = await h.admin.create(saleBody(h.now + HOUR, h.now + 2 * HOUR), null);
+		await h.admin.publish(created.id, null);
+		const shop = new EventsPublicService(h.events, null, null);
+		const at = new Date(h.now);
+		const result = await shop.list('bn', at);
+		expect(result.serverNow).toBe(at.toISOString());
+		expect(result.items).toHaveLength(1);
+		expect(result.items[0]).toMatchObject({ title: 'পুজোর সেল', phase: 'upcoming', popupImages: [] });
+	});
+
+	it('shows a draft through its 30-minute preview link, and nothing once the link is old or wrong', async () => {
+		const h = harness();
+		const created = await h.admin.create(saleBody(h.now + HOUR, h.now + 2 * HOUR), null);
+		const link = await h.admin.previewLink(created.id);
+		expect(link.token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+		// Only the link's hash is kept.
+		expect([...h.events.previews.keys()][0]).not.toBe(link.token);
+		const shop = new EventsPublicService(h.events, null, null);
+		const shown = await shop.preview(link.token, 'en', new Date(h.now));
+		expect(shown.items).toHaveLength(1);
+		expect(shown.items[0]).toMatchObject({ id: created.id, phase: 'upcoming', title: 'Puja Sale' });
+		// The draft stays a draft and stays off the shop's normal list.
+		expect((await h.events.findById(created.id))?.status).toBe('draft');
+		expect((await shop.list('en', new Date(h.now))).items).toHaveLength(0);
+		expect((await shop.preview(link.token, 'en', new Date(h.now + 31 * 60_000))).items).toHaveLength(0);
+		expect((await shop.preview('x'.repeat(43), 'en', new Date(h.now))).items).toHaveLength(0);
+		// A new link replaces the old one.
+		await h.admin.previewLink(created.id);
+		expect((await shop.preview(link.token, 'en', new Date(h.now))).items).toHaveLength(0);
+	});
+});
+
+describe('the message', () => {
+	it('keeps only the blog article markup', async () => {
+		const h = harness();
+		const body = saleBody(h.now + HOUR, h.now + 2 * HOUR);
+		const created = await h.admin.create(
+			{
+				...body,
+				message: {
+					en: '<p onclick="steal()">Up to <strong>30%</strong> off<script>alert(1)</script></p>',
+					bn: '<p>৩০% পর্যন্ত ছাড়</p>',
+				},
+			},
+			null,
+		);
+		expect(created.message['en']).toBe('<p>Up to <strong>30%</strong> off</p>');
+		expect(created.message['bn']).toBe('<p>৩০% পর্যন্ত ছাড়</p>');
+	});
+});
+
+const launchBody = (
+	h: ReturnType<typeof harness>,
+	launch = { categoryIds: ['cat_new'], productIds: ['p1'], heldProductIds: [] as string[] },
+) => ({
+	...saleBody(h.now + HOUR, h.now + 2 * HOUR),
+	type: 'launch' as const,
+	endsAt: null,
+	launch,
+});
+
+const audit = () => ({ append: vi.fn(async (_entry: { action: string }) => undefined) });
+
+describe('the admin and shop controllers', () => {
+	it('hands every admin route to the service, and the test message to the signed-in admin', async () => {
+		const service = new Proxy({} as Record<string, unknown>, {
+			get: (target, key: string) => (target[key] ??= vi.fn(async (...args: unknown[]) => ({ key, args }))),
+		});
+		const admins = { findById: vi.fn(async () => ({ email: 'owner@sahatextile.com' })) };
+		const controller = new AdminEventsController(service as never, admins as never, {} as never);
+		const principal = { userId: 'admin_1' } as never;
+		const body = saleBody(Date.now() + HOUR, Date.now() + 2 * HOUR);
+		expect(await controller.list({ page: 1, pageSize: 20, direction: 'desc' })).toMatchObject({ key: 'list' });
+		expect(await controller.categoryProducts('cat_saree')).toMatchObject({ key: 'categoryProducts' });
+		expect(await controller.detail('evt_1')).toMatchObject({ key: 'detail' });
+		expect(await controller.review('evt_1')).toMatchObject({ key: 'review' });
+		expect(await controller.create(body, principal)).toMatchObject({ args: [body, 'admin_1'] });
+		expect(await controller.create(body, undefined)).toMatchObject({ args: [body, null] });
+		expect(await controller.publish('evt_1', principal)).toMatchObject({ key: 'publish' });
+		expect(await controller.unpublish('evt_1', principal)).toMatchObject({ key: 'unpublish' });
+		expect(await controller.cancel('evt_1', principal)).toMatchObject({ key: 'cancel' });
+		expect(await controller.endNow('evt_1', principal)).toMatchObject({ key: 'endNow' });
+		expect(await controller.preview('evt_1')).toMatchObject({ key: 'previewLink' });
+		expect(await controller.update('evt_1', body, principal)).toMatchObject({ key: 'update' });
+		expect(await controller.remove('evt_1', principal)).toMatchObject({ key: 'remove' });
+		expect(await controller.test('evt_1', principal)).toMatchObject({ args: ['evt_1', 'owner@sahatextile.com'] });
+		admins.findById.mockResolvedValueOnce(null as never);
+		expect(await controller.test('evt_1', principal)).toMatchObject({ args: ['evt_1', null] });
+		expect(await controller.test('evt_1', undefined)).toMatchObject({ args: ['evt_1', null] });
+	});
+
+	it('reads published events and previews for the shop', async () => {
+		const shop = { list: vi.fn(async () => 'list'), preview: vi.fn(async () => 'preview') };
+		const controller = new EventsPublicController(shop as never);
+		expect(await controller.list({ locale: 'bn' })).toBe('list');
+		expect(await controller.preview({ token: 'x'.repeat(43), locale: 'en' })).toBe('preview');
+		expect(shop.preview).toHaveBeenCalledWith('x'.repeat(43), 'en');
+	});
+});
+
+describe('the event message', () => {
+	const event = (patch: Partial<ShopEvent> = {}) =>
+		ShopEvent.parse({
+			id: 'evt_1',
+			type: 'sale',
+			name: 'Puja Sale',
+			title: { en: 'Puja Sale', bn: 'পুজোর সেল' },
+			message: { en: '<p>Up to 30% off</p>' },
+			startsAt: '2027-09-20T04:30:00.000Z',
+			endsAt: '2027-09-27T18:29:00.000Z',
+			linkHref: '/collections/sarees',
+			...patch,
+		});
+	const person = (id: string, destination: string, preferredLocale: string | null = null, guest = false) => ({
+		record: { id: `mc_${id}` },
+		destination,
+		customer: guest ? null : { id, preferredLocale },
+	});
+
+	/** The consent store's recipients by channel; the cookie box is never read for messages. */
+	function messenger(withConsents = true, withNotifications = true, sms: unknown[] = []) {
+		const lists: Record<string, unknown[]> = {
+			email: [
+				person('c1', 'a@example.com', 'bn'),
+				person('c3', 'c@example.com', 'fr'),
+				person('g1', 'guest@example.com', null, true),
+			],
+			sms,
+		};
+		const consents = {
+			recipients: vi.fn(async function* (channel: string) {
+				yield* lists[channel] ?? [];
+			}),
+			stopLink: vi.fn(
+				(record: { id: string }, channel: string, _to: string, locale: string) =>
+					`https://shop.example/${locale}/offers?stop=${record.id}-${channel}`,
+			),
+		};
+		const notifications = {
+			send: vi.fn(async ({ destination }: { destination: string }) => {
+				if (destination === 'c@example.com') throw new Error('provider down');
+				return undefined;
+			}),
+		};
+		const sender = new EventMessenger(
+			config,
+			withConsents ? (consents as never) : null,
+			withNotifications ? (notifications as never) : null,
+			{ media: { shopOrigin: 'https://shop.example/' } } as never,
+		);
+		return { sender, consents, notifications };
+	}
+
+	it('counts each person the message reaches by email or SMS once', async () => {
+		const { sender } = messenger(true, true, [person('c1', '+919876543210'), person('c9', '+919800000000')]);
+		expect(await sender.count()).toBe(4);
+		expect(await messenger(false).sender.count()).toBe(0);
+	});
+
+	it('sends each person the email in their language with their own Unsubscribe link, past a failure', async () => {
+		vi.useFakeTimers({ now: new Date('2026-12-23T17:00:00.000Z'), toFake: ['Date'] }); // 22:30 India time
+		try {
+			const { sender, notifications } = messenger(true, true, [person('c1', '+919876543210')]);
+			expect(await sender.announce(event())).toBe(2);
+			expect(notifications.send).toHaveBeenCalledTimes(3);
+			expect(notifications.send).toHaveBeenNthCalledWith(
+				1,
+				expect.objectContaining({
+					channel: 'email',
+					// A sale goes out as the sale announcement (its own SMS row; the shared event email).
+					templateKey: 'sale_announcement',
+					category: 'marketing',
+					destination: 'a@example.com',
+					userId: 'c1',
+					idempotencyKey: 'event:evt_1:email:mc_c1',
+					// What the registered template reads: plain words, the days in the person's language, whole addresses.
+					variables: {
+						title: 'পুজোর সেল',
+						message: 'Up to 30% off',
+						when_line: '20–27 সেপ্টেম্বর 2027',
+						link: 'https://shop.example/bn/collections/sarees',
+						unsubscribe_url: 'https://shop.example/bn/offers?stop=mc_c1-email',
+					},
+				}),
+			);
+			// A language the shop doesn't have falls back to English; a guest has no account and reads English.
+			expect(notifications.send).toHaveBeenNthCalledWith(
+				2,
+				expect.objectContaining({
+					destination: 'c@example.com',
+					variables: expect.objectContaining({ title: 'Puja Sale' }),
+				}),
+			);
+			expect(notifications.send).toHaveBeenNthCalledWith(
+				3,
+				expect.objectContaining({ destination: 'guest@example.com', userId: undefined }),
+			);
+			expect(await messenger(true, false).sender.announce(event())).toBe(0);
+			expect(await messenger(false).sender.announce(event())).toBe(0);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it('sends the offer SMS only in promotional hours, with the event link and the person’s stop link', async () => {
+		vi.useFakeTimers({ now: new Date('2026-12-23T06:00:00.000Z'), toFake: ['Date'] }); // 11:30 India time
+		try {
+			const { sender, notifications } = messenger(true, true, [
+				person('c1', '+919876543210', 'bn'),
+				person('c3', '+919800000000', 'fr'),
+			]);
+			notifications.send.mockImplementation(async ({ destination }: { destination: string }) => {
+				if (destination === '+919800000000') throw 'down';
+				return undefined;
+			});
+			expect(await sender.announce(event({ type: 'launch' }))).toBe(4);
+			expect(notifications.send).toHaveBeenCalledWith(
+				expect.objectContaining({
+					channel: 'sms',
+					category: 'marketing',
+					templateKey: 'new_launch_announcement',
+					destination: '+919876543210',
+					userId: 'c1',
+					idempotencyKey: 'event:evt_1:sms:mc_c1',
+					variables: {
+						link: 'https://shop.example/bn/collections/sarees',
+						stop_url: 'https://shop.example/bn/offers?stop=mc_c1-sms',
+					},
+				}),
+			);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it('sends the test in every language, with empty times and the home page when unset', async () => {
+		const { sender, notifications } = messenger();
+		await sender.test(
+			event({ type: 'launch', startsAt: null, endsAt: null, linkHref: null, title: {}, message: {} }),
+			'owner@sahatextile.com',
+		);
+		expect(notifications.send).toHaveBeenCalledTimes(2);
+		expect(notifications.send).toHaveBeenLastCalledWith(
+			expect.objectContaining({
+				// A launch (a new collection) goes out as the new-collection announcement.
+				templateKey: 'new_launch_announcement',
+				category: 'transactional',
+				variables: {
+					title: '',
+					message: '',
+					when_line: '',
+					link: 'https://shop.example/bn/',
+					unsubscribe_url: 'https://shop.example/bn/offers',
+				},
+			}),
+		);
+		await messenger(true, false).sender.test(event(), 'owner@sahatextile.com');
+		// Every kind of event has its message: the rows Settings › Notifications lists.
+		expect(EVENT_TEMPLATE_KEYS).toEqual({ sale: 'sale_announcement', launch: 'new_launch_announcement' });
+	});
+});
+
+describe('shop reads of variants during a sale', () => {
+	it('lays the sale price over every public read and passes admin reads and writes straight through', async () => {
+		const h = harness();
+		const created = await h.admin.create(saleBody(h.now - HOUR, h.now + HOUR), null);
+		await h.events.save({ ...created, status: 'live' });
+		await h.book.refresh();
+		const inner = {
+			...h.variantRepo,
+			findById: vi.fn(async (id: string) => h.variants.find((row) => row.id === id) ?? null),
+		};
+		const repo = new SaleAwareVariantRepository(inner as never, h.book);
+		expect((await repo.findById('v_P3-A', 'public'))?.salePriceINR).toBe(1_600);
+		expect((await repo.findById('v_P3-A', 'admin'))?.salePriceINR).toBeNull();
+		expect(await repo.findById('missing', 'public')).toBeNull();
+		expect((await repo.findBySku('P3-A', 'public'))?.salePriceINR).toBe(1_600);
+		expect(await repo.findBySku('missing', 'public')).toBeNull();
+		expect(await repo.findByOptionSelectionHash('p3', 'hash')).toBeNull();
+		expect((await repo.listForProducts(['p3'], 'public'))[0]?.salePriceINR).toBe(1_600);
+		const page = await repo.list({ audience: 'public' } as never);
+		expect(page.items.find((row) => row.sku === 'P3-A')?.salePriceINR).toBe(1_600);
+		await repo.saveMany([]);
+		await repo.deleteById('v_P3-A');
+		expect(h.variantRepo.saveMany).toHaveBeenCalled();
+		expect(h.variantRepo.deleteById).toHaveBeenCalledWith('v_P3-A', undefined);
+	});
+});
+
+describe('the sale price book', () => {
+	it('reads again behind the first price past its age, and keeps the last good book when a read fails', async () => {
+		vi.useFakeTimers({ toFake: ['Date'] });
+		try {
+			const h = harness();
+			await h.book.refresh();
+			const created = await h.events.save(
+				ShopEvent.parse({
+					...(await h.admin.create(saleBody(Date.now() - HOUR, Date.now() + HOUR), null)),
+					status: 'live',
+				}),
+			);
+			const listed = vi.spyOn(h.events, 'listPublished');
+			// The admin's own save already told this copy; a sale written behind its back waits for the book's age.
+			await h.book.refresh();
+			await h.events.save({ ...created, sale: { ...created.sale, products: [] } });
+			expect(h.book.priceFor(variant('p3', 'P3-A', 2_000))?.saleINR).toBe(1_600);
+			const reads = listed.mock.calls.length;
+			expect(h.book.priceFor(variant('p3', 'P3-A', 2_000))?.saleINR).toBe(1_600);
+			expect(listed.mock.calls.length).toBe(reads);
+			vi.setSystemTime(Date.now() + SALE_BOOK_MAX_AGE_MS);
+			h.book.priceFor(variant('p3', 'P3-A', 2_000));
+			await vi.waitFor(() => expect(listed.mock.calls.length).toBe(reads + 1));
+		} finally {
+			vi.useRealTimers();
+		}
+		const h = harness();
+		const created = await h.admin.create(saleBody(h.now - HOUR, h.now + HOUR), null);
+		await h.events.save({ ...created, status: 'live' });
+		await h.book.refresh();
+		vi.spyOn(h.events, 'listPublished').mockRejectedValueOnce(new Error('down'));
+		vi.spyOn(h.events, 'listPublished').mockRejectedValueOnce('down');
+		await h.book.refresh();
+		await h.book.refresh();
+		expect(h.book.priceFor(variant('p3', 'P3-A', 2_000))?.saleINR).toBe(1_600);
+	});
+
+	it('is read again in every API copy when one copy changes a sale (N-11)', async () => {
+		const h = harness();
+		const a = clusterHarness('copy-a');
+		const b = clusterHarness('copy-b', Date.now, a.shared);
+		const book = (signals: ChangeSignals) =>
+			new SalePriceBook(h.events, h.productRepo as never, h.categoryRepo as never, signals);
+		const [here, there] = [book(a.signals), book(b.signals)];
+		a.signals.start();
+		b.signals.start();
+		try {
+			await Promise.all([here.refresh(), there.refresh()]);
+			expect(there.priceFor(variant('p3', 'P3-A', 2_000))).toBeNull();
+			const created = await h.admin.create(saleBody(h.now - HOUR, h.now + HOUR), null);
+			await h.events.save({ ...created, status: 'live' });
+			await here.changed();
+			expect(here.priceFor(variant('p3', 'P3-A', 2_000))?.saleINR).toBe(1_600);
+			expect(a.records.versionsOf.get(SALE_PRICE_BOOK_TOPIC)).toBe(1);
+			// Copy B never saw the save: the change record makes it read the book again at once.
+			await vi.waitFor(() => expect(there.priceFor(variant('p3', 'P3-A', 2_000))?.saleINR).toBe(1_600));
+		} finally {
+			await Promise.all([a.signals.stop(), b.signals.stop()]);
+		}
+	});
+
+	it('reads every page of a category, uses the lowest of two sales, and knows a product with none', async () => {
+		const h = harness();
+		const list = h.productRepo.list;
+		h.productRepo.list = vi.fn(async (filter: { categoryIds?: string[]; page: number }) => {
+			const page = await list({ ...filter, page: 1 });
+			return { ...page, items: filter.page === 1 ? page.items.slice(0, 1) : page.items.slice(1), total: 1_000 };
+		}) as never;
+		const first = await h.admin.create(saleBody(h.now - HOUR, h.now + HOUR), null);
+		await h.events.save({ ...first, status: 'live' });
+		const second = await h.admin.create(
+			{
+				...saleBody(h.now - HOUR, h.now + 2 * HOUR),
+				sale: {
+					categories: [],
+					products: [{ productId: 'p3', rule: { kind: 'fixed', value: 1_000, skuPrices: {} } }],
+					includeSets: false,
+				},
+			},
+			null,
+		);
+		await h.events.save({ ...second, status: 'live' });
+		await h.book.refresh();
+		expect(h.book.priceFor(variant('p3', 'P3-A', 2_000))).toMatchObject({ saleINR: 1_000, eventId: second.id });
+		expect(h.book.priceFor(variant('p1', 'P1-A', 5_000))?.saleINR).toBe(4_000);
+		expect(h.book.endsAtFor('p3')).toBe(new Date(h.now + HOUR).toISOString());
+		expect(h.book.endsAtFor('nothing')).toBeNull();
+		// A product held back everywhere has no entry.
+		expect(h.book.productsIn(first.id)).not.toContain('p2');
+	});
+
+	it('gives a set the rules of running sales only when their sets switch is on', async () => {
+		const h = harness();
+		const rule = { kind: 'percent' as const, value: 10, skuPrices: {} };
+		const off = await h.admin.create(
+			{
+				...saleBody(h.now - HOUR, h.now + HOUR),
+				sale: { categories: [], products: [{ productId: 'p3', rule }], includeSets: false },
+			},
+			null,
+		);
+		await h.events.save({ ...off, status: 'live' });
+		await h.book.refresh();
+		expect(h.book.setRules('p3')).toEqual([]);
+		expect(h.book.endsAtFor('p3', new Date(h.now), { isSet: true })).toBeNull();
+		const on = await h.admin.create(
+			{
+				...saleBody(h.now - HOUR, h.now + HOUR),
+				sale: { categories: [], products: [{ productId: 'p3', rule }], includeSets: true },
+			},
+			null,
+		);
+		await h.events.save({ ...on, status: 'live' });
+		await h.book.refresh();
+		expect(h.book.setRules('p3')).toEqual([rule]);
+		expect(h.book.endsAtFor('p3', new Date(h.now), { isSet: true })).toBe(new Date(h.now + HOUR).toISOString());
+		expect(h.book.setRules('p3', new Date(h.now + 2 * HOUR))).toEqual([]);
+	});
+
+	it('maps a category with no stored path to itself', () => {
+		expect([...(descendants([{ id: 'solo', path: [] } as never]).get('solo') ?? [])]).toEqual(['solo']);
+	});
+});
+
+describe('the event catalogue', () => {
+	it('lists a launch with its readiness, a category’s products, and unknown items', async () => {
+		const h = harness();
+		h.products.set('t1', { ...product('t1', ['cat_new'], 'draft'), title: {} } as never);
+		h.products.set('x1', product('x1', ['cat_new'], 'discontinued'));
+		const created = await h.admin.create(
+			launchBody(h, { categoryIds: ['cat_new'], productIds: ['p1', 'gone'], heldProductIds: ['d1'] }),
+			null,
+		);
+		const review = await h.admin.review(created.id);
+		expect(review.items.map((row) => [row.productId, row.held, row.gaps.length])).toEqual([
+			['d1', true, 0],
+			['d2', false, 1],
+			['t1', false, 0],
+			['p1', false, 0],
+		]);
+		expect(review.items.find((row) => row.productId === 't1')?.title).toBe('T1');
+		expect(review.problems.map((row) => row.code)).toEqual(expect.arrayContaining(['unknown_item', 'not_ready']));
+		expect(await h.catalog.inCategories([])).toEqual([]);
+		const products = await h.catalog.categoryProducts('cat_saree');
+		expect(products.products.find((row) => row.productId === 'p1')?.skus).toEqual([
+			{ sku: 'P1-A', normalINR: 5_000 },
+			{ sku: 'P1-B', normalINR: 5_500 },
+		]);
+		expect(await h.admin.categoryProducts('cat_cotton')).toMatchObject({ categoryId: 'cat_cotton' });
+		const sale = await h.admin.create(
+			{
+				...saleBody(h.now + HOUR, h.now + 2 * HOUR),
+				sale: {
+					categories: [
+						{ categoryId: 'cat_gone', rule: { kind: 'percent', value: 10, skuPrices: {} }, exceptions: [] },
+					],
+					products: [],
+					includeSets: false,
+				},
+			},
+			null,
+		);
+		expect(await h.catalog.unknownItems(sale)).toEqual([expect.objectContaining({ target: 'cat_gone' })]);
+	});
+
+	it('ignores other events that cannot clash, and leaves live placements alone', async () => {
+		const h = harness();
+		const mine = await h.admin.create(saleBody(h.now + HOUR, h.now + 2 * HOUR), null);
+		const later = await h.admin.create(saleBody(h.now + 3 * HOUR, h.now + 4 * HOUR), null);
+		await h.events.save({ ...later, status: 'scheduled' });
+		const launch = await h.admin.create(launchBody(h), null);
+		await h.events.save({ ...launch, status: 'scheduled' });
+		await h.events.save({ ...mine, status: 'scheduled' });
+		expect(await h.catalog.overlaps(mine, ['p1', 'p3'])).toEqual([]);
+		expect(await h.catalog.overlaps(launch, ['p1'])).toEqual([]);
+		expect(await h.catalog.overlaps({ ...mine, endsAt: null }, ['p1'])).toEqual([]);
+		h.placements.listForCategory = (async () => [
+			{ id: 'plc_live', categoryId: 'cat_new', status: 'live' },
+		]) as never;
+		expect(await h.catalog.liveCategories(['cat_new'])).toEqual([]);
+	});
+
+	it('marks a SKU whose rule cannot apply as refused', async () => {
+		const h = harness();
+		const created = await h.admin.create(
+			{
+				...saleBody(h.now + HOUR, h.now + 2 * HOUR),
+				sale: {
+					includeSets: false,
+					categories: [],
+					products: [{ productId: 'p3', rule: { kind: 'fixed', value: 5_000, skuPrices: {} } }],
+				},
+			},
+			null,
+		);
+		const review = await h.admin.review(created.id);
+		expect(review.prices).toEqual([
+			expect.objectContaining({ sku: 'P3-A', saleINR: null, refused: true, source: 'product' }),
+		]);
+	});
+});
+
+describe('the admin service edges', () => {
+	let h: ReturnType<typeof harness>;
+	beforeEach(() => {
+		h = harness();
+	});
+
+	it('lists, refuses an unknown event, and records every change in the audit log', async () => {
+		const log = audit();
+		const admin = new EventsAdminService(h.events, config, h.catalog, h.clock, h.messenger as never, log as never);
+		const created = await admin.create(saleBody(h.now + HOUR, h.now + 2 * HOUR), 'admin_1');
+		expect((await admin.list({ page: 1, pageSize: 20, direction: 'desc' })).items).toHaveLength(1);
+		await expect(admin.detail('nope')).rejects.toBeInstanceOf(NotFoundException);
+		await admin.remove(created.id, 'admin_1');
+		expect(log.append.mock.calls.map(([entry]) => entry.action)).toEqual([
+			'event.sale.create',
+			'event.sale.delete',
+		]);
+	});
+
+	it('keeps a scheduled event publishable on save, and moves a running sale’s end only forward', async () => {
+		const created = await h.admin.create(saleBody(h.now + HOUR, h.now + 2 * HOUR), null);
+		await h.admin.publish(created.id, null);
+		const body = saleBody(h.now + HOUR, h.now + 2 * HOUR);
+		await expect(h.admin.update(created.id, { ...body, title: { en: 'Puja Sale' } }, null)).rejects.toBeInstanceOf(
+			BadRequestException,
+		);
+		const poke = vi.spyOn(h.clock, 'poke');
+		expect((await h.admin.update(created.id, body, null)).status).toBe('scheduled');
+		expect(poke).toHaveBeenCalled();
+
+		await h.events.save({ ...(await h.admin.detail(created.id)), status: 'live' });
+		await expect(h.admin.update(created.id, { ...body, endsAt: null }, null)).rejects.toBeInstanceOf(
+			BadRequestException,
+		);
+		await expect(
+			h.admin.update(created.id, { ...body, endsAt: new Date(h.now - HOUR).toISOString() }, null),
+		).rejects.toBeInstanceOf(BadRequestException);
+		const moved = await h.admin.update(
+			created.id,
+			{ ...body, endsAt: new Date(h.now + 5 * HOUR).toISOString() },
+			null,
+		);
+		expect(moved.endsAt).toBe(new Date(h.now + 5 * HOUR).toISOString());
+
+		await h.events.save({ ...moved, status: 'ended' });
+		await expect(h.admin.update(created.id, body, null)).rejects.toBeInstanceOf(BadRequestException);
+		await expect(h.admin.update(created.id, { ...body, name: ' ' } as never, null)).rejects.toBeInstanceOf(
+			BadRequestException,
+		);
+	});
+
+	it('keeps a launch without an end, and refuses Publish while a product is not ready', async () => {
+		const created = await h.admin.create(launchBody(h), null);
+		expect(created.endsAt).toBeNull();
+		const saved = await h.admin.update(
+			created.id,
+			{ ...launchBody(h), endsAt: new Date(h.now + 9 * HOUR).toISOString() },
+			null,
+		);
+		expect(saved.endsAt).toBeNull();
+		const result = await h.admin.publish(created.id, null);
+		expect(result.problems.map((row) => row.code)).toEqual(['not_ready']);
+	});
+
+	it('loses Publish and Unpublish races gracefully', async () => {
+		const created = await h.admin.create(saleBody(h.now + HOUR, h.now + 2 * HOUR), null);
+		vi.spyOn(h.events, 'transition').mockResolvedValueOnce(null);
+		expect(await h.admin.publish(created.id, null)).toMatchObject({
+			published: false,
+			problems: [{ code: 'not_draft' }],
+		});
+		await expect(h.admin.unpublish(created.id, null)).rejects.toBeInstanceOf(BadRequestException);
+	});
+
+	it('cancels a launch without taking items back, ends a running sale now, and refuses both otherwise', async () => {
+		const launch = await h.admin.create(launchBody(h), null);
+		await expect(h.admin.cancel(launch.id, null)).rejects.toBeInstanceOf(BadRequestException);
+		await h.events.save({ ...launch, status: 'scheduled' });
+		expect((await h.admin.cancel(launch.id, null)).status).toBe('cancelled');
+
+		const sale = await h.admin.create(saleBody(h.now - HOUR, h.now + HOUR), null);
+		await expect(h.admin.endNow(sale.id, null)).rejects.toBeInstanceOf(BadRequestException);
+		await expect(h.admin.endNow(launch.id, null)).rejects.toBeInstanceOf(BadRequestException);
+		await h.events.save({ ...sale, status: 'live' });
+		await h.book.refresh();
+		const ended = await h.admin.endNow(sale.id, null);
+		expect(ended.status).toBe('ended');
+		expect(ended.saleRecord).not.toBeNull();
+	});
+
+	it('sends a test only to an admin with an email', async () => {
+		const created = await h.admin.create(saleBody(h.now + HOUR, h.now + 2 * HOUR), null);
+		await expect(h.admin.sendTest(created.id, null)).rejects.toBeInstanceOf(BadRequestException);
+		expect(await h.admin.sendTest(created.id, 'owner@sahatextile.com')).toEqual({ sent: true });
+		expect(h.messenger.test).toHaveBeenCalledWith(
+			expect.objectContaining({ id: created.id }),
+			'owner@sahatextile.com',
+		);
+	});
+});
+
+describe('the clock edges', () => {
+	let h: ReturnType<typeof harness>;
+	beforeEach(() => {
+		h = harness();
+	});
+
+	it('is the timed job event-clock in one copy a minute, and reads the sale prices as a start-up task', async () => {
+		const cluster = clusterHarness();
+		const tasks = new StartupTasks(
+			new MemoryLeases(),
+			new MemorySignals(),
+			'copy-a',
+			{ startupTasks: true },
+			cluster.draining,
+		);
+		const clock = new EventClock(
+			h.events,
+			h.book,
+			h.productRepo as never,
+			h.catalog,
+			h.builder as never,
+			h.catalogService as never,
+			null,
+			null,
+			cluster.jobs,
+			tasks,
+		);
+		clock.onModuleInit();
+		// Without the registry (a script) there is nothing to register with.
+		h.clock.onModuleInit();
+		expect(cluster.jobs.registered()).toEqual(['event-clock']);
+		const read = vi.spyOn(h.book, 'refresh');
+		await expect(tasks.runAll()).resolves.toEqual([{ name: 'sale-price-book', outcome: 'done', detail: '' }]);
+		expect(read).toHaveBeenCalledTimes(1);
+		const tick = vi.spyOn(clock, 'tick').mockResolvedValueOnce('1 started or ended');
+		expect(await cluster.jobs.poll('event-clock')).toBe('ran');
+		expect(tick).toHaveBeenCalledWith(expect.any(AbortSignal));
+		expect(cluster.runs.rows).toEqual([
+			expect.objectContaining({ job: 'event-clock', detail: '1 started or ended' }),
+		]);
+		const lease = cluster.leases.rows.get('event-clock');
+		expect(lease?.nextRunAt?.getTime()).toBe((lease?.acquiredAt?.getTime() ?? 0) + EVENT_SWEEP_MS);
+	});
+
+	it('logs a failed pass, and waits inside its run for a start that falls before the next run', async () => {
+		vi.spyOn(h.events, 'listPublished').mockRejectedValueOnce(new Error('down'));
+		await h.clock.sweep();
+		vi.spyOn(h.events, 'listPublished').mockRejectedValueOnce('down');
+		expect(await h.clock.tick(new AbortController().signal)).toBeUndefined();
+		const soon = await h.admin.create(saleBody(Date.now() + 200, Date.now() + HOUR), null);
+		await h.events.save({ ...soon, status: 'scheduled' });
+		const far = await h.admin.create(saleBody(Date.now() + 2 * EVENT_SWEEP_MS, Date.now() + HOUR), null);
+		await h.events.save({ ...far, status: 'scheduled' });
+		expect(await h.clock.tick(new AbortController().signal)).toBe('1 started or ended');
+		expect(h.events.rows.get(soon.id)?.status).toBe('live');
+		expect(h.events.rows.get(far.id)?.status).toBe('scheduled');
+		// A run told to stop waits for nothing.
+		const stopped = new AbortController();
+		stopped.abort();
+		const later = await h.admin.create(saleBody(Date.now() + 100, Date.now() + HOUR), null);
+		await h.events.save({ ...later, status: 'scheduled' });
+		expect(await h.clock.tick(stopped.signal)).toBeUndefined();
+		expect(h.events.rows.get(later.id)?.status).toBe('scheduled');
+		// A moment already due that the pass could not act on is left to the next run, not waited on.
+		h.events.rows.delete(later.id);
+		const due = await h.admin.create(saleBody(Date.now() - 1_000, Date.now() + HOUR), null);
+		await h.events.save({ ...due, status: 'scheduled' });
+		vi.spyOn(h.events, 'transition').mockResolvedValue(null);
+		expect(await h.clock.tick(new AbortController().signal)).toBe('1 started or ended');
+		h.events.rows.clear();
+		expect(await h.clock.tick(new AbortController().signal)).toBeUndefined();
+	});
+
+	it('runs a step once when two servers race, skips missing products, and lists a crashed item', async () => {
+		const launch = await h.admin.create(
+			launchBody(h, { categoryIds: ['cat_new'], productIds: ['gone', 'x1'], heldProductIds: [] }),
+			null,
+		);
+		h.products.set('x1', product('x1', [], 'discontinued'));
+		await h.events.save({ ...launch, status: 'scheduled' });
+		vi.spyOn(h.events, 'transition').mockResolvedValueOnce(null);
+		await h.clock.start(launch, new Date(h.now + HOUR));
+		expect(h.events.rows.get(launch.id)?.status).toBe('scheduled');
+		h.builder.goLive.mockRejectedValueOnce(new Error('boom'));
+		h.builder.goLive.mockRejectedValueOnce('boom');
+		await h.clock.start(launch, new Date(h.now + HOUR));
+		const report = h.events.rows.get(launch.id)?.launchReport;
+		expect(report?.failed.map((row) => row.productId)).toEqual(['d1', 'd2']);
+		expect(report?.failed[0]?.gaps).toEqual([{ field: 'error', locale: null }]);
+
+		const sale = await h.admin.create(saleBody(h.now - HOUR, h.now + HOUR), null);
+		await h.events.save({ ...sale, status: 'live' });
+		vi.spyOn(h.events, 'transition').mockResolvedValueOnce(null);
+		await h.clock.end(sale, new Date(h.now + HOUR));
+		expect(h.events.rows.get(sale.id)?.status).toBe('live');
+		await h.clock.reindex([]);
+	});
+
+	it('writes a record without order data, and audits the steps it runs', async () => {
+		const log = audit();
+		const clock = new EventClock(
+			h.events,
+			h.book,
+			h.productRepo as never,
+			h.catalog,
+			h.builder as never,
+			h.catalogService as never,
+			null,
+			log as never,
+		);
+		const sale = await h.admin.create(saleBody(h.now - HOUR, h.now + HOUR), null);
+		await h.events.save({ ...sale, status: 'scheduled' });
+		await clock.start(sale, new Date(h.now));
+		await clock.end((await h.events.findById(sale.id)) as ShopEvent, new Date(h.now + HOUR));
+		expect(h.events.rows.get(sale.id)?.saleRecord).toMatchObject({ orders: 0, unitsSold: 0 });
+		expect(log.append.mock.calls.map(([entry]) => entry.action)).toEqual(['event.sale.start', 'event.sale.end']);
+	});
+});
+
+describe('the shop’s event pictures', () => {
+	it('sends the popup picture when shown, and nothing for a deleted one or without storage', async () => {
+		const h = harness();
+		const created = await h.admin.create(
+			{ ...saleBody(h.now + HOUR, h.now + 2 * HOUR), popupAssetIds: ['asset_1'] },
+			null,
+		);
+		await h.admin.publish(created.id, null);
+		const asset = { id: 'asset_1', deletedAt: null, renditions: [], alt: {}, width: 1200, height: 1600 };
+		const media = { findById: vi.fn(async () => asset) };
+		const storage = { getUrl: vi.fn((key: string) => `https://cdn.example.com/${key}`) };
+		const shop = new EventsPublicService(h.events, media as never, storage as never);
+		const shown = await shop.list('en', new Date(h.now));
+		expect(media.findById).toHaveBeenCalledWith('asset_1');
+		expect(shown.items[0]).toHaveProperty('popupImages');
+		media.findById.mockResolvedValueOnce({ ...asset, deletedAt: '2026-11-01T00:00:00.000Z' } as never);
+		expect((await shop.list('en', new Date(h.now))).items[0]?.popupImages).toEqual([]);
+		media.findById.mockResolvedValueOnce(null as never);
+		expect((await shop.list('en', new Date(h.now))).items[0]?.popupImages).toEqual([]);
+		expect(
+			(await new EventsPublicService(h.events, media as never, null).list('en', new Date(h.now))).items[0]
+				?.popupImages,
+		).toEqual([]);
+		await h.events.save({ ...(await h.admin.detail(created.id)), showPopup: false });
+		expect((await new EventsPublicService(h.events).list('en', new Date(h.now))).items[0]?.popupImages).toEqual([]);
+		const link = await h.admin.previewLink(created.id);
+		expect((await shop.preview(link.token, 'en', new Date(h.now))).items).toHaveLength(1);
+		await h.events.save({ ...(await h.admin.detail(created.id)), showPopup: true });
+		expect((await shop.preview(link.token, 'en', new Date(h.now))).items).toHaveLength(1);
+		await h.events.save({ ...(await h.admin.detail(created.id)), endsAt: new Date(h.now - 1).toISOString() });
+		expect((await shop.preview(link.token, 'en', new Date(h.now))).items).toHaveLength(0);
+	});
+});
+
+describe('the remaining event branches', () => {
+	it('skips categories missing from the tree, reads every page, and lists products picked twice once', async () => {
+		const h = harness();
+		h.products.set('g1', product('g1', ['cat_ghost']));
+		const list = h.productRepo.list;
+		h.productRepo.list = vi.fn(async (filter: { categoryIds?: string[]; page: number }) => {
+			const page = await list({ ...filter, page: 1 });
+			return {
+				...page,
+				items: filter.page <= page.items.length ? [page.items[filter.page - 1]] : [],
+				total: 1_000,
+			};
+		}) as never;
+		const sale = await h.admin.create(
+			{
+				...saleBody(h.now + HOUR, h.now + 2 * HOUR),
+				sale: {
+					includeSets: false,
+					categories: [
+						{
+							categoryId: 'cat_ghost',
+							rule: { kind: 'percent', value: 10, skuPrices: {} },
+							exceptions: [],
+						},
+					],
+					products: [],
+				},
+			},
+			null,
+		);
+		h.variants.push(variant('g1', 'G1-A', 3_000));
+		expect(await h.catalog.salePrices(sale)).toEqual([
+			expect.objectContaining({ productId: 'g1', saleINR: null, source: 'held', refused: false }),
+		]);
+		await h.events.save({ ...sale, status: 'live', startsAt: new Date(h.now - HOUR).toISOString() });
+		await h.book.refresh();
+		expect(h.book.priceFor(variant('g1', 'G1-A', 3_000))).toBeNull();
+
+		const launch = await h.admin.create(
+			launchBody(h, { categoryIds: ['cat_new'], productIds: ['d1'], heldProductIds: [] }),
+			null,
+		);
+		expect((await h.catalog.launchTargets(launch)).map((row) => row.product.id)).toEqual(['d1', 'd2']);
+		h.placements.listForCategory = (async () => [
+			{ id: 'plc_a', categoryId: 'cat_new', status: 'draft' },
+			{ id: 'plc_b', categoryId: 'cat_new', status: 'draft' },
+		]) as never;
+		expect(await h.catalog.liveCategories(['cat_new'])).toEqual(['cat_new']);
+		await h.events.save({ ...launch, status: 'scheduled' });
+		await h.clock.start(launch, new Date(h.now + HOUR));
+		expect(h.events.rows.get(launch.id)?.launchReport?.liveProductIds).toEqual(['d1']);
+	});
+
+	it('finds no clash with a sale on other products, and keeps the better of two prices', async () => {
+		const h = harness();
+		const other = await h.admin.create(
+			{
+				...saleBody(h.now + HOUR, h.now + 2 * HOUR),
+				sale: {
+					includeSets: false,
+					categories: [],
+					products: [
+						{ productId: 'p1', rule: { kind: 'percent', value: 50, skuPrices: {} } },
+						{ productId: 'p3', rule: { kind: 'fixed', value: 9_000, skuPrices: {} } },
+					],
+				},
+			},
+			null,
+		);
+		await h.events.save({ ...other, status: 'live', startsAt: new Date(h.now - HOUR).toISOString() });
+		const mine = await h.admin.create(saleBody(h.now - HOUR / 2, h.now + 2 * HOUR), null);
+		expect((await h.catalog.overlaps(mine, ['p3'])).map((row) => row.target)).toEqual(['p3']);
+		expect(await h.catalog.overlaps(mine, ['p2'])).toEqual([]);
+		await h.events.save({ ...mine, status: 'live' });
+		await h.book.refresh();
+		// p1: 50% off in one sale beats 20% off in the other; p3's fixed 9,000 can't apply, so 1,600 stays.
+		expect(h.book.priceFor(variant('p1', 'P1-A', 5_000))?.saleINR).toBe(2_500);
+		expect(h.book.priceFor(variant('p3', 'P3-A', 2_000))?.saleINR).toBe(1_600);
+		expect(h.book.productsIn(other.id)).toEqual(expect.arrayContaining(['p1', 'p3']));
+		expect(h.book.productsIn(other.id)).not.toContain('p2');
+	});
+
+	it('reviews a published event without problems', async () => {
+		const h = harness();
+		{
+			const later = await h.admin.create(saleBody(Date.now() + 30_000, Date.now() + HOUR), null);
+			await h.events.save({ ...later, status: 'scheduled' });
+			await h.clock.sweep();
+			const review = await h.admin.review(later.id);
+			expect(review.problems).toEqual([]);
+		}
+	});
+
+	it('leaves out a published sale already past its end, and resolves a picture through storage', async () => {
+		const h = harness();
+		const created = await h.admin.create(
+			{ ...saleBody(h.now + HOUR, h.now + 2 * HOUR), popupAssetIds: ['asset_1'] },
+			null,
+		);
+		await h.admin.publish(created.id, null);
+		const asset = {
+			id: 'asset_1',
+			visibility: 'public',
+			width: 1200,
+			height: 1600,
+			dominantColor: null,
+			thumbHash: null,
+			deletedAt: null,
+			text: { alt: { en: 'Red silk saree' } },
+			derivatives: [{ role: 'banner', storageKey: 'banner/a.webp', width: 1200, height: 1600, format: 'webp' }],
+		};
+		const shop = new EventsPublicService(
+			h.events,
+			{ findById: async () => asset } as never,
+			{
+				getUrl: (key: string) => `https://cdn.example.com/${key}`,
+			} as never,
+		);
+		const shown = await shop.list('en', new Date(h.now));
+		expect(shown.items[0]?.popupImages[0]?.roles['banner']?.[0]?.url).toBe('https://cdn.example.com/banner/a.webp');
+		expect((await shop.list('en', new Date(h.now + 3 * HOUR))).items).toEqual([]);
+	});
+});
+
+describe('the sale price book’s membership', () => {
+	it('names only the products each sale touches, past a category missing from the tree', async () => {
+		const h = harness();
+		const rule = { kind: 'percent' as const, value: 10, skuPrices: {} };
+		const first = await h.admin.create(
+			{
+				...saleBody(h.now - HOUR, h.now + HOUR),
+				sale: {
+					includeSets: false,
+					categories: [
+						{ categoryId: 'cat_silk', rule, exceptions: [] },
+						{ categoryId: 'cat_ghost', rule, exceptions: [] },
+					],
+					products: [],
+				},
+			},
+			null,
+		);
+		const second = await h.admin.create(
+			{
+				...saleBody(h.now - HOUR, h.now + HOUR),
+				sale: { categories: [], products: [{ productId: 'p3', rule }], includeSets: false },
+			},
+			null,
+		);
+		await h.events.save({ ...first, status: 'live' });
+		await h.events.save({ ...second, status: 'live' });
+		await h.book.refresh();
+		expect(h.book.productsIn(first.id)).toEqual(['p1']);
+		expect(h.book.productsIn(second.id)).toEqual(['p3']);
+	});
+});
+
+describe('several popup pictures', () => {
+	it('sends them in order, skipping one that is missing, with the chosen side', async () => {
+		const h = harness();
+		const created = await h.admin.create(
+			{
+				...saleBody(h.now + HOUR, h.now + 2 * HOUR),
+				popupAssetIds: ['a1', 'gone', 'a2'],
+				imageVersions: { a2: 'phone_banner_4x5.crop', elsewhere: 'x.y' },
+				popupImageSide: 'left',
+			},
+			null,
+		);
+		await h.admin.publish(created.id, null);
+		const asset = (id: string) => ({
+			id,
+			visibility: 'public',
+			width: 1200,
+			height: 1600,
+			dominantColor: null,
+			thumbHash: null,
+			deletedAt: null,
+			text: { alt: {} },
+			derivatives: [
+				{ role: 'banner', storageKey: `${id}.webp`, width: 1200, height: 1600, format: 'image/webp' },
+			],
+		});
+		const media = { findById: vi.fn(async (id: string) => (id === 'gone' ? null : asset(id))) };
+		const shop = new EventsPublicService(
+			h.events,
+			media as never,
+			{ getUrl: (key: string) => `https://cdn/${key}` } as never,
+		);
+		const [shown] = (await shop.list('en', new Date(h.now))).items;
+		expect(shown?.popupImages.map((image) => image.assetId)).toEqual(['a1', 'a2']);
+		expect(shown?.popupImageSide).toBe('left');
+		expect((await h.admin.detail(created.id)).popupAssetIds).toEqual(['a1', 'gone', 'a2']);
+		// Only its own pictures keep a stored version (R4-1, media step 4d).
+		expect((await h.admin.detail(created.id)).imageVersions).toEqual({ a2: 'phone_banner_4x5.crop' });
+	});
+});

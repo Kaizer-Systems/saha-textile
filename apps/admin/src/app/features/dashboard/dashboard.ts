@@ -1,4 +1,4 @@
-import { DatePipe, isPlatformBrowser, SlicePipe, AsyncPipe } from '@angular/common';
+import { isPlatformBrowser, SlicePipe, AsyncPipe } from '@angular/common';
 import {
 	Component,
 	computed,
@@ -14,7 +14,7 @@ import {
 import { toObservable } from '@angular/core/rxjs-interop';
 import { Router, RouterModule } from '@angular/router';
 
-import { TranslocoModule } from '@jsverse/transloco';
+import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbRating, NgbRatingConfig } from '@ng-bootstrap/ng-bootstrap';
 import {
 	ApexAxisChartSeries,
@@ -34,31 +34,101 @@ import {
 import { Select2Data, Select2, Select2UpdateEvent } from 'ng-select2-component';
 import { Observable } from 'rxjs';
 
+import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
+import { intlLocale } from '@core/i18n/localized-fields';
+import { ORDER_STATUS_PILL } from '@core/orders/order-format';
+import { pill, rupees } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
-import { Params } from '@data-access/interfaces/core.interface';
-import { IRevenueChart, IStatisticsCount } from '@data-access/interfaces/dashboard.interface';
-import { IOrder, IOrderModel } from '@data-access/interfaces/order.interface';
-import { IProduct, IProductModel } from '@data-access/interfaces/product.interface';
-import { IReviewModel } from '@data-access/interfaces/review.interface';
-import { IStoresModel } from '@data-access/interfaces/store.interface';
-import { ITableClickedAction, ITableConfig } from '@data-access/interfaces/table.interface';
+import { injectStoreLocationsQuery } from '@core/stores/store-location.gateway';
+import { IBaseRow, ITableClickedAction, ITableConfig } from '@data-access/interfaces/table.interface';
 import { injectBlogsQuery } from '@data-access/queries/blog.queries';
 import { injectCategoriesQuery } from '@data-access/queries/category.queries';
-import { injectRevenueChartQuery, injectStatisticsQuery } from '@data-access/queries/dashboard.queries';
-import { injectOrdersQuery } from '@data-access/queries/order.queries';
-import { injectProductsQuery } from '@data-access/queries/product.queries';
-import { injectReviewsQuery } from '@data-access/queries/review.queries';
-import { injectStoresQuery } from '@data-access/queries/store.queries';
+import {
+	injectDashboardCustomersQuery,
+	injectDashboardMonthlyRevenueQuery,
+	injectDashboardOrdersQuery,
+	injectDashboardRecentOrdersQuery,
+	injectDashboardReviewsQuery,
+	injectDashboardRevenueQuery,
+	injectDashboardSalesByStoreQuery,
+	injectDashboardStockQuery,
+	injectDashboardTopProductsQuery,
+} from '@data-access/queries/dashboard.queries';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { CurrencySymbolPipe as CurrencySymbolPipe_1, CurrencySymbolPipe } from '@shared/pipes/currency-symbol.pipe';
+import { type PeriodChoice, type PeriodPreset, PeriodPicker } from '@shared/ui/period-picker/period-picker';
 import { Table } from '@shared/ui/table/table';
+
+import type {
+	DashboardMonthlyQuery,
+	DashboardPeriodQuery,
+	DashboardStockState,
+	I18nString,
+	PermissionCode,
+} from '@saha-textile/contracts';
+
+/** The Monthly Revenue chart's periods (da-period, 19 Dec 2026); the financial years are the company's own. */
+export const CHART_PERIODS: readonly DashboardMonthlyQuery['period'][] = [
+	'last_12_months',
+	'this_fy',
+	'last_fy',
+	'custom',
+];
+
+/** A choice from the chart's period picker as the API reads it; anything else is the default 12 months. */
+export function chartPeriodOf(choice: PeriodChoice): DashboardMonthlyQuery {
+	const period = CHART_PERIODS.find((preset) => preset === choice.period) ?? 'last_12_months';
+	return { period, ...(period === 'custom' ? { from: choice.from, to: choice.to } : {}) };
+}
+
+/** da-line: the grey of the dashed "same month last year" line, as drawn in the brief. */
+const LAST_YEAR_GREY = '#8a9592';
+/** The Total Orders and the red tiles' colours, so each line matches a figure already on the page. */
+const ORDERS_COLOUR = '#ffa53b';
+const RETURNS_COLOUR = '#ff6161';
+/** Each line's thickness and dashes (revenue, last year, orders, returns), shared by the lines and their legend marks. */
+const LINE_STYLES = [
+	{ width: 4, dash: 0 },
+	{ width: 2.5, dash: 6 },
+	{ width: 3, dash: 0 },
+	{ width: 3, dash: 0 },
+];
+
+/** One legend mark per line, in the series' order. */
+const LINE_MARKS = LINE_STYLES.map((line) => legendLine(line.width, line.dash));
+
+/**
+ * A legend mark drawn as a short piece of the line it names: the series' colour (`currentColor`, set by the chart),
+ * the same thickness and the same dashes, so each name matches its line at a glance (owner, 23 Dec 2026).
+ */
+export function legendLine(width: number, dash: number): () => string {
+	const ends = dash ? `stroke-linecap="butt" stroke-dasharray="${dash} 3"` : 'stroke-linecap="round"';
+	return () =>
+		`<svg width="100%" height="100%" viewBox="0 0 28 28" aria-hidden="true"><line x1="1" y1="14" x2="22" y2="14" stroke="currentColor" stroke-width="${width}" ${ends}/></svg>`;
+}
+
+/**
+ * What each widget needs, in one place so the template, the queries and the empty-page message
+ * cannot disagree. The Stores tile counts the shop's active stores (Settings › Stores, so super
+ * admin only). The `blog.index` widget lists the two newest blog posts from the blog API.
+ */
+const WIDGET_PERMISSIONS: readonly PermissionCode[] = [
+	'dashboard.revenue',
+	'dashboard.orders',
+	'dashboard.customers',
+	'dashboard.top_products',
+	'dashboard.stock',
+	'dashboard.reviews',
+	'setting.index',
+	'blog.index',
+];
 
 export interface ChartOptions {
 	series: ApexAxisChartSeries;
 	chart: ApexChart;
 	xaxis: ApexXAxis;
-	yaxis: ApexYAxis;
+	yaxis: ApexYAxis | ApexYAxis[];
 	stroke: ApexStroke;
 	tooltip: ApexTooltip;
 	dataLabels: ApexDataLabels;
@@ -76,18 +146,17 @@ export interface ChartOptions {
 	providers: [CurrencySymbolPipe],
 	imports: [
 		PageWrapper,
+		PeriodPicker,
 		HasPermissionDirective,
 		Select2,
 		Table,
 		RouterModule,
 		NgbRating,
 		SlicePipe,
-		DatePipe,
+		AdminDatePipe,
 		TranslocoModule,
 		CurrencySymbolPipe_1,
 		AsyncPipe,
-		DatePipe,
-		SlicePipe,
 	],
 })
 export class Dashboard {
@@ -96,36 +165,90 @@ export class Dashboard {
 	private document = inject<Document>(DOCUMENT);
 	private router = inject(Router);
 	private authStore = inject(AuthStore);
+	private transloco = inject(TranslocoService);
 
-	private readonly blogsQuery = injectBlogsQuery(() => ({ status: 1, paginate: 2 }));
-	readonly blogs = computed(() => this.blogsQuery.data()?.data ?? []);
-	private readonly statisticsQuery = injectStatisticsQuery();
-	statistics$: Observable<IStatisticsCount | undefined> = toObservable(this.statisticsQuery.data);
-	private readonly revenueChartQuery = injectRevenueChartQuery();
-	revenueChart$: Observable<IRevenueChart | undefined> = toObservable(this.revenueChartQuery.data);
-	private readonly orderParams = signal<Params>({});
-	private readonly ordersQuery = injectOrdersQuery(() => this.orderParams());
-	order$: Observable<IOrderModel | undefined> = toObservable(this.ordersQuery.data);
+	/** Hides nothing by itself: the template and queries read it, and the API decides. */
+	private can(code: PermissionCode): boolean {
+		return this.authStore.permissions().includes(code);
+	}
 
-	private readonly productParams = signal<Params>({});
-	private readonly productsQuery = injectProductsQuery(() => this.productParams());
-	product$: Observable<IProductModel | undefined> = toObservable(this.productsQuery.data);
+	readonly hasAnyWidget = computed(() => WIDGET_PERMISSIONS.some((code) => this.can(code)));
 
-	private readonly topProductParams = signal<Params>({
-		status: 1,
-		top_selling: 1,
-		filter_by: 'this_year',
-		paginate: 5,
+	/** Brief 26 AT-D1: a shop-floor login (Staff: no dashboard, its own attendance) lands on My attendance. */
+	private readonly staffHome = effect(() => {
+		if (!this.hasAnyWidget() && this.can('attendance.use'))
+			void this.router.navigateByUrl('/payroll/my-attendance', { replaceUrl: true });
 	});
-	private readonly topProductsQuery = injectProductsQuery(() => this.topProductParams());
-	topProduct$: Observable<IProduct[]> = toObservable(
-		computed(() => this.topProductsQuery.data()?.data.slice(0, 7) ?? []),
+
+	readonly revenuePeriod = signal<DashboardPeriodQuery>({ period: 'last_12_months' });
+	readonly ordersPeriod = signal<DashboardPeriodQuery>({ period: 'last_12_months' });
+	private readonly topProductPeriod = signal<DashboardPeriodQuery>({ period: 'this_year' });
+	private readonly stockCategory = signal<string | undefined>(undefined);
+
+	private readonly revenueQuery = injectDashboardRevenueQuery(
+		() => this.revenuePeriod(),
+		() => this.can('dashboard.revenue'),
+	);
+	readonly revenue = computed(() => this.revenueQuery.data()?.revenueINR);
+
+	private readonly ordersQuery = injectDashboardOrdersQuery(
+		() => this.ordersPeriod(),
+		() => this.can('dashboard.orders'),
+	);
+	readonly orderCount = computed(() => this.ordersQuery.data()?.orders);
+
+	private readonly customersQuery = injectDashboardCustomersQuery(() => this.can('dashboard.customers'));
+	readonly customerCount = computed(() => this.customersQuery.data()?.customers);
+
+	/** da-period: the chart's own period, the last 12 months until another is picked. */
+	readonly chartPeriod = signal<DashboardMonthlyQuery>({ period: 'last_12_months' });
+	readonly chartChoices: readonly PeriodPreset[] = CHART_PERIODS;
+	private readonly monthlyRevenueQuery = injectDashboardMonthlyRevenueQuery(
+		() => this.chartPeriod(),
+		() => this.can('dashboard.revenue'),
 	);
 
-	private readonly reviewsQuery = injectReviewsQuery(() => ({ paginate: 5 }));
-	review$: Observable<IReviewModel | undefined> = toObservable(this.reviewsQuery.data);
+	/** da-right: the last 12 months by store, each bar against the best one (at least a sliver, as drawn). */
+	private readonly salesByStoreQuery = injectDashboardSalesByStoreQuery(() => this.can('dashboard.revenue'));
+	readonly salesByStore = computed(() => {
+		const stores = this.salesByStoreQuery.data()?.stores ?? [];
+		const best = Math.max(1, ...stores.map((row) => row.revenueINR));
+		return stores.map((row) => ({
+			...row,
+			amount: rupees(row.revenueINR),
+			share: Math.max(1, Math.round((row.revenueINR / best) * 100)),
+		}));
+	});
+	private readonly recentOrdersQuery = injectDashboardRecentOrdersQuery(() => this.can('dashboard.orders'));
 
-	private readonly categoriesQuery = injectCategoriesQuery(() => ({ type: 'product', status: 1 }));
+	private readonly topProductsQuery = injectDashboardTopProductsQuery(
+		() => this.topProductPeriod(),
+		() => this.can('dashboard.top_products'),
+	);
+	readonly topProducts = computed(() => this.topProductsQuery.data()?.items ?? []);
+
+	private readonly stockQuery = injectDashboardStockQuery(
+		() => this.stockCategory(),
+		() => this.can('dashboard.stock'),
+	);
+
+	private readonly reviewsQuery = injectDashboardReviewsQuery(() => this.can('dashboard.reviews'));
+	readonly reviews = computed(() => this.reviewsQuery.data()?.items ?? []);
+
+	private readonly blogsQuery = injectBlogsQuery(
+		() => ({ status: 1, paginate: 2 }),
+		() => this.can('blog.index'),
+	);
+	readonly blogs = computed(() => this.blogsQuery.data()?.data ?? []);
+
+	/** The Stores tile: how many stores show on Contact Us. */
+	private readonly storesQuery = injectStoreLocationsQuery(() => this.can('setting.index'));
+	readonly activeStores = computed(() => (this.storesQuery.data() ?? []).filter((row) => row.store.active).length);
+
+	private readonly categoriesQuery = injectCategoriesQuery(
+		() => ({ type: 'product', status: 1 }),
+		() => this.can('category.index'),
+	);
 	category$: Observable<Select2Data> = toObservable(
 		computed(
 			() =>
@@ -141,22 +264,13 @@ export class Dashboard {
 		),
 	);
 
-	private readonly sellerParams = signal<Params>({ paginate: 6, top_vendor: 1, filter_by: 'this_year' });
-	readonly storesQuery = injectStoresQuery(() => this.sellerParams());
-	store$: Observable<IStoresModel | undefined> = toObservable(this.storesQuery.data);
-
-	/** Operators are never Fastkart vendors — keep template branches on live role. */
-	readonly isVendor = computed(() => this.authStore.user()?.role === 'vendor');
-	readonly chart = viewChild.required<ElementRef>('chart');
+	readonly chart = viewChild<ElementRef>('chart');
 	public chartOptions!: Partial<ChartOptions>;
-	// Revenue is no longer persisted, so it arrives asynchronously. We create the chart once BOTH the
-	// view is ready AND the options are built, then updateOptions() on any later revenue change.
+	// The chart sits behind a permission, so its element may arrive after the data or never.
 	private chartInstance?: { updateOptions: (o: unknown) => void; render: () => void };
-	private viewReady = false;
 
-	public topProductLoader: boolean = false;
-	public productStockLoader: boolean = false;
-	public topSellerLoader: boolean = false;
+	readonly topProductLoader = computed(() => this.topProductsQuery.isFetching());
+	readonly productStockLoader = computed(() => this.stockQuery.isFetching());
 	public isBrowser: boolean;
 
 	public filter: Select2Data = [
@@ -178,30 +292,26 @@ export class Dashboard {
 		},
 	];
 
-	public sellerTableConfig: ITableConfig = {
-		columns: [
-			{ title: 'store_name', dataField: 'store_name' },
-			{ title: 'orders', dataField: 'orders_count' },
-			{ title: 'earning', dataField: 'order_amount' },
-		],
-		data: [],
-		total: 0,
-	};
-
-	public orderTableConfig: ITableConfig = {
+	/**
+	 * Signals, not plain objects: the query answers outside the render cycle, so a mutated object
+	 * never reached a table when no other widget on the page happened to redraw it. Each update
+	 * carries `rowActions` over because the table clears them for a role without the action.
+	 */
+	readonly orderTableConfig = signal<ITableConfig<IBaseRow & { order_number: string }>>({
 		columns: [
 			{ title: 'number', dataField: 'order_id' },
 			{ title: 'date', dataField: 'created_at', type: 'date', date_format: 'dd MMM yyyy' },
 			{ title: 'name', dataField: 'consumer_name' },
 			{ title: 'amount', dataField: 'total', type: 'price' },
-			{ title: 'payment', dataField: 'order_payment_status' },
+			// da-scroll: the column shows the order's status (it was headed "Payment").
+			{ title: 'status', dataField: 'order_payment_status' },
 		],
-		rowActions: [{ label: 'View', actionToPerform: 'view', icon: 'ri-eye-line', permission: 'order.edit' }],
+		rowActions: [{ label: 'view', actionToPerform: 'view', icon: 'ri-eye-line', permission: 'order.edit' }],
 		data: [],
 		total: 0,
-	};
+	});
 
-	public productStockTableConfig: ITableConfig = {
+	readonly productStockTableConfig = signal<ITableConfig<IBaseRow & { id: string }>>({
 		columns: [
 			{
 				title: 'image',
@@ -216,15 +326,15 @@ export class Dashboard {
 		],
 		rowActions: [
 			{
-				label: 'Edit',
+				label: 'edit',
 				actionToPerform: 'edit',
 				icon: 'ri-pencil-line',
 				permission: 'product.edit',
 			},
 		],
-		data: [] as IProduct[],
+		data: [],
 		total: 0,
-	};
+	});
 
 	constructor() {
 		const config = inject(NgbRatingConfig);
@@ -234,21 +344,38 @@ export class Dashboard {
 		config.max = 5;
 		config.readonly = true;
 
-		// Revenue & Commision Chart
-		this.revenueChart$.subscribe((revenue) => {
-			if (revenue) {
+		// da-line (19 Dec 2026): revenue, the same month last year (grey, dashed), the number of orders on its own scale
+		// and what credit notes gave back. Each legend entry turns its line off and on.
+		effect(() => {
+			const monthly = this.monthlyRevenueQuery.data();
+			if (monthly) {
+				const revenue = this.transloco.translate('dash_revenue');
+				// The orders line reads the right-hand numbers; its name says so.
+				const orders = this.transloco.translate('dash_orders_right_scale');
 				this.chartOptions = {
 					series: [
+						{ name: revenue, data: monthly.months.map((row) => row.revenueINR), color: this.themeColor() },
 						{
-							name: 'Revenue',
-							data: revenue.revenues,
-							color: '#0da487',
+							name: this.transloco.translate('dash_same_month_last_year'),
+							data: monthly.months.map((row) => row.lastYearRevenueINR),
+							color: LAST_YEAR_GREY,
 						},
+						{ name: orders, data: monthly.months.map((row) => row.orders), color: ORDERS_COLOUR },
 						{
-							name: 'Comission',
-							data: revenue.commissions,
-							color: '#FFA53B',
+							name: this.transloco.translate('dash_returns_refunds'),
+							data: monthly.months.map((row) => row.returnsINR),
+							color: RETURNS_COLOUR,
 						},
+					],
+					yaxis: [
+						{ seriesName: revenue },
+						{ seriesName: revenue, show: false },
+						{
+							seriesName: orders,
+							opposite: true,
+							labels: { formatter: (value: number) => String(Math.round(value)) },
+						},
+						{ seriesName: revenue, show: false },
 					],
 					chart: {
 						height: 350,
@@ -278,7 +405,8 @@ export class Dashboard {
 					stroke: {
 						curve: 'smooth',
 						lineCap: 'butt',
-						width: 4,
+						width: LINE_STYLES.map((line) => line.width),
+						dashArray: LINE_STYLES.map((line) => line.dash),
 					},
 					grid: {
 						xaxis: {
@@ -292,35 +420,39 @@ export class Dashboard {
 							},
 						},
 					},
+					// One row of line marks over the chart, as drawn, not grouped by scale.
 					legend: {
-						show: false,
+						show: true,
+						position: 'top',
+						// Centred, clear of the chart's ≡ menu in the top right corner.
+						horizontalAlign: 'center',
+						clusterGroupedSeries: false,
+						// A 28px box per mark, the line drawn inside it with room before the name.
+						markers: {
+							size: 14,
+							strokeWidth: 0,
+							// ApexCharts draws one mark per series from an array (its legend reads customHTML[i]), though its
+							// type names a single function; hence the cast through unknown.
+							customHTML: LINE_MARKS as unknown as () => string,
+						},
+						itemMargin: { horizontal: 10, vertical: 4 },
+						onItemClick: { toggleDataSeries: true },
 					},
+					// The right-hand orders scale keeps its room at every width (no negative right padding). A phone gets a
+					// taller chart, so the legend's rows below it leave the lines their space, and smaller marks.
 					responsive: [
 						{
 							breakpoint: 1200,
 							options: {
-								grid: {
-									padding: {
-										right: -95,
-									},
-								},
-							},
-						},
-						{
-							breakpoint: 992,
-							options: {
-								grid: {
-									padding: {
-										right: -69,
-									},
-								},
+								// A half-width chart has no room for the legend's row beside the ≡ menu.
+								legend: { position: 'bottom' },
 							},
 						},
 						{
 							breakpoint: 767,
 							options: {
 								chart: {
-									height: 200,
+									height: 320,
 								},
 							},
 						},
@@ -332,11 +464,12 @@ export class Dashboard {
 										show: false,
 									},
 								},
+								legend: { markers: { size: 10 } },
 							},
 						},
 					],
 					xaxis: {
-						categories: revenue.months,
+						categories: monthly.months.map((row) => this.monthLabel(row.month)),
 						range: undefined,
 						axisBorder: {
 							offsetX: 0,
@@ -356,151 +489,122 @@ export class Dashboard {
 			}
 		});
 
-		// For Order
-		this.order$.subscribe((order) => {
-			this.orderTableConfig.data = order ? order?.data.slice(0, 5) : [];
-			this.orderTableConfig.total = order ? order?.total : 0;
-		});
-
-		this.order$.subscribe((order) => {
-			let orders = order?.data?.filter((element: IOrder) => {
-				element.order_id = `<span class="fw-bolder">#${element.order_number}</span>`;
-				element.order_payment_status = element.payment_status
-					? `<div class="status-${element.payment_status.toLowerCase()}"><span>${element.payment_status.replace(/_/g, ' ')}</span></div>`
-					: '-';
-				element.consumer_name = `<span class="text-capitalize">${element.consumer.name}</span>`;
-				return element;
-			});
-			this.orderTableConfig.data = order ? orders?.slice(0, 5) : [];
-			this.orderTableConfig.total = order ? order?.total : 0;
-		});
-
-		// For Product
-		this.product$.subscribe((product) => {
-			let products = product?.data?.filter((element: IProduct) => {
-				element.stock = element.stock_status
-					? `<div class="status-${element.stock_status}"><span>${element.stock_status.replace(/_/g, ' ')}</span></div>`
-					: '-';
-				return element;
-			});
-			this.productStockTableConfig.data = product ? products.slice(0, 8) : [];
-			this.productStockTableConfig.total = product ? product?.total : 0;
-		});
-
-		// For Store
-		this.store$.subscribe((store) => {
-			this.sellerTableConfig.data = store ? store?.data?.slice(0, 6) : [];
-			this.sellerTableConfig.total = store ? store?.total : 0;
+		// The chart element may appear after the data, when the permission arrives later.
+		effect(() => {
+			if (this.chart()) void this.renderChart();
 		});
 
 		effect(() => {
-			this.topSellerLoader = this.storesQuery.isFetching();
+			const items = this.recentOrdersQuery.data()?.items ?? [];
+			const data = items.map((order) => ({
+				id: order.id,
+				order_number: order.orderNumber,
+				order_id: `<span class="fw-bolder">#${order.orderNumber}</span>`,
+				created_at: order.placedAt,
+				consumer_name: order.customerName ?? '-',
+				total: order.totalINR,
+				// The orders list's own pill and wording for each status (brief ol02), so the two never differ.
+				order_payment_status: pill(
+					ORDER_STATUS_PILL[order.status],
+					this.transloco.translate(`ord_status_${order.status}`),
+				),
+			}));
+			this.orderTableConfig.update((config) => ({ ...config, data, total: items.length }));
 		});
+
 		effect(() => {
-			this.topProductLoader = this.topProductsQuery.isFetching();
-		});
-		effect(() => {
-			this.productStockLoader = this.productsQuery.isFetching();
+			const items = this.stockQuery.data()?.items ?? [];
+			const data = items.map((row) => ({
+				id: row.productId,
+				product_thumbnail: row.thumbnailUrl ? { original_url: row.thumbnailUrl } : null,
+				name: `${this.localized(row.title)} (${row.sku})`,
+				quantity: row.quantity,
+				stock: this.stockBadge(row.state),
+			}));
+			this.productStockTableConfig.update((config) => ({ ...config, data, total: items.length }));
 		});
 	}
 
-	ngAfterViewInit() {
-		this.viewReady = true;
-		void this.renderChart();
+	/** A product name in the language the admin is using, falling back to English. */
+	localized(title: I18nString): string {
+		return title[this.transloco.getActiveLang()] ?? title.en;
 	}
 
-	// Creates + renders the ApexChart exactly once, only when the view is ready AND options are built.
+	/** `2026-11` as "Nov '26", in the language the admin is using. */
+	/**
+	 * The chart library needs a real colour, so the revenue line reads the admin's theme colour
+	 * (`--theme-color`, Brand Kit) when it draws; the theme's green until one is set.
+	 */
+	private themeColor(): string {
+		const value = this.document.defaultView
+			?.getComputedStyle(this.document.documentElement)
+			.getPropertyValue('--theme-color')
+			.trim();
+		return value || '#0da487';
+	}
+
+	private monthLabel(month: string): string {
+		const name = new Intl.DateTimeFormat(intlLocale(this.transloco.getActiveLang()), {
+			month: 'short',
+			timeZone: 'UTC',
+		});
+		return `${name.format(new Date(`${month}-01T00:00:00Z`))} '${month.slice(2, 4)}`;
+	}
+
+	private stockBadge(state: DashboardStockState): string {
+		return `<div class="status-${state}"><span>${this.transloco.translate(state)}</span></div>`;
+	}
+
+	// Creates + renders the ApexChart exactly once, only when the element AND options exist.
 	private async renderChart() {
+		const element = this.chart()?.nativeElement;
 		if (!isPlatformBrowser(this.platformId)) return;
-		if (this.chartInstance || !this.viewReady || !this.chartOptions) return;
+		if (this.chartInstance || !element || !this.chartOptions) return;
 		const ApexCharts = (await import('apexcharts')).default;
-		const element = this.chart().nativeElement;
+		// The data and the view can both request a chart while the chunk is loading.
+		if (this.chartInstance || this.chart()?.nativeElement !== element) return;
 		this.chartInstance = new ApexCharts(element, this.chartOptions);
 		void this.chartInstance.render();
 	}
 
+	/** da-period: a complete choice from the chart's period picker. */
+	pickChartPeriod(choice: PeriodChoice): void {
+		this.chartPeriod.set(chartPeriodOf(choice));
+	}
+
+	/** da-top: the average price as the brief draws it, whole rupees in Indian grouping. */
+	averagePrice(amount: number): string {
+		return rupees(amount);
+	}
+
 	filterTopProduct(data: Select2UpdateEvent) {
 		this.renderer.addClass(this.document.body, 'loader-none');
-		let params: Params = { status: 1, top_selling: 1, filter_by: 'this_year', paginate: 5 };
-		if (data.value) {
-			params['filter_by'] = data.value;
-		}
-		this.topProductParams.set({ ...params });
+		this.topProductPeriod.set({ period: (data.value as DashboardPeriodQuery['period']) || 'this_year' });
 	}
 
 	// For Order
 
-	onOrderTableChange(data?: Params) {
-		if (data) {
-			data['paginate'] = 7;
-		}
-		this.orderParams.set({ ...data });
-	}
-
 	onOrderActionClicked(action: ITableClickedAction) {
-		if (action.actionToPerform == 'view') this.orderView(action.data);
+		if (action.actionToPerform == 'view') this.orderView(action.data as { order_number: string });
 	}
 
-	orderView(data: IOrder) {
+	orderView(data: { order_number: string }) {
 		void this.router.navigateByUrl(`/order/details/${data.order_number}`);
 	}
 
 	// For Products
 
-	onProductTableChange(data?: Params) {
-		if (data) {
-			data['paginate'] = 8;
-			data['field'] = 'quantity';
-			data['sort'] = 'asc';
-		}
-		this.productParams.set({ ...data });
-	}
-
 	filterProduct(data: Select2UpdateEvent) {
 		this.renderer.addClass(this.document.body, 'loader-none');
-		let params: Params = {
-			paginate: 8,
-			field: 'quantity',
-			sort: 'asc',
-		};
-		if (data.value) {
-			params['category_ids'] = data.value;
-		}
-		this.productStockLoader = true;
-		this.onProductTableChange(params);
+		this.stockCategory.set(data.value ? String(data.value) : undefined);
 	}
 
 	onProductActionClicked(action: ITableClickedAction) {
-		if (action.actionToPerform == 'edit') this.productEdit(action.data);
+		if (action.actionToPerform == 'edit') this.productEdit(action.data as { id: string });
 	}
 
-	productEdit(data: IProduct) {
+	productEdit(data: { id: string }) {
 		void this.router.navigateByUrl(`/product/edit/${data.id}`);
-	}
-
-	// For Seller
-
-	onSellerTableChange(data?: Params) {
-		if (data && !data['filter_by']) {
-			data['paginate'] = 6;
-			data['top_vendor'] = 1;
-			data['filter_by'] = 'this_year';
-		}
-		this.sellerParams.set({ ...data });
-	}
-
-	filterSeller(data: Select2UpdateEvent) {
-		this.renderer.addClass(this.document.body, 'loader-none');
-		let params: Params = {
-			paginate: 6,
-			top_vendor: 1,
-			filter_by: 'this_year',
-		};
-		if (data.value) {
-			params['filter_by'] = data.value;
-		}
-		this.topSellerLoader = true;
-		this.onSellerTableChange(params);
 	}
 
 	ngOnDestroy() {

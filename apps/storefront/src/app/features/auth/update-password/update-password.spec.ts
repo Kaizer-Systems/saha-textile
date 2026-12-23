@@ -17,7 +17,6 @@ const render = (url = '/auth/update-password', token: string | null = 'tok') => 
 		error: signal(null),
 		pending: signal(false),
 		resetPassword: vi.fn(async () => true),
-		activateAccount: vi.fn(async () => true),
 	};
 	const router = { url, navigateByUrl: vi.fn(async () => true) };
 	const translate = vi.fn(() => of('Title'));
@@ -36,9 +35,8 @@ const render = (url = '/auth/update-password', token: string | null = 'tok') => 
 const filled = (page: UpdatePassword) => page.form.patchValue({ newPassword: strong, confirmPassword: strong });
 
 describe('UpdatePassword', () => {
-	it('titles itself by purpose', () => {
+	it('titles itself as the reset screen (activation is a mode of the sign-up page now)', () => {
 		expect(render().translate).toHaveBeenCalledWith('reset_password');
-		expect(render('/auth/activate?token=x').translate).toHaveBeenCalledWith('create_password');
 	});
 
 	it('flags a mismatch only once the confirmation was touched', () => {
@@ -70,14 +68,6 @@ describe('UpdatePassword', () => {
 		await page.submit();
 		expect(store.resetPassword).toHaveBeenCalledWith({ token: 'tok', newPassword: strong });
 		expect(router.navigateByUrl).toHaveBeenCalledWith('/auth/login');
-	});
-
-	it('activates an account from the activation address', async () => {
-		const { page, store } = render('/auth/activate?token=tok');
-		filled(page);
-		await page.submit();
-		expect(store.activateAccount).toHaveBeenCalledOnce();
-		expect(store.resetPassword).not.toHaveBeenCalled();
 	});
 
 	it('stays put when the link has expired', async () => {

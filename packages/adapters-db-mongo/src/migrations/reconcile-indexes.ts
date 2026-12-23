@@ -1,5 +1,7 @@
 import type { Model } from 'mongoose';
 
+import { GUARDED_INDEXES, guardedIndexNames, type GuardedIndex } from '../models/guarded-indexes';
+
 /**
  * Brings the indexes actually present in MongoDB back in line with the ones the models declare.
  *
@@ -67,7 +69,10 @@ function sameFilter(left: unknown, right: unknown): boolean {
  * `partialFilterExpression` a difference in every version, and that is precisely the divergence
  * that caused the bug above — so the comparison is done here rather than delegated.
  */
-async function compareIndexes(model: Model<unknown>): Promise<{ dropped: string[]; missing: string[] }> {
+async function compareIndexes(
+	model: Model<unknown>,
+	keep: ReadonlySet<string>,
+): Promise<{ dropped: string[]; missing: string[] }> {
 	/** `[keyPattern, options]` pairs; mongoose types the pair loosely, so it is narrowed here. */
 	const declared = model.schema.indexes() as [Record<string, unknown>, Record<string, unknown> | undefined][];
 
@@ -85,7 +90,8 @@ async function compareIndexes(model: Model<unknown>): Promise<{ dropped: string[
 	const matchedKeys = new Set<string>();
 
 	for (const index of live) {
-		if (index.name === '_id_') continue;
+		// A guarded index (guarded-indexes.ts) is owned by its own release step, never a leftover here.
+		if (index.name === '_id_' || keep.has(index.name as string)) continue;
 
 		const match = declared.find(([key]) => JSON.stringify(key) === JSON.stringify(index.key));
 		// Present in the database, absent from the schema — a leftover.
@@ -106,16 +112,28 @@ async function compareIndexes(model: Model<unknown>): Promise<{ dropped: string[
 	return { dropped: names, missing };
 }
 
+/**
+ * `syncIndexes()` without dropping the collection's guarded indexes: mongoose drops every index the schema does not
+ * declare, and a guarded index is deliberately undeclared (guarded-indexes.ts).
+ */
+async function syncKeeping(model: Model<unknown>, keep: ReadonlySet<string>): Promise<void> {
+	const { toDrop, toCreate } = await model.diffIndexes({ indexOptionsToCreate: true });
+	await model.cleanIndexes({ toDrop: toDrop.filter((name: string) => !keep.has(name)) });
+	// mongoose reads `toCreate` (as `syncIndexes` passes it) though its types name only the driver's options.
+	await model.createIndexes({ toCreate } as Parameters<Model<unknown>['createIndexes']>[0]);
+}
+
 export async function reconcileIndexes(
 	models: Model<never>[],
-	options: { dryRun?: boolean } = {},
+	options: { dryRun?: boolean; guarded?: readonly GuardedIndex[] } = {},
 ): Promise<IndexReconciliationReport> {
 	const dryRun = options.dryRun ?? false;
 	const entries: IndexReconciliationEntry[] = [];
 
 	for (const model of models) {
 		const typed = model as unknown as Model<unknown>;
-		const { dropped, missing } = await compareIndexes(typed);
+		const keep = guardedIndexNames(typed.collection.collectionName, options.guarded ?? GUARDED_INDEXES);
+		const { dropped, missing } = await compareIndexes(typed, keep);
 
 		if (!dryRun && (dropped.length > 0 || missing.length > 0)) {
 			/**
@@ -127,7 +145,7 @@ export async function reconcileIndexes(
 			 * generic index problem, when what it actually means is "this collection may right
 			 * now be missing a uniqueness guarantee" — which is worth saying plainly.
 			 */
-			await typed.syncIndexes().catch((error: unknown) => {
+			await (keep.size ? syncKeeping(typed, keep) : typed.syncIndexes()).catch((error: unknown) => {
 				const detail = error instanceof Error ? error.message : String(error);
 				throw new Error(
 					`${typed.collection.collectionName}: index rebuild failed and the previous index was already dropped — ` +

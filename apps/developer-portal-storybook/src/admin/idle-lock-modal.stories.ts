@@ -4,7 +4,7 @@ import { IdleLockModal } from '../../../admin/src/app/shared/ui/idle-lock-modal/
 import { PinPad } from '../../../admin/src/app/shared/ui/pin-pad/pin-pad';
 
 /**
- * Idle soft-lock composition (DEC-UI-REUSE).
+ * The idle lock: after a quiet spell the admin asks for the PIN again, in the existing modal and PIN pad.
  *
  * The live modal mounts on the admin app shell with DI (IdleLockService + AuthStore +
  * gateway). Storybook documents the PIN resume surface it reuses — `theme-modal` + PinPad —

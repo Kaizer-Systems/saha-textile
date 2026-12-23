@@ -7,6 +7,7 @@ import {
 } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
+import { AccessService } from '../src/access/access.service';
 import { AdminUsersService } from '../src/admin/admin-users.service';
 import { CustomerLifecycleService } from '../src/admin/customer-lifecycle.service';
 import { RolesService } from '../src/admin/roles.service';
@@ -68,6 +69,18 @@ describe('AdminUsersService edges', () => {
 			adminUsers as never,
 			{ revokeAllForUser: vi.fn(async () => 0) } as never,
 			{ append: vi.fn(async () => ({})) } as never,
+			{ listLiveForUser: async () => [], listLiveForUsers: async () => [] } as never,
+			{} as never,
+			{} as never,
+			{ withTransaction: async (work: (context: object) => unknown) => work({}) } as never,
+			new AccessService(
+				roles as never,
+				assignments as never,
+				{ listLiveForUser: async () => [] } as never,
+				users as never,
+				{} as never,
+			),
+			{} as never,
 		);
 		return { service, roles, assignments, users, adminUsers };
 	};
@@ -88,20 +101,20 @@ describe('AdminUsersService edges', () => {
 	it('refuses to assign for a missing actor, target or role', async () => {
 		const { service, users, roles } = build();
 		users.findAuthStateById.mockResolvedValueOnce(null);
-		await expect(service.assignRole('a', 't', 'r', null)).rejects.toThrow('Actor not found');
+		await expect(service.setRole('a', 't', 'r', null)).rejects.toThrow('Actor not found');
 		users.findAuthStateById.mockResolvedValueOnce(operator()).mockResolvedValueOnce(null);
-		await expect(service.assignRole('a', 't', 'r', null)).rejects.toThrow('User not found');
+		await expect(service.setRole('a', 't', 'r', null)).rejects.toThrow('User not found');
 		roles.findById.mockResolvedValueOnce(null);
-		await expect(service.assignRole('a', 't', 'r', null)).rejects.toThrow('Role not found');
+		await expect(service.setRole('a', 't', 'r', null)).rejects.toThrow('Role not found');
 	});
 
 	it('explains a repeat grant and passes on anything else', async () => {
 		const { service, assignments } = build();
 		assignments.assign.mockRejectedValueOnce(new AssignmentAlreadyActiveError('u1', 'r'));
-		await expect(service.assignRole('a', 't', 'r', null)).rejects.toBeInstanceOf(ConflictException);
+		await expect(service.setRole('a', 't', 'r', null)).rejects.toBeInstanceOf(ConflictException);
 		const failure = new Error('database');
 		assignments.assign.mockRejectedValueOnce(failure);
-		await expect(service.assignRole('a', 't', 'r', null)).rejects.toBe(failure);
+		await expect(service.setRole('a', 't', 'r', null)).rejects.toBe(failure);
 	});
 
 	it('treats a vanished actor as holding nothing', async () => {
@@ -111,7 +124,7 @@ describe('AdminUsersService edges', () => {
 			.mockResolvedValueOnce(operator())
 			.mockResolvedValueOnce(operator())
 			.mockResolvedValueOnce(null);
-		await expect(service.assignRole('a', 't', 'r', null)).rejects.toThrow('You cannot grant permissions');
+		await expect(service.setRole('a', 't', 'r', null)).rejects.toThrow('You cannot grant permissions');
 	});
 
 	it('counts roles from assignments, skipping one that was removed', async () => {
@@ -120,7 +133,7 @@ describe('AdminUsersService edges', () => {
 		roles.findById.mockImplementation(async (id: string) => (id === 'gone' ? null : wanted));
 		assignments.listActiveForUser.mockResolvedValue([{ roleId: 'gone' }, { roleId: 'r' }]);
 		users.findAuthStateById.mockResolvedValue(operator({ role: 'admin' }));
-		await expect(service.assignRole('a', 't', 'r', null)).resolves.toBeDefined();
+		await expect(service.setRole('a', 't', 'r', null)).resolves.toBeDefined();
 	});
 
 	it('refuses to revoke a missing role or an unassigned one', async () => {
@@ -165,6 +178,14 @@ describe('RolesService edges', () => {
 			assignments as never,
 			users as never,
 			{ append: vi.fn(async () => ({})) } as never,
+			{ withTransaction: async (work: (context: object) => unknown) => work({}) } as never,
+			new AccessService(
+				roles as never,
+				assignments as never,
+				{ listLiveForUser: async () => [] } as never,
+				users as never,
+				{} as never,
+			),
 		);
 		return { service, roles, assignments, users };
 	};
@@ -272,6 +293,8 @@ describe('AdminInviteService edges', () => {
 			{
 				normalizeEmail: (value: string) => value,
 				hash: (value: string) => value,
+				findByHash: (value: string, lookup: (hash: string) => unknown) => lookup(value),
+				hashMatches: (value: string, stored: string | null) => value === stored,
 				hashPassword: async (value: string) => value,
 			} as never,
 			invites as never,
@@ -280,6 +303,12 @@ describe('AdminInviteService edges', () => {
 			{ append: async (entry: unknown) => entry } as never,
 			{ send: async () => ({}) } as never,
 			{ withTransaction: async (work: (context: object) => Promise<unknown>) => work({}) } as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
 		);
 		return { service, authUsers };
 	};
@@ -307,7 +336,11 @@ describe('OAuthService edges', () => {
 			loadConfig({ ...secrets, ...env }) as never,
 			{ consume: vi.fn(async () => state) } as never,
 			identities as never,
-			{ hash: (value: string) => `h:${value}` } as never,
+			{
+				hash: (value: string) => `h:${value}`,
+				findByHash: (value: string, lookup: (hash: string) => unknown) => lookup(`h:${value}`),
+				hashMatches: (value: string, stored: string | null) => `h:${value}` === stored,
+			} as never,
 		);
 		return { service, identities };
 	};
@@ -435,7 +468,25 @@ describe('ContactChangeService edges', () => {
 	it('warns nobody when there was no old value', async () => {
 		const { service, notifications } = build();
 		await notify(service)({ id: 'c1', email: null, phone: null }, 'phone', '+919000000000');
+		await notify(service)({ id: 'c1', email: null, phone: '+919000000001' }, 'email', 'new@example.test');
 		expect(notifications.send).not.toHaveBeenCalled();
+	});
+
+	it('warns by the channels the account has when its mobile changes, never failing the change', async () => {
+		const { service, notifications } = build();
+		const sentTo = () =>
+			(notifications.send.mock.calls as unknown as Array<[{ channel: string; destination: string }]>).map(
+				([message]) => `${message.channel}:${message.destination}`,
+			);
+		await notify(service)({ id: 'c1', email: null, phone: '+919000000001' }, 'phone', '+919000004417');
+		expect(sentTo()).toEqual(['sms:+919000000001']);
+
+		notifications.send.mockClear();
+		notifications.send.mockRejectedValue(new Error('bounced'));
+		await expect(
+			notify(service)({ id: 'c1', email: 'old@example.test', phone: null }, 'phone', '+919000004417'),
+		).resolves.toBeUndefined();
+		expect(sentTo()).toEqual(['email:old@example.test']);
 	});
 });
 
@@ -503,7 +554,7 @@ describe('small rules', () => {
 			useFactory?: (...deps: unknown[]) => unknown;
 		}>;
 		const factory = providers.find((row) => row.provide === LISTING_PORT)?.useFactory;
-		const config = (host?: string) => ({ search: { host } });
+		const config = (host?: string) => ({ search: { host, hosts: host ? [host] : [] } });
 		expect(factory?.({}, {}, {}, config('http://search'))).toBeInstanceOf(ResilientListing);
 		expect(factory?.({}, {}, {}, config())).toBeInstanceOf(MongoListing);
 		const search = providers.find((row) => row.provide === SEARCH_PORT)?.useFactory;

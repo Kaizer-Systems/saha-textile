@@ -1,0 +1,574 @@
+<div class="container-fluid">
+	@if (mode() === 'edit' && personQuery.isError()) {
+	<div
+		class="alert alert-warning"
+		role="status"
+	>
+		{{ 'ur_person_failed' | transloco }}
+	</div>
+	}
+	<div class="row">
+		<div class="col-xl-8">
+			<!-- Who -->
+			<div
+				class="card"
+				id="person_card"
+			>
+				<div class="card-body">
+					<div class="title-header">
+						<h5>{{ (mode() === 'add' ? 'add_user' : 'edit_user') | transloco }}</h5>
+					</div>
+					<div class="theme-form theme-form-2 mega-form">
+						<div class="align-items-center g-2 row mb-4">
+							<label
+								class="col-sm-3 col-xxl-2 form-label-title mb-0"
+								for="person_email"
+							>
+								{{ 'email' | transloco }} @if (mode() === 'add') {
+								<span class="theme-color required-dot ms-2">*</span>
+								}
+							</label>
+							<div class="col-sm-9 col-xxl-10">
+								<input
+									class="form-control"
+									type="email"
+									id="person_email"
+									[placeholder]="'enter_email' | transloco"
+									[value]="email()"
+									[disabled]="mode() === 'edit'"
+									(input)="email.set($any($event.target).value)"
+								/>
+								@if (mode() === 'add' && touched() && emailBad()) {
+								<div class="invalid-feedback d-block">{{ 'enter_valid_email' | transloco }}</div>
+								}
+							</div>
+						</div>
+						<div class="align-items-center g-2 row mb-4">
+							<label
+								class="col-sm-3 col-xxl-2 form-label-title mb-0"
+								for="person_first_name"
+							>
+								{{ 'ur_first_name' | transloco }}
+								<span class="theme-color required-dot ms-2">*</span>
+							</label>
+							<div class="col-sm-9 col-xxl-10">
+								<input
+									class="form-control"
+									type="text"
+									id="person_first_name"
+									maxlength="60"
+									[value]="firstName()"
+									[disabled]="mode() === 'edit' && !canName()"
+									(input)="firstName.set($any($event.target).value)"
+								/>
+								@if (touched() && firstBad()) {
+								<div class="invalid-feedback d-block">{{ 'ur_first_name_needed' | transloco }}</div>
+								}
+							</div>
+						</div>
+						<div class="align-items-center g-2 row mb-4">
+							<label
+								class="col-sm-3 col-xxl-2 form-label-title mb-0"
+								for="person_surname"
+							>
+								{{ 'ur_surname' | transloco }}
+							</label>
+							<div class="col-sm-9 col-xxl-10">
+								<input
+									class="form-control"
+									type="text"
+									id="person_surname"
+									maxlength="60"
+									[value]="surname()"
+									[disabled]="mode() === 'edit' && !canName()"
+									(input)="surname.set($any($event.target).value)"
+								/>
+								<small class="help-text d-block mt-1">{{ 'ur_surname_optional' | transloco }}</small>
+							</div>
+						</div>
+						<div class="align-items-center g-2 row mb-4">
+							<label
+								class="col-sm-3 col-xxl-2 form-label-title mb-0"
+								for="person_staff_id"
+							>
+								{{ 'ur_staff_id' | transloco }}
+							</label>
+							<div class="col-sm-9 col-xxl-10">
+								@if (staffId(); as id) {
+								<input
+									class="form-control"
+									type="text"
+									id="person_staff_id"
+									[value]="id"
+									disabled
+								/>
+								<small class="help-text d-block mt-1">
+									{{ 'ur_staff_id_kept' | transloco: { staffId: id } }}
+								</small>
+								} @else {
+								<div
+									class="d-flex align-items-center flex-wrap gap-2"
+									id="person_staff_id"
+								>
+									@if (idLetters(); as letters) {
+									<b>{{ letters }}</b>
+									<span class="text-muted">
+										{{ (mode() === 'add' ? 'ur_staff_id_number_on_send' :
+										'ur_staff_id_number_on_save') | transloco }}
+									</span>
+									} @else {
+									<span class="text-muted">{{ 'ur_staff_id_english_letters' | transloco }}</span>
+									}
+								</div>
+								<small class="help-text d-block mt-1">{{ 'ur_staff_id_how' | transloco }}</small>
+								}
+							</div>
+						</div>
+						@if (mode() === 'edit') {
+						<div class="align-items-center g-2 row mb-4">
+							<label
+								class="col-sm-3 col-xxl-2 form-label-title mb-0"
+								for="person_status"
+							>
+								{{ 'status' | transloco }}
+							</label>
+							<div class="col-sm-9 col-xxl-10">
+								<div class="d-flex align-items-center flex-wrap gap-2">
+									<label class="switch mb-0">
+										<input
+											type="checkbox"
+											id="person_status"
+											[checked]="active()"
+											[disabled]="!canName() || ownAccount()"
+											(change)="active.set($any($event.target).checked)"
+										/>
+										<span class="switch-state"></span>
+									</label>
+									<span>{{ (active() ? 'active' : 'ur_switched_off') | transloco }}</span>
+								</div>
+								@if (ownAccount()) {
+								<small class="help-text d-block mt-1">{{ 'ur_refused_own_account' | transloco }}</small>
+								}
+							</div>
+						</div>
+						} @else {
+						<p class="text-muted small mb-0">{{ 'ur_invite_how' | transloco }}</p>
+						}
+					</div>
+				</div>
+			</div>
+
+			<!-- Role -->
+			<div
+				class="card"
+				id="person_role_card"
+			>
+				<div class="card-body">
+					<div class="title-header">
+						<h5>{{ 'role' | transloco }}</h5>
+					</div>
+					@if (!canGive()) {
+					<p class="text-muted mb-0">{{ 'ur_role_needs_give' | transloco }}</p>
+					} @else {
+					<div class="theme-form theme-form-2 mega-form">
+						<div class="align-items-center g-2 row mb-4">
+							<label class="col-sm-3 col-xxl-2 form-label-title mb-0">
+								{{ 'role' | transloco }}
+								<span class="theme-color required-dot ms-2">*</span>
+							</label>
+							<div class="col-sm-9 col-xxl-10">
+								<select2
+									class="custom-select"
+									id="person_role"
+									[data]="roleOptions()"
+									[value]="roleId() ?? ''"
+									[disabled]="!canGive()"
+									[placeholder]="'select_role' | transloco"
+									[noResultMessage]="'no_data_found' | transloco"
+									(update)="pickRole($event)"
+								/>
+								@if (role()?.description; as about) {
+								<small class="help-text d-block mt-1">{{ about }}</small>
+								} @if (touched() && roleBad()) {
+								<div class="invalid-feedback d-block">{{ 'role_is_required' | transloco }}</div>
+								} @if (!canGive()) {
+								<small class="help-text d-block mt-1">{{ 'ur_role_cannot_give' | transloco }}</small>
+								}
+							</div>
+						</div>
+					</div>
+					@if (role(); as picked) {
+					<label class="form-label-title d-block mb-1">{{ 'ur_role_gives' | transloco }}</label>
+					<ul
+						class="list-unstyled mb-0"
+						id="person_role_gives"
+					>
+						@for (module of roleGives(); track module.key) {
+						<li class="border-bottom py-2">
+							<div class="d-flex justify-content-between flex-wrap gap-2">
+								<b>{{ 'perm_module_' + module.key | transloco }}</b>
+								<small class="text-muted">
+									{{ 'ur_n_of_m' | transloco: { n: module.codes.length, m: module.total } }}
+								</small>
+							</div>
+							<div class="ins-chips mt-1">
+								@for (code of module.codes; track code) {
+								<span class="ins-chip ins-chip-on">
+									{{ 'perm_name_' + code.replace('.', '_') | transloco }}
+								</span>
+								}
+							</div>
+						</li>
+						} @empty {
+						<li class="text-muted py-2">{{ 'ur_role_gives_nothing' | transloco }}</li>
+						}
+					</ul>
+					<div class="mt-3">
+						<a
+							[routerLink]="['/role/edit', picked.id]"
+							id="person_role_open"
+						>
+							<i class="ri-external-link-line me-1"></i>
+							{{ 'ur_role_open' | transloco: { role: picked.label } }}
+						</a>
+					</div>
+					} }
+				</div>
+			</div>
+
+			<!-- Extra permissions -->
+			<div
+				class="card"
+				id="person_extras_card"
+			>
+				<div class="card-body">
+					<div class="title-header">
+						<h5>
+							{{ (firstName().trim() && mode() === 'edit' ? 'ur_extras_for' : 'ur_extras') | transloco: {
+							name: firstName().trim() } }}
+						</h5>
+					</div>
+					<p class="text-muted mb-2">{{ 'ur_extras_about' | transloco }}</p>
+					<ul
+						class="list-unstyled mb-3"
+						id="person_extras"
+					>
+						@for (extra of extras(); track extra.code) {
+						<li class="d-flex justify-content-between align-items-start border-bottom gap-2 py-2">
+							<div>
+								<b>{{ extra.moduleKey | transloco }}</b>
+								· {{ extra.nameKey | transloco }} @if (extra.care) {
+								<span class="badge bg-light text-dark ms-1 border text-nowrap">
+									<i class="ri-error-warning-line text-warning"></i>
+									{{ 'ur_needs_care' | transloco }}
+								</span>
+								} @if (extra.inRole) {
+								<span class="badge bg-light text-dark ms-1 border text-nowrap">
+									{{ 'ur_in_role' | transloco: { role: role()?.label ?? '' } }}
+								</span>
+								} @if (extra.at) {
+								<small class="d-block text-muted">
+									@if (extra.by) { {{ 'ur_extra_given_by' | transloco: { name: extra.by } }} } @else {
+									{{ 'ur_extra_carried_over' | transloco }} } · {{ extra.at | date: 'd MMM y' }}
+								</small>
+								}
+							</div>
+							@if (mode() === 'add' || canTakeAway()) {
+							<ul
+								id="actions"
+								class="mb-0"
+							>
+								<li>
+									<a
+										href="javascript:void(0)"
+										[title]="'ur_extra_take_away' | transloco"
+										[attr.aria-label]="'ur_extra_take_away' | transloco"
+										(click)="takeAway(extra.code)"
+									>
+										<i class="ri-close-line"></i>
+									</a>
+								</li>
+							</ul>
+							}
+						</li>
+						} @empty {
+						<li class="text-muted py-2">{{ 'ur_extras_none' | transloco }}</li>
+						}
+					</ul>
+					@if (canGive()) {
+					<button
+						type="button"
+						class="btn btn-outline"
+						id="person_add_extras"
+						(click)="openExtras()"
+					>
+						<i class="ri-add-line me-1"></i>
+						{{ 'ur_extras_add' | transloco }}
+					</button>
+					}
+				</div>
+			</div>
+
+			<!-- Locations -->
+			<app-person-places
+				[userId]="mode() === 'edit' ? userId() : ''"
+				[giver]="giver()"
+				[name]="firstName().trim()"
+				(changed)="placesDraft.set($event)"
+			/>
+
+			<div
+				class="d-flex justify-content-end mb-4 gap-2"
+				id="person_foot"
+			>
+				<a
+					class="btn btn-outline"
+					[routerLink]="['/admin-user']"
+				>
+					{{ 'cancel' | transloco }}
+				</a>
+				@if (mode() === 'add') {
+				<button
+					type="button"
+					class="btn btn-theme"
+					id="person_send"
+					[disabled]="busy() || !canInvite()"
+					(click)="send()"
+				>
+					<i class="ri-mail-send-line me-1"></i>
+					{{ 'ur_send_invite' | transloco }}
+				</button>
+				} @else {
+				<button
+					type="button"
+					class="btn btn-theme"
+					id="person_save"
+					[disabled]="busy() || !person()"
+					(click)="save()"
+				>
+					{{ 'ur_save_changes' | transloco }}
+				</button>
+				}
+			</div>
+		</div>
+
+		<!-- What they can do -->
+		<div class="col-xl-4">
+			<div
+				class="card"
+				id="person_summary"
+			>
+				<div class="card-body">
+					<div class="title-header">
+						<h5>
+							{{ (firstName().trim() && mode() === 'edit' ? 'ur_can_do_name' : 'ur_can_do') | transloco: {
+							name: firstName().trim() } }}
+						</h5>
+					</div>
+					<div class="alert alert-info mb-3">
+						@if (role(); as picked) {
+						<b>
+							@if (newExtras()) { {{ 'ur_sum_role_and_extras' | transloco: { role: picked.label, count:
+							newExtras() } }} } @else { {{ picked.label }}: }
+						</b>
+						{{ 'ur_sum_counts' | transloco: { permissions: counts().permissions, modules: counts().modules }
+						}} } @else { {{ 'ur_sum_pick_role' | transloco }} }
+					</div>
+					<ul class="list-unstyled small mb-3">
+						<li class="d-flex justify-content-between border-bottom gap-2 py-1">
+							<span class="text-muted">{{ 'ur_staff_id' | transloco }}</span>
+							<span class="text-end">
+								@if (staffId(); as id) { {{ id }} } @else if (idLetters(); as letters) { {{
+								'ur_sum_id_letters' | transloco: { letters } }} } @else { — }
+							</span>
+						</li>
+						<li class="d-flex justify-content-between border-bottom gap-2 py-1">
+							<span class="text-muted">{{ 'ur_level' | transloco }}</span>
+							<span class="text-end">
+								@if (role(); as picked) { {{ (picked.baseRole === 'admin' ? 'ur_level_admin_from_role' :
+								'ur_level_staff_from_role') | transloco }} } @else { — }
+							</span>
+						</li>
+						<li class="d-flex justify-content-between border-bottom gap-2 py-1">
+							<span class="text-muted">{{ 'user_loc_title' | transloco }}</span>
+							<span class="text-end">
+								@if (person()?.administrator) { {{ 'location_all' | transloco }} } @else if
+								(placesDraft(); as draft) { @if (draft.everyPlace === 'work') { {{ 'ur_loc_every_work' |
+								transloco }} } @else if (draft.everyPlace === 'look') { {{ 'ur_loc_every_look' |
+								transloco }} } @else { {{ 'ur_sum_places' | transloco: { works: draft.worksAt.length,
+								looks: draft.looksAt.length } }} } } @else { — }
+							</span>
+						</li>
+						<li class="d-flex justify-content-between border-bottom gap-2 py-1">
+							<span class="text-muted">{{ 'ur_sum_cash' | transloco }}</span>
+							<span class="text-end">{{ cashLine() | transloco }}</span>
+						</li>
+						<li class="d-flex justify-content-between border-bottom gap-2 py-1">
+							<span class="text-muted">{{ 'ur_sum_signs_in' | transloco }}</span>
+							<span class="text-end">
+								{{ (mode() === 'add' ? 'ur_sum_after_invite' : 'ur_sum_id_or_email') | transloco }}
+							</span>
+						</li>
+					</ul>
+					@if (mode() === 'add') {
+					<p class="small text-muted mb-0">{{ 'ur_sum_invite_note' | transloco }}</p>
+					} @else if (person(); as p) {
+					<a
+						class="btn btn-outline"
+						id="person_see_all"
+						[routerLink]="['/admin-user/access', p.userId]"
+					>
+						<i class="ri-shield-user-line me-1"></i>
+						{{ (firstName().trim() ? 'ur_see_everything_name' : 'ur_see_everything') | transloco: { name:
+						firstName().trim() } }}
+					</a>
+					}
+				</div>
+			</div>
+		</div>
+	</div>
+</div>
+
+<!-- Picture 3: adding extra permissions. -->
+<ng-template
+	#extrasPopup
+	let-modal
+>
+	<div class="modal-header">
+		<h5 class="mb-0">
+			{{ (firstName().trim() ? 'ur_extras_popup_title_name' : 'ur_extras_popup_title') | transloco: { name:
+			(firstName() + ' ' + surname()).trim() } }}
+		</h5>
+		<button
+			type="button"
+			class="btn btn-close"
+			[title]="'close' | transloco"
+			[attr.aria-label]="'close' | transloco"
+			(click)="modal.dismiss()"
+		>
+			<i class="ri-close-line"></i>
+		</button>
+	</div>
+	<div class="modal-body">
+		<div class="d-flex align-items-center mb-3 flex-wrap gap-3">
+			<input
+				class="form-control flex-grow-1"
+				type="search"
+				id="extras_find"
+				[placeholder]="'ur_find_permission' | transloco"
+				[attr.aria-label]="'ur_find_permission' | transloco"
+				[value]="find()"
+				(input)="find.set($any($event.target).value)"
+			/>
+			<div class="d-flex align-items-center gap-2">
+				<label class="switch mb-0">
+					<input
+						type="checkbox"
+						id="extras_hide_given"
+						[checked]="hideGiven()"
+						(change)="hideGiven.set($any($event.target).checked)"
+					/>
+					<span class="switch-state"></span>
+				</label>
+				<span>{{ 'ur_hide_role_gives' | transloco: { role: role()?.label ?? '' } }}</span>
+			</div>
+		</div>
+		@for (module of popupModules(); track module.key) { @if (module.open) {
+		<div class="rounded-3 mb-2 border p-3">
+			<div class="d-flex justify-content-between mb-1 flex-wrap gap-2">
+				<a
+					href="javascript:void(0)"
+					class="text-reset"
+					(click)="toggleModule(module.key)"
+				>
+					<i class="ri-arrow-down-s-line me-1"></i>
+					<b>{{ module.nameKey | transloco }}</b>
+				</a>
+				<small class="text-muted">
+					{{ 'ur_n_of_m_in_role' | transloco: { n: module.inRole, m: module.total } }}
+				</small>
+			</div>
+			<ul class="list-unstyled row row-cols-1 row-cols-md-2 g-0 mb-0">
+				@for (t of module.ticks; track t.code) {
+				<li class="py-1 pe-3">
+					<label
+						class="d-flex align-items-start mb-0 gap-2"
+						[class.text-muted]="t.notInUse || t.notYours"
+						[title]="t.notYours ? ('ur_extra_not_yours' | transloco) : ''"
+					>
+						<input
+							class="form-check-input mt-1 flex-shrink-0"
+							type="checkbox"
+							[id]="'extra_' + t.code"
+							[checked]="t.inRole || t.held || picked().includes(t.code)"
+							[disabled]="!tickable(t)"
+							(change)="tick(t, $any($event.target).checked)"
+						/>
+						<span>
+							{{ t.nameKey | transloco }} @if (t.inRole) {
+							<span class="badge badge-theme ms-1 text-nowrap">
+								{{ 'ur_in_role' | transloco: { role: role()?.label ?? '' } }}
+							</span>
+							} @if (t.held) {
+							<span class="badge bg-light text-dark ms-1 border text-nowrap">
+								{{ 'ur_extra_already' | transloco }}
+							</span>
+							} @if (t.care && !t.inRole) {
+							<span class="badge bg-light text-dark ms-1 border text-nowrap">
+								<i class="ri-error-warning-line text-warning"></i>
+								{{ 'ur_needs_care' | transloco }}
+							</span>
+							} @if (t.notInUse) {
+							<span class="badge bg-light text-dark ms-1 border text-nowrap">
+								{{ 'ur_not_in_use' | transloco }}
+							</span>
+							} @if (t.coversKey) {
+							<small class="text-muted d-block">{{ t.coversKey | transloco }}</small>
+							}
+						</span>
+					</label>
+				</li>
+				}
+			</ul>
+		</div>
+		} @else {
+		<a
+			href="javascript:void(0)"
+			class="d-flex justify-content-between text-reset border-bottom py-2"
+			(click)="toggleModule(module.key)"
+		>
+			<span>
+				<i class="ri-arrow-right-s-line me-1"></i>
+				{{ module.nameKey | transloco }}
+			</span>
+			<small class="text-muted">{{ 'ur_n_more' | transloco: { n: module.more } }}</small>
+		</a>
+		} } @empty {
+		<p class="text-muted mb-0">{{ 'no_records_found' | transloco }}</p>
+		}
+	</div>
+	<div class="modal-footer">
+		<span
+			class="text-muted me-auto ps-3"
+			id="extras_count"
+		>
+			{{ 'ur_extras_chosen' | transloco: { count: picked().length } }}
+		</span>
+		<button
+			type="button"
+			class="btn btn-outline"
+			(click)="modal.dismiss()"
+		>
+			{{ 'cancel' | transloco }}
+		</button>
+		<button
+			type="button"
+			class="btn btn-theme"
+			id="extras_add"
+			[disabled]="!picked().length || busy()"
+			(click)="addPicked()"
+		>
+			{{ 'ur_extras_add_n' | transloco: { count: picked().length } }}
+		</button>
+	</div>
+</ng-template>

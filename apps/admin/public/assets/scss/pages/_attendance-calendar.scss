@@ -1,0 +1,621 @@
+/* ---------------------------------------------------------------------------------------------------------------
+	The attendance calendars (Portal Animation Brief section 14, K A; owner, 5 Dec 2026). Only what the admin has no
+	class for, every name starting cal- (the approved pictures' own list): the day colours and marks, the season band,
+	the sales mark, the mini months and their dots, the day's timeline, the picked days and the side panels.
+	Everything else is the admin's own: Bootstrap's tables, badges, alerts and offcanvas, theme-table, the Insights
+	filter bar (ins-fbar, ins-chip, ins-seg), the period picker and the theme's select2.
+--------------------------------------------------------------------------------------------------------------- */
+
+.cal-month {
+	table-layout: fixed;
+}
+.cal-month th {
+	text-align: center;
+	font-size: 13px;
+	white-space: nowrap;
+}
+.cal-month td {
+	vertical-align: top;
+	position: relative;
+	padding: 4px 6px;
+	height: 86px;
+	overflow-wrap: normal;
+	word-break: normal;
+}
+.cal-month td.cal-has-sales {
+	padding-right: 17px;
+}
+.cal-month td.cal-has-sales .alert {
+	margin-right: -11px;
+}
+.cal-month td .badge {
+	font-size: 11px;
+	white-space: nowrap;
+}
+.cal-num {
+	font-weight: 700;
+	font-size: 13px;
+}
+.cal-other > * {
+	opacity: 0.38;
+}
+.cal-click {
+	cursor: pointer;
+}
+
+/* Leave by type: casual stays the theme's cyan; sick, earned, comp-off and without pay get their own. */
+.cal-lv-sl {
+	background: #6f42c1;
+	color: #fff;
+}
+.cal-lv-el {
+	background: #0d6efd;
+	color: #fff;
+}
+.cal-lv-co {
+	background: #d63384;
+	color: #fff;
+}
+.cal-lv-lop {
+	background: #8d6e63;
+	color: #fff;
+}
+
+/* An amber edge for late and left early; hatching for not marked and for leave asked (in its type's colour). */
+.cal-late {
+	box-shadow: inset 4px 0 0 #ffc107;
+	padding-left: 9px !important;
+}
+.cal-early {
+	box-shadow: inset -4px 0 0 #ffc107;
+	padding-right: 9px !important;
+}
+.cal-unmarked {
+	background: repeating-linear-gradient(135deg, #ffe3a3 0 4px, #fff8e6 4px 8px);
+	border: 1px dashed #d97805;
+	color: #7a4100;
+}
+.cal-asked {
+	background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--cal-c) 42%, #fff) 0 4px, #fff 4px 8px);
+	border: 1px dashed var(--cal-c);
+	color: #212529;
+	font-weight: 700;
+}
+.cal-ask-badge {
+	position: absolute;
+	top: 3px;
+	right: 3px;
+	width: 17px;
+	height: 17px;
+	border-radius: 50%;
+	background: #ffc107;
+	color: #000;
+	font-size: 11px;
+	font-weight: 700;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+}
+.cal-today {
+	box-shadow: inset 0 0 0 2px var(--theme-color);
+}
+.cal-upcoming > * {
+	opacity: 0.5;
+}
+.cal-not-employed {
+	background: repeating-linear-gradient(45deg, rgba(108, 117, 125, 0.18) 0 3px, transparent 3px 8px) !important;
+	color: #8a939b;
+}
+.cal-lock {
+	font-size: 11px;
+	color: #6c757d;
+}
+
+/* The season picked as a band across the top of its days; the owner's sales mark in each day's corner. */
+.cal-band {
+	position: absolute;
+	left: 0;
+	right: 0;
+	top: 0;
+	height: 4px;
+	background: rgba(217, 120, 5, 0.6);
+}
+.cal-band-label {
+	font-size: 10px;
+	color: #b36200;
+	font-weight: 600;
+	white-space: nowrap;
+}
+.cal-season-mark {
+	border-bottom: 3px solid rgba(217, 120, 5, 0.6);
+}
+.cal-sales {
+	position: absolute;
+	right: 5px;
+	bottom: 6px;
+	width: 7px;
+	height: 30px;
+	background: rgba(0, 0, 0, 0.07);
+	border-radius: 2px;
+	display: flex;
+	align-items: flex-end;
+}
+.cal-sales i {
+	display: block;
+	width: 100%;
+	background: #d97805;
+	border-radius: 2px;
+}
+.cal-thin {
+	height: 4px;
+}
+
+/* The legend: labelled rows, a chip off reads struck through; a kind turned off fades on the calendar. */
+.cal-swatch {
+	display: inline-block;
+	width: 12px;
+	height: 12px;
+	border-radius: 3px;
+	vertical-align: -2px;
+	margin-right: 5px;
+	flex: none;
+}
+.cal-swatch-ask {
+	background: #ffc107;
+	border-radius: 50%;
+	text-align: center;
+	font-size: 9px;
+	line-height: 12px;
+}
+.cal-dim {
+	opacity: 0.08 !important;
+}
+.cal-legend {
+	display: grid;
+	grid-template-columns: max-content 1fr;
+	gap: 6px 12px;
+	align-items: center;
+}
+.cal-legend .ins-chip[aria-pressed='false'],
+.ins-chips .ins-chip[data-cal-k][aria-pressed='false'] {
+	opacity: 0.5;
+	text-decoration: line-through;
+}
+
+/* Small tables: the leave panel, headers on one line, figures in columns. */
+.cal-tbl > :not(caption) > * > * {
+	white-space: nowrap;
+	font-size: 13px;
+	padding: 6px 5px;
+	font-variant-numeric: tabular-nums;
+}
+.cal-tbl > thead > tr > th {
+	font-size: 12px;
+	font-weight: 600;
+	color: var(--admin-muted);
+}
+
+/* The week roster (the person column fixed) and the day's timeline. */
+.cal-week > tbody > tr:nth-child(2n) > td:first-child {
+	background-color: #f9f9f6;
+}
+.cal-week > :not(caption) > tr > :first-child {
+	text-align: start;
+}
+.cal-row-unmarked > td {
+	background-color: rgba(220, 53, 69, 0.055);
+}
+.cal-row-unmarked > td:first-child {
+	box-shadow: inset 3px 0 0 #dc3545;
+}
+.cal-tl {
+	position: relative;
+	height: 30px;
+	background: repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.07) 0 1px, transparent 1px calc(100% / 12));
+	border-right: 1px solid rgba(0, 0, 0, 0.07);
+	border-radius: 4px;
+}
+.cal-tl-shift {
+	position: absolute;
+	top: 7px;
+	height: 16px;
+	border-radius: 8px;
+	background: rgba(13, 164, 135, 0.18);
+	border: 1px solid rgba(13, 164, 135, 0.45);
+}
+.cal-tl-worked {
+	position: absolute;
+	top: 9px;
+	height: 12px;
+	border-radius: 6px;
+	background: #198754;
+}
+.cal-tl-tick {
+	position: absolute;
+	top: 3px;
+	width: 3px;
+	height: 24px;
+	border-radius: 2px;
+	background: #0b5e49;
+}
+.cal-tl-late {
+	position: absolute;
+	top: 9px;
+	height: 12px;
+	background: repeating-linear-gradient(135deg, #ffc107 0 3px, transparent 3px 6px);
+}
+.cal-tl-now {
+	position: absolute;
+	top: -6px;
+	bottom: -6px;
+	width: 2px;
+	background: #dc3545;
+}
+.cal-tl-scale {
+	position: relative;
+	height: 18px;
+	font-size: 11px;
+	color: var(--admin-muted);
+	font-weight: 600;
+}
+.cal-tl-scale span {
+	position: absolute;
+	top: 0;
+	transform: translateX(-50%);
+	white-space: nowrap;
+}
+
+/* The quarter's and year's mini months: a dot per day. */
+.cal-mini {
+	width: 100%;
+	border-collapse: separate;
+	border-spacing: 3px;
+}
+.cal-mini th {
+	font-size: 10px;
+	color: #6c757d;
+	text-align: center;
+	font-weight: 600;
+}
+.cal-mini td {
+	padding: 0;
+	text-align: center;
+	height: 26px;
+}
+.cal-dot {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 22px;
+	height: 22px;
+	border-radius: 50%;
+	font-size: 10px;
+	font-weight: 600;
+	color: #fff;
+	cursor: pointer;
+}
+.cal-mini-sm .cal-dot {
+	width: 15px;
+	height: 15px;
+	font-size: 0;
+}
+.cal-mini-sm .cal-mini {
+	border-spacing: 2px;
+}
+.cal-mini-sm .cal-mini td {
+	height: 19px;
+}
+.cal-mini-sm .cal-mini th {
+	font-size: 9px;
+}
+.cal-season-line {
+	height: 20px;
+	overflow: hidden;
+}
+/* By the share who came in (95% or more, 88-95, 80-88, under 80), or on leave (15% or more, 8-15, 2-8, hardly any). */
+.cal-dot-r1 {
+	background: #146c43;
+}
+.cal-dot-r2 {
+	background: #198754;
+}
+.cal-dot-r3 {
+	background: #75b798;
+}
+.cal-dot-r4 {
+	background: #ffc107;
+	color: #000;
+}
+.cal-dot-l1 {
+	background: #0a58ca;
+}
+.cal-dot-l2 {
+	background: #3d8bfd;
+}
+.cal-dot-l3 {
+	background: #9ec5fe;
+	color: #084298;
+}
+.cal-dot-l4 {
+	background: #e7f1ff;
+	color: #084298;
+}
+.cal-dot-holiday {
+	background: #cff4fc;
+	color: #055160;
+	border: 1px solid #9eeaf9;
+}
+.cal-dot-off {
+	background: #e2e3e5;
+	color: #6c757d;
+}
+.cal-dot-later {
+	opacity: 0.55;
+}
+.cal-dot-up,
+.cal-dot-upcoming {
+	border: 1px solid #dee2e6;
+	color: #adb5bd;
+}
+.cal-dot-closed {
+	background: #cfe2ff;
+	color: #084298;
+}
+.cal-dot-today {
+	background: #fff;
+	color: #0da487;
+}
+/* A person's year by status. */
+.cal-dot-present {
+	background: #198754;
+}
+.cal-dot-late,
+.cal-dot-early {
+	background: #198754;
+	box-shadow: 0 0 0 2px #ffc107;
+}
+.cal-dot-half {
+	background: #ffc107;
+}
+.cal-dot-absent {
+	background: #dc3545;
+}
+.cal-dot-leave {
+	background: var(--cal-c);
+}
+.cal-dot-extra {
+	background: #198754;
+	box-shadow: 0 0 0 2px #0da487;
+}
+.cal-dot-unmarked {
+	background: repeating-linear-gradient(135deg, #ffc107 0 2px, #fff 2px 4px);
+}
+.cal-dot-asked {
+	background: repeating-linear-gradient(135deg, var(--cal-c) 0 2px, #fff 2px 4px);
+	border: 1px dashed var(--cal-c);
+}
+.cal-dot-holiday,
+.cal-dot-closed,
+.cal-dot-off {
+	cursor: default;
+}
+
+/* Days picked for Apply leave or Ask for a change, and the pay revision's mark. */
+.cal-pick {
+	box-shadow: inset 0 0 0 2px #d97805;
+	background: rgba(217, 120, 5, 0.12) !important;
+}
+.cal-mark {
+	position: absolute;
+	left: -3px;
+	top: -3px;
+	width: 10px;
+	height: 10px;
+	transform: rotate(45deg);
+	background: #d97805;
+}
+.cal-mark-inline {
+	position: relative;
+	display: inline-block;
+	left: 0;
+	top: 0;
+}
+
+/* The header: the person picker's width; Custom joined to the view's buttons. */
+.cal-person-pick {
+	width: 230px;
+}
+/* Custom is the period picker's own button, drawn as the last of the view's buttons (no caret, the same height). */
+.cal-custom-pick {
+	display: flex;
+	margin-left: -1px;
+}
+.cal-custom-pick > div {
+	display: flex;
+}
+.cal-custom-pick a.btn {
+	display: flex;
+	align-items: center;
+	letter-spacing: inherit;
+}
+.cal-custom-pick a.btn::after {
+	display: none;
+}
+/* Open, it keeps its outline look (the theme fills an open toggle). */
+.cal-custom-pick a.btn.btn-outline.show:not(.active) {
+	background-color: transparent;
+	color: var(--theme-ink);
+}
+
+/* The day's panel from the right (P04), and the day's sheet on a phone (P09b). */
+.cal-roster {
+	--bs-offcanvas-width: 460px;
+}
+.cal-sheet {
+	--bs-offcanvas-height: auto;
+}
+
+/* My calendar on a phone (P09): the month compact. */
+.cal-phone {
+	font-size: 11px;
+}
+.cal-phone th {
+	font-size: 11px;
+	padding: 2px;
+}
+.cal-phone td {
+	height: 52px;
+	padding: 2px 3px;
+}
+.cal-phone .cal-num {
+	font-size: 11px;
+}
+.cal-phone td .badge {
+	font-size: 9.5px;
+	padding: 3px 4px;
+}
+.cal-phone .cal-ask-badge {
+	width: 13px;
+	height: 13px;
+	font-size: 9px;
+}
+
+/* ---------------------------------------------------------------------------------------------------------------
+	The leave forms (section 15, L A; P11-P14b): the type grid, a half's choice turned off, the month to pick days on
+	(the pictures' sizes), a picked day's part, a day's date in its row, and the panel's width. Everything else is the
+	admin's own: btn-check, list-group, btn-group ins-seg, alerts, badges, the select2 and the offcanvas.
+--------------------------------------------------------------------------------------------------------------- */
+.cal-types {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 8px;
+}
+.cal-types .btn {
+	display: block;
+	text-align: start;
+	padding: 6px 10px !important;
+}
+.cal-types .btn small {
+	font-size: 11.5px;
+}
+.cal-types .btn-check:checked + .btn {
+	background: color-mix(in srgb, var(--theme-color) 12%, transparent);
+	box-shadow: inset 0 0 0 1px var(--theme-ink);
+}
+.cal-seg-off:disabled {
+	background: transparent !important;
+	color: #adb5bd !important;
+	border-color: #dee2e6 !important;
+	opacity: 1;
+}
+.cal-pickmonth {
+	font-size: 12px;
+}
+.cal-pickmonth th {
+	padding: 4px;
+}
+.cal-month.cal-pickmonth td {
+	height: 58px;
+	padding: 3px 5px;
+	user-select: none;
+	touch-action: none;
+}
+.cal-pickmonth .cal-num {
+	font-size: 12px;
+}
+.cal-pick-word {
+	color: #b36200;
+}
+.cal-day-when {
+	width: 96px;
+	flex: none;
+}
+.cal-leave-panel {
+	--bs-offcanvas-width: 600px;
+}
+
+/* Dark mode: only colours (split into the dark file). */
+body.dark-only .cal-month td.table-info {
+	--bs-table-bg: rgba(13, 202, 240, 0.16);
+	--bs-table-color: #9eeaf9;
+}
+body.dark-only .cal-month td.table-primary {
+	--bs-table-bg: rgba(13, 110, 253, 0.2);
+	--bs-table-color: #9ec5fe;
+}
+body.dark-only .cal-month td.table-secondary {
+	--bs-table-bg: rgba(255, 255, 255, 0.06);
+	--bs-table-color: #adb5bd;
+}
+body.dark-only .cal-month td.table-light {
+	--bs-table-bg: rgba(25, 135, 84, 0.1);
+	--bs-table-color: #dee2e6;
+}
+body.dark-only .cal-unmarked {
+	background: repeating-linear-gradient(135deg, rgba(255, 193, 7, 0.35) 0 4px, transparent 4px 8px);
+	color: #ffd36b;
+}
+body.dark-only .cal-asked {
+	background: repeating-linear-gradient(
+		135deg,
+		color-mix(in srgb, var(--cal-c) 45%, transparent) 0 4px,
+		transparent 4px 8px
+	);
+	color: #fff;
+}
+body.dark-only .cal-sales {
+	background: rgba(255, 255, 255, 0.1);
+}
+body.dark-only .cal-tl {
+	background: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.08) 0 1px, transparent 1px calc(100% / 12));
+}
+body.dark-only .cal-week > tbody > tr:nth-child(2n) > td:first-child {
+	background-color: #1c2128;
+}
+body.dark-only .cal-pick-word {
+	color: #ffb04a;
+}
+body.dark-only .cal-seg-off:disabled {
+	color: #6c757d !important;
+	border-color: rgba(255, 255, 255, 0.15) !important;
+}
+/* The leave forms in dark mode: the type picked tinted (not the theme's filled button), the picked-days badge and the
+panel readable on the dark card. */
+body.dark-only .cal-types .btn-check:checked + .btn {
+	color: inherit;
+	background: color-mix(in srgb, var(--theme-color) 18%, transparent);
+	border-color: var(--theme-color);
+}
+body.dark-only .badge.cal-pick {
+	color: #ffd9a8 !important;
+}
+/* The day's panel (P04) and the day's sheet (P09b) take the same dark look as the leave panel. */
+body.dark-only .cal-leave-panel,
+body.dark-only .cal-roster,
+body.dark-only .cal-sheet {
+	--bs-offcanvas-bg: #1c2128;
+	--bs-offcanvas-color: #dee2e6;
+	--bs-offcanvas-border-color: #1d3436;
+}
+body.dark-only .cal-leave-panel .list-group,
+body.dark-only .cal-roster .list-group {
+	--bs-list-group-bg: transparent;
+	--bs-list-group-color: inherit;
+	--bs-list-group-border-color: rgba(255, 255, 255, 0.3);
+}
+/* The day's people still to answer: the dark amber the calendar's not-marked days use. */
+body.dark-only .cal-roster .list-group-item-warning {
+	color: inherit;
+	background-color: rgba(255, 193, 7, 0.12);
+	border-color: rgba(255, 193, 7, 0.35);
+}
+body.dark-only .cal-leave-panel .offcanvas-header,
+body.dark-only .cal-roster .offcanvas-header,
+body.dark-only .cal-sheet .offcanvas-header {
+	border-color: #1d3436 !important;
+}
+body.dark-only .cal-leave-panel .btn-close,
+body.dark-only .cal-roster .btn-close,
+body.dark-only .cal-sheet .btn-close {
+	filter: invert(1) grayscale(100%) brightness(200%);
+}

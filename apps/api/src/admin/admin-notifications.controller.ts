@@ -3,6 +3,7 @@ import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
 	NotificationChannelSettingsListResponse,
 	NotificationChannelToggleRequest,
+	NotificationMessageUpsertRequest,
 	type NotificationProviderStatus,
 	NotificationTemplateListResponse,
 	NotificationTemplateUpsertRequest,
@@ -17,6 +18,7 @@ import { type AuthenticatedPrincipal, Audience, RequirePermissions } from '../au
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { AdminNotificationsService } from './admin-notifications.service';
+import { NotPlaceBound } from '../locations/place.decorator';
 
 const requestIdOf = (request: FastifyRequest): string | null => (typeof request.id === 'string' ? request.id : null);
 
@@ -25,8 +27,9 @@ const requestIdOf = (request: FastifyRequest): string | null => (typeof request.
  *
  * No Authkey read/write routes: secrets stay in API env (owner lock option A).
  */
-@ApiTags(API_TAGS.auth)
+@ApiTags(API_TAGS.staff)
 @Audience('admin')
+@NotPlaceBound('message templates and notification settings are the whole company’s')
 @Controller('admin/notifications')
 export class AdminNotificationsController {
 	constructor(private readonly notifications: AdminNotificationsService) {}
@@ -90,7 +93,7 @@ export class AdminNotificationsController {
 	@RequirePermissions('setting.edit')
 	@ApiOperation({
 		operationId: 'upsertNotificationTemplate',
-		summary: 'Upsert template metadata and MSG91 Flow/WhatsApp ids (audited)',
+		summary: 'Upsert one template row (message and channel): metadata and DLT/MSG91/WhatsApp ids (audited)',
 	})
 	upsertTemplate(
 		@Body(new ZodValidationPipe(NotificationTemplateUpsertRequest)) body: NotificationTemplateUpsertRequest,
@@ -99,5 +102,21 @@ export class AdminNotificationsController {
 	): Promise<NotificationTemplate> {
 		if (!principal) throw new UnauthorizedException('Authentication required');
 		return this.notifications.upsertTemplate(principal.userId, body, requestIdOf(request));
+	}
+
+	@Put('messages')
+	@RequirePermissions('setting.edit')
+	@ApiOperation({
+		operationId: 'upsertNotificationMessage',
+		summary:
+			'Save one message of Settings › Notifications: its SMS, email and WhatsApp rows in one transaction (audited)',
+	})
+	async upsertMessage(
+		@Body(new ZodValidationPipe(NotificationMessageUpsertRequest)) body: NotificationMessageUpsertRequest,
+		@Principal() principal: AuthenticatedPrincipal | undefined,
+		@Req() request: FastifyRequest,
+	): Promise<NotificationTemplateListResponse> {
+		if (!principal) throw new UnauthorizedException('Authentication required');
+		return { items: await this.notifications.upsertMessage(principal.userId, body, requestIdOf(request)) };
 	}
 }

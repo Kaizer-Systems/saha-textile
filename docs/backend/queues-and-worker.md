@@ -1,0 +1,113 @@
+---
+title: Queues and the Worker
+description: The BullMQ queues, the one Redis connection builder, the worker's leased recurring jobs, the Redis safety net, start-up tasks, health answers and the drain on stop.
+status: implemented
+audience: [backend, operator]
+last_verified: '2026-12-23'
+source_of_truth:
+    - packages/adapters-queue-bullmq/src/redis-connection.ts
+    - packages/adapters-queue-bullmq/src/bullmq-media-queue.ts
+    - packages/core-domain/src/ports/lost-jobs.port.ts
+    - packages/core-domain/src/media/reconcile-media-jobs.ts
+    - packages/adapters-db-mongo/src/repositories/media-waiting-work.repository.ts
+    - apps/api/src/worker.ts
+    - apps/api/src/worker/media-worker.ts
+    - apps/api/src/worker/leased-schedules.ts
+    - apps/api/src/worker/lease-run.ts
+    - apps/api/src/worker/worker-health.ts
+    - apps/api/src/worker/timed-jobs.ts
+    - apps/api/src/insights/insights-refresh.ts
+    - apps/api/src/insights/insights-context.ts
+---
+
+# Queues and the worker
+
+Background work runs in the worker process (`node dist/worker.js`, the same image as the API with a different command). The API hands work to it through BullMQ queues in Redis. MongoDB holds every fact; Redis holds only the queues. Any number of worker copies can run, on one server or several: every recurring job runs under a lease, every job is keyed by its record, and a safety net queues lost work again from the database.
+
+## The queues
+
+| Queue                     | Sent by                                                                                  | Worked by                       | Job key                                                                                                                                                            |
+| ------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `saha-textile-media`      | the API (photos, cuts, Replaces, .zip downloads, purges) and the worker's own schedulers | the worker                      | `process-<asset>`, `reprocess-<asset>-<reason>`, `replace-<asset>`, `cut-<asset>`, `zip-<zip>`, `page-warm-<page>-<moment>`; purges and file deletes are not keyed |
+| `saha-textile-documents`  | the API (PDFs)                                                                           | the worker (Chromium)           | none: the API waits up to 45 s for the PDF, the job is tried once and the person can press again                                                                   |
+| `saha-textile-gift-cards` | the API (cards sent at a moment)                                                         | the API's gift-card send worker | `send-<card>`                                                                                                                                                      |
+
+A keyed job folds a second request into the one still waiting or running. A finished job keeps its key for a day of history, so a request a person can make again on the same record (Reprocess, Replace, a swatch cut) clears a finished or failed job first. A cut asked for while its earlier cut is running is queued after it under its own id, so it reads the new original.
+
+The queue counts on the operations address (`BullMqQueueStats`) read the media and document queues.
+
+## One Redis connection builder
+
+Every queue, worker and count takes its connection from `redisConnectionOptions(config)` in `redis-connection.ts`; work outside BullMQ (the shared request limits) opens a plain client with `createRedisClient(config, purpose, overrides)` on the same connection, named `saha-textile-<purpose>` in Redis's client list. The config is checked with zod.
+
+- With one Redis (`REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD`, `REDIS_DB`) the options are host, port, database, password and `maxRetriesPerRequest: null` (a BullMQ worker's blocking command waits for Redis instead of giving up).
+- With `REDIS_SENTINELS` (comma-separated `host:port`, `[ipv6]:port` allowed) and `REDIS_MASTER_NAME` set together, the same config asks the Sentinels for the main Redis, listens for a promotion (`failoverDetector`), and opens the connection again when a demoted main answers `READONLY`. `REDIS_SENTINEL_PASSWORD` is the Sentinels' own password when they ask for one. Standbys need three Sentinels on three servers, so the layout lists them only then.
+
+A shared-limit client passes `{ enableOfflineQueue: false, maxRetriesPerRequest: 1 }` so it fails fast and the limit fails open.
+
+## Recurring jobs under a lease
+
+The media queue's 19 recurring jobs are listed once in `MEDIA_SCHEDULES` (scheduler name, job, and a cron time in India time or an interval). The worker registers them at start with `upsertJobScheduler`, which is idempotent.
+
+BullMQ queues a scheduler's next run the moment the current one starts, and a worker takes two jobs at a time, so a run longer than its interval, or two worker copies, could otherwise run the same job twice at once. `leaseScheduledHandlers` runs every recurring job's handler under its own lease, `worker-<scheduler>` (for example `worker-media-gc`), in the `jobLeases` collection on the database's clock:
+
+- a run whose lease another run holds ends at once and returns `{ skipped: 'running-elsewhere' }`;
+- the lease is renewed every third of its 120 s while the run lasts, and given back at the end; a worker that stops lets it lapse;
+- each run holds the lease as `<holder>:<run>`, because a lease is re-entrant for its holder and two runs in one process must not share it;
+- each run leaves a row in `jobRuns` (job, holder, start, outcome `done`, `failed` or `lost`, what it said); the jobs every 30 s, 1 minute and 2 minutes leave one only when they fail or lose their lease;
+- a run whose worker was killed is recorded as `lost` by the worker that takes its lease over ([Many copies of the API](./many-copies.md#timed-jobs-one-schedule-any-copy));
+- a failed run fails its BullMQ job, so the queue's retries apply.
+
+The operations address lists these jobs beside the API's own (`GET /ops/timed-jobs`): how the last run ended, on which copy, and when each is next due, the worker's read from its queue.
+
+`JOB_SPEED` (development-only, the two-copy test stack) divides every interval; clock times stay as they are, as the API's timed jobs do.
+
+## Insights: one refresh at a time
+
+The Business Insights summaries are refreshed by a page that finds them older than two minutes (any API copy), by the worker every 2 minutes, and nightly. All three take the one lease `insights-refresh` (`runInsightsRefresh`). A page that finds another refresh running waits for it, looking every half second for up to 15 s, then answers from the summaries as they stand. The 2-minute worker run skips; the nightly run fails so the queue tries it again shortly. Rows are upserted by their id and the rows an order does not have any more are removed afterwards, so two refreshes that did meet would both finish and a reader never sees an order without its rows.
+
+## The Redis safety net
+
+Redis can lose jobs: a failover drops the last moment of writes, a wiped Redis drops everything, an enqueue fails while Redis is away, and a worker stopped mid-job leaves its photo held. The record in MongoDB still says the work waits. The worker's timed job `worker-safety-net` (the cluster's scheduled jobs: one copy at a time, every 5 minutes) does two things:
+
+1. It registers every recurring job again, so a scheduler lost with Redis comes back (the search change queue, Insights, stock alerts and the rest).
+2. It runs `reconcileMediaJobs`, which looks at records unchanged for 2 minutes and queues their job again under its own key, so it is never doubled. A lost job is queued again within about 7 minutes.
+
+| Record says                        | Queue holds                                       | The safety net                                                                                                                                                                    |
+| ---------------------------------- | ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| photo or cut `queued`              | nothing, or a run that ended before it was queued | queues `process` (a photo) or `cut` (a cut) again                                                                                                                                 |
+| photo or cut `queued`              | a run that ended after it was queued              | leaves it: that run saw it                                                                                                                                                        |
+| photo or cut `processing`          | no live job under any key that may hold it        | puts it back to `queued` and queues it again, up to 5 takes; then ends it as `failed` with `worker_stopped`                                                                       |
+| Replace `queued`                   | nothing, or an earlier run                        | queues `replace` again                                                                                                                                                            |
+| Replace `making`                   | no live job                                       | back to `queued` and queued again within an hour of the request; after that `failed` with `worker_stopped` (the photo keeps its old pictures; the person can press Replace again) |
+| .zip `adding`, within its 24 hours | nothing                                           | queues `zip` again                                                                                                                                                                |
+
+Every reset is one conditional update that matches only while the record's state and `updatedAt` are what was read, so a worker finishing at that moment always wins, and of several safety nets at once exactly one moves a record. The reads use two partial indexes on `mediaAssets` (`processing.state` + `updatedAt`, `replacing.phase` + `updatedAt`) and the .zip sweep's index, so they stay small at any catalogue size.
+
+Work the safety net does not need to cover:
+
+- **Gift cards sent at a moment.** The gift-card round (every 5 minutes, in the API) sends every card whose moment has passed straight from the database, whether or not its delayed job survived.
+- **Search changes.** They wait in the `searchOutbox` collection; the drain is a recurring job, which step 1 brings back.
+- **PDFs.** The API waits for each one; a lost job ends that request, and the person presses again.
+- **Page warms, purges and file deletes.** A lost warm leaves a page cold for its first visitor; a lost delete leaves a file the nightly Spaces check reports.
+
+## Start-up tasks
+
+The worker runs its start-up work through the cluster's start-up task registry:
+
+- `media-roles` (keyed, same result twice) before it takes jobs, so the first photo is made with every size;
+- `search-catch-up` (under a lease, once per release) after the queues are served: the changes the old release took while this one's search index was built or switched in. Jobs never wait for it.
+
+## Health and the drain
+
+The worker answers on port 4001, never published: `GET /health/live` is 200 while the process runs; `GET /health/ready` is 200 while it takes jobs and 503 before it starts and from the first moment of a stop. Both answer on the container's loopback address, for its health check, and on its private address, for the server's scaler (Server Scaler). The container's health check reads `/health/ready`, so a deploy starts the new worker, waits until it is ready, then stops the old one. A second worker on the same machine (local stacks) goes on without health answers.
+
+`POST /control/hold` and `POST /control/resume` answer on the loopback address only: the host helper takes a worker copy out of the work (`docker exec … wget --post-data= http://127.0.0.1:4001/control/hold`) and puts it back. A held worker takes no new job from either queue and finishes the ones it has. It stays ready, because held is not broken, and its health answers say `"held": true`.
+
+On SIGTERM or SIGINT the worker:
+
+1. answers 503 on `/health/ready` and takes no new job;
+2. gives the running jobs 75 s to finish, while the cluster's scheduled jobs stop and give their leases back;
+3. closes the browser, the queues and MongoDB, and exits.
+
+A job still running after 75 s goes back to the queue for another worker when its lock lapses; every job is keyed and safe to run again, and a photo left held is put back by the safety net. The worker's container stop grace is 90 s.

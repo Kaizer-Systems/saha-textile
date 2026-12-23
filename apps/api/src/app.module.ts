@@ -3,23 +3,73 @@ import { APP_GUARD } from '@nestjs/core';
 
 import { AdminModule } from './admin/admin.module';
 import { AuthModule } from './auth/auth.module';
+import { BlogModule } from './blog/blog.module';
+import { LegalPagesModule } from './legal/legal-pages.module';
+import { PageBuilderModule } from './page-builder/page-builder.module';
+import { EventsModule } from './events/events.module';
+import { MailboxesModule } from './mailboxes/mailboxes.module';
+import { PurchasingModule } from './purchasing/purchasing.module';
+import { CompanyModule } from './company/company.module';
+import { LedgerModule } from './ledger/ledger.module';
+import { ReturnsModule } from './returns/returns.module';
+import { SelfInvoicesModule } from './self-invoices/self-invoices.module';
+import { GovCorrectionsModule } from './gov-corrections/gov-corrections.module';
+import { CashModule } from './cash/cash.module';
+import { CounterModule } from './counter/counter.module';
+import { TransfersModule } from './transfers/transfers.module';
+import { BanksModule } from './banks/banks.module';
+import { GstReportsModule } from './gst/gst-reports.module';
+import { ReportsModule } from './reports/reports.module';
+import { InsightsModule } from './insights/insights.module';
+import { AssetsModule } from './assets/assets.module';
+import { ExpenseBillsModule } from './expense-bills/expense-bills';
+import { ExportsModule } from './exports/exports.service';
+import { PayrollModule } from './payroll/payroll.module';
+import { GstSetOffModule } from './gst/gst-set-off.module';
+import { GstModule } from './gst/gst.module';
+import { OrderRoutingModule } from './routing/order-routing.module';
+import { OrderShipsFromModule } from './routing/order-ships-from.module';
+import { StockOutNotesModule } from './stock-out-notes/stock-out-notes.module';
+import { LocationReachGuard } from './locations/location-reach.guard';
+import { LocationsModule } from './locations/locations.module';
+import { DocumentsModule } from './documents/documents.module';
+import { ShippingModule } from './shipping/shipping.module';
+import { StoreLocationsModule } from './stores/store-locations.module';
+import { CommunicationsModule } from './communications/communications.module';
+import { LanguagesModule } from './languages/languages.module';
+import { WalletModule } from './wallet/wallet.module';
+import { GiftCardsModule } from './gift-cards/gift-cards.module';
+import { DeliveryBillsModule } from './delivery-bills/delivery-bills.module';
+import { DisputesModule } from './disputes/disputes.module';
+import { WishlistModule } from './wishlist/wishlist.module';
 import { CartLinesModule } from './cart/cart-lines.module';
 import { CookieAudienceGuard } from './common/cookie-audience.guard';
 import { CsrfGuard } from './common/csrf.guard';
 import { RefreshReuseGuard } from './auth/refresh-reuse.guard';
 import { SessionGuard } from './auth/session.guard';
 import { CatalogModule } from './catalog/catalog.module';
-import type { AppConfig } from './config/app-config';
+import { type AppConfig, loadConfig } from './config/app-config';
 import { ConfigModule } from './config/config.module';
 import { CurrencyModule } from './currency/currency.module';
+import { FxModule } from './fx/fx.module';
+import { AddressesModule } from './addresses/addresses.module';
+import { AdminOrdersModule } from './admin-orders/admin-orders.module';
+import { ShopCheckoutModule } from './shop-checkout/shop-checkout.module';
+import { GeoModule } from './geo/geo.module';
+import { OrdersSetupModule } from './orders-setup/orders-setup.module';
 import { HealthModule } from './health/health.module';
 import { MediaModule } from './media/media.module';
 import { PersistenceModule } from './infra/persistence.module';
+import { ClusterModule } from './infra/cluster/cluster.module';
 import { OrdersModule } from './orders/orders.module';
 import { PrivacyModule } from './privacy/privacy.module';
+import { ConsentModule } from './consent/consent.module';
 import { PromotionsModule } from './promotions/promotions.module';
 import { SecurityModule } from './security/security.module';
 import { StorefrontModule } from './storefront/storefront.module';
+import { OpsModule } from './ops/ops.module';
+import { CriticalCssModule } from './critical-css/critical-css.module';
+import { SandboxModule } from './sandbox/sandbox.module';
 
 /**
  * Composition root.
@@ -28,17 +78,32 @@ import { StorefrontModule } from './storefront/storefront.module';
  * the application a caller composes is genuinely the one it was handed. Omitting the
  * argument loads from the environment, which is what process startup wants.
  */
+/** How the application is composed: `background` is true only for the long-running API (`main.ts`). */
+export interface AppModuleOptions {
+	readonly background?: boolean;
+}
+
 @Module({})
 export class AppModule {
-	static forRoot(config?: AppConfig): DynamicModule {
+	static forRoot(config: AppConfig = loadConfig(), options: AppModuleOptions = {}): DynamicModule {
 		return {
 			module: AppModule,
 			imports: [
 				ConfigModule.forRoot(config),
 				PersistenceModule,
+				// Leases for timed jobs, start-up tasks, change signals, shared limits and the drain (droplet brief
+				// round 3). After PersistenceModule, so the database connection starts before any start-up task runs. Timed
+				// jobs and the change stream run only in the long-running API; scripts and tools always exit.
+				ClusterModule.forRoot({ background: options.background ?? false }),
 				HealthModule,
 				CatalogModule,
 				CurrencyModule,
+				FxModule,
+				OrdersSetupModule,
+				GeoModule,
+				AddressesModule,
+				AdminOrdersModule,
+				ShopCheckoutModule,
 				PromotionsModule,
 				CartLinesModule,
 				OrdersModule,
@@ -47,7 +112,52 @@ export class AppModule {
 				SecurityModule,
 				StorefrontModule,
 				PrivacyModule,
+				ConsentModule,
 				MediaModule,
+				BlogModule,
+				LegalPagesModule,
+				PageBuilderModule,
+				EventsModule,
+				StoreLocationsModule,
+				ShippingModule,
+				CommunicationsModule,
+				MailboxesModule,
+				PurchasingModule,
+				CompanyModule,
+				LocationsModule,
+				LedgerModule,
+				ReturnsModule,
+				SelfInvoicesModule,
+				GovCorrectionsModule,
+				CashModule,
+				CounterModule,
+				TransfersModule,
+				BanksModule,
+				GstModule,
+				GstSetOffModule,
+				GstReportsModule,
+				ReportsModule,
+				InsightsModule,
+				AssetsModule,
+				PayrollModule,
+				ExportsModule,
+				ExpenseBillsModule,
+				OrderRoutingModule,
+				OrderShipsFromModule,
+				StockOutNotesModule,
+				DocumentsModule,
+				WishlistModule,
+				WalletModule,
+				GiftCardsModule,
+				DisputesModule,
+				DeliveryBillsModule,
+				LanguagesModule,
+				OpsModule,
+				// The shop's critical CSS shared by every shop copy (F-SHARED-CSS); 404 until SHOP_SERVER_TOKEN is set.
+				CriticalCssModule,
+				// The API sandbox's own routes exist only in sandbox mode (portal brief A5).
+				// (`?.`: a caller may compose the app from a partial configuration, as tests do.)
+				...(config.sandbox?.enabled ? [SandboxModule] : []),
 			],
 			providers: [
 				// Ordered deliberately, and the order is itself a security property.
@@ -70,6 +180,9 @@ export class AppModule {
 				// Runs after CSRF: a forged request is rejected before it is ever authenticated.
 				// Routes opt out with @Public(); everything else needs a valid session cookie.
 				{ provide: APP_GUARD, useClass: SessionGuard },
+				// After the session: a record under an admin route answers only to users whose stores reach it (V-19;
+				// owner, 2026-12-06). Out of reach reads exactly like a missing record.
+				{ provide: APP_GUARD, useClass: LocationReachGuard },
 			],
 		};
 	}

@@ -5,7 +5,7 @@ slug: /mission-control
 wide: true
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-11-07'
+last_verified: '2026-12-23'
 source_of_truth:
     - docs/engineering-live-context/api-db-development-roadmap-with-pending-decision-gates.mdx
     - docs/engineering-live-context/project-progress.mdx
@@ -20,7 +20,7 @@ import { MissionControl } from '@site/src/components/MissionControl';
 
 ## How to read this
 
-Mission Control is the project status view. It shows the API and database roadmap. Each station is one roadmap stage. Color shows its status, and an amber halo shows that an open [decision](/decisions/gate-console) blocks part of the stage.
+Mission Control is the project status view. It shows the API and database roadmap. Each station is one roadmap stage. Colour shows its status, and an amber halo shows that an open [decision](/decisions/gate-console) blocks part of the stage.
 
 This page is compiled from the roadmap and the progress log in Engineering Live Context. It is not a separate source of status. The structure is in `docs/_data/instruments/mission-control.json`, and the status comes from the Portal truth snapshot in `project-progress.mdx`.
 

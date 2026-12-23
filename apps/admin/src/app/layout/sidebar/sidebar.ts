@@ -1,23 +1,45 @@
-import { isPlatformBrowser, NgTemplateOutlet, AsyncPipe } from '@angular/common';
-import { Component, inject, input, PLATFORM_ID } from '@angular/core';
-import { toObservable } from '@angular/core/rxjs-interop';
-import { NavigationEnd, Router, RouterModule } from '@angular/router';
+import { isPlatformBrowser, NgTemplateOutlet } from '@angular/common';
+import { Component, computed, inject, input, PLATFORM_ID } from '@angular/core';
+import { type IsActiveMatchOptions, NavigationEnd, Router, RouterModule } from '@angular/router';
 
 import { TranslocoModule } from '@jsverse/transloco';
-import { Observable } from 'rxjs';
 
-import { AuthStore } from '@core/state/auth.store';
 import { injectBrandQuery } from '@core/brand/brand.gateway';
+import { AuthStore } from '@core/state/auth.store';
 import { MenuStore } from '@core/state/menu.store';
 import { IMenu } from '@data-access/interfaces/menu.interface';
 import { NavService } from '@data-access/services/nav.service';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 
+/**
+ * The menu entry a page address belongs to, with the groups above it (top first): the entry whose path is the whole
+ * address or its longest leading part, so /insights/deep finds Insights › Deep dive and /accounts/vouchers/drafts finds
+ * Accounts › Vouchers. The query and the fragment do not count (Insights keeps its dates there). Empty when none fits.
+ */
+export function menuTrail(menus: readonly IMenu[], url: string): IMenu[] {
+	const path = url.split(/[?#]/)[0] as string;
+	let best: IMenu[] = [];
+	let bestLength = 0;
+	const walk = (items: readonly IMenu[], trail: IMenu[]): void => {
+		for (const item of items) {
+			const here = [...trail, item];
+			const own = item.path;
+			if (own && own.length > bestLength && (path === own || path.startsWith(`${own}/`))) {
+				best = here;
+				bestLength = own.length;
+			}
+			if (item.children) walk(item.children, here);
+		}
+	};
+	walk(menus, []);
+	return best;
+}
+
 @Component({
 	selector: 'app-sidebar',
 	templateUrl: './sidebar.html',
 	styleUrls: ['./sidebar.scss'],
-	imports: [RouterModule, NgTemplateOutlet, HasPermissionDirective, TranslocoModule, AsyncPipe, NgTemplateOutlet],
+	imports: [RouterModule, NgTemplateOutlet, HasPermissionDirective, TranslocoModule],
 })
 export class Sidebar {
 	navServices = inject(NavService);
@@ -29,20 +51,29 @@ export class Sidebar {
 	readonly class = input<string>('');
 
 	readonly brand = injectBrandQuery();
+	/** The admin's logos: its own from the Brand Kit, else the shop's (resolved by the API). */
+	readonly logos = computed(() => this.brand.data()?.admin);
 	readonly menu = this.menuStore.menu;
 
 	public item: IMenu;
 	public menuItems: IMenu[] = [];
 	public sidebarTitleKey: string = 'sidebar';
+	/** An entry is marked on its own page, whatever the page keeps in its query (Insights' dates, a list's page). */
+	readonly activeMatch: IsActiveMatchOptions = {
+		paths: 'exact',
+		queryParams: 'ignored',
+		matrixParams: 'ignored',
+		fragment: 'ignored',
+	};
 
 	constructor() {
 		this.menuItems = this.menuStore.menu();
 		void this.router.events.subscribe((event) => {
 			if (event instanceof NavigationEnd) {
-				this.menuItems?.forEach((menu: IMenu) => {
-					this.clearActive(menu);
-					this.activeMenuRecursive(menu, event.url.split('?')[0].toString().split('/')[1].toString());
-				});
+				// The group holding the page stays open and the page's entry is marked (brief "Dropdowns, alerts and
+				// screen polish", ins-menu): the whole path counts, not only its first part.
+				this.menuItems.forEach((menu: IMenu) => this.clearActive(menu));
+				for (const item of menuTrail(this.menuItems, event.urlAfterRedirects)) item.active = true;
 			}
 		});
 	}

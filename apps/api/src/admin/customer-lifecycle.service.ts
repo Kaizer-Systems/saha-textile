@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Inject, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { type AuditLog, type Customer, OAuthProvider } from '@saha-textile/contracts';
 import {
 	type AuditLogRepository,
@@ -17,6 +17,7 @@ import {
 } from '@saha-textile/core-domain';
 
 import { domainRefusal } from '../auth/domain-refusal';
+import { MarketingConsentService } from '../consent/marketing-consent.service';
 import {
 	AUDIT_LOG_REPOSITORY,
 	AUTH_IDENTITY_REPOSITORY,
@@ -69,6 +70,8 @@ export class CustomerLifecycleService {
 		@Inject(OTP_CHALLENGE_REPOSITORY) private readonly otps: OtpChallengeRepository,
 		@Inject(PENDING_CONTACT_CHANGE_REPOSITORY) private readonly contactChanges: PendingContactChangeRepository,
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: AuditLogRepository,
+		/** A closed account's offers stop, by email and SMS (consent brief, 23 Dec 2026). */
+		@Optional() @Inject(MarketingConsentService) private readonly consents: MarketingConsentService | null = null,
 	) {}
 
 	async softDelete(customerId: string, actor: LifecycleActor): Promise<Customer> {
@@ -102,6 +105,8 @@ export class CustomerLifecycleService {
 			return { deleted: row, released: links };
 		});
 
+		// After the commit, like the access below: the account is already unusable, and stopping its offers is idempotent.
+		await this.consents?.accountClosed(customerId);
 		const revoked = await this.revokeAccess(before, at);
 		this.logger.log(
 			`Customer ${customerId} soft-deleted: ${released.length} provider link(s) released, ` +

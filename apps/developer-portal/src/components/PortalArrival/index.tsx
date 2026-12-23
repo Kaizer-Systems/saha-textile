@@ -10,7 +10,7 @@
  *      timed visual phases without re-authenticating.
  * ========================================================================== */
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import styles from './styles.module.css';
 
@@ -135,7 +135,7 @@ function ReactorGeometry(): React.ReactNode {
 			</svg>
 			<div className={styles.core}>
 				<img
-					src="/img/logo.svg"
+					src="/img/saha-textile-seal.png"
 					alt=""
 					width="72"
 					height="72"
@@ -155,7 +155,7 @@ export function PortalArrival(): React.ReactNode {
 		window.requestAnimationFrame(() => {
 			setMode(nextMode);
 			const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-			const duration = reduced ? 180 : nextMode === 'replay' ? 5_000 : 900;
+			const duration = reduced ? 180 : nextMode === 'replay' ? 4_000 : 900;
 			if (nextMode === 'replay' && !reduced) playReplayAudio();
 			timer.current = window.setTimeout(() => setMode(null), duration);
 		});
@@ -174,6 +174,12 @@ export function PortalArrival(): React.ReactNode {
 			window.removeEventListener(replayEvent, replay);
 		};
 	}, [play]);
+
+	// The page is painted under a dark cover from its first frame (set in the document head when
+	// the sign-in hands off); the cover lifts only once this overlay is in place.
+	useLayoutEffect(() => {
+		if (mode) document.documentElement.removeAttribute('data-portal-arrival');
+	}, [mode]);
 
 	if (!mode) return null;
 

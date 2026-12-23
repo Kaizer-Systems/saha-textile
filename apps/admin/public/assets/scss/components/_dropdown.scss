@@ -117,3 +117,30 @@
 
 .dropdown-menu {
 }
+
+// dd-highlight (owner, 19 Dec 2026, brief "Dropdowns, alerts and screen polish", Blog › Add): the rich text editor's
+// Paragraph and Table lists follow every other menu: the line under the cursor is a filled theme-colour bar with
+// white text, the chosen line is theme-colour text. Their items are buttons, so the editor's bordered button look
+// (base/_reset.scss, `.custom-editor button`) is taken off them. Dark twins: themes/_dark-contrast.scss.
+.NgxEditor__Dropdown .NgxEditor__Dropdown--DropdownMenu {
+	padding: 4px 0;
+
+	.NgxEditor__Dropdown--Item {
+		margin: 0;
+		border: none;
+		border-radius: 0;
+		background-color: transparent;
+		color: $theme-body-font-color;
+
+		&.NgxEditor__Dropdown--Active {
+			background-color: transparent;
+			color: var(--theme-ink);
+			font-weight: 600;
+		}
+
+		&:hover {
+			background-color: var(--theme-strong);
+			color: $white;
+		}
+	}
+}

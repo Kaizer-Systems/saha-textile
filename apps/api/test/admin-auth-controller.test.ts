@@ -1,7 +1,11 @@
 import { HttpException, UnauthorizedException } from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { AccessService } from '../src/access/access.service';
+import { STAFF_NAMES_TOPIC } from '../src/common/change-topics';
+import { PurchasingSupport } from '../src/purchasing/purchasing-support';
 import { AdminAuthController } from '../src/auth/admin-auth.controller';
+import { clusterHarness } from './cluster-harness';
 
 const principal = { userId: 'adm_1', sessionId: 's1' } as never;
 const session = { audience: 'admin', expiresAt: 'e', absoluteExpiresAt: 'a', userId: 'adm_1' };
@@ -48,6 +52,9 @@ const harness = () => {
 		listOwnSessions: vi.fn(async () => ({ items: [] })),
 		revokeOwnSession: vi.fn(async () => ({ wasCurrent: false })),
 		revokeOtherSessions: vi.fn(async () => 1),
+		lockAdminSession: vi.fn(async () => {}),
+		unlockAdminSession: vi.fn(async () => {}),
+		markAdminActive: vi.fn(async () => {}),
 	};
 	const invites = {
 		create: vi.fn(async () => ({
@@ -76,8 +83,16 @@ const harness = () => {
 		sessions as never,
 		invites as never,
 		security as never,
-		roles as never,
-		assignments as never,
+		new AccessService(
+			roles as never,
+			assignments as never,
+			{ listLiveForUser: async () => [] } as never,
+			{} as never,
+			{} as never,
+		),
+		{} as never,
+		{ withTransaction: async (work: (context: object) => unknown) => work({}) } as never,
+		{ append: async () => ({}) } as never,
 	);
 	return { controller, auth, adminRepo, sessions, invites, security, roles, assignments };
 };
@@ -268,6 +283,39 @@ describe('session routes', () => {
 		);
 	});
 
+	it('drops the staff names every other API copy keeps when someone changes their name', async () => {
+		const a = clusterHarness('copy-a');
+		const b = clusterHarness('copy-b', Date.now, a.shared);
+		a.signals.start();
+		b.signals.start();
+		try {
+			const admins = { findById: vi.fn(async () => ({ displayName: 'Old name' })) };
+			const unused = {} as never;
+			const there = new PurchasingSupport(
+				unused,
+				admins as never,
+				unused,
+				unused,
+				unused,
+				unused,
+				unused,
+				unused,
+				null,
+				null,
+				null,
+				b.signals,
+			);
+			expect(await there.nameOf('adm_1')).toBe('Old name');
+			admins.findById.mockResolvedValue({ displayName: 'New' });
+			Object.assign(h.controller, { signals: a.signals });
+			await h.controller.updateProfile(principal, { displayName: 'New' } as never);
+			expect(a.records.versionsOf.get(STAFF_NAMES_TOPIC)).toBe(1);
+			await vi.waitFor(async () => expect(await there.nameOf('adm_1')).toBe('New'));
+		} finally {
+			await Promise.all([a.signals.stop(), b.signals.stop()]);
+		}
+	});
+
 	it('refuses a profile edit on an inactive account', async () => {
 		h.auth.adminUserRepository.findById.mockResolvedValue(null);
 		await expect(h.controller.updateProfile(principal, {} as never)).rejects.toThrow('not active');
@@ -346,5 +394,61 @@ describe('quick resume', () => {
 		expect((await h.controller.resume(pin, principal, request(), reply())).session.audience).toBe('admin');
 		expect((await h.controller.resume(password, principal, request(), reply())).session.audience).toBe('admin');
 		expect(h.sessions.refresh).toHaveBeenCalledTimes(2);
+	});
+
+	it('takes the lock down before rotating, so the session counts as active again', async () => {
+		const order: string[] = [];
+		h.sessions.unlockAdminSession.mockImplementation(async () => {
+			order.push('unlock');
+		});
+		h.sessions.refresh.mockImplementation(async () => {
+			order.push('refresh');
+			return { session: { audience: 'admin', expiresAt: 'e', absoluteExpiresAt: 'a' } } as never;
+		});
+		await h.controller.resume(pin, principal, request(), reply());
+		expect(h.sessions.unlockAdminSession).toHaveBeenCalledWith('s1');
+		expect(order).toEqual(['unlock', 'refresh']);
+	});
+
+	it('keeps the lock up when the PIN is wrong', async () => {
+		h.auth.verifyAdminPin.mockResolvedValue('invalid' as never);
+		await expect(h.controller.resume(pin, principal, request(), reply())).rejects.toThrow('Invalid credentials');
+		expect(h.sessions.unlockAdminSession).not.toHaveBeenCalled();
+	});
+});
+
+describe('the server-held lock (owner, 2026-11-20)', () => {
+	it('locks the live session, and refuses without a session', async () => {
+		h.sessions.findLiveById.mockResolvedValue({ id: 'sess_1', audience: 'admin' } as never);
+		await h.controller.lock(principal);
+		expect(h.sessions.lockAdminSession).toHaveBeenCalledWith({ id: 'sess_1', audience: 'admin' });
+		h.sessions.findLiveById.mockResolvedValue(null);
+		await h.controller.lock(principal);
+		expect(h.sessions.lockAdminSession).toHaveBeenCalledTimes(1);
+		await expect(h.controller.lock(undefined)).rejects.toThrow('Authentication required');
+	});
+
+	it('records activity for the caller’s own session', async () => {
+		await h.controller.activity(principal);
+		expect(h.sessions.markAdminActive).toHaveBeenCalledWith('s1');
+		await expect(h.controller.activity(undefined)).rejects.toThrow('Authentication required');
+	});
+
+	it('tells a reloaded page that its session is locked', async () => {
+		h.sessions.findLiveById.mockResolvedValue({
+			audience: 'admin',
+			lockedAt: '2026-11-20T10:00:00.000Z',
+			expiresAt: 'live-e',
+			absoluteExpiresAt: 'live-a',
+		} as never);
+		expect((await h.controller.me(principal)).session.locked).toBe(true);
+		h.sessions.findLiveById.mockResolvedValue({
+			audience: 'admin',
+			lockedAt: null,
+			lastActiveAt: new Date().toISOString(),
+			expiresAt: 'live-e',
+			absoluteExpiresAt: 'live-a',
+		} as never);
+		expect((await h.controller.me(principal)).session.locked).toBe(false);
 	});
 });

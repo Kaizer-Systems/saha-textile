@@ -1,10 +1,14 @@
 import { Controller, Get, Header, Param, Query, UseInterceptors } from '@nestjs/common';
 import { ApiOkResponse, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
-import { publicRedirectView, type ProductFilter } from '@saha-textile/core-domain';
+import { CatalogSearchTrending, CatalogSearchTrendingQuery } from '@saha-textile/contracts';
+import type { ProductFilter } from '@saha-textile/core-domain';
 
 import { CatalogPublicService } from './catalog-public.service';
 import { CatalogService } from './catalog.service';
+import { LegacyAddressesService } from './legacy-addresses.service';
+import { SearchInsightsService } from './search-insights.service';
 import { Public } from '../auth/session.guard';
+import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { CatalogEtagInterceptor } from './catalog-etag.interceptor';
 import { CatalogLocaleInterceptor } from './catalog-locale';
@@ -24,6 +28,8 @@ export class ProductsController {
 	constructor(
 		private readonly catalog: CatalogService,
 		private readonly publicCatalog: CatalogPublicService,
+		private readonly insights: SearchInsightsService,
+		private readonly legacy: LegacyAddressesService,
 	) {}
 
 	@Get()
@@ -56,15 +62,9 @@ export class ProductsController {
 	@Get('legacy-redirects')
 	@Header('Cache-Control', 'no-store')
 	@ApiOperation({ operationId: 'listLegacyRedirects', summary: 'Redirect rows for the storefront resolver' })
-	async legacyRedirects() {
-		const [saved, retired] = await Promise.all([
-			this.catalog.listRedirects(),
-			this.publicCatalog.retiredCollectionRows(),
-		]);
-		// A row the merchant saved wins over the automatic one for the same collection.
-		const named = new Set(saved.map((row) => row.sourcePath));
-		const automatic = retired.filter((row) => !named.has(row.sourcePath));
-		return [...saved, ...automatic].map((row) => publicRedirectView(row));
+	legacyRedirects() {
+		// Saved rows first, then retired categories' automatic rows; kept a few seconds per copy (A-06).
+		return this.legacy.redirects();
 	}
 
 	@Get(':idOrSlug/relations')
@@ -75,6 +75,19 @@ export class ProductsController {
 	})
 	relations(@Param('idOrSlug') idOrSlug: string) {
 		return this.publicCatalog.relationCards(idOrSlug);
+	}
+
+	@Get(':idOrSlug/trending')
+	@Header('Cache-Control', 'public, max-age=300, stale-while-revalidate=600')
+	@ApiOperation({
+		operationId: 'productTrending',
+		summary: "Trending in this product's categories, topped up with its bestsellers",
+	})
+	async trending(
+		@Param('idOrSlug') slug: string,
+		@Query(new ZodValidationPipe(CatalogSearchTrendingQuery)) query: CatalogSearchTrendingQuery,
+	): Promise<CatalogSearchTrending> {
+		return CatalogSearchTrending.parse(await this.insights.trendingFor(slug, query.limit));
 	}
 
 	@Get(':idOrSlug/gallery')

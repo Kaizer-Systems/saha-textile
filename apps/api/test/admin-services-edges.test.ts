@@ -37,11 +37,12 @@ const customersHarness = (config: Record<string, unknown> = { csrfSecret: 'peppe
 		updateAddress: vi.fn(async () => customer() as unknown),
 		deleteAddress: vi.fn(async () => customer() as unknown),
 	};
-	const resets = { create: vi.fn(async () => {}) };
+	const resets = { create: vi.fn(async () => {}), endActivations: vi.fn(async () => 0) };
 	const notifications = { send: vi.fn(async () => ({})) };
 	const orders = { listByUser: vi.fn(async () => ({ items: [order()] as unknown[], total: 1 })) };
 	const service = new AdminCustomersService(
-		{ cookies: config, jwt: { refreshSecret: 'refresh' } } as never,
+		// No shop address (a computer without SHOP_ORIGIN): the activation link keeps its path alone.
+		{ cookies: config, jwt: { refreshSecret: 'refresh' }, media: {} } as never,
 		customers as never,
 		resets as never,
 		notifications as never,
@@ -112,7 +113,7 @@ describe('AdminCustomersService', () => {
 		const body = (overrides: Record<string, unknown> = {}) =>
 			({
 				email: ' A@Example.test ',
-				phone: ' +91 ',
+				phone: ' +919876543210 ',
 				displayName: ' A ',
 				activationChannels: ['email', 'sms'],
 				...overrides,
@@ -122,7 +123,7 @@ describe('AdminCustomersService', () => {
 			const created = await h.service.create(body());
 			expect(created).toMatchObject({
 				email: 'a@example.test',
-				phone: '+91',
+				phone: '+919876543210',
 				displayName: 'A',
 				status: 'pending',
 			});
@@ -131,23 +132,22 @@ describe('AdminCustomersService', () => {
 				'a@example.test',
 			);
 			expect((h.notifications.send.mock.calls[1] as unknown as [{ destination: string }])[0].destination).toBe(
-				'+91',
+				'+919876543210',
 			);
 		});
 
-		it('keeps a chosen status and stores an empty phone as none', async () => {
+		it('always starts waiting for activation, and stores an empty phone as none', async () => {
 			const created = await h.service.create(
 				body({ phone: '', status: 'active', activationChannels: ['email'] }),
 			);
-			expect(created).toMatchObject({ phone: null, status: 'active' });
+			expect(created).toMatchObject({ phone: null, status: 'pending' });
 		});
 
 		it('sends a blank name when there is none', async () => {
 			h.customers.create.mockResolvedValue(customer({ displayName: undefined }));
 			await h.service.create(body({ activationChannels: ['email'] }));
 			expect(
-				(h.notifications.send.mock.calls[0] as unknown as [{ variables: { displayName: string } }])[0].variables
-					.displayName,
+				(h.notifications.send.mock.calls[0] as unknown as [{ variables: { name: string } }])[0].variables.name,
 			).toBe('');
 		});
 
@@ -182,6 +182,7 @@ describe('AdminCustomersService', () => {
 
 	describe('updating', () => {
 		it('sends only what changed', async () => {
+			h.customers.findById.mockResolvedValue(customer({ status: 'disabled' }));
 			await h.service.update('cus_1', {} as never);
 			expect(h.customers.update).toHaveBeenLastCalledWith('cus_1', {});
 			await h.service.update('cus_1', {
@@ -215,6 +216,8 @@ describe('AdminCustomersService', () => {
 		it('resends activation unless already active', async () => {
 			await h.service.resendActivation('cus_1', { activationChannels: ['email'] } as never);
 			expect(h.notifications.send).toHaveBeenCalledTimes(1);
+			const sent = (h.notifications.send.mock.calls[0] as unknown as [{ variables: Record<string, string> }])[0];
+			expect(sent.variables.activate_url).toBe(`/auth/activate?token=${sent.variables.token}`);
 			h.customers.findById.mockResolvedValue(customer({ status: 'active' }));
 			await expect(
 				h.service.resendActivation('cus_1', { activationChannels: ['email'] } as never),
@@ -262,7 +265,7 @@ describe('AdminNotificationsService', () => {
 		...overrides,
 	});
 	const harness = (
-		notifications: Record<string, unknown> = { provider: 'console', msg91EmailFrom: 'a@example.test' },
+		notifications: Record<string, unknown> = { provider: 'console', msg91EmailFrom: { account: 'a@example.test' } },
 	) => {
 		const stored: unknown[] = [];
 		const settings = {
@@ -275,17 +278,22 @@ describe('AdminNotificationsService', () => {
 		};
 		const templates = {
 			list: vi.fn(async () => ['template']),
-			findByKey: vi.fn(async () => null as unknown),
+			findByKey: vi.fn(async (_key: string, _channel: string) => null as unknown),
 			upsert: vi.fn(async (entry: unknown) => entry),
 		};
 		const audit = { append: vi.fn(async () => {}) };
+		const context = { session: 'tx' };
+		const transactions = {
+			withTransaction: vi.fn(async (work: (c: unknown) => Promise<unknown>) => work(context)),
+		};
 		const service = new AdminNotificationsService(
 			{ notifications } as never,
 			settings as never,
 			templates as never,
 			audit as never,
+			transactions as never,
 		);
-		return { service, settings, templates, audit, stored };
+		return { service, settings, templates, audit, stored, transactions, context };
 	};
 
 	it('reports the provider without the key', () => {
@@ -293,8 +301,8 @@ describe('AdminNotificationsService', () => {
 		const status = harness({
 			provider: 'msg91',
 			msg91AuthKey: 'key',
-			msg91SenderId: 'SAHATX',
-			msg91EmailFrom: 'a@example.test',
+			msg91SenderId: 'SAHAT',
+			msg91EmailFrom: { account: 'a@example.test', orders: 'o@example.test' },
 			msg91EmailDomain: 'mail',
 			msg91WhatsappNumber: '91',
 		}).service.providerStatus();
@@ -306,7 +314,10 @@ describe('AdminNotificationsService', () => {
 			emailDomainConfigured: true,
 			whatsappNumberConfigured: true,
 		});
-		expect(harness({ provider: 'msg91' }).service.providerStatus().configured).toBe(false);
+		expect(
+			harness({ provider: 'msg91', msg91EmailFrom: { account: 'a@example.test' } }).service.providerStatus()
+				.configured,
+		).toBe(false);
 	});
 
 	it('creates missing channels once', async () => {
@@ -375,6 +386,7 @@ describe('AdminNotificationsService', () => {
 			dltHeaderId: null,
 			dltTemplateId: null,
 			whatsappTemplateId: null,
+			emailTemplateId: null,
 		});
 		expect(saved.id).toMatch(/^ntpl_/);
 	});
@@ -387,6 +399,7 @@ describe('AdminNotificationsService', () => {
 			dltHeaderId: 'h',
 			dltTemplateId: 't',
 			whatsappTemplateId: 'w',
+			emailTemplateId: 'email_k',
 			emailSubject: 'S',
 			emailBody: 'B',
 			status: 'approved',
@@ -394,6 +407,7 @@ describe('AdminNotificationsService', () => {
 		};
 		templates.findByKey.mockResolvedValue(existing);
 		expect(await service.upsertTemplate('a1', body as never, 'r1')).toMatchObject(existing);
+		expect(templates.findByKey).toHaveBeenCalledWith('k', 'email');
 		const replaced = await service.upsertTemplate(
 			'a1',
 			{
@@ -402,6 +416,7 @@ describe('AdminNotificationsService', () => {
 				dltHeaderId: null,
 				dltTemplateId: 'x',
 				whatsappTemplateId: null,
+				emailTemplateId: 'email_k_renamed',
 				emailSubject: 'S2',
 				emailBody: 'B2',
 				status: 'disabled',
@@ -413,7 +428,137 @@ describe('AdminNotificationsService', () => {
 			dltHeaderId: null,
 			dltTemplateId: 'x',
 			whatsappTemplateId: null,
+			emailTemplateId: 'email_k_renamed',
 			status: 'disabled',
+		});
+	});
+
+	it('keeps or replaces the MSG91 SMS template ID of one row', async () => {
+		const { service, templates } = harness();
+		templates.findByKey.mockResolvedValue({ id: 'ntpl_s', msg91SmsTemplateId: 'm_old' });
+		const sms = { ...body, channel: 'sms' };
+		expect(await service.upsertTemplate('a1', sms as never, null)).toMatchObject({ msg91SmsTemplateId: 'm_old' });
+		expect(
+			await service.upsertTemplate('a1', { ...sms, msg91SmsTemplateId: 'm_new' } as never, null),
+		).toMatchObject({ msg91SmsTemplateId: 'm_new' });
+		expect(templates.findByKey).toHaveBeenCalledWith('k', 'sms');
+	});
+
+	describe('saving one message (Settings › Notifications edit form)', () => {
+		const message = (overrides: Record<string, unknown> = {}) =>
+			({
+				key: 'order_shipped',
+				name: 'Shipped',
+				category: 'transactional',
+				sms: {
+					status: 'pending_approval',
+					dltHeaderId: ' SAHAT ',
+					dltTemplateId: '1777179795511148022',
+					msg91SmsTemplateId: '  ',
+				},
+				email: { status: 'approved', emailTemplateId: 'saha_textile_email_order_shipped' },
+				whatsappTemplateId: '',
+				...overrides,
+			}) as never;
+
+		it('adds the SMS and email rows of a new message in one transaction, with an audit row each', async () => {
+			const { service, templates, audit, transactions, context } = harness();
+			const saved = await service.upsertMessage('a1', message(), 'r1');
+			expect(transactions.withTransaction).toHaveBeenCalledTimes(1);
+			expect(saved.map((row) => row.channel)).toEqual(['email', 'sms']);
+			expect(saved[0]).toMatchObject({
+				key: 'order_shipped',
+				name: 'Shipped',
+				status: 'approved',
+				emailTemplateId: 'saha_textile_email_order_shipped',
+				dltTemplateId: null,
+			});
+			expect(saved[0]?.id).toMatch(/^ntpl_/);
+			expect(saved[1]).toMatchObject({
+				status: 'pending_approval',
+				dltHeaderId: 'SAHAT',
+				dltTemplateId: '1777179795511148022',
+				msg91SmsTemplateId: null,
+				emailTemplateId: null,
+				whatsappTemplateId: null,
+			});
+			expect(templates.upsert).toHaveBeenCalledWith(expect.objectContaining({ channel: 'sms' }), context);
+			expect(audit.append).toHaveBeenCalledTimes(2);
+			expect(audit.append).toHaveBeenLastCalledWith(
+				expect.objectContaining({
+					action: 'notification.template.upsert',
+					diffs: expect.arrayContaining([
+						{ field: 'msg91SmsTemplateId', before: undefined, after: null },
+						{ field: 'status', before: undefined, after: 'pending_approval' },
+					]),
+				}),
+				context,
+			);
+		});
+
+		it('copies name and category onto every stored row; a box left Not used keeps its row as it is', async () => {
+			const { service, templates } = harness();
+			const stored = {
+				email: { id: 'tpl_e', status: 'approved', emailTemplateId: 'saha_textile_email_x', createdAt: 'c1' },
+				sms: {
+					id: 'tpl_s',
+					status: 'disabled',
+					dltHeaderId: 'SAHAT',
+					dltTemplateId: '17',
+					msg91SmsTemplateId: 'm1',
+					description: 'D',
+				},
+				whatsapp: { id: 'tpl_w', status: 'draft', whatsappTemplateId: 'wa_old' },
+			} as Record<string, unknown>;
+			templates.findByKey.mockImplementation(
+				async (_key: unknown, channel: unknown) => stored[String(channel)] ?? null,
+			);
+			const saved = await service.upsertMessage(
+				'a1',
+				message({ name: 'Sent', category: 'marketing', sms: null, email: null, whatsappTemplateId: null }),
+				null,
+			);
+			expect(saved.map((row) => [row.channel, row.name, row.category])).toEqual([
+				['email', 'Sent', 'marketing'],
+				['sms', 'Sent', 'marketing'],
+				['whatsapp', 'Sent', 'marketing'],
+			]);
+			expect(saved[0]).toMatchObject({
+				id: 'tpl_e',
+				status: 'approved',
+				emailTemplateId: 'saha_textile_email_x',
+				createdAt: 'c1',
+			});
+			expect(saved[1]).toMatchObject({
+				id: 'tpl_s',
+				status: 'disabled',
+				dltTemplateId: '17',
+				msg91SmsTemplateId: 'm1',
+				description: 'D',
+			});
+			// The WhatsApp field emptied: its row stays, without an ID.
+			expect(saved[2]).toMatchObject({ id: 'tpl_w', status: 'draft', whatsappTemplateId: null });
+		});
+
+		it('adds a WhatsApp row, as a draft, only when an ID is given', async () => {
+			const { service } = harness();
+			const saved = await service.upsertMessage(
+				'a1',
+				message({ sms: null, email: null, whatsappTemplateId: ' wa_1 ' }),
+				null,
+			);
+			expect(saved).toEqual([
+				expect.objectContaining({ channel: 'whatsapp', status: 'draft', whatsappTemplateId: 'wa_1' }),
+			]);
+		});
+
+		it('writes nothing for a new message with every channel Not used', async () => {
+			const { service, templates, audit } = harness();
+			expect(
+				await service.upsertMessage('a1', message({ sms: null, email: null, whatsappTemplateId: null }), null),
+			).toEqual([]);
+			expect(templates.upsert).not.toHaveBeenCalled();
+			expect(audit.append).not.toHaveBeenCalled();
 		});
 	});
 });

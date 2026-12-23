@@ -3,10 +3,9 @@ title: Documentation Contribution Standard
 description: When to update the portal and how to write for it.
 status: implemented
 audience: [frontend, backend, operator]
-last_verified: '2026-11-07'
+last_verified: '2026-12-23'
 source_of_truth:
     - AGENTS.md
-    - docs/engineering-live-context/owner-decisions-log.mdx
     - scripts/validate-developer-portal.mjs
 ---
 
@@ -35,7 +34,7 @@ Every Markdown or MDX page declares:
 - `last_verified`, as an ISO date.
 - `source_of_truth`, as one or more repository paths.
 
-The portal renders these values near the page title. The validator rejects missing or unsupported values, missing source paths, and a verification date older than a source's latest change.
+The portal renders these values near the page title. The validator rejects missing or unsupported values, missing source paths, a verification date in the future, and a verification date older than a source's latest change.
 
 Facts shown by interactive components belong in `docs/_data`, not in React components. To change one, edit `docs/_data/portal-manifest.json`, the matching file in `docs/_data/instruments/`, and the portal-data compiler if the shape changes.
 
@@ -54,7 +53,7 @@ Write for a competent developer who is new to this repository. Portal pages desc
 
 ### Page shape
 
-Use the sections that apply, in this order: overview, how it works, reference, procedures, limitations, related pages.
+Use the sections that apply, in this order: overview, how it works, reference, procedures, limitations, related pages. A heading names its subject, such as "Refunds by payment", never an event, such as "Refund changes".
 
 ### Unfinished behaviour
 
@@ -64,10 +63,17 @@ State a limitation once, in a **Limitations** section, as a plain fact: "The API
 
 The validator rejects project-tracking language in portal pages. Avoid:
 
-- Milestone labels, such as chunk, phase, pass and wave.
-- Decision history, such as "the owner decided", "ratified" and "locked".
-- Time markers, such as "currently", "not yet", "no longer", "recently" and dates. Vendor document versions and legal rules are exceptions.
+- Milestone labels, such as chunk, phase, pass, wave and step numbers.
+- How the work was made: names and ids of briefs, questions, revisions and pictures, chats, sessions, AI tools and prompts. Keep the fact the sentence states and drop the reference.
+- Decision history, such as "the owner decided", "approved", "ratified" and "locked". Where a design reason matters, give the reason itself, with nobody named and no date. Where a rule is provisional in code, state it as a plain fact in **Limitations**.
+- Time and change narrative, such as "currently", "now", "new", "added", "not yet", "no longer", "recently", "was X, is now Y" and event dates. Vendor document versions, legal rules and versions the code itself stores are exceptions.
+- Repair narrative, such as "fixed", "the fix", "bug", "regression" and "this used to fail". State the rule the repair protects, or leave it out when the rule is too small to document.
+- Progress notes, who did what, test counts, commit ids and run logs. These belong in Engineering Live Context.
+- Conversation, such as questions to nobody, asides, apologies, promises about the future and filler ("basically", "simply", "just", "note that").
+- "The owner" for a person who uses the software. Name the role instead, such as the Administrator role or the business owner.
 - Internal jargon, such as "seam", "evidence" and "governed". Say what the thing is.
+
+The validator rejects these in prose: chunk, a numbered phase or wave, ratified, "owner decided" and its variants, currently, right now, not yet, no longer, recently, seam, evidence, governed, decision identifiers and ISO dates. It does not read inline code or code blocks, and it skips Engineering Live Context, the decision pages, Mission Control, this page and the CCAvenue vendor reference pages. The rest of the list is checked in review. Run the validator with `pnpm --filter @saha-textile/developer-portal validate`.
 
 Decision identifiers such as `DEC-PORTAL-PRIVATE-ACCESS` appear only on the decision pages and in Engineering Live Context.
 

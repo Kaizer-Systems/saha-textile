@@ -1,14 +1,20 @@
 import { Routes } from '@angular/router';
 
 import { AuthGuard } from '@core/guards/auth.guard';
+import { PermissionGuard } from '@core/guards/permission.guard';
 
 import { content } from './routes/content.routes';
 import { full } from './routes/full.routes';
 
 export const routes: Routes = [
+	/**
+	 * The bare address opens the dashboard. Signed in, that is where the operator belongs;
+	 * signed out, `AuthGuard` on the dashboard's shell sends them to the login screen. It used to
+	 * point at `auth/login` directly, which showed the login form to someone already signed in.
+	 */
 	{
 		path: '',
-		redirectTo: 'auth/login',
+		redirectTo: 'dashboard',
 		pathMatch: 'full',
 	},
 	/**
@@ -38,12 +44,17 @@ export const routes: Routes = [
 	 * This is presentation only and always was — every admin endpoint independently enforces
 	 * the admin audience, role and permissions against the session cookie, so the missing
 	 * guard was a usability and clarity defect rather than an access-control hole.
+	 *
+	 * `PermissionGuard` is asked for every page under this shell (Users and Roles brief): each one
+	 * says which permission opens it in its route `data` (`routes/content.routes.ts` and the
+	 * feature route files), and a page opened by its address without it shows No access
+	 * (`/error/403`, which is under the other shell below and so is never asked itself).
 	 */
 	{
 		path: '',
 		loadComponent: () => import('@layout/content/content').then((m) => m.Content),
 		canActivate: [AuthGuard],
-		canActivateChild: [AuthGuard],
+		canActivateChild: [AuthGuard, PermissionGuard],
 		children: content,
 	},
 	{

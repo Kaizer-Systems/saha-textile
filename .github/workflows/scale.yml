@@ -1,0 +1,159 @@
+name: Scale
+
+# Changes how many copies of the shop, the API, the admin or the worker run on one environment's server, without a
+# deploy (droplet brief SC4, SC5, Picture 1). Started by hand from this form, or by the Release Console's Copies panel, which fills the
+# request with its own id so it follows and approves only this run. Each GitHub environment holds a required
+# reviewer, so production waits for the owner's approval.
+#
+# The server is the one this commit's layout puts the part on (docker/production/layouts/<environment>.yaml; without
+# one, the environment's one server), reached as a deploy reaches it: the environment's deploy identity in Infisical
+# gives the server's /servers/<name> folder, and SSH goes through the server's Cloudflare Access tunnel with its deploy
+# key (scripts/deploy/scale-part.sh). Its deploy user runs only `scale <part> <copies>` of it, under the server's
+# lock: a scale is refused while a release is being deployed there, a move or a restart runs
+# (docker/production/bin/receive-release.sh, bin/scale.sh). A scale up is refused when the server has no room, with
+# the figures. The next deploy keeps the count, never fewer than the layout's own.
+#
+# The repository is public, so anyone signed in can read these logs. Every step prints its name and pass or fail
+# only: never a host, an address, a value or the reason.
+#
+# The environment needs, as variables: INFISICAL_IDENTITY_ID; and as secrets: CF_ACCESS_CLIENT_ID and
+# CF_ACCESS_CLIENT_SECRET (the Cloudflare Access service token). An environment whose one server predates
+# /servers/<name> may keep the variables SERVER_SSH_HOST and SERVER_SSH_KNOWN_HOSTS and the secret DEPLOY_SSH_KEY,
+# as the deploy does.
+
+run-name: >-
+  Scale ${{ inputs.environment }} · ${{ inputs.part }} → ${{ inputs.copies }}${{ inputs.request &&
+  format(' · request {0}', inputs.request) || '' }} · ${{ github.ref_name }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Where to scale
+        type: choice
+        options: [production, staging, development]
+        required: true
+      part:
+        description: 'Which part: shop (the storefront), api, admin or worker'
+        type: choice
+        options: [shop, api, admin, worker]
+        required: true
+      copies:
+        description: Copies to run, 1 to 4 (the layout file's standing count is 2)
+        type: choice
+        options: ['1', '2', '3', '4']
+        required: true
+      reason:
+        description: Why (kept in the activity log)
+        type: string
+        required: true
+      request:
+        description: 'For the Release Console only: its own id for this change. Leave empty when starting here.'
+        type: string
+        default: ''
+        required: false
+
+# One change of copies at a time per environment; a newer run waits, it never cancels one already approved.
+concurrency:
+  group: scale-${{ inputs.environment }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  scale:
+    # The Release Console finds this job by its name.
+    name: Scale on ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    # Once approved: a few minutes at most (each new copy waits up to 3 minutes to be ready).
+    timeout-minutes: 20
+    environment: ${{ inputs.environment }}
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      TIER: ${{ inputs.environment }}
+      PART: ${{ inputs.part }}
+      COPIES: ${{ inputs.copies }}
+      WHY: ${{ inputs.reason }}
+      REQUEST: ${{ inputs.request }}
+      WHO: ${{ github.actor }}
+    steps:
+      - name: Folders on this runner
+        run: echo "SSH_DIR=$RUNNER_TEMP/ssh" >> "$GITHUB_ENV"
+
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - name: Setup Node
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .nvmrc
+
+      - name: Check the change
+        env:
+          IDENTITY: ${{ vars.INFISICAL_IDENTITY_ID }}
+          ACCESS_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          ACCESS_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: |
+          missing=''
+          for name in IDENTITY ACCESS_ID ACCESS_SECRET; do
+            [ -n "${!name}" ] || missing="$missing $name"
+          done
+          [ -z "$missing" ] || { echo "FAILED: this environment is missing:$missing (docker/production/README.md, A new server)." >&2; exit 1; }
+          [[ "$PART" =~ ^(shop|api|admin|worker)$ ]] || { echo 'FAILED: the part is shop, api, admin or worker.' >&2; exit 1; }
+          [[ "$COPIES" =~ ^[1-4]$ ]] || { echo 'FAILED: copies are 1 to 4.' >&2; exit 1; }
+          (( ${#WHY} >= 3 && ${#WHY} <= 200 )) && [[ "$WHY" != *[[:cntrl:]]* ]] ||
+            { echo 'FAILED: say why in one line of 3 to 200 characters.' >&2; exit 1; }
+          [[ -z "$REQUEST" || "$REQUEST" =~ ^[0-9a-f]{12}$ ]] ||
+            { echo "FAILED: the request is the Release Console's own 12-character id." >&2; exit 1; }
+
+      - name: Install the Infisical CLI
+        run: bash scripts/deploy/install-infisical.sh
+
+      - name: Sign in to Infisical as this environment's deploy identity
+        run: node scripts/secrets/github-login.mjs "${{ vars.INFISICAL_IDENTITY_ID }}"
+
+      - name: Install cloudflared
+        run: |
+          curl -fsSL https://pkg.cloudflare.com/cloudflare-main.gpg | sudo tee /usr/share/keyrings/cloudflare-main.gpg >/dev/null
+          printf 'Types: deb\nURIs: https://pkg.cloudflare.com/cloudflared\nSuites: any\nComponents: main\nSigned-By: /usr/share/keyrings/cloudflare-main.gpg\n' |
+            sudo tee /etc/apt/sources.list.d/cloudflared.sources >/dev/null
+          sudo apt-get update -qq >/dev/null && sudo apt-get install -y -qq cloudflared >/dev/null
+
+      # The one-server settings, as the deploy job writes them (a server made before /servers/<name> held them).
+      - name: Open the way to the server
+        if: vars.SERVER_SSH_HOST != ''
+        env:
+          SSH_HOST: ${{ vars.SERVER_SSH_HOST }}
+          KNOWN_HOSTS: ${{ vars.SERVER_SSH_KNOWN_HOSTS }}
+          DEPLOY_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          ACCESS_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          ACCESS_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: |
+          umask 077
+          mkdir -p "$SSH_DIR"
+          printf '%s\n' "$DEPLOY_KEY" > "$SSH_DIR/deploy_key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$SSH_DIR/known_hosts"
+          {
+            echo 'Host server'
+            echo "  HostName $SSH_HOST"
+            echo '  User deploy'
+            echo "  IdentityFile $SSH_DIR/deploy_key"
+            echo '  IdentitiesOnly yes'
+            echo "  UserKnownHostsFile $SSH_DIR/known_hosts"
+            echo '  StrictHostKeyChecking yes'
+            echo '  LogLevel ERROR'
+            echo "  ProxyCommand cloudflared access ssh --hostname %h --service-token-id $ACCESS_ID --service-token-secret $ACCESS_SECRET"
+          } > "$SSH_DIR/config"
+
+      - name: Scale the part on its server
+        env:
+          ACCESS_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          ACCESS_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: WORK="$RUNNER_TEMP/layout" bash scripts/deploy/scale-part.sh "$TIER" "$PART" "$COPIES"
+
+      - name: Remove the keys from the runner
+        if: always()
+        run: rm -rf "$SSH_DIR" "$RUNNER_TEMP/layout"

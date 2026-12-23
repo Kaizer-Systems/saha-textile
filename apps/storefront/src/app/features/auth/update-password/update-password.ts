@@ -38,11 +38,12 @@ export class UpdatePassword {
 	private route = inject(ActivatedRoute);
 	router = inject(Router);
 
-	/** Same screen for password-reset and admin-created account activation (DEC-UI-REUSE). */
-	private readonly isActivation = this.router.url.includes('/auth/activate');
-
 	public form: FormGroup;
-	public breadcrumb = translatedBreadcrumb(this.isActivation ? 'create_password' : 'reset_password');
+	/**
+	 * Password reset only. Activating an account staff created used to share this screen; since the consent brief
+	 * (23 Dec 2026) it is a mode of the sign-up page, with the terms and offers boxes and an optional password.
+	 */
+	public breadcrumb = translatedBreadcrumb('reset_password');
 
 	public readonly token = signal(this.route.snapshot.queryParamMap.get('token') ?? '');
 	public readonly error = this.authStore.error;
@@ -71,9 +72,7 @@ export class UpdatePassword {
 			token: this.token(),
 			newPassword: this.form.value.newPassword as string,
 		};
-		const ok = this.isActivation
-			? await this.authStore.activateAccount(input)
-			: await this.authStore.resetPassword(input);
+		const ok = await this.authStore.resetPassword(input);
 		// Navigate only on success. Expired, already-used and unknown tokens fail
 		// identically, so the caller learns the link is invalid but not which case it was.
 		if (!ok) return;

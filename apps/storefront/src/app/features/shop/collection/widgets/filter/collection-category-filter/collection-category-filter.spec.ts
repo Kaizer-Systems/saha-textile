@@ -76,12 +76,22 @@ describe('CollectionCategoryFilter', () => {
 		expect(router.navigate.mock.lastCall?.[1].queryParams).toEqual({ category: null });
 	});
 
+	it('turns a category on or off against the address, whatever the box says (a tick replayed after waking)', () => {
+		const { widget, router } = render(CollectionCategoryFilter, { category: 'cotton' });
+		widget.ngOnChanges();
+		widget.applyFilter(box('silk', false));
+		expect(router.navigate.mock.lastCall?.[1].queryParams).toEqual({ category: 'cotton,silk' });
+		widget.applyFilter(box('cotton', true));
+		expect(router.navigate.mock.lastCall?.[1].queryParams).toEqual({ category: 'silk' });
+	});
+
 	it('copes with an event that has no target', () => {
-		const { widget } = render(CollectionCategoryFilter, {});
+		const { widget, router } = render(CollectionCategoryFilter, {});
 		widget.ngOnChanges();
 		widget.applyFilter({ target: null } as never);
 		widget.applyFilter(undefined as never);
 		expect(widget.selectedCategories).toEqual([]);
+		expect(router.navigate).not.toHaveBeenCalled();
 	});
 });
 
@@ -109,11 +119,21 @@ describe('CollectionRatingFilter', () => {
 		expect(router.navigate.mock.lastCall?.[1].queryParams).toEqual({ rating: null });
 	});
 
+	it('turns a rating on or off against the address, whatever the box says (a tick replayed after waking)', () => {
+		const { widget, router } = render(CollectionRatingFilter, { rating: '5' });
+		widget.ngOnChanges();
+		widget.applyFilter(box('4', false));
+		expect(router.navigate.mock.lastCall?.[1].queryParams).toEqual({ rating: '5,4' });
+		widget.applyFilter(box('5', true));
+		expect(router.navigate.mock.lastCall?.[1].queryParams).toEqual({ rating: '4' });
+	});
+
 	it('copes with an event that has no target', () => {
-		const { widget } = render(CollectionRatingFilter, {});
+		const { widget, router } = render(CollectionRatingFilter, {});
 		widget.ngOnChanges();
 		widget.applyFilter({ target: null } as never);
 		widget.applyFilter(undefined as never);
 		expect(widget.selectedRatings).toEqual([]);
+		expect(router.navigate).not.toHaveBeenCalled();
 	});
 });

@@ -11,6 +11,7 @@
 		[required]="band === 'desktop' || (band === 'phone' && phoneRequired)"
 	>
 		<app-image-upload
+			[pickTitle]="'fm_pick_title_banner'"
 			[id]="slot() + '_' + band"
 			[image]="previews()[band]"
 			[purpose]="'banner'"
@@ -145,15 +146,12 @@
 		[label]="'status'"
 		[for]="slot() + '_status'"
 	>
-		<select
-			class="form-select"
+		<select2
+			class="custom-select keep-case"
 			[id]="slot() + '_status'"
+			[data]="statusOptions()"
 			formControlName="status"
-		>
-			<option value="draft">{{ 'banner_status_draft' | transloco }}</option>
-			<option value="active">{{ 'banner_status_active' | transloco }}</option>
-			<option value="archived">{{ 'banner_status_archived' | transloco }}</option>
-		</select>
+		/>
 	</app-form-fields>
 
 	<div class="d-flex justify-content-end gap-2">

@@ -10,6 +10,8 @@
 	left: 0;
 	z-index: 999;
 	display: none;
+	// Decoration only: clicks go through to the cart side panel beneath it (its Checkout, View Cart and close).
+	pointer-events: none;
 
 	&.show {
 		display: block;

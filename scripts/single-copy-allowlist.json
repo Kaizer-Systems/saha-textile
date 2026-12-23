@@ -1,0 +1,1583 @@
+{
+	"about": "Known single-copy shapes (scripts/check-single-copy.mjs, NCOPY-DESIGN §3.1), 16 Dec 2026. An entry with `mover` is being fixed by that builder (B2–B6, or wave 2): delete it when the fix lands. An entry with `reason` may stay; `acceptedBy` names who accepted it; the check refuses anything not listed here (R3-F a). Matching uses file, rule and symbol; the line and text are for reading. `ncopy` lists every problem of NCOPY-DESIGN §1, with why the check cannot see the ones that are not in code.",
+	"ncopy": {
+		"N-01": {
+			"title": "Contact-form messages imported twice into Gmail (no claim)",
+			"explained": "Fixed in 0d298f1e8: a claim, a fixed Message-ID and a unique gmailMessageId. Its round moves into the lease registry (B3)."
+		},
+		"N-02": {
+			"title": "Recurring entries: two drafts for one day",
+			"explained": "Fixed in b908d3a7e: one transaction, a keyed draft and its unique key. Its round moves into the lease registry (B3)."
+		},
+		"N-03": {
+			"title": "Payment-request round: PayPal status and cancel calls from every copy",
+			"explained": "Fixed in 57ac5a1c9: the payment request round runs as a leased timed job, one copy per round."
+		},
+		"N-04": {
+			"title": "Bundle preview codes in a module Map",
+			"explained": "Fixed in 259762b46: preview codes kept in the database."
+		},
+		"N-05": {
+			"title": "Search words cached until the saving copy invalidates them",
+			"explained": "Fixed in 05d1ed0bf: the search words are a signalled cache every copy drops when one copy changes them."
+		},
+		"N-06": {
+			"title": "General request limit counted in each copy",
+			"explained": "Fixed in a8ec44fe1: the general limit counted in Redis."
+		},
+		"N-07": {
+			"title": "Gift card issued twice for one line",
+			"explained": "Fixed in fc36209e4 (MC-11, MC-12): order claim and the guarded unique key sold_card_order_line. The gift-card round’s timer is still listed under A-03."
+		},
+		"N-08": {
+			"title": "Coupon use counted twice; after-placing effects run by every settler",
+			"explained": "Fixed in fc36209e4 (MC-11, MC-12): placedEffectsAt decides one settler; the use row is written first in one transaction. The shop payment round’s timer is still listed under A-03."
+		},
+		"N-09": {
+			"title": "E-invoice / e-way bill status cached per copy",
+			"explained": "Fixed in 6e112b548: the Connected labels follow change signals."
+		},
+		"N-10": {
+			"title": "Meilisearch settings resent from each copy’s memory",
+			"explained": "Fixed in f7254a889: Meilisearch settings read the search words from MongoDB."
+		},
+		"N-11": {
+			"title": "Sale price book and event clock per copy",
+			"explained": "Fixed in 480114414: one sale book across copies, and the event clock as a leased timed job."
+		},
+		"N-12": {
+			"title": "Default stock location cached, never invalidated",
+			"explained": "Fixed in b95f481be: every copy works out the default stock location again when a location is saved."
+		},
+		"N-13": {
+			"title": "Operations address limit counted in each copy",
+			"explained": "Fixed in ee1fb51b2: the operations address limit counted across copies."
+		},
+		"N-14": {
+			"title": "Insights refresh single-flight per copy; delete-then-insert rows",
+			"explained": "The single-flight is found; the repository’s delete-then-insert (insights.repository.ts) is not a shape the check reads. B4: lease and upsert."
+		},
+		"N-15": {
+			"title": "Worker scheduled jobs can overlap"
+		},
+		"A-01": {
+			"title": "Worker cannot run copies (layout, 10 s stop)",
+			"explained": "Not code the check reads: scripts/deploy/layout/parts.mjs, docker/production (lib.sh, compose). B6 (copies, stop_grace_period) and B4 (worker drain)."
+		},
+		"A-02": {
+			"title": "Admin has no copies setting in the layout",
+			"explained": "Not code the check reads: scripts/deploy/layout/parts.mjs. B6."
+		},
+		"A-03": {
+			"title": "Every API timer runs in every copy"
+		},
+		"A-04": {
+			"title": "Shop critical CSS learned per copy"
+		},
+		"A-05": {
+			"title": "Page Builder warm reaches one shop copy",
+			"explained": "An HTTP call through the edge (apps/api/src/page-builder/page-warm.ts), not a code shape. Wave 2: F-SHARED-CSS (one warm fills the shared store)."
+		},
+		"A-06": {
+			"title": "Shop downloads the whole redirect list every 15 s per copy"
+		},
+		"A-07": {
+			"title": "Gmail parallel calls limited per process",
+			"explained": "Fixed in 1a8e8bc7d: each mailbox’s Gmail calls paced across copies."
+		},
+		"A-08": {
+			"title": "GST e-document sign-ins held per copy",
+			"explained": "Fixed in a418f2959, af8900c5d, 25c74611e, 6e26abb19: one sealed, leased sign-in shared by every copy."
+		},
+		"A-09": {
+			"title": "Sandbox nightly reset scheduled in every copy"
+		},
+		"A-10": {
+			"title": "Layout memory check ignores copies",
+			"explained": "Not code the check reads: scripts/deploy/layout/checks.mjs. B6."
+		},
+		"A-11": {
+			"title": "A changed copies count never reaches a running server",
+			"explained": "Not code the check reads: docker/production/bin/lib.sh. SC4 (wave 2)."
+		},
+		"A-12": {
+			"title": "Edge spreads requests in turn; swap waits for live, not ready",
+			"explained": "Not code the check reads: docker/production/nginx, docker/images/Dockerfile, lib.sh. B6 (Nginx), B2 (readiness drain)."
+		},
+		"S-01": {
+			"title": "A part runs on one server only",
+			"explained": "Not code the check reads: scripts/deploy/layout (checks, link), the console’s DNS writes, compose aliases. Phase C."
+		},
+		"S-02": {
+			"title": "MongoDB connection names one host with directConnection",
+			"explained": "Fixed in 1614e0a90 (F-MONGO-SEEDS): a seed list without directConnection, in the config files the host rule leaves to their defaults."
+		},
+		"S-03": {
+			"title": "MongoDB set-up initiates a one-member set everywhere",
+			"explained": "Not code the check reads: docker/production/bin/lib.sh. Phase C."
+		},
+		"S-04": {
+			"title": "Backups run on every server",
+			"explained": "Not code the check reads: docker/production/bin/backup.sh, deploy.sh, first-boot.yaml. Phase C."
+		},
+		"S-05": {
+			"title": "Redis: one address, four connection builders, no Sentinel",
+			"explained": "The address comes from config (app-config.ts), and the four builders are separate `connection` objects in the queue adapters, not a shape the check reads. B4: one redis-connection.ts."
+		},
+		"S-06": {
+			"title": "Meilisearch: one address, per-instance key and build record",
+			"explained": "The host comes from config; the key and build record are deploy and data concerns. Phase C: F-MEILI."
+		},
+		"S-07": {
+			"title": "Release steps have no database lock",
+			"explained": "apps/api/src/release-steps.ts runs once per deploy by design, which no code shape shows. B2: the release lease and migration claim."
+		},
+		"S-08": {
+			"title": "Change lock per server; deploy and restart in different queues",
+			"explained": "Not code the check reads: docker/production/bin/receive-release.sh, .github/workflows/deploy.yml. Phase C."
+		},
+		"S-09": {
+			"title": "Edge sign-in limit per edge; inside decided by subnet",
+			"explained": "Not code the check reads: docker/production/nginx. Phase C."
+		},
+		"S-10": {
+			"title": "Each server’s own clock decides expiries and watermarks",
+			"explained": "Reading the clock is right while clocks agree, so it is not listed. F-TIME: chrony, and database time for leases (B2’s leases use $$NOW)."
+		},
+		"S-11": {
+			"title": "Reboot check on every server at once",
+			"explained": "Not code the check reads: docker/production/first-boot.yaml. Phase C."
+		},
+		"S-12": {
+			"title": "Certificate renewal per edge server",
+			"explained": "Not code the check reads: docker/production/first-boot.yaml, bin/renew-certs.sh. Phase C."
+		}
+	},
+	"entries": [
+		{
+			"file": "apps/api/src/accounts-templates/accounts-templates.service.ts",
+			"line": 162,
+			"rule": "service-state",
+			"symbol": "AccountsTemplatesService.seeding",
+			"text": "private seeding: Promise<void> | null = null;",
+			"fix": "F-SIGNAL",
+			"reason": "single-flight of this copy’s library seeding; the writes are keyed by a unique code (NCOPY §1.4)",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/api/src/accounts-templates/rule-use-registry.ts",
+			"line": 13,
+			"rule": "service-state",
+			"symbol": "RuleUseRegistry.sources",
+			"text": "private readonly sources: RuleUseSource[] = [];",
+			"fix": "F-SIGNAL",
+			"reason": "filled at start by code registrations; the same in every copy",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/api/src/auth/auth.service.ts",
+			"line": 90,
+			"rule": "service-state",
+			"symbol": "AuthService.tokenHasher",
+			"text": "private tokenHasher?: TokenHasher;",
+			"fix": "F-SIGNAL",
+			"reason": "built once from config on first use; the same in every copy",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/api/src/auth/session.service.ts",
+			"line": 142,
+			"rule": "service-state",
+			"symbol": "SessionService.tokenHasher",
+			"text": "private tokenHasher?: TokenHasher;",
+			"fix": "F-SIGNAL",
+			"reason": "built once from config on first use; the same in every copy",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/api/src/bootstrap.ts",
+			"line": 192,
+			"rule": "host",
+			"symbol": "createApp",
+			"text": "const document = createOpenApiDocument(app, `http://127.0.0.1:${config.port}`);",
+			"fix": "P8",
+			"reason": "the API’s own docs page names the address it is served on by this copy",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/api/src/cart/cart.service.ts",
+			"line": 32,
+			"rule": "service-state",
+			"symbol": "CartService.tokenHasher",
+			"text": "private tokenHasher?: TokenHasher;",
+			"fix": "F-SIGNAL",
+			"reason": "built once from config on first use; the same in every copy",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/api/src/catalog/catalog-etag.interceptor.ts",
+			"line": 15,
+			"rule": "module-state",
+			"symbol": "tags",
+			"text": "const tags = new WeakMap<object, string>();",
+			"fix": "F-SIGNAL",
+			"ncopy": "A-06",
+			"reason": "tags of answer bodies this copy already hashed, keyed weakly by the body object; a rebuilt list is a new object with its own tag; per copy by design",
+			"acceptedBy": "lead (18 Dec 2026, B1b brief)"
+		},
+		{
+			"file": "apps/api/src/catalog/search-terms.service.ts",
+			"line": 74,
+			"rule": "service-state",
+			"symbol": "SearchTermsService.pending",
+			"text": "pending: Promise<void> = Promise.resolve();",
+			"fix": "F-SIGNAL",
+			"reason": "the latest background re-index of this copy, kept so the next save in the same copy can wait for it; the re-index itself reads MongoDB",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/api/src/disputes/dispute-check.ts",
+			"line": 23,
+			"rule": "service-state",
+			"symbol": "DisputeCheck.warned",
+			"text": "private warned = false;",
+			"fix": "F-SIGNAL",
+			"ncopy": "A-03",
+			"reason": "only stops one copy repeating the same log line; nothing depends on it",
+			"acceptedBy": "lead, 16 Dec 2026 (B2’s reason)"
+		},
+		{
+			"file": "apps/api/src/documents/document-signatures.service.ts",
+			"line": 58,
+			"rule": "service-state",
+			"symbol": "DocumentSignaturesService.images",
+			"text": "private readonly images = new Map<string, string>();",
+			"fix": "F-SIGNAL",
+			"reason": "signature images by signature id; every upload gets a new id, so a file never changes (NCOPY §1.4)",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/api/src/edocs/edocs-order-bridge.ts",
+			"line": 36,
+			"rule": "service-state",
+			"symbol": "EDocsOrderBridge.status",
+			"text": "private status = { eInvoice: false, eWayBill: false };",
+			"fix": "F-SIGNAL",
+			"ncopy": "N-09",
+			"reason": "a synchronous reader keeps the last value loaded beside the signalled load (topic edocs-status)",
+			"acceptedBy": "lead, 16 Dec 2026 (B3’s reason)"
+		},
+		{
+			"file": "apps/api/src/edocs/edocs.service.ts",
+			"line": 470,
+			"rule": "service-state",
+			"symbol": "EDocsService.ewbListeners",
+			"text": "private readonly ewbListeners: EWayBillChangeListener[] = [];",
+			"fix": "F-SIGNAL",
+			"reason": "in-process listeners other services register at start; the same in every copy",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/api/src/events/sale-price-book.ts",
+			"line": 48,
+			"rule": "service-state",
+			"symbol": "SalePriceBook.byProduct",
+			"text": "private byProduct = new Map<string, BookEntry[]>();",
+			"fix": "F-SIGNAL",
+			"ncopy": ["N-11", "A-03"],
+			"reason": "a synchronous reader keeps the last value loaded beside the signalled load (topic sale-price-book)",
+			"acceptedBy": "lead, 16 Dec 2026 (B3’s reason)"
+		},
+		{
+			"file": "apps/api/src/generate-openapi.ts",
+			"line": 30,
+			"rule": "disk",
+			"symbol": "generate",
+			"text": "await mkdir(dirname(outputPath), { recursive: true });",
+			"fix": "P7",
+			"reason": "build-time tool (runs in the build, never in a running copy)",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/api/src/generate-openapi.ts",
+			"line": 31,
+			"rule": "disk",
+			"symbol": "generate",
+			"text": "await writeFile(outputPath, `${JSON.stringify(document, null, 2)}\\n`, 'utf8');",
+			"fix": "P7",
+			"reason": "build-time tool (runs in the build, never in a running copy)",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/api/src/geo/geo.module.ts",
+			"line": 43,
+			"rule": "hook",
+			"symbol": "GeoModule.onApplicationBootstrap",
+			"text": "void this.geo.countries().catch((error: unknown) => {",
+			"fix": "F-LEASE",
+			"reason": "reads the country list once so a missing upload shows in the log at start; read-only, safe at any count",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/api/src/gift-cards/gift-card-sweep.ts",
+			"line": 25,
+			"rule": "service-state",
+			"symbol": "GiftCardSweep.worker",
+			"text": "private worker: ReturnType<typeof startGiftCardSendWorker> | null = null;",
+			"fix": "F-SIGNAL",
+			"ncopy": "A-03",
+			"reason": "one BullMQ consumer per copy, only in the long-running API; BullMQ gives each delayed job to one consumer, and a send checks sentAt and carries its message key",
+			"acceptedBy": "lead, 16 Dec 2026 (B2’s reason)"
+		},
+		{
+			"file": "apps/api/src/gift-cards/gift-card-sweep.ts",
+			"line": 42,
+			"rule": "hook",
+			"symbol": "GiftCardSweep.onApplicationBootstrap",
+			"text": "this.worker = startGiftCardSendWorker(this.config.redis, async (cardId) => {",
+			"fix": "F-LEASE",
+			"ncopy": "A-03",
+			"reason": "one BullMQ consumer per copy, only in the long-running API; BullMQ gives each delayed job to one consumer, and a send checks sentAt and carries its message key",
+			"acceptedBy": "lead, 16 Dec 2026 (B2’s reason)"
+		},
+		{
+			"file": "apps/api/src/infra/location-stock-movement.ts",
+			"line": 26,
+			"rule": "service-state",
+			"symbol": "LocationStockMovement.placed",
+			"text": "private placed: Promise<void> | null = null;",
+			"fix": "F-SIGNAL",
+			"ncopy": "N-12",
+			"reason": "a memo of a placement that writes a row only where none exists",
+			"acceptedBy": "lead, 16 Dec 2026 (B3’s reason)"
+		},
+		{
+			"file": "apps/api/src/infra/persistence.module.ts",
+			"line": 909,
+			"rule": "hook",
+			"symbol": "PersistenceModule.onApplicationBootstrap",
+			"text": "await connectMongo();",
+			"fix": "F-LEASE",
+			"reason": "opens this copy’s own MongoDB connection: every copy needs one, and it changes no data",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/api/src/infra/structured-logger.ts",
+			"line": 55,
+			"rule": "service-state",
+			"symbol": "JsonLogger.enabled",
+			"text": "private readonly enabled: Set<LogLevel>;",
+			"fix": "F-SIGNAL",
+			"reason": "log levels set at start; the same in every copy",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/api/src/insights/insights-context.ts",
+			"line": 120,
+			"rule": "service-state",
+			"symbol": "InsightsContext.refreshing",
+			"text": "private refreshing: Promise<string> | null = null;",
+			"fix": "F-SIGNAL",
+			"ncopy": "N-14",
+			"reason": "in-copy single-flight of the Insights refresh; the cross-copy rule is the insights-refresh lease (N-14)",
+			"acceptedBy": "lead, 16 Dec 2026"
+		},
+		{
+			"file": "apps/api/src/insights/insights-context.ts",
+			"line": 147,
+			"rule": "timer",
+			"symbol": "InsightsContext.wait",
+			"text": "return new Promise((done) => setTimeout(done, ms));",
+			"fix": "F-LEASE",
+			"ncopy": "N-14",
+			"reason": "a page’s short wait for the refresh in progress: in-copy single-flight; the cross-copy rule is the insights-refresh lease (N-14)",
+			"acceptedBy": "lead, 16 Dec 2026"
+		},
+		{
+			"file": "apps/api/src/invite-local-admin.ts",
+			"line": 62,
+			"rule": "host",
+			"symbol": "assertLocalOnly",
+			"text": "const host = (process.env.MONGODB_HOST || '127.0.0.1').toLowerCase();",
+			"fix": "P8",
+			"reason": "local-only tool: refuses any database but this Mac’s; never runs in a deployed copy",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/api/src/invite-local-admin.ts",
+			"line": 63,
+			"rule": "host",
+			"symbol": "assertLocalOnly",
+			"text": "if (!new Set(['127.0.0.1', 'localhost', '::1', '0.0.0.0']).has(host)) {",
+			"fix": "P8",
+			"reason": "local-only tool: refuses any database but this Mac’s; never runs in a deployed copy",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/api/src/invite-local-admin.ts",
+			"line": 63,
+			"rule": "host",
+			"symbol": "assertLocalOnly",
+			"text": "if (!new Set(['127.0.0.1', 'localhost', '::1', '0.0.0.0']).has(host)) {",
+			"fix": "P8",
+			"reason": "local-only tool: refuses any database but this Mac’s; never runs in a deployed copy",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/api/src/invite-local-admin.ts",
+			"line": 63,
+			"rule": "host",
+			"symbol": "assertLocalOnly",
+			"text": "if (!new Set(['127.0.0.1', 'localhost', '::1', '0.0.0.0']).has(host)) {",
+			"fix": "P8",
+			"reason": "local-only tool: refuses any database but this Mac’s; never runs in a deployed copy",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/api/src/invite-local-admin.ts",
+			"line": 73,
+			"rule": "service-state",
+			"symbol": "CapturingNotifications.captured",
+			"text": "public captured: NotificationMessage | null = null;",
+			"fix": "F-SIGNAL",
+			"reason": "local-only tool: refuses any database but this Mac’s; never runs in a deployed copy",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/api/src/invite-local-admin.ts",
+			"line": 91,
+			"rule": "host",
+			"symbol": "main",
+			"text": "const adminUrl = new URL(readArgument('--admin-url') ?? 'https://localhost:4300');",
+			"fix": "P8",
+			"reason": "local-only tool: refuses any database but this Mac’s; never runs in a deployed copy",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/api/src/languages/language-store.ts",
+			"line": 33,
+			"rule": "service-state",
+			"symbol": "LanguageStore.stored",
+			"text": "private stored: LanguageRecord[];",
+			"fix": "F-SIGNAL",
+			"ncopy": "A-03",
+			"reason": "a synchronous reader keeps the last value loaded beside the signalled load (topic languages)",
+			"acceptedBy": "lead, 16 Dec 2026 (B3’s reason)"
+		},
+		{
+			"file": "apps/api/src/languages/language-store.ts",
+			"line": 34,
+			"rule": "service-state",
+			"symbol": "LanguageStore.current",
+			"text": "private current: LanguageSets;",
+			"fix": "F-SIGNAL",
+			"ncopy": "A-03",
+			"reason": "a synchronous reader keeps the last value loaded beside the signalled load (topic languages)",
+			"acceptedBy": "lead, 16 Dec 2026 (B3’s reason)"
+		},
+		{
+			"file": "apps/api/src/languages/language-store.ts",
+			"line": 47,
+			"rule": "service-state",
+			"symbol": "LanguageStore.source",
+			"text": "private source: readonly LanguageRecord[] | null = null;",
+			"fix": "F-SIGNAL",
+			"reason": "a synchronous reader keeps the last value loaded beside the signalled load (topic languages)",
+			"acceptedBy": "lead, 16 Dec 2026"
+		},
+		{
+			"file": "apps/api/src/languages/language-store.ts",
+			"line": 96,
+			"rule": "hook",
+			"symbol": "LanguageStore.onApplicationBootstrap",
+			"text": "this.start();",
+			"fix": "F-LEASE",
+			"ncopy": "A-03",
+			"reason": "only a first read now; later reads are the signalled cache’s",
+			"acceptedBy": "lead, 16 Dec 2026 (B3’s reason)"
+		},
+		{
+			"file": "apps/api/src/languages/languages.service.ts",
+			"line": 71,
+			"rule": "service-state",
+			"symbol": "LanguagesService.manifest",
+			"text": "private manifest: LanguageManifest | null = null;",
+			"fix": "F-SIGNAL",
+			"reason": "the language manifest shipped with this release, read once; it cannot change while the copy runs",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/api/src/ledger/ledger.service.ts",
+			"line": 143,
+			"rule": "service-state",
+			"symbol": "LedgerService.seeding",
+			"text": "private seeding: Promise<void> | null = null;",
+			"fix": "F-SIGNAL",
+			"reason": "single-flight of this copy’s chart of accounts seeding; fixed ids, a duplicate is ignored (NCOPY §1.4)",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/api/src/ledger/ledger.service.ts",
+			"line": 145,
+			"rule": "service-state",
+			"symbol": "LedgerService.listeners",
+			"text": "private readonly listeners: ((voucher: JournalVoucher, context: TransactionContext) => Promise<void>)[] = [];",
+			"fix": "F-SIGNAL",
+			"reason": "in-process listeners other services register at start; the same in every copy",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/api/src/locations/locations.service.ts",
+			"line": 88,
+			"rule": "service-state",
+			"symbol": "LocationsService.seeding",
+			"text": "private seeding: Promise<void> | null = null;",
+			"fix": "F-SIGNAL",
+			"reason": "single-flight of this copy’s first-location seeding; the unique short code refuses a second one, and the copy that loses keeps the first (NCOPY §1.5 note 7)",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/api/src/main.ts",
+			"line": 45,
+			"rule": "host",
+			"symbol": "bootstrap",
+			"text": "`API listening on http://localhost:${config.port} (OpenAPI at /openapi.json, health at /health/live and /health/ready)`,",
+			"fix": "P8",
+			"reason": "words of a log line",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/api/src/openapi-shapes.ts",
+			"line": 65,
+			"rule": "service-state",
+			"symbol": "SchemaBook.names",
+			"text": "private readonly names = new Map<ZodType, string>();",
+			"fix": "F-SIGNAL",
+			"reason": "one schema book per OpenAPI document build; nothing outlives the build",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/api/src/openapi-shapes.ts",
+			"line": 66,
+			"rule": "service-state",
+			"symbol": "SchemaBook.converted",
+			"text": "private readonly converted = new Map<Io, Record<string, JsonSchema>>();",
+			"fix": "F-SIGNAL",
+			"reason": "one schema book per OpenAPI document build; nothing outlives the build",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/api/src/openapi.ts",
+			"line": 22,
+			"rule": "host",
+			"symbol": "DEFAULT_DOCUMENTATION_SERVER",
+			"text": "const DEFAULT_DOCUMENTATION_SERVER = 'https://localhost:4000';",
+			"fix": "P8",
+			"reason": "documentation default when no server address is given",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/api/src/ops/jobs-paused.service.ts",
+			"line": 30,
+			"rule": "service-state",
+			"symbol": "JobsPausedService.held",
+			"text": "private held: { until: number | null; at: number } = { until: null, at: Number.NEGATIVE_INFINITY };",
+			"fix": "F-SIGNAL",
+			"reason": "built for two copies: re-read from MongoDB every 5 s (NCOPY §1.1)",
+			"maxStaleness": "5 s",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/api/src/ops/jobs-paused.service.ts",
+			"line": 31,
+			"rule": "service-state",
+			"symbol": "JobsPausedService.reading",
+			"text": "private reading: Promise<void> | null = null;",
+			"fix": "F-SIGNAL",
+			"reason": "built for two copies: re-read from MongoDB every 5 s (NCOPY §1.1)",
+			"maxStaleness": "5 s",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/api/src/ops/jobs-paused.service.ts",
+			"line": 33,
+			"rule": "service-state",
+			"symbol": "JobsPausedService.writes",
+			"text": "private writes = 0;",
+			"fix": "F-SIGNAL",
+			"reason": "built for two copies: re-read from MongoDB every 5 s (NCOPY §1.1)",
+			"maxStaleness": "5 s",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/api/src/purchasing/purchase-order-document.ts",
+			"line": 73,
+			"rule": "service-state",
+			"symbol": "PurchaseOrderDocument.staticAssets",
+			"text": "private staticAssets: Promise<DocumentAsset[]> | null = null;",
+			"fix": "F-SIGNAL",
+			"reason": "static files shipped in the image, loaded once; the same in every copy",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/api/src/reset-local-customer.ts",
+			"line": 58,
+			"rule": "host",
+			"symbol": "assertLocalOnly",
+			"text": "const host = (process.env.MONGODB_HOST || '127.0.0.1').toLowerCase();",
+			"fix": "P8",
+			"reason": "local-only tool: refuses any database but this Mac’s; never runs in a deployed copy",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/api/src/reset-local-customer.ts",
+			"line": 59,
+			"rule": "host",
+			"symbol": "assertLocalOnly",
+			"text": "const localHosts = new Set(['127.0.0.1', 'localhost', '::1', '0.0.0.0']);",
+			"fix": "P8",
+			"reason": "local-only tool: refuses any database but this Mac’s; never runs in a deployed copy",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/api/src/reset-local-customer.ts",
+			"line": 59,
+			"rule": "host",
+			"symbol": "assertLocalOnly",
+			"text": "const localHosts = new Set(['127.0.0.1', 'localhost', '::1', '0.0.0.0']);",
+			"fix": "P8",
+			"reason": "local-only tool: refuses any database but this Mac’s; never runs in a deployed copy",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/api/src/reset-local-customer.ts",
+			"line": 59,
+			"rule": "host",
+			"symbol": "assertLocalOnly",
+			"text": "const localHosts = new Set(['127.0.0.1', 'localhost', '::1', '0.0.0.0']);",
+			"fix": "P8",
+			"reason": "local-only tool: refuses any database but this Mac’s; never runs in a deployed copy",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/api/src/sandbox/demo-orders-run.ts",
+			"line": 134,
+			"rule": "service-state",
+			"symbol": "DemoOrdersRun.ids",
+			"text": "private readonly ids = new Map<number, string>();",
+			"fix": "F-SIGNAL",
+			"reason": "one object per sandbox demo-orders run; nothing outlives the run",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/api/src/sandbox/demo-orders-run.ts",
+			"line": 135,
+			"rule": "service-state",
+			"symbol": "DemoOrdersRun.broken",
+			"text": "private readonly broken = new Set<number>();",
+			"fix": "F-SIGNAL",
+			"reason": "one object per sandbox demo-orders run; nothing outlives the run",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/api/src/sandbox/demo-orders-run.ts",
+			"line": 136,
+			"rule": "service-state",
+			"symbol": "DemoOrdersRun.failures",
+			"text": "private readonly failures: DemoRunResult['failures'] = [];",
+			"fix": "F-SIGNAL",
+			"reason": "one object per sandbox demo-orders run; nothing outlives the run",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/api/src/sandbox/demo-orders-run.ts",
+			"line": 137,
+			"rule": "service-state",
+			"symbol": "DemoOrdersRun.bankLedgerId",
+			"text": "private bankLedgerId = '';",
+			"fix": "F-SIGNAL",
+			"reason": "one object per sandbox demo-orders run; nothing outlives the run",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/api/src/sandbox/demo-orders-run.ts",
+			"line": 139,
+			"rule": "service-state",
+			"symbol": "DemoOrdersRun.openingValueINR",
+			"text": "private openingValueINR = 0;",
+			"fix": "F-SIGNAL",
+			"reason": "one object per sandbox demo-orders run; nothing outlives the run",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/api/src/sandbox/demo-orders-run.ts",
+			"line": 140,
+			"rule": "service-state",
+			"symbol": "DemoOrdersRun.businessIds",
+			"text": "private businessIds: string[] = [];",
+			"fix": "F-SIGNAL",
+			"reason": "one object per sandbox demo-orders run; nothing outlives the run",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/api/src/sandbox/demo-orders-run.ts",
+			"line": 141,
+			"rule": "service-state",
+			"symbol": "DemoOrdersRun.customers",
+			"text": "private customers: Array<{ id: string; name: string; phone: string | null }> = [];",
+			"fix": "F-SIGNAL",
+			"reason": "one object per sandbox demo-orders run; nothing outlives the run",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/api/src/sandbox/demo-orders-run.ts",
+			"line": 142,
+			"rule": "service-state",
+			"symbol": "DemoOrdersRun.cards",
+			"text": "private cards: Shelf[] = [];",
+			"fix": "F-SIGNAL",
+			"reason": "one object per sandbox demo-orders run; nothing outlives the run",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/api/src/sandbox/demo-orders-tool.ts",
+			"line": 80,
+			"rule": "timer",
+			"symbol": "injectApi",
+			"text": "timer = setTimeout(",
+			"fix": "F-LEASE",
+			"reason": "time limit of one in-process request’s answer inside the demo-orders tool",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/api/src/sandbox/paypal-test-requests.ts",
+			"line": 17,
+			"rule": "service-state",
+			"symbol": "PayPalTestRequests.made",
+			"text": "private readonly made = new Map<string, CreatePaymentRequestInput>();",
+			"fix": "F-SIGNAL",
+			"reason": "the sandbox demo tool’s own record of its PayPal test requests, for one run of the tool",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/api/src/sandbox/sandbox-snapshot-file.ts",
+			"line": 26,
+			"rule": "disk",
+			"symbol": "writeSnapshotFile",
+			"text": "await writeFile(path, gzipped(path) ? gzipSync(text) : text);",
+			"fix": "P7",
+			"reason": "the sandbox snapshot file on its own volume (NCOPY §1.4); docker/production/sandbox.compose.yaml runs one API copy",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/api/src/sandbox/sandbox.service.ts",
+			"line": 100,
+			"rule": "service-state",
+			"symbol": "SandboxService.lastResetAt",
+			"text": "private lastResetAt: string | null = null;",
+			"fix": "F-SIGNAL",
+			"ncopy": "A-09",
+			"reason": "the sandbox runs exactly one API copy and its nightly reset is leased; a stored value would be wiped by the reset it describes, and resetting is the in-process single-flight of “Reset now”",
+			"acceptedBy": "lead, 16 Dec 2026 (B2’s reason)"
+		},
+		{
+			"file": "apps/api/src/sandbox/sandbox.service.ts",
+			"line": 101,
+			"rule": "service-state",
+			"symbol": "SandboxService.resetting",
+			"text": "private resetting: Promise<SandboxResetResponse> | null = null;",
+			"fix": "F-SIGNAL",
+			"ncopy": "A-09",
+			"reason": "the sandbox runs exactly one API copy and its nightly reset is leased; a stored value would be wiped by the reset it describes, and resetting is the in-process single-flight of “Reset now”",
+			"acceptedBy": "lead, 16 Dec 2026 (B2’s reason)"
+		},
+		{
+			"file": "apps/api/src/search/meilisearch-search.ts",
+			"line": 142,
+			"rule": "timer",
+			"symbol": "MeilisearchCopy.waitFor",
+			"text": "await new Promise((done) => setTimeout(done, pause));",
+			"fix": "F-LEASE",
+			"reason": "pause between polls of one Meilisearch task inside one call",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/api/src/set-local-test-credentials.ts",
+			"line": 53,
+			"rule": "host",
+			"symbol": "assertLocalOnly",
+			"text": "const host = (process.env.MONGODB_HOST || '127.0.0.1').toLowerCase();",
+			"fix": "P8",
+			"reason": "local-only tool: refuses any database but this Mac’s; never runs in a deployed copy",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/api/src/set-local-test-credentials.ts",
+			"line": 54,
+			"rule": "host",
+			"symbol": "assertLocalOnly",
+			"text": "const localHosts = new Set(['127.0.0.1', 'localhost', '::1', '0.0.0.0']);",
+			"fix": "P8",
+			"reason": "local-only tool: refuses any database but this Mac’s; never runs in a deployed copy",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/api/src/set-local-test-credentials.ts",
+			"line": 54,
+			"rule": "host",
+			"symbol": "assertLocalOnly",
+			"text": "const localHosts = new Set(['127.0.0.1', 'localhost', '::1', '0.0.0.0']);",
+			"fix": "P8",
+			"reason": "local-only tool: refuses any database but this Mac’s; never runs in a deployed copy",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/api/src/set-local-test-credentials.ts",
+			"line": 54,
+			"rule": "host",
+			"symbol": "assertLocalOnly",
+			"text": "const localHosts = new Set(['127.0.0.1', 'localhost', '::1', '0.0.0.0']);",
+			"fix": "P8",
+			"reason": "local-only tool: refuses any database but this Mac’s; never runs in a deployed copy",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/api/src/worker/media-worker.ts",
+			"line": 114,
+			"rule": "timer",
+			"symbol": "finishedWithin",
+			"text": "timer = setTimeout(() => done(false), ms);",
+			"fix": "F-LEASE",
+			"reason": "the drain deadline for the jobs this worker copy holds when it stops",
+			"acceptedBy": "lead, 16 Dec 2026"
+		},
+		{
+			"file": "apps/api/src/worker/worker-health.ts",
+			"line": 47,
+			"rule": "host",
+			"symbol": "startWorkerHealth",
+			"text": "server.listen(port, '127.0.0.1', () => {",
+			"fix": "P8",
+			"reason": "the worker container’s own loopback, for its health check; nothing outside the container reaches it",
+			"acceptedBy": "lead, 16 Dec 2026"
+		},
+		{
+			"file": "apps/api/src/write-language-manifest.ts",
+			"line": 16,
+			"rule": "disk",
+			"symbol": "<module>",
+			"text": "writeFileSync(join(__dirname, MANIFEST_FILE), `${JSON.stringify(manifest)}\\n`);",
+			"fix": "P7",
+			"reason": "build-time tool (runs in the build, never in a running copy)",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/storefront/src/app/core/config/runtime-config.ts",
+			"line": 44,
+			"rule": "module-state",
+			"symbol": "runtimeConfig",
+			"text": "export const runtimeConfig: RuntimeConfig = { ...DEFAULTS };",
+			"fix": "F-SIGNAL",
+			"reason": "set once at start from this copy’s runtime config (/config.json); the same in every copy",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/storefront/src/app/core/config/runtime-config.ts",
+			"line": 71,
+			"rule": "module-state",
+			"symbol": "markReady",
+			"text": "let markReady: () => void;",
+			"fix": "F-SIGNAL",
+			"reason": "set once at start from this copy’s runtime config (/config.json); the same in every copy",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/storefront/src/app/core/i18n/legacy-address.ts",
+			"line": 48,
+			"rule": "module-state",
+			"symbol": "rows",
+			"text": "let rows: SeoRedirectRow[] = [];",
+			"fix": "F-VERSIONED-FETCH",
+			"ncopy": "A-06",
+			"maxStaleness": "15 s",
+			"reason": "this copy’s own copy of the old-address lists, re-read every 15 s with If-None-Match (304 until a list changes, f3d1ddc51); per copy by design",
+			"acceptedBy": "lead (18 Dec 2026, B1b brief)"
+		},
+		{
+			"file": "apps/storefront/src/app/core/i18n/legacy-address.ts",
+			"line": 49,
+			"rule": "module-state",
+			"symbol": "productSlugs",
+			"text": "let productSlugs = new Set<string>();",
+			"fix": "F-VERSIONED-FETCH",
+			"ncopy": "A-06",
+			"maxStaleness": "15 s",
+			"reason": "this copy’s own copy of the old-address lists, re-read every 15 s with If-None-Match (304 until a list changes, f3d1ddc51); per copy by design",
+			"acceptedBy": "lead (18 Dec 2026, B1b brief)"
+		},
+		{
+			"file": "apps/storefront/src/app/core/i18n/legacy-address.ts",
+			"line": 50,
+			"rule": "module-state",
+			"symbol": "collectionPaths",
+			"text": "let collectionPaths = new Set<string>();",
+			"fix": "F-VERSIONED-FETCH",
+			"ncopy": "A-06",
+			"maxStaleness": "15 s",
+			"reason": "this copy’s own copy of the old-address lists, re-read every 15 s with If-None-Match (304 until a list changes, f3d1ddc51); per copy by design",
+			"acceptedBy": "lead (18 Dec 2026, B1b brief)"
+		},
+		{
+			"file": "apps/storefront/src/app/core/i18n/legacy-address.ts",
+			"line": 51,
+			"rule": "module-state",
+			"symbol": "loadedAt",
+			"text": "let loadedAt = 0;",
+			"fix": "F-VERSIONED-FETCH",
+			"ncopy": "A-06",
+			"maxStaleness": "15 s",
+			"reason": "this copy’s own copy of the old-address lists, re-read every 15 s with If-None-Match (304 until a list changes, f3d1ddc51); per copy by design",
+			"acceptedBy": "lead (18 Dec 2026, B1b brief)"
+		},
+		{
+			"file": "apps/storefront/src/app/core/i18n/legacy-address.ts",
+			"line": 52,
+			"rule": "module-state",
+			"symbol": "retryAt",
+			"text": "let retryAt = 0;",
+			"fix": "F-VERSIONED-FETCH",
+			"ncopy": "A-06",
+			"maxStaleness": "15 s",
+			"reason": "this copy’s own copy of the old-address lists, re-read every 15 s with If-None-Match (304 until a list changes, f3d1ddc51); per copy by design",
+			"acceptedBy": "lead (18 Dec 2026, B1b brief)"
+		},
+		{
+			"file": "apps/storefront/src/app/core/i18n/legacy-address.ts",
+			"line": 53,
+			"rule": "module-state",
+			"symbol": "backoffMs",
+			"text": "let backoffMs = 0;",
+			"fix": "F-VERSIONED-FETCH",
+			"ncopy": "A-06",
+			"maxStaleness": "15 s",
+			"reason": "this copy’s own copy of the old-address lists, re-read every 15 s with If-None-Match (304 until a list changes, f3d1ddc51); per copy by design",
+			"acceptedBy": "lead (18 Dec 2026, B1b brief)"
+		},
+		{
+			"file": "apps/storefront/src/app/core/i18n/legacy-address.ts",
+			"line": 54,
+			"rule": "module-state",
+			"symbol": "catalogReady",
+			"text": "let catalogReady = false;",
+			"fix": "F-VERSIONED-FETCH",
+			"ncopy": "A-06",
+			"maxStaleness": "15 s",
+			"reason": "this copy’s own copy of the old-address lists, re-read every 15 s with If-None-Match (304 until a list changes, f3d1ddc51); per copy by design",
+			"acceptedBy": "lead (18 Dec 2026, B1b brief)"
+		},
+		{
+			"file": "apps/storefront/src/app/core/i18n/legacy-address.ts",
+			"line": 55,
+			"rule": "module-state",
+			"symbol": "refreshing",
+			"text": "let refreshing: Promise<void> | null = null;",
+			"fix": "F-VERSIONED-FETCH",
+			"ncopy": "A-06",
+			"maxStaleness": "15 s",
+			"reason": "this copy’s own copy of the old-address lists, re-read every 15 s with If-None-Match (304 until a list changes, f3d1ddc51); per copy by design",
+			"acceptedBy": "lead (18 Dec 2026, B1b brief)"
+		},
+		{
+			"file": "apps/storefront/src/app/core/i18n/legacy-address.ts",
+			"line": 132,
+			"rule": "module-state",
+			"symbol": "tags",
+			"text": "const tags = { redirects: '', live: '' };",
+			"fix": "F-SIGNAL",
+			"ncopy": "A-06",
+			"reason": "the version tags of the lists this copy holds, sent back as If-None-Match; per copy by design",
+			"acceptedBy": "lead (18 Dec 2026, B1b brief)"
+		},
+		{
+			"file": "apps/storefront/src/app/core/i18n/locale.ts",
+			"line": 26,
+			"rule": "module-state",
+			"symbol": "locales",
+			"text": "let locales: readonly Locale[] = [PRIMARY_LOCALE];",
+			"fix": "F-SIGNAL",
+			"reason": "the shop’s language list, re-read every 60 s from the API (NCOPY §1.1 bounded caches); the shop has no database to hear a change signal from",
+			"maxStaleness": "60 s",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/storefront/src/app/core/i18n/locale.ts",
+			"line": 28,
+			"rule": "module-state",
+			"symbol": "retired",
+			"text": "let retired: readonly Locale[] = [];",
+			"fix": "F-SIGNAL",
+			"reason": "the shop’s language list, re-read every 60 s from the API (NCOPY §1.1 bounded caches); the shop has no database to hear a change signal from",
+			"maxStaleness": "60 s",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/storefront/src/app/core/i18n/locale.ts",
+			"line": 29,
+			"rule": "module-state",
+			"symbol": "loaded",
+			"text": "let loaded = false;",
+			"fix": "F-SIGNAL",
+			"reason": "the shop’s language list, re-read every 60 s from the API (NCOPY §1.1 bounded caches); the shop has no database to hear a change signal from",
+			"maxStaleness": "60 s",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/storefront/src/app/core/i18n/locale.ts",
+			"line": 30,
+			"rule": "module-state",
+			"symbol": "loadedAt",
+			"text": "let loadedAt = 0;",
+			"fix": "F-SIGNAL",
+			"reason": "the shop’s language list, re-read every 60 s from the API (NCOPY §1.1 bounded caches); the shop has no database to hear a change signal from",
+			"maxStaleness": "60 s",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/storefront/src/app/core/i18n/locale.ts",
+			"line": 31,
+			"rule": "module-state",
+			"symbol": "refreshing",
+			"text": "let refreshing: Promise<void> | null = null;",
+			"fix": "F-SIGNAL",
+			"reason": "the shop’s language list, re-read every 60 s from the API (NCOPY §1.1 bounded caches); the shop has no database to hear a change signal from",
+			"maxStaleness": "60 s",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/storefront/src/app/shared/ui/search-suggest/search-suggest.ts",
+			"line": 57,
+			"rule": "module-state",
+			"symbol": "instances",
+			"text": "let instances = 0;",
+			"fix": "F-SIGNAL",
+			"reason": "counts the search boxes mounted in this browser page; nothing is shared between copies",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/storefront/src/server/admin-origin.ts",
+			"line": 2,
+			"rule": "host",
+			"symbol": "LOCAL_ADMIN_ORIGIN",
+			"text": "export const LOCAL_ADMIN_ORIGIN = 'https://localhost:4300';",
+			"fix": "P8",
+			"reason": "local-run default only: a deployment sets ADMIN_ORIGIN, and one without a valid value gets none",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/storefront/src/server/critical-css-store.ts",
+			"line": 26,
+			"rule": "host",
+			"symbol": "SETTINGS",
+			"text": "ST_API_INTERNAL_URL: z.preprocess(blankIsUnset, z.url({ protocol: /^https?$/ }).default('http://api:4000')),",
+			"fix": "P8",
+			"ncopy": "A-04",
+			"reason": "the default address of the API on the private network, overridden by ST_API_INTERNAL_URL; each copy calls the API by name, which the edge spreads; per copy by design",
+			"acceptedBy": "lead (18 Dec 2026, B1b brief)"
+		},
+		{
+			"file": "apps/storefront/src/server/page-queue.ts",
+			"line": 109,
+			"rule": "timer",
+			"symbol": "PageQueue.enter",
+			"text": "place.timer = setTimeout(() => {",
+			"fix": "F-LEASE",
+			"reason": "how long one request may wait in this copy’s page queue (SC2): per request, per copy by design",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/storefront/src/server/page-queue.ts",
+			"line": 169,
+			"rule": "module-state",
+			"symbol": "shared",
+			"text": "let shared: PageQueue | null | undefined;",
+			"fix": "F-SIGNAL",
+			"reason": "this copy’s page queue (SC2): each copy guards its own memory, so the queue is per copy by design",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/storefront/src/server/page-queue.ts",
+			"line": 187,
+			"rule": "module-state",
+			"symbol": "lastLog",
+			"text": "let lastLog = 0;",
+			"fix": "F-SIGNAL",
+			"reason": "when this copy last logged that it turned pages away; per copy by design",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/storefront/src/server/page-queue.ts",
+			"line": 188,
+			"rule": "module-state",
+			"symbol": "lastTurnedAway",
+			"text": "let lastTurnedAway = 0;",
+			"fix": "F-SIGNAL",
+			"reason": "how many pages this copy had turned away at its last log line; per copy by design",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/storefront/src/server/plugins/critical-css.ts",
+			"line": 115,
+			"rule": "timer",
+			"symbol": "pause",
+			"text": "const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));",
+			"fix": "F-LEASE",
+			"reason": "pause between warm-up page opens inside one warm-up run",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/storefront/src/server/plugins/critical-css.ts",
+			"line": 140,
+			"rule": "module-state",
+			"symbol": "criticalCss.cache",
+			"text": "const cache = new Map<string, Entry>();",
+			"fix": "F-SHARED-CSS",
+			"ncopy": "A-04",
+			"reason": "this copy’s working copy of critical CSS answers and its one worker queue; the answers are shared through the API’s store when SHOP_SERVER_TOKEN is set (debe5bb3a); per copy by design",
+			"acceptedBy": "lead (18 Dec 2026, B1b brief)"
+		},
+		{
+			"file": "apps/storefront/src/server/plugins/critical-css.ts",
+			"line": 141,
+			"rule": "module-state",
+			"symbol": "criticalCss.pending",
+			"text": "const pending = new Map<string, Work>();",
+			"fix": "F-SHARED-CSS",
+			"ncopy": "A-04",
+			"reason": "this copy’s working copy of critical CSS answers and its one worker queue; the answers are shared through the API’s store when SHOP_SERVER_TOKEN is set (debe5bb3a); per copy by design",
+			"acceptedBy": "lead (18 Dec 2026, B1b brief)"
+		},
+		{
+			"file": "apps/storefront/src/server/plugins/critical-css.ts",
+			"line": 142,
+			"rule": "module-state",
+			"symbol": "criticalCss.waiting",
+			"text": "const waiting = new Map<string, Queue>();",
+			"fix": "F-SHARED-CSS",
+			"ncopy": "A-04",
+			"reason": "this copy’s working copy of critical CSS answers and its one worker queue; the answers are shared through the API’s store when SHOP_SERVER_TOKEN is set (debe5bb3a); per copy by design",
+			"acceptedBy": "lead (18 Dec 2026, B1b brief)"
+		},
+		{
+			"file": "apps/storefront/src/server/plugins/critical-css.ts",
+			"line": 144,
+			"rule": "module-state",
+			"symbol": "criticalCss.order",
+			"text": "const order: Array<{ key: string; job: Work }> = [];",
+			"fix": "F-SHARED-CSS",
+			"ncopy": "A-04",
+			"reason": "this copy’s working copy of critical CSS answers and its one worker queue; the answers are shared through the API’s store when SHOP_SERVER_TOKEN is set (debe5bb3a); per copy by design",
+			"acceptedBy": "lead (18 Dec 2026, B1b brief)"
+		},
+		{
+			"file": "apps/storefront/src/server/plugins/critical-css.ts",
+			"line": 146,
+			"rule": "module-state",
+			"symbol": "criticalCss.busy",
+			"text": "let busy = false;",
+			"fix": "F-SHARED-CSS",
+			"ncopy": "A-04",
+			"reason": "this copy’s working copy of critical CSS answers and its one worker queue; the answers are shared through the API’s store when SHOP_SERVER_TOKEN is set (debe5bb3a); per copy by design",
+			"acceptedBy": "lead (18 Dec 2026, B1b brief)"
+		},
+		{
+			"file": "apps/storefront/src/server/plugins/critical-css.ts",
+			"line": 147,
+			"rule": "module-state",
+			"symbol": "criticalCss.worker",
+			"text": "let worker: Worker | null = null;",
+			"fix": "F-SHARED-CSS",
+			"ncopy": "A-04",
+			"reason": "this copy’s working copy of critical CSS answers and its one worker queue; the answers are shared through the API’s store when SHOP_SERVER_TOKEN is set (debe5bb3a); per copy by design",
+			"acceptedBy": "lead (18 Dec 2026, B1b brief)"
+		},
+		{
+			"file": "apps/storefront/src/server/plugins/readiness.ts",
+			"line": 39,
+			"rule": "timer",
+			"symbol": "readinessPlugin",
+			"text": "if (readiness() === 'starting') setTimeout(() => void check(), READY_CHECK_RETRY_MS);",
+			"fix": "F-LEASE",
+			"reason": "per copy by design: this copy's own readiness",
+			"acceptedBy": "lead, 16 Dec 2026"
+		},
+		{
+			"file": "apps/storefront/src/server/readiness.ts",
+			"line": 9,
+			"rule": "module-state",
+			"symbol": "state",
+			"text": "const state = { served: false, stopping: false };",
+			"fix": "F-SIGNAL",
+			"reason": "per copy by design: this copy's own readiness",
+			"acceptedBy": "lead, 16 Dec 2026"
+		},
+		{
+			"file": "packages/adapters-db-mongo/src/connection.ts",
+			"line": 5,
+			"rule": "module-state",
+			"symbol": "connection",
+			"text": "let connection: typeof mongoose | null = null;",
+			"fix": "F-SIGNAL",
+			"reason": "this copy’s own MongoDB connection handle",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "packages/adapters-db-mongo/src/release/coupon-counts.ts",
+			"line": 73,
+			"rule": "timer",
+			"symbol": "pause",
+			"text": "const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));",
+			"fix": "F-LEASE",
+			"reason": "pause inside one release step run; the steps run once per deploy, under the release lease (withReleaseLease)",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "packages/adapters-fx/src/exchangerate-api.ts",
+			"line": 55,
+			"rule": "timer",
+			"symbol": "ExchangeRateApiFxAdapter.getAllRatesFromINR",
+			"text": "const timer = setTimeout(() => controller.abort(), this.options.timeoutMs ?? 15_000);",
+			"fix": "F-LEASE",
+			"reason": "abort timeout of one outbound request",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "packages/adapters-geo/src/geo-data.adapter.ts",
+			"line": 104,
+			"rule": "service-state",
+			"symbol": "ManifestGeoDataAdapter.#current",
+			"text": "#current: LoadedManifest | null = null;",
+			"fix": "F-SIGNAL",
+			"reason": "the geo data manifest, re-read every few hours and swapped whole; files are named by their version, so two copies never mix data",
+			"maxStaleness": "GEO_MANIFEST_REFRESH_MS",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "packages/adapters-geo/src/geo-data.adapter.ts",
+			"line": 105,
+			"rule": "service-state",
+			"symbol": "ManifestGeoDataAdapter.#first",
+			"text": "#first: Promise<GeoManifest> | null = null;",
+			"fix": "F-SIGNAL",
+			"reason": "the geo data manifest, re-read every few hours and swapped whole; files are named by their version, so two copies never mix data",
+			"maxStaleness": "GEO_MANIFEST_REFRESH_MS",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "packages/adapters-geo/src/geo-data.adapter.ts",
+			"line": 106,
+			"rule": "service-state",
+			"symbol": "ManifestGeoDataAdapter.#refreshing",
+			"text": "#refreshing = false;",
+			"fix": "F-SIGNAL",
+			"reason": "the geo data manifest, re-read every few hours and swapped whole; files are named by their version, so two copies never mix data",
+			"maxStaleness": "GEO_MANIFEST_REFRESH_MS",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "packages/adapters-geo/src/geo-data.adapter.ts",
+			"line": 107,
+			"rule": "service-state",
+			"symbol": "ManifestGeoDataAdapter.#cache",
+			"text": "#cache = new Map<string, Promise<unknown>>();",
+			"fix": "F-SIGNAL",
+			"reason": "the geo data manifest, re-read every few hours and swapped whole; files are named by their version, so two copies never mix data",
+			"maxStaleness": "GEO_MANIFEST_REFRESH_MS",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "packages/adapters-gst-edocs/src/http.ts",
+			"line": 28,
+			"rule": "timer",
+			"symbol": "callJson",
+			"text": "const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 30_000);",
+			"fix": "F-LEASE",
+			"reason": "abort timeout of one outbound request",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "packages/adapters-gst-edocs/src/sign-ins.ts",
+			"line": 11,
+			"rule": "service-state",
+			"symbol": "SignIns.local",
+			"text": "private readonly local = new Map<string, EDocSession>();",
+			"fix": "F-SHARED-SESSION",
+			"ncopy": "A-08",
+			"reason": "used only when no shared session store is given (scripts and tests); the API always passes the shared, leased one (A-08)",
+			"acceptedBy": "lead, 16 Dec 2026"
+		},
+		{
+			"file": "packages/adapters-image-sharp/src/extra-decoders.ts",
+			"line": 74,
+			"rule": "module-state",
+			"symbol": "jxlDecoder",
+			"text": "let jxlDecoder: Promise<JxlDecode> | null = null;",
+			"fix": "F-SIGNAL",
+			"reason": "decoder modules loaded on first use (code, not data); the same in every copy",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "packages/adapters-image-sharp/src/extra-decoders.ts",
+			"line": 112,
+			"rule": "module-state",
+			"symbol": "openJpeg",
+			"text": "let openJpeg: Promise<OpenJpeg> | null = null;",
+			"fix": "F-SIGNAL",
+			"reason": "decoder modules loaded on first use (code, not data); the same in every copy",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "packages/adapters-image-sharp/src/extra-decoders.ts",
+			"line": 214,
+			"rule": "module-state",
+			"symbol": "psdReady",
+			"text": "let psdReady = false;",
+			"fix": "F-SIGNAL",
+			"reason": "decoder modules loaded on first use (code, not data); the same in every copy",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "packages/adapters-image-sharp/src/sharp-image-codec.ts",
+			"line": 73,
+			"rule": "service-state",
+			"symbol": "SharpImageCodec.readables",
+			"text": "private readonly readables = new WeakMap<Uint8Array, Promise<Readable>>();",
+			"fix": "F-SIGNAL",
+			"reason": "which image formats this copy’s sharp build reads, found once; the same in every copy",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "packages/adapters-mail-gmail/src/gmail-mailbox.ts",
+			"line": 214,
+			"rule": "service-state",
+			"symbol": "Recent.entries",
+			"text": "private readonly entries = new Map<string, V>();",
+			"fix": "F-SIGNAL",
+			"reason": "Gmail page cache, checked against Gmail’s history id before use (NCOPY §1.4)",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "packages/adapters-mail-gmail/src/gmail-mailbox.ts",
+			"line": 239,
+			"rule": "service-state",
+			"symbol": "Limiter.running",
+			"text": "private running = 0;",
+			"fix": "F-SIGNAL",
+			"ncopy": "A-07",
+			"reason": "a per-process cap on calls in flight; pacing across copies goes through SharedLimit (A-07)",
+			"acceptedBy": "lead, 16 Dec 2026 (B3’s reason)"
+		},
+		{
+			"file": "packages/adapters-mail-gmail/src/gmail-mailbox.ts",
+			"line": 240,
+			"rule": "service-state",
+			"symbol": "Limiter.queue",
+			"text": "private readonly queue: (() => void)[] = [];",
+			"fix": "F-SIGNAL",
+			"ncopy": "A-07",
+			"reason": "a per-process cap on calls in flight; pacing across copies goes through SharedLimit (A-07)",
+			"acceptedBy": "lead, 16 Dec 2026 (B3’s reason)"
+		},
+		{
+			"file": "packages/adapters-mail-gmail/src/gmail-mailbox.ts",
+			"line": 275,
+			"rule": "service-state",
+			"symbol": "GmailMailbox.tokens",
+			"text": "private readonly tokens = new Map<string, { token: string; expiresAt: number }>();",
+			"fix": "F-SIGNAL",
+			"reason": "short-lived access tokens from a stored refresh token; each copy may hold its own and Google accepts several",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "packages/adapters-mail-gmail/src/gmail-mailbox.ts",
+			"line": 290,
+			"rule": "timer",
+			"symbol": "GmailMailbox.constructor",
+			"text": "this.sleep = config.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));",
+			"fix": "F-LEASE",
+			"reason": "back-off wait between retries inside one Gmail call",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "packages/adapters-notifications-msg91/src/client.ts",
+			"line": 27,
+			"rule": "timer",
+			"symbol": "Msg91HttpClient.postJson",
+			"text": "const timer = setTimeout(() => controller.abort(), this.timeoutMs);",
+			"fix": "F-LEASE",
+			"reason": "abort timeout of one outbound request",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "packages/adapters-payments/src/paypal/paypal-gateway.ts",
+			"line": 109,
+			"rule": "service-state",
+			"symbol": "PayPalPaymentGateway.#token",
+			"text": "#token: { value: string; expiresAt: number } | null = null;",
+			"fix": "F-SIGNAL",
+			"reason": "PayPal OAuth access token of this copy; PayPal accepts several at once",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "packages/adapters-pdf-chromium/src/chromium-document-renderer.ts",
+			"line": 35,
+			"rule": "service-state",
+			"symbol": "ChromiumDocumentRenderer.browser",
+			"text": "private browser: Promise<Browser> | null = null;",
+			"fix": "F-SIGNAL",
+			"reason": "this copy’s own Chromium, its render slots and its idle close; per copy by nature",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "packages/adapters-pdf-chromium/src/chromium-document-renderer.ts",
+			"line": 37,
+			"rule": "service-state",
+			"symbol": "ChromiumDocumentRenderer.running",
+			"text": "private running = 0;",
+			"fix": "F-SIGNAL",
+			"reason": "this copy’s own Chromium, its render slots and its idle close; per copy by nature",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "packages/adapters-pdf-chromium/src/chromium-document-renderer.ts",
+			"line": 38,
+			"rule": "service-state",
+			"symbol": "ChromiumDocumentRenderer.waiting",
+			"text": "private readonly waiting: Array<() => void> = [];",
+			"fix": "F-SIGNAL",
+			"reason": "this copy’s own Chromium, its render slots and its idle close; per copy by nature",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "packages/adapters-pdf-chromium/src/chromium-document-renderer.ts",
+			"line": 94,
+			"rule": "timer",
+			"symbol": "ChromiumDocumentRenderer.release",
+			"text": "this.idleTimer = setTimeout(() => void this.close(), this.config.idleCloseMs);",
+			"fix": "F-LEASE",
+			"reason": "this copy’s own Chromium, its render slots and its idle close; per copy by nature",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "packages/adapters-queue-bullmq/src/bullmq-document-queue.ts",
+			"line": 41,
+			"rule": "service-state",
+			"symbol": "BullMqDocumentRenderer.queue",
+			"text": "private queue: Queue<RenderJobData, RenderJobResult> | null = null;",
+			"fix": "F-SIGNAL",
+			"reason": "this copy’s own lazily opened queue connection handle; every copy holds one, built by the one Redis connection builder (createRedisClient)",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "packages/adapters-queue-bullmq/src/bullmq-document-queue.ts",
+			"line": 42,
+			"rule": "service-state",
+			"symbol": "BullMqDocumentRenderer.events",
+			"text": "private events: QueueEvents | null = null;",
+			"fix": "F-SIGNAL",
+			"reason": "this copy’s own lazily opened queue connection handle; every copy holds one, built by the one Redis connection builder (createRedisClient)",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "packages/adapters-queue-bullmq/src/bullmq-gift-card-queue.ts",
+			"line": 22,
+			"rule": "service-state",
+			"symbol": "BullMqGiftCardSendQueue.queue",
+			"text": "private queue: Queue<SendJobData> | null = null;",
+			"fix": "F-SIGNAL",
+			"reason": "this copy’s own lazily opened queue connection handle; every copy holds one, built by the one Redis connection builder (createRedisClient)",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "packages/adapters-queue-bullmq/src/bullmq-media-queue.ts",
+			"line": 154,
+			"rule": "service-state",
+			"symbol": "BullMqMediaJobQueue.instance",
+			"text": "private instance: Queue<MediaQueueJob> | null = null;",
+			"fix": "F-SIGNAL",
+			"reason": "this copy’s own lazily opened queue connection handle; every copy holds one, built by the one Redis connection builder (createRedisClient)",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "packages/adapters-queue-bullmq/src/bullmq-media-queue.ts",
+			"line": 179,
+			"rule": "timer",
+			"symbol": "BullMqMediaJobQueue.isReachable",
+			"text": "timer = setTimeout(() => done(false), timeoutMs);",
+			"fix": "F-LEASE",
+			"reason": "time limit of one reachability probe",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "packages/adapters-queue-bullmq/src/bullmq-media-queue.ts",
+			"line": 231,
+			"rule": "timer",
+			"symbol": "BullMqMediaJobQueue.registerSchedules:schedule.scheduler",
+			"text": "await this.queue.upsertJobScheduler(",
+			"fix": "F-LEASE",
+			"ncopy": "N-15",
+			"reason": "BullMQ makes one job per tick; every scheduled run is leased in the worker as worker-<scheduler> (apps/api/src/worker/leased-schedules.ts), so runs never overlap across copies (N-15)",
+			"acceptedBy": "lead, 16 Dec 2026"
+		},
+		{
+			"file": "packages/core-domain/src/catalog/legacy-resolve.ts",
+			"line": 29,
+			"rule": "module-state",
+			"symbol": "isLocalePrefix",
+			"text": "let isLocalePrefix: (segment: string) => boolean = (segment) => segment === 'en';",
+			"fix": "F-SIGNAL",
+			"ncopy": "A-03",
+			"reason": "hands off to the signalled language store",
+			"acceptedBy": "lead, 16 Dec 2026 (B3’s reason)"
+		},
+		{
+			"file": "packages/core-domain/src/page-builder/registry.ts",
+			"line": 55,
+			"rule": "module-state",
+			"symbol": "REGISTRY",
+			"text": "const REGISTRY = new Map<string, PageTypeRules>([[HOME.key, HOME]]);",
+			"fix": "F-SIGNAL",
+			"reason": "filled at import with the page types the code defines; the same in every copy",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "packages/email-templates/src/build.mjs",
+			"line": 14,
+			"rule": "disk",
+			"symbol": "<module>",
+			"text": "await mkdir(out, { recursive: true });",
+			"fix": "P7",
+			"reason": "build-time tool (runs in the build, never in a running copy)",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "packages/email-templates/src/build.mjs",
+			"line": 15,
+			"rule": "module-state",
+			"symbol": "problems",
+			"text": "const problems = [];",
+			"fix": "F-SIGNAL",
+			"reason": "build-time tool (runs in the build, never in a running copy)",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "packages/email-templates/src/build.mjs",
+			"line": 22,
+			"rule": "disk",
+			"symbol": "<module>",
+			"text": "await writeFile(join(out, `${template.name}_v1.html`), source);",
+			"fix": "P7",
+			"reason": "build-time tool (runs in the build, never in a running copy)",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		}
+	]
+}

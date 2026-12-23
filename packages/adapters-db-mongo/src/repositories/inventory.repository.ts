@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto';
 
 import type { InventoryCostLayer, InventoryLedgerEntry, VariantStockSnapshot } from '@saha-textile/contracts';
-import type {
-	InventoryCostLayerRepository,
-	InventoryLedgerFilter,
-	InventoryRepository,
-	Paginated,
-	TransactionContext,
+import {
+	type InventoryCostLayerRepository,
+	type InventoryLedgerFilter,
+	type InventoryRepository,
+	type Paginated,
+	type TransactionContext,
+	istDay,
 } from '@saha-textile/core-domain';
 
 import {
@@ -34,12 +35,15 @@ const toLedgerEntry = (doc: InventoryLedgerDoc): InventoryLedgerEntry => ({
 	productId: doc.productId,
 	quantityDelta: doc.quantityDelta,
 	balanceAfter: doc.balanceAfter,
+	heldDelta: doc.heldDelta ?? 0,
+	heldAfter: doc.heldAfter ?? 0,
 	source: doc.source as InventoryLedgerEntry['source'],
 	reasonCode: (doc.reasonCode as InventoryLedgerEntry['reasonCode']) ?? null,
 	note: doc.note ?? null,
 	referenceType: doc.referenceType ?? null,
 	referenceId: doc.referenceId ?? null,
 	actorUserId: doc.actorUserId ?? null,
+	locationId: doc.locationId ?? null,
 	createdAt: iso(doc.createdAt),
 });
 
@@ -47,17 +51,20 @@ export class MongoInventoryRepository implements InventoryRepository {
 	async getSnapshot(variantId: string): Promise<VariantStockSnapshot | null> {
 		const doc = await ProductVariantModel.findById(variantId)
 			.select('stock')
-			.lean<{ _id: string; stock: { quantity: number; lowStockThreshold: number | null } }>()
+			.lean<{
+				_id: string;
+				stock: { quantity: number; held?: number; reserved?: number; lowStockThreshold: number | null };
+			}>()
 			.exec();
 		if (!doc) return null;
 
 		return {
 			variantId: doc._id,
 			onHand: doc.stock?.quantity ?? 0,
-			// Reservations are a seam (`DEC-STOCK-RESERVE`); until that engine exists,
-			// nothing is reserved and available equals on-hand.
-			reserved: 0,
-			available: doc.stock?.quantity ?? 0,
+			held: doc.stock?.held ?? 0,
+			// Pieces kept for orders (`DEC-STOCK-RESERVE`): admin orders from save, shop orders from Pay.
+			reserved: doc.stock?.reserved ?? 0,
+			available: (doc.stock?.quantity ?? 0) - (doc.stock?.held ?? 0) - (doc.stock?.reserved ?? 0),
 			lowStockThreshold: doc.stock?.lowStockThreshold ?? null,
 		};
 	}
@@ -65,14 +72,20 @@ export class MongoInventoryRepository implements InventoryRepository {
 	async getSnapshots(variantIds: readonly string[]): Promise<VariantStockSnapshot[]> {
 		const docs = await ProductVariantModel.find({ _id: { $in: [...variantIds] } })
 			.select('stock')
-			.lean<Array<{ _id: string; stock: { quantity: number; lowStockThreshold: number | null } }>>()
+			.lean<
+				Array<{
+					_id: string;
+					stock: { quantity: number; held?: number; reserved?: number; lowStockThreshold: number | null };
+				}>
+			>()
 			.exec();
 
 		return docs.map((doc) => ({
 			variantId: doc._id,
 			onHand: doc.stock?.quantity ?? 0,
-			reserved: 0,
-			available: doc.stock?.quantity ?? 0,
+			held: doc.stock?.held ?? 0,
+			reserved: doc.stock?.reserved ?? 0,
+			available: (doc.stock?.quantity ?? 0) - (doc.stock?.held ?? 0) - (doc.stock?.reserved ?? 0),
 			lowStockThreshold: doc.stock?.lowStockThreshold ?? null,
 		}));
 	}
@@ -82,16 +95,17 @@ export class MongoInventoryRepository implements InventoryRepository {
 	 *
 	 * The stock change is a SINGLE conditional `$inc`, not read-then-write: two concurrent
 	 * checkouts must not both read the same balance and each write it back, which is how
-	 * overselling happens. The condition (`quantity >= |delta|` for a tracked decrement
-	 * without backorder) lives in the query itself, so the guard cannot be raced either —
-	 * a decrement that would go negative matches no document and throws.
+	 * overselling happens. The condition (`quantity - held >= |delta|` for a tracked decrement
+	 * without backorder: held pieces are on hand but not for sale) lives in the query itself,
+	 * so the guard cannot be raced either — a decrement that would eat into held pieces or go
+	 * negative matches no document and throws.
 	 *
 	 * When a transaction context is supplied, the `$inc` and the ledger insert commit
 	 * together; without one the `$inc` is still atomic on its own, and the ledger row
 	 * follows immediately.
 	 */
 	async applyDelta(
-		entry: Omit<InventoryLedgerEntry, 'id' | 'balanceAfter'>,
+		entry: Omit<InventoryLedgerEntry, 'id' | 'balanceAfter' | 'heldDelta' | 'heldAfter'>,
 		context?: TransactionContext,
 	): Promise<InventoryLedgerEntry> {
 		const session = sessionFrom(context);
@@ -102,7 +116,14 @@ export class MongoInventoryRepository implements InventoryRepository {
 						$or: [
 							{ 'stock.tracked': false },
 							{ 'stock.allowBackorder': true },
-							{ 'stock.quantity': { $gte: Math.abs(entry.quantityDelta) } },
+							{
+								$expr: {
+									$gte: [
+										{ $subtract: ['$stock.quantity', { $ifNull: ['$stock.held', 0] }] },
+										Math.abs(entry.quantityDelta),
+									],
+								},
+							},
 						],
 					}
 				: {};
@@ -113,7 +134,7 @@ export class MongoInventoryRepository implements InventoryRepository {
 			{ returnDocument: 'after', session },
 		)
 			.select('stock')
-			.lean<{ _id: string; stock: { quantity: number } }>()
+			.lean<{ _id: string; stock: { quantity: number; held?: number } }>()
 			.exec();
 
 		if (!updated) throw new InsufficientStockError(entry.variantId);
@@ -124,6 +145,8 @@ export class MongoInventoryRepository implements InventoryRepository {
 			productId: entry.productId,
 			quantityDelta: entry.quantityDelta,
 			balanceAfter: updated.stock.quantity,
+			heldDelta: 0,
+			heldAfter: updated.stock.held ?? 0,
 			source: entry.source,
 			reasonCode: entry.reasonCode ?? null,
 			note: entry.note ?? null,
@@ -170,11 +193,16 @@ const toCostLayer = (doc: InventoryCostLayerDoc): InventoryCostLayer => ({
 	id: doc._id,
 	variantId: doc.variantId,
 	purchaseInvoiceId: doc.purchaseInvoiceId ?? null,
+	sourceType: (doc.sourceType as InventoryCostLayer['sourceType']) ?? 'purchase_invoice',
+	sourceLineId: doc.sourceLineId ?? null,
+	sourceNumber: doc.sourceNumber ?? null,
 	unitCostINR: doc.unitCostINR,
 	quantityReceived: doc.quantityReceived,
 	quantityRemaining: doc.quantityRemaining,
 	receivedAt: iso(doc.receivedAt),
 	createdAt: doc.createdAt ? iso(doc.createdAt) : undefined,
+	locationId: doc.locationId ?? null,
+	inputTaxRatePct: doc.inputTaxRatePct ?? null,
 });
 
 export class MongoInventoryCostLayerRepository implements InventoryCostLayerRepository {
@@ -186,15 +214,22 @@ export class MongoInventoryCostLayerRepository implements InventoryCostLayerRepo
 		return docs.map(toCostLayer);
 	}
 
-	async createLayer(layer: InventoryCostLayer, context?: TransactionContext): Promise<InventoryCostLayer> {
+	async createLayer(
+		layer: InventoryCostLayer,
+		context?: TransactionContext,
+		on?: string | null,
+	): Promise<InventoryCostLayer> {
 		const { id, receivedAt, createdAt, ...rest } = layer;
+		const recorded = createdAt ? new Date(createdAt) : new Date();
 		await InventoryCostLayerModel.create(
 			[
 				{
 					_id: id,
 					...rest,
 					receivedAt: new Date(receivedAt),
-					createdAt: createdAt ? new Date(createdAt) : new Date(),
+					createdAt: recorded,
+					// Audit V-11: the day the books count these pieces from.
+					docDate: on ?? istDay(recorded),
 				},
 			],
 			{ session: sessionFrom(context) },
@@ -212,11 +247,13 @@ export class MongoInventoryCostLayerRepository implements InventoryCostLayerRepo
 	 * consumed set rolls back together with the movement that triggered it.
 	 */
 	async consumeFifo(
-		input: { variantId: string; quantity: number },
+		input: { variantId: string; quantity: number; on?: string | null },
 		context?: TransactionContext,
 	): Promise<Array<{ layerId: string; quantity: number; unitCostINR: number }>> {
 		if (input.quantity <= 0) return [];
 		const session = sessionFrom(context);
+		const at = new Date();
+		const on = input.on ?? istDay(at);
 
 		const layers = await InventoryCostLayerModel.find({ variantId: input.variantId, quantityRemaining: { $gt: 0 } })
 			.sort({ receivedAt: 1 })
@@ -233,7 +270,8 @@ export class MongoInventoryCostLayerRepository implements InventoryCostLayerRepo
 
 			const updated = await InventoryCostLayerModel.findOneAndUpdate(
 				{ _id: layer._id, quantityRemaining: { $gte: take } },
-				{ $inc: { quantityRemaining: -take } },
+				// Audit V-11: the draw is kept with its moment and its books day, for stock value on a past day.
+				{ $inc: { quantityRemaining: -take }, $push: { draws: { quantity: take, at, on } } },
 				{ returnDocument: 'after', session },
 			)
 				.lean<InventoryCostLayerDoc>()
@@ -257,14 +295,23 @@ export class MongoInventoryCostLayerRepository implements InventoryCostLayerRepo
 
 	/** Reverses a consumption (cancellation, restocked return) back onto its own layers. */
 	async releaseFifo(
-		input: { variantId: string; allocations: Array<{ layerId: string; quantity: number }> },
+		input: {
+			variantId: string;
+			allocations: Array<{ layerId: string; quantity: number }>;
+			on?: string | null;
+		},
 		context?: TransactionContext,
 	): Promise<void> {
 		const session = sessionFrom(context);
+		const at = new Date();
+		const on = input.on ?? istDay(at);
 		for (const allocation of input.allocations) {
 			await InventoryCostLayerModel.updateOne(
 				{ _id: allocation.layerId, variantId: input.variantId },
-				{ $inc: { quantityRemaining: allocation.quantity } },
+				{
+					$inc: { quantityRemaining: allocation.quantity },
+					$push: { draws: { quantity: -allocation.quantity, at, on } },
+				},
 				{ session },
 			).exec();
 		}

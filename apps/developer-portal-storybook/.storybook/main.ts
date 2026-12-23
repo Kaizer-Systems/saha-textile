@@ -20,6 +20,11 @@ const storybookStateShims = new Map([
 	['@core/state/loader.store', path.join(storybookRoot, 'src/type-shims/core/state/loader.store.ts')],
 	['@core/state/menu.store', path.join(storybookRoot, 'src/type-shims/core/state/menu.store.ts')],
 	['@core/state/setting.store', path.join(storybookRoot, 'src/type-shims/core/state/setting.store.ts')],
+	['@core/i18n/active-languages', path.join(storybookRoot, 'src/type-shims/core/i18n/active-languages.ts')],
+	[
+		'@core/interceptors/global-error-handler.interceptor',
+		path.join(storybookRoot, 'src/type-shims/core/interceptors/global-error-handler.interceptor.ts'),
+	],
 	[
 		'@data-access/queries/notification.queries',
 		path.join(storybookRoot, 'src/type-shims/data-access/queries/notification.queries.ts'),
@@ -70,6 +75,8 @@ const config: StorybookConfig = {
 		{ from: '../.generated', to: '/portal-application-styles' },
 		{ from: '../../storefront/public', to: '/' },
 		{ from: '../../admin/public', to: '/admin-assets' },
+		// Sample map files for the order globe's story: the continents, the countries and India's States.
+		{ from: '../static/order-atlas-maps', to: '/order-atlas-maps' },
 	],
 	addons: ['@storybook/addon-docs'],
 	framework: {
@@ -79,6 +86,13 @@ const config: StorybookConfig = {
 	core: {
 		disableTelemetry: true,
 	},
+	// Paint the portal's dark canvas before Storybook's own styles arrive, so opening it from the
+	// portal never flashes white.
+	managerHead: (head) => `${head}<style>html,body,#root{background:#0f0f0f!important;color-scheme:dark}</style>`,
+	// Storybook's own "preparing" cover is white, and the canvas takes the portal theme only when
+	// the first story renders; both start dark instead (the toolbar's theme switch still applies).
+	previewHead: (head) =>
+		`${head}<script>document.documentElement.dataset.portalTheme='dark'</script><style>html,body{background:#0f0f0f;color-scheme:dark}.sb-preparing-story,.sb-preparing-docs{background-color:#0f0f0f!important}.sb-preparing-story>*,.sb-preparing-docs>*{opacity:.14}</style>`,
 	webpackFinal: async (webpackConfig) => {
 		webpackConfig.plugins = webpackConfig.plugins ?? [];
 		webpackConfig.plugins.push(

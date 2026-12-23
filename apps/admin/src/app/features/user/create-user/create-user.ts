@@ -1,13 +1,12 @@
 import { Component } from '@angular/core';
 
-import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { PersonPage } from '../person-page/person-page';
 
-import { FormAdminUser } from '../form-user/form-user';
-
+/** Add user: the person page, sending one invitation (Users and Roles brief, picture 2). */
 @Component({
 	selector: 'app-create-user',
 	templateUrl: './create-user.html',
 	styleUrls: ['./create-user.scss'],
-	imports: [PageWrapper, FormAdminUser],
+	imports: [PersonPage],
 })
 export class CreateAdminUser {}

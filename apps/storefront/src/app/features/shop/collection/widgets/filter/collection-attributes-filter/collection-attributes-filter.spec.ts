@@ -47,10 +47,15 @@ describe('CollectionAttributes', () => {
 		});
 	});
 
-	it('does not repeat a tick already there', () => {
-		const { filter, router } = render('fabric:silk');
-		filter.applyFilter(tick('silk', true));
-		expect(sent(router).attribute).toBe('fabric:silk');
+	it('turns a value on or off against the address, whatever the box says (a tick replayed after the page wakes)', () => {
+		// Ticked before waking; waking draws the box from the address again (unticked), then the tick is replayed.
+		const early = render('color:red');
+		early.filter.applyFilter(tick('silk', false));
+		expect(sent(early.router).attribute).toBe('color:red|fabric:silk');
+		// Unticked before waking: the box is drawn ticked again, and the replay takes the value off.
+		const off = render('fabric:silk');
+		off.filter.applyFilter(tick('silk', true));
+		expect(sent(off.router).attribute).toBeNull();
 	});
 
 	it('removes a tick, dropping the group and then the whole parameter', () => {
@@ -62,9 +67,9 @@ describe('CollectionAttributes', () => {
 		expect(sent(last.router).attribute).toBeNull();
 	});
 
-	it('ignores unticking something that was not ticked', () => {
+	it('adds a value the address does not have yet beside the others', () => {
 		const { filter, router } = render('fabric:silk');
-		filter.applyFilter(tick('wool', false));
-		expect(sent(router).attribute).toBe('fabric:silk');
+		filter.applyFilter(tick('wool', true));
+		expect(sent(router).attribute).toBe('fabric:silk,wool');
 	});
 });

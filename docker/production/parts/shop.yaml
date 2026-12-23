@@ -1,0 +1,31 @@
+#: Layout part "shop" (README.md in this folder): the storefront, two copies by default (layout copies.shop; Compose service storefront).
+#: Lines starting "#:" are notes for this file only; everything else is copied into each server's compose file.
+services:
+  storefront:
+    <<: *hardened
+    image: ${STOREFRONT_IMAGE}
+    scale: 2
+    env_file:
+      - ./public/storefront.env
+      # Server-only (never in anything the browser loads): the shop's key for the API's /internal routes, which the
+      # edge never passes (SHOP_SERVER_TOKEN, written by the deploy from api.env; absent, the shop works as before).
+      - path: ./secrets/storefront.env
+        required: false
+    environment:
+      DEPLOY_ENV: ${DEPLOY_ENV}
+      # The only page the admin may frame: the Page Builder's preview (server/middleware/preview.ts).
+      ADMIN_ORIGIN: https://${ADMIN_HOST}
+      # The server calls the API through the edge, which presents the Origin Certificate.
+      NODE_EXTRA_CA_CERTS: /certs/origin-ca.pem
+      # Its heap stops short of its ceiling, so a copy that fills it restarts cleanly instead of being killed.
+      NODE_OPTIONS: --max-old-space-size=${SHOP_HEAP_MB:-384}
+      # Its own drain on a stop finishes within this (ms), inside its 35 s grace.
+      NITRO_SHUTDOWN_TIMEOUT: '30000'
+    volumes:
+      - ${SAHA_TEXTILE_ROOT}/certs/origin-ca.pem:/certs/origin-ca.pem:ro
+    mem_limit: ${SHOP_MEMORY:-640m}
+    # A stopping copy finishes the pages it is drawing.
+    stop_grace_period: 35s
+    depends_on:
+      api: { condition: service_healthy }
+    networks: [private]

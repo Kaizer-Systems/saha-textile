@@ -6,6 +6,7 @@ import { Audience, RequirePermissions } from '../auth/session.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { AuditLogsService } from './audit-logs.service';
+import { NotPlaceBound } from '../locations/place.decorator';
 
 /**
  * The audit trail, readable at last.
@@ -30,8 +31,9 @@ import { AuditLogsService } from './audit-logs.service';
  * what enforces the 200-row page cap: there is no way to phrase an unbounded export of the
  * security trail through this endpoint.
  */
-@ApiTags(API_TAGS.auth)
+@ApiTags(API_TAGS.staff)
 @Audience('admin')
+@NotPlaceBound('the audit trail is one for the whole company, behind its own permission')
 @Controller('admin/audit-logs')
 export class AuditLogsController {
 	constructor(private readonly auditLogs: AuditLogsService) {}
@@ -44,5 +46,22 @@ export class AuditLogsController {
 	})
 	list(@Query(new ZodValidationPipe(AuditLogListQuery)) query: AuditLogListQuery): Promise<AuditLogListResponse> {
 		return this.auditLogs.list(query);
+	}
+
+	@Get('people')
+	@RequirePermissions('audit.index')
+	@ApiOperation({ operationId: 'auditLogPeople', summary: 'Everyone who can appear in the trail, by name' })
+	people() {
+		return this.auditLogs.people();
+	}
+
+	@Get('records')
+	@RequirePermissions('audit.index')
+	@ApiOperation({
+		operationId: 'auditLogRecords',
+		summary: 'The employees and locations records are about, by name, so the trail shows names (REQUEST-24)',
+	})
+	records() {
+		return this.auditLogs.records();
 	}
 }

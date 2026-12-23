@@ -3,6 +3,7 @@ import type { Role } from '@saha-textile/contracts';
 import { AssignmentAlreadyActiveError } from '@saha-textile/core-domain';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { AccessService } from '../src/access/access.service';
 import { AdminUsersService } from '../src/admin/admin-users.service';
 
 const ACTOR = 'user_actor';
@@ -65,6 +66,18 @@ describe('AdminUsersService', () => {
 			adminUsers as never,
 			sessions as never,
 			audit as never,
+			{ listLiveForUser: async () => [], listLiveForUsers: async () => [] } as never,
+			{} as never,
+			{} as never,
+			{ withTransaction: async (work: (context: object) => unknown) => work({}) } as never,
+			new AccessService(
+				roles as never,
+				assignments as never,
+				{ listLiveForUser: async () => [] } as never,
+				users as never,
+				{} as never,
+			),
+			{} as never,
 		);
 
 	beforeEach(() => {
@@ -83,7 +96,21 @@ describe('AdminUsersService', () => {
 			);
 			roles.findById.mockResolvedValue(roleFixture({ id: 'r1', baseRole: 'admin' }));
 
-			await expect(service().assignRole(ACTOR, TARGET, 'r1', null)).rejects.toBeInstanceOf(ForbiddenException);
+			await expect(service().setRole(ACTOR, TARGET, 'r1', null)).rejects.toBeInstanceOf(ForbiddenException);
+			expect(assignments.assign).not.toHaveBeenCalled();
+		});
+
+		/** Audit F-02: the Administrator role on a staff-tier person would grant nothing, so it is refused by its code. */
+		it('refuses a role above the person’s own tier, by its code', async () => {
+			users.findAuthStateById.mockImplementation(async (id: string) =>
+				userFixture(id, { role: id === ACTOR ? 'admin' : 'staff' }),
+			);
+			roles.findById.mockResolvedValue(roleFixture({ id: 'r1', baseRole: 'admin' }));
+
+			const refusal = await service()
+				.setRole(ACTOR, TARGET, 'r1', null)
+				.catch((error: { getResponse(): unknown }) => error.getResponse());
+			expect(refusal).toMatchObject({ issues: [{ code: 'role_above_user_tier' }] });
 			expect(assignments.assign).not.toHaveBeenCalled();
 		});
 
@@ -97,7 +124,7 @@ describe('AdminUsersService', () => {
 			);
 			roles.findById.mockResolvedValue(roleFixture({ id: 'r1', permissions: ['role.destroy'] }));
 
-			await expect(service().assignRole(ACTOR, TARGET, 'r1', null)).rejects.toBeInstanceOf(ForbiddenException);
+			await expect(service().setRole(ACTOR, TARGET, 'r1', null)).rejects.toBeInstanceOf(ForbiddenException);
 			expect(assignments.assign).not.toHaveBeenCalled();
 		});
 
@@ -106,7 +133,7 @@ describe('AdminUsersService', () => {
 			users.findAuthStateById.mockImplementation(async (id: string) => userFixture(id, { permissions: [] }));
 			roles.findById.mockResolvedValue(roleFixture({ id: 'r1', permissions: ['role.destroy'] }));
 
-			await expect(service().assignRole(ACTOR, TARGET, 'r1', null)).rejects.toThrow(
+			await expect(service().setRole(ACTOR, TARGET, 'r1', null)).rejects.toThrow(
 				/^You cannot grant permissions you do not hold$/,
 			);
 		});
@@ -117,7 +144,7 @@ describe('AdminUsersService', () => {
 			);
 			roles.findById.mockResolvedValue(roleFixture({ id: 'r1', permissions: ['admin_user.index'] }));
 
-			await service().assignRole(ACTOR, TARGET, 'r1', null);
+			await service().setRole(ACTOR, TARGET, 'r1', null);
 
 			expect(assignments.assign).toHaveBeenCalledTimes(1);
 			expect(users.bumpPermissionsVersion).toHaveBeenCalledWith(TARGET);
@@ -133,7 +160,7 @@ describe('AdminUsersService', () => {
 			roles.findById.mockResolvedValue(roleFixture({ id: 'r1' }));
 			assignments.assign.mockRejectedValue(new AssignmentAlreadyActiveError(TARGET, 'r1'));
 
-			await expect(service().assignRole(ACTOR, TARGET, 'r1', null)).rejects.toBeInstanceOf(ConflictException);
+			await expect(service().setRole(ACTOR, TARGET, 'r1', null)).rejects.toBeInstanceOf(ConflictException);
 		});
 	});
 
@@ -264,6 +291,54 @@ describe('AdminUsersService', () => {
 
 			expect(result.roles).toHaveLength(1);
 			expect(result.effectivePermissions).toEqual(['admin_user.index', 'order.index']);
+		});
+	});
+
+	describe('roles above the person’s tier (F-02, read-only)', () => {
+		it('lists each live role held above its holder’s own tier, reading each holder once and changing nothing', async () => {
+			const at = '2026-01-01T00:00:00.000Z';
+			const grant = (userId: string, roleId: string) => ({
+				userId,
+				roleId,
+				assignedAt: at,
+				assignedByUserId: ACTOR,
+				revokedAt: null,
+			});
+			roles.listAll.mockResolvedValue([
+				roleFixture({ id: 'r_admin', key: 'administrator', label: 'Administrator', baseRole: 'admin' }),
+				roleFixture({ id: 'r_staff', label: 'Packer' }),
+				roleFixture({ id: 'r_admin2', key: 'accounts-head', label: 'Accounts head', baseRole: 'admin' }),
+			]);
+			assignments.listActiveForRole.mockImplementation(async (...args: unknown[]) =>
+				args[0] === 'r_admin'
+					? [grant('u_staff', 'r_admin'), grant('u_admin', 'r_admin'), grant('u_gone', 'r_admin')]
+					: [grant('u_staff', String(args[0]))],
+			);
+			users.findAuthStateById.mockImplementation(async (id: string) =>
+				id === 'u_gone'
+					? null
+					: userFixture(id, { role: id === 'u_staff' ? 'staff' : 'admin', email: `${id}@saha-textile.test` }),
+			);
+			const { items } = await service().rolesAboveTier();
+			// The staff-tier person's two admin-tier roles; an admin holding one, a staff role, a lost account: none.
+			expect(items).toEqual([
+				expect.objectContaining({
+					roleId: 'r_admin',
+					key: 'administrator',
+					baseRole: 'admin',
+					userId: 'u_staff',
+					email: 'u_staff@saha-textile.test',
+					userRole: 'staff',
+					userStatus: 'active',
+					assignedAt: at,
+					assignedByUserId: ACTOR,
+				}),
+				expect.objectContaining({ roleId: 'r_admin2', label: 'Accounts head', userId: 'u_staff' }),
+			]);
+			expect(users.findAuthStateById).toHaveBeenCalledTimes(3);
+			expect([assignments.assign, assignments.revoke, audit.append].map((fn) => fn.mock.calls.length)).toEqual([
+				0, 0, 0,
+			]);
 		});
 	});
 });

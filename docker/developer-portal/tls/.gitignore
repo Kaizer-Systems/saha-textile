@@ -1,0 +1,4 @@
+# Staging's internal certificate authority (internal-ca.pem), placed here by the deploy when the API sandbox is
+# reached over https. Not a secret, but it changes per environment, so it is never in git.
+*
+!.gitignore

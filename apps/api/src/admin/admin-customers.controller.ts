@@ -21,6 +21,7 @@ import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { AdminCustomersService } from './admin-customers.service';
 import { CustomerLifecycleService, type LifecycleActor } from './customer-lifecycle.service';
+import { NotPlaceBound } from '../locations/place.decorator';
 
 /**
  * Admin Customer CRM — directory, create/activate, profile/address edits, soft delete, and the
@@ -29,8 +30,9 @@ import { CustomerLifecycleService, type LifecycleActor } from './customer-lifecy
  * Operators only reach this surface (`DEC-ACCOUNT-SEPARATION` D3). Storefront customers
  * never share `/admin/users/**`; those codes stay operator-scoped.
  */
-@ApiTags(API_TAGS.auth)
+@ApiTags(API_TAGS.customers)
 @Audience('admin')
+@NotPlaceBound('customers belong to the company, not to a location')
 @Controller('admin/customers')
 export class AdminCustomersController {
 	constructor(

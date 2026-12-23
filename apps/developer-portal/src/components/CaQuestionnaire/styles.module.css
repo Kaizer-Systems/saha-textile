@@ -1,0 +1,507 @@
+/* The live CA questionnaire (approved brief, 23 Dec 2026). Every colour is a portal token from nextgen-theme.css, so
+   light and dark follow the portal and the page keeps the portal's own background. Infima and portal classes used in
+   the markup (tabs, pills, alert, portalBadge, portalStatusPill, portalButton) keep their own look; only what the
+   portal had no element for is styled here. */
+
+.lede {
+	margin: 0 0 14px;
+	color: var(--portal-muted);
+}
+
+.who {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px 14px;
+	margin: 0 0 18px;
+}
+
+.who :global(.portalStatusPill) b {
+	color: var(--portal-ink);
+	font-size: 12px;
+	font-weight: 600;
+	letter-spacing: 0;
+	text-transform: none;
+}
+
+.tabs :global(.tabs__item) {
+	font-size: 14px;
+}
+
+.tabs :global(.tabs__item) small {
+	margin-left: 6px;
+	color: var(--portal-muted);
+	font-weight: 500;
+}
+
+/* The switch stays in view while the long list scrolls. */
+.bar {
+	position: sticky;
+	top: var(--ifm-navbar-height);
+	z-index: 5;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	margin: 0 0 18px;
+	padding: 10px 0;
+	border-bottom: var(--portal-border-width) solid var(--portal-border);
+	background: var(--portal-canvas);
+}
+
+.bar :global(.pills) {
+	flex-wrap: wrap;
+	margin: 0;
+}
+
+.bar :global(.pills__item) {
+	margin: 0 6px 0 0;
+	padding: 6px 12px;
+	font-size: 13px;
+}
+
+.bar :global(.pills__item) small {
+	margin-left: 6px;
+	font-weight: 500;
+	opacity: 0.8;
+}
+
+.download {
+	position: relative;
+}
+
+.download summary {
+	min-height: 32px;
+	padding: 5px 12px;
+	list-style: none;
+	cursor: pointer;
+}
+
+.download summary::-webkit-details-marker {
+	display: none;
+}
+
+.download ul {
+	position: absolute;
+	right: 0;
+	z-index: 6;
+	min-width: 230px;
+	margin: 6px 0 0;
+	padding: 6px;
+	border: var(--portal-border-width) solid var(--portal-border);
+	border-radius: var(--portal-radius-lg);
+	background: var(--portal-canvas);
+	list-style: none;
+}
+
+.download li a {
+	display: block;
+	padding: 6px 8px;
+	font-size: 13px;
+}
+
+.notice {
+	margin: 0 0 18px;
+}
+
+.intro {
+	margin: 0 0 8px;
+	font-size: 14px;
+}
+
+.section {
+	margin: 26px 0 10px;
+}
+
+.section h2 {
+	margin: 0 0 4px;
+	font-size: 1.35rem;
+}
+
+.section p {
+	margin: 0;
+	color: var(--portal-muted);
+	font-size: 13px;
+}
+
+.sub {
+	margin: 18px 0 10px;
+	font-size: 1.05rem;
+}
+
+.list {
+	display: flex;
+	flex-direction: column;
+	gap: 14px;
+}
+
+.sectionText {
+	font-size: 14px;
+}
+
+/* Copied from .portalCard's box under a new name: .portalCard span turns every span into a small uppercase label. */
+.card {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	padding: 16px 18px;
+	border: var(--portal-border-width) solid var(--portal-border);
+	border-radius: var(--portal-radius-lg);
+	background: var(--portal-canvas);
+	color: var(--portal-ink);
+	scroll-margin-top: calc(var(--ifm-navbar-height) + 70px);
+	transition:
+		background-color 120ms ease,
+		border-color 120ms ease;
+}
+
+/* Answered: the whole card changes colour (the developer's message 6). */
+.answered {
+	border-color: color-mix(in srgb, var(--portal-success) 45%, var(--portal-border));
+	background: color-mix(in srgb, var(--portal-success) 11%, var(--portal-canvas));
+}
+
+.draft {
+	border: 1px solid var(--portal-warning);
+}
+
+.moved {
+	background: var(--portal-surface);
+}
+
+.head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px 8px;
+}
+
+.head :global(.portalBadge) {
+	min-height: 22px;
+	padding: 2px 8px;
+	font-size: 11px;
+}
+
+.id {
+	color: var(--portal-ink) !important;
+	font-family: var(--portal-font-mono);
+	font-weight: 700 !important;
+}
+
+.done {
+	border-color: color-mix(in srgb, var(--portal-success) 50%, var(--portal-border)) !important;
+	color: var(--portal-success) !important;
+}
+
+.again {
+	border-color: color-mix(in srgb, var(--portal-warning) 55%, var(--portal-border)) !important;
+	color: var(--portal-warning) !important;
+}
+
+.headEnd {
+	margin-left: auto;
+	color: var(--portal-muted);
+	font-size: 12px;
+}
+
+.q {
+	margin: 0;
+	font-size: 15px;
+}
+
+.body {
+	font-size: 14px;
+}
+
+.body > :last-child {
+	margin-bottom: 0;
+}
+
+.body p,
+.body ul,
+.body ol {
+	margin: 0 0 10px;
+}
+
+.table {
+	overflow-x: auto;
+	margin: 0 0 10px;
+}
+
+.table table {
+	display: table;
+	width: 100%;
+	margin: 0;
+	font-size: 13px;
+}
+
+.table td,
+.table th {
+	padding: 6px 8px;
+	vertical-align: top;
+}
+
+.cell {
+	width: 100%;
+	min-width: 72px;
+	padding: 4px 6px;
+	border: var(--portal-border-width) solid var(--portal-border);
+	border-radius: var(--portal-radius);
+	background: var(--portal-canvas);
+	color: var(--portal-ink);
+	font: inherit;
+}
+
+.part {
+	margin: 4px 0 2px;
+	font-size: 13px;
+	font-weight: 600;
+}
+
+.options {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	margin: 0 0 10px;
+	padding: 0;
+	border: 0;
+}
+
+.option {
+	display: grid;
+	grid-template-columns: 20px minmax(0, 1fr);
+	gap: 8px;
+	align-items: start;
+	padding: 9px 10px;
+	border: var(--portal-border-width) solid var(--portal-border);
+	border-radius: var(--portal-radius-lg);
+	background: var(--portal-canvas);
+	font-size: 13.5px;
+	line-height: 1.5;
+	cursor: pointer;
+}
+
+.answered .option {
+	background: color-mix(in srgb, var(--portal-canvas) 70%, transparent);
+}
+
+.option input {
+	width: 15px;
+	height: 15px;
+	margin: 3px 0 0;
+	accent-color: var(--portal-accent);
+}
+
+.chosen {
+	border-color: var(--portal-accent);
+	background: var(--portal-accent-soft);
+	box-shadow: inset 0 0 0 1px var(--portal-accent);
+}
+
+.also {
+	margin: 2px 0 10px;
+	padding-left: 18px;
+	color: var(--portal-muted);
+	font-size: 13px;
+}
+
+.field {
+	display: flex;
+	flex-direction: column;
+	gap: 5px;
+}
+
+.field > span {
+	color: var(--portal-muted);
+	font-size: 12px;
+	font-weight: 600;
+}
+
+.field textarea {
+	width: 100%;
+	min-height: 64px;
+	padding: 8px 10px;
+	border: var(--portal-border-width) solid var(--portal-border);
+	border-radius: var(--portal-radius-lg);
+	background: var(--portal-canvas);
+	color: var(--portal-ink);
+	font: inherit;
+	font-size: 13.5px;
+	resize: vertical;
+}
+
+.status {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px 10px;
+	color: var(--portal-muted);
+	font-size: 12px;
+}
+
+.status :global(.pills) {
+	margin: 0;
+}
+
+.status :global(.pills__item) {
+	margin: 0 4px 0 0;
+	padding: 3px 10px;
+	font-size: 12px;
+}
+
+.status input {
+	width: 150px;
+	padding: 3px 8px;
+	border: var(--portal-border-width) solid var(--portal-border);
+	border-radius: var(--portal-radius);
+	background: var(--portal-canvas);
+	color: var(--portal-ink);
+	font: inherit;
+}
+
+.foot {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px 12px;
+	padding-top: 10px;
+	border-top: var(--portal-border-width) solid var(--portal-border);
+}
+
+.meta {
+	color: var(--portal-muted);
+	font-size: 12px;
+}
+
+.warn {
+	color: var(--portal-warning);
+	font-weight: 600;
+}
+
+.actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.actions :global(.portalButton) {
+	min-height: 32px;
+	padding: 5px 12px;
+	cursor: pointer;
+}
+
+.actions :global(.portalButton[disabled]) {
+	cursor: default;
+	opacity: 0.45;
+}
+
+.link {
+	padding: 0;
+	border: 0;
+	background: none;
+	color: var(--ifm-link-color);
+	font: inherit;
+	cursor: pointer;
+}
+
+.strip {
+	margin: 0;
+	padding: 8px 10px;
+	border-radius: var(--portal-radius-lg);
+	background: var(--portal-accent-soft);
+	font-size: 13px;
+}
+
+.thread {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	padding: 10px 12px;
+	border-radius: var(--portal-radius-lg);
+	background: var(--portal-surface);
+	font-size: 13px;
+}
+
+.thread h4 {
+	margin: 0;
+	color: var(--portal-muted);
+	font-size: 12px;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+}
+
+.thread ol {
+	margin: 0;
+	padding-left: 18px;
+}
+
+.thread li {
+	margin: 0 0 6px;
+}
+
+.whenLine {
+	color: var(--portal-muted);
+	font-size: 12px;
+}
+
+.comment {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	padding: 8px 10px;
+	border-radius: var(--portal-radius);
+	background: var(--portal-canvas);
+}
+
+.resolved {
+	opacity: 0.6;
+}
+
+.gone {
+	padding: 10px 14px;
+	border: var(--portal-border-width) dashed color-mix(in srgb, var(--portal-success) 60%, var(--portal-border));
+	border-radius: var(--portal-radius-lg);
+	color: var(--portal-success);
+	font-size: 13px;
+}
+
+.gone button {
+	margin-left: 10px;
+}
+
+.card :global(.alert) {
+	margin: 0;
+	font-size: 13px;
+}
+
+.card :global(.alert) p {
+	margin: 0 0 6px;
+}
+
+@media (max-width: 600px) {
+	.card {
+		padding: 14px 12px;
+	}
+
+	.option {
+		font-size: 13px;
+	}
+
+	.bar :global(.pills__item) {
+		padding: 5px 10px;
+		font-size: 12.5px;
+	}
+
+	.tabs :global(.tabs__item) {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		line-height: 1.3;
+	}
+
+	.tabs :global(.tabs__item) small {
+		margin-left: 0;
+	}
+}

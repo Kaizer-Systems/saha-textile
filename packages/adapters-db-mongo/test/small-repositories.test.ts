@@ -19,6 +19,7 @@ import {
 	RoleModel,
 	SeoRedirectModel,
 	SeoRouteModel,
+	SentStockAlertModel,
 	SiteSettingModel,
 	StockAlertModel,
 	AdminUserRoleAssignmentModel,
@@ -92,6 +93,7 @@ describe.skipIf(!hasMongoEnv())('small repositories (integration, rs0)', () => {
 			SeoRedirectModel.deleteMany({ sourcePath: { $regex: `^/${P}` } }),
 			SeoRouteModel.deleteMany(byId),
 			StockAlertModel.deleteMany({ customerId: mine }),
+			SentStockAlertModel.deleteMany({ productId: mine }),
 			AdminUserRoleAssignmentModel.deleteMany(byId),
 		]);
 		await disconnectMongo();
@@ -198,7 +200,7 @@ describe.skipIf(!hasMongoEnv())('small repositories (integration, rs0)', () => {
 
 		const field = {
 			code: 'chest',
-			label: { en: 'Chest', fr: 'Poitrine' },
+			label: { en: 'Chest', bn: 'বুক' },
 			unit: 'in' as const,
 			min: 24,
 			max: 50,
@@ -207,16 +209,34 @@ describe.skipIf(!hasMongoEnv())('small repositories (integration, rs0)', () => {
 
 		it('saves every field and every language', async () => {
 			await repo.save({ code: code('plain'), label: { en: 'Plain' }, priceINR: 1, fields: [], sizeGuide: [] });
-			await repo.save({ code: code('full'), label: { en: 'Full', fr: 'Complet' }, priceINR: 2, fields: [field], sizeGuide: [] });
+			await repo.save({
+				code: code('full'),
+				label: { en: 'Full', bn: 'Complet' },
+				priceINR: 2,
+				fields: [field],
+				sizeGuide: [],
+			});
 			const list = await repo.list();
-			expect(row(list, 'plain')).toEqual({ code: code('plain'), label: { en: 'Plain' }, priceINR: 1, fields: [], sizeGuide: [] });
-			expect(row(list, 'full')?.label).toEqual({ en: 'Full', fr: 'Complet' });
+			expect(row(list, 'plain')).toEqual({
+				code: code('plain'),
+				label: { en: 'Plain' },
+				priceINR: 1,
+				fields: [],
+				sizeGuide: [],
+			});
+			expect(row(list, 'full')?.label).toEqual({ en: 'Full', bn: 'Complet' });
 			expect(row(list, 'full')?.fields).toEqual([field]);
 		});
 
 		it('leaves an open range open, and replaces the fields on a later save', async () => {
 			const open = { ...field, min: null, max: null, step: null };
-			await repo.save({ code: code('full'), label: { en: 'Renamed' }, priceINR: 7, fields: [open], sizeGuide: [] });
+			await repo.save({
+				code: code('full'),
+				label: { en: 'Renamed' },
+				priceINR: 7,
+				fields: [open],
+				sizeGuide: [],
+			});
 			const found = await repo.findByCode(code('full'));
 			expect(found).toMatchObject({ label: { en: 'Renamed' }, priceINR: 7 });
 			expect(found?.fields).toEqual([open]);
@@ -231,7 +251,7 @@ describe.skipIf(!hasMongoEnv())('small repositories (integration, rs0)', () => {
 				fields: [
 					{ label: 'Skipped, no code' },
 					{ code: 'text', label: 'Text label', unit: 'cm', validation: { min: 1, max: 2, step: 1 } },
-					{ code: 'french', label: { fr: 'Seulement' } },
+					{ code: 'bengali', label: { bn: 'Seulement' } },
 					{ code: 'none' },
 				],
 			});
@@ -240,7 +260,7 @@ describe.skipIf(!hasMongoEnv())('small repositories (integration, rs0)', () => {
 			expect(found?.label).toEqual({ en: 'Raw' });
 			expect(found?.fields).toEqual([
 				{ code: 'text', label: { en: 'Text label' }, unit: 'cm', min: 1, max: 2, step: 1 },
-				{ code: 'french', label: { fr: 'Seulement' }, unit: 'in', min: null, max: null, step: null },
+				{ code: 'bengali', label: { bn: 'Seulement' }, unit: 'in', min: null, max: null, step: null },
 				{ code: 'none', label: { en: 'none' }, unit: 'in', min: null, max: null, step: null },
 			]);
 			expect((await repo.findByCode(code('bare')))?.fields).toEqual([]);
@@ -280,7 +300,8 @@ describe.skipIf(!hasMongoEnv())('small repositories (integration, rs0)', () => {
 
 		it('saves inside a transaction', async () => {
 			await new MongoTransactionManager().withTransaction((context) => repo.save(order('o2'), context));
-			expect((await repo.findById(`${P}o2`))?.status).toBe('paid');
+			// A row stored with the first status list reads in today's words (paid → placed).
+			expect((await repo.findById(`${P}o2`))?.status).toBe('placed');
 		});
 
 		it('pages by user with and without a page', async () => {
@@ -461,6 +482,8 @@ describe.skipIf(!hasMongoEnv())('small repositories (integration, rs0)', () => {
 		it('lists public slugs and deletes', async () => {
 			expect(await repo.categorySummaries()).toEqual(expect.any(Array));
 			expect(await repo.listPublicSlugs()).toContain(`${P}filtered`.toLowerCase());
+			expect(await repo.findPublicSlugBySku(`${P}filtered`)).toBe(`${P}filtered`.toLowerCase());
+			expect(await repo.findPublicSlugBySku(`${P}missing`)).toBeNull();
 			await repo.deleteById(`${P}filtered`);
 			expect(await repo.findById(`${P}filtered`)).toBeNull();
 		});
@@ -494,7 +517,19 @@ describe.skipIf(!hasMongoEnv())('small repositories (integration, rs0)', () => {
 
 		it('reads a row with no shape or date', async () => {
 			await insertRaw(MediaRoleModel, { _id: `${P}bare`, label: 'bare' });
-			expect(await repo.findByKey(`${P}bare`)).toMatchObject({ aspect: null, updatedAt: undefined });
+			expect(await repo.findByKey(`${P}bare`)).toMatchObject({
+				aspect: null,
+				updatedAt: undefined,
+				brandStrip: false,
+				inset: 0,
+			});
+		});
+
+		it('keeps the logo-strip flag, so the preview cards are not redrawn on every start', async () => {
+			await repo.save({ ...(role('strip') as object), brandStrip: true } as never);
+			expect(await repo.findByKey(`${P}strip`)).toMatchObject({ brandStrip: true });
+			await repo.save({ ...(role('margin') as object), inset: 0.12 } as never);
+			expect(await repo.findByKey(`${P}margin`)).toMatchObject({ inset: 0.12 });
 		});
 
 		it('inserts only what is missing', async () => {
@@ -506,19 +541,24 @@ describe.skipIf(!hasMongoEnv())('small repositories (integration, rs0)', () => {
 	describe('stock alerts and insight sets', () => {
 		const repo = new MongoStockAlertRepository();
 		const customerId = `${P}alert_cust`;
+		const save = (variantId: string, now: string) =>
+			repo.save({ customerId, productId: `${P}p`, variantId: `${P}${variantId}`, now });
+		const mine = <T extends { customerId: string }>(rows: T[]) =>
+			rows.filter((row) => row.customerId === customerId);
+		const waiting = async (variantId: string) =>
+			mine(await repo.listPending(10_000)).filter((row) => row.variantId === `${P}${variantId}`);
+		const sentRow = (id: string) => SentStockAlertModel.findById(id).lean<Record<string, unknown>>().exec();
 
-		it('saves once per customer and variant, and pages in order', async () => {
-			const save = (variantId: string, now: string) =>
-				repo.save({ customerId, productId: `${P}p`, variantId: `${P}${variantId}`, now });
+		it('keeps one waiting request per customer and variant, each with an id of its own, and pages in order', async () => {
 			await save('v1', '2020-01-01T00:00:00.000Z');
 			await save('v1', '2020-02-01T00:00:00.000Z');
 			await save('v2', '2020-01-01T00:00:00.000Z');
 			await save('v3', '2020-01-02T00:00:00.000Z');
-			const mine = <T extends { customerId: string }>(rows: T[]) =>
-				rows.filter((row) => row.customerId === customerId);
 			const first = mine(await repo.listPending(10_000));
 			expect(first).toHaveLength(3);
-			expect(first[0]).toMatchObject({ notifiedAt: null, lastError: null });
+			expect(first[0]).toMatchObject({ createdAt: '2020-01-01T00:00:00.000Z', lastError: null });
+			expect(first.every((row) => /^ntf_[0-9a-f-]{36}$/.test(row.id))).toBe(true);
+			expect(new Set(first.map((row) => row.id)).size).toBe(3);
 			const after = mine(
 				await repo.listPending(10_000, {
 					createdAt: first[0]?.createdAt as string,
@@ -528,38 +568,57 @@ describe.skipIf(!hasMongoEnv())('small repositories (integration, rs0)', () => {
 			expect(after.map((row) => row.id)).toEqual([first[1]?.id, first[2]?.id]);
 		});
 
-		it('marks a failure, then delivery', async () => {
-			const id = `ntf_${customerId}_${P}v1`;
-			await repo.markFailed(id, 'no template');
-			const pending = await repo.listPending(10_000);
-			expect(pending.find((row) => row.id === id)?.lastError).toBe('no template');
-			await repo.markNotified(id, at);
-			expect((await repo.listPending(10_000)).find((row) => row.id === id)).toBeUndefined();
-			const stored = await StockAlertModel.findById(id).lean<{ notifiedAt: Date; lastError: string | null }>();
-			expect(stored).toMatchObject({ notifiedAt: date, lastError: null });
+		it('keeps taps arriving together to one waiting request', async () => {
+			await Promise.all([1, 2, 3].map(() => save('v4', '2020-01-03T00:00:00.000Z')));
+			expect(await waiting('v4')).toHaveLength(1);
 		});
 
-		it('reads a notified alert', async () => {
-			const spy = vi.spyOn(StockAlertModel, 'find').mockReturnValue({
-				sort: () => ({
-					limit: () => ({
-						lean: () => ({
-							exec: async () => [
-								{
-									_id: 'a',
-									customerId: 'c',
-									productId: 'p',
-									variantId: 'v',
-									createdAt: date,
-									notifiedAt: date,
-								},
-							],
-						}),
-					}),
-				}),
+		it('records why a send failed and keeps the request waiting', async () => {
+			const [row] = await waiting('v1');
+			await repo.markFailed(row?.id as string, 'no template');
+			expect((await waiting('v1'))[0]?.lastError).toBe('no template');
+		});
+
+		it('moves a sent request to the sent list once, and a later tap starts a new one', async () => {
+			const [row] = await waiting('v1');
+			if (!row) throw new Error('no waiting request');
+			await repo.markSent(row, at);
+			expect(await waiting('v1')).toEqual([]);
+			expect(await StockAlertModel.findById(row.id).lean().exec()).toBeNull();
+			// Who asked is not kept: the outbox holds who was emailed, under the email's key.
+			expect(await sentRow(row.id)).toEqual({
+				_id: row.id,
+				productId: `${P}p`,
+				variantId: `${P}v1`,
+				askedAt: new Date(row.createdAt),
+				sentAt: date,
+			});
+			// Moved again (as after a removal that failed): the sent row stays as it was.
+			await repo.markSent(row, '2027-01-01T00:00:00.000Z');
+			expect(await SentStockAlertModel.countDocuments({ _id: row.id }).exec()).toBe(1);
+			expect((await sentRow(row.id))?.sentAt).toEqual(date);
+			// The customer taps again: a new waiting request with a new id, so its email has a key of its own.
+			await save('v1', '2020-03-01T00:00:00.000Z');
+			const [again] = await waiting('v1');
+			expect(again?.id).not.toBe(row.id);
+			expect(again?.createdAt).toBe('2020-03-01T00:00:00.000Z');
+		});
+
+		it('leaves the request waiting when its removal fails, and moving it again finishes', async () => {
+			const [row] = await waiting('v2');
+			if (!row) throw new Error('no waiting request');
+			const spy = vi.spyOn(StockAlertModel, 'deleteOne').mockReturnValueOnce({
+				exec: async () => {
+					throw new Error('database away');
+				},
 			} as never);
-			expect((await repo.listPending(1))[0]?.notifiedAt).toBe(at);
+			await expect(repo.markSent(row, at)).rejects.toThrow('database away');
 			spy.mockRestore();
+			expect(await waiting('v2')).toHaveLength(1);
+			expect(await sentRow(row.id)).not.toBeNull();
+			await repo.markSent(row, at);
+			expect(await waiting('v2')).toEqual([]);
+			expect(await SentStockAlertModel.countDocuments({ _id: row.id }).exec()).toBe(1);
 		});
 
 		it('stores one insight set per week', async () => {
@@ -670,7 +729,7 @@ describe.skipIf(!hasMongoEnv())('small repositories (integration, rs0)', () => {
 			await repo.save(route('entity', { entityType: 'product', entityId: 'p1', indexable: false }));
 			expect(await repo.find(`/${P}plain`, 'en')).not.toHaveProperty('entityType');
 			expect(await repo.find(`/${P}entity`, 'en')).toMatchObject({ entityType: 'product', entityId: 'p1' });
-			expect(await repo.find(`/${P}plain`, 'fr')).toBeNull();
+			expect(await repo.find(`/${P}plain`, 'bn')).toBeNull();
 			const indexable = (await repo.listIndexable()).map((row) => row.id);
 			expect(indexable).toContain(`${P}plain`);
 			expect(indexable).not.toContain(`${P}entity`);

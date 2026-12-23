@@ -423,3 +423,21 @@ footer {
 		transition: none;
 	}
 }
+
+/* The portal opens dark whatever the computer prefers. TypeDoc's default theme setting (`os`)
+ * follows the computer, so it is mapped to the portal's dark colours; choosing Light still works. */
+html[data-theme='os'] {
+	--portal-canvas: var(--portal-dark-canvas);
+	--portal-surface: var(--portal-dark-surface);
+	--portal-surface-raised: var(--portal-dark-surface-raised);
+	--portal-ink: var(--portal-dark-ink);
+	--portal-muted: var(--portal-dark-muted);
+	--portal-subtle: var(--portal-dark-subtle);
+	--portal-border: var(--portal-dark-border);
+	--portal-accent: var(--portal-dark-accent);
+	--portal-accent-soft: var(--portal-dark-accent-soft);
+	--portal-success: var(--portal-dark-success);
+	--portal-warning: var(--portal-dark-warning);
+	--portal-scrollbar: var(--portal-dark-scrollbar);
+	color-scheme: dark;
+}

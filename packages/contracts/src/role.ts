@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { AdminRole } from './admin-role';
 import { Id, IsoDateTime } from './common';
-import { PermissionGrant } from './permission';
+import { PermissionCode, PermissionGrant } from './permission';
 
 /**
  * Reusable role definitions (`roles`) — Schema Nebula node, auth §7.10.
@@ -119,3 +119,95 @@ export type RoleResponse = z.infer<typeof RoleResponse>;
 
 export const RoleListResponse = z.object({ items: z.array(Role) });
 export type RoleListResponse = z.infer<typeof RoleListResponse>;
+
+/**
+ * Permissions nothing uses yet (Users and Roles Q5, approved 22 Dec 2026): no screen and no server check reads them,
+ * so the role page shows them greyed and the server refuses to add one to a role, to a person as an extra or to an
+ * invitation. A code leaves this list in the change that starts using it. Roles made before the list existed lose
+ * these codes at release (migration 0043), so a page that gains a server part later is not already open to them.
+ */
+export const PERMISSIONS_NOT_IN_USE: readonly PermissionCode[] = [
+	'currency.create',
+	'currency.destroy',
+	'page_builder.draft_home',
+	'page_builder.go_live_home',
+	'page.create',
+	'page.destroy',
+	'point.credit',
+	'point.debit',
+	'point.index',
+	'question_and_answer.create',
+	'refund.create',
+	'refund.index',
+	'review.create',
+	'review.destroy',
+	'tax.create',
+	'tax.destroy',
+	'tax.edit',
+	'tax.index',
+	'withdraw_request.action',
+];
+
+/**
+ * A permission split out of older ones (Users and Roles round 2, and the two approvals of 23 Dec 2026). A role made
+ * before the split that holds every code of `from` is given `gains` once, at release, and marked with `id`, so the
+ * people holding it keep each step they could do when that step moves to its new permission. A second run adds
+ * nothing, and a permission the owner later takes back off the role stays off.
+ *
+ * A step that moves between permissions with no new code (an order's e-invoice to "Make e-invoices") is not here:
+ * that is a narrowing the owner chose.
+ */
+export interface PermissionSplit {
+	/** Kept on each role it was applied to; never renamed. */
+	readonly id: string;
+	/** The role must hold all of these. */
+	readonly from: readonly PermissionCode[];
+	readonly gains: readonly PermissionCode[];
+}
+
+export const PERMISSION_SPLITS: readonly PermissionSplit[] = [
+	// Checking pieces, the invoice, parcels and the Cancelled step all asked for "Change order status".
+	{
+		id: '2026-12-order-update',
+		from: ['order.update'],
+		gains: ['order.check', 'order.invoice', 'order.ship', 'order.cancel'],
+	},
+	// Returns, the price adjustment and "undelivered / lost" on a parcel asked for "Edit orders".
+	{ id: '2026-12-order-edit', from: ['order.edit'], gains: ['order.return', 'order.adjust', 'order.ship'] },
+	// Cancel and refund asked for "Edit orders" together with "Give money back".
+	{ id: '2026-12-order-cancel-refund', from: ['order.edit', 'refund.action'], gains: ['order.cancel'] },
+	{ id: '2026-12-product-edit', from: ['product.edit'], gains: ['product.price', 'product.publish'] },
+	// Payroll pages opened with the books' permissions.
+	{ id: '2026-12-accounts-index', from: ['accounts.index'], gains: ['payroll.index'] },
+	{ id: '2026-12-accounts-edit', from: ['accounts.edit'], gains: ['payroll.edit', 'expense_bill.create'] },
+	{ id: '2026-12-accounts-post', from: ['accounts.post'], gains: ['payroll.post'] },
+	// Owner, 23 Dec 2026: roles that hold "Close and lock months" keep both approvals.
+	{ id: '2026-12-accounts-lock', from: ['accounts.lock'], gains: ['payroll.approve', 'gst_return.approve'] },
+	{ id: '2026-12-attachment-edit', from: ['attachment.edit'], gains: ['attachment.share'] },
+	// An order's e-invoice and e-way bill (raise, or type by hand) asked for "Edit orders".
+	{ id: '2026-12-order-edit-edocs', from: ['order.edit'], gains: ['edocs.generate'] },
+	// A counter sale and a counter exchange asked only for the cash sheet (audit D-02): a role that sells at the
+	// till keeps both. Money back on an exchange also asks for "Give money back", which no split gives: the release
+	// step lists the roles that lack it (migration 0047), because giving money back is the owner's to hand out.
+	{ id: '2026-12-cash-count-counter', from: ['cash.count'], gains: ['order.create', 'order.return'] },
+	// A new product's price, and the draft product made from a purchase line, asked only for "Add products".
+	{ id: '2026-12-product-create-price', from: ['product.create'], gains: ['product.price'] },
+];
+
+/**
+ * An extra permission given to one person (`adminUserExtraPermissions`; Users and Roles Q1 and Q2: one role plus
+ * extras, and an extra only adds). Its own record, never the person's old permission list, so it says who gave it
+ * and when, and stays readable after it is taken away. One live row per person and permission.
+ */
+export const AdminUserExtraPermission = z.object({
+	id: Id,
+	userId: Id,
+	code: PermissionCode,
+	/** Null only for a row a release step carried over from the person's old permission list. */
+	givenByUserId: Id.nullable().default(null),
+	givenAt: IsoDateTime,
+	/** Null while it is in force; set when taken away, never unset. */
+	takenAwayAt: IsoDateTime.nullable().default(null),
+	takenAwayByUserId: Id.nullable().default(null),
+});
+export type AdminUserExtraPermission = z.infer<typeof AdminUserExtraPermission>;

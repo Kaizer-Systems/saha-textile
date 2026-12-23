@@ -1,0 +1,65 @@
+<div class="modal-header">
+	<h5 class="mb-0">{{ 'rf_pay_by_bank' | transloco }}</h5>
+	<button
+		type="button"
+		class="btn btn-close"
+		[title]="'close' | transloco"
+		(click)="modal.dismiss()"
+	></button>
+</div>
+<div class="modal-body theme-form theme-form-2">
+	<div class="row g-2">
+		<div class="col-md-6">
+			<label
+				class="form-label-title"
+				for="rf_by_hand_ledger"
+			>
+				{{ 'cn_refund_from' | transloco }}
+			</label>
+			<select
+				class="form-select"
+				id="rf_by_hand_ledger"
+				[ngModel]="ledgerId()"
+				(ngModelChange)="ledgerId.set($event)"
+			>
+				<option value="">—</option>
+				@for (l of payFrom(); track l.id) {
+				<option [value]="l.id">{{ l.name }}</option>
+				}
+			</select>
+		</div>
+		<div class="col-md-6">
+			<label
+				class="form-label-title"
+				for="rf_by_hand_reference"
+			>
+				{{ 'cn_refund_reference' | transloco }}
+			</label>
+			<input
+				class="form-control"
+				id="rf_by_hand_reference"
+				maxlength="60"
+				[ngModel]="reference()"
+				(ngModelChange)="reference.set($event)"
+			/>
+		</div>
+	</div>
+</div>
+<div class="modal-footer">
+	<button
+		type="button"
+		class="btn btn-outline"
+		(click)="modal.dismiss()"
+	>
+		{{ 'cancel' | transloco }}
+	</button>
+	<button
+		type="button"
+		class="btn btn-theme"
+		id="rf_by_hand_confirm"
+		[disabled]="busy() || !ledgerId() || reference().trim().length < 4"
+		(click)="confirm()"
+	>
+		{{ 'cn_refund_confirm' | transloco }}
+	</button>
+</div>

@@ -15,8 +15,20 @@
 				<div class="log-in-box">
 					<div class="log-in-title">
 						<h3>{{ 'welcome_to_our_store' | transloco }}</h3>
-						<h4>{{ 'create_new_account' | transloco }}</h4>
+						<h4>{{ (activation ? 'activate_your_account' : 'create_new_account') | transloco }}</h4>
 					</div>
+					<!--
+						Activation (consent brief, approved 23 Dec 2026): why the form is already filled in.
+						The page's own info alert, as for a Google sign-up below.
+					-->
+					@if (activation) {
+					<div
+						class="alert alert-info"
+						role="status"
+					>
+						{{ 'activation_note' | transloco }}
+					</div>
+					}
 					<!--
 						A social signup arrives here without password fields, so the screen has to say
 						WHY the form looks different and what is left. Google's address is already
@@ -44,12 +56,16 @@
 										class="form-control"
 										id="name"
 										id="name"
+										appTitleCase
 										formControlName="name"
 										placeholder="{{ 'name' | transloco }}"
 									/>
 									<label for="name">{{ 'full_name' | transloco }}</label>
 									@if (form.controls['name'].touched && form.controls['name'].errors?.['required']) {
 									<div class="invalid-feedback">{{ 'name_is_required' | transloco }}</div>
+									} @else if (form.controls['name'].touched &&
+									form.controls['name'].errors?.['englishLetters']) {
+									<div class="invalid-feedback">{{ 'english_letters_only' | transloco }}</div>
 									}
 								</div>
 							</div>
@@ -76,7 +92,26 @@
 									no new CSS — and renders the SERVER's answer rather than any local
 									belief about what has been proven.
 								-->
-								@if (emailState()?.verified && !editing.email()) {
+								@if (activation) {
+								<!--
+									Activation: the address the link came to is proven by opening it. The other keeps
+									today's Verify button, shown but not usable while the account waits for activation
+									(no code can be sent for it yet; the account proves it later).
+								-->
+								<div class="d-flex align-items-center mt-2 gap-2">
+									@if (activationVerified('email')) {
+									<span class="badge text-bg-success">{{ 'verified' | transloco }}</span>
+									} @else if (activationView()?.email) {
+									<button
+										type="button"
+										class="btn btn-outline-secondary btn-sm"
+										disabled
+									>
+										{{ 'verify' | transloco }}
+									</button>
+									}
+								</div>
+								} @else if (emailState()?.verified && !editing.email()) {
 								<div class="d-flex align-items-center mt-2 gap-2">
 									<span class="badge text-bg-success">{{ 'verified' | transloco }}</span>
 									@if (!emailState()?.locked) {
@@ -198,7 +233,21 @@
 										</ng-template>
 									</select2>
 								</div>
-								@if (phoneState()?.verified && !editing.phone()) {
+								@if (activation) {
+								<div class="d-flex align-items-center mt-2 gap-2">
+									@if (activationVerified('phone')) {
+									<span class="badge text-bg-success">{{ 'verified' | transloco }}</span>
+									} @else if (activationView()?.phone) {
+									<button
+										type="button"
+										class="btn btn-outline-secondary btn-sm"
+										disabled
+									>
+										{{ 'verify' | transloco }}
+									</button>
+									}
+								</div>
+								} @else if (phoneState()?.verified && !editing.phone()) {
 								<div class="d-flex align-items-center mt-2 gap-2">
 									<span class="badge text-bg-success">{{ 'verified' | transloco }}</span>
 									<button
@@ -300,7 +349,9 @@
 										formControlName="password"
 										placeholder="{{ 'password' | transloco }}"
 									/>
-									<label for="password">{{ 'password' | transloco }}</label>
+									<label for="password">
+										{{ (activation ? 'password_optional' : 'password') | transloco }}
+									</label>
 									@if (form.controls['password'].touched &&
 									form.controls['password'].errors?.['required']) {
 									<div class="invalid-feedback">{{ 'password_is_required' | transloco }}</div>
@@ -316,7 +367,10 @@
 										formControlName="password_confirmation"
 										placeholder="{{ 'password_confirmation' | transloco }}"
 									/>
-									<label for="password_confirmation">{{ 'password_confirmation' | transloco }}</label>
+									<label for="password_confirmation">
+										{{ (activation ? 'password_confirmation_optional' : 'password_confirmation') |
+										transloco }}
+									</label>
 
 									@if (form.controls['password_confirmation'].touched &&
 									form.controls['password_confirmation'].errors?.['required']) {
@@ -333,7 +387,12 @@
 									} }
 								</div>
 							</div>
-							}
+							@if (activation) {
+							<!-- The owner's question 6 note: the password is optional, and how to sign in without one. -->
+							<div class="col-12">
+								<p class="text-content mb-0">{{ 'password_optional_help' | transloco }}</p>
+							</div>
+							} }
 							<div class="col-12">
 								<div class="forgot-box">
 									<div class="form-check remember-box m-0 ps-0">
@@ -356,24 +415,28 @@
 									</div>
 								</div>
 							</div>
+							<!--
+								Consent brief (owner, 23 Dec 2026: "Line + optional box"). The line only tells:
+								account and order messages are part of the service and need no consent. The ONE box
+								is optional and unticked, the same for every phone number; ticked, it turns on offers
+								by email and by SMS. Read when Sign Up (or Activate Account) is pressed.
+							-->
 							<div class="col-12">
-								<!--
-									Marketing consent is explicit and OFF by default (GDPR lock). It rides
-									the pending record and transfers at account creation, so it survives a
-									multi-step signup and is never implied by a social sign-up.
-								-->
+								<p class="text-content mb-0">{{ 'ofr_line' | transloco }}</p>
+							</div>
+							<div class="col-12">
 								<div class="form-check ps-0">
 									<input
 										class="checkbox_animated check-box"
 										type="checkbox"
-										id="marketing-opt-in"
-										[formControl]="marketingOptIn"
+										id="offers-opt-in"
+										[formControl]="offers"
 									/>
 									<label
 										class="form-check-label"
-										for="marketing-opt-in"
+										for="offers-opt-in"
 									>
-										{{ 'marketing_opt_in' | transloco }}
+										{{ 'ofr_box' | transloco }}
 									</label>
 								</div>
 							</div>
@@ -422,12 +485,21 @@
 									being valid is not enough and never was: validity is what the person
 									typed, `canSubmit` is what the API verified.
 								-->
+								@if (activation) {
+								<app-button
+									[id]="'activate_account_btn'"
+									[disabled]="tnc.invalid || form.invalid || !activationView()"
+								>
+									{{ 'activate_account' | transloco }}
+								</app-button>
+								} @else {
 								<app-button
 									[id]="'sign_up_btn'"
 									[disabled]="tnc.invalid || form.invalid || !canSubmit()"
 								>
 									{{ 'sign_up' | transloco }}
 								</app-button>
+								}
 							</div>
 						</form>
 					</div>
@@ -447,12 +519,12 @@
 						(signupStarted)="resume()"
 						(existingAccount)="continueWithCode($event)"
 					/>
-					}
-
+					} @if (!activation) {
 					<div class="sign-up-box">
 						<h4>{{ 'already_have_an_account' | transloco }}?</h4>
 						<a [routerLink]="['/auth/login']">{{ 'log_in' | transloco }}</a>
 					</div>
+					}
 				</div>
 			</div>
 			<div class="col-xxl-7 col-xl-6 col-lg-6"></div>

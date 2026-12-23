@@ -17,10 +17,12 @@ import { type AuthenticatedPrincipal, Audience, RequirePermissions } from '../au
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { MediaService } from './media.service';
+import { NotPlaceBound } from '../locations/place.decorator';
 
 /** The admin media library (owner log § Media). Operators only. */
 @ApiTags(API_TAGS.media)
 @Audience('admin')
+@NotPlaceBound('uploads go to the media library, which is one for the whole company')
 @Controller('admin/media')
 export class AdminMediaController {
 	constructor(private readonly media: MediaService) {}
@@ -44,7 +46,10 @@ export class AdminMediaController {
 
 	@Put('roles/:key')
 	@RequirePermissions('setting.edit')
-	@ApiOperation({ operationId: 'updateMediaRole', summary: 'Edit a role; changed widths mark old derivatives stale' })
+	@ApiOperation({
+		operationId: 'updateMediaRole',
+		summary: 'Edit a role; new widths apply to files made afterwards',
+	})
 	updateRole(
 		@Principal() principal: AuthenticatedPrincipal,
 		@Param('key') key: string,

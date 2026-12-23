@@ -4,7 +4,7 @@ wide: true
 description: Shared decision rules for state, contracts, layers, reusable UI, and cross-application behavior.
 status: scaffolded
 audience: [beginner, frontend]
-last_verified: '2026-11-07'
+last_verified: '2026-12-23'
 source_of_truth:
     - apps/storefront/src/app/app.config.ts
     - apps/admin/src/app/app.config.ts
@@ -12,7 +12,11 @@ source_of_truth:
     - apps/storefront/src/app/core/interceptors/auth.interceptor.ts
     - apps/storefront/public/config.example.json
     - packages/contracts/src
-    - docs/engineering-live-context/owner-decisions-log.mdx
+    - apps/admin/src/app/core/config/runtime-config.ts
+    - packages/http-transport/src
+    - packages/config
+    - apps/admin/src/app/shared/ui/toast/admin-toast.ts
+    - apps/admin/src/app/shared/ui/select/search-threshold.ts
 ---
 
 import { FrontendDecisionLab } from '@site/src/components/ApplicationAtlas';
@@ -47,7 +51,7 @@ flowchart TB
     Admin -->|HTTP only| API
 ```
 
-Angular applications may consume contracts and non-secret shared configuration. They must never import database, payment, shipping, storage, search, authentication, or other server adapters.
+Angular applications may consume contracts, `@saha-textile/http-transport` and non-secret shared configuration. They never import database, payment, shipping, storage, search, authentication, or other server adapters.
 
 ## Runtime configuration
 
@@ -55,7 +59,8 @@ Both applications read public, non-secret configuration at startup from `/config
 
 - The file holds non-secret values only: API and site URLs, locales and public client IDs.
 - The committed `config.json` holds localhost defaults. Deployments supply their own.
-- During server rendering the loader reads `SAHA_TEXTILE_PUBLIC_CONFIG` from the environment, then falls back to defaults. A failed fetch does not stop startup.
+- During server rendering the loader reads `SAHA_TEXTILE_PUBLIC_CONFIG` from the environment, then falls back to defaults.
+- On a deployed host the storefront refuses to start when `apiUrl` or `siteUrl` is missing, unreadable or still a local address. A development host starts with the defaults even when the fetch fails. See [State and data ownership](../storefront/state-and-data.md#runtime-configuration).
 
 The auth interceptor sends `withCredentials: true` so that cookie sessions flow, and sends the CSRF token as `x-csrf-token` on unsafe methods. The token comes from the API's reply and lives in memory. No bearer token exists, because the API reads the access cookie only.
 
@@ -71,8 +76,11 @@ See [Contracts and validation](/backend/contracts-and-validation) for the full l
 
 Each application has its own `shared/ui` tree. There is no shared UI package, so:
 
-- Reuse within an application is the norm.
+- Reuse within an application is the norm: assemble a screen from the application's own `shared/ui` and feature templates before you add a component or a CSS class.
 - Do not import a package that does not exist, or duplicate a complex widget to prepare for one.
+- Name an icon-only admin action with a translated hover title (`pnpm check:icon-titles` enforces it).
+- The admin has one toast, `AdminToast`, and one rule for when a theme dropdown shows its search box. Both are set once in `apps/admin/src/app/app.config.ts`; see [Toasts](/admin/forms-tables-and-crud#toasts) and [Dropdowns](/admin/forms-tables-and-crud#dropdowns).
+- Give every reusable component a story in `apps/developer-portal-storybook`; see [Quality and definition of done](./quality-and-definition-of-done.md).
 
 When behaviour becomes stable across both applications, extract the smallest shared primitive, with accessibility and test coverage.
 
@@ -90,23 +98,24 @@ When behaviour becomes stable across both applications, extract the smallest sha
 
 ## Runtime differences
 
-| Concern           | Storefront                            | Admin                                     |
-| ----------------- | ------------------------------------- | ----------------------------------------- |
-| Primary user      | Shopper/crawler                       | Authenticated operator                    |
-| Routing           | Analog file-based pages               | Explicit Angular lazy routes              |
-| Rendering         | Dynamic SSR + hydration               | Browser SPA                               |
-| SEO               | Product/category/content critical     | Normally private/no-index                 |
-| Offline target    | Catalogue and cart planned            | Not a primary product requirement         |
-| Density           | Customer comprehension and conversion | Efficient operator tables/forms           |
-| Security emphasis | Session, cart ownership, checkout     | Fine-grained administrative authorization |
+| Concern           | Storefront                             | Admin                                     |
+| ----------------- | -------------------------------------- | ----------------------------------------- |
+| Primary user      | Shopper/crawler                        | Authenticated operator                    |
+| Routing           | Analog file-based pages                | Explicit Angular lazy routes              |
+| Rendering         | Dynamic SSR + hydration                | Browser SPA                               |
+| SEO               | Product/category/content critical      | Normally private/no-index                 |
+| Offline target    | Catalogue and cart planned             | Not a primary product requirement         |
+| Density           | Customer comprehension and conversion  | Efficient operator tables/forms           |
+| Security emphasis | Session, cart ownership, checkout      | Fine-grained administrative authorization |
+| Styling           | Named `--st-*` colours, light and dark | Named admin colours, light and dark       |
 
 ## Dependency rule
 
-Before importing across boundaries, ask:
+An import across a boundary passes four tests:
 
-1. Is the dependency a contract, configuration value, or genuinely reusable UI primitive?
-2. Does it point inward toward a stable abstraction?
-3. Does it expose secrets, persistence shapes, or adapter behaviour?
-4. Would replacing the backend adapter force this frontend import to change?
+1. It is a contract, a configuration value or a reusable UI primitive.
+2. It points inward toward a stable abstraction.
+3. It exposes no secrets, persistence shapes or adapter behaviour.
+4. Replacing the backend adapter would leave it unchanged.
 
-If the last two answers are yes, the dependency is in the wrong layer.
+An import that fails either of the last two tests is in the wrong layer.

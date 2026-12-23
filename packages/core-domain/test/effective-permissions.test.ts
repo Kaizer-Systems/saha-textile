@@ -27,6 +27,9 @@ const assignment = (roleId: string, overrides: Partial<AdminUserRoleAssignment> 
 	...overrides,
 });
 
+/** Extra permissions in force, as the resolver reads them (a person's own records since the Users and Roles build). */
+const extras = (...codes: string[]) => codes.map((code) => ({ code: code as never, takenAwayAt: null }));
+
 describe('tier ordering', () => {
 	it('ranks staff below admin', () => {
 		expect(isWithinTier('staff', 'admin')).toBe(true);
@@ -47,11 +50,11 @@ describe('tier ordering', () => {
 
 describe('resolveEffectivePermissions', () => {
 	/** The equivalence that makes introducing assignments safe: no assignments, no change. */
-	it('returns exactly the embedded grants when there are no assignments', () => {
+	it('returns exactly the extras when there are no assignments', () => {
 		expect(
 			resolveEffectivePermissions({
 				role: 'admin',
-				embedded: ['admin_user.index', 'product.index'],
+				extras: extras('admin_user.index', 'product.index'),
 				assignments: [],
 				roles: [],
 			}),
@@ -64,19 +67,19 @@ describe('resolveEffectivePermissions', () => {
 		expect(
 			resolveEffectivePermissions({
 				role: 'staff',
-				embedded: ['admin_user.index'],
+				extras: extras('admin_user.index'),
 				assignments: [assignment('r1')],
 				roles: [editor],
 			}),
 		).toEqual(['admin_user.index', 'product.create', 'product.index']);
 	});
 
-	it('never removes an embedded grant — assignments only add', () => {
+	it('never removes an extra — assignments only add', () => {
 		const narrow = role({ id: 'r1', permissions: ['tag.index'] });
 
 		const result = resolveEffectivePermissions({
 			role: 'staff',
-			embedded: ['admin_user.index', 'order.index'],
+			extras: extras('admin_user.index', 'order.index'),
 			assignments: [assignment('r1')],
 			roles: [narrow],
 		});
@@ -91,7 +94,7 @@ describe('resolveEffectivePermissions', () => {
 		expect(
 			resolveEffectivePermissions({
 				role: 'staff',
-				embedded: ['admin_user.index'],
+				extras: extras('admin_user.index'),
 				assignments: [assignment('r1')],
 				roles: [overlapping],
 			}),
@@ -104,7 +107,7 @@ describe('resolveEffectivePermissions', () => {
 		expect(
 			resolveEffectivePermissions({
 				role: 'admin',
-				embedded: [],
+				extras: extras(),
 				assignments: [assignment('r1', { revokedAt: '2026-02-01T00:00:00.000Z' })],
 				roles: [powerful],
 			}),
@@ -115,7 +118,7 @@ describe('resolveEffectivePermissions', () => {
 		expect(
 			resolveEffectivePermissions({
 				role: 'admin',
-				embedded: ['admin_user.index'],
+				extras: extras('admin_user.index'),
 				assignments: [assignment('deleted-role')],
 				roles: [],
 			}),
@@ -136,7 +139,7 @@ describe('resolveEffectivePermissions', () => {
 		expect(
 			resolveEffectivePermissions({
 				role: 'staff',
-				embedded: ['admin_user.index'],
+				extras: extras('admin_user.index'),
 				assignments: [assignment('r1')],
 				roles: [adminRole],
 			}),
@@ -149,7 +152,7 @@ describe('resolveEffectivePermissions', () => {
 		expect(
 			resolveEffectivePermissions({
 				role: 'admin',
-				embedded: [],
+				extras: extras(),
 				assignments: [assignment('r1')],
 				roles: [staffRole],
 			}),
@@ -163,7 +166,7 @@ describe('resolveEffectivePermissions', () => {
 		expect(
 			resolveEffectivePermissions({
 				role: 'staff',
-				embedded: [],
+				extras: extras(),
 				assignments: [assignment('r1'), assignment('r2')],
 				roles: [a, b],
 			}),

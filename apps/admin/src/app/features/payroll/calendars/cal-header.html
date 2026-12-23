@@ -1,0 +1,219 @@
+<!-- Section 14 (K A): the shared header of every calendar, as P01 and P07 draw it, in two tool rows (K2 A). -->
+<app-tool-row
+	class="ins-fbar mb-2"
+	[id]="id() + '_who'"
+>
+	<div
+		toolItem="places"
+		class="d-flex align-items-center gap-2"
+		toolHeading="cal_locations"
+		[toolFold]="2"
+		[toolEntries]="placeEntries()"
+	>
+		<span class="ins-fbar-label">{{ 'cal_locations' | transloco }}</span>
+		<div
+			class="ins-chips flex-nowrap"
+			role="group"
+			[attr.aria-label]="'cal_locations' | transloco"
+		>
+			@if (mayPick()) {
+			<button
+				type="button"
+				class="ins-chip"
+				[id]="id() + '_place_all'"
+				[class.ins-chip-on]="!picked().length"
+				[attr.aria-pressed]="!picked().length"
+				(click)="pick('')"
+			>
+				{{ 'cal_all' | transloco }}
+			</button>
+			} @for (l of locations(); track l.id) {
+			<button
+				type="button"
+				class="ins-chip"
+				[id]="id() + '_place_' + l.id"
+				[class.ins-chip-on]="isPicked(l.id) || !mayPick()"
+				[attr.aria-pressed]="isPicked(l.id) || !mayPick()"
+				(click)="mayPick() && pick(l.id)"
+			>
+				{{ l.name }}
+			</button>
+			}
+		</div>
+	</div>
+	<div
+		toolItem="team"
+		class="d-flex align-items-center ms-2 gap-2"
+		toolHeading="cal_team"
+		[toolFold]="1"
+		[toolEntries]="teamEntries()"
+	>
+		<span class="ins-fbar-label">{{ 'cal_team' | transloco }}</span>
+		<select
+			class="form-select w-auto"
+			[id]="id() + '_team'"
+			[attr.aria-label]="'cal_team_or_role' | transloco"
+			[ngModel]="team()"
+			(ngModelChange)="teamChange.emit($event)"
+		>
+			<option value="">{{ 'cal_everyone' | transloco }}</option>
+			@for (x of teams(); track x) {
+			<option [value]="x">{{ x }}</option>
+			}
+		</select>
+	</div>
+	<div
+		toolItem="person"
+		class="d-flex align-items-center ms-2 gap-2"
+	>
+		<span class="ins-fbar-label">{{ 'cal_person' | transloco }}</span>
+		<select2
+			class="custom-select keep-case d-block cal-person-pick"
+			[id]="id() + '_person'"
+			[data]="personData()"
+			[value]="hasPerson() ? person() : ''"
+			[placeholder]="'cal_find_person' | transloco"
+			[noResultMessage]="'no_data_found' | transloco"
+			[templates]="{ option: personOption, templateSelection: personPicked }"
+			(update)="pickPerson($event)"
+			resettable
+		>
+			<ng-template
+				#personOption
+				let-data="data"
+				let-label="label"
+			>
+				<div class="select2-label-content d-flex gap-2">
+					{{ label }}
+					<small class="text-muted ms-auto">{{ data?.sub }}</small>
+				</div>
+			</ng-template>
+			<ng-template
+				#personPicked
+				let-label="label"
+			>
+				{{ label }}
+			</ng-template>
+		</select2>
+	</div>
+</app-tool-row>
+<app-tool-row
+	class="mb-3"
+	[id]="id() + '_when'"
+>
+	<div
+		toolItem="views"
+		toolHeading="cal_view"
+		[toolCompact]="2"
+		[toolEntries]="viewEntries()"
+	>
+		<div
+			toolWide
+			class="btn-group btn-group-sm ins-seg"
+			role="group"
+			[attr.aria-label]="'cal_view' | transloco"
+		>
+			@for (v of views; track v) {
+			<button
+				type="button"
+				class="btn btn-outline"
+				[id]="id() + '_view_' + v"
+				[class.active]="view() === v"
+				[attr.aria-pressed]="view() === v"
+				(click)="viewChange.emit(v)"
+			>
+				{{ 'cal_view_' + v | transloco }}
+			</button>
+			}
+			<!--
+				Custom: the admin's period picker, one box and a two-month calendar in its menu (CRITIQUE: reuse; RC A).
+				The menu opens under the button and runs right, over the calendar, where it fits: run left, it covered the menu bar.
+			-->
+			<app-period-picker
+				class="cal-custom-pick"
+				[id]="id() + '_view_custom'"
+				[choices]="['custom']"
+				[start]="'custom'"
+				[future]="true"
+				[displayMonths]="2"
+				[range]="range()"
+				[display]="customWord"
+				[placement]="['bottom-start', 'bottom-end']"
+				[anchorClass]="'btn btn-outline rounded-start-0' + (view() === 'custom' ? ' active' : '')"
+				(picked)="pickRange($event)"
+			/>
+		</div>
+		<app-tool-choice
+			toolNarrow
+			class="d-none"
+			[id]="id() + '_view_menu'"
+			label="cal_view"
+			buttonClass="btn btn-sm btn-outline d-flex align-items-center gap-1 text-nowrap"
+			[entries]="viewEntries()"
+		/>
+	</div>
+	<div
+		toolItem="move"
+		class="btn-group btn-group-sm ins-seg ms-2"
+		role="group"
+		[attr.aria-label]="'cal_move' | transloco"
+	>
+		<button
+			type="button"
+			class="btn btn-outline"
+			[id]="id() + '_earlier'"
+			[title]="'cal_earlier' | transloco"
+			[attr.aria-label]="'cal_earlier' | transloco"
+			(click)="move.emit(-1)"
+		>
+			<i class="ri-arrow-left-s-line"></i>
+		</button>
+		<button
+			type="button"
+			class="btn btn-outline"
+			[id]="id() + '_today'"
+			(click)="move.emit(0)"
+		>
+			{{ 'cal_today' | transloco }}
+		</button>
+		<button
+			type="button"
+			class="btn btn-outline"
+			[id]="id() + '_later'"
+			[title]="'cal_later' | transloco"
+			[attr.aria-label]="'cal_later' | transloco"
+			(click)="move.emit(1)"
+		>
+			<i class="ri-arrow-right-s-line"></i>
+		</button>
+	</div>
+	<b
+		toolItem="label"
+		class="ms-1 text-nowrap"
+		[id]="id() + '_label'"
+	>
+		{{ label() }}
+	</b>
+	<div
+		toolEnd
+		toolItem="season"
+		class="d-flex align-items-center flex-nowrap gap-2"
+		toolHeading="cal_season"
+		[toolFold]="1"
+		[toolEntries]="seasonEntries()"
+	>
+		<span class="ins-fbar-label">{{ 'cal_season' | transloco }}</span>
+		<select
+			class="form-select form-select-sm w-auto"
+			[id]="id() + '_season'"
+			[attr.aria-label]="'cal_season' | transloco"
+			[ngModel]="season()"
+			(ngModelChange)="seasonChange.emit($event)"
+		>
+			<option value="">{{ 'cal_every_season' | transloco }}</option>
+			@for (s of seasons(); track s.id) {
+			<option [value]="s.id">{{ s.name }}</option>
+			}
+		</select>
+	</div>
+</app-tool-row>

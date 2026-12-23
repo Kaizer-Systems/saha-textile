@@ -38,7 +38,7 @@
 		}
 		<div class="modal-content content-padding">
 			<div>
-				@if (brand.data()?.logo; as logo) {
+				@if (themeMode.pick(brand.data()?.logo, brand.data()?.logoDark); as logo) {
 				<img
 					[src]="logo.url"
 					[attr.srcset]="logo.srcset"
@@ -68,17 +68,18 @@
 							[id]="'submit_newsletter_btn'"
 							[spinner]="false"
 							[type]="'submit'"
+							[disabled]="busy()"
 						>
 							{{ 'submit' | transloco }}
 						</app-button>
 					</div>
 				</form>
-				@if (notice()) {
+				@if (notice(); as line) {
 				<p
 					class="mt-2 mb-0"
 					role="status"
 				>
-					{{ notice() | transloco }}
+					{{ line.key | transloco: line.params }}
 				</p>
 				}
 				<div class="form-check remember-box m-0 mt-3 ps-0">

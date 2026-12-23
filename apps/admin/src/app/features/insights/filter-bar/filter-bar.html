@@ -1,0 +1,201 @@
+<div
+	class="ins-fbar"
+	id="ins_filter_bar"
+>
+	<div class="ins-fbar-phone">
+		<button
+			type="button"
+			class="ins-chip ins-chip-on"
+			id="ins_phone_dates"
+			(click)="openPanel()"
+		>
+			📅 {{ datesName() }} ▾
+		</button>
+		<button
+			type="button"
+			class="ins-chip"
+			id="ins_phone_filters"
+			(click)="openPanel()"
+		>
+			<i class="ri-filter-3-line"></i>
+			{{ 'ins_filters' | transloco }}@if (state.chips().length) { ({{ state.chips().length }}) }
+		</button>
+	</div>
+
+	<span class="ins-fbar-label ins-fbar-wide">{{ 'ins_dates' | transloco }}</span>
+	<div
+		class="ins-chips ins-fbar-wide"
+		role="group"
+		[attr.aria-label]="'ins_dates' | transloco"
+	>
+		@for (preset of chips; track preset) {
+		<button
+			type="button"
+			class="ins-chip"
+			[id]="'ins_preset_' + preset"
+			[class.ins-chip-on]="state.dates().preset === preset"
+			[attr.aria-pressed]="state.dates().preset === preset"
+			(click)="setPreset(preset)"
+		>
+			{{ 'ins_preset_' + preset | transloco }}
+		</button>
+		} @for (season of seasons(); track season.id) {
+		<button
+			type="button"
+			class="ins-chip"
+			[id]="'ins_season_' + season.id"
+			[class.ins-chip-on]="state.dates().preset === 'season' && state.dates().season === season.id"
+			[attr.aria-pressed]="state.dates().preset === 'season' && state.dates().season === season.id"
+			(click)="setSeason(season.id)"
+		>
+			{{ season.name }}
+		</button>
+		} @if (state.dates().preset === 'custom') {
+		<span class="ins-chip ins-chip-on">{{ datesName() }}</span>
+		}
+		<app-period-picker
+			class="ins-custom"
+			[choices]="['custom']"
+			[start]="'custom'"
+			[labelPrefix]="'period_'"
+			(picked)="setCustom($event)"
+		/>
+	</div>
+
+	<span class="ins-fbar-label ins-fbar-wide">{{ 'ins_compare_with' | transloco }}</span>
+	<div
+		class="btn-group btn-group-sm ins-seg ins-fbar-wide"
+		role="group"
+		[attr.aria-label]="'ins_compare_with' | transloco"
+	>
+		@for (compare of compares; track compare) {
+		<button
+			type="button"
+			class="btn btn-outline"
+			[id]="'ins_compare_' + compare"
+			[class.active]="state.dates().compare === compare"
+			[attr.aria-pressed]="state.dates().compare === compare"
+			(click)="setCompare(compare)"
+		>
+			{{ 'ins_compare_' + compare | transloco }}
+		</button>
+		}
+	</div>
+
+	<button
+		type="button"
+		class="ins-chip ins-fbar-wide"
+		id="ins_more_filters"
+		(click)="openPanel()"
+	>
+		＋ {{ 'ins_more_filters' | transloco }}
+	</button>
+
+	<span class="ins-chips">
+		@for (chip of state.chips(); track chip.key + chip.value) {
+		<span
+			class="ins-chip ins-chip-filter"
+			[class.ins-chip-out]="chip.key === 'exclude'"
+		>
+			{{ (chip.key === 'exclude' ? 'ins_left_out' : 'ins_dim_' + chip.key) | transloco }}: {{ chip.name }}
+			<button
+				type="button"
+				[id]="'ins_chip_remove_' + chip.key"
+				[title]="'ins_remove_filter' | transloco"
+				(click)="state.removeChip(chip); changed.emit()"
+			>
+				×
+			</button>
+		</span>
+		}
+	</span>
+
+	<span class="ins-fresh ins-fbar-wide">
+		@if (minutes() !== null) { {{ (minutes() === 0 ? 'ins_updated_now' : 'ins_updated_ago') | transloco: { minutes:
+		minutes() } }} · }
+		<a
+			href="javascript:void(0)"
+			id="ins_make_default"
+			(click)="makeDefault()"
+		>
+			{{ 'ins_make_default' | transloco }}
+		</a>
+	</span>
+</div>
+
+<ng-template
+	#panel
+	let-offcanvas
+>
+	<div class="offcanvas-header">
+		<h5
+			class="offcanvas-title"
+			id="ins_panel_title"
+		>
+			{{ 'ins_filters' | transloco }}
+		</h5>
+		<button
+			type="button"
+			class="btn-close"
+			[title]="'close' | transloco"
+			[attr.aria-label]="'close' | transloco"
+			(click)="closePanel()"
+		></button>
+	</div>
+	<div class="offcanvas-body ins-panel-body">
+		<h6>{{ 'ins_dates' | transloco }}</h6>
+		<div class="ins-chips">
+			@for (preset of chips; track preset) {
+			<button
+				type="button"
+				class="ins-chip"
+				[class.ins-chip-on]="state.dates().preset === preset"
+				(click)="setPreset(preset)"
+			>
+				{{ 'ins_preset_' + preset | transloco }}
+			</button>
+			} @for (season of seasons(); track season.id) {
+			<button
+				type="button"
+				class="ins-chip"
+				[class.ins-chip-on]="state.dates().preset === 'season' && state.dates().season === season.id"
+				(click)="setSeason(season.id)"
+			>
+				{{ season.name }}
+			</button>
+			}
+		</div>
+		<h6>{{ 'ins_compare_with' | transloco }}</h6>
+		<div class="btn-group btn-group-sm ins-seg mb-3">
+			@for (compare of compares; track compare) {
+			<button
+				type="button"
+				class="btn btn-outline"
+				[class.active]="state.dates().compare === compare"
+				(click)="setCompare(compare)"
+			>
+				{{ 'ins_compare_' + compare | transloco }}
+			</button>
+			}
+		</div>
+		<h6>{{ 'ins_more_filters' | transloco }}</h6>
+		<div class="ins-panel-fields">
+			@for (field of fields(); track field.key) {
+			<app-ins-filter-field
+				class="d-block mb-2"
+				[field]="field"
+			/>
+			}
+		</div>
+		@if (state.chips().length) {
+		<button
+			type="button"
+			class="btn btn-outline btn-sm"
+			id="ins_clear_filters"
+			(click)="state.clear(); changed.emit()"
+		>
+			{{ 'ins_clear_filters' | transloco }}
+		</button>
+		}
+	</div>
+</ng-template>

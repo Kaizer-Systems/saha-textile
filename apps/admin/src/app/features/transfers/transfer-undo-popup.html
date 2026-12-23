@@ -1,0 +1,247 @@
+@if (transfer(); as t) {
+<div class="modal-header">
+	<h5 class="mb-0">{{ 'tr_undo_title' | transloco: { number: t.number } }}</h5>
+	<button
+		type="button"
+		class="btn btn-close"
+		[title]="'close' | transloco"
+		(click)="modal.dismiss()"
+	></button>
+</div>
+<div class="modal-body theme-form theme-form-2">
+	<div class="alert alert-info py-2">
+		@let doc = (t.branchInvoice ? 'tr_undo_on_invoice' : 'tr_undo_on_challan') | transloco: { number:
+		t.branchInvoice?.number ?? t.challanNumber }; {{ 'tr_undo_info' | transloco: { pieces: t.pieces, from:
+		t.fromName, to: t.toName, day: dayShown(checks()?.leftOn ?? ''), document: doc } }}
+	</div>
+	@if (checks(); as c) {
+	<div class="table-responsive datatable-wrapper border-table mb-3">
+		<table class="all-package theme-table no-footer table">
+			<thead>
+				<tr>
+					<th class="text-start">{{ 'cn_check' | transloco }}</th>
+					<th>{{ 'cn_result' | transloco }}</th>
+				</tr>
+			</thead>
+			<tbody>
+				<tr>
+					<td class="text-start">{{ 'tr_undo_check_received' | transloco: { to: t.toName } }}</td>
+					<td>
+						<div [class]="c.received ? 'status-danger' : 'status-success'">
+							<span>{{ (c.received ? 'cn_yes' : 'cn_no') | transloco }}</span>
+						</div>
+					</td>
+				</tr>
+				@if (c.crossGstin) {
+				<tr>
+					<td class="text-start">{{ 'tr_undo_check_gstin' | transloco }}</td>
+					<td>
+						<div class="status-danger">
+							<span>{{ 'tr_undo_gstin_no' | transloco }}</span>
+						</div>
+					</td>
+				</tr>
+				}
+				<tr>
+					<td class="text-start">{{ 'tr_undo_check_eway' | transloco }}</td>
+					<td>
+						@if (ewayWords(t, c); as w) {
+						<div [class]="c.eway === 'none' ? 'status-success' : 'status-danger'">
+							<span>{{ w.key | transloco: w.params }}</span>
+						</div>
+						}
+					</td>
+				</tr>
+				<tr>
+					<td class="text-start">{{ 'tr_undo_check_books' | transloco: { day: dayShown(c.on) } }}</td>
+					<td>
+						<div [class]="c.booksOpen ? 'status-success' : 'status-danger'">
+							<span>{{ (c.booksOpen ? 'cn_open' : 'cn_closed') | transloco }}</span>
+						</div>
+					</td>
+				</tr>
+			</tbody>
+		</table>
+	</div>
+	}
+	<label class="form-label-title">{{ 'tr_undo_what' | transloco }}</label>
+	<div class="row g-2 mb-3">
+		<div class="col-sm-6">
+			<div class="rounded border p-2">
+				<div class="form-check">
+					<input
+						class="form-check-input"
+						type="radio"
+						name="tr_undo_how"
+						id="tr_undo_never_left"
+						[checked]="how() === 'never_left'"
+						(change)="pick('never_left')"
+					/>
+					<label
+						class="form-check-label"
+						for="tr_undo_never_left"
+					>
+						<b>{{ 'tr_undo_never_left' | transloco }}</b>
+						<span class="d-block small text-muted">
+							{{ 'tr_undo_never_left_help' | transloco: { from: t.fromName } }}
+						</span>
+					</label>
+				</div>
+			</div>
+		</div>
+		<div class="col-sm-6">
+			<div class="rounded border p-2">
+				<div class="form-check">
+					<input
+						class="form-check-input"
+						type="radio"
+						name="tr_undo_how"
+						id="tr_undo_returned"
+						[checked]="how() === 'returned'"
+						(change)="pick('returned')"
+					/>
+					<label
+						class="form-check-label"
+						for="tr_undo_returned"
+					>
+						<b>{{ 'tr_undo_return' | transloco }}</b>
+						<span class="d-block small text-muted">
+							{{ 'tr_undo_returned_help' | transloco: { from: t.fromName } }}
+						</span>
+					</label>
+				</div>
+			</div>
+		</div>
+	</div>
+	@if (how() === 'returned') {
+	<div class="row g-2 mb-3">
+		<div class="col-md-4">
+			<label class="form-label-title">{{ 'tr_undo_came_back_on' | transloco }}</label>
+			<app-period-picker
+				id="tr_undo_on"
+				[choices]="[]"
+				[start]="'custom'"
+				[single]="true"
+				[range]="{ from: cameBackOn(), to: cameBackOn() }"
+				[display]="dayShown"
+				[anchorClass]="'form-control d-flex align-items-center justify-content-between gap-2 text-nowrap'"
+				(picked)="pickDay($event)"
+			/>
+		</div>
+		<div class="col-md-4">
+			<label
+				class="form-label-title"
+				for="tr_undo_back_to"
+			>
+				{{ 'tr_undo_came_back_to' | transloco }}
+			</label>
+			<select
+				class="form-select"
+				id="tr_undo_back_to"
+				disabled
+			>
+				<option>{{ t.fromName }}</option>
+			</select>
+		</div>
+		<div class="col-md-4">
+			<label
+				class="form-label-title"
+				for="tr_undo_vehicle"
+			>
+				{{ 'tr_undo_vehicle' | transloco }}
+			</label>
+			<input
+				class="form-control"
+				id="tr_undo_vehicle"
+				maxlength="80"
+				[ngModel]="vehicle()"
+				(ngModelChange)="vehicle.set($event)"
+			/>
+		</div>
+	</div>
+	}
+	<label
+		class="form-label-title"
+		for="tr_undo_reason"
+	>
+		{{ 'cn_why_logged' | transloco }}
+	</label>
+	<textarea
+		class="form-control"
+		id="tr_undo_reason"
+		rows="2"
+		maxlength="300"
+		[ngModel]="reason()"
+		(ngModelChange)="reason.set($event)"
+	></textarea>
+	<p class="form-label-title mt-3 mb-1">{{ 'cn_cancel_changes' | transloco }}</p>
+	<ul class="list-unstyled small mb-0">
+		<li class="d-flex border-bottom gap-2 py-2">
+			<i class="ri-stack-line"></i>
+			<div>
+				<b>{{ 'tr_effect_stock_title' | transloco }}</b>
+				<span class="d-block">
+					{{ (how() === 'returned' ? 'tr_undo_stock_on' : 'tr_undo_stock') | transloco: { items: items(),
+					from: t.fromName, day: dayShown(day()), value: rupees(t.valueINR), to: t.toName } }}
+				</span>
+			</div>
+		</li>
+		<li class="d-flex border-bottom gap-2 py-2">
+			<i class="ri-book-2-line"></i>
+			<div>
+				<b>{{ 'counter_effect_books_title' | transloco }}</b>
+				<span class="d-block">
+					{{ 'tr_undo_books' | transloco: { entry: checks()?.dispatchEntry ?? '—', day: dayShown(day()),
+					value: rupees(t.valueINR) } }}
+				</span>
+			</div>
+		</li>
+		<li class="d-flex border-bottom gap-2 py-2">
+			<i class="ri-file-text-line"></i>
+			<div>
+				<b>{{ (t.branchInvoice ? 'tr_branch_invoice' : 'tr_undo_challan_title') | transloco }}</b>
+				<span class="d-block">
+					{{ (how() === 'returned' ? 'tr_undo_challan_returned' : 'tr_undo_challan_cancelled') | transloco: {
+					number: t.branchInvoice?.number ?? t.challanNumber } }}
+				</span>
+			</div>
+		</li>
+		<li class="d-flex gap-2 py-2">
+			<i class="ri-history-line"></i>
+			<div>
+				<b>{{ 'tr_undo_timeline_title' | transloco }}</b>
+				<span class="d-block">
+					{{ (how() === 'returned' ? 'tr_undo_timeline_returned' : 'tr_undo_timeline_cancelled') | transloco
+					}}
+				</span>
+			</div>
+		</li>
+	</ul>
+	@if (problem(); as p) {
+	<div
+		class="alert alert-danger mt-3 mb-0"
+		role="alert"
+	>
+		{{ p.key | transloco: p.params }}
+	</div>
+	}
+</div>
+<div class="modal-footer">
+	<button
+		type="button"
+		class="btn btn-outline"
+		(click)="modal.dismiss()"
+	>
+		{{ 'tr_undo_keep' | transloco }}
+	</button>
+	<button
+		type="button"
+		class="btn btn-outline text-danger"
+		id="tr_undo_confirm"
+		[disabled]="!ready()"
+		(click)="confirm()"
+	>
+		{{ (how() === 'returned' ? 'tr_undo_return' : 'tr_cancel') | transloco }}
+	</button>
+</div>
+}

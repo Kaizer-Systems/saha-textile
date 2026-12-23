@@ -3,30 +3,51 @@ title: Storefront Contributor Recipes
 description: Step-by-step recipes for routes, server queries, client state, translations and server-safe UI.
 status: scaffolded
 audience: [beginner, frontend]
-last_verified: '2026-11-07'
+last_verified: '2026-12-23'
 source_of_truth:
     - apps/storefront/src/app/pages
     - apps/storefront/src/app/features
     - apps/storefront/src/app/data-access
     - apps/storefront/src/app/core/state
+    - apps/storefront/src/app/core/guards
+    - apps/storefront/src/app/core/navigation/quiet-pages.ts
+    - apps/storefront/src/app/core/i18n/locale.ts
+    - apps/storefront/src/app/shared/pipes/fit-slides.pipe.ts
+    - apps/storefront/src/app/shared/ui/menu/menu.ts
 ---
 
 # Storefront contributor recipes
 
-These recipes give step-by-step checklists for common storefront changes. Start with the smallest relevant recipe and follow its checklist.
+Each recipe is a step-by-step checklist for one common storefront change. Choose the smallest recipe that covers the change and follow its steps in order.
 
 ## Recipe: add a customer page
 
-**Use when:** a new stable customer URL is required.
+**Use when:** the shop needs another stable customer URL.
 
-1. Choose the file-based URL shape under `src/app/pages` — without a locale segment. The router's base serves it at `/en/…` and `/fr/…`, so links to it are written locale-free too (`/cart`, never `/en/cart`).
+1. Choose the file-based URL shape under `src/app/pages`, without a locale segment. The router's base serves it at `/en/…` and `/bn/…`, so links to it are written locale-free too (`/cart`, never `/en/cart`).
 2. Build the real feature under `src/app/features`; keep the page entry thin.
-3. Add `routeMeta` only for required guards or route behaviour.
+3. Add `routeMeta` only for required guards or route behaviour: `AuthGuard` for a page that needs a signed-in shopper, `guestOnlyGuard` for a sign-in screen. A page named like its folder becomes that folder's layout, so give a page inside a folder an `index.page.ts`.
 4. Reuse the shared layout rather than rebuilding header/footer composition.
 5. Verify direct SSR request, hydrated navigation, browser back/forward, and unknown parameters.
 6. Add metadata/SEO behaviour when the route is indexable. A customer-only page goes in `PRIVATE_PREFIXES` (`core/i18n/locale.ts`) so it gets `noindex` and no language alternates.
+7. A page where the shopper must not be interrupted (paying, signing in, answering a link) goes in `QUIET_PATHS` (`core/navigation/quiet-pages.ts`), which keeps the newsletter and event popups off it.
 
 **Done means:** the URL works on refresh, not only after navigating from the home page.
+
+## Recipe: add a slider of cards
+
+**Use when:** a row shows several cards in an Owl slider. The rule behind it is described in [Card sliders](./overview.md#card-sliders).
+
+1. Pass the slider's settings through `fitSlides`: `[options]="slider | fitSlides: cards.length"` (`shared/pipes/fit-slides.pipe.ts`).
+2. Leave single-picture sliders (the hero, the product photo) out of it.
+3. Check the row with two cards and with twenty at 390, 768 and 1440 px: the cards keep the width the screen gives them, and a row whose cards all fit shows no arrows, dots or repeated cards.
+
+## Recipe: add a header menu entry
+
+**Use when:** the header needs another fixed link. Categories are added by the live category tree; see [Header menu](./overview.md#header-menu).
+
+1. Add the entry to `shared/data/menu.ts` with a translation key in both locale files.
+2. Do not write a product or post slug into it: it goes stale when the catalogue changes.
 
 ## Recipe: add a server-owned reader
 
@@ -49,18 +70,20 @@ export function injectExampleQuery(id: Signal<string | undefined>) {
 }
 ```
 
-Avoid the non-null assertion shown in many generic examples. In project code, narrow the identifier before invoking the service or structure the query function so TypeScript can prove it exists.
+The non-null assertion keeps the example short. In project code, narrow the identifier before invoking the service, or structure the query function so TypeScript can prove it exists.
 
 ## Recipe: add a client-owned workflow
 
-Ask these questions first:
+**Use when:** the browser owns the state. Choose its owner first; the rules are in [State and data ownership](./state-and-data.md#decision-table).
 
-- Does the server own the record? Use a query/mutation instead.
-- Does only one component need it? Use local state.
-- Is it a small cross-component state object? Consider SignalStore.
-- Does it have many events, optimistic transitions, effects, and derived selectors? Consider classic NgRx.
+| The state                                                          | Owner                            |
+| ------------------------------------------------------------------ | -------------------------------- |
+| A record the server owns                                           | A query or mutation, not a store |
+| A value only one component needs                                   | Local signal or form state       |
+| A small state object that several components read                  | SignalStore                      |
+| Many events, optimistic transitions, effects and derived selectors | Classic NgRx store and effects   |
 
-If classic NgRx is justified:
+For a classic NgRx workflow:
 
 1. Define state and event payloads.
 2. Keep reducers pure.
@@ -71,14 +94,18 @@ If classic NgRx is justified:
 
 ## Recipe: add a browser-only enhancement
 
+**Use when:** a feature needs `window`, `document`, browser storage or a DOM-dependent library.
+
 1. Render a stable server-safe baseline.
 2. Inject `PLATFORM_ID`.
-3. Guard only the browser-dependent operation.
+3. Guard only the browser-dependent operation. `afterNextRender` is not a guard on its own: the storefront's server renderer runs those callbacks too, so check `isPlatformBrowser` inside them before touching `localStorage` or `window`.
 4. Avoid accessing browser globals during field initialization.
 5. Verify server render and hydration without console errors.
 6. Respect reduced motion and keyboard/touch input.
 
 ## Recipe: add or change a translation
+
+**Use when:** interface text is added or reworded.
 
 1. Use semantic translation keys for interface chrome rather than copying visible English into templates.
 2. Update every active locale file in the same change.
@@ -88,7 +115,18 @@ If classic NgRx is justified:
 
 Catalogue option, add-on, attribute, taxonomy and measurement labels are data. Render those values directly, and do not create Transloco keys for them.
 
+## Recipe: capitalise a name or an address line
+
+**Use when:** a form takes a person's name, a business's name or an address line.
+
+1. On a reactive form's `input` of a person's or a business's name, put `appTitleCase` (`shared/directives/title-case.directive.ts`); on an address line (street, landmark, city) put `appTitleCase="address"`, which keeps linking words such as near, opposite and the small.
+2. The shop's address form and checkout call `titleCaseWords` and `addressCaseWords` from `@saha-textile/core-domain/title-case` in their own blur handlers instead; their fields carry `autocapitalize="words"` by hand.
+3. Leave it off email, PIN code, GSTIN and phone fields.
+4. Add the field to `shared/directives/title-case-fields.spec.ts`. The rules are described in [Addresses and country data](../business-flows/addresses-and-geo-data.md#capitals-in-names-and-addresses).
+
 ## Recipe: render a repeated collection
+
+**Use when:** a template repeats rows with `@for`.
 
 1. Track a stable domain id when the record has one; cart lines use `item.id`.
 2. Use the positional index only for presentation lists with no unique identity, such as source-authored notices or menu fragments.
@@ -100,9 +138,10 @@ Catalogue option, add-on, attribute, taxonomy and measurement labels are data. R
 - [ ] The change lives in the correct directory and layer.
 - [ ] External data has a typed, validated contract boundary.
 - [ ] JSON-backed behaviour is labelled and not mistaken for a backend capability.
-- [ ] SSR and browser navigation were both checked.
+- [ ] The page works on a direct server-rendered request and on browser navigation.
 - [ ] Loading, error, empty, and success states are intentional.
 - [ ] Repeated templates have a stable, non-duplicating track key.
-- [ ] Keyboard, touch, focus, and reduced-motion behaviour were considered.
-- [ ] Unit/e2e coverage matches the risk.
-- [ ] Portal status, sources and verification date are updated if behaviour changed.
+- [ ] Keyboard, touch, focus, and reduced-motion behaviour work.
+- [ ] Every changed file is at 100% coverage: `pnpm coverage -- storefront` lists none of them among its files with missed lines. CI fails a workspace below the floor in `scripts/coverage.mjs`.
+- [ ] Colours and text reach 4.5 : 1 in light and dark mode.
+- [ ] The portal page's status, sources and verification date match the changed behaviour.

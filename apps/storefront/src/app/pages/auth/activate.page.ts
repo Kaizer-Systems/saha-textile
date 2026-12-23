@@ -1,7 +1,10 @@
 // AnalogJS file-based route: `/auth/activate?token=…`
-// Reuses the update-password feature screen (DEC-UI-REUSE) — activation vs reset
-// is selected from the route path inside the component.
+// Activating an account staff created is a mode of the sign-up page (consent brief, approved by the owner on
+// 23 Dec 2026): the form filled in from the link and disabled, the terms and offers boxes and an optional password.
+// The route's data says which mode; the reset screen (`update-password`) stays for password reset only.
 
-import { UpdatePassword } from '@features/auth/update-password/update-password';
+import { Register } from '@features/auth/register/register';
 
-export default UpdatePassword;
+export const routeMeta = { data: { activation: true } };
+
+export default Register;

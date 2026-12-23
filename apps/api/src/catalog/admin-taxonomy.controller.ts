@@ -7,10 +7,12 @@ import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../au
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { TaxonomyService } from './taxonomy.service';
+import { NotPlaceBound } from '../locations/place.decorator';
 
 /** Categories and attributes for the admin. Every write is authorised and audited. */
 @ApiTags(API_TAGS.catalog)
 @Audience('admin')
+@NotPlaceBound('categories and attributes belong to the catalogue, the same at every location')
 @Controller('admin/catalog')
 export class AdminTaxonomyController {
 	constructor(private readonly taxonomy: TaxonomyService) {}
@@ -31,6 +33,17 @@ export class AdminTaxonomyController {
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	) {
 		return this.taxonomy.saveCategory(null, body, principal?.userId ?? null);
+	}
+
+	@Get('categories/:id/hsn-impact')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('category.edit')
+	@ApiOperation({
+		operationId: 'categoryHsnImpact',
+		summary: 'Products that follow the category HSN, and those with their own',
+	})
+	hsnImpact(@Param('id') id: string) {
+		return this.taxonomy.hsnImpact(id);
 	}
 
 	@Post('categories/:id')

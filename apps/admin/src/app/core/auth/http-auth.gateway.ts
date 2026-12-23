@@ -1,9 +1,10 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpContext } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 
 import { Observable, catchError, map, of, switchMap, tap } from 'rxjs';
 
 import { runtimeConfig } from '@core/config/runtime-config';
+import { QUIET_ERRORS } from '@core/interceptors/global-error-handler.interceptor';
 
 import {
 	AdminAuthGateway,
@@ -14,6 +15,7 @@ import {
 	type AdminPinLoginInput,
 	type AdminPinSetupInput,
 	type AdminInviteAcceptInput,
+	type AdminInviteAccepted,
 	type AdminInviteInput,
 	type AdminSecurityState,
 	type AdminSessionResult,
@@ -21,6 +23,11 @@ import {
 	type AdminUser,
 } from './auth-gateway';
 import { CsrfTokens } from './csrf-tokens';
+
+import type { SessionNoticeResponse } from '@saha-textile/contracts';
+
+/** The lock and presence calls explain themselves through the lock screen, never a toast. */
+const QUIET = { context: new HttpContext().set(QUIET_ERRORS, true) };
 
 /**
  * The single place admin authentication route paths exist in this application.
@@ -32,6 +39,7 @@ import { CsrfTokens } from './csrf-tokens';
 const ROUTES = {
 	// The admin session's own token (`st_admin_csrf`), never the storefront's.
 	csrf: '/auth/admin/csrf',
+	sessionNotice: '/auth/admin/session-notice',
 	me: '/auth/admin/me',
 	login: '/auth/admin/login',
 	pinLogin: '/auth/admin/login/pin',
@@ -40,6 +48,8 @@ const ROUTES = {
 	passwordReset: '/auth/admin/password/reset',
 	logout: '/auth/admin/logout',
 	refresh: '/auth/admin/refresh',
+	lock: '/auth/admin/lock',
+	activity: '/auth/admin/activity',
 	security: '/auth/admin/security',
 	pin: '/auth/admin/pin',
 	pinRemove: '/auth/admin/pin/remove',
@@ -49,6 +59,17 @@ const ROUTES = {
 	revokeOthers: '/auth/admin/sessions/revoke-others',
 	invites: '/auth/admin/invites',
 	inviteAccept: '/auth/admin/invites/accept',
+} as const;
+
+/**
+ * The invitation paths the Users screen works with (waiting invitations, send again, take back). Every `/auth/admin`
+ * path is written in this file only, so a change to the sign-in contract is edited once; `check:browser-auth` holds
+ * every other file to it.
+ */
+export const ADMIN_INVITE_ROUTES = {
+	invites: ROUTES.invites,
+	invite: (inviteId: string) => `${ROUTES.invites}/${encodeURIComponent(inviteId)}`,
+	inviteResend: (inviteId: string) => `${ROUTES.invites}/${encodeURIComponent(inviteId)}/resend`,
 } as const;
 
 /**
@@ -141,6 +162,14 @@ export class HttpAdminAuthGateway extends AdminAuthGateway {
 		return this.http.get<AdminSecurityState>(this.url(ROUTES.security));
 	}
 
+	override sessionNotice(): Observable<string | null> {
+		return this.http.get<SessionNoticeResponse>(this.url(ROUTES.sessionNotice)).pipe(
+			map((response) => response.signedOutAt),
+			// A quiet question: any failure just leaves the line out.
+			catchError(() => of(null)),
+		);
+	}
+
 	override listSessions(): Observable<AdminSessionSummary[]> {
 		return this.http
 			.get<{ items: AdminSessionSummary[] }>(this.url(ROUTES.sessions))
@@ -179,12 +208,22 @@ export class HttpAdminAuthGateway extends AdminAuthGateway {
 		return this.http.post<unknown>(this.url(ROUTES.invites), input).pipe(map(() => undefined));
 	}
 
-	override acceptInvite(input: AdminInviteAcceptInput): Observable<void> {
-		return this.http.post<unknown>(this.url(ROUTES.inviteAccept), input).pipe(map(() => undefined));
+	override acceptInvite(input: AdminInviteAcceptInput): Observable<AdminInviteAccepted> {
+		return this.http
+			.post<{ staffId?: string | null } | null>(this.url(ROUTES.inviteAccept), input)
+			.pipe(map((body) => ({ staffId: body?.staffId ?? null })));
 	}
 
 	override logout(): Observable<void> {
 		return this.http.post<void>(this.url(ROUTES.logout), {});
+	}
+
+	override lockSession(): Observable<void> {
+		return this.http.post<unknown>(this.url(ROUTES.lock), {}, QUIET).pipe(map(() => undefined));
+	}
+
+	override markActivity(): Observable<void> {
+		return this.http.post<unknown>(this.url(ROUTES.activity), {}, QUIET).pipe(map(() => undefined));
 	}
 
 	override refreshSession(): Observable<void> {
@@ -209,6 +248,10 @@ export class HttpAdminAuthGateway extends AdminAuthGateway {
 	override isSessionEstablishingEndpoint(url: string): boolean {
 		const path = pathOf(url);
 		return SESSION_ESTABLISHING_ROUTES.includes(path);
+	}
+
+	override isPresenceProofEndpoint(url: string): boolean {
+		return pathOf(url) === ROUTES.resume;
 	}
 }
 

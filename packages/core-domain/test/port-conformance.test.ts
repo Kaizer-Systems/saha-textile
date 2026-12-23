@@ -79,7 +79,10 @@ const video = (index: number) => ({
 const fakeYouTube: YouTubePort = {
 	resolveChannel: async () => ({ channelId: 'UC_saha_textile', uploadsPlaylistId: 'UU_saha_textile' }),
 	listPlaylistVideos: async ({ limit }) => Array.from({ length: limit }, (_unused, index) => video(index)),
-	findVideo: async (videoId) => ({ ...video(0), videoId }),
+	describeVideos: async (videoIds) =>
+		videoIds.map((videoId) => ({ ...video(0), videoId, kind: 'video' as const, durationSeconds: 60 })),
+	findVideo: async (videoId) => ({ ...video(0), videoId, kind: 'short', durationSeconds: 48 }),
+	downloadThumbnail: async () => new Uint8Array([1]),
 };
 
 const fakeTranscode: VideoTranscodePort = {
@@ -107,6 +110,8 @@ const fakeAuthSessions = {
 	revokeFamily: notImplemented,
 	revokeAllForUser: notImplemented,
 	touch: notImplemented,
+	markActive: notImplemented,
+	setLock: notImplemented,
 	updateDeviceLabel: notImplemented,
 	updateCsrfSecretHash: notImplemented,
 } as AuthSessionRepository;
@@ -125,6 +130,7 @@ const fakeCustomers = {
 	addAddress: notImplemented,
 	updateAddress: notImplemented,
 	deleteAddress: notImplemented,
+	replaceAddress: notImplemented,
 	save: notImplemented,
 	setPasswordHash: notImplemented,
 } as CustomerRepository;
@@ -135,6 +141,12 @@ const fakeAdminUsers = {
 	findByUsername: notImplemented,
 	list: notImplemented,
 	save: notImplemented,
+	namesOf: notImplemented,
+	create: notImplemented,
+	setProfile: notImplemented,
+	setName: notImplemented,
+	setStaffId: notImplemented,
+	listWithoutStaffId: notImplemented,
 } as AdminUserRepository;
 
 const fakeCustomerAuth = {
@@ -152,6 +164,12 @@ const fakeCustomerAuth = {
 const fakeAdminUserAuth = {
 	findAuthStateById: notImplemented,
 	findAuthStateByIdentifier: notImplemented,
+	findStanding: notImplemented,
+	activeAmong: notImplemented,
+	setLevel: notImplemented,
+	changeStatus: notImplemented,
+	bumpPermissionsVersions: notImplemented,
+	reservePinAttempt: notImplemented,
 	setPasswordHash: notImplemented,
 	setPinHash: notImplemented,
 	setPreferredLoginMethod: notImplemented,
@@ -242,5 +260,11 @@ describe('port conformance (compile-time)', () => {
 		const channel = await fakeYouTube.resolveChannel('@saha-textile');
 		const videos = await fakeYouTube.listPlaylistVideos({ playlistId: channel!.uploadsPlaylistId, limit: 3 });
 		expect(videos).toHaveLength(3);
+	});
+
+	it('describes videos with their kind and length', async () => {
+		const [described] = await fakeYouTube.describeVideos(['abcdefghijk']);
+		expect(described).toMatchObject({ videoId: 'abcdefghijk', kind: 'video', durationSeconds: 60 });
+		expect(await fakeYouTube.findVideo('abcdefghijk')).toMatchObject({ kind: 'short', durationSeconds: 48 });
 	});
 });

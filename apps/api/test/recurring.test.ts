@@ -1,0 +1,317 @@
+import { BadRequestException, ConflictException, Logger, NotFoundException } from '@nestjs/common';
+import type { RecurringEntry, RecurringEntryWrite } from '@saha-textile/contracts';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { RECURRING_SWEEP_MS, RecurringService } from '../src/assets/recurring.service';
+import { clusterHarness } from './cluster-harness';
+
+/** Rent and recurring entries (accounts brief R5): a voucher draft made on each one's day, once. */
+
+const at = '2026-11-27T20:00:00.000Z';
+/** 01:30 on 28 November in India. */
+const now = new Date(at);
+const refusal = (code: string) => ({ response: { message: code } });
+
+const write = (over: Partial<RecurringEntryWrite> = {}): RecurringEntryWrite => ({
+	what: 'Shop rent',
+	party: 'Bose Properties',
+	kind: 'journal',
+	every: 'monthDay',
+	day: 5,
+	lines: [{ ledgerId: 'led_rent', locationId: 'loc_bar', debitPaise: 0, creditPaise: 0, narration: '' }],
+	reverseNextDay: false,
+	startOn: '2026-11-10',
+	endOn: null,
+	active: true,
+	...over,
+});
+const entry = (id: string, over: Partial<RecurringEntry> = {}): RecurringEntry => ({
+	...write(),
+	id,
+	nextOn: '2026-11-05',
+	lastMadeOn: null,
+	lastDraftId: null,
+	createdBy: 'adm_acc',
+	createdAt: at,
+	updatedAt: at,
+	version: 2,
+	...over,
+});
+
+function build(options: { entries?: RecurringEntry[]; saveFails?: unknown } = {}) {
+	const store = new Map((options.entries ?? []).map((e) => [e.id, e]));
+	const repo = {
+		list: async () => [...store.values()],
+		get: async (id: string) => store.get(id) ?? null,
+		insert: vi.fn(async (next: RecurringEntry) => void store.set(next.id, next)),
+		save: vi.fn(async (next: RecurringEntry, expectedVersion: number, _context?: unknown) => {
+			if (options.saveFails !== undefined) throw options.saveFails;
+			if (store.get(next.id)?.version !== expectedVersion) throw new Error('recurring_entry_changed');
+			const saved = { ...next, version: expectedVersion + 1 };
+			store.set(next.id, saved);
+			return saved;
+		}),
+		remove: vi.fn(async (id: string) => store.delete(id)),
+	};
+	let drafts = 0;
+	/** Draft keys in the store; a transaction that throws takes back the ones it added. */
+	const keys = new Set<string>();
+	const tx = {
+		withTransaction: vi.fn(async <T>(work: (context: { added: string[] }) => Promise<T>) => {
+			const context = { added: [] as string[] };
+			try {
+				return await work(context);
+			} catch (error) {
+				context.added.forEach((key) => keys.delete(key));
+				throw error;
+			}
+		}),
+	};
+	const ledger = {
+		saveDraft: vi.fn(
+			async (
+				_id: null,
+				draft: { narration: string },
+				_principal: undefined,
+				options: { key: string; context: { added: string[] } },
+			) => {
+				if (draft.narration.startsWith('Broken')) throw new Error('books locked');
+				if (draft.narration.startsWith('Odd')) throw 'not an error';
+				if (keys.has(options.key)) throw new Error('duplicate_draft_key');
+				keys.add(options.key);
+				options.context.added.push(options.key);
+				await Promise.resolve();
+				return { id: `vd_${++drafts}` };
+			},
+		),
+	};
+	let copies = 0;
+	let cluster = clusterHarness();
+	/** One API copy: its own timed-job registry over the shared stores. */
+	const make = () => {
+		cluster = clusterHarness(`copy-${++copies}`);
+		return new RecurringService(repo as never, ledger as never, tx as never, cluster.jobs);
+	};
+	const service = make();
+	return { service, make, repo, ledger, store, keys, tx, cluster: () => cluster };
+}
+
+afterEach(() => {
+	vi.useRealTimers();
+	vi.unstubAllEnvs();
+	vi.restoreAllMocks();
+});
+
+describe('the hourly job', () => {
+	it('is the timed job recurring-entries, every hour under its lease, saying how many drafts it made', async () => {
+		const { service, cluster } = build();
+		service.onModuleInit();
+		const { jobs, runs, leases } = cluster();
+		expect(jobs.registered()).toEqual(['recurring-entries']);
+		const sweep = vi
+			.spyOn(service, 'makeDue')
+			.mockResolvedValueOnce(3)
+			.mockResolvedValueOnce(0)
+			.mockResolvedValueOnce(1);
+		expect(await jobs.poll('recurring-entries')).toBe('ran');
+		expect(sweep).toHaveBeenCalledWith(expect.any(Date), expect.any(AbortSignal));
+		expect(runs.rows.at(-1)).toMatchObject({ job: 'recurring-entries', detail: '3 drafts made' });
+		const lease = leases.rows.get('recurring-entries');
+		expect(lease?.nextRunAt?.getTime()).toBe((lease?.acquiredAt?.getTime() ?? 0) + RECURRING_SWEEP_MS);
+		cluster().due('recurring-entries');
+		expect(await jobs.poll('recurring-entries')).toBe('ran');
+		expect(runs.rows.at(-1)).toMatchObject({ detail: '' });
+		cluster().due('recurring-entries');
+		expect(await jobs.poll('recurring-entries')).toBe('ran');
+		expect(runs.rows.at(-1)).toMatchObject({ detail: '1 draft made' });
+	});
+
+	it('stops between entries when the job is told to stop', async () => {
+		const { service, ledger } = build({ entries: [entry('e_due')] });
+		const stop = new AbortController();
+		stop.abort();
+		expect(await service.makeDue(now, stop.signal)).toBe(0);
+		expect(ledger.saveDraft).not.toHaveBeenCalled();
+	});
+});
+
+describe('keeping recurring entries (R5)', () => {
+	it('lists them, and adds one due on its first day on or after its start, made by whoever added it', async () => {
+		const { service, repo } = build({ entries: [entry('rec_1')] });
+		expect((await service.list()).map((e) => e.id)).toEqual(['rec_1']);
+		const added = await service.create(
+			write({ endOn: '2027-03-31' }),
+			{ userId: 'adm_acc', permissions: [] } as never,
+			now,
+		);
+		expect(repo.insert).toHaveBeenCalledWith(added);
+		expect(added).toMatchObject({
+			what: 'Shop rent',
+			nextOn: '2026-12-05',
+			lastMadeOn: null,
+			lastDraftId: null,
+			createdBy: 'adm_acc',
+			createdAt: at,
+			updatedAt: at,
+			version: 0,
+		});
+		expect(added.id).toMatch(/^rec_/);
+		expect((await service.create(write(), undefined)).createdBy).toBeNull();
+	});
+
+	it('refuses one that ends before it starts', async () => {
+		const refused = build().service.create(write({ endOn: '2026-11-09' }), undefined);
+		await expect(refused).rejects.toBeInstanceOf(BadRequestException);
+		await expect(refused).rejects.toMatchObject(refusal('recurring_ends_before_start'));
+	});
+
+	it('picks the next day again from today or a later start, over the version read', async () => {
+		const { service } = build({ entries: [entry('rec_1')] });
+		const fromToday = await service.update(
+			'rec_1',
+			{ ...write({ every: 'monthEnd', startOn: '2026-01-01' }), version: 2 },
+			now,
+		);
+		expect(fromToday).toMatchObject({ every: 'monthEnd', nextOn: '2026-11-30', updatedAt: at, version: 3 });
+		const fromStart = await service.update('rec_1', { ...write({ startOn: '2027-01-15' }), version: 3 });
+		expect(fromStart).toMatchObject({ nextOn: '2027-02-05', version: 4 });
+		const stale = service.update('rec_1', { ...write(), version: 2 }, now);
+		await expect(stale).rejects.toBeInstanceOf(ConflictException);
+		await expect(stale).rejects.toMatchObject(refusal('recurring_entry_changed'));
+		await expect(
+			service.update('rec_1', { ...write({ endOn: '2026-01-01' }), version: 4 }, now),
+		).rejects.toMatchObject(refusal('recurring_ends_before_start'));
+		const missing = service.update('rec_9', { ...write(), version: 0 }, now);
+		await expect(missing).rejects.toBeInstanceOf(NotFoundException);
+		await expect(missing).rejects.toMatchObject(refusal('recurring_entry_not_found'));
+	});
+
+	it('passes on any other failure to save a change', async () => {
+		const diskFull = new Error('disk full');
+		await expect(
+			build({ entries: [entry('rec_1')], saveFails: diskFull }).service.update(
+				'rec_1',
+				{ ...write(), version: 2 },
+				now,
+			),
+		).rejects.toBe(diskFull);
+		const odd = { code: 'not an error' };
+		await expect(
+			build({ entries: [entry('rec_1')], saveFails: odd }).service.update(
+				'rec_1',
+				{ ...write(), version: 2 },
+				now,
+			),
+		).rejects.toBe(odd);
+	});
+
+	it('removes one, and refuses one that isn’t there', async () => {
+		const { service, repo } = build({ entries: [entry('rec_1')] });
+		await service.remove('rec_1');
+		expect(repo.remove).toHaveBeenCalledWith('rec_1');
+		await expect(service.remove('rec_1')).rejects.toMatchObject(refusal('recurring_entry_not_found'));
+	});
+});
+
+describe('making the drafts that have come due (R5)', () => {
+	it('makes a draft for each active entry due by today in India and within its end, moving each to its next day', async () => {
+		const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+		const { service, ledger, store, repo } = build({
+			entries: [
+				entry('e_due'),
+				// Month-end accrual undone the next morning, with no party; due and within its end.
+				entry('e_reverse', {
+					what: 'Electricity accrued',
+					party: '',
+					every: 'monthEnd',
+					nextOn: '2026-10-31',
+					endOn: '2026-12-31',
+					reverseNextDay: true,
+				}),
+				entry('e_paused', { active: false }),
+				entry('e_later', { nextOn: '2026-12-05' }),
+				entry('e_ended', { endOn: '2026-10-31' }),
+				entry('e_broken', { what: 'Broken entry' }),
+				entry('e_odd', { what: 'Odd entry' }),
+			],
+		});
+		expect(await service.makeDue(now)).toBe(2);
+		expect(ledger.saveDraft.mock.calls.slice(0, 2)).toEqual([
+			[
+				null,
+				{
+					kind: 'journal',
+					date: '2026-11-05',
+					narration: 'Shop rent · Bose Properties',
+					lines: write().lines,
+					reverseOn: null,
+					attachments: [],
+					expectedUpdatedAt: null,
+				},
+				undefined,
+				{ key: 'recurring:e_due:2026-11-05', context: expect.anything() },
+			],
+			[
+				null,
+				expect.objectContaining({
+					date: '2026-10-31',
+					narration: 'Electricity accrued',
+					reverseOn: '2026-11-01',
+				}),
+				undefined,
+				{ key: 'recurring:e_reverse:2026-10-31', context: expect.anything() },
+			],
+		]);
+		// The draft and the entry's move were saved in one transaction each, and the entry's save joined it.
+		expect(repo.save.mock.calls[0]?.[2]).toBe(ledger.saveDraft.mock.calls[0]?.[3].context);
+		expect(store.get('e_due')).toMatchObject({
+			lastMadeOn: '2026-11-05',
+			lastDraftId: 'vd_1',
+			nextOn: '2026-12-05',
+			updatedAt: at,
+			version: 3,
+		});
+		expect(store.get('e_reverse')).toMatchObject({
+			lastMadeOn: '2026-10-31',
+			lastDraftId: 'vd_2',
+			nextOn: '2026-11-30',
+		});
+		expect(store.get('e_paused')?.version).toBe(2);
+		expect(warn.mock.calls.map(([message]) => message)).toEqual([
+			'Recurring entry e_broken could not make its draft: books locked',
+			'Recurring entry e_odd could not make its draft: unknown',
+		]);
+		expect(await build().service.makeDue()).toBe(0);
+	});
+
+	it('makes one draft when two API copies run the job at the same moment', async () => {
+		const log = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+		const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+		const { service, make, ledger, store, keys } = build({ entries: [entry('e_due')] });
+		const [first, second] = await Promise.all([service.makeDue(now), make().makeDue(now)]);
+		expect(first + second).toBe(1);
+		expect([...keys]).toEqual(['recurring:e_due:2026-11-05']);
+		expect(ledger.saveDraft).toHaveBeenCalledTimes(2);
+		expect(store.get('e_due')).toMatchObject({ lastDraftId: 'vd_1', nextOn: '2026-12-05', version: 3 });
+		expect(log.mock.calls.map(([message]) => message)).toEqual([
+			'Recurring entry e_due was already handled for 2026-11-05 (duplicate_draft_key).',
+		]);
+		expect(warn).not.toHaveBeenCalled();
+	});
+
+	it('takes the draft back when the entry changed meanwhile, so the next run makes it from the entry as saved', async () => {
+		const log = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+		const { service, store, keys, repo } = build({ entries: [entry('e_due')] });
+		repo.save.mockImplementationOnce(async () => {
+			throw new Error('recurring_entry_changed');
+		});
+		expect(await service.makeDue(now)).toBe(0);
+		expect(keys.size).toBe(0);
+		expect(store.get('e_due')?.version).toBe(2);
+		expect(log).toHaveBeenCalledWith(
+			'Recurring entry e_due was already handled for 2026-11-05 (recurring_entry_changed).',
+		);
+		expect(await service.makeDue(now)).toBe(1);
+		expect([...keys]).toEqual(['recurring:e_due:2026-11-05']);
+	});
+});

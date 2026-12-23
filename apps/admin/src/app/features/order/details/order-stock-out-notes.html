@@ -1,0 +1,350 @@
+@if (notes.isError()) {
+<!-- OA-21: a failed read never looks like "this order has no note". -->
+<div class="card">
+	<div class="card-body">
+		<div class="title-header">
+			<h5>{{ 'doc_kind_stockOutNote' | transloco }}</h5>
+		</div>
+		<div class="alert alert-warning d-flex align-items-center justify-content-between mb-0 flex-wrap gap-2 py-2">
+			<span>{{ 'sn_read_failed' | transloco }}</span>
+			<button
+				type="button"
+				class="btn btn-outline btn-sm"
+				(click)="notes.refetch()"
+			>
+				{{ 'try_again' | transloco }}
+			</button>
+		</div>
+	</div>
+</div>
+} @else if (notes.isPending() && expected()) {
+<div class="card">
+	<div class="card-body">
+		<div class="title-header">
+			<h5>{{ 'doc_kind_stockOutNote' | transloco }}</h5>
+		</div>
+		<p class="text-muted mb-0">{{ 'loading' | transloco }}</p>
+	</div>
+</div>
+} @for (note of shown(); track note.id) { @if (note.status !== 'open') {
+<!-- Picture 3: a checked note folds to one line once its invoice is made (or it is closed with nothing to invoice),
+	 whatever the order's status since. -->
+<div
+	class="card"
+	[id]="'sn_' + note.id"
+>
+	<div class="card-body">
+		<div class="title-header d-flex align-items-center justify-content-between flex-wrap gap-2">
+			<h5>{{ 'sn_title' | transloco: { number: note.number } }}</h5>
+			@if (canMark(note)) {
+			<button
+				type="button"
+				class="btn btn-outline btn-sm"
+				[disabled]="busy() === 'print:' + note.id"
+				(click)="print(note)"
+			>
+				<i class="ri-printer-line me-1"></i>
+				{{ 'sn_print' | transloco }}
+			</button>
+			}
+		</div>
+		<p class="mb-0">
+			@if (note.lastCheck; as last) { {{ 'sn_checked_by' | transloco: { name: last.byName ?? '—', date: (last.at |
+			date: 'd MMM y'), time: (last.at | date: 'h:mm a') } }} }
+			<b>
+				@if (note.status === 'closed') { {{ 'sn_closed' | transloco }} } @else { {{ (note.counts.cantGo ?
+				'sn_summary_counts' : 'sn_summary_good') | transloco: { good: note.counts.good, cantGo:
+				note.counts.cantGo } }} }
+			</b>
+			@if (leftWords(note); as words) { ({{ words }}) }.
+		</p>
+	</div>
+</div>
+} @else {
+<div
+	class="card"
+	[id]="'sn_' + note.id"
+>
+	<div class="card-body">
+		<div class="title-header d-flex align-items-center justify-content-between flex-wrap gap-2">
+			<h5>{{ 'sn_title' | transloco: { number: note.number } }}</h5>
+			<div class="d-flex flex-wrap gap-2">
+				@if (canMark(note)) {
+				<button
+					type="button"
+					class="btn btn-outline btn-sm"
+					[disabled]="busy() === 'print:' + note.id"
+					(click)="print(note)"
+				>
+					<i class="ri-printer-line me-1"></i>
+					{{ 'sn_print' | transloco }}
+				</button>
+				} @if (canInvoice() && !notMine(note)) { @if (note.nothingToInvoice) { @if (several()) {
+				<!-- OS-06 / OA-12: no piece can go from this place, so its note is closed with nothing to invoice and the
+					 order goes on with its other place. An order with no other note is cancelled from Update status. -->
+				<button
+					type="button"
+					class="btn btn-theme btn-sm"
+					[disabled]="saving() || busy() === 'close:' + note.id"
+					(click)="close(note)"
+				>
+					{{ 'sn_close_note' | transloco }}
+				</button>
+				} } @else {
+				<button
+					type="button"
+					class="btn btn-theme btn-sm"
+					[disabled]="!note.ready || saving()"
+					(click)="makeInvoice.emit(note)"
+				>
+					{{ 'sn_make_invoice' | transloco }}
+				</button>
+				} }
+			</div>
+		</div>
+		<p class="mb-1">
+			<i class="ri-map-pin-2-line me-1"></i>
+			<b>{{ note.locationName }}</b>
+			· {{ (pieces(note) === 1 ? 'sn_piece' : 'sn_pieces') | transloco: { count: pieces(note) } }}
+		</p>
+		@if (notMine(note)) {
+		<p class="help-text">{{ 'sn_not_your_place' | transloco: { place: note.locationName } }}</p>
+		} @else if (!canCheck()) {
+		<p class="help-text">{{ 'sn_look_only' | transloco }}</p>
+		} @else {
+		<p class="help-text">{{ 'sn_help' | transloco }}</p>
+		} @if (note.nothingToInvoice) {
+		<div
+			class="alert alert-warning py-2"
+			role="status"
+		>
+			<i class="ri-information-line me-1"></i>
+			{{ (several() ? 'sn_close_help' : 'sn_nothing_to_send') | transloco }}
+		</div>
+		}
+		<!-- Wide screens: one table, as picture 1 draws it. -->
+		<div class="d-none d-xl-block table-responsive datatable-wrapper border-table">
+			<table class="all-package theme-table no-footer table">
+				<thead>
+					<tr>
+						<th>{{ 'sn_col_checked' | transloco }}</th>
+						<th>{{ 'sn_col_piece' | transloco }}</th>
+						<th class="text-end">{{ 'ord_col_qty' | transloco }}</th>
+						<th>{{ 'sn_col_wrong' | transloco }}</th>
+						<th>{{ 'sn_col_happens' | transloco }}</th>
+					</tr>
+				</thead>
+				<tbody>
+					@for (row of note.rows; track row.rowId) { @let mark = markOf(row);
+					<tr [class.table-warning]="mark.check === 'cant_go'">
+						<td>
+							<ng-container
+								*ngTemplateOutlet="
+									either;
+									context: { note, row, mark, at: 't', cls: 'd-flex flex-column gap-1 align-items-start' }
+								"
+							/>
+						</td>
+						<td>
+							<ng-container *ngTemplateOutlet="piece; context: { row, mark, card: false }" />
+						</td>
+						<td class="text-end">{{ row.quantity | stockQty: row.unit ?? 'piece' }}</td>
+						<td>
+							@if (mark.check === 'cant_go') {
+							<ng-container *ngTemplateOutlet="wrong; context: { note, row, mark }" />
+							} @else {
+							<span class="text-muted">—</span>
+							}
+						</td>
+						<td>
+							@if (mark.check === 'cant_go') {
+							<ng-container *ngTemplateOutlet="happens; context: { note, row, mark }" />
+							} @else if (mark.check === 'good') {
+							<div class="status-success"><span>{{ 'sn_on_invoice' | transloco }}</span></div>
+							} @else if (row.madeToOrder) {
+							<!-- OS-02: a made-to-order piece is being made until it is marked Good. -->
+							<div class="status-pending"><span>{{ 'sn_being_made' | transloco }}</span></div>
+							} @else {
+							<span class="text-muted">—</span>
+							}
+						</td>
+					</tr>
+					}
+				</tbody>
+			</table>
+		</div>
+		<!-- Tablet and phone: each piece is a small card. -->
+		<div class="d-xl-none">
+			@for (row of note.rows; track row.rowId) { @let mark = markOf(row);
+			<div
+				class="mb-3 rounded border p-2"
+				[class.border-warning]="mark.check === 'cant_go'"
+			>
+				<ng-container *ngTemplateOutlet="piece; context: { row, mark, card: true }" />
+				<div class="mt-2">
+					<ng-container
+						*ngTemplateOutlet="either; context: { note, row, mark, at: 'c', cls: 'd-flex gap-4' }"
+					/>
+				</div>
+				@if (mark.check === 'cant_go') {
+				<div class="mt-2">
+					<ng-container *ngTemplateOutlet="wrong; context: { note, row, mark }" />
+					<div class="mt-2">
+						<ng-container *ngTemplateOutlet="happens; context: { note, row, mark }" />
+					</div>
+				</div>
+				} @else if (row.madeToOrder && mark.check === 'unchecked') {
+				<div class="status-pending mt-2"><span>{{ 'sn_being_made' | transloco }}</span></div>
+				}
+			</div>
+			}
+		</div>
+		<p class="help-text mt-2 mb-0">
+			{{ (note.counts.checked ? 'sn_counts' : 'sn_counts_zero') | transloco: { checked: note.counts.checked, of:
+			note.counts.of, good: note.counts.good, cantGo: note.counts.cantGo } }} @if (several()) { {{
+			'sn_own_invoice' | transloco: { place: note.locationName } }} }
+		</p>
+	</div>
+</div>
+} }
+
+<!-- The table and the cards each draw these two radios, so each layout names its own pair (`at`): one name for both
+	 would make the browser untick the pair on screen when the hidden pair is ticked. -->
+<ng-template
+	#either
+	let-note="note"
+	let-row="row"
+	let-mark="mark"
+	let-at="at"
+	let-cls="cls"
+>
+	<div [class]="cls">
+		<label class="form-check mb-0 text-nowrap">
+			<input
+				class="form-check-input"
+				type="radio"
+				[name]="'sn_' + at + '_' + row.rowId"
+				[checked]="mark.check === 'good'"
+				[disabled]="!canMark(note)"
+				(change)="choose(note.id, row.rowId, { check: 'good' })"
+			/>
+			{{ 'sn_good' | transloco }}
+		</label>
+		<label class="form-check mb-0 text-nowrap">
+			<input
+				class="form-check-input"
+				type="radio"
+				[name]="'sn_' + at + '_' + row.rowId"
+				[checked]="mark.check === 'cant_go'"
+				[disabled]="!canMark(note)"
+				(change)="choose(note.id, row.rowId, { check: 'cant_go' })"
+			/>
+			{{ 'sn_cant_go' | transloco }}
+		</label>
+	</div>
+</ng-template>
+
+<ng-template
+	#piece
+	let-row="row"
+	let-mark="mark"
+	let-card="card"
+>
+	<div class="d-flex align-items-center gap-2 text-start">
+		<img
+			[src]="row.imageUrl ?? 'assets/images/product.png'"
+			alt=""
+			width="32"
+			height="42"
+			class="object-fit-cover rounded"
+		/>
+		<div>
+			<h6 class="mb-0">{{ row.title }}</h6>
+			<!-- Pictures 1 and 7, tablet and phone: "TANT-MAR-01 · × 1" (the table has its own Qty column). -->
+			<small class="text-muted">
+				{{ row.sku }}@if (card) { · × {{ row.quantity | stockQty: row.unit ?? 'piece' }} }
+			</small>
+			@if (row.madeToOrder && mark.check === 'unchecked') {
+			<small class="d-block text-muted">{{ 'sn_being_made_help' | transloco }}</small>
+			}
+		</div>
+	</div>
+</ng-template>
+
+<ng-template
+	#wrong
+	let-note="note"
+	let-row="row"
+	let-mark="mark"
+>
+	<select
+		class="form-select form-select-sm"
+		[attr.aria-label]="'sn_col_wrong' | transloco"
+		[disabled]="!canMark(note)"
+		(change)="choose(note.id, row.rowId, { check: 'cant_go', reason: $any($event.target).value })"
+	>
+		@for (reason of REASONS; track reason) {
+		<option
+			[value]="reason"
+			[selected]="mark.reason === reason"
+		>
+			{{ 'sn_reason_' + reason | transloco }}
+		</option>
+		}
+	</select>
+	<input
+		class="form-control form-control-sm mt-1"
+		[attr.aria-label]="'sn_comment' | transloco"
+		[placeholder]="'sn_comment' | transloco"
+		[disabled]="!canMark(note)"
+		[value]="mark.comment"
+		(change)="choose(note.id, row.rowId, { check: 'cant_go', comment: $any($event.target).value })"
+	/>
+	@if (canMark(note)) {
+	<a
+		href="javascript:void(0)"
+		class="small text-decoration-underline d-inline-block mt-1"
+		(click)="addPhotos(note.id, row.rowId)"
+	>
+		<i class="ri-camera-line"></i>
+		{{ (mark.photoAssetIds.length ? 'photos_count' : 'add_photos') | transloco: { count: mark.photoAssetIds.length }
+		}}
+	</a>
+	} @else if (mark.photoAssetIds.length) {
+	<small class="d-inline-block text-muted mt-1">
+		<i class="ri-camera-line"></i>
+		{{ 'photos_count' | transloco: { count: mark.photoAssetIds.length } }}
+	</small>
+	}
+</ng-template>
+
+<ng-template
+	#happens
+	let-note="note"
+	let-row="row"
+	let-mark="mark"
+>
+	<select
+		class="form-select form-select-sm"
+		[attr.aria-label]="'sn_col_happens' | transloco"
+		[disabled]="!canMark(note) || (!row.spare && mark.outcome !== 'swap')"
+		(change)="choose(note.id, row.rowId, { check: 'cant_go', outcome: $any($event.target).value })"
+	>
+		<option
+			value="leave_out"
+			[selected]="mark.outcome !== 'swap'"
+		>
+			{{ 'sn_leave_out' | transloco }}
+		</option>
+		<option
+			value="swap"
+			[selected]="mark.outcome === 'swap'"
+		>
+			{{ 'sn_swap' | transloco }}
+		</option>
+	</select>
+	<small class="help-text d-block mt-1">
+		{{ mark.outcome === 'swap' ? ('sn_swapped' | transloco) : row.spare ? ('sn_spare' | transloco: { count:
+		row.spare }) : ('sn_no_spare' | transloco: { amount: (row.amountINR | rupees) }) }}
+	</small>
+</ng-template>

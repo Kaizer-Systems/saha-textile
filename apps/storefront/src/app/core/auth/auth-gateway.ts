@@ -1,4 +1,6 @@
-import { Observable } from 'rxjs';
+import { Observable, of } from 'rxjs';
+
+import type { ActivateCustomerRequest, ActivationReadResponse, FinaliseSignupRequest } from '@saha-textile/contracts';
 
 /**
  * The storefront's authentication boundary.
@@ -67,7 +69,15 @@ export interface StartSignupInput {
 	email?: string;
 	phone?: string;
 	displayName?: string;
-	marketingOptIn: boolean;
+}
+
+/**
+ * What a "verify your email" link did: the address is proven and, for an account that may sign in, the customer is
+ * signed in (`user` and `session` are null for an account still waiting for activation).
+ */
+export interface EmailLinkResult {
+	user: AuthUser | null;
+	session: AuthSessionInfo | null;
 }
 
 /** What proving control of an identifier revealed — see `verifySignupOtp`. */
@@ -159,6 +169,15 @@ export interface PasswordResetInput {
 }
 
 export abstract class StorefrontAuthGateway {
+	/**
+	 * The day everyone was signed out after a key leak (`yyyy-mm-dd`), when this browser's session was
+	 * one of them and it happened within 30 days; otherwise null (Release Path brief, 2026-11-23).
+	 * Nothing to say by default; the HTTP gateway asks the API.
+	 */
+	sessionNotice(): Observable<string | null> {
+		return of(null);
+	}
+
 	/** Resolves the signed-in customer from session cookies, or `null` when the visitor is a guest. */
 	abstract currentUser(): Observable<AuthUser | null>;
 
@@ -214,9 +233,11 @@ export abstract class StorefrontAuthGateway {
 	 * Creates the account from the values the SERVER verified.
 	 *
 	 * Deliberately takes no identifiers. Everything comes from the pending record, so this call
-	 * cannot name an address at the moment an account is minted.
+	 * cannot name an address at the moment an account is minted. It carries the password (when the
+	 * signup began with one), the needed terms box and the one optional offers box, read when Sign Up
+	 * is pressed (consent brief, 23 Dec 2026).
 	 */
-	abstract finaliseSignup(password?: string): Observable<AuthSessionResult>;
+	abstract finaliseSignup(input: FinaliseSignupRequest): Observable<AuthSessionResult>;
 
 	/**
 	 * Signs in to the account that owns a value this signup has just proven with a code.
@@ -274,8 +295,20 @@ export abstract class StorefrontAuthGateway {
 
 	abstract resetPassword(input: PasswordResetInput): Observable<void>;
 
-	/** First password for an admin-created customer (activation token). Same body shape as reset. */
-	abstract activateAccount(input: PasswordResetInput): Observable<void>;
+	/**
+	 * What an activation link shows: the sign-up form's values for an account staff created, which address the link
+	 * proves, and the Terms and Privacy versions now. Opening a link changes nothing.
+	 */
+	abstract readActivation(token: string): Observable<ActivationReadResponse>;
+
+	/**
+	 * Activate Account (consent brief, owner 23 Dec 2026): the terms box, the optional offers box and an optional
+	 * password. The account turns active and the answer signs the customer in.
+	 */
+	abstract activateAccount(input: ActivateCustomerRequest): Observable<AuthSessionResult>;
+
+	/** The "verify your email" link, sent by its page after it opens. */
+	abstract verifyEmail(token: string): Observable<EmailLinkResult>;
 
 	abstract logout(): Observable<void>;
 

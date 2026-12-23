@@ -100,7 +100,10 @@ export const NotificationChannelSettingsModel: Model<NotificationChannelSettings
 	(models.NotificationChannelSettings as Model<NotificationChannelSettingsDoc>) ??
 	model<NotificationChannelSettingsDoc>('NotificationChannelSettings', NotificationChannelSettingsSchema);
 
-/** Message templates (`notificationTemplates`) — provider ids, never provider secrets. */
+/**
+ * Message templates (`notificationTemplates`) — provider ids, never provider secrets. One row per message and channel
+ * (templates brief question f, approved 23 Dec 2026).
+ */
 export interface NotificationTemplateDoc {
 	_id: string;
 	key: string;
@@ -110,7 +113,11 @@ export interface NotificationTemplateDoc {
 	description?: string;
 	dltHeaderId: string | null;
 	dltTemplateId: string | null;
+	/** SMS: the MSG91 SMS template ID; null until the DLT-approved template is added at MSG91. */
+	msg91SmsTemplateId?: string | null;
 	whatsappTemplateId: string | null;
+	/** The MSG91 email template ID (`saha_textile_email_<key>`); null until registered. */
+	emailTemplateId: string | null;
 	emailSubject?: Record<string, string>;
 	emailBody?: Record<string, string>;
 	status: string;
@@ -128,7 +135,9 @@ const NotificationTemplateSchema = new Schema<NotificationTemplateDoc>(
 		description: { type: String },
 		dltHeaderId: { type: String, default: null },
 		dltTemplateId: { type: String, default: null },
+		msg91SmsTemplateId: { type: String, default: null },
 		whatsappTemplateId: { type: String, default: null },
+		emailTemplateId: { type: String, default: null },
 		emailSubject: { type: Schema.Types.Mixed },
 		emailBody: { type: Schema.Types.Mixed },
 		status: { type: String, enum: NotificationTemplateStatus.options, default: 'draft' },
@@ -136,7 +145,9 @@ const NotificationTemplateSchema = new Schema<NotificationTemplateDoc>(
 	{ collection: 'notificationTemplates', timestamps: true },
 );
 
-NotificationTemplateSchema.index({ key: 1 }, { unique: true });
+/** Once per message and channel (`once-per.ts`): a message has one SMS row, one email row, one WhatsApp row at most. */
+export const MESSAGE_CHANNEL_KEY = { key: 1, channel: 1 } as const;
+NotificationTemplateSchema.index(MESSAGE_CHANNEL_KEY, { unique: true });
 
 export const NotificationTemplateModel: Model<NotificationTemplateDoc> =
 	(models.NotificationTemplate as Model<NotificationTemplateDoc>) ??
@@ -161,6 +172,8 @@ export interface MessageOutboxDoc {
 	errorMessage: string | null;
 	attempts: number;
 	idempotencyKey: string | null;
+	/** When a send under the idempotency key was claimed, on the database's clock (`claimSend`). */
+	claimedAt?: Date;
 	createdAt: Date;
 	sentAt: Date | null;
 }
@@ -182,6 +195,7 @@ const MessageOutboxSchema = new Schema<MessageOutboxDoc>(
 		errorMessage: { type: String, default: null },
 		attempts: { type: Number, default: 0 },
 		idempotencyKey: { type: String, default: null },
+		claimedAt: { type: Date },
 		sentAt: { type: Date, default: null },
 	},
 	{ collection: 'messageOutbox', timestamps: { createdAt: true, updatedAt: false } },

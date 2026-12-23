@@ -15,6 +15,8 @@ export interface ICustomerAddress {
 	state?: string;
 	postalCode: string;
 	country: string;
+	/** The ISO code; rows saved before it existed hold only `country`. */
+	countryCode?: string;
 	phone?: string;
 	isDefault: boolean;
 }

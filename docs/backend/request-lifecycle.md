@@ -1,11 +1,11 @@
 ---
 title: Request Lifecycle and Boundary Tracing
 description: How a request enters the API, crosses application and domain boundaries, reaches an adapter, and returns safely.
-status: scaffolded
+status: implemented
 audience: [beginner, backend, frontend]
-last_verified: '2026-11-07'
+last_verified: '2026-12-23'
 wide: true
-search_keywords: 'flight simulator photon post orders idempotency transaction ghost stages trace'
+search_keywords: 'flight simulator photon checkout place idempotency transaction ghost stages trace'
 source_of_truth:
     - apps/api/src/main.ts
     - apps/api/src/app.module.ts
@@ -27,11 +27,18 @@ source_of_truth:
     - packages/adapters-db-mongo/test/transaction.test.ts
     - packages/adapters-db-mongo/test/order-cart-transaction.test.ts
     - apps/api/src/orders/orders.service.ts
-    - apps/storefront/src/app/features/shop/checkout
+    - apps/api/src/shop-checkout
+    - apps/api/src/shop-checkout/shop-checkout.controller.ts
+    - apps/api/src/shop-checkout/shop-checkout.service.ts
+    - apps/api/src/shop-checkout/shop-payments.service.ts
+    - apps/api/src/admin-orders/order-stock.ts
+    - apps/api/src/locations/location-reach.guard.ts
+    - apps/api/src/locations/place.decorator.ts
+    - packages/contracts/src/checkout.ts
     - packages/adapters-db-mongo/src/repositories/order.repository.ts
-    - docs/engineering-live-context/api-db-development-roadmap-with-pending-decision-gates.mdx
     - docs/_data/portal-manifest.json
     - docs/_data/instruments/request-flight.json
+    - docs/engineering-live-context/api-db-development-roadmap-with-pending-decision-gates.mdx
     - docs/engineering-live-context/saha-textile-technical-knowledgebase.mdx
 ---
 
@@ -42,6 +49,8 @@ import { FlightSimulator } from '@site/src/components/FlightSimulator';
 A request passes through several checkpoints before and after the controller. This page describes that path and gives a template for tracing an endpoint.
 
 <FlightSimulator />
+
+The simulator traces the shop's `POST /storefront/checkout/place` request. Each stage shows what the code does and, under it, the target design for that stage.
 
 ## Request path
 
@@ -72,12 +81,13 @@ sequenceDiagram
     Context-->>Client: x-request-id and safe ApiErrorResponse on failure
 ```
 
-Four global guards run in this order, as registered in `apps/api/src/app.module.ts`:
+Five global guards run in this order, as registered in `apps/api/src/app.module.ts`:
 
 1. `CookieAudienceGuard` records which session's cookies the route reads: storefront `st_*` or admin `st_admin_*`, from `@Audience`. It never refuses a request.
 2. `RefreshReuseGuard` runs on routes marked `@RotatesSession()`. It detects a replayed refresh token and revokes the family, before CSRF can reject the request.
 3. `CsrfGuard` checks unsafe methods that carry a session cookie.
 4. `SessionGuard` authenticates by default. Routes opt out with `@Public()`.
+5. `LocationReachGuard` checks every admin route against the place marks on it (`apps/api/src/locations/place.decorator.ts`). A record under an id in the path is judged by its own locations, and a request that names a location by that location; a figure of the whole company opens only for people who have every location; a route that is not bound to a location says so with its reason. A record outside the person's locations gets the same not-found answer as one that does not exist, a record they may look at and not change gets 403 `location_out_of_scope`, and a write that names no location gets 400 `location_needed`. Administrators reach every location. `apps/api/test/place-marks.test.ts` fails when an admin route carries no mark.
 
 After the guards:
 
@@ -92,7 +102,7 @@ Multi-record writes use transactions:
 
 - Signup finalisation commits the customer, password credential and provider identity together.
 - Contact confirmation commits proof consumption, the identifier change and the audit record together.
-- Order creation commits the order and cart removal together.
+- Placing an order at checkout commits the order's number, the hold on its pieces, the order and its gift card and wallet shares together.
 - A customer soft delete commits the status change, provider release and audit record together.
 
 ## Ideal request path
@@ -127,7 +137,7 @@ Use this worksheet to debug or document an endpoint.
 
 | Question           | Record                                                          |
 | ------------------ | --------------------------------------------------------------- |
-| Method and route   | Example: `POST /orders`                                         |
+| Method and route   | Example: `POST /storefront/checkout/place`                      |
 | Actor and audience | Customer session, admin session, provider webhook, internal job |
 | Authentication     | Required, optional or forbidden                                 |
 | Authorization      | Ownership, role, permission, consent, provider signature        |
@@ -143,20 +153,15 @@ Use this worksheet to debug or document an endpoint.
 | Side effects       | Audit, notification, search index, analytics, provider call     |
 | Tests              | Unit, integration, authorization, transaction, OpenAPI, runtime |
 
-## Example: order creation
+## Example: shop checkout
 
-`POST /orders` runs as follows:
+The shop's checkout is a signed-in storefront flow (`@Audience('storefront')`) in `apps/api/src/shop-checkout`:
 
-1. `SessionGuard` validates the httpOnly access cookie and sets the principal.
-2. `CsrfGuard` requires the session-bound token in both the cookie and the `x-csrf-token` header.
-3. `CreateOrderRequest` validates `cartId`, optional currency, gateway and coupon. It accepts no user id.
-4. `OrdersService` confirms that the cart belongs to the principal, or is a guest cart backed by the caller's `st_guest` cookie.
-5. The service loads each product and calculates INR totals, conversion and coupon discount.
-6. `TransactionManagerPort.withTransaction` saves the order and deletes the cart together.
-
-### Limitations
-
-This operation creates a `pending` order only. It has no quote, idempotency key, stock reservation, tax or shipping calculation, or payment attempt. The storefront checkout does not call it.
+1. `POST /storefront/checkout/quote` prices the shopper's own cart from the live catalogue: lines, shipping with its reason, coupons, notes, and whether Pay is on. It saves nothing.
+2. `POST /storefront/checkout/place` is checked like any write: `SessionGuard` reads the httpOnly access cookie, `CsrfGuard` requires the session-bound token in the `x-csrf-token` header, and `CheckoutPlace` validates the body, which names no user id. The service repeats the pricing, with the total in whole rupees, then in one transaction takes the order's number, chooses where it ships from, holds the pieces for 15 minutes, saves the order from the same figures and takes the gift card and wallet shares. After the transaction it starts a payment attempt. A repeated `idempotencyKey` reuses the order, so a double press or a second Pay after an unfinished payment does not create another order. When gift card balance and the wallet pay the whole order, it is placed at once with no gateway handoff.
+3. The answer carries the handoff the browser follows: a redirect or a form post to the gateway.
+4. The gateway reaches the API through `POST /payments/ccavenue/return`, `POST /payments/ccavenue/notify` or `POST /payments/paypal/webhook`. These routes are public and carry no cookies. Each only names an attempt; the API asks the gateway how the payment ended, and the answer to the browser never says how far a forged post got.
+5. The return page calls `POST /storefront/checkout/attempts/:attemptId/confirm`, and `GET /storefront/checkout/attempts/:attemptId` reads the outcome. Both answer only for the signed-in shopper's own attempt.
 
 ## Error taxonomy
 
@@ -206,3 +211,5 @@ A provider callback is not a trusted internal call. Replace browser session chec
 7. Safe asynchronous follow-up.
 
 A provider's "success" field alone never authorizes an order or payment transition.
+
+The payment callbacks follow this rule: they are `@Public()` routes with no session, the PayPal route checks the webhook signature over the raw body (`rawBody: true` in `bootstrap.ts`), and every route decides the payment state from the gateway's own status enquiry.

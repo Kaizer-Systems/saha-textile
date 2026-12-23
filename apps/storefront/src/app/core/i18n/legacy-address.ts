@@ -1,6 +1,17 @@
-import { resolveLegacyAddress } from '@saha-textile/core-domain/legacy-resolve';
+import { resolveLegacyAddress, setLocalePrefixTest } from '@saha-textile/core-domain/legacy-resolve';
 
-import { localeRedirectFor, type LocaleRedirect } from './locale';
+import {
+	DEFAULT_LOCALE,
+	FIRST_LOAD_WAIT_MS,
+	isLocale,
+	localeRedirectFor,
+	type LocaleRedirect,
+	retiredLocaleRedirect,
+	waitAtMost,
+} from './locale';
+
+// Old addresses lose their language prefix before they are compared: the shop's own languages.
+setLocalePrefixTest(isLocale);
 
 /**
  * Storefront adapter for the core address rules. The rules themselves live in
@@ -31,6 +42,7 @@ const LIVE_EXACT = new Set([
 	'/compare',
 	'/account',
 	'/collections',
+	'/videos',
 ]);
 
 let rows: SeoRedirectRow[] = [];
@@ -76,26 +88,55 @@ export function isLiveStorefrontPath(pathname: string): boolean {
 	return false;
 }
 
+/** A Media share link's short form, `/s/<code>`, as admins send it. */
+const SHARE_LINK = /^\/s\/[A-Za-z0-9]{16,64}\/?$/;
+/**
+ * Our payment link (orders brief K1): sahatextile.com/pay/<token>, as the payment-link email and SMS carry it. Like a
+ * share link it opens in the visitor's language, and it is never an old WordPress address (those rules answer 410).
+ */
+const PAY_LINK = /^\/pay\/[A-Za-z0-9_-]{16,128}\/?$/;
+
 export function storefrontAddress(
 	pathAndQuery: string,
 	rememberedLocale: string | undefined,
 ): LocaleRedirect | { status: 410 } | null {
+	// A switched-off language's pages go to English before any saved redirect is consulted.
+	const retired = retiredLocaleRedirect(pathAndQuery);
+	if (retired) return retired;
+	// A share link or our payment link opens in the visitor's own language. 302: it depends on who
+	// asks, and it is never an old WordPress address, so it must not reach the legacy rules (410).
+	const queryAt = pathAndQuery.indexOf('?');
+	const pathname = queryAt === -1 ? pathAndQuery : pathAndQuery.slice(0, queryAt);
+	if (SHARE_LINK.test(pathname) || PAY_LINK.test(pathname)) {
+		const locale = isLocale(rememberedLocale) ? rememberedLocale : DEFAULT_LOCALE;
+		const query = queryAt === -1 ? '' : pathAndQuery.slice(queryAt);
+		return { status: 302, location: `/${locale}${pathname.replace(/\/$/, '')}${query}` };
+	}
 	const legacy = resolveLegacyAddress(pathAndQuery, rows, isLiveStorefrontPath);
 	if (legacy?.status === 410) return { status: 410 };
 	if (legacy && legacy.location) return { status: legacy.status, location: legacy.location };
 	return localeRedirectFor(pathAndQuery, rememberedLocale);
 }
 
+/** What changed since the copy held: a list left out came back unchanged (304) and keeps the copy's own. */
 interface LiveCatalog {
-	rows: SeoRedirectRow[];
-	products: string[];
-	collections: string[];
+	rows?: SeoRedirectRow[];
+	products?: string[];
+	collections?: string[];
 }
 
-async function readJson(url: string, signal: AbortSignal): Promise<unknown> {
-	const response = await fetch(url, { signal });
+/**
+ * The tag each list came with. It goes back as `If-None-Match`, so a list that has not changed is answered 304 and
+ * the copy keeps what it holds, instead of every copy downloading every list every 15 s (A-06).
+ */
+const tags = { redirects: '', live: '' };
+
+/** A list, with its tag; null when the API says it has not changed since the tag this copy holds. */
+async function readJson(url: string, signal: AbortSignal, tag: string): Promise<{ body: unknown; tag: string } | null> {
+	const response = await fetch(url, { signal, headers: tag ? { 'if-none-match': tag } : {} });
+	if (response.status === 304) return null;
 	if (!response.ok) throw new Error(`${response.status} ${url}`);
-	return response.json();
+	return { body: await response.json(), tag: response.headers.get('etag') ?? '' };
 }
 
 function toRows(body: unknown): SeoRedirectRow[] {
@@ -119,22 +160,28 @@ const strings = (body: unknown, key: string): string[] => {
 async function loadCatalog(apiUrl: string): Promise<LiveCatalog> {
 	const signal = AbortSignal.timeout(3000);
 	const [redirects, live] = await Promise.all([
-		readJson(`${apiUrl}/catalog/products/legacy-redirects`, signal),
-		readJson(`${apiUrl}/catalog/live-paths`, signal),
+		readJson(`${apiUrl}/catalog/products/legacy-redirects`, signal, tags.redirects),
+		readJson(`${apiUrl}/catalog/live-paths`, signal, tags.live),
 	]);
-	return { rows: toRows(redirects), products: strings(live, 'products'), collections: strings(live, 'collections') };
+	// Both read: only now do the tags move, so a failed half never leaves a tag for a list the copy does not hold.
+	if (redirects) tags.redirects = redirects.tag;
+	if (live) tags.live = live.tag;
+	return {
+		...(redirects ? { rows: toRows(redirects.body) } : {}),
+		...(live ? { products: strings(live.body, 'products'), collections: strings(live.body, 'collections') } : {}),
+	};
 }
 
 async function refresh(apiUrl: string): Promise<void> {
 	try {
 		const next = await loadCatalog(apiUrl);
-		setLegacyRedirectRows(next.rows);
+		if (next.rows) setLegacyRedirectRows(next.rows);
 		setLiveCatalog(next);
 		catalogReady = true;
 		loadedAt = Date.now();
 		backoffMs = 0;
 	} catch {
-		// A failed read keeps the last good copy and waits longer each time.
+		// A failed read keeps the last good copy and waits longer each time (once there is a copy; see below).
 		backoffMs = Math.min(Math.max(backoffMs * 2, 1000), MAX_BACKOFF_MS);
 		retryAt = Date.now() + backoffMs;
 	} finally {
@@ -143,13 +190,22 @@ async function refresh(apiUrl: string): Promise<void> {
 }
 
 /**
- * Reloads redirect rows and the live catalogue. A save shows up on the next refresh. Only the
- * very first load holds a request back; after that a stale copy keeps serving while it refreshes.
+ * Reloads redirect rows and the live catalogue. A save shows up on the next refresh, and a stale copy keeps serving
+ * while it refreshes.
+ *
+ * Until the catalogue has loaded once there is no copy to serve: every old address would answer 410 and a page could
+ * be judged gone. So until then each request starts a load, or joins the one in flight, and waits for it for up to
+ * `FIRST_LOAD_WAIT_MS` (the load carries on, up to `loadCatalog`'s 3 s, for the requests after). No backoff applies
+ * before the first good load (5 Dec 2026: the shop started before the API, its early tries failed, and the growing
+ * backoff kept the tables empty after the API was up, so old addresses answered 410 for up to a minute after a start).
  */
 export async function refreshLegacyCatalog(apiUrl: string): Promise<void> {
+	if (!catalogReady) {
+		await waitAtMost((refreshing ??= refresh(apiUrl)), FIRST_LOAD_WAIT_MS);
+		return;
+	}
 	const now = Date.now();
 	if (now - loadedAt >= CATALOG_TTL_MS && now >= retryAt) refreshing ??= refresh(apiUrl);
-	if (!catalogReady && refreshing) await refreshing;
 }
 
 /** Back to a server that has loaded nothing. */
@@ -162,4 +218,6 @@ export function resetLegacyCatalog(): void {
 	backoffMs = 0;
 	catalogReady = false;
 	refreshing = null;
+	tags.redirects = '';
+	tags.live = '';
 }

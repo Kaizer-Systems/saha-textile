@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { IsoDateTime } from './common';
+import { CurrencyCode, IsoDateTime } from './common';
 
 /**
  * Currency configuration (admin-editable). INR is canonical (rateFromINR = 1).
@@ -8,7 +8,7 @@ import { IsoDateTime } from './common';
  */
 export const Currency = z.object({
 	/** ISO 4217 code, e.g. `INR`, `USD`. */
-	code: z.string().length(3),
+	code: CurrencyCode,
 	symbol: z.string().min(1),
 	enabled: z.boolean(),
 	/** Multiplier applied to the canonical INR price. INR itself = 1. */
@@ -19,6 +19,18 @@ export const Currency = z.object({
 	paypalPct: z.number().min(0).max(1).default(0),
 	/** PayPal fixed fee in this currency (e.g. 0.30 USD). */
 	paypalFixed: z.number().min(0).default(0),
+	/** Who set the rate last (brief fx01): the daily fetch, or staff typing it. */
+	rateSetBy: z.enum(['fetch', 'staff']).nullable().default(null),
+	rateSetById: z.string().nullable().default(null),
+	rateSetAt: IsoDateTime.nullable().default(null),
 	updatedAt: IsoDateTime.optional(),
 });
 export type Currency = z.infer<typeof Currency>;
+
+/**
+ * A currency as the shop prices in it (`GET /currency`): `shopRateFromINR` is the stored rate with
+ * the PayPal markup on top for every currency but rupees (brief fx01), the same figure the checkout
+ * quote charges, so browsing prices and the checkout agree.
+ */
+export const ShopCurrency = Currency.extend({ shopRateFromINR: z.number().finite().positive() });
+export type ShopCurrency = z.infer<typeof ShopCurrency>;

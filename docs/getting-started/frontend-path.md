@@ -1,9 +1,9 @@
 ---
 title: Frontend Path
 description: Reading path for storefront and admin developers.
-status: scaffolded
+status: implemented
 audience: [frontend]
-last_verified: '2026-11-07'
+last_verified: '2026-12-23'
 source_of_truth:
     - apps/storefront/src/app
     - apps/admin/src/app
@@ -14,7 +14,7 @@ source_of_truth:
 
 Use this path for work in the Angular storefront, the Angular admin application, shared contracts, client state or server-state queries.
 
-## Recommended learning sequence
+## Read in this order
 
 1. Read [System overview](/architecture/system-overview) and [Monorepo map](/architecture/monorepo-map).
 2. Use the [Business and commerce journey atlas](/business-flows/overview) to understand end-to-end behaviour.
@@ -25,36 +25,28 @@ Use this path for work in the Angular storefront, the Angular admin application,
 
 ## Choose by task
 
-| Task                            | Start here                              |
-| ------------------------------- | --------------------------------------- |
-| Add or change a customer URL    | Storefront routing and rendering        |
-| Change catalogue or cart state  | Storefront state and data ownership     |
-| Trace a commerce journey        | Business and commerce journey atlas     |
-| Add an operator feature         | Admin contributor recipes               |
-| Build a complex form or table   | Admin forms, tables, and CRUD           |
-| Choose a state library          | Frontend engineering system             |
-| Decide whether work is complete | Frontend quality and definition of done |
+| Task                            | Start here                                                                          |
+| ------------------------------- | ----------------------------------------------------------------------------------- |
+| Add or change a customer URL    | [Storefront routing and rendering](/storefront/routing-and-rendering)               |
+| Change catalogue or cart state  | [Storefront state and data ownership](/storefront/state-and-data)                   |
+| Trace a commerce journey        | [Business and commerce journey atlas](/business-flows/overview)                     |
+| Add an operator feature         | [Admin contributor recipes](/admin/contributor-recipes)                             |
+| Build a complex form or table   | [Admin forms, tables, and CRUD](/admin/forms-tables-and-crud)                       |
+| Choose a state library          | [Frontend engineering system](/frontend/engineering-system)                         |
+| Decide whether work is complete | [Frontend quality and definition of done](/frontend/quality-and-definition-of-done) |
 
 ## Frontend stack
 
 - The storefront uses Analog file-based pages under `apps/storefront/src/app/pages`.
-- Classic NgRx holds heavily mutated client state: cart, wishlist and compare.
+- Classic NgRx holds the cart, which mirrors the API's cart in the browser.
 - TanStack Angular Query holds server state, with feature queries under `data-access/queries`.
-- NgRx SignalStore holds small application state such as session and settings.
-- Both applications use Transloco for interface text, with English and French translations.
+- NgRx SignalStore holds small application state such as session and settings, and the wishlist and compare lists.
+- Both applications use Transloco for interface text, with English and Bengali translations.
 - Some services read the API and others read JSON files. Check the service method behind your page before changing data behaviour. The storefront and admin state pages list which is which.
-
-## Read in this order
-
-1. [Storefront orientation](/storefront/overview) or [Admin orientation](/admin/overview)
-2. [System overview](/architecture/system-overview)
-3. The target page or feature route
-4. Its query, store and service
-5. The matching contract or API operation, if one exists
 
 ## Frontend change trace
 
-For every behaviour change, trace:
+For every behaviour change, start at the target page or feature route, then read its query, store and service, then the matching contract or API operation, if one exists:
 
 ```text
 URL or user action → page or feature → query, store or form → service → contract or API operation

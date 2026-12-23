@@ -1,0 +1,819 @@
+@if (format(); as f) {
+<div class="docf-top d-flex align-items-center justify-content-between mb-3 flex-wrap gap-2">
+	<nav
+		class="docf-crumbs"
+		aria-label="breadcrumb"
+	>
+		<a [routerLink]="['/setting']">{{ 'settings' | transloco }}</a>
+		<span>›</span>
+		<a [routerLink]="['/setting/document-formats']">{{ 'docf_title' | transloco }}</a>
+		<span>›</span>
+		<strong>
+			{{ 'docf_doc_' + f.doc | transloco }} · {{ name() }} @if (statement()) { · {{ 'docf_output_' + output() |
+			transloco }} }
+		</strong>
+	</nav>
+	<div class="d-flex align-items-center gap-2">
+		<span
+			class="text-muted small"
+			id="docf_state"
+		>
+			{{ (dirty() ? 'docf_draft' : 'docf_saved') | transloco }}
+		</span>
+		<button
+			type="button"
+			class="btn btn-outline"
+			id="docf_preview_pdf"
+			(click)="previewPdf()"
+		>
+			{{ (output() === 'xlsx' ? 'docf_preview_excel' : 'docf_preview_pdf') | transloco }}
+		</button>
+		<button
+			type="button"
+			class="btn btn-theme"
+			id="docf_save"
+			[disabled]="!dirty() || saving() || !name().trim()"
+			(click)="save()"
+		>
+			{{ 'docf_save' | transloco }}
+		</button>
+	</div>
+</div>
+@if (problems().length) {
+<div
+	class="alert alert-warning"
+	role="alert"
+>
+	@for (problem of problems(); track $index) {
+	<div>{{ problem }}</div>
+	}
+</div>
+}
+<div class="row g-3">
+	<div class="col-xl-3 col-lg-4">
+		<div class="card">
+			<div class="card-body">
+				<h5 class="mb-1">{{ 'docf_blocks_for' | transloco: { doc: ('docf_doc_' + f.doc | transloco) } }}</h5>
+				<p class="text-muted small fst-italic">
+					{{ 'docf_blocks_help' | transloco: { doc: ('docf_doc_' + f.doc | transloco) } }}
+				</p>
+				<ul
+					class="docf-blocks"
+					cdkDropList
+					(cdkDropListDropped)="drop($event)"
+				>
+					@for (block of blocks(); track block.id) {
+					<li
+						class="docf-block"
+						cdkDrag
+						[class.is-on]="selectedId() === block.id"
+						[class.is-hidden]="block.hidden"
+						[attr.data-block]="block.id"
+						(click)="selectedId.set(selectedId() === block.id ? null : block.id)"
+					>
+						<i
+							class="ri-draggable docf-grip"
+							cdkDragHandle
+							[title]="'docf_drag' | transloco"
+						></i>
+						<span class="docf-block-name">{{ label(block) }}</span>
+						@if (block.type === 'text') {
+						<button
+							type="button"
+							class="docf-icon"
+							[title]="'docf_remove_text' | transloco"
+							[attr.aria-label]="'docf_remove_text' | transloco"
+							(click)="removeText(block, $event)"
+						>
+							<i class="ri-delete-bin-line"></i>
+						</button>
+						} @if (required(block)) {
+						<span
+							class="docf-icon"
+							[title]="'docf_needed' | transloco"
+							[attr.aria-label]="'docf_needed' | transloco"
+						>
+							<i class="ri-lock-line"></i>
+						</span>
+						} @else {
+						<button
+							type="button"
+							class="docf-icon"
+							[title]="(block.hidden ? 'docf_show' : 'docf_hide') | transloco"
+							[attr.aria-label]="(block.hidden ? 'docf_show' : 'docf_hide') | transloco"
+							(click)="toggleHidden(block, $event)"
+						>
+							<i [class]="block.hidden ? 'ri-eye-off-line' : 'ri-eye-line'"></i>
+						</button>
+						}
+					</li>
+					}
+				</ul>
+				<!-- A statement has no text blocks (§9). -->
+				@if (!statement()) {
+				<button
+					type="button"
+					class="btn btn-outline btn-sm mt-2"
+					id="docf_add_text"
+					(click)="addText()"
+				>
+					<i class="ri-add-line"></i>
+					{{ 'docf_add_text' | transloco }}
+				</button>
+				} @if (missing().length) {
+				<h6 class="text-muted small text-uppercase mt-3 mb-1">{{ 'docf_more_blocks' | transloco }}</h6>
+				<div class="d-flex flex-wrap gap-1">
+					@for (row of missing(); track row.type) {
+					<button
+						type="button"
+						class="btn btn-outline btn-sm"
+						(click)="addBlock(row)"
+					>
+						<i class="ri-add-line"></i>
+						{{ 'docf_block_' + row.type | transloco }}
+					</button>
+					}
+				</div>
+				}
+			</div>
+		</div>
+	</div>
+	<div class="col-xl-6 col-lg-8">
+		<div class="card">
+			<div class="card-body docf-stage">
+				@if (preview(); as html) {
+				<div
+					class="docf-page"
+					[attr.data-paper]="output() === 'xlsx' ? 'sheet' : paper()"
+				>
+					<!-- No scripts run in the page; same-origin only so a click on its signature area picks the block. -->
+					<iframe
+						#frame
+						class="docf-frame"
+						sandbox="allow-same-origin"
+						[title]="'docf_preview_frame' | transloco"
+						[srcdoc]="html"
+						(load)="pickFromPage(frame)"
+					></iframe>
+				</div>
+				} @else if (!previewError()) {
+				<p class="text-muted m-4">{{ 'please_wait' | transloco }}...</p>
+				}
+			</div>
+		</div>
+	</div>
+	<div class="col-xl-3 col-lg-12">
+		<div class="card">
+			<div class="card-body">
+				<!-- Locations brief §9 (9.1): a statement's format names what it makes, set when it was made. -->
+				@if (statement()) {
+				<h6 class="mb-2">{{ 'docf_format_settings' | transloco }}</h6>
+				<label
+					class="form-label"
+					for="docf_name"
+				>
+					{{ 'docf_layout_name' | transloco }}
+				</label>
+				<input
+					class="form-control mb-2"
+					id="docf_name"
+					maxlength="60"
+					[ngModel]="name()"
+					(ngModelChange)="setName($event)"
+				/>
+				<label class="form-label">{{ 'docf_makes' | transloco }}</label>
+				<div
+					class="btn-group w-100"
+					role="group"
+					id="docf_makes"
+				>
+					@for (kind of outputs; track kind) {
+					<button
+						type="button"
+						class="btn btn-sm"
+						[class.btn-theme]="output() === kind"
+						[class.btn-outline]="output() !== kind"
+						[attr.aria-pressed]="output() === kind"
+					>
+						{{ 'docf_output_' + kind | transloco }}
+					</button>
+					}
+				</div>
+				<p class="text-muted small fst-italic mt-2">{{ 'docf_makes_help' | transloco }}</p>
+				<hr />
+				} @if (selected(); as block) { @let spec = selectedSpec();
+				<h5
+					class="mb-2"
+					[class.fs-6]="statement()"
+				>
+					{{ label(block) }}
+				</h5>
+				@if (block.type === 'text') {
+				<label
+					class="form-label"
+					for="docf_text_heading"
+				>
+					{{ 'docf_text_heading' | transloco }}
+				</label>
+				<input
+					class="form-control mb-2"
+					id="docf_text_heading"
+					maxlength="80"
+					[ngModel]="block.heading"
+					(ngModelChange)="setText('heading', $event)"
+				/>
+				<label
+					class="form-label"
+					for="docf_text_words"
+				>
+					{{ 'docf_text_words' | transloco }}
+				</label>
+				<textarea
+					class="form-control"
+					id="docf_text_words"
+					rows="5"
+					maxlength="2000"
+					[ngModel]="block.text"
+					(ngModelChange)="setText('text', $event)"
+				></textarea>
+				} @else if (block.type === 'letter') {
+				<label
+					class="form-label"
+					for="docf_letter_words"
+				>
+					{{ 'docf_letter_words' | transloco }}
+				</label>
+				<textarea
+					class="form-control"
+					id="docf_letter_words"
+					rows="6"
+					maxlength="2000"
+					[ngModel]="block.text"
+					(ngModelChange)="setText('text', $event)"
+				></textarea>
+				<p class="text-muted small mt-1">{{ 'docf_letter_fill' | transloco }}</p>
+				<label
+					class="form-label"
+					for="docf_letter_closing"
+				>
+					{{ 'docf_letter_closing' | transloco }}
+				</label>
+				<input
+					class="form-control"
+					id="docf_letter_closing"
+					maxlength="80"
+					[ngModel]="block.heading"
+					(ngModelChange)="setText('heading', $event)"
+				/>
+				} @else if (block.type === 'brand' && spec) {
+				<!-- Locations brief §9b (9.2): each seller line comes from the document's location, registration or company. -->
+				<p class="text-muted small fst-italic">{{ 'docf_seller_help' | transloco }}</p>
+				@for (field of spec.fields; track field) {
+				<div class="form-check">
+					<input
+						class="form-check-input"
+						type="checkbox"
+						[id]="'docf_f_' + field"
+						[checked]="block.fields.includes(field)"
+						[disabled]="locked(field)"
+						(change)="toggleField(field, $any($event.target).checked)"
+					/>
+					<label
+						class="form-check-label"
+						[for]="'docf_f_' + field"
+					>
+						{{ fieldLabel(block, field) }} @if (source(block, field); as from) {
+						<span class="badge bg-light text-dark border">{{ 'docf_source_' + from | transloco }}</span>
+						}
+					</label>
+				</div>
+				@if (field === 'name' && block.fields.includes('name')) {
+				<select
+					class="form-select form-select-sm mb-2"
+					id="docf_name_from"
+					[attr.aria-label]="fieldLabel(block, 'name')"
+					[ngModel]="block.nameFrom ?? 'location'"
+					(ngModelChange)="patchSelected({ nameFrom: $event })"
+				>
+					<option value="location">{{ 'docf_name_location' | transloco }}</option>
+					<option value="company">{{ 'docf_name_company' | transloco }}</option>
+				</select>
+				}
+				<!-- PD5: a payroll document's own phone and email (accounts@ for staff); every other document prints its location's. -->
+				@if (staffDoc() && (field === 'phone' || field === 'email') && block.fields.includes(field)) {
+				<input
+					class="form-control form-control-sm mb-2"
+					[id]="'docf_contact_' + field"
+					[class.is-invalid]="field === 'email' && !emailOk(block.contactEmail)"
+					[attr.aria-label]="'docf_field_' + field | transloco"
+					[maxlength]="field === 'phone' ? 40 : 120"
+					[placeholder]="(field === 'phone' ? 'docf_contact_shop_phone' : 'docf_contact_accounts') | transloco"
+					[ngModel]="field === 'phone' ? (block.contactPhone ?? '') : (block.contactEmail ?? '')"
+					(ngModelChange)="setContact(field, $event)"
+				/>
+				} }
+				<p class="text-muted small fst-italic mt-2">{{ 'docf_seller_fallback' | transloco }}</p>
+				<hr />
+				<label
+					class="form-label"
+					for="docf_preview_as"
+				>
+					{{ 'docf_preview_as' | transloco }}
+				</label>
+				<select
+					class="form-select form-select-sm"
+					id="docf_preview_as"
+					[ngModel]="previewAs()"
+					(ngModelChange)="setPreviewAs($event)"
+				>
+					<option value=""></option>
+					@for (place of locations(); track place.id) {
+					<option [value]="place.id">{{ place.name }}</option>
+					}
+				</select>
+				} @else if (block.type === 'companyHeader' && spec) {
+				<!-- §9: the company header's lines as ticks, every GSTIN or only the chosen location's, and the alignment. -->
+				@for (field of spec.fields; track field) { @if (field === 'gstins') {
+				<div class="form-check">
+					<input
+						class="form-check-input"
+						type="radio"
+						name="docf_gstins"
+						id="docf_gstins_all"
+						[checked]="(block.gstinsOf ?? 'all') === 'all'"
+						(change)="patchSelected({ gstinsOf: 'all' })"
+					/>
+					<label
+						class="form-check-label"
+						for="docf_gstins_all"
+					>
+						{{ 'docf_gstins_all' | transloco }}
+					</label>
+				</div>
+				<div class="form-check ms-3">
+					<input
+						class="form-check-input"
+						type="radio"
+						name="docf_gstins"
+						id="docf_gstins_chosen"
+						[checked]="block.gstinsOf === 'chosen'"
+						(change)="patchSelected({ gstinsOf: 'chosen' })"
+					/>
+					<label
+						class="form-check-label"
+						for="docf_gstins_chosen"
+					>
+						{{ 'docf_gstins_chosen' | transloco }}
+					</label>
+				</div>
+				} @else {
+				<div class="form-check">
+					<input
+						class="form-check-input"
+						type="checkbox"
+						[id]="'docf_f_' + field"
+						[checked]="block.fields.includes(field)"
+						[disabled]="locked(field)"
+						(change)="toggleField(field, $any($event.target).checked)"
+					/>
+					<label
+						class="form-check-label"
+						[for]="'docf_f_' + field"
+					>
+						{{ fieldLabel(block, field) }}
+					</label>
+				</div>
+				} }
+				<label
+					class="form-label mt-2"
+					for="docf_align"
+				>
+					{{ 'docf_align' | transloco }}
+				</label>
+				<select
+					class="form-select form-select-sm w-auto"
+					id="docf_align"
+					[ngModel]="block.align ?? 'centre'"
+					(ngModelChange)="patchSelected({ align: $event })"
+				>
+					<option value="centre">{{ 'docf_align_centre' | transloco }}</option>
+					<option value="left">{{ 'docf_align_left' | transloco }}</option>
+				</select>
+				} @else if (block.type === 'sheetHeader') {
+				<!-- §9: each header row shows one company fact or a blank line, in its style, merged across the data columns. -->
+				<table class="table-sm docf-sheet-table mb-2 table">
+					<thead>
+						<tr>
+							<th>{{ 'docf_col_row' | transloco }}</th>
+							<th>{{ 'docf_col_shows' | transloco }}</th>
+							<th>{{ 'docf_col_style' | transloco }}</th>
+							<th></th>
+						</tr>
+					</thead>
+					<tbody>
+						@for (row of headerRows(); track $index; let at = $index) {
+						<tr>
+							<td>{{ at + 1 }}</td>
+							<td>
+								<select
+									class="form-select form-select-sm"
+									[id]="'docf_row_shows_' + at"
+									[attr.aria-label]="'docf_col_shows' | transloco"
+									[ngModel]="row.shows"
+									(ngModelChange)="setRow(at, { shows: $event })"
+								>
+									@for (kind of rowShows; track kind) {
+									<option [value]="kind">{{ 'docf_row_' + kind | transloco }}</option>
+									}
+								</select>
+							</td>
+							<td>
+								@if (row.shows !== 'blank') {
+								<select
+									class="form-select form-select-sm"
+									[id]="'docf_row_style_' + at"
+									[attr.aria-label]="'docf_col_style' | transloco"
+									[ngModel]="styleIndex(row)"
+									(ngModelChange)="setRowStyle(at, $event)"
+								>
+									@if (styleIndex(row) < 0) {
+									<option [ngValue]="-1">{{ styleWords(row) }}</option>
+									} @for (style of rowStyles; track $index) {
+									<option [ngValue]="$index">{{ styleWords(style) }}</option>
+									}
+								</select>
+								}
+							</td>
+							<td>
+								<button
+									type="button"
+									class="docf-icon"
+									[title]="'docf_remove_row' | transloco"
+									[attr.aria-label]="'docf_remove_row' | transloco"
+									(click)="removeRow(at)"
+								>
+									<i class="ri-delete-bin-line"></i>
+								</button>
+							</td>
+						</tr>
+						}
+					</tbody>
+				</table>
+				<label
+					class="form-label"
+					for="docf_merge"
+				>
+					{{ 'docf_merge' | transloco }}
+				</label>
+				<select
+					class="form-select form-select-sm mb-2"
+					id="docf_merge"
+					[ngModel]="block.sheet?.merge ?? 'data'"
+					(ngModelChange)="patchSheet('sheetHeader', { merge: $event })"
+				>
+					<option value="data">{{ 'docf_merge_data' | transloco: { range: mergeRange() } }}</option>
+					<option value="none">{{ 'docf_merge_none' | transloco }}</option>
+				</select>
+				<label
+					class="form-label"
+					for="docf_sheet_align"
+				>
+					{{ 'docf_align' | transloco }}
+				</label>
+				<select
+					class="form-select form-select-sm mb-2 w-auto"
+					id="docf_sheet_align"
+					[ngModel]="block.align ?? 'centre'"
+					(ngModelChange)="patchSelected({ align: $event })"
+				>
+					<option value="centre">{{ 'docf_align_centre' | transloco }}</option>
+					<option value="left">{{ 'docf_align_left' | transloco }}</option>
+				</select>
+				<button
+					type="button"
+					class="btn btn-outline btn-sm"
+					id="docf_add_row"
+					(click)="addRow()"
+				>
+					<i class="ri-add-line"></i>
+					{{ 'docf_add_row' | transloco }}
+				</button>
+				} @else if (block.type === 'sheetHeadings' || block.type === 'sheetRows') { @if (block.type ===
+				'sheetHeadings') {
+				<!-- §9: the headings row (filters on it, everything up to it frozen), its fill and lines, the columns. -->
+				<div class="row g-2 mb-2">
+					<div class="col-6">
+						<label
+							class="form-label"
+							for="docf_heading_row"
+						>
+							{{ 'docf_on_row' | transloco }}
+						</label>
+						<input
+							class="form-control form-control-sm"
+							id="docf_heading_row"
+							type="number"
+							min="1"
+							max="30"
+							[ngModel]="block.sheet?.headingRow ?? 9"
+							(ngModelChange)="setHeadingRow($event)"
+						/>
+					</div>
+					<div class="col-6">
+						<label
+							class="form-label"
+							for="docf_fill"
+						>
+							{{ 'docf_fill' | transloco }}
+						</label>
+						<div class="d-flex align-items-center gap-2">
+							<input
+								class="form-control form-control-color docf-swatch"
+								id="docf_fill"
+								type="color"
+								[ngModel]="block.sheet?.fill ?? '#ffffff'"
+								(ngModelChange)="setFill($event)"
+							/>
+							<span>{{ block.sheet?.fill ?? '' }}</span>
+						</div>
+					</div>
+				</div>
+				@for (field of spec?.fields ?? []; track field) {
+				<div class="form-check">
+					<input
+						class="form-check-input"
+						type="checkbox"
+						[id]="'docf_f_' + field"
+						[checked]="block.fields.includes(field)"
+						(change)="toggleField(field, $any($event.target).checked)"
+					/>
+					<label
+						class="form-check-label"
+						[for]="'docf_f_' + field"
+					>
+						{{ fieldLabel(block, field) }}
+					</label>
+				</div>
+				}
+				<table class="table-sm docf-sheet-table mt-2 mb-2 table">
+					<thead>
+						<tr>
+							<th>{{ 'docf_col_column' | transloco }}</th>
+							<th>{{ 'docf_col_width' | transloco }}</th>
+							<th>{{ 'docf_col_shows' | transloco }}</th>
+						</tr>
+					</thead>
+					<tbody>
+						@for (column of block.sheet?.columns ?? []; track $index; let at = $index) {
+						<tr>
+							<td>{{ columnLetter(at) }}</td>
+							<td>
+								<input
+									class="form-control form-control-sm"
+									type="number"
+									min="4"
+									max="120"
+									[id]="'docf_width_' + at"
+									[attr.aria-label]="'docf_col_width' | transloco"
+									[ngModel]="column.width"
+									(ngModelChange)="setWidth(at, $event)"
+								/>
+							</td>
+							<td>{{ 'docf_show_' + column.shows | transloco }}</td>
+						</tr>
+						}
+					</tbody>
+				</table>
+				<h6 class="text-muted small mt-2 mb-1">{{ 'docf_data_rows' | transloco }}</h6>
+				} @if (rowsBlock(); as rows) {
+				<!-- §9: the data rows' number style, indents, totals and the final double line; then the fixed conditions. -->
+				<label
+					class="form-label"
+					for="docf_numbers"
+				>
+					{{ 'docf_numbers' | transloco }}
+				</label>
+				<select
+					class="form-select form-select-sm mb-2"
+					id="docf_numbers"
+					[ngModel]="rows.sheet?.numbers ?? 'brackets'"
+					(ngModelChange)="patchSheet('sheetRows', { numbers: $event })"
+				>
+					<option value="brackets">{{ 'docf_numbers_brackets' | transloco }}</option>
+					<option value="minus">{{ 'docf_numbers_minus' | transloco }}</option>
+				</select>
+				@for (field of fieldsOf('sheetRows'); track field) { @if (field === 'blankFirstYear' || field ===
+				'linesWithShowNotes') {
+				<h6 class="text-muted small mt-2 mb-1">{{ 'docf_conditions' | transloco }}</h6>
+				}
+				<div class="form-check">
+					<input
+						class="form-check-input"
+						type="checkbox"
+						[id]="'docf_f_' + field"
+						[checked]="rows.fields.includes(field)"
+						(change)="toggleFieldOf('sheetRows', field, $any($event.target).checked)"
+					/>
+					<label
+						class="form-check-label"
+						[for]="'docf_f_' + field"
+					>
+						{{ fieldLabel(rows, field) }}
+					</label>
+				</div>
+				} } } @else if (block.type === 'printSetup' && spec) {
+				<!-- §9: A4, portrait or landscape, one page wide, the headings repeated on every printed page. -->
+				<p class="mb-2">{{ 'docf_paper_fixed' | transloco }}</p>
+				<label
+					class="form-label"
+					for="docf_orientation"
+				>
+					{{ 'docf_orientation' | transloco }}
+				</label>
+				<select
+					class="form-select form-select-sm mb-2"
+					id="docf_orientation"
+					[ngModel]="block.sheet?.orientation ?? 'portrait'"
+					(ngModelChange)="patchSheet('printSetup', { orientation: $event })"
+				>
+					<option value="portrait">{{ 'docf_orient_portrait' | transloco }}</option>
+					<option value="landscape">{{ 'docf_orient_landscape' | transloco }}</option>
+					@if (f.doc === 'plByLocation') {
+					<option value="auto">{{ 'docf_orient_auto' | transloco }}</option>
+					}
+				</select>
+				@for (field of spec.fields; track field) {
+				<div class="form-check">
+					<input
+						class="form-check-input"
+						type="checkbox"
+						[id]="'docf_f_' + field"
+						[checked]="block.fields.includes(field)"
+						(change)="toggleField(field, $any($event.target).checked)"
+					/>
+					<label
+						class="form-check-label"
+						[for]="'docf_f_' + field"
+					>
+						{{ fieldLabel(block, field) }}
+					</label>
+				</div>
+				} } @else if (block.type === 'signature' && spec && format()) {
+				<app-signature-panel
+					[block]="block"
+					[spec]="spec"
+					[doc]="format()!.doc"
+					[formatId]="format()!.id"
+					[sellerName]="sellerName()"
+					[dirty]="dirty()"
+					[defaultLine]="computerMadeLine()"
+					(changed)="patchSelected($event)"
+					(stamped)="stamped($event)"
+				/>
+				} @else if (spec && spec.fields.length) {
+				<h6 class="mt-2">{{ (block.type === 'table' ? 'docf_columns' : 'docf_shows') | transloco }}</h6>
+				@for (field of spec.fields; track field) {
+				<div class="form-check">
+					<input
+						class="form-check-input"
+						type="checkbox"
+						[id]="'docf_f_' + field"
+						[checked]="block.fields.includes(field)"
+						[disabled]="locked(field)"
+						(change)="toggleField(field, $any($event.target).checked)"
+					/>
+					<label
+						class="form-check-label"
+						[for]="'docf_f_' + field"
+					>
+						{{ fieldLabel(block, field) }}
+					</label>
+				</div>
+				<!-- PD5: the heading's phone and email, each the format's own; empty prints the shop's. -->
+				@if (block.type === 'brand' && (field === 'phone' || field === 'email') && block.fields.includes(field))
+				{
+				<input
+					class="form-control form-control-sm mb-2"
+					[id]="'docf_contact_' + field"
+					[class.is-invalid]="field === 'email' && !emailOk(block.contactEmail)"
+					[attr.aria-label]="'docf_field_' + field | transloco"
+					[maxlength]="field === 'phone' ? 40 : 120"
+					[placeholder]="(field === 'phone' ? 'docf_contact_shop_phone' : staffDoc() ? 'docf_contact_accounts' : 'docf_contact_shop_email') | transloco"
+					[ngModel]="field === 'phone' ? (block.contactPhone ?? '') : (block.contactEmail ?? '')"
+					(ngModelChange)="setContact(field, $event)"
+				/>
+				@if (field === 'email' && !emailOk(block.contactEmail)) {
+				<div class="invalid-feedback d-block mt-n1 mb-2">{{ 'docf_contact_email_bad' | transloco }}</div>
+				} } } } @else {
+				<p class="text-muted small">{{ 'docf_nothing_to_choose' | transloco }}</p>
+				} @if (block.type === 'table' && treeDoc()) {
+				<h6 class="mt-3">{{ 'docf_sets' | transloco }}</h6>
+				<div class="form-check">
+					<input
+						class="form-check-input"
+						type="checkbox"
+						id="docf_set_heading"
+						checked
+						disabled
+					/>
+					<label
+						class="form-check-label"
+						for="docf_set_heading"
+					>
+						{{ 'docf_set_heading' | transloco }}
+					</label>
+				</div>
+				<div class="form-check">
+					<input
+						class="form-check-input"
+						type="checkbox"
+						id="docf_set_pieces"
+						checked
+						disabled
+					/>
+					<label
+						class="form-check-label"
+						for="docf_set_pieces"
+					>
+						{{ 'docf_set_pieces' | transloco }}
+					</label>
+				</div>
+				<h6 class="mt-3">{{ 'docf_text_sizes' | transloco }}</h6>
+				@for (kind of sizeKinds; track kind) {
+				<div class="d-flex align-items-center justify-content-between mb-2 gap-2">
+					<label
+						class="mb-0"
+						[for]="'docf_size_' + kind"
+					>
+						{{ 'docf_size_' + kind | transloco }}
+					</label>
+					<select
+						class="form-select form-select-sm w-auto"
+						[id]="'docf_size_' + kind"
+						[ngModel]="block.sizes[kind] ?? ''"
+						(ngModelChange)="setSize(kind, $event)"
+					>
+						<option value="">{{ 'docf_size_paper' | transloco }}</option>
+						@for (size of sizes[kind]; track size) {
+						<option [value]="size">{{ size }} pt</option>
+						}
+					</select>
+				</div>
+				} } @if ((spec?.lockedFields?.length || spec?.required) && !statement()) {
+				<p class="text-muted small fst-italic mt-3 mb-0">{{ 'docf_law_note' | transloco }}</p>
+				} } @else { @if (!statement()) {
+				<h5 class="mb-2">{{ 'docf_format_settings' | transloco }}</h5>
+				<label
+					class="form-label"
+					for="docf_name"
+				>
+					{{ 'docf_layout_name' | transloco }}
+				</label>
+				<input
+					class="form-control mb-2"
+					id="docf_name"
+					maxlength="60"
+					[ngModel]="name()"
+					(ngModelChange)="setName($event)"
+				/>
+				}
+				<label
+					class="form-label"
+					for="docf_about"
+				>
+					{{ 'docf_col_about' | transloco }}
+				</label>
+				<input
+					class="form-control mb-2"
+					id="docf_about"
+					maxlength="120"
+					[ngModel]="about()"
+					(ngModelChange)="setAbout($event)"
+				/>
+				<label
+					class="form-label"
+					for="docf_paper"
+				>
+					{{ 'docf_col_paper' | transloco }}
+				</label>
+				@if (statement()) {
+				<p class="mb-2">{{ 'docf_paper_fixed' | transloco }}</p>
+				} @else {
+				<select
+					class="form-select mb-2"
+					id="docf_paper"
+					[ngModel]="paper()"
+					(ngModelChange)="setPaper($event)"
+				>
+					@for (option of papers; track option) {
+					<option [value]="option">{{ 'docf_paper_' + option | transloco }}</option>
+					}
+				</select>
+				}
+				<p class="text-muted small mb-0">{{ 'docf_pick_block' | transloco }}</p>
+				}
+			</div>
+		</div>
+	</div>
+</div>
+}

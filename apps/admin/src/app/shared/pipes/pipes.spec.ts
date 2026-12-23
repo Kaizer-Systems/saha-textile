@@ -32,8 +32,9 @@ describe('CurrencySymbolPipe', () => {
 		expect(pipe(null).transform(10)).toBe('₹10.00');
 	});
 
-	it('shows zero for no value', () => {
-		expect(pipe(null).transform(undefined as never)).toBe('₹0');
+	it('shows zero, with its two decimals, for no value', () => {
+		expect(pipe(null).transform(undefined as never)).toBe('₹0.00');
+		expect(pipe(null).transform(null as never)).toBe('₹0.00');
 	});
 
 	it('applies the rate, symbol and position from the settings', () => {
@@ -46,10 +47,10 @@ describe('CurrencySymbolPipe', () => {
 		expect(pipe(currency({})).transform(10, 'after_price')).toBe('10.00₹');
 	});
 
-	it('copes with a formatter that returns nothing', () => {
+	it('shows nothing when the formatter returns nothing', () => {
 		const instance = pipe(null);
 		(instance as unknown as { currencyPipe: { transform: () => null } }).currencyPipe = { transform: () => null };
-		expect(instance.transform(10)).toBe('₹null');
+		expect(instance.transform(10)).toBe('');
 	});
 });
 

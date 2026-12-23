@@ -1,13 +1,12 @@
 import { Component } from '@angular/core';
 
-import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { RolePage } from '../role-page/role-page';
 
-import { FormRole } from '../form-role/form-role';
-
+/** Add role, from nothing or from a copy of another role (Users and Roles brief, picture 9). */
 @Component({
 	selector: 'app-create-role',
 	templateUrl: './create-role.html',
 	styleUrls: ['./create-role.scss'],
-	imports: [PageWrapper, FormRole],
+	imports: [RolePage],
 })
 export class CreateRole {}

@@ -1,4 +1,4 @@
-import { createHmac, randomInt, randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 
 import { Inject, Injectable, Logger, UnauthorizedException } from '@nestjs/common';
 import type {
@@ -30,6 +30,8 @@ import type {
 } from '@saha-textile/core-domain';
 
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
+import { accountLink, type AccountPage } from './account-links';
+import { TokenHasher } from './token-hasher';
 import {
 	ADMIN_USER_AUTH_REPOSITORY,
 	ADMIN_USER_REPOSITORY,
@@ -44,6 +46,12 @@ import {
 } from '../infra/tokens';
 import { domainRefusal } from './domain-refusal';
 import { assertPasswordAcceptable } from './password-policy';
+
+/**
+ * How long an account link's row is kept after it stops working (consent brief, 23 Dec 2026): long enough for a late tap
+ * to be told "This link has expired." rather than "This link isn't valid."
+ */
+export const LINK_ROW_KEPT_MS = 30 * 24 * 60 * 60 * 1000;
 
 /** Owner lock: five failed PIN attempts lock PIN use for fifteen minutes. */
 export const PIN_MAX_ATTEMPTS = 5;
@@ -86,13 +94,26 @@ export class AuthService {
 		return email.trim().toLowerCase();
 	}
 
-	private pepper(): string {
-		return this.config.cookies.csrfSecret ?? this.config.jwt.refreshSecret;
+	private tokenHasher?: TokenHasher;
+
+	/** The current token key, and the previous one for 30 days after a planned change. */
+	private get tokens(): TokenHasher {
+		return (this.tokenHasher ??= new TokenHasher(this.config));
 	}
 
-	/** HMAC with a server pepper — a database dump alone cannot verify guesses offline. */
+	/** HMAC with the server's token key — a database dump alone cannot verify guesses offline. */
 	hash(value: string): string {
-		return createHmac('sha256', this.pepper()).update(value).digest('hex');
+		return this.tokens.hash(value);
+	}
+
+	/** A lookup by hash under the current token key, then the previous one (see `TokenHasher`). */
+	async findByHash<T>(value: string, lookup: (hash: string) => Promise<T | null>): Promise<T | null> {
+		return (await this.tokens.find(value, lookup))?.found ?? null;
+	}
+
+	/** Whether a stored hash belongs to the value under either token key, in constant time. */
+	hashMatches(value: string, stored: string | null | undefined): boolean {
+		return this.tokens.matches(value, stored);
 	}
 
 	/**
@@ -118,15 +139,59 @@ export class AuthService {
 	}
 
 	/**
-	 * Checks and consumes in one step, for actions that spend a real resource on success —
-	 * an email sent, an account created. Failure counting cannot protect those, because the
-	 * cost lands whether or not the caller was honest.
+	 * Checks and consumes in ONE atomic step per scope, for actions that spend a real resource on success — an email
+	 * sent, an account created. Failure counting cannot protect those, because the cost lands whether or not the
+	 * caller was honest.
+	 *
+	 * Each scope is one `take` on the counter store: the count goes up only while it is below the limit, and the same
+	 * write says whether this call got one (audit B-20). The older peek-then-count let a burst sent together all pass
+	 * the check before any was counted, and each one sent a paid message. The identifier is taken first, as it is the
+	 * sharp control; a call refused on the address has still used one of the identifier's, which only errs on the
+	 * strict side.
 	 */
 	async consumeRateLimit(action: AuthRateLimitAction, scopes: RateLimitScopes): Promise<RateLimitDecision> {
-		const decision = await this.checkRateLimit(action, scopes);
-		if (!decision.allowed) return decision;
-		await this.recordRateLimitEvent(action, scopes);
-		return decision;
+		const policy = AUTH_RATE_LIMIT_POLICY[action];
+		const now = new Date().toISOString();
+		if (policy.identifier && scopes.identifier !== undefined) {
+			const taken = await this.rateLimits.take(
+				this.rateLimitKey('identifier', action, scopes.identifier),
+				policy.identifier.max,
+				policy.identifier.windowSeconds,
+				now,
+			);
+			if (!taken.allowed)
+				return { allowed: false, scope: 'identifier', retryAfterSeconds: policy.identifier.windowSeconds };
+		}
+		if (policy.ip) {
+			const taken = await this.rateLimits.take(
+				this.rateLimitKey('ip', action, scopes.ip),
+				policy.ip.max,
+				policy.ip.windowSeconds,
+				now,
+			);
+			if (!taken.allowed) return { allowed: false, scope: 'ip', retryAfterSeconds: policy.ip.windowSeconds };
+		}
+		return { allowed: true };
+	}
+
+	/**
+	 * Reserves one attempt against an identifier BEFORE a credential is checked, in one atomic step, for an action
+	 * that counts failures (admin password sign-in). A success gives the budget back whole
+	 * (`clearRateLimitIdentifier`), so an honest sign-in costs nothing; guesses sent together get exactly the limit
+	 * between them, and no more password hashes run for one account than the limit allows. False when the budget is
+	 * spent. The address scope keeps counting failures after the check, as before: behind a shared address the honest
+	 * majority must not spend it.
+	 */
+	async reserveRateLimitAttempt(action: AuthRateLimitAction, identifier: string): Promise<boolean> {
+		const rule = AUTH_RATE_LIMIT_POLICY[action].identifier;
+		if (!rule) return true;
+		const taken = await this.rateLimits.take(
+			this.rateLimitKey('identifier', action, identifier),
+			rule.max,
+			rule.windowSeconds,
+			new Date().toISOString(),
+		);
+		return taken.allowed;
 	}
 
 	/** Records a refused credential attempt against both scopes. */
@@ -238,12 +303,12 @@ export class AuthService {
 		purpose: OtpPurpose;
 		code: string;
 	}): Promise<{ userId: string | null } | null> {
-		const challenge = await this.otps.findActive(this.hash(input.identifier), input.purpose);
+		const challenge = await this.findByHash(input.identifier, (hash) => this.otps.findActive(hash, input.purpose));
 		if (!challenge || challenge.attempts >= challenge.maxAttempts) return null;
 
 		const attempts = await this.otps.incrementAttempts(challenge.id);
 		if (attempts > challenge.maxAttempts) return null;
-		if (this.hash(input.code) !== challenge.codeHash) return null;
+		if (!this.hashMatches(input.code, challenge.codeHash)) return null;
 
 		const consumed = await this.otps.consume(challenge.id, new Date().toISOString());
 		if (!consumed) return null;
@@ -252,8 +317,12 @@ export class AuthService {
 	}
 
 	/**
-	 * Starts a password reset from an email OR phone. Behaves identically whether or not the
-	 * identifier exists — the caller returns the same generic response either way.
+	 * Starts a password reset from an email OR phone, after the request has been answered (audit N-1).
+	 *
+	 * The request itself does the same work whether or not the account exists: it takes from the limiter, hands the
+	 * rest over and answers. Looking the account up, writing the token and sending the email all happen afterwards, so
+	 * neither the answer nor how long it took says anything about the address. Before, a request for an unknown
+	 * address answered at once and one for a known address waited for the token and the email.
 	 *
 	 * The identifier only LOOKS THE ACCOUNT UP. Delivery always goes to the address recorded on
 	 * that account, never to whatever was typed, so a reset can never be steered somewhere the
@@ -261,33 +330,49 @@ export class AuthService {
 	 * verified address, but the guard stays: a row without one has no recovery channel, and
 	 * inventing one is not something an unauthenticated request may do.
 	 */
-	async startPasswordReset(identifier: string, audience: SessionAudience): Promise<void> {
-		const user = await this.customerAuth.findAuthStateByIdentifier(identifier.trim());
-		if (!user || user.status !== 'active') return;
-		if (!user.email) return;
-
-		await this.issueResetToken(user.id, this.normalizeEmail(user.email), audience);
+	queuePasswordReset(identifier: string, audience: SessionAudience): void {
+		this.afterAnswering('password reset', async () => {
+			const user = await this.customerAuth.findAuthStateByIdentifier(identifier.trim());
+			if (!user || user.status !== 'active') return;
+			if (!user.email) return;
+			await this.issueResetToken(user.id, this.normalizeEmail(user.email), audience);
+		});
 	}
 
 	/**
-	 * Starts admin recovery from an email OR username, mirroring admin login.
+	 * Starts admin recovery from an email, a staff ID or an older username, mirroring admin login, after the request
+	 * has been answered (see `queuePasswordReset`: an admin sign-in name is the more valuable thing to learn).
 	 *
 	 * Deliberately NOT an OTP challenge: the owner lock marks admin OTP login
 	 * `DO NOT BUILD AS LOGIN`, so recovery issues a single-use, short-lived, hash-only
-	 * token delivered by email and nothing else.
-	 *
-	 * Every rejection returns silently, exactly like the success path, because the caller
-	 * answers generically either way. A customer-only address is refused because the lookup
+	 * token delivered by email and nothing else. A customer-only address finds nothing because the lookup
 	 * is population-scoped to `adminUsers` (D1).
 	 */
-	async startAdminPasswordReset(identifier: string): Promise<void> {
-		const user = await this.adminAuth.findAuthStateByIdentifier(identifier.trim().toLowerCase());
-		if (!user || user.status !== 'active') return;
-		// The token travels by email. An admin without a recorded address has no recovery
-		// channel, and inventing one is not something an unauthenticated request may do.
-		if (!user.email) return;
+	queueAdminPasswordReset(identifier: string): void {
+		this.afterAnswering('admin password reset', async () => {
+			const user = await this.adminAuth.findAuthStateByIdentifier(identifier.trim().toLowerCase());
+			if (!user || user.status !== 'active') return;
+			// The token travels by email. An admin without a recorded address has no recovery
+			// channel, and inventing one is not something an unauthenticated request may do.
+			if (!user.email) return;
+			await this.issueResetToken(user.id, this.normalizeEmail(user.email), 'admin');
+		});
+	}
 
-		await this.issueResetToken(user.id, this.normalizeEmail(user.email), 'admin');
+	/**
+	 * Runs work once the current request has been answered. The work is the caller's whole reason for the request, so
+	 * a failure is logged with what it was; the person simply asks again, as they would if the email went astray.
+	 * Nothing is kept between requests: the work holds only what it was handed.
+	 */
+	private afterAnswering(what: string, work: () => Promise<void>): void {
+		setImmediate(() => {
+			work().catch((error: unknown) =>
+				this.logger.error(
+					`A ${what} could not be started`,
+					error instanceof Error ? error.stack : String(error),
+				),
+			);
+		});
 	}
 
 	/** Creates the hash-only reset token and dispatches it. The plaintext never persists. */
@@ -305,15 +390,25 @@ export class AuthService {
 			createdAt: new Date(nowMs).toISOString(),
 			expiresAt: new Date(nowMs + 30 * 60 * 1000).toISOString(),
 			consumedAt: null,
+			purpose: 'password_reset',
+			channel: null,
+			usableUntil: null,
 		});
 
+		// The staff's reset page is the admin's; a customer's is the shop's. `token` alone is for the MSG91 version that
+		// built the link itself, until the one with `reset_url` is approved.
 		await this.notifications.send({
 			channel: 'email',
 			category: 'transactional',
 			templateKey: 'password_reset',
 			destination,
-			variables: { token },
+			variables: { reset_url: this.accountLink(audience, '/auth/update-password', token), token },
 		});
+	}
+
+	/** The whole link an account email opens, on this deployment's shop or admin (see `accountLink`). */
+	accountLink(audience: SessionAudience, page: AccountPage, token: string): string {
+		return accountLink(this.config, audience, page, token);
 	}
 
 	/**
@@ -339,7 +434,7 @@ export class AuthService {
 		 */
 		assertPasswordAcceptable(newPassword);
 
-		const consumed = await this.resets.consume(this.hash(token), new Date().toISOString());
+		const consumed = await this.findByHash(token, (hash) => this.resets.consume(hash, new Date().toISOString()));
 		if (!consumed) return null;
 
 		// A storefront recovery token must not reset an admin password, or vice versa. The
@@ -392,14 +487,17 @@ export class AuthService {
 		const token = `${randomUUID()}${randomUUID()}`.replace(/-/g, '');
 		const nowMs = Date.now();
 
+		// Works for a day; the row stays 30 days more, so a late tap is told "expired" rather than "not valid".
+		const usableUntil = nowMs + 24 * 60 * 60 * 1000;
 		await this.verifications.create({
 			id: `evt_${randomUUID()}`,
 			userId,
 			emailNormalized: normalized,
 			tokenHash: this.hash(token),
 			createdAt: new Date(nowMs).toISOString(),
-			expiresAt: new Date(nowMs + 24 * 60 * 60 * 1000).toISOString(),
+			expiresAt: new Date(usableUntil + LINK_ROW_KEPT_MS).toISOString(),
 			consumedAt: null,
+			usableUntil: new Date(usableUntil).toISOString(),
 		});
 
 		await this.notifications.send({
@@ -407,12 +505,15 @@ export class AuthService {
 			category: 'transactional',
 			templateKey: 'verify_email',
 			destination: normalized,
-			variables: { token },
+			// `token` alone is for the MSG91 version that built the link itself, until the one with `verify_url` is approved.
+			variables: { verify_url: this.accountLink('storefront', '/auth/verify-email', token), token },
 		});
 	}
 
 	async completeEmailVerification(token: string): Promise<boolean> {
-		const consumed = await this.verifications.consume(this.hash(token), new Date().toISOString());
+		const consumed = await this.findByHash(token, (hash) =>
+			this.verifications.consume(hash, new Date().toISOString()),
+		);
 		if (!consumed) return false;
 		// Storefront-only: tokens are issued at customer registration. Fail closed if a row
 		// ever points at an operator id — email verification has no audience field.
@@ -425,29 +526,52 @@ export class AuthService {
 	 * Verifies an admin PIN under the locked policy: five failures lock PIN use for fifteen
 	 * minutes. Password login stays available throughout — the lock is on the METHOD, not
 	 * the account.
+	 *
+	 * ## The attempt is reserved before the PIN is looked at (audit B-20)
+	 *
+	 * One atomic write on the PIN's record counts this attempt, only while PIN use is not locked, and locks it in the
+	 * same write when this is the attempt that reaches the limit. Before, the lock was read from the account as
+	 * loaded earlier, the hash was checked, and the failure was counted afterwards: forty guesses sent together were
+	 * all checked. Now they get five checks between them, on any number of API copies. A correct PIN clears the count.
+	 *
+	 * ## Every call does the same work
+	 *
+	 * Exactly one PIN hash is computed whatever happens: the real one when an attempt was reserved, a stand-in when
+	 * there is no such account, no PIN, a lock, or the caller says the PIN may not be used here (`mayUsePin` false).
+	 * So how long the answer takes says nothing about whether a sign-in name exists or its PIN is locked.
+	 *
+	 * `revalidation_required` is only ever returned for a CORRECT PIN: a password reset suspended PIN use, and the
+	 * person who proves they know the PIN may be told why it did not sign them in. `locked` is returned when PIN use
+	 * is locked (the PIN is then not checked at all) or when this wrong guess is the one that locked it.
 	 */
 	async verifyAdminPin(
-		user: AdminUserAuthState,
+		user: AdminUserAuthState | null,
 		pin: string,
+		mayUsePin = true,
 	): Promise<'ok' | 'locked' | 'revalidation_required' | 'invalid'> {
-		// Checked BEFORE the brute-force lock and before the hash: a password reset answered
-		// a suspected compromise, so the PIN must not be usable again — for full login or for
-		// quick-resume — until the new password has actually been used once.
-		if (user.pinRevalidationRequiredAt) return 'revalidation_required';
-		if (user.pinLockedUntil && new Date(user.pinLockedUntil).getTime() > Date.now()) return 'locked';
-		if (!user.pinHash) return 'invalid';
-
+		const spendTheSameTime = async () => {
+			await this.auth.verifyPassword(pin, DUMMY_ARGON2_HASH).catch(() => false);
+		};
+		if (!user?.pinHash || !mayUsePin) {
+			await spendTheSameTime();
+			return 'invalid';
+		}
+		const now = Date.now();
+		const attempts = await this.adminAuth.reservePinAttempt({
+			adminUserId: user.id,
+			maxAttempts: PIN_MAX_ATTEMPTS,
+			lockUntil: new Date(now + PIN_LOCK_MINUTES * 60 * 1000).toISOString(),
+			now: new Date(now).toISOString(),
+		});
+		if (attempts === null) {
+			await spendTheSameTime();
+			return 'locked';
+		}
 		if (await this.auth.verifyPassword(pin, user.pinHash)) {
 			await this.adminAuth.clearPinLock(user.id);
-			return 'ok';
+			return user.pinRevalidationRequiredAt ? 'revalidation_required' : 'ok';
 		}
-
-		const attempts = await this.adminAuth.recordFailedPinAttempt(user.id);
 		if (attempts >= PIN_MAX_ATTEMPTS) {
-			await this.adminAuth.lockPinUntil(
-				user.id,
-				new Date(Date.now() + PIN_LOCK_MINUTES * 60 * 1000).toISOString(),
-			);
 			this.logger.warn(`PIN locked for operator ${user.id} after ${attempts} failed attempts`);
 			return 'locked';
 		}
@@ -472,7 +596,7 @@ export class AuthService {
 		return this.customerAuth.findAuthStateByIdentifier(identifier.trim());
 	}
 
-	/** Resolves an OPERATOR by email or username. */
+	/** Resolves an OPERATOR by email, staff ID or an older username. */
 	findAuthUserByIdentifier(identifier: string): Promise<AdminUserAuthState | null> {
 		return this.adminAuth.findAuthStateByIdentifier(identifier.trim().toLowerCase());
 	}

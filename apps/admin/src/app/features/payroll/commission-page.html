@@ -1,0 +1,387 @@
+<app-page-wrapper
+	[gridClass]="'col-sm-12'"
+	[title]="mine ? 'scm_my_commission' : 'scm_sales_commission'"
+>
+	@if (!mine && !employeeId()) {
+	<!-- Picture d1: everyone's commission for the payroll month. -->
+	@if (list.data(); as v) { @if (!v.commissionOn) {
+	<ng-container [ngTemplateOutlet]="offLine" />
+	}
+	<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-3">
+		<p class="mb-0">
+			{{ (v.runStatus && v.runStatus !== 'draft' ? 'scm_month_line_taken' : 'scm_month_line') | transloco: {
+			month: monthWords(v.month), name: monthOnly(v.month), day: monthEndDay() } }}
+		</p>
+		<ng-container [ngTemplateOutlet]="monthPicker" />
+	</div>
+	<div
+		class="d-none d-lg-block table-responsive datatable-wrapper border-table"
+		id="scm_month_table"
+	>
+		<table class="all-package theme-table no-footer table">
+			<thead>
+				<tr>
+					<th>{{ 'payroll_col_employee' | transloco }}</th>
+					<th>{{ 'scm_col_shop' | transloco }}</th>
+					<th>{{ 'scm_col_earned_year' | transloco }}</th>
+					<th>{{ 'scm_standing_onHold' | transloco }}</th>
+					<th>{{ 'scm_due_in' | transloco: { month: monthOnly(v.month) } }}</th>
+					<th>{{ 'scm_standing_paid' | transloco }}</th>
+					<th>{{ 'scm_standing_takenBack' | transloco }}</th>
+				</tr>
+			</thead>
+			<tbody>
+				@for (r of v.rows; track r.employeeId) {
+				<tr [attr.data-employee-id]="r.employeeId">
+					<td>
+						<a
+							class="text-nowrap"
+							[routerLink]="['/payroll/commission', r.employeeId]"
+							[queryParams]="{ month: v.month }"
+						>
+							{{ r.name }}
+						</a>
+					</td>
+					<td>{{ r.locationName }}</td>
+					<td class="text-nowrap">{{ money(r.earnedThisYearINR) }}</td>
+					<td class="text-nowrap">{{ money(r.onHoldINR) }}</td>
+					<td class="text-nowrap">{{ money(r.dueINR) }}</td>
+					<td class="text-nowrap">{{ money(r.paidINR) }}</td>
+					<td class="text-nowrap">{{ money(r.takenBackINR) }}</td>
+				</tr>
+				} @empty {
+				<tr>
+					<td
+						colspan="7"
+						class="text-muted"
+					>
+						{{ 'scm_no_commission_yet' | transloco }}
+					</td>
+				</tr>
+				} @if (v.rows.length) {
+				<tr>
+					<td><b>{{ 'total' | transloco }}</b></td>
+					<td></td>
+					<td class="text-nowrap"><b>{{ money(v.totals.earnedThisYearINR) }}</b></td>
+					<td class="text-nowrap"><b>{{ money(v.totals.onHoldINR) }}</b></td>
+					<td class="text-nowrap"><b>{{ money(v.totals.dueINR) }}</b></td>
+					<td class="text-nowrap"><b>{{ money(v.totals.paidINR) }}</b></td>
+					<td class="text-nowrap"><b>{{ money(v.totals.takenBackINR) }}</b></td>
+				</tr>
+				}
+			</tbody>
+		</table>
+	</div>
+	<!-- Below desktop width each person is a small card, two to a row on a tablet; the totals are the last card. -->
+	<div class="row g-2 d-lg-none text-start">
+		@for (r of v.rows; track r.employeeId) {
+		<div class="col-md-6 col-12">
+			<div class="h-100 rounded border p-2">
+				<div class="fw-medium">
+					<a
+						[routerLink]="['/payroll/commission', r.employeeId]"
+						[queryParams]="{ month: v.month }"
+					>
+						{{ r.name }}
+					</a>
+				</div>
+				<ng-container
+					[ngTemplateOutlet]="figures"
+					[ngTemplateOutletContext]="{ f: r, shop: r.locationName, month: v.month }"
+				/>
+			</div>
+		</div>
+		} @empty {
+		<p class="text-muted mb-0">{{ 'scm_no_commission_yet' | transloco }}</p>
+		} @if (v.rows.length) {
+		<div class="col-md-6 col-12">
+			<div class="h-100 rounded border p-2">
+				<div class="fw-bold">{{ 'total' | transloco }}</div>
+				<ng-container
+					[ngTemplateOutlet]="figures"
+					[ngTemplateOutletContext]="{ f: v.totals, shop: '', month: v.month }"
+				/>
+			</div>
+		</div>
+		}
+	</div>
+	<p class="help-text mt-2 mb-0">{{ 'scm_month_help' | transloco: { month: monthOnly(v.month) } }}</p>
+	} @else if (list.isPending()) {
+	<div class="table-loader">
+		<span>{{ 'please_wait' | transloco }}...</span>
+	</div>
+	} } @else {
+	<!-- Picture d2: one person's statement, sale by sale; My commission is the reader's own. -->
+	@if (problemKey(); as key) {
+	<div
+		class="alert alert-warning mb-0"
+		role="status"
+		id="scm_statement_problem"
+	>
+		{{ key | transloco }}
+	</div>
+	} @if (one.data(); as s) { @if (!s.commissionOn) {
+	<ng-container [ngTemplateOutlet]="offLine" />
+	}
+	<div class="d-flex justify-content-between align-items-start mb-3 flex-wrap gap-2">
+		<div>
+			<h5 class="mb-1">
+				{{ 'scm_statement_title' | transloco: { name: s.employee.name } }}
+				<span class="badge bg-light text-dark ms-1 border">
+					{{ 'scm_standing_onHold' | transloco }} {{ money(s.figures.onHoldINR) }}
+				</span>
+			</h5>
+			<small class="text-muted">
+				@if (s.employee.code) { {{ s.employee.code }} · } {{ s.employee.locationName }} @if
+				(s.employee.ruleSetName) { · {{ s.employee.ruleSetName }} } · {{ 'scm_due_in' | transloco: { month:
+				monthOnly(s.month) } }} {{ money(s.figures.dueINR) }} · {{ 'scm_standing_paid' | transloco }} {{
+				money(s.figures.paidINR) }} · {{ 'scm_standing_takenBack' | transloco }} {{
+				money(s.figures.takenBackINR) }} · {{ 'scm_col_earned_year' | transloco }} {{
+				money(s.figures.earnedThisYearINR) }}
+			</small>
+		</div>
+		<div class="d-flex align-items-center flex-wrap gap-2">
+			<ng-container [ngTemplateOutlet]="monthPicker" />
+			@if (canSeeAll()) {
+			<a
+				class="btn btn-outline"
+				id="scm_all_salesmen"
+				[routerLink]="['/payroll/commission']"
+				[queryParams]="{ month: s.month }"
+			>
+				{{ 'scm_all_salesmen' | transloco }}
+			</a>
+			}
+		</div>
+	</div>
+	<div
+		class="d-flex mb-3 flex-wrap gap-2"
+		id="scm_statement_filters"
+	>
+		@for (item of filters; track item) {
+		<button
+			type="button"
+			class="btn btn-sm"
+			[class.btn-theme]="filter() === item"
+			[class.btn-outline]="filter() !== item"
+			[attr.aria-pressed]="filter() === item"
+			(click)="filter.set(item)"
+		>
+			{{ filterWords(item) }}
+		</button>
+		}
+	</div>
+	<div
+		class="d-none d-lg-block table-responsive datatable-wrapper border-table"
+		id="scm_statement_table"
+	>
+		<table class="all-package theme-table no-footer table">
+			<thead>
+				<tr>
+					<th>{{ 'scm_col_sale' | transloco }}</th>
+					<th>{{ 'scm_col_bill' | transloco }}</th>
+					<th>{{ 'scm_col_item' | transloco }}</th>
+					<th>{{ 'scm_col_taxable' | transloco }}</th>
+					<th>{{ 'scm_col_rule' | transloco }}</th>
+					<th>{{ 'amount' | transloco }}</th>
+					<th>{{ 'scm_col_pay_date' | transloco }}</th>
+					<th>{{ 'payroll' | transloco }}</th>
+					<th>{{ 'status' | transloco }}</th>
+				</tr>
+			</thead>
+			<tbody>
+				@for (row of rows(); track row.id) {
+				<tr [attr.data-entry-id]="row.id">
+					<td class="text-nowrap">{{ saleDay(row) }}</td>
+					<td class="text-nowrap">
+						<ng-container
+							[ngTemplateOutlet]="billLink"
+							[ngTemplateOutletContext]="{ row }"
+						/>
+					</td>
+					<td>{{ item(row) }}</td>
+					<td class="text-nowrap">{{ money(row.taxableINR) }}</td>
+					<td>{{ rule(row) }}</td>
+					<td class="text-nowrap">
+						<ng-container
+							[ngTemplateOutlet]="amount"
+							[ngTemplateOutletContext]="{ row }"
+						/>
+					</td>
+					<td class="text-nowrap">{{ cutToNothing(row) ? '—' : day(row.payDate) }}</td>
+					<td>{{ row.payrollMonth ? monthWords(row.payrollMonth) : ('scm_not_paid' | transloco) }}</td>
+					<td>
+						<div [class]="pill(row.standing)">
+							<span>{{ statusWords(row) }}</span>
+						</div>
+					</td>
+				</tr>
+				} @empty {
+				<tr>
+					<td
+						colspan="9"
+						class="text-muted"
+					>
+						{{ 'scm_no_lines' | transloco }}
+					</td>
+				</tr>
+				}
+			</tbody>
+		</table>
+	</div>
+	<!-- Below desktop width each line is a small card with the bill first, two to a row on a tablet. -->
+	<div class="row g-2 d-lg-none text-start">
+		@for (row of rows(); track row.id) {
+		<div class="col-md-6 col-12">
+			<div class="h-100 rounded border p-2">
+				<div class="d-flex align-items-start justify-content-between gap-2">
+					<div class="fw-medium">
+						<ng-container
+							[ngTemplateOutlet]="billLink"
+							[ngTemplateOutletContext]="{ row }"
+						/>
+					</div>
+					<div [class]="pill(row.standing)">
+						<span>{{ statusWords(row) }}</span>
+					</div>
+				</div>
+				<div class="row row-cols-3 small gx-2 gy-2 mt-0">
+					<div class="col">
+						<span class="d-block text-muted">{{ 'scm_col_sale' | transloco }}</span>
+						{{ saleDay(row) }}
+					</div>
+					<div class="col">
+						<span class="d-block text-muted">{{ 'scm_col_item' | transloco }}</span>
+						{{ item(row) }}
+					</div>
+					<div class="col">
+						<span class="d-block text-muted">{{ 'scm_col_taxable' | transloco }}</span>
+						{{ money(row.taxableINR) }}
+					</div>
+					<div class="col">
+						<span class="d-block text-muted">{{ 'scm_col_rule' | transloco }}</span>
+						{{ rule(row) }}
+					</div>
+					<div class="col">
+						<span class="d-block text-muted">{{ 'amount' | transloco }}</span>
+						<ng-container
+							[ngTemplateOutlet]="amount"
+							[ngTemplateOutletContext]="{ row }"
+						/>
+					</div>
+					<div class="col">
+						<span class="d-block text-muted">{{ 'scm_col_pay_date' | transloco }}</span>
+						{{ cutToNothing(row) ? '—' : day(row.payDate) }}
+					</div>
+					<div class="col">
+						<span class="d-block text-muted">{{ 'payroll' | transloco }}</span>
+						{{ row.payrollMonth ? monthWords(row.payrollMonth) : ('scm_not_paid' | transloco) }}
+					</div>
+				</div>
+			</div>
+		</div>
+		} @empty {
+		<p class="text-muted mb-0">{{ 'scm_no_lines' | transloco }}</p>
+		}
+	</div>
+	<p class="help-text mt-2 mb-0">{{ 'scm_statement_help' | transloco }}</p>
+	} @else if (one.isPending()) {
+	<div class="table-loader">
+		<span>{{ 'please_wait' | transloco }}...</span>
+	</div>
+	} }
+</app-page-wrapper>
+
+<ng-template #offLine>
+	<!-- R3-6: the menus stay while Sales commission is off, each page saying so. -->
+	<div
+		class="alert alert-warning d-flex align-items-start gap-2"
+		role="status"
+		id="scm_off_line"
+	>
+		<i
+			class="ri-information-line mt-1"
+			aria-hidden="true"
+		></i>
+		<div>{{ 'scm_off_line_statements' | transloco }}</div>
+	</div>
+</ng-template>
+
+<ng-template #monthPicker>
+	<div
+		class="text-start"
+		id="scm_month"
+		style="min-width: 190px"
+	>
+		<select2
+			class="custom-select keep-case"
+			[data]="monthOptions()"
+			[value]="month()"
+			[attr.aria-label]="'payroll_col_month' | transloco"
+			(update)="setMonth($any($event.value) ?? '')"
+		/>
+	</div>
+</ng-template>
+
+<ng-template
+	#figures
+	let-f="f"
+	let-shop="shop"
+	let-month="month"
+>
+	<div class="row row-cols-3 small gx-2 gy-2 mt-0">
+		@if (shop) {
+		<div class="col">
+			<span class="d-block text-muted">{{ 'scm_col_shop' | transloco }}</span>
+			{{ shop }}
+		</div>
+		}
+		<div class="col">
+			<span class="d-block text-muted">{{ 'scm_col_earned_year' | transloco }}</span>
+			{{ money(f.earnedThisYearINR) }}
+		</div>
+		<div class="col">
+			<span class="d-block text-muted">{{ 'scm_standing_onHold' | transloco }}</span>
+			{{ money(f.onHoldINR) }}
+		</div>
+		<div class="col">
+			<span class="d-block text-muted">{{ 'scm_due_in' | transloco: { month: monthOnly(month) } }}</span>
+			{{ money(f.dueINR) }}
+		</div>
+		<div class="col">
+			<span class="d-block text-muted">{{ 'scm_standing_paid' | transloco }}</span>
+			{{ money(f.paidINR) }}
+		</div>
+		<div class="col">
+			<span class="d-block text-muted">{{ 'scm_standing_takenBack' | transloco }}</span>
+			{{ money(f.takenBackINR) }}
+		</div>
+	</div>
+</ng-template>
+
+<ng-template
+	#billLink
+	let-row="row"
+>
+	@if (canOpenOrders()) {
+	<a
+		class="text-nowrap"
+		[routerLink]="['/order/details', row.orderId]"
+	>
+		{{ bill(row) }}
+	</a>
+	} @else {
+	<span class="text-nowrap">{{ bill(row) }}</span>
+	}
+</ng-template>
+
+<ng-template
+	#amount
+	let-row="row"
+>
+	@if (cutToNothing(row)) {
+	<s>{{ money(row.earnedINR) }}</s>
+	} @else { {{ money(row.amountINR) }} @if (row.kind === 'earned' && row.amountINR !== row.earnedINR) {
+	<s class="d-block small text-muted">{{ money(row.earnedINR) }}</s>
+	} }
+</ng-template>

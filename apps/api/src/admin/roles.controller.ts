@@ -25,6 +25,7 @@ import { type AuthenticatedPrincipal, Audience, RequirePermissions } from '../au
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { RolesService } from './roles.service';
+import { NotPlaceBound } from '../locations/place.decorator';
 
 /**
  * Role administration — the first surface in this API that is deny-by-default.
@@ -43,8 +44,9 @@ import { RolesService } from './roles.service';
  * holders. That belongs in the service rather than here: the controller's job is to say who
  * may call, not to know what a change implies.
  */
-@ApiTags(API_TAGS.auth)
+@ApiTags(API_TAGS.staff)
 @Audience('admin')
+@NotPlaceBound('roles are the whole company’s; changing one follows the grant rules')
 @Controller('admin/roles')
 export class RolesController {
 	constructor(private readonly roles: RolesService) {}

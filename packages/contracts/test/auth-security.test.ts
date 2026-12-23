@@ -100,12 +100,26 @@ describe('Browser auth responses never carry tokens', () => {
 				tokenVersion: 7,
 			},
 			session: { ...session, audience: 'admin' },
+			financialYear: { startMonth: 4, current: { from: '2026-04-01', to: '2027-03-31', label: '2026-27' } },
 		});
 		expect('pinHash' in parsed.user).toBe(false);
 		expect('tokenVersion' in parsed.user).toBe(false);
 		expect(parsed.user.preferredLoginMethod).toBe('password');
 		expect(parsed.user.pinConfigured).toBe(false);
 		expect(parsed.permissions).toEqual([]);
+	});
+
+	it('AdminMeResponse carries the company’s books year, a month 1 to 12 (owner lock, 12 Dec 2026)', () => {
+		const me = {
+			user: { id: 'adm_admin', email: 'admin@example.com', role: 'admin', status: 'active' },
+			session: { ...session, audience: 'admin' },
+			financialYear: { startMonth: 7, current: { from: '2026-07-01', to: '2027-06-30', label: '2026-27' } },
+		};
+		expect(AdminMeResponse.parse(me).financialYear.startMonth).toBe(7);
+		expect(AdminMeResponse.safeParse({ ...me, financialYear: undefined }).success).toBe(false);
+		expect(
+			AdminMeResponse.safeParse({ ...me, financialYear: { ...me.financialYear, startMonth: 13 } }).success,
+		).toBe(false);
 	});
 });
 

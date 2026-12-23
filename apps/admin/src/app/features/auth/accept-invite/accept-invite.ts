@@ -3,9 +3,9 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormBuilder, FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
-import { firstValueFrom } from 'rxjs';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { firstValueFrom } from 'rxjs';
 
 import { AdminAuthGateway } from '@core/auth/auth-gateway';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -18,10 +18,12 @@ const PASSWORD_MIN_LENGTH = 12;
 const PIN_LENGTH = 6;
 
 /**
- * Accepts a back-office invitation: the invitee sets a password and, optionally, a PIN.
+ * Accepts a back-office invitation: the invitee sets a password and, optionally, a PIN. Their name and their staff
+ * ID come from the invitation (Users and Roles round 2), so no name is asked for here; once the account is made the
+ * staff ID is shown, as the short name they sign in with beside their email.
  *
- * The token arrives in `?token=` from the `admin_invite` email, whose MSG91 template builds
- * the link for its own environment. Like the recovery token it is the entire authorization
+ * The token arrives in `?token=` from the `admin_invite` email, whose link the API builds from
+ * this deployment's own admin address (`invite_url`). Like the recovery token it is the entire authorization
  * here: single-use, stored server-side only as a hash, read from the URL once and never
  * copied into the store or browser storage.
  *
@@ -65,7 +67,6 @@ export class AcceptInvite {
 
 	constructor() {
 		this.form = this.formBuilder.group({
-			displayName: new FormControl('', [Validators.maxLength(120)]),
 			// Mirrors the server policy so the failure is visible before a round trip. The
 			// server remains the authority; this is convenience only.
 			newPassword: new FormControl('', [Validators.required, Validators.minLength(PASSWORD_MIN_LENGTH)]),
@@ -95,27 +96,31 @@ export class AcceptInvite {
 			return;
 		}
 
-		const displayName = (this.form.value.displayName as string).trim();
 		this.pending.set(true);
 		this.error.set(null);
+		let staffId: string | null = null;
 		try {
-			await firstValueFrom(
+			const made = await firstValueFrom(
 				this.gateway.acceptInvite({
 					token: this.token(),
 					password: this.form.value.newPassword as string,
-					...(displayName ? { displayName } : {}),
 					...(this.settingPin()
 						? { pin: this.pin(), preferredLoginMethod: this.preferPin() ? 'pin' : 'password' }
 						: {}),
 				}),
 			);
+			staffId = made ? made.staffId : null;
 		} catch (error) {
 			this.pending.set(false);
 			this.error.set(this.refusalMessage(error));
 			return;
 		}
 
-		this.notificationService.showSuccess(this.transloco.translate('account_created_sign_in'));
+		this.notificationService.showSuccess(
+			staffId
+				? this.transloco.translate('ur_account_created_staff_id', { staffId })
+				: this.transloco.translate('account_created_sign_in'),
+		);
 		await this.router.navigateByUrl('/auth/login');
 	}
 
@@ -126,6 +131,9 @@ export class AcceptInvite {
 	 */
 	private refusalMessage(error: unknown): string {
 		if (error instanceof HttpErrorResponse) {
+			// The role, an extra or a location on the invitation can no longer be given: said in the reader's words.
+			if (error.error?.error?.issues?.[0]?.code === 'invitation_void')
+				return this.transloco.translate('ur_refused_invitation_void');
 			const issue = error.error?.error?.issues?.[0]?.message;
 			if (typeof issue === 'string') return issue;
 			if (error.status === 400 && typeof error.error?.error?.message === 'string') {

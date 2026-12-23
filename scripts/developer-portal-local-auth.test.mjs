@@ -1,18 +1,26 @@
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import {
 	assertLoopbackHost,
 	clearSessionCookie,
 	createDeveloperPortalLocalAuth,
 	createSessionCookie,
+	developerPortalLoginAssets,
 	developerPortalPasswordVariable,
 	developerPortalSessionCookie,
 	developerPortalUsernameVariable,
 	environmentWithoutDeveloperPortalCredentials,
 	formatPortalOrigin,
 	hasExpectedPortalOrigin,
+	parseRequestCookies,
 	readDeveloperPortalCredentials,
 	readUrlEncodedBody,
 	sanitizePortalReturnPath,
@@ -128,4 +136,99 @@ test('URL-encoded bodies are parsed and bounded', async () => {
 
 	const oversizedRequest = Readable.from(['password=123456789']);
 	await assert.rejects(readUrlEncodedBody(oversizedRequest, 8), (error) => error.statusCode === 413);
+});
+
+test('every file the sign-in page asks for is served, and the seal is the Saha Textile PNG', () => {
+	const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+	const portalRequire = createRequire(join(repositoryRoot, 'apps', 'developer-portal', 'package.json'));
+	const assets = developerPortalLoginAssets({ repositoryRoot, resolveModule: portalRequire.resolve });
+	const localAuthDirectory = join(repositoryRoot, 'apps', 'developer-portal', 'local-auth');
+	const requested = new Set(
+		['index.html', 'identity-loom.css', 'identity-loom.js'].flatMap((file) =>
+			[...readFileSync(join(localAuthDirectory, file), 'utf8').matchAll(/\/__portal\/login\/[\w.-]+/gu)].map(
+				([path]) => path,
+			),
+		),
+	);
+
+	assert.ok(requested.has('/__portal/login/seal.png'));
+	assert.equal(requested.has('/__portal/login/logo.svg'), false);
+	for (const path of requested) {
+		assert.ok(assets.has(path), `${path} is not served`);
+	}
+	for (const [path, file] of assets) {
+		assert.ok(statSync(file).size > 0, `${path} points at an empty file`);
+	}
+	const seal = readFileSync(assets.get('/__portal/login/seal.png'));
+	assert.deepEqual([...seal.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+	assert.equal(
+		assets.get('/__portal/login/seal.png'),
+		join(repositoryRoot, 'apps', 'developer-portal', 'static', 'img', 'saha-textile-seal.png'),
+	);
+});
+
+test('credentials come from the local env file, and an unreadable file is reported', async () => {
+	const directory = mkdtempSync(join(tmpdir(), 'portal-local-auth-'));
+	try {
+		const filePath = join(directory, '.env.local');
+		writeFileSync(
+			filePath,
+			`${developerPortalUsernameVariable}=file-owner\n${developerPortalPasswordVariable}=file-secret\n`,
+		);
+		assert.deepEqual(await readDeveloperPortalCredentials({ environment: {}, filePath }), {
+			username: 'file-owner',
+			password: 'file-secret',
+		});
+		// A folder where the file should be cannot be read, and that is not the same as "no file".
+		await assert.rejects(readDeveloperPortalCredentials({ environment: {}, filePath: directory }), {
+			code: 'EISDIR',
+		});
+	} finally {
+		rmSync(directory, { recursive: true, force: true });
+	}
+});
+
+test('return paths that cannot be parsed fall back to the home page', () => {
+	assert.equal(sanitizePortalReturnPath('/\\[unclosed'), '/');
+});
+
+test('cookie headers are read pair by pair, and a missing header reads as none', () => {
+	assert.equal(parseRequestCookies(undefined).size, 0);
+	const cookies = parseRequestCookies('flag; name=value=with=equals; ;');
+	assert.equal(cookies.get('flag'), '');
+	assert.equal(cookies.get('name'), 'value=with=equals');
+	assert.equal(cookies.size, 2);
+	const auth = createDeveloperPortalLocalAuth({ username: 'portal-owner', password: 'secret' });
+	assert.equal(auth.destroySession('another=value'), false);
+	assert.equal(auth.hasSession(undefined), false);
+	// A form without the fields gives null, which never matches.
+	assert.equal(auth.authenticate(null, null), false);
+	assert.equal(formatPortalOrigin('127.0.0.1', 3481), 'http://127.0.0.1:3481');
+});
+
+test('requests without an origin or with unreadable origins are refused', () => {
+	const portalOrigin = 'http://127.0.0.1:3457';
+	assert.equal(hasExpectedPortalOrigin({ headers: { host: '127.0.0.1:3457' } }, portalOrigin), false);
+	assert.equal(hasExpectedPortalOrigin({ headers: { origin: portalOrigin } }, portalOrigin), false);
+	assert.equal(
+		hasExpectedPortalOrigin({ headers: { origin: 'not a url', host: '127.0.0.1:3457' } }, portalOrigin),
+		false,
+	);
+});
+
+test('a body stops being read once it is too large, and stream errors are passed on once', async () => {
+	const oversized = new EventEmitter();
+	const refused = readUrlEncodedBody(oversized, 4);
+	oversized.emit('data', 'password=1');
+	oversized.emit('data', 'more');
+	oversized.emit('end');
+	oversized.emit('error', new Error('after the refusal'));
+	await assert.rejects(refused, (error) => error.statusCode === 413);
+
+	const broken = new EventEmitter();
+	const failed = readUrlEncodedBody(broken);
+	broken.emit('data', Buffer.from('name=value'));
+	broken.emit('error', new Error('connection reset'));
+	broken.emit('error', new Error('second error'));
+	await assert.rejects(failed, /connection reset/u);
 });

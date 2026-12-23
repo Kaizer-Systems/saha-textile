@@ -3,10 +3,8 @@ title: Choose Your Path
 description: Select the reading path for your role.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-11-07'
+last_verified: '2026-12-23'
 source_of_truth:
-    - docs/engineering-live-context/owner-decisions-log.mdx
-    - docs/engineering-live-context/execution-roadmap.mdx
     - docs/_data/portal-manifest.json
     - docs/_data/instruments/first-flight.json
 ---
@@ -17,8 +15,8 @@ The portal offers one reading route per role. Each route gives an ordered readin
 
 <section className="portalSurfaceNotice">
 	<div>
-		<span className="portalStatusPill" data-status="scaffolded">Guided mode</span>
-		<h2>Prefer a guided tour?</h2>
+		<span className="portalStatusPill" data-status="implemented">Guided mode</span>
+		<h2>Take the guided tour</h2>
 	</div>
 	<p>First Flight presents these four routes as an interactive tour with checkpoints on each page.</p>
 	<a href="/getting-started/first-flight">Open First Flight</a>
@@ -49,7 +47,7 @@ The portal offers one reading route per role. Each route gives an ordered readin
 
 ## The universal first five minutes
 
-Whatever your role:
+Whichever route you take, start every page the same way:
 
 1. Read the status label and source list at the top of the page.
 2. Check that the **Verified** date suits the risk of your work.

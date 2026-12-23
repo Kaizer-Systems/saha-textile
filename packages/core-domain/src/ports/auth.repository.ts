@@ -14,6 +14,18 @@ import type {
 	CustomerStatus,
 } from '@saha-textile/contracts';
 
+import type { TransactionContext } from './transaction-manager.port';
+
+/** An operator's level and status, with the names a grant's audit row and checks need. */
+export interface AdminUserStanding {
+	id: string;
+	role: AdminUserAuthState['role'];
+	status: AdminUserStatus;
+	email: string | null;
+	staffId: string | null;
+	displayName: string | null;
+}
+
 /**
  * Server-side session store (`authSessions`).
  *
@@ -55,6 +67,17 @@ export interface AuthSessionRepository {
 	revokeFamily(refreshFamilyId: string, reason: SessionRevokeReason, at: string): Promise<number>;
 	revokeAllForUser(userId: string, reason: SessionRevokeReason, at: string): Promise<number>;
 	touch(sessionId: string, lastSeenAt: string): Promise<void>;
+	/**
+	 * Admin presence: the operator was active at `at` (typing or clicking in the admin). Only the
+	 * admin's activity signal calls this; background reads never do, so they cannot keep an
+	 * unattended session unlocked.
+	 */
+	markActive(sessionId: string, at: string): Promise<void>;
+	/**
+	 * Admin lock: `lockedAt` is set when the 15-minute lock comes up and set back to null only after
+	 * the PIN or password. `lastActiveAt`, when given, is written in the same update.
+	 */
+	setLock(sessionId: string, lockedAt: string | null, lastActiveAt?: string): Promise<void>;
 	/**
 	 * Persists a UA-derived device label (establish / refresh backfill).
 	 *
@@ -111,8 +134,19 @@ export interface OAuthStateRepository {
  * successful password reset revokes every session for that user.
  */
 export interface PasswordResetTokenRepository {
+	/** Joins the caller's transaction when there is one. */
 	create(token: PasswordResetToken): Promise<PasswordResetToken>;
+	/** Spends a password-reset link once (never an activation link). */
 	consume(tokenHash: string, at: string): Promise<PasswordResetToken | null>;
+	/** Reads a link by its hash without spending it: what the activation page shows, and why a link did nothing. */
+	findByHash(tokenHash: string): Promise<PasswordResetToken | null>;
+	/** Claims an activation link once, while unused and usable; inside the caller's transaction. */
+	claimActivation(tokenHash: string, at: string): Promise<PasswordResetToken | null>;
+	/**
+	 * Ends a customer's other usable activation links (consent brief, 23 Dec 2026): `used` after activating (the copy
+	 * sent by the other channel then reads "already used"), `expired` when staff send a newer link.
+	 */
+	endActivations(userId: string, at: string, how: 'used' | 'expired', exceptId?: string): Promise<number>;
 	/**
 	 * Spends every unused token for a user — password-reset and customer-activation links alike,
 	 * since activation reuses this store. Returns how many were spent.
@@ -124,18 +158,40 @@ export interface PasswordResetTokenRepository {
 export interface EmailVerificationTokenRepository {
 	create(token: EmailVerificationToken): Promise<EmailVerificationToken>;
 	consume(tokenHash: string, at: string): Promise<EmailVerificationToken | null>;
+	/** Reads a link by its hash without spending it, to tell the toast why it did nothing. */
+	findByHash(tokenHash: string): Promise<EmailVerificationToken | null>;
 	/** Spends every unused verification link for a user. Returns how many were spent. */
 	revokeAllForUser(userId: string, at: string): Promise<number>;
 	deleteExpired(now: string): Promise<number>;
 }
 
-/** Admin invites — there is no admin self-registration (auth plan lock). */
+/**
+ * Admin invites — there is no admin self-registration (auth plan lock). A method given a transaction context runs
+ * inside it, so an invitation, the account it makes and their audit rows commit together.
+ */
 export interface AdminInviteRepository {
+	findById(inviteId: string, context?: TransactionContext): Promise<AdminInvite | null>;
 	findByTokenHash(tokenHash: string): Promise<AdminInvite | null>;
-	listPending(): Promise<AdminInvite[]>;
-	create(invite: AdminInvite): Promise<AdminInvite>;
-	consume(tokenHash: string, at: string): Promise<AdminInvite | null>;
-	revoke(inviteId: string, at: string): Promise<void>;
+	listPending(context?: TransactionContext): Promise<AdminInvite[]>;
+	/**
+	 * One invitation waits per address at a time: the database's rule (a unique index on waiting rows), so two people
+	 * inviting the same address at the same moment end with one invitation and the other gets `InvitePendingError`.
+	 */
+	create(invite: AdminInvite, context?: TransactionContext): Promise<AdminInvite>;
+	consume(tokenHash: string, at: string, context?: TransactionContext): Promise<AdminInvite | null>;
+	/**
+	 * Withdraws an invitation still waiting. False when it was already accepted or withdrawn, so the caller writes one
+	 * audit row for one withdrawal however many times the button is pressed.
+	 */
+	revoke(inviteId: string, at: string, context?: TransactionContext): Promise<boolean>;
+}
+
+/** An invitation already waits for that address. */
+export class InvitePendingError extends Error {
+	constructor(readonly emailNormalized: string) {
+		super('An invitation is already pending for that address');
+		this.name = 'InvitePendingError';
+	}
 }
 
 /**
@@ -157,6 +213,13 @@ export interface AuthRateLimitRepository {
 	 */
 	peek(key: string, now: string): Promise<number>;
 	reset(key: string): Promise<void>;
+	/**
+	 * Takes one from the window's budget in ONE atomic step: the count goes up only while it is below `max`, and the
+	 * answer says whether this call got one (audit B-20). Checking with `peek` and counting with `hit` are two steps,
+	 * so a burst sent together all passed the check before any was counted; a burst through `take` gets exactly
+	 * `max`, on any number of API copies. A window that has run out starts again with this call.
+	 */
+	take(key: string, max: number, windowSeconds: number, now: string): Promise<{ allowed: boolean; count: number }>;
 }
 
 /**
@@ -196,6 +259,11 @@ export interface CustomerAuthRepository {
 	 * re-registration by somebody else.
 	 */
 	setStatus(customerId: string, status: CustomerStatus): Promise<void>;
+	/**
+	 * Activation (consent brief, 23 Dec 2026): `pending` → `active` in one conditional write, joining the caller's
+	 * transaction. False when the account is not waiting for activation: an account staff blocked stays blocked.
+	 */
+	activatePending(customerId: string): Promise<boolean>;
 	/** Invalidates every existing access token for this customer. */
 	bumpTokenVersion(customerId: string): Promise<number>;
 	recordSuccessfulLogin(customerId: string, at: string): Promise<void>;
@@ -209,16 +277,57 @@ export interface CustomerAuthRepository {
  */
 export interface AdminUserAuthRepository {
 	findAuthStateById(adminUserId: string): Promise<AdminUserAuthState | null>;
-	/** Admin login accepts email OR username in one field. Population-scoped (D1). */
+	/** Admin login accepts email, staff ID or an older username in one field. Population-scoped (D1). */
 	findAuthStateByIdentifier(identifier: string): Promise<AdminUserAuthState | null>;
-	setPasswordHash(adminUserId: string, passwordHash: string): Promise<void>;
-	setPinHash(adminUserId: string, pinHash: string | null): Promise<void>;
-	setPreferredLoginMethod(adminUserId: string, method: 'password' | 'pin'): Promise<void>;
+	/**
+	 * The account's level and status in one read, inside the caller's transaction when its context is passed: what a
+	 * grant re-reads inside its transaction, without the credential joins of `findAuthStateById`.
+	 */
+	findStanding(adminUserId: string, context?: TransactionContext): Promise<AdminUserStanding | null>;
+	/** Of these accounts, the ones that are active; read inside the transaction of the last-Administrator count. */
+	activeAmong(adminUserIds: readonly string[], context?: TransactionContext): Promise<string[]>;
+	/**
+	 * Writes the account's level from its role and bumps its permission version, in one write inside the caller's
+	 * transaction (Users and Roles Q4: the level comes from the role).
+	 */
+	setLevel(adminUserId: string, level: AdminUserAuthState['role'], context?: TransactionContext): Promise<void>;
+	/**
+	 * Changes the status only while it is still `from`. False when it changed meanwhile, so two requests switching the
+	 * same person write one change and one audit row.
+	 */
+	changeStatus(
+		adminUserId: string,
+		from: AdminUserStatus,
+		to: AdminUserStatus,
+		context?: TransactionContext,
+	): Promise<boolean>;
+	/** Bumps the permission version of several people in one write (everyone holding a role that changed). */
+	bumpPermissionsVersions(adminUserIds: readonly string[], context?: TransactionContext): Promise<number>;
+	/**
+	 * Reserves one PIN attempt BEFORE the PIN is checked, in one atomic write (audit B-20): the failed-attempt count
+	 * goes up only while PIN use is not locked, and the attempt that reaches `maxAttempts` locks it until `lockUntil`
+	 * in the same write. Null when PIN use is locked (or the account has no PIN): the PIN is then not checked at all.
+	 * Guesses sent together therefore get `maxAttempts` checks between them, on any number of API copies. A correct
+	 * PIN clears the count with `clearPinLock`.
+	 */
+	reservePinAttempt(input: {
+		adminUserId: string;
+		maxAttempts: number;
+		lockUntil: string;
+		now: string;
+	}): Promise<number | null>;
+	setPasswordHash(adminUserId: string, passwordHash: string, context?: TransactionContext): Promise<void>;
+	setPinHash(adminUserId: string, pinHash: string | null, context?: TransactionContext): Promise<void>;
+	setPreferredLoginMethod(
+		adminUserId: string,
+		method: 'password' | 'pin',
+		context?: TransactionContext,
+	): Promise<void>;
 	markEmailVerified(adminUserId: string, emailNormalized: string): Promise<void>;
 	setStatus(adminUserId: string, status: AdminUserStatus): Promise<void>;
-	bumpTokenVersion(adminUserId: string): Promise<number>;
+	bumpTokenVersion(adminUserId: string, context?: TransactionContext): Promise<number>;
 	/** Invalidates every existing token's cached permission set. */
-	bumpPermissionsVersion(adminUserId: string): Promise<number>;
+	bumpPermissionsVersion(adminUserId: string, context?: TransactionContext): Promise<number>;
 	recordSuccessfulLogin(adminUserId: string, at: string): Promise<void>;
 	/** Returns the new failure count so the caller can apply lockout policy. */
 	recordFailedPinAttempt(adminUserId: string): Promise<number>;

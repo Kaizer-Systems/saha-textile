@@ -1,0 +1,82 @@
+<!-- Brief 26 B12: bills that differ from our products, for the CA. -->
+<app-page-wrapper
+	[gridClass]="'col-sm-12'"
+	[title]="'pe_diff_title'"
+>
+	<div class="d-flex align-items-center justify-content-end mb-3 flex-wrap gap-2">
+		<input
+			class="form-control w-auto"
+			id="pe_diff_from"
+			type="date"
+			[attr.aria-label]="'gst_from' | transloco"
+			[ngModel]="from()"
+			(ngModelChange)="from.set($event)"
+		/>
+		<input
+			class="form-control w-auto"
+			id="pe_diff_to"
+			type="date"
+			[attr.aria-label]="'gst_to' | transloco"
+			[ngModel]="to()"
+			(ngModelChange)="to.set($event)"
+		/>
+		<button
+			type="button"
+			class="btn btn-outline"
+			id="pe_diff_export"
+			[disabled]="!(rows.data() ?? []).length"
+			(click)="exportRows()"
+		>
+			<i class="ri-download-2-line"></i>
+			{{ 'export' | transloco }}
+		</button>
+	</div>
+	<div class="table-responsive datatable-wrapper border-table">
+		<table
+			class="all-package theme-table no-footer table"
+			id="pe_differences"
+		>
+			<thead>
+				<tr>
+					<th>{{ 'pe_diff_bill' | transloco }}</th>
+					<th>{{ 'pe_as_billed' | transloco }}</th>
+					<th>{{ 'pe_diff_ours' | transloco }}</th>
+					<th>HSN</th>
+					<th>%</th>
+					<th>{{ 'pe_differ_reason' | transloco }}</th>
+				</tr>
+			</thead>
+			<tbody>
+				@for (r of rows.data() ?? []; track r.entryId + r.lineId) {
+				<tr>
+					<td>
+						{{ r.supplierName }}
+						<small class="d-block text-muted">
+							{{ r.billNumber }} · {{ r.billDate }} · {{ r.entryNumber }}
+						</small>
+					</td>
+					<td>{{ r.descriptionOnBill ?? '—' }}</td>
+					<td>{{ r.title }}</td>
+					<td [class.text-danger]="r.hsnOnBill !== r.productHsn">
+						{{ r.hsnOnBill ?? '—' }} / {{ r.productHsn ?? '—' }}
+					</td>
+					<td [class.text-danger]="r.rateOnBill !== r.productRatePct">
+						{{ r.rateOnBill }} / {{ r.productRatePct ?? '—' }}
+					</td>
+					<td>{{ r.differReason ?? '—' }}</td>
+				</tr>
+				} @empty {
+				<tr>
+					<td
+						colspan="6"
+						class="text-muted text-center"
+					>
+						{{ 'pe_diff_none' | transloco }}
+					</td>
+				</tr>
+				}
+			</tbody>
+		</table>
+	</div>
+	<small class="help-text d-block">{{ 'pe_diff_help' | transloco }}</small>
+</app-page-wrapper>

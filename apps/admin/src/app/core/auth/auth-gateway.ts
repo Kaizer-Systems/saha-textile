@@ -1,4 +1,7 @@
-import { Observable } from 'rxjs';
+import { Observable, of } from 'rxjs';
+
+import type { CompanyYear } from '@core/accounts/company-year';
+import type { AdminInviteRequest } from '@saha-textile/contracts';
 
 /**
  * The admin application's authentication boundary.
@@ -34,13 +37,22 @@ export interface AdminSessionInfo {
 	audience: string;
 	expiresAt: string;
 	refreshExpiresAt: string;
+	/** The 15-minute lock is up on the server: show it before anything else, even after a reload. */
+	locked?: boolean;
 }
 
 export interface AdminMe {
 	user: AdminUser;
 	/** Server-authoritative grants. Used to shape the UI only; the API re-checks each call. */
 	permissions: string[];
+	/**
+	 * Whether the person is an Administrator, by the server's one resolver (never read from the level, which a Store
+	 * manager shares). Absent from an older API copy: read as not one.
+	 */
+	administrator?: boolean;
 	session: AdminSessionInfo;
+	/** The company's books year (owner lock, 12 Dec 2026): every financial-year preset and group reads it. */
+	financialYear: CompanyYear;
 }
 
 export interface AdminSessionResult {
@@ -115,11 +127,17 @@ export interface AdminPasswordChangeInput {
 	newPassword: string;
 }
 
-/** Privileged invite issue — lives on the auth surface, not `/admin/users`. */
-export interface AdminInviteInput {
-	email: string;
-	role: 'staff' | 'admin';
-	permissions?: string[];
+/**
+ * An invitation as the server takes it since the Users and Roles build (`POST /auth/admin/invites`): the person's
+ * names (their staff ID is made from them), their one role, and optionally extras and locations. The older
+ * `{ email, role }` body is refused.
+ */
+export type AdminInviteInput = Pick<AdminInviteRequest, 'email' | 'firstName' | 'surname' | 'roleId'> &
+	Partial<Pick<AdminInviteRequest, 'extras' | 'places'>>;
+
+/** What accepting an invitation answers: the new person's staff ID, their short sign-in name. */
+export interface AdminInviteAccepted {
+	staffId: string | null;
 }
 
 /** Redeems an invitation. `pin` and `preferredLoginMethod` travel together or not at all. */
@@ -127,12 +145,20 @@ export interface AdminInviteAcceptInput {
 	/** The single-use token from the invitation email. Never persisted client-side. */
 	token: string;
 	password: string;
-	displayName?: string;
 	pin?: string;
 	preferredLoginMethod?: 'password' | 'pin';
 }
 
 export abstract class AdminAuthGateway {
+	/**
+	 * The day everyone was signed out after a key leak (`yyyy-mm-dd`), when this browser's session was
+	 * one of them and it happened within 30 days; otherwise null (Release Path brief, 2026-11-23).
+	 * Nothing to say by default; the HTTP gateway asks the API.
+	 */
+	sessionNotice(): Observable<string | null> {
+		return of(null);
+	}
+
 	/** Resolves the signed-in operator plus current permissions, or `null` when anonymous. */
 	abstract currentUser(): Observable<AdminMe | null>;
 
@@ -229,7 +255,7 @@ export abstract class AdminAuthGateway {
 	 * Accepts an invitation and creates the account. Issues no session: the invitee signs in
 	 * afterwards, which exercises the credential they just set.
 	 */
-	abstract acceptInvite(input: AdminInviteAcceptInput): Observable<void>;
+	abstract acceptInvite(input: AdminInviteAcceptInput): Observable<AdminInviteAccepted | void>;
 
 	abstract logout(): Observable<void>;
 
@@ -247,6 +273,15 @@ export abstract class AdminAuthGateway {
 	 * and is deliberately a separate decision from renewing an access cookie.
 	 */
 	abstract refreshSession(): Observable<void>;
+
+	/** Puts the server-held 15-minute lock up for this session (idempotent). */
+	abstract lockSession(): Observable<void>;
+
+	/**
+	 * Tells the server the operator is present. Sent at most once a minute while someone types,
+	 * clicks or scrolls; background reads never send it, so they cannot keep a session unlocked.
+	 */
+	abstract markActivity(): Observable<void>;
 
 	/**
 	 * True when a `401` from this URL means "these credentials were refused" rather than
@@ -276,4 +311,15 @@ export abstract class AdminAuthGateway {
 	 * a new one, and a successful resume is direct evidence that session is alive.
 	 */
 	abstract isSessionEstablishingEndpoint(url: string): boolean;
+
+	/**
+	 * True when a `401` from this URL refuses a proof of presence on a session that stays alive:
+	 * the PIN or password typed on the 15-minute lock. The server keeps the session (and its
+	 * lock), so a typo there must not sign the operator out and throw away the form behind the
+	 * lock; the store asks the server whether the session lives instead. The server's attempt
+	 * limits and PIN lockout still apply.
+	 */
+	isPresenceProofEndpoint(_url: string): boolean {
+		return false;
+	}
 }

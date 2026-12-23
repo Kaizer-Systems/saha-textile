@@ -1,8 +1,9 @@
 import { z } from 'zod';
 
-import { Id, IsoDateTime } from './common';
+import { EnglishName, Id, IsoDateTime, LatinDigits } from './common';
 import { SessionInfo } from './session';
 import { Customer } from './customer';
+import { ConsentLocale, RequestKey, ShownWording, TermsVersions } from './marketing-consent';
 
 /**
  * Verified-before-creation signup (`DEC-SIGNUP-VERIFICATION`, owner lock 2026-08-16).
@@ -111,9 +112,13 @@ export type PendingSignupResponse = z.infer<typeof PendingSignupResponse>;
  */
 export const StartSignupRequest = z.object({
 	email: z.email().optional(),
-	phone: z.string().min(6).max(20).optional(),
-	displayName: z.string().min(1).max(120).optional(),
-	/** Marketing consent is explicit and defaults OFF; social signup never implies it. */
+	phone: LatinDigits.pipe(z.string().min(6).max(20)).optional(),
+	displayName: EnglishName.optional(),
+	/**
+	 * No longer read (consent brief, 23 Dec 2026): it was sent with the first Verify only, so a tick after that was lost,
+	 * and nothing saved it. The offers box now goes with Sign Up (`FinaliseSignupRequest.offers`). Kept so an older
+	 * page still validates; on the end-of-project clean-up list.
+	 */
 	marketingOptIn: z.boolean().default(false),
 	/** Carried so the guest cart survives a multi-step signup and merges at creation. */
 	guestCartId: Id.optional(),
@@ -190,6 +195,19 @@ export type SignupOtpVerifyResponse = z.infer<typeof SignupOtpVerifyResponse>;
 export const FinaliseSignupRequest = z.object({
 	/** Absent on the social paths, which set a password later from the account page. */
 	password: z.string().min(12).max(256).optional(),
+	/** The terms box, needed: saved as a terms row with the page versions (consent brief, 23 Dec 2026). */
+	termsAccepted: z.literal(true),
+	/**
+	 * The one optional, unticked offers box ("Send me offers by email and SMS."), read when Sign Up is pressed. Ticked,
+	 * both switches turn on, whatever the country of the proven mobile; empty saves nothing (off is the start).
+	 */
+	offers: z.boolean().default(false),
+	/** Which version of the box's words the page showed (newest when left out). */
+	offersWording: ShownWording.optional(),
+	/** The Terms and Privacy page versions shown; the current ones when left out. */
+	termsVersions: TermsVersions.optional(),
+	locale: ConsentLocale.optional(),
+	requestKey: RequestKey.optional(),
 });
 export type FinaliseSignupRequest = z.infer<typeof FinaliseSignupRequest>;
 

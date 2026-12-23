@@ -1,0 +1,294 @@
+import { InventorySettings, ShopDetails, gstinProblem } from '@saha-textile/contracts';
+import { describe, expect, it, vi } from 'vitest';
+
+import { InventorySettingsService } from '../src/purchasing/inventory-settings.service';
+import { ShopDetailsService } from '../src/purchasing/shop-details.service';
+
+/** A GSTIN with its right check character. */
+const valid = (gstin: string) => gstin.slice(0, 14) + (gstinProblem(gstin)?.expected ?? gstin.slice(14));
+const WB = valid('19AAPFS4821K1ZM');
+const MH = valid('27AAPFS4821K1ZM');
+const wrongDigit = (gstin: string) => gstin.slice(0, 14) + (gstin[14] === 'A' ? 'B' : 'A');
+
+describe('inventory settings, edges', () => {
+	function build(before: Record<string, unknown> = {}, roles: Record<string, unknown> = {}) {
+		const settings = InventorySettings.parse(before);
+		const repository = { get: async () => settings, save: vi.fn(async () => undefined) };
+		const support = {
+			record: vi.fn(async () => undefined),
+			nameOf: async () => 'Rina',
+			findRole: async (id: string) => roles[id] ?? null,
+			roleLabels: async () => ({}),
+		};
+		return { service: new InventorySettingsService(repository as never, support as never), settings, support };
+	}
+	const write = (settings: InventorySettings, over: Record<string, unknown> = {}) =>
+		({ ...settings, ...over }) as never;
+
+	it('refuses a step role that no longer exists', async () => {
+		const { service, settings } = build();
+		await expect(
+			service.update(
+				write(settings, { stepRules: { ...settings.stepRules, postRoleId: 'role_gone' } }),
+				'adm_1',
+				{
+					superAdmin: true,
+				},
+			),
+		).rejects.toMatchObject({
+			response: { message: 'role_missing', issues: [{ path: ['role_missing', 'stepRules.postRoleId'] }] },
+		});
+	});
+
+	it('refuses a GSTIN with the wrong check digit, naming the right one, or one that is not a GSTIN', async () => {
+		const { service, settings } = build();
+		const business = (gstin: string) => ({ ...settings.business, gstin });
+		await expect(
+			service.update(write(settings, { business: business(wrongDigit(WB)) }), null),
+		).rejects.toMatchObject({
+			response: { issues: [{ message: `The GSTIN should end in ${WB[14]}.` }] },
+		});
+		await expect(
+			service.update(write(settings, { business: business('NOT-A-GSTIN') }), null),
+		).rejects.toMatchObject({
+			response: { issues: [{ message: 'That is not a GSTIN.' }] },
+		});
+	});
+
+	it('stores a typed GSTIN upper-case and says the shop’s details changed', async () => {
+		const { service, settings, support } = build();
+		const next = await service.update(
+			write(settings, { business: { ...settings.business, gstin: WB.toLowerCase() } }),
+			'adm_1',
+		);
+		expect(next.business.gstin).toBe(WB);
+		expect(support.record).toHaveBeenCalledWith(
+			expect.objectContaining({ text: "Rina changed the shop's name, GSTIN or address on documents." }),
+		);
+	});
+
+	it('says which different-person rules went on and off, and names a role that is gone', async () => {
+		const { service, settings, support } = build(
+			{ stepRules: { checkByDifferentPerson: false, postByDifferentPerson: true, checkRoleId: 'role_gone' } },
+			{},
+		);
+		await service.update(
+			write(settings, {
+				stepRules: {
+					...settings.stepRules,
+					checkByDifferentPerson: true,
+					postByDifferentPerson: false,
+					checkRoleId: null,
+				},
+			}),
+			'adm_1',
+			{ superAdmin: true },
+		);
+		expect(support.record).toHaveBeenCalledWith(
+			expect.objectContaining({
+				text:
+					'Rina changed "check goods needs a different person" on; "post to stock needs a different person" off; ' +
+					'who may check goods from the role that no longer exists to anyone with the permission.',
+			}),
+		);
+	});
+
+	it('writes no sentence when nothing changed', async () => {
+		const { service, settings, support } = build();
+		await service.update(write(settings), 'adm_1');
+		expect(support.record).not.toHaveBeenCalled();
+	});
+});
+
+describe('shop details, edges', () => {
+	function build(
+		parts: {
+			before?: Record<string, unknown>;
+			/** The shop GSTIN's State; null while none is saved (audit MC-05). */
+			home?: string | null;
+			suppliers?: unknown[];
+			updatedBy?: string | null;
+		} = {},
+	) {
+		const before = ShopDetails.parse({
+			legalName: 'Saha Textile',
+			gstin: WB,
+			address: '14 Hazra Road',
+			...parts.before,
+		});
+		const support = {
+			shopDetails: async () => before,
+			homeState: async () => (parts.home === undefined ? '19' : parts.home),
+			nameOf: async () => 'Rina',
+			record: vi.fn(async () => undefined),
+			guardStale: async <T>(work: () => Promise<T>) => work(),
+		};
+		const suppliers = {
+			list: async (query: { page: number }) => ({ items: query.page === 1 ? (parts.suppliers ?? []) : [] }),
+			save: vi.fn(async () => undefined),
+		};
+		const service = new ShopDetailsService(
+			{ save: vi.fn(async () => undefined) } as never,
+			suppliers as never,
+			{ brandFacts: async () => ({ shopName: 'Saha Textile', logoUrl: null }) } as never,
+			support as never,
+		);
+		return { service, support, suppliers };
+	}
+
+	it('names a home State the GST list does not know by its code', async () => {
+		const impact = await build({ home: '00' }).service.impact(WB);
+		expect(impact.stateFrom).toEqual({ code: '00', name: '00' });
+		expect(impact.stateTo).toEqual({ code: '19', name: 'West Bengal' });
+	});
+
+	it('refuses a GSTIN that is not a GSTIN', async () => {
+		await expect(
+			build().service.update(
+				{ legalName: 'Saha Textile', gstin: 'NOT-A-GSTIN', expectedUpdatedAt: null } as never,
+				'adm_1',
+				{
+					canEdit: true,
+				},
+			),
+		).rejects.toMatchObject({
+			response: { message: 'gstin_invalid', issues: [{ message: 'That is not a GSTIN.' }] },
+		});
+		await expect(
+			build().service.update(
+				{ legalName: 'Saha Textile', gstin: wrongDigit(WB), expectedUpdatedAt: null } as never,
+				'adm_1',
+				{
+					canEdit: true,
+				},
+			),
+		).rejects.toMatchObject({ response: { message: 'gstin_check_digit' } });
+	});
+
+	it('says a cleared field went empty, the State is unchanged, and writes nothing when nothing changed', async () => {
+		const { service, support } = build();
+		await service.update(
+			{ legalName: 'Saha Textile', gstin: WB, address: '', expectedUpdatedAt: null } as never,
+			'adm_1',
+			{
+				canEdit: true,
+			},
+		);
+		expect(support.record).toHaveBeenCalledWith(
+			expect.objectContaining({ text: 'Rina changed the shop\'s address from "14 Hazra Road" to empty.' }),
+		);
+		const same = build();
+		await same.service.update(
+			{ legalName: 'Saha Textile', gstin: WB, address: '14 Hazra Road', expectedUpdatedAt: null } as never,
+			'adm_1',
+			{ canEdit: true },
+		);
+		expect(same.support.record).not.toHaveBeenCalled();
+		const regstin = build({ before: { gstin: null } });
+		await regstin.service.update(
+			{ legalName: 'Saha Textile', gstin: WB, address: '14 Hazra Road' } as never,
+			null,
+			{
+				canEdit: true,
+			},
+		);
+		// No GSTIN was saved, so there was no home State: the first one sets it (MC-05), never "unchanged".
+		expect(regstin.support.record).toHaveBeenCalledWith(
+			expect.objectContaining({
+				text: 'Rina changed the shop\'s GSTIN from empty to "' + WB + '". State set to West Bengal.',
+			}),
+		);
+	});
+
+	it('shows no home State while no GSTIN is saved, and a first GSTIN sets one (MC-05)', async () => {
+		const empty = build({ before: { gstin: null }, home: null });
+		expect(await empty.service.view(true)).toMatchObject({ homeStateCode: null, homeStateName: null });
+		expect(await build().service.view(false)).toMatchObject({ homeStateCode: '19', homeStateName: 'West Bengal' });
+		// Suppliers saved before carry their own tax: only those the new State changes move.
+		const suppliers = [
+			{ id: 'sup_wb', legalName: 'Kolkata', kind: 'regular', stateCode: '19', taxType: 'intra_state' },
+			{ id: 'sup_mh', legalName: 'Mumbai', kind: 'regular', stateCode: '27', taxType: 'intra_state' },
+			{ id: 'sup_up', legalName: 'Varanasi', kind: 'composition', stateCode: '09', taxType: 'none' },
+		];
+		const impact = await build({ before: { gstin: null }, home: null, suppliers }).service.impact(WB);
+		expect(impact).toMatchObject({
+			problem: null,
+			stateFrom: null,
+			stateTo: { code: '19', name: 'West Bengal' },
+			stateChanges: true,
+			toIntraState: [],
+			toInterState: [{ id: 'sup_mh', name: 'Mumbai' }],
+		});
+		expect((await build({ home: null }).service.impact('NOT-A-GSTIN')).stateFrom).toBeNull();
+		// The same State as now moves nobody, and reads no supplier.
+		expect(await build({ suppliers }).service.impact(WB)).toMatchObject({
+			stateChanges: false,
+			toIntraState: [],
+			toInterState: [],
+		});
+		const first = build({ before: { gstin: null }, home: null, suppliers });
+		await first.service.update(
+			{ legalName: 'Saha Textile', gstin: WB, address: '14 Hazra Road' } as never,
+			'adm_1',
+			{
+				canEdit: true,
+			},
+		);
+		expect(first.suppliers.save).toHaveBeenCalledTimes(1);
+		expect(first.suppliers.save).toHaveBeenCalledWith(
+			expect.objectContaining({ id: 'sup_mh', taxType: 'inter_state' }),
+		);
+		expect(first.support.record).toHaveBeenLastCalledWith(
+			expect.objectContaining({
+				action: 'shop_details.suppliers_retaxed',
+				text: expect.stringContaining(
+					"Rina's new GSTIN set the home State to West Bengal: 0 suppliers now charge",
+				),
+			}),
+		);
+	});
+
+	it('reads every page of suppliers when the State moves', async () => {
+		const many = Array.from({ length: 200 }, (_, at) => ({
+			id: `sup_${at}`,
+			legalName: `Weaver ${at}`,
+			kind: 'regular',
+			stateCode: at === 0 ? '27' : '19',
+			taxType: at === 0 ? 'inter_state' : 'intra_state',
+		}));
+		const impact = await build({ suppliers: many }).service.impact(MH);
+		expect(impact.toIntraState).toEqual([{ id: 'sup_0', name: 'Weaver 0' }]);
+		expect(impact.toInterState).toHaveLength(199);
+	});
+
+	it('moves the home State and retaxes the registered suppliers it changes', async () => {
+		const { service, support, suppliers } = build({
+			suppliers: [
+				{ id: 'sup_mh', legalName: 'Mumbai', kind: 'regular', stateCode: '27', taxType: 'inter_state' },
+			],
+		});
+		await service.update({ legalName: 'Saha Textile', gstin: MH, address: '14 Hazra Road' } as never, 'adm_1', {
+			canEdit: true,
+		});
+		expect(suppliers.save).toHaveBeenCalledWith(expect.objectContaining({ id: 'sup_mh', taxType: 'intra_state' }));
+		expect(support.record).toHaveBeenLastCalledWith(
+			expect.objectContaining({
+				text: expect.stringContaining("Rina's new GSTIN moved the home State from West Bengal to Maharashtra"),
+			}),
+		);
+	});
+
+	it('moves the home State and retaxes no supplier when none changes', async () => {
+		const { service, support, suppliers } = build({
+			suppliers: [{ id: 'sup_1', legalName: 'Local', kind: 'unregistered', stateCode: '19' }],
+		});
+		await service.update({ legalName: 'Saha Textile', gstin: MH, address: '14 Hazra Road' } as never, 'adm_1', {
+			canEdit: true,
+		});
+		expect(support.record).toHaveBeenCalledTimes(1);
+		expect(support.record).toHaveBeenCalledWith(
+			expect.objectContaining({ text: expect.stringContaining('State West Bengal → Maharashtra.') }),
+		);
+		expect(suppliers.save).not.toHaveBeenCalled();
+	});
+});

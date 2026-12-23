@@ -1,0 +1,57 @@
+@if (desk.stores().length) {
+<!-- P1: counter mode is offered only at a store with a day-sheet box. Picture 12: on, it says the shop you are in,
+	 whether its cash sheet is open, and that only what this shop holds can be sold here. -->
+<div class="card">
+	<div class="card-body">
+		<div class="d-flex align-items-center justify-content-between flex-wrap gap-3">
+			<div>
+				<div class="form-check form-switch mb-0 ps-0">
+					<label class="switch">
+						<input
+							type="checkbox"
+							id="counter_on"
+							[checked]="desk.on()"
+							(change)="desk.toggle($any($event.target).checked)"
+						/>
+						<span class="switch-state"></span>
+					</label>
+					<label
+						class="ms-2"
+						for="counter_on"
+					>
+						{{ 'counter_switch' | transloco }}
+					</label>
+				</div>
+				<p class="help-text mb-0">{{ 'counter_switch_help' | transloco }}</p>
+			</div>
+			@if (desk.on()) {
+			<div
+				class="text-sm-end"
+				id="counter_here"
+			>
+				@if (desk.stores().length > 1 && !desk.here.data()?.current) {
+				<select
+					class="form-select ms-sm-auto mb-1 w-auto"
+					id="counter_store"
+					[attr.aria-label]="'counter_store' | transloco"
+					[ngModel]="desk.store()?.locationId ?? ''"
+					(ngModelChange)="desk.picked.set($event || null)"
+				>
+					<option value="">{{ 'counter_store_pick' | transloco }}</option>
+					@for (s of desk.stores(); track s.locationId) {
+					<option [value]="s.locationId">{{ s.name }}</option>
+					}
+				</select>
+				} @if (desk.store(); as s) {
+				<b>
+					{{ (s.sheetOpen ? 'counter_sheet_open' : 'counter_sheet_not_open') | transloco: { store: s.name } }}
+				</b>
+				<!-- Part 7 (locations brief §8, approved 7 Dec 2026): a counter sells only this store's stock. -->
+				<small class="d-block text-muted">{{ 'counter_only_here' | transloco }}</small>
+				}
+			</div>
+			}
+		</div>
+	</div>
+</div>
+}

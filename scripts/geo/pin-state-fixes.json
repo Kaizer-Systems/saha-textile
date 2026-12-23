@@ -1,0 +1,47 @@
+{
+	"about": "PINs whose State India Post's directory gets wrong, set by hand and reviewed in a pull request (audit F-14 / audit 2 A-01). Each entry names the State the PIN's own postal circle and head office belong to, why, and when it was checked. Read by scripts/geo/pin-state.mjs at build time; a change here is a data change.",
+	"fixes": [
+		{
+			"pin": "305402",
+			"subdivisionCode": "RJ",
+			"why": "Ajmer district, Rajasthan circle (30–34); the directory names Telangana",
+			"checkedOn": "2026-12-12"
+		},
+		{
+			"pin": "334002",
+			"subdivisionCode": "RJ",
+			"why": "Bikaner, Rajasthan circle (30–34); the directory names Chhattisgarh",
+			"checkedOn": "2026-12-12"
+		},
+		{
+			"pin": "343027",
+			"subdivisionCode": "RJ",
+			"why": "Jalore district, Rajasthan circle (30–34); the directory names Telangana",
+			"checkedOn": "2026-12-12"
+		},
+		{
+			"pin": "384316",
+			"subdivisionCode": "GJ",
+			"why": "Gujarat circle (36–39); the directory names Rajasthan",
+			"checkedOn": "2026-12-12"
+		},
+		{
+			"pin": "612906",
+			"subdivisionCode": "TN",
+			"why": "Tamil Nadu circle (60–64); the directory names Kerala",
+			"checkedOn": "2026-12-12"
+		},
+		{
+			"pin": "791701",
+			"subdivisionCode": "AR",
+			"why": "Arunachal Pradesh (790–792); the directory names Mizoram",
+			"checkedOn": "2026-12-12"
+		},
+		{
+			"pin": "799001",
+			"subdivisionCode": "TR",
+			"why": "Agartala head office, Tripura (799); the directory's first row names Nirmal, Telangana",
+			"checkedOn": "2026-12-12"
+		}
+	]
+}

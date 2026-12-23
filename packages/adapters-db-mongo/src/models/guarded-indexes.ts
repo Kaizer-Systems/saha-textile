@@ -1,0 +1,69 @@
+import { COLLECTION_NAMES } from '../collection-names';
+
+/**
+ * A unique index MongoDB can only build once the data allows it, so it is never declared on a schema: neither an API
+ * start (`autoIndex`) nor the release's index step may fail on rows a person still has to put right. Its own release
+ * step lists those rows first and builds the index only when there are none; until then the release goes on without
+ * it. The index step neither builds nor drops a guarded index.
+ */
+export interface GuardedIndex {
+	collection: string;
+	name: string;
+	key: Readonly<Record<string, 1>>;
+	partialFilterExpression: Readonly<Record<string, unknown>>;
+}
+
+/**
+ * MC-11 (owner, 12 Dec 2026): one live sold gift card per order line. A blocked or refunded card no longer counts, so
+ * cancelling the extra card of a line issued twice (Customers › Gift cards › Block) lets the key be built.
+ */
+export const SOLD_CARD_LINE_KEY: GuardedIndex = {
+	collection: COLLECTION_NAMES.GiftCard,
+	name: 'sold_card_order_line',
+	key: { orderId: 1, lineId: 1 },
+	partialFilterExpression: { kind: 'sold', blocked: null, refundedAt: null },
+};
+
+/**
+ * OS-05 (audit verdict, 23 Dec 2026): a line is invoiced once. One issued tax invoice per order line; a cancelled
+ * invoice no longer counts. Two copies making an invoice for the same line at the same moment end with one invoice:
+ * the other's insert is refused by this key, whatever each of them read before.
+ */
+export const INVOICED_LINE_KEY: GuardedIndex = {
+	collection: COLLECTION_NAMES.TaxInvoice,
+	name: 'issued_invoice_order_line',
+	key: { orderId: 1, 'lines.lineId': 1 },
+	partialFilterExpression: { status: 'issued' },
+};
+
+/**
+ * Numbering review (23 Dec 2026, N8): a parcel's number (`ST-2612-482190/P1`) and a payment request's (`/Q1`) are the
+ * order number and a count of the order's own. Each is given once within its order. The count is read before the save;
+ * the save itself sits in the order's own guarded update, and this key is the database's word for the same rule.
+ * Release step 0054 builds each once no order holds a number twice.
+ */
+export const ORDER_PARCEL_NUMBER_KEY: GuardedIndex = {
+	collection: COLLECTION_NAMES.Shipment,
+	name: 'order_parcel_number',
+	key: { orderId: 1, number: 1 },
+	partialFilterExpression: { number: { $type: 'string' } },
+};
+
+export const ORDER_REQUEST_NUMBER_KEY: GuardedIndex = {
+	collection: COLLECTION_NAMES.PaymentRequest,
+	name: 'order_request_number',
+	key: { orderId: 1, number: 1 },
+	partialFilterExpression: { number: { $type: 'string' } },
+};
+
+export const GUARDED_INDEXES: readonly GuardedIndex[] = [
+	SOLD_CARD_LINE_KEY,
+	INVOICED_LINE_KEY,
+	ORDER_PARCEL_NUMBER_KEY,
+	ORDER_REQUEST_NUMBER_KEY,
+];
+
+/** The guarded index names of one collection. */
+export function guardedIndexNames(collection: string, list: readonly GuardedIndex[] = GUARDED_INDEXES): Set<string> {
+	return new Set(list.filter((index) => index.collection === collection).map((index) => index.name));
+}

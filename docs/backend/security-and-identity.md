@@ -3,21 +3,27 @@ title: Security, Sessions, and Authorization
 wide: true
 description: Authentication, cookie sessions, CSRF, authorization and identity flows.
 search_keywords: 'cookies csrf st_access st_refresh st_admin_access otp msg91 jwt session bola audiences pin'
-status: scaffolded
+status: implemented
 audience: [beginner, backend, frontend, operator]
-last_verified: '2026-11-07'
+last_verified: '2026-12-23'
 source_of_truth:
     - apps/api/src/auth
     - apps/api/src/admin
+    - apps/api/src/access
+    - apps/api/src/locations/location-reach.guard.ts
+    - apps/api/src/locations/place.decorator.ts
+    - apps/api/src/orders/orders.service.ts
     - apps/api/src/first-admin.ts
     - apps/api/src/orders/orders.controller.ts
     - apps/api/src/privacy/privacy.controller.ts
     - apps/api/src/cart/cart.controller.ts
     - apps/api/src/common/cookies.ts
     - apps/api/src/common/csrf.guard.ts
+    - apps/api/src/common/cookie-audience.guard.ts
     - apps/api/src/infra/argon2-jwt.auth.ts
     - apps/api/src/config/app-config.ts
-    - apps/api/.env.example
+    - apps/api/src/shop-checkout/payment-callbacks.controller.ts
+    - packages/core-domain/src/auth
     - packages/adapters-db-mongo/src/models/customer.model.ts
     - packages/adapters-db-mongo/src/models/admin-user.model.ts
     - packages/adapters-db-mongo/src/models/auth-session.model.ts
@@ -25,13 +31,12 @@ source_of_truth:
     - packages/adapters-db-mongo/src/models/auth-token.model.ts
     - packages/adapters-db-mongo/src/models/auth-rate-limit.model.ts
     - packages/adapters-db-mongo/src/repositories/auth.repository.ts
-    - packages/adapters-db-mongo/test/auth-persistence.test.ts
     - packages/contracts/src/auth.ts
     - packages/contracts/src/auth-internal.ts
     - packages/contracts/src/admin-auth.ts
     - packages/contracts/src/session.ts
-    - docs/engineering-live-context/codex-auth-architecture-db-and-request-plan.mdx
-    - docs/engineering-live-context/owner-decisions-log.mdx
+    - packages/contracts/src/audit.ts
+    - packages/contracts/src/permission.ts
 ---
 
 # Security, sessions, and authorization
@@ -97,6 +102,7 @@ sequenceDiagram
 | Guest (`st_guest`)   |                  No | Opaque proof of ownership of one guest cart              |
 | Signup (`st_signup`) |                  No | Ties an in-progress signup to one browser                |
 | Locale (`st_locale`) |                 Yes | The visitor's language choice                            |
+| Theme (`st_theme`)   |                 Yes | The visitor's light or dark choice                       |
 
 Storefront sessions use `st_access`, `st_refresh` and `st_csrf`. Admin sessions use `st_admin_access`, `st_admin_refresh` and `st_admin_csrf`, so the two never overwrite each other. `CookieAudienceGuard` selects the right names from the route's `@Audience`.
 
@@ -131,6 +137,8 @@ For cookie-authenticated `POST`, `PUT`, `PATCH` and `DELETE` requests, `CsrfGuar
 3. Compares them in constant time and checks the session's stored hash.
 4. Rejects with 403 and `reason: csrf_rejected`, without saying which half failed.
 
+A `@Public()` route, such as sign-in, refresh or password recovery, treats session cookies that resolve to no live session as absent. Session cookies can outlive their session: the row expires, is revoked, or was written by another database. Such a cookie carries no authority, so there is nothing to forge, and refusing it would block sign-in until the person deleted cookies by hand. A live session on a public route still gets the full check, and a route that needs a session refuses dead cookies with `csrf_rejected`.
+
 The storefront and admin cannot read cookies on the API host. They fetch the token from `GET /auth/csrf` or `GET /auth/admin/csrf` and keep it in memory (`CsrfTokenHolder` in `packages/http-transport`). The gateways fetch it again after sign-in and rotation. On `csrf_rejected`, the interceptors fetch once and replay once. A 403 without that reason is never retried. A cross-site page cannot read the token, because CORS lets only listed origins read the reply.
 
 For a live session, `GET /auth/csrf` keeps a valid bound token. It rotates the stored hash only when the cookie is missing or does not match, because a cross-site navigation must not be able to invalidate a session's token.
@@ -139,19 +147,19 @@ Never use `GET` for a state-changing operation.
 
 ## Audience and privilege separation
 
-| Actor            | Audience        | Allowed surface                                       |
-| ---------------- | --------------- | ----------------------------------------------------- |
-| Guest cart owner | None            | Its own cart and public catalogue actions             |
-| Customer         | `storefront`    | Own account, cart, orders and permitted public writes |
-| Staff or admin   | `admin`         | Admin routes permitted by role and permission         |
-| Provider webhook | Signature-based | One verified callback capability                      |
-| Internal job     | Internal        | A narrow scheduled capability                         |
+| Actor            | Audience                     | Allowed surface                                       |
+| ---------------- | ---------------------------- | ----------------------------------------------------- |
+| Guest cart owner | None                         | Its own cart and public catalogue actions             |
+| Customer         | `storefront`                 | Own account, cart, orders and permitted public writes |
+| Staff or admin   | `admin`                      | Admin routes permitted by role and permission         |
+| Payment gateway  | Signature or gateway enquiry | The payment callback routes under `/payments`         |
+| Internal job     | Internal                     | A narrow scheduled capability                         |
 
 Customers and operators are separate populations in separate collections, `customers` and `adminUsers`. An admin session never becomes customer authority, and a storefront session never authorizes an admin route.
 
 ## Object-level authorization
 
-Order reads compare `order.userId` with the principal and return not-found on a mismatch. An admin holding `order.index` may read any order. Cart routes are public for guest add-to-cart, but enforce the session owner or the hashed `st_guest` proof. Account routes take the customer id from the session and accept none from the caller.
+The shop's order reads (`GET /orders/mine` and `GET /orders/mine/:orderNumber`) take only a storefront session and read by the signed-in shopper's own id, so another person's order number answers not-found. Staff read and change orders through `/admin/orders`, under their permissions and the [location rules](#locations-what-a-person-may-see-and-change). Cart routes are public for guest add-to-cart, but enforce the session owner or the hashed `st_guest` proof. Account routes take the customer id from the session and accept none from the caller.
 
 Prefer ownership-scoped repository methods:
 
@@ -166,7 +174,7 @@ Apply the same pattern to carts, addresses, returns, refunds, wishlists and medi
 
 ## Role versus permission
 
-Operators hold one coarse role, `staff` or `admin`, plus permissions. Permission codes form a closed registry in `packages/contracts/src/permission.ts`, so `@RequirePermissions` fails to compile on a mistyped code. Codes that no navigation entry gates are published with `serverOnly: true`. `seed:system-roles` writes the one system role, `administrator`, which holds every code.
+Operators hold one coarse role, `staff` or `admin`, plus permissions. Permission codes form a closed registry in `packages/contracts/src/permission.ts`, so `@RequirePermissions` fails to compile on a mistyped code. Codes that no navigation entry gates are published with `serverOnly: true`. `seed:system-roles` and the `system-roles` release step write the one system role, `administrator`, which holds every code; the step also checks that an active account holds it. A release step inserts the starting roles (Store manager, Accountant, Auditor, Counter staff, Godown and packing, Purchases, Content and marketing, Customer support) where no role has their key, and never refreshes them.
 
 - A role groups permissions.
 - A permission authorizes an action, such as `order.update`.
@@ -174,15 +182,15 @@ Operators hold one coarse role, `staff` or `admin`, plus permissions. Permission
 - Hiding UI is a convenience, not a control.
 - Every privileged write produces an audit record.
 
-Effective permissions are the union of the account's embedded grants and its active role assignments. `resolveEffectivePermissions` ignores revoked assignments and caps each role at the holder's tier. The guard resolves them only for routes that declare a permission. If assignments cannot be read, the account keeps only its embedded grants.
+Effective permissions are the codes of the person's role plus their extra permissions (`adminUserExtraPermissions`). `resolveEffectivePermissions` ignores revoked assignments and extras taken away, and caps each role at the holder's level. The guard resolves them for every admin request, whether or not the route declares a permission, and sets `principal.permissions` and `principal.administrator`. Each code a route names in `@RequirePermissions` must be held; a list among them is met by any one of its codes, so the reads of Payroll › Attendance take `['attendance.index', 'attendance.export']`. If the permissions cannot be worked out, the request fails; it never falls back to a smaller or larger set. The grant rules are described in [Users, roles and the audit trail](../admin/users-roles-and-audit).
 
 ### Admin authority controls
 
 - `GET /admin/permissions` publishes the registry. Clients cannot create free-form permissions.
 - System roles cannot be edited or deleted.
 - `GET /admin/users/:userId/authority` returns roles and resolved permissions.
-- An actor cannot grant a role above their own tier, or permissions they do not hold.
-- Revoking or disabling the last administrator is refused, and so is disabling yourself.
+- An actor cannot grant a role above their own level, a permission they do not hold, or a permission nothing uses (`grant_above_own_level`, `grant_beyond_own`, `permission_not_in_use`). Only an Administrator gives the Administrator role, and nobody changes a person who holds more than they do (`person_above_you`). `GET /admin/users/givable` lists what the signed-in person may give.
+- Revoking or disabling the last administrator is refused (`last_administrator`), and so is disabling one's own account.
 - Disabling an account increases its token version and revokes every session.
 - Role changes write audit records and invalidate the permission version of each holder.
 - `bootstrap:first-admin` creates the first administrator from the command line. It refuses to run once administrative authority exists.
@@ -215,7 +223,7 @@ Whether an identifier has an account is disclosed only after control of it is pr
 - After a signup code for email or phone. The person can then sign in directly through `signup/sign-in-existing`, which allows active accounts only and attaches nothing from the signup.
 - At the provider callback for an address Google proved. The person is offered a one-time code instead, because `email_verified` alone is never accepted as sign-in proof.
 
-Meta proves nothing about its address, so a Facebook signup finds out through the email code. Accounts are never linked on a matching address. The owner signs in and connects the provider behind step-up.
+Meta proves nothing about its address, so a Facebook signup finds out through the email code. Accounts are never linked on a matching address. The account holder signs in and connects the provider behind step-up.
 
 ### Sign-in and account changes
 
@@ -226,18 +234,99 @@ Meta proves nothing about its address, so a Facebook signup finds out through th
 - A contact change keeps the old value until the new one is proven. Starting a change to a taken value looks the same as any other start, and no code is delivered. Confirmation spends the proof, changes the identifier and writes the audit record in one transaction. A race returns `contact_in_use`.
 - `signup`, `step-up` and contact-change refusals use stable codes, shown by the screen that asked rather than as a toast.
 
+### Account deletion and restore
+
+Operators delete and restore customers from the CRM (`CustomerLifecycleService`, `apps/api/src/admin/customer-lifecycle.service.ts`). A delete is a soft delete: the row stays for order history, and its email and phone leave the unique indexes so the person can sign up again.
+
+| Route                                       | Permission         | Effect                                                          |
+| ------------------------------------------- | ------------------ | --------------------------------------------------------------- |
+| `DELETE /admin/customers/:customerId`       | `customer.destroy` | Soft delete, ends access, releases Google and Facebook links    |
+| `GET /admin/customers/deleted`              | `customer.restore` | Lists deleted customers; the live list refuses `status=deleted` |
+| `POST /admin/customers/:customerId/restore` | `customer.restore` | Restores the customer to the status they had before the delete  |
+
+A soft delete commits three writes in one transaction:
+
+1. The row is set to `deleted`. Its previous status goes into `statusBeforeDelete`, the time into `deletedAt`, and `tokenVersion` increases, so every access token already issued fails on its next request.
+2. Every `authIdentities` row the customer holds for `google` or `facebook` is removed (`AuthIdentityRepository.releaseForSubject`). The pair (provider, subject) is unique, so removing the row lets the same provider account sign up again. Password identities are not affected.
+3. A `customer.delete` audit record is written with a `status` diff, an `identities` diff, and `metadata.releasedIdentities` listing each removed link's provider, subject and link time. The provider email is not copied into the record.
+
+After the commit, the service revokes what could still reach the account. Each step is idempotent, and the status and token version already block the account if one fails:
+
+- All sessions, with reason `admin_action`.
+- Unused activation, password-reset and email-verification links.
+- Open one-time codes for the customer's id, email and phone, plus the new value of a contact change in flight. Codes are marked consumed and blocked, which also frees the one-active-code slot for that address.
+- The pending contact change itself.
+
+A restore puts back the status recorded at delete time. A deleted customer with no recorded status comes back `disabled`. Released Google and Facebook links do not come back: the customer reconnects them from the account page. Email, phone and password stay on the row and return with it.
+
+A restore is refused with `customer_identifier_taken` when another live customer holds the email or phone. The message names which one. The service checks first for a clear answer, and the unique index decides a race between the check and the write. The restore and its `customer.restore` audit record commit together. Both audit actions use the `financial_security` tier.
+
 ## Admin identity
 
-- Operators sign in with a password or a six-digit PIN, using email or username. There is no self-registration and no social sign-in.
+- Operators sign in with a password or a six-digit PIN, using their email, their staff ID or, on an account that has one, a username. A staff ID with a PIN works only in a browser that has signed in as that person before (the `st_admin_known` cookie, a keyed hash set at each successful sign-in); in any other browser the password is asked for. There is no self-registration and no social sign-in.
 - An operator account comes from an invite, valid for seven days, or from the first-administrator command.
 - Account Security at `/account` manages the PIN, password and sessions.
-- Five failed PIN attempts lock PIN use for 15 minutes. Password sign-in stays available.
+- Five failed PIN attempts lock PIN use for 15 minutes. Password sign-in stays available. Each attempt is counted by one atomic write before the PIN is checked, so guesses sent together are checked five times between them.
+- Every failed PIN sign-in answers the same words after the same work: an unknown name, an account switched off, no PIN, a locked PIN and a wrong PIN all compute one PIN hash and answer `Invalid credentials`. A person learns of a locked PIN from Account Security after a password sign-in. A suspended PIN is said only after the correct PIN is typed.
+- Failed password sign-ins are counted per account, whichever name was typed, and the attempt is reserved before the password is checked.
+- Forgot password, for operators and shoppers, takes from the limiter and answers; the account is looked up and the email sent after the answer, so the request does the same work whether or not the account exists. The limiter takes in one atomic step (`AuthRateLimitRepository.take`).
+- The preferred sign-in method reads as `password` when the account has no PIN, so a stored `pin` preference never leaves an operator facing a PIN form they cannot use.
+- The sign-in screen says the credentials are wrong only for a 401. Any other failure shows a generic error. The hint about a locked PIN appears only on the PIN form.
 - A password reset suspends the PIN until the new password has been used once.
 - A password change ends every session, including the current one.
 
+### Locations: what a person may see and change
+
+What a person may see and change comes only from the mark each location has on their card: **Works here** (see and
+change), **Can only look** (see), anything else no access. The header pill only narrows what the screens show. An
+Administrator has every location.
+
+Every admin route says how it stands to locations, in a decorator on the route or on its controller
+(`apps/api/src/locations/place.decorator.ts`):
+
+| Mark                                           | Meaning                                                                                                                                                                                                        |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@AtPlace(kind, 'see' \| 'act' \| 'actEvery')` | The route works on one record, judged by the record's own location. `see` reads it; `act` changes it; `actEvery` changes every location's part of it (cancelling an order split between two locations).        |
+| `@PlaceNamed('see' \| 'act', where, field)`    | The request names the location: a new record's location must be one the person works at. A write that names none is refused with `location_needed`; the server never picks one.                                |
+| `@WithinReach('see' \| 'act')`                 | The handler limits a list, or a step over several records, to the person's reach.                                                                                                                              |
+| `@EveryPlaceOnly('see' \| 'act')`              | A figure of the whole company (the trial balance, a GST return, Insights). It opens only for people who have every location: said on their card, or true because they have each location the company has open. |
+| `@NotPlaceBound(reason)`                       | The route has nothing to do with a location, and says why.                                                                                                                                                     |
+
+One guard reads the marks (`LocationReachGuard`), one resolver per record kind answers the record's locations
+(`PlaceResolvers`; it is the only place that knows which field holds a record's location), and one core rule decides
+(`placeVerdict`). A record with several locations (an order split between two, a transfer) is read by anyone who may
+see one of them.
+
+How the guard answers:
+
+- A record outside the person's reach gets the same not-found answer as a record that does not exist. The guard
+  makes both, so the answer never tells whether another location holds such a record.
+- A change at a Can only look location gets 403 with the code `location_out_of_scope`.
+- A new record with no location gets 400 with the code `location_needed`.
+
+The reach travels on the request's principal (`principal.reach`), so a service that limits a list reads exactly what
+the guard used (`seeList`, `seesPlace`, `mustWorkAt` in `location-reach.guard.ts`). List filters take "every location,
+or exactly these": an empty list means nothing, never everything.
+
+`apps/api/test/place-marks.test.ts` walks every admin route and fails when one has no mark. To add a route, give it
+a mark; to add a record kind, add it to `PLACE_KINDS` and give it a resolver (a kind without one does not compile).
+
 ### Admin idle lock
 
-After 15 minutes of inactivity the admin shell opens a lock screen. `POST /auth/admin/resume` accepts the PIN or password and extends the same session, so the open route and form state survive. The lock proves presence. The one-hour idle lifetime still ends the session on the server.
+After 15 minutes without operator activity the admin session locks. The server holds the lock, so a reload, a new tab or a laptop waking from sleep comes back to the lock screen on the same page.
+
+- **State.** Each admin session records `lastActiveAt` (operator presence) and `lockedAt`. A session counts as locked when `lockedAt` is set, or when more than 17 minutes (the 15-minute lock plus 2 minutes of grace) have passed since the last presence. A lock found by time alone is written to the session.
+- **Presence.** Typing, clicking, scrolling or touching in any open admin tab counts. One tab reports it with `POST /auth/admin/activity` at most once a minute. Background reads never count, so an unattended tab locks on the server too.
+- **Locking.** When the 15 minutes pass, the tab sends `POST /auth/admin/lock`, retrying on its 15-second timer until the server has it. Tabs lock and unlock together through a `BroadcastChannel`.
+- **While locked.** The session guard refuses every admin route with `401` and the reason `session_locked`, except the routes marked `@AllowWhileLocked()`: `GET /auth/admin/me` (which returns `session.locked`) and `POST /auth/admin/resume`. Cookie refresh still works but never removes the lock, and it caps the idle expiry at one hour after the last presence.
+- **Resume.** `POST /auth/admin/resume` checks the PIN or password first, then clears the lock and rotates the same session, so the open route and form state survive. The admin then fetches the new CSRF token. A refused PIN or password keeps the session and the lock screen; the admin asks `/me` whether the session is still alive and signs out only if it is not. Rate limits and the PIN lockout apply.
+- **Calls made while locked.** A call refused with `session_locked` waits until the lock comes down, then is sent again. The guard refuses before any handler runs, so sending it again cannot repeat a change.
+
+The one-hour idle lifetime and the absolute lifetime still end the session on the server.
+
+### Unsaved changes
+
+A reload or tab close in the admin with unsaved form work, locked or not, shows the browser's own "Leave site?" question. Browsers use their own wording and buttons; a page cannot change them. A form counts as unsaved when Angular marks it `ng-dirty` and it was edited after the last successful change request. Search boxes, table filters, anything inside `[data-unsaved="off"]` (such as the lock screen's password form) and the sign-in pages never count. Screens whose unsaved work is not a form, such as the shipping rule builder, register a check with `UnsavedChanges.register()`.
 
 ## Password, PIN, and OTP policies
 
@@ -271,7 +360,17 @@ In local development `OTP_LOCAL_FIXED_CODE` can fix the code. It is refused in p
 
 ## Rate limits
 
-`packages/core-domain/src/auth/rate-limit-policy.ts` defines limits per action. Login and OTP verification count failures, so honest customers behind a shared carrier address do not use up a budget. Actions that spend a real resource, such as sending a code, count every attempt. Identifier-scoped refusals keep the generic error, so an attacker cannot time them. Address-scoped refusals return 429 with `Retry-After`.
+`packages/core-domain/src/auth/rate-limit-policy.ts` defines limits per action. Login and OTP verification count failures, so honest customers behind a shared carrier address do not use up a budget. Actions that spend a real resource, such as sending a code, count every attempt. Identifier-scoped refusals keep the generic error, so an attacker cannot time them. Address-scoped refusals return 429 with `Retry-After`. These counts live in MongoDB (`authRateLimits`), so every API copy shares them.
+
+The general request limit (`RATE_LIMIT_MAX` requests per `RATE_LIMIT_WINDOW` and client address, `apps/api/src/common/request-limit.ts`) covers every request except public reads. `@fastify/rate-limit` counts it in Redis under `saha-textile:rate-limit:`, so the limit holds across all API copies instead of multiplying with them. The Redis client (`createRedisClient(…, 'rate-limit')`, which follows the Sentinels when the layout lists them) opens when the server is ready. It gives up at once while Redis is away, and the limiter then lets the request through uncounted (`skipOnError`). A Redis outage never blocks shoppers. The log says so at most once a minute.
+
+## Mailbox tokens
+
+A connected Gmail mailbox's refresh token is encrypted with `MAILBOX_TOKEN_KEY` before it is stored, and it never appears in a request, a response or a log. Only mailboxes on `MAILBOX_DOMAIN` can be connected. An operator opens a mailbox only when its access list names them; `mailbox.manage` changes those lists.
+
+## Key rotation
+
+The API accepts the previous access, refresh and CSRF signing secrets and the previous mailbox token key for 30 days after a planned key change (`JWT_ACCESS_SECRET_PREVIOUS`, `JWT_REFRESH_SECRET_PREVIOUS`, `CSRF_SECRET_PREVIOUS`, `MAILBOX_TOKEN_KEY_PREVIOUS`), so nobody is signed out. New tokens always use the current key. After a leak the previous values are left blank, and everyone is signed out. `GET /auth/admin/session-notice` tells the sign-in page when this browser was signed out that way, so the page can say so.
 
 ## Secrets at startup
 
@@ -295,10 +394,9 @@ A strict deployment refuses to start with unsafe secrets or settings. See [Deplo
 
 ## Audit records
 
-Security audit records identify the request, session, actor, action, target, decision, time and safe context. They never contain passwords, PINs, OTP values, tokens, provider secrets, raw IPs or full personal data. Each record has a retention tier: `financial_security` keeps it for seven years, and `catalog_admin` for five. Authority and credential events use the seven-year tier. The trail is read-only over HTTP, through `GET /admin/audit-logs`, which caps a page at 200 rows and omits the IP and user-agent hashes. Offboarding an operator sets `disabled`, so the record keeps its subject and the email stays claimed.
+Security audit records identify the request, session, actor, action, target, decision, time and safe context. They never contain passwords, PINs, OTP values, tokens, provider secrets, raw IPs or full personal data. Each record has a retention tier: `financial_security` keeps it for seven years, `catalog_admin` for five, and `books` for eight (every change to the books: vouchers, ledgers and month locks). Authority and credential events use the seven-year tier. The trail is read-only over HTTP, through `GET /admin/audit-logs`, which caps a page at 200 rows and omits the IP and user-agent hashes, `GET /admin/audit-logs/people`, which lists everyone who can appear in the trail by name, and `GET /admin/audit-logs/records`, which names the employees and locations its records are about. Offboarding an operator sets `disabled`, so the record keeps its subject and the email stays claimed.
 
 ## Limitations
 
-- Pending-intent continuation is partial: a guest's stock-alert request replays after sign-in, while wishlist and checkout intent do not.
-- `POST /orders` has no idempotency key.
-- Hosted access to the developer portal is not designed yet.
+- Pending-intent continuation is partial: a guest's stock-alert request replays after sign-in and a guest's saved hearts merge into the account, while checkout intent does not.
+- The API provides no sign-in for the developer portal.

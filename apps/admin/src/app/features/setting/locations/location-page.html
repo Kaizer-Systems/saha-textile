@@ -1,0 +1,361 @@
+<!-- Accounts brief K3 (D20): a location's own page, as the approved picture draws it. -->
+@if (page.isPending()) {
+<div class="container-fluid">
+	<div class="card">
+		<div class="card-body text-muted">{{ 'loading' | transloco }}</div>
+	</div>
+</div>
+} @else if (page.data(); as p) {
+<div class="container-fluid">
+	<div class="d-flex justify-content-between align-items-start mb-3 flex-wrap gap-2">
+		<div>
+			<div class="d-flex align-items-center gap-2">
+				<h5 class="mb-0">{{ p.location.name }}</h5>
+				<div
+					class="d-inline-block"
+					[class.status-success]="p.location.active"
+					[class.status-pending]="!p.location.active"
+				>
+					<span>{{ (p.location.active ? 'active' : 'location_switched_off') | transloco }}</span>
+				</div>
+			</div>
+			<small
+				class="text-muted"
+				id="location_page_subline"
+			>
+				{{ subline(p) }}
+			</small>
+		</div>
+		@if (p.mayEdit) {
+		<div class="d-flex gap-2">
+			<a
+				class="btn btn-outline"
+				id="location_page_edit"
+				[routerLink]="['/setting/locations', p.location.id]"
+			>
+				{{ 'edit' | transloco }}
+			</a>
+			<button
+				type="button"
+				class="btn btn-outline"
+				id="location_page_switch"
+				[class.text-danger]="p.location.active"
+				[disabled]="busy()"
+				(click)="toggleActive(p)"
+			>
+				{{ (p.location.active ? 'location_switch_off' : 'location_switch_on') | transloco }}
+			</button>
+		</div>
+		}
+	</div>
+	<div class="row g-3">
+		<div class="col-xl-8">
+			<div class="card">
+				<div class="card-body">
+					<div class="row g-3">
+						<div class="col-md-3 col-6">
+							<small class="text-muted d-block">{{ 'location_page_stock_value' | transloco }}</small>
+							<b id="location_page_value">{{ money(p.stockValuePaise) }}</b>
+						</div>
+						<div class="col-md-3 col-6">
+							<small class="text-muted d-block">{{ 'pieces' | transloco }}</small>
+							<b id="location_page_pieces">{{ p.pieces }}</b>
+						</div>
+						<div class="col-md-3 col-6">
+							<small class="text-muted d-block">{{ 'location_page_open_orders' | transloco }}</small>
+							<b id="location_page_orders">{{ p.openOrders }}</b>
+						</div>
+						<div class="col-md-3 col-6">
+							<small class="text-muted d-block">{{ 'location_page_cash_today' | transloco }}</small>
+							<b id="location_page_cash">{{ cashLine(p) }}</b>
+						</div>
+					</div>
+				</div>
+			</div>
+			<div class="card">
+				<div class="card-body">
+					<ul
+						class="nav nav-tabs mb-3"
+						role="tablist"
+					>
+						@for (item of tabs; track item) {
+						<li
+							class="nav-item"
+							role="presentation"
+						>
+							<button
+								type="button"
+								class="nav-link"
+								role="tab"
+								[id]="'location_tab_' + item"
+								[class.active]="tab() === item"
+								[attr.aria-selected]="tab() === item"
+								(click)="tab.set(item)"
+							>
+								{{ 'location_tab_' + item | transloco }}
+							</button>
+						</li>
+						}
+					</ul>
+					@switch (tab()) { @case ('stock') {
+					<div class="mb-3">
+						<input
+							class="form-control"
+							type="search"
+							id="location_stock_search"
+							[attr.aria-label]="'location_stock_search' | transloco"
+							[placeholder]="'location_stock_search' | transloco"
+							[ngModel]="search()"
+							(ngModelChange)="findStock($event)"
+						/>
+					</div>
+					<div class="table-responsive datatable-wrapper border-table">
+						<table class="all-package theme-table no-footer table">
+							<thead>
+								<tr>
+									<th>{{ 'item' | transloco }}</th>
+									<th class="text-end">{{ 'on_hand' | transloco }}</th>
+									<th class="text-end">{{ 'held' | transloco }}</th>
+									<th class="text-end">{{ 'free_to_sell' | transloco }}</th>
+									<th class="text-end">{{ 'value' | transloco }}</th>
+								</tr>
+							</thead>
+							<tbody>
+								@for (item of stock.data()?.items ?? []; track item.variantId) {
+								<tr>
+									<td>
+										{{ item.title }}
+										<small class="d-block text-muted">{{ item.sku }}</small>
+									</td>
+									<td class="text-end">{{ item.onHand }}</td>
+									<td class="text-end">{{ item.held }}</td>
+									<td class="text-end">{{ item.free }}</td>
+									<td class="text-end text-nowrap">{{ money(item.valuePaise) }}</td>
+								</tr>
+								} @empty {
+								<tr>
+									<td
+										colspan="5"
+										class="text-muted"
+									>
+										{{ 'location_page_nothing' | transloco }}
+									</td>
+								</tr>
+								}
+							</tbody>
+						</table>
+					</div>
+					@if ((stock.data()?.total ?? 0) > pageSize) {
+					<nav class="custom-pagination">
+						<app-pagination
+							[total]="stock.data()?.total ?? 0"
+							[currentPage]="stockPage()"
+							[pageSize]="pageSize"
+							(setPage)="stockPage.set($event)"
+						/>
+					</nav>
+					} } @case ('orders') {
+					<div class="table-responsive datatable-wrapper border-table">
+						<table class="all-package theme-table no-footer table">
+							<thead>
+								<tr>
+									<th>{{ 'order_no' | transloco }}</th>
+									<th>{{ 'date' | transloco }}</th>
+									<th>{{ 'location_page_buyer' | transloco }}</th>
+									<th>{{ 'status' | transloco }}</th>
+									<th class="text-end">{{ 'total' | transloco }}</th>
+								</tr>
+							</thead>
+							<tbody>
+								@for (o of p.orders; track o.id) {
+								<tr>
+									<td>
+										<a [routerLink]="['/order/details', o.id]">{{ o.orderNumber }}</a>
+									</td>
+									<td class="text-nowrap">{{ o.placedAt.slice(0, 10) }}</td>
+									<td>{{ o.buyerName ?? '—' }}</td>
+									<td>{{ 'ord_status_' + o.status | transloco }}</td>
+									<td class="text-end text-nowrap">{{ money(o.totalINR * 100) }}</td>
+								</tr>
+								} @empty {
+								<tr>
+									<td
+										colspan="5"
+										class="text-muted"
+									>
+										{{ 'location_page_nothing' | transloco }}
+									</td>
+								</tr>
+								}
+							</tbody>
+						</table>
+					</div>
+					} @case ('transfers') {
+					<div class="table-responsive datatable-wrapper border-table">
+						<table class="all-package theme-table no-footer table">
+							<thead>
+								<tr>
+									<th>{{ 'location_page_transfer' | transloco }}</th>
+									<th>{{ 'location_page_from_to' | transloco }}</th>
+									<th>{{ 'status' | transloco }}</th>
+									<th class="text-end">{{ 'pieces' | transloco }}</th>
+									<th>{{ 'date' | transloco }}</th>
+								</tr>
+							</thead>
+							<tbody>
+								@for (t of p.transfers; track t.id) {
+								<tr>
+									<td>
+										<a [routerLink]="['/transfers', t.id]">{{ t.number ?? '—' }}</a>
+									</td>
+									<td>{{ t.fromName }} → {{ t.toName }}</td>
+									<td>{{ 'tr_status_' + t.status | transloco }}</td>
+									<td class="text-end">{{ t.pieces }}</td>
+									<td class="text-nowrap">{{ t.createdAt.slice(0, 10) }}</td>
+								</tr>
+								} @empty {
+								<tr>
+									<td
+										colspan="5"
+										class="text-muted"
+									>
+										{{ 'location_page_nothing' | transloco }}
+									</td>
+								</tr>
+								}
+							</tbody>
+						</table>
+					</div>
+					} @case ('cash') {
+					<div class="table-responsive datatable-wrapper border-table">
+						<table class="all-package theme-table no-footer table">
+							<thead>
+								<tr>
+									<th>{{ 'date' | transloco }}</th>
+									<th>{{ 'location_page_box' | transloco }}</th>
+									<th>{{ 'status' | transloco }}</th>
+									<th class="text-end">{{ 'location_page_counted' | transloco }}</th>
+								</tr>
+							</thead>
+							<tbody>
+								@for (s of sheets.data()?.items ?? []; track s.id) {
+								<tr>
+									<td class="text-nowrap">{{ day(s.date) }}</td>
+									<td>{{ s.boxName }}</td>
+									<td>{{ 'cash_status_' + s.status | transloco }}</td>
+									<td class="text-end text-nowrap">
+										{{ s.countedPaise === null ? '—' : money(s.countedPaise) }}
+									</td>
+								</tr>
+								} @empty {
+								<tr>
+									<td
+										colspan="4"
+										class="text-muted"
+									>
+										{{ 'location_page_nothing' | transloco }}
+									</td>
+								</tr>
+								}
+							</tbody>
+						</table>
+					</div>
+					} @case ('users') {
+					<div class="table-responsive datatable-wrapper border-table">
+						<table class="all-package theme-table no-footer table">
+							<thead>
+								<tr>
+									<th>{{ 'name' | transloco }}</th>
+									<th>{{ 'email' | transloco }}</th>
+									<th>{{ 'role' | transloco }}</th>
+								</tr>
+							</thead>
+							<tbody>
+								@for (person of p.people; track person.userId) {
+								<tr>
+									<td>{{ person.name }}</td>
+									<td>{{ person.email ?? '—' }}</td>
+									<td>{{ person.roles.join(', ') || '—' }}</td>
+								</tr>
+								} @empty {
+								<tr>
+									<td
+										colspan="3"
+										class="text-muted"
+									>
+										{{ 'location_page_nothing' | transloco }}
+									</td>
+								</tr>
+								}
+							</tbody>
+						</table>
+					</div>
+					} @case ('pl') {
+					<p class="small text-muted">{{ 'location_page_pl_note' | transloco: yearWords }}</p>
+					<div class="table-responsive datatable-wrapper border-table">
+						<table class="all-package theme-table no-footer table">
+							<tbody>
+								@for (row of plRows(); track row.key) {
+								<tr>
+									<td [class]="'text-start ' + indent(row.depth)">{{ row.label }}</td>
+									<td class="text-end text-nowrap">{{ figure(row.paise) }}</td>
+								</tr>
+								} @empty {
+								<tr>
+									<td class="text-muted">{{ 'location_page_nothing' | transloco }}</td>
+								</tr>
+								}
+							</tbody>
+						</table>
+					</div>
+					} }
+				</div>
+			</div>
+		</div>
+		<div class="col-xl-4">
+			<div class="card">
+				<div class="card-body">
+					<div class="title-header">
+						<div class="d-flex align-items-center">
+							<h5>{{ 'location_page_people' | transloco }}</h5>
+						</div>
+					</div>
+					<div class="table-responsive datatable-wrapper border-table">
+						<table class="all-package theme-table no-footer table">
+							<thead>
+								<tr>
+									<th>{{ 'name' | transloco }}</th>
+									<th>{{ 'role' | transloco }}</th>
+								</tr>
+							</thead>
+							<tbody>
+								@for (person of p.people; track person.userId) {
+								<tr>
+									<td>{{ person.name }}</td>
+									<td>{{ person.roles.join(', ') || '—' }}</td>
+								</tr>
+								} @empty {
+								<tr>
+									<td
+										colspan="2"
+										class="text-muted"
+									>
+										{{ 'location_page_nothing' | transloco }}
+									</td>
+								</tr>
+								}
+							</tbody>
+						</table>
+					</div>
+				</div>
+			</div>
+		</div>
+	</div>
+</div>
+} @else {
+<div class="container-fluid">
+	<div class="card">
+		<div class="card-body text-muted">{{ 'location_page_not_found' | transloco }}</div>
+	</div>
+</div>
+}

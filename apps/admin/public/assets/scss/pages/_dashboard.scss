@@ -28,7 +28,11 @@
 			}
 		}
 		h6 {
-			color: rgba($content-color, 0.8);
+			color: var(--admin-ink-2);
+		}
+		// The period link sits on the tile's pale tint, where even the deeper teal falls short (R6-3).
+		.txt-primary {
+			color: var(--theme-ink-on-tint) !important;
 		}
 		h3 {
 			color: $title-color;
@@ -53,12 +57,12 @@
 		> div {
 			&:first-child {
 				.card-tiles {
-					background: rgba(#0da487, 0.1);
+					background: color-mix(in srgb, var(--theme-color) 10%, transparent);
 					&:after {
-						background-color: #0da487;
+						background-color: var(--theme-color);
 					}
 					.icon-box {
-						background: #0da487;
+						background: var(--theme-color);
 					}
 				}
 			}
@@ -185,6 +189,40 @@
 	z-index: 1 !important;
 }
 
+// da-period (19 Dec 2026): the chart's period sits in the card head, whose links are capitalised 16 px text; it reads
+// as the theme dropdown's closed box, whose own chevron replaces the menu toggle's caret.
+app-dashboard .title-header app-period-picker .form-select {
+	min-width: 170px;
+	font-size: 14px;
+	text-transform: none;
+
+	&::after {
+		display: none;
+	}
+}
+
+// da-line, da-right (19 Dec 2026): the chart's legend and the Sales by store bars in the named admin colours, so both
+// read in light and dark mode (the legend's own grey is lost on the dark card).
+app-dashboard .apexcharts-legend-text {
+	color: var(--admin-ink-2) !important;
+}
+
+app-dashboard .progress {
+	background-color: var(--ins-grid);
+}
+
+// da-scroll (19 Dec 2026): from 1200 px the home page's tables share half a row, so their columns take only the room
+// they need (the lists elsewhere keep 170 px a column); no side scroll under Recent orders or Top selling. A narrower
+// screen gives each table the whole row and keeps the usual columns.
+@media (min-width: 1200px) {
+	app-dashboard .all-package thead tr th {
+		min-width: 0;
+		width: auto;
+		padding-left: 10px !important;
+		padding-right: 10px !important;
+	}
+}
+
 .top-selling-table {
 	border: 1px solid #eee;
 	padding: 8px;
@@ -206,15 +244,17 @@
 		display: flex;
 		align-items: center;
 		gap: 10px;
-		min-width: 192px;
+		// da-scroll (19 Dec 2026): half the row is enough for the name beside Avg. price, Pieces, Stock and Amount.
+		min-width: 160px;
 		img {
 			width: 60px;
 			height: 60px;
 			object-fit: cover;
 		}
 	}
+	// The labels and the sale date use the deeper grey that reaches AA in both modes (R6-3).
 	h6 {
-		color: rgba($theme-body-font-color, 0.7);
+		color: var(--admin-ink-2);
 	}
 
 	h5 {
@@ -244,7 +284,7 @@
 			letter-spacing: 0.01em;
 		}
 		h6 {
-			color: rgba($content-color, 0.7);
+			color: var(--admin-ink-2);
 		}
 	}
 }

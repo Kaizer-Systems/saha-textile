@@ -49,10 +49,13 @@
 							id="name"
 							type="text"
 							placeholder="{{ 'enter_name' | transloco }}"
+							appTitleCase
 							formControlName="name"
 						/>
 						@if (form.controls['name'].touched && form.controls['name'].errors?.['required']) {
 						<div class="invalid-feedback">{{ 'name_is_required' | transloco }}</div>
+						} @else if (form.controls['name'].touched && form.controls['name'].errors?.['englishLetters']) {
+						<div class="invalid-feedback">{{ 'english_letters_only' | transloco }}</div>
 						}
 					</div>
 				</div>

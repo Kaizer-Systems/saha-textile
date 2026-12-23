@@ -1,15 +1,19 @@
 import { DOCUMENT, isPlatformBrowser } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import { Component, DestroyRef, PLATFORM_ID, TemplateRef, inject, signal, viewChild } from '@angular/core';
-import { Router } from '@angular/router';
+import { NavigationEnd, Router } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
-import { injectBrandQuery } from '@data-access/queries/brand.queries';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { firstValueFrom } from 'rxjs';
+import { filter, firstValueFrom } from 'rxjs';
 
-import { ConsentStore } from '@core/consent/consent.store';
+import { ThemeModeStore } from '@core/brand/theme-mode';
 import { runtimeConfig, runtimeConfigReady } from '@core/config/runtime-config';
+import { ConsentStore } from '@core/consent/consent.store';
+import { NewsletterSignup, type NewsletterNotice } from '@core/consent/newsletter-signup';
+import { ShopEvents } from '@core/events/shop-events';
+import { injectPopupMustWait } from '@core/navigation/quiet-pages';
+import { injectBrandQuery } from '@data-access/queries/brand.queries';
 
 import { Button } from '../../button/button';
 
@@ -24,8 +28,6 @@ const SESSION_FLAG = 'st_newsletter_shown';
 const SESSION_START = 'st_session_start';
 const DWELL_MS = 30_000;
 const SCROLL_DEPTH = 0.5;
-/** Never interrupt someone mid-purchase, signing in, or managing their account. */
-const QUIET_PATHS = ['/cart', '/checkout', '/account', '/auth'];
 
 interface PopupImage {
 	src: string;
@@ -53,9 +55,9 @@ interface BannersResponse {
  *
  * Engagement-only, so it never costs SEO or Core Web Vitals: nothing opens on arrival. It
  * opens on the first of — half the page scrolled, 30 seconds on the site, or (desktop only)
- * the pointer heading for the browser chrome — and never on cart, checkout, account or
- * sign-in pages. At most once per session; closing it rests it for 7 days, "don't show again"
- * for a year, subscribing for good.
+ * the pointer heading for the browser chrome — and never on the quiet pages (`QUIET_PATHS`, shared with the event
+ * popup): there it waits for the next ordinary page. At most once per session; closing it rests it for 7 days,
+ * "don't show again" for a year, subscribing for good.
  */
 @Component({
 	selector: 'app-newsletter-modal',
@@ -67,6 +69,8 @@ export class NewsletterModal {
 	private readonly platformId = inject(PLATFORM_ID);
 	private readonly document = inject(DOCUMENT);
 	private readonly router = inject(Router);
+	/** Before the first navigation ends and on a quiet page, a moment waits for the next ordinary page. */
+	private readonly mustWait = injectPopupMustWait();
 	private readonly http = inject(HttpClient);
 	private readonly transloco = inject(TranslocoService);
 	private readonly destroyRef = inject(DestroyRef);
@@ -75,11 +79,22 @@ export class NewsletterModal {
 	/** The `newsletter_popup` banner. With none set, the popup is text only. */
 	readonly image = signal<PopupImage | null>(null);
 	readonly brand = injectBrandQuery();
+	/** The Brand Kit's dark logo in dark mode, where set. */
+	readonly themeMode = inject(ThemeModeStore);
 	private readonly consent = inject(ConsentStore);
-	readonly notice = signal<string | null>(null);
+	/** A published event's popup goes first; this one waits for a later visit. */
+	private readonly events = inject(ShopEvents);
+	private readonly signup = inject(NewsletterSignup);
+	readonly notice = signal<NewsletterNotice | null>(null);
 	readonly neverAgain = signal(false);
+	readonly busy = signal(false);
 
 	private disarm: (() => void) | null = null;
+	/**
+	 * A moment came on a quiet page, or before the router's first navigation ended (a first load with the 30 seconds
+	 * already spent): the popup opens when the router lands on an ordinary page instead.
+	 */
+	private held = false;
 
 	ngAfterViewInit(): void {
 		if (!isPlatformBrowser(this.platformId) || this.suppressed()) return;
@@ -87,11 +102,21 @@ export class NewsletterModal {
 		this.destroyRef.onDestroy(() => this.disarm?.());
 	}
 
-	submit(email: string): void {
-		if (!email.trim()) return;
-		// The subscribe endpoint belongs to the notifications/consent chunk. Until it exists the
-		// popup says so plainly rather than pretending the address was saved.
-		this.notice.set('newsletter_signup_coming_soon');
+	/**
+	 * Submit (consent brief, approved 23 Dec 2026): a guest gets "Check your email" and one confirm link; signed in,
+	 * email offers turn on at once and the popup says so. Either way the visitor is not asked again.
+	 */
+	async submit(email: string): Promise<void> {
+		if (this.busy()) return;
+		this.busy.set(true);
+		try {
+			const notice = await this.signup.join(email);
+			if (!notice) return;
+			this.notice.set(notice);
+			if (notice.joined) this.markSubscribed();
+		} finally {
+			this.busy.set(false);
+		}
 	}
 
 	private arm(): void {
@@ -112,17 +137,23 @@ export class NewsletterModal {
 		win.addEventListener('scroll', onScroll, { passive: true });
 		const fineHover = win.matchMedia('(hover: hover) and (pointer: fine)').matches;
 		if (fineHover) this.document.addEventListener('mouseout', onLeave);
+		const navigation = this.router.events.pipe(filter((event) => event instanceof NavigationEnd)).subscribe(() => {
+			if (this.held) fire();
+		});
 
 		this.disarm = () => {
 			win.clearTimeout(timer);
 			win.removeEventListener('scroll', onScroll);
 			this.document.removeEventListener('mouseout', onLeave);
+			navigation.unsubscribe();
 			this.disarm = null;
 		};
 	}
 
 	private async open(): Promise<void> {
-		if (this.suppressed() || this.quietPage() || !this.consent.decided()) return;
+		if (this.suppressed() || !this.consent.decided() || this.events.popupWaiting()) return;
+		this.held = this.mustWait();
+		if (this.held) return;
 		this.disarm?.();
 		this.document.defaultView?.sessionStorage.setItem(SESSION_FLAG, '1');
 		await this.loadImage();
@@ -170,11 +201,6 @@ export class NewsletterModal {
 		}
 	}
 
-	private quietPage(): boolean {
-		const path = this.router.url.split(/[?#]/)[0] as string;
-		return QUIET_PATHS.some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
-	}
-
 	private suppressed(): boolean {
 		if (this.document.defaultView?.sessionStorage.getItem(SESSION_FLAG)) return true;
 		return this.document.cookie.split('; ').some((entry) => entry.startsWith(`${COOKIE}=`));
@@ -188,7 +214,7 @@ export class NewsletterModal {
 		this.document.cookie = `${COOKIE}=${value}; Max-Age=${maxAge}; Path=/; SameSite=Lax; Secure`;
 	}
 
-	/** For the subscribe endpoint, once it exists: the visitor is never asked again. */
+	/** Joined (or waiting for the confirmation): the visitor is never asked again. */
 	markSubscribed(): void {
 		this.writeCookie('subscribed', SUBSCRIBED_SECONDS);
 	}

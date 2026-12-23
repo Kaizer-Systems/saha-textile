@@ -1,0 +1,644 @@
+import type {
+	AdjustmentRequest,
+	HoldReason,
+	InventorySettings,
+	IssuedNumber,
+	NumberHolder,
+	NumberSeries,
+	NumberSeriesKey,
+	OpeningNumber,
+	ShopDetails,
+	PurchaseEntry,
+	PurchaseOrder,
+	PurchaseReturn,
+	StockCount,
+	Supplier,
+	SupplierPayment,
+	LocationStock,
+} from '@saha-textile/contracts';
+
+import type { SameBillByYear } from '../purchasing/purchase-rules';
+import type { TransactionContext } from './transaction-manager.port';
+
+/**
+ * Purchases and stock persistence. Each aggregate (supplier, order, entry, return, count…) is
+ * stored whole, with its lines inside, and carries a `version`: a save names the version it read
+ * and is refused when someone else saved in between (two people on one draft). Writes take an
+ * optional transaction, because posting an entry writes the entry, stock, ledger rows, cost
+ * layers, the order's received quantities and the number counter as one unit.
+ */
+
+/** Raised by a save whose expected version is no longer current. */
+export class StaleVersionError extends Error {
+	constructor(
+		readonly entity: string,
+		readonly id: string,
+		readonly current: { version: number; updatedAt: string; updatedBy: string | null },
+	) {
+		super(`${entity} ${id} was changed by someone else`);
+		this.name = 'StaleVersionError';
+	}
+}
+
+/**
+ * Raised when a stock movement would leave held above on-hand or held below zero, or a cost
+ * layer no longer holds what was asked of it: someone else moved the stock meanwhile.
+ */
+export class StockMovementRefusedError extends Error {
+	constructor(readonly variantId: string) {
+		super(`stock movement refused for ${variantId}`);
+		this.name = 'StockMovementRefusedError';
+	}
+}
+
+export interface ListPage<T> {
+	items: T[];
+	total: number;
+}
+
+export interface SupplierListFilter {
+	q?: string;
+	filter: 'all' | 'owed' | 'inactive';
+	page: number;
+	pageSize: number;
+}
+
+export interface SupplierRepository {
+	findById(id: string, context?: TransactionContext): Promise<Supplier | null>;
+	findByGstin(gstin: string): Promise<Supplier | null>;
+	findByPan(pan: string): Promise<Supplier[]>;
+	list(filter: SupplierListFilter, owedBySupplier: ReadonlyMap<string, number>): Promise<ListPage<Supplier>>;
+	/** Suppliers with any purchase entry (posted or draft): they cannot be deleted. */
+	hasDocuments(id: string): Promise<boolean>;
+	save(supplier: Supplier, context?: TransactionContext): Promise<void>;
+	/** Soft delete: the record stays for history and audit, hidden from lists and pickers. */
+	softDelete(id: string, actorId: string | null, at: string): Promise<void>;
+	countActive(): Promise<{ all: number; inactive: number }>;
+}
+
+export interface SupplierItemCodeRepository {
+	findVariant(supplierId: string, code: string): Promise<string | null>;
+	codesFor(supplierId: string, variantIds: readonly string[]): Promise<Map<string, string>>;
+	remember(supplierId: string, code: string, variantId: string, context?: TransactionContext): Promise<void>;
+}
+
+export interface DocumentListFilter {
+	q?: string;
+	filter: string;
+	supplierId?: string;
+	from?: string;
+	to?: string;
+	page: number;
+	pageSize: number;
+	today: string;
+	/**
+	 * V-19 (owner, 2026-12-06): the location ids the reader works for, or null (left out) for every location. Records
+	 * at another location are left out; records with no location stay in every list.
+	 */
+	reach?: readonly string[] | null;
+}
+
+export interface PurchaseOrderRepository {
+	findById(id: string, context?: TransactionContext): Promise<PurchaseOrder | null>;
+	list(filter: DocumentListFilter): Promise<ListPage<PurchaseOrder> & { counts: Record<string, number> }>;
+	/** Insert (version 1) or update when `expectedVersion` matches; returns the saved version. */
+	save(order: PurchaseOrder, expectedVersion: number | null, context?: TransactionContext): Promise<number>;
+	remove(id: string): Promise<void>;
+	openForSupplier(supplierId: string): Promise<PurchaseOrder[]>;
+	/**
+	 * Pieces (tenths of a metre for fabric) still to come per variant on orders sent to suppliers and not yet fully
+	 * received (Create order's hover panel, co-hover); a variant with none is left out.
+	 */
+	stillToCome(variantIds: readonly string[]): Promise<Map<string, number>>;
+}
+
+export interface LastPurchaseFact {
+	variantId: string;
+	unitPriceExGstINR: number;
+	entryNumber: string | null;
+	supplierId: string;
+	supplierName: string;
+	billDate: string;
+}
+
+export interface PurchaseEntryRepository {
+	findById(id: string, context?: TransactionContext): Promise<PurchaseEntry | null>;
+	list(filter: DocumentListFilter): Promise<ListPage<PurchaseEntry> & { counts: Record<string, number> }>;
+	/**
+	 * Keeps at most one entry that is not void per supplier, normalized bill number and GST financial year of the bill
+	 * date; another is refused as a duplicate key (MC-03, CGST rule 46(b)).
+	 */
+	save(entry: PurchaseEntry, expectedVersion: number | null, context?: TransactionContext): Promise<number>;
+	remove(id: string): Promise<void>;
+	/**
+	 * The supplier's entries that are not void with the same (normalized) bill number, sorted by the GST financial year
+	 * of `billDate` (MC-03, CGST rule 46(b)): the one in that year (this bill again) and the nearest in another year.
+	 * The year is the store's, the same one `save` keys the bill by.
+	 */
+	findByBill(
+		supplierId: string,
+		normalizedBillNumber: string,
+		excludeId: string | null,
+		billDate: string,
+	): Promise<SameBillByYear<PurchaseEntry>>;
+	/** Same supplier, same total and bill date, another number: a softer warning. */
+	findLookalike(
+		supplierId: string,
+		billDate: string,
+		totalINR: number,
+		excludeId: string | null,
+	): Promise<PurchaseEntry | null>;
+	/** The latest posted price per variant (before GST, per piece or metre). */
+	lastPurchases(variantIds: readonly string[], excludeEntryId: string | null): Promise<Map<string, LastPurchaseFact>>;
+	/** Posted, unpaid or part-paid entries (owed money, due dates, statements). */
+	openPayables(supplierId?: string): Promise<PurchaseEntry[]>;
+	postedBetween(from: string, to: string): Promise<PurchaseEntry[]>;
+	forSupplier(supplierId: string): Promise<PurchaseEntry[]>;
+	/** Records a request key so a repeated post never posts twice (idempotency). */
+	claimRequestKey(key: string, entryId: string, context?: TransactionContext): Promise<'claimed' | 'seen'>;
+}
+
+export interface SupplierPaymentRepository {
+	forEntry(entryId: string): Promise<SupplierPayment[]>;
+	forSupplier(supplierId: string): Promise<SupplierPayment[]>;
+	save(payment: SupplierPayment, context?: TransactionContext): Promise<void>;
+	findById(id: string): Promise<SupplierPayment | null>;
+}
+
+export interface PurchaseReturnRepository {
+	findById(id: string, context?: TransactionContext): Promise<PurchaseReturn | null>;
+	list(filter: DocumentListFilter): Promise<ListPage<PurchaseReturn> & { counts: Record<string, number> }>;
+	save(doc: PurchaseReturn, expectedVersion: number | null, context?: TransactionContext): Promise<number>;
+	remove(id: string): Promise<void>;
+	forEntry(entryId: string): Promise<PurchaseReturn[]>;
+	forSupplier(supplierId: string): Promise<PurchaseReturn[]>;
+	/** Records the send request key so a repeated Send never sends twice (idempotency). */
+	claimSendKey(key: string, returnId: string, context?: TransactionContext): Promise<'claimed' | 'seen'>;
+}
+
+export interface StockHoldRecord {
+	id: string;
+	variantId: string;
+	productId: string;
+	quantity: number;
+	reason: HoldReason;
+	note: string;
+	since: string;
+	byId: string | null;
+	status: 'open' | 'released' | 'written_off' | 'returned';
+	closedAt: string | null;
+	closedBy: string | null;
+	/** The purchase entry the held pieces came from, when known (returns to supplier). */
+	entryId: string | null;
+	/**
+	 * Where the held pieces are (brief "Locations, refunds and money from abroad" §2, 2026-12-07); none on holds made
+	 * before, which count as the default stock location's.
+	 */
+	locationId?: string | null;
+}
+
+/** One location for a read that keeps to it; `orUnplaced` also takes what has no location (the default location). */
+export interface StockPlaceFilter {
+	locationId: string;
+	orUnplaced: boolean;
+}
+
+export interface StockHoldRepository {
+	findById(id: string, context?: TransactionContext): Promise<StockHoldRecord | null>;
+	open(filter: {
+		reason?: string;
+		q?: string;
+		variantIds?: readonly string[];
+		page: number;
+		pageSize: number;
+		/** §2: the holds at one location. */
+		at?: StockPlaceFilter;
+	}): Promise<ListPage<StockHoldRecord> & { counts: Record<string, number> }>;
+	/** Open holds on one item; at one location when named (§2). */
+	openForVariant(variantId: string, at?: StockPlaceFilter): Promise<StockHoldRecord[]>;
+	save(hold: StockHoldRecord, context?: TransactionContext): Promise<void>;
+}
+
+export interface AdjustmentRequestRepository {
+	findById(id: string, context?: TransactionContext): Promise<AdjustmentRequest | null>;
+	list(filter: {
+		status: 'pending' | 'approved' | 'rejected';
+		q?: string;
+		page: number;
+		pageSize: number;
+		/** V-19: the reader's location ids, or null for every location; adjustments with none stay in. */
+		reach?: readonly string[] | null;
+	}): Promise<ListPage<AdjustmentRequest>>;
+	pendingCount(): Promise<number>;
+	/** A change already made with this request key (a repeated press of the same button). */
+	findByRequestKey(key: string): Promise<AdjustmentRequest | null>;
+	save(request: AdjustmentRequest, requestKey: string | null, context?: TransactionContext): Promise<void>;
+	/**
+	 * Audit 2 B-14: the first write of a decision, inside its transaction: true only while the request still stands as
+	 * `expect` says (`pending`; or `unreversed`: applied and not reversed). Two presses at the same moment both write
+	 * the same record, so one transaction runs again and then finds it taken.
+	 */
+	claim(id: string, expect: 'pending' | 'unreversed', context?: TransactionContext): Promise<boolean>;
+	/** Decisions on a requester's own requests they have not opened yet (the bell, i05b). */
+	unseenDecisions(requesterId: string): Promise<AdjustmentRequest[]>;
+	markSeen(requesterId: string, ids: readonly string[]): Promise<void>;
+}
+
+export interface StockCountRepository {
+	findById(id: string, context?: TransactionContext): Promise<StockCount | null>;
+	list(filter: {
+		filter: string;
+		page: number;
+		pageSize: number;
+		/** V-19: the reader's location ids, or null for every location; counts of every location stay in. */
+		reach?: readonly string[] | null;
+	}): Promise<ListPage<StockCount> & { counts: Record<string, number> }>;
+	save(count: StockCount, expectedVersion: number | null, context?: TransactionContext): Promise<number>;
+	/** Variants whose last posted count had a difference ("items that differed last time"). */
+	lastDifferences(): Promise<string[]>;
+}
+
+/** One posted opening-stock load (o01): every row with its cost, kept for audit. */
+export interface OpeningStockRecord {
+	id: string;
+	number: string;
+	requestKey: string;
+	postedAt: string;
+	postedBy: string | null;
+	rows: Array<{
+		variantId: string;
+		productId: string;
+		sku: string;
+		quantity: number;
+		unitCostINR: number;
+		receivedOn: string;
+		layerId: string;
+		note: string;
+	}>;
+	totalUnits: number;
+	totalValueINR: number;
+}
+
+export interface OpeningStockRepository {
+	findByRequestKey(key: string): Promise<OpeningStockRecord | null>;
+	save(record: OpeningStockRecord, context?: TransactionContext): Promise<void>;
+	list(): Promise<OpeningStockRecord[]>;
+}
+
+/** Raised when the register of issued numbers already holds the number (or the count) being issued. */
+export class NumberAlreadyIssuedError extends Error {
+	constructor(
+		readonly key: NumberSeriesKey,
+		readonly number: string,
+	) {
+		super(`${number} was already issued in ${key.series} for ${key.scope}`);
+		this.name = 'NumberAlreadyIssuedError';
+	}
+}
+
+/** What the issuing document says about itself, kept on the register's line. */
+export interface NumberIssueFacts {
+	/** The document's own date (India day), which decided the year. */
+	day: string;
+	/** The record the number is printed on, when the caller names it. */
+	holder: NumberHolder | null;
+	/** Who took it, and when. */
+	by: string | null;
+	at: string;
+}
+
+/** How setting an opening number ended. */
+export type OpeningNumberOutcome =
+	| { outcome: 'set'; opening: OpeningNumber }
+	/** Another opening number is saved (and was not the one being replaced). */
+	| { outcome: 'already_set'; opening: OpeningNumber }
+	/** The series has issued a number in that year, so its start can no longer be chosen. */
+	| { outcome: 'already_issued' };
+
+/**
+ * Document numbers (numbering review, 23 Dec 2026): the one allocator. A count is taken and the number printed from
+ * it is written to the register of issued numbers by one call, inside the caller's transaction, so a document that is
+ * refused or fails keeps neither and the next document takes the same number. Nothing else hands out a count.
+ */
+/**
+ * Where a counter stands: the count its next paper would take, the register's line with its highest count (null when
+ * it has issued nothing) and its opening number (null when none was set).
+ */
+export interface NumberSeriesStand {
+	key: NumberSeriesKey;
+	nextCount: number;
+	last: IssuedNumber | null;
+	opening: OpeningNumber | null;
+}
+
+export interface NumberAllocatorPort {
+	/**
+	 * Takes the next count of a series, never at or below the highest count the register holds for it (a counter moved
+	 * back cannot repeat a number, B-24), prints the number with `print` and writes its register line. Refuses to run
+	 * outside a transaction. Throws `NumberAlreadyIssuedError` when the register already holds the printed number.
+	 */
+	issue(
+		key: NumberSeriesKey,
+		print: (count: number) => string,
+		facts: NumberIssueFacts,
+		context?: TransactionContext,
+	): Promise<IssuedNumber>;
+	/**
+	 * Moves a counter past one count without printing it, outside any transaction, so the move stays when the save
+	 * that met the clash is undone. Only for a series that may skip a number: the order number, when the number its
+	 * next count prints is already an order's. Never for a GST series, whose numbers run without a gap.
+	 */
+	skip(key: NumberSeriesKey): Promise<void>;
+	/** The count the next document would get, without taking it (the post confirmation, p09). */
+	peek(key: NumberSeriesKey): Promise<number>;
+	/**
+	 * Go-live: sets the last number another system issued for a series, scope and year, only while its counter does not
+	 * exist (insert-only, so two people or a double click set it once). With `replaces`, corrects the saved opening
+	 * number, higher or lower, only over the number its editor read and only until the series issues its first number
+	 * in that year; after that it never changes.
+	 */
+	setOpeningNumber(opening: OpeningNumber, replaces: number | null): Promise<OpeningNumberOutcome>;
+	/** Every opening number saved, newest first. */
+	openingNumbers(): Promise<OpeningNumber[]>;
+	/**
+	 * The register's lines for a printed number among some series, oldest first: which paper a number was issued on
+	 * and who counted it (a receipt's number: a GST receipt voucher or a money receipt, and under which registration).
+	 */
+	findIssued(series: readonly NumberSeries[], number: string): Promise<IssuedNumber[]>;
+	/**
+	 * The register's lines of some series under some scopes whose paper is dated from `from` to `to` (India days): by
+	 * the line's own day, or, for a line found by the release step (no day), by the India day of the moment it keeps.
+	 * GSTR-1 table 13 reads a registration's papers of a period with it.
+	 */
+	issuedBetween(query: {
+		series: readonly NumberSeries[];
+		scopes: readonly string[];
+		from: string;
+		to: string;
+	}): Promise<IssuedNumber[]>;
+	/**
+	 * Writes the register line of a number that was not taken through `issue`: one issued before the register, kept
+	 * by a paper that is written again (a journal voucher's later version keeps its voucher's number). Written only
+	 * when the register holds neither the printed number nor its count; a line already there is never changed.
+	 * Answers whether it wrote. No counter moves: `issue` already counts above the highest count the register holds.
+	 */
+	keepFound(line: IssuedNumber, context?: TransactionContext): Promise<boolean>;
+	/** Where each of some counters stands, in the order asked (Settings › Document numbering). */
+	stands(keys: readonly NumberSeriesKey[]): Promise<NumberSeriesStand[]>;
+	/** The register's line with the highest count of a series and scope, in one year or (without `year`) in any. */
+	highestIssued(key: Pick<NumberSeriesKey, 'series' | 'scope'> & { year?: string }): Promise<IssuedNumber | null>;
+	/**
+	 * The highest number printed after `prefix` with digits only (`ST10482` → 10482) in a series and scope, or null:
+	 * what a running order number's start is checked against (B-24).
+	 */
+	highestRunningNumber(series: NumberSeries, scope: string, prefix: string): Promise<number | null>;
+}
+
+export interface InventorySettingsRepository {
+	get(): Promise<InventorySettings>;
+	save(settings: InventorySettings): Promise<void>;
+}
+
+/**
+ * Settings › Shop details (R3-1): one record for the shop. `get` is null until the first save.
+ * `save` writes only over the copy the editor read (`expectedUpdatedAt`, null for the first save)
+ * and throws `StaleVersionError` naming the newer copy otherwise.
+ */
+export interface ShopDetailsRepository {
+	get(): Promise<ShopDetails | null>;
+	save(details: ShopDetails, expectedUpdatedAt: string | null): Promise<void>;
+}
+
+/**
+ * Stock movements beyond the plain ledger: held pieces, cost layers drawn from a named layer
+ * (a return goes back at its own entry's cost) and FIFO, and the read sides the screens need.
+ */
+export interface StockMovementPort {
+	/**
+	 * Atomically moves on-hand, held and reserved for a variant and appends one ledger row. A change
+	 * that would take on-hand below held + reserved, or held or reserved below 0, matches nothing and
+	 * throws. `reservedDelta` keeps pieces for orders (`DEC-STOCK-RESERVE`); omitted, it is 0.
+	 */
+	move(
+		input: {
+			variantId: string;
+			productId: string;
+			quantityDelta: number;
+			heldDelta: number;
+			reservedDelta?: number;
+			source: string;
+			reasonCode: string | null;
+			note: string | null;
+			referenceType: string | null;
+			referenceId: string | null;
+			referenceNumber: string | null;
+			actorUserId: string | null;
+			approverUserId: string | null;
+			at: string;
+			/**
+			 * Audit V-11: the document's own day (`YYYY-MM-DD`), the day the books date this move by, such as a purchase's
+			 * goods-received day. Stock value on a past day reads it. Left out: the India day of `at`.
+			 */
+			on?: string | null;
+			/** Where the pieces move (accounts brief F4); the API fills the default stock location when omitted. */
+			locationId?: string | null;
+			/**
+			 * The move lets go of an unpaid checkout's hold (OD1). Those pieces never left the shop, so it never
+			 * starts a product's Back in stock badge (owner, 2026-12-05).
+			 */
+			checkoutHoldEnded?: boolean;
+			/**
+			 * The location's stock stays off the website (brief "Locations, refunds and money from abroad" §2, decision 4
+			 * Option A, 2026-12-07): the free pieces the move changes change the variant's `offWebsite` too, so the
+			 * website sells only stock at the locations that ship online orders. The API sets it from the location.
+			 */
+			offWebsite?: boolean;
+			/**
+			 * Part 7 (locations brief §8, approved 7 Dec 2026): the move must also fit the location's own share: on hand
+			 * there stays at least held + reserved there, or it matches nothing and throws. A counter sale takes stock
+			 * only at its store, and an order reserved at its ships-from location can't take a piece another order holds.
+			 */
+			guardLocation?: boolean;
+		},
+		context?: TransactionContext,
+	): Promise<{ ledgerId: string; onHandAfter: number; heldAfter: number }>;
+	/** Each variant's stock split by location (N1); variants with no split yet return no rows. */
+	locationStock(variantIds: readonly string[]): Promise<LocationStock[]>;
+	/**
+	 * What one document still keeps for itself, per variant and location, from its own ledger rows (the sum of their
+	 * `reservedDelta`; rows netting to nought are left out). A release or a sale then happens where the pieces were kept,
+	 * not wherever the default stock location is by then (relayed by the droplet scaling chat, 19 Dec 2026).
+	 */
+	reservedFor(referenceType: string, referenceId: string, context?: TransactionContext): Promise<ReservedAt[]>;
+	/**
+	 * §2, decision 4: works out again every variant's free stock kept off the website from its split by location, given
+	 * the locations whose stock stays off it (after a location's switches change, and once on release). Answers the
+	 * products whose figure changed, for the shop to refresh.
+	 */
+	recountOffWebsite(locationIds: readonly string[]): Promise<{ variants: number; productIds: string[] }>;
+	/**
+	 * Places stock that has no location yet at one location, once (F4 migration): the variant's own totals
+	 * become that location's row, and past ledger rows and cost layers without a location get it. Idempotent.
+	 */
+	placeUnlocatedStock(locationId: string): Promise<{ variants: number; ledgerRows: number; layers: number }>;
+	/**
+	 * Takes units out of one named layer; throws when the layer no longer holds them. `on`: the day the books date the
+	 * draw by (audit V-11); left out, today in India.
+	 */
+	consumeLayer(layerId: string, quantity: number, context?: TransactionContext, on?: string | null): Promise<void>;
+}
+
+/** One document's pieces still kept at one place: null is stock kept before the business had any location. */
+export interface ReservedAt {
+	variantId: string;
+	locationId: string | null;
+	reserved: number;
+}
+
+/** What purchase lines, stock rows and counts need to know about a variant and its product. */
+export interface StockItemFacts {
+	variantId: string;
+	productId: string;
+	sku: string;
+	barcode: string | null;
+	title: Record<string, string>;
+	optionsLabel: string;
+	galleryAssetId: string | null;
+	productType: 'simple' | 'variable' | 'bundle';
+	productStatus: 'draft' | 'live' | 'disabled' | 'discontinued';
+	soldBy: 'piece' | 'metre';
+	madeToOrder: boolean;
+	tracked: boolean;
+	hsnCode: string | null;
+	categoryIds: string[];
+	categoryName: string | null;
+	sellingPriceINR: number;
+	mrpINR: number | null;
+	onHand: number;
+	held: number;
+	/** Pieces kept for orders (`DEC-STOCK-RESERVE`). */
+	reserved: number;
+	lowStockLevel: number | null;
+	variantCount: number;
+}
+
+export interface StockLayerRow {
+	id: string;
+	variantId: string;
+	receivedAt: string;
+	sourceType: string;
+	sourceNumber: string | null;
+	purchaseInvoiceId: string | null;
+	sourceLineId: string | null;
+	quantityReceived: number;
+	quantityRemaining: number;
+	unitCostINR: number;
+	/** Audit R-04: the GST rate on the bill these pieces came in on; null when not kept. */
+	inputTaxRatePct: number | null;
+	/** Where the pieces sit (D15); null on layers placed before locations, which count as the default location's. */
+	locationId?: string | null;
+}
+
+export interface StockLedgerRow {
+	id: string;
+	variantId: string;
+	productId: string;
+	quantityDelta: number;
+	heldDelta: number;
+	balanceAfter: number;
+	heldAfter: number;
+	source: string;
+	reasonCode: string | null;
+	note: string | null;
+	referenceType: string | null;
+	referenceId: string | null;
+	referenceNumber: string | null;
+	actorUserId: string | null;
+	approverUserId: string | null;
+	createdAt: string;
+}
+
+/**
+ * The read side of stock: item facts, search, list rows, layers, ledger history and the sums
+ * reports need. Writes stay with the aggregate repositories and `StockMovementPort`.
+ */
+export interface StockReadRepository {
+	items(variantIds: readonly string[]): Promise<Map<string, StockItemFacts>>;
+	/** Variants of a product, base variant first (the variant grid). */
+	variantsOfProduct(productId: string): Promise<StockItemFacts[]>;
+	/** SKU, barcode or title words; whole-word prefix match, live and draft products first. */
+	search(q: string, limit: number): Promise<StockItemFacts[]>;
+	bySku(skus: readonly string[]): Promise<Map<string, StockItemFacts>>;
+	list(filter: {
+		q?: string;
+		filter: 'all' | 'low' | 'out' | 'held' | 'older_180';
+		categoryId?: string;
+		page: number;
+		pageSize: number;
+		olderThan: string;
+		/**
+		 * §2 (brief "Locations, refunds and money from abroad", 2026-12-07): the items held at one location, with that
+		 * location's on hand, held and kept for orders; "older than" reads the cost layers there.
+		 */
+		at?: StockPlaceFilter;
+	}): Promise<{
+		items: StockItemFacts[];
+		total: number;
+		counts: { low: number; out: number; held: number; older180: number };
+	}>;
+	/** The tiles' totals: the company's, or one location's (§2). */
+	totals(
+		at?: StockPlaceFilter,
+	): Promise<{ pieces: number; metresTenths: number; low: number; out: number; held: number }>;
+	openLayers(variantIds: readonly string[]): Promise<StockLayerRow[]>;
+	layersOf(variantId: string): Promise<StockLayerRow[]>;
+	layersForEntry(entryId: string): Promise<StockLayerRow[]>;
+	ledger(filter: {
+		variantId?: string;
+		source?: string;
+		from?: string;
+		to?: string;
+		actorId?: string;
+		referenceIds?: readonly string[];
+		page: number;
+		pageSize: number;
+	}): Promise<{ items: StockLedgerRow[]; total: number }>;
+	/** Net units sold (orders placed less cancelled) per variant since an instant; at one location when named (§2). */
+	soldSince(
+		variantIds: readonly string[] | null,
+		since: string,
+		locationId?: string | null,
+	): Promise<Map<string, number>>;
+	/**
+	 * Net on-hand movement per variant since an instant, leaving out one reference (a count); at one location when named.
+	 * `until` (audit 2 A-64): per variant, only movements up to that instant (when the count's line was counted); a
+	 * variant not in it counts to now.
+	 */
+	movedSince(
+		variantIds: readonly string[],
+		since: string,
+		excludeReferenceId: string | null,
+		locationId?: string | null,
+		until?: ReadonlyMap<string, string>,
+	): Promise<Map<string, number>>;
+	/** Variants with any ledger row at all (opening stock refuses them). */
+	withMovements(variantIds: readonly string[]): Promise<Set<string>>;
+	lastSoldOn(variantIds: readonly string[]): Promise<Map<string, string>>;
+	/** Variants that have open layers older than an instant (ageing, "older than 180 days"). */
+	variantsWithLayersBefore(
+		before: string,
+		page: number,
+		pageSize: number,
+	): Promise<{ variantIds: string[]; total: number }>;
+	/**
+	 * Value at cost and units per variant as they stood at the end of a day (valuation report).
+	 * `uncostedUnits` are units no cost layer covers (stock typed in before the ledger existed).
+	 */
+	valuationAsOf(
+		endOfDay: string,
+	): Promise<Array<{ variantId: string; units: number; valueINR: number; uncostedUnits: number }>>;
+	/** Product SKUs in a category (the next SKU for a draft product, p05). */
+	productSkusInCategory(categoryId: string): Promise<string[]>;
+	/** Variants in categories (stock counts by category), or every tracked variant. */
+	variantIdsInScope(scope: { kind: 'all' | 'categories'; categoryIds: readonly string[] }): Promise<string[]>;
+}

@@ -13,6 +13,13 @@ export const AdminRole = z.enum(['staff', 'admin']);
 export type AdminRole = z.infer<typeof AdminRole>;
 
 /**
+ * Each tier's name in English, the words the admin's Add user shows for it. The staff invitation email names the role
+ * with it (templates brief question i, approved 23 Dec 2026: "as Staff", never the code "staff"); once the Users and
+ * Roles build makes Add user pick a named role, the email names that role instead ("as Store manager").
+ */
+export const ADMIN_ROLE_LABEL: Readonly<Record<AdminRole, string>> = { staff: 'Staff', admin: 'Admin' };
+
+/**
  * Operator primary key (`DEC-ACCOUNT-SEPARATION` D5).
  *
  * Prefix makes a cross-population id substitution fail on sight.

@@ -4,28 +4,48 @@ import type {
 	MessageOutboxStatus,
 	NotificationCategory,
 	NotificationChannel,
+	NotificationChannelSettings,
 	NotificationTemplate,
 } from '@saha-textile/contracts';
-import type {
-	ConsentRepository,
-	MessageOutboxRepository,
-	NotificationMessage,
-	NotificationPort,
-	NotificationResult,
-	NotificationSettingsRepository,
-	NotificationTemplateRepository,
+import {
+	offerAllowedTo,
+	withinPromotionalHours,
+	type CommunicationSendGate,
+	type MarketingConsentRepository,
+	type MessageOutboxRepository,
+	type NotificationKind,
+	type NotificationMessage,
+	type NotificationPort,
+	type NotificationResult,
+	type NotificationSendCheck,
+	type NotificationStop,
+	type NotificationSettingsRepository,
+	type NotificationTemplateRepository,
 } from '@saha-textile/core-domain';
 
+import { attachmentProblem } from './attachments.js';
 import { Msg91HttpClient } from './client.js';
 import { CHANNEL_TOOL, dispatchMsg91Tool } from './tools/registry.js';
 import type { Msg91AdapterConfig, Msg91Fetch } from './types.js';
+
+/**
+ * How long one API copy holds a send under its idempotency key (`claimSend`, database clock) before another copy may
+ * take it over: well past MSG91's 15 s answer limit, short enough that a copy which stopped mid-send holds nobody up.
+ */
+export const MSG91_SEND_CLAIM_MS = 60_000;
 
 export interface Msg91NotificationAdapterDeps {
 	config: Msg91AdapterConfig;
 	settings: NotificationSettingsRepository;
 	templates: NotificationTemplateRepository;
 	outbox: MessageOutboxRepository;
-	consent: ConsentRepository;
+	/**
+	 * The marketing consent records (consent brief, approved 23 Dec 2026): an offer goes only when the person's own switch
+	 * for its channel is on for exactly this address. The cookie box is never read for messages.
+	 */
+	offers: Pick<MarketingConsentRepository, 'findByCustomer' | 'findByGuestEmail'>;
+	/** Settings › Communications: a message switched off on a channel is not sent. */
+	gate?: Pick<CommunicationSendGate, 'allows'>;
 	fetchImpl?: Msg91Fetch;
 	now?: () => Date;
 	idFactory?: () => string;
@@ -37,13 +57,14 @@ export interface Msg91NotificationAdapterDeps {
  * Kill-switches / plan limits / marketing consent / outbox live here so auth/CRM
  * callers stay provider-agnostic. Authkey is constructor-only (API env).
  */
-export class Msg91NotificationAdapter implements NotificationPort {
+export class Msg91NotificationAdapter implements NotificationPort, NotificationSendCheck {
 	private readonly client: Msg91HttpClient;
 	private readonly config: Msg91AdapterConfig;
 	private readonly settings: NotificationSettingsRepository;
 	private readonly templates: NotificationTemplateRepository;
 	private readonly outbox: MessageOutboxRepository;
-	private readonly consent: ConsentRepository;
+	private readonly offers: Pick<MarketingConsentRepository, 'findByCustomer' | 'findByGuestEmail'>;
+	private readonly gate: Pick<CommunicationSendGate, 'allows'> | null;
 	private readonly now: () => Date;
 	private readonly idFactory: () => string;
 
@@ -52,7 +73,8 @@ export class Msg91NotificationAdapter implements NotificationPort {
 		this.settings = deps.settings;
 		this.templates = deps.templates;
 		this.outbox = deps.outbox;
-		this.consent = deps.consent;
+		this.offers = deps.offers;
+		this.gate = deps.gate ?? null;
 		this.now = deps.now ?? (() => new Date());
 		this.idFactory = deps.idFactory ?? (() => `outbox_${randomUUID()}`);
 		this.client = new Msg91HttpClient({
@@ -67,28 +89,37 @@ export class Msg91NotificationAdapter implements NotificationPort {
 		return settings?.enabled !== false;
 	}
 
+	/**
+	 * Whether a kind of message would be tried now, by the checks `send` makes before MSG91 and in its order, reading
+	 * only: the two switches, a place left in the period's plan (what `reserveUsage` would take), the template set to
+	 * disabled. Consent and files depend on the one message, so `send` keeps them. A missing template or ID is a fault
+	 * `send` records as failed, not a switch, so it is not a stop.
+	 */
+	async stoppedNow(kind: NotificationKind): Promise<NotificationStop | null> {
+		const off = await this.switchedOff(kind);
+		if (off) return off;
+		if (!planHasRoom(await this.settings.findSettings(kind.channel, kind.category))) return 'suppressed_plan_limit';
+		const template = await this.templates.findByKey(kind.templateKey, kind.channel);
+		return template && templateDisabled(template) ? 'template_disabled' : null;
+	}
+
+	/** The channel's kill switch for the category wins; then the message's own switch on Settings › Communications. */
+	private async switchedOff(
+		kind: NotificationKind,
+	): Promise<'suppressed_channel_disabled' | 'suppressed_use_disabled' | null> {
+		if (!(await this.isChannelEnabled(kind.channel, kind.category))) return 'suppressed_channel_disabled';
+		if (this.gate && !(await this.gate.allows(kind.templateKey, kind.channel))) return 'suppressed_use_disabled';
+		return null;
+	}
+
 	async send(message: NotificationMessage): Promise<NotificationResult> {
-		const destinationHash = hashDestination(message.destination);
 		const nowIso = this.now().toISOString();
-
-		if (message.idempotencyKey) {
-			const prior = await this.outbox.findByIdempotencyKey(message.idempotencyKey);
-			if (prior) {
-				return {
-					status: prior.status,
-					providerMessageId: prior.providerMessageId,
-					outboxEntryId: prior.id,
-				};
-			}
-		}
-
-		const outboxEntryId = this.idFactory();
-		await this.outbox.append({
-			id: outboxEntryId,
+		const entry = {
+			id: this.idFactory(),
 			channel: message.channel,
 			category: message.category,
 			templateKey: message.templateKey,
-			destinationHash,
+			destinationHash: hashDestination(message.destination),
 			userId: message.userId ?? null,
 			status: 'queued',
 			providerMessageId: null,
@@ -96,38 +127,78 @@ export class Msg91NotificationAdapter implements NotificationPort {
 			attempts: 1,
 			createdAt: nowIso,
 			sentAt: null,
-			idempotencyKey: message.idempotencyKey ?? null,
-		} as Parameters<MessageOutboxRepository['append']>[0]);
+		} as const;
 
-		const enabled = await this.isChannelEnabled(message.channel, message.category);
-		if (!enabled) {
-			return this.finish(outboxEntryId, 'suppressed_channel_disabled', null, null);
+		// The outbox row is the claim (copy safety): two API copies sending under one key reach MSG91 once. The other
+		// gets the row's result, `queued` while the first is still sending; a failed send is tried again.
+		let outboxEntryId = entry.id;
+		if (message.idempotencyKey) {
+			const claim = await this.outbox.claimSend(entry, message.idempotencyKey, MSG91_SEND_CLAIM_MS);
+			if ('existing' in claim) {
+				const { status, providerMessageId, id } = claim.existing;
+				return { status, providerMessageId, outboxEntryId: id };
+			}
+			outboxEntryId = claim.claimed.id;
+		} else {
+			await this.outbox.append({ ...entry, idempotencyKey: null } as Parameters<
+				MessageOutboxRepository['append']
+			>[0]);
 		}
 
-		const settings = await this.settings.findSettings(message.channel, message.category);
-		if (
-			settings?.planLimit !== null &&
-			settings?.planLimit !== undefined &&
-			settings.usedThisPeriod >= settings.planLimit
-		) {
+		// A message whose files cannot go (not email, too many, too large) is the caller's mistake: it fails before any
+		// switch or plan is consulted, so it is never mistaken for a suppressed send.
+		const problem = attachmentProblem(message.channel, message.attachments ?? []);
+		if (problem) {
+			return this.finish(outboxEntryId, 'failed', null, problem);
+		}
+
+		const off = await this.switchedOff(message);
+		if (off) {
+			return this.finish(outboxEntryId, off, null, null);
+		}
+
+		// The plan's place is taken before sending, in one atomic write, so parallel sends never pass the limit. Only a
+		// message MSG91 took keeps it: anything else gives it back, so refusals are never counted.
+		const usage = { channel: message.channel, category: message.category, by: 1 };
+		if (!(await this.settings.reserveUsage(usage))) {
 			return this.finish(outboxEntryId, 'suppressed_plan_limit', null, null);
 		}
+		let result: NotificationResult | null = null;
+		try {
+			result = await this.deliver(message, outboxEntryId, nowIso);
+			return result;
+		} finally {
+			if (result?.status !== 'sent') await this.settings.releaseUsage(usage);
+		}
+	}
 
+	/** Consent, the template, then MSG91 itself, once the send holds its place in the plan. */
+	private async deliver(
+		message: NotificationMessage,
+		outboxEntryId: string,
+		nowIso: string,
+	): Promise<NotificationResult> {
 		if (message.category === 'marketing') {
-			const allowed = await this.hasMarketingConsent(message.userId);
+			const allowed = await this.hasMarketingConsent(message);
 			if (!allowed) {
 				return this.finish(outboxEntryId, 'suppressed_no_consent', null, null);
 			}
+			// Promotional SMS only in the hours operators allow (dated rule data, read at the moment of sending).
+			if (message.channel === 'sms' && !withinPromotionalHours(this.now())) {
+				return this.finish(outboxEntryId, 'suppressed_no_consent', null, 'Outside promotional SMS hours');
+			}
 		}
 
-		const template = await this.templates.findByKey(message.templateKey);
+		// One row per message and channel (templates brief question f): the message goes from its row for this channel,
+		// so a message with an SMS row and an email row sends on each.
+		const template = await this.templates.findByKey(message.templateKey, message.channel);
 		if (!template || template.channel !== message.channel) {
 			return this.finish(outboxEntryId, 'failed', null, 'Notification template missing or channel mismatch');
 		}
 		if (message.category === 'marketing' && template.status !== 'approved') {
 			return this.finish(outboxEntryId, 'suppressed_no_consent', null, 'Marketing template is not approved');
 		}
-		if (template.status === 'disabled') {
+		if (templateDisabled(template)) {
 			return this.finish(outboxEntryId, 'failed', null, 'Notification template is disabled');
 		}
 
@@ -143,28 +214,30 @@ export class Msg91NotificationAdapter implements NotificationPort {
 
 		const toolResult = await dispatchMsg91Tool(this.client, this.config, {
 			tool: CHANNEL_TOOL[message.channel],
+			templateKey: message.templateKey,
 			providerTemplateId,
 			destination: message.destination,
 			variables: message.variables ?? {},
+			attachments: message.attachments,
 		});
 
 		if (!toolResult.ok) {
 			return this.finish(outboxEntryId, 'failed', toolResult.providerMessageId, toolResult.errorMessage);
 		}
 
-		await this.settings.incrementUsage({
-			channel: message.channel,
-			category: message.category,
-			by: 1,
-		});
-
 		return this.finish(outboxEntryId, 'sent', toolResult.providerMessageId, null, nowIso);
 	}
 
-	private async hasMarketingConsent(userId: string | undefined): Promise<boolean> {
-		if (!userId) return false;
-		const latest = await this.consent.findLatestForUser(userId);
-		return latest?.categories.marketing === true;
+	/**
+	 * The person's own switch for this channel, on for exactly this address: a customer's record by their id, a guest's
+	 * by the email. WhatsApp has no offer switch, so a marketing WhatsApp message never goes.
+	 */
+	private async hasMarketingConsent(message: NotificationMessage): Promise<boolean> {
+		if (message.channel === 'whatsapp') return false;
+		const record = message.userId
+			? await this.offers.findByCustomer(message.userId)
+			: await this.offers.findByGuestEmail(message.destination);
+		return offerAllowedTo(record, message.channel, message.destination);
 	}
 
 	private async finish(
@@ -185,21 +258,36 @@ export class Msg91NotificationAdapter implements NotificationPort {
 	}
 }
 
+/**
+ * Whether the period's plan has a place for one more send: the rule `reserveUsage` applies in one atomic write, for a
+ * check that only reads. No settings row, or no limit: a place.
+ */
+function planHasRoom(settings: Pick<NotificationChannelSettings, 'planLimit' | 'usedThisPeriod'> | null): boolean {
+	return !settings || settings.planLimit === null || settings.usedThisPeriod + 1 <= settings.planLimit;
+}
+
+/** A template stopped in Settings › Notifications: `send` fails it, and `stoppedNow` says so before trying. */
+function templateDisabled(template: NotificationTemplate): boolean {
+	return template.status === 'disabled';
+}
+
 function hashDestination(destination: string): string {
 	return createHash('sha256').update(destination).digest('hex');
 }
 
 /**
- * Email: MSG91 `template_id` — prefer template key (stable), matching MSG91 template name.
- * SMS: Flow id stored in `dltTemplateId`.
+ * Email: the MSG91 email template ID stored in `emailTemplateId` (`saha_textile_email_<key>`, owner 22 Dec 2026), never worked out
+ * from the key, so a template not yet registered fails as "Provider template id missing" instead of reaching MSG91.
+ * SMS: the MSG91 SMS template ID in `msg91SmsTemplateId` (templates brief question f), never the DLT template ID in
+ * `dltTemplateId`: MSG91 knows a template by its own ID, given when the DLT-approved template is added there.
  * WhatsApp: approved template name/id in `whatsappTemplateId`.
  */
 export function resolveProviderTemplateId(template: NotificationTemplate): string | null {
 	switch (template.channel) {
 		case 'email':
-			return template.key;
+			return template.emailTemplateId;
 		case 'sms':
-			return template.dltTemplateId;
+			return template.msg91SmsTemplateId;
 		case 'whatsapp':
 			return template.whatsappTemplateId;
 		default: {

@@ -1,4 +1,6 @@
 {
 	"apiUrl": "https://localhost:4000",
-	"adminUrl": "https://localhost:4300"
+	"adminUrl": "https://localhost:4300",
+	"siteUrl": "https://localhost:4200",
+	"mapsUrl": "https://saha-textile-media.sgp1.cdn.digitaloceanspaces.com/maps/order-atlas"
 }

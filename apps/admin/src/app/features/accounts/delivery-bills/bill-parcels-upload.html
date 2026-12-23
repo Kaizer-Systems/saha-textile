@@ -1,0 +1,82 @@
+<!-- Split-charge brief DB1: the partner's list, its columns picked once per partner (the settlement import's steps). -->
+<div class="modal-header">
+	<h5 class="mb-0">{{ 'bp_upload' | transloco }}</h5>
+	<button
+		type="button"
+		class="btn btn-close"
+		[title]="'close' | transloco"
+		(click)="modal.dismiss()"
+	></button>
+</div>
+<div class="modal-body theme-form theme-form-2">
+	<div class="row g-3 mb-2">
+		<div class="col-md-6">
+			<label
+				class="form-label-title"
+				for="bp_file"
+			>
+				{{ 'bank_import_file' | transloco }}
+			</label>
+			<input
+				class="form-control"
+				id="bp_file"
+				ngbAutofocus
+				type="file"
+				accept=".csv,.tsv,.txt,text/csv,.xlsx,.xls"
+				(change)="readFile($any($event.target).files?.[0])"
+			/>
+			<small class="text-muted">{{ 'bp_file_help' | transloco }}</small>
+		</div>
+	</div>
+	@if (table().length) {
+	<div class="row g-3 mb-2">
+		@for (field of fields; track field) {
+		<div class="col-md-6">
+			<label
+				class="form-label-title"
+				[for]="'bp_col_' + field"
+			>
+				{{ 'bp_field_' + field | transloco }}
+			</label>
+			<select
+				class="form-select"
+				[id]="'bp_col_' + field"
+				[ngModel]="columns()[field] === null ? '' : '' + columns()[field]"
+				(ngModelChange)="setColumn(field, $event)"
+			>
+				<option value="">—</option>
+				@for (h of heading(); track $index) {
+				<option [value]="'' + $index">{{ headingName($index) }}</option>
+				}
+			</select>
+		</div>
+		}
+	</div>
+	<small class="text-muted d-block">
+		{{ counted('bp_rows_read', read().rows.length) | transloco: { count: read().rows.length } }} @if
+		(read().skipped.length) {
+		<span class="text-danger">{{ 'stl_rows_skipped' | transloco: { rows: read().skipped.join(', ') } }}</span>
+		}
+	</small>
+	} @if (error(); as problem) {
+	<div class="alert alert-danger mt-3 mb-0 py-2">{{ problem }}</div>
+	}
+</div>
+<div class="modal-footer">
+	<button
+		type="button"
+		class="btn btn-outline"
+		(click)="modal.dismiss()"
+	>
+		{{ 'cancel' | transloco }}
+	</button>
+	<button
+		type="button"
+		class="btn btn-theme"
+		id="bp_upload_save"
+		[disabled]="!canSave()"
+		(click)="save()"
+	>
+		{{ counted('bp_match_rows', read().rows.length) | transloco: { count: read().rows.length } }}
+	</button>
+</div>

@@ -1,4 +1,15 @@
-import { Component, HostListener, computed, input, model, output, signal } from '@angular/core';
+import {
+	Component,
+	DestroyRef,
+	ElementRef,
+	HostListener,
+	computed,
+	inject,
+	input,
+	model,
+	output,
+	signal,
+} from '@angular/core';
 
 import { TranslocoModule } from '@jsverse/transloco';
 
@@ -7,6 +18,19 @@ const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'] as const;
 
 /** How long a key stays visually pressed. Long enough to see, short enough not to lag typing. */
 const PRESS_FEEDBACK_MS = 140;
+
+/**
+ * Every keypad on screen, and the one last used. A screen can show two (Set a PIN and Confirm PIN), and a pop-up can
+ * show one over a page that has its own; the keyboard reaches one of them only (owner, 19 Dec 2026: typing the PIN
+ * also typed it into Confirm PIN).
+ */
+const LIVE: PinPad[] = [];
+let current: PinPad | null = null;
+/**
+ * The keypad picked for the key being handled. Every keypad hears the same key, one after another, and the first may
+ * fill up on it; the pick is made once per key, so the next keypad never takes that same key as well.
+ */
+let picked: { event: KeyboardEvent; pad: PinPad | undefined } | null = null;
 
 /**
  * On-screen numeric keypad for entering a PIN.
@@ -58,6 +82,16 @@ export class PinPad {
 	/** The key currently showing a press, from either pointer or keyboard. */
 	private readonly pressed = signal<string | null>(null);
 
+	private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+
+	constructor() {
+		LIVE.push(this);
+		inject(DestroyRef).onDestroy(() => {
+			LIVE.splice(LIVE.indexOf(this), 1);
+			if (current === this) current = null;
+		});
+	}
+
 	/** One cell per digit; filled cells render a dot rather than the digit itself. */
 	readonly cells = computed(() => Array.from({ length: this.length() }, (_, index) => index < this.value().length));
 
@@ -68,6 +102,7 @@ export class PinPad {
 	}
 
 	append(digit: string): void {
+		current = this;
 		this.flash(digit);
 		if (this.isComplete()) return;
 
@@ -77,12 +112,14 @@ export class PinPad {
 	}
 
 	backspace(): void {
+		current = this;
 		this.flash('Backspace');
 		this.value.set(this.value().slice(0, -1));
 	}
 
 	/** Wipes the whole entry, for an operator who has lost track rather than mistyped once. */
 	clear(): void {
+		current = this;
 		this.flash('Escape');
 		this.value.set('');
 	}
@@ -93,27 +130,39 @@ export class PinPad {
 	 * Bound to the document rather than to the component, because the keypad is not focusable
 	 * and an operator should be able to start typing digits the moment the PIN step appears.
 	 * Anything typed into a real field is left alone — otherwise entering an identifier would
-	 * silently fill the PIN as well.
+	 * silently fill the PIN as well. With more than one keypad on screen, only the one
+	 * {@link keyboardTarget} picks takes the key.
 	 */
 	@HostListener('document:keydown', ['$event'])
 	handleKeydown(event: KeyboardEvent): void {
 		if (event.metaKey || event.ctrlKey || event.altKey) return;
 		if (isTextEntry(event.target)) return;
+		const kind = /^[0-9]$/.test(event.key)
+			? 'digit'
+			: event.key === 'Backspace'
+				? 'back'
+				: event.key === 'Escape'
+					? 'clear'
+					: null;
+		if (!kind) return;
+		if (picked?.event !== event) picked = { event, pad: keyboardTarget(kind) };
+		if (picked.pad !== this) return;
 
-		if (/^[0-9]$/.test(event.key)) {
-			event.preventDefault();
-			this.append(event.key);
-			return;
-		}
-		if (event.key === 'Backspace') {
-			event.preventDefault();
-			this.backspace();
-			return;
-		}
-		if (event.key === 'Escape') {
-			event.preventDefault();
-			this.clear();
-		}
+		event.preventDefault();
+		if (kind === 'digit') this.append(event.key);
+		else if (kind === 'back') this.backspace();
+		else this.clear();
+	}
+
+	/** True inside an open pop-up, whose keypad takes the keys ahead of the page behind it. */
+	inPopup(): boolean {
+		return this.host.closest('ngb-modal-window') !== null;
+	}
+
+	/** Below zero when this keypad comes before the other on the page, as a person reads it; above zero after. */
+	order(other: PinPad): number {
+		const position = this.host.compareDocumentPosition(other.host);
+		return (position & Node.DOCUMENT_POSITION_PRECEDING) - (position & Node.DOCUMENT_POSITION_FOLLOWING);
 	}
 
 	/** Shows the pressed state briefly, so a keyboard press looks like a tap. */
@@ -123,6 +172,21 @@ export class PinPad {
 			if (this.pressed() === key) this.pressed.set(null);
 		}, PRESS_FEEDBACK_MS);
 	}
+}
+
+/**
+ * The one keypad a key typed on the keyboard goes to. A keypad in an open pop-up comes before the page's own. A digit
+ * goes to the keypad last used until it is full, then to the first one still waiting, in page order: six digits fill
+ * Set a PIN, the next six Confirm PIN. Backspace takes a digit off the keypad last used, or else off the last one
+ * holding digits; Escape clears the keypad last used, or else the first.
+ */
+function keyboardTarget(kind: 'digit' | 'back' | 'clear'): PinPad | undefined {
+	const popup = LIVE.filter((pad) => pad.inPopup());
+	const pads = (popup.length ? popup : LIVE).slice().sort((a, b) => a.order(b));
+	const last = current && pads.includes(current) ? current : null;
+	if (kind === 'digit') return last && !last.isComplete() ? last : (pads.find((pad) => !pad.isComplete()) ?? pads[0]);
+	if (kind === 'back') return last?.value() ? last : ([...pads].reverse().find((pad) => pad.value()) ?? pads[0]);
+	return last ?? pads[0];
 }
 
 /** True when the event came from somewhere the operator is genuinely typing. */

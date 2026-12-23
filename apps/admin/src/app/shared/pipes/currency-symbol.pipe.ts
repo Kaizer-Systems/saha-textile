@@ -17,22 +17,21 @@ export class CurrencySymbolPipe implements PipeTransform {
 		// Read the (persisted/hydrated) settings signal synchronously — a pure pipe's transform must not
 		// depend on an async subscription, or the first (sync) pass runs before settings load and yields NaN.
 		const setting = this.settingStore.setting();
+		const currency = setting?.general?.default_currency;
 
-		if (!value) {
-			value = 0;
-		}
+		// A price not there yet (still loading) shows as zero; zero itself formats like any other amount (₹0.00).
+		const amount = Number(value ?? 0);
+		// A rate of zero (or none) is ignored rather than turning every price into nothing.
+		const converted = currency?.exchange_rate ? amount * currency.exchange_rate : amount;
 
-		value = Number(value);
+		this.symbol = currency?.symbol || this.symbol;
+		position = currency?.symbol_position || position;
 
-		if (setting?.general?.default_currency?.exchange_rate) {
-			value = value * setting.general.default_currency.exchange_rate;
-		}
-
-		this.symbol = setting?.general?.default_currency?.symbol || this.symbol;
-		position = setting?.general?.default_currency?.symbol_position || position;
-
-		let formattedValue = value && this.currencyPipe.transform(value?.toFixed(2), this.symbol);
-		formattedValue = formattedValue && formattedValue?.replace(this.symbol, '')!;
+		// Anything that is not a real amount (text, NaN, infinity) shows nothing, never "₹NaN".
+		if (!Number.isFinite(converted)) return '';
+		const formatted = this.currencyPipe.transform(converted.toFixed(2), this.symbol);
+		if (formatted === null) return '';
+		const formattedValue = formatted.replace(this.symbol, '');
 
 		if (position === 'before_price') {
 			return `${this.symbol}${formattedValue}`;

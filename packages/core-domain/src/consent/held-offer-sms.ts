@@ -1,0 +1,24 @@
+import type { HeldOfferSmsDrop, ShopEvent } from '@saha-textile/contracts';
+
+/**
+ * Offer SMS held until the promotional hours open (owner, 23 Dec 2026: "Offer SMS for a sale published outside 9am–9pm
+ * are skipped, not held until morning. Holding them would be a small extra build. - do it.").
+ */
+
+/**
+ * The key an event's offer SMS to one person carries, whether it goes at once or is held: one SMS per event and
+ * person, which the outbox claims before sending.
+ */
+export const offerSmsKey = (eventId: string, consentRecordId: string): string =>
+	`event:${eventId}:sms:${consentRecordId}`;
+
+/**
+ * Whether a held offer SMS for this event may still go at `now`: the event must still be published (scheduled or
+ * running) and not over. A sale is over at its end, even before the clock has marked it ended; a launch has no end.
+ */
+export function heldOfferSmsEventCheck(event: ShopEvent | null, now: Date): HeldOfferSmsDrop | null {
+	if (!event || event.status === 'draft') return 'event_not_published';
+	if (event.status === 'ended' || event.status === 'cancelled') return 'event_ended';
+	if (event.endsAt && Date.parse(event.endsAt) <= now.getTime()) return 'event_ended';
+	return null;
+}

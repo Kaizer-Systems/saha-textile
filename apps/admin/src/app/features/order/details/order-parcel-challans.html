@@ -1,0 +1,30 @@
+@for (challan of challans(); track challan.id) { @if (layout() === 'card') {
+<div>
+	{{ 'ord_col_challan' | transloco }}
+	<b>{{ challan.number }}</b>
+	<a
+		href="javascript:void(0)"
+		[title]="'inv_print' | transloco"
+		[class.disabled]="busy()"
+		(click)="print(challan)"
+	>
+		<i class="ri-printer-line"></i>
+	</a>
+</div>
+<div>{{ 'ord_parcel_share_line' | transloco: { amount: inr(challan.totalINR) } }}</div>
+} @else {
+<div>
+	<span class="text-nowrap">
+		{{ challan.number }}
+		<a
+			href="javascript:void(0)"
+			[title]="'inv_print' | transloco"
+			[class.disabled]="busy()"
+			(click)="print(challan)"
+		>
+			<i class="ri-printer-line"></i>
+		</a>
+	</span>
+	<div class="small text-muted">{{ 'ord_parcel_share' | transloco: { amount: inr(challan.totalINR) } }}</div>
+</div>
+} } @empty { @if (layout() === 'cell') { — } }

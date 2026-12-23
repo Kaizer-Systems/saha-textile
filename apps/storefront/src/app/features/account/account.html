@@ -19,7 +19,10 @@
 			>
 				@if ((loadingStatus$ | async)) {
 				<div class="box-loader">
-					<app-loader [loaderClass]="'custom-loader-wrapper blur-bg'" />
+					<app-loader
+						[loaderClass]="'custom-loader-wrapper blur-bg'"
+						[screen]="'account'"
+					/>
 				</div>
 				}
 				<ng-container>

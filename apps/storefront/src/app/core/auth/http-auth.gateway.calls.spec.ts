@@ -64,11 +64,10 @@ describe('HttpStorefrontAuthGateway calls', () => {
 		await expect(firstValueFrom(gateway.discardSignup())).resolves.toBeUndefined();
 	});
 
-	it('sends a password to finalise only when there is one', async () => {
-		await firstValueFrom(gateway.finaliseSignup('pass'));
-		expect(post.mock.calls[0]?.[1]).toEqual({ password: 'pass' });
-		await firstValueFrom(gateway.finaliseSignup());
-		expect(post.mock.calls[1]?.[1]).toEqual({});
+	it('sends finalise the password, the terms box and the offers box, and no identifier', async () => {
+		const input = { password: 'pass', termsAccepted: true as const, offers: true, locale: 'bn' as const };
+		await firstValueFrom(gateway.finaliseSignup(input));
+		expect(post.mock.calls[0]?.[1]).toEqual(input);
 	});
 
 	const passedThrough: [string, () => unknown, unknown][] = [
@@ -102,6 +101,8 @@ describe('HttpStorefrontAuthGateway calls', () => {
 		['requestPasswordReset', () => gateway.requestPasswordReset('a'), { identifier: 'a' }],
 		['resetPassword', () => gateway.resetPassword({ token: 't' } as never), { token: 't' }],
 		['activateAccount', () => gateway.activateAccount({ token: 't' } as never), { token: 't' }],
+		['readActivation', () => gateway.readActivation('t'), { token: 't' }],
+		['verifyEmail', () => gateway.verifyEmail('t'), { token: 't' }],
 		['logout', () => gateway.logout(), {}],
 	];
 
@@ -114,6 +115,13 @@ describe('HttpStorefrontAuthGateway calls', () => {
 		await expect(firstValueFrom(gateway.requestStepUp('email'))).resolves.toBeUndefined();
 		await expect(firstValueFrom(gateway.requestLoginOtp('a', 'login'))).resolves.toBeUndefined();
 		await expect(firstValueFrom(gateway.requestPasswordReset('a'))).resolves.toBeUndefined();
+	});
+
+	it('reads the signed-out notice, and treats any failure as none', async () => {
+		get.mockReturnValueOnce(of({ signedOutAt: '2026-11-23' }));
+		await expect(firstValueFrom(gateway.sessionNotice())).resolves.toBe('2026-11-23');
+		get.mockReturnValueOnce(throwError(() => new Error('500')));
+		await expect(firstValueFrom(gateway.sessionNotice())).resolves.toBeNull();
 	});
 
 	it('reads the login methods', async () => {

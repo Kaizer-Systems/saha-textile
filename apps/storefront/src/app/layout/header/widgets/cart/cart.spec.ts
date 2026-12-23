@@ -11,7 +11,7 @@ import { SiteConfigStore } from '@core/state/site-config.store';
 
 import { Cart } from './cart';
 
-const render = (freeOver = 1000, platform = 'browser') => {
+const render = (freeOver = 1000, platform = 'browser', template = '') => {
 	const total = new BehaviorSubject(0);
 	const siteConfig = signal<unknown>(null);
 	const session = signal(false);
@@ -35,10 +35,11 @@ const render = (freeOver = 1000, platform = 'browser') => {
 			{ provide: PLATFORM_ID, useValue: platform },
 		],
 	});
-	TestBed.overrideComponent(Cart, { set: { imports: [], template: '' } });
-	const cart = TestBed.createComponent(Cart).componentInstance;
+	TestBed.overrideComponent(Cart, { set: { imports: [], template } });
+	const fixture = TestBed.createComponent(Cart);
+	const cart = fixture.componentInstance;
 	TestBed.tick();
-	return { cart, total, siteConfig, setting, facade, session };
+	return { fixture, cart, total, siteConfig, setting, facade, session };
 };
 
 afterEach(() => vi.useRealTimers());
@@ -78,7 +79,7 @@ describe('Header cart', () => {
 		const { cart, total } = render();
 		total.next(500);
 		expect(cart.shippingCal).toBe(50);
-		expect(cart.confetti).toBe(0);
+		expect(cart.confetti()).toBe(0);
 	});
 
 	it('celebrates once when free shipping is reached, then calms down', () => {
@@ -86,13 +87,31 @@ describe('Header cart', () => {
 		const { cart, total } = render();
 		total.next(1500);
 		expect(cart.shippingCal).toBe(100);
-		expect(cart.confetti).toBe(1);
+		expect(cart.confetti()).toBe(1);
 		total.next(1600);
-		expect(cart.confetti).toBe(1);
+		expect(cart.confetti()).toBe(1);
 		vi.advanceTimersByTime(4500);
-		expect(cart.confetti).toBe(2);
+		expect(cart.confetti()).toBe(2);
 		total.next(100);
-		expect(cart.confetti).toBe(0);
+		expect(cart.confetti()).toBe(0);
+	});
+
+	it('takes the confetti layer down after its 4.5 s, so it stops covering the side panel', () => {
+		vi.useFakeTimers();
+		// The layer's own binding from cart.html, drawn by the real (OnPush) view.
+		const { fixture, total } = render(
+			1000,
+			'browser',
+			'<div class="confetti-wrapper" [class.show]="confetti() === 1"></div>',
+		);
+		const layer = () => (fixture.nativeElement as HTMLElement).querySelector('.confetti-wrapper');
+		fixture.detectChanges();
+		total.next(1500);
+		fixture.detectChanges();
+		expect(layer()?.classList.contains('show')).toBe(true);
+		vi.advanceTimersByTime(4500);
+		fixture.detectChanges();
+		expect(layer()?.classList.contains('show')).toBe(false);
 	});
 
 	it('copes with settings not loaded yet', () => {

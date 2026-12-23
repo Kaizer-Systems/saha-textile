@@ -34,6 +34,7 @@ function buildService(authState: unknown, consumed: unknown = null) {
 			jwt: { refreshSecret: 'test-pepper' },
 			cookies: { csrfSecret: 'test-pepper' },
 			otp: { ttlSeconds: 600, maxAttempts: 5 },
+			media: { shopOrigin: 'https://shop.example', adminOrigin: 'https://admin.example' },
 		} as never,
 		authPort as never,
 		customerAuth as never,
@@ -55,7 +56,7 @@ const ADMIN = { id: 'user_admin', email: 'Operator@Example.com', role: 'admin', 
 describe('AuthService.startAdminPasswordReset', () => {
 	it('issues a hash-only token and mails the plaintext exactly once', async () => {
 		const { service, resets, notifications } = buildService(ADMIN);
-		await service.startAdminPasswordReset('operator');
+		await service.queueAdminPasswordReset('operator');
 
 		expect(resets.create).toHaveBeenCalledTimes(1);
 		const stored = resets.create.mock.calls[0]![0] as Record<string, unknown>;
@@ -67,19 +68,23 @@ describe('AuthService.startAdminPasswordReset', () => {
 		expect(String(stored.tokenHash)).not.toBe(sent.variables.token);
 		expect(stored.audience).toBe('admin');
 		expect(stored.consumedAt).toBeNull();
+		// A staff member's reset link opens the admin's own page, never the shop's (owner, 23 Dec 2026: the code sends it).
+		expect(sent.variables.reset_url).toBe(
+			`https://admin.example/auth/update-password?token=${sent.variables.token}`,
+		);
 		// Address is normalized, so a mixed-case identifier still reaches the same mailbox.
 		expect(sent.destination).toBe('operator@example.com');
 	});
 
 	it('never creates an OTP challenge — recovery is a token, not a login code', async () => {
 		const { service, otps } = buildService(ADMIN);
-		await service.startAdminPasswordReset('operator');
+		await service.queueAdminPasswordReset('operator');
 		expect(otps.upsertActive).not.toHaveBeenCalled();
 	});
 
 	it('expires the token within the hour', async () => {
 		const { service, resets } = buildService(ADMIN);
-		await service.startAdminPasswordReset('operator');
+		await service.queueAdminPasswordReset('operator');
 		const stored = resets.create.mock.calls[0]![0] as { createdAt: string; expiresAt: string };
 		const lifetimeMinutes = (Date.parse(stored.expiresAt) - Date.parse(stored.createdAt)) / 60_000;
 		expect(lifetimeMinutes).toBeLessThanOrEqual(60);
@@ -96,7 +101,7 @@ describe('AuthService.startAdminPasswordReset', () => {
 			const { service, resets, notifications } = buildService(state);
 			// Resolves rather than throwing: the controller answers generically, so any
 			// thrown error would become an observable difference between cases.
-			await expect(service.startAdminPasswordReset('operator')).resolves.toBeUndefined();
+			await expect(service.queueAdminPasswordReset('operator')).resolves.toBeUndefined();
 			expect(resets.create).not.toHaveBeenCalled();
 			expect(notifications.send).not.toHaveBeenCalled();
 		});

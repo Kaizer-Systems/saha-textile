@@ -1,0 +1,594 @@
+<app-page-wrapper
+	[gridClass]="'col-sm-12'"
+	[title]="editId() ? 'accounts_voucher_edit' : 'accounts_voucher_new'"
+>
+	@if (editing.data(); as current) {
+	<app-document-lock
+		documentType="journalVoucher"
+		[documentId]="current.id"
+		(editable)="lockHeld.set($event)"
+	/>
+	}
+	<div class="d-flex justify-content-between align-items-start mb-3 flex-wrap gap-2">
+		@if (editing.data(); as current) {
+		<small
+			class="text-muted"
+			id="voucher_edit_version"
+		>
+			{{ 'accounts_edit_makes_version' | transloco: { number: current.number, version: current.version, next:
+			current.version + 1 } }}
+		</small>
+		} @else {
+		<small class="text-muted">
+			@if (draftId()) {
+			<span class="badge bg-light text-dark me-1">{{ 'accounts_draft' | transloco }}</span>
+			} {{ 'accounts_number_when_posted' | transloco }} @if (draftBy()) { · {{ 'accounts_draft_by' | transloco: {
+			name: draftBy() } }} }
+		</small>
+		}
+		<div class="d-flex gap-2">
+			@if (editing.data(); as current) {
+			<button
+				type="button"
+				class="btn btn-theme"
+				id="voucher_save_version"
+				[disabled]="posting() || !canSave()"
+				(click)="save()"
+			>
+				<i class="ri-check-line"></i>
+				{{ 'accounts_save_version' | transloco: { version: current.version + 1 } }}
+			</button>
+			} @else {
+			<button
+				type="button"
+				class="btn btn-outline"
+				id="voucher_save_draft"
+				[disabled]="savingDraft() || posting()"
+				(click)="saveDraft()"
+			>
+				{{ 'accounts_save_draft' | transloco }}
+			</button>
+			<button
+				type="button"
+				class="btn btn-theme"
+				id="voucher_post"
+				[disabled]="posting() || !canPost()"
+				(click)="post()"
+			>
+				<i class="ri-check-line"></i>
+				{{ 'accounts_post' | transloco }}
+			</button>
+			}
+		</div>
+	</div>
+	<!-- B11-ED3T (owner, 23 Dec 2026, "entire page looks clumsy"): the kinds are the page's own tabs, under its header row
+	as on a bank account or stock item page, so they line up with everything below. They stay on one row; a phone
+	scrolls them sideways (B6-ED3: d-flex is needed, below 576 px the theme turns .nav into a block). -->
+	<ul class="nav nav-tabs d-flex mb-3 flex-nowrap overflow-auto">
+		@for (k of kinds; track k) {
+		<li class="nav-item">
+			<a
+				class="nav-link text-nowrap"
+				href="javascript:void(0)"
+				[id]="'voucher_kind_' + k"
+				[class.active]="kind() === k"
+				(click)="setKind(k)"
+			>
+				{{ 'accounts_kind_' + k | transloco }}
+			</a>
+		</li>
+		}
+	</ul>
+	<div class="row g-3">
+		<div class="col-xl-8">
+			<div class="card">
+				<div class="card-body">
+					<div class="title-header option-title">
+						<h5>{{ 'details' | transloco }}</h5>
+					</div>
+					<div class="row g-3">
+						<!-- B6-ED3: both days on the admin's date picker (app-period-picker, one day), redrawn when the day changes. -->
+						<div class="col-md-3">
+							<span class="form-label-title d-block">{{ 'date' | transloco }}</span>
+							@for (d of [date()]; track d) {
+							<app-period-picker
+								id="voucher_date"
+								[choices]="[]"
+								[start]="'custom'"
+								[single]="true"
+								[future]="true"
+								[range]="{ from: d, to: d }"
+								[display]="dayShown"
+								[anchorClass]="'form-control d-flex align-items-center justify-content-between gap-2 text-nowrap'"
+								(picked)="pickDate($event)"
+							/>
+							}
+						</div>
+						<div class="col-md-3">
+							<span class="form-label-title d-block">{{ 'accounts_reverse_on' | transloco }}</span>
+							<div class="d-flex align-items-center gap-2">
+								@for (d of [reverseOn()]; track d) {
+								<app-period-picker
+									class="flex-grow-1"
+									id="voucher_reverse_on"
+									[choices]="[]"
+									[start]="'custom'"
+									[single]="true"
+									[future]="true"
+									[range]="d ? { from: d, to: d } : null"
+									[labelPrefix]="'vf_reverse_on_'"
+									[display]="dayShown"
+									[anchorClass]="'form-control d-flex align-items-center justify-content-between gap-2 text-nowrap'"
+									(picked)="pickReverseOn($event)"
+								/>
+								} @if (reverseOn()) {
+								<button
+									type="button"
+									class="btn btn-sm p-0"
+									id="voucher_reverse_on_clear"
+									[title]="'vf_reverse_on_clear' | transloco"
+									[attr.aria-label]="'vf_reverse_on_clear' | transloco"
+									(click)="reverseOn.set('')"
+								>
+									<i class="ri-close-line"></i>
+								</button>
+								}
+							</div>
+							<small class="help-text d-block">{{ 'accounts_reverse_on_help' | transloco }}</small>
+						</div>
+						<div class="col-md-3">
+							<span class="form-label-title d-block">{{ 'accounts_attach' | transloco }}</span>
+							@for (file of attachments(); track file.assetId) {
+							<div class="d-flex align-items-center small mb-1 gap-2">
+								<i class="ri-attachment-2"></i>
+								<span class="text-truncate">{{ file.name }}</span>
+								<button
+									type="button"
+									class="btn btn-sm p-0"
+									[title]="'accounts_remove_attachment' | transloco"
+									[attr.aria-label]="'accounts_remove_attachment' | transloco"
+									(click)="removeAttachment(file.assetId)"
+								>
+									<i class="ri-close-line"></i>
+								</button>
+							</div>
+							}
+							<!-- B6-ED3: a button, as "Add line" on this form is. -->
+							<button
+								type="button"
+								class="btn btn-outline btn-sm"
+								id="voucher_attach"
+								(click)="attach()"
+							>
+								<i class="ri-attachment-2"></i>
+								{{ 'accounts_add_file' | transloco }}
+							</button>
+						</div>
+						@if (editId()) {
+						<div class="col-md-12">
+							<label
+								class="form-label-title"
+								for="voucher_edit_reason"
+							>
+								{{ 'accounts_reason' | transloco }}
+							</label>
+							<input
+								class="form-control"
+								id="voucher_edit_reason"
+								maxlength="300"
+								[ngModel]="reason()"
+								(ngModelChange)="reason.set($event)"
+							/>
+							<small class="help-text d-block">{{ 'accounts_edit_reason_help' | transloco }}</small>
+						</div>
+						}
+					</div>
+				</div>
+			</div>
+			@if (taxRefusal(); as refusal) {
+			<!-- B6-ED3: why this entry's tax lines can't be worked out again, the API's own words for it. -->
+			<div
+				class="alert alert-danger py-2"
+				id="voucher_tax_refusal"
+			>
+				<i class="ri-error-warning-line me-1"></i>
+				{{ 'accounts_problem_' + refusal | transloco }}
+			</div>
+			} @if (kind() === 'contra') {
+			<div class="card">
+				<div class="card-body">
+					<div class="row g-3">
+						<div class="col-md-4">
+							<label
+								class="form-label-title"
+								for="contra_from"
+							>
+								{{ 'vf_from' | transloco }}
+							</label>
+							<select
+								class="form-select"
+								id="contra_from"
+								[ngModel]="contra().from"
+								(ngModelChange)="setContra({ from: $event })"
+							>
+								<option value="">—</option>
+								@for (l of moneyLedgers(); track l.id) {
+								<option [value]="l.id">{{ l.name }}</option>
+								}
+							</select>
+						</div>
+						<div class="col-md-4">
+							<label
+								class="form-label-title"
+								for="contra_to"
+							>
+								{{ 'vf_to' | transloco }}
+							</label>
+							<select
+								class="form-select"
+								id="contra_to"
+								[ngModel]="contra().to"
+								(ngModelChange)="setContra({ to: $event })"
+							>
+								<option value="">—</option>
+								@for (l of moneyLedgers(); track l.id) {
+								<option [value]="l.id">{{ l.name }}</option>
+								}
+							</select>
+							@if (contra().from && contra().from === contra().to) {
+							<small class="text-danger d-block">{{ 'vf_contra_same' | transloco }}</small>
+							}
+						</div>
+						<div class="col-md-4">
+							<label
+								class="form-label-title"
+								for="contra_amount"
+							>
+								{{ 'vf_amount' | transloco }}
+							</label>
+							<div class="input-group">
+								<span class="input-group-text">₹</span>
+								<input
+									numbersOnly="2"
+									class="form-control"
+									id="contra_amount"
+									inputmode="decimal"
+									[ngModel]="contra().amount"
+									(ngModelChange)="setContra({ amount: $event })"
+								/>
+							</div>
+						</div>
+						<div class="col-md-4">
+							<label
+								class="form-label-title"
+								for="contra_slip"
+							>
+								{{ 'vf_deposit_slip' | transloco }}
+							</label>
+							<input
+								class="form-control"
+								id="contra_slip"
+								maxlength="60"
+								[ngModel]="contra().slip"
+								(ngModelChange)="setContra({ slip: $event })"
+							/>
+						</div>
+						<div class="col-md-8">
+							<label
+								class="form-label-title"
+								for="contra_narration"
+							>
+								{{ 'accounts_narration' | transloco }}
+							</label>
+							<input
+								class="form-control"
+								id="contra_narration"
+								maxlength="500"
+								[ngModel]="narration()"
+								(ngModelChange)="narration.set($event)"
+							/>
+						</div>
+					</div>
+				</div>
+			</div>
+			} @else {
+			<div class="card">
+				<div class="card-body">
+					<div class="title-header option-title">
+						<h5>{{ 'accounts_lines' | transloco }}</h5>
+					</div>
+					<!-- B11-ED3T (owner, 23 Dec 2026): each line one compact row (ledger, location, debit, credit) with its remove
+					icon in the row, in the danger colour, inside the Credit cell as the expense bill form keeps it so the row fits
+					beside the sidebar; its note tucked under it, small; the totals under the debit and credit columns (pe-4 keeps
+					them under the inputs, past the icon's place). Phones show each line as its own bordered card, as the bank
+					draft popup's lines are (picture c3). -->
+					<div class="d-none d-md-block">
+						<div class="row g-2 small text-muted mb-1">
+							<div class="col-md-4">{{ 'accounts_ledger' | transloco }}</div>
+							<div class="col-md-4">{{ 'accounts_location' | transloco }}</div>
+							<div class="col-md-2 text-end">{{ 'accounts_debit' | transloco }}</div>
+							<div class="col-md-2 pe-4 text-end">{{ 'accounts_credit' | transloco }}</div>
+						</div>
+						@for (row of shownRows(); track $index) { @let tax = taxRows().has($index); @let removable =
+						rows().length > 2 && !tax;
+						<div class="row g-2 align-items-center border-bottom mb-2 pb-2">
+							<div class="col-md-4">
+								@if (tax) {
+								<!-- B6-ED3: a tax line keeps its ledger, shown by name and never picked by hand. -->
+								<select
+									class="form-select"
+									disabled
+									[attr.aria-label]="'accounts_ledger' | transloco"
+								>
+									<option>{{ ledgerById().get(row.ledgerId)?.name }}</option>
+								</select>
+								} @else {
+								<select
+									class="form-select"
+									[attr.aria-label]="'accounts_ledger' | transloco"
+									[ngModel]="row.ledgerId"
+									(ngModelChange)="setRow($index, { ledgerId: $event })"
+								>
+									<option value="">—</option>
+									@for (l of ledgers(); track l.id) {
+									<option [value]="l.id">{{ l.name }}</option>
+									}
+								</select>
+								}
+							</div>
+							<div class="col-md-4">
+								<select
+									class="form-select"
+									[attr.aria-label]="'accounts_location' | transloco"
+									[disabled]="tax"
+									[ngModel]="row.locationId"
+									(ngModelChange)="setRow($index, { locationId: $event })"
+								>
+									<option value="">—</option>
+									@for (l of activeLocations(); track l.id) {
+									<option [value]="l.id">{{ l.name }}</option>
+									}
+								</select>
+							</div>
+							<div class="col-md-2">
+								<input
+									numbersOnly="2"
+									class="form-control text-end"
+									inputmode="decimal"
+									[attr.aria-label]="'accounts_debit' | transloco"
+									[readonly]="tax"
+									[ngModel]="row.debit"
+									(ngModelChange)="setRow($index, { debit: $event })"
+								/>
+							</div>
+							<div class="col-md-2 d-flex align-items-center gap-2">
+								<input
+									numbersOnly="2"
+									class="form-control text-end"
+									inputmode="decimal"
+									[attr.aria-label]="'accounts_credit' | transloco"
+									[readonly]="tax"
+									[ngModel]="row.credit"
+									(ngModelChange)="setRow($index, { credit: $event })"
+								/>
+								<!-- Kept in place (invisible) on a line that can't be removed, so every amount lines up. -->
+								<a
+									href="javascript:void(0)"
+									class="text-danger"
+									[class.invisible]="!removable"
+									[title]="'accounts_remove_line' | transloco"
+									(click)="removeRow($index)"
+								>
+									<i class="ri-delete-bin-line"></i>
+								</a>
+							</div>
+							<div class="col-md-8">
+								<input
+									class="form-control form-control-sm"
+									maxlength="200"
+									[attr.aria-label]="'accounts_line_note' | transloco"
+									[placeholder]="'accounts_line_note' | transloco"
+									[ngModel]="row.narration"
+									(ngModelChange)="setRow($index, { narration: $event })"
+								/>
+							</div>
+						</div>
+						}
+						<div class="row g-2 fw-semibold mb-3">
+							<div class="col-md-4">{{ 'accounts_total' | transloco }}</div>
+							<div
+								class="col-md-4"
+								[class.text-success]="checks().balanced"
+								[class.text-danger]="!checks().balanced"
+							>
+								{{ (checks().balanced ? 'accounts_balanced' : 'accounts_not_balanced') | transloco }}
+							</div>
+							<div class="col-md-2 text-end text-nowrap">{{ rupees(checks().debitPaise) }}</div>
+							<div class="col-md-2 pe-4 text-end text-nowrap">{{ rupees(checks().creditPaise) }}</div>
+						</div>
+					</div>
+					<div class="d-md-none">
+						@for (row of shownRows(); track $index) { @let tax = taxRows().has($index);
+						<div class="mb-2 rounded border p-2">
+							<label class="form-label mb-1">{{ 'accounts_ledger' | transloco }}</label>
+							@if (tax) {
+							<select
+								class="form-select mb-2"
+								disabled
+								[attr.aria-label]="'accounts_ledger' | transloco"
+							>
+								<option>{{ ledgerById().get(row.ledgerId)?.name }}</option>
+							</select>
+							} @else {
+							<select
+								class="form-select mb-2"
+								[attr.aria-label]="'accounts_ledger' | transloco"
+								[ngModel]="row.ledgerId"
+								(ngModelChange)="setRow($index, { ledgerId: $event })"
+							>
+								<option value="">—</option>
+								@for (l of ledgers(); track l.id) {
+								<option [value]="l.id">{{ l.name }}</option>
+								}
+							</select>
+							}
+							<label class="form-label mb-1">{{ 'accounts_location' | transloco }}</label>
+							<select
+								class="form-select mb-2"
+								[attr.aria-label]="'accounts_location' | transloco"
+								[disabled]="tax"
+								[ngModel]="row.locationId"
+								(ngModelChange)="setRow($index, { locationId: $event })"
+							>
+								<option value="">—</option>
+								@for (l of activeLocations(); track l.id) {
+								<option [value]="l.id">{{ l.name }}</option>
+								}
+							</select>
+							<div class="row g-2">
+								<div class="col-6">
+									<label class="form-label mb-1">{{ 'accounts_debit' | transloco }}</label>
+									<input
+										numbersOnly="2"
+										class="form-control text-end"
+										inputmode="decimal"
+										[attr.aria-label]="'accounts_debit' | transloco"
+										[readonly]="tax"
+										[ngModel]="row.debit"
+										(ngModelChange)="setRow($index, { debit: $event })"
+									/>
+								</div>
+								<div class="col-6">
+									<label class="form-label mb-1">{{ 'accounts_credit' | transloco }}</label>
+									<input
+										numbersOnly="2"
+										class="form-control text-end"
+										inputmode="decimal"
+										[attr.aria-label]="'accounts_credit' | transloco"
+										[readonly]="tax"
+										[ngModel]="row.credit"
+										(ngModelChange)="setRow($index, { credit: $event })"
+									/>
+								</div>
+							</div>
+							<input
+								class="form-control form-control-sm mt-2"
+								maxlength="200"
+								[attr.aria-label]="'accounts_line_note' | transloco"
+								[placeholder]="'accounts_line_note' | transloco"
+								[ngModel]="row.narration"
+								(ngModelChange)="setRow($index, { narration: $event })"
+							/>
+							@if (rows().length > 2 && !tax) {
+							<a
+								href="javascript:void(0)"
+								class="small d-inline-block text-danger mt-2"
+								[title]="'accounts_remove_line' | transloco"
+								(click)="removeRow($index)"
+							>
+								<i class="ri-delete-bin-line"></i>
+							</a>
+							}
+						</div>
+						}
+						<div class="d-flex align-items-center fw-semibold mb-2 flex-wrap gap-3">
+							<span>{{ 'accounts_total' | transloco }}</span>
+							<span class="text-nowrap">
+								{{ rupees(checks().debitPaise) }} · {{ rupees(checks().creditPaise) }}
+							</span>
+							<span
+								[class.text-success]="checks().balanced"
+								[class.text-danger]="!checks().balanced"
+							>
+								{{ (checks().balanced ? 'accounts_balanced' : 'accounts_not_balanced') | transloco }}
+							</span>
+						</div>
+					</div>
+					@if (taxWork()?.plan; as plan) {
+					<small
+						class="help-text d-block mb-3"
+						id="voucher_tax_worked_out"
+					>
+						{{ (plan.from === 'total' ? 'vf_tax_worked_back' : 'vf_tax_worked_out') | transloco: { rate:
+						plan.ratePercent, date: dayShown(date()) } }}
+					</small>
+					}
+					<button
+						type="button"
+						class="btn btn-outline btn-sm mb-3"
+						id="voucher_add_line"
+						(click)="addRow()"
+					>
+						<i class="ri-add-line"></i>
+						{{ 'accounts_add_line' | transloco }}
+					</button>
+					<label
+						class="form-label-title d-block"
+						for="voucher_narration"
+					>
+						{{ 'accounts_narration' | transloco }}
+					</label>
+					<textarea
+						class="form-control"
+						id="voucher_narration"
+						rows="2"
+						maxlength="500"
+						[ngModel]="narration()"
+						(ngModelChange)="narration.set($event)"
+					></textarea>
+				</div>
+			</div>
+			}
+		</div>
+		<div class="col-xl-4">
+			<div class="card">
+				<div class="card-body">
+					<div class="title-header option-title">
+						<h5>{{ 'vf_means_' + kind() | transloco }}</h5>
+					</div>
+					<div
+						class="d-flex small gap-2"
+						id="voucher_means"
+					>
+						<i class="ri-checkbox-circle-line text-success"></i>
+						<div>
+							<b>{{ 'vf_means_' + kind() + '_title' | transloco }}</b>
+							<span class="d-block text-muted">{{ 'vf_means_' + kind() + '_body' | transloco }}</span>
+						</div>
+					</div>
+				</div>
+			</div>
+			<div class="card">
+				<div class="card-body">
+					<div class="title-header option-title">
+						<h5>{{ 'accounts_checks_before_post' | transloco }}</h5>
+					</div>
+					<ul class="list-unstyled mb-0">
+						<li class="border-bottom py-2">
+							<i
+								[class]="checks().balanced ? 'ri-checkbox-circle-line text-success me-1' : 'ri-close-circle-line text-danger me-1'"
+							></i>
+							<b>{{ 'accounts_check_balanced' | transloco }}</b>
+							<span class="small float-end">{{ rupees(checks().debitPaise) }}</span>
+						</li>
+						<li class="border-bottom py-2">
+							<i
+								[class]="periodState() === 'locked' ? 'ri-close-circle-line text-danger me-1' : 'ri-checkbox-circle-line text-success me-1'"
+							></i>
+							<b>{{ 'accounts_check_period_' + periodState() | transloco }}</b>
+							<span class="small float-end">{{ date().slice(0, 7) }}</span>
+							<div class="small text-muted">{{ 'accounts_part_' + part() | transloco }}</div>
+						</li>
+						<li class="border-bottom py-2">
+							<i
+								[class]="checks().noSystemLedger ? 'ri-checkbox-circle-line text-success me-1' : 'ri-close-circle-line text-danger me-1'"
+							></i>
+							<b>{{ 'accounts_check_no_system' | transloco }}</b>
+							<div class="small text-muted">{{ 'accounts_check_no_system_body' | transloco }}</div>
+						</li>
+					</ul>
+				</div>
+			</div>
+		</div>
+	</div>
+</app-page-wrapper>

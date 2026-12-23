@@ -21,26 +21,46 @@
  * On success it prints the family table, which is the categorisation deliverable: families,
  * route counts, and how many routes accept a body.
  */
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
 
+import { CONTROLLER_ROOT, controllerFiles } from './api-controllers.mjs';
+
 const repositoryRoot = resolve(import.meta.dirname, '..');
-const CONTROLLER_ROOT = 'apps/api/src';
 const CONTRACTS_PACKAGE = '@saha-textile/contracts';
 
-/** Mirrors `apps/api/src/openapi-tags.ts`. */
+/** Mirrors the keys of `API_TAGS` in `apps/api/src/openapi-tags.ts`, in its order. */
 const DECLARED_FAMILIES = [
-	'health',
-	'catalog',
-	'currency',
-	'promotions',
-	'cart',
-	'orders',
 	'auth',
 	'storefrontAccount',
-	'privacy',
-	'media',
+	'cart',
+	'checkout',
+	'wishlist',
 	'reviews',
+	'blog',
+	'events',
+	'stores',
+	'privacy',
+	'orders',
+	'payments',
+	'shipping',
+	'customers',
+	'promotions',
+	'currency',
+	'catalog',
+	'media',
+	'stock',
+	'purchases',
+	'accounts',
+	'gst',
+	'payroll',
+	'insights',
+	'settings',
+	'staff',
+	'languages',
+	'mailboxes',
+	'health',
+	'operations',
 ];
 
 const ROUTE_DECORATOR = /@(Get|Post|Put|Patch|Delete)\s*\(/g;
@@ -52,16 +72,6 @@ const fail = (message) => {
 	console.error(`check-route-contracts: ${message}`);
 	failures += 1;
 };
-
-function controllerFiles(directory) {
-	const found = [];
-	for (const entry of readdirSync(directory)) {
-		const path = join(directory, entry);
-		if (statSync(path).isDirectory()) found.push(...controllerFiles(path));
-		else if (path.endsWith('.controller.ts')) found.push(path);
-	}
-	return found;
-}
 
 /** Identifiers a file imports from the contracts package, including `type` imports. */
 function contractImports(text) {
@@ -79,6 +89,9 @@ function contractImports(text) {
 	return names;
 }
 
+// Every file that declares a controller (api-controllers.mjs), not only the `*.controller.ts` ones: about twenty declare
+// theirs beside the service they call. Until 5 Dec 2026 only `*.controller.ts` was read, and twelve shapes in four of the
+// others (expense bills, fee invoices, attendance days and payslip edits) had escaped into their own files.
 const files = controllerFiles(join(repositoryRoot, CONTROLLER_ROOT));
 if (files.length < 5) fail(`only ${files.length} controllers found under ${CONTROLLER_ROOT} — wrong path?`);
 

@@ -1,6 +1,5 @@
 import type { NotificationTemplate } from '@saha-textile/contracts';
 import type {
-	ConsentRepository,
 	MessageOutboxRepository,
 	NotificationMessage,
 	NotificationSettingsRepository,
@@ -9,6 +8,19 @@ import type {
 import { describe, expect, it, vi } from 'vitest';
 
 import { Msg91NotificationAdapter, resolveProviderTemplateId } from '../src/msg91-notification.adapter.js';
+import { claimsFrom, planFrom, type PlanRow } from './plan-and-claims.js';
+
+/** A customer's consent record with email offers in a state, for the address the tests send to. */
+const offerRecord = (customerId: string, state: 'on' | 'off') => ({
+	id: `mc_${customerId}`,
+	customerId,
+	guestEmail: null,
+	email: { state, since: null, address: 'buyer@example.test', eventId: null },
+	sms: { state: 'off' as const, since: null, address: null, eventId: null },
+	expireAt: null,
+	createdAt: '2026-12-23T00:00:00.000Z',
+	updatedAt: '2026-12-23T00:00:00.000Z',
+});
 
 const template = (overrides: Record<string, unknown> = {}) =>
 	({
@@ -17,6 +29,7 @@ const template = (overrides: Record<string, unknown> = {}) =>
 		status: 'approved',
 		dltTemplateId: null,
 		whatsappTemplateId: null,
+		emailTemplateId: 'email_order_paid',
 		...overrides,
 	}) as unknown as NotificationTemplate;
 
@@ -31,6 +44,8 @@ const message = (overrides: Partial<NotificationMessage> = {}): NotificationMess
 
 const build = (options: {
 	found?: NotificationTemplate | null;
+	/** Rows by message and channel, as the template store keeps them. */
+	rows?: readonly NotificationTemplate[];
 	settings?: Record<string, unknown> | null;
 	consent?: { categories: { marketing: boolean } } | null;
 	reply?: Response;
@@ -43,6 +58,7 @@ const build = (options: {
 			return entry;
 		}),
 		findByIdempotencyKey: vi.fn(async () => null),
+		claimSend: claimsFrom(() => null, appended),
 		updateStatus: vi.fn(async (input: Record<string, unknown>) => {
 			updates.push(input);
 		}),
@@ -50,23 +66,35 @@ const build = (options: {
 	const settings = {
 		findSettings: vi.fn(async () => options.settings ?? null),
 		incrementUsage: vi.fn(async () => 1),
+		...planFrom(() => (options.settings ?? null) as PlanRow),
 	} as unknown as NotificationSettingsRepository;
 	const templates = {
-		findByKey: vi.fn(async () => (options.found === undefined ? template() : options.found)),
+		findByKey: vi.fn(async (key: string, channel: string) =>
+			options.rows
+				? (options.rows.find((row) => row.key === key && row.channel === channel) ?? null)
+				: options.found === undefined
+					? template()
+					: options.found,
+		),
 	} as unknown as NotificationTemplateRepository;
-	const consent = {
-		findLatestForUser: vi.fn(async () => options.consent ?? null),
-	} as unknown as ConsentRepository;
+	const offers = {
+		findByCustomer: vi.fn(async (customerId: string) =>
+			options.consent === undefined || options.consent === null
+				? null
+				: offerRecord(customerId, options.consent.categories.marketing ? 'on' : 'off'),
+		),
+		findByGuestEmail: vi.fn(async () => null),
+	};
 	const fetchImpl = vi.fn(async () => options.reply ?? new Response('{"request_id":"r1"}', { status: 200 }));
 	const adapter = new Msg91NotificationAdapter({
-		config: { authKey: 'test-key', emailFrom: 'no-reply@sahatextile.com' },
+		config: { authKey: 'test-key', emailFromFor: () => 'no-reply@sahatextile.com' },
 		settings,
 		templates,
 		outbox,
-		consent,
+		offers,
 		fetchImpl,
 	});
-	return { adapter, updates, appended, fetchImpl, settings };
+	return { adapter, updates, appended, fetchImpl, settings, templates };
 };
 
 describe('send decisions', () => {
@@ -77,8 +105,53 @@ describe('send decisions', () => {
 		expect(result.outboxEntryId).toMatch(/^outbox_/);
 		expect(updates[0]?.['sentAt']).toEqual(expect.any(String));
 		expect(appended[0]).toMatchObject({ userId: null, idempotencyKey: null });
-		expect(settings.incrementUsage).toHaveBeenCalledWith({ channel: 'email', category: 'transactional', by: 1 });
+		expect(settings.reserveUsage).toHaveBeenCalledWith({ channel: 'email', category: 'transactional', by: 1 });
+		expect(settings.releaseUsage).not.toHaveBeenCalled();
 		expect(fetchImpl).toHaveBeenCalledTimes(1);
+	});
+
+	it('sends one message on each channel it has, each from its own row (templates brief question f)', async () => {
+		const rows = [
+			template({
+				key: 'contact_change_requested',
+				channel: 'email',
+				emailTemplateId: 'saha_textile_email_contact_change_requested',
+			}),
+			template({
+				key: 'contact_change_requested',
+				channel: 'sms',
+				dltTemplateId: '1777179604061255868',
+				msg91SmsTemplateId: '6b2a490febc674636b0e7e53',
+			}),
+		];
+		const { adapter, fetchImpl, templates } = build({ rows });
+		const change = { templateKey: 'contact_change_requested', variables: { var: '4417' } };
+		expect((await adapter.send(message(change))).status).toBe('sent');
+		expect((await adapter.send(message({ ...change, channel: 'sms', destination: '+919830012345' }))).status).toBe(
+			'sent',
+		);
+		expect(templates.findByKey).toHaveBeenNthCalledWith(1, 'contact_change_requested', 'email');
+		expect(templates.findByKey).toHaveBeenNthCalledWith(2, 'contact_change_requested', 'sms');
+		const bodies = fetchImpl.mock.calls.map((call) =>
+			String((call as unknown[])[1] && ((call as unknown[])[1] as RequestInit).body),
+		);
+		expect(bodies[0]).toContain('saha_textile_email_contact_change_requested');
+		expect(bodies[1]).toContain('6b2a490febc674636b0e7e53');
+		expect(bodies[1]).not.toContain('1777179604061255868');
+	});
+
+	it('fails a message on a channel it has no row for', async () => {
+		const { adapter, updates, fetchImpl } = build({
+			rows: [
+				template({ key: 'verify_email', channel: 'email', emailTemplateId: 'saha_textile_email_verify_email' }),
+			],
+		});
+		await adapter.send(message({ templateKey: 'verify_email', channel: 'sms', destination: '+919830012345' }));
+		expect(updates[0]).toMatchObject({
+			status: 'failed',
+			errorMessage: 'Notification template missing or channel mismatch',
+		});
+		expect(fetchImpl).not.toHaveBeenCalled();
 	});
 
 	it('stops at the plan limit', async () => {
@@ -137,8 +210,20 @@ describe('send decisions', () => {
 		expect(updates[0]).toMatchObject({ status: 'failed', errorMessage: 'Notification template is disabled' });
 	});
 
+	it('fails an email whose template has no MSG91 email template id, never sending the bare key', async () => {
+		const { adapter, updates, fetchImpl } = build({ found: template({ emailTemplateId: null }) });
+		await adapter.send(message());
+		expect(updates[0]).toMatchObject({
+			status: 'failed',
+			errorMessage: 'Provider template id missing for email/order_paid',
+		});
+		expect(fetchImpl).not.toHaveBeenCalled();
+	});
+
 	it('fails when the provider id is missing', async () => {
-		const { adapter, updates } = build({ found: template({ channel: 'sms', dltTemplateId: null }) });
+		const { adapter, updates } = build({
+			found: template({ channel: 'sms', dltTemplateId: '1777179795511148022', msg91SmsTemplateId: null }),
+		});
 		await adapter.send(message({ channel: 'sms', destination: '+919830012345' }));
 		expect(updates[0]).toMatchObject({
 			status: 'failed',
@@ -153,14 +238,18 @@ describe('send decisions', () => {
 		const result = await adapter.send(message({ variables: { orderId: 'o1' } }));
 		expect(result).toMatchObject({ status: 'failed', providerMessageId: 'r9' });
 		expect(updates[0]?.['errorMessage']).toBe('MSG91 HTTP 402: no credit');
-		expect(settings.incrementUsage).not.toHaveBeenCalled();
+		expect(settings.releaseUsage).toHaveBeenCalledWith({ channel: 'email', category: 'transactional', by: 1 });
 	});
 });
 
 describe('resolveProviderTemplateId', () => {
 	it('picks the id for each channel', () => {
-		expect(resolveProviderTemplateId(template())).toBe('order_paid');
-		expect(resolveProviderTemplateId(template({ channel: 'sms', dltTemplateId: 'flow_1' }))).toBe('flow_1');
+		expect(resolveProviderTemplateId(template())).toBe('email_order_paid');
+		expect(
+			resolveProviderTemplateId(
+				template({ channel: 'sms', dltTemplateId: '1777179795511148022', msg91SmsTemplateId: '6b2a490f' }),
+			),
+		).toBe('6b2a490f');
 		expect(resolveProviderTemplateId(template({ channel: 'whatsapp', whatsappTemplateId: 'wa_1' }))).toBe('wa_1');
 	});
 

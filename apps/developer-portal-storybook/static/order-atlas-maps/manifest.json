@@ -1,0 +1,18 @@
+{
+	"schema": 1,
+	"version": "c87e3e2a14304eb6",
+	"files": {
+		"admin1/IND": {
+			"sha256": "783e030194b6fae2043249996fcf905b0c48c277c7c4f57abfaf86cd6e22f165",
+			"bytes": 44022
+		},
+		"continents": {
+			"sha256": "85e7b0f3677bb6ebfe7874b82c998c2bd0a506c7ab8ec46f2d72c24ea5bb1f6b",
+			"bytes": 105709
+		},
+		"countries": {
+			"sha256": "5ac3b15e8b787827bac31b1078698a32e2ac4586225136e59ca1722bbe05465b",
+			"bytes": 250809
+		}
+	}
+}

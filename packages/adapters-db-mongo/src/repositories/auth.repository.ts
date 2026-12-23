@@ -23,7 +23,11 @@ import type {
 	OAuthStateRepository,
 	OtpChallengeRepository,
 	PasswordResetTokenRepository,
+	AdminUserStanding,
+	TransactionContext,
 } from '@saha-textile/core-domain';
+
+import { InvitePendingError } from '@saha-textile/core-domain';
 
 import { asDuplicateIdentifier } from '../duplicate-key';
 import { sessionFrom } from '../transaction-manager';
@@ -45,6 +49,9 @@ import {
 	pinCredentialId,
 	upsertPasswordCredential,
 } from '../models/index';
+
+/** A read or write joins a transaction only when the caller hands its context over (see `role.repository.ts`). */
+const within = (context?: TransactionContext) => (context ? sessionFrom(context) : undefined);
 
 const iso = (value?: Date | null): string | null => (value ? new Date(value).toISOString() : null);
 const isoRequired = (value: Date): string => new Date(value).toISOString();
@@ -77,6 +84,8 @@ function toSession(doc: AuthSessionDoc): AuthSession {
 		absoluteExpiresAt: isoRequired(doc.absoluteExpiresAt),
 		revokedAt: iso(doc.revokedAt),
 		revokeReason: (doc.revokeReason as AuthSession['revokeReason']) ?? null,
+		lastActiveAt: iso(doc.lastActiveAt ?? null),
+		lockedAt: iso(doc.lockedAt ?? null),
 	};
 }
 
@@ -120,7 +129,8 @@ export class MongoAuthSessionRepository implements AuthSessionRepository {
 	}
 
 	async create(session: AuthSession): Promise<AuthSession> {
-		const { id, createdAt, lastSeenAt, expiresAt, absoluteExpiresAt, revokedAt, ...rest } = session;
+		const { id, createdAt, lastSeenAt, expiresAt, absoluteExpiresAt, revokedAt, lastActiveAt, lockedAt, ...rest } =
+			session;
 		await AuthSessionModel.create([
 			{
 				_id: id,
@@ -130,6 +140,8 @@ export class MongoAuthSessionRepository implements AuthSessionRepository {
 				expiresAt: new Date(expiresAt),
 				absoluteExpiresAt: new Date(absoluteExpiresAt),
 				revokedAt: revokedAt ? new Date(revokedAt) : null,
+				lastActiveAt: lastActiveAt ? new Date(lastActiveAt) : null,
+				lockedAt: lockedAt ? new Date(lockedAt) : null,
 			},
 		]);
 		return session;
@@ -199,6 +211,22 @@ export class MongoAuthSessionRepository implements AuthSessionRepository {
 
 	async touch(sessionId: string, lastSeenAt: string): Promise<void> {
 		await AuthSessionModel.updateOne({ _id: sessionId }, { $set: { lastSeenAt: new Date(lastSeenAt) } }).exec();
+	}
+
+	async markActive(sessionId: string, at: string): Promise<void> {
+		await AuthSessionModel.updateOne({ _id: sessionId }, { $set: { lastActiveAt: new Date(at) } }).exec();
+	}
+
+	async setLock(sessionId: string, lockedAt: string | null, lastActiveAt?: string): Promise<void> {
+		await AuthSessionModel.updateOne(
+			{ _id: sessionId },
+			{
+				$set: {
+					lockedAt: lockedAt ? new Date(lockedAt) : null,
+					...(lastActiveAt ? { lastActiveAt: new Date(lastActiveAt) } : {}),
+				},
+			},
+		).exec();
 	}
 
 	async updateDeviceLabel(sessionId: string, label: string): Promise<void> {
@@ -376,53 +404,122 @@ export class MongoOAuthStateRepository implements OAuthStateRepository {
 	}
 }
 
+type ResetTokenLean = {
+	_id: string;
+	userId: string;
+	tokenHash: string;
+	audience: string;
+	ipHash: string | null;
+	userAgentHash: string | null;
+	createdAt: Date;
+	expiresAt: Date;
+	consumedAt: Date | null;
+	purpose?: string | null;
+	channel?: string | null;
+	usableUntil?: Date | null;
+};
+
+const toResetToken = (doc: ResetTokenLean): PasswordResetToken => ({
+	id: doc._id,
+	userId: doc.userId,
+	tokenHash: doc.tokenHash,
+	audience: doc.audience as PasswordResetToken['audience'],
+	ipHash: doc.ipHash ?? null,
+	userAgentHash: doc.userAgentHash ?? null,
+	createdAt: isoRequired(doc.createdAt),
+	expiresAt: isoRequired(doc.expiresAt),
+	consumedAt: iso(doc.consumedAt),
+	// Rows written before 23 Dec 2026 have neither: they are reset links usable until their TTL.
+	purpose: (doc.purpose ?? 'password_reset') as PasswordResetToken['purpose'],
+	channel: (doc.channel ?? null) as PasswordResetToken['channel'],
+	usableUntil: iso(doc.usableUntil ?? null),
+});
+
+/**
+ * Still usable at `at`: before its own usable time, or (a row with none) before its TTL. `usableUntil: null` also
+ * matches rows written before the field existed.
+ */
+const usableAt = (at: Date) => ({
+	$or: [{ usableUntil: { $gt: at } }, { usableUntil: null, expiresAt: { $gt: at } }],
+});
+
 export class MongoPasswordResetTokenRepository implements PasswordResetTokenRepository {
 	async create(token: PasswordResetToken): Promise<PasswordResetToken> {
-		const { id, createdAt, expiresAt, consumedAt, ...rest } = token;
-		await PasswordResetTokenModel.create([
-			{
-				_id: id,
-				...rest,
-				createdAt: new Date(createdAt),
-				expiresAt: new Date(expiresAt),
-				consumedAt: consumedAt ? new Date(consumedAt) : null,
-			},
-		]);
+		const { id, createdAt, expiresAt, consumedAt, usableUntil, ...rest } = token;
+		await PasswordResetTokenModel.create(
+			[
+				{
+					_id: id,
+					...rest,
+					createdAt: new Date(createdAt),
+					expiresAt: new Date(expiresAt),
+					consumedAt: consumedAt ? new Date(consumedAt) : null,
+					usableUntil: usableUntil ? new Date(usableUntil) : null,
+				},
+			],
+			{ session: sessionFrom() },
+		);
 		return token;
 	}
 
+	/** Spends a password-reset link once; an activation link never resets a password. */
 	async consume(tokenHash: string, at: string): Promise<PasswordResetToken | null> {
+		const when = new Date(at);
 		const doc = await PasswordResetTokenModel.findOneAndUpdate(
-			{ tokenHash, consumedAt: null, expiresAt: { $gt: new Date(at) } },
-			{ $set: { consumedAt: new Date(at) } },
+			{ tokenHash, consumedAt: null, purpose: { $ne: 'activation' }, ...usableAt(when) },
+			{ $set: { consumedAt: when } },
 			{ returnDocument: 'after' },
 		)
 			.select('+tokenHash')
-			.lean<{
-				_id: string;
-				userId: string;
-				tokenHash: string;
-				audience: string;
-				ipHash: string | null;
-				userAgentHash: string | null;
-				createdAt: Date;
-				expiresAt: Date;
-				consumedAt: Date | null;
-			}>()
+			.lean<ResetTokenLean>()
 			.exec();
+		return doc ? toResetToken(doc) : null;
+	}
 
-		if (!doc) return null;
-		return {
-			id: doc._id,
-			userId: doc.userId,
-			tokenHash: doc.tokenHash,
-			audience: doc.audience as PasswordResetToken['audience'],
-			ipHash: doc.ipHash ?? null,
-			userAgentHash: doc.userAgentHash ?? null,
-			createdAt: isoRequired(doc.createdAt),
-			expiresAt: isoRequired(doc.expiresAt),
-			consumedAt: iso(doc.consumedAt),
-		};
+	async findByHash(tokenHash: string): Promise<PasswordResetToken | null> {
+		const doc = await PasswordResetTokenModel.findOne({ tokenHash }, null, { session: sessionFrom() })
+			.select('+tokenHash')
+			.lean<ResetTokenLean>()
+			.exec();
+		return doc ? toResetToken(doc) : null;
+	}
+
+	/**
+	 * Claims an activation link in one conditional write (inside the caller's transaction): only while unused and
+	 * usable, so two presses, two devices or two servers end with one claim.
+	 */
+	async claimActivation(tokenHash: string, at: string): Promise<PasswordResetToken | null> {
+		const when = new Date(at);
+		const doc = await PasswordResetTokenModel.findOneAndUpdate(
+			{ tokenHash, purpose: 'activation', consumedAt: null, ...usableAt(when) },
+			{ $set: { consumedAt: when } },
+			{ returnDocument: 'after', session: sessionFrom() },
+		)
+			.select('+tokenHash')
+			.lean<ResetTokenLean>()
+			.exec();
+		return doc ? toResetToken(doc) : null;
+	}
+
+	/**
+	 * Ends a customer's other activation links still usable: `used` spends them (activating ends the copy sent by the
+	 * other channel, which then reads "already used"), `expired` ends their usable time (a newer link was sent, so the
+	 * older one reads "expired"). The rows stay until their TTL.
+	 */
+	async endActivations(userId: string, at: string, how: 'used' | 'expired', exceptId?: string): Promise<number> {
+		const when = new Date(at);
+		const result = await PasswordResetTokenModel.updateMany(
+			{
+				userId,
+				purpose: 'activation',
+				consumedAt: null,
+				...usableAt(when),
+				...(exceptId ? { _id: { $ne: exceptId } } : {}),
+			},
+			{ $set: how === 'used' ? { consumedAt: when } : { usableUntil: when } },
+			{ session: sessionFrom() },
+		).exec();
+		return result.modifiedCount;
 	}
 
 	/** Spent rather than deleted, so the row still shows what existed until its TTL removes it. */
@@ -440,9 +537,31 @@ export class MongoPasswordResetTokenRepository implements PasswordResetTokenRepo
 	}
 }
 
+type VerificationTokenLean = {
+	_id: string;
+	userId: string;
+	emailNormalized: string;
+	tokenHash: string;
+	createdAt: Date;
+	expiresAt: Date;
+	consumedAt: Date | null;
+	usableUntil?: Date | null;
+};
+
+const toVerificationToken = (doc: VerificationTokenLean): EmailVerificationToken => ({
+	id: doc._id,
+	userId: doc.userId,
+	emailNormalized: doc.emailNormalized,
+	tokenHash: doc.tokenHash,
+	createdAt: isoRequired(doc.createdAt),
+	expiresAt: isoRequired(doc.expiresAt),
+	consumedAt: iso(doc.consumedAt),
+	usableUntil: iso(doc.usableUntil ?? null),
+});
+
 export class MongoEmailVerificationTokenRepository implements EmailVerificationTokenRepository {
 	async create(token: EmailVerificationToken): Promise<EmailVerificationToken> {
-		const { id, createdAt, expiresAt, consumedAt, ...rest } = token;
+		const { id, createdAt, expiresAt, consumedAt, usableUntil, ...rest } = token;
 		await EmailVerificationTokenModel.create([
 			{
 				_id: id,
@@ -450,39 +569,31 @@ export class MongoEmailVerificationTokenRepository implements EmailVerificationT
 				createdAt: new Date(createdAt),
 				expiresAt: new Date(expiresAt),
 				consumedAt: consumedAt ? new Date(consumedAt) : null,
+				usableUntil: usableUntil ? new Date(usableUntil) : null,
 			},
 		]);
 		return token;
 	}
 
 	async consume(tokenHash: string, at: string): Promise<EmailVerificationToken | null> {
+		const when = new Date(at);
 		const doc = await EmailVerificationTokenModel.findOneAndUpdate(
-			{ tokenHash, consumedAt: null, expiresAt: { $gt: new Date(at) } },
-			{ $set: { consumedAt: new Date(at) } },
+			{ tokenHash, consumedAt: null, ...usableAt(when) },
+			{ $set: { consumedAt: when } },
 			{ returnDocument: 'after' },
 		)
 			.select('+tokenHash')
-			.lean<{
-				_id: string;
-				userId: string;
-				emailNormalized: string;
-				tokenHash: string;
-				createdAt: Date;
-				expiresAt: Date;
-				consumedAt: Date | null;
-			}>()
+			.lean<VerificationTokenLean>()
 			.exec();
+		return doc ? toVerificationToken(doc) : null;
+	}
 
-		if (!doc) return null;
-		return {
-			id: doc._id,
-			userId: doc.userId,
-			emailNormalized: doc.emailNormalized,
-			tokenHash: doc.tokenHash,
-			createdAt: isoRequired(doc.createdAt),
-			expiresAt: isoRequired(doc.expiresAt),
-			consumedAt: iso(doc.consumedAt),
-		};
+	async findByHash(tokenHash: string): Promise<EmailVerificationToken | null> {
+		const doc = await EmailVerificationTokenModel.findOne({ tokenHash })
+			.select('+tokenHash')
+			.lean<VerificationTokenLean>()
+			.exec();
+		return doc ? toVerificationToken(doc) : null;
 	}
 
 	/** Spent rather than deleted, so the row still shows what existed until its TTL removes it. */
@@ -505,6 +616,12 @@ type AdminInviteLean = {
 	emailNormalized: string;
 	role: string;
 	permissions: string[];
+	roleId?: string | null;
+	extras?: string[];
+	places?: AdminInvite['places'];
+	firstName?: string | null;
+	surname?: string | null;
+	staffId?: string | null;
 	invitedByUserId: string;
 	tokenHash: string;
 	createdAt: Date;
@@ -518,6 +635,13 @@ const toInvite = (doc: AdminInviteLean): AdminInvite => ({
 	emailNormalized: doc.emailNormalized,
 	role: doc.role as AdminInvite['role'],
 	permissions: doc.permissions ?? [],
+	// Rows from before the Users and Roles build carry none of these.
+	roleId: doc.roleId ?? null,
+	extras: doc.extras ?? [],
+	places: doc.places ?? null,
+	firstName: doc.firstName ?? null,
+	surname: doc.surname ?? null,
+	staffId: doc.staffId ?? null,
 	invitedByUserId: doc.invitedByUserId,
 	tokenHash: doc.tokenHash,
 	createdAt: isoRequired(doc.createdAt),
@@ -527,39 +651,58 @@ const toInvite = (doc: AdminInviteLean): AdminInvite => ({
 });
 
 export class MongoAdminInviteRepository implements AdminInviteRepository {
+	async findById(inviteId: string, context?: TransactionContext): Promise<AdminInvite | null> {
+		const doc = await AdminInviteModel.findById(inviteId)
+			.select('+tokenHash')
+			.session(within(context) ?? null)
+			.lean<AdminInviteLean>()
+			.exec();
+		return doc ? toInvite(doc) : null;
+	}
+
 	async findByTokenHash(tokenHash: string): Promise<AdminInvite | null> {
 		const doc = await AdminInviteModel.findOne({ tokenHash }).select('+tokenHash').lean<AdminInviteLean>().exec();
 		return doc ? toInvite(doc) : null;
 	}
 
-	async listPending(): Promise<AdminInvite[]> {
+	async listPending(context?: TransactionContext): Promise<AdminInvite[]> {
 		const docs = await AdminInviteModel.find({ acceptedAt: null, revokedAt: null })
 			.select('+tokenHash')
+			.session(within(context) ?? null)
 			.lean<AdminInviteLean[]>()
 			.exec();
 		return docs.map(toInvite);
 	}
 
-	async create(invite: AdminInvite): Promise<AdminInvite> {
+	async create(invite: AdminInvite, context?: TransactionContext): Promise<AdminInvite> {
 		const { id, createdAt, expiresAt, acceptedAt, revokedAt, ...rest } = invite;
-		await AdminInviteModel.create([
-			{
-				_id: id,
-				...rest,
-				createdAt: new Date(createdAt),
-				expiresAt: new Date(expiresAt),
-				acceptedAt: acceptedAt ? new Date(acceptedAt) : null,
-				revokedAt: revokedAt ? new Date(revokedAt) : null,
-			},
-		]);
+		try {
+			await AdminInviteModel.create(
+				[
+					{
+						_id: id,
+						...rest,
+						createdAt: new Date(createdAt),
+						expiresAt: new Date(expiresAt),
+						acceptedAt: acceptedAt ? new Date(acceptedAt) : null,
+						revokedAt: revokedAt ? new Date(revokedAt) : null,
+					},
+				],
+				{ session: within(context) },
+			);
+		} catch (error) {
+			// The unique index on waiting rows per address: the only collision this insert can meet besides its own id.
+			if (isDuplicateKeyError(error)) throw new InvitePendingError(invite.emailNormalized);
+			throw error;
+		}
 		return invite;
 	}
 
-	async consume(tokenHash: string, at: string): Promise<AdminInvite | null> {
+	async consume(tokenHash: string, at: string, context?: TransactionContext): Promise<AdminInvite | null> {
 		const doc = await AdminInviteModel.findOneAndUpdate(
 			{ tokenHash, acceptedAt: null, revokedAt: null, expiresAt: { $gt: new Date(at) } },
 			{ $set: { acceptedAt: new Date(at) } },
-			{ returnDocument: 'after' },
+			{ returnDocument: 'after', session: within(context) },
 		)
 			.select('+tokenHash')
 			.lean<AdminInviteLean>()
@@ -567,11 +710,14 @@ export class MongoAdminInviteRepository implements AdminInviteRepository {
 		return doc ? toInvite(doc) : null;
 	}
 
-	async revoke(inviteId: string, at: string): Promise<void> {
-		await AdminInviteModel.updateOne(
-			{ _id: inviteId, acceptedAt: null },
+	/** Only an invitation still waiting: a second press, or a press after acceptance, changes nothing. */
+	async revoke(inviteId: string, at: string, context?: TransactionContext): Promise<boolean> {
+		const result = await AdminInviteModel.updateOne(
+			{ _id: inviteId, acceptedAt: null, revokedAt: null },
 			{ $set: { revokedAt: new Date(at) } },
+			{ session: within(context) },
 		).exec();
+		return result.modifiedCount === 1;
 	}
 }
 
@@ -651,6 +797,65 @@ export class MongoAuthRateLimitRepository implements AuthRateLimitRepository {
 	async reset(key: string): Promise<void> {
 		await AuthRateLimitModel.deleteOne({ key }).exec();
 	}
+
+	/**
+	 * One conditional write: the row is matched only while its window still has room (or has run out, which starts a
+	 * new one), and the same write counts this call. A row that is full does not match, so the upsert tries to insert
+	 * a second row under the same `_id` and the database refuses it: that duplicate-key answer IS "the budget is
+	 * spent". No read comes before the write, so a burst gets exactly `max`.
+	 *
+	 * The update is a pipeline so the count and the window are worked out from the row as it is at the moment of the
+	 * write. On insert the row does not exist yet and every `$ifNull` falls to its start value.
+	 */
+	async take(
+		key: string,
+		max: number,
+		windowSeconds: number,
+		now: string,
+	): Promise<{ allowed: boolean; count: number }> {
+		const at = new Date(now);
+		const until = new Date(at.getTime() + windowSeconds * 1000);
+		const [scope = 'ip', action = 'login'] = key.split(':');
+		// The window in the row is over (the TTL sweep is about a minute behind), or there is no row yet.
+		const expired = { $lte: [{ $ifNull: ['$expiresAt', at] }, at] };
+		const attempt = () =>
+			AuthRateLimitModel.findOneAndUpdate(
+				{ _id: key, $or: [{ count: { $lt: max } }, { expiresAt: { $lte: at } }] },
+				[
+					{
+						$set: {
+							key,
+							scope: { $ifNull: ['$scope', scope] },
+							action: { $ifNull: ['$action', action] },
+							blockedUntil: { $ifNull: ['$blockedUntil', null] },
+							count: { $cond: [expired, 1, { $add: [{ $ifNull: ['$count', 0] }, 1] }] },
+							firstSeenAt: { $cond: [expired, at, '$firstSeenAt'] },
+							lastSeenAt: at,
+							expiresAt: { $cond: [expired, until, '$expiresAt'] },
+						},
+					},
+				],
+				{ upsert: true, returnDocument: 'after', updatePipeline: true },
+			)
+				.lean<{ count: number }>()
+				.exec();
+
+		try {
+			const doc = await attempt();
+			return { allowed: true, count: doc?.count ?? 1 };
+		} catch (error) {
+			if (!isDuplicateKeyError(error)) throw error;
+		}
+		// Refused by the duplicate key. Either the budget is spent, or this call lost the race to insert the first row
+		// of the window: one more try tells the two apart, and it can only take if there is room.
+		try {
+			const doc = await attempt();
+			return { allowed: true, count: doc?.count ?? 1 };
+		} catch (error) {
+			if (!isDuplicateKeyError(error)) throw error;
+			return { allowed: false, count: max };
+		}
+	}
 }
 
 type CustomerAuthLean = {
@@ -667,6 +872,8 @@ type AdminUserAuthLean = {
 	email: string | null;
 	emailVerified: boolean;
 	username: string | null;
+	staffId?: string | null;
+	displayName?: string;
 	role: string;
 	status: string;
 	preferredLoginMethod: string;
@@ -702,11 +909,15 @@ const toAdminUserAuthState = (
 	email: doc.email ?? null,
 	emailVerified: doc.emailVerified ?? false,
 	username: doc.username ?? null,
+	staffId: doc.staffId ?? null,
 	role: doc.role as AdminUserAuthState['role'],
 	status: doc.status as AdminUserAuthState['status'],
 	passwordHash,
 	pinHash: pin?.pinHash ?? null,
-	preferredLoginMethod: (doc.preferredLoginMethod as AdminUserAuthState['preferredLoginMethod']) ?? 'password',
+	// Same rule as `toAdminUser`: without a PIN the only method left is the password.
+	preferredLoginMethod: pin?.pinHash
+		? ((doc.preferredLoginMethod as AdminUserAuthState['preferredLoginMethod']) ?? 'password')
+		: 'password',
 	permissions: doc.permissions ?? [],
 	tokenVersion: doc.tokenVersion ?? 0,
 	permissionsVersion: doc.permissionsVersion ?? 0,
@@ -814,6 +1025,15 @@ export class MongoCustomerAuthRepository implements CustomerAuthRepository {
 		await CustomerModel.updateOne({ _id: customerId }, { $set: { status } }).exec();
 	}
 
+	async activatePending(customerId: string): Promise<boolean> {
+		const result = await CustomerModel.updateOne(
+			{ _id: customerId, status: 'pending' },
+			{ $set: { status: 'active' } },
+			{ session: sessionFrom() },
+		).exec();
+		return result.modifiedCount === 1;
+	}
+
 	async bumpTokenVersion(customerId: string): Promise<number> {
 		const doc = await CustomerModel.findOneAndUpdate(
 			{ _id: customerId },
@@ -844,9 +1064,17 @@ export class MongoAdminUserAuthRepository implements AdminUserAuthRepository {
 		return toAdminUserAuthState(doc, passwordHash, pin);
 	}
 
-	/** Admin login sends one field that may be either an email or a username. */
+	/**
+	 * Admin login sends one field that may be an email, a staff ID or an older username. A staff ID is never given
+	 * equal to another account's username or email (`MongoStaffIdReservationRepository.signInNameTaken`), and no new
+	 * usernames are taken, so at most one account answers; the sort only makes the answer the same every time for
+	 * accounts made before that held.
+	 */
 	async findAuthStateByIdentifier(identifier: string): Promise<AdminUserAuthState | null> {
-		const doc = await AdminUserModel.findOne({ $or: [{ email: identifier }, { username: identifier }] })
+		const doc = await AdminUserModel.findOne({
+			$or: [{ email: identifier }, { staffId: identifier }, { username: identifier }],
+		})
+			.sort({ _id: 1 })
 			.lean<AdminUserAuthLean>()
 			.exec();
 		if (!doc) return null;
@@ -861,18 +1089,129 @@ export class MongoAdminUserAuthRepository implements AdminUserAuthRepository {
 	 * Changing a password invalidates every existing access token in the same write —
 	 * a stolen token must not outlive the credential it was minted from.
 	 */
-	async setPasswordHash(adminUserId: string, passwordHash: string): Promise<void> {
+	async setPasswordHash(adminUserId: string, passwordHash: string, context?: TransactionContext): Promise<void> {
+		// The credential write joins an open transaction by itself (`upsertPasswordCredential`); the account's own row
+		// joins it when the caller hands the context over, as accepting an invitation does for an account it has just
+		// made in that transaction.
 		await upsertPasswordCredential('admin_user', adminUserId, passwordHash);
 		await AdminUserModel.updateOne(
 			{ _id: adminUserId },
 			{ $set: { failedLoginAttempts: 0 }, $inc: { tokenVersion: 1 } },
+			{ session: within(context) },
 		).exec();
 	}
 
-	async setPinHash(adminUserId: string, pinHash: string | null): Promise<void> {
+	async findStanding(adminUserId: string, context?: TransactionContext): Promise<AdminUserStanding | null> {
+		const doc = await AdminUserModel.findById(adminUserId)
+			.select({ email: 1, role: 1, status: 1, staffId: 1, displayName: 1 })
+			.session(within(context) ?? null)
+			.lean<AdminUserAuthLean>()
+			.exec();
+		if (!doc) return null;
+		return {
+			id: doc._id,
+			role: doc.role as AdminUserStanding['role'],
+			status: doc.status as AdminUserStatus,
+			email: doc.email ?? null,
+			staffId: doc.staffId ?? null,
+			displayName: doc.displayName?.trim() || null,
+		};
+	}
+
+	async activeAmong(adminUserIds: readonly string[], context?: TransactionContext): Promise<string[]> {
+		if (!adminUserIds.length) return [];
+		const docs = await AdminUserModel.find({ _id: { $in: [...adminUserIds] }, status: 'active' })
+			.select({ _id: 1 })
+			.session(within(context) ?? null)
+			.lean<{ _id: string }[]>()
+			.exec();
+		return docs.map((doc) => doc._id);
+	}
+
+	/** The level and the permission version in one write, so no token minted for the old level survives it. */
+	async setLevel(
+		adminUserId: string,
+		level: AdminUserAuthState['role'],
+		context?: TransactionContext,
+	): Promise<void> {
+		await AdminUserModel.updateOne(
+			{ _id: adminUserId },
+			{ $set: { role: level }, $inc: { permissionsVersion: 1 } },
+			{ session: within(context) },
+		).exec();
+	}
+
+	async changeStatus(
+		adminUserId: string,
+		from: AdminUserStatus,
+		to: AdminUserStatus,
+		context?: TransactionContext,
+	): Promise<boolean> {
+		const result = await AdminUserModel.updateOne(
+			{ _id: adminUserId, status: from },
+			{ $set: { status: to } },
+			{ session: within(context) },
+		).exec();
+		return result.modifiedCount === 1;
+	}
+
+	async bumpPermissionsVersions(adminUserIds: readonly string[], context?: TransactionContext): Promise<number> {
+		if (!adminUserIds.length) return 0;
+		const result = await AdminUserModel.updateMany(
+			{ _id: { $in: [...adminUserIds] } },
+			{ $inc: { permissionsVersion: 1 } },
+			{ session: within(context) },
+		).exec();
+		return result.modifiedCount;
+	}
+
+	/**
+	 * One pipeline write on the PIN's own record. It matches only while PIN use is not locked (no lock, or a lock that
+	 * has run out, which also starts the count again), adds this attempt, and sets the lock in the same write when the
+	 * attempt is the one that reaches `maxAttempts`. No read comes first, so guesses sent together on any number of
+	 * API copies are let through to the check exactly `maxAttempts` times between them.
+	 */
+	async reservePinAttempt(input: {
+		adminUserId: string;
+		maxAttempts: number;
+		lockUntil: string;
+		now: string;
+	}): Promise<number | null> {
+		const now = new Date(input.now);
+		const lockRanOut = {
+			$and: [{ $ne: [{ $ifNull: ['$pinLockedUntil', null] }, null] }, { $lte: ['$pinLockedUntil', now] }],
+		};
+		const next = { $cond: [lockRanOut, 1, { $add: [{ $ifNull: ['$failedPinAttempts', 0] }, 1] }] };
+		const doc = await PinCredentialModel.findOneAndUpdate(
+			{
+				_id: pinCredentialId(input.adminUserId),
+				$or: [{ pinLockedUntil: null }, { pinLockedUntil: { $lte: now } }],
+			},
+			[
+				{ $set: { failedPinAttempts: next } },
+				{
+					$set: {
+						pinLockedUntil: {
+							$cond: [
+								{ $gte: ['$failedPinAttempts', input.maxAttempts] },
+								new Date(input.lockUntil),
+								null,
+							],
+						},
+					},
+				},
+			],
+			{ returnDocument: 'after', updatePipeline: true },
+		)
+			.lean<{ failedPinAttempts: number }>()
+			.exec();
+		return doc ? doc.failedPinAttempts : null;
+	}
+
+	async setPinHash(adminUserId: string, pinHash: string | null, context?: TransactionContext): Promise<void> {
 		const id = pinCredentialId(adminUserId);
 		if (pinHash === null) {
-			await PinCredentialModel.deleteOne({ _id: id }).exec();
+			await PinCredentialModel.deleteOne({ _id: id }, { session: within(context) }).exec();
 			return;
 		}
 		await PinCredentialModel.updateOne(
@@ -886,12 +1225,20 @@ export class MongoAdminUserAuthRepository implements AdminUserAuthRepository {
 				},
 				$setOnInsert: { _id: id, pinRevalidationRequiredAt: null },
 			},
-			{ upsert: true },
+			{ upsert: true, session: within(context) },
 		).exec();
 	}
 
-	async setPreferredLoginMethod(adminUserId: string, method: 'password' | 'pin'): Promise<void> {
-		await AdminUserModel.updateOne({ _id: adminUserId }, { $set: { preferredLoginMethod: method } }).exec();
+	async setPreferredLoginMethod(
+		adminUserId: string,
+		method: 'password' | 'pin',
+		context?: TransactionContext,
+	): Promise<void> {
+		await AdminUserModel.updateOne(
+			{ _id: adminUserId },
+			{ $set: { preferredLoginMethod: method } },
+			{ session: within(context) },
+		).exec();
 	}
 
 	async markEmailVerified(adminUserId: string, emailNormalized: string): Promise<void> {
@@ -905,22 +1252,22 @@ export class MongoAdminUserAuthRepository implements AdminUserAuthRepository {
 		await AdminUserModel.updateOne({ _id: adminUserId }, { $set: { status } }).exec();
 	}
 
-	async bumpTokenVersion(adminUserId: string): Promise<number> {
+	async bumpTokenVersion(adminUserId: string, context?: TransactionContext): Promise<number> {
 		const doc = await AdminUserModel.findOneAndUpdate(
 			{ _id: adminUserId },
 			{ $inc: { tokenVersion: 1 } },
-			{ returnDocument: 'after' },
+			{ returnDocument: 'after', session: within(context) },
 		)
 			.lean<{ tokenVersion: number }>()
 			.exec();
 		return doc?.tokenVersion ?? 0;
 	}
 
-	async bumpPermissionsVersion(adminUserId: string): Promise<number> {
+	async bumpPermissionsVersion(adminUserId: string, context?: TransactionContext): Promise<number> {
 		const doc = await AdminUserModel.findOneAndUpdate(
 			{ _id: adminUserId },
 			{ $inc: { permissionsVersion: 1 } },
-			{ returnDocument: 'after' },
+			{ returnDocument: 'after', session: within(context) },
 		)
 			.lean<{ permissionsVersion: number }>()
 			.exec();

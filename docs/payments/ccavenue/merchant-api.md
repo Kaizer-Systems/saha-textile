@@ -1,26 +1,25 @@
 ---
 title: CCAvenue merchant API
-description: The CCAvenue Merchant's API Implementation Guide (HDFC API Doc v1.3, kit revision) — envelope, all 24 commands, status vocabularies, and both error tables, transcribed as printed, plus the differences from the copy received earlier.
-status: planned
+description: The CCAvenue Merchant's API Implementation Guide (HDFC API Doc v1.3, kit revision) — envelope, all 24 commands, status vocabularies, and both error tables, transcribed as printed, with the differences between the two copies of the guide.
+status: implemented
 audience: [backend, operator]
-last_verified: '2026-11-07'
+last_verified: '2026-12-23'
 search_keywords: CCAvenue DoWebTrans confirmOrder cancelOrder refundOrder orderStatusTracker orderLookup getPendingOrders getRefundDetails getSettlementDetails payoutSummary payIdDetails consolidatepayoutSummary error codes 51419 51407
 source_of_truth:
     - packages/core-domain/src/ports/payment-gateway.port.ts
+    - packages/adapters-payments/src/ccavenue
     - docs/business-flows/payment-and-order-lifecycle.md
-    - docs/engineering-live-context/owner-decisions-log.mdx
-    - docs/engineering-live-context/pending-decisions.mdx
 ---
 
 # CCAvenue merchant API
 
-Source: **HDFC API Doc v1.3.pdf**, cover title "Merchant's API Implementation Guide", 172 pages, created 2023-05-12. It is the PDF inside `API_Document_Sample_Code-New.zip`, the API sample kit from HDFC for merchant **K R MARKETING ONLINE**.
+Source: **HDFC API Doc v1.3.pdf**, cover title "Merchant's API Implementation Guide", 172 pages, created 2023-05-12. It is the PDF inside `API_Document_Sample_Code-New.zip`, the API sample kit from HDFC.
 
-This revision replaces an earlier copy with the same file name. The two copies differ; [Differences from the earlier copy](#differences-from-the-earlier-copy) records every difference found, so nothing from the earlier transcription is lost.
+Two copies of this guide exist under the same file name, and they differ. This page transcribes the kit revision; [Differences from the earlier copy](#differences-from-the-earlier-copy) lists every point where the earlier copy prints something else.
 
-Descriptions are copied as printed. The PDF's text extraction runs words together in places ("Ensurethatthe Reference"); words have been re-spaced where the meaning is certain and left as extracted in the error tables. Access codes printed in the samples have been replaced with `<ACCESS_CODE>`. The vendor's sample personal data is kept as printed.
+Descriptions are copied as printed. The PDF's text extraction runs words together in places ("Ensurethatthe Reference"); words are re-spaced where the meaning is certain and left as extracted in the error tables. Access codes printed in the samples are replaced with `<ACCESS_CODE>`. The vendor's sample personal data is kept as printed.
 
-The sample code that came with this PDF (ASP.NET, Java, and PHP Status API kits) is described on [Status enquiry](/payments/ccavenue/status-enquiry#status-api-sample-kits).
+The sample code in the same kit (ASP.NET, Java, and PHP Status API kits) is described on [Status enquiry](/payments/ccavenue/status-enquiry#status-api-sample-kits).
 
 ## Statement of confidentiality
 
@@ -82,7 +81,7 @@ Production API URL:- https://api.ccavenue.com/apis/servlet/DoWebTrans
 Staging API URL:- https://apitest.ccavenue.com/apis/servlet/DoWebTrans
 ```
 
-The sample code in the same archive uses other hosts. They are listed on [Status enquiry](/payments/ccavenue/status-enquiry#status-api-sample-kits) and are not an instruction to use them.
+The sample code in the same archive uses other hosts. They are listed on [Status enquiry](/payments/ccavenue/status-enquiry#status-api-sample-kits) for reference and are not used.
 
 ## Encryption of request for API calls
 
@@ -822,7 +821,7 @@ Response: `customer_id`, `customer_card_id`, `deletion_status` (0 – Deletion s
 
 Printed: The Add Customer Payment Option API call is used to add another payment option for the customer of the merchant. The index says to pass version 1.2.
 
-This call posts a full card number to CCAvenue from the merchant server. Card data must not reach our servers, so this call is recorded for completeness only.
+This call posts a full card number to CCAvenue from the merchant server. Card data must never reach the Saha Textile servers, so the integration does not make this call. It is transcribed for completeness.
 
 | Name                                 | Description as printed                                    | Note as printed                                                                  |
 | ------------------------------------ | --------------------------------------------------------- | -------------------------------------------------------------------------------- |
@@ -1428,7 +1427,7 @@ Printed: Note: Failure Reason for API call. 197 rows, in the PDF's order (which 
 
 ## Differences from the earlier copy
 
-The earlier copy carried the same file name, "HDFC API Doc v1.3". Comparing that transcription with this kit revision:
+The earlier copy has the same file name, "HDFC API Doc v1.3". It differs from the kit revision on these points:
 
 | Topic                       | Earlier copy                                                                                                   | Kit revision                                        |
 | --------------------------- | -------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
@@ -1440,7 +1439,7 @@ The earlier copy carried the same file name, "HDFC API Doc v1.3". Comparing that
 | Status STRING failure       | Printed `statud\|error_code\|error_desc\|` with example `1\|51313\|Order List: Invalid Parameter\|`            | Not present                                         |
 | Status STRING success       | A second email, `gzpmgexii@i.softbank.jp`, order `64807533`, reference `204000163514`, bank reference `068406` | Not present                                         |
 
-STRING request formats recorded from the earlier copy, kept here as they were transcribed:
+STRING request and response formats, as printed in the earlier copy:
 
 - Confirm: `reference_no|amt|reference_no|amt|reference_no|amt|`, example `203000099429|1.00|203000104640|1.00|`
 - Confirm response: `success_count|error_code|reference_no|reason^error_code|reference_no|reason|`, example `0|51304|123456788|Invalidorder/trackingid^51206|123456788|OrderList:Invalid Parameter|`
@@ -1448,10 +1447,10 @@ STRING request formats recorded from the earlier copy, kept here as they were tr
 - Refund: `reference_no|refund_amount|refund_ref_no|`, example `203000094245|1.00|API1234|`; success `refund_status|` (`0`); failure `refund_status|error_code|reason|` (`1|51310|Reference number: Invalid Parameter|`)
 - Status: `reference_no|order_no|`, example `225013271813|33231644|`
 
-The kit's ASP.NET Status sample still sends `request_type=STRING` with the string `"<reference_no>|<order_no>|"`. Whether the live API accepts STRING is not settled by either document.
+The kit's ASP.NET Status sample sends `request_type=STRING` with the string `"<reference_no>|<order_no>|"`, although the kit revision documents XML and JSON only. Neither document settles whether the live API accepts STRING.
 
 ## Related pages
 
-- [CCAvenue](/payments/ccavenue) — landing page; section 2 lists the calls this project plans to use.
+- [CCAvenue](/payments/ccavenue) — overview; section 2 lists the calls the integration makes.
 - [Status enquiry](/payments/ccavenue/status-enquiry) — HDFC VAS guide section 3 and the Status API sample kits.
 - [Web integration kit](/payments/ccavenue/web-integration-kit) — the hosted checkout and the encryption scheme.

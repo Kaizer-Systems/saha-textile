@@ -4,10 +4,11 @@ wide: true
 description: Storefront sessions, OTP/OAuth, account boundaries, admin authorization, soft lock, and draft recovery.
 status: scaffolded
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-11-07'
+last_verified: '2026-12-23'
 source_of_truth:
     - apps/storefront/src/app/pages/auth
     - apps/admin/src/app/features/auth
+    - apps/admin/src/app/shared/ui/pin-pad
     - apps/api/src/auth
     - apps/api/src/admin
     - apps/api/src/first-admin.ts
@@ -16,7 +17,10 @@ source_of_truth:
     - packages/contracts/src/admin-auth.ts
     - packages/contracts/src/session.ts
     - docs/engineering-live-context/codex-auth-architecture-db-and-request-plan.mdx
-    - docs/engineering-live-context/owner-decisions-log.mdx
+    - apps/api/src/auth/session.service.ts
+    - apps/api/src/auth/admin-auth.controller.ts
+    - apps/api/src/auth/sign-in-audit.ts
+    - apps/api/src/addresses/address-book.controller.ts
 ---
 
 # Identity, account, and admin resume
@@ -33,6 +37,9 @@ Signup creates no customer until both email and phone are verified. The finalisa
 - `DELETE /auth/storefront/signup` abandons the signup.
 - Each field shows where its code went and waits out the server's backoff before offering another.
 - **Change** on a verified field reopens it without spending a send.
+- Sign Up (`POST /auth/storefront/signup/finalise`) needs the terms box ticked (`termsAccepted`) and sends the one optional offers box as it stands (`offers`, unticked at first); see [Marketing consent](/business-flows/marketing-consent).
+
+An account staff created is activated from its emailed link. `/auth/activate` is the sign-up page in an activation mode: `POST /auth/storefront/activate/read` returns what the link shows and changes nothing, every field is filled and disabled, and the page asks for the terms box, the offers box and an optional password. **Activate Account** (`POST /auth/storefront/activate`) turns the account active and signs the customer in. `/auth/verify-email` has no screen of its own: it sends its token (`POST /auth/storefront/email/verify`) and lands on the home page. A used, expired or broken link lands on the home page with the reason.
 
 Guest browsing is always available, and public pages never return 401 to a guest. Login, registration, one-time-code and forgot-password are guest-only screens: a signed-in customer is redirected to `/account/dashboard`. `/account/*` routes redirect guests through the storefront `AuthGuard`.
 
@@ -87,17 +94,37 @@ Angular stores sanitized user and session status, never access or refresh secret
 
 The account API owns the customer's profile name, addresses, sign-in methods, sessions and pending email or phone changes.
 
-Address add and update use one atomic MongoDB statement, so concurrent edits do not replace the whole array. Contact confirmation consumes the proof, changes the identifier and writes the audit record in one transaction. A unique-index race returns `contact_in_use`.
+Saved addresses are written through `POST` and `PUT /storefront/account/address-book`, which check each address against the country rules; see [Addresses and country data](/business-flows/addresses-and-geo-data). Address add and update use one atomic MongoDB statement, so concurrent edits do not replace the whole array. The customer's wallet is read through `GET /storefront/wallet`; see [Customer wallet, refund rules and payment disputes](/business-flows/wallet-and-disputes). Contact confirmation consumes the proof, changes the identifier and writes the audit record in one transaction. A unique-index race returns `contact_in_use`. A mobile number change is announced (`contact_change_requested`) by SMS to the old number and by email to the account's address, each showing only the new number's last four digits.
 
 Personal records are never public offline cache, and object lookups enforce ownership.
 
+## Account deletion and restore
+
+```mermaid
+stateDiagram-v2
+    [*] --> Live
+    Live --> Deleted: operator deletes (customer.destroy)
+    Deleted --> Live: operator restores (customer.restore), previous status returns
+    Deleted --> Deleted: restore refused, email or phone now held by another customer
+```
+
+Only an operator deletes a customer, from the CRM. The deleted customer is signed out everywhere, and their outstanding links and one-time codes stop working. Their email, phone and Google or Facebook account become free, so the same person can register again as a new customer.
+
+A restore brings back the original account with its previous status, email, phone and password. Google and Facebook sign-in must be reconnected from the account page. A restore is refused when someone else has registered the email or phone since the delete. The rules are in [Security, sessions, and authorization](../backend/security-and-identity#account-deletion-and-restore).
+
 ## Admin authentication
 
-Operators sign in with a password or PIN, using email or username. The guard enforces audience, role, declared permissions and current permission versions. There is no self-registration or social sign-in.
+Operators sign in with a password or PIN, using their email, staff ID or username. The staff ID (for example `pamo4004`) is made when the person is invited, never changes and is never reused; with a PIN it is accepted only in a browser that has signed in as that person before, and with a password anywhere. Every refused sign-in gets the same answer, whatever the reason. There is no self-registration or social sign-in.
 
-Accounts come from an invite, or from the first-administrator command. Accepting an invite creates the account but no session, so the new operator signs in afterwards.
+A person's permissions are their one role plus their extras, worked out by one core function (`resolveEffectivePermissions`) through `AccessService` on every admin request. The guard enforces audience, those permissions and the session's versions; `GET /auth/admin/me` says whether the person is an Administrator (the Administrator role on an active account). The grant rules are in [Users, roles and audit](/admin/users-roles-and-audit).
 
-Recovery uses a single-use emailed token, never an OTP. The route `/auth/otp` is a step for pasting that token. It verifies nothing and cannot sign anyone in. The PIN is entered on an on-screen keypad with no text field, and digit keys on a physical keyboard work too.
+Accounts come from an invite, or from the first-administrator command. Accepting an invite (`POST /auth/admin/invites/accept`) sets the password and an optional PIN; the name, role and staff ID come from the invitation. It creates the account but no session: the page shows the person their staff ID, and they sign in afterwards.
+
+Recovery uses a single-use emailed token, never an OTP. The route `/auth/otp` is a step for pasting that token. It verifies nothing and cannot sign anyone in. The PIN is entered on an on-screen keypad with no text field, and digit keys on a physical keyboard work too. Where a screen shows two keypads (Set a PIN and Confirm PIN), typed digits fill the first, then the second; Backspace and Escape act on the keypad last used; a keypad in a pop-up, such as the lock's, takes the keys ahead of the page behind it.
+
+## Sign-in records and session notices
+
+Sign-ins are recorded for the audit reports (`sign-in-audit.ts`). The sign-in, CSRF and mailbox keys can be replaced; the previous key is accepted for 30 days (grace keys). When a key leak signs everyone out, the sign-in pages say so to each browser that held a session (`GET /auth/admin/session-notice`).
 
 ## Admin deep-link and soft-lock flow
 
@@ -112,7 +139,7 @@ stateDiagram-v2
     Restoring --> Blocked: stale draft, changed permission, or changed entity
 ```
 
-After 15 minutes of inactivity the shell opens the idle lock. Resume uses the preferred method, PIN when configured and otherwise password, through `POST /auth/admin/resume`. The API also enforces the admin idle lifetime and PIN lockout.
+After 15 minutes of inactivity the session locks on the server, and every admin tab shows the lock. A reload or a new tab comes back to the lock on the same page. Resume uses the preferred method, PIN when configured and otherwise password, through `POST /auth/admin/resume`; the page and any form behind the lock stay as they were. A mistyped PIN or password keeps the lock screen up. The server holds the lock (`POST /auth/admin/lock`), and the admin tab reports presence at most once a minute (`POST /auth/admin/activity`), which is refused with `session_locked` behind the lock. The soft lock comes after 15 minutes (`ADMIN_LOCK_AFTER_SECONDS`); the session itself idles out after one hour (`ADMIN_IDLE_TTL_SECONDS`), so a PIN resume still finds a live session. The API also enforces PIN lockout (five wrong PINs stop PIN use for 15 minutes). A reload or tab close with unsaved form work asks the browser's "Leave site?" question first. See [Admin idle lock](/backend/security-and-identity#admin-idle-lock).
 
 ## Safe admin resume order
 
@@ -131,6 +158,6 @@ Complex product, order and invoice forms need enough draft metadata to rebuild c
 
 ## Limitations
 
-- Pending-intent continuation covers **Notify me** only.
-- Order history, wishlist, reviews, saved items, notifications, points and wallet are separate capabilities, and most read JSON data.
+- A guest's wishlist moves into the account at sign-in. No pending action is replayed after sign-in; the guard returns the shopper to the page they were on.
+- Wishlist, reviews, orders (`GET /orders/mine`), saved addresses and the wallet use the API. In My account, refunds, notifications and points read JSON data files.
 - Reload and crash recovery for complex admin forms is not built.

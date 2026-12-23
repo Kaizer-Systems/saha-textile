@@ -1,0 +1,210 @@
+<!-- Brief "Refunds, fees and draft entries" §1 (pictures a1–a6): one row per payment, each back its own way. -->
+@let tbl = table();
+<div class="table-responsive datatable-wrapper border-table d-none d-md-block mb-2">
+	<table
+		class="theme-table mb-0 table"
+		[id]="prefix() + '_refund_split'"
+	>
+		<thead>
+			<tr>
+				<th>{{ 'gc_split_paid_by' | transloco }}</th>
+				<th class="text-end">{{ 'gc_split_paid' | transloco }}</th>
+				<th class="text-end">{{ 'gc_split_back' | transloco }}</th>
+				<th class="w-50">{{ (results() ? 'rf_res_col_result' : 'gc_split_goes_to') | transloco }}</th>
+			</tr>
+		</thead>
+		<tbody>
+			@for (row of tbl.rows; track $index) {
+			<tr>
+				<td>
+					{{ row.by }} @if (row.sub) {
+					<small class="d-block text-muted">{{ row.sub }}</small>
+					}
+				</td>
+				<td class="text-end">{{ plain(row.paidINR) }}</td>
+				<td class="text-end">{{ plain(back(row, $index)) }}</td>
+				<td class="text-start">
+					<ng-container
+						[ngTemplateOutlet]="results() ? result : goesTo"
+						[ngTemplateOutletContext]="{ $implicit: row, layout: 'd', index: $index }"
+					/>
+				</td>
+			</tr>
+			}
+		</tbody>
+	</table>
+</div>
+<!-- Phones: each row its own bordered card, as the purchase check screen does (pictures *-phone). -->
+<div class="d-md-none">
+	@for (row of tbl.rows; track $index) {
+	<div class="mb-2 rounded border p-2">
+		<div class="mb-2">
+			<h6 class="mb-0">{{ row.by }}</h6>
+			<small class="text-muted">
+				@if (row.sub) { {{ row.sub }} · } {{ 'rf_card_paid_back' | transloco: { paid: plain(row.paidINR), back:
+				plain(back(row, $index)) } }}
+			</small>
+		</div>
+		<ng-container
+			[ngTemplateOutlet]="results() ? result : goesTo"
+			[ngTemplateOutletContext]="{ $implicit: row, layout: 'p', index: $index }"
+		/>
+	</div>
+	}
+</div>
+<p class="small text-muted mb-0">{{ tbl.share }}</p>
+
+<!-- B7-RF3 (picture r7-rf3-result): each voucher of the row once answered: its pill, what happened, and while it has not
+     gone through what is still due and the link to its voucher. -->
+<ng-template
+	#result
+	let-index="index"
+>
+	@for (item of results()?.[index]?.items ?? []; track item.id) {
+	<div [class.mt-2]="!$first">
+		<div [class]="'d-inline-block status-' + item.pill">
+			<span>{{ item.status | transloco }}</span>
+		</div>
+		<span class="d-block mt-1">{{ item.line }}</span>
+		@if (item.due) {
+		<small class="help-text d-block">{{ item.due }}</small>
+		<a
+			href="javascript:void(0)"
+			class="text-decoration-underline small d-inline-block mt-1"
+			(click)="openVoucher.emit(item.id)"
+		>
+			{{ 'rf_res_open' | transloco: { number: item.number } }}
+		</a>
+		}
+	</div>
+	}
+</ng-template>
+
+<ng-template
+	#goesTo
+	let-row
+	let-layout="layout"
+>
+	@switch (row.kind) { @case ('card') { @if (row.kept) {
+	<!-- Round 10: a promotional gift card share does not go back: no screen promises it a new lot. -->
+	{{ 'rf_gift_card_kept' | transloco }}
+	<small class="d-block text-muted">{{ row.why }}</small>
+	} @else { @if (row.until) { {{ 'rf_gift_card_back' | transloco }}
+	<b>{{ row.until }}</b>
+	<small class="d-block text-muted">{{ row.why }}</small>
+	} @else { {{ 'rf_gift_card_back_plain' | transloco }} @if (row.why) {
+	<small class="d-block text-muted">{{ row.why }}</small>
+	} } } } @case ('rupee') { @let c = choiceOf(row); @if (!c.open) {
+	<!-- Its own way, the default, in plain words; "Change" is the purchase bill form's underlined small link. -->
+	{{ row.label }}
+	<small class="help-text d-block">{{ row.help }}</small>
+	<ng-container
+		[ngTemplateOutlet]="fields"
+		[ngTemplateOutletContext]="{ $implicit: row, how: row.own, layout: layout }"
+	/>
+	<a
+		href="javascript:void(0)"
+		class="text-decoration-underline small d-inline-block mt-1"
+		[id]="id(layout, row, 'change')"
+		(click)="change(row)"
+	>
+		{{ 'change' | transloco }}
+	</a>
+	} @else { @for (how of ways(row); track how) { @let w = label(row, how);
+	<label
+		class="form-check d-block mb-2"
+		[for]="id(layout, row, how)"
+	>
+		<input
+			class="form-check-input"
+			type="radio"
+			[name]="id(layout, row, 'how')"
+			[id]="id(layout, row, how)"
+			[checked]="c.how === how"
+			(change)="pick(row, how)"
+		/>
+		<span class="form-check-label">{{ w.own ? w.label : (w.label | transloco) }}</span>
+		<small class="help-text d-block">{{ w.own ? w.help : (w.help | transloco) }}</small>
+	</label>
+	@if (c.how === how) {
+	<ng-container
+		[ngTemplateOutlet]="fields"
+		[ngTemplateOutletContext]="{ $implicit: row, how: how, layout: layout }"
+	/>
+	} } } } @default { {{ row.label }} @for (note of row.notes; track $index) {
+	<small class="d-block text-muted">{{ note }}</small>
+	} } }
+</ng-template>
+
+<!-- What a way asks for while it is picked (pictures a2–a4): the ledger it is paid from and its reference, the card
+     machine's refund reference, or how the buyer asked and their words. -->
+<ng-template
+	#fields
+	let-row
+	let-how="how"
+	let-layout="layout"
+>
+	@let c = choiceOf(row); @switch (asks(how)) { @case ('ledger') {
+	<div class="row g-2 mt-1">
+		<div class="col-6">
+			<label
+				class="form-label mb-1"
+				[for]="id(layout, row, 'ledger')"
+			>
+				{{ 'cn_refund_from' | transloco }}
+			</label>
+			<select
+				class="form-select"
+				[id]="id(layout, row, 'ledger')"
+				[ngModel]="ledgerShown(row)"
+				(ngModelChange)="setLedger(row, $event)"
+			>
+				@for (l of ledgersFor(how); track l.id) {
+				<option [value]="l.id">{{ l.name }}</option>
+				}
+			</select>
+		</div>
+		<div class="col-6">
+			<label
+				class="form-label mb-1"
+				[for]="id(layout, row, 'reference')"
+			>
+				{{ referenceLabel(how) | transloco }}
+			</label>
+			<input
+				class="form-control"
+				maxlength="60"
+				[id]="id(layout, row, 'reference')"
+				[ngModel]="c.reference"
+				(ngModelChange)="setReference(row, $event)"
+			/>
+		</div>
+	</div>
+	} @case ('reference') {
+	<div class="row g-2 mt-1">
+		<div class="col-6">
+			<label
+				class="form-label mb-1"
+				[for]="id(layout, row, 'reference')"
+			>
+				{{ referenceLabel(how) | transloco }}
+			</label>
+			<input
+				class="form-control"
+				maxlength="60"
+				[id]="id(layout, row, 'reference')"
+				[ngModel]="c.reference"
+				(ngModelChange)="setReference(row, $event)"
+			/>
+		</div>
+	</div>
+	} @case ('asked') {
+	<app-buyer-asked-fields
+		[prefix]="id(layout, row, 'wallet')"
+		[how]="c.askedHow"
+		(howChange)="setAskedHow(row, $event)"
+		[words]="c.askedWords"
+		(wordsChange)="setAskedWords(row, $event)"
+	/>
+	} }
+</ng-template>

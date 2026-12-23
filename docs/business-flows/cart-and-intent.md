@@ -1,34 +1,48 @@
 ---
 title: Cart, Pending Intent, and Offline Reconciliation
 wide: true
-description: Guest cart, authenticated cart, pending-action replay, merge, expiry, and reconnect behavior.
+description: Guest and customer carts, the merge at sign-in, the return to the page a guard stopped, cart lifetimes, and the cart page without a connection.
 status: scaffolded
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-11-07'
+last_verified: '2026-12-23'
 source_of_truth:
     - apps/storefront/src/app/core/state/cart
     - apps/api/src/cart
+    - apps/api/src/auth/storefront-auth.controller.ts
+    - apps/storefront/src/app/core/guards/auth.guard.ts
+    - apps/storefront/src/app/core/state/wishlist/wishlist.store.ts
     - packages/contracts/src/cart.ts
-    - docs/engineering-live-context/owner-decisions-log.mdx
     - docs/engineering-live-context/codex-auth-architecture-db-and-request-plan.mdx
 ---
 
 # Cart, pending intent, and offline reconciliation
 
-This page describes how carts work for guests and signed-in customers, and how an action interrupted by sign-in resumes. It also covers the planned offline behaviour.
+A cart belongs to a guest or to a signed-in customer. This page covers how each is held and priced, how a guest cart joins an account at sign-in, how a visitor who must sign in returns to the page they were on, and what the cart page does without a connection.
 
-The storefront's cart is classic NgRx state with browser persistence. The API exposes a separate server cart with guest and user ownership. In the target design the server cart is authoritative, and browser state provides immediate UI and an offline queue.
+The server cart is authoritative. The API holds it with guest or user ownership and prices every line from the live catalogue on each read. The storefront writes it through `/cart/current`. Classic NgRx keeps a browser copy (`ngrx_cart` in `localStorage`: the lines and the total) for drawing the page before the API answers.
+
+## Routes
+
+| Route                                | What                                                               |
+| ------------------------------------ | ------------------------------------------------------------------ |
+| `GET /cart/current`                  | The shopper's cart, priced from the live catalogue.                |
+| `POST /cart/current/lines`           | Adds a line, starting a cart when there is none.                   |
+| `PATCH /cart/current/lines/:lineId`  | Changes a line's quantity or choices.                              |
+| `DELETE /cart/current/lines/:lineId` | Removes a line.                                                    |
+| `GET /cart/:id`                      | Reads a cart by id, for its owner, or for staff with `cart.index`. |
+
+The cart is found from the session or the httpOnly `st_guest` cookie, never from an id the browser sends, so one shopper cannot name another's cart. Writes are rate-limited (`cart_write`, by IP). Guest add-to-cart needs no account.
 
 ## Time and ownership model
 
-| Record                 | Owner                    | Lifetime                                 | Purpose                         |
-| ---------------------- | ------------------------ | ---------------------------------------- | ------------------------------- |
-| Guest cart             | Opaque `st_guest` cookie | 30 days                                  | Guest shopping continuity       |
-| User cart              | Signed-in customer       | Business-defined                         | Cross-device cart               |
-| Pending intent         | Guest session            | Maximum 30 minutes                       | Resume one account-bound action |
-| Offline mutation queue | Browser                  | Until synced, cleared or storage is lost | Temporary offline interaction   |
+| Record                 | Owner                    | Lifetime                                            | Purpose                              |
+| ---------------------- | ------------------------ | --------------------------------------------------- | ------------------------------------ |
+| Guest cart             | Opaque `st_guest` cookie | 30 days; every change restarts the cookie's 30 days | Guest shopping continuity            |
+| User cart              | Signed-in customer       | Kept until the order is placed, which consumes it   | Cross-device cart                    |
+| Sign-in return address | The browser session      | Until sign-in completes                             | Return to the page the guard stopped |
+| Guest wishlist         | `st_wishlist` cookie     | Browser session; at most 50 product ids             | Hearts before sign-in                |
 
-The latest pending intent wins. It is not an unbounded queue.
+The guest cart stores only a hash of the cookie value (`guestToken`). After the token key is changed, the previous key is also accepted for 30 days; a cart found under it is stored again under the current key.
 
 ## Add-to-cart journey
 
@@ -51,76 +65,49 @@ sequenceDiagram
 
 Add-to-cart never requires sign-in. Checkout does.
 
-## Proceed-to-checkout journey
+A line holds at most 99 pieces. For fabric sold by the metre the quantity is whole tenths of a metre (up to 999.9 m); the API refuses a length below the product's shortest cut (`below_shortest_cut`), and the cart's steppers and boxes show the length with its unit ("2.5 m"). See [Cart-line signature](/business-flows/discovery-and-product-configuration#cart-line-signature) for how metre lines are priced.
 
-```mermaid
-sequenceDiagram
-    actor Guest
-    participant SF as Storefront
-    participant Auth as Auth API
-    participant Cart as Cart domain
-    participant Intent as Pending intent store
+A set (bundle) is a line whose chosen pieces, free items and extras show beneath it; core prices them together, and they fold away on phones. Two sets with different picks are two lines.
 
-    Guest->>SF: Proceed to checkout
-    SF->>Intent: Record checkout continuation
-    SF->>Auth: Login / signup / OTP / OAuth
-    Auth->>Cart: Merge guest cart into user cart transactionally
-    Cart-->>Auth: Merged cart + line notices
-    Auth->>Intent: Revalidate pending intent
-    Intent-->>SF: Resume checkout once
-```
+A gift card is a line of its own every time, one card a line, because each card goes to its own person. The API checks and prices it by the gift card rules (the sale is on, the design is live, the amount is in whole hundreds within the range), refuses an incomplete choice with `gift_card_line_invalid` and a quantity other than one with `gift_card_one_per_line`, and shows the line as `unavailable` once its design or the sale stops. A gift card line is changed by removing it and choosing again on the gift card page. See [Gift cards](/business-flows/gift-cards).
 
-The order is fixed: authenticate, merge the cart, revalidate the intent, replay once, clear the intent.
+A line of a made-to-order product reads `madeToOrder` in the priced cart, from the product's own switch each time the cart is priced; checkout marks the order line with it.
 
-After signup or sign-in, the API attempts to adopt the guest cart. A failed merge is logged and does not invalidate the sign-in.
+## Proceed to checkout
 
-## Merge policy
+Checkout is for signed-in shoppers. A guest who opens it meets the auth guard, which keeps the address they were on (`redirectUrl`) and sends them to sign in; after sign-in or sign-up the shopper returns to that address.
 
-Duplicate lines merge when product, variant, add-ons and configuration match. Quantities are summed. In the target design, quantities merge only up to available stock, and invalid lines are not dropped silently:
+At sign-in, sign-up and the social and OTP flows, the API adopts the guest cart (`mergeGuestCartForUser`) and clears the `st_guest` cookie:
 
-- Retired product: terminal line error.
-- Missing or invalid variant: line error.
-- Insufficient stock: adjusted or unavailable quantity.
-- Stale add-on or measurement choice: explain the required change.
-- Changed price or promotion: show the new values before checkout.
+- Without a user cart, the guest cart becomes the user's.
+- With a user cart, lines merge and the guest cart is deleted. Lines are the same when product, variant, add-ons, set picks and free items match; their quantities are summed. A gift card line never merges with another.
+- A merged line that does not fit the stock stays in the cart and reads as `limited`.
+- A guest cart that is missing, already adopted or bound to another user is ignored without saying which.
+- A failed merge is logged and never fails the sign-in.
 
-## Account-bound intent matrix
+The same cart is read again at checkout, where the API prices and validates every line again. See [Checkout](/business-flows/checkout).
 
-| Action              | Guest behaviour               | Replay rule                                            |
-| ------------------- | ----------------------------- | ------------------------------------------------------ |
-| Wishlist            | Save one intent, authenticate | Revalidate the product, add it, return to origin       |
-| Save for later      | Authenticate from the cart    | Revalidate the line, then move it                      |
-| Notify me           | Authenticate                  | Replays the alert request for the selected variant     |
-| Review              | Authenticate                  | Recheck verified-purchase eligibility                  |
-| Proceed to checkout | Authenticate                  | Merge the cart first, then resume checkout             |
-| Product question    | No sign-in needed             | Accept name and email; keep identity private in public |
-| Reorder             | Already signed in             | Revalidate every item; allow partial success           |
-| Public track order  | Not offered                   | Not applicable                                         |
+## Account-bound actions
 
-## Offline reconciliation
+| Action              | Guest behaviour                           | After sign-in                                                    |
+| ------------------- | ----------------------------------------- | ---------------------------------------------------------------- |
+| Wishlist            | Saved in the `st_wishlist` session cookie | The guest list merges into the account and the cookie is cleared |
+| Proceed to checkout | The guard asks for sign-in                | The shopper returns to checkout with the merged cart             |
 
-Offline catalogue and cart support is planned. The reconnect flow is:
+## Without a connection
 
-1. Determine whether the session is valid.
-2. Sync queued changes to the guest or user cart.
-3. Check product and variant lifecycle.
-4. If active, check stock.
-5. Recalculate pricing and other authoritative facts.
-6. Replace local state with server values and show line-level notices.
-
-Never cache auth tokens, payment data, account or order personal data, admin responses or secrets in the offline queue.
+The cart page follows the browser's connection (`OnlineStatus`). Offline, it draws the browser copy under a notice ("You are offline. This is your saved cart. You can change it when you are back online.") and takes no changes: the lines are inert. When the connection returns, the page reads the cart from the API again, so the server's lines, prices and notices replace the copy.
 
 ## Limitations
 
-- The storefront does not call the cart API.
-- Only **Notify me** replays after sign-in. Wishlist, save-for-later and checkout intent do not.
-- Server cart lines are not validated against product, price or stock.
-- Offline support is not in the build.
+- Save-for-later does not exist.
+- A guest's account-bound action is not recorded and replayed after sign-in. The guard returns the shopper to the address they were on, and the action is taken again there.
+- Cart changes are not queued offline; a change needs a connection.
+- Merged quantities are not capped at available stock; a line over stock reads `limited`.
 
 ## Debugging checkpoints
 
 - Compare the browser line signature with the API cart line.
 - Check guest and user ownership, and session state.
-- Check whether a pending intent expired or was replaced.
-- Inspect line-level notices before investigating checkout.
+- Look at the line-level notices before investigating checkout.
 - Never resolve a mismatch by trusting browser totals or dropping a line silently.

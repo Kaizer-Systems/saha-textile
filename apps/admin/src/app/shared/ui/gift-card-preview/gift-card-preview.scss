@@ -1,0 +1,281 @@
+// The gift card's face (gift card face brief, approved 11 Dec 2026; the same numbers as the shop's card and the API's
+// composed picture). Sizes follow the card's width (container units), so the same card reads the same as a 56 px
+// thumbnail, on a card's page and in Add a design. Corners round at 80 px of 2048 (3.9%). The words keep inside one
+// side's 42 %: from 7% to 43% of the width (the right side mirrors it). The host is the container, so the card's own
+// corners and shadow follow its width too (a container's units measure its ancestor container, never itself).
+:host {
+	display: block;
+	container-type: inline-size;
+}
+
+.gc-card {
+	// Light lettering over dark art (and the plain card); `.gc-card-dark` turns it dark over light art.
+	--gc-ink: #fff6e3;
+	--gc-band: rgba(20, 6, 6, 0.42);
+	--gc-band-line: rgba(227, 195, 122, 0.55);
+	position: relative;
+	aspect-ratio: 2048 / 1292;
+	border-radius: 3.9cqw;
+	overflow: hidden;
+	color: var(--gc-ink);
+	background: #7d1418;
+	box-shadow: 0 0.6cqw 2.4cqw rgba(0, 0, 0, 0.18);
+	font-family: 'Public Sans', 'Noto Sans Bengali', system-ui, sans-serif;
+}
+
+.gc-card-dark {
+	--gc-ink: #3b2412;
+	--gc-band: rgba(255, 255, 255, 0.62);
+	--gc-band-line: rgba(168, 130, 42, 0.55);
+}
+
+.gc-card-plain {
+	background: linear-gradient(135deg, #7d1418 0%, #a3191f 55%, #c44d1f 100%);
+
+	&::before,
+	&::after {
+		content: '';
+		position: absolute;
+		left: 0;
+		right: 0;
+		height: 0.9cqw;
+		background: repeating-linear-gradient(90deg, #f2c14e 0 1.1cqw, transparent 1.1cqw 2.2cqw);
+	}
+
+	&::before {
+		top: 2cqw;
+	}
+
+	&::after {
+		bottom: 1.4cqw;
+	}
+}
+
+.gc-card-art {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+}
+
+.gc-face {
+	position: absolute;
+	left: 7cqw;
+	top: 7cqw;
+	width: 36cqw;
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+}
+
+.gc-card-right .gc-face {
+	left: 57cqw;
+}
+
+// The woven label: the full logo on pure white (the logo's own white), two gold lines like zari, notched ends.
+.gc-face-label {
+	position: relative;
+	display: inline-block;
+	background: #fff;
+	padding: 1.1cqw 3.2cqw;
+	clip-path: polygon(0 0, 100% 0, 96.5% 50%, 100% 100%, 0 100%, 3.5% 50%);
+
+	&::before {
+		content: '';
+		position: absolute;
+		inset: 0.45cqw 1.7cqw;
+		border-top: 0.25cqw solid #c9a227;
+		border-bottom: 0.25cqw solid #c9a227;
+	}
+
+	img {
+		position: relative;
+		display: block;
+		width: 22cqw;
+		height: 5cqw;
+		object-fit: contain;
+	}
+
+	b {
+		position: relative;
+		display: block;
+		font:
+			800 3.2cqw/5cqw 'Public Sans',
+			system-ui,
+			sans-serif;
+		color: #b3121a;
+		white-space: nowrap;
+	}
+}
+
+// Bengali has no italic: its letters stay upright (never a slanted copy), the Latin ones take the serif's italic.
+.gc-face-title {
+	margin-top: 1.5cqw;
+	font-synthesis: none;
+	font:
+		italic 600 3.4cqw/1 Gelasio,
+		Georgia,
+		'Noto Sans Bengali',
+		serif;
+	letter-spacing: 0.15cqw;
+	white-space: nowrap;
+}
+
+.gc-face-amount {
+	margin-top: 7.6cqw;
+	font-weight: 800;
+	font-size: 9cqw;
+	line-height: 1;
+	letter-spacing: -0.1cqw;
+}
+
+.gc-face-names {
+	margin-top: 1.2cqw;
+	font-synthesis: none;
+	font:
+		italic 500 3cqw/1.2 Gelasio,
+		Georgia,
+		'Noto Sans Bengali',
+		serif;
+	white-space: nowrap;
+
+	b {
+		font-weight: 700;
+	}
+}
+
+.gc-face-dot {
+	margin: 0 1.45cqw;
+}
+
+// The frosted code band across the whole bottom, inside the border strips.
+.gc-band {
+	position: absolute;
+	left: 4.5cqw;
+	right: 4.5cqw;
+	bottom: 3.4cqw;
+	padding: 1.5cqw 2.6cqw;
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	background: var(--gc-band);
+	backdrop-filter: blur(1.2cqw);
+	border: 0.2cqw solid var(--gc-band-line);
+	border-radius: 1.6cqw;
+
+	small {
+		display: block;
+		margin-bottom: 0.7cqw;
+		font:
+			600 1.6cqw/1 'Public Sans',
+			'Noto Sans Bengali',
+			system-ui,
+			sans-serif;
+		letter-spacing: 0.5cqw;
+		text-transform: uppercase;
+		opacity: 0.8;
+	}
+}
+
+.gc-band-code {
+	font:
+		600 3.6cqw/1 ui-monospace,
+		'SF Mono',
+		Menlo,
+		monospace;
+	letter-spacing: 1cqw;
+	white-space: nowrap;
+}
+
+.gc-band-valid {
+	text-align: right;
+	font-weight: 500;
+	font-size: 1.9cqw;
+	line-height: 1.35;
+	opacity: 0.9;
+
+	b {
+		display: block;
+		font-weight: 700;
+	}
+}
+
+// The template's guides, on the face's own places (96 px safe margin of 2048 × 1292; the card is 63.09 cqw tall).
+.gc-zones {
+	position: absolute;
+	inset: 0;
+	font:
+		600 1.6cqw/1.2 system-ui,
+		sans-serif;
+	color: #7d1418;
+}
+
+.gc-zone {
+	position: absolute;
+	border: 0.15cqw dashed #343a40;
+	background: rgba(255, 255, 255, 0.18);
+	padding: 0.4cqw;
+}
+
+.gc-zone-safe {
+	inset: 7.43% 4.69%;
+	background: none;
+}
+
+.gc-zone-mark {
+	left: 7%;
+	top: 11.1%;
+	width: 28.4%;
+	height: 19.2%;
+}
+
+.gc-zone-text {
+	left: 7%;
+	top: 42%;
+	width: 36%;
+	height: 22.3%;
+	text-align: center;
+}
+
+.gc-zone-art {
+	left: 46%;
+	top: 7.43%;
+	right: 4.69%;
+	bottom: 22%;
+	text-align: center;
+}
+
+.gc-card-right {
+	.gc-zone-mark,
+	.gc-zone-text {
+		left: auto;
+		right: 7%;
+	}
+
+	.gc-zone-art {
+		left: 4.69%;
+		right: 46%;
+	}
+}
+
+.gc-zone-code {
+	left: 4.5%;
+	right: 4.5%;
+	bottom: 5.4%;
+	height: 14.7%;
+}
+
+.gc-zone-corners {
+	position: absolute;
+	left: 1.5%;
+	bottom: 0.6%;
+	color: #c0392b;
+}
+
+.gc-zone-size {
+	position: absolute;
+	right: 1.5%;
+	bottom: 0.6%;
+	color: #343a40;
+}

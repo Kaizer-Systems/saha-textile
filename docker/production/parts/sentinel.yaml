@@ -1,0 +1,54 @@
+#: Layout part "sentinel" (README.md in this folder): one of Redis's three Sentinels, placed by the plan on three servers
+#: whenever Redis has standbys (owner pick R3-D a). Never written in a layout file.
+#: Lines starting "#:" are notes for this file only; everything else is copied into each server's compose file.
+services:
+  # Watches the main Redis with the other two; when two agree it is down for 5 seconds, they promote a standby, and the
+  # apps (REDIS_SENTINELS) follow the new main. Its settings are written once, at its first start, into its own volume:
+  # a Sentinel rewrites them as it learns (the current main, the other Sentinels), and that survives a restart. Every
+  # name is a server's own, reached through the link.
+  redis-sentinel:
+    <<: *hardened
+    image: redis:8.8.4-alpine
+    environment:
+      SENTINEL_PORT: ${SENTINEL_PORT:-26379}
+      SENTINEL_ANNOUNCE: ${SENTINEL_ANNOUNCE:?the layout sets SENTINEL_ANNOUNCE}
+      REDIS_MAIN: ${REDIS_MAIN:?the layout sets REDIS_MAIN}
+    command:
+      - sh
+      - -c
+      - >-
+        umask 077 &&
+        if [ ! -s /data/sentinel.conf ]; then
+        printf '%s\n' "port $$SENTINEL_PORT" 'sentinel resolve-hostnames yes' 'sentinel announce-hostnames yes'
+        "sentinel announce-ip $$SENTINEL_ANNOUNCE" "sentinel announce-port $$SENTINEL_PORT"
+        "requirepass $$(cat /run/secrets/redis-sentinel-password)"
+        "sentinel sentinel-pass $$(cat /run/secrets/redis-sentinel-password)"
+        "sentinel monitor saha-textile $$REDIS_MAIN 2"
+        "sentinel auth-pass saha-textile $$(cat /run/secrets/sentinel-redis-password)"
+        'sentinel down-after-milliseconds saha-textile 5000' 'sentinel failover-timeout saha-textile 30000'
+        'sentinel parallel-syncs saha-textile 1' > /data/sentinel.conf; fi &&
+        exec redis-sentinel /data/sentinel.conf
+    secrets:
+      - redis-sentinel-password
+      # The main Redis's password under a name of its own, so a server with no Redis of its own declares it too.
+      - sentinel-redis-password
+    volumes:
+      - sentinel_data:/data
+    mem_limit: 16m
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - REDISCLI_AUTH="$$(cat /run/secrets/redis-sentinel-password)" redis-cli -p "$$SENTINEL_PORT" ping | grep -q PONG
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks: [private]
+
+secrets:
+  redis-sentinel-password:
+    file: ${SAHA_TEXTILE_ROOT:?set by bin/lib.sh}/data-secrets/redis-sentinel-password
+  sentinel-redis-password:
+    file: ${SAHA_TEXTILE_ROOT:?set by bin/lib.sh}/data-secrets/redis-password
+
+volumes:
+  sentinel_data:

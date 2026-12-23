@@ -4,13 +4,14 @@ import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angula
 import { TranslocoModule } from '@jsverse/transloco';
 
 import { injectPaymentDetailsQuery } from '@data-access/queries/payment-details.queries';
+import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 import { Button } from '@shared/ui/button/button';
 
 @Component({
 	selector: 'app-bank-details',
 	templateUrl: './bank-details.html',
 	styleUrls: ['./bank-details.scss'],
-	imports: [ReactiveFormsModule, Button, TranslocoModule],
+	imports: [ReactiveFormsModule, Button, TranslocoModule, TitleCaseDirective],
 })
 export class BankDetails {
 	private readonly paymentQuery = injectPaymentDetailsQuery();

@@ -50,6 +50,7 @@ interface Quote {
 async function signInAndFillBag(page: Page): Promise<void> {
 	await page.goto('/en/auth/login');
 	await signInWithCode(page, SHOPPER);
+	await expect(page).not.toHaveURL(/auth\/login/);
 	await page.goto(`/en/product/${SAREE}`);
 	// A tap before Angular has taken over the buy box is lost: the bag stayed empty under a full local run (24 Nov).
 	const add = (await buyBoxReady(page)).locator('button', { hasText: /add to cart/i }).first();

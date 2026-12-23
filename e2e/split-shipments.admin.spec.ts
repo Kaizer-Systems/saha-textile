@@ -222,6 +222,7 @@ test.describe('Split shipments (OD11)', () => {
 		await shopper.addInitScript(() => sessionStorage.setItem('st_newsletter_shown', '1'));
 		await shopper.goto(`${SHOP}/en/auth/login`);
 		await signInWithCode(shopper, buyer.email);
+		await expect(shopper).not.toHaveURL(/auth\/login/);
 		await shopper.goto(`${SHOP}/en/account/order/details/${orderNumber}`);
 		await expect(shopper.locator('body')).toContainText('Parcel 1 of 2');
 		await expect(shopper.locator('body')).toContainText('1 of 2 items delivered · 2 parcels');

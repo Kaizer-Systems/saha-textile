@@ -21,8 +21,8 @@ test.describe.serial('Notify Me', { tag: '@desktop-only' }, () => {
 		await page.locator('[id^="notifybtn-"]').click();
 		await expect(page).toHaveURL(/auth\/login/);
 
-		// The sign-in page asks for the alert itself once the sign-in has answered, before it sends the shopper on.
 		await signInWithCode(page, 'priya.sharma.001@example.com');
+		await expect(page).not.toHaveURL(/auth\/login/);
 		await expect.poll(alerts).toBe(1);
 	});
 
@@ -31,6 +31,7 @@ test.describe.serial('Notify Me', { tag: '@desktop-only' }, () => {
 		// Its own shopper: checkout-rules.admin.spec.ts signs Anjali in on a parallel worker, and one account
 		// takes one one-time code at a time, so a shared one left this sign-in on the login page in CI.
 		await signInWithCode(page, 'kabir.sharma.008@example.com');
+		await expect(page).not.toHaveURL(/auth\/login/);
 
 		await page.goto(PRODUCT);
 		await page.waitForLoadState('networkidle');

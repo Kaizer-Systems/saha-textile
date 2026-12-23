@@ -16,6 +16,7 @@ const SHOPPER = 'isha.sharma.009@example.com';
 async function signIn(page: Page, email = SHOPPER): Promise<void> {
 	await page.goto('/en/auth/login');
 	await signInWithCode(page, email);
+	await expect(page).not.toHaveURL(/auth\/login/);
 }
 
 async function addToBag(page: Page): Promise<void> {

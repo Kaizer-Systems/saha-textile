@@ -131,6 +131,7 @@ test.describe.serial('Cart across a sign-in', { tag: '@desktop-only' }, () => {
 		await addToCart(page);
 		await page.goto('/en/auth/login');
 		await signInWithCode(page, SHOPPER);
+		await expect(page).not.toHaveURL(/auth\/login/);
 
 		await page.goto('/en/cart');
 		await expect(page.locator('.cart-table tbody tr')).toHaveCount(1);

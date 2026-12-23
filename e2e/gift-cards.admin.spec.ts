@@ -96,6 +96,7 @@ async function shopperBrowser(browser: Browser): Promise<{ context: BrowserConte
 async function signIn(page: Page, email: string, from = `${SHOP}/en/auth/login`): Promise<void> {
 	if (!page.url().includes('/auth/login')) await page.goto(from);
 	await signInWithCode(page, email);
+	await expect(page).not.toHaveURL(/auth\/login/);
 }
 
 /** Empties the signed-in shopper's bag, so an earlier run's lines don't change the totals. */

@@ -26,7 +26,7 @@ const welcome = (over: Partial<Coupon> = {}) =>
 function harness(coupon: Coupon | null = welcome()) {
 	const h = consentHarness();
 	const coupons = { findWelcome: vi.fn(async () => coupon) };
-	const notifications = { send: vi.fn(async () => ({ status: 'sent' })) };
+	const notifications = { send: vi.fn(async (_message: unknown) => ({ status: 'sent' })) };
 	const newsletter = new NewsletterService(
 		h.service,
 		h.links,

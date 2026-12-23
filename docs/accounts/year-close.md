@@ -3,7 +3,7 @@ title: Year close
 description: The ten checks before a financial year closes, the closing entries, where the year's profit goes for each kind of business (including a firm's sharing as the deed says), and how reports read the years after.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-12'
+last_verified: '2026-12-23'
 search_keywords: year close capital account opening capital brought in closing entries profit and loss appropriation partners deed interest on capital remuneration 40(b) 194T TDS capital drawings general reserve retained profit balance sheet
 source_of_truth:
     - packages/contracts/src/ledger.ts
@@ -31,7 +31,7 @@ ledgers empty (or carried with a note), accruals confirmed, and the closing entr
 software not in use reads "not in use". The closing entries may be posted once every other check is done; the year may
 be closed once they are posted and up to date.
 
-- **Banks** (FY 2025-26 audit V-15, audit 2 B-07): each account is reconciled when its statement has lines inside the
+- **Banks**: each account is reconciled when its statement has lines inside the
   year, reaches the year's last day and every line of the year is accepted; or confirmed when the accountant's
   statement balance for that day (`POST …/banks/:bankAccountId`, `statementBalanceINR`, negative when overdrawn; null
   takes it back) equals the books and every line of the year it has is accepted: an idle account, a fixed deposit or
@@ -53,7 +53,7 @@ be closed once they are posted and up to date.
 A year's days and months come from the company's "Financial year starts in" (Settings › Company), never a month in
 code. Confirming, a bank's confirmation, the stock and payroll marks, the closing entries and the close are refused
 for a year that has not reached its last day (`year_not_over`) or that ended before the books start
-(`year_before_books`, audit 2 DT-06). The marks are refused once the year is closed (`year_closed`).
+(`year_before_books`). The marks are refused once the year is closed (`year_closed`).
 
 ## The year-end stock
 
@@ -132,6 +132,14 @@ closing entries it counts in every balance: capital, partners' current accounts,
 move for real. Changing the choice, or anything the sharing reads, marks the closing entries out of date; posting
 them again reverses both vouchers and posts both afresh.
 
+Posting is one claim and one transaction, so a year's profit is never posted twice. The year-close record is first
+saved with the next run number (`closingRun`) on the revision that was read; a second person pressing at the same
+moment is refused (`year_close_changed`) before anything posts. Every profit or closing entry of the year that still
+stands is found by its source, turned round by a linked reversal, and the two new entries are posted under
+`profitShare:<year>:<run>` and `yearClose:<year>:<run>`, with the record, in one transaction: a failure leaves the
+books and the record as they were. Posting again while entries stand needs the Administrator role
+(`reverse_super_admin_only`), as a reversal on a voucher's page does. Both entries are dated the year's last day and are never booked on another day: when that day is shut for journals they are refused, not moved.
+
 ### Sharing a firm's or LLP's profit
 
 Settings › Company › Partners holds the deed: each partner's profit share, interest on capital, whether they work in
@@ -203,3 +211,8 @@ Reports › Balance sheet reads the owners' funds as a capital account (`capital
 | POST   | `/admin/accounts/year-close/:year/stock-not-counted`            | The owner's note that a warehouse was not physically counted               |
 | POST   | `/admin/accounts/year-close/:year/payroll-outside`              | Mark months paid outside the app, with the reason                          |
 | POST   | `/admin/accounts/year-close/:year/close`                        | Close and lock the year                                                    |
+
+Reads ask `accounts.index`; confirming, a bank's confirmation and the closing entries ask `accounts.post`; accepting a
+count, the not-counted note, the payroll mark and the close ask `accounts.lock`. The year close is the whole
+company's: every route needs every location (`403 location_out_of_scope`;
+[the place guard](../backend/security-and-identity.md)).

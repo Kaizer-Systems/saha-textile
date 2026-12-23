@@ -3,7 +3,7 @@ title: Self-invoices and payment vouchers
 description: Reverse-charge supplies from unregistered suppliers (Rule 47A self-invoice within 30 days), payment vouchers for every payment to a supplier (Rule 52), the RS-RCM rule set they read, their postings and lists.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-05'
+last_verified: '2026-12-23'
 search_keywords: self-invoice reverse charge RCM rule 47A rule 52 payment voucher PV SI unregistered supplier shop rent GTA advocate RS-RCM SAC input GST reverse charge payable supplier payment
 source_of_truth:
     - packages/contracts/src/self-invoices.ts
@@ -49,7 +49,7 @@ The expense ledgers come with version 2 of the chart templates (`CH-COMMON` adds
 | Pay            | Amount (up to what is owed), Paid on (not before the self-invoice, not in the future), Mode, Reference. A payment voucher is issued with it.                                   |
 | Cancel         | A super admin, while nothing is paid and the month's return isn't filed. The posting is reversed; the number is kept.                                                          |
 
-The self-invoice is made at the person's current location, else the first of their locations with a GSTIN; the place of supply is that GSTIN's State. A location without a GSTIN can't make one (`self_invoice_needs_a_gstin`): reverse charge falls on a registered buyer.
+The self-invoice is made at its **Received at** location, which the form asks for and the server never picks; the place of supply is the State of the GSTIN that location falls under. A location under no GSTIN can't make one (`self_invoice_needs_a_gstin`): reverse charge falls on a registered buyer.
 
 ### Postings
 
@@ -70,19 +70,23 @@ is paid and cancelled instead, and the supplier's statement leaves it out.
 
 ## Payment vouchers
 
-Every payment to a supplier gets a paper, made with the payment and never edited. Which paper follows what the payment is (numbering review, 23 Dec 2026; core `MONEY_PAPERS`):
+Every payment to a supplier gets a paper, made with the payment and never edited. Which paper follows what the payment is (`MONEY_PAPERS` in `packages/core-domain/src/orders/numbering.ts`):
 
 - A payment under reverse charge (of a self-invoice, or of an expense bill on which we pay the GST ourselves) gets a **payment voucher** (`PV/26-27/000007`), the GST paper of s.31(3)(g) and Rule 52. It is numbered in the series of the GST registration the self-invoice is made under.
 - Every other payment to a supplier (a stock bill, an ordinary expense bill, an advance) gets a **supplier payment** (`SP/26-27/000007`), which is not a GST paper and is counted for the company.
 
 Each record keeps the paper it was issued on (`paper`) and the registration that counted its number (`gstRegistrationId`). A paper issued before the split keeps its `PV/…` number. Accounts › Payment vouchers lists both.
 
-A self-invoice is numbered in the Self-invoice series of the GST registration it is made under: the one its **Received at** location falls under by the one location rule (its own, else the home registration). Received at is the location that received the service; for rent, the location of the building. A new self-invoice must name it (`location_needed` otherwise), the person must work there, and its State decides CGST and SGST or IGST (audit A-02). A self-invoice made by posting a bill from abroad follows the bill's location the same way.
+A self-invoice is numbered in the Self-invoice series of the GST registration it is made under: the one its **Received at** location falls under by the one location rule (its own, else the home registration). Received at is the location that received the service; for rent, the location of the building. A new self-invoice must name it (`location_needed` otherwise), the person must work there, and its State decides CGST and SGST or IGST. A self-invoice made by posting a bill from abroad follows the bill's location the same way.
 
 The papers:
 
 - **Against a self-invoice**: issued by Pay, with the reverse-charge tax shown on it, and posted as above.
-- **Against a purchase entry**: Record payment saves through `POST /admin/purchases/entries/:id/pay-with-voucher`, which records the payment with the purchases step unchanged and then issues its supplier payment, at the entry's own location. Purchase bills don't post to the books, so neither does this paper. The entry's Payments table shows each payment's voucher.
+- **Against a purchase entry**: Record payment saves through `POST /admin/purchases/entries/:id/pay-with-voucher`, which records the payment as the purchases step does and issues its supplier payment in the same transaction, at the entry's own location, so both are saved or neither. The payment's own posting is the purchases step's (`supplierPayment:<id>`, see [General ledger](./general-ledger.md)); the paper posts nothing more. The entry's Payments table shows each payment's voucher.
+
+### The paper's print
+
+Each paper prints its own title (Payment voucher, or Supplier payment) and one date, the day it is issued; when the money moved on another day, that day prints beside it as "paid on" (`PAPER_KINDS`, `moneyMovedDay`).
 
 ### TDS on the voucher's print
 
@@ -108,25 +112,28 @@ A supplier's page (Purchases › Suppliers) lists their self-invoices and the pa
 
 ## API
 
-| Method and path                                                     | Purpose                                        | Permission         |
-| ------------------------------------------------------------------- | ---------------------------------------------- | ------------------ |
-| `GET /admin/accounts/self-invoices?from=&to=&search=&filter=&page=` | list with counts                               | `accounts.index`   |
-| `GET /admin/accounts/self-invoices/form?receivedOn=`                | suppliers without a GSTIN, the list, our State | `accounts.index`   |
-| `POST /admin/accounts/self-invoices`, `PUT …/:id`, `DELETE …/:id`   | drafts                                         | `accounts.post`    |
-| `POST /admin/accounts/self-invoices/:id/issue`                      | issue                                          | `accounts.post`    |
-| `POST /admin/accounts/self-invoices/:id/pay`                        | pay, with its voucher                          | `purchase.payment` |
-| `POST /admin/accounts/self-invoices/:id/cancel`                     | cancel (super admin)                           | `accounts.post`    |
-| `GET …/self-invoices/:id`, `…/log`, `…/pdf`, `…/payment-vouchers`   | read                                           | `accounts.index`   |
-| `GET /admin/accounts/payment-vouchers?…`, `…/:id`, `…/log`, `…/pdf` | list and one voucher                           | `accounts.index`   |
-| `POST /admin/accounts/payment-vouchers/:id/cancel`                  | cancel a voucher (super admin)                 | `purchase.payment` |
-| `POST /admin/purchases/entries/:id/pay-with-voucher`                | a purchase entry's payment with its voucher    | `purchase.payment` |
-| `GET /admin/purchases/entries/:id/payment-vouchers`                 | its vouchers                                   | `purchase.index`   |
+| Method and path                                                     | Purpose                                              | Permission         |
+| ------------------------------------------------------------------- | ---------------------------------------------------- | ------------------ |
+| `GET /admin/accounts/self-invoices?from=&to=&search=&filter=&page=` | list with counts                                     | `accounts.index`   |
+| `GET /admin/accounts/self-invoices/form?receivedOn=`                | suppliers without a GSTIN, the list, our State       | `accounts.index`   |
+| `POST /admin/accounts/self-invoices`, `PUT …/:id`, `DELETE …/:id`   | drafts                                               | `accounts.post`    |
+| `POST /admin/accounts/self-invoices/:id/issue`                      | issue                                                | `accounts.post`    |
+| `POST /admin/accounts/self-invoices/:id/pay`                        | pay, with its voucher                                | `purchase.payment` |
+| `POST /admin/accounts/self-invoices/:id/cancel`                     | cancel (super admin)                                 | `accounts.post`    |
+| `GET …/self-invoices/:id`, `…/log`, `…/pdf`, `…/payment-vouchers`   | read                                                 | `accounts.index`   |
+| `GET`, `POST …/self-invoices/:id/attachments`                       | its files (`accounts.index`; saving `accounts.edit`) | `accounts.index`   |
+| `GET /admin/accounts/payment-vouchers?…`, `…/:id`, `…/log`, `…/pdf` | list and one voucher                                 | `accounts.index`   |
+| `POST /admin/accounts/payment-vouchers/:id/cancel`                  | cancel a voucher (super admin)                       | `purchase.payment` |
+| `POST /admin/purchases/entries/:id/pay-with-voucher`                | a purchase entry's payment with its voucher          | `purchase.payment` |
+| `GET /admin/purchases/entries/:id/payment-vouchers`                 | its vouchers                                         | `purchase.index`   |
 
 Refusals travel as coded issues: `supplier_has_gstin`, `not_on_reverse_charge_list`, `received_in_future`, `self_invoice_not_draft`, `self_invoice_changed`, `self_invoice_not_issued`, `self_invoice_paid`, `self_invoice_needs_a_location`, `self_invoice_needs_a_gstin`, `overpayment`, `paid_in_future`, `paid_before_self_invoice`, `payment_needs_a_bank_ledger`, `payment_choose_bank_ledger`, `only_super_admin`, `month_filed`, `payment_not_recorded`, `payment_voucher_cancelled`, `month_locked`, `voucher_problem:role_not_mapped:<role>`.
+
+The lists show the self-invoices and vouchers at the locations the person may see. A self-invoice or a voucher opens at such a location, and every change (a draft's save, issue, pay, cancel, its files, cancelling a voucher, paying a purchase entry) needs the person to work at its location (`403 location_out_of_scope`; [the place guard](../backend/security-and-identity.md)).
 
 A self-invoice keeps up to 20 files beside it, such as the supplier's papers (`GET` and `POST /admin/accounts/self-invoices/:id/attachments`, with the whole new list). A payment voucher against a bill from abroad keeps the foreign amount and rate charged (`foreign`), the exchange gain or loss (`exchangeINR`) and a remittance record (`remittance`: Form 15CA's acknowledgement, the CA's 15CB certificate from the media library, or that neither was needed); see [Expense bills](./expense-bills.md).
 
 ## Collections
 
 - `selfInvoices`: one per supply; the SI number is unique once issued; it keeps the rule it used and its payment vouchers' numbers.
-- `paymentVouchers`: PV numbers unique; one per supplier payment (unique `supplierPaymentId`).
+- `paymentVouchers`: payment vouchers and supplier payments (`paper`), numbers unique; one per supplier payment (unique `supplierPaymentId`).

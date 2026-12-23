@@ -279,8 +279,6 @@ A filing stores the months it covers (`months`), so a quarterly return locks all
   a change in its tax is entered by hand. Amended notes (2B's CDNRA) are not read.
 - A bill posted after its last claim month (section 16(4)) still books its input tax; the lost-credit list finds it
   and its write-off moves the tax out of the input ledgers.
-- A self-invoice made with "All locations" picked goes to the first of the person's locations that has a GSTIN; pick
-  the location first.
 
 - The GST financial year (April to March today) is the RS-YEARS rule set's `gst_financial_year_start`: s.16(4) and
   s.34(2) count from its end, GSTR-9 and GSTR-4 are prepared for its last month, and bills are matched within it. A

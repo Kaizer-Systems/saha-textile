@@ -368,14 +368,16 @@ const numbering = (order: DocumentNumberingSettings['order']): DocumentNumbering
 });
 
 describe('document numbers: the remaining cases', () => {
-	it('keeps one counter a year, or one for ever', () => {
-		expect(seriesKey('taxInvoice', series('TI'), '2026-27')).toEqual({
-			series: 'doc:taxInvoice',
-			period: '2026-27',
+	it('keeps one counter a year for each scope, or one for ever', () => {
+		expect(seriesKey('taxInvoice', series('TI'), 'gst_wb', '2026-27')).toEqual({
+			series: 'taxInvoice',
+			scope: 'gst_wb',
+			year: '2026-27',
 		});
-		expect(seriesKey('journal', series('JV', 'never'), '2026-27')).toEqual({
-			series: 'doc:journal',
-			period: 'all',
+		expect(seriesKey('journal', series('JV', 'never'), 'company', '2026-27')).toEqual({
+			series: 'journal',
+			scope: 'company',
+			year: 'all',
 		});
 	});
 
@@ -388,10 +390,11 @@ describe('document numbers: the remaining cases', () => {
 		).toBeNull();
 		expect(
 			orderSeriesKey({ kind: 'financialYearSequence', prefix: 'SO', separator: '/', digits: 5 }, '2026-27'),
-		).toEqual({ series: 'doc:order', period: '2026-27' });
+		).toEqual({ series: 'order', scope: 'company', year: '2026-27' });
 		expect(orderSeriesKey({ kind: 'runningNumber', prefix: 'SO', start: 1, digits: 5 }, '2026-27')).toEqual({
-			series: 'doc:order',
-			period: 'all',
+			series: 'order',
+			scope: 'company',
+			year: 'all',
 		});
 	});
 
@@ -407,8 +410,8 @@ describe('document numbers: the remaining cases', () => {
 		).toBe('SO00001');
 	});
 
-	it('prints a year with no second part as it is', () => {
-		expect(renderSeriesNumber(series('TI'), '2026', 1)).toBe('TI/26-/000001');
+	it('prints a year with no second part (a books year from January) as its two digits', () => {
+		expect(renderSeriesNumber(series('JV'), '2026', 1)).toBe('JV/26/000001');
 	});
 });
 

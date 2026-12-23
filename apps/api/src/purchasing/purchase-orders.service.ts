@@ -8,12 +8,12 @@ import type {
 	PurchaseOrderListResponse,
 	PurchaseOrderSend,
 	PurchaseOrderWrite,
+	Supplier,
 } from '@saha-textile/contracts';
 import { shopOnDocument } from '@saha-textile/contracts';
 import {
 	placeAddress,
 	type DocumentRendererPort,
-	type NumberAllocatorPort,
 	type PurchaseEntryRepository,
 	type PurchaseOrderRepository,
 	type StockReadRepository,
@@ -21,8 +21,6 @@ import {
 	type SupplierRepository,
 	billedUnits,
 	describeUnits,
-	fiscalYearOf,
-	formatDocumentNumber,
 	formatRupees,
 	fromPaise,
 	purchaseOrderLate,
@@ -33,7 +31,6 @@ import {
 
 import {
 	DOCUMENT_RENDERER,
-	NUMBER_ALLOCATOR,
 	PURCHASE_ENTRY_REPOSITORY,
 	PURCHASE_ORDER_REPOSITORY,
 	STOCK_READ_REPOSITORY,
@@ -44,6 +41,7 @@ import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { DocumentFormatsService } from '../documents/document-formats.service';
 import { purchaseOrderData } from '../documents/purchase-order';
 import { InboxService } from '../mailboxes/inbox.service';
+import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 import { blockedReason } from './purchase-items.service';
 import { PurchaseLocations } from './purchase-locations';
 import { PurchaseOrderDocument } from './purchase-order-document';
@@ -62,7 +60,7 @@ export class PurchaseOrdersService {
 		@Inject(SUPPLIER_REPOSITORY) private readonly suppliers: SupplierRepository,
 		@Inject(SUPPLIER_ITEM_CODE_REPOSITORY) private readonly itemCodes: SupplierItemCodeRepository,
 		@Inject(STOCK_READ_REPOSITORY) private readonly stock: StockReadRepository,
-		@Inject(NUMBER_ALLOCATOR) private readonly numbers: NumberAllocatorPort,
+		@Inject(DocumentNumbersService) private readonly numbers: Pick<DocumentNumbersService, 'issue'>,
 		private readonly document: PurchaseOrderDocument,
 		private readonly support: PurchasingSupport,
 		/** §1 (2026-12-07): Deliver to is one of the business's locations. */
@@ -181,17 +179,44 @@ export class PurchaseOrdersService {
 			throw refuse('expected_in_past', 'The expected day cannot be in the past.', 'expectedBy');
 		const place = await this.deliverTo(write.deliverToLocationId, principal);
 		const lines = await this.lines(supplier.id, write, null);
-		const settings = await this.support.settings();
-		const fiscalYear = fiscalYearOf(today);
-		// P7: an order gets its number when it is made, so it can be quoted from the first call.
-		const number = formatDocumentNumber(
-			settings.numberFormats.purchaseOrder,
-			fiscalYear,
-			await this.numbers.next('PO', fiscalYear),
-		);
 		const now = new Date().toISOString();
-		const order: PurchaseOrder = {
-			id: `po_${randomUUID()}`,
+		const id = `po_${randomUUID()}`;
+		// P7: an order gets its number when it is made, so it can be quoted from the first call. The number is taken in
+		// the same transaction as the order's save (numbering review, 23 Dec 2026): an order that fails to save uses none.
+		const order = await this.support.inTransaction(async (context) => {
+			const number = await this.numbers.issue(
+				'purchaseOrder',
+				{ date: today, holder: { kind: 'purchaseOrder', id }, by: actor },
+				context,
+			);
+			const made = this.newOrder(id, number, write, supplier, place, lines, actor, now);
+			await this.orders.save(made, null, context);
+			return made;
+		});
+		const { number } = order;
+		await this.support.record({
+			actor,
+			action: 'purchase.order.create',
+			entityType: 'purchase_order',
+			entityId: order.id,
+			text: `${await this.support.nameOf(actor)} made purchase order ${number} for ${supplier.legalName}: ${describeUnits(lines.map((line) => ({ units: line.quantity, soldBy: line.soldBy })))}, ${formatRupees(order.orderedValueINR)} before GST, needed by ${write.expectedBy}.`,
+		});
+		return order;
+	}
+
+	/** A new draft order as it is first saved. */
+	private newOrder(
+		id: string,
+		number: string,
+		write: PurchaseOrderWrite,
+		supplier: Supplier,
+		place: Pick<PurchaseOrder, 'deliverTo' | 'deliverToLocationId'>,
+		lines: PurchaseOrder['lines'],
+		actor: string | null,
+		now: string,
+	): PurchaseOrder {
+		return {
+			id,
 			number,
 			status: 'draft',
 			supplierId: supplier.id,
@@ -216,15 +241,6 @@ export class PurchaseOrdersService {
 			updatedBy: actor,
 			version: 1,
 		};
-		await this.orders.save(order, null);
-		await this.support.record({
-			actor,
-			action: 'purchase.order.create',
-			entityType: 'purchase_order',
-			entityId: order.id,
-			text: `${await this.support.nameOf(actor)} made purchase order ${number} for ${supplier.legalName}: ${describeUnits(lines.map((line) => ({ units: line.quantity, soldBy: line.soldBy })))}, ${formatRupees(order.orderedValueINR)} before GST, needed by ${write.expectedBy}.`,
-		});
-		return order;
 	}
 
 	async update(

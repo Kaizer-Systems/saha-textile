@@ -5,6 +5,7 @@ import {
 	type Coupon,
 	type DocumentNumberingSettings,
 } from '@saha-textile/contracts';
+import { LAW_YEARS } from '@saha-textile/core-domain';
 import { describe, expect, it } from 'vitest';
 
 import { BusinessesService, entryMoment } from '../src/orders-setup/businesses.service';
@@ -261,6 +262,10 @@ describe('document numbers (DEC-NUMBERING)', () => {
 					return current;
 				},
 			} as never,
+			{ peek: async () => 1, highestRunningNumber: async () => null, openingNumbers: async () => [] } as never,
+			{ listRegistrations: async () => [] } as never,
+			// GST's year by the shipped RS-YEARS, the books year from April.
+			{ years: async () => ({ gstYears: LAW_YEARS.entries, booksStartMonth: 4 }) } as never,
 		);
 	}
 
@@ -290,7 +295,7 @@ describe('document numbers (DEC-NUMBERING)', () => {
 		const locked = { ...DEFAULT_DOCUMENT_NUMBERING, lockedTypes: ['purchaseEntry' as const] };
 		const changed = {
 			...write,
-			series: { ...write.series, purchaseEntry: { ...write.series.purchaseEntry, digits: 6 } },
+			series: { ...write.series, purchaseEntry: { ...write.series.purchaseEntry, digits: 7 } },
 		};
 		await expect(service(locked).saveNumbering(changed, 'adm')).rejects.toThrow();
 		await expect(service(locked).saveNumbering(write, 'adm')).resolves.toBeTruthy();

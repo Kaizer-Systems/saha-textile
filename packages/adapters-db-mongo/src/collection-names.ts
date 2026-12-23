@@ -275,6 +275,8 @@ export const COLLECTION_NAMES = {
 	/** Locations brief §9b (7 Dec 2026): each issued document's seller details, kept as they were that day. */
 	DocumentIssuer: 'documentIssuers',
 	Sequence: 'sequences',
+	/** The register of issued numbers (numbering review, 23 Dec 2026): one line per document number given out. */
+	IssuedNumber: 'issuedNumbers',
 	// --- Content -------------------------------------------------------------
 	FaqEntry: 'faqEntries',
 	ProductQuestion: 'productQuestions',

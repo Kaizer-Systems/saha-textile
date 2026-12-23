@@ -1191,6 +1191,12 @@ export const PurchaseStepRules = z.object({
 export type PurchaseStepRules = z.infer<typeof PurchaseStepRules>;
 export type PurchaseStep = 'draft' | 'check' | 'post' | 'payment';
 
+/**
+ * No longer read (numbering review, 23 Dec 2026): purchase entries, purchase orders, opening stock and stock counts
+ * are numbered by the one allocator from Settings › Document numbering's series, like every other paper. A database
+ * that had issued numbers from these formats keeps them: release step 0038 writes each used format onto its series
+ * and locks it. Kept so saved settings still read (on the end-of-project clean-up list).
+ */
 export const NumberFormats = z.object({
 	purchaseEntry: z.string().default('PE/{fy}/{seq6}'),
 	purchaseOrder: z.string().default('PO/{fy}/{seq6}'),

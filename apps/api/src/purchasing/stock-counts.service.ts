@@ -12,7 +12,6 @@ import type {
 } from '@saha-textile/contracts';
 import {
 	type AdjustmentRequestRepository,
-	type NumberAllocatorPort,
 	roundMoney,
 	StaleVersionError,
 	type StockCountRepository,
@@ -22,8 +21,6 @@ import {
 	countLineDifference,
 	describeUnits,
 	fifoDraw,
-	fiscalYearOf,
-	formatDocumentNumber,
 	formatQuantity,
 	formatRupees,
 	istDay,
@@ -31,12 +28,8 @@ import {
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { YearEndStockService } from '../ledger/year-end-stock';
-import {
-	ADJUSTMENT_REQUEST_REPOSITORY,
-	NUMBER_ALLOCATOR,
-	STOCK_COUNT_REPOSITORY,
-	STOCK_READ_REPOSITORY,
-} from '../infra/tokens';
+import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
+import { ADJUSTMENT_REQUEST_REPOSITORY, STOCK_COUNT_REPOSITORY, STOCK_READ_REPOSITORY } from '../infra/tokens';
 import { PurchasingSupport, actorOf, canSeeCost, holds, missing, refuse } from './purchasing-support';
 import { StockAdjustmentBooks } from './stock-adjustment-books';
 import { StockWriter, type StockChangeResult } from './stock-writer';
@@ -56,7 +49,7 @@ export class StockCountsService {
 		@Inject(STOCK_COUNT_REPOSITORY) private readonly counts: StockCountRepository,
 		@Inject(STOCK_READ_REPOSITORY) private readonly stock: StockReadRepository,
 		@Inject(ADJUSTMENT_REQUEST_REPOSITORY) private readonly requests: AdjustmentRequestRepository,
-		@Inject(NUMBER_ALLOCATOR) private readonly numbers: NumberAllocatorPort,
+		@Inject(DocumentNumbersService) private readonly numbers: Pick<DocumentNumbersService, 'issue'>,
 		private readonly writer: StockWriter,
 		private readonly support: PurchasingSupport,
 		/** D5: a count's differences take a stock adjustment number and go to the books like any adjustment. */
@@ -202,17 +195,11 @@ export class StockCountsService {
 			: null;
 		const onHand = (fact: (typeof tracked)[number]) => (here ? (here.get(fact.variantId) ?? 0) : fact.onHand);
 		const images = await this.support.thumbnails(tracked.map((fact) => fact.galleryAssetId));
-		const fiscalYear = fiscalYearOf(this.support.today());
-		const settings = await this.support.settings();
-		const number = formatDocumentNumber(
-			settings.numberFormats.stockCount,
-			fiscalYear,
-			await this.numbers.next('SC', fiscalYear),
-		);
 		const now = new Date().toISOString();
 		const names = await this.support.names(body.counterIds);
-		const count: StockCount = {
-			id: `sc_${randomUUID()}`,
+		const id = `sc_${randomUUID()}`;
+		const started = (number: string): StockCount => ({
+			id,
 			number,
 			label: body.label || (body.scope.kind === 'all' ? 'Whole shop' : (tracked[0]?.categoryName ?? number)),
 			scope: body.scope,
@@ -254,8 +241,21 @@ export class StockCountsService {
 			uncountedReason: null,
 			yearEnd: null,
 			version: 1,
-		};
-		await this.counts.save(count, null);
+		});
+		// The number is taken in the same transaction as the count's save (numbering review, 23 Dec 2026): a count that
+		// fails to save uses none. It is numbered in the year of the day it is started.
+		const count = await this.support.inTransaction(async (context) => {
+			const made = started(
+				await this.numbers.issue(
+					'stockCount',
+					{ date: this.support.today(), holder: { kind: 'stockCount', id }, by: actor },
+					context,
+				),
+			);
+			await this.counts.save(made, null, context);
+			return made;
+		});
+		const { number } = count;
 		await this.support.record({
 			actor,
 			action: 'stock.count.start',

@@ -10,7 +10,14 @@ describe('orders setup: the last cases', () => {
 		const stored = OrderSettings.parse({});
 		const save = vi.fn(async (next: OrderSettings) => next);
 		const audit = { append: vi.fn(async () => undefined) };
-		const svc = new OrderSettingsService({ get: async () => stored, save } as never, {} as never, audit as never);
+		const svc = new OrderSettingsService(
+			{ get: async () => stored, save } as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			audit as never,
+		);
 		expect(await svc.getSettings()).toBe(stored);
 		const saved = await svc.saveSettings({ ...stored, revision: 3 } as never, 'adm_1');
 		expect(saved).toMatchObject({ updatedBy: 'adm_1' });
@@ -29,6 +36,9 @@ describe('orders setup: the last cases', () => {
 		const make = (r: unknown, a: unknown) =>
 			new OrderSettingsService(
 				{ get: async () => stored, save } as never,
+				{} as never,
+				{} as never,
+				{} as never,
 				{} as never,
 				null,
 				r as never,

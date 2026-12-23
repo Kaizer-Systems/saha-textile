@@ -548,8 +548,7 @@ export class LedgerService {
 		if (problems.length) throw new BadRequestException(accountsRefusal(`voucher_problem:${problems[0]}`));
 		const voucher = JournalVoucher.parse({
 			id: `jv_${randomUUID()}`,
-			number:
-				input.number ?? (await this.numbers.issue('journal', context, new Date(`${input.date}T06:30:00.000Z`))),
+			number: input.number ?? (await this.numbers.issue('journal', { date: input.date }, context)),
 			kind: input.kind,
 			date: input.date,
 			narration: input.narration,

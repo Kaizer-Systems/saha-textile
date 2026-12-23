@@ -421,7 +421,7 @@ export class BusinessesService {
 				codedRefusal('not_a_customer', 'This business does not buy from us', 'amountINR'),
 			);
 		const write = async (context: TransactionContext) => {
-			const number = await this.numbers.issue('receipt', context);
+			const number = await this.numbers.issue('receipt', { date: new Date() }, context);
 			const at = entryMoment(input.receivedOn);
 			const entry = await this.ledger.append(
 				LedgerEntry.parse({
@@ -473,7 +473,7 @@ export class BusinessesService {
 			);
 		}
 		const entries = await this.transactions.withTransaction(async (context) => {
-			const number = await this.numbers.issue('journal', context);
+			const number = await this.numbers.issue('journal', { date: new Date() }, context);
 			const reversalId = `jv_${randomUUID()}`;
 			const at = new Date().toISOString();
 			// One write after the other: a transaction's session takes one operation at a time (as A-07).
@@ -549,7 +549,7 @@ export class BusinessesService {
 				? { reference: input.basis.reference, signedOn: input.basis.signedOn, mediaId: input.basis.mediaId }
 				: null;
 		const entries = await this.transactions.withTransaction(async (context) => {
-			const number = await this.numbers.issue('journal', context);
+			const number = await this.numbers.issue('journal', { date: new Date() }, context);
 			const documentId = `jv_${randomUUID()}`;
 			const at = input.on ? entryMoment(input.on) : new Date().toISOString();
 			const base = {

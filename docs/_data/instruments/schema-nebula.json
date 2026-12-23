@@ -33,8 +33,8 @@
 		"marketingConsent": "packages/contracts/src/marketing-consent.ts"
 	},
 	"inventory": {
-		"nodeCount": 226,
-		"existingModelCount": 209,
+		"nodeCount": 227,
+		"existingModelCount": 210,
 		"targetOnlyCount": 17,
 		"countPolicy": "One node represents one distinct target MongoDB collection. Visual clusters never collapse several physical collections into one node.",
 		"statusPolicy": "A star is solid when an adapter model exists for that physical collection. authRateLimits, pendingSignups, pendingContactChanges, releaseMigrations, releaseMarkers, searchChecks, storageReservations, mailboxOutbox and giftCardWrongCodes are runtime collections outside the map. searchOutbox is a runtime collection that also stays on the map as a planned star."
@@ -1264,9 +1264,9 @@
 			"targetAction": "refactor",
 			"owningChunks": ["G", "H"],
 			"blockingDecisions": ["DEC-NUMBERING"],
-			"purpose": "Transactional document-number counters, one per series and Indian financial year (`PE:2026-27`), allocated inside the posting transaction; resets each 1 April.",
-			"source": "roadmap gates G-NUM-ORDER/G-NUM-PI",
-			"references": [],
+			"purpose": "Transactional document-number counters, one per series, scope (the company or one GST registration) and year (`PE:2026-27`, `DC@<registration>:2026-27`), taken inside the posting transaction together with the number's line in issuedNumbers. The year is GST's financial year for GST papers and the company's books year for the rest. A counter started from an opening number (go-live in the middle of a year) keeps it, with who set it and when.",
+			"source": "roadmap gates G-NUM-ORDER/G-NUM-PI; numbering review (23 Dec 2026)",
+			"references": ["issuedNumbers"],
 			"currentModel": "packages/adapters-db-mongo/src/models/purchasing.model.ts"
 		},
 		{
@@ -3075,6 +3075,19 @@
 			"source": "decisions § salesman and commission (decided 23 Dec 2026)",
 			"currentModel": "packages/adapters-db-mongo/src/models/commission.model.ts",
 			"references": ["orders", "employees", "payrollRuns", "creditNotes", "commissionRuleSetVersions"]
+		},
+		{
+			"id": "issuedNumbers",
+			"label": "issuedNumbers",
+			"cluster": "platform-sequencing",
+			"currentState": "existing",
+			"targetAction": "add",
+			"owningChunks": ["G", "H"],
+			"blockingDecisions": ["DEC-NUMBERING"],
+			"purpose": "The register of issued numbers: one line for every document number given out (series, scope, year, count, the number as printed, the record it is on, who and when), written in the same transaction as its counter, so a refused or failed document leaves no line and uses no number. One line per series, scope, year and count (unique key), and one per printed number of a series and scope (the line's id): the one guard for every series, whichever collection keeps the number.",
+			"source": "decisions § document numbering (numbering review, 23 Dec 2026)",
+			"currentModel": "packages/adapters-db-mongo/src/models/issued-number.model.ts",
+			"references": ["sequences", "gstRegistrations"]
 		}
 	]
 }

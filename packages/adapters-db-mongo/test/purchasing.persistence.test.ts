@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import type { PurchaseEntry, PurchaseOrder } from '@saha-textile/contracts';
+import type { NumberSeriesKey, PurchaseEntry, PurchaseOrder } from '@saha-textile/contracts';
 import { SHOP_LOW_STOCK_THRESHOLD, StaleVersionError, StockMovementRefusedError } from '@saha-textile/core-domain';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -10,6 +10,7 @@ import {
 	AttributeDefinitionModel,
 	InventoryCostLayerModel,
 	InventoryLedgerModel,
+	IssuedNumberModel,
 	ProductModel,
 	ProductVariantModel,
 	PurchaseInvoiceModel,
@@ -162,38 +163,58 @@ describe.skipIf(!hasMongoEnv())('purchases and stock persistence (integration, r
 			InventoryCostLayerModel.deleteMany({ variantId: ours }).exec(),
 			PurchaseInvoiceModel.deleteMany({ _id: ours }).exec(),
 			PurchaseOrderModel.deleteMany({ _id: ours }).exec(),
-			SequenceModel.deleteMany({ _id: new RegExp(`^IT${RUN}`) }).exec(),
+			SequenceModel.deleteMany({ _id: new RegExp(`@IT${RUN}`) }).exec(),
+			IssuedNumberModel.deleteMany({ scope: new RegExp(`^IT${RUN}`) }).exec(),
 			SupplierItemCodeModel.deleteMany({ supplierId: ours }).exec(),
 		]);
 		await disconnectMongo();
 	});
 
 	describe('document numbers', () => {
-		it('counts up per series and financial year, each year from 1', async () => {
-			const series = `IT${RUN}PE`;
-			expect(await allocator.next(series, '2026-27')).toBe(1);
-			expect(await allocator.next(series, '2026-27')).toBe(2);
-			expect(await allocator.next(series, '2027-28')).toBe(1);
-			expect(await allocator.next(`IT${RUN}OS`, '2026-27')).toBe(1);
+		// Each case counts in a scope of its own, so no other suite or run shares its counter or its register lines.
+		const key = (series: NumberSeriesKey['series'], scope: string, year = '2026-27'): NumberSeriesKey => ({
+			series,
+			scope: `IT${RUN}${scope}`,
+			year,
+		});
+		const facts = { day: '2026-11-20', holder: null, by: null, at: '2026-11-20T06:00:00.000Z' };
+		const take = async (of: NumberSeriesKey): Promise<number> =>
+			(
+				await transactions.withTransaction((context) =>
+					allocator.issue(of, (count) => `IT/${of.year}/${count}`, facts, context),
+				)
+			).count;
+
+		it('counts up per series, scope and year, each year from 1', async () => {
+			expect(await take(key('purchaseEntry', 'A'))).toBe(1);
+			expect(await take(key('purchaseEntry', 'A'))).toBe(2);
+			expect(await take(key('purchaseEntry', 'A', '2027-28'))).toBe(1);
+			expect(await take(key('openingStock', 'A'))).toBe(1);
+			expect(await take(key('purchaseEntry', 'B'))).toBe(1);
 		});
 
 		it('never hands the same number to two simultaneous postings', async () => {
-			const series = `IT${RUN}RACE`;
-			const numbers = await Promise.all(Array.from({ length: 25 }, () => allocator.next(series, '2026-27')));
+			const numbers = await Promise.all(Array.from({ length: 25 }, () => take(key('purchaseEntry', 'RACE'))));
 			expect([...numbers].sort((a, b) => a - b)).toEqual(Array.from({ length: 25 }, (_, index) => index + 1));
 		});
 
 		it('gives a number back when the posting that took it rolls back', async () => {
-			const series = `IT${RUN}ROLL`;
-			await allocator.next(series, '2026-27');
+			const rolled = key('purchaseEntry', 'ROLL');
+			await take(rolled);
 			await expect(
 				transactions.withTransaction(async (context) => {
-					await allocator.next(series, '2026-27', context);
+					await allocator.issue(rolled, (count) => `IT/${count}`, facts, context);
 					throw new Error('posting failed');
 				}),
 			).rejects.toThrow('posting failed');
 			// No gap: the series stays continuous, as GST Rule 46 numbering expects.
-			expect(await allocator.next(series, '2026-27')).toBe(2);
+			expect(await take(rolled)).toBe(2);
+		});
+
+		it('refuses to take a number outside a transaction', async () => {
+			await expect(allocator.issue(key('purchaseEntry', 'OUT'), String, facts)).rejects.toThrow(
+				'number_outside_transaction',
+			);
 		});
 	});
 

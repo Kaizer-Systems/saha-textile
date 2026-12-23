@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 
+import { AccountsTemplatesModule } from '../accounts-templates/accounts-templates.module';
 import { AuthModule } from '../auth/auth.module';
 import { DocumentsModule } from '../documents/documents.module';
 import { BusinessDocuments } from './business-documents';
@@ -18,7 +19,8 @@ import { ZonesService } from './zones.service';
 
 /** Coupons, zones, order settings and document numbers (orders and checkout brief, approved 2026-11-20). */
 @Module({
-	imports: [AuthModule, DocumentsModule],
+	// AccountsTemplatesModule: document numbers read GST's financial year from the rule set RS-YEARS.
+	imports: [AuthModule, DocumentsModule, AccountsTemplatesModule],
 	controllers: [
 		AdminCouponsController,
 		AdminZonesController,

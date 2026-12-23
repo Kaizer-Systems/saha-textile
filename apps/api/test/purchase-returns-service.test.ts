@@ -1,5 +1,6 @@
-import { DEFAULT_DOCUMENT_NUMBERING } from '@saha-textile/contracts';
-import { StaleVersionError, StockMovementRefusedError } from '@saha-textile/core-domain';
+import { DEFAULT_DOCUMENT_NUMBERING, type NumberSeriesKey } from '@saha-textile/contracts';
+import { counterId } from '@saha-textile/adapters-db-mongo';
+import { LAW_YEARS, StaleVersionError, StockMovementRefusedError } from '@saha-textile/core-domain';
 import { ConflictException } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -131,14 +132,18 @@ function setup(o: Options = {}) {
 	// Every counter a number is taken from, with its period (one DN and one DC series: DN@ and DC@<registration>).
 	const counters: string[] = [];
 	const allocator = {
-		next: async (series: string, period: string) => (
-			counters.push(`${series}:${period}`),
-			series.startsWith('DN') ? 3 : 9
-		),
+		issue: async (key: NumberSeriesKey, print: (count: number) => string) => {
+			counters.push(counterId(key));
+			const count = key.series === 'debitNote' ? 3 : 9;
+			return { ...key, count, number: print(count) };
+		},
 	};
 	const documentNumbers = new DocumentNumbersService(
 		{ get: async () => DEFAULT_DOCUMENT_NUMBERING, lock: async () => undefined } as never,
 		allocator as never,
+		// GST's year by the shipped RS-YEARS; the books year from April.
+		{ ruleSetEntries: async () => LAW_YEARS.entries },
+		{ getProfile: async () => null },
 	);
 	const settings = {
 		numberFormats: { debitNote: 'DN/{fy}/{seq6}', deliveryChallan: 'DC/{fy}/{seq6}' },

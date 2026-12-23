@@ -133,7 +133,7 @@ export class SupplierPrepaymentsService {
 		const locationId = await this.bookedAt();
 		const at = now.toISOString();
 		const voucher = await this.transactions.withTransaction(async (context) => {
-			const number = await this.numbers.issue('paymentVoucher', context, now);
+			const number = await this.numbers.issue('paymentVoucher', { date: now }, context);
 			const voucherId = `pv_${randomUUID()}`;
 			const posted = await this.ledger.post(
 				{

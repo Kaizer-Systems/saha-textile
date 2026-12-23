@@ -10,6 +10,8 @@ import {
 	MongoInventoryCostLayerRepository,
 	MongoInventorySettingsRepository,
 	MongoMediaAssetRepository,
+	MongoCompanyRepository,
+	MongoDocumentNumberingRepository,
 	MongoNumberAllocator,
 	MongoOpeningStockRepository,
 	MongoProductRepository,
@@ -25,7 +27,9 @@ import {
 	disconnectMongo,
 } from '@saha-textile/adapters-db-mongo';
 import type { OpeningStockRow } from '@saha-textile/contracts';
+import { LAW_YEARS } from '@saha-textile/core-domain';
 
+import { DocumentNumbersService } from './orders-setup/document-numbers.service';
 import { OpeningStockService } from './purchasing/opening-stock.service';
 import { PurchasingSupport } from './purchasing/purchasing-support';
 import { StockWriter } from './purchasing/stock-writer';
@@ -161,7 +165,13 @@ async function main() {
 			new MongoOpeningStockRepository(),
 			layers,
 			movement,
-			new MongoNumberAllocator(),
+			// Opening stock is numbered in the company's books year; GST's years here are the shipped rule set's.
+			new DocumentNumbersService(
+				new MongoDocumentNumberingRepository(),
+				new MongoNumberAllocator(),
+				{ ruleSetEntries: async () => LAW_YEARS.entries },
+				new MongoCompanyRepository(),
+			),
 			writer,
 			support,
 			new MongoProductRepository(),

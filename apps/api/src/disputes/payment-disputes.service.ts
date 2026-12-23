@@ -463,7 +463,7 @@ export class PaymentDisputesService {
 			if (landed.used.length) await this.methods.markUsed(landed.used, context);
 			// Accounts chat, 1 Dec: the RC series, numbered when it is entered, as Record payment's are, so the series runs
 			// in order and a late entry never takes a closed year's number; `on` stays the day it was received.
-			const receiptNumber = await this.numbers.issue('receipt', context, now);
+			const receiptNumber = await this.numbers.issue('receipt', { date: now }, context);
 			const recovery: ChargebackRecovery = {
 				amountINR: write.amountINR,
 				on: write.on,

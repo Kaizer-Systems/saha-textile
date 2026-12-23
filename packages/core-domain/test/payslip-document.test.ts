@@ -140,7 +140,11 @@ describe('the payslip’s number', () => {
 
 	it('reads PS/26-27/000001, counted afresh each financial year, and is no GST document', () => {
 		expect(renderSeriesNumber(PS, '2026-27', 1)).toBe('PS/26-27/000001');
-		expect(seriesKey('payslip', PS, '2026-27')).toEqual({ series: 'doc:payslip', period: '2026-27' });
+		expect(seriesKey('payslip', PS, 'company', '2026-27')).toEqual({
+			series: 'payslip',
+			scope: 'company',
+			year: '2026-27',
+		});
 		expect(isGstDocument('payslip')).toBe(false);
 	});
 });

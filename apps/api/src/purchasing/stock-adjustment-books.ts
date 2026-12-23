@@ -64,7 +64,7 @@ export class StockAdjustmentBooks {
 
 	/** Inside the posting's transaction, before the stock moves: its SA number (the stock ledger row carries it). */
 	number(context: TransactionContext, at = new Date()): Promise<string> {
-		return this.numbers.issue('stockAdjustment', context, at);
+		return this.numbers.issue('stockAdjustment', { date: at }, context);
 	}
 
 	/** Inside the same transaction, once the stock has moved: the voucher, and the fields the adjustment keeps. */
@@ -109,7 +109,7 @@ export class StockAdjustmentBooks {
 		actor: string | null,
 		at = new Date(),
 	): Promise<{ number: string; journalNumber: string | null }> {
-		const number = await this.numbers.issue('stockAdjustment', context, at);
+		const number = await this.numbers.issue('stockAdjustment', { date: at }, context);
 		const journalNumber = await this.books.stockAdjustmentReversed(
 			{
 				id: original.id,
@@ -126,16 +126,16 @@ export class StockAdjustmentBooks {
 
 	/** The next SA number, not taken (E3's Reverse note). */
 	nextNumber(at = new Date()): Promise<string> {
-		return this.numbers.preview('stockAdjustment', at);
+		return this.numbers.preview('stockAdjustment', { date: at });
 	}
 
 	/** E1's note: the SA number it would take and, once the books are set up, its voucher and the input tax reversed. */
 	async preview(adjustment: AdjustmentToPost, at = new Date()): Promise<NonNullable<AdjustmentPreview['posting']>> {
-		const number = await this.numbers.preview('stockAdjustment', at);
+		const number = await this.numbers.preview('stockAdjustment', { date: at });
 		if (!(await this.books.willPost())) return { number, itcINR: null, journalNumber: null };
 		const itcINR = reversesInputTax(adjustment.action, adjustment.outcome, adjustment.reasonCode)
 			? await this.inputTaxINR(adjustment, at)
 			: null;
-		return { number, itcINR, journalNumber: await this.numbers.preview('journal', at) };
+		return { number, itcINR, journalNumber: await this.numbers.preview('journal', { date: at }) };
 	}
 }

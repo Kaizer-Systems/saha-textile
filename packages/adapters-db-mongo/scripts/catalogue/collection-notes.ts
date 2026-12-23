@@ -111,6 +111,8 @@ export const COLLECTION_NOTES: Readonly<Record<string, string>> = {
 	inventoryLedger: 'Atomic stock movements and immutable quantity evidence.',
 	inventorySettings: 'The stock settings, kept as one document.',
 	issuedDocuments: 'One document issued to an employee, with its issue time.',
+	issuedNumbers:
+		'One document number given out: its series, scope, year and count, the number as printed, and the record it is on.',
 	jobLeases:
 		'One lease per timed job or release task: who holds it, until when (database time), and when the job is next due.',
 	jobRuns: 'One finished run of a timed job: who ran it, from when to when, and how it ended; kept 14 days.',
@@ -202,7 +204,7 @@ export const COLLECTION_NOTES: Readonly<Record<string, string>> = {
 		'Back-in-stock requests whose email went: product, variant and when asked, not who, for the Insights demand score.',
 	seoRedirects: 'Old addresses that redirect to their new pages.',
 	seoRoutes: 'Shop addresses and the page each one serves.',
-	sequences: 'One running counter used to number documents.',
+	sequences: 'One running counter used to number documents, for one series, scope and year.',
 	serverWatches:
 		'The servers’ health watchers: each watcher’s latest report of every server, and each server’s address in or out of Cloudflare’s rotation (R3-E d).',
 	settlements: 'One payout settlement from a payment provider, with its rows.',

@@ -699,7 +699,7 @@ export class GiftCardsService {
 					takes: share.soldTakes,
 				},
 				draws: sold,
-				receiptNumber: await this.numbers.issue('receipt', context, now),
+				receiptNumber: await this.numbers.issue('receipt', { date: now }, context),
 				ledgerId: await this.outstandingLedger(),
 				receivedOn: istDay(now),
 				recordedBy: null,

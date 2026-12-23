@@ -2,6 +2,7 @@ import { COLLECTION_NAMES } from './collection-names';
 import { COMMISSION_ENTRY_KEY } from './models/commission.model';
 import { MESSAGE_CHANNEL_KEY } from './models/governance.model';
 import { HELD_OFFER_SMS_KEY } from './models/held-offer-sms.model';
+import { ISSUED_NUMBER_KEY } from './models/issued-number.model';
 import { SOLD_CARD_LINE_KEY } from './models/guarded-indexes';
 import { CONSENT_CUSTOMER_KEY, CONSENT_GUEST_KEY, CONSENT_REQUEST_KEY } from './models/marketing-consent.model';
 import { WELCOME_COUPON_KEY } from './models/orders-build.model';
@@ -49,6 +50,11 @@ export const ONCE_PER: readonly OncePerRule[] = [
 		rule: 'one commission entry per sale line and step, salesman change, or credit note and entry (Salesman and commission brief)',
 		collection: COLLECTION_NAMES.CommissionEntry,
 		key: COMMISSION_ENTRY_KEY.key,
+	},
+	{
+		rule: 'one issued document number per series, scope, year and count (numbering review, 23 Dec 2026)',
+		collection: COLLECTION_NAMES.IssuedNumber,
+		key: ISSUED_NUMBER_KEY.key,
 	},
 	{
 		rule: 'one coupon use per coupon and order (MC-12, N-08)',

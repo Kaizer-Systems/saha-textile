@@ -11,7 +11,14 @@ export function istDay(at: Date | string): string {
 	return shifted.toISOString().slice(0, 10);
 }
 
-/** `2026-27` for any day from 1 April 2026 to 31 March 2027. */
+/**
+ * `2026-27` for any day from 1 April 2026 to 31 March 2027.
+ *
+ * Document numbers no longer read this (numbering review, 23 Dec 2026): a number's year comes from data, GST's
+ * financial year from the rule set RS-YEARS (`gstYearOf`) and the books year from the company's own setting
+ * (`financialYearOfDay`), chosen per paper type by `seriesYearOf` in `orders/numbering.ts`. The callers left are the
+ * books' year records; each is to move to `financialYearOfDay` with the company's month in its own area.
+ */
 export function fiscalYearOf(day: string): string {
 	const [yearText, monthText] = day.split('-');
 	const year = Number(yearText);
@@ -56,6 +63,9 @@ export function shortFiscalYear(fiscalYear: string): string {
 /**
  * Fills a number format: `{fy}` → `26-27`, `{seqN}` → the sequence padded to N digits.
  * `PE/{fy}/{seq6}` with sequence 14 in 2026-27 → `PE/26-27/000014`.
+ *
+ * No longer used to issue a number (numbering review, 23 Dec 2026): purchase papers are numbered by the one allocator
+ * from Settings › Document numbering's series. Kept for the purchase settings' saved formats (end-of-project clean-up).
  */
 export function formatDocumentNumber(format: string, fiscalYear: string, sequence: number): string {
 	return format

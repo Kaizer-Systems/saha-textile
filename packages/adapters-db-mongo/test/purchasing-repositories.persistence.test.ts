@@ -13,6 +13,7 @@ import {
 	PurchaseInvoiceModel,
 	PurchaseOrderModel,
 	PurchaseReturnModel,
+	IssuedNumberModel,
 	SequenceModel,
 	StockAdjustmentModel,
 	StockCountModel,
@@ -21,6 +22,7 @@ import {
 	SupplierModel,
 	SupplierPaymentModel,
 } from '../src/models/index';
+import { MongoTransactionManager } from '../src/transaction-manager';
 import {
 	MongoAdjustmentRequestRepository,
 	MongoInventorySettingsRepository,
@@ -123,7 +125,8 @@ describe.skipIf(!hasMongoEnv())('purchases repositories: every read and write (i
 			StockAdjustmentModel.deleteMany({ _id: ours }).exec(),
 			OpeningStockModel.deleteMany({ _id: ours }).exec(),
 			StockCountModel.deleteMany({ _id: ours }).exec(),
-			SequenceModel.deleteMany({ _id: new RegExp(`^${P}`) }).exec(),
+			SequenceModel.deleteMany({ _id: new RegExp(`(^|@)${P}`) }).exec(),
+			IssuedNumberModel.deleteMany({ scope: new RegExp(`^${P}`) }).exec(),
 		]);
 		await disconnectMongo();
 	});
@@ -381,9 +384,17 @@ describe.skipIf(!hasMongoEnv())('purchases repositories: every read and write (i
 	});
 
 	it('peeks at the next number without taking it, and reads the stock settings', async () => {
-		expect(await allocator.peek(`${P}series`, '2026-27')).toBe(1);
-		await allocator.next(`${P}series`, '2026-27');
-		expect(await allocator.peek(`${P}series`, '2026-27')).toBe(2);
+		const key = { series: 'purchaseEntry', scope: `${P}series`, year: '2026-27' } as const;
+		expect(await allocator.peek(key)).toBe(1);
+		await new MongoTransactionManager().withTransaction((context) =>
+			allocator.issue(
+				key,
+				(count) => `${P}${count}`,
+				{ day: '2026-11-20', holder: null, by: null, at: '2026-11-20T06:00:00.000Z' },
+				context,
+			),
+		);
+		expect(await allocator.peek(key)).toBe(2);
 		expect(await settings.get()).toBeDefined();
 	});
 

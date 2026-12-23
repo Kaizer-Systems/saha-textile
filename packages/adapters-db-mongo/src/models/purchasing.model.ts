@@ -296,14 +296,45 @@ const ShopDetailsSchema = new Schema<AggregateDoc>(
 export const ShopDetailsModel: Model<AggregateDoc> =
 	(models.ShopDetails as Model<AggregateDoc>) ?? model<AggregateDoc>('ShopDetails', ShopDetailsSchema);
 
-/** Document number counters (`sequences`): `_id` is `{series}:{financialYear}`. */
+/**
+ * Document number counters (`sequences`): `_id` is `{series}:{year}`, with `@{scope}` after the series for a counter
+ * one GST registration keeps (`MongoNumberAllocator`'s `counterId`). A counter started from an opening number (go-live
+ * in the middle of a year) keeps it, with its series, scope and year, who set it and when.
+ */
 export interface SequenceDoc {
 	_id: string;
 	seq: number;
+	opening?: {
+		series: string;
+		scope: string;
+		year: string;
+		lastNumber: number;
+		note: string;
+		setBy: string | null;
+		setAt: string;
+	} | null;
 }
 
 const SequenceSchema = new Schema<SequenceDoc>(
-	{ _id: { type: String, required: true }, seq: { type: Number, required: true } },
+	{
+		_id: { type: String, required: true },
+		seq: { type: Number, required: true },
+		opening: {
+			type: new Schema(
+				{
+					series: String,
+					scope: String,
+					year: String,
+					lastNumber: Number,
+					note: String,
+					setBy: { type: String, default: null },
+					setAt: String,
+				},
+				{ _id: false },
+			),
+			default: undefined,
+		},
+	},
 	{ collection: COLLECTION_NAMES.Sequence, versionKey: false, timestamps: false },
 );
 

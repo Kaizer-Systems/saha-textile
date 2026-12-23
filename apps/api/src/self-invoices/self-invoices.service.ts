@@ -347,7 +347,7 @@ export class SelfInvoicesService {
 		// Rule 47A by the day the supply was received (RS-GST); no limit in force: never late.
 		const dueBy = selfInvoiceDeadline(draft.receivedOn, (await this.rule47A())(draft.receivedOn)?.days ?? null);
 		const issued = await this.tx.withTransaction(async (context) => {
-			const number = await this.numbers.issue('selfInvoice', context, now);
+			const number = await this.numbers.issue('selfInvoice', { date: now }, context);
 			const posted = await this.ledger.post(
 				{
 					date,
@@ -419,7 +419,7 @@ export class SelfInvoicesService {
 		const actor = actorOf(principal);
 		const at = now.toISOString();
 		const result = await this.tx.withTransaction(async (context) => {
-			const number = await this.numbers.issue('paymentVoucher', context, now);
+			const number = await this.numbers.issue('paymentVoucher', { date: now }, context);
 			const voucherId = `pv_${randomUUID()}`;
 			const posted = await this.ledger.post(
 				{
@@ -569,7 +569,7 @@ export class SelfInvoicesService {
 		const voucher = await this.tx.withTransaction(async (context) => {
 			const made = PaymentVoucher.parse({
 				id: `pv_${randomUUID()}`,
-				number: await this.numbers.issue('paymentVoucher', context, now),
+				number: await this.numbers.issue('paymentVoucher', { date: now }, context),
 				date: payment.paidOn,
 				supplierId: entry.supplierId,
 				payeeName: entry.supplierName,

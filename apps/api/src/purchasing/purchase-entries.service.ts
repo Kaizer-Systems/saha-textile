@@ -22,7 +22,6 @@ import {
 	EITHER_RATE_NOTE,
 	type EntryMathResult,
 	type InventoryCostLayerRepository,
-	type NumberAllocatorPort,
 	type ProductRepository,
 	type PurchaseEntryRepository,
 	type PurchaseOrderRepository,
@@ -41,8 +40,6 @@ import {
 	describeUnits,
 	entryOutstanding,
 	entryPaymentStatus,
-	fiscalYearOf,
-	formatDocumentNumber,
 	formatQuantity,
 	formatRupees,
 	goodsCheckProblems,
@@ -58,7 +55,6 @@ import {
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import {
 	INVENTORY_COST_LAYER_REPOSITORY,
-	NUMBER_ALLOCATOR,
 	PRODUCT_REPOSITORY,
 	PURCHASE_ENTRY_REPOSITORY,
 	PURCHASE_ORDER_REPOSITORY,
@@ -70,6 +66,7 @@ import {
 	SUPPLIER_PAYMENT_REPOSITORY,
 } from '../infra/tokens';
 import { BooksPostingService } from '../ledger/books-posting';
+import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 import { TdsService } from '../ledger/tds.service';
 import { PurchaseEntryBuilder, warningKey } from './purchase-entry-builder';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
@@ -118,7 +115,8 @@ export class PurchaseEntriesService {
 		@Inject(STOCK_READ_REPOSITORY) private readonly stock: StockReadRepository,
 		@Inject(STOCK_MOVEMENT) private readonly movement: StockMovementPort,
 		@Inject(INVENTORY_COST_LAYER_REPOSITORY) private readonly layers: InventoryCostLayerRepository,
-		@Inject(NUMBER_ALLOCATOR) private readonly numbers: NumberAllocatorPort,
+		@Inject(DocumentNumbersService)
+		private readonly numbers: Pick<DocumentNumbersService, 'issue' | 'preview'>,
 		@Inject(PRODUCT_REPOSITORY) private readonly products: ProductRepository,
 		private readonly builder: PurchaseEntryBuilder,
 		private readonly support: PurchasingSupport,
@@ -369,16 +367,13 @@ export class PurchaseEntriesService {
 			actorOf(principal),
 			principal,
 		);
-		const settings = built.settings;
-		const fiscalYear = fiscalYearOf(this.support.today());
-		const next = await this.numbers.peek('PE', fiscalYear);
 		const accepted = entry.lines.flatMap((line) => (line.accepted ? [{ line, units: line.accepted }] : []));
 		const cost = accepted.reduce(
 			(sum, { line, units }) => sum + Math.round(perStockUnit(built.math, line.lineId) * units * 100),
 			0,
 		);
 		return {
-			numberPreview: formatDocumentNumber(settings.numberFormats.purchaseEntry, fiscalYear, next),
+			numberPreview: await this.numbers.preview('purchaseEntry', { date: this.support.today() }),
 			intoStock: describeUnits(entry.lines.map((line) => ({ units: line.accepted ?? 0, soldBy: line.soldBy }))),
 			skus: new Set(accepted.map(({ line }) => line.variantId)).size,
 			damaged: describeUnits(entry.lines.map((line) => ({ units: line.damaged, soldBy: line.soldBy }))),
@@ -556,7 +551,6 @@ export class PurchaseEntriesService {
 		}
 
 		const today = this.support.today();
-		const fiscalYear = fiscalYearOf(today);
 		const now = new Date().toISOString();
 		const receivedAt =
 			entry.goodsReceivedOn === today ? now : new Date(`${entry.goodsReceivedOn}T12:00:00+05:30`).toISOString();
@@ -566,8 +560,12 @@ export class PurchaseEntriesService {
 				if ((await this.entries.claimRequestKey(body.requestKey, entry.id, context)) === 'seen') {
 					throw refuse('post_in_progress', 'This entry is being posted already. Reload in a moment.');
 				}
-				const sequence = await this.numbers.next('PE', fiscalYear, context);
-				const number = formatDocumentNumber(settings.numberFormats.purchaseEntry, fiscalYear, sequence);
+				// Our own PE number, in the year of the day the entry is posted (the supplier's bill keeps its own).
+				const number = await this.numbers.issue(
+					'purchaseEntry',
+					{ date: today, holder: { kind: 'purchaseEntry', id: entry.id }, by: actorOf(principal) },
+					context,
+				);
 				const postedLines: Array<(typeof lines)[number]> = [];
 				for (const line of lines) {
 					const units = line.accepted;

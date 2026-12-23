@@ -28,6 +28,7 @@ import {
 	CouponWrite,
 	DocumentNumberingWrite,
 	LedgerQuery,
+	OpeningNumberWrite,
 	OrderSettingsWrite,
 	PriceZoneStatusWrite,
 	PriceZoneWrite,
@@ -274,6 +275,21 @@ export class AdminOrderSettingsController {
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.settings.saveNumbering(body, actor(principal));
+	}
+
+	@Post('numbering/opening-number')
+	@HttpCode(200)
+	@RequirePermissions('setting.edit')
+	@ApiOperation({
+		operationId: 'setOpeningDocumentNumber',
+		summary:
+			'Set the last number another system issued in a series for one year (go-live); once, by the Administrator role, and refused once the series has issued',
+	})
+	setOpeningNumber(
+		@Body(new ZodValidationPipe(OpeningNumberWrite)) body: OpeningNumberWrite,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.settings.setOpeningNumber(body, actor(principal));
 	}
 }
 

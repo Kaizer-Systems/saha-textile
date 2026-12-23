@@ -357,7 +357,7 @@ export class ExpenseBillsService {
 		if (bill.status !== 'draft') throw refuse('expense_bill_not_draft');
 		const by = principal?.userId ?? null;
 		const posted = await this.transactions.withTransaction(async (context) => {
-			const number = await this.numbers.issue('expenseBill', context, new Date(`${bill.billDate}T06:30:00Z`));
+			const number = await this.numbers.issue('expenseBill', { date: bill.billDate }, context);
 			const voucher = await this.ledger.post(
 				{
 					kind: 'document',
@@ -491,7 +491,7 @@ export class ExpenseBillsService {
 		voucherId: string,
 		by: string | null,
 		now: Date,
-		context: Parameters<ExpenseBillRepository['save']>[2],
+		context: NonNullable<Parameters<ExpenseBillRepository['save']>[2]>,
 	): Promise<SelfInvoice> {
 		if (!this.selfInvoices) throw refuse('self_invoices_unavailable');
 		const [supplier, location] = await Promise.all([
@@ -499,7 +499,7 @@ export class ExpenseBillsService {
 			this.locations.list().then((rows) => rows.find((l) => l.id === bill.locationId)),
 		]);
 		const first = bill.lines[0] as ExpenseBill['lines'][number];
-		const number = await this.numbers.issue('selfInvoice', context, new Date(`${bill.billDate}T06:30:00Z`));
+		const number = await this.numbers.issue('selfInvoice', { date: bill.billDate }, context);
 		const at = now.toISOString();
 		const tax = roundMoney(bill.igstINR + bill.blockedTaxINR);
 		const invoice = SelfInvoice.parse({
@@ -603,7 +603,7 @@ export class ExpenseBillsService {
 		const by = principal?.userId ?? null;
 		const at = now.toISOString();
 		const result = await this.transactions.withTransaction(async (context) => {
-			const number = await this.numbers.issue('paymentVoucher', context, now);
+			const number = await this.numbers.issue('paymentVoucher', { date: now }, context);
 			const voucherId = `pv_${randomUUID()}`;
 			const posted = await this.ledger.post(
 				{

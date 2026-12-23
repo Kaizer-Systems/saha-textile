@@ -431,7 +431,7 @@ export class PurchaseReturnsService {
 		// each counted for the GST registration the return is sent under (counters DN@<registration>, DC@<registration>):
 		// the counters an order's debit notes, order parcels and stock transfers take, so no DN or DC number repeats under
 		// one GSTIN in a year. The purchase settings' own formats are no longer read; numbers issued before keep theirs.
-		const series = (await this.seriesOf(fresh.locationId)) ?? undefined;
+		const series = await this.seriesOf(fresh.locationId);
 		// Both are numbered on the day the return is sent, so they share its financial year.
 		const sentOn = new Date(`${today}T12:00:00+05:30`);
 
@@ -441,10 +441,22 @@ export class PurchaseReturnsService {
 					if ((await this.returns.claimSendKey(body.requestKey, doc.id, context)) === 'seen') {
 						throw refuse('send_in_progress', 'This return is being sent already. Reload in a moment.');
 					}
-					const number = await this.documentNumbers.issue('debitNote', context, sentOn, series);
+					const number = await this.documentNumbers.issue(
+						'debitNote',
+						{ date: sentOn, gstRegistrationId: series, holder: { kind: 'purchaseReturn', id: doc.id } },
+						context,
+					);
 					const challanNumber =
 						doc.kind === 'return_goods'
-							? await this.documentNumbers.issue('deliveryChallan', context, sentOn, series)
+							? await this.documentNumbers.issue(
+									'deliveryChallan',
+									{
+										date: sentOn,
+										gstRegistrationId: series,
+										holder: { kind: 'purchaseReturn', id: doc.id },
+									},
+									context,
+								)
 							: null;
 					if (movesStock(doc)) {
 						for (const line of fresh.lines) {

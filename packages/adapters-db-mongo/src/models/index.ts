@@ -97,3 +97,4 @@ export * from './bill-parcels.model';
 export * from './gift-card.model';
 export * from './guarded-indexes';
 export * from './stock-out-note.model';
+export * from './issued-number.model';

@@ -4,7 +4,6 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { OpeningStockCheckResult, OpeningStockRow } from '@saha-textile/contracts';
 import {
 	type InventoryCostLayerRepository,
-	type NumberAllocatorPort,
 	type OpeningStockRecord,
 	type OpeningStockRepository,
 	type ProductRepository,
@@ -14,20 +13,18 @@ import {
 	booksClosedProblem,
 	classifyOpeningRow,
 	describeUnits,
-	fiscalYearOf,
-	formatDocumentNumber,
 	formatRupees,
 	roundUnitCost,
 } from '@saha-textile/core-domain';
 
 import {
 	INVENTORY_COST_LAYER_REPOSITORY,
-	NUMBER_ALLOCATOR,
 	OPENING_STOCK_REPOSITORY,
 	PRODUCT_REPOSITORY,
 	STOCK_MOVEMENT,
 	STOCK_READ_REPOSITORY,
 } from '../infra/tokens';
+import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 import { PurchasingSupport, refuse } from './purchasing-support';
 import { StockWriter } from './stock-writer';
 
@@ -43,7 +40,8 @@ export class OpeningStockService {
 		@Inject(OPENING_STOCK_REPOSITORY) private readonly loads: OpeningStockRepository,
 		@Inject(INVENTORY_COST_LAYER_REPOSITORY) private readonly layers: InventoryCostLayerRepository,
 		@Inject(STOCK_MOVEMENT) private readonly movement: StockMovementPort,
-		@Inject(NUMBER_ALLOCATOR) private readonly numbers: NumberAllocatorPort,
+		@Inject(DocumentNumbersService)
+		private readonly numbers: Pick<DocumentNumbersService, 'issue' | 'preview'>,
 		private readonly writer: StockWriter,
 		private readonly support: PurchasingSupport,
 		@Inject(PRODUCT_REPOSITORY) private readonly products: ProductRepository,
@@ -78,8 +76,6 @@ export class OpeningStockService {
 			};
 		});
 		const ready = checked.filter((row) => row.result === 'ready');
-		const settings = await this.support.settings();
-		const fiscalYear = fiscalYearOf(today);
 		return {
 			rows: checked,
 			counts: {
@@ -94,11 +90,7 @@ export class OpeningStockService {
 				invalid: checked.filter((row) => ['quantity_invalid', 'date_invalid', 'repeated'].includes(row.result))
 					.length,
 			},
-			nextNumber: formatDocumentNumber(
-				settings.numberFormats.openingStock,
-				fiscalYear,
-				await this.numbers.peek('OS', fiscalYear),
-			),
+			nextNumber: await this.numbers.preview('openingStock', { date: today }),
 		};
 	}
 
@@ -124,7 +116,6 @@ export class OpeningStockService {
 		const closed = booksClosedProblem([today], settings.booksClosedUpTo);
 		if (closed) throw refuse(closed.code, closed.detail);
 		const facts = await this.stock.bySku(checked.rows.map((row) => row.sku.trim()));
-		const fiscalYear = fiscalYearOf(today);
 		const now = new Date().toISOString();
 		// Audit F-05: the load is placed at the default stock location, on its layers and moves alike, rather than left
 		// unplaced until something next places it (null while the business keeps no locations).
@@ -132,12 +123,12 @@ export class OpeningStockService {
 
 		const record = await this.support
 			.inTransaction(async (context) => {
-				const number = formatDocumentNumber(
-					settings.numberFormats.openingStock,
-					fiscalYear,
-					await this.numbers.next('OS', fiscalYear, context),
-				);
 				const id = `os_${randomUUID()}`;
+				const number = await this.numbers.issue(
+					'openingStock',
+					{ date: today, holder: { kind: 'openingStock', id }, by: actor },
+					context,
+				);
 				const posted: OpeningStockRecord['rows'] = [];
 				const kinds: Array<{ units: number; soldBy: 'piece' | 'metre' }> = [];
 				for (const row of checked.rows) {

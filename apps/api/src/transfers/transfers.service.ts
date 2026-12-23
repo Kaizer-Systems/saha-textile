@@ -303,7 +303,7 @@ export class TransfersService implements OnModuleInit {
 		return this.tx.withTransaction(async (context) => {
 			const transfer: StockTransfer = {
 				id: `tr_${randomUUID()}`,
-				number: await this.numbers.issue('stockTransfer', context, now),
+				number: await this.numbers.issue('stockTransfer', { date: now }, context),
 				status: 'requested',
 				fromLocationId: write.fromLocationId,
 				toLocationId: write.toLocationId,
@@ -655,7 +655,7 @@ export class TransfersService implements OnModuleInit {
 		const invoice = transfer.branchInvoice;
 		return {
 			route: !invoice ? 'challan' : gstinsInOneState(invoice.fromGstin, invoice.toGstin) ? 'cgst_sgst' : 'igst',
-			nextNumber: await this.numbers.preview('stockTransfer', now),
+			nextNumber: await this.numbers.preview('stockTransfer', { date: now }),
 			lines,
 		};
 	}
@@ -962,7 +962,7 @@ export class TransfersService implements OnModuleInit {
 			if (threshold !== null && built.totalINR >= threshold && !transfer.ewayBillNumber)
 				throw refuse('transfer_cannot_dispatch:eway_bill_missing');
 			invoice = {
-				number: await this.numbers.issue('taxInvoice', context, now, sender.id),
+				number: await this.numbers.issue('taxInvoice', { date: now, gstRegistrationId: sender.id }, context),
 				date: istDay(now),
 				fromGstin: sender.gstin,
 				toGstin: receiver.gstin,
@@ -979,7 +979,11 @@ export class TransfersService implements OnModuleInit {
 			// DC@<registration>, the counter order parcels and purchase returns under that GSTIN take. Before, a location
 			// with no registration of its own counted on the unscoped DC counter. Numbers issued before keep theirs.
 			const series = await this.gst.registrationIdAt(transfer.fromLocationId);
-			challanNumber = await this.numbers.issue('deliveryChallan', context, now, series ?? undefined);
+			challanNumber = await this.numbers.issue(
+				'deliveryChallan',
+				{ date: now, gstRegistrationId: series },
+				context,
+			);
 		}
 		const voucher = await this.post(
 			transfer,

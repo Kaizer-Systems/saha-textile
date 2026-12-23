@@ -16,7 +16,7 @@ import {
 	getMongoose,
 } from '@saha-textile/adapters-db-mongo';
 import { LedgerEntry } from '@saha-textile/contracts';
-import type { TransactionContext } from '@saha-textile/core-domain';
+import { LAW_YEARS, type TransactionContext } from '@saha-textile/core-domain';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { BusinessesService } from '../src/orders-setup/businesses.service';
@@ -122,7 +122,12 @@ describe.skipIf(!hasMongoEnv())('one operation at a time on a transaction sessio
 			ledger,
 			{} as never,
 			tx,
-			new DocumentNumbersService(new MongoDocumentNumberingRepository(), new MongoNumberAllocator()),
+			new DocumentNumbersService(
+				new MongoDocumentNumberingRepository(),
+				new MongoNumberAllocator(),
+				{ ruleSetEntries: async () => LAW_YEARS.entries },
+				{ getProfile: async () => null },
+			),
 		);
 		const row = (id: string, side: 'receivable' | 'payable', kind: string, amountINR: number) =>
 			LedgerEntry.parse({

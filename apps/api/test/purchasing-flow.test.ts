@@ -47,6 +47,7 @@ import {
 	getMongoose,
 } from '@saha-textile/adapters-db-mongo';
 import { gstinCheckCharacter } from '@saha-textile/contracts';
+import { LAW_YEARS } from '@saha-textile/core-domain';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import type { AuthenticatedPrincipal } from '../src/auth/session.guard';
@@ -221,6 +222,14 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 		bills,
 		hsnRateTemplates,
 	);
+	// The one allocator (numbering review, 23 Dec 2026): every purchase paper, a return's debit note and its challan
+	// are numbered from Settings › Document numbering's series; GST's year by the shipped RS-YEARS, books from April.
+	const documentNumbers = new DocumentNumbersService(
+		{ get: async () => DEFAULT_DOCUMENT_NUMBERING, lock: async () => undefined } as never,
+		repos.numbers,
+		{ ruleSetEntries: async () => LAW_YEARS.entries },
+		{ getProfile: async () => null },
+	);
 	const entries = new PurchaseEntriesService(
 		repos.entries,
 		repos.orders,
@@ -230,7 +239,7 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 		repos.read,
 		repos.movement,
 		repos.layers,
-		repos.numbers,
+		documentNumbers,
 		repos.products,
 		builder,
 		support,
@@ -244,19 +253,13 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 		repos.suppliers,
 		repos.itemCodes,
 		repos.read,
-		repos.numbers,
+		documentNumbers,
 		new PurchaseOrderDocument(null),
 		support,
 		places,
 		null,
 		null,
 		null,
-	);
-	// One DC and one DN series (owner, 23 Dec 2026): a return's debit note and challan are numbered in Settings ›
-	// Document numbering's series.
-	const documentNumbers = new DocumentNumbersService(
-		{ get: async () => DEFAULT_DOCUMENT_NUMBERING, lock: async () => undefined } as never,
-		repos.numbers,
 	);
 	const returns = new PurchaseReturnsService(
 		repos.returns,
@@ -282,14 +285,14 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 		writer,
 		support,
 	);
-	const counts = new StockCountsService(repos.counts, repos.read, repos.requests, repos.numbers, writer, support);
+	const counts = new StockCountsService(repos.counts, repos.read, repos.requests, documentNumbers, writer, support);
 	const approvals = new StockApprovalsService(repos.requests, writer, counts, support);
 	const opening = new OpeningStockService(
 		repos.read,
 		repos.opening,
 		repos.layers,
 		repos.movement,
-		repos.numbers,
+		documentNumbers,
 		writer,
 		support,
 		repos.products,
@@ -1369,7 +1372,7 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 				repos.opening,
 				repos.layers,
 				repos.movement,
-				repos.numbers,
+				documentNumbers,
 				writer,
 				support,
 				{

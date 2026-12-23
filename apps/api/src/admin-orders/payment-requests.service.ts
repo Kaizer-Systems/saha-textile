@@ -341,7 +341,7 @@ export class PaymentRequestsService {
 					collector: null,
 					collectedBy: null,
 					receivedOn: paid.at.slice(0, 10),
-					receiptNumber: await this.numbers.issue('receipt', context, now),
+					receiptNumber: await this.numbers.issue('receipt', { date: now }, context),
 					note: null,
 					proofMediaId: null,
 					recordedBy: actor.id,

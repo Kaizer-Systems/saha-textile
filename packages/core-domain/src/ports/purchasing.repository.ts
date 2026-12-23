@@ -2,6 +2,11 @@ import type {
 	AdjustmentRequest,
 	HoldReason,
 	InventorySettings,
+	IssuedNumber,
+	NumberHolder,
+	NumberSeries,
+	NumberSeriesKey,
+	OpeningNumber,
 	ShopDetails,
 	PurchaseEntry,
 	PurchaseOrder,
@@ -280,11 +285,70 @@ export interface OpeningStockRepository {
 	list(): Promise<OpeningStockRecord[]>;
 }
 
-/** Document numbers: one counter per series and financial year, allocated in a transaction. */
+/** Raised when the register of issued numbers already holds the number (or the count) being issued. */
+export class NumberAlreadyIssuedError extends Error {
+	constructor(
+		readonly key: NumberSeriesKey,
+		readonly number: string,
+	) {
+		super(`${number} was already issued in ${key.series} for ${key.scope}`);
+		this.name = 'NumberAlreadyIssuedError';
+	}
+}
+
+/** What the issuing document says about itself, kept on the register's line. */
+export interface NumberIssueFacts {
+	/** The document's own date (India day), which decided the year. */
+	day: string;
+	/** The record the number is printed on, when the caller names it. */
+	holder: NumberHolder | null;
+	/** Who took it, and when. */
+	by: string | null;
+	at: string;
+}
+
+/** How setting an opening number ended. */
+export type OpeningNumberOutcome =
+	| { outcome: 'set'; opening: OpeningNumber }
+	/** Another opening number is saved (and was not the one being replaced). */
+	| { outcome: 'already_set'; opening: OpeningNumber }
+	/** The series has issued a number in that year, so its start can no longer be chosen. */
+	| { outcome: 'already_issued' };
+
+/**
+ * Document numbers (numbering review, 23 Dec 2026): the one allocator. A count is taken and the number printed from
+ * it is written to the register of issued numbers by one call, inside the caller's transaction, so a document that is
+ * refused or fails keeps neither and the next document takes the same number. Nothing else hands out a count.
+ */
 export interface NumberAllocatorPort {
-	next(series: string, fiscalYear: string, context?: TransactionContext): Promise<number>;
-	/** The number the next document would get, without taking it (the post confirmation, p09). */
-	peek(series: string, fiscalYear: string): Promise<number>;
+	/**
+	 * Takes the next count of a series, never at or below the highest count the register holds for it (a counter moved
+	 * back cannot repeat a number, B-24), prints the number with `print` and writes its register line. Refuses to run
+	 * outside a transaction. Throws `NumberAlreadyIssuedError` when the register already holds the printed number.
+	 */
+	issue(
+		key: NumberSeriesKey,
+		print: (count: number) => string,
+		facts: NumberIssueFacts,
+		context?: TransactionContext,
+	): Promise<IssuedNumber>;
+	/** The count the next document would get, without taking it (the post confirmation, p09). */
+	peek(key: NumberSeriesKey): Promise<number>;
+	/**
+	 * Go-live: sets the last number another system issued for a series, scope and year, only while its counter does not
+	 * exist (insert-only, so two people or a double click set it once). With `replaces`, corrects the saved opening
+	 * number upwards while the series has still issued nothing. Never lowers a counter.
+	 */
+	setOpeningNumber(opening: OpeningNumber, replaces: number | null): Promise<OpeningNumberOutcome>;
+	/** Every opening number saved, newest first. */
+	openingNumbers(): Promise<OpeningNumber[]>;
+	/** The register's line with the highest count of a series and scope, in one year or (without `year`) in any. */
+	highestIssued(key: Pick<NumberSeriesKey, 'series' | 'scope'> & { year?: string }): Promise<IssuedNumber | null>;
+	/**
+	 * The highest number printed after `prefix` with digits only (`ST10482` → 10482) in a series and scope, or null:
+	 * what a running order number's start is checked against (B-24).
+	 */
+	highestRunningNumber(series: NumberSeries, scope: string, prefix: string): Promise<number | null>;
 }
 
 export interface InventorySettingsRepository {

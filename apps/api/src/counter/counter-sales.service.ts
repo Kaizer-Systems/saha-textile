@@ -367,7 +367,7 @@ export class CounterSalesService {
 			const receiptNumbers: string[] = [];
 			for (const [i, pay] of write.payments.entries()) {
 				const picked = picks[i];
-				const receiptNumber = await this.numbers.issue('receipt', context, now);
+				const receiptNumber = await this.numbers.issue('receipt', { date: now }, context);
 				receiptNumbers.push(receiptNumber);
 				const payment = {
 					id: `pay_${randomUUID()}`,

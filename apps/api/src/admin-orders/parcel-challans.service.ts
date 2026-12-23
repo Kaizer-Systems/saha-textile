@@ -62,7 +62,11 @@ export class ParcelChallansService {
 			challans.push(
 				ParcelChallan.parse({
 					id: `dc_${randomUUID()}`,
-					number: await this.numbers.issue('deliveryChallan', context, input.at, invoice.gstRegistrationId),
+					number: await this.numbers.issue(
+						'deliveryChallan',
+						{ date: input.at, gstRegistrationId: invoice.gstRegistrationId },
+						context,
+					),
 					date: istDay(input.at),
 					invoiceId: invoice.id,
 					invoiceNumber: invoice.number,

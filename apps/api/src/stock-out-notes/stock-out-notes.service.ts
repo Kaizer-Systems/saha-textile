@@ -162,7 +162,7 @@ export class StockOutNotesService {
 			if (!rows.length) continue;
 			await this.tx
 				.withTransaction(async (context) => {
-					const number = await this.numbers.issue('stockOutNote', context, now);
+					const number = await this.numbers.issue('stockOutNote', { date: now }, context);
 					await this.repo.insert(
 						{
 							id: `sn_${randomUUID()}`,

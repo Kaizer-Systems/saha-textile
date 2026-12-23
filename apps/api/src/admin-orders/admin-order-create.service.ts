@@ -566,7 +566,9 @@ export class AdminOrderCreateService {
 							collector: null,
 							collectedBy: null,
 							receivedOn: typed.received ? typed.receivedOn : null,
-							receiptNumber: typed.received ? await this.numbers.issue('receipt', context, now) : null,
+							receiptNumber: typed.received
+								? await this.numbers.issue('receipt', { date: now }, context)
+								: null,
 							note: typed.note,
 							proofMediaId: typed.proofMediaId,
 							...(pick
@@ -590,7 +592,7 @@ export class AdminOrderCreateService {
 								id: `pay_${randomUUID()}`,
 								order,
 								share: walletShare,
-								receiptNumber: await this.numbers.issue('receipt', context, now),
+								receiptNumber: await this.numbers.issue('receipt', { date: now }, context),
 								ledgerId: walletLedger,
 								receivedOn: istDay(now),
 								recordedBy: actor.id,
@@ -605,7 +607,7 @@ export class AdminOrderCreateService {
 									order,
 									from: built.held.order,
 									amountINR: built.held.takesINR,
-									receiptNumber: await this.numbers.issue('receipt', context, now),
+									receiptNumber: await this.numbers.issue('receipt', { date: now }, context),
 									receivedOn: istDay(now),
 									recordedBy: actor.id,
 									at,

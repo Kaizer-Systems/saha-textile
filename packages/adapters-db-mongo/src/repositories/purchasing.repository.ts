@@ -4,7 +4,11 @@ import {
 	type AdjustmentRequest,
 	CompanyProfile,
 	InventorySettings,
+	IssuedNumber,
 	LocationStock,
+	type NumberSeries,
+	type NumberSeriesKey,
+	OpeningNumber,
 	ShopDetails,
 	type PurchaseEntry,
 	type PurchaseOrder,
@@ -21,6 +25,9 @@ import {
 	type LastPurchaseFact,
 	type ListPage,
 	type NumberAllocatorPort,
+	NumberAlreadyIssuedError,
+	type NumberIssueFacts,
+	type OpeningNumberOutcome,
 	type OpeningStockRecord,
 	type OpeningStockRepository,
 	type PurchaseEntryRepository,
@@ -46,6 +53,7 @@ import {
 	type FinancialYearBounds,
 	type SameBillByYear,
 	type TransactionContext,
+	COMPANY_NUMBER_SCOPE,
 	LAW_YEARS,
 	financialYearOfDay,
 	gstYearOf,
@@ -76,6 +84,9 @@ import {
 	PurchaseOrderModel,
 	PurchaseReturnModel,
 	SequenceModel,
+	IssuedNumberModel,
+	type IssuedNumberDoc,
+	issuedNumberId,
 	StockAdjustmentModel,
 	StockCountModel,
 	StockHoldModel,
@@ -917,23 +928,165 @@ export class MongoStockCountRepository implements StockCountRepository {
 
 /* ------------------------------------------------------------------ numbers and settings */
 
-/** `sequences`: an atomic `$inc` per series and financial year, inside the caller's transaction. */
+/**
+ * The names the first counters were stored under, kept so every count carries on: the purchases module's own
+ * (`PE`, `PO`, `OS`, `SC`, and `DN`, `DC` from when it numbered them), and `doc:<type>` for the rest.
+ */
+const FIRST_COUNTER_NAMES: Partial<Record<NumberSeries, string>> = {
+	purchaseEntry: 'PE',
+	purchaseOrder: 'PO',
+	openingStock: 'OS',
+	stockCount: 'SC',
+	debitNote: 'DN',
+	deliveryChallan: 'DC',
+};
+
+/** A counter's `_id` in `sequences`: `TI@<registration>:2026-27`, `doc:journal:2026-27`, `doc:order:all`. */
+export function counterId(key: NumberSeriesKey): string {
+	const name = FIRST_COUNTER_NAMES[key.series] ?? `doc:${key.series}`;
+	return `${name}${key.scope === COMPANY_NUMBER_SCOPE ? '' : `@${key.scope}`}:${key.year}`;
+}
+
+const isDuplicateKey = (error: unknown): boolean => (error as { code?: number } | null)?.code === 11000;
+
+const lineOf = (doc: IssuedNumberDoc): IssuedNumber => {
+	const { _id, ...line } = doc;
+	void _id;
+	return IssuedNumber.parse(line);
+};
+
+/**
+ * `sequences` and `issuedNumbers` (numbering review, 23 Dec 2026): the one allocator. A count is an atomic `$inc` on
+ * its counter and the number printed from it one insert in the register, both on the caller's transaction, so a
+ * refused or failed document keeps neither.
+ */
 export class MongoNumberAllocator implements NumberAllocatorPort {
-	async next(series: string, fiscalYear: string, context?: TransactionContext): Promise<number> {
-		const doc = await SequenceModel.findOneAndUpdate(
-			{ _id: `${series}:${fiscalYear}` },
+	async issue(
+		key: NumberSeriesKey,
+		print: (count: number) => string,
+		facts: NumberIssueFacts,
+		context?: TransactionContext,
+	): Promise<IssuedNumber> {
+		const session = sessionFrom(context);
+		// A number taken outside the save of its document would stay used when that save fails.
+		if (!session?.inTransaction()) throw new Error('number_outside_transaction');
+		const id = counterId(key);
+		const counter = await SequenceModel.findOneAndUpdate(
+			{ _id: id },
 			{ $inc: { seq: 1 } },
-			{ upsert: true, returnDocument: 'after', session: sessionFrom(context) },
+			{ upsert: true, returnDocument: 'after', session },
 		)
 			.lean()
 			.exec();
 		// An upsert that answers the document after the change always has one.
-		return (doc as { seq: number }).seq;
+		let count = (counter as { seq: number }).seq;
+		// B-24: a counter moved back (or lost) never hands out a count at or below the highest the register holds.
+		const highest = await IssuedNumberModel.findOne({ series: key.series, scope: key.scope, year: key.year })
+			.sort({ count: -1 })
+			.session(session)
+			.lean<IssuedNumberDoc>()
+			.exec();
+		if (highest && highest.count >= count) {
+			count = highest.count + 1;
+			await SequenceModel.updateOne({ _id: id }, { $set: { seq: count } }, { session }).exec();
+		}
+		// Copied values: the line's `number` and `holder` are also kept on the document that takes the number. Both are
+		// written in this one transaction and neither changes afterwards (kept as issued on purpose).
+		const line: IssuedNumber = {
+			...key,
+			count,
+			number: print(count),
+			day: facts.day,
+			holder: facts.holder,
+			issuedBy: facts.by,
+			issuedAt: facts.at,
+			source: 'issued',
+		};
+		try {
+			await IssuedNumberModel.create([{ _id: issuedNumberId(line), ...line }], { session });
+		} catch (error) {
+			throw isDuplicateKey(error) ? new NumberAlreadyIssuedError(key, line.number) : error;
+		}
+		return line;
 	}
 
-	async peek(series: string, fiscalYear: string): Promise<number> {
-		const doc = await SequenceModel.findById(`${series}:${fiscalYear}`).lean().exec();
-		return (doc?.seq ?? 0) + 1;
+	async peek(key: NumberSeriesKey): Promise<number> {
+		const counter = await SequenceModel.findById(counterId(key)).lean().exec();
+		const highest = await this.highestIssued(key);
+		return Math.max(counter?.seq ?? 0, highest?.count ?? 0) + 1;
+	}
+
+	async setOpeningNumber(opening: OpeningNumber, replaces: number | null): Promise<OpeningNumberOutcome> {
+		const id = counterId(opening);
+		const { series, scope, year } = opening;
+		// A series the register already holds a number of has started: its first number can no longer be chosen.
+		if (await IssuedNumberModel.exists({ series, scope, year }).exec()) return { outcome: 'already_issued' };
+		if (replaces !== null && opening.lastNumber > replaces) {
+			// A correction: only over the opening number its editor read, only upwards, only while nothing was issued.
+			const raised = await SequenceModel.updateOne(
+				{ _id: id, seq: replaces, 'opening.lastNumber': replaces },
+				{ $set: { seq: opening.lastNumber, opening } },
+			).exec();
+			if (raised.modifiedCount === 1) return { outcome: 'set', opening };
+		}
+		if (replaces === null) {
+			try {
+				// Insert-only: two people, two copies or a double click set it once; a counter that exists is never moved.
+				await SequenceModel.create({ _id: id, seq: opening.lastNumber, opening });
+				return { outcome: 'set', opening };
+			} catch (error) {
+				if (!isDuplicateKey(error)) throw error;
+			}
+		}
+		const current = await SequenceModel.findById(id).lean().exec();
+		return current?.opening && current.seq === current.opening.lastNumber
+			? { outcome: 'already_set', opening: OpeningNumber.parse(current.opening) }
+			: { outcome: 'already_issued' };
+	}
+
+	async openingNumbers(): Promise<OpeningNumber[]> {
+		const docs = await SequenceModel.find({ 'opening.setAt': { $type: 'string' } })
+			.sort({ 'opening.setAt': -1 })
+			.lean()
+			.exec();
+		return docs.map((doc) => OpeningNumber.parse(doc.opening));
+	}
+
+	async highestIssued(
+		key: Pick<NumberSeriesKey, 'series' | 'scope'> & { year?: string },
+	): Promise<IssuedNumber | null> {
+		const doc = await IssuedNumberModel.findOne({
+			series: key.series,
+			scope: key.scope,
+			...(key.year === undefined ? {} : { year: key.year }),
+		})
+			.sort(key.year === undefined ? { count: -1, year: -1 } : { count: -1 })
+			.lean<IssuedNumberDoc>()
+			.exec();
+		return doc ? lineOf(doc) : null;
+	}
+
+	async highestRunningNumber(series: NumberSeries, scope: string, prefix: string): Promise<number | null> {
+		const rows = await IssuedNumberModel.aggregate<{ highest: number }>([
+			{ $match: { series, scope, number: { $regex: `^${escapeRegex(prefix)}\\d+$` } } },
+			{
+				$group: {
+					_id: null,
+					highest: {
+						$max: {
+							$toLong: {
+								$substrCP: [
+									'$number',
+									prefix.length,
+									{ $subtract: [{ $strLenCP: '$number' }, prefix.length] },
+								],
+							},
+						},
+					},
+				},
+			},
+		]).exec();
+		return rows[0] ? Number(rows[0].highest) : null;
 	}
 }
 

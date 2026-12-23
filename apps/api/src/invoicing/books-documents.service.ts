@@ -78,7 +78,11 @@ export class BooksDocumentsService {
 			});
 			const totals = noteTotals([line]);
 			const id = `dn_${randomUUID()}`;
-			const number = await this.numbers.issue('debitNote', ctx, now, invoice.gstRegistrationId);
+			const number = await this.numbers.issue(
+				'debitNote',
+				{ date: now, gstRegistrationId: invoice.gstRegistrationId },
+				ctx,
+			);
 			const voucher = await this.ledger.post(
 				{
 					date,

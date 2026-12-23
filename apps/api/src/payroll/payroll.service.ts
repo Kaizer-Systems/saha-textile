@@ -1138,7 +1138,7 @@ export class PayrollService {
 					...row,
 					payslipNo:
 						row.payslipNo ??
-						(await this.numbers.issue('payslip', context, new Date(`${write.paidOn}T06:30:00Z`))),
+						(await this.numbers.issue('payslip', { date: write.paidOn as string }, context)),
 				});
 			return this.save(
 				{

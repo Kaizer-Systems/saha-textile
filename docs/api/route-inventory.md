@@ -83,7 +83,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1255 routes in 53 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1256 routes in 53 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -899,46 +899,47 @@ invoices and order documents.
 
 Coupons, price zones, order settings and business accounts.
 
-| Method   | Route                                                | Access                          | Purpose                                                                            |
-| -------- | ---------------------------------------------------- | ------------------------------- | ---------------------------------------------------------------------------------- |
-| `POST`   | `/admin/coupons/try`                                 | `coupon.index`                  | What an unsaved coupon takes off a real cart, line by line, and why                |
-| `GET`    | `/admin/businesses/:id/open-orders`                  | `order.payment`                 | Orders on account that still owe money, oldest first (the receipt’s Settles table) |
-| `POST`   | `/admin/businesses/:id/receipts`                     | `order.payment`                 | Record a receipt on account (RC number) and settle the orders it pays              |
-| `POST`   | `/admin/businesses/:id/addresses`                    | `business.edit`                 | Add a delivery address to a business                                               |
-| `PUT`    | `/admin/businesses/:id/addresses/:addressId`         | `business.edit`                 | Change one of a business’s delivery addresses                                      |
-| `DELETE` | `/admin/businesses/:id/addresses/:addressId`         | `business.edit`                 | Remove one of a business’s delivery addresses                                      |
-| `GET`    | `/admin/businesses/:id/money-held`                   | `business.index`, `order.index` | A business account’s orders holding money for them                                 |
-| `GET`    | `/admin/coupons`                                     | `coupon.index`                  | Coupons, searched and filtered                                                     |
-| `GET`    | `/admin/coupons/:id`                                 | `coupon.index`                  | One coupon                                                                         |
-| `POST`   | `/admin/coupons`                                     | `coupon.create`                 | Save a new coupon from the builder                                                 |
-| `PUT`    | `/admin/coupons/:id`                                 | `coupon.edit`                   | Save a coupon (names the revision it was edited from)                              |
-| `POST`   | `/admin/coupons/:id/switch`                          | `coupon.edit`                   | The row switch: turn one coupon on or off                                          |
-| `POST`   | `/admin/coupons/bulk-switch`                         | `coupon.edit`                   | Turn every ticked coupon on or off                                                 |
-| `POST`   | `/admin/coupons/bulk-delete`                         | `coupon.destroy`                | Delete every ticked coupon (a used one is turned off instead)                      |
-| `GET`    | `/admin/zones`                                       | `price_zone.index`              | Zones with their businesses, rule counts and any mistakes in their rules           |
-| `POST`   | `/admin/zones/try`                                   | `price_zone.index`              | Try it: what these rules (saved or not) do to real products, line by line          |
-| `GET`    | `/admin/zones/:id`                                   | `price_zone.index`              | One zone and its rules                                                             |
-| `POST`   | `/admin/zones`                                       | `price_zone.create`             | Save a new zone (a draft until it goes live)                                       |
-| `PUT`    | `/admin/zones/:id`                                   | `price_zone.edit`               | Save a zone’s rules (a new version when the rules change)                          |
-| `POST`   | `/admin/zones/:id/status`                            | `price_zone.edit`               | Go live, back to draft, or archive                                                 |
-| `DELETE` | `/admin/zones/:id`                                   | `price_zone.destroy`            | Delete a zone no business uses (never RETAIL)                                      |
-| `GET`    | `/admin/order-settings`                              | `setting.index`                 | The named order settings                                                           |
-| `POST`   | `/admin/order-settings`                              | `setting.edit`                  | Save the named order settings                                                      |
-| `GET`    | `/admin/order-settings/numbering`                    | `setting.index`                 | Document number formats with an example of each                                    |
-| `POST`   | `/admin/order-settings/numbering`                    | `setting.edit`                  | Save the number formats (a used series is locked)                                  |
-| `GET`    | `/admin/businesses`                                  | `business.index`                | Businesses with roles, zone, both balances and standing                            |
-| `GET`    | `/admin/businesses/buyers`                           | `order.create`                  | Businesses that buy from us, by name, phone or GSTIN                               |
-| `GET`    | `/admin/businesses/:id`                              | `business.index`                | One business                                                                       |
-| `POST`   | `/admin/businesses`                                  | `business.create`               | Add a business (zone and credit need their own permissions)                        |
-| `PUT`    | `/admin/businesses/:id`                              | `business.edit`                 | Save a business (names the revision it was edited from)                            |
-| `POST`   | `/admin/businesses/:id/standing`                     | `business.hold`                 | Active, credit on hold or blocked, with a reason                                   |
-| `POST`   | `/admin/businesses/:id/zone`                         | `business.assign`               | Put a business in a zone                                                           |
-| `GET`    | `/admin/businesses/:id/ledger`                       | `business.index`                | One account (receivable or payable) with a running balance                         |
-| `GET`    | `/admin/businesses/:id/documents/:documentId/pdf`    | `business.index`                | A receipt (RC) or journal voucher (JV) of the account, on its document format      |
-| `POST`   | `/admin/businesses/:id/set-off-setting`              | `business.settle`               | Set-off: never, or under a standing written agreement                              |
-| `POST`   | `/admin/businesses/:id/set-offs`                     | `business.settle`               | Record a set-off (JV number) in both accounts                                      |
-| `POST`   | `/admin/businesses/:id/set-offs/:documentId/reverse` | `business.settle`               | Reverse a set-off with its own reason (a reversing journal entry in both accounts) |
-| `GET`    | `/admin/businesses/:id/balances`                     | `business.index`                | Where things stand: what they owe us and what we owe them (bills plus set-offs)    |
+| Method   | Route                                                | Access                          | Purpose                                                                                                                                               |
+| -------- | ---------------------------------------------------- | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST`   | `/admin/coupons/try`                                 | `coupon.index`                  | What an unsaved coupon takes off a real cart, line by line, and why                                                                                   |
+| `GET`    | `/admin/businesses/:id/open-orders`                  | `order.payment`                 | Orders on account that still owe money, oldest first (the receipt’s Settles table)                                                                    |
+| `POST`   | `/admin/businesses/:id/receipts`                     | `order.payment`                 | Record a receipt on account (RC number) and settle the orders it pays                                                                                 |
+| `POST`   | `/admin/businesses/:id/addresses`                    | `business.edit`                 | Add a delivery address to a business                                                                                                                  |
+| `PUT`    | `/admin/businesses/:id/addresses/:addressId`         | `business.edit`                 | Change one of a business’s delivery addresses                                                                                                         |
+| `DELETE` | `/admin/businesses/:id/addresses/:addressId`         | `business.edit`                 | Remove one of a business’s delivery addresses                                                                                                         |
+| `GET`    | `/admin/businesses/:id/money-held`                   | `business.index`, `order.index` | A business account’s orders holding money for them                                                                                                    |
+| `GET`    | `/admin/coupons`                                     | `coupon.index`                  | Coupons, searched and filtered                                                                                                                        |
+| `GET`    | `/admin/coupons/:id`                                 | `coupon.index`                  | One coupon                                                                                                                                            |
+| `POST`   | `/admin/coupons`                                     | `coupon.create`                 | Save a new coupon from the builder                                                                                                                    |
+| `PUT`    | `/admin/coupons/:id`                                 | `coupon.edit`                   | Save a coupon (names the revision it was edited from)                                                                                                 |
+| `POST`   | `/admin/coupons/:id/switch`                          | `coupon.edit`                   | The row switch: turn one coupon on or off                                                                                                             |
+| `POST`   | `/admin/coupons/bulk-switch`                         | `coupon.edit`                   | Turn every ticked coupon on or off                                                                                                                    |
+| `POST`   | `/admin/coupons/bulk-delete`                         | `coupon.destroy`                | Delete every ticked coupon (a used one is turned off instead)                                                                                         |
+| `GET`    | `/admin/zones`                                       | `price_zone.index`              | Zones with their businesses, rule counts and any mistakes in their rules                                                                              |
+| `POST`   | `/admin/zones/try`                                   | `price_zone.index`              | Try it: what these rules (saved or not) do to real products, line by line                                                                             |
+| `GET`    | `/admin/zones/:id`                                   | `price_zone.index`              | One zone and its rules                                                                                                                                |
+| `POST`   | `/admin/zones`                                       | `price_zone.create`             | Save a new zone (a draft until it goes live)                                                                                                          |
+| `PUT`    | `/admin/zones/:id`                                   | `price_zone.edit`               | Save a zone’s rules (a new version when the rules change)                                                                                             |
+| `POST`   | `/admin/zones/:id/status`                            | `price_zone.edit`               | Go live, back to draft, or archive                                                                                                                    |
+| `DELETE` | `/admin/zones/:id`                                   | `price_zone.destroy`            | Delete a zone no business uses (never RETAIL)                                                                                                         |
+| `GET`    | `/admin/order-settings`                              | `setting.index`                 | The named order settings                                                                                                                              |
+| `POST`   | `/admin/order-settings`                              | `setting.edit`                  | Save the named order settings                                                                                                                         |
+| `GET`    | `/admin/order-settings/numbering`                    | `setting.index`                 | Document number formats with an example of each                                                                                                       |
+| `POST`   | `/admin/order-settings/numbering`                    | `setting.edit`                  | Save the number formats (a used series is locked)                                                                                                     |
+| `POST`   | `/admin/order-settings/numbering/opening-number`     | `setting.edit`                  | Set the last number another system issued in a series for one year (go-live); once, by the Administrator role, and refused once the series has issued |
+| `GET`    | `/admin/businesses`                                  | `business.index`                | Businesses with roles, zone, both balances and standing                                                                                               |
+| `GET`    | `/admin/businesses/buyers`                           | `order.create`                  | Businesses that buy from us, by name, phone or GSTIN                                                                                                  |
+| `GET`    | `/admin/businesses/:id`                              | `business.index`                | One business                                                                                                                                          |
+| `POST`   | `/admin/businesses`                                  | `business.create`               | Add a business (zone and credit need their own permissions)                                                                                           |
+| `PUT`    | `/admin/businesses/:id`                              | `business.edit`                 | Save a business (names the revision it was edited from)                                                                                               |
+| `POST`   | `/admin/businesses/:id/standing`                     | `business.hold`                 | Active, credit on hold or blocked, with a reason                                                                                                      |
+| `POST`   | `/admin/businesses/:id/zone`                         | `business.assign`               | Put a business in a zone                                                                                                                              |
+| `GET`    | `/admin/businesses/:id/ledger`                       | `business.index`                | One account (receivable or payable) with a running balance                                                                                            |
+| `GET`    | `/admin/businesses/:id/documents/:documentId/pdf`    | `business.index`                | A receipt (RC) or journal voucher (JV) of the account, on its document format                                                                         |
+| `POST`   | `/admin/businesses/:id/set-off-setting`              | `business.settle`               | Set-off: never, or under a standing written agreement                                                                                                 |
+| `POST`   | `/admin/businesses/:id/set-offs`                     | `business.settle`               | Record a set-off (JV number) in both accounts                                                                                                         |
+| `POST`   | `/admin/businesses/:id/set-offs/:documentId/reverse` | `business.settle`               | Reverse a set-off with its own reason (a reversing journal entry in both accounts)                                                                    |
+| `GET`    | `/admin/businesses/:id/balances`                     | `business.index`                | Where things stand: what they owe us and what we owe them (bills plus set-offs)                                                                       |
 
 ## Admin returns and refund routes
 
@@ -956,8 +957,8 @@ Returns, credit notes, refund vouchers and PayPal refunds.
 | `GET`    | `/admin/accounts/refund-vouchers/:id`               | `accounts.index`              | One refund voucher                                                                               |
 | `GET`    | `/admin/accounts/refund-vouchers/:id/log`           | `accounts.index`              | A refund voucher’s edit log                                                                      |
 | `GET`    | `/admin/accounts/refund-vouchers/:id/pdf`           | `accounts.index`              | A refund voucher as a PDF                                                                        |
-| `POST`   | `/admin/accounts/refund-vouchers/:id/retry`         | `refund.action`               | Ask the gateway again (same reference)                                                           |
-| `POST`   | `/admin/accounts/refund-vouchers/:id/by-hand`       | `refund.action`               | Pay a refused refund by bank transfer instead                                                    |
+| `POST`   | `/admin/accounts/refund-vouchers/:id/retry`         | `refund.action`               | Send a refund still to send, or ask its gateway again (same reference)                           |
+| `POST`   | `/admin/accounts/refund-vouchers/:id/by-hand`       | `refund.action`               | Pay a refund the gateway did not make by bank transfer instead                                   |
 | `GET`    | `/admin/orders/:id/returns`                         | `order.index`                 | What can come back, the windows, and every return and note                                       |
 | `POST`   | `/admin/orders/:id/returns`                         | `order.edit`                  | Start a return (nothing moves until its credit note)                                             |
 | `POST`   | `/admin/orders/:id/price-adjustment`                | `order.edit`                  | A credit note draft for a price agreed lower                                                     |

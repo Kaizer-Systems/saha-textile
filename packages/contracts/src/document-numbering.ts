@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { IsoDateTime } from './common';
+import { Id, IsoDateTime } from './common';
 
 /**
  * Document numbers across the system (`DEC-NUMBERING`; the brief's table accepted by the owner on
@@ -137,7 +137,11 @@ export const OrderNumberFormat = z.discriminatedUnion('kind', [
 ]);
 export type OrderNumberFormat = z.infer<typeof OrderNumberFormat>;
 
-/** The series as accepted on 2026-11-20; petty cash (PC) and expense claims (EC) added with cash, 2026-11-24. */
+/**
+ * The series as accepted on 2026-11-20; petty cash (PC) and expense claims (EC) added with cash, 2026-11-24. Purchase
+ * orders, purchase entries and stock counts count in six digits like every other series (numbering review, 23 Dec
+ * 2026; they always printed six, from the purchase settings' own formats, which are no longer read).
+ */
 export const DEFAULT_SERIES: Record<NumberedDocumentType, z.infer<typeof SeriesFormat>> = {
 	taxInvoice: { prefix: 'TI', separator: '/', includeFinancialYear: true, digits: 6, reset: 'fy' },
 	creditNote: { prefix: 'CN', separator: '/', includeFinancialYear: true, digits: 6, reset: 'fy' },
@@ -147,12 +151,12 @@ export const DEFAULT_SERIES: Record<NumberedDocumentType, z.infer<typeof SeriesF
 	deliveryChallan: { prefix: 'DC', separator: '/', includeFinancialYear: true, digits: 6, reset: 'fy' },
 	paymentVoucher: { prefix: 'PV', separator: '/', includeFinancialYear: true, digits: 6, reset: 'fy' },
 	selfInvoice: { prefix: 'SI', separator: '/', includeFinancialYear: true, digits: 6, reset: 'fy' },
-	purchaseOrder: { prefix: 'PO', separator: '/', includeFinancialYear: true, digits: 4, reset: 'fy' },
-	purchaseEntry: { prefix: 'PE', separator: '/', includeFinancialYear: true, digits: 5, reset: 'fy' },
+	purchaseOrder: { prefix: 'PO', separator: '/', includeFinancialYear: true, digits: 6, reset: 'fy' },
+	purchaseEntry: { prefix: 'PE', separator: '/', includeFinancialYear: true, digits: 6, reset: 'fy' },
 	purchaseReturnNote: { prefix: 'PR', separator: '/', includeFinancialYear: true, digits: 4, reset: 'fy' },
 	journal: { prefix: 'JV', separator: '/', includeFinancialYear: true, digits: 6, reset: 'fy' },
 	stockAdjustment: { prefix: 'SA', separator: '/', includeFinancialYear: true, digits: 4, reset: 'fy' },
-	stockCount: { prefix: 'SC', separator: '/', includeFinancialYear: true, digits: 3, reset: 'fy' },
+	stockCount: { prefix: 'SC', separator: '/', includeFinancialYear: true, digits: 6, reset: 'fy' },
 	openingStock: { prefix: 'OS', separator: '/', includeFinancialYear: true, digits: 6, reset: 'fy' },
 	pettyExpense: { prefix: 'PC', separator: '/', includeFinancialYear: true, digits: 6, reset: 'fy' },
 	expenseClaim: { prefix: 'EC', separator: '/', includeFinancialYear: true, digits: 6, reset: 'fy' },
@@ -201,6 +205,13 @@ export const NumberFormatProblem = z.enum([
 	'not_unique_without_separators',
 	'locked_after_first_issue',
 	'prefix_clash',
+	/**
+	 * GL-3: the count restarts each year and the number carries no year, so next year would print this year's numbers
+	 * again. Our rule (the register keeps a printed number unique for ever); rule 46(b) only asks for the year.
+	 */
+	'repeats_each_year',
+	/** B-24: the running order number would start at or below a number this format has already printed. */
+	'order_start_below_issued',
 ]);
 export type NumberFormatProblem = z.infer<typeof NumberFormatProblem>;
 
@@ -218,5 +229,96 @@ export const DocumentNumberingRow = z.object({
 	resetsEachYear: z.boolean(),
 	locked: z.boolean(),
 	gst: z.boolean(),
+	/** Who counts the series: the company as a whole, or each GST registration for itself (fixed by the type). */
+	scope: z.enum(['company', 'gstRegistration']).default('company'),
 });
 export type DocumentNumberingRow = z.infer<typeof DocumentNumberingRow>;
+
+/* ---------------------------------------------------------------------------------------------- */
+/* The register of issued numbers, and opening numbers (numbering review, 23 Dec 2026)             */
+/* ---------------------------------------------------------------------------------------------- */
+
+/** A counted series: a document type, or the order number when its format counts. */
+export const NumberSeries = z.union([NumberedDocumentType, z.literal('order')]);
+export type NumberSeries = z.infer<typeof NumberSeries>;
+
+/** One counter: the series, who counts it, and the year its count belongs to. */
+export const NumberSeriesKey = z.object({
+	series: NumberSeries,
+	/** `company`, or the id of the GST registration that issues the paper. */
+	scope: z.string().min(1).max(80),
+	/** The year's name (`2026-27`, or `2026` for a year that starts in January); `all` for a count that never restarts. */
+	year: z.string().regex(/^(all|\d{4}(-\d{2})?)$/),
+});
+export type NumberSeriesKey = z.infer<typeof NumberSeriesKey>;
+
+/** The record a number was printed on, as its own module names it (`purchaseOrder`, `payment`, `transfer`). */
+export const NumberHolder = z.object({ kind: z.string().min(1).max(40), id: z.string().min(1).max(120) });
+export type NumberHolder = z.infer<typeof NumberHolder>;
+
+/**
+ * One line of the register of issued numbers (`issuedNumbers`): every number the system gives out is written here in
+ * the same transaction as its counter, so a document that is refused or fails leaves no line and uses up no number.
+ * One line per series, scope, year and count (the unique key in `once-per.ts`), and one per printed number of a
+ * series and scope (the line's id), so no store that keeps a number has to guard the series by itself.
+ */
+export const IssuedNumber = NumberSeriesKey.extend({
+	count: z.number().int().positive(),
+	/** The number as printed. */
+	number: z.string().min(1).max(40),
+	/** The document's own date, which decided the year (India day); null on a line found by the release step. */
+	day: z
+		.string()
+		.regex(/^\d{4}-\d{2}-\d{2}$/)
+		.nullable(),
+	holder: NumberHolder.nullable(),
+	issuedBy: z.string().nullable(),
+	issuedAt: IsoDateTime,
+	/** `issued`: written with its counter. `found`: written by the release step from a paper already numbered. */
+	source: z.enum(['issued', 'found']),
+});
+export type IssuedNumber = z.infer<typeof IssuedNumber>;
+
+/**
+ * An opening number (go-live in the middle of a year): the last number another system issued in this series, scope
+ * and year; ours is the next. Set once, with who and when; a series with none starts at 1.
+ */
+export const OpeningNumber = NumberSeriesKey.extend({
+	series: NumberedDocumentType,
+	lastNumber: z.number().int().positive(),
+	note: z.string().max(300),
+	setBy: z.string().nullable(),
+	setAt: IsoDateTime,
+});
+export type OpeningNumber = z.infer<typeof OpeningNumber>;
+
+export const OpeningNumberWrite = z.object({
+	type: NumberedDocumentType,
+	/** The registration that issues the paper; required for a registration series, left out for a company one. */
+	gstRegistrationId: Id.nullable().default(null),
+	/** The year the opening number is for, as its series names it (`2026-27`); `all` for a count that never restarts. */
+	year: NumberSeriesKey.shape.year,
+	/** The last number the other system issued: the count only, without prefix or year. */
+	lastNumber: z.number().int().min(1).max(99_999_999),
+	note: z.string().trim().max(300).default(''),
+	/** To correct an opening number before anything is issued: the number saved now, which this one replaces. */
+	replaces: z.number().int().min(1).nullable().default(null),
+});
+export type OpeningNumberWrite = z.infer<typeof OpeningNumberWrite>;
+
+/** Why an opening number is refused. */
+export const OpeningNumberProblem = z.enum([
+	'registration_required',
+	'registration_not_used',
+	'registration_unknown',
+	'opening_year_unknown',
+	'opening_number_too_long',
+	'opening_already_set',
+	'opening_not_higher',
+	'series_already_issued',
+]);
+export type OpeningNumberProblem = z.infer<typeof OpeningNumberProblem>;
+
+/** What the opening-number route answers: the saved opening number and the first number the series will print. */
+export const OpeningNumberSaved = z.object({ opening: OpeningNumber, nextNumber: z.string() });
+export type OpeningNumberSaved = z.infer<typeof OpeningNumberSaved>;

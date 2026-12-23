@@ -130,7 +130,9 @@ export class InvoicesService {
 	/** The number a place's next tax invoice would get, without taking it (the "Make the tax invoice" pop-up). */
 	async nextNumber(locationId: string): Promise<string | null> {
 		const registration = await this.registrationAt(locationId);
-		return registration ? this.numbers.preview('taxInvoice', new Date(), registration.id) : null;
+		return registration
+			? this.numbers.preview('taxInvoice', { date: new Date(), gstRegistrationId: registration.id })
+			: null;
 	}
 
 	/**
@@ -484,7 +486,11 @@ export class InvoicesService {
 			throw new BadRequestException(accountsRefusal(`invoice_problem:${problem.problem}${sku ? `:${sku}` : ''}`));
 		}
 		const id = `ti_${randomUUID()}`;
-		const number = await this.numbers.issue('taxInvoice', context, new Date(at), registration.id);
+		const number = await this.numbers.issue(
+			'taxInvoice',
+			{ date: new Date(at), gstRegistrationId: registration.id },
+			context,
+		);
 		const costINR = shipped.reduce((sum, line) => sum + (line.unitCostINR ?? 0) * line.quantity, 0);
 		const voucher = await this.ledger.post(
 			{

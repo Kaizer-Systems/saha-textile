@@ -312,7 +312,17 @@ describe('general ledger (accounts brief Q, T, D10)', () => {
 
 	it('refuses control ledgers by hand, other people’s locations, and locked months', async () => {
 		const { service } = setup({
-			locks: [{ month: '2026-10', part: 'cash', state: 'locked', reason: 'Filed', by: null, at: null }],
+			locks: [
+				{
+					month: '2026-10',
+					part: 'cash',
+					state: 'locked',
+					reason: 'Filed',
+					by: null,
+					at: null,
+					reopenedOn: null,
+				},
+			],
 		});
 		const intoGst = rentPaid({
 			kind: 'journal',
@@ -336,7 +346,15 @@ describe('general ledger (accounts brief Q, T, D10)', () => {
 	it('lets only the accounts manager post into a month closed for staff', async () => {
 		const { service } = setup({
 			locks: [
-				{ month: '2026-10', part: 'cash', state: 'closed_for_staff', reason: 'October', by: null, at: null },
+				{
+					month: '2026-10',
+					part: 'cash',
+					state: 'closed_for_staff',
+					reason: 'October',
+					by: null,
+					at: null,
+					reopenedOn: null,
+				},
 			],
 		});
 		await expect(
@@ -579,7 +597,7 @@ describe('general ledger (accounts brief Q, T, D10)', () => {
 			date: '2026-11-20',
 			narration: 'x',
 			lines: l as never,
-			source: { type: 'test', id: 'x' },
+			source: { type: 'refundVoucher' as const, id: 'x' },
 			idempotencyKey: `k:${Math.random()}`,
 		});
 		await expect(service.post(request(lines({ role: 'nothing' })), {} as never)).rejects.toThrow(
@@ -603,7 +621,7 @@ describe('general ledger (accounts brief Q, T, D10)', () => {
 					{ ledger: { id: 'led_rent' }, locationId: 'loc_bar', debitPaise: 500 },
 					{ ledger: { id: 'led_cash' }, locationId: 'loc_bar', creditPaise: 500 },
 				],
-				source: { type: 'test', id: 'rent' },
+				source: { type: 'pettyExpense', id: 'rent' },
 				idempotencyKey: 'rent:test-0001',
 			},
 			{} as never,

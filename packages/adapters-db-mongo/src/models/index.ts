@@ -63,6 +63,7 @@ export * from './blog.model';
 export * from './legal-page.model';
 export * from './product-draft.model';
 export * from './shipping.model';
+export * from './commission.model';
 export * from './page-layout.model';
 export * from './store-location.model';
 export * from './mailbox.model';

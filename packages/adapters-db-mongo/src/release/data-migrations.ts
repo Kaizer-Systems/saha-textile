@@ -26,6 +26,8 @@ import { keyPurchaseBillsByYear } from '../migrations/purchase-bill-years';
 import { placePurchasesAtDefaultLocation } from '../migrations/purchases-at-location';
 import { addReceiptTdsRows } from '../migrations/receipt-tds-rows';
 import { seedPremadeShippingRuleSets } from '../migrations/shipping-premade';
+import { seedPremadeCommissionRuleSets } from '../migrations/commission-premade';
+import { addSalesmanToStarterTaxInvoices } from '../migrations/tax-invoice-salesman-line';
 import { fitStarterTemplateSources } from '../migrations/starter-template-sources';
 import { printDocumentsAtTheirLocation } from '../migrations/documents-own-location';
 import { moveStatementsIntoFormats } from '../migrations/statement-formats';
@@ -289,5 +291,19 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Marketing consent: the newsletter confirmation email row added by 0033 takes the MSG91 template registered for it on 23 Dec 2026 (saha_textile_email_newsletter_confirm, waiting for approval), and a draft becomes "pending approval"; staff mark it approved once MSG91 approves. Safe to run twice: only a row whose ID is still empty changes, and a status staff chose is kept',
 		half: 'expand',
 		up: () => fillNewsletterConfirmTemplateId(),
+	},
+	{
+		id: '0035-commission-premade-rule-sets',
+		description:
+			'Salesman and commission (brief decided 23 Dec 2026, picture b1): the locked pre-made commission rule sets, each with an active version 1, written once; a stored one is never overwritten; Sales commission stays off until someone with payroll.post turns it on',
+		half: 'expand',
+		up: () => seedPremadeCommissionRuleSets(),
+	},
+	{
+		id: '0036-tax-invoice-salesman-line',
+		description:
+			'Salesman and commission (R3-3): our three tax invoice formats (standard, compact, counter receipt) gain the Salesman line in Document details, ticked, after Order date; it prints on counter bills and is left out on others. A format that has it is left alone',
+		half: 'expand',
+		up: () => addSalesmanToStarterTaxInvoices(),
 	},
 ];

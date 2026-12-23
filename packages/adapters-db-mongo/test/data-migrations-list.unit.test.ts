@@ -66,6 +66,12 @@ vi.mock('../src/migrations/documents-own-location', () => ({
 vi.mock('../src/migrations/shipping-premade', () => ({
 	seedPremadeShippingRuleSets: step('seedPremadeShippingRuleSets'),
 }));
+vi.mock('../src/migrations/commission-premade', () => ({
+	seedPremadeCommissionRuleSets: step('seedPremadeCommissionRuleSets'),
+}));
+vi.mock('../src/migrations/tax-invoice-salesman-line', () => ({
+	addSalesmanToStarterTaxInvoices: step('addSalesmanToStarterTaxInvoices'),
+}));
 vi.mock('../src/migrations/todays-home-page', () => ({ seedTodaysHomePage: step('seedTodaysHomePage') }));
 vi.mock('../src/migrations/document-formats-signatures', () => ({
 	upgradeDocumentFormatsForSignatures: step('upgradeDocumentFormatsForSignatures'),
@@ -121,6 +127,8 @@ describe('the release data migrations list', () => {
 			'keepOnlyWaitingStockAlerts',
 			'addNewsletterConfirmTemplate',
 			'fillNewsletterConfirmTemplateId',
+			'seedPremadeCommissionRuleSets',
+			'addSalesmanToStarterTaxInvoices',
 		]);
 		expect(new Set(DATA_MIGRATIONS.map((row) => row.id)).size).toBe(DATA_MIGRATIONS.length);
 	});

@@ -327,6 +327,15 @@ export const COLLECTION_NAMES = {
 	ShippingRuleSetVersion: 'shippingRuleSetVersions',
 	ShippingException: 'shippingExceptions',
 	ShippingProviderConfig: 'shippingProviderConfigs',
+	/**
+	 * Salesman and commission (brief decided 23 Dec 2026): commission rule sets, the versions made active, Where
+	 * commission rules apply (one settings document), exceptions, and the entries each counter sale earns.
+	 */
+	CommissionRuleSet: 'commissionRuleSets',
+	CommissionRuleSetVersion: 'commissionRuleSetVersions',
+	CommissionSettings: 'commissionSettings',
+	CommissionException: 'commissionExceptions',
+	CommissionEntry: 'commissionEntries',
 	/** Orders and checkout (brief approved 2026-11-20): payments, payment requests, shipments. */
 	Payment: 'payments',
 	PaymentRequest: 'paymentRequests',

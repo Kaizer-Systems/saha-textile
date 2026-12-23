@@ -33,8 +33,8 @@
 		"marketingConsent": "packages/contracts/src/marketing-consent.ts"
 	},
 	"inventory": {
-		"nodeCount": 221,
-		"existingModelCount": 204,
+		"nodeCount": 226,
+		"existingModelCount": 209,
 		"targetOnlyCount": 17,
 		"countPolicy": "One node represents one distinct target MongoDB collection. Visual clusters never collapse several physical collections into one node.",
 		"statusPolicy": "A star is solid when an adapter model exists for that physical collection. authRateLimits, pendingSignups, pendingContactChanges, releaseMigrations, releaseMarkers, searchChecks, storageReservations, mailboxOutbox and giftCardWrongCodes are runtime collections outside the map. searchOutbox is a runtime collection that also stays on the map as a planned star."
@@ -3010,6 +3010,71 @@
 			"source": "decisions § gift cards (brief \"Gift cards\", 7 Dec 2026)",
 			"currentModel": "packages/adapters-db-mongo/src/models/gift-card.model.ts",
 			"references": []
+		},
+		{
+			"id": "commissionRuleSets",
+			"label": "commissionRuleSets",
+			"cluster": "payroll",
+			"currentState": "existing",
+			"targetAction": "add",
+			"owningChunks": ["G"],
+			"blockingDecisions": [],
+			"purpose": "Commission rule sets built in the shared rule builder (Settings › Commission rules): the working copy of the blocks, saved test sales, which version is active, and whether it is a locked pre-made one or the business's own. Each save names its revision.",
+			"source": "decisions § salesman and commission (decided 23 Dec 2026)",
+			"currentModel": "packages/adapters-db-mongo/src/models/commission.model.ts",
+			"references": ["commissionRuleSetVersions"]
+		},
+		{
+			"id": "commissionRuleSetVersions",
+			"label": "commissionRuleSetVersions",
+			"cluster": "payroll",
+			"currentState": "existing",
+			"targetAction": "add",
+			"owningChunks": ["G"],
+			"blockingDecisions": [],
+			"purpose": "Every version of a commission rule set made active, never changed afterwards, with the dates it is in force; each commission entry names the version that worked it out.",
+			"source": "decisions § salesman and commission (decided 23 Dec 2026)",
+			"currentModel": "packages/adapters-db-mongo/src/models/commission.model.ts",
+			"references": ["commissionRuleSets", "commissionEntries"]
+		},
+		{
+			"id": "commissionSettings",
+			"label": "commissionSettings",
+			"cluster": "payroll",
+			"currentState": "existing",
+			"targetAction": "add",
+			"owningChunks": ["G"],
+			"blockingDecisions": [],
+			"purpose": "Where commission rules apply: the Sales commission switch for the whole business (when and by whom it was turned), and each shop's own switch and rule set. One document; each save names its revision.",
+			"source": "decisions § salesman and commission (decided 23 Dec 2026)",
+			"currentModel": "packages/adapters-db-mongo/src/models/commission.model.ts",
+			"references": ["commissionRuleSets", "locations"]
+		},
+		{
+			"id": "commissionExceptions",
+			"label": "commissionExceptions",
+			"cluster": "payroll",
+			"currentState": "existing",
+			"targetAction": "add",
+			"owningChunks": ["G"],
+			"blockingDecisions": [],
+			"purpose": "Commission exceptions: one person's or a designation's own rule set, or no commission, at every shop or one shop.",
+			"source": "decisions § salesman and commission (decided 23 Dec 2026)",
+			"currentModel": "packages/adapters-db-mongo/src/models/commission.model.ts",
+			"references": ["commissionRuleSets", "employees", "locations"]
+		},
+		{
+			"id": "commissionEntries",
+			"label": "commissionEntries",
+			"cluster": "payroll",
+			"currentState": "existing",
+			"targetAction": "add",
+			"owningChunks": ["G"],
+			"blockingDecisions": [],
+			"purpose": "What each counter sale's lines earned for their salesman, written in the sale's transaction while Sales commission is on, with the rule and version, the pay date and the payroll run that paid it; minus lines taking back commission already paid for a returned piece. One entry per sale line and step, change or credit note (unique key).",
+			"source": "decisions § salesman and commission (decided 23 Dec 2026)",
+			"currentModel": "packages/adapters-db-mongo/src/models/commission.model.ts",
+			"references": ["orders", "employees", "payrollRuns", "creditNotes", "commissionRuleSetVersions"]
 		}
 	]
 }

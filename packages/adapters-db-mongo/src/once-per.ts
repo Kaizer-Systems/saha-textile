@@ -1,4 +1,5 @@
 import { COLLECTION_NAMES } from './collection-names';
+import { COMMISSION_ENTRY_KEY } from './models/commission.model';
 import { MESSAGE_CHANNEL_KEY } from './models/governance.model';
 import { HELD_OFFER_SMS_KEY } from './models/held-offer-sms.model';
 import { SOLD_CARD_LINE_KEY } from './models/guarded-indexes';
@@ -42,6 +43,11 @@ export const ONCE_PER: readonly OncePerRule[] = [
 		collection: COLLECTION_NAMES.StockOutNote,
 		key: OPEN_NOTE_KEY.key,
 		partialFilterExpression: OPEN_NOTE_KEY.partialFilterExpression,
+	},
+	{
+		rule: 'one commission entry per sale line and step, salesman change, or credit note and entry (Salesman and commission brief)',
+		collection: COLLECTION_NAMES.CommissionEntry,
+		key: COMMISSION_ENTRY_KEY.key,
 	},
 	{
 		rule: 'one coupon use per coupon and order (MC-12, N-08)',

@@ -122,7 +122,7 @@ On the business's page, the **Customer account** card has **Export statement**. 
 3. When the business deducted tax at source from what it paid, fill **Customer deducted TDS** with the amount and its **Section**. The orders are settled by the money and the TDS together.
 4. Set **Received on**.
 5. Check the **Settles** table. It lists the orders on account that are waiting for money and fills them oldest first. Change **This receipt** on a row when the business paid a particular order.
-6. Press **Record ₹…**.
+6. Press **Record ₹…**. If the month of **Received on** is closed, the page says so and asks `Book it on <day>?` with the first open day. Say yes and the receipt keeps its own day; only its entry in the books is dated the day named. Say no and nothing is recorded.
 
 The receipt gets its number when it is saved, the business's balance and credit used go down, and each order it settles shows the payment. With no order waiting, the receipt stays on the account.
 
@@ -130,7 +130,7 @@ The receipt gets its number when it is saved, the business's balance and credit 
 
 A receipt is never edited. On the **Customer account** table, each receipt's row has two small buttons beside its print button, for people who may record payments. Hover names them.
 
-- **Cheque bounced**: the money came in and the bank returned it. Enter **Returned on**, the day on the bank's statement or return memo, and why. If the bank charged you and you pass the charge on, tick **Add the bank's charge, to recover it from the customer**, type the amount and choose the ledger it goes to. Press **Record the bounce**. If that month is closed, the page asks **Book it on <day>?** with the first open day.
+- **Cheque bounced**: the money came in and the bank returned it. Enter **Returned on**, the day on the bank's statement or return memo, and why. If the bank charged you and you pass the charge on, tick **Add the bank's charge, to recover it from the customer**, type the amount and choose the ledger it goes to. Press **Record the bounce**. If that month is closed, the page asks `Book it on <day>?` with the first open day.
 - **Receipt entered wrongly**: the money never came, for example a wrong amount, a wrong business or the same receipt typed twice. Type why and press **Undo it**.
 
 Either way the orders the receipt paid show as due again, and the account gets a row saying what happened. After a bounce, TDS the customer deducted still counts; after a wrong entry it is taken back with the rest. A receipt can be taken back once. If a refund was already paid from the money, the page says to deal with the refund first.

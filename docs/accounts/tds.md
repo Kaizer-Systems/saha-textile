@@ -238,7 +238,7 @@ Each row carries the `challanId` it was tied to, so the return's challan column 
 
 ### On the receipt
 
-A business customer may pay less than it owes and deduct the rest as TDS. On a business account's **Record a receipt** pop-up, ticking **Customer deducted TDS** takes the amount and the section the customer deducted under, as their certificate names it. The pop-up offers 194Q, 194C, 194J, 194H and 194-O.
+A business customer may pay less than it owes and deduct the rest as TDS. On a business account's **Record a receipt** pop-up, the optional **Customer deducted TDS** box takes the amount and the section the customer deducted under, as their certificate names it. The pop-up offers 194Q, 194C, 194J, 194H and 194-O.
 
 The receipt then settles the customer's orders by the money received and the TDS together. Its voucher adds two lines to the receipt's own:
 

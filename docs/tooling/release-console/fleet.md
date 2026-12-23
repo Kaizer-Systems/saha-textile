@@ -3,7 +3,7 @@ title: Fleet
 description: The Fleet pages of the Release Console; Fleet Command, a server's page, a container's page, the Live map and the Server agents list; where their figures come from, how they stay live, and how a container is restarted on the Mac or on a server.
 status: implemented
 audience: [operator, backend, frontend]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 search_keywords: release console fleet command honeycomb server page container live map server agents live silent reconnecting watch mode accepted warning restart container several servers stream heartbeat copies
 source_of_truth:
     - apps/release-console/src/app/screens/fleet-screen.ts

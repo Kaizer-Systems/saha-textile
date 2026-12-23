@@ -3,7 +3,7 @@ title: Release Console
 description: The single-operator dashboard for projects, repositories, releases, servers and cloud accounts; what it is made of, how it runs, the rules it keeps, a map of every screen and the pages that document each part.
 status: implemented
 audience: [operator, frontend, backend]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 search_keywords: release console overview dashboard operator projects repositories releases servers fleet deploy rollback secrets cloudflare digitalocean github infisical mac helper server agent screens map
 source_of_truth:
     - apps/release-console

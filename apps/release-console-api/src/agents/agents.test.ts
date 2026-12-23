@@ -392,6 +392,9 @@ describe('the agents the console keeps', () => {
 	});
 
 	it('keeps live frames 10 minutes, 30-second points a day, then 5-minute and hourly points', () => {
+		// Two hours of frames are about 600 commits, and each one waits for the disk to have it: seconds on a slow
+		// disk. This case is about which points are kept, not what outlasts a power cut, so its database does not wait.
+		store.db().exec('PRAGMA synchronous = OFF');
 		const { privateKey } = agents.enrol('staging', 'app-1', T0);
 		// One frame every 30 s for 2 hours and a bit, starting on the hour.
 		for (let i = 0; i <= 250; i++) {

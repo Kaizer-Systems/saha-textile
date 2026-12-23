@@ -3,7 +3,7 @@ title: Layout and data moves
 description: Run › Layout in the Release Console; which server runs which parts, the guideline checks, accepted warnings, saving a layout, moving the database, Redis or search to another server, the 30-minute watch after a move, and the notice the shop admin shows while jobs are paused.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 search_keywords: release console layout servers plan firewall guideline checks accepted warning save layout plan only move a part mongo redis search move watch put back undo move remove old copy background jobs paused layout check
 source_of_truth:
     - apps/release-console/src/app/screens/layout-screen.ts

@@ -626,8 +626,15 @@ test('move-part --step: each stage its own run, sharing what the check found; pu
 	assert.match(readFileSync(join(w2, 'move.state'), 'utf8'), /STAGE=none/);
 });
 
-/** Starts one stage in the background, stops it (SIGTERM, as a cancelled run) once a request was made, and waits. */
-async function stopStage(b, part, work, stage, request, env) {
+/**
+ * Starts one stage in the background, stops it (SIGTERM, as a cancelled run) once it has made a request it had not made
+ * before, and waits. With `held` (the request as the stand-in logs it), the stand-in keeps that request open for two
+ * seconds, so the stop arrives while the request is still on its way.
+ */
+async function stopStage(b, part, work, stage, request, env, held = '') {
+	const made = () => b.calls().filter((call) => call.includes(request)).length;
+	const before = made();
+	if (held) writeFileSync(join(b.answers, 'slow'), `${held}\n`);
 	const child = spawn(
 		'bash',
 		[join(b.repo, 'scripts/deploy/move-part.sh'), 'production', part, b.release, ID, '--step', stage],
@@ -643,14 +650,24 @@ async function stopStage(b, part, work, stage, request, env) {
 			},
 		},
 	);
+	let stdout = '';
 	let stderr = '';
+	child.stdout.on('data', (chunk) => (stdout += chunk));
 	child.stderr.on('data', (chunk) => (stderr += chunk));
 	const closed = new Promise((resolve) => child.on('close', (code) => resolve(code)));
 	const deadline = Date.now() + 60_000;
-	while (!b.calls().some((call) => call.includes(request)) && Date.now() < deadline)
-		await new Promise((r) => setTimeout(r, 50));
+	while (made() === before && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50));
 	child.kill('SIGTERM');
-	return { status: await closed, stderr };
+	const status = await closed;
+	if (held) rmSync(join(b.answers, 'slow'));
+	return { status, stdout, stderr };
+}
+
+/** A stopped stage ended with 1 and said so; when it did not, the failure shows everything the stage printed. */
+function saidOnStop(stopped, pattern) {
+	const printed = `The stage ended with ${stopped.status}.\nIts stdout:\n${stopped.stdout}\nIts stderr:\n${stopped.stderr}`;
+	assert.equal(stopped.status, 1, printed);
+	assert.match(stopped.stderr, pattern, `${pattern} is not in the stage's stderr. ${printed}`);
 }
 
 test('move-part --step: a stopped stage exits at once, and put-back finishes what it left', async () => {
@@ -670,8 +687,19 @@ test('move-part --step: a stopped stage exits at once, and put-back finishes wha
 		MOVE_WATCH_SECONDS: '600',
 		MOVE_WATCH_POLL_SECONDS: '1',
 	});
-	assert.equal(watching.status, 1);
-	assert.match(watching.stderr, /Stopped during the watch stage; the put-back step leaves nothing half-moved\./);
+	saidOnStop(watching, /Stopped during the watch stage; the put-back step leaves nothing half-moved\./);
+	// The same when the stop arrives while a look at the API is still on its way. Bash handles a stop between two
+	// commands, so here inside the request, whose own output the watch throws away: what the stop says is not.
+	const looking = await stopStage(
+		b,
+		'redis',
+		work,
+		'watch',
+		'move redis health',
+		{ MOVE_WATCH_SECONDS: '600', MOVE_WATCH_POLL_SECONDS: '1' },
+		'app-1|move redis health',
+	);
+	saidOnStop(looking, /Stopped during the watch stage; the put-back step leaves nothing half-moved\./);
 	assert.ok(!b.calls().includes('db-1|move redis follow=db-2.redis.production.internal:6379'), 'not yet');
 	const back = stage('put-back');
 	assert.equal(back.status, 0, back.stderr);
@@ -691,8 +719,7 @@ test('move-part --step: a stopped stage exits at once, and put-back finishes wha
 		MOVE_COPY_SECONDS: '600',
 		MOVE_POLL_SECONDS: '1',
 	});
-	assert.equal(copying.status, 1);
-	assert.match(copying.stderr, /Stopped during the copy stage/);
+	saidOnStop(copying, /Stopped during the copy stage/);
 	const dropped = s2('put-back');
 	assert.match(
 		dropped.stdout,

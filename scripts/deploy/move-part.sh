@@ -368,9 +368,17 @@ drop_new_copy() {
 	ask "$TO" "move $PART drop" >/dev/null 2>&1 || true
 }
 
+# Bash handles a stop between two commands, wherever the script is then, and that is often inside a request whose
+# output is thrown away (`ask … >/dev/null 2>&1`): whatever the handler printed there was thrown away with it, and a
+# stopped run said nothing. So the script's own output is kept aside here (3 and 4), and a stop's handler goes back to
+# it before it says or does anything.
+exec 3>&1 4>&2
+own_output() { exec 1>&3 2>&4; }
+
 # A stop (the run cancelled) or an interrupt of a move run by hand: leave nothing half-moved behind.
 stopped() {
 	trap - INT TERM
+	own_output
 	case "$STAGE" in
 	joined)
 		drop_new_copy
@@ -496,7 +504,7 @@ step() {
 			return 0
 		fi
 	else
-		trap 'die "Stopped during the $stage stage; the put-back step leaves nothing half-moved."' INT TERM
+		trap 'own_output; die "Stopped during the $stage stage; the put-back step leaves nothing half-moved."' INT TERM
 	fi
 	release_args "$@"
 	[[ "$stage" == check ]] || load_state

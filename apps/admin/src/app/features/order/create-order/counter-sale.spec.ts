@@ -553,6 +553,7 @@ describe('the Take payment popup (P2)', () => {
 			lines: [],
 			buyer: { phone: '', name: '', address: '', gstin: '' },
 			expectedTotalINR: 4000,
+			salesmanEmployeeId: 'emp_sohini',
 		},
 		...patch,
 	});

@@ -179,6 +179,11 @@ export class CounterExchangeService {
 			);
 			let sale = null;
 			if (write.out.length) {
+				// The new bill's salesman: the one picked, else the old bill's. A bill with neither is refused here as the
+				// sale itself would refuse it (the cashier picks who is serving); one who no longer works at this shop
+				// is refused by the sale.
+				const salesmanEmployeeId = write.salesmanEmployeeId ?? order.salesman?.employeeId;
+				if (!salesmanEmployeeId) throw refuse('counter_salesman_needed');
 				const fromCredit = Math.min(backINR, outINR);
 				const owed = round2(outINR - fromCredit);
 				const payments: [CounterPaymentWrite, ...CounterPaymentWrite[]] =
@@ -197,11 +202,7 @@ export class CounterExchangeService {
 						cashHandedINR: payments[0].amountINR,
 						print: 'roll80',
 						expectedTotalINR: write.expectedOutINR,
-						// The new bill's salesman: the one picked, else the old bill's (refused when the bill has none, or
-						// they no longer work at this shop: the cashier picks who is serving).
-						...((write.salesmanEmployeeId ?? order.salesman?.employeeId)
-							? { salesmanEmployeeId: write.salesmanEmployeeId ?? order.salesman?.employeeId }
-							: {}),
+						salesmanEmployeeId,
 					},
 					principal,
 					now,

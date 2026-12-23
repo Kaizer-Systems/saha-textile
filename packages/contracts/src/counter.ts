@@ -69,10 +69,9 @@ export const CounterSaleWrite = z.object({
 	 * Sold by (Salesman and commission brief, a1, a2): one of the counter shop's own staff on the payroll, required on
 	 * every counter sale, whether Sales commission is on or off (the owner's note on R3-2). The server enforces it: a
 	 * sale without one is refused with `counter_salesman_needed`, and one naming anyone but that shop's own staff with
-	 * `counter_salesman_not_here`, each worded for the screen in both languages. The shape still allows it to be
-	 * absent only so the counter screen compiles until its Sold by card sends it; the card's build makes it `Id`.
+	 * `counter_salesman_not_here`, each worded for the screen in both languages. The counter's Sold by card sends it.
 	 */
-	salesmanEmployeeId: Id.optional(),
+	salesmanEmployeeId: Id,
 });
 export type CounterSaleWrite = z.infer<typeof CounterSaleWrite>;
 

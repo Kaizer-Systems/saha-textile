@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { Order, type StockOutNote } from '@saha-textile/contracts';
-import { StaleRevisionError } from '@saha-textile/core-domain';
+import { orderMoney, StaleRevisionError } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { NoteInvoiceService } from '../src/stock-out-notes/note-invoice.service';
@@ -139,6 +139,19 @@ function setup(options: Setup = {}) {
 			listForOrder: async () => options.earlier ?? [],
 		} as never,
 		{ scope: async () => options.scope ?? { all: true, ids: [] } } as never,
+		{
+			// The order money rule over the order as it will be saved, with what its balance says was paid.
+			moneyOf: async (o: Order) => ({
+				money: orderMoney({
+					cancelled: false,
+					lines: o.lines,
+					couponINR: o.balance?.couponINR ?? 0,
+					shippingINR: o.balance?.shippingINR ?? 0,
+					payments: [{ id: 'pay_1', amountINR: o.balance?.paidINR ?? 0, state: 'received' }],
+				}),
+			}),
+			summary: async () => ({}),
+		} as never,
 	);
 	return { service, calls, holds, update, saved: () => saved, savedNote: () => savedNote };
 }

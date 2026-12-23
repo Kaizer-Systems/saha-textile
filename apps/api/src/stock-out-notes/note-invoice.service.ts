@@ -31,7 +31,7 @@ import {
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
-import { historyEntry, metaOf } from '../admin-orders/admin-orders.service';
+import { AdminOrdersService, historyEntry, metaOf } from '../admin-orders/admin-orders.service';
 import { OrderStock } from '../admin-orders/order-stock';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import {
@@ -65,6 +65,10 @@ const HOLD: Record<ReturnType<typeof cantGoStock>, HoldReason> = {
  * (damaged, missing, or for a check); a swapped piece's bad twin is held and the line still sends its count. Each line
  * records what became of its pieces, the History says so, and once every place is invoiced the order is Packed and money
  * paid for left-out pieces is held for the buyer (it stays their advance in the books).
+ *
+ * What is held is the order money rule's figure (OS-01, OS-08, NA-31; audit verdict, 23 Dec 2026): the left-out pieces
+ * at what was paid for them, never more than the order still holds above its worth after its refunds, credit notes and
+ * disputes. A gift card bought on the order and its delivery are not held money, and "paid less invoiced" is never used.
  */
 @Injectable()
 export class NoteInvoiceService {
@@ -77,6 +81,8 @@ export class NoteInvoiceService {
 		private readonly orderStock: OrderStock,
 		private readonly invoices: InvoicesService,
 		private readonly locations: LocationsService,
+		/** Held money is the order money rule's own figure (OS-01, OS-08); last. */
+		@Inject(AdminOrdersService) private readonly money: Pick<AdminOrdersService, 'moneyOf' | 'summary'>,
 	) {}
 
 	/** A piece that can't go, held where it is with its reason (counted in stock until released or written off). */
@@ -225,14 +231,8 @@ export class NoteInvoiceService {
 				const stillOpen = (await this.notes.forOrder(order.id, context)).some(
 					(n) => n.id !== note.id && n.status === 'open',
 				);
-				const issued = (await this.invoices.listForOrder(order.id)).filter(
-					(i) => i.status === 'issued' && i.id !== invoice.id,
-				);
-				const invoicedINR = [...issued, invoice].reduce((sum, i) => sum + i.totalINR, 0);
-				const leftINR =
-					Math.round(
-						((order.balance?.paidINR ?? 0) - (order.balance?.refundedINR ?? 0) - invoicedINR) * 100,
-					) / 100;
+				// The order as the invoice leaves it (its left-out pieces on its lines), read by the rule in this transaction.
+				const heldINR = stillOpen ? 0 : (await this.money.moneyOf({ ...order, lines })).money.heldINR;
 				const actor = { id: actorId, name: null };
 				const checks = outcomes.flatMap((o) => [
 					...o.leftOut.map((p) =>
@@ -275,18 +275,22 @@ export class NoteInvoiceService {
 							detail: {
 								totalINR: invoice.totalINR,
 								note: note.number,
-								leftINR: stillOpen ? 0 : Math.max(0, leftINR),
+								leftINR: heldINR,
 							},
 						}),
 						...(status === order.status
 							? []
 							: [historyEntry(actor, at, 'status', { from: order.status, to: status })]),
 					],
-					...(!stillOpen && leftINR > 0
-						? { moneyLeft: { amountINR: leftINR, since: at, choice: write.moneyLeft, settledAt: null } }
+					// Copied value: the held amount follows the rule in every later transaction that moves the order's money
+					// (AdminOrdersService.summaryOf); here it is the rule's figure at the invoice.
+					...(heldINR > 0
+						? { moneyLeft: { amountINR: heldINR, since: at, choice: write.moneyLeft, settledAt: null } }
 						: {}),
 				};
-				const saved = await this.orders.update(next, order.revision, context, metaOf(next));
+				// The order's summary follows its left-out pieces and held money in this same transaction.
+				const summed: Order = { ...next, ...(await this.money.summary(next, now)) };
+				const saved = await this.orders.update(summed, order.revision, context, metaOf(summed));
 				return { invoice, order: saved };
 			});
 		} catch (error) {

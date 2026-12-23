@@ -875,6 +875,22 @@ export class AdminOrdersService implements OnModuleInit {
 	}
 
 	/**
+	 * The summary for an order a caller is about to save in its own transaction (an invoice from a stock-out note, with
+	 * its left-out pieces): the rule's figures for the order as given, read where the caller stands.
+	 */
+	async summary(
+		order: Order,
+		now = new Date(),
+	): Promise<Partial<Pick<Order, 'balance' | 'paymentStatus' | 'moneyLeft'>>> {
+		const { money, payments } = await this.moneyOf(order);
+		const requests = await this.requests.listByOrder(order.id);
+		return this.summaryOf(order, money, {
+			activeRequest: requests.some((request) => isRequestActive(request, now)),
+			pendingAtBank: payments.some((payment) => payment.state === 'pending'),
+		});
+	}
+
+	/**
 	 * Money moved on this order without the order itself changing: a refund voucher's intent or answer, a credit note
 	 * issued, cancelled, refunded or its refund undone, a debit note, a lost dispute. The order's summary is worked out
 	 * again from the rule and saved in the caller's transaction (`context`), whatever the order's status (L-06, RR-11:
@@ -884,15 +900,7 @@ export class AdminOrdersService implements OnModuleInit {
 	async moneyMoved(orderId: string, context: TransactionContext, now = new Date()): Promise<void> {
 		const order = await this.orders.findById(orderId);
 		if (!order) return;
-		const { money, payments } = await this.moneyOf(order);
-		const requests = await this.requests.listByOrder(orderId);
-		const next: Order = {
-			...order,
-			...this.summaryOf(order, money, {
-				activeRequest: requests.some((request) => isRequestActive(request, now)),
-				pendingAtBank: payments.some((payment) => payment.state === 'pending'),
-			}),
-		};
+		const next: Order = { ...order, ...(await this.summary(order, now)) };
 		const same =
 			JSON.stringify([next.balance, next.paymentStatus, next.moneyLeft ?? null]) ===
 			JSON.stringify([order.balance, order.paymentStatus, order.moneyLeft ?? null]);

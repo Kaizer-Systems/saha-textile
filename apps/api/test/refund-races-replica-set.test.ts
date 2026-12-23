@@ -283,7 +283,7 @@ describe.skipIf(!hasMongoEnv())('refunds, raced by two API copies on the replica
 		// Pay by bank transfer while the gateway has not answered: it holds no such refund, so the lookup lets it through
 		// only because it was really asked; with the gateway silent on the lookup too, it is refused.
 		const silent = copy();
-		vi.spyOn(silent.refunds as never, 'lookup' as never).mockResolvedValue('unknown' as never);
+		vi.spyOn(silent.refunds as unknown as { lookup: () => Promise<string> }, 'lookup').mockResolvedValue('unknown');
 		await expect(
 			silent.refunds.byHand(first!.id, { ledgerId: 'led_hdfc', reference: 'UTR-0001' }, actor.id, NOW),
 		).rejects.toMatchObject({ response: { issues: [{ code: 'refund_voucher_gateway_unanswered' }] } });

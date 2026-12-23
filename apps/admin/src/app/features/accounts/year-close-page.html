@@ -36,6 +36,13 @@
 			>
 				{{ 'year_close_waits_for' | transloco: { year: v?.waitsForYear } }}
 			</small>
+			} @if (v && !v.closedAt && !v.canClose && !v.waitsForYear) {
+			<small
+				class="d-block text-muted"
+				id="yc_checks_open"
+			>
+				{{ 'year_close_problem_year_close_checks_open' | transloco }}
+			</small>
 			} @if (v?.openingChanged) {
 			<small
 				class="d-block text-muted"

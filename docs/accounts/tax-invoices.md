@@ -24,7 +24,7 @@ source_of_truth:
 
 A tax invoice is issued once an order's pieces have been checked, before they leave: each place the order goes from checks its pieces on a stock-out note, and that note becomes the place's one tax invoice, for the good pieces only. A line is never invoiced twice. The invoice is its own document (`taxInvoices`), never edited: a credit note corrects it.
 
-Issuing is switched by **Settings › Features › Tax invoices** (`tax_invoices`). A new database has it off. While it is off no invoice can be made, so no order can be packed and the counter cannot sell; the order page and **Worklist › Setup to finish** say where to switch it on ([Order fulfilment](../business-flows/order-fulfilment.md#while-tax-invoices-are-switched-off)).
+Issuing is switched by **Settings › Features › Tax invoices** (`tax_invoices`). A new database starts with it on: the release step `0059-features-at-start` writes the Features record with the switches of `FEATURES_ON_AT_START` when Settings › Features was never saved, no GST registration exists and no order exists, and changes nothing in a database already in use. While it is off no invoice can be made, so no order can be packed and the counter cannot sell; the order page and **Worklist › Setup to finish** say where to switch it on ([Order fulfilment](../business-flows/order-fulfilment.md#while-tax-invoices-are-switched-off)).
 
 ## When an invoice is issued
 

@@ -344,13 +344,18 @@ export const FeatureKey = z.enum([
 	'lwf',
 	'tds',
 	'budgets',
-	/** Tax invoices issued when goods leave (accounts brief D1, D3); off until the CA confirms the rates. */
+	/** Tax invoices: every goods order is packed, and every counter sale made, through one. On in a new database. */
 	'tax_invoices',
 	// Wallet brief W24: a PayPal refund may be set off against unpaid invoices (off until the CA answers A2.9).
 	'paypal_set_off',
 ]);
 export type FeatureKey = z.infer<typeof FeatureKey>;
 export const FEATURE_KEYS = FeatureKey.options;
+/**
+ * The switches a new database starts with on (every other switch starts off). A new shop's first release step writes
+ * them; a database already in use is never changed by this list.
+ */
+export const FEATURES_ON_AT_START: readonly FeatureKey[] = ['tax_invoices'];
 
 export const FeatureSwitches = z.object({
 	on: z.partialRecord(FeatureKey, z.boolean()).default({}),

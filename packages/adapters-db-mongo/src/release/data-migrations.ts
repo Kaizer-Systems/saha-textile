@@ -5,6 +5,7 @@ import { convertBundlesToLevels, seedBundlePriceMethods, showProductsOnShop } fr
 import { seedDocumentFormatsStep } from '../migrations/document-formats';
 import { listEmailPicturesAtFirstHome } from '../migrations/email-pictures-first-home';
 import { fillEmailTemplateIds } from '../migrations/email-template-ids';
+import { startNewDatabaseWithFeaturesOn } from '../migrations/features-at-start';
 import { writeLaunchCurrencySymbols } from '../migrations/fx-launch-symbols';
 import { fillInvoiceCreditDueDays } from '../migrations/invoice-credit-due-days';
 import { seedLegalPages } from '../migrations/legal-pages';
@@ -417,6 +418,13 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Order to Invoice (picture 18, 24 Dec 2026): a tax invoice of an order on account keeps its credit days and the day its money is due. Each issued invoice of an order on account that has none gets it: the due day its own row in the business’s account already states (and the days from the invoice’s date to it), else the invoice’s date plus the business’s credit days of today. The due day is kept as issued from then on. Only the missing due day is added: no amount, tax, number, date or status of an invoice changes, in a filed month or any other. Safe to run twice: an invoice that has its due day is never written again',
 		half: 'expand',
 		up: () => fillInvoiceCreditDueDays(),
+	},
+	{
+		id: '0059-features-at-start',
+		description:
+			'Settings › Features (24 Dec 2026): a new database starts with Tax invoices on, so a new shop can invoice, pack and sell at the counter from its first order. A database is new when Settings › Features was never saved, no GST registration was added and no order exists; only then is the Features record written with that switch on. A database in use is never changed: one with Tax invoices off keeps it off, and Worklist › Setup to finish goes on asking an administrator. Safe to run twice: the record is written only when it is missing',
+		half: 'expand',
+		up: () => startNewDatabaseWithFeaturesOn(),
 	},
 	{
 		id: '0061-email-pictures-first-home',

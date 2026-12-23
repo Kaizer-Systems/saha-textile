@@ -207,7 +207,7 @@ The software keeps its own list of what is still missing.
     | The opening document numbers are not confirmed            | **Settings › Document numbering**    |
     | Tax invoices are switched off                             | **Settings › Features**              |
 
-2. Open **Settings › Features** and switch on the parts of the software the business uses. A part that is off hides its screens and menus and posts nothing. A switch that depends on another says so under its name. Switch on **Tax invoices** before the first sale: while it is off, no order can be invoiced or packed and the counter cannot sell.
+2. Open **Settings › Features** and switch on the parts of the software the business uses. A part that is off hides its screens and menus and posts nothing. A switch that depends on another says so under its name. **Tax invoices** is on in a new database; leave it on: while it is off, no order can be invoiced or packed and the counter cannot sell.
 3. Put the first products live, set the delivery rules under **Shipping**, and arrange the home page ([Change the home page with Page Builder](./change-the-home-page-with-page-builder.md)).
 4. Make one sale at the counter and one order on the shop, and follow each to its invoice.
 

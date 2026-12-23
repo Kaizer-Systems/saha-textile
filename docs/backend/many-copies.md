@@ -153,7 +153,7 @@ stops the start.
 
 | Task                      | `safeTwice` | What it does                                           |
 | ------------------------- | ----------- | ------------------------------------------------------ |
-| `ledger-receipt-tds-legs` | `keyed`     | Posts the TDS leg missing from older business receipts |
+| `ledger-receipt-tds-legs` | `keyed`     | Posts the TDS leg of a business receipt that lacks one |
 | `company-books-start`     | `versioned` | Proposes the books start for a company without one     |
 | `media-roles`             | `keyed`     | Puts the seeded image roles back to their fixed shape  |
 | `media-image-profiles`    | `keyed`     | Puts the built-in image profiles back                  |
@@ -168,8 +168,8 @@ search changes the old release took while the new release's index was built.
 A copy that saves something other copies hold in memory raises the topic's version in `changeSignals` (one row per
 topic, `{ _id: topic, v }`). Every copy follows those rows through a MongoDB change stream, and re-reads the versions of
 the topics it holds every 30 seconds, so a change stream that drops never leaves a copy stale. A change stream that
-fails is opened again at the next re-read. The launch database is a one-member replica set, so change streams work
-there.
+fails is opened again at the next re-read. MongoDB runs as a replica set even with one member, so change streams work
+in every layout.
 
 ```ts
 // Where the data is saved:
@@ -233,7 +233,7 @@ that instance.
 
 ## MongoDB members
 
-One member (launch) is `MONGODB_HOST` and `MONGODB_PORT`, connected directly. When the layout lists the replica set's
+One member is `MONGODB_HOST` and `MONGODB_PORT`, connected directly. When the layout lists the replica set's
 members in `MONGODB_HOSTS` (`host:port,host:port`, three members on three servers), the address names them all as seeds
 without `directConnection`, so every copy finds the primary and follows a new one after an election. Writes keep
 `w: majority` and retry once, reads stay on the primary and retry once, and server selection waits up to 30 seconds,

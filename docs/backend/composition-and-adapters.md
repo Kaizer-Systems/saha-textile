@@ -255,7 +255,7 @@ A release may leave `MSG91_AUTH_KEY`, `SPACES_KEY`, `SPACES_SECRET` and `SPACES_
 
 The local stack sets `DEPLOY_ENV=local` to opt out.
 
-Before these rules, on every machine, a process started with `SANDBOX_MODE=true` refuses to start unless its database name ends in `_sandbox`, `SANDBOX_SNAPSHOT_FILE` is set, `DEPLOY_ENV` is not `production`, the live-only keys (`MSG91_AUTH_KEY`, `GOOGLE_MAIL_CLIENT_SECRET`, `CLOUDFLARE_PURGE_TOKEN`, `RESEND_API_KEY`) are blank, PayPal runs in its sandbox and CCAvenue points at its test hosts (`apps/api/src/config/sandbox-mode.ts`).
+Sandbox mode has a start check of its own, which runs before these rules on every machine. A process started with `SANDBOX_MODE=true` refuses to start unless its database name ends in `_sandbox`, `SANDBOX_SNAPSHOT_FILE` is set, `DEPLOY_ENV` is not `production`, the live-only keys (`MSG91_AUTH_KEY`, `GOOGLE_MAIL_CLIENT_SECRET`, `CLOUDFLARE_PURGE_TOKEN`, `RESEND_API_KEY`) are blank, PayPal runs in its sandbox and CCAvenue points at its test hosts (`apps/api/src/config/sandbox-mode.ts`).
 
 ## Connection lifecycle and readiness
 

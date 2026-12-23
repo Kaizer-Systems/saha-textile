@@ -153,7 +153,7 @@ Rows saved before a field existed do not have its key. When a contract needs the
 2. The adapter's mapper turns a missing value into that default. A cast such as `doc.media as Variant['media']` does not: the code then receives a value the contract never allowed.
 3. A release step writes the key on the rows saved before (see [Release steps](../deployment/release-steps.md)).
 
-`packages/adapters-db-mongo/test/model-contract-fields.test.ts` walks every model's fields against the contract its rows are read with and fails when a row may lack a key the contract needs. It also lists the `Mixed` fields whose contract expects keys inside, which it cannot check; their adapters map those keys. Without the three steps, a row saved before the field existed makes its route answer 500, as a variant picture without `media.primaryVersionId` did on the admin product page.
+`packages/adapters-db-mongo/test/model-contract-fields.test.ts` walks every model's fields against the contract its rows are read with and fails when a row may lack a key the contract needs. It also lists the `Mixed` fields whose contract expects keys inside, which it cannot check; their adapters map those keys. Without the three steps, a row saved before the field existed fails its contract, and the route that reads it answers 500.
 
 ## Evolution rules
 

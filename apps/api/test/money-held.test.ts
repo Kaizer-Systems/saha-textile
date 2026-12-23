@@ -197,7 +197,7 @@ describe('where held money waits (round 4)', () => {
 	it('lists nothing when the order store can’t read held money', async () => {
 		const { service } = setup({ held: null, waiting: null });
 		expect(await service.forOwner('cus_ananya', undefined)).toEqual([]);
-		expect(await service.worklistRows(principal(['order.edit', 'refund.action']))).toEqual([]);
+		expect(await service.worklistRows(principal(['order.index', 'order.edit', 'refund.action']))).toEqual([]);
 	});
 
 	it('gives the Worklist a row per order holding money for those who may give it back, in their reach', async () => {
@@ -225,7 +225,7 @@ describe('where held money waits (round 4)', () => {
 			],
 			waiting: [],
 		});
-		const rows = await service.worklistRows(principal(['order.edit', 'refund.action']));
+		const rows = await service.worklistRows(principal(['order.index', 'order.edit', 'refund.action']));
 		expect(asked).toContainEqual(['held', {}]);
 		expect(rows).toEqual([
 			{
@@ -259,9 +259,11 @@ describe('where held money waits (round 4)', () => {
 		const named = setup({
 			held: [order('d', { buyer: undefined, addresses: { delivery: { fullName: 'Walk In' } } })],
 		});
-		expect((await named.service.worklistRows(principal(['order.edit', 'refund.action'])))[0]?.params['name']).toBe(
-			'Walk In',
-		);
+		expect(
+			(await named.service.worklistRows(principal(['order.index', 'order.edit', 'refund.action'])))[0]?.params[
+				'name'
+			],
+		).toBe('Walk In');
 	});
 
 	it('leaves held money off the Worklist for those who can’t give it back, and orders waiting for a manager to Order › Edit', async () => {

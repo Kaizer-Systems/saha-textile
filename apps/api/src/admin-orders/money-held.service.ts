@@ -108,14 +108,15 @@ export class MoneyHeldService {
 	}
 
 	/**
-	 * The Worklist's Orders rows (picture 32). Money held: for those who may give it back (Order › Edit and Refund ›
-	 * Action), orders from their places. An order waiting for a manager: for those who may choose its place (Order › Edit).
+	 * The Worklist's Orders rows (picture 32). Money held: for those who may give it back (See orders and Give money
+	 * back, exactly what the give-back route asks: `POST /admin/orders/:id/money-left/refund`), orders from the
+	 * locations they work at. An order waiting for a manager: for those who may choose its place (Edit orders).
 	 * Nobody asked for either, so neither is under "Asked by me"; the eye opens the order.
 	 */
 	async worklistRows(principal: AuthenticatedPrincipal | undefined): Promise<WorklistRow[]> {
 		const may = (code: string) => !!principal?.permissions.includes(code);
 		const rows: WorklistRow[] = [];
-		if (may('order.edit') && may('refund.action') && this.orders.listMoneyHeld) {
+		if (may('order.index') && may('refund.action') && this.orders.listMoneyHeld) {
 			const reach = listReach(await this.locations.scope(principal));
 			for (const order of await this.orders.listMoneyHeld({})) {
 				const left = heldOf(order);

@@ -235,7 +235,8 @@ function setupEntries(o: Options = {}) {
 			createLayer: async (layer: Row, _context: unknown, on?: string | null) =>
 				void layers.push({ ...layer, booksDay: on }),
 		} as never,
-		{ next: async () => 7, peek: async () => 8 } as never,
+		// The number allocator's answers: the entry's own number, and the one the next entry would get.
+		{ issue: async () => 'PE/26-27/000007', preview: async () => 'PE/26-27/000008' } as never,
 		{
 			findById: async (id: string) =>
 				o.products && id in o.products ? o.products[id] : { id, lifetimeUnitsReceived: 0, backInStockAt: null },

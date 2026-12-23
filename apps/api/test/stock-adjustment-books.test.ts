@@ -39,7 +39,7 @@ describe('stock adjustments numbered and posted (D5)', () => {
 			itcReversedINR: 31,
 			journalNumber: 'JV/26-27/000013',
 		});
-		expect(numbers.issue).toHaveBeenCalledWith('stockAdjustment', { tx: 1 }, at);
+		expect(numbers.issue).toHaveBeenCalledWith('stockAdjustment', { date: at }, { tx: 1 });
 		expect(books.stockAdjusted).toHaveBeenCalledWith(
 			expect.objectContaining({ id: 'adj_1', number: 'SA/26-27/0004', inputTaxINR: 31, at: at.toISOString() }),
 			{ tx: 1 },
@@ -102,7 +102,7 @@ describe('stock adjustments numbered and posted (D5)', () => {
 			number: 'SA/26-27/0005',
 			journalNumber: 'JV/26-27/000014',
 		});
-		expect(numbers.issue).toHaveBeenCalledWith('stockAdjustment', ctx, at);
+		expect(numbers.issue).toHaveBeenCalledWith('stockAdjustment', { date: at }, ctx);
 		expect(books.stockAdjustmentReversed).toHaveBeenCalledWith(
 			{
 				id: 'adj_1',
@@ -116,7 +116,7 @@ describe('stock adjustments numbered and posted (D5)', () => {
 		);
 		await service.reversed({ id: 'adj_1', number: 'SA/26-27/0004' }, 'adj_3', ctx, null);
 		expect(await service.nextNumber(at)).toBe('SA/26-27/0004');
-		expect(numbers.preview).toHaveBeenLastCalledWith('stockAdjustment', at);
+		expect(numbers.preview).toHaveBeenLastCalledWith('stockAdjustment', { date: at });
 		await service.nextNumber();
 	});
 });

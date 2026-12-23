@@ -112,7 +112,8 @@ function build(parts: Parts = {}) {
 		counts as never,
 		stock as never,
 		requests as never,
-		{ next: async () => 3 } as never,
+		// The number allocator's answer for the count being started.
+		{ issue: async () => 'SC/26-27/000003' } as never,
 		writer as never,
 		support as never,
 	);

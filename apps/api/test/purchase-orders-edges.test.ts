@@ -124,6 +124,8 @@ function build(parts: Parts = {}) {
 		record: vi.fn(async () => undefined),
 		nameOf: async () => 'Rina',
 		guardStale: async <T>(work: () => Promise<T>) => work(),
+		// An order's number is taken in the transaction that saves it.
+		inTransaction: async <T>(work: (context: unknown) => Promise<T>) => work({ session: 'tx' }),
 		shopDetails: async () => ({ legalName: 'Saha Textile', gstin: null, address: 'Kolkata' }),
 		activity: vi.fn(async () => [{ id: 'a1' }]),
 	};
@@ -137,7 +139,8 @@ function build(parts: Parts = {}) {
 		{ findById: async () => ('supplierFound' in parts ? parts.supplierFound : supplier()) } as never,
 		{ codesFor: async () => new Map([['v2', 'CODE-2']]) } as never,
 		{ items: async () => parts.facts ?? new Map([['v1', fact()]]) } as never,
-		{ next: async () => 7 } as never,
+		// The number allocator's answer for the order being made.
+		{ issue: async () => 'PO/26-27/000007' } as never,
 		document as never,
 		support as never,
 		parts.places ?? purchasePlaces(),

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { Business, Coupon, Order, OrderPayment, PaymentRequest, PriceZone } from '@saha-textile/contracts';
-import { StaleRevisionError } from '@saha-textile/core-domain';
+import { NumberingSettingsUnreadableError, StaleRevisionError } from '@saha-textile/core-domain';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { connectMongo, disconnectMongo } from '../src/connection';
@@ -469,14 +469,15 @@ describe('document numbering settings (stand-ins for the shared settings row)', 
 		vi.restoreAllMocks();
 	});
 
-	it('reads the saved numbering, and the defaults when the saved value cannot be read', async () => {
+	it('reads the saved numbering, the defaults while nothing is saved, and refuses a saved value it cannot read', async () => {
 		const findById = vi.spyOn(SiteSettingModel, 'findById');
 		findById.mockReturnValueOnce(chain(null) as never);
 		const defaults = await numbering.get();
 		findById.mockReturnValueOnce(chain({ value: defaults }) as never);
 		expect(await numbering.get()).toEqual(defaults);
+		// Never the defaults in place of a saved record: they would print other formats with every lock gone.
 		findById.mockReturnValueOnce(chain({ value: { revision: 'not a number' } }) as never);
-		expect(await numbering.get()).toEqual(defaults);
+		await expect(numbering.get()).rejects.toBeInstanceOf(NumberingSettingsUnreadableError);
 	});
 
 	it('writes the first numbering, then a later one, and refuses a stale write', async () => {

@@ -164,7 +164,7 @@ function build(options: Options = {}) {
 	const keep = vi.fn(async (..._args: unknown[]) => ({}));
 	const tds = { prepare: vi.fn(async () => ({ amountINR: options.tdsINR ?? 0, keep })) };
 	const numbers = {
-		issue: vi.fn(async (kind: string, _context?: unknown, _at?: Date) =>
+		issue: vi.fn(async (kind: string, _on?: unknown, _context?: unknown) =>
 			kind === 'paymentVoucher' ? 'PV/26-27/000011' : 'EB/26-27/000003',
 		),
 	};
@@ -384,7 +384,7 @@ describe('posting a bill (EB1)', () => {
 		const { service, bills, ledger, numbers, transactions } = build();
 		const posted = await service.post('eb_1', ca, now);
 		expect(transactions.withTransaction).toHaveBeenCalledOnce();
-		expect(numbers.issue).toHaveBeenCalledWith('expenseBill', { session: 'tx' }, new Date('2026-11-20T06:30:00Z'));
+		expect(numbers.issue).toHaveBeenCalledWith('expenseBill', { date: '2026-11-20' }, { session: 'tx' });
 		expect(ledger.post).toHaveBeenCalledWith(
 			{
 				kind: 'document',
@@ -521,7 +521,7 @@ describe('paying a bill (EB2)', () => {
 	it('issues a payment voucher and posts it from the one bank at the bill’s location, all in one transaction', async () => {
 		const { service, ledger, numbers, vouchers, bills, log } = build({ stored: POSTED(), chart: ONE_BANK });
 		const { bill: paid, voucher } = await service.pay('eb_1', pay(), ca, now);
-		expect(numbers.issue).toHaveBeenCalledWith('paymentVoucher', { session: 'tx' }, now);
+		expect(numbers.issue).toHaveBeenCalledWith('paymentVoucher', { date: now }, { session: 'tx' });
 		expect(voucher.id).toMatch(/^pv_[0-9a-f-]{36}$/);
 		expect(ledger.post).toHaveBeenCalledWith(
 			{

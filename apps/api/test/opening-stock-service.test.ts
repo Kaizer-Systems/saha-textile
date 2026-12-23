@@ -81,7 +81,8 @@ function setup(o: Options = {}) {
 				moves.push(move);
 			},
 		} as never,
-		{ next: async () => 3, peek: async () => 4 } as never,
+		// The number allocator's answers: the load's own number, and the one the next load would get.
+		{ issue: async () => 'OS/26-27/000003', preview: async () => 'OS/26-27/000004' } as never,
 		{
 			refreshShop: async (ids: unknown) => void refreshed.push(ids),
 			// Audit F-05: the default stock location the load is placed at.

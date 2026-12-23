@@ -104,7 +104,7 @@ describe('the debit note for an extra charge on an earlier invoice', () => {
 			source: { type: 'debitNote', number: 'DN/26-27/000003' },
 			idempotencyKey: `debitNote:${note.id}`,
 		});
-		expect(numbers.issue).toHaveBeenCalledWith('debitNote', 'tx_ctx', NOW, 'gst_wb');
+		expect(numbers.issue).toHaveBeenCalledWith('debitNote', { date: NOW, gstRegistrationId: 'gst_wb' }, 'tx_ctx');
 		expect(debits.insert).toHaveBeenCalledWith(note, 'tx_ctx');
 		expect(tx.withTransaction).toHaveBeenCalledOnce();
 		expect(audit.append).toHaveBeenCalledWith(

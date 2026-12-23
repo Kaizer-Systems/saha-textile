@@ -42,7 +42,8 @@ function counts() {
 				]),
 		} as never,
 		{} as never,
-		{ next: async () => 4 } as never,
+		// The number allocator's answer for the count being started.
+		{ issue: async () => 'SC/26-27/000004' } as never,
 		writer as never,
 		{
 			thumbnails: async () => new Map(),

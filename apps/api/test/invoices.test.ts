@@ -95,8 +95,8 @@ const setup = (on: boolean, product: Record<string, unknown> = { hsnCode: null }
 		} as never,
 		{ findById: async () => product } as never,
 		{
-			issue: async (_t: string, _c: unknown, _at: Date, scope?: string) => `TI/26-27/000001@${scope}`,
-			preview: async (_t: string, _at: Date, scope?: string) => `TI/26-27/000002@${scope}`,
+			issue: async (_t: string, on: { gstRegistrationId: string }) => `TI/26-27/000001@${on.gstRegistrationId}`,
+			preview: async (_t: string, on: { gstRegistrationId: string }) => `TI/26-27/000002@${on.gstRegistrationId}`,
 		} as never,
 		{
 			post: async (request: { lines: { debitPaise?: number; creditPaise?: number }[] }) => (

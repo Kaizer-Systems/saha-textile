@@ -148,7 +148,8 @@ function build(supplier: Record<string, unknown> = SUPPLIER) {
 		stock as never,
 		{ move: async () => undefined } as never,
 		{ createLayer: async () => undefined } as never,
-		{ next: async () => 7 } as never,
+		// The number allocator's answer for the entry being posted.
+		{ issue: async () => 'PE/26-27/000007' } as never,
 		{
 			findById: async (id: string) => ({ id, lifetimeUnitsReceived: 0, backInStockAt: null }),
 			save: async () => undefined,

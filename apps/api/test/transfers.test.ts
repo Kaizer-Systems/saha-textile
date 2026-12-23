@@ -266,8 +266,8 @@ function setup(
 		} as never,
 		{ scope: async () => scope } as never,
 		{
-			issue: async (type: string, _c: unknown, _at: unknown, scopeId?: string) => {
-				issued.push([type, scopeId]);
+			issue: async (type: string, on: { gstRegistrationId?: string | null }) => {
+				issued.push([type, on.gstRegistrationId ?? undefined]);
 				const prefix = { stockTransfer: 'TR', deliveryChallan: 'DC', taxInvoice: 'TI' }[type] as string;
 				return `${prefix}/26-27/${String(issued.length).padStart(6, '0')}`;
 			},

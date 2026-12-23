@@ -156,7 +156,8 @@ describe('a bill from a supplier outside India', () => {
 		});
 		const { service, numbers, selfInvoices, ledger } = build({ stored: draft });
 		const posted = await service.post('eb_do', { userId: 'adm_ca' } as never, now);
-		expect(numbers.issue).toHaveBeenCalledWith('selfInvoice', { tx: 1 }, new Date('2026-11-01T06:30:00Z'));
+		// Numbered by the bill's own day, given as a day.
+		expect(numbers.issue).toHaveBeenCalledWith('selfInvoice', { date: '2026-11-01' }, { tx: 1 });
 		expect(ledger.post).toHaveBeenCalledTimes(1);
 		expect(selfInvoices.insert).toHaveBeenCalledWith(
 			expect.objectContaining({

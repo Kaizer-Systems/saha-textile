@@ -421,7 +421,15 @@ export class BusinessesService {
 				codedRefusal('not_a_customer', 'This business does not buy from us', 'amountINR'),
 			);
 		const write = async (context: TransactionContext) => {
-			const number = await this.numbers.issue('receipt', { date: new Date() }, context);
+			const receiptId = `rcpt_${randomUUID()}`;
+			// N4: a business paying into its account pays for invoices already issued, so a money receipt (core
+			// `MONEY_PAPERS`), which the company counts. Its one number is copied on purpose onto every order payment it
+			// settles; nothing asks those copies to be unique, and the register keeps the number itself once.
+			const number = await this.numbers.issue(
+				{ money: 'businessAccount' },
+				{ date: new Date(), locationId: null, holder: { kind: 'businessReceipt', id: receiptId }, by: actor },
+				context,
+			);
 			const at = entryMoment(input.receivedOn);
 			const entry = await this.ledger.append(
 				LedgerEntry.parse({
@@ -431,7 +439,7 @@ export class BusinessesService {
 					kind: 'receipt',
 					amountINR: -input.amountINR,
 					documentType: 'receipt',
-					documentId: `rcpt_${randomUUID()}`,
+					documentId: receiptId,
 					documentNumber: number,
 					note: [input.method, input.reference, input.note].filter(Boolean).join(' · ').slice(0, 500),
 					at,
@@ -473,8 +481,12 @@ export class BusinessesService {
 			);
 		}
 		const entries = await this.transactions.withTransaction(async (context) => {
-			const number = await this.numbers.issue('journal', { date: new Date() }, context);
 			const reversalId = `jv_${randomUUID()}`;
+			const number = await this.numbers.issue(
+				'journal',
+				{ date: new Date(), holder: { kind: 'businessJournal', id: reversalId }, by: actor },
+				context,
+			);
 			const at = new Date().toISOString();
 			// One write after the other: a transaction's session takes one operation at a time (as A-07).
 			const written: LedgerEntry[] = [];
@@ -549,8 +561,12 @@ export class BusinessesService {
 				? { reference: input.basis.reference, signedOn: input.basis.signedOn, mediaId: input.basis.mediaId }
 				: null;
 		const entries = await this.transactions.withTransaction(async (context) => {
-			const number = await this.numbers.issue('journal', { date: new Date() }, context);
 			const documentId = `jv_${randomUUID()}`;
+			const number = await this.numbers.issue(
+				'journal',
+				{ date: new Date(), holder: { kind: 'businessJournal', id: documentId }, by: actor },
+				context,
+			);
 			const at = input.on ? entryMoment(input.on) : new Date().toISOString();
 			const base = {
 				businessId: id,

@@ -51,7 +51,8 @@ The media queue's 19 recurring jobs are listed once in `MEDIA_SCHEDULES` (schedu
 
 BullMQ queues a scheduler's next run the moment the current one starts, and a worker takes two jobs at a time, so a run longer than its interval, or two worker copies, could otherwise run the same job twice at once. `leaseScheduledHandlers` runs every recurring job's handler under its own lease, `worker-<scheduler>` (for example `worker-media-gc`), in the `jobLeases` collection on the database's clock:
 
-- a run whose lease another run holds ends at once and returns `{ skipped: 'running-elsewhere' }`;
+- a run whose lease another run holds never runs beside it. A job whose next run is close (every 30 s, 1 minute or 2 minutes) ends at once and returns `{ skipped: 'running-elsewhere' }`;
+- a job at a set time, or every 15 minutes or more, waits for its lease instead (`waitsForItsLease`): it asks again every 2 s for the lease's own 120 s and one more ask. A held lease is either a run still going or a run whose worker was killed, and the queue hands a killed worker's job out again before the dead run's lease has lapsed. After a killed run the waiting run gets the lease when it lapses and does the night's work; when the lease is still held after that, its holder is alive and the run ends skipped. A skipped run counts as finished in the queue, so without the wait a nightly job would wait for its next night;
 - the lease is renewed every third of its 120 s while the run lasts, and given back at the end; a worker that stops lets it lapse;
 - each run holds the lease as `<holder>:<run>`, because a lease is re-entrant for its holder and two runs in one process must not share it;
 - each run leaves a row in `jobRuns` (job, holder, start, outcome `done`, `failed` or `lost`, what it said); the jobs every 30 s, 1 minute and 2 minutes leave one only when they fail or lose their lease;

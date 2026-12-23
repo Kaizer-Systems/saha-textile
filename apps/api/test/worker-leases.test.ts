@@ -5,7 +5,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { runUnderLease } from '../src/worker/lease-run';
 
 import { MemoryLeases } from './cluster-memory-ports';
-import { SCHEDULED_RUN_LEASE_MS, leaseScheduledHandlers, scheduleLeaseName } from '../src/worker/leased-schedules';
+import {
+	SCHEDULED_RUN_LEASE_MS,
+	leaseScheduledHandlers,
+	scheduleLeaseName,
+	waitsForItsLease,
+} from '../src/worker/leased-schedules';
 
 const lease = (name: string, token = 't1'): JobLease => ({
 	name,
@@ -252,6 +257,76 @@ describe('leaseScheduledHandlers', () => {
 		expect(insights).toHaveBeenCalledTimes(1);
 		// Every two minutes: a run that did its work leaves no record.
 		expect(rows).toEqual([]);
+	});
+
+	it('a nightly job handed out again after its worker was killed waits for the dead run’s lease, then runs once', async () => {
+		const { port, held } = memoryLeases();
+		const { rows, runs } = records();
+		// The killed run's lease: still held, and it lapses by itself a little later.
+		await port.acquire('worker-media-gc', 'worker-b:dead');
+		const gc = vi.fn(async () => ({ softDeleted: 4 }));
+		let asks = 0;
+		const pause = vi.fn(async () => {
+			asks += 1;
+			if (asks === 3) held.delete('worker-media-gc');
+		});
+		const handlers = leaseScheduledHandlers(handlersWith({ gc }), {
+			leases: port,
+			runs,
+			holder: 'worker-a',
+			warn: vi.fn(),
+			pause,
+		});
+		// Not counted as done while the lease is held: the queue's job ends only when the night's work has run.
+		expect(await handlers.gc({ type: 'gc' })).toEqual({ softDeleted: 4 });
+		expect(gc).toHaveBeenCalledTimes(1);
+		expect(pause).toHaveBeenCalledTimes(3);
+		expect(rows).toEqual([expect.objectContaining({ job: 'worker-media-gc', outcome: 'done' })]);
+	});
+
+	it('a waiting job whose lease is still held after the lease’s own time is running elsewhere: skipped, never run twice', async () => {
+		const { port } = memoryLeases();
+		const { rows, runs } = records();
+		await port.acquire('worker-media-gc', 'worker-b:alive');
+		const gc = vi.fn(async () => ({ softDeleted: 0 }));
+		const pause = vi.fn(async () => undefined);
+		const handlers = leaseScheduledHandlers(handlersWith({ gc }), {
+			leases: port,
+			runs,
+			holder: 'worker-a',
+			warn: vi.fn(),
+			pause,
+		});
+		expect(await handlers.gc({ type: 'gc' })).toEqual({ skipped: 'running-elsewhere' });
+		expect(gc).not.toHaveBeenCalled();
+		// The lease's 120 s and one more ask, 2 s apart: a killed run's lease would have lapsed by then.
+		expect(pause).toHaveBeenCalledTimes(61);
+		expect(rows).toEqual([]);
+	});
+
+	it('waits only where the next run is far: a set time or 15 minutes and more, never the jobs every 2 minutes or less', async () => {
+		const waiting = MEDIA_SCHEDULES.filter(waitsForItsLease).map((schedule) => schedule.scheduler);
+		const frequent = MEDIA_SCHEDULES.filter((schedule) => !waitsForItsLease(schedule)).map(
+			(schedule) => schedule.scheduler,
+		);
+		expect(frequent.sort()).toEqual(['insights-refresh', 'page-go-live-waiting', 'search-outbox']);
+		expect(waiting).toEqual(
+			expect.arrayContaining(['media-gc', 'search-check', 'insights-nightly', 'spaces-check', 'weekly-insight']),
+		);
+		// A frequent one ends at once, with no pause.
+		const { port } = memoryLeases();
+		const { runs } = records();
+		await port.acquire('worker-search-outbox', 'worker-b:run');
+		const pause = vi.fn(async () => undefined);
+		const handlers = leaseScheduledHandlers(handlersWith({}), {
+			leases: port,
+			runs,
+			holder: 'worker-a',
+			warn: vi.fn(),
+			pause,
+		});
+		expect(await handlers['search-outbox']({ type: 'search-outbox' })).toEqual({ skipped: 'running-elsewhere' });
+		expect(pause).not.toHaveBeenCalled();
 	});
 
 	it('records a frequent job only when it fails, keeps the error for BullMQ, and keeps long details short', async () => {

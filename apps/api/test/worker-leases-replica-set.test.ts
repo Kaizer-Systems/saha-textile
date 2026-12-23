@@ -60,6 +60,8 @@ describe.skipIf(!hasMongoEnv())('worker leases on the replica set', () => {
 					runs: new MongoJobRunRepository(),
 					holder,
 					warn: () => undefined,
+					// This case holds the winner until the other two have answered, so they do not wait for its lease.
+					waitForLeaseMs: 0,
 				});
 			const [a, b] = [copy('worker-a'), copy('worker-b')];
 			let answered = 0;

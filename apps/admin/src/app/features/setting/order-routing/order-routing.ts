@@ -7,6 +7,7 @@ import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { runtimeConfig } from '@core/config/runtime-config';
+import { orderRefusal } from '@core/orders/order-refusal';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
@@ -62,8 +63,12 @@ export class OrderRoutingPage {
 			await firstValueFrom(this.http.put<OrderRoutingSettings>(this.url, form));
 			await this.queryClient.invalidateQueries({ queryKey: KEY });
 			this.notifier.showSuccess(this.transloco.translate('routing_saved'));
-		} catch {
-			this.notifier.showError(this.transloco.translate('routing_save_failed'));
+		} catch (error) {
+			if (orderRefusal(error).code === 'routing_changed') {
+				// Someone else saved meanwhile: the settings are read again (the form follows them) before the words.
+				await this.queryClient.invalidateQueries({ queryKey: KEY });
+				this.notifier.showError(this.transloco.translate('ships_from_routing_changed'));
+			} else this.notifier.showError(this.transloco.translate('routing_save_failed'));
 		} finally {
 			this.saving.set(false);
 		}

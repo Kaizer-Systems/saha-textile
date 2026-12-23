@@ -2,7 +2,21 @@
 	[gridClass]="'col-sm-12'"
 	[title]="'routing_title'"
 >
-	@if (form(); as f) {
+	@if (query.isError()) {
+	<!-- OA-21: a failed read says so, with a way to try again. -->
+	<div class="alert alert-warning d-flex align-items-center justify-content-between flex-wrap gap-2 py-2">
+		<span>{{ 'routing_read_failed' | transloco }}</span>
+		<button
+			type="button"
+			class="btn btn-outline btn-sm"
+			(click)="query.refetch()"
+		>
+			{{ 'try_again' | transloco }}
+		</button>
+	</div>
+	} @else if (query.isPending()) {
+	<p class="text-muted">{{ 'loading' | transloco }}</p>
+	} @if (form(); as f) {
 	<div class="d-flex justify-content-between align-items-start mb-3 flex-wrap gap-2">
 		<small
 			class="text-muted"

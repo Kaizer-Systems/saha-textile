@@ -43,6 +43,8 @@ export class ParcelChallansService {
 			earlier: readonly Shipment[];
 			invoice: TaxInvoice | null;
 			at: Date;
+			/** Who sent the parcel, for the register of issued numbers. */
+			by?: string | null;
 		},
 		context: TransactionContext,
 	): Promise<ParcelChallan[]> {
@@ -59,12 +61,18 @@ export class ParcelChallansService {
 			if (!plan) continue;
 			// Copy check: everything below is kept as issued on purpose. The invoice's number and date, the parcel count
 			// worked out now, the courier, the address and the share are what the challan said the day the parcel left.
+			const challanId = `dc_${randomUUID()}`;
 			challans.push(
 				ParcelChallan.parse({
-					id: `dc_${randomUUID()}`,
+					id: challanId,
 					number: await this.numbers.issue(
 						'deliveryChallan',
-						{ date: input.at, gstRegistrationId: invoice.gstRegistrationId },
+						{
+							date: input.at,
+							gstRegistrationId: invoice.gstRegistrationId,
+							holder: { kind: 'parcelChallan', id: challanId },
+							by: input.by ?? null,
+						},
 						context,
 					),
 					date: istDay(input.at),

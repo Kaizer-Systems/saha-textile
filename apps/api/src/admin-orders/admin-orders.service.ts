@@ -2076,6 +2076,7 @@ export class AdminOrdersService implements OnModuleInit {
 					earlier: existing,
 					invoice: invoice ?? null,
 					at: new Date(dispatchedAt(shipped.shippedOn, at)),
+					by: actor.id,
 				},
 				context,
 			)) ?? [];

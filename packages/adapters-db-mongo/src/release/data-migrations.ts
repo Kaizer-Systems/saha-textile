@@ -1,6 +1,7 @@
 import type { DataMigration } from '@saha-textile/core-domain';
 
 import { chargeOnAccountOrdersFromInvoices } from '../migrations/account-hold-catch-up';
+import { keepChallansAndImportsOnce } from '../migrations/accounts-once-keys';
 import { convertBundlesToLevels, seedBundlePriceMethods, showProductsOnShop } from '../migrations/bundles-v2';
 import { seedDocumentFormatsStep } from '../migrations/document-formats';
 import { listEmailPicturesAtFirstHome } from '../migrations/email-pictures-first-home';
@@ -18,6 +19,10 @@ import { giveMailboxAccessRights } from '../migrations/mailbox-rights';
 import { upgradeDocumentFormatsForSignatures } from '../migrations/document-formats-signatures';
 import { addPaymentVoucherTdsFields } from '../migrations/payment-voucher-tds-fields';
 import { givePayrollExpenseRoles } from '../migrations/payroll-expense-roles';
+import {
+	listPenaltyMonthsOnNamedShifts,
+	listSalaryPaymentsBookedAtOneLocation,
+} from '../migrations/payroll-records-to-check';
 import {
 	addCardWidth600,
 	addProfileSizes,
@@ -413,6 +418,13 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 		up: () => stampLinesWithTheirRegistration(),
 	},
 	{
+		id: '0056-accounts-once-keys',
+		description:
+			'Accounts (24 Dec 2026): a TDS challan stands once for its month, section and CIN, and the same opening balances are brought in once, each by a unique key, so a second click, a retry or a second copy of the API makes nothing more. Each challan recorded before takes the CIN as it is compared (letters and digits, capitals) from its own CIN, which is never edited afterwards. The standing challans are then read: a month and section holding a CIN twice was recorded twice and paid TDS payable from the bank twice; those are named for a person, who undoes the extra one on Accounts › TDS payable, and the key waits; otherwise the key is built by name. Standing books imports with the same start day, location and total are listed for a person, who undoes the extra one on Accounts › Import. No challan, import, voucher or amount is changed or undone here, in a filed month or any other. Safe to run twice: a challan with its key, and a key in place, are left alone; a key that waited is tried again; the listing only reads',
+		half: 'expand',
+		up: () => keepChallansAndImportsOnce(),
+	},
+	{
 		id: '0058-invoice-credit-due-days',
 		description:
 			'Order to Invoice (picture 18, 24 Dec 2026): a tax invoice of an order on account keeps its credit days and the day its money is due. Each issued invoice of an order on account that has none gets it: the due day its own row in the business’s account already states (and the days from the invoice’s date to it), else the invoice’s date plus the business’s credit days of today. The due day is kept as issued from then on. Only the missing due day is added: no amount, tax, number, date or status of an invoice changes, in a filed month or any other. Safe to run twice: an invoice that has its due day is never written again',
@@ -432,5 +444,19 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Email pictures (the picture an order email shows of a product) are written in their own folder inside media, media/email. They were first written in the bucket’s email folder, which holds the email logos placed by hand and where storage refuses every write, so the making of a product’s main photo stopped there. This step counts what that left: photos whose making stopped (the worker makes them again when the new release starts, never before, because the old worker would stop at the same folder), photos that read an email picture at the first address (kept where it is, so an email already sent keeps its picture), and Clean up records at the first address (listed, never deleted by the app). Nothing is changed. Safe to run twice: it only reads',
 		half: 'expand',
 		up: () => listEmailPicturesAtFirstHome(),
+	},
+	{
+		id: '0067-salary-payments-booked-at-one-location',
+		description:
+			'Payroll (24 Dec 2026): marking a run paid books the net pay location by location, as posting the run credited Salary payable. A run paid before was booked whole at the location of its first person, so with people at more than one location Salary payable is right in total but does not come to nothing at each location. This step lists every such paid month with the amount each other location still shows, for the accountant to move with a journal. Nothing is changed: no voucher, run, ledger or month, filed or not. Safe to run twice: it only reads',
+		half: 'expand',
+		up: () => listSalaryPaymentsBookedAtOneLocation(),
+	},
+	{
+		id: '0068-penalty-months-on-named-shifts',
+		description:
+			'Attendance penalties (24 Dec 2026): early outs and short hours are measured against the shift a person’s days are marked by (their own times, else their location’s named shift, else the store shift of the payroll rules). Months locked before measured a person on a location’s named shift against the store shift, so where the two differ a locked month may have taken leave or pay wrongly, or missed a penalty. This step lists the locked penalty months of everyone on a named shift, for a person to look at and correct on Payroll › Attendance › Penalties. Nothing is changed: no penalty, leave balance, attendance or run. Safe to run twice: it only reads',
+		half: 'expand',
+		up: () => listPenaltyMonthsOnNamedShifts(),
 	},
 ];

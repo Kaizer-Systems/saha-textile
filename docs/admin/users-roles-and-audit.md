@@ -141,7 +141,7 @@ Each person has a staff ID: the first two letters of the surname, the first two 
 
 ### Invitations
 
-`POST /auth/admin/invites` needs `admin_user.create` and `admin_user_role.assign`. The body is `{ email, firstName, surname, roleId, extras?, places? }`; places also need `location.edit`. The grant rules are checked when the invitation is sent and again when it is accepted. An invitation whose sender has been switched off, or can no longer give a part of it, answers `invitation_void`.
+`POST /auth/admin/invites` needs `admin_user.create` and `admin_user_role.assign`. The body is `{ email, firstName, surname, roleId, extras?, places? }`; the surname may be empty for a one-word name. Add User and Edit User read the roles and extras the signed-in person may give from `GET /admin/users/givable` (`admin_user_role.assign`), so an inviter needs no right to see the Roles pages. Still on the invitation: places also need `location.edit`. The grant rules are checked when the invitation is sent and again when it is accepted. An invitation whose sender has been switched off, or can no longer give a part of it, answers `invitation_void`.
 
 - Accepting is one transaction: the link is used up and the account, password, role, extras, places and staff ID are written together.
 - `GET /auth/admin/invites` lists waiting invitations with the names, staff ID, role and places.
@@ -163,9 +163,26 @@ What the server allows comes from these marks alone (`placeReach` in `packages/c
 
 The card offers only what the signed-in person may give: **Works here** at locations they work at, **Can only look** at locations they can see, **Works at every location** when they are an Administrator. What the person already has can always stay. It never sends `maySwitch` or `maySeeAll`.
 
-The header's location pill lists the Works here locations, then the look-only ones with an eye. A look-only location is listed and cannot be picked, because `PUT /admin/me/location` does not move the pill there yet. Below desktop width the pill shows as a pin with the location's short code.
+Below desktop width the header's location pill shows as a pin with the location's short code; what it lists is under "The header pill" below.
 
-Record routes do not check Can only look yet. Until the place guard is built, checks written earlier read `locationScope`, which holds only the Works here locations, so a look-only location is neither listed nor acted at.
+Record routes check Works here and Can only look through the place guard (`docs/backend/security-and-identity.md`).
+
+### How a screen follows a person's locations
+
+A record belongs to one location, or to several (an order split between two, a transfer's two ends). The server lets a person change it only where they work, and answers `403 location_out_of_scope` at a location they can only look at. The admin keeps one shared way to follow that, so a change the server would refuse is not offered:
+
+- `shared/util/location-reach.ts` (`injectLocationReach`) reads where the signed-in person works and where they can only look from the header pill's answer (`GET /admin/me/location`), which every signed-in person may read. It holds no rule of its own. It also gives the location a new record starts at, and says when a form must ask for one.
+- `[appActsAt]` (`shared/directives/acts-at.directive.ts`) goes on a button or link with the record's location, or on the element that holds a row of them. While the person can only look, the action is dimmed, its hover shows the reason, and a press does nothing. `actsAtNeed="actEvery"` is for a change to every location's part at once, such as cancelling the pieces of a split order.
+- `[appRecordAt]` on a page says the record's locations once; every `appActsAt` inside it, in that template or in a card it holds, can then be written without a value. A pop-up opens outside the page, so an action inside one names its record itself.
+- `placeRefusalKey` gives the words for the guard's two refusals: `location_out_of_scope`, and `location_needed` when a new record names no location.
+
+It is in use on the order page and its cards, a credit note, a refund voucher, an expense bill, a purchase order, a purchase entry, a purchase return, a stock adjustment, a stock count, the stock approvals list, a cash sheet, an expense claim, the counter exchange and the self-invoice form.
+
+A form that makes a record at a location offers only the locations the person works at. `GET /admin/locations` also lists the ones they can only look at, each marked `lookOnly`; `worksAtRows` in `core/locations/locations.gateway.ts` leaves those out. A new self-invoice has "Received at" and the stock adjust pop-up asks for its location, because the server never picks one from the pill.
+
+### The header pill
+
+The pill lists "All my locations" first ("All locations" for someone who has every one), then the locations the person works at with their Home marked, then the ones they can only look at, each with an eye. Any of them can be picked. On a look-only location the pill wears the eye and its hover says nothing can be changed there. The pill only narrows what the lists show; it never decides what the server allows.
 
 ## Roles
 
@@ -221,8 +238,8 @@ The answer leaves out the hashed IP address and user agent. Entries live in `aud
 
 ## Limitations
 
-- Add User asks for a surname: the invitation shape refuses an empty one, so a one-word name cannot be invited yet.
-- The role list on Add User and Edit User needs `role.index`; no route lists only the roles a person may give.
-- The pill cannot show "All my locations" for a person without every location, and cannot move to a look-only location: the server refuses both until the place guard is built.
+- The three plain lists on the order page (what is wrong and what happens on a stock-out note, "goes from" in Assign location) are not theme dropdowns. They sit inside scrolling tables, where a theme dropdown's list is cut off; the library's overlay mode needs the CDK overlay style sheet, which the admin does not load, and would open behind a pop-up.
+- A page that opens only for people with every location (Insights, the reports, GST, the Vouchers lists) is still offered in the menu to a person without every location; the server answers `403 location_out_of_scope` with `every: 1`.
+- On the product form, the price boxes and the status controls are not yet read only for someone without Change prices or Put products live or take them off; the server refuses the change.
 - The older components (`features/user/user.ts`, `form-user`, `user-locations`, `features/role/role.ts`, `form-role`, `permissions`) are no longer routed to and stay in the tree.
 - The module filter lists fixed names. Actions whose first part is not in the list, such as the `admin.user.role.*` actions written when roles are granted or revoked, show only when no module is chosen.

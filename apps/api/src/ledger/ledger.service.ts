@@ -556,9 +556,18 @@ export class LedgerService {
 			},
 		);
 		if (problems.length) throw new BadRequestException(accountsRefusal(`voucher_problem:${problems[0]}`));
+		const voucherId = `jv_${randomUUID()}`;
 		const voucher = JournalVoucher.parse({
-			id: `jv_${randomUUID()}`,
-			number: input.number ?? (await this.numbers.issue('journal', { date: input.date }, context)),
+			id: voucherId,
+			// A later version keeps its voucher's number (`input.number`); a first version takes one, and the register's
+			// line names the voucher and the person.
+			number:
+				input.number ??
+				(await this.numbers.issue(
+					'journal',
+					{ date: input.date, holder: { kind: 'journal', id: voucherId }, by },
+					context,
+				)),
 			kind: input.kind,
 			date: input.date,
 			narration: input.narration,

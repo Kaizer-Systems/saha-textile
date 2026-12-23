@@ -4,7 +4,7 @@ wide: true
 description: Every API route with its access rule.
 status: implemented
 audience: [beginner, backend, frontend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 source_of_truth:
     - apps/api/src/main.ts
     - apps/api/src/bootstrap.ts
@@ -84,7 +84,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1283 routes in 54 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1286 routes in 54 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -1189,6 +1189,9 @@ The books: accounts, journals, periods, imports, year close, account templates a
 | `POST`   | `/admin/accounts/year-close/:year/payroll-outside`              | `accounts.lock`          | Mark months the staff were paid outside the app, with the reason                                   |
 | `POST`   | `/admin/accounts/year-close/:year/closing-entries`              | `accounts.post`          | Post the year’s closing entries                                                                    |
 | `POST`   | `/admin/accounts/year-close/:year/close`                        | `accounts.lock`          | Close and lock the year                                                                            |
+| `POST`   | `/admin/accounts/year-close/:year/reopen`                       | `accounts.lock`          | Ask to reopen the latest closed year, with a reason (the Administrator; C-10)                      |
+| `POST`   | `/admin/accounts/year-close/:year/reopen/answer`                | `accounts.lock`          | Approve or refuse a request to reopen a closed year (a second person, never the asker; C-10)       |
+| `POST`   | `/admin/accounts/year-close/:year/finalise`                     | `accounts.lock`          | Mark a closed year finalised: nothing in it changes again (the Administrator; C-10)                |
 
 ## Admin accounts: banks, cash and transfers routes
 

@@ -811,6 +811,82 @@ export const YearCloseMark = z.object({
 });
 export type YearCloseMark = z.infer<typeof YearCloseMark>;
 
+/**
+ * C-10 (owner, 23 Dec 2026): what makes a closed year final, after which nothing in it changes and a correction goes
+ * only as a prior-period entry in the open year: its accounts were approved, it was audited, or its income-tax return
+ * was filed.
+ */
+export const YEAR_FINAL_BASES = ['accounts_approved', 'audited', 'income_tax_return_filed'] as const;
+export const YearFinalBasis = z.enum(YEAR_FINAL_BASES);
+export type YearFinalBasis = z.infer<typeof YearFinalBasis>;
+
+/** C-10: the "finalised" mark on a closed year: which of the three it rests on, that paper's day, and who set it. */
+export const YearFinalised = z.object({
+	basis: YearFinalBasis,
+	/** The day the accounts were approved, the audit report was signed or the return was filed. */
+	on: IsoDate,
+	/** The paper's own reference (a UDIN, an acknowledgement number), when it has one. */
+	reference: z.string().nullable().default(null),
+	by: Id.nullable(),
+	byName: z.string(),
+	at: IsoDateTime,
+});
+export type YearFinalised = z.infer<typeof YearFinalised>;
+
+/** C-10: a request to reopen the latest closed year, waiting for a second person who may lock months. */
+export const YearReopenRequest = z.object({
+	id: Id,
+	reason: z.string(),
+	askedBy: Id,
+	askedByName: z.string(),
+	askedAt: IsoDateTime,
+	/**
+	 * The last day it can be answered, from the dated rule data in force on the day it was asked (RS-YEARS
+	 * `year_reopen_request_days`); null where no such entry is in force: it then waits until it is answered.
+	 */
+	lapsesOn: IsoDate.nullable().default(null),
+});
+export type YearReopenRequest = z.infer<typeof YearReopenRequest>;
+
+/** C-10: one line of a year's history of closes and reopens; nothing here is ever overwritten. */
+export const YearCloseEvent = z.object({
+	kind: z.enum(['closed', 'reopen_asked', 'reopen_refused', 'reopen_lapsed', 'reopened', 'finalised']),
+	by: Id.nullable(),
+	byName: z.string(),
+	at: IsoDateTime,
+	reason: z.string().nullable().default(null),
+	/** An answer's other person: who had asked (reopened, refused, lapsed). */
+	askedByName: z.string().nullable().default(null),
+	/** Reopened by the Administrator alone, because nobody else who may lock months was active. */
+	alone: z.boolean().default(false),
+	/** Finalised: the basis and its day. */
+	basis: YearFinalBasis.nullable().default(null),
+	on: IsoDate.nullable().default(null),
+});
+export type YearCloseEvent = z.infer<typeof YearCloseEvent>;
+
+/** C-10: ask to reopen the latest closed year. */
+export const YearReopenAsk = z.object({ reason: z.string().trim().min(10).max(500) });
+export type YearReopenAsk = z.infer<typeof YearReopenAsk>;
+
+/** C-10: the second person's answer to a standing request, named by its id so an old screen answers nothing newer. */
+export const YearReopenAnswer = z
+	.object({
+		requestId: Id,
+		approve: z.boolean(),
+		reason: z.string().trim().max(500).default(''),
+	})
+	.refine((answer) => answer.approve || answer.reason.length >= 10, { message: 'reason_needed', path: ['reason'] });
+export type YearReopenAnswer = z.infer<typeof YearReopenAnswer>;
+
+/** C-10: mark a closed year as finalised. */
+export const YearFinalise = z.object({
+	basis: YearFinalBasis,
+	on: IsoDate,
+	reference: z.string().trim().max(80).nullable().default(null),
+});
+export type YearFinalise = z.infer<typeof YearFinalise>;
+
 /** A-27: how the year-end stock stands. */
 export const YearEndStock = z.object({
 	yearEnd: IsoDate,
@@ -905,6 +981,33 @@ export const YearCloseView = z.object({
 			}),
 		)
 		.default([]),
+	/** C-10: the finalised mark; once set nothing in the year changes. */
+	finalised: YearFinalised.nullable().default(null),
+	/** C-10: the request to reopen that stands now (a lapsed one is not shown). */
+	reopenRequest: YearReopenRequest.nullable().default(null),
+	/** C-10: every close, request, answer, reopen and the finalised mark, oldest first. */
+	history: z.array(YearCloseEvent).default([]),
+	/**
+	 * C-10: why the year can't be asked to reopen now (`year_not_closed`, `year_finalised`, `year_later_closed`), or
+	 * null when it can; `laterYear` names the later closed year that must be reopened first.
+	 */
+	reopenBlocked: z.string().nullable().default(null),
+	laterYear: z.string().nullable().default(null),
+	/**
+	 * C-10: the people who may lock months (active accounts), listed while the year is closed and not finalised. A
+	 * reopening is approved by one of them other than the asker; when the asker is the only one, the Administrator
+	 * reopens alone, with a reason.
+	 */
+	lockHolders: z.array(z.object({ userId: Id, name: z.string() })).default([]),
+	/** C-10: reopened since its closing entries were posted: they are posted again before the year closes again. */
+	closingOutOfDate: z.boolean().default(false),
+	/**
+	 * C-10: the year before was reopened after this year's figures were worked out from it (partners' interest on
+	 * capital, closing entries already posted): this year's closing entries are posted again once that year is closed.
+	 */
+	openingChanged: z.object({ year: z.string(), at: IsoDateTime }).nullable().default(null),
+	/** DT-06: the year before, inside the books and not closed yet: this year closes only after it. */
+	waitsForYear: z.string().nullable().default(null),
 });
 export type YearCloseView = z.infer<typeof YearCloseView>;
 

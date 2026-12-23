@@ -1168,6 +1168,27 @@ export const LAW_YEARS: TaxRuleSetContent = {
 	],
 };
 
+/**
+ * RS-YEARS v2 (owner, 23 and 24 Dec 2026; audit C-10): how many days a request to reopen a closed year waits for its
+ * second person before it lapses. The company's own rule, dated like the law's, so it is changed as data (a new entry
+ * from a day) and a request keeps the days in force on the day it was asked.
+ */
+export const LAW_YEARS_V2: TaxRuleSetContent = {
+	kind: 'taxRules',
+	list: 'lawValues',
+	entries: [
+		...LAW_YEARS.entries,
+		entry({
+			key: 'year_reopen_request_days',
+			name: 'A request to reopen a closed year lapses when nobody answers it within these days',
+			days: 7,
+			from: '2026-12-24',
+			testedOn: 'document_date',
+			source: 'The company’s own rule (owner, 24 December 2026); no law fixes it.',
+		}),
+	],
+};
+
 /* ---------------------------------------------------------------------------------------------- */
 /* RS-GSTR1-DOCS v1: the row of GSTR-1 table 13 each numbered paper is reported in                   */
 /* ---------------------------------------------------------------------------------------------- */

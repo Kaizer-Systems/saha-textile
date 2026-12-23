@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import {
 	BadRequestException,
 	Body,
@@ -9,6 +11,7 @@ import {
 	Injectable,
 	ForbiddenException,
 	NotFoundException,
+	Optional,
 	Param,
 	Post,
 } from '@nestjs/common';
@@ -23,7 +26,11 @@ import {
 	YearCloseCountAccept,
 	YearClosePayrollOutside,
 	YearCloseStockNote,
+	YearFinalise,
+	YearReopenAnswer,
+	YearReopenAsk,
 	type ChartOfAccounts,
+	type YearCloseEvent,
 	type YearCloseMark,
 	type JournalVoucher,
 	type Location,
@@ -43,6 +50,13 @@ import {
 	istDay,
 	payrollMonths,
 	yearRefusal,
+	yearBeside,
+	yearStanding,
+	waitsForYearBefore,
+	reopenRefusal,
+	reopenRequestStands,
+	reopenAnswerRefusal,
+	finaliseRefusal,
 	closingStale,
 	partnerRole,
 	profitByLocation,
@@ -73,16 +87,19 @@ import {
 	type TransferRepository,
 	type YearCloseRecord,
 	type YearCloseRepository,
+	type AuditLogRepository,
 	EVERY_PLACE,
 	StaleRevisionError,
 	type TransactionContext,
 } from '@saha-textile/core-domain';
 
+import { AccessService } from '../access/access.service';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import {
+	AUDIT_LOG_REPOSITORY,
 	BANK_REPOSITORY,
 	BANK_STATEMENT_REPOSITORY,
 	CASH_REPOSITORY,
@@ -103,7 +120,8 @@ import { LedgerService } from './ledger.service';
 import { YearEndStockService } from './year-end-stock';
 import { EveryPlaceOnly } from '../locations/place.decorator';
 
-const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
+const refuse = (code: string, params?: Record<string, string | number>) =>
+	new BadRequestException(accountsRefusal(code, params));
 const dayAfter = (day: string, days: number) =>
 	new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 /** The financial year's first month when the company has saved none: the contract's own default (data, not code). */
@@ -202,6 +220,14 @@ export class YearCloseService {
 		/** Owner lock: the law's figures the close reads (s.194T's rate and limit) as dated rule data. */
 		@Inject(AccountsTemplatesService)
 		private readonly templates: Pick<AccountsTemplatesService, 'ruleSetEntries'>,
+		/** C-10: who else may lock months, so who may approve a reopening; without it (a test built by hand) nobody. */
+		@Optional()
+		@Inject(AccessService)
+		private readonly access: Pick<AccessService, 'holdersOf'> | null = null,
+		/** C-10: a reopening, its answer and the finalised mark are written to the books' edit log too. */
+		@Optional()
+		@Inject(AUDIT_LOG_REPOSITORY)
+		private readonly audit: Pick<AuditLogRepository, 'append'> | null = null,
 	) {}
 
 	/** A year's days and months by the company's "Financial year starts in" (owner lock: no April in code). */
@@ -406,7 +432,7 @@ export class YearCloseService {
 	}
 
 	/** T3: the year's checks, how many are done, and whether the closing entries or the close may go ahead. */
-	async view(year: string): Promise<YearCloseView> {
+	async view(year: string, now = new Date()): Promise<YearCloseView> {
 		const fy = await this.span(year);
 		const record = this.record(year, await this.store.get(year));
 		const march = fy.months[11] as string;
@@ -509,11 +535,16 @@ export class YearCloseService {
 				!record.closedAt &&
 				((record.postedChoice ?? choiceKey(KEEP)) !== choiceKey(choice) ||
 					closingStale(liveProfit?.lines ?? [], planned.lines));
+			// C-10: a reopening leaves the closing entries out of date whatever the figures say, here and in the year after.
+			const reopened = !!record.closingStaleSince || !!record.openingChanged;
 			closing =
-				voucher && !voucher.reversedById && !closingStale(voucher.lines, wanted.lines) && !moved
+				voucher && !voucher.reversedById && !closingStale(voucher.lines, wanted.lines) && !moved && !reopened
 					? 'posted'
 					: 'stale';
 		}
+		const standing = yearStanding(record);
+		const laterYear = standing === 'closed' ? await this.laterClosed(year) : null;
+		const waitsFor = record.closedAt ? null : await this.waitsFor(year, profile);
 		const checks = yearCloseChecks({
 			cashOpen: sheets.flat().length,
 			banks: counted.length
@@ -548,7 +579,7 @@ export class YearCloseService {
 			checks,
 			done: yearCloseDone(checks),
 			canPostClosing: !record.closedAt && closing !== 'posted' && yearCloseReady(checks, 'closing_entries'),
-			canClose: !record.closedAt && yearCloseReady(checks, 'close'),
+			canClose: !record.closedAt && !waitsFor && yearCloseReady(checks, 'close'),
 			closingVoucherId: record.closingVoucherId,
 			profitPaise: record.profitPaise,
 			suspenseNote: record.suspenseNote,
@@ -558,7 +589,332 @@ export class YearCloseService {
 			banks: bankRows,
 			stock: stock?.stock ?? null,
 			payroll,
+			finalised: record.finalised ?? null,
+			reopenRequest: reopenRequestStands(record.reopenRequest, istDay(now))
+				? (record.reopenRequest ?? null)
+				: null,
+			history: await this.historyOf(record),
+			reopenBlocked: reopenRefusal({ standing, laterClosed: laterYear }),
+			laterYear,
+			lockHolders: standing === 'closed' ? await this.lockHolders() : [],
+			closingOutOfDate: !!record.closingStaleSince,
+			openingChanged: record.openingChanged ?? null,
+			waitsForYear: waitsFor,
 		};
+	}
+
+	/** C-10: the earliest later year that is closed: it took its opening from this one, so it is reopened first. */
+	private async laterClosed(year: string): Promise<string | null> {
+		const later = (await this.store.list()).filter((other) => other.year > year && other.closedAt);
+		return later.map((other) => other.year).sort()[0] ?? null;
+	}
+
+	/** DT-06: the year before, when this year's close must wait for it (inside the books and not closed). */
+	private async waitsFor(year: string, profile: CompanyProfile | null): Promise<string | null> {
+		const before = yearBeside(year, -1);
+		const waits = waitsForYearBefore({
+			previousYearEnd: (await this.span(before)).to,
+			booksStartOn: profile?.booksStartOn ?? null,
+			previousStanding: yearStanding(await this.store.get(before)),
+		});
+		return waits ? before : null;
+	}
+
+	/**
+	 * C-10: the year's history as kept. A year closed before the history existed has its one close, read from the
+	 * record's own closed day and person.
+	 */
+	private async historyOf(record: YearCloseRecord): Promise<YearCloseEvent[]> {
+		if (record.history?.length || !record.closedAt) return record.history ?? [];
+		return [
+			this.event('closed', {
+				by: record.closedBy,
+				byName: record.closedBy ? await this.ledger.nameOf(record.closedBy) : '',
+				at: record.closedAt,
+			}),
+		];
+	}
+
+	private event(
+		kind: YearCloseEvent['kind'],
+		fields: Pick<YearCloseEvent, 'by' | 'byName' | 'at'> & Partial<YearCloseEvent>,
+	): YearCloseEvent {
+		return { reason: null, askedByName: null, alone: false, basis: null, on: null, ...fields, kind };
+	}
+
+	/** C-10: the people who may lock months (active accounts), each with the name the books show. */
+	private async lockHolders(): Promise<{ userId: string; name: string }[]> {
+		const holders = (await this.access?.holdersOf('accounts.lock')) ?? [];
+		const named: { userId: string; name: string }[] = [];
+		for (const holder of holders)
+			named.push({ userId: holder.userId, name: await this.ledger.nameOf(holder.userId) });
+		return named;
+	}
+
+	/** C-10: a step on the year written to the books' edit log (kept with the books). */
+	private async log(
+		by: string | null,
+		action: string,
+		year: string,
+		metadata: Record<string, unknown>,
+		context?: TransactionContext,
+	): Promise<void> {
+		await this.audit?.append(
+			{
+				id: `aud_${randomUUID()}`,
+				actorUserId: by,
+				targetUserId: null,
+				audience: 'admin',
+				action,
+				entityType: 'yearClose',
+				entityId: year,
+				severity: 'info',
+				retentionTier: 'books',
+				diffs: [],
+				metadata,
+				requestId: null,
+				ipHash: null,
+				userAgentHash: null,
+				createdAt: new Date().toISOString(),
+			},
+			context,
+		);
+	}
+
+	/**
+	 * C-10 (owner, 23 Dec 2026): ask to reopen the latest closed year, with a reason. The Administrator asks. When
+	 * someone else who may lock months is active, the request waits for one of them (never the asker) to approve or
+	 * refuse, and lapses after the days the dated rule data gives (RS-YEARS `year_reopen_request_days` in force on the
+	 * day asked; with none in force it waits until answered). When nobody else may, the Administrator reopens alone,
+	 * the reason kept. A finalised year, a year that is not closed, and a year with a later closed year are refused.
+	 * Claimed: the record is saved only while it still stands as read, so two requests at once make one.
+	 */
+	async askReopen(
+		year: string,
+		write: YearReopenAsk,
+		principal: AuthenticatedPrincipal | undefined,
+		now = new Date(),
+	): Promise<YearCloseView> {
+		if (!principal || !(await this.ledger.isSuperAdmin(principal)))
+			throw new ForbiddenException(accountsRefusal('year_reopen_administrator_only'));
+		const today = istDay(now);
+		const record = this.record(year, await this.store.get(year));
+		const laterYear = await this.laterClosed(year);
+		const why = reopenRefusal({ standing: yearStanding(record), laterClosed: laterYear });
+		if (why) throw refuse(why, laterYear ? { year: laterYear } : undefined);
+		const others = (await this.lockHolders()).filter((holder) => holder.userId !== principal.userId);
+		const waiting = reopenRequestStands(record.reopenRequest, today);
+		if (waiting && others.length) throw new ConflictException(accountsRefusal('year_reopen_already_asked'));
+		const byName = await this.ledger.nameOf(principal.userId);
+		const history = await this.historyOf(record);
+		// A request nobody answered in time leaves its own line before the next one is asked.
+		if (record.reopenRequest && !waiting)
+			history.push(
+				this.event('reopen_lapsed', {
+					by: null,
+					byName: '',
+					at: now.toISOString(),
+					reason: record.reopenRequest.reason,
+					askedByName: record.reopenRequest.askedByName,
+				}),
+			);
+		const asked = this.event('reopen_asked', {
+			by: principal.userId,
+			byName,
+			at: now.toISOString(),
+			reason: write.reason,
+		});
+		if (!others.length) {
+			await this.reopen(
+				{ ...record, history: [...history, asked] },
+				{ by: principal.userId, byName, askedByName: byName, reason: write.reason, alone: true },
+				now,
+			);
+			return this.view(year, now);
+		}
+		const days = entryTestedOn(await this.templates.ruleSetEntries('RS-YEARS', today), 'year_reopen_request_days', {
+			date: 'document_date',
+			day: today,
+		})?.days;
+		const request = {
+			id: `yrr_${randomUUID()}`,
+			reason: write.reason,
+			askedBy: principal.userId,
+			askedByName: byName,
+			askedAt: now.toISOString(),
+			lapsesOn: days ? dayAfter(today, days) : null,
+		};
+		await this.saveRecord({
+			...record,
+			reopenRequest: request,
+			history: [...history, asked],
+			updatedAt: now.toISOString(),
+		});
+		await this.log(principal.userId, 'accounts.year.reopen_asked', year, {
+			reason: write.reason,
+			lapsesOn: request.lapsesOn,
+		});
+		return this.view(year, now);
+	}
+
+	/**
+	 * C-10: the second person's answer. Someone else who may lock months (the route asks `accounts.lock`), never the
+	 * asker, answers the request they read, while it stands. Approved: the year is reopened. Refused: the request is
+	 * closed with the reason. Either way the record is saved only while it still stands as read.
+	 */
+	async answerReopen(
+		year: string,
+		write: YearReopenAnswer,
+		principal: AuthenticatedPrincipal | undefined,
+		now = new Date(),
+	): Promise<YearCloseView> {
+		const record = this.record(year, await this.store.get(year));
+		const why =
+			reopenAnswerRefusal({
+				request: record.reopenRequest,
+				requestId: write.requestId,
+				answeredBy: principal?.userId ?? null,
+				today: istDay(now),
+			}) ?? reopenRefusal({ standing: yearStanding(record), laterClosed: await this.laterClosed(year) });
+		if (why === 'year_reopen_not_the_asker') throw new ForbiddenException(accountsRefusal(why));
+		if (why) throw refuse(why);
+		const by = principal?.userId ?? null;
+		const byName = by ? await this.ledger.nameOf(by) : '';
+		const request = record.reopenRequest as NonNullable<YearCloseRecord['reopenRequest']>;
+		if (write.approve) {
+			await this.reopen(
+				record,
+				{ by, byName, askedByName: request.askedByName, reason: request.reason, alone: false },
+				now,
+			);
+			return this.view(year, now);
+		}
+		await this.saveRecord({
+			...record,
+			reopenRequest: null,
+			history: [
+				...(await this.historyOf(record)),
+				this.event('reopen_refused', {
+					by,
+					byName,
+					at: now.toISOString(),
+					reason: write.reason,
+					askedByName: request.askedByName,
+				}),
+			],
+			updatedAt: now.toISOString(),
+		});
+		await this.log(by, 'accounts.year.reopen_refused', year, { reason: write.reason, requestId: request.id });
+		return this.view(year, now);
+	}
+
+	/**
+	 * C-10: the year reopened, in one transaction. Its record is saved as open only while it still stands as read (a
+	 * second approval, or a close at the same moment, is refused with `year_close_changed`); its closing entries are
+	 * marked out of date, so they are posted again before it can close again; and the year after, when it has a
+	 * record, is told its opening figures changed. The year's months stay locked: each follows the month rule from
+	 * here (the Administrator opens the one needed, and it locks itself again at the end of that day).
+	 */
+	private async reopen(
+		record: YearCloseRecord,
+		answer: { by: string | null; byName: string; askedByName: string; reason: string; alone: boolean },
+		now: Date,
+	): Promise<void> {
+		const at = now.toISOString();
+		const next = yearBeside(record.year, 1);
+		const history = await this.historyOf(record);
+		await this.transactions.withTransaction(async (context) => {
+			await this.saveRecord(
+				{
+					...record,
+					closedAt: null,
+					closedBy: null,
+					reopenRequest: null,
+					closingStaleSince: record.closingVoucherId ? at : null,
+					history: [
+						...history,
+						this.event('reopened', {
+							by: answer.by,
+							byName: answer.byName,
+							at,
+							reason: answer.reason,
+							askedByName: answer.askedByName,
+							alone: answer.alone,
+						}),
+					],
+					updatedAt: at,
+				},
+				context,
+			);
+			const after = await this.store.get(next, context);
+			if (after)
+				await this.saveRecord({ ...after, openingChanged: { year: record.year, at }, updatedAt: at }, context);
+			await this.log(
+				answer.by,
+				'accounts.year.reopened',
+				record.year,
+				{ reason: answer.reason, askedBy: answer.askedByName, alone: answer.alone },
+				context,
+			);
+		});
+	}
+
+	/**
+	 * C-10 (owner, 23 Dec 2026): the Administrator marks a closed year finalised, naming which of the three it rests
+	 * on (accounts approved, audited, income-tax return filed), that paper's day and its reference. From then on the
+	 * year never reopens and none of its months loosens (core `lockChangeRefusal`); a correction goes only as a
+	 * prior-period entry in the open year. Set once, while the record still stands as read.
+	 */
+	async finalise(
+		year: string,
+		write: YearFinalise,
+		principal: AuthenticatedPrincipal | undefined,
+		now = new Date(),
+	): Promise<YearCloseView> {
+		if (!principal || !(await this.ledger.isSuperAdmin(principal)))
+			throw new ForbiddenException(accountsRefusal('year_finalise_administrator_only'));
+		const record = this.record(year, await this.store.get(year));
+		const why = finaliseRefusal({
+			standing: yearStanding(record),
+			on: write.on,
+			yearEnd: (await this.span(year)).to,
+			today: istDay(now),
+		});
+		if (why) throw refuse(why);
+		const byName = await this.ledger.nameOf(principal.userId);
+		const at = now.toISOString();
+		const waiting = reopenRequestStands(record.reopenRequest, istDay(now)) ? record.reopenRequest : null;
+		await this.saveRecord({
+			...record,
+			finalised: { ...write, by: principal.userId, byName, at },
+			// A request still waiting is closed by the mark: a finalised year never reopens.
+			reopenRequest: null,
+			history: [
+				...(await this.historyOf(record)),
+				...(waiting
+					? [
+							this.event('reopen_refused', {
+								by: principal.userId,
+								byName,
+								at,
+								reason: 'The year was marked finalised',
+								askedByName: waiting.askedByName,
+							}),
+						]
+					: []),
+				this.event('finalised', {
+					by: principal.userId,
+					byName,
+					at,
+					reason: write.reference,
+					basis: write.basis,
+					on: write.on,
+				}),
+			],
+			updatedAt: at,
+		});
+		await this.log(principal.userId, 'accounts.year.finalised', year, { ...write });
+		return this.view(year, now);
 	}
 
 	/** DT-06: a year is worked on only once it is over and only when it lies inside the books. */
@@ -753,6 +1109,7 @@ export class YearCloseService {
 		});
 		const run = record.closingRun as number;
 		const fy = await this.span(year);
+		const priorOpen = yearStanding(await this.store.get(yearBeside(year, -1))) === 'open';
 		// The books as they read with the standing profit entries taken back out (closing lines never count).
 		const books = await this.readBooks(year);
 		const before: Books = {
@@ -793,6 +1150,8 @@ export class YearCloseService {
 					context,
 					by,
 					!!principal?.permissions.includes('accounts.lock'),
+					// C-10: the year's own closing step is not held by its months' locks (the year itself is open).
+					{ yearEndStep: true },
 				);
 			const profit = profitLines.length
 				? await this.ledger.post(
@@ -805,6 +1164,7 @@ export class YearCloseService {
 							idempotencyKey: `profitShare:${year}:${run}`,
 							lines: asPosting(profitLines),
 							late: 'never',
+							yearEndAdjustment: true,
 						},
 						context,
 						by,
@@ -819,6 +1179,9 @@ export class YearCloseService {
 					idempotencyKey: `yearClose:${year}:${run}`,
 					lines: asPosting(wanted.lines),
 					late: 'never',
+					// C-10: dated the year's last day by rule; a month locked before the close (or left locked by a
+					// reopened year) does not refuse the year's own closing entries.
+					yearEndAdjustment: true,
 				},
 				context,
 				by,
@@ -830,6 +1193,10 @@ export class YearCloseService {
 					profitVoucherId: profit?.id ?? null,
 					postedChoice: choiceKey(view.profitChoice),
 					profitPaise: planned.plan.profitPaise,
+					// C-10: posted again since the reopening. The year before's reopening is answered only once that
+					// year is closed again (until then its figures may still move).
+					closingStaleSince: null,
+					openingChanged: priorOpen ? (record.openingChanged ?? null) : null,
 					updatedAt: now.toISOString(),
 				},
 				context,
@@ -861,11 +1228,20 @@ export class YearCloseService {
 		}
 	}
 
-	/** T3 Close and lock the year: every month, every part, locked for everyone. */
+	/**
+	 * T3 Close and lock the year: every month, every part, locked for everyone.
+	 *
+	 * DT-06: years close in order: the year before, when it lies inside the books, is closed first (this year's
+	 * opening is its closing). C-10: the close is a claimed step. The record is read once; the months are locked
+	 * (locking again changes nothing); and the record is saved as closed only while it is still the revision read, so
+	 * of two closes at the same moment one is refused (`year_close_changed`) and the history gets one line.
+	 */
 	async close(year: string, principal: AuthenticatedPrincipal | undefined, now = new Date()) {
 		await this.mayWork(year, now);
-		const view = await this.view(year);
-		if (view.closedAt) throw refuse('year_closed');
+		const record = this.record(year, await this.store.get(year));
+		const view = await this.view(year, now);
+		if (record.closedAt || view.closedAt) throw refuse('year_closed');
+		if (view.waitsForYear) throw refuse('year_before_not_closed', { year: view.waitsForYear });
 		if (!view.canClose) throw refuse('year_close_checks_open');
 		await this.ledger.lockPeriods(
 			{
@@ -876,15 +1252,20 @@ export class YearCloseService {
 			},
 			principal,
 		);
-		const record = this.record(year, await this.store.get(year));
+		const by = principal?.userId ?? null;
 		await this.saveRecord({
 			...record,
 			// A-27: how each warehouse's stock was settled, as the statements' notes will say it.
 			...(view.stock ? { stockBasis: view.stock.locations } : {}),
-			closedBy: principal?.userId ?? null,
+			closedBy: by,
 			closedAt: now.toISOString(),
+			history: [
+				...(await this.historyOf(record)),
+				this.event('closed', { by, byName: by ? await this.ledger.nameOf(by) : '', at: now.toISOString() }),
+			],
 			updatedAt: now.toISOString(),
 		});
+		await this.log(by, 'accounts.year.closed', year, {});
 		return this.view(year);
 	}
 }
@@ -1008,5 +1389,47 @@ export class YearCloseController {
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.years.close(year, principal);
+	}
+
+	@Post(':year/reopen')
+	@RequirePermissions('accounts.lock')
+	@ApiOperation({
+		operationId: 'yearCloseReopenAsk',
+		summary: 'Ask to reopen the latest closed year, with a reason (the Administrator; C-10)',
+	})
+	askReopen(
+		@Param('year', new ZodValidationPipe(FinancialYear)) year: string,
+		@Body(new ZodValidationPipe(YearReopenAsk)) body: YearReopenAsk,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.years.askReopen(year, body, principal);
+	}
+
+	@Post(':year/reopen/answer')
+	@RequirePermissions('accounts.lock')
+	@ApiOperation({
+		operationId: 'yearCloseReopenAnswer',
+		summary: 'Approve or refuse a request to reopen a closed year (a second person, never the asker; C-10)',
+	})
+	answerReopen(
+		@Param('year', new ZodValidationPipe(FinancialYear)) year: string,
+		@Body(new ZodValidationPipe(YearReopenAnswer)) body: YearReopenAnswer,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.years.answerReopen(year, body, principal);
+	}
+
+	@Post(':year/finalise')
+	@RequirePermissions('accounts.lock')
+	@ApiOperation({
+		operationId: 'yearCloseFinalise',
+		summary: 'Mark a closed year finalised: nothing in it changes again (the Administrator; C-10)',
+	})
+	finalise(
+		@Param('year', new ZodValidationPipe(FinancialYear)) year: string,
+		@Body(new ZodValidationPipe(YearFinalise)) body: YearFinalise,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.years.finalise(year, body, principal);
 	}
 }

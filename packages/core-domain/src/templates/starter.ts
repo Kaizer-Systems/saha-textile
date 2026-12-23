@@ -27,6 +27,7 @@ import {
 	HSN_RATES,
 	LABOUR_LAW,
 	LAW_YEARS,
+	LAW_YEARS_V2,
 	LIMITS_V3,
 	STOCK_COUNT_DEFAULTS,
 	TDS_SECTIONS_V2,
@@ -553,6 +554,12 @@ export function starterTemplates(now: string): AccountsTemplate[] {
 				LAW_YEARS,
 				'Income-tax Acts 1961 and 2025, CGST Act 2017, Companies Act 2013 s.2(41), Code on Wages 2019; to be confirmed by the CA.',
 				PUBLISHED_ON,
+			),
+			version(
+				2,
+				LAW_YEARS_V2,
+				'Adds the days a request to reopen a closed year waits before it lapses (the company’s own rule; owner, 24 December 2026; audit C-10).',
+				'2026-12-24',
 			),
 		]),
 		template('RS-LABOUR', 'taxRules', 'Labour law values', { all: true, kinds: [] }, [

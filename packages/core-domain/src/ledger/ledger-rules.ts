@@ -225,6 +225,8 @@ export function periodStateOf(
  * - So is opening a month closed for staff, as before.
  * - A month whose GST return is filed never reopens for the sides that return shuts, not even for the Administrator:
  *   `reopen_gst_filed`.
+ * - C-10: a month of a finalised year never loosens (`year_finalised`), and a month of a closed year only once the
+ *   year itself was reopened (`year_closed_reopen_year_first`); after that it follows the rules above.
  */
 export function lockChangeRefusal(input: {
 	from: PeriodState;
@@ -233,8 +235,13 @@ export function lockChangeRefusal(input: {
 	month: string;
 	administrator: boolean;
 	filedGst: readonly FiledGstMonth[];
-}): 'reopen_super_admin_only' | 'reopen_gst_filed' | null {
+	/** C-10: how the month's financial year stands (core `yearStanding`); left out, the year is open. */
+	year?: 'open' | 'closed' | 'finalised';
+}): 'reopen_super_admin_only' | 'reopen_gst_filed' | 'year_finalised' | 'year_closed_reopen_year_first' | null {
 	const leavesLocked = input.from === 'locked' && input.to !== 'locked';
+	const loosens = leavesLocked || (input.to === 'open' && input.from !== 'open');
+	if (loosens && input.year === 'finalised') return 'year_finalised';
+	if (loosens && input.year === 'closed') return 'year_closed_reopen_year_first';
 	if (leavesLocked && input.filedGst.some((f) => f.month === input.month && f.parts.includes(input.part)))
 		return 'reopen_gst_filed';
 	if ((leavesLocked || (input.to === 'open' && input.from !== 'open')) && !input.administrator)

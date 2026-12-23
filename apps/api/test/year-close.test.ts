@@ -119,6 +119,7 @@ function build(options: Options = {}) {
 	const vouchers = new Map(Object.entries(options.vouchers ?? {}));
 	const store = {
 		get: vi.fn(async (_year: string) => saved),
+		list: vi.fn(async () => (saved ? [saved] : [])),
 		save: vi.fn(async (next: YearCloseRecord) => void (saved = next)),
 	};
 	const books = {

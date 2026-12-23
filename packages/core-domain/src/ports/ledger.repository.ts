@@ -153,6 +153,25 @@ export interface YearCloseRecord {
 	payrollOutside?: Record<string, import('@saha-textile/contracts').YearCloseMark>;
 	closedBy: string | null;
 	closedAt: string | null;
+	/**
+	 * C-10 (owner, 23 Dec 2026): every close, request to reopen, answer, reopening and the finalised mark, oldest
+	 * first. Nothing is overwritten: `closedAt` says how the year stands now, this list says how it got there.
+	 */
+	history?: import('@saha-textile/contracts').YearCloseEvent[];
+	/** C-10: the request to reopen waiting for a second person; null or absent when none waits. */
+	reopenRequest?: import('@saha-textile/contracts').YearReopenRequest | null;
+	/**
+	 * C-10: when the year was last reopened while its closing entries stood. They are out of date from then, whatever
+	 * the figures say, until "Post closing entries" runs again (which clears this).
+	 */
+	closingStaleSince?: string | null;
+	/**
+	 * C-10: the year before was reopened after this year read its opening figures (partners' capital, closing
+	 * entries posted): this year's closing entries are posted again once that year is closed, which clears this.
+	 */
+	openingChanged?: { year: string; at: string } | null;
+	/** C-10: the finalised mark; once set nothing in the year changes. */
+	finalised?: import('@saha-textile/contracts').YearFinalised | null;
 	updatedAt: string;
 	/**
 	 * NB-30: how many times the record was saved. A save is taken only while the stored revision is the one read
@@ -174,7 +193,9 @@ export interface BooksImportRepository {
 }
 
 export interface YearCloseRepository {
-	get(year: string): Promise<YearCloseRecord | null>;
+	get(year: string, context?: TransactionContext): Promise<YearCloseRecord | null>;
+	/** Every year that has a record (C-10: which years are closed or finalised). */
+	list(): Promise<YearCloseRecord[]>;
 	/**
 	 * Saves the record as its next revision, only while the stored revision is still the record's own (a new record's
 	 * is 0); `StaleRevisionError` otherwise. Answers the record as saved. Joins the caller's transaction when given.

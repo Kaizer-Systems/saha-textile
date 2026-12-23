@@ -5,13 +5,23 @@ import { YearCloseModel } from '../models/bank.model';
 import type { AggregateDoc } from '../models/purchasing.model';
 import { sessionFrom } from '../transaction-manager';
 
+function toRecord(doc: AggregateDoc): YearCloseRecord {
+	const { _id, ...rest } = doc;
+	return { ...(rest as unknown as Omit<YearCloseRecord, 'year'>), year: String(_id) };
+}
+
 /** Year closes in MongoDB (`yearCloses`, keyed by the year's label, e.g. `2026-27`). */
 export class MongoYearCloseRepository implements YearCloseRepository {
-	async get(year: string): Promise<YearCloseRecord | null> {
-		const doc = await YearCloseModel.findById(year).lean<AggregateDoc>().exec();
-		if (!doc) return null;
-		const { _id, ...rest } = doc;
-		return { ...(rest as unknown as Omit<YearCloseRecord, 'year'>), year: String(_id) };
+	async get(year: string, context?: TransactionContext): Promise<YearCloseRecord | null> {
+		const doc = await YearCloseModel.findById(year, null, { session: sessionFrom(context) })
+			.lean<AggregateDoc>()
+			.exec();
+		return doc ? toRecord(doc) : null;
+	}
+
+	async list(): Promise<YearCloseRecord[]> {
+		const docs = await YearCloseModel.find({}).sort({ _id: 1 }).lean<AggregateDoc[]>().exec();
+		return docs.map(toRecord);
 	}
 
 	/**

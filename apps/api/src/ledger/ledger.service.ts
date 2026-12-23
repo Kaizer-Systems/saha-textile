@@ -85,6 +85,8 @@ import {
 	periodStateOf,
 	lateDocumentPlan,
 	lockChangeRefusal,
+	yearStanding,
+	type YearCloseRepository,
 	ledgerClass,
 	monthOf,
 	monthTakes,
@@ -139,6 +141,7 @@ import {
 	STOCK_COUNT_REPOSITORY,
 	STORAGE_PORT,
 	TRANSACTION_MANAGER,
+	YEAR_CLOSE_REPOSITORY,
 } from '../infra/tokens';
 import { LocationsService } from '../locations/locations.service';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
@@ -288,6 +291,10 @@ export class LedgerService {
 		@Optional()
 		@Inject(GstLocations)
 		private readonly gstPlaces: Pick<GstLocations, 'home'> | null = null,
+		/** C-10: which years are closed or finalised, for the month locks; without it every year reads as open. */
+		@Optional()
+		@Inject(YEAR_CLOSE_REPOSITORY)
+		private readonly yearCloses: Pick<YearCloseRepository, 'list'> | null = null,
 	) {}
 
 	/** The name others see on a lock: display name, else e-mail, else username. */
@@ -1207,6 +1214,11 @@ export class LedgerService {
 		by: string | null,
 		/** A-22: the signed-in person undoing it may post into a month closed for staff. */
 		mayPostWhenClosed = false,
+		/**
+		 * C-10: a year's own closing step turning round its earlier closing entries on the year's last day; like the
+		 * entries themselves it is not held by that month's lock (the caller has checked the year is open).
+		 */
+		options: { yearEndStep?: boolean } = {},
 	): Promise<JournalVoucher> {
 		const done = await this.books.findVoucherByKey(write.idempotencyKey, context);
 		if (done) return done;
@@ -1225,7 +1237,7 @@ export class LedgerService {
 				reversalOfId: original.id,
 				idempotencyKey: write.idempotencyKey,
 			},
-			{ byHand: false, mayPostWhenClosed },
+			{ byHand: false, mayPostWhenClosed, yearEndAdjustment: !!options.yearEndStep },
 			by,
 			context,
 		);
@@ -1573,12 +1585,25 @@ export class LedgerService {
 		]);
 		const filedGst = filedGstMonths(filings);
 		const stored = new Map(before.map((lock) => [`${lock.month}:${lock.part}`, lock]));
+		// C-10: how each month's financial year stands (the company's own year), so a month of a closed year loosens
+		// only after the year is reopened, and a month of a finalised year never.
+		const startMonth = yearStartMonthOf(await this.company.getProfile());
+		const years = new Map(((await this.yearCloses?.list()) ?? []).map((record) => [record.year, record]));
 		const next: PeriodLock[] = [];
 		for (const month of write.months)
 			for (const part of write.parts as BookPart[]) {
 				const from = periodStateOf(before, month, part, today);
-				const why = lockChangeRefusal({ from, to: write.state, part, month, administrator, filedGst });
-				if (why) throw new ForbiddenException(accountsRefusal(why, { month, part }));
+				const year = financialYearOfDay(`${month}-01`, startMonth).label;
+				const why = lockChangeRefusal({
+					from,
+					to: write.state,
+					part,
+					month,
+					administrator,
+					filedGst,
+					year: yearStanding(years.get(year)),
+				});
+				if (why) throw new ForbiddenException(accountsRefusal(why, { month, part, year }));
 				next.push({
 					month,
 					part,

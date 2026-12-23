@@ -28,6 +28,7 @@ import {
 	type LocationRepository,
 	type OrderPaymentRepository,
 	roundMoney,
+	type TransactionContext,
 	type TransactionManagerPort,
 	wholeRupees,
 } from '@saha-textile/core-domain';
@@ -53,7 +54,7 @@ import { InvoicesService } from '../invoicing/invoices.service';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { BooksPostingService } from '../ledger/books-posting';
 import { LedgerService } from '../ledger/ledger.service';
-import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
+import { DocumentNumbersService, isOrderNumberClash } from '../orders-setup/document-numbers.service';
 import { PaymentMethodsService, type ResolvedPick } from '../payment-methods/payment-methods.service';
 import { childLines, setLine, type TreeLine } from '../orders/order-tree';
 
@@ -172,6 +173,9 @@ interface CounterPick {
  * payment lands where it was taken: cash in the store's day-sheet box (its sheet must be open), UPI and card in the
  * clearing ledger. All of it in one transaction; the cash line arrives on the sheet by itself.
  */
+/** How many order numbers a counter sale tries when each is already given. */
+const ORDER_NUMBER_TRIES = 5;
+
 @Injectable()
 export class CounterSalesService {
 	constructor(
@@ -370,7 +374,7 @@ export class CounterSalesService {
 			updatedAt: at,
 			shipsFromLocationId: write.locationId,
 		} as unknown as Omit<Order, 'id' | 'orderNumber'>;
-		return this.tx.withTransaction(async (context) => {
+		const sell = async (context: TransactionContext) => {
 			const orderNumber = await this.numbers.orderNumber(context, now);
 			// Whether commission is worked out for this bill is read inside the transaction, never before it.
 			const decision = await commission.decide(salesman, write.locationId, context);
@@ -481,7 +485,18 @@ export class CounterSalesService {
 				receiptNumbers,
 				print: write.print,
 			};
-		});
+		};
+		// B-24: an order number that is already given does not stop the sale. The whole sale was undone with its
+		// transaction, so the number is skipped and the sale made again with the next one (an order number is not a
+		// GST series, so it may skip); every paper of the sale is numbered in the try that is kept.
+		for (let attempt = 1; ; attempt += 1) {
+			try {
+				return await this.tx.withTransaction(sell);
+			} catch (error) {
+				if (!isOrderNumberClash(error) || attempt === ORDER_NUMBER_TRIES) throw error;
+				await this.numbers.skipOrderNumber(now);
+			}
+		}
 	}
 
 	/** The store's day-sheet box with its sheet open: where counter cash lands. */

@@ -40,8 +40,8 @@ export class OrderSalesmanCard {
 
 	readonly order = input.required<Order>();
 	readonly canChange = computed(() => {
-		const has = this.auth.permissions();
-		return has.includes('order.edit') && has.includes('cash.count');
+		// Edit orders alone: the change's own route asks it, and the staff list now opens for it too.
+		return this.auth.permissions().includes('order.edit');
 	});
 	readonly picked = signal<CounterSalesman | null>(null);
 	readonly reason = signal('');

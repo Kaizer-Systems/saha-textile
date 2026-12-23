@@ -254,10 +254,12 @@ export class AdminCommissionController {
 export class CounterCommissionController {
 	constructor(private readonly rules: CommissionRulesService) {}
 
+	// Either one: the counter's Sold by (the cash sheet), or Change salesman on a counter bill's order page (Edit
+	// orders, what `PATCH /admin/orders/:orderId/salesman` asks), so that change needs no cash sheet permission.
 	@PlaceNamed('act', 'query', 'locationId')
 	@Get('salesmen')
 	@Header('Cache-Control', 'no-store')
-	@RequirePermissions('cash.count')
+	@RequirePermissions(['cash.count', 'order.edit'])
 	@ApiOperation({
 		operationId: 'counterSalesmen',
 		summary: 'The Sold by list: this shop’s own staff, by name or employee code',

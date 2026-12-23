@@ -1528,7 +1528,7 @@ Commission rule sets and where they apply (Settings › Commission rules), the c
 | `POST`   | `/admin/commission/exceptions`             | `payroll.post`                                      | Give a person or a designation their own rule set, or no commission                        |
 | `PUT`    | `/admin/commission/exceptions/:id`         | `payroll.post`                                      | Change a commission exception                                                              |
 | `DELETE` | `/admin/commission/exceptions/:id`         | `payroll.post`                                      | Remove a commission exception                                                              |
-| `GET`    | `/admin/counter/salesmen`                  | `cash.count`                                        | The Sold by list: this shop’s own staff, by name or employee code                          |
+| `GET`    | `/admin/counter/salesmen`                  | `cash.count` or `order.edit`                        | The Sold by list: this shop’s own staff, by name or employee code                          |
 | `GET`    | `/admin/counter/commission`                | `cash.count`                                        | Whether commission is worked out at this shop now, and by which rule set (never an amount) |
 | `PATCH`  | `/admin/orders/:orderId/salesman`          | `order.edit`                                        | Change a counter bill’s salesman; its commission moves with it                             |
 | `GET`    | `/admin/payroll/commission`                | `payroll.index`                                     | Each person’s commission for a payroll month: earned, on hold, due, paid, taken back       |

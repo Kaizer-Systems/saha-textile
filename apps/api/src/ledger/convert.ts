@@ -23,6 +23,7 @@ import {
 	type ConvertResult,
 	ConvertWrite,
 	Ledger,
+	BOOK_PARTS,
 } from '@saha-textile/contracts';
 import {
 	KIND_CHART_CODES,
@@ -61,7 +62,8 @@ import { accountsRefusal } from './accounts-refusal';
 import { LedgerService } from './ledger.service';
 import { EveryPlaceOnly } from '../locations/place.decorator';
 
-const PARTS = ['sales', 'purchases', 'stock', 'cash', 'bank', 'payroll', 'journal'] as const;
+/** Every part of the books (contracts `BOOK_PARTS`): a part added there is locked here too. */
+const PARTS = BOOK_PARTS;
 
 /** The new kind's chart template: its groups and ledgers by key. */
 type Template = Pick<ChartTemplateContent, 'groups' | 'ledgers'>;
@@ -303,6 +305,7 @@ export class ConvertService {
 					reason: `Converted to ${write.kind}`,
 					by,
 					at: now,
+					reopenedOn: null,
 				})),
 			),
 		);

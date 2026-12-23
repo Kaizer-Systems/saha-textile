@@ -737,6 +737,11 @@ export const PurchasePost = z.object({
 	acceptWarningCodes: z.array(z.string()).default([]),
 	requestKey: z.string().min(8).max(80),
 	version: z.number().int().optional(),
+	/**
+	 * The late-document rule (contracts `LateDocumentChoice`): the first open day the poster was offered and accepted
+	 * when the goods-received month is shut for purchases. The entry keeps its bill and goods-received dates.
+	 */
+	bookOn: IsoDate.nullable().optional(),
 });
 export type PurchasePost = z.infer<typeof PurchasePost>;
 

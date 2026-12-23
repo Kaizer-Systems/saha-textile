@@ -33,6 +33,7 @@ import {
 	type JournalVoucher,
 	type OpenSheetWrite,
 	type TodaysSheet,
+	type VoucherSourceType,
 } from '@saha-textile/contracts';
 import {
 	banksAt,
@@ -567,7 +568,11 @@ export class CashService implements OnModuleInit {
 			return this.view(id, principal);
 		}
 		const words = { bank_deposit: 'Bank deposit', bank_withdrawal: 'Cash from the bank', box_move: 'Cash moved' };
-		const source = { bank_deposit: 'bankDeposit', bank_withdrawal: 'bankWithdrawal', box_move: 'cashMove' };
+		const source = {
+			bank_deposit: 'bankDeposit',
+			bank_withdrawal: 'bankWithdrawal',
+			box_move: 'cashMove',
+		} as const;
 		await this.tx.withTransaction((context) =>
 			this.post(
 				{ date: istDay(now), lines: cashMovePosting(write.kind, write.amountPaise, box.ledgerId, other) },
@@ -644,7 +649,7 @@ export class CashService implements OnModuleInit {
 		box: CashBox,
 		meta: {
 			narration: string;
-			source: { type: string; id: string; number: string | null };
+			source: { type: VoucherSourceType; id: string; number: string | null };
 			key: string;
 			kind: 'journal' | 'payment' | 'receipt' | 'contra';
 			by: string | null;

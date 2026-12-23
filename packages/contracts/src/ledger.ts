@@ -79,6 +79,92 @@ export type ChartOfAccounts = z.infer<typeof ChartOfAccounts>;
 
 export const Paise = z.number().int().nonnegative().max(1_000_000_000_000);
 
+/**
+ * Every kind of document or step that posts a voucher (audit A-15, NB-01), as one closed list: a posting names its
+ * source from here and nowhere else, and core's `VOUCHER_SOURCES` table must place each one (its part of the books, how
+ * it is undone), so a new source fails the compile until it is placed. A stored voucher's `source.type` stays a plain
+ * string: books keep vouchers of sources retired since.
+ */
+export const VOUCHER_SOURCE_TYPES = [
+	// Sales
+	'taxInvoice',
+	'creditNote',
+	'creditNoteCancel',
+	'debitNote',
+	'courierClaim',
+	// Money in and out that is no supply by itself
+	'orderPayment',
+	'businessReceipt',
+	'refundVoucher',
+	'creditNoteRefund',
+	'paypalRefund',
+	'paymentDispute',
+	'chargebackRecovery',
+	'chargebackWriteOff',
+	'giftCard',
+	'giftCardLapse',
+	// Purchases
+	'purchaseEntry',
+	'purchaseReturn',
+	'purchaseItcReversal',
+	'supplierPayment',
+	'expenseBill',
+	'expenseBillCreditNote',
+	'advanceSetOff',
+	'prepaidUse',
+	'feeInvoice',
+	'selfInvoice',
+	'paymentVoucher',
+	'creditNoteInputTax',
+	'creditNoteInputTaxCancel',
+	'debitNoteInputTax',
+	// Stock
+	'stockAdjustment',
+	'stockTransfer',
+	// Payroll and its statutory payments
+	'payroll',
+	'payrollPay',
+	'payrollAdvance',
+	'payrollOverpayment',
+	'payrollOverpaymentSettle',
+	'bonus',
+	'statutoryPayment',
+	// Bank
+	'bankAccount',
+	'bankLine',
+	'bankTransfer',
+	'bankDeposit',
+	'bankWithdrawal',
+	'settlement',
+	// Cash
+	'cashMove',
+	'cashSettlement',
+	'cashSuspenseRelease',
+	'pettyExpense',
+	'pettyRefill',
+	'expenseClaim',
+	'expenseClaimPayment',
+	// Journals the books make themselves
+	'commission',
+	'commissionRestore',
+	'commissionTakeBack',
+	'commissionSalesmanChange',
+	'depreciation',
+	'fixedAsset',
+	'govCorrection',
+	'gstSetOff',
+	'gstChallan',
+	'compositionTax',
+	'isdDistribution',
+	'gstLapsedCredit',
+	'tdsChallan',
+	'yearClose',
+	'profitShare',
+	'import',
+	'convert',
+] as const;
+export type VoucherSourceType = (typeof VOUCHER_SOURCE_TYPES)[number];
+
 export const VoucherKind = z.enum(['journal', 'receipt', 'payment', 'contra', 'opening', 'document']);
 export type VoucherKind = z.infer<typeof VoucherKind>;
 /** The kinds a person types (Q3, Q4); `opening` and `document` are made by the system. */
@@ -253,8 +339,12 @@ export const AccountStatement = z.object({
 });
 export type AccountStatement = z.infer<typeof AccountStatement>;
 
-/** The parts of the books a month can be closed or locked for, one by one (T1, T2). */
-export const BookPart = z.enum(['sales', 'purchases', 'stock', 'cash', 'bank', 'journal', 'payroll']);
+/**
+ * The parts of the books a month can be closed or locked for, one by one (T1, T2). `money` (audit A-15, A-05) is
+ * money in and out that is no supply by itself: order payments, business receipts, refunds, gift card sales, spends
+ * and lapses. It carries no GST, so a filed return never shuts it; only its own month lock does.
+ */
+export const BookPart = z.enum(['sales', 'purchases', 'stock', 'cash', 'bank', 'journal', 'payroll', 'money']);
 export type BookPart = z.infer<typeof BookPart>;
 export const BOOK_PARTS = BookPart.options;
 
@@ -271,6 +361,12 @@ export const PeriodLock = z.object({
 	reason: z.string().default(''),
 	by: Id.nullable().default(null),
 	at: IsoDateTime.nullable().default(null),
+	/**
+	 * Owner, 23 Dec 2026: a locked month that was reopened locks itself again at the end of the day it was reopened.
+	 * The day (India) the Administrator took it out of `locked`: the row's `state` holds through that day, and from
+	 * the next day the month reads as locked again (core `periodStateOf`). Null on a row that never left `locked`.
+	 */
+	reopenedOn: IsoDate.nullable().default(null),
 });
 export type PeriodLock = z.infer<typeof PeriodLock>;
 
@@ -281,6 +377,15 @@ export const PeriodLockWrite = z.object({
 	reason: z.string().trim().min(5).max(300),
 });
 export type PeriodLockWrite = z.infer<typeof PeriodLockWrite>;
+
+/**
+ * The late-document rule's choice (owner, 23 Dec 2026; audit A-21, A-15): a document whose own month is shut for its
+ * part of the books is refused with the first open day in the refusal's `bookOn`; the person who accepts "Book it on
+ * <day>" sends the post again with that day here. The document keeps its true dates; only its voucher is dated the
+ * day booked, with the true day in its narration. Null posts on the document's own day.
+ */
+export const LateDocumentChoice = z.object({ bookOn: IsoDate.nullable().default(null) });
+export type LateDocumentChoice = z.infer<typeof LateDocumentChoice>;
 
 /** Someone is editing a document; others are told who (D10). */
 export const DocumentLock = z.object({
@@ -390,6 +495,13 @@ export const VoucherDraft = z.object({
 	 * second run for the same day makes nothing. Null on drafts written by hand.
 	 */
 	key: z.string().max(200).nullable().default(null),
+	/**
+	 * B-21: posting uses a draft up exactly once. The voucher the draft became and its number, set in the posting's
+	 * own transaction only while still empty; a second post of the same draft is refused naming that number. A posted
+	 * draft is kept as that record and leaves the drafts list.
+	 */
+	postedVoucherId: Id.nullable().default(null),
+	postedNumber: z.string().nullable().default(null),
 });
 export type VoucherDraft = z.infer<typeof VoucherDraft>;
 

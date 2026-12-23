@@ -43,6 +43,17 @@ const DOCUMENT_PAGES: Readonly<Record<string, { page: string; byId: boolean }>> 
 	stockTransfer: { page: '/transfers', byId: true },
 	purchaseReturn: { page: '/purchase-returns', byId: true },
 	creditNoteRefund: { page: '/accounts/credit-notes', byId: true },
+	// NB-01 (owner, 23 Dec 2026): entries that carry GST or a statutory payment change only with their document.
+	creditNoteCancel: { page: '/accounts/credit-notes', byId: true },
+	creditNoteInputTaxCancel: { page: '/accounts/credit-notes', byId: true },
+	gstSetOff: { page: '/accounts/gst/returns/3b', byId: true },
+	gstChallan: { page: '/accounts/gst/returns', byId: false },
+	compositionTax: { page: '/accounts/gst/returns', byId: false },
+	isdDistribution: { page: '/accounts/gst/returns', byId: false },
+	tdsChallan: { page: '/accounts/tds', byId: false },
+	payroll: { page: '/payroll/runs', byId: false },
+	payrollPay: { page: '/payroll/runs', byId: false },
+	bonus: { page: '/payroll/runs', byId: false },
 };
 
 /**

@@ -7,6 +7,10 @@ import { type CodedRefusalIssue, codedRefusal } from '../common/coded-refusal';
  *
  *   throw new ConflictException(accountsRefusal('self_invoice_changed'));
  */
-export function accountsRefusal(code: string): { message: string; issues: CodedRefusalIssue[] } {
-	return { ...codedRefusal(code, code), message: code };
+export function accountsRefusal(
+	code: string,
+	/** Plain values the screen puts into its own words (a late document's `bookOn` day). */
+	params?: Record<string, string | number>,
+): { message: string; issues: CodedRefusalIssue[] } {
+	return { ...codedRefusal(code, code, 'request', params), message: code };
 }

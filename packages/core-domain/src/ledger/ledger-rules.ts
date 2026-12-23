@@ -10,7 +10,9 @@ import type {
 	VoucherKind,
 	VoucherProblem,
 } from '@saha-textile/contracts';
+import { istDay } from '../purchasing/fiscal-year';
 import { rolesOf } from './roles';
+import { GST_LINE_ROLES, INPUT_TAX_HEAD_ROLES, voucherSourceRule } from './voucher-sources';
 
 /**
  * Voucher rules (accounts brief Q, T; owner-approved 2026-11-23). Pure: the API refuses a post with them and the
@@ -47,25 +49,197 @@ export function ledgerClass(
 	return 'other';
 }
 
-/** The part of the books a voucher belongs to, for period locks (T1). */
+/**
+ * The part of the books a voucher belongs to, for period locks (T1). A voucher a document or a step posted takes the
+ * part the one source table gives its source (`VOUCHER_SOURCES`; audit A-15: never a pattern on the source's name, and
+ * whatever the voucher's kind, so payroll's journals are payroll). A voucher typed by hand, or one of a source retired
+ * since, goes by its kind and its ledgers: journals and openings are journals; a receipt, payment or contra is the
+ * bank's when it touches a bank ledger, else the cash's.
+ */
 export function bookPartOf(
 	kind: VoucherKind,
 	classes: readonly ('cash' | 'bank' | 'other')[],
-	sourceType?: string,
+	sourceType?: string | null,
 ): BookPart {
-	if (kind === 'document' && sourceType) {
-		if (/invoice|creditNote|debitNote|receipt|refund/i.test(sourceType)) return 'sales';
-		if (/purchase|supplier|selfInvoice|paymentVoucher/i.test(sourceType)) return 'purchases';
-		if (/stock|transfer|count|opening/i.test(sourceType)) return 'stock';
-		if (/payroll|salary/i.test(sourceType)) return 'payroll';
-	}
+	const placed = voucherSourceRule(sourceType);
+	if (placed) return placed.part;
 	if (kind === 'journal' || kind === 'opening' || kind === 'document') return 'journal';
 	return classes.includes('bank') ? 'bank' : classes.includes('cash') ? 'cash' : 'journal';
 }
 
-/** A month's state for one part: the latest lock row wins; no row means open. */
-export function periodStateOf(locks: readonly PeriodLock[], month: string, part: BookPart): PeriodState {
-	return locks.find((lock) => lock.month === month && lock.part === part)?.state ?? 'open';
+/** A return filed for a GST registration and month, with the sides of the books it shuts (`GST_RETURN_LOCKS`). */
+export interface FiledGstMonth {
+	gstRegistrationId: string;
+	month: string;
+	parts: readonly BookPart[];
+}
+
+type RoleLedger = Pick<Ledger, 'id' | 'systemKey' | 'roles'>;
+type GstLine = Pick<JournalLine, 'ledgerId' | 'gstRegistrationId'>;
+
+/**
+ * The GST lines of a voucher (audit A-05, A-15): each line on a ledger that feeds a return (`GST_LINE_ROLES`), with
+ * the registration it was stamped with and the side it feeds. A voucher with none carries no GST: a receipt, a
+ * refund, a supplier payment, a gift card.
+ */
+export function gstLinesOf(
+	lines: readonly GstLine[],
+	ledgers: ReadonlyMap<string, RoleLedger>,
+): { gstRegistrationId: string | null; side: 'sales' | 'purchases'; role: string }[] {
+	const found: { gstRegistrationId: string | null; side: 'sales' | 'purchases'; role: string }[] = [];
+	for (const line of lines) {
+		const ledger = ledgers.get(line.ledgerId);
+		const role = ledger ? rolesOf(ledger).find((r) => Object.hasOwn(GST_LINE_ROLES, r)) : undefined;
+		if (role)
+			found.push({
+				gstRegistrationId: line.gstRegistrationId ?? null,
+				side: GST_LINE_ROLES[role] as 'sales' | 'purchases',
+				role,
+			});
+	}
+	return found;
+}
+
+/**
+ * Whether a filed return shuts a month for a voucher: one of its GST lines is stamped with a registration whose return
+ * for that month is filed and covers the line's side. Decided by the lines the voucher carries, never by its part of
+ * the books: money with no GST posts on its bank day in a filed month (the month lock still applies), and an expense
+ * bill, a journal or a payroll entry that does carry GST is shut like a purchase. A posting that restates nothing a
+ * return reported (`outsideGstFiling`: the set-off, the year's closing entries) is never shut.
+ */
+export function gstFiledFor(
+	lines: readonly GstLine[],
+	ledgers: ReadonlyMap<string, RoleLedger>,
+	month: string,
+	filedGst: readonly FiledGstMonth[],
+	sourceType?: string | null,
+): boolean {
+	if (voucherSourceRule(sourceType)?.outsideGstFiling) return false;
+	return gstLinesOf(lines, ledgers).some((line) =>
+		filedGst.some(
+			(filed) =>
+				filed.gstRegistrationId === line.gstRegistrationId &&
+				filed.month === month &&
+				filed.parts.includes(line.side),
+		),
+	);
+}
+
+/** Whether a month of a part takes a posting: open, or closed for staff for someone who may post there. */
+export function monthTakes(
+	locks: readonly PeriodLock[],
+	month: string,
+	part: BookPart,
+	mayPostWhenClosed: boolean,
+): boolean {
+	const state = periodStateOf(locks, month, part);
+	return state === 'open' || (state === 'closed_for_staff' && mayPostWhenClosed);
+}
+
+const monthAfter = (month: string): string => {
+	const [y, m] = month.split('-').map(Number) as [number, number];
+	return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`;
+};
+
+/** Where a document's voucher goes when its own month can't take all of it (`lateDocumentPlan`). */
+export interface LateDocumentPlan {
+	/** The day the voucher is dated: the document's true day, or the first open day when its month is shut. */
+	postOn: string;
+	/** The voucher moved off the document's true day (its month is shut for its part of the books). */
+	moved: boolean;
+	/**
+	 * The books keep the true day and the input tax waits on "GST input awaiting claim" until this month, the first
+	 * whose return is not filed: a second voucher dated its first day moves the tax to the input ledgers there. Null
+	 * when the tax posts with the voucher.
+	 */
+	claimMonth: string | null;
+}
+
+/**
+ * The one late-document rule (owner, 23 Dec 2026; audit A-15, A-21, A-22), used by every document that posts.
+ *
+ * 1. The books keep the document's TRUE day while that month is open for its part of the books.
+ * 2. Its GST part goes into the first unfiled return. When only input tax is caught by a filed return, the voucher
+ *    still posts on the true day with that tax on "GST input awaiting claim", and `claimMonth` names the first month
+ *    whose return is not filed (and whose purchases can still be posted): the tax moves to the input ledgers there.
+ * 3. Only when the books month itself is shut (locked, or closed for staff for someone who may not post there), or
+ *    the filed return covers output tax, the value of sales or reverse-charge tax (which can't wait on a ledger),
+ *    does the whole voucher post on the first open day: the first day of the first later month, up to today's, that
+ *    takes it. The true day stays on the document and goes into the narration.
+ *
+ * Null when no month up to today's takes it: the posting is refused as before.
+ */
+export function lateDocumentPlan(input: {
+	/** The document's true day. */
+	day: string;
+	today: string;
+	part: BookPart;
+	lines: readonly GstLine[];
+	ledgers: ReadonlyMap<string, RoleLedger>;
+	locks: readonly PeriodLock[];
+	filedGst: readonly FiledGstMonth[];
+	mayPostWhenClosed: boolean;
+	sourceType?: string | null;
+}): LateDocumentPlan | null {
+	const { day, today, part, lines, ledgers, locks, filedGst, mayPostWhenClosed, sourceType } = input;
+	const month = monthOf(day);
+	const filedIn = (m: string, of: readonly GstLine[] = lines) => gstFiledFor(of, ledgers, m, filedGst, sourceType);
+	const takes = (m: string) => monthTakes(locks, m, part, mayPostWhenClosed);
+	const lastMonth = monthOf(today);
+	if (takes(month)) {
+		if (!filedIn(month)) return { postOn: day, moved: false, claimMonth: null };
+		// Only the input tax head ledgers can wait: the rest of the voucher restates nothing the filed return holds.
+		const heads = lines.filter((line) => {
+			const ledger = ledgers.get(line.ledgerId);
+			return !!ledger && rolesOf(ledger).some((role) => INPUT_TAX_HEAD_ROLES.includes(role));
+		});
+		const rest = lines.filter((line) => !heads.includes(line));
+		if (heads.length && !filedIn(month, rest))
+			for (let m = monthAfter(month); m <= lastMonth; m = monthAfter(m))
+				if (!filedIn(m, heads) && takes(m)) return { postOn: day, moved: false, claimMonth: m };
+	}
+	for (let m = monthAfter(month); m <= lastMonth; m = monthAfter(m))
+		if (takes(m) && !filedIn(m)) return { postOn: `${m}-01`, moved: true, claimMonth: null };
+	return null;
+}
+
+/**
+ * A month's state for one part: its lock row's; no row means open. A locked month the Administrator reopened locks
+ * itself again at the end of the day it was reopened (owner, 23 Dec 2026): from the day after `reopenedOn` the row
+ * reads as locked whatever state it was given.
+ */
+export function periodStateOf(
+	locks: readonly PeriodLock[],
+	month: string,
+	part: BookPart,
+	today: string = istDay(new Date()),
+): PeriodState {
+	const lock = locks.find((row) => row.month === month && row.part === part);
+	if (!lock) return 'open';
+	return lock.reopenedOn && today > lock.reopenedOn ? 'locked' : lock.state;
+}
+
+/**
+ * Why a month and part can't be given a state, or null when it can (audit A-14; owner, 23 Dec 2026).
+ * - Leaving `locked` (to open or to closed for staff) is the Administrator's alone: `reopen_super_admin_only`.
+ * - So is opening a month closed for staff, as before.
+ * - A month whose GST return is filed never reopens for the sides that return shuts, not even for the Administrator:
+ *   `reopen_gst_filed`.
+ */
+export function lockChangeRefusal(input: {
+	from: PeriodState;
+	to: PeriodState;
+	part: BookPart;
+	month: string;
+	administrator: boolean;
+	filedGst: readonly FiledGstMonth[];
+}): 'reopen_super_admin_only' | 'reopen_gst_filed' | null {
+	const leavesLocked = input.from === 'locked' && input.to !== 'locked';
+	if (leavesLocked && input.filedGst.some((f) => f.month === input.month && f.parts.includes(input.part)))
+		return 'reopen_gst_filed';
+	if ((leavesLocked || (input.to === 'open' && input.from !== 'open')) && !input.administrator)
+		return 'reopen_super_admin_only';
+	return null;
 }
 
 export interface VoucherCheckContext {
@@ -83,8 +257,8 @@ export interface VoucherCheckContext {
 	/** May post into a month closed for staff (holds accounts.lock); nobody posts into a locked month. */
 	mayPostWhenClosed: boolean;
 	sourceType?: string;
-	/** Returns filed for a GSTIN and month, and the parts of the books each locks (G8). */
-	filedGst?: readonly { gstRegistrationId: string; month: string; parts: readonly BookPart[] }[];
+	/** Returns filed for a GSTIN and month, and the sides of the books each shuts (G8). */
+	filedGst?: readonly FiledGstMonth[];
 	/** The company's books start (Settings › Company); nothing is dated before it but the opening on its eve (V-14). */
 	booksStartOn?: string | null;
 	/**
@@ -181,24 +355,12 @@ export function voucherProblems(
 	if (voucher.reverseOn && voucher.reverseOn <= voucher.date) problems.add('reverse_on_before_date');
 	if (beforeBooksStart(voucher, context.booksStartOn, context.sourceType)) problems.add('before_books_start');
 	if (context.byHand && movesNothing(voucher.lines)) problems.add('moves_nothing');
-	const state = periodStateOf(
-		context.locks,
-		monthOf(voucher.date),
-		bookPartOf(voucher.kind, classes, context.sourceType),
-	);
-	if (state === 'locked' && !context.yearEndAdjustment) problems.add('period_locked');
 	const part = bookPartOf(voucher.kind, classes, context.sourceType);
 	const month = monthOf(voucher.date);
-	if (
-		voucher.lines.some((line) =>
-			(context.filedGst ?? []).some(
-				(filed) =>
-					filed.gstRegistrationId === line.gstRegistrationId &&
-					filed.month === month &&
-					filed.parts.includes(part),
-			),
-		)
-	)
+	const state = periodStateOf(context.locks, month, part);
+	if (state === 'locked' && !context.yearEndAdjustment) problems.add('period_locked');
+	// A-05, A-15: a filed return shuts the vouchers that carry its GST lines, whatever their part of the books.
+	if (gstFiledFor(voucher.lines, context.ledgers, month, context.filedGst ?? [], context.sourceType))
 		problems.add('gst_filed');
 	if (state === 'closed_for_staff' && !context.mayPostWhenClosed && !context.yearEndAdjustment)
 		problems.add('period_closed_for_staff');

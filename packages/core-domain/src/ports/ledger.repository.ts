@@ -72,11 +72,28 @@ export interface GeneralLedgerRepository {
 	 */
 	saveDraft(draft: VoucherDraft, expectedUpdatedAt: string | null, context?: TransactionContext): Promise<void>;
 	deleteDraft(id: string, context?: TransactionContext): Promise<void>;
+	/**
+	 * B-21: posting uses a draft up exactly once. Marks the draft as posted with the voucher it became, only while it
+	 * is not yet posted, in the posting's transaction; answers the draft as it now stands (the caller compares the
+	 * voucher: another one means someone else posted it first), or null when there is no such draft.
+	 */
+	claimDraft(
+		id: string,
+		posted: { voucherId: string; number: string; at: string },
+		context: TransactionContext,
+	): Promise<VoucherDraft | null>;
+	/** The vouchers a source posted (its own and their reversals), oldest first. */
+	vouchersOfSource(type: string, id: string, context?: TransactionContext): Promise<JournalVoucher[]>;
 }
 
 export interface PeriodLockRepository {
 	list(): Promise<PeriodLock[]>;
-	save(locks: readonly PeriodLock[]): Promise<void>;
+	/**
+	 * Saves the rows. A-14: with `expectedAt` (each row's `at` as it was read, null for a month and part with no row,
+	 * keyed `<month>:<part>`), every row is replaced only while it still stands as read, all of them or none (one
+	 * transaction); `StaleRevisionError` when someone changed one meanwhile.
+	 */
+	save(locks: readonly PeriodLock[], expectedAt?: ReadonlyMap<string, string | null>): Promise<void>;
 }
 
 /** Who takes a document: a lock as claimed, before anyone asks its holder to let it go. */
@@ -137,6 +154,16 @@ export interface YearCloseRecord {
 	closedBy: string | null;
 	closedAt: string | null;
 	updatedAt: string;
+	/**
+	 * NB-30: how many times the record was saved. A save is taken only while the stored revision is the one read
+	 * (`YearCloseRepository.save`), so two people working one year never overwrite each other.
+	 */
+	revision?: number;
+	/**
+	 * NB-30: how many times "Post closing entries" was claimed for the year. Each run's vouchers carry keys made from
+	 * the year and this number, so one run posts the year's profit once however often it is sent.
+	 */
+	closingRun?: number;
 }
 
 /** I1: books brought in from another program, each undoable until a new entry is posted. */
@@ -148,7 +175,11 @@ export interface BooksImportRepository {
 
 export interface YearCloseRepository {
 	get(year: string): Promise<YearCloseRecord | null>;
-	save(record: YearCloseRecord): Promise<void>;
+	/**
+	 * Saves the record as its next revision, only while the stored revision is still the record's own (a new record's
+	 * is 0); `StaleRevisionError` otherwise. Answers the record as saved. Joins the caller's transaction when given.
+	 */
+	save(record: YearCloseRecord, context?: TransactionContext): Promise<YearCloseRecord>;
 }
 
 /** Brief 25 EB1: bills for services and expenses; saving checks the version read (a draft edited twice). */

@@ -272,7 +272,12 @@ export class MongoGeneralLedgerRepository implements GeneralLedgerRepository {
 	}
 
 	async listDrafts(): Promise<VoucherDraft[]> {
-		const docs = await VoucherDraftModel.find({}).sort({ updatedAt: -1 }).limit(500).lean<AggregateDoc[]>().exec();
+		// B-21: a draft that was posted is kept as the record of what it became, and is no draft any more.
+		const docs = await VoucherDraftModel.find({ postedVoucherId: null })
+			.sort({ updatedAt: -1 })
+			.limit(500)
+			.lean<AggregateDoc[]>()
+			.exec();
 		return docs.map((doc) => VoucherDraft.parse({ ...strip(doc), id: doc._id }));
 	}
 
@@ -307,6 +312,35 @@ export class MongoGeneralLedgerRepository implements GeneralLedgerRepository {
 	async deleteDraft(id: string, context?: TransactionContext): Promise<void> {
 		await VoucherDraftModel.deleteOne({ _id: id }, { session: sessionFrom(context) }).exec();
 	}
+
+	async claimDraft(
+		id: string,
+		posted: { voucherId: string; number: string; at: string },
+		context: TransactionContext,
+	): Promise<VoucherDraft | null> {
+		const session = sessionFrom(context);
+		// The claim: taken only while the draft is not posted. Two postings of one draft write the same row, so the
+		// second transaction either waits and then finds it taken, or is turned back and tried again.
+		await VoucherDraftModel.updateOne(
+			{ _id: id, postedVoucherId: null },
+			{ $set: { postedVoucherId: posted.voucherId, postedNumber: posted.number, updatedAt: posted.at } },
+			{ session },
+		).exec();
+		const doc = await VoucherDraftModel.findById(id)
+			.session(session ?? null)
+			.lean<AggregateDoc>()
+			.exec();
+		return doc ? VoucherDraft.parse({ ...strip(doc), id: doc._id }) : null;
+	}
+
+	async vouchersOfSource(type: string, id: string, context?: TransactionContext): Promise<JournalVoucher[]> {
+		const docs = await JournalVoucherModel.find({ 'source.type': type, 'source.id': id })
+			.session(sessionFrom(context) ?? null)
+			.sort({ createdAt: 1 })
+			.lean<AggregateDoc[]>()
+			.exec();
+		return docs.map(voucherOf);
+	}
 }
 
 /** Month locks per part of the books (T1, T2). */
@@ -316,17 +350,45 @@ export class MongoPeriodLockRepository implements PeriodLockRepository {
 		return docs.map((doc) => PeriodLock.parse(strip(doc)));
 	}
 
-	async save(locks: readonly PeriodLock[]): Promise<void> {
+	async save(locks: readonly PeriodLock[], expectedAt?: ReadonlyMap<string, string | null>): Promise<void> {
 		if (!locks.length) return;
-		await PeriodLockModel.bulkWrite(
-			locks.map((lock) => ({
-				replaceOne: {
-					filter: { _id: `${lock.month}:${lock.part}` },
-					replacement: { _id: `${lock.month}:${lock.part}`, ...lock },
-					upsert: true,
-				},
-			})),
-		);
+		const keyOf = (lock: PeriodLock) => `${lock.month}:${lock.part}`;
+		if (!expectedAt) {
+			await PeriodLockModel.bulkWrite(
+				locks.map((lock) => ({
+					replaceOne: {
+						filter: { _id: keyOf(lock) },
+						replacement: { _id: keyOf(lock), ...lock },
+						upsert: true,
+					},
+				})),
+			);
+			return;
+		}
+		// A-14: each row is replaced only while it stands as it was read (its `at`; a missing row is put in), and all
+		// of them or none. A row someone changed meanwhile matches nothing; putting it in then collides with the row
+		// that is there, and the whole save is turned back.
+		const session = await PeriodLockModel.db.startSession();
+		try {
+			await session.withTransaction(async () => {
+				for (const lock of locks) {
+					const _id = keyOf(lock);
+					try {
+						await PeriodLockModel.replaceOne(
+							{ _id, at: expectedAt.get(_id) ?? null },
+							{ _id, ...lock },
+							{ upsert: true, session },
+						).exec();
+					} catch (error) {
+						if ((error as { code?: number }).code === 11000)
+							throw new StaleRevisionError('periodLock', _id);
+						throw error;
+					}
+				}
+			});
+		} finally {
+			await session.endSession();
+		}
 	}
 }
 

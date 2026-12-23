@@ -708,35 +708,20 @@ export class SelfInvoicesService {
 				: await this.tx.withTransaction(async (context) => {
 						const invoice =
 							voucher.against.kind === 'selfInvoice' ? await this.get(voucher.against.id) : null;
-						const paidFrom = voucher.paidFromLedgerId ? { id: voucher.paidFromLedgerId } : { role: 'cash' };
-						// Revision 10, H3: an advance came out of Advances to suppliers, not the supplier's account.
-						const paid =
-							voucher.against.kind === 'supplierAdvance'
-								? [
-										{
-											ledger: { role: 'advances_to_suppliers' },
-											debitPaise: Math.round(voucher.amountINR * 100),
-										},
-										{ ledger: paidFrom, creditPaise: Math.round(voucher.amountINR * 100) },
-									]
-								: supplierPaymentPosting(voucher.amountINR, paidFrom, voucher.tdsINR);
-						const posted = await this.ledger.post(
+						// MC-08, C5-1 (audit, 23 Dec 2026): the payment's own voucher is turned round line for line by the
+						// ledger's linked reversal, never worked out again from the amount: a payment abroad takes its
+						// exchange line back with it, the pair is linked, and it can't be reversed a second time.
+						const posted = await this.ledger.reverseByKey(
+							`paymentVoucher:${id}`,
 							{
 								date: istDay(now),
-								narration: `Cancelled ${VOUCHER_TITLES[voucher.paper ?? 'paymentVoucher'].toLowerCase()} ${voucher.number} · ${write.reason}`,
-								lines: paid.map((line) => ({
-									ledger: line.ledger,
-									locationId: voucher.locationId as string,
-									debitPaise: line.creditPaise,
-									creditPaise: line.debitPaise,
-								})),
-								source: { type: 'paymentVoucher', id, number: voucher.number },
+								reason: `Cancelled ${VOUCHER_TITLES[voucher.paper ?? 'paymentVoucher'].toLowerCase()} ${voucher.number} · ${write.reason}`,
 								idempotencyKey: `paymentVoucher:${id}:cancel`,
 							},
 							context,
 							actor,
 						);
-						const next = { ...cancelled, reversalVoucherId: posted.id };
+						const next = { ...cancelled, reversalVoucherId: posted?.id ?? null };
 						await this.vouchers.cancel(next, context);
 						// B2: its TDS leaves with it.
 						await this.tds?.reverse(invoice ? 'selfInvoicePayment' : 'expenseBillPayment', id, context);

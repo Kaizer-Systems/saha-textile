@@ -1,56 +1,21 @@
 import type { JournalVoucher } from '@saha-textile/contracts';
 
+import { VOUCHER_SOURCES, voucherSourceRule } from './voucher-sources';
+
 /**
  * Editing posted entries (brief "Refunds, fees and draft entries" §4 and round 2: E1, E1b, E3, E8; owner-approved
  * 19 Dec 2026). Pure rules the API applies and the voucher page follows.
  */
 
 /**
- * E3 (owner, 19 Dec 2026), as an allow-list (the audit chat's finding the same day): the source kinds whose document
- * has its own way to undo or correct it, so its entry follows the document and is never changed on the voucher page.
- * Each, with where its undo lives (apps/api/src):
- * - paymentVoucher: cancel (self-invoices/self-invoices.service.ts cancelPaymentVoucher)
- * - supplierPayment: reverse (purchasing/purchase-entries.service.ts reversePayment)
- * - stockAdjustment: reverse (purchasing/stock-adjustment-pages.ts reverse), but not a count's own rows
- * - selfInvoice: cancel (self-invoices/self-invoices.service.ts cancel)
- * - purchaseEntry: void (purchasing/purchase-entries.service.ts void)
- * - giftCard: the sale undone (gift-cards/gift-cards.service.ts undoSale)
- * - expenseBill: cancel (expense-bills/expense-bills.ts cancel)
- * - yearClose, profitShare: posted again (ledger/year-close.ts postClosing)
- * - import: undone (ledger/books-import.ts undo)
- * - creditNote, creditNoteInputTax: cancel or a debit note (returns/returns.service.ts cancel, debitNote)
- * - taxInvoice: corrected only by a credit note against it (returns/returns.service.ts)
- * - refundVoucher: never edited or cancelled; a refused refund is tried again or paid by hand on the refund voucher
- *   (returns/refund-vouchers.service.ts)
- * - creditNoteRefund: Reverse this refund, the money never went out or came back (returns/returns.service.ts
- *   undoRefund). B7-ED5, landed with its undo.
- * - purchaseReturn: cancelled while sent with nothing settled, the goods never left or came back
- *   (purchasing/purchase-return-undo.service.ts); a settlement's refund entry has no undo, so it stays the voucher
- *   page's to change. B7-ED5, landed with its undo.
- * - stockTransfer: cancelled in transit, the goods never left or returned to sender (transfers/transfers.service.ts
- *   undo); once received, a transfer back is a new transfer (sendBack). B7-ED5, landed with its undo.
- * Every other source (a bank line, a bank transfer, a cash move, a depreciation run, a petty refill…) has no undo of
- * its own, so its entry stays editable and reversible on its own voucher page.
+ * E3 (owner, 19 Dec 2026) and NB-01 (owner, 23 Dec 2026): the source kinds whose entry follows a document and is
+ * never changed on the voucher page: every source the one table marks `document` (`VOUCHER_SOURCES`, which also says
+ * where each one's undo lives, or that it is owed). Every other source (a bank line, a bank transfer, a cash move, a
+ * depreciation run, a petty refill…) is a plain book entry, editable and reversible on its own voucher page.
  */
-export const DOCUMENT_SOURCES: readonly string[] = [
-	'paymentVoucher',
-	'supplierPayment',
-	'stockAdjustment',
-	'selfInvoice',
-	'purchaseEntry',
-	'giftCard',
-	'expenseBill',
-	'yearClose',
-	'profitShare',
-	'import',
-	'creditNote',
-	'creditNoteInputTax',
-	'taxInvoice',
-	'refundVoucher',
-	'stockTransfer',
-	'purchaseReturn',
-	'creditNoteRefund',
-];
+export const DOCUMENT_SOURCES: readonly string[] = Object.keys(VOUCHER_SOURCES).filter(
+	(type) => voucherSourceRule(type)?.undo === 'document',
+);
 
 /**
  * E3: an entry a document posted is changed only through its document, never on its own page: its Edit and Reverse

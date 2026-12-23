@@ -70,14 +70,23 @@ import {
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import { GstLocations } from '../gst/gst-locations';
 import { accountsRefusal } from './accounts-refusal';
-import { LedgerService } from './ledger.service';
+import { LedgerService, type PostingRequest } from './ledger.service';
 import { PaymentMethodsService } from '../payment-methods/payment-methods.service';
 
 interface Posting {
 	date: string;
 	narration: string;
-	source: { type: string; id: string; number?: string | null };
+	source: PostingRequest['source'];
 	key: string;
+	/**
+	 * No person is waiting on this posting (a gateway notice, the unpaid sweep, a lapse): when its month is shut for
+	 * its part of the books it moves by itself to the first open day (the late-document rule), never refused.
+	 */
+	automatic?: boolean;
+	/** A-22: the signed-in person posting may post into a month closed for staff. */
+	mayPostWhenClosed?: boolean;
+	/** The first open day the person accepted for a document whose own month is shut. */
+	bookOn?: string | null;
 	/** A-27: a year-end adjustment allowed into a month locked for ordinary entries (the caller checked who and when). */
 	yearEndAdjustment?: boolean;
 }
@@ -197,6 +206,8 @@ export class BooksPostingService {
 				idempotencyKey: at.key,
 				lines: rows.map((row) => ({ ...row, locationId })),
 				...(at.yearEndAdjustment ? { yearEndAdjustment: true } : {}),
+				...(at.automatic ? { late: 'automatic' as const } : at.bookOn ? { late: { bookOn: at.bookOn } } : {}),
+				...(at.mayPostWhenClosed ? { mayPostWhenClosed: true } : {}),
 			},
 			context,
 			by,
@@ -312,8 +323,7 @@ export class BooksPostingService {
 			`stockAdjustment:${adjustment.id}`,
 			{
 				date: istDay(new Date(adjustment.at)),
-				narration: `Reversal of stock adjustment ${adjustment.number} by ${adjustment.reversalNumber}`,
-				source: { type: 'stockAdjustment', id: adjustment.reversalId, number: adjustment.reversalNumber },
+				narration: `Stock adjustment ${adjustment.number} reversed by ${adjustment.reversalNumber}`,
 				key: `stockAdjustment:${adjustment.id}:reversed`,
 			},
 			context,
@@ -322,23 +332,20 @@ export class BooksPostingService {
 		return voucher?.number ?? null;
 	}
 
-	/** The opposite of what a document posted, once; nothing when it never posted (saved before the books took it). */
-	private async reverse(originalKey: string, at: Posting, context: TransactionContext, by: string | null) {
-		const original = await this.ledger.voucherByKey(originalKey, context);
-		if (!original) return null;
-		return this.ledger.post(
-			{
-				date: at.date,
-				narration: at.narration,
-				source: at.source,
-				idempotencyKey: at.key,
-				lines: original.lines.map((line) => ({
-					ledger: { id: line.ledgerId },
-					locationId: line.locationId,
-					debitPaise: line.creditPaise,
-					creditPaise: line.debitPaise,
-				})),
-			},
+	/**
+	 * The opposite of what a document posted, once; nothing when it never posted (saved before the books took it).
+	 * C5-1: through the ledger's linked reversal (`reverseByKey`), so the reversing voucher names the one it undoes,
+	 * the original is marked reversed, and neither this undo nor any other can turn the same voucher round twice.
+	 */
+	private reverse(
+		originalKey: string,
+		at: Pick<Posting, 'date' | 'narration' | 'key'>,
+		context: TransactionContext,
+		by: string | null,
+	) {
+		return this.ledger.reverseByKey(
+			originalKey,
+			{ date: at.date, reason: at.narration, idempotencyKey: at.key },
 			context,
 			by,
 		);
@@ -350,7 +357,16 @@ export class BooksPostingService {
 	 * Purchases › Post: stock and input tax against the supplier (input tax that can't be claimed goes into stock), on
 	 * the day the goods were received: a bill entered weeks later still belongs to the month the stock came in.
 	 */
-	async purchaseEntryPosted(entry: PurchaseEntry, context: TransactionContext, by: string | null) {
+	async purchaseEntryPosted(
+		entry: PurchaseEntry,
+		context: TransactionContext,
+		by: string | null,
+		/**
+		 * The late-document rule: whether the person posting may post into a month closed for staff, and the first open
+		 * day they accepted when the goods-received month is shut (the entry and its stock keep their true dates).
+		 */
+		how: { mayPostWhenClosed?: boolean; bookOn?: string | null } = {},
+	) {
 		if (!(await this.templates.booksSetUp())) return null;
 		return this.post(
 			purchaseEntryPosting(billTotals(entry.totals, entry.itcClaimable)),
@@ -359,6 +375,8 @@ export class BooksPostingService {
 				narration: `Purchase entry ${entry.number} · ${entry.supplierName}, bill ${entry.billNumber}`,
 				source: { type: 'purchaseEntry', id: entry.id, number: entry.number },
 				key: `purchaseEntry:${entry.id}`,
+				mayPostWhenClosed: !!how.mayPostWhenClosed,
+				bookOn: how.bookOn ?? null,
 			},
 			await this.placeOf(entry.locationId),
 			context,
@@ -373,8 +391,7 @@ export class BooksPostingService {
 			`purchaseEntry:${entry.id}`,
 			{
 				date: istDay(entry.voidedAt ?? new Date()),
-				narration: `Void of purchase entry ${entry.number}`,
-				source: { type: 'purchaseEntry', id: entry.id, number: entry.number },
+				narration: `Purchase entry ${entry.number} voided`,
 				key: `purchaseEntry:${entry.id}:void`,
 			},
 			context,
@@ -412,8 +429,7 @@ export class BooksPostingService {
 			`supplierPayment:${payment.id}`,
 			{
 				date: istDay(payment.reversedAt ?? new Date()),
-				narration: `Reversal of a payment of ${payment.paidOn}`,
-				source: { type: 'supplierPayment', id: payment.id },
+				narration: `Payment of ${payment.paidOn} reversed`,
 				key: `supplierPayment:${payment.id}:reversed`,
 			},
 			context,
@@ -538,6 +554,8 @@ export class BooksPostingService {
 						number: payment.receiptNumber ?? order.orderNumber,
 					},
 					key: `receipt:${payment.id}`,
+					// The customer's own payment through the gateway: never refused for a shut month.
+					automatic: payment.method === 'gateway',
 				},
 				locationId,
 				context,
@@ -571,6 +589,8 @@ export class BooksPostingService {
 				narration: `Gift card ••••${card.last4} sold on order ${card.orderNumber}`,
 				source: { type: 'giftCard', id: card.id, number: card.last4 },
 				key: `giftCardSale:${card.id}`,
+				// Sold as the order's payment lands (a gateway notice): no person to offer a day to.
+				automatic: true,
 			},
 			await this.placeOf(locationId),
 			context,
@@ -613,6 +633,8 @@ export class BooksPostingService {
 				narration: `Gift cards lapsed on ${day}`,
 				source: { type: 'giftCardLapse', id: day, number: day },
 				key: `giftCardLapse:${day}`,
+				// The timed job's posting: a lapse day in a shut month is booked on the first open day.
+				automatic: true,
 			},
 			await this.stockLocation(),
 			context,
@@ -627,8 +649,7 @@ export class BooksPostingService {
 			`receipt:${payment.id}`,
 			{
 				date: day,
-				narration: `Reversal of a payment received on ${payment.receivedOn ?? istDay(payment.recordedAt)}`,
-				source: { type: 'orderPayment', id: payment.id, number: payment.receiptNumber },
+				narration: `Payment received on ${payment.receivedOn ?? istDay(payment.recordedAt)} undone`,
 				key: `receipt:${payment.id}:void`,
 			},
 			context,

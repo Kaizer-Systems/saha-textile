@@ -685,7 +685,12 @@ export class PurchaseEntriesService {
 				};
 				const version = await this.entries.save(next, entry.version, context);
 				// Stock and input tax against the supplier, in this same transaction (Postings and Convert brief P1).
-				await this.books.purchaseEntryPosted(next, context, actor);
+				// The late-document rule: a lock holder posts into a month closed for staff; a shut month is booked on the
+				// first open day the poster accepted, the entry and its stock keeping their true dates.
+				await this.books.purchaseEntryPosted(next, context, actor, {
+					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
+					bookOn: body.bookOn,
+				});
 
 				const intoStock = describeUnits(
 					postedLines.map((line) => ({ units: line.accepted, soldBy: line.soldBy })),

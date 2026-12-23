@@ -1,8 +1,7 @@
-import { randomUUID } from 'node:crypto';
-
 import {
 	BadRequestException,
 	Body,
+	ConflictException,
 	Controller,
 	Get,
 	Header,
@@ -75,6 +74,8 @@ import {
 	type YearCloseRecord,
 	type YearCloseRepository,
 	EVERY_PLACE,
+	StaleRevisionError,
+	type TransactionContext,
 } from '@saha-textile/core-domain';
 
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
@@ -136,6 +137,18 @@ interface Books {
 /** Where the owners' accounts are kept: the head office, the first active location made. */
 const ownersLocation = (locations: readonly Location[]): string | null =>
 	[...locations].filter((l) => l.active).sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0]?.id ?? null;
+/** The balances as lines not yet posted (a year's profit entry) will leave them: debit positive, as they are kept. */
+function withLines(byLocation: ByLocation, lines: readonly ClosingLine[]): ByLocation {
+	const out: ByLocation = {};
+	for (const [location, at] of Object.entries(byLocation)) out[location] = { ...at, closing: { ...at.closing } };
+	for (const line of lines) {
+		const at = out[line.locationId];
+		if (at)
+			at.closing[line.ledgerId] =
+				(at.closing[line.ledgerId] ?? 0) + (line.debitPaise ?? 0) - (line.creditPaise ?? 0);
+	}
+	return out;
+}
 /** The balances with a posted profit voucher taken back out, so the sharing it posted reads as it did before. */
 function without(byLocation: ByLocation, voucher: JournalVoucher | null): ByLocation {
 	if (!voucher) return byLocation;
@@ -162,7 +175,7 @@ export class YearCloseService {
 		@Inject(GENERAL_LEDGER_REPOSITORY)
 		private readonly books: Pick<
 			GeneralLedgerRepository,
-			'balancesAt' | 'getVoucher' | 'balanceBefore' | 'statementLines'
+			'balancesAt' | 'getVoucher' | 'balanceBefore' | 'statementLines' | 'vouchersOfSource'
 		>,
 		@Inject(LOCATION_REPOSITORY) private readonly locations: Pick<LocationRepository, 'list'>,
 		@Inject(CASH_REPOSITORY) private readonly cash: Pick<CashRepository, 'unfinishedIn'>,
@@ -181,7 +194,7 @@ export class YearCloseService {
 		@Inject(LedgerService)
 		private readonly ledger: Pick<
 			LedgerService,
-			'chart' | 'post' | 'reverse' | 'lockPeriods' | 'ensureRoleLedger' | 'isSuperAdmin' | 'nameOf'
+			'chart' | 'post' | 'reverseForDocument' | 'lockPeriods' | 'ensureRoleLedger' | 'isSuperAdmin' | 'nameOf'
 		>,
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
 		/** B13 note 5: who was employed in March, so a year with payroll but nobody on it then needs no March run. */
@@ -575,7 +588,7 @@ export class YearCloseService {
 		await this.mayWork(year, now);
 		const record = this.record(year, await this.store.get(year));
 		if (record.closedAt) throw refuse('year_closed');
-		await this.store.save({ ...record, ...(await next(record)), updatedAt: now.toISOString() });
+		await this.saveRecord({ ...record, ...(await next(record)), updatedAt: now.toISOString() });
 		return this.view(year);
 	}
 
@@ -666,7 +679,7 @@ export class YearCloseService {
 		if (!(await this.banks.list()).some((b) => b.id === bankAccountId))
 			throw new NotFoundException(accountsRefusal('bank_account_not_found'));
 		const { [bankAccountId]: _old, ...others } = record.bankBalances ?? {};
-		await this.store.save({
+		await this.saveRecord({
 			...record,
 			bankBalances:
 				write.statementBalanceINR === null
@@ -698,7 +711,7 @@ export class YearCloseService {
 			const kind = (await this.company.getProfile())?.kind ?? 'private_limited';
 			if (!PROFIT_CHOICES[kind].includes(write.profitChoice.option)) throw refuse('profit_choice_not_offered');
 		}
-		await this.store.save({
+		await this.saveRecord({
 			...record,
 			...(write.profitChoice ? { profitChoice: write.profitChoice } : {}),
 			...(write.accruals
@@ -713,86 +726,139 @@ export class YearCloseService {
 	/**
 	 * T3 Post the closing entries, dated the year's last day, with where the profit goes (YC1, YC3) posted first as a
 	 * voucher of its own; out-of-date ones are reversed and both posted again.
+	 *
+	 * NB-30 (audit, 23 Dec 2026): one claim and one transaction, so the year's profit can never be posted twice.
+	 * 1. The step is claimed: the record is saved with the next `closingRun` while its revision is still the one read.
+	 *    A second person pressing at the same moment is refused (`year_close_changed`) before anything is posted.
+	 * 2. Every profit or closing entry of the year that still stands is found by its source, not by the ids the record
+	 *    remembers, so an entry an earlier half-finished run left behind is caught too.
+	 * 3. In one transaction those are turned round (linked reversals), the profit entry and the closing entry are
+	 *    posted under keys made from the year and the run, and the record is saved. A failure anywhere leaves the
+	 *    books and the record exactly as they were; the same run sent again posts nothing new.
 	 */
 	async postClosing(year: string, principal: AuthenticatedPrincipal | undefined, now = new Date()) {
 		await this.mayWork(year, now);
 		const view = await this.view(year);
 		if (!view.canPostClosing) throw refuse('year_close_checks_open');
-		const record = this.record(year, await this.store.get(year));
+		const by = principal?.userId ?? null;
+		const standing = await this.standingEntries(year);
+		// Turning posted closing entries round stays the Administrator's, as a reversal on the voucher page is.
+		if (standing.length && !(await this.ledger.isSuperAdmin(principal)))
+			throw new ForbiddenException(accountsRefusal('reverse_super_admin_only'));
+		const read = this.record(year, await this.store.get(year));
+		const record = await this.saveRecord({
+			...read,
+			closingRun: (read.closingRun ?? 0) + 1,
+			updatedAt: now.toISOString(),
+		});
+		const run = record.closingRun as number;
 		const fy = await this.span(year);
-		for (const id of [record.closingVoucherId, record.profitVoucherId ?? null]) {
-			const old = id ? await this.books.getVoucher(id) : null;
-			if (old && !old.reversedById)
-				await this.ledger.reverse(
+		// The books as they read with the standing profit entries taken back out (closing lines never count).
+		const books = await this.readBooks(year);
+		const before: Books = {
+			...books,
+			byLocation: standing
+				.filter((voucher) => voucher.source?.type === 'profitShare')
+				.reduce((at, voucher) => without(at, voucher), books.byLocation),
+		};
+		const planned = await this.profitPlan(year, view.profitChoice, before, await this.company.getProfile());
+		if (!planned.lines.length && !this.wantedClosing(before).lines.length) throw refuse('year_close_nothing');
+		if (planned.plan.problems.length) throw refuse(`profit_plan_${planned.plan.problems[0]}`);
+		const ids = new Map<string, string>();
+		for (const role of planned.roles) {
+			const found = before.chart.ledgers.find((l) => l.active !== false && rolesOf(l).includes(role));
+			const made = PROFIT_LEDGERS[role];
+			if (found) ids.set(role, found.id);
+			else if (made) ids.set(role, await this.ledger.ensureRoleLedger(role, made.name, made.groupKey, by));
+			else throw refuse('profit_plan_ledger_missing');
+		}
+		const roleOf = new Map([...ids].map(([role, id]) => [`role:${role}`, id]));
+		const profitLines: ClosingLine[] = planned.lines.map((line) => ({
+			...line,
+			ledgerId: roleOf.get(line.ledgerId) ?? line.ledgerId,
+		}));
+		// The closing entry is worked out on the books as the profit entry will leave them.
+		const wanted = this.wantedClosing({ ...before, byLocation: withLines(before.byLocation, profitLines) });
+		const asPosting = (lines: readonly ClosingLine[]) =>
+			lines.map(({ ledgerId, ...amounts }) => ({ ledger: { id: ledgerId }, ...amounts }));
+		await this.transactions.withTransaction(async (context) => {
+			for (const old of standing)
+				await this.ledger.reverseForDocument(
 					old.id,
 					{
 						date: fy.to,
 						reason: 'The year changed after its closing entries; posted again',
 						idempotencyKey: `yearCloseUndo:${old.id}`,
 					},
-					principal,
-				);
-		}
-		const by = principal?.userId ?? null;
-		const before = await this.readBooks(year);
-		const planned = await this.profitPlan(year, view.profitChoice, before, await this.company.getProfile());
-		if (!planned.lines.length && !this.wantedClosing(before).lines.length) throw refuse('year_close_nothing');
-		if (planned.plan.problems.length) throw refuse(`profit_plan_${planned.plan.problems[0]}`);
-		let profitVoucherId: string | null = null;
-		if (planned.lines.length) {
-			const ids = new Map<string, string>();
-			for (const role of planned.roles) {
-				const found = before.chart.ledgers.find((l) => l.active !== false && rolesOf(l).includes(role));
-				const made = PROFIT_LEDGERS[role];
-				if (found) ids.set(role, found.id);
-				else if (made) ids.set(role, await this.ledger.ensureRoleLedger(role, made.name, made.groupKey, by));
-				else throw refuse('profit_plan_ledger_missing');
-			}
-			const roleOf = new Map([...ids].map(([role, id]) => [`role:${role}`, id]));
-			const voucher = await this.transactions.withTransaction((context) =>
-				this.ledger.post(
-					{
-						kind: 'journal',
-						date: fy.to,
-						// Audit 2 B17.1: a year of loss says so.
-						narration: `Where the ${planned.plan.profitPaise < 0 ? 'loss' : 'profit'} of ${year} goes`,
-						source: { type: 'profitShare', id: year, number: null },
-						idempotencyKey: `profitShare:${year}:${randomUUID()}`,
-						lines: planned.lines.map(({ ledgerId, ...line }) => ({
-							ledger: { id: roleOf.get(ledgerId) ?? ledgerId },
-							...line,
-						})),
-					},
 					context,
 					by,
-				),
-			);
-			profitVoucherId = voucher.id;
-		}
-		const wanted = this.wantedClosing(planned.lines.length ? await this.readBooks(year) : before);
-		const voucher = await this.transactions.withTransaction((context) =>
-			this.ledger.post(
+					!!principal?.permissions.includes('accounts.lock'),
+				);
+			const profit = profitLines.length
+				? await this.ledger.post(
+						{
+							kind: 'journal',
+							date: fy.to,
+							// Audit 2 B17.1: a year of loss says so.
+							narration: `Where the ${planned.plan.profitPaise < 0 ? 'loss' : 'profit'} of ${year} goes`,
+							source: { type: 'profitShare', id: year, number: null },
+							idempotencyKey: `profitShare:${year}:${run}`,
+							lines: asPosting(profitLines),
+							late: 'never',
+						},
+						context,
+						by,
+					)
+				: null;
+			const closing = await this.ledger.post(
 				{
 					kind: 'journal',
 					date: fy.to,
 					narration: `Closing entries for ${year}`,
 					source: { type: 'yearClose', id: year, number: null },
-					idempotencyKey: `yearClose:${year}:${randomUUID()}`,
-					lines: wanted.lines.map(({ ledgerId, ...amounts }) => ({ ledger: { id: ledgerId }, ...amounts })),
+					idempotencyKey: `yearClose:${year}:${run}`,
+					lines: asPosting(wanted.lines),
+					late: 'never',
 				},
 				context,
 				by,
-			),
-		);
-		await this.store.save({
-			...record,
-			closingVoucherId: voucher.id,
-			profitVoucherId,
-			postedChoice: choiceKey(view.profitChoice),
-			profitPaise: planned.plan.profitPaise,
-			updatedAt: now.toISOString(),
+			);
+			await this.saveRecord(
+				{
+					...record,
+					closingVoucherId: closing.id,
+					profitVoucherId: profit?.id ?? null,
+					postedChoice: choiceKey(view.profitChoice),
+					profitPaise: planned.plan.profitPaise,
+					updatedAt: now.toISOString(),
+				},
+				context,
+			);
 		});
 		return this.view(year);
+	}
+
+	/**
+	 * NB-30: the profit and closing entries of a year that still stand in the books: found by their source, neither
+	 * reversed nor themselves a reversal. More than one of a kind is what an unfinished earlier run left behind;
+	 * "Post closing entries" turns every one of them round.
+	 */
+	private async standingEntries(year: string): Promise<JournalVoucher[]> {
+		const posted = [
+			...(await this.books.vouchersOfSource('profitShare', year)),
+			...(await this.books.vouchersOfSource('yearClose', year)),
+		];
+		return posted.filter((voucher) => !voucher.reversedById && !voucher.reversalOfId);
+	}
+
+	/** Saves the year's record as its next revision; a record someone else saved meanwhile is refused (NB-30). */
+	private async saveRecord(record: YearCloseRecord, context?: TransactionContext): Promise<YearCloseRecord> {
+		try {
+			return await this.store.save(record, context);
+		} catch (error) {
+			if (error instanceof StaleRevisionError) throw new ConflictException(accountsRefusal('year_close_changed'));
+			throw error;
+		}
 	}
 
 	/** T3 Close and lock the year: every month, every part, locked for everyone. */
@@ -811,7 +877,7 @@ export class YearCloseService {
 			principal,
 		);
 		const record = this.record(year, await this.store.get(year));
-		await this.store.save({
+		await this.saveRecord({
 			...record,
 			// A-27: how each warehouse's stock was settled, as the statements' notes will say it.
 			...(view.stock ? { stockBasis: view.stock.locations } : {}),

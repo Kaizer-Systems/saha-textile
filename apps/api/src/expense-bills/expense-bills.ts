@@ -35,6 +35,7 @@ import {
 	ExpenseBillEditRequest,
 	ExpenseBillCancelRequest,
 	ExpenseBillListQuery,
+	LateDocumentChoice,
 } from '@saha-textile/contracts';
 import {
 	billLeft,
@@ -133,7 +134,10 @@ export class ExpenseBillsService {
 		@Inject(LOCATION_REPOSITORY) private readonly locations: Pick<LocationRepository, 'list'>,
 		@Inject(COMPANY_REPOSITORY) private readonly company: Pick<CompanyRepository, 'listRegistrations'>,
 		@Inject(LedgerService)
-		private readonly ledger: Pick<LedgerService, 'post' | 'voucherByKey' | 'chart' | 'attachmentLinks'>,
+		private readonly ledger: Pick<
+			LedgerService,
+			'post' | 'voucherByKey' | 'chart' | 'attachmentLinks' | 'reverseByKey'
+		>,
 		@Inject(DocumentNumbersService)
 		private readonly numbers: Pick<DocumentNumbersService, 'issue' | 'issueMoney' | 'registrationAt'>,
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
@@ -371,8 +375,18 @@ export class ExpenseBillsService {
 		return made;
 	}
 
-	/** EB1 Post: its number, then one voucher dated the bill's day (refused in a locked month). */
-	async post(id: string, principal: AuthenticatedPrincipal | undefined, now = new Date()): Promise<ExpenseBill> {
+	/**
+	 * EB1 Post: its number, then one voucher dated the bill's day. The late-document rule (core `lateDocumentPlan`)
+	 * decides where it goes when that day's month can't take all of it: input tax a filed return has shut waits for
+	 * the first unfiled return; a month shut for purchases is refused with the first open day to offer, and posts there
+	 * once the person sends that day back (`choice.bookOn`). The bill keeps its own date either way.
+	 */
+	async post(
+		id: string,
+		principal: AuthenticatedPrincipal | undefined,
+		now = new Date(),
+		choice: LateDocumentChoice = { bookOn: null },
+	): Promise<ExpenseBill> {
 		const bill = await this.get(id);
 		if (bill.status !== 'draft') throw refuse('expense_bill_not_draft');
 		const by = principal?.userId ?? null;
@@ -390,6 +404,9 @@ export class ExpenseBillsService {
 					source: { type: 'expenseBill', id: bill.id, number },
 					idempotencyKey: `expenseBill:${bill.id}`,
 					lines: expenseBillPosting(bill),
+					// A-22: a lock holder posts a bill into a month closed for staff.
+					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
+					...(choice.bookOn ? { late: { bookOn: choice.bookOn } } : {}),
 				},
 				context,
 				by,
@@ -458,25 +475,18 @@ export class ExpenseBillsService {
 		if (bill.status === 'posted') await this.prepaidStaysCovered(bill);
 		const by = principal?.userId ?? null;
 		return this.transactions.withTransaction(async (context) => {
-			const original = await this.ledger.voucherByKey(`expenseBill:${bill.id}`, context);
-			if (original)
-				await this.ledger.post(
-					{
-						kind: 'document',
-						date: istDay(now),
-						narration: `Cancelled expense bill ${bill.number ?? bill.billNumber}: ${reason}`,
-						source: { type: 'expenseBill', id: bill.id, number: bill.number },
-						idempotencyKey: `expenseBill:${bill.id}:cancel`,
-						lines: original.lines.map((line) => ({
-							ledger: { id: line.ledgerId },
-							locationId: line.locationId,
-							debitPaise: line.creditPaise,
-							creditPaise: line.debitPaise,
-						})),
-					},
-					context,
-					by,
-				);
+			// C5-1: the bill's voucher turned round by the ledger's linked reversal, with the voucher that claimed its
+			// input tax in a later return when the bill was booked late (the late-document rule).
+			await this.ledger.reverseByKey(
+				`expenseBill:${bill.id}`,
+				{
+					date: istDay(now),
+					reason: `Cancelled expense bill ${bill.number ?? bill.billNumber}: ${reason}`,
+					idempotencyKey: `expenseBill:${bill.id}:cancel`,
+				},
+				context,
+				by,
+			);
 			const at = now.toISOString();
 			// H2: the bill's self-invoice goes with it (its posting was the bill's, reversed above).
 			const made =
@@ -904,8 +914,12 @@ export class ExpenseBillsController {
 	@Post(':id/post')
 	@RequirePermissions('accounts.post')
 	@ApiOperation({ operationId: 'expenseBillPost', summary: 'Post an expense bill to the books' })
-	post(@Param('id') id: string, @Principal() principal?: AuthenticatedPrincipal) {
-		return this.bills.post(id, principal);
+	post(
+		@Param('id') id: string,
+		@Body(new ZodValidationPipe(LateDocumentChoice.optional())) body: LateDocumentChoice | undefined,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.bills.post(id, principal, new Date(), body ?? { bookOn: null });
 	}
 
 	@AtPlace('expenseBill', 'see')

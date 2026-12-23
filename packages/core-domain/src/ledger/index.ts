@@ -16,5 +16,6 @@ export * from './gateway-clearing';
 export * from './foreign-receipt';
 export * from './year-end-stock';
 export * from './gst-filing-order';
+export * from './voucher-sources';
 export * from './voucher-versions';
 export * from './edit-tax-lines';

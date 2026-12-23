@@ -47,6 +47,7 @@ import {
 	type ReturnStatus,
 	type ReturnStep,
 	type TaxInvoice,
+	type VoucherSourceType,
 } from '@saha-textile/contracts';
 import {
 	annualFiledOn,
@@ -1352,7 +1353,7 @@ export class ReturnsService {
 			);
 			// F-17: money is kept on the account only for a business buyer (its receivable ledger); a person has none.
 			const refundStatus = note.refundTo === 'customer_account' && order.buyer?.businessId ? 'kept' : 'due';
-			const source = { type: 'creditNoteInputTax', id: note.id, number };
+			const source = { type: 'creditNoteInputTax' as const, id: note.id, number };
 			await this.inputTax(lines, note.locationId, date, source, false, actorId, context);
 			await this.account(order, { id: note.id, number }, 'creditNote', -totals.totalINR, actorId, at, context);
 			const next = await this.notes.save(
@@ -1473,7 +1474,7 @@ export class ReturnsService {
 				context,
 				actorId,
 			);
-			const source = { type: 'creditNoteInputTaxCancel', id: note.id, number: note.number };
+			const source = { type: 'creditNoteInputTaxCancel' as const, id: note.id, number: note.number };
 			await this.inputTax(note.lines, note.locationId, note.date, source, true, actorId, context);
 			await this.account(order, note, 'reversal', note.totalINR, actorId, at, context);
 			const next = await this.notes.save(
@@ -1950,7 +1951,7 @@ export class ReturnsService {
 				createdAt: at,
 				createdBy: actorId,
 			});
-			const source = { type: 'debitNoteInputTax', id: debitId, number };
+			const source = { type: 'debitNoteInputTax' as const, id: debitId, number };
 			await this.inputTax(note.lines, note.locationId, date, source, true, actorId, context);
 			await this.account(order, note, 'debitNote', note.totalINR, actorId, at, context);
 			await this.debits.insert(debit, context);
@@ -3049,7 +3050,7 @@ export class ReturnsService {
 		lines: readonly CreditNoteLine[],
 		locationId: string,
 		date: string,
-		source: { type: string; id: string; number: string | null },
+		source: { type: VoucherSourceType; id: string; number: string | null },
 		undo: boolean,
 		actorId: string | null,
 		context: TransactionContext,

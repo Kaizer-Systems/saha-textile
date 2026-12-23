@@ -19,6 +19,7 @@ import {
 	type OrderLine,
 	type OrderSalesmanWrite,
 	type TaxInvoice,
+	type VoucherSourceType,
 } from '@saha-textile/contracts';
 import {
 	StaleRevisionError,
@@ -86,7 +87,7 @@ interface TakeBackCause {
 	keyOf: (entry: CommissionEntry) => string;
 	bookKey: string;
 	narration: string;
-	source: { type: string; id: string; number: string | null };
+	source: { type: VoucherSourceType; id: string; number: string | null };
 }
 
 /**
@@ -573,7 +574,7 @@ export class CommissionEntriesService {
 		const windowDays = await this.returnWindow();
 		const changeId = `sc_${randomUUID()}`;
 		const at = now.toISOString();
-		const source = { type: 'commissionSalesmanChange', id: changeId, number: order.orderNumber };
+		const source = { type: 'commissionSalesmanChange' as const, id: changeId, number: order.orderNumber };
 		try {
 			return await this.tx.withTransaction(async (context) => {
 				const all = await this.repo.entriesForOrder(orderId, context);

@@ -31,6 +31,7 @@ import {
 	type PaymentDisputeSource,
 	PaymentGatewayId,
 	type WorklistRow,
+	type VoucherSourceType,
 } from '@saha-textile/contracts';
 import {
 	type AdminOrderRepository,
@@ -921,7 +922,7 @@ export class PaymentDisputesService {
 		lines: { ledger: Ref; debitPaise?: number; creditPaise?: number }[],
 		actorId: string | null,
 		context: TransactionContext,
-		type = 'paymentDispute',
+		type: VoucherSourceType = 'paymentDispute',
 	): Promise<string> {
 		const voucher = await this.ledger.post(
 			{

@@ -26,6 +26,8 @@ export const PERIOD_COLUMNS: { key: string; parts: BookPart[] }[] = [
 	{ key: 'stock', parts: ['stock'] },
 	{ key: 'cash_bank', parts: ['cash', 'bank'] },
 	{ key: 'payroll', parts: ['payroll'] },
+	// A-15: money in and out that is no supply by itself (order payments, receipts, refunds, gift cards).
+	{ key: 'money', parts: ['money'] },
 	{ key: 'journal', parts: ['journal'] },
 ];
 
@@ -56,7 +58,7 @@ export class PeriodsPage {
 	private readonly auth = inject(AuthStore);
 
 	readonly columns = PERIOD_COLUMNS;
-	readonly allParts: BookPart[] = ['sales', 'purchases', 'stock', 'cash', 'bank', 'payroll', 'journal'];
+	readonly allParts: BookPart[] = ['sales', 'purchases', 'stock', 'cash', 'bank', 'payroll', 'money', 'journal'];
 	readonly canLock = computed(() => this.auth.permissions().includes('accounts.lock'));
 	readonly grid = injectQuery(() => ({
 		queryKey: LEDGER_KEYS.periods,

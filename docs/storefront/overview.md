@@ -1,34 +1,72 @@
 ---
 title: Storefront Orientation
 wide: true
-description: What the storefront is, how it is organized, and what to check before changing it.
+description: What the storefront is, what a shopper can do in it, how its code is organised, and which page of this section describes each part.
 status: scaffolded
 audience: [beginner, frontend]
 last_verified: '2026-12-23'
 source_of_truth:
     - apps/storefront/src/app
     - apps/storefront/vite.config.ts
-    - apps/storefront/src/app/features/shop/checkout
-    - apps/storefront/src/app/features/shop/pay
+    - apps/storefront/src/app/pages
+    - apps/storefront/src/app/features/home
     - apps/storefront/src/app/features/account
+    - apps/storefront/src/app/features/page
     - apps/storefront/src/app/features/blog
+    - apps/storefront/src/app/shared/data/menu.ts
+    - apps/storefront/src/app/shared/ui/menu/menu.ts
     - apps/storefront/src/app/shared/pipes/fit-slides.pipe.ts
-    - apps/storefront/src/app/core/consent
-    - apps/storefront/src/app/core/state/currency-switch.ts
+    - apps/storefront/src/app/data-access/services
+    - apps/storefront/public/assets/data
 ---
 
 # Storefront orientation
 
-The storefront is the public Saha Textile shop. It is an Angular 22 application hosted by AnalogJS and rendered on the server by Nitro. Routes are file-based, under `apps/storefront/src/app/pages`.
+The storefront is the public Saha Textile shop: the site where a shopper browses sarees and fabric, signs in, pays and follows an order. It is an Angular 22 application hosted by AnalogJS and drawn on the server by Nitro, in English and বাংলা. Every page arrives complete in its first response, then wakes in the browser. The shop holds no business rules of its own: the API prices, checks and stores everything, and the shop shows the answer.
 
-## Recommended reading sequence
+This page is the front door of the section. It says what the shop does, shows how the code is laid out, and points to the page that describes each part.
 
-1. [Application atlas](./application-atlas): every customer capability with its status and source files.
-2. [Routing and rendering](./routing-and-rendering): how a URL becomes a rendered page.
-3. [State and data ownership](./state-and-data): when to use TanStack Query, SignalStore, classic NgRx or local signals.
-4. [Contributor recipes](./contributor-recipes): step-by-step checklists for common changes.
+## Pages in this section
 
-## Mental model
+### Start here
+
+| Page                                                | Read it for                                                                                     |
+| --------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| [Application atlas](./application-atlas)            | Every route of the shop with its status and where it is documented                              |
+| [Routing and rendering](./routing-and-rendering.md) | How an address becomes a drawn page: file routes, guards, the language prefix, server rendering |
+| [State and data ownership](./state-and-data.md)     | Which tool holds which state, and which services read the API                                   |
+| [Contributor recipes](./contributor-recipes.md)     | Step-by-step checklists for common changes                                                      |
+
+### What a shopper does
+
+| Page                                                              | Read it for                                                                               |
+| ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| [Search](./search.md)                                             | The search box, the Search page and what search records                                   |
+| [Product page](./product-page.md)                                 | The first screen, the gallery, options, measurements, the buy bar and set pages           |
+| [Sets, My orders and quick view](./sets-orders-and-quick-view.md) | Sets on cards, in the cart and in orders; a shopper's own orders; the quick view          |
+| [Account area](./account-area.md)                                 | Sign-up, sign-in, recovery, the pages under My account, the wishlist and compare          |
+| [Checkout and pay pages](./checkout-and-pay-pages.md)             | The checkout step by step, the return from the gateway, payment links, the 15-minute hold |
+
+### How the shop reaches people
+
+| Page                                                            | Read it for                                                                            |
+| --------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| [Languages and currency](./languages-and-currency.md)           | Language in the address, where words come from, Bengali type, the currency menu        |
+| [SEO and structured data](./seo-and-structured-data.md)         | Titles, canonical and alternates, robots, the sitemap, structured data, old addresses  |
+| [Sharing and brand](./sharing-and-brand.md)                     | The share button, link previews, Media share links, the Brand Kit, loading animations  |
+| [Installable app and offline](./installable-app-and-offline.md) | The manifest, the service worker, updates, Get the App, behaviour without a connection |
+| [Cookie consent](./cookie-consent.md)                           | The cookie box, the categories, the cookie list and what a refusal removes             |
+
+### How it is built and run
+
+| Page                                                  | Read it for                                                                 |
+| ----------------------------------------------------- | --------------------------------------------------------------------------- |
+| [Styles, dark mode and fonts](./styles-and-fonts.md)  | The stylesheet, critical CSS, the icon font, dark mode and the fonts        |
+| [Page server under load](./page-server-under-load.md) | The page queue, health checks, what a page carries, behaviour under a crowd |
+
+The rules behind what the shop shows live with the business flows: [Discovery and product configuration](../business-flows/discovery-and-product-configuration.md), [Cart](../business-flows/cart-and-intent.md), [Checkout](../business-flows/checkout.md), [Payment and order lifecycle](../business-flows/payment-and-order-lifecycle.md), [Gift cards](../business-flows/gift-cards.md), [Wallet](../business-flows/wallet-and-disputes.md), [Marketing consent](../business-flows/marketing-consent.md), [Events](../business-flows/events.md) and [Blog](../business-flows/blog.md).
+
+## How a page is put together
 
 ```mermaid
 flowchart LR
@@ -46,47 +84,35 @@ The page layer stays thin. A route identifies the customer journey and composes 
 
 ## Capabilities
 
-| Capability       | How it works                                                                                                                                                                                                                                                                                                                                                 |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Routing          | About 50 page files, including dynamic slug and catch-all routes                                                                                                                                                                                                                                                                                             |
-| Rendering        | Dynamic server rendering through Nitro. Nothing is prerendered                                                                                                                                                                                                                                                                                               |
-| Locale URLs      | Every page is served under `/en/` or `/bn/`. The router base carries the locale                                                                                                                                                                                                                                                                              |
-| Catalogue        | Home, category pages, cards, product pages and redirects read `/catalog/*`                                                                                                                                                                                                                                                                                   |
-| Search           | The menu-bar search and the Search page share one suggestion box; see [Search](./search.md)                                                                                                                                                                                                                                                                  |
-| First paint      | The header menu renders on the server; product pages show a skeleton while loading                                                                                                                                                                                                                                                                           |
-| Purchase popup   | `/catalog/recent-purchases` shows real sales from the last day, and stays hidden without any                                                                                                                                                                                                                                                                 |
-| Product media    | Cards and the gallery use `ResolvedImage` with `srcset`, and banners use `<picture>`                                                                                                                                                                                                                                                                         |
-| Product gallery  | The main photo slider moves on by itself, but holds while the pointer is over a photo (the hover zoom) and while the full-screen gallery, opened by a click or a tap, is showing                                                                                                                                                                             |
-| Cart             | Held and priced by the API at `/cart/current`; classic NgRx mirrors it in the browser                                                                                                                                                                                                                                                                        |
-| Checkout         | Signed-in shoppers only; the server prices every step and hands the order to a payment gateway; see [Checkout and payment](#checkout-and-payment)                                                                                                                                                                                                            |
-| Pay page         | `/pay/<token>` pays a payment request sent by email or SMS; see [Checkout and payment](#checkout-and-payment)                                                                                                                                                                                                                                                |
-| Wallet           | **Wallet** in the account lists the shopper's balance and statements; checkout and the pay page can spend it                                                                                                                                                                                                                                                 |
-| Gift cards       | `/gift-cards` sells cards, `/gift-cards/add/<link>` adds one, and checkout spends the balance; see [Gift cards](/business-flows/gift-cards#on-the-shop)                                                                                                                                                                                                      |
-| Saved lists      | Wishlist hearts saved to the account (a session cookie for guests), and a compare page                                                                                                                                                                                                                                                                       |
-| Content          | Blog, launch and sale countdowns with the event popup, which keeps off the newsletter popup's quiet pages (one list), and Contact Us with store cards and a message form                                                                                                                                                                                     |
-| Authentication   | Verified signup with a terms box and one optional offers box, email or phone sign-in, social sign-in, recovery, activation of an account staff created, and guarded account routes                                                                                                                                                                           |
-| Account          | Profile, addresses, sign-in methods, orders, wallet and contact changes use the API; see [Account](#account)                                                                                                                                                                                                                                                 |
-| Stock alerts     | **Notify me** on a sold-out variant, with replay after sign-in                                                                                                                                                                                                                                                                                               |
-| Brand            | Logos, icons, the browser bar colour, footer profiles and app badges come from `/storefront/brand`; a badge shows only when its link is saved                                                                                                                                                                                                                |
-| Sharing          | The product page's share button uses the phone's share sheet where there is one, else a popover; its apps come from `/catalog/share-settings`                                                                                                                                                                                                                |
-| Short address    | `/p/<product code>` looks up the slug through `/catalog/code/:code` and answers with a 301 to the product page, for Instagram captions                                                                                                                                                                                                                       |
-| Newsletter       | The box and the popup join through `POST /newsletter/subscribe`: a guest confirms from an emailed link that opens `/offers?confirm=`, a signed-in shopper is subscribed at once. The popup opens on half-page scroll, after 30 seconds or on desktop exit intent; on cart, checkout, pay, account, `/auth` and `/offers` pages it waits for an ordinary page |
-| Offer stop links | `/offers?stop=` is the page the Unsubscribe link of an offer email and the stop link of an offer SMS open; see [Marketing consent](/business-flows/marketing-consent)                                                                                                                                                                                        |
-| SEO              | Canonical and `hreflang` tags, `/sitemap.xml`, `/robots.txt`, redirects and `410` answers                                                                                                                                                                                                                                                                    |
-| Home banners     | The hero and the promo row read `/storefront/banners`; see [Home page banners](#home-page-banners)                                                                                                                                                                                                                                                           |
-| Header menu      | Fixed menu entries plus the live category tree; see [Header menu](#header-menu)                                                                                                                                                                                                                                                                              |
-| Cookie consent   | A first-visit box and a Cookie settings popup; see [Cookie box](#cookie-box)                                                                                                                                                                                                                                                                                 |
-| Card sliders     | Cards keep the width the screen gives them however few there are; see [Card sliders](#card-sliders)                                                                                                                                                                                                                                                          |
-
-## Installable app
-
-A production build is an installable app on Android, desktop Chrome and Edge, and iPhone and iPad through Add to Home Screen.
-
-- **Manifest.** `/manifest.webmanifest` is built by `src/server/middleware/web-manifest.ts` from the Brand Kit, so a shop's name and icons change without a rebuild. It finds the API through `src/server/api-url.ts`, which reads `SAHA_TEXTILE_PUBLIC_CONFIG`, because Nitro handlers never run Angular's start-up and the shared `environment` keeps its localhost default there. Each language has its own `start_url`, and `id` stays the same, so a browser sees one app. Built-in icons in `public/assets/images/app-icon-*.png` cover a shop whose Brand Kit has no seal.
-- **Service worker.** `src/service-worker/sw.ts` builds to `/sw.js` in production only. It has no `fetch` listener, so no request passes through it and nothing is cached.
-- **Updates.** `core/pwa/app-update.ts` registers the worker after the page loads and checks for a new build hourly. When one is live, the next in-app link becomes a normal page load. A long-open page that asks for a file the new build removed reloads the same way.
-- **Get the App.** The top bar and the footer's Customer Service list share `shared/ui/modal/install-help-modal/install-app.ts`. A browser that has offered to install gets its own prompt, and any other browser gets the how-to popup, with steps for iPhone and iPad, Safari on a Mac, or anything else. The offer's default is left alone, so Android Chrome still shows its install bar. Nothing appears until a shopper clicks, and nothing is stored. Both links carry `hide-when-installed`, a CSS rule on `display-mode: standalone`, so they never flash inside the installed app.
-- **Offline rules.** An offline feature goes in `sw.ts` as its own route. A route must never cache API responses, auth, account, cart or checkout data, signed URLs or `/config.json`. The worker takes over as soon as it is installed (`skipWaiting`, then `clients.claim`), which is safe only while it serves no files: a worker that serves files could give one page files from two builds, so the first route that serves files must settle how the worker takes over.
+| Capability          | What the shopper gets                                                                                                                  | Described in                                                                 |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Home                | The hero and promo banners, product rows, the videos row, blog posts and the newsletter box, with a row of products the shopper viewed | [Home page banners](#home-page-banners), [Card sliders](#card-sliders)       |
+| Header menu         | Fixed entries and the live category tree                                                                                               | [Header menu](#header-menu)                                                  |
+| Categories          | A page per category path under `/collections`, with filters, sorting and pages, read from `/catalog/placements`                        | [Discovery](../business-flows/discovery-and-product-configuration.md)        |
+| Search              | A suggestion box in the menu bar and a Search page                                                                                     | [Search](./search.md)                                                        |
+| Product page        | Gallery, options, measurements, sets, reviews, questions, videos and related products                                                  | [Product page](./product-page.md)                                            |
+| Stock alerts        | **Notify me** on a sold-out variant; a guest's press is replayed after sign-in                                                         | [Storefront data and search](../database/storefront-cutover.md#stock-alerts) |
+| Cart                | Held and priced by the API at `/cart/current`; a browser copy draws it before the API answers                                          | [State and data](./state-and-data.md#classic-ngrx-path)                      |
+| Checkout            | Signed-in shoppers only; the API prices every step and hands the order to a payment gateway                                            | [Checkout and payment](#checkout-and-payment)                                |
+| Pay page            | `/pay/<token>` pays a payment request sent by email or SMS                                                                             | [Checkout and pay pages](./checkout-and-pay-pages.md#the-pay-page)           |
+| Account             | Sign-up with both contacts verified, sign-in by password, code, Google or Facebook, and the pages under My account                     | [Account](#account)                                                          |
+| Wallet              | The balance and its entries; checkout and the pay page can spend it                                                                    | [Account area](./account-area.md#my-wallet)                                  |
+| Gift cards          | `/gift-cards` sells cards, a card's link adds it, and checkout spends the balance                                                      | [Gift cards](../business-flows/gift-cards.md#on-the-shop)                    |
+| Saved lists         | Wishlist hearts saved to the account (a cookie for guests) and a compare page                                                          | [Account area](./account-area.md#wishlist)                                   |
+| Blog and videos     | `/blogs` and `/blog/<slug>` from `/catalog/blog`; `/videos` from the shop's YouTube feed                                               | [Blog](#blog)                                                                |
+| Contact and stores  | Contact Us with store cards from `/catalog/store-locations` and a message form                                                         | [Application atlas](./application-atlas)                                     |
+| Legal pages and FAQ | Privacy Policy, Terms, Refund and Returns, Shipping Policy and FAQ, written in the admin                                               | [Admin › Pages](../admin/pages.md)                                           |
+| Events              | Launch and sale countdowns in the top bar and an event popup                                                                           | [Events](../business-flows/events.md#shop)                                   |
+| Newsletter          | A box on Home and a popup that opens on half the page scrolled, after 30 seconds or, on desktop, on exit intent                        | [Marketing consent](../business-flows/marketing-consent.md#the-shop-screens) |
+| Purchase popup      | Real sales from the last day (`/catalog/recent-purchases`); hidden when there are none                                                 | [Application atlas](./application-atlas)                                     |
+| Languages           | Every page under `/en/` or `/bn/`                                                                                                      | [Languages and currency](./languages-and-currency.md)                        |
+| Currency            | A currency menu that converts every price in place                                                                                     | [Languages and currency](./languages-and-currency.md#currency)               |
+| Search engines      | Canonical and language alternates, a sitemap, structured data, redirects and `410` answers for retired addresses                       | [SEO and structured data](./seo-and-structured-data.md)                      |
+| Sharing             | A share button on the product page, link previews and the short address `/p/<product code>`                                            | [Sharing and brand](./sharing-and-brand.md)                                  |
+| Brand               | Logos, icons, the browser bar colour, footer profiles and loading animations from the Brand Kit                                        | [Sharing and brand](./sharing-and-brand.md#the-brand-kit-in-the-shop)        |
+| Installable app     | Installs on phones and computers; **Get the App** starts it                                                                            | [Installable app and offline](./installable-app-and-offline.md)              |
+| Cookie consent      | A first-visit box and a Cookie settings popup                                                                                          | [Cookie consent](./cookie-consent.md)                                        |
+| Dark mode           | A light/dark switch in the top bar                                                                                                     | [Styles, dark mode and fonts](./styles-and-fonts.md#dark-mode)               |
 
 ## Home page banners
 
@@ -115,76 +141,21 @@ A production build is an installable app on Android, desktop Chrome and Edge, an
 
 A fixed entry is added in `shared/data/menu.ts` with a translation key in both locale files. An entry never names a product or post slug, which goes stale when the catalogue changes; see the [recipe](./contributor-recipes.md#recipe-add-a-header-menu-entry).
 
-## Cookie box
-
-`shared/ui/cookie` holds the first-visit box and the Cookie settings popup. `core/consent/consent.store.ts` keeps the choice in the `st_consent` cookie, and optional features check `ConsentStore.allows(category)` before they run.
-
-The box is drawn with the page. The server draws it in every page with `hidden`, so the HTML is the same for every visitor and can be cached. A small script in the page head (`consent-ask.vite.ts`, added to `index.html` at build) runs before the first paint: when the visitor has no `st_consent` decision for the current `COOKIE_POLICY_VERSION`, it adds `st-consent-ask` to `<html>`, and the box's own style shows it. A first-time visitor therefore sees the page and the box together, and a returning visitor never sees the box. The script sits right after the charset line, before any stylesheet, so it never waits for one. The box is in its own `@defer (on idle; hydrate on idle)` block in `layout.html`: the server draws it, its code loads once the page is idle, a tap before then is replayed, and once it has run it removes the mark so `[hidden]` follows `ConsentStore.boxOpen` alone. Drawing the box in the browser after the scripts would make it the largest thing on a phone's first screen on the category page and set Largest Contentful Paint. `e2e/consent.spec.ts` checks the first paint with every app script blocked.
-
-A tap made before the box's code has loaded can reach it twice on a slow phone. The head script notes which button was tapped, and the box carries that tap out once its code runs, in case Angular drops its replay; Angular's replay of the same tap can arrive after that. The box's buttons therefore act only while no decision exists, so a decision is never saved or recorded twice, and the Cookie settings popup opens once however often it is asked, and again after it closes. The box also stops its pending carry-out when it is destroyed.
-
-The layout in `scss/components/_cookie_bar.scss` keeps every button label whole at any screen size, language and browser text size:
-
-- Both templates set `--cookie-label-chars` to the length of the longest button label (`longestLabel()`). Buttons are at least that wide, and they stack at equal width when the box is too narrow to hold them side by side. A longer label or another language needs no stylesheet change.
-- Sizes are in `rem`, so the box grows with the browser's text size. The box is at most 23.125rem wide and scrolls inside itself when it would be taller than the screen. On phones it sits above the bottom navigation bar.
-- On screens under 30rem tall, such as phones on their side, the whole Cookie settings popup scrolls.
-
-After a change to a label or a size, check the box and the popup from 320 px to 4K wide, in both orientations, in every locale and at 200% browser text size. A label may wrap onto a second line but must never be cut off.
-
-### The cookie list and its version
-
-`core/consent/cookie-catalogue.ts` is the one list of what the shop stores. Cookie settings draws its rows from it, and so does the Privacy Policy's cookie table (`shared/ui/cookie/cookie-list`), which the page shows where its text, edited in Admin › Pages, has a line reading `[cookie-list]`. A page without that line shows no table.
-
-Any change to a line item, or an added one, raises `COOKIE_POLICY_VERSION` in the same release, so the box asks every visitor again. `cookie-catalogue.spec.ts` keeps a fingerprint of the list for each version (the items, their category, what a refusal does with them and their words in both languages) and fails until the version is raised and the new fingerprint recorded.
-
-The currency a shopper picks (`selectedCurrency`) is strictly necessary: it is saved whatever the choice, and a refusal does not delete it.
-
-## Changing the currency
-
-The top bar's currency picker changes the currency without reloading the tab (`core/state/currency-switch.ts`). The server gives today's rates (`GET /currency`), the cart is read again, and the prices change; the scroll position stays. When that takes over 0.5 s, the Currency change loader covers the page with a see-through veil, on the same timing as a slow page change (see [Loading animations](./sharing-and-brand.md#loading-animations)); with no answer in 10 s the currency stays as it was and a message says so. A tab that comes back into view after an hour or more fetches today's rates quietly. Checkout always prices on the server with that day's rate.
-
-## Account
-
-`/account` is a shell with a sidebar and a content area, behind `AuthGuard`. The content area shows the Brand Kit's Account loader while a page loads. Each page names its own browser tab.
-
-| Page            | Route                    | Data                                                                                                      |
-| --------------- | ------------------------ | --------------------------------------------------------------------------------------------------------- |
-| Dashboard       | `/account/dashboard`     | The signed-in profile (`AccountStore`)                                                                    |
-| Sign-in methods | `/account/login-methods` | The API                                                                                                   |
-| Notifications   | `/account/notifications` | JSON file                                                                                                 |
-| Bank details    | `/account/bank-details`  | JSON file (`payment-account.json`)                                                                        |
-| Wallet          | `/account/wallet`        | `GET /storefront/wallet`: why each refund came in, which disputes hold money, and statements for a period |
-| Gift cards      | `/account/gift-cards`    | `GET /storefront/gift-cards`: the balance, each card and refund lot with its day, a statement, add a code |
-| Points          | `/account/point`         | JSON file                                                                                                 |
-| Orders          | `/account/order`         | `GET /orders/mine`; see [Sets, My orders and quick view](./sets-orders-and-quick-view.md)                 |
-| Refunds         | `/account/refund`        | JSON file                                                                                                 |
-| Addresses       | `/account/addresses`     | The API (`/storefront/account/addresses`)                                                                 |
-
-The sign-in pages are under `/auth`: `login`, `register`, `otp`, `forgot-password`, `update-password`, `activate` (the sign-up page in its activation mode: the fields filled and disabled, the terms box, the offers box and an optional password) and `verify-email` (no screen of its own: it sends its token and lands on the home page with a message).
-
-## Checkout and payment
-
-`/checkout` is one page with these parts, each priced by the server through `CheckoutGateway`:
-
-- **Buying as**: Personal, or Business with a GSTIN (India) or a foreign tax ID. The order and its invoice carry it.
-- **Delivery and billing address**: a saved address or a new one that follows the country's rules, with **Save to my addresses**. An optional **Address in India** step appears only when both addresses are abroad and the server asks for it.
-- **Shipping**: the charge, with the reason line under it. A piece that cannot go to the delivery country shows why and a **Remove** button, and **Pay** stays off until it is gone.
-- **Coupon**: says why a code did or did not apply.
-- **Your gift cards and wallet**, one step. **Use my gift card balance** shows each card it draws and its day, with a box to add a code; it is off, with the reason, while a gift card is in the bag. **Use my wallet** starts ticked when the shopper has a balance; a balance that an open PayPal dispute holds is greyed with the order named.
-- **Summary**: the lines, the shipping line, coupons and the total. A rupee total is a whole rupee; when paise were added or taken off, a **Round off** row shows them above the total.
-- **Payment**: the gateway follows the currency, an INR online gateway for rupees and PayPal for other currencies. Without the gateway keys the page says online payment is not open and offers rupees only.
-
-**Pay** places the order (`POST /storefront/checkout/place`) and sends the browser to the gateway, by redirect or by a signed form post. A gift card balance or wallet that covers the whole order places it with no gateway and lands on the paid view. A bag of gift cards alone has no delivery charge and pays at the gateway. When the rate has moved since the shopper last saw it, a popup shows the new amount first. A payment that the gateway refuses can open a popup to choose another currency.
-
-The gateway returns the shopper to `/checkout/payment-return`; see [Routing and rendering](./routing-and-rendering.md#checkout-routes). The pay page, `/pay/<token>`, is described under [Pay links](./routing-and-rendering.md#pay-links).
-
-## Blog
-
-`/blogs` lists posts in the Blog list layout with a sidebar, and `/blog/<slug>` shows a post. Both read `GET /catalog/blog`.
-
 ## Card sliders
 
 Every slider of cards (Home's product rows, videos and posts, You may also like, the products a shopper has viewed, the Page Builder's rows, category rows, a product page's posts and videos, About us) passes its settings through `fitSlides` (`shared/pipes/fit-slides.pipe.ts`): `[options]="slider | fitSlides: cards.length"`. Cards per view stay what the screen width sets, however few cards there are, so two bestsellers are as wide as twenty new arrivals. Owl would otherwise lower cards per view to the number of cards and stretch each one; `skip_validateItems` stops that. At every breakpoint where all the cards already fit, looping (which would repeat the cards to fill the row), arrows, dots, autoplay and dragging are switched off, and the cards sit at the row's start. Rows with more cards than fit keep their settings exactly. Every slider of cards uses the pipe; single-picture sliders (the hero, the product photo) do not need it.
+
+## Account
+
+Sign-up, sign-in and recovery are under `/auth`, and the signed-in pages are under `/account`, behind `AuthGuard`: Dashboard, Sign-in methods, Notifications, Bank Details, My Wallet, Earning Points, My Orders, Gift cards and wallet, and Saved Address. Every screen, its labels, its data and its routes are in [Account area](./account-area.md).
+
+## Checkout and payment
+
+`/checkout` is one page for a signed-in shopper: delivery and billing address, who is buying, gift cards and wallet, coupons and **Pay**. The API prices every change and places the order; the gateways return the shopper to `/checkout/payment-return`. `/pay/<token>` pays a payment request. Both are described step by step in [Checkout and pay pages](./checkout-and-pay-pages.md), and the rules behind the figures in [Checkout, pricing, tax, currency, and shipping](../business-flows/checkout.md).
+
+## Blog
+
+`/blogs` lists posts in the Blog list layout with a sidebar, and `/blog/<slug>` shows a post. Both read `GET /catalog/blog`; see [Blog](../business-flows/blog.md#shop).
 
 ## Directory ownership
 
@@ -212,9 +183,29 @@ Every slider of cards (Home's product rows, videos and posts, You may also like,
 
 ## Limitations
 
-- Notifications, bank details, points and refunds in the account read JSON files, not the API.
-- The shop does not work offline. The service worker has no `fetch` listener, so the catalogue, the cart and pictures are not cached; an offline catalogue, an offline cart and image caching are planned.
+The shop is built on a theme, and some of the theme's demonstration pages and data are still part of it. Each item below was checked in the code.
+
+| Where                                              | What a shopper meets                                                                                                                       | Source                                                |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------- |
+| Header menu: **Product**, **Mega menu**, **Pages** | The theme's demonstration entries beside Home, the categories, Blog and Videos. Their product links open real products from the home rows. | `shared/data/menu.ts`                                 |
+| About Us (`/about-us`)                             | The theme's stand-in text, figures and team; kept out of search engines                                                                    | Fixed in `features/page/about-us`                     |
+| Offers (`/offer`)                                  | The theme's sample coupons; kept out of search engines. Real coupons are applied at checkout.                                              | `public/assets/data/coupon.json`                      |
+| Contact Us: the details beside the form            | A phone number and an email address from a settings file. The store cards and the message form use the API.                                | `contact_us` in `public/assets/data/site-config.json` |
+| Product page: **Delivery & Return** text           | A shop-wide text from a settings file                                                                                                      | `product.shipping_and_return` in `site-config.json`   |
+| My account: Notifications list                     | Sample notifications, the same for every shopper. The offer switches above the list use the API.                                           | `notification.json`                                   |
+| My account: Bank Details                           | An empty form; **Save** writes nothing                                                                                                     | `payment-account.json`                                |
+| My account: Earning Points                         | A sample balance and entries                                                                                                               | `point.json`                                          |
+| My account: Refund History (`/account/refund`)     | Sample refunds; the page has no menu entry                                                                                                 | `refund.json`                                         |
+| My account: Dashboard tiles                        | **Balance**, **Total Points** and **Total Orders** show 0                                                                                  | Fields the account API does not supply                |
+
+Two settings files ship with the build and are read by every page: `site-config.json` (layout switches, the top bar's line, footer links, support number and email) and `setting.json` (the default currency and the maintenance switch). They are edited in the repository, not in the admin.
+
+Other limits of the shop:
+
+- The shop does not work offline; see [Installable app and offline](./installable-app-and-offline.md#limitations).
+- Guest checkout is not offered.
+- Only English and বাংলা have interface text.
 
 :::warning A finished-looking screen may not be connected
-A polished screen can be JSON-backed or have no write path. Check the [state and data page](./state-and-data#data-sources) before you depend on it.
+A polished screen can read a JSON file or have no write path. Check the table above and the [state and data page](./state-and-data#data-sources) before you depend on it.
 :::

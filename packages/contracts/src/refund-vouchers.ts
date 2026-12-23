@@ -208,6 +208,8 @@ export type SetOffView = z.infer<typeof SetOffView>;
 
 /** C1 "Cancel and refund": the existing cancel step's fields, and how the money goes back. */
 export const CancelAndRefundWrite = z.object({
+	/** The status the pop-up was opened on: refused as `order_status_changed` once the order has moved on. */
+	from: StatusChangeWrite.shape.from,
 	comment: StatusChangeWrite.shape.comment,
 	cancel: StatusChangeWrite.shape.cancel.unwrap().unwrap(),
 	revision: z.number().int().nonnegative(),
@@ -220,7 +222,9 @@ export type CancelAndRefundWrite = z.infer<typeof CancelAndRefundWrite>;
  * on sale; the money paid for them comes back with a refund voucher, or, for pieces already on a tax invoice, a credit
  * note draft. The cancel reason and how the money goes back are the Cancel and refund fields.
  */
-export const WaitingPiecesCancelWrite = CancelAndRefundWrite.extend({ pieces: z.array(ParcelPiece).min(1) });
+export const WaitingPiecesCancelWrite = CancelAndRefundWrite.omit({ from: true }).extend({
+	pieces: z.array(ParcelPiece).min(1),
+});
 export type WaitingPiecesCancelWrite = z.infer<typeof WaitingPiecesCancelWrite>;
 
 /**

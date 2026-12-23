@@ -217,6 +217,15 @@ export function canMoveTo(
 	return reason ? { allowed: false, reason } : { allowed: true };
 }
 
+/**
+ * Whether a step was asked from a status the order (or a parcel) is no longer at: the Update status pop-up sends the
+ * status it was opened on, so a tab left open never moves an order on from where it used to be (owner, 23 Dec 2026).
+ * Nothing sent (a courier's own message, a caller that asks no step from a page): never stale.
+ */
+export function movedSince<S extends string>(now: S, openedOn: S | null | undefined): boolean {
+	return openedOn !== null && openedOn !== undefined && openedOn !== now;
+}
+
 /** True once the order has left the stage where its pieces can still change. */
 export function isPastStatus(status: OrderStatus, than: OrderStatus): boolean {
 	return status !== 'cancelled' && RANK[status] > RANK[than];

@@ -158,6 +158,7 @@ import {
 } from '../infra/tokens';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 import { DEFAULT_SHIPPING_SETTINGS } from '../shipping/shipping-admin.service';
+import { orderMoved, parcelMoved, refuseIfMoved } from './order-moved';
 import { OrderNoticesService, type OrderNoticeFacts } from './order-notices.service';
 import { OrderStock } from './order-stock';
 import { ParcelChallansService } from './parcel-challans.service';
@@ -1046,8 +1047,11 @@ export class AdminOrdersService implements OnModuleInit {
 	 */
 	async changeStatusFromMenu(id: string, input: StatusChangeWrite, actor: Actor, now = new Date()) {
 		if (input.to === 'cancelled') {
+			const order = await this.get(id);
+			// A tab left open after the order moved on hears that first, before any reason a cancel is refused for.
+			refuseIfMoved(order.status, input.from, orderMoved);
 			// A cancel changes every location's part of the order, so it needs Works here at each of them (OS-10).
-			if (actor.act) refuseOutside(actor, placesOf(await this.get(id)));
+			refuseOutside(actor, placesOf(order));
 			const refusal = await this.cancelRefusal(id);
 			if (refusal) throw new ConflictException(accountsRefusal(refusal));
 		}
@@ -1099,6 +1103,9 @@ export class AdminOrdersService implements OnModuleInit {
 		how: { withCreditNote?: boolean } = {},
 	): Promise<AdminOrderDetail> {
 		const order = await this.get(id);
+		// A page left open after the order moved on asks nothing of the order as it is now (owner, 23 Dec 2026): the
+		// step is refused by name, with the status reached, before the machine is asked about a step from that status.
+		refuseIfMoved(order.status, input.from, orderMoved);
 		const settings = await this.settings.get();
 		const parcelsBefore = await this.shipments.listByOrder(id);
 		const verdict = canMoveTo(
@@ -1147,6 +1154,9 @@ export class AdminOrdersService implements OnModuleInit {
 		// The parcel that left with this step, if any (set inside the transaction).
 		const leaving: { parcel: { shipment: Shipment; lines: Order['lines'] } | null } = { parcel: null };
 		const saved = await this.transactions.withTransaction(async (context) => {
+			// The same check on the order read inside the step's own transaction: of two copies sending one step at
+			// once, the one that loses the save is run again by the database and is refused here by name.
+			refuseIfMoved((await this.get(id)).status, input.from, orderMoved);
 			let lines = order.lines;
 			let parcelsAfter: readonly Shipment[] = parcelsBefore;
 			let promo: Pick<Order, 'giftCardDiscounts' | 'promoBacks'> = {};
@@ -2232,6 +2242,8 @@ export class AdminOrdersService implements OnModuleInit {
 		if (!shipment)
 			throw new NotFoundException(codedRefusal('parcel_missing', 'No such parcel on this order', 'shipmentId'));
 		const status = shipmentStatusOf(shipment);
+		// A parcel pop-up left open after the parcel moved on asks nothing of it as it is now (owner, 23 Dec 2026).
+		refuseIfMoved(status, input.from, parcelMoved);
 		// Courier details count as a correction only when they differ from the parcel's own: the Update popup sends them
 		// with every status change, which is not a correction (review A10).
 		const sent = input.courier;
@@ -2284,6 +2296,10 @@ export class AdminOrdersService implements OnModuleInit {
 		const allDelivered = shipmentProgress(order.lines, after).allDelivered && order.status !== 'delivered';
 		const tells = input.to === 'delivered' ? ['order_delivered'] : [];
 		const saved = await this.transactions.withTransaction(async (context) => {
+			// The same check on the parcel read inside the step's own transaction: of two copies moving one parcel at
+			// once, the one that loses the save is run again by the database and is refused here by name.
+			for (const parcel of await this.shipments.listByOrder(id))
+				if (parcel.id === shipmentId) refuseIfMoved(shipmentStatusOf(parcel), input.from, parcelMoved);
 			await this.shipments.save(moved, context);
 			const entry = historyEntry(actor, at, 'shipment', {
 				comment: input.comment,

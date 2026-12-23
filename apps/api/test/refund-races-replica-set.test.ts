@@ -316,6 +316,33 @@ describe.skipIf(!hasMongoEnv())('refunds, raced by two API copies on the replica
 		expect(gateway.asked).toBe(1);
 	});
 
+	it('Cancel and refund pressed twice from pop-ups that say where they opened: the second is told the order is Cancelled', async () => {
+		// Owner, 23 Dec 2026: the pop-up sends `from`, the status it was opened on; a tab left open is refused by name.
+		await orders.create(makeOrder(), null);
+		await payments.save(payment('pay_gw', 'gateway', 5_550));
+		const write = { ...(cancelWrite(0) as object), from: 'processing' } as never;
+		const moved = {
+			response: {
+				issues: [expect.objectContaining({ code: 'order_status_changed', params: { status: 'cancelled' } })],
+			},
+		};
+		const results = await raceAtOnce(2, () => copy().refunds.cancelAndRefund('ord_1', write, actor, NOW));
+		expect(results.filter((result) => result.ok)).toHaveLength(1);
+		expect(results.find((result) => !result.ok)?.error).toMatchObject(moved);
+		expect((await allVouchers()).map((v) => [v.paymentId, v.amountINR, v.status])).toEqual([
+			['pay_gw', 5_550, 'refunded'],
+		]);
+		expect(gateway.asked).toBe(1);
+		expect(paidBack()).toBe(5_550);
+		const order = await stored();
+		expect(order.status).toBe('cancelled');
+		expect(order.history.filter((entry) => entry.kind === 'status')).toHaveLength(1);
+		// The tab left open presses again: refused by name before anything is read of its money, nothing asked.
+		await expect(copy().refunds.cancelAndRefund('ord_1', write, actor, NOW)).rejects.toMatchObject(moved);
+		expect(gateway.asked).toBe(1);
+		expect(await allVouchers()).toHaveLength(1);
+	});
+
 	it('the gateway failing after the cancel leaves a voucher that resumes: asked again, never a second voucher', async () => {
 		await orders.create(makeOrder(), null);
 		await payments.save(payment('pay_gw', 'gateway', 5_550));

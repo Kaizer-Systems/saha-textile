@@ -18,6 +18,7 @@ import {
 	PaymentRequest,
 	Shipment,
 	ShipmentExport,
+	ShipmentStatus,
 } from './order-payment';
 import { ZoneLinePrice } from './price-zone';
 import { IsoDate } from './purchasing';
@@ -631,6 +632,12 @@ export type ShippedWrite = z.infer<typeof ShippedWrite>;
 
 export const StatusChangeWrite = z.object({
 	to: OrderStatus,
+	/**
+	 * The status the Update status pop-up was opened on (owner, 23 Dec 2026): the step is refused as
+	 * `order_status_changed`, naming the status reached, once the order has moved on in another tab or by another
+	 * person. Left out by callers that ask no step from a page.
+	 */
+	from: OrderStatus.optional(),
 	comment: z.string().trim().max(1000).nullable().default(null),
 	shipped: ShippedWrite.nullable().default(null),
 	delivered: z
@@ -680,6 +687,8 @@ export type ParcelCourierWrite = z.infer<typeof ParcelCourierWrite>;
 export const ParcelStatusWrite = z
 	.object({
 		to: z.enum(['out_for_delivery', 'delivered']).nullable().default(null),
+		/** The parcel's status when its pop-up was opened: refused as `parcel_status_changed` once it has moved on. */
+		from: ShipmentStatus.optional(),
 		courier: ParcelCourierWrite.nullable().default(null),
 		deliveredOn: IsoDate.nullable().default(null),
 		receivedBy: z.string().trim().max(120).nullable().default(null),

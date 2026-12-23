@@ -70,6 +70,7 @@ import {
 
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { type Actor, AdminOrdersService } from '../admin-orders/admin-orders.service';
+import { orderMoved, refuseIfMoved } from '../admin-orders/order-moved';
 import { PaymentRequestsService } from '../admin-orders/payment-requests.service';
 import { type CheckoutGateways, gatewayNamed } from '../infra/payment-gateway-factory';
 import {
@@ -301,6 +302,9 @@ export class RefundVouchersService {
 	 */
 	async cancelAndRefund(orderId: string, write: CancelAndRefundWrite, actor: Actor, now = new Date()) {
 		const before = await this.order(orderId);
+		// A pop-up left open after the order moved on hears that first (owner, 23 Dec 2026); the cancel step checks it
+		// again inside its own transaction.
+		refuseIfMoved(before.status, write.from, orderMoved);
 		const invoices = (await this.invoices.listForOrder(orderId)).filter((i) => i.status === 'issued');
 		// A set-off is worked out on the order's payments; with a credit note in the way it is made from the note.
 		if (invoices.length && (write.refund.how === 'set_off' || !this.creditNotes))
@@ -331,6 +335,7 @@ export class RefundVouchersService {
 			orderId,
 			{
 				to: 'cancelled',
+				from: write.from,
 				comment: write.comment,
 				shipped: null,
 				delivered: null,

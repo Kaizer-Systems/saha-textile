@@ -1,0 +1,182 @@
+---
+title: GST Returns Step by Step
+description: Prepare a month's GSTR-1, check input credit against GSTR-2B, prepare GSTR-3B, post the set-off and challan, and enter the ARN that locks the month - with what differs for quarterly, composition and annual returns.
+status: implemented
+audience: [beginner, operator]
+last_verified: '2026-12-23'
+search_keywords: GST return GSTR-1 GSTR-3B GSTR-2B input credit check IMS accept pending reject prepare from the books accountant checked send for approval approve CA download JSON portal ARN mark filed lock set-off challan PMT-06 CPIN CIN QRMP IFF quarterly composition CMP-08 GSTR-4 GSTR-6 ISD GSTR-9 annual return figures changed prepare again
+source_of_truth:
+    - apps/admin/src/app/features/accounts/gst
+    - apps/admin/src/app/features/accounts/periods.html
+    - apps/admin/src/app/features/accounts/edocs.routes.ts
+    - apps/admin/src/app/shared/data/menu.ts
+    - apps/api/src/gst/gst-returns.controller.ts
+    - apps/api/src/gst/gst-returns.service.ts
+    - apps/api/src/gst/gst-set-off.controller.ts
+    - apps/api/src/gst/gstr2b.controller.ts
+    - apps/api/src/gst/gst-annual.controller.ts
+    - apps/api/src/ledger/ledger.controller.ts
+    - packages/adapters-db-mongo/src/seed/starting-roles.ts
+---
+
+# GST returns step by step
+
+Every GST return belongs to one GSTIN and one period. The software works each return out from the books and makes the file the GST portal takes. Filing itself happens on the portal: you download the file here, upload it there, and bring the portal's acknowledgement number (the ARN) back. Entering the ARN locks the period, so the books can never drift from what was filed.
+
+This guide is for the accountant and for the person who approves returns, usually the CA. It follows a GSTIN that files every month, then says what differs for the other kinds.
+
+## Who does this and what they need
+
+A return passes through four hands, and each step has its own permission. The **Accountant** role holds the first three rows; the last three are given separately, to the Administrator or as extra permissions.
+
+| To do this                                                            | Permission on the Roles screen                     | Code                                  |
+| --------------------------------------------------------------------- | -------------------------------------------------- | ------------------------------------- |
+| Open **Accounts › GST returns** and read a return                     | Accounts › See the books                           | `accounts.index`                      |
+| Prepare a return, import GSTR-2B, record what was done with each bill | Accounts › Change entries, banks and assets        | `accounts.edit`                       |
+| Mark a return checked, post the set-off and the challan               | Accounts › Post vouchers                           | `accounts.post`                       |
+| Approve a return                                                      | Accounts › Approve GST returns, with Post vouchers | `gst_return.approve`, `accounts.post` |
+| Enter the ARN and lock the period                                     | Accounts › Close and lock months                   | `accounts.lock`                       |
+
+A return is a figure of the whole company. Its pages open only for a person whose **Reach** covers every location, and every step that changes something needs **Works at every location** (set on the person's page in **Users**; only an Administrator gives it).
+
+Before the first return:
+
+- The GSTIN is on **Settings › GST registrations** with its **Kind of taxpayer** and **Returns** (monthly or quarterly), and each location is linked to its registration ([Set up a new shop](./set-up-a-new-shop.md)).
+- The month's documents are in the books: tax invoices, credit and debit notes, purchase entries and expense bills are posted ([Month end for the accountant](./month-end-for-the-accountant.md), steps 1 to 5).
+
+## The calendar
+
+Open **Accounts › GST returns**. Choose the **GSTIN** at the top. The table lists each return the GSTIN files with the period it is **For**, the date it is **Due** and its **Status**. The chips **Due**, **Filed** and **All** filter it.
+
+| Status                 | Meaning                                      | Who acts next               |
+| ---------------------- | -------------------------------------------- | --------------------------- |
+| **Not started**        | Nothing is prepared.                         | The accountant prepares it. |
+| **Draft**              | Prepared from the books.                     | The accountant checks it.   |
+| **Waiting for the CA** | The accountant marked it checked.            | The approver approves it.   |
+| **Approved by the CA** | Approved; its figures are fixed.             | It is filed on the portal.  |
+| **Filed**              | The ARN is entered and the period is locked. | Nobody.                     |
+
+Every return page shows the same path as five steps: **Prepared**, **Accountant checked**, **CA approved**, **Filed (ARN)** and **Locked**.
+
+A GSTIN's returns of one kind are approved and marked filed in period order. An earlier period that is still open holds the later one.
+
+## Step 1: GSTR-1, the month's sales
+
+1. On the calendar find the month's **GSTR-1** row and press **Prepare from the books**.
+2. The return opens with one row per table of the return: **Table**, **Records**, **Taxable**, **Tax** and **Checks**. Read the totals against the month's sales in **Accounts › Sales and purchases**.
+3. Read the **Checks** column. It names what the portal would reject, such as a buyer's GSTIN that is not valid, an HSN code with too few digits, or a credit note whose invoice is not found. Correct the document itself, then press **Prepare again**.
+4. Press **Accountant checked**. The status becomes **Waiting for the CA**.
+5. The approver opens the return and presses **Approve (CA)**. The software works the return out again at that moment; if the books moved since it was prepared, the step is refused and nothing is saved.
+6. Press **Download for the portal (JSON)**, sign in to the GST portal, upload the file and file the return.
+7. Back on the return, under **After filing**, press **Enter the ARN and date**. Type the **ARN** and **Filed on**, attach the portal's acknowledgement with **Add a file**, and press **Mark filed and lock**.
+
+From that moment the month's sales under this GSTIN are locked: its invoices and notes cannot be changed or cancelled. The filed figures are kept as filed. A mistake found afterwards is corrected through GSTR-1A before GSTR-3B, or in a later month's GSTR-1.
+
+### When the figures change after preparing
+
+A draft keeps the figures the books gave when it was prepared. If an invoice or a note of the period is issued or cancelled afterwards, the return page shows a yellow warning, **Figures changed since this draft was prepared**, with a line for each document that changed. **Accountant checked** and **Approve (CA)** stay greyed until you press **Prepare again**. The accountant then checks the new figures before the approver approves.
+
+## Step 2: GSTR-2B, the month's input credit
+
+GSTR-2B is the portal's statement of the credit your suppliers have reported. Matching it to your own bills decides how much credit the month's GSTR-3B claims.
+
+1. On the GST portal, download the month's GSTR-2B as JSON (Returns › GSTR-2B › Download JSON).
+2. Open **Accounts › Input credit check (GSTR-2B)**, choose the GSTIN and the month, and press **Import GSTR-2B (JSON)**.
+3. The table sets each bill **In our books** beside the same bill **In 2B** and gives a **Result**. The chips filter by result:
+
+    | Chip                  | Meaning                                             | What to do                                            |
+    | --------------------- | --------------------------------------------------- | ----------------------------------------------------- |
+    | **Matched**           | The bill is in both, with the same tax.             | Nothing.                                              |
+    | **Different**         | Both have it and the tax differs.                   | Ask the supplier. The credit is the lower of the two. |
+    | **Only in 2B**        | The supplier reported a bill the books do not hold. | Enter the bill, then accept it.                       |
+    | **Only in our books** | The supplier has not filed it.                      | Ask the supplier. The bill waits for a later 2B.      |
+    | **Supplier notes**    | A supplier's credit or debit note.                  | It changes the credit by its own amount.              |
+
+4. In the column **On the portal (IMS)**, record what you did with each line on the portal: **Accepted**, **Pending**, **Rejected** or **Credit held**.
+5. Read the line **Credit for GSTR-3B (4A):** under the table. That is the credit the month's GSTR-3B takes.
+
+Once the month's GSTR-3B is filed, its 2B cannot change, and the page says so.
+
+## Step 3: GSTR-3B, the summary and the payment
+
+GSTR-3B takes its sales from the filed GSTR-1 and its credit from the accepted lines of GSTR-2B. The month's GSTR-1 must be marked filed first.
+
+1. On the calendar find the month's **GSTR-3B** row and press **Prepare from the books**.
+2. Read the tables. Each row says where its figure **Comes from** and whether it **Can change here**. The link **GSTR-2B accepted lines** on the credit row opens the input credit check.
+3. To change a figure that allows it, press **Change** on its row, type the amounts and the **Reason (kept with the return)**, and press **Save and prepare again**. Your changes are listed under **Changes made here** and can be removed while the return is open.
+4. Read the **Set-off (CGST Act s.49)** table: output tax, the credit used against it, the amount **To pay in cash**, reverse charge (always paid in cash) and the **Credit carried forward**.
+5. Press **Send for approval**. The status becomes **Waiting for the CA**.
+6. The approver presses **Approve (CA)**.
+7. Press **Download for the portal (JSON)** and upload the file to the GST portal.
+8. On the portal, pay the challan (PMT-06) for the cash amount.
+9. Back on the return, press **Post the set-off**. Choose **Paid from** (the bank account), type the **Challan CPIN or CIN** and **Paid on**, and press **Post the set-off**. Two entries post: the set-off journal (output tax against input credit, per head) and the challan's payment from the bank.
+10. File the return on the portal.
+11. Under **Finalising**, press **Enter the ARN and date**, type the **ARN** and **Filed on**, attach the acknowledgement and press **Mark filed and lock**.
+
+From that moment the month's sales and purchases under this GSTIN are locked. **Accounts › Periods and locks** shows the month's GSTR-3B as **Filed**.
+
+A month with nothing to set off and nothing to pay has no set-off to post; the return is settled as it stands.
+
+## What a filed return locks
+
+| Return filed    | Locks, for that GSTIN and period |
+| --------------- | -------------------------------- |
+| GSTR-1, IFF     | Sales                            |
+| GSTR-3B, CMP-08 | Sales and purchases              |
+| GSTR-6          | Purchases                        |
+| PMT-06, GSTR-4  | Nothing                          |
+
+A quarterly return locks all three months of its quarter. Nobody reopens these parts, the Administrator included: a correction goes into an open period. A document that arrives late for a filed month is handled by the software in one of two ways: its input tax waits in **GST input awaiting claim** and moves to the first month whose return is open, or the whole entry posts on the first open day with its true date in the narration.
+
+## Other kinds of filer
+
+The calendar lists exactly the returns each GSTIN files, from the terms on **Settings › GST registrations**. The steps are the ones above; these are the differences.
+
+| Kind of filer             | What the calendar shows                                                            | What differs                                                                                                                                                                                                                                  |
+| ------------------------- | ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Quarterly (QRMP)          | IFF and PMT-06 in a quarter's first two months; GSTR-1 and GSTR-3B for the quarter | A quarterly return is opened from the quarter's last month. On **PMT-06**, choose **How much to deposit**: **The month's own tax (self-assessment)** or **35% of last quarter's cash (fixed sum)**, then **Post the payment** after approval. |
+| Composition               | **CMP-08** each quarter and **GSTR-4** for the year                                | The business issues bills of supply and takes no input credit. **Post the payment** on CMP-08 books the quarter's tax and pays it. GSTR-1 and GSTR-3B are refused for this GSTIN.                                                             |
+| Input service distributor | **GSTR-6** each month                                                              | Press **Load GSTR-6A** and choose the month's GSTR-6A file from the portal before preparing. After approval, **Post the distribution** moves each GSTIN's share of the credit to it.                                                          |
+
+## The annual return
+
+**GSTR-9** appears on the calendar once a year. Press **View** on its row.
+
+1. Choose the **Financial year**. The page sets the year's **Returns filed** beside the **Books** for each table of the return and shows the **Difference**.
+2. Choose the GSTIN where there are several. For each difference press **Explain the difference** and type why the returns and the books differ. A row without one says so in the **Explained** column.
+3. Read **Books to returns, month by month** to find the month a difference comes from. A dash means that month's return is not filed.
+4. Press **Excel (CSV)** to hand the working to the CA.
+
+## Reports that help
+
+**Accounts › GST reports** lists every GST report with what it is and how often this GSTIN needs it. Reports the software prepares open from the list; the rest are marked **On the GST portal**. **Input and output tax by month** shows each month's output tax, input credit beside GSTR-2B, credit reversed, tax paid in cash and credit carried, with **Export**.
+
+## What can go wrong
+
+| The screen says                                                                                    | What it means                                                                                                | What to do                                                                                    |
+| -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------- |
+| "File this month's GSTR-1 first: its figures feed GSTR-3B."                                        | GSTR-3B was asked for before the month's GSTR-1 was marked filed.                                            | Finish step 1, ARN included.                                                                  |
+| "Fix the problems in the Checks column first, then prepare it again."                              | The return has a problem the portal would reject.                                                            | Correct the documents named, then **Prepare again**.                                          |
+| "The figures changed since this return was prepared. Prepare it again, then check and approve it." | The books moved after the draft was prepared.                                                                | **Prepare again**; the accountant checks, then the approver approves.                         |
+| "Only someone with the "Approve GST returns" permission can approve."                              | The person pressing **Approve (CA)** does not hold the permission.                                           | Ask the approver, or ask the Administrator to give the permission.                            |
+| "It isn't at that step any more. Reload the page."                                                 | Someone else moved the return on.                                                                            | Reload and read its status.                                                                   |
+| "The CA has approved it, so it can't be prepared again."                                           | An approved return's figures are fixed.                                                                      | File it. Correct a mistake in a later period.                                                 |
+| "…'s return isn't marked filed yet. Mark the periods filed in order."                              | An earlier period of the same return has no ARN.                                                             | Enter the earlier period's ARN first.                                                         |
+| "The ARN is 10 to 20 letters and digits."                                                          | The ARN typed has the wrong shape.                                                                           | Copy it from the portal's acknowledgement.                                                    |
+| "This isn't a GSTR-2B file from the portal (JSON)." / "This 2B is for another GSTIN."              | The wrong file was chosen.                                                                                   | Download the month's 2B for this GSTIN again.                                                 |
+| "That month's GSTR-3B is filed, so its 2B can't change."                                           | The month is closed for input credit.                                                                        | Take the change up in a later month.                                                          |
+| "The CA must approve the return first."                                                            | **Post the set-off** was pressed on a return that is not approved.                                           | Get the approval.                                                                             |
+| "The challan number is 6 to 20 letters and digits."                                                | The CPIN or CIN typed has the wrong shape.                                                                   | Copy it from the challan.                                                                     |
+| "This GSTIN has no location in Settings › Locations to post at."                                   | No location is linked to the registration, so the entries have nowhere to post.                              | Link a location to the registration in **Settings › Locations**.                              |
+| "Install the due-date rule set (RS-DUE) in Accounts templates first."                              | The calendar has no due dates to show.                                                                       | Ask the Administrator to install it in **Settings › Accounts templates**.                     |
+| "This return is for a quarter: open it from the quarter's last month."                             | A quarterly return was opened from another month.                                                            | Open it from the last month of the quarter.                                                   |
+| "The returns could not be loaded."                                                                 | The calendar was refused or failed. A person whose locations do not cover the whole company is refused here. | Reload. If it stays, ask the Administrator to check your **Reach** on your page in **Users**. |
+
+## Behind this guide
+
+- [GST returns](../accounts/gst-returns.md): how each return is worked out, period order, the checks at approval, locks, limitations and the routes.
+- [Periods and locks](../accounts/periods-and-locks.md#what-a-filed-gst-return-shuts): what a filed return shuts and where a late document posts.
+- [Tax rule sets](../accounts/tax-rule-sets.md): the dated rule data behind rates, due dates and limits.
+- [Expense bills](../accounts/expense-bills.md) and [Self-invoices](../accounts/self-invoices.md): the purchase-side documents a return reads.
+- [Tax invoices](../accounts/tax-invoices.md) and [Returns and credit notes](../accounts/returns-and-credit-notes.md): the sales-side documents.
+- [Month end for the accountant](./month-end-for-the-accountant.md): the work that comes before a return.

@@ -1,6 +1,13 @@
 import { Inject, Injectable, Logger, type OnModuleInit, Optional } from '@nestjs/common';
 import type { RefundVoucher, WorklistRow } from '@saha-textile/contracts';
-import { istDay, type OrderSettingsRepository, type RefundVoucherRepository } from '@saha-textile/core-domain';
+import {
+	daysWithoutAnswer,
+	istDay,
+	type OrderSettingsRepository,
+	refundReaskDue,
+	type RefundVoucherRepository,
+	waitsForGateway,
+} from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { defineJob, ScheduledJobs } from '../infra/cluster/scheduled-jobs';
@@ -16,30 +23,6 @@ export const REFUND_REASK_LEASE_MS = 15 * 60_000;
 const PAGE = 100;
 /** At most this many pages of each status a round (the newest first); the rest wait for the next round. */
 const PAGES = 10;
-const MINUTE_MS = 60_000;
-const DAY_MS = 24 * 60 * MINUTE_MS;
-
-type Waiting = Pick<RefundVoucher, 'how' | 'status' | 'askedAt' | 'createdAt' | 'updatedAt'>;
-
-/** A refund whose gateway owes an answer: asked and not answered, or saved "to send" and never sent (a stopped send). */
-export function waitsForGateway(voucher: Pick<RefundVoucher, 'how' | 'status'>): boolean {
-	return voucher.how === 'gateway' && (voucher.status === 'waiting_for_gateway' || voucher.status === 'to_send');
-}
-
-/**
- * Whether a waiting refund is due to be asked about again: `afterMinutes` (Settings › Orders, `refundReaskAfterMinutes`)
- * have passed since its gateway was last asked or, for one never sent, since its voucher was last saved.
- */
-export function refundReaskDue(voucher: Waiting, now: Date, afterMinutes: number): boolean {
-	if (!waitsForGateway(voucher)) return false;
-	const last = voucher.status === 'to_send' ? voucher.updatedAt : (voucher.askedAt ?? voucher.createdAt);
-	return now.getTime() - Date.parse(last) >= afterMinutes * MINUTE_MS;
-}
-
-/** Whole days a waiting refund has gone without an answer, counted from when its voucher was made. */
-export function daysWithoutAnswer(voucher: Pick<RefundVoucher, 'createdAt'>, now: Date): number {
-	return Math.max(0, Math.floor((now.getTime() - Date.parse(voucher.createdAt)) / DAY_MS));
-}
 
 /** "2,100" or "1,850.50": rupees with Indian grouping, English digits in every language (BN rules). */
 const amountWords = (rupees: number) =>

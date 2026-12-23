@@ -115,3 +115,30 @@ export function statusAfterLookup(lookup: RefundLookup): RefundVoucherStatus | n
 	if (lookup === 'none') return null;
 	return 'waiting_for_gateway';
 }
+
+/* ------------------------------------------------------------------ refunds still waiting for their gateway (L-09) */
+
+const MINUTE_MS = 60_000;
+const DAY_MS = 24 * 60 * MINUTE_MS;
+
+type WaitingVoucher = Pick<RefundVoucher, 'how' | 'status' | 'askedAt' | 'createdAt' | 'updatedAt'>;
+
+/** A refund whose gateway owes an answer: asked and not answered, or saved "to send" and never sent (a stopped send). */
+export function waitsForGateway(voucher: Pick<RefundVoucher, 'how' | 'status'>): boolean {
+	return voucher.how === 'gateway' && (voucher.status === 'waiting_for_gateway' || voucher.status === 'to_send');
+}
+
+/**
+ * Whether a waiting refund is due to be asked about again: `afterMinutes` (Settings › Orders, `refundReaskAfterMinutes`)
+ * have passed since its gateway was last asked or, for one never sent, since its voucher was last saved.
+ */
+export function refundReaskDue(voucher: WaitingVoucher, now: Date, afterMinutes: number): boolean {
+	if (!waitsForGateway(voucher)) return false;
+	const last = voucher.status === 'to_send' ? voucher.updatedAt : (voucher.askedAt ?? voucher.createdAt);
+	return now.getTime() - Date.parse(last) >= afterMinutes * MINUTE_MS;
+}
+
+/** Whole days a waiting refund has gone without an answer, counted from when its voucher was made. */
+export function daysWithoutAnswer(voucher: Pick<RefundVoucher, 'createdAt'>, now: Date): number {
+	return Math.max(0, Math.floor((now.getTime() - Date.parse(voucher.createdAt)) / DAY_MS));
+}

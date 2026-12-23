@@ -62,7 +62,22 @@
 						colspan="6"
 						class="text-muted text-center"
 					>
-						{{ 'tds_none' | transloco }}
+						@if (refused(); as why) {
+						<span
+							class="text-danger d-block"
+							id="tds_payable_refused"
+						>
+							{{ why.key | transloco: { owed: '' } }}
+						</span>
+						@if (why.install) {
+						<a
+							class="btn btn-sm btn-outline mt-2"
+							id="tds_open_templates"
+							routerLink="/setting/accounts-templates"
+						>
+							{{ 'tds_open_templates' | transloco }}
+						</a>
+						} } @else { {{ 'tds_none' | transloco }} }
 					</td>
 				</tr>
 				}
@@ -351,6 +366,39 @@
 					<option [value]="b.id">{{ b.name }}</option>
 					}
 				</select>
+			</div>
+			<div class="col-md-6">
+				<label
+					class="form-label-title"
+					for="tds_challan_interest"
+				>
+					{{ 'tds_challan_interest' | transloco }}
+				</label>
+				<div class="input-group">
+					<span class="input-group-text">₹</span>
+					<input
+						numbersOnly="2"
+						class="form-control"
+						type="number"
+						min="0"
+						step="1"
+						id="tds_challan_interest"
+						[ngModel]="c.interest"
+						(ngModelChange)="setChallan({ interest: $event })"
+					/>
+				</div>
+			</div>
+			<div class="col-12">
+				<small class="help-text d-block">{{ 'tds_challan_interest_help' | transloco }}</small>
+				@if (rates.data(); as r) { @if (r.latePaymentPercent !== null && r.lateDeductionPercent !== null) {
+				<small
+					class="help-text d-block"
+					id="tds_challan_interest_rates"
+				>
+					{{ 'tds_challan_interest_rates' | transloco: { paid: r.latePaymentPercent, deducted:
+					r.lateDeductionPercent } }}
+				</small>
+				} }
 			</div>
 		</div>
 		<small class="help-text d-block mt-2">{{ 'tds_challan_help' | transloco }}</small>

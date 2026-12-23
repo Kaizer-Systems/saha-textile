@@ -26,7 +26,7 @@ import { bankLedgers } from './cash-bank-ledgers';
 import { editLogHistory } from './edit-log-rows';
 import { HistoryList } from './history-list';
 import { rupees } from './ledger-helpers';
-import { TdsDeduct, type TdsPicked } from './tds-deduct';
+import { TdsDeduct, tdsWriteOf, type TdsPicked } from './tds-deduct';
 
 import type { Ledger, PaymentMode, SelfInvoice, VoucherAttachment } from '@saha-textile/contracts';
 
@@ -215,9 +215,8 @@ export class SelfInvoicePage {
 		this.modal = this.modals.open(template, { centered: true });
 	}
 
-	private tdsWrite(): { key: string; baseINR: number } | null {
-		const picked = this.tds();
-		return picked ? { key: picked.key, baseINR: picked.baseINR } : null;
+	private tdsWrite() {
+		return tdsWriteOf(this.tds());
 	}
 
 	pay(invoice: SelfInvoice): Promise<void> {

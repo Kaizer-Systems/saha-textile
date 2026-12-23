@@ -11,7 +11,7 @@ import { SelfInvoicesGateway } from '@core/accounts/self-invoices.gateway';
 import { ExpenseBillsGateway, expenseBillProblemKey } from '@core/purchasing/expense-bills.gateway';
 import { RupeesPipe, apiProblem, rupees } from '@core/purchasing/purchasing-format';
 import { bankLedgers } from '@features/accounts/cash-bank-ledgers';
-import { TdsDeduct, type TdsPicked } from '@features/accounts/tds-deduct';
+import { TdsDeduct, tdsWriteOf, type TdsPicked } from '@features/accounts/tds-deduct';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
@@ -171,13 +171,12 @@ export class PaymentPopup {
 		if (!bill || amount === null || !this.canSave()) return;
 		this.saving.set(true);
 		this.error.set(null);
-		const picked = this.tds();
 		const write = {
 			amountINR: amount,
 			paidOn: this.paidOn(),
 			mode: this.mode(),
 			reference: this.reference().trim() || null,
-			tds: picked ? { key: picked.key, baseINR: picked.baseINR } : null,
+			tds: tdsWriteOf(this.tds()),
 		};
 		try {
 			if (bill.expenseBillVersion === undefined) {

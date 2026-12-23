@@ -89,6 +89,18 @@ export class TdsController {
 		return this.tds.quarter(query.quarter);
 	}
 
+	@NotPlaceBound('the interest rates on late TDS are rule data of the whole company')
+	@Get('interest-rates')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('accounts.index')
+	@ApiOperation({
+		operationId: 'tdsInterestRates',
+		summary: 'The interest rates on TDS deducted or paid late in force on a day',
+	})
+	interestRates(@Query(new ZodValidationPipe(TdsDayQuery)) query: TdsDayQuery) {
+		return this.tds.interestRates(query.day);
+	}
+
 	@NotPlaceBound('the TDS return periods are rule data of the whole company')
 	@Get('quarters')
 	@Header('Cache-Control', 'no-store')

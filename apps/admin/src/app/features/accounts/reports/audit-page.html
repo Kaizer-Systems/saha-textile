@@ -48,7 +48,14 @@
 	</div>
 	@if (report.error()) {
 	<div class="alert alert-warning py-2">{{ 'statement_problem' | transloco }}</div>
-	} @if (report.data(); as r) {
+	} @if (report.data(); as r) { @if (r.complete === false) {
+	<div
+		class="alert alert-warning py-2"
+		id="audit_incomplete"
+	>
+		{{ 'audit_incomplete' | transloco }}
+	</div>
+	}
 	<div class="table-responsive datatable-wrapper border-table">
 		<table class="all-package theme-table no-footer table">
 			<thead>

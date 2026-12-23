@@ -177,6 +177,14 @@ export default [
 		loadComponent: () => import('./reports/caro-stock-page').then((m) => m.CaroStockPage),
 	},
 	{
+		path: 'reports/statutory-dues',
+		loadComponent: () => import('./reports/statutory-dues-page').then((m) => m.StatutoryDuesPage),
+	},
+	{
+		path: 'reports/form-3cd-quantities',
+		loadComponent: () => import('./reports/form-3cd-page').then((m) => m.Form3cdPage),
+	},
+	{
 		path: 'reports/new',
 		loadComponent: () => import('./reports/report-builder-page').then((m) => m.ReportBuilderPage),
 	},

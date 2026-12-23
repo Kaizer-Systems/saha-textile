@@ -192,6 +192,18 @@ export const TdsQuarter = z.object({
 });
 export type TdsQuarter = z.infer<typeof TdsQuarter>;
 
+/**
+ * The interest the law sets on TDS deducted or paid late, a month or part of a month, as the TDS sections rule set
+ * (RS-TDS `interest_late_payment`, `interest_late_deduction`) has it in force on a day; null where it has none. The
+ * challan pop-up shows it beside the interest a person types from the challan; the app works no interest out.
+ */
+export const TdsInterestRates = z.object({
+	day: IsoDate,
+	latePaymentPercent: z.number().min(0).max(100).nullable(),
+	lateDeductionPercent: z.number().min(0).max(100).nullable(),
+});
+export type TdsInterestRates = z.infer<typeof TdsInterestRates>;
+
 /** B2: the day a payment is made, for the sections in force then. */
 export const TdsDayQuery = z.object({ day: IsoDate });
 export type TdsDayQuery = z.infer<typeof TdsDayQuery>;

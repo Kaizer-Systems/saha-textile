@@ -54,7 +54,20 @@
 		</div>
 		<small class="help-text d-block">{{ 'tds_base_help' | transloco }}</small>
 	</div>
-	@if (quote(); as q) {
+	@if (onceAYear()) {
+	<div class="col-12">
+		<label class="form-check d-block">
+			<input
+				class="form-check-input"
+				type="checkbox"
+				id="tds_tenancy_ends"
+				[checked]="tenancyEnds()"
+				(change)="setTenancyEnds($any($event.target).checked)"
+			/>
+			{{ 'tds_tenancy_ends' | transloco }}
+		</label>
+	</div>
+	} @if (quote(); as q) {
 	<div class="col-12">
 		@if (q.applies) {
 		<div
@@ -67,7 +80,21 @@
 			} @if (q.crossed === 'month') {
 			<small class="d-block">{{ 'tds_crossed_month' | transloco: { paid: inr(q.paidThisMonthINR) } }}</small>
 			} @if (q.noPan) {
-			<small class="d-block">{{ 'tds_no_pan_rate' | transloco }}</small>
+			<small class="d-block">{{ 'tds_no_pan_rate' | transloco: { rate: q.ratePercent } }}</small>
+			} @if (q.duty; as d) { @if (!d.required || d.basis === 'turnover_unconfirmed') {
+			<small
+				class="d-block"
+				id="tds_duty"
+			>
+				{{ 'tds_duty_' + d.basis | transloco: { year: d.financialYear ?? '' } }}
+			</small>
+			} } @if (q.tanMissing) {
+			<small
+				class="d-block"
+				id="tds_tan_missing"
+			>
+				{{ 'tds_tan_missing_note' | transloco }}
+			</small>
 			}
 		</div>
 		} @else {
@@ -75,7 +102,8 @@
 			class="alert alert-warning mb-0 py-2"
 			id="tds_under"
 		>
-			{{ 'tds_under_limits' | transloco: { paid: inr(q.paidThisYearINR) } }}
+			@if (q.deferred) { {{ 'tds_deferred' | transloco }} } @else { {{ 'tds_under_limits' | transloco: { paid:
+			inr(q.paidThisYearINR) } }} }
 		</div>
 		}
 	</div>

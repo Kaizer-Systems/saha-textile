@@ -9,6 +9,7 @@ import type {
 	TdsChallanWrite,
 	TdsChoice,
 	TdsDeduction,
+	TdsInterestRates,
 	TdsPayableRow,
 	TdsQuarter,
 	TdsQuote,
@@ -28,6 +29,7 @@ export const TDS_KEYS = {
 	choices: (day: string) => ['tds', 'choices', day] as const,
 	payable: ['tds', 'payable'] as const,
 	quarters: ['tds', 'quarters'] as const,
+	interestRates: (day: string) => ['tds', 'interest-rates', day] as const,
 	quarter: (quarter: string) => ['tds', '26q', quarter] as const,
 	receivable: (quarter: string) => ['tds', 'receivable', quarter] as const,
 };
@@ -46,8 +48,14 @@ export class TdsGateway {
 		return this.http.get<TdsQuote>(this.api('quote'), { params: { ...query } });
 	}
 
+	/** The page says in its own table why the list was refused (a rule set to install), so no second, raw toast. */
 	payable(): Observable<TdsPayableRow[]> {
-		return this.http.get<TdsPayableRow[]>(this.api('payable'));
+		return this.http.get<TdsPayableRow[]>(this.api('payable'), QUIET);
+	}
+
+	/** The interest rates on TDS deducted or paid late in force on a day, from the rule data. */
+	interestRates(day: string): Observable<TdsInterestRates> {
+		return this.http.get<TdsInterestRates>(this.api('interest-rates'), { params: { day } });
 	}
 
 	challan(write: TdsChallanWrite): Observable<TdsChallan> {

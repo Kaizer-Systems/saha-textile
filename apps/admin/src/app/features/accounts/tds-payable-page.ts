@@ -1,5 +1,6 @@
 import { Component, computed, effect, inject, signal, type TemplateRef } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
@@ -20,6 +21,13 @@ import { HasPermissionDirective } from '@shared/directives/has-permission.direct
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
 import type { TdsPayableRow, TdsQuarter, TdsStatementImportResult } from '@saha-textile/contracts';
+
+/** The refusals of the list that installing a rule set puts right (Settings › Accounts templates). */
+const INSTALL_FIXES = new Set([
+	'tds_due_dates_not_installed',
+	'tds_salary_section_not_installed',
+	'income_tax_year_not_installed',
+]);
 
 /** India's date today. */
 const indiaToday = (now = new Date()) => new Date(now.getTime() + 330 * 60_000).toISOString().slice(0, 10);
@@ -44,7 +52,7 @@ export function quarterDays(quarter: string, quarters: readonly TdsQuarter[]): [
  */
 @Component({
 	selector: 'app-tds-payable-page',
-	imports: [NumberDirective, PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective],
+	imports: [NumberDirective, PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective, RouterLink],
 	templateUrl: './tds-payable-page.html',
 })
 export class TdsPayablePage {
@@ -70,6 +78,18 @@ export class TdsPayablePage {
 		queryFn: () => firstValueFrom(this.ledgers.chart()),
 	}));
 	readonly banks = computed(() => bankLedgers(this.chart.data()));
+
+	/**
+	 * Why the list could not be shown, in words, and whether installing a rule set puts it right (the TDS due-date
+	 * rules, the TDS sections that name salary TDS's section, the law years): the table then says so and links to
+	 * Settings › Accounts templates, where a waiting law update is installed. Null while the list is fine.
+	 */
+	readonly refused = computed(() => {
+		const error = this.rows.error();
+		if (!error) return null;
+		const code = apiProblem(error, 'failed');
+		return { key: `tds_problem_${code}`, install: INSTALL_FIXES.has(code) };
+	});
 
 	/** The return periods to choose from, as the API reads them from rule data (newest first). */
 	readonly periods = injectQuery(() => ({
@@ -151,16 +171,31 @@ export class TdsPayablePage {
 		this.notifier.showSuccess(this.transloco.translate('undo_done'));
 	}
 
-	/** The challan being recorded. */
-	readonly challan = signal<{ row: TdsPayableRow; amount: string; paidOn: string; cin: string; bank: string } | null>(
-		null,
-	);
+	/** The challan being recorded; `interest` is what the challan shows for paying late, empty when on time. */
+	readonly challan = signal<{
+		row: TdsPayableRow;
+		amount: string;
+		interest: string;
+		paidOn: string;
+		cin: string;
+		bank: string;
+	} | null>(null);
+	/** The interest rates the rule data has in force on the challan's day, shown beside the interest box. */
+	readonly rates = injectQuery(() => {
+		const day = this.challan()?.paidOn ?? '';
+		return {
+			queryKey: TDS_KEYS.interestRates(day),
+			queryFn: () => firstValueFrom(this.gateway.interestRates(day)),
+			enabled: !!day,
+		};
+	});
 	readonly busy = signal(false);
 
 	open(template: TemplateRef<unknown>, row: TdsPayableRow): void {
 		this.challan.set({
 			row,
 			amount: String(Math.round((row.deductedINR - row.paidINR) * 100) / 100),
+			interest: '',
 			paidOn: this.today,
 			cin: '',
 			bank: this.banks()[0]?.id ?? '',
@@ -168,7 +203,7 @@ export class TdsPayablePage {
 		this.modal = this.modals.open(template, { centered: true });
 	}
 
-	setChallan(fields: Partial<{ amount: string; paidOn: string; cin: string; bank: string }>): void {
+	setChallan(fields: Partial<{ amount: string; interest: string; paidOn: string; cin: string; bank: string }>): void {
 		this.challan.update((c) => (c ? { ...c, ...fields } : c));
 	}
 
@@ -190,6 +225,7 @@ export class TdsPayablePage {
 					paidOn: c.paidOn,
 					cin: c.cin.trim(),
 					paidFromLedgerId: c.bank,
+					...(Number(c.interest) > 0 ? { interestINR: Number(c.interest) } : {}),
 				}),
 			);
 			this.modal?.close();

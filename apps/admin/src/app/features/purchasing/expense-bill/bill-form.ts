@@ -23,7 +23,7 @@ import { bankLedgers } from '@features/accounts/cash-bank-ledgers';
 import { BillParcels } from '@features/accounts/delivery-bills/bill-parcels';
 import { askUndo } from '@features/accounts/document-undo';
 import { rupees } from '@features/accounts/ledger-helpers';
-import { TdsDeduct, type TdsPicked } from '@features/accounts/tds-deduct';
+import { TdsDeduct, tdsWriteOf, type TdsPicked } from '@features/accounts/tds-deduct';
 import { defaultRate, rateChoices } from '@features/purchasing/purchase-entry/entry-lines';
 import { PAYMENT_MODES, parseRupees } from '@features/purchasing/shared/payment-popup';
 import { askReason } from '@features/purchasing/shared/popups';
@@ -787,9 +787,8 @@ export class ExpenseBillFormPage {
 		this.modal = this.modals.open(template, { centered: true });
 	}
 
-	private tdsWrite(): { key: string; baseINR: number } | null {
-		const picked = this.tds();
-		return picked ? { key: picked.key, baseINR: picked.baseINR } : null;
+	private tdsWrite() {
+		return tdsWriteOf(this.tds());
 	}
 
 	pay(bill: ExpenseBill): Promise<void> {

@@ -18,6 +18,7 @@ import {
 	type TaxRuleEntry,
 	type TdsChoice,
 	type TdsDeduction,
+	type TdsInterestRates,
 	type TdsOnPayment,
 	type TdsPayableRow,
 	type TdsQuarter,
@@ -89,6 +90,9 @@ import { tdsRuleUseSource } from './tds-rule-uses';
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 /** The key of RS-TDS's no-PAN rate entry (206AA): a data key, the rate itself is the entry's. */
 const NO_PAN_RATE = 'no_pan_rate'; // law-values:allow a rule set's entry key, not a rate
+/** The keys of RS-TDS's two interest entries: data keys, the rates themselves are the entries'. */
+const INTEREST_LATE_PAYMENT = 'interest_late_payment';
+const INTEREST_LATE_DEDUCTION = 'interest_late_deduction';
 /** The TDS sections rule set, and the rule set income tax's year is read from (`income_tax_year_start`). */
 const TDS_SECTIONS_SET = 'RS-TDS';
 const LAW_YEARS_SET = 'RS-YEARS';
@@ -661,6 +665,22 @@ export class TdsService {
 			out.push(...named.reverse());
 		}
 		return out;
+	}
+
+	/**
+	 * The interest rates on TDS deducted or paid late in force on a day, from the TDS sections rule set (RS-TDS's
+	 * `interest` entries): what the challan pop-up shows beside the interest typed. Null where no entry is in force.
+	 */
+	async interestRates(day: string): Promise<TdsInterestRates> {
+		const entries = (await this.templates.ruleSetEntries(TDS_SECTIONS_SET, day)).filter(
+			(entry) => entry.tds?.effect === 'interest',
+		);
+		const rate = (key: string) => entries.find((entry) => entry.key === key)?.ratePercent ?? null;
+		return {
+			day,
+			latePaymentPercent: rate(INTEREST_LATE_PAYMENT),
+			lateDeductionPercent: rate(INTEREST_LATE_DEDUCTION),
+		};
 	}
 
 	/** Revision 10, H7: Accounts › TDS › Deducted from us: what customers deducted in the period, and the 26AS tick. */

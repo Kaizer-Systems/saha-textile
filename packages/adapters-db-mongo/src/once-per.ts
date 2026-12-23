@@ -6,6 +6,7 @@ import { MESSAGE_CHANNEL_KEY } from './models/governance.model';
 import { HELD_OFFER_SMS_KEY } from './models/held-offer-sms.model';
 import { ISSUED_NUMBER_KEY } from './models/issued-number.model';
 import {
+	EMPLOYEE_LOGIN_KEY,
 	INVOICED_LINE_KEY,
 	ORDER_PARCEL_NUMBER_KEY,
 	ORDER_REQUEST_NUMBER_KEY,
@@ -238,6 +239,13 @@ export const ONCE_PER: readonly OncePerRule[] = [
 		partialFilterExpression: BOOKS_IMPORT_KEY.partialFilterExpression,
 	},
 	{ rule: 'one payroll run per month', collection: COLLECTION_NAMES.PayrollRun, key: { month: 1 } },
+	{
+		rule: 'one login linked to at most one employee',
+		collection: EMPLOYEE_LOGIN_KEY.collection,
+		key: EMPLOYEE_LOGIN_KEY.key,
+		partialFilterExpression: EMPLOYEE_LOGIN_KEY.partialFilterExpression,
+		guarded: true,
+	},
 	{
 		rule: 'one active e-invoice or e-way bill per document',
 		collection: COLLECTION_NAMES.EDocument,

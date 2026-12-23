@@ -5,6 +5,7 @@ import { keepChallansAndImportsOnce } from '../migrations/accounts-once-keys';
 import { convertBundlesToLevels, seedBundlePriceMethods, showProductsOnShop } from '../migrations/bundles-v2';
 import { seedDocumentFormatsStep } from '../migrations/document-formats';
 import { listEmailPicturesAtFirstHome } from '../migrations/email-pictures-first-home';
+import { keepOneLoginPerEmployee } from '../migrations/employee-login-key';
 import { fillEmailTemplateIds } from '../migrations/email-template-ids';
 import { startNewDatabaseWithFeaturesOn } from '../migrations/features-at-start';
 import { writeLaunchCurrencySymbols } from '../migrations/fx-launch-symbols';
@@ -458,5 +459,12 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Attendance penalties (24 Dec 2026): early outs and short hours are measured against the shift a person’s days are marked by (their own times, else their location’s named shift, else the store shift of the payroll rules). Months locked before measured a person on a location’s named shift against the store shift, so where the two differ a locked month may have taken leave or pay wrongly, or missed a penalty. This step lists the locked penalty months of everyone on a named shift, for a person to look at and correct on Payroll › Attendance › Penalties. Nothing is changed: no penalty, leave balance, attendance or run. Safe to run twice: it only reads',
 		half: 'expand',
 		up: () => listPenaltyMonthsOnNamedShifts(),
+	},
+	{
+		id: '0069-employee-login-key',
+		description:
+			'Payroll (24 Dec 2026): one login is linked to at most one employee, by a unique key on the employees’ login, so two saves at the same moment end with one link. The employees are read first: a login already linked to more than one employee is named for a person, who takes it off all but the right one on Payroll › Employees, and the key waits (nothing is unlinked); otherwise the key is built by name. Safe to run twice: a key in place is left alone, and a key that waited is tried again',
+		half: 'expand',
+		up: () => keepOneLoginPerEmployee(),
 	},
 ];

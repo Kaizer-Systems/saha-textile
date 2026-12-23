@@ -111,8 +111,19 @@ export class MongoEmployeeRepository implements EmployeeRepository {
 		return doc ? this.fromDoc(doc) : null;
 	}
 
+	/**
+	 * The login is already linked to another employee: the unique key on the login refused the write (`once-per.ts`),
+	 * which is how two saves at the same moment end with one link.
+	 */
+	private static loginTaken(error: unknown): never {
+		const refused = error as { code?: number; keyPattern?: Record<string, unknown> };
+		if (refused.code === 11000 && refused.keyPattern && 'userId' in refused.keyPattern)
+			throw new Error('employee_login_taken', { cause: error });
+		throw error;
+	}
+
 	async insert(employee: Employee): Promise<void> {
-		await EmployeeModel.create(this.toDoc(employee));
+		await EmployeeModel.create(this.toDoc(employee)).catch(MongoEmployeeRepository.loginTaken);
 	}
 
 	async save(employee: Employee, expectedVersion: number, context?: TransactionContext): Promise<Employee> {
@@ -122,7 +133,8 @@ export class MongoEmployeeRepository implements EmployeeRepository {
 			{ $set: { ...rest, version: expectedVersion + 1 } },
 		)
 			.session(sessionFrom(context) ?? null)
-			.exec();
+			.exec()
+			.catch(MongoEmployeeRepository.loginTaken);
 		if (!result.matchedCount) throw new Error('employee_changed');
 		return { ...employee, version: expectedVersion + 1 };
 	}

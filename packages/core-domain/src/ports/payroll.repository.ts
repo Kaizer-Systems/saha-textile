@@ -21,8 +21,12 @@ import type { TransactionContext } from './transaction-manager.port';
 export interface EmployeeRepository {
 	list(): Promise<Employee[]>;
 	get(id: string): Promise<Employee | null>;
+	/** Refused with `employee_login_taken` when the login is already linked to another employee. */
 	insert(employee: Employee): Promise<void>;
-	/** Refused with `employee_changed` when someone saved since `expectedVersion`; stored one higher. */
+	/**
+	 * Refused with `employee_changed` when someone saved since `expectedVersion`, and with `employee_login_taken`
+	 * when the login is already linked to another employee; stored one higher.
+	 */
 	save(employee: Employee, expectedVersion: number, context?: TransactionContext): Promise<Employee>;
 }
 

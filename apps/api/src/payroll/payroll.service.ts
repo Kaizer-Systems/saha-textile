@@ -394,6 +394,9 @@ export class PayrollService {
 				throw refuse('payroll_pii_key_missing');
 			if (error instanceof Error && error.message === 'employee_changed')
 				throw new ConflictException(accountsRefusal('employee_changed'));
+			// The unique key on the login refused the write: someone linked the login at the same moment.
+			if (error instanceof Error && error.message === 'employee_login_taken')
+				throw new ConflictException(accountsRefusal('employee_login_taken'));
 			throw error;
 		});
 	}
@@ -410,7 +413,8 @@ export class PayrollService {
 
 	/**
 	 * A login is one person's: My attendance, a person's own calendar and leave are found by it, so a login already
-	 * linked to another employee is refused (`employee_login_taken`) instead of leaving two people to one login.
+	 * linked to another employee is refused (`employee_login_taken`) instead of leaving two people to one login. Two
+	 * saves at the same moment are decided by the unique key on the login (`once-per.ts`), which answers the same.
 	 */
 	private async loginFree(userId: string | null, employeeId: string | null): Promise<void> {
 		if (!userId) return;

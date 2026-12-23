@@ -70,12 +70,27 @@ export const TDS_CHALLAN_KEY: GuardedIndex = {
 	partialFilterExpression: { cinKey: { $type: 'string' }, undone: null },
 };
 
+/**
+ * One login is linked to at most one employee. My attendance, a person's own calendar and their leave find the
+ * employee by the login, so a login on two employees would answer for whichever is read first. The payroll service
+ * refuses a login another employee already has; this key is the database's word for the same rule, so two saves at
+ * the same moment end with one link and the other refused. Release step 0069 lists a login already linked to two
+ * employees for a person and builds the key once there is none.
+ */
+export const EMPLOYEE_LOGIN_KEY: GuardedIndex = {
+	collection: COLLECTION_NAMES.Employee,
+	name: 'employee_login',
+	key: { userId: 1 },
+	partialFilterExpression: { userId: { $type: 'string' } },
+};
+
 export const GUARDED_INDEXES: readonly GuardedIndex[] = [
 	SOLD_CARD_LINE_KEY,
 	INVOICED_LINE_KEY,
 	ORDER_PARCEL_NUMBER_KEY,
 	ORDER_REQUEST_NUMBER_KEY,
 	TDS_CHALLAN_KEY,
+	EMPLOYEE_LOGIN_KEY,
 ];
 
 /** The guarded index names of one collection. */

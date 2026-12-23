@@ -47,7 +47,7 @@ ops() {
 # ---- The edge's lists of copies (droplet brief R2-A) ---------------------------------------------
 # Each public part's upstream in edge.conf.template reads its servers from snippets/upstreams/<service>.conf. In
 # normal running the file names the service by its Docker name, so every copy Docker knows under it takes traffic and
-# a copy that starts or stops joins or leaves within a second. While a deploy or a restart takes copies out of
+# a copy that starts or stops joins or leaves within two seconds. While a deploy or a restart takes copies out of
 # traffic, the file names each copy by its container's name, the leaving ones `down`, and the edge reloads gracefully:
 # requests in flight finish, new ones go to the others. <service>-backup.conf is for other servers' copies (as
 # `backup`), written by a later step; it starts empty. The edge mounts snippets/ as a folder, so it sees the files
@@ -357,7 +357,7 @@ swap_in() {
 	done
 	[[ -n "$new" ]] || return 1
 	take_out_of_traffic "$release" "$service" "$old"
-	# Nginx re-reads Docker's DNS every second; give it time to send traffic to the new copies.
+	# Nginx asks Docker's DNS again every two seconds; give it time to send traffic to the new copies.
 	sleep 3
 	for container in $old; do
 		# No --time: the container's own grace, from its stop_grace_period.

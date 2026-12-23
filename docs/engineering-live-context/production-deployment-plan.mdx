@@ -174,7 +174,7 @@ A deploy never stops the shop (owner decision 2026-11-08). `bin/lib.sh` swaps ea
 
 1. New API containers start next to the old ones, as many as are running.
 2. The deploy waits for its health check. A new container that never gets healthy is removed, and the old one keeps serving.
-3. Nginx finds both through Docker's DNS, which it re-reads every second, and retries a refused connection on the other.
+3. Nginx finds both through Docker's DNS, which it asks again every two seconds, and retries a refused connection on the other.
 4. The old container stops gently: it finishes the requests it holds, then exits.
 5. The storefront and admin follow the same steps. The worker simply restarts, because no visitor talks to it and its jobs wait in Redis.
 6. Nginx reloads its config in place. It restarts only when a hostname or port changes.

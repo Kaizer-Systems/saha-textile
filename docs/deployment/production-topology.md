@@ -176,7 +176,7 @@ The edge is the load balancer for the copies on its server. It is configuration 
 | Taking a copy out   | A deploy or a restart rewrites the part's file with one line per copy, the leaving ones `down`, and reloads Nginx gracefully; afterwards the file goes back to the service name. `snippets/upstreams/<service>-backup.conf` lists the other servers' copies of the part as `backup`, used only when none of this server's own copies can answer; it is empty for a part that only this server runs                                                                                                                                                                                                                                                                                                                                           |
 
 **A read asked again.** Nginx drops a request's remaining tries when the part's list of copies changes while one of
-them waits, and the list changes exactly when a copy dies: its address leaves Docker's DNS within a second. So a GET or
+them waits, and the list changes exactly when a copy dies: its address leaves the list within two seconds. So a GET or
 HEAD whose last try never connected is asked once more, from the list as it is then (`$read_never_connected`,
 `@storefront_again`, `@api_again`, `@auth_again`). A read whose tries broke on kept connections is asked again the
 same way: a try that breaks on a kept connection is one Nginx does not count, so when that happens on every copy the

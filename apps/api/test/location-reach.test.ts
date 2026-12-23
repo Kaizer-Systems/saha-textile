@@ -232,6 +232,7 @@ describe('AdminOrdersController.list', () => {
 			{} as never,
 			{} as never,
 			{} as never,
+			{ sendNow: vi.fn() },
 		);
 		await controller.list({ filter: 'all', page: 1, pageSize: 20 } as never, principalOf({ reach: manager }));
 		expect(list).toHaveBeenCalledWith(expect.objectContaining({ filter: 'all' }), expect.any(Date), [MAD, BAR]);
@@ -247,6 +248,7 @@ describe('AdminOrdersController.cardStock (part 7, §8)', () => {
 			{} as never,
 			{} as never,
 			{} as never,
+			{ sendNow: vi.fn() },
 		);
 		const principal = principalOf();
 		await controller.cardStock('p_1', { at: 'loc_mad' }, principal);

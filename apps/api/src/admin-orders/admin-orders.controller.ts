@@ -6,6 +6,7 @@ import {
 	Get,
 	Header,
 	HttpCode,
+	Inject,
 	Param,
 	Post,
 	Put,
@@ -90,7 +91,8 @@ export class AdminOrdersController {
 		private readonly checkout: AdminOrderCreateService,
 		private readonly paymentRequests: PaymentRequestsService,
 		private readonly openOrders: OpenOrdersService,
-		private readonly creditReminders: CreditReminderRound,
+		// Only its hand-sent reminder is used here, so a test hands in that one method.
+		@Inject(CreditReminderRound) private readonly creditReminders: Pick<CreditReminderRound, 'sendNow'>,
 	) {}
 
 	@WithinReach('see')

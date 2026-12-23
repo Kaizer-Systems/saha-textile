@@ -58,7 +58,7 @@ A gift card is money the shop owes until it is spent. Each customer has one gift
 - **Promotional cards** are issued only by people with **Issue promotional gift cards** (`gift_card.promo`), each with a reason in the edit log. When used they are a discount on the goods, never a payment, and they get no grace.
 - **A buyer may have the money back** on a card they bought within 7 days, only while nobody has added it. The gift card page says so before paying.
 - **Reminders** go to the holder by email 30 and 7 days before a lot lapses.
-- **The card always goes by email, and by SMS to an Indian mobile.** The buyer types the recipient's email address and mobile number, both required. The email always goes. The SMS goes too when the number is an Indian mobile (+91 and 10 digits starting 6 to 9); a number from abroad gets the email only. The reminders go by email, and by SMS when the holder's account mobile is Indian. The SMS carries the card's link, never its code. An SMS goes only once its template has an MSG91 ID in Settings › Notifications; without one the card goes by email only (see [Issuing and sending](#issuing-and-sending)).
+- **The card always goes by email and by SMS.** The buyer types the recipient's email address and mobile number, both required. The email always goes, and the SMS goes too, to a mobile in any country (owner, 24 Dec 2026: "Gift card, send the email and SMS to every number", ending the 23 Dec stopgap that kept the SMS to Indian mobiles). The reminders go by email, and by SMS to the holder's account mobile, in India or abroad. The SMS carries the card's link, never its code. An SMS goes only once its template has an MSG91 ID in Settings › Notifications; without one the card goes by email only (see [Issuing and sending](#issuing-and-sending)).
 
 ## Codes
 
@@ -93,10 +93,10 @@ The messages go through the `NotificationPort` as transactional messages:
 | Template                     | To                                       | What it carries                                                      |
 | ---------------------------- | ---------------------------------------- | -------------------------------------------------------------------- |
 | `gift_card_received` (email) | the recipient                            | the card's picture, Add to my account, the code as text, three facts |
-| `gift_card_received` (SMS)   | the recipient's mobile, when Indian      | the sender's first name, the amount, the card's link                 |
+| `gift_card_received` (SMS)   | the recipient's mobile, any country      | the sender's first name, the amount, the card's link                 |
 | `gift_card_to_give` (email)  | the buyer                                | the card's picture, the printable A5 PDF, the code                   |
 | `gift_card_reminder` (email) | the holder                               | the amount, the last four, the day it ends                           |
-| `gift_card_reminder` (SMS)   | the holder's account mobile, when Indian | the amount, the day it ends, the link to My account › Gift cards     |
+| `gift_card_reminder` (SMS)   | the holder's account mobile, any country | the amount, the day it ends, the link to My account › Gift cards     |
 
 The SMS follow their DLT templates word for word (Service Implicit, header SAHAT): `gift_card_received` (DLT 1777179800789709626) reads `Saha Textile: {#var#} has bought you a gift card of Rs {#var#}. See your card: {#var#} It is also in your email.` and gets `from_name`, `amount`, `link`; `gift_card_reminder` (DLT 1777179800802148133) reads `Saha Textile: Rs {#var#} of your gift card balance expires on {#var#}. See your balance: {#var#} You added this card to your account.` and gets `amount`, `until`, `link`.
 

@@ -320,7 +320,7 @@ export class GiftCardsService {
 			recipientName: line.recipientName,
 			recipientEmail: line.recipientEmail,
 			// Kept as issued on purpose: the order's mobile, as the buyer typed it, is copied onto the card when it is
-			// issued and never refreshed. Its SMS goes only when it is an Indian mobile (owner, 23 Dec 2026, question h).
+			// issued and never refreshed. Its SMS goes to it in any country (owner, 24 Dec 2026).
 			recipientMobile: line.recipientMobile,
 			message: line.message,
 			fromName: line.fromName,

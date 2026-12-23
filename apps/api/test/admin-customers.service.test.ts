@@ -176,23 +176,18 @@ describe('AdminCustomersService', () => {
 			expect(created.status).toBe('pending');
 		});
 
-		it('sends the activation SMS to Indian mobiles only, and refuses when nothing could go', async () => {
+		it('sends the activation SMS to a mobile abroad too (owner, 24 Dec 2026)', async () => {
 			await service().create({
 				displayName: 'Abroad',
 				email: 'abroad@example.test',
 				phone: '+447700900123',
 				activationChannels: ['email', 'sms'],
 			});
-			expect(notifications.send).toHaveBeenCalledTimes(1);
+			expect(notifications.send).toHaveBeenCalledTimes(2);
 			expect(notifications.send).toHaveBeenCalledWith(expect.objectContaining({ channel: 'email' }));
-			await expect(
-				service().create({
-					displayName: 'Abroad',
-					email: 'abroad2@example.test',
-					phone: '+447700900123',
-					activationChannels: ['sms'],
-				}),
-			).rejects.toBeInstanceOf(BadRequestException);
+			expect(notifications.send).toHaveBeenCalledWith(
+				expect.objectContaining({ channel: 'sms', destination: '+447700900123' }),
+			);
 		});
 
 		it('refuses a duplicate live email', async () => {

@@ -112,7 +112,7 @@ export class GiftCardPage {
 	readonly contact = signal('');
 	/*
 	 * Their mobile number (owner, 23 Dec 2026, templates brief question h): the address form's country code picker, India
-	 * first, +91 chosen. An Indian mobile also gets the card's SMS; a number from abroad gets the email only, for now.
+	 * first, +91 chosen. The mobile gets the card's SMS in any country (owner, 24 Dec 2026), beside the email.
 	 */
 	readonly countries = toSignal(this.geo.countries().pipe(catchError(() => of([]))), { initialValue: [] });
 	readonly countryRows = computed(() => countryRows(this.countries(), this.locale === 'bn' ? 'bn' : 'en'));
@@ -121,7 +121,7 @@ export class GiftCardPage {
 	/** The picked country's row; India's code until the list has come. */
 	private readonly mobileRow = computed(() => this.countryRows().find((row) => row.code === this.mobileCountry()));
 	readonly callingCode = computed(() => this.mobileRow()?.callingCode ?? '91');
-	/** Under the field: an Indian mobile gets an SMS too; abroad, the email only. */
+	/** Under the field: the SMS they get too, with India's ten digits named for +91. */
 	readonly mobileHelp = computed(() => (this.callingCode() === '91' ? 'gc_mobile_help_in' : 'gc_mobile_help_intl'));
 	readonly message = signal('');
 	readonly fromName = signal('');

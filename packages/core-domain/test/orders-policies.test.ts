@@ -278,9 +278,10 @@ describe('payment requests (K1, K2, oo07)', () => {
 		expect(currentRequest([fresh], { ...fresh, expiresAt: '2026-11-19T00:00:00Z' }, now)).toBeNull();
 	});
 
-	it('sends our SMS only to Indian mobile numbers (pr01)', () => {
+	it('sends our SMS to a mobile in any country (owner, 24 Dec 2026, replacing pr01)', () => {
 		expect(canSendSms({ countryCallingCode: '91', number: '9830012345' })).toBe(true);
-		expect(canSendSms({ countryCallingCode: '44', number: '7700900123' })).toBe(false);
+		expect(canSendSms({ countryCallingCode: '44', number: '7700900123' })).toBe(true);
+		expect(canSendSms({ countryCallingCode: '91', number: '3322223333' })).toBe(false);
 		expect(canSendSms(null)).toBe(false);
 	});
 

@@ -27,7 +27,6 @@ import {
 	type CustomerRepository,
 	DuplicateIdentifierError,
 	greetingName,
-	isIndianMobile,
 	type NotificationPort,
 	type OrderRepository,
 	type PasswordResetTokenRepository,
@@ -298,18 +297,15 @@ export class AdminCustomersService {
 	/**
 	 * One activation link per channel (consent brief, 23 Dec 2026), in the `passwordResetTokens` store as `activation`
 	 * rows (hash only, single use), so the link used proves only its own address. A new send ends the older links (they
-	 * read "expired"). The SMS goes to Indian mobiles only for now; another country's mobile gets the email link only.
+	 * read "expired"). The SMS goes to the customer's mobile in any country (owner, 24 Dec 2026: "Activation SMS again to
+	 * both to Indian as well as international numbers", ending the 23 Dec "for now indian only").
 	 */
 	private async mintAndSendActivation(customer: Customer, channels: NotificationChannel[]): Promise<void> {
 		const nowMs = Date.now();
 		const usableUntil = nowMs + ACTIVATION_TTL_MS;
-		const sendable = channels.filter((channel) => channel !== 'sms' || isIndianMobile(customer.phone));
-		if (!sendable.length) {
-			throw new BadRequestException('An activation SMS goes to Indian mobile numbers only for now');
-		}
 		await this.resets.endActivations(customer.id, new Date(nowMs).toISOString(), 'expired');
 
-		for (const channel of sendable) {
+		for (const channel of channels) {
 			const token = `${randomUUID()}${randomUUID()}`.replace(/-/g, '');
 			await this.resets.create({
 				id: `prt_${randomUUID()}`,
@@ -344,6 +340,6 @@ export class AdminCustomersService {
 			});
 		}
 
-		this.logger.log(`Activation links minted for ${customer.id} on ${sendable.join(',')}`);
+		this.logger.log(`Activation links minted for ${customer.id} on ${channels.join(',')}`);
 	}
 }

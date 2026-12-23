@@ -2,6 +2,8 @@ import type { OrderBalance, PaymentRequestStatus } from '@saha-textile/contracts
 
 import { roundMoney } from '../pricing/money';
 
+import { smsDestination } from './order-notices';
+
 /**
  * Payment policies for admin orders (brief K1–K3, K7, K9, K10; ck01–ck08, oo03–oo07, pl01–pl05).
  */
@@ -107,9 +109,12 @@ export function currentRequest<
 	return at && isRequestActive(at, now) ? at : null;
 }
 
-/** Our SMS goes only to Indian mobile numbers (DLT); other numbers get the email only (pr01). */
+/**
+ * Whether our own SMS can go to this mobile: any country (owner, 24 Dec 2026, replacing pr01's Indian numbers only),
+ * by the same check as order messages (`smsDestination`).
+ */
 export function canSendSms(mobile: { countryCallingCode: string; number: string } | null): boolean {
-	return !!mobile && mobile.countryCallingCode === '91' && /^[6-9]\d{9}$/.test(mobile.number);
+	return !!mobile && smsDestination(`+${mobile.countryCallingCode}${mobile.number}`) !== null;
 }
 
 /** K2: a foreign-currency request to a buyer billed in India (PayPal India takes payers outside India only). */

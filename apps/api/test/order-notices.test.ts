@@ -277,7 +277,7 @@ describe('order messages: what the customer gets (orders brief, emails section)'
 		expect(line({ paymentStatus: 'unpaid' })).toBe('₹23,050 due');
 	});
 
-	it('goes by email only abroad, and never lets a failed send escape', async () => {
+	it('goes by email and SMS abroad too (owner, 24 Dec 2026), and never lets a failed send escape', async () => {
 		const abroad = order({
 			addresses: {
 				billing: { ...address, mobile: { countryCallingCode: '44', number: '7946000000' } },
@@ -286,7 +286,10 @@ describe('order messages: what the customer gets (orders brief, emails section)'
 		});
 		const { svc, sent } = harness();
 		await svc.send(abroad, ['order_delivered']);
-		expect(sent.map((row) => row.channel)).toEqual(['email']);
+		expect(sent.map((row) => [row.channel, row.destination])).toEqual([
+			['email', expect.any(String)],
+			['sms', '+447946000000'],
+		]);
 		const broken = harness(true);
 		await expect(broken.svc.send(order(), ['order_delivered'])).resolves.toBeUndefined();
 	});

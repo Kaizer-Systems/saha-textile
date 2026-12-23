@@ -44,7 +44,22 @@ export interface PricedCartLine {
 }
 
 export type CartLineRefusal =
-	ChildRefusal | 'unknown_variant' | 'unknown_option' | 'measurements_required' | 'measurement_out_of_range';
+	| ChildRefusal
+	| 'unknown_variant'
+	| 'unknown_option'
+	| 'measurements_required'
+	| 'measurement_out_of_range'
+	| 'no_price';
+
+/**
+ * Whether what a bag line sells has a price. A product, a variation or a set whose own selling price is nothing was
+ * left without one: it is not for sale, so it never goes in a bag and a line already there reads as unavailable. This
+ * is the line's own price (per piece, per set, or per metre), before add-ons: a free item, a piece inside a set and a
+ * free add-on are parts of a line with rules of their own and are never read here.
+ */
+function hasPrice(sellingINR: number): boolean {
+	return sellingINR > 0;
+}
 
 const NO_CHOICE: BundleChoice = { picks: {}, variants: {}, extras: [], free: {} };
 
@@ -105,6 +120,7 @@ export function priceCartLine(page: CatalogProductPage, choice: CartLineChoice):
 	if (page.bundle) {
 		const set = priceBundleLine(page.bundle, choice.bundle ?? NO_CHOICE);
 		if (!set.ok) return { ok: false, reason: set.reason };
+		if (!hasPrice(set.totalINR)) return { ok: false, reason: 'no_price' };
 		return {
 			ok: true,
 			line: {
@@ -130,6 +146,7 @@ export function priceCartLine(page: CatalogProductPage, choice: CartLineChoice):
 	if (!free.ok) return { ok: false, reason: free.reason };
 	const base = baseRow(page, choice.variationId);
 	if (!base) return { ok: false, reason: 'unknown_variant' };
+	if (!hasPrice(base.basePriceINR)) return { ok: false, reason: 'no_price' };
 
 	const groups = page.optionGroups.filter((group) => group.role === 'named_add_on');
 	const fields = page.measurements?.fields ?? [];

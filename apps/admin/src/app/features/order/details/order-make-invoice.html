@@ -10,6 +10,7 @@
 		type="button"
 		class="btn btn-close"
 		[title]="'close' | transloco"
+		[disabled]="saving()"
 		(click)="modal.dismiss()"
 	></button>
 </div>
@@ -79,11 +80,18 @@
 					{{ 'mi_paid' | transloco }}
 					<span>{{ n.preview.paidINR | rupees }}</span>
 				</li>
+				@if (due(); as owed) {
+				<!-- OA-19: a buyer on credit owes the invoice; "Money left ₹0" would say the opposite. -->
+				<li class="fw-bold">
+					{{ 'mi_due' | transloco }}
+					<span>{{ owed | rupees }}</span>
+				</li>
+				} @else {
 				<li class="fw-bold">
 					{{ 'mi_left' | transloco }}
 					<span>{{ (left() ?? 0) | rupees }}</span>
 				</li>
-				}
+				} }
 			</ul>
 		</div>
 	</div>
@@ -105,13 +113,19 @@
 			@if (c === 'hold') {
 			<b>{{ 'mi_hold' | transloco: { name: name() } }}</b>
 			<small class="help-text d-block mb-1">{{ 'mi_hold_help' | transloco: { first: first() } }}</small>
-			} @else if (c === 'refund_own') { {{ 'mi_refund_own' | transloco: { via: via() } }} } @else if (c ===
-			'different_item') { {{ 'mi_different' | transloco }}
+			} @else if (c === 'refund_own') { {{ (via() ? 'mi_refund_own' : 'mi_refund_own_plain') | transloco: { via:
+			via() } }} } @else if (c === 'different_item') { {{ 'mi_different' | transloco }}
 			<small class="help-text d-block mb-1">
 				{{ 'mi_different_help' | transloco: { name: name(), amount: (amount | rupees) } }}
 			</small>
 			} @else { {{ 'mi_' + c | transloco }} }
 		</label>
+		} @if (!rights().giveBack) {
+		<!-- OA-07: someone who may make the invoice and not give money back sees "Hold it" and who can give it back. -->
+		<small class="help-text d-block mt-1">{{ 'mi_no_refund_right' | transloco }}</small>
+		} @else if (!rights().account) {
+		<!-- OA-08: a buyer with no account has no wallet and no next order to use it on. -->
+		<small class="help-text d-block mt-1">{{ 'mh_guest' | transloco }}</small>
 		}
 	</div>
 	}
@@ -121,16 +135,19 @@
 			<i class="ri-file-text-line me-1"></i>
 			<b>{{ 'mi_change_invoice' | transloco }}</b>
 			<div class="text-muted">
-				{{ 'mi_change_invoice_body' | transloco: { number: n.preview.invoiceNumber ?? '', count: goodPieces() }
-				}}
+				@let one = goodPieces() === 1; @if (n.preview.invoiceNumber; as number) { {{ (one ?
+				'mi_change_invoice_body_one' : 'mi_change_invoice_body') | transloco: { number, count: goodPieces() } }}
+				} @else { {{ (one ? 'mi_change_invoice_plain_one' : 'mi_change_invoice_plain') | transloco: { count:
+				goodPieces() } }} }
 			</div>
 		</li>
 		<li class="border-bottom py-2">
 			<i class="ri-stack-line me-1"></i>
 			<b>{{ 'ships_from_change_stock' | transloco }}</b>
 			<div class="text-muted">
-				{{ 'mi_change_stock_body' | transloco: { count: goodPieces() } }} @for (h of held(); track h.way) { {{
-				'mi_held_' + h.way | transloco: { count: h.count, place: n.locationName } }} }
+				{{ (goodPieces() === 1 ? 'mi_change_stock_body_one' : 'mi_change_stock_body') | transloco: { count:
+				goodPieces() } }} @for (h of held(); track h.way) { {{ 'mi_held_' + h.way + (h.count === 1 ? '_one' :
+				'') | transloco: { count: h.count, place: n.locationName } }} }
 			</div>
 		</li>
 		<li class="border-bottom py-2">
@@ -142,14 +159,26 @@
 			</div>
 		</li>
 	</ul>
-	@if (error(); as message) {
-	<p class="text-danger small mt-2 mb-0">{{ message }}</p>
+	@if (error(); as refusal) {
+	<!-- OA-04: the server's own reason, and the page where it is put right. -->
+	<p class="text-danger small mt-2 mb-0">
+		{{ refusal.message }} @if (refusal.fix; as fix) {
+		<a
+			href="javascript:void(0)"
+			class="text-decoration-underline"
+			(click)="follow(fix)"
+		>
+			{{ fix.label }}
+		</a>
+		}
+	</p>
 	}
 </div>
 <div class="modal-footer">
 	<button
 		type="button"
 		class="btn btn-outline"
+		[disabled]="saving()"
 		(click)="modal.dismiss()"
 	>
 		{{ 'back' | transloco }}

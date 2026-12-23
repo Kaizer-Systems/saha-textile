@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { InvoicesGateway } from '@core/accounts/invoices.gateway';
 import { OrdersGateway } from '@core/orders/orders.gateway';
+import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { Details } from './details';
@@ -41,6 +42,12 @@ vi.mock('@core/orders/orders.gateway', async (original) => ({
 vi.mock('@tanstack/angular-query-experimental', async (original) => ({
 	...(await original<typeof import('@tanstack/angular-query-experimental')>()),
 	injectQueryClient: () => ({ invalidateQueries: h.invalidate }),
+}));
+/** The order's tax invoices, as the Summary's "On the invoice" reads them. */
+const invoiceRows = signal<{ status: string; totalINR: number }[] | undefined>(undefined);
+vi.mock('@core/accounts/invoices.gateway', async (original) => ({
+	...(await original<typeof import('@core/accounts/invoices.gateway')>()),
+	injectOrderInvoicesQuery: (id: () => string | null) => (id(), { data: invoiceRows }),
 }));
 vi.mock('@features/purchasing/shared/popups', () => ({
 	askReason: async (_modals: unknown, options: { act: (reason: string) => Promise<unknown> }) =>
@@ -110,7 +117,7 @@ const request = (over: Record<string, unknown> = {}): PaymentRequest =>
 		...over,
 	}) as unknown as PaymentRequest;
 
-function render(options: { lang?: string; popups?: unknown[] } = {}) {
+function render(options: { lang?: string; popups?: unknown[]; permissions?: string[] } = {}) {
 	const answers = [...(options.popups ?? [])];
 	const instance = {
 		start: vi.fn(async () => undefined),
@@ -150,6 +157,7 @@ function render(options: { lang?: string; popups?: unknown[] } = {}) {
 		providers: [
 			{ provide: OrdersGateway, useValue: gateway },
 			{ provide: InvoicesGateway, useValue: invoices },
+			{ provide: AuthStore, useValue: { permissions: signal(options.permissions ?? ['order.update']) } },
 			{ provide: NotificationService, useValue: notifier },
 			{ provide: NgbModal, useValue: modals },
 			{ provide: TranslocoService, useValue: { translate: t, getActiveLang: () => options.lang ?? 'en' } },
@@ -965,12 +973,19 @@ describe('the order page: actions', () => {
 		expect(line(null as never, {}).lead).toBeNull();
 	});
 
-	it('works out what left-out pieces were worth for the Summary (picture 3)', () => {
-		data.set(detail({ lines: [line({ quantity: 3, lineTotalINR: 6_300, leftOut: [{ quantity: 1 }] } as never)] }));
+	it('reads what left-out pieces were worth and what is on the invoice from the server (picture 3, OA-06)', () => {
+		data.set(detail({ balance: { leftOutINR: 2_100 } } as never));
+		invoiceRows.set([
+			{ status: 'issued', totalINR: 4_200 },
+			{ status: 'cancelled', totalINR: 900 },
+		]);
 		const { page } = render();
-		expect(page.leftOut()).toBe(2_100);
+		expect([page.leftOutINR(), page.invoicedINR()]).toEqual([2_100, 4_200]);
+		// Before the first invoice there is no "On the invoice" figure, and most orders leave nothing out.
 		data.set(detail());
-		expect(page.leftOut()).toBe(0);
+		invoiceRows.set([]);
+		expect([page.leftOutINR(), page.invoicedINR()]).toEqual([0, null]);
+		invoiceRows.set(undefined);
 	});
 
 	it('after the invoice, the way chosen for the money left opens at once (pictures 2 to 4)', async () => {
@@ -1000,7 +1015,7 @@ describe('the order page: actions', () => {
 		await other.page.openInvoice({ id: 'sn_1' } as never);
 		expect(navigate).toHaveBeenCalledWith(['/order/create'], { queryParams: { heldFrom: 'ord_1' } });
 		// The Held card gave money back: the page reads the order again.
-		await other.page.moneyChanged();
+		await other.page.moneyChanged(true);
 		expect(other.notifier.showSuccess).toHaveBeenLastCalledWith('gb_done');
 		// The order went away meanwhile: nothing more opens.
 		const gone = render({ popups: ['wallet'] });

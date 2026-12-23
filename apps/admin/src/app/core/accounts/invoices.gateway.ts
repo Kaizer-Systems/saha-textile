@@ -1,6 +1,9 @@
 import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 
+import { injectQuery } from '@tanstack/angular-query-experimental';
+import { firstValueFrom } from 'rxjs';
+
 import { runtimeConfig } from '@core/config/runtime-config';
 import { ORDERS_KEY } from '@core/orders/orders.gateway';
 
@@ -53,7 +56,20 @@ export class InvoicesGateway {
 }
 
 /**
- * Shipped or Generate refused because the invoice couldn't be made (`invoice_problem:hsn_missing:ST-KAT-0901`):
+ * An order's tax invoices, for the order page's Summary ("On the invoice"): the same request and key as the Tax invoice
+ * card, so it is read once and refreshed with the order.
+ */
+export function injectOrderInvoicesQuery(orderId: () => string | null) {
+	const gateway = inject(InvoicesGateway);
+	return injectQuery(() => ({
+		queryKey: INVOICE_KEYS.forOrder(orderId() ?? ''),
+		queryFn: () => firstValueFrom(gateway.forOrder(orderId() as string)),
+		enabled: !!orderId(),
+	}));
+}
+
+/**
+ * Shipped, Generate or "Make the tax invoice" refused because the invoice couldn't be made (`invoice_problem:hsn_missing:ST-KAT-0901`):
  * the reason in words, naming the piece. Any other message comes back as it is.
  */
 export function invoiceProblemKey(message: string): { key: string; params: { sku: string } } | null {

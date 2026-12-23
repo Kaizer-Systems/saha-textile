@@ -8,12 +8,19 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { injectQueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
-import { INVOICE_KEYS, InvoicesGateway, invoiceProblemKey } from '@core/accounts/invoices.gateway';
+import {
+	INVOICE_KEYS,
+	InvoicesGateway,
+	injectOrderInvoicesQuery,
+	invoiceProblemKey,
+} from '@core/accounts/invoices.gateway';
 import { giftCardBound, paidFromOf, rupeeChosen } from '@core/accounts/refund-choice';
 import { refundToast } from '@core/accounts/refund-result';
 import { ORDER_STATUS_PILL, money, shippingReason } from '@core/orders/order-format';
 import { ORDERS_KEY, OrdersGateway, injectAdminOrderQuery, injectOrderMoneyQuery } from '@core/orders/orders.gateway';
+import { paidViaKey } from '@core/orders/paid-via';
 import { RupeesPipe, apiProblem, rupees, shortDate, shortDateTime } from '@core/purchasing/purchasing-format';
+import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { GATEWAY_NAMES } from '@features/accounts/banks/gateway-names';
 import { askConfirmComment, askReason } from '@features/purchasing/shared/popups';
@@ -27,7 +34,6 @@ import { OrderEDocPopup } from './order-edoc-popup';
 import { HISTORY_WORDS, flowHistoryLine } from './order-history-words';
 import { INVOICE_CONFIRMED_HOW, OrderInvoiceAddressPopup } from './order-invoice-address-popup';
 import { OrderInvoicesCard } from './order-invoices';
-import { leftOutINR } from './order-left-out';
 import { OrderMakeInvoice } from './order-make-invoice';
 import { OrderMoneyHeld, openGiveBack } from './order-money-held';
 import { OrderSalesmanCard } from './order-salesman';
@@ -78,8 +84,6 @@ const STEP_AT: Partial<Record<Order['status'], number>> = {
 
 /** The order was paid, then gave some or all of it back: its total still reads as paid (B7-RF3). */
 const PAID_WORDS: readonly Order['paymentStatus'][] = ['paid', 'part_refunded', 'refunded'];
-/** A payment that came in, whether or not it was given back since. */
-const PAID_STATES: readonly OrderPayment['state'][] = ['received', 'partRefunded', 'refunded'];
 
 /** "Moulik Patra" → "Moulik", as the brief's history and request lines write staff names. */
 function firstName(name: string): string {
@@ -137,18 +141,44 @@ export class Details {
 		const t = (key: string, params?: Record<string, unknown>) => this.transloco.translate(key, params);
 		// B7-RF3: a paid order that gave some or all of its money back still reads "Total paid · INR gateway".
 		if (!PAID_WORDS.includes(detail.order.paymentStatus)) return t('ord_total_due');
-		const last = [...detail.payments].reverse().find((payment) => PAID_STATES.includes(payment.state));
-		if (!last) return t('ord_total');
-		const via =
-			last.method === 'gateway'
-				? t(last.gateway?.id === 'paypal' ? 'ord_via_paypal' : 'ord_via_inr_gateway')
-				: t(`ord_via_${last.method}`);
-		return t('ord_total_paid_via', { via });
+		const via = paidViaKey(detail.payments);
+		return via ? t('ord_total_paid_via', { via: t(via) }) : t('ord_total');
 	});
 	readonly order = computed<Order | null>(() => this.detail()?.order ?? null);
-	/** Order to Invoice brief, picture 3: what the pieces a stock-out note left out were worth; 0 for most orders. */
-	readonly leftOut = computed(() => leftOutINR(this.order()));
+	/**
+	 * Order to Invoice brief, picture 3: what the pieces a stock-out note left out were worth; 0 for most orders. The
+	 * order money rule's own figure, as the server sends it with the order (OA-06): never summed on the screen, so it
+	 * agrees with the tax invoice and with Held to the paisa.
+	 */
+	readonly leftOutINR = computed(() => this.order()?.balance?.leftOutINR ?? 0);
+	/** The order's tax invoices, as the Tax invoice card reads them (one request, shared by its key). */
+	private readonly invoiceList = injectOrderInvoicesQuery(() => this.id());
+	/**
+	 * Picture 3's "On the invoice": what the order's issued tax invoices come to, each total as its invoice states it
+	 * (whole rupees with its round off); null until one is issued, so the row never shows a figure no invoice carries.
+	 */
+	readonly invoicedINR = computed(() => {
+		const issued = (this.invoiceList.data() ?? []).filter((invoice) => invoice.status === 'issued');
+		return issued.length
+			? issued.reduce((sum, invoice) => sum + Math.round(invoice.totalINR * 100), 0) / 100
+			: null;
+	});
+	private readonly auth = inject(AuthStore);
+	/**
+	 * Update status: Order › Update for the steps before dispatch, or Order › Ship for Shipped, Out for delivery and
+	 * Delivered (the server checks the step chosen against the code it needs).
+	 */
+	readonly canUpdateStatus = computed(() => {
+		const held = this.auth.permissions();
+		return held.includes('order.update') || held.includes('order.ship');
+	});
 	readonly busy = signal<string | null>(null);
+	/** OA-14: the order's own picture of each line, by line id, for the Ships from card's phone cards. */
+	readonly lineImages = computed<Readonly<Record<string, string | null>>>(() =>
+		Object.fromEntries(
+			(this.order()?.lines ?? []).flatMap((line) => (line.lineId ? [[line.lineId, line.imageUrl ?? null]] : [])),
+		),
+	);
 
 	readonly steps = STEPS;
 	readonly stepAt = computed(() => {
@@ -794,10 +824,17 @@ export class Details {
 			size: 'lg',
 			windowClass: 'theme-modal',
 			ariaLabelledBy: 'mi_title',
+			// While the invoice is being made the pop-up stays: Esc and a click outside wait for the answer.
+			beforeDismiss: () => !(popup.componentInstance as OrderMakeInvoice).saving(),
 		});
-		(popup.componentInstance as OrderMakeInvoice).start(detail, note);
+		const instance = popup.componentInstance as OrderMakeInvoice;
+		instance.start(detail, note);
 		const choice = (await popup.result.catch(() => null)) as StockOutInvoiceWrite['moneyLeft'] | null;
-		if (!choice) return;
+		if (!choice) {
+			// OA-05: however the pop-up closed, the page shows the order and its notes as they are now.
+			await this.queryClient.invalidateQueries({ queryKey: [...ORDERS_KEY] });
+			return;
+		}
 		await this.refresh('mi_made');
 		// A choice for the money left other than "Hold" opens its flow at once, on the order as it now is.
 		const fresh = this.detail();
@@ -806,13 +843,13 @@ export class Details {
 			void this.router.navigate(['/order/create'], { queryParams: { heldFrom: fresh.order.id } });
 			return;
 		}
-		if (await openGiveBack(this.modals, fresh, choice === 'refund_own' ? 'own' : choice))
-			await this.refresh('gb_done');
+		await this.moneyChanged(await openGiveBack(this.modals, fresh, choice === 'refund_own' ? 'own' : choice));
 	}
 
-	/** The Held card gave money back (picture 3): read the order again. */
-	moneyChanged(): Promise<void> {
-		return this.refresh('gb_done');
+	/** The Give back pop-up closed (picture 3): the order is read again, whether or not money went back (OA-05). */
+	async moneyChanged(done: boolean): Promise<void> {
+		if (done) await this.refresh('gb_done');
+		else await this.queryClient.invalidateQueries({ queryKey: [...ORDERS_KEY] });
 	}
 
 	/** OD11 A8: where a line's pieces are, one chip per parcel holding some and one for those still waiting. */

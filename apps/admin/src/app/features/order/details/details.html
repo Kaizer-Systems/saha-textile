@@ -99,9 +99,9 @@
 							}
 						</div>
 						<div class="d-flex flex-wrap gap-2">
-							@if (o.status !== 'open' || d.allowedNext.length) {
+							@if (canUpdateStatus() && (o.status !== 'open' || d.allowedNext.length)) {
+							<!-- Order › Update, or Order › Ship for the dispatch steps: the server checks the step chosen. -->
 							<button
-								*hasPermission="'order.update'"
 								type="button"
 								class="btn btn-theme btn-sm"
 								[disabled]="!d.allowedNext.length"
@@ -330,14 +330,24 @@
 				</div>
 			</div>
 
-			<!-- Order to Invoice brief (pictures 1 and 7): a stock-out note per place, in place of the Pack list and its
-				 Mark packed and Print pack list buttons; "Make the tax invoice" opens the invoice pop-up. -->
-			@if (packing()) {
+			<!-- Picture 7: where the order goes from sits directly above its stock-out notes, so Confirm, Change and
+				 "Two places" are read before the notes (OA-14). The pictures of the order's lines go to its phone cards. -->
+			<app-order-ships-from
+				[orderId]="o.id"
+				[orderNumber]="o.orderNumber"
+				[expected]="packing()"
+				[images]="lineImages()"
+			/>
+
+			<!-- Order to Invoice brief (pictures 1, 3 and 7): a stock-out note per place, in place of the Pack list and its
+				 Mark packed and Print pack list buttons; "Make the tax invoice" opens the invoice pop-up. Shown in every
+				 status, so a note that is invoiced or closed stays on the page as its folded line (OA-02). -->
 			<app-order-stock-out-notes
 				[orderId]="o.id"
+				[expected]="packing()"
 				(makeInvoice)="openInvoice($event)"
 			/>
-			} @if (o.shipping; as ship) {
+			@if (o.shipping; as ship) {
 			<div class="card">
 				<div class="card-body">
 					<div class="title-header">
@@ -1055,11 +1065,6 @@
 				</div>
 			</div>
 
-			<app-order-ships-from
-				[orderId]="o.id"
-				[orderNumber]="o.orderNumber"
-			/>
-
 			<app-order-invoices [orderId]="o.id" />
 
 			<app-order-returns
@@ -1189,7 +1194,7 @@
 						</div>
 						@if (d.parcels?.canAddParcel) {
 						<button
-							*hasPermission="'order.update'"
+							*hasPermission="'order.ship'"
 							type="button"
 							class="btn btn-outline btn-sm"
 							(click)="parcelPopup(null)"
@@ -1267,7 +1272,7 @@
 									<td>
 										@if (at !== 'delivered') {
 										<button
-											*hasPermission="'order.update'"
+											*hasPermission="'order.ship'"
 											type="button"
 											class="btn btn-link p-0"
 											[title]="'ord_parcel_update' | transloco"
@@ -1295,7 +1300,7 @@
 									</div>
 									@if (at !== 'delivered') {
 									<button
-										*hasPermission="'order.update'"
+										*hasPermission="'order.ship'"
 										type="button"
 										class="btn btn-link p-0"
 										[title]="'ord_parcel_update' | transloco"
@@ -1473,11 +1478,12 @@
 									{{ 'ord_promo_discount' | transloco: { cards: promo.cards } }}
 									<span>− {{ rupees(promo.amountINR) }}</span>
 								</li>
-								} @if (leftOut() > 0) {
-								<!-- Order to Invoice brief, picture 3: pieces a stock-out note left out are not on the invoice. -->
+								} @if (leftOutINR() > 0) {
+								<!-- Order to Invoice brief, picture 3: pieces a stock-out note left out are not on the invoice.
+									 The figure is the order money rule's, sent with the order (OA-06). -->
 								<li>
 									{{ 'ord_left_out' | transloco }}
-									<span>− {{ rupees(leftOut()) }}</span>
+									<span>− {{ rupees(leftOutINR()) }}</span>
 								</li>
 								}
 								<li>
@@ -1497,10 +1503,12 @@
 									{{ 'ord_gst_label_included' | transloco }}
 									<span>{{ 'ord_gst_amount_waits' | transloco }}</span>
 								</li>
-								@if (leftOut() > 0) {
+								@if (leftOutINR() > 0 && invoicedINR() !== null) {
+								<!-- What the issued tax invoices state, never a sum worked out here; before the first invoice
+									 the order's own total stays. -->
 								<li class="fw-bold">
 									{{ 'ord_on_invoice' | transloco }}
-									<span>{{ rupees(o.totalINR - leftOut()) }}</span>
+									<span>{{ rupees(invoicedINR()) }}</span>
 								</li>
 								} @else {
 								<li class="fw-bold">
@@ -1549,12 +1557,14 @@
 								<span class="text-muted">{{ 'ord_held_for_buyer' | transloco }}</span>
 								<b>{{ left.amountINR | rupees }}</b>
 							</li>
-							} }
+							} } @if (balance.dueINR > 0 || !leftOutINR()) {
+							<!-- Picture 3: an order whose invoice left pieces out ends on Paid so far and Held; it shows Due
+								 now only when something is still owed. -->
 							<li class="d-flex justify-content-between">
 								<span class="text-muted">{{ 'ord_due_now' | transloco }}</span>
 								<b>{{ balance.dueINR | rupees }}</b>
 							</li>
-							@if (balance.paidAheadINR > 0) {
+							} @if (balance.paidAheadINR > 0) {
 							<li class="d-flex justify-content-between">
 								<span class="text-muted">{{ 'ord_pay_paid_ahead' | transloco }}</span>
 								<span>{{ balance.paidAheadINR | rupees }}</span>
@@ -1581,7 +1591,7 @@
 				@if (detail(); as d) {
 				<app-order-money-held
 					[detail]="d"
-					(changed)="moneyChanged()"
+					(changed)="moneyChanged($event)"
 				/>
 				}
 				<!-- Salesman and commission brief: a counter bill's salesman, and its change with a reason. -->

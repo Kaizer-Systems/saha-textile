@@ -10,6 +10,7 @@
 		type="button"
 		class="btn btn-close"
 		[title]="'close' | transloco"
+		[disabled]="saving()"
 		(click)="modal.dismiss()"
 	></button>
 </div>
@@ -46,6 +47,7 @@
 	<button
 		type="button"
 		class="btn btn-outline"
+		[disabled]="saving()"
 		(click)="modal.dismiss()"
 	>
 		{{ 'back' | transloco }}

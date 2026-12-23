@@ -1,4 +1,32 @@
-@if (view.data(); as v) { @if (v.locations.length) {
+@if (view.isError()) {
+<!-- OA-21: a failed read says so, with a way to try again. -->
+<div class="card">
+	<div class="card-body">
+		<div class="title-header">
+			<h5>{{ 'ships_from_title' | transloco }}</h5>
+		</div>
+		<div class="alert alert-warning d-flex align-items-center justify-content-between mb-0 flex-wrap gap-2 py-2">
+			<span>{{ 'ships_from_read_failed' | transloco }}</span>
+			<button
+				type="button"
+				class="btn btn-outline btn-sm"
+				(click)="view.refetch()"
+			>
+				{{ 'try_again' | transloco }}
+			</button>
+		</div>
+	</div>
+</div>
+} @else if (view.isPending() && expected()) {
+<div class="card">
+	<div class="card-body">
+		<div class="title-header">
+			<h5>{{ 'ships_from_title' | transloco }}</h5>
+		</div>
+		<p class="text-muted mb-0">{{ 'loading' | transloco }}</p>
+	</div>
+</div>
+} @if (view.data(); as v) { @if (v.locations.length) {
 <div class="card">
 	<div class="card-body">
 		<div class="title-header d-flex align-items-center justify-content-between flex-wrap gap-2">
@@ -112,8 +140,19 @@
 			@for (line of v.lines; track line.lineId) { @let at = v.split ? line.goesFrom :
 			(suggested()?.lines?.[line.lineId] ?? null);
 			<div class="mb-2 rounded border p-2">
-				<b>{{ line.title }}</b>
-				<small class="d-block text-muted">{{ line.sku }} · × {{ line.quantity }}</small>
+				<div class="d-flex align-items-center gap-2 text-start">
+					<img
+						[src]="images()[line.lineId] ?? 'assets/images/product.png'"
+						alt=""
+						width="32"
+						height="42"
+						class="object-fit-cover rounded"
+					/>
+					<div>
+						<b>{{ line.title }}</b>
+						<small class="d-block text-muted">{{ line.sku }} · × {{ line.quantity }}</small>
+					</div>
+				</div>
 				<p class="small mt-2 mb-0">
 					{{ (v.split ? 'ships_from_goes_from' : 'ships_from_suggested') | transloco }}
 					<b>{{ name(at) }}</b>
@@ -167,6 +206,7 @@
 			type="button"
 			class="btn btn-close"
 			[title]="'close' | transloco"
+			[disabled]="saving()"
 			(click)="modal.dismiss()"
 		></button>
 	</div>
@@ -301,6 +341,7 @@
 		<button
 			type="button"
 			class="btn btn-outline"
+			[disabled]="saving()"
 			(click)="modal.dismiss()"
 		>
 			{{ 'cancel' | transloco }}

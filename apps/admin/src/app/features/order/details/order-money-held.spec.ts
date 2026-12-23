@@ -5,11 +5,14 @@ import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
 
 import { TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
+import { OrdersGateway } from '@core/orders/orders.gateway';
 import { AuthStore } from '@core/state/auth.store';
+import { NotificationService } from '@data-access/services/notification.service';
 
 import { OrderGiveBack } from './order-give-back';
 import { OrderMoneyHeld, openGiveBack } from './order-money-held';
@@ -77,7 +80,7 @@ describe('the Held card (Order to Invoice brief, picture 3)', () => {
 		const { fixture, c } = card();
 		fixture.componentRef.setInput('detail', detail());
 		expect(c.held()?.amountINR).toBe(2100);
-		expect([c.name(), c.first(), c.via(), c.canGiveBack()]).toEqual(['Ananya Sen', 'Ananya', 'ord_via_upi', true]);
+		expect([c.name(), c.first(), c.rights().giveBack]).toEqual(['Ananya Sen', 'Ananya', true]);
 		for (const left of [
 			{
 				amountINR: 2100,
@@ -96,21 +99,30 @@ describe('the Held card (Order to Invoice brief, picture 3)', () => {
 		expect(c.held()).toBeNull();
 	});
 
-	it('names the buyer from the delivery address and the way they paid', () => {
+	it('names the buyer from the delivery address, and words the card by who looks and whose money it is', () => {
 		const { fixture, c } = card(['order.edit']);
-		expect(c.canGiveBack()).toBe(false);
-		const ways: [unknown[], string][] = [
-			[[pay('p1', 'gateway', 6300, { gateway: { id: 'paypal' } })], 'ord_via_paypal'],
-			[[pay('p1', 'gateway', 6300, { gateway: { id: 'ccavenue' } })], 'ord_via_inr_gateway'],
-			[[pay('p1', 'upi', 100, { state: 'pending' })], 'mi_how_they_paid'],
-			[[], 'mi_how_they_paid'],
-		];
-		for (const [payments, via] of ways) {
-			fixture.componentRef.setInput('detail', detail({ payments }, { buyer: null }));
-			expect([c.name(), c.via()]).toEqual(['Delivery Name', via]);
-		}
+		fixture.componentRef.setInput('detail', detail({}, { buyer: null }));
+		// Order › Edit alone may not give money back: the card says who can, and shows no button (OA-07, OA-18).
+		expect([c.name(), c.rights().giveBack, c.bodyKey()]).toEqual(['Delivery Name', false, 'mh_body_look']);
 		fixture.componentRef.setInput('detail', detail({}, { buyer: null, addresses: {} }));
 		expect([c.name(), c.first()]).toEqual(['', '']);
+		// A guest's money can only be refunded; a business's waits on the business's page (OA-08, OA-19).
+		const full = card(['order.edit', 'refund.action', 'order.create']);
+		full.fixture.componentRef.setInput('detail', detail({}, { buyer: { name: 'Guest', kind: 'person' } }));
+		expect([full.c.bodyKey(), full.c.rights().wallet, full.c.rights().another]).toEqual([
+			'mh_body_guest',
+			false,
+			false,
+		]);
+		full.fixture.componentRef.setInput(
+			'detail',
+			detail({}, { buyer: { name: 'Nandini Boutique', kind: 'business', businessId: 'biz_1' } }),
+		);
+		expect([full.c.bodyKey(), full.c.rights().wallet, full.c.rights().another]).toEqual([
+			'mh_body_business',
+			true,
+			true,
+		]);
 	});
 
 	it('opens "Give back" on the way pressed, and says so once the money went back', async () => {
@@ -122,11 +134,11 @@ describe('the Held card (Order to Invoice brief, picture 3)', () => {
 		open.mockReturnValueOnce({ componentInstance: { start }, result: Promise.resolve(true) });
 		await c.giveBack('wallet');
 		expect(start).toHaveBeenCalledWith(detail(), 'wallet');
-		expect(changed).toHaveBeenCalledTimes(1);
-		// Closed without giving anything back.
+		expect(changed).toHaveBeenLastCalledWith(true);
+		// Closed without giving anything back: the page still reads the order again (OA-05).
 		open.mockReturnValueOnce({ componentInstance: { start }, result: Promise.reject(new Error('dismissed')) });
 		await c.giveBack('own');
-		expect(changed).toHaveBeenCalledTimes(1);
+		expect(changed).toHaveBeenLastCalledWith(false);
 	});
 
 	it('"Use it for another item" opens Create order with the held money (picture 4)', () => {
@@ -137,9 +149,14 @@ describe('the Held card (Order to Invoice brief, picture 3)', () => {
 	});
 
 	it('offers "Use it for another item" only to those who may also make orders (round 4, Q1)', () => {
-		expect(card().c.canUseForAnother()).toBe(false);
-		expect(card(['order.edit', 'refund.action', 'order.create']).c.canUseForAnother()).toBe(true);
-		expect(card(['order.create']).c.canUseForAnother()).toBe(false);
+		const another = (permissions?: string[]) => {
+			const made = card(permissions);
+			made.fixture.componentRef.setInput('detail', detail());
+			return made.c.rights().another;
+		};
+		expect(another()).toBe(false);
+		expect(another(['order.edit', 'refund.action', 'order.create'])).toBe(true);
+		expect(another(['order.create'])).toBe(false);
 	});
 
 	it('scrolls to the card once when the page was opened at it (round 4, show=held)', () => {
@@ -180,21 +197,30 @@ describe('the Held card (Order to Invoice brief, picture 3)', () => {
 });
 
 describe('the "Give back" pop-up', () => {
-	function popup(post: () => unknown = () => of({}), chartOf: () => unknown = () => of(chart)) {
+	function popup(
+		post: () => unknown = () => of({}),
+		chartOf: () => unknown = () => of(chart),
+		// The order as the server holds it when the pop-up reads it again after a "changed meanwhile".
+		fresh: () => unknown = () => of(detail({ payments: [pay('w1', 'wallet', 6300)] }, { revision: 8 })),
+	) {
 		const http = { post: vi.fn(post) };
 		const modal = { close: vi.fn(), dismiss: vi.fn() };
+		const notifier = { showError: vi.fn() };
 		TestBed.resetTestingModule();
 		TestBed.configureTestingModule({
 			providers: [
+				provideTanStackQuery(new QueryClient()),
 				{ provide: HttpClient, useValue: http },
 				{ provide: NgbActiveModal, useValue: modal },
 				{ provide: LedgerGateway, useValue: { chart: vi.fn(chartOf) } },
+				{ provide: OrdersGateway, useValue: { detail: vi.fn(fresh) } },
+				{ provide: NotificationService, useValue: notifier },
 				{ provide: TranslocoService, useValue: { translate: t } },
 			],
 		});
 		TestBed.overrideComponent(OrderGiveBack, { set: { imports: [], template: '' } });
 		const c = TestBed.createComponent(OrderGiveBack).componentInstance;
-		return { c, http, modal };
+		return { c, http, modal, notifier };
 	}
 
 	it('starts every rupee row on the way the card named, and the own way as it is', async () => {
@@ -276,7 +302,7 @@ describe('the "Give back" pop-up', () => {
 
 	it('says why the money could not go back', async () => {
 		for (const [error, key] of [
-			[{ error: { error: { issues: [{ code: 'money_left_none' }] } } }, 'gb_none'],
+			// The order changed meanwhile: it is read again, and the pop-up goes on from its new revision (OA-05).
 			[{ error: { error: { issues: [{ code: 'order_changed' }] } } }, 'ships_from_changed'],
 			[
 				{ error: { error: { issues: [{ code: 'refund_way_not_allowed' }] } } },
@@ -290,7 +316,18 @@ describe('the "Give back" pop-up', () => {
 			await c.give();
 			expect(c.error()).toBe(key);
 			expect([c.saving(), modal.close.mock.calls.length]).toEqual([false, 0]);
+			expect(c.detail()?.order.revision).toBe(key === 'ships_from_changed' ? 8 : 7);
 		}
+		// Nothing is held any more: the pop-up says so and closes; the page has been read again.
+		const none = popup(
+			() => throwError(() => ({ error: { error: { issues: [{ code: 'money_left_none' }] } } })),
+			undefined,
+			() => of(detail({}, { moneyLeft: null })),
+		);
+		await none.c.start(detail({ payments: [pay('w1', 'wallet', 6300)] }), 'own');
+		await none.c.give();
+		expect(none.notifier.showError).toHaveBeenCalledWith('gb_none');
+		expect(none.modal.dismiss).toHaveBeenCalled();
 	});
 });
 

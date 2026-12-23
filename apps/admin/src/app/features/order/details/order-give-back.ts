@@ -3,6 +3,7 @@ import { Component, computed, inject, signal } from '@angular/core';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
+import { QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
@@ -10,7 +11,9 @@ import { type OwnWay, ownChoice, type RefundRowChoice } from '@core/accounts/ref
 import { refundTableOf, tableWays } from '@core/accounts/refund-table';
 import { refundProblemKey } from '@core/accounts/refund-vouchers.gateway';
 import { runtimeConfig } from '@core/config/runtime-config';
+import { ORDERS_KEY, OrdersGateway } from '@core/orders/orders.gateway';
 import { apiIssues, rupees } from '@core/purchasing/purchasing-format';
+import { NotificationService } from '@data-access/services/notification.service';
 
 import { bankLedgers, cashAndBankLedgers } from '../../accounts/cash-bank-ledgers';
 import { RefundWaysTable } from '../../accounts/refund-ways-table';
@@ -19,6 +22,8 @@ import type { AdminOrderDetail, Ledger, MoneyLeftRefundWrite } from '@saha-texti
 
 /** Refusals the pop-up words itself besides the refund table's own (`refundProblemKey`). */
 const GIVE_BACK_ERRORS: Record<string, string> = { money_left_none: 'gb_none', order_changed: 'ships_from_changed' };
+/** Refusals that mean the screen's copy of the order is old: it is read again before the person can press again. */
+const STALE: readonly string[] = ['order_changed', 'money_left_none'];
 
 /** The Held card's three ways back (picture 3); each row of the refund table starts on it. */
 export type GiveBackWay = 'own' | 'wallet' | 'bank_transfer';
@@ -38,6 +43,9 @@ export class OrderGiveBack {
 	readonly modal = inject(NgbActiveModal);
 	private readonly http = inject(HttpClient);
 	private readonly ledgerGateway = inject(LedgerGateway);
+	private readonly orders = inject(OrdersGateway);
+	private readonly queryClient = inject(QueryClient);
+	private readonly notifier = inject(NotificationService);
 	private readonly transloco = inject(TranslocoService);
 	private readonly t = (key: string, params?: Record<string, unknown>) => this.transloco.translate(key, params);
 
@@ -75,19 +83,45 @@ export class OrderGiveBack {
 	/** Every rupee row has its way filled in (a reference typed, the buyer's request for the wallet). */
 	readonly ready = computed(() => this.amount() > 0 && this.rows().every(({ way }) => way !== null));
 
+	/** The way the card's button named; kept so the rows start on it again after the order is read again. */
+	private way: GiveBackWay = 'own';
+
+	/** Every rupee row starts on the way the card's button named (the wallet only for a buyer with an account). */
+	private seed(): void {
+		const way = this.way === 'wallet' && !this.walletAskable() ? 'own' : this.way;
+		const choices: Record<string, RefundRowChoice> = {};
+		if (way !== 'own')
+			for (const row of this.table()?.rows ?? [])
+				// Only a rupee row has a way to choose (a gift card's or PayPal's share goes back its own way).
+				if (row.kind === 'rupee')
+					choices[row.paymentId] = { ...ownChoice(row.own as OwnWay), open: true, how: way };
+		this.rowChoices.set(choices);
+	}
+
 	async start(detail: AdminOrderDetail, way: GiveBackWay): Promise<void> {
+		this.way = way;
+		// The rows take the pressed way before the first paint; the ledgers for a bank transfer follow (OA-20).
 		this.detail.set(detail);
+		this.seed();
 		const chart = await firstValueFrom(this.ledgerGateway.chart()).catch(() => undefined);
 		const bank = bankLedgers(chart);
 		this.bankLedgers.set(bank);
 		this.cashLedgers.set(cashAndBankLedgers(chart).filter((l) => !bank.includes(l)));
-		if (way === 'own') return;
-		const choices: Record<string, RefundRowChoice> = {};
-		for (const row of this.table()?.rows ?? [])
-			// Only a rupee row has a way to choose (a gift card's or PayPal's share goes back its own way).
-			if (row.kind === 'rupee')
-				choices[row.paymentId] = { ...ownChoice(row.own as OwnWay), open: true, how: way };
-		this.rowChoices.set(choices);
+	}
+
+	/**
+	 * The order changed meanwhile (OA-05): it is read again, and the pop-up goes on from what it now holds. False when
+	 * nothing is held on it any more.
+	 */
+	private async readAgain(orderId: string): Promise<boolean> {
+		await this.queryClient.invalidateQueries({ queryKey: ORDERS_KEY });
+		const fresh = await firstValueFrom(this.orders.detail(orderId)).catch(() => null);
+		const left = fresh?.order.moneyLeft;
+		if (!fresh || !left || left.settledAt || left.amountINR <= 0 || fresh.order.status === 'cancelled')
+			return false;
+		this.detail.set(fresh);
+		this.seed();
+		return true;
 	}
 
 	async give(): Promise<void> {
@@ -118,11 +152,19 @@ export class OrderGiveBack {
 					write,
 				),
 			);
+			this.saving.set(false);
 			this.modal.close(true);
 		} catch (error) {
 			const code = apiIssues(error)[0]?.code ?? '';
-			this.error.set(this.t(refundProblemKey(code) ?? GIVE_BACK_ERRORS[code] ?? 'gb_failed'));
-		} finally {
+			const words = this.t(refundProblemKey(code) ?? GIVE_BACK_ERRORS[code] ?? 'gb_failed');
+			if (STALE.includes(code) && !(await this.readAgain(detail.order.id))) {
+				// Nothing is held any more: the page, already read again, shows the order as it is.
+				this.notifier.showError(this.t('gb_none'));
+				this.saving.set(false);
+				this.modal.dismiss();
+				return;
+			}
+			this.error.set(words);
 			this.saving.set(false);
 		}
 	}

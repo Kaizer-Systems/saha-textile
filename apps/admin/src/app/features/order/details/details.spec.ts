@@ -8,6 +8,7 @@ import { BehaviorSubject, of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { OrdersGateway } from '@core/orders/orders.gateway';
+import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { Details } from './details';
@@ -24,6 +25,10 @@ vi.mock('@core/orders/orders.gateway', async (original) => ({
 vi.mock('@tanstack/angular-query-experimental', async (original) => ({
 	...(await original<typeof import('@tanstack/angular-query-experimental')>()),
 	injectQueryClient: () => ({ invalidateQueries: vi.fn(async () => undefined) }),
+}));
+vi.mock('@core/accounts/invoices.gateway', async (original) => ({
+	...(await original<typeof import('@core/accounts/invoices.gateway')>()),
+	injectOrderInvoicesQuery: (id: () => string | null) => (id(), { data: () => undefined }),
 }));
 
 const detail = (over: Partial<AdminOrderDetail['order']> = {}): AdminOrderDetail =>
@@ -69,6 +74,7 @@ const render = () => {
 	TestBed.configureTestingModule({
 		providers: [
 			{ provide: OrdersGateway, useValue: gateway },
+			{ provide: AuthStore, useValue: { permissions: signal(['order.update']) } },
 			{ provide: NotificationService, useValue: notifier },
 			{ provide: NgbModal, useValue: { open: vi.fn() } },
 			{ provide: TranslocoService, useValue: { translate: (key: string) => key, getActiveLang: () => 'en' } },

@@ -8,6 +8,7 @@ import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { runtimeConfig } from '@core/config/runtime-config';
+import { orderRefusal } from '@core/orders/order-refusal';
 import { ORDERS_KEY } from '@core/orders/orders.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -17,10 +18,25 @@ import type { RoutingPlan, ShipsFromView, ShipsFromWrite } from '@saha-textile/c
 /** What the pop-up's radios choose: Not assigned (''), one place (its id), a split, or one place after a transfer. */
 type Choice = string;
 const SPLIT = 'split';
+/**
+ * A refusal that means the screen's copy is old (the order, its stock or the routing rules moved meanwhile): the card
+ * is read again and the pop-up starts from what it now says, before the words are shown (OA-05).
+ */
+const STALE: readonly string[] = [
+	'order_changed',
+	'after_transfer_not_possible',
+	'ships_from_line_missing',
+	'ships_from_closed',
+	'ships_from_line_invoiced',
+];
 /** The server's refusals the pop-up words itself; anything else is "Couldn't assign". */
 const ERRORS: Record<string, string> = {
 	order_changed: 'ships_from_changed',
 	after_transfer_not_possible: 'ships_from_changed',
+	ships_from_line_missing: 'ships_from_line_missing',
+	ships_from_closed: 'ships_from_closed',
+	ships_from_line_invoiced: 'ships_from_line_invoiced',
+	location_cannot_ship: 'ships_from_cannot_ship',
 	location_out_of_scope: 'ships_from_out_of_scope',
 	transfer_not_allowed: 'ships_from_no_transfer',
 };
@@ -48,6 +64,10 @@ export class OrderShipsFromCard {
 
 	readonly orderId = input.required<string>();
 	readonly orderNumber = input<string>('');
+	/** The order is being packed, so the card is expected: it says so while it is read (OA-21). */
+	readonly expected = input(false);
+	/** The order's own picture of each line, by line id, for the phone cards (pictures 7 and 16); the view has none. */
+	readonly images = input<Readonly<Record<string, string | null>>>({});
 	private readonly url = computed(
 		() => `${runtimeConfig.apiUrl}/admin/orders/${encodeURIComponent(this.orderId())}/ships-from`,
 	);
@@ -67,9 +87,13 @@ export class OrderShipsFromCard {
 	readonly choice = signal<Choice>('');
 	/** The split's place per item, as the pop-up's selects hold it. */
 	readonly picks = signal<Record<string, string>>({});
-	/** The place names the card shows per column, and the line count words ("both pieces" for two). */
+	/** The place names the card shows per column, and the words for an order of two pieces ("both pieces"). */
 	readonly name = (id: string | null) => this.view.data()?.locations.find((l) => l.id === id)?.name ?? '';
-	readonly two = computed(() => (this.view.data()?.lines.length ?? 0) === 2);
+	/** Two pieces in all, counted by pieces and not by lines (a line of two is not "both pieces" of two lines). */
+	readonly two = computed(() => {
+		const lines = this.view.data()?.lines ?? [];
+		return lines.length === 2 && lines.every((line) => line.quantity === 1);
+	});
 	/** A waiting order's suggested plan (Not assigned, and routing found one). */
 	readonly suggested = computed(() => {
 		const v = this.view.data();
@@ -105,12 +129,18 @@ export class OrderShipsFromCard {
 		);
 	}
 
+	/** The pop-up's choices as the card now stands. */
+	private seed(v: ShipsFromView): void {
+		this.choice.set(v.split ? SPLIT : (v.current ?? ''));
+		this.picks.set(this.startingPicks(v));
+	}
+
 	open(template: TemplateRef<unknown>): void {
 		const v = this.view.data();
 		if (!v) return;
-		this.choice.set(v.split ? SPLIT : (v.current ?? ''));
-		this.picks.set(this.startingPicks(v));
-		this.modal = this.modals.open(template, { centered: true, size: 'lg' });
+		this.seed(v);
+		// While a save is on its way the pop-up stays: Esc and a click outside wait for the answer (OA-05).
+		this.modal = this.modals.open(template, { centered: true, size: 'lg', beforeDismiss: () => !this.saving() });
 	}
 
 	pick(lineId: string, locationId: string): void {
@@ -152,8 +182,15 @@ export class OrderShipsFromCard {
 			this.notifier.showSuccess(this.transloco.translate('ships_from_saved'));
 			this.modal?.close();
 		} catch (error) {
-			const code = (error as { error?: { error?: { message?: string } } }).error?.error?.message ?? '';
-			this.notifier.showError(this.transloco.translate(ERRORS[code] ?? 'ships_from_failed'));
+			const { code, params } = orderRefusal(error);
+			if (STALE.includes(code)) {
+				// Read again, and the pop-up starts from what the card now says; an order that closed meanwhile shuts it.
+				await this.queryClient.invalidateQueries({ queryKey: ORDERS_KEY });
+				const fresh = this.view.data();
+				if (fresh?.open) this.seed(fresh);
+				else this.modal?.close();
+			}
+			this.notifier.showError(this.transloco.translate(ERRORS[code] ?? 'ships_from_failed', params));
 		} finally {
 			this.saving.set(false);
 		}

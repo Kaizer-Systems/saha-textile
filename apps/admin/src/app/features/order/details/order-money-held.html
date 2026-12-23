@@ -9,8 +9,11 @@
 				<h5>{{ 'mh_title' | transloco: { amount: (left.amountINR | rupees) } }}</h5>
 			</div>
 		</div>
-		<p class="small">{{ 'mh_body' | transloco: { name: name(), first: first() } }}</p>
-		@if (canGiveBack()) {
+		<p class="small">{{ bodyKey() | transloco: { name: name(), first: first() } }}</p>
+		@if (rights().giveBack) { @if (!rights().account) {
+		<!-- OA-08: a guest's money can only be refunded, and the card says so. -->
+		<p class="help-text">{{ 'mh_guest' | transloco }}</p>
+		}
 		<div class="d-grid gap-2">
 			<button
 				type="button"
@@ -18,8 +21,9 @@
 				(click)="giveBack('own')"
 			>
 				<i class="ri-arrow-go-back-line me-1"></i>
-				{{ 'mh_refund_own' | transloco: { via: via() } }}
+				{{ 'mh_refund_own' | transloco }}
 			</button>
+			@if (rights().wallet) {
 			<button
 				type="button"
 				class="btn btn-outline"
@@ -28,6 +32,7 @@
 				<i class="ri-wallet-3-line me-1"></i>
 				{{ 'mh_wallet' | transloco }}
 			</button>
+			}
 			<button
 				type="button"
 				class="btn btn-outline"
@@ -36,7 +41,7 @@
 				<i class="ri-bank-line me-1"></i>
 				{{ 'mh_bank' | transloco }}
 			</button>
-			@if (canUseForAnother()) {
+			@if (rights().another) {
 			<button
 				type="button"
 				class="btn btn-outline"

@@ -1,25 +1,30 @@
 import { Component, computed, effect, inject, input, output } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 
-import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { TranslocoModule } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 
 import { RupeesPipe } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 
 import { type GiveBackWay, OrderGiveBack } from './order-give-back';
+import { heldMoneyRights } from './order-money-rights';
 
 import type { AdminOrderDetail } from '@saha-textile/contracts';
 
-/** Opens "Give back ₹…" on a way; true once the money has gone back. */
+/**
+ * Opens "Give back ₹…" on a way; true once the money has gone back. While the request is on its way the pop-up stays
+ * (Esc and a click outside wait for the answer). However it closes, the caller reads the order again (OA-05).
+ */
 export async function openGiveBack(modals: NgbModal, detail: AdminOrderDetail, way: GiveBackWay): Promise<boolean> {
 	const popup = modals.open(OrderGiveBack, {
 		centered: true,
 		size: 'lg',
 		windowClass: 'theme-modal',
 		ariaLabelledBy: 'gb_title',
+		beforeDismiss: () => !(popup.componentInstance as OrderGiveBack).saving(),
 	});
-	await (popup.componentInstance as OrderGiveBack).start(detail, way);
+	void (popup.componentInstance as OrderGiveBack).start(detail, way);
 	return !!(await popup.result.catch(() => null));
 }
 
@@ -36,22 +41,24 @@ export async function openGiveBack(modals: NgbModal, detail: AdminOrderDetail, w
 export class OrderMoneyHeld {
 	private readonly modals = inject(NgbModal);
 	private readonly router = inject(Router);
-	private readonly transloco = inject(TranslocoService);
 	private readonly auth = inject(AuthStore);
 
 	readonly detail = input.required<AdminOrderDetail>();
-	/** May give money back: Order › Edit and Refund › Action, as Cancel and refund. */
-	readonly canGiveBack = computed(() => {
-		const held = this.auth.permissions();
-		return held.includes('order.edit') && held.includes('refund.action');
-	});
 	/**
-	 * Round 4 Q1 (approved 23 Dec 2026): "Use it for another item" only for those who may also make orders (Order ›
-	 * Create), as Create order's checkout asks.
+	 * What the person may do with the money, by the rule the invoice pop-up uses too: give it back (Order › Edit and
+	 * Refund › Action, as Cancel and refund); the wallet and another item only for a buyer with an account (OA-08);
+	 * another item also needs Order › Create (round 4 Q1, approved 23 Dec 2026).
 	 */
-	readonly canUseForAnother = computed(() => this.canGiveBack() && this.auth.permissions().includes('order.create'));
-	/** Money went back: the page reads the order again. */
-	readonly changed = output<void>();
+	readonly rights = computed(() => heldMoneyRights(this.auth.permissions(), this.detail().order));
+	/** The words above the buttons: by what the person may do, and whose page the money also waits on. */
+	readonly bodyKey = computed(() => {
+		const rights = this.rights();
+		if (!rights.giveBack) return 'mh_body_look';
+		if (!rights.account) return 'mh_body_guest';
+		return this.detail().order.buyer?.kind === 'business' ? 'mh_body_business' : 'mh_body';
+	});
+	/** The Give back pop-up closed: true when money went back. The page reads the order again either way. */
+	readonly changed = output<boolean>();
 
 	/** Unsettled money left; a cancelled order's money goes back with its cancel, so none is held there. */
 	readonly held = computed(() => {
@@ -81,17 +88,9 @@ export class OrderMoneyHeld {
 			);
 		});
 	}
-	/** How the buyer paid, for "Refund to their UPI". */
-	readonly via = computed(() => {
-		const last = [...this.detail().payments].reverse().find((payment) => payment.state === 'received');
-		if (!last) return this.transloco.translate('mi_how_they_paid');
-		if (last.method === 'gateway')
-			return this.transloco.translate(last.gateway?.id === 'paypal' ? 'ord_via_paypal' : 'ord_via_inr_gateway');
-		return this.transloco.translate(`ord_via_${last.method}`);
-	});
 
 	async giveBack(way: GiveBackWay): Promise<void> {
-		if (await openGiveBack(this.modals, this.detail(), way)) this.changed.emit();
+		this.changed.emit(await openGiveBack(this.modals, this.detail(), way));
 	}
 
 	/** Picture 4: Create order for the same buyer, with the held money counted. */

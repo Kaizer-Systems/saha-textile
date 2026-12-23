@@ -223,14 +223,29 @@ export class CreateOrder {
 	/**
 	 * Order to Invoice brief, picture 4 ("Use it for another item"): a new order for the buyer whose money is still held
 	 * on that order, in ₹, an empty cart; checkout uses the held money first.
+	 *
+	 * OA-08: when it can't start (nothing is held there any more, or the money is a guest's, who has no account to
+	 * make another order under), the page says why. It used to stay as it was with no word, on whatever cart was
+	 * open before, which read as if the held money were in use.
 	 */
 	async startUsingHeld(orderId: string): Promise<void> {
 		try {
 			const { order } = await firstValueFrom(this.gateway.detail(orderId));
 			const left = order.moneyLeft;
-			if (!left || left.settledAt || left.amountINR <= 0) return;
+			if (!left || left.settledAt || left.amountINR <= 0) {
+				this.notifier.showWarning(
+					this.transloco.translate('ord_held_start_none', { number: order.orderNumber }),
+				);
+				return;
+			}
 			const buyer = await this.buyerOf(order);
-			if (buyer) this.draft.startUsingHeld({ orderId, orderNumber: order.orderNumber }, buyer);
+			if (!buyer) {
+				this.notifier.showWarning(
+					this.transloco.translate('ord_held_start_guest', { number: order.orderNumber }),
+				);
+				return;
+			}
+			this.draft.startUsingHeld({ orderId, orderNumber: order.orderNumber }, buyer);
 		} catch (error) {
 			this.notifier.showError(apiProblem(error, this.transloco.translate('ord_action_failed')));
 		}

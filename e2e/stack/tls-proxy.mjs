@@ -4,13 +4,28 @@ import https from 'node:https';
 
 /**
  * Puts the production storefront behind https://localhost:4200, the only shop origin the API's
- * CORS list allows. Usage: node e2e/stack/tls-proxy.mjs <key.pem> <cert.pem> <target port> [listen port].
- * The listen port defaults to 4200; another one serves a second copy beside the local servers.
+ * CORS list allows. Usage:
+ *
+ *   node e2e/stack/tls-proxy.mjs <key.pem> <cert.pem> <target port> [listen port] [config.json text]
+ *
+ * The listen port defaults to 4200; another one serves a second copy beside the local servers. Given the text of a
+ * `config.json`, the proxy answers `/config.json` with it itself, as the edge does on a server (edge.conf.template):
+ * the storefront's own server sends the built file at its built size, so it cannot be handed another.
  */
-const [keyPath, certPath, targetPort, listenPort = '4200'] = process.argv.slice(2);
+const [keyPath, certPath, targetPort, listenPort = '4200', publicConfig] = process.argv.slice(2);
 
 https
 	.createServer({ key: readFileSync(keyPath), cert: readFileSync(certPath) }, (request, response) => {
+		if (publicConfig && request.url?.split('?')[0] === '/config.json') {
+			const body = Buffer.from(publicConfig);
+			response.writeHead(200, {
+				'content-type': 'application/json',
+				'content-length': body.length,
+				'cache-control': 'no-cache',
+			});
+			response.end(request.method === 'HEAD' ? undefined : body);
+			return;
+		}
 		const upstream = http.request(
 			{
 				host: '127.0.0.1',

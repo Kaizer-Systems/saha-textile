@@ -1,5 +1,5 @@
 ---
-title: Generated Surfaces and Persistent Portal Runtime
+title: Generated surfaces and persistent portal runtime
 description: How Storybook, TypeDoc, Scalar, the database catalogue and the route inventory are built and served.
 status: implemented
 audience: [beginner, frontend, backend, operator]

@@ -6,6 +6,9 @@ import { defineConfig, devices } from '@playwright/test';
  */
 const RACES = /\.race\.spec\.ts$/;
 
+/** The admin specs that take an order through its tax invoice: they run in their own project (`admin-tax-invoices`). */
+const TAX_INVOICES = /(orders|split-shipments)\.admin\.spec\.ts$/;
+
 /**
  * End-to-end tests against a running shop. Start the API and the storefront first, or point
  * `E2E_BASE_URL` at a production build. Uses the installed Chrome, so no browser download.
@@ -47,7 +50,7 @@ export default defineConfig({
 		{
 			name: 'admin',
 			testMatch: /admin\.spec\.ts/,
-			testIgnore: [/dark-mode\.admin\.spec\.ts/, /shop-details\.admin\.spec\.ts/],
+			testIgnore: [/dark-mode\.admin\.spec\.ts/, /shop-details\.admin\.spec\.ts/, TAX_INVOICES],
 			dependencies: ['admin-setup'],
 			use: {
 				...devices['Desktop Chrome'],
@@ -67,12 +70,28 @@ export default defineConfig({
 				storageState: 'node_modules/.cache/playwright/admin-state.json',
 			},
 		},
+		// Create order to Delivered on the real screens, as the Order to Invoice flow goes: each piece checked on its
+		// stock-out note, the note's tax invoice making the order Packed. That needs Tax invoices on in Settings ›
+		// Features, and with it on Packed comes only from a note's tax invoice. So these specs switch it on after the
+		// admin specs that pack through the API with it off (business-flows), and after Shop details, whose record the
+		// invoice reads; one file at a time, as both set the shop up first.
+		{
+			name: 'admin-tax-invoices',
+			testMatch: TAX_INVOICES,
+			dependencies: ['admin-shop-details'],
+			workers: 1,
+			use: {
+				...devices['Desktop Chrome'],
+				channel: 'chrome',
+				storageState: 'node_modules/.cache/playwright/admin-state.json',
+			},
+		},
 		// The light/dark comparison loads each screen twice; it runs after every other project, when no test is placing
 		// orders or changing products, so both loads read the same data.
 		{
 			name: 'admin-visual',
 			testMatch: /dark-mode\.admin\.spec\.ts/,
-			dependencies: ['admin', 'admin-shop-details', 'desktop', 'phone'],
+			dependencies: ['admin', 'admin-shop-details', 'admin-tax-invoices', 'desktop', 'phone'],
 			use: {
 				...devices['Desktop Chrome'],
 				channel: 'chrome',

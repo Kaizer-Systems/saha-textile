@@ -1,5 +1,5 @@
 ---
-title: Admin Styles and Dark Mode
+title: Admin styles and dark mode
 wide: true
 description: How the admin's global stylesheet is built, the named colours that keep every text at WCAG AA, how dark mode is split into a colour-only file that loads only in dark mode, how a dark choice is applied before the app starts, and the checks that keep both modes readable and the same layout.
 status: implemented
@@ -31,7 +31,7 @@ source_of_truth:
 
 The admin keeps its template theme's look. Its global styles start in `src/styles.scss`, which imports the self-hosted fonts and `public/assets/scss/app.scss` (Bootstrap, the toast and carousel styles, Remix Icon and the theme). Vite compiles that file for `index.html`. Each component keeps its own styles.
 
-Remix Icon is version 4.9.1, the same as the shop's. `public/assets/scss/vendor/remixicon/remixicon.scss` is the package's `remixicon.css` with only its `@font-face` changed, to the two formats browsers load: `public/assets/fonts/remixicon/remixicon.woff2` and `remixicon.woff`. [Styles, Dark Mode and Fonts](../storefront/styles-and-fonts.md#version-files-and-licence) describes the files, the licence and how to move to a newer version.
+Remix Icon is version 4.9.1, the same as the shop's. `public/assets/scss/vendor/remixicon/remixicon.scss` is the package's `remixicon.css` with only its `@font-face` changed, to the two formats browsers load: `public/assets/fonts/remixicon/remixicon.woff2` and `remixicon.woff`. [Styles, dark mode and fonts](../storefront/styles-and-fonts.md#version-files-and-licence) describes the files, the licence and how to move to a newer version.
 
 Dark mode is a file of its own: light pages never download it, and it can only change colours.
 
@@ -70,7 +70,7 @@ Where the contrast rules live:
 
 ## Chart colours
 
-Business Insights charts (see [Business Insights](./insights)) read their colours from `--ins-*` custom properties, declared beside the named admin colours: in `utils/_admin-colours.scss` for light and in `themes/_dark-colours.scss` for dark. `core/insights/chart-tokens.ts` (`readChartTokens`) reads them from the page at draw time and falls back to the light values, so a chart redraws in the right colours when the mode changes. `ChartTokensStore` in the same file also holds the **Colours + patterns** choice: on unless the person turned it off, and kept for each signed-in person in this browser.
+Business Insights charts (see [Business insights](./insights)) read their colours from `--ins-*` custom properties, declared beside the named admin colours: in `utils/_admin-colours.scss` for light and in `themes/_dark-colours.scss` for dark. `core/insights/chart-tokens.ts` (`readChartTokens`) reads them from the page at draw time and falls back to the light values, so a chart redraws in the right colours when the mode changes. `ChartTokensStore` in the same file also holds the **Colours + patterns** choice: on unless the person turned it off, and kept for each signed-in person in this browser.
 
 | Name                                                          | Light                                      | Dark                                     | Used for                                                                                                 |
 | ------------------------------------------------------------- | ------------------------------------------ | ---------------------------------------- | -------------------------------------------------------------------------------------------------------- |

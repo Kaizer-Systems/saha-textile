@@ -1,5 +1,5 @@
 ---
-title: Portal Experience Layer
+title: Portal experience layer
 description: The developer portal's own interactive layer and its code map.
 status: implemented
 audience: [frontend]

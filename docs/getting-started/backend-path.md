@@ -1,5 +1,5 @@
 ---
-title: Backend Path
+title: Backend path
 description: Reading path for API, contract, domain and adapter work.
 status: implemented
 audience: [backend]

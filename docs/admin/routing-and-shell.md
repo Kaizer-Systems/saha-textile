@@ -1,5 +1,5 @@
 ---
-title: Admin Routing and Shell
+title: Admin routing and shell
 wide: true
 description: How admin guards, layouts, lazy routes, and feature families compose the operator workspace.
 status: implemented
@@ -45,7 +45,7 @@ The empty address opens `/dashboard`; signed out, `AuthGuard` sends the visitor 
 
 ### Content shell
 
-Used for the operator workspace. It composes navigation, header, content outlet, footer, loader, and page-level wrapper behaviour. The header's icon controls (menu, search, language, light/dark switch) each show their name on hover. The light/dark switch is remembered in the browser and applied before the app starts (see [Admin Styles and Dark Mode](./styles-and-dark-mode.md)).
+Used for the operator workspace. It composes navigation, header, content outlet, footer, loader, and page-level wrapper behaviour. The header's icon controls (menu, search, language, light/dark switch) each show their name on hover. The light/dark switch is remembered in the browser and applied before the app starts (see [Admin styles and dark mode](./styles-and-dark-mode.md)).
 
 The header's right side holds the location chip (below desktop width, its short form: the pin and the location's short code), then the icon controls at one even gap, then the signed-in name, which ends in "…" when it is long (the full name shows on hover); the profile menu opens from the right, inside the screen.
 

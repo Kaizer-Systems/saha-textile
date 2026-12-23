@@ -1,5 +1,5 @@
 ---
-title: API Route Inventory
+title: API route inventory
 wide: true
 description: Every API route with its access rule.
 status: implemented

@@ -1,5 +1,5 @@
 ---
-title: Maintenance Overview
+title: Maintenance overview
 description: Routine maintenance for dependencies, schemas, permissions and translations.
 status: implemented
 audience: [frontend, backend, operator]
@@ -17,7 +17,14 @@ source_of_truth:
 
 # Maintenance overview
 
-This page describes the routine maintenance of the platform: upgrading dependencies, changing schemas, adding permissions and translations, and the checks that keep law values, copies and secrets in order.
+This section is for developers and operators who keep the platform in order between features. This page describes the routine maintenance: upgrading dependencies, changing schemas, adding permissions and translations, and the checks that keep law values, copies and secrets in order.
+
+## Pages in this section
+
+| Page                                                      | What it answers                                                                                              |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| [Languages and Bengali text](/maintenance/languages)      | How the shop and the admin get one list of languages, and which rules Bengali text, names and numbers follow |
+| [Any number of copies](/maintenance/any-number-of-copies) | Which guard rails keep code right with any number of copies of each part, and how a race test proves it      |
 
 ## Dependency upgrades
 
@@ -51,7 +58,7 @@ Follow the [evolution rules](/backend/contracts-and-validation#evolution-rules).
 
 ## Translations
 
-Add every key to both `en.json` and `bn.json`. `pnpm check:i18n-parity` enforces this; see [Languages](/maintenance/languages).
+Add every key to both `en.json` and `bn.json`. `pnpm check:i18n-parity` enforces this; see [Languages and Bengali text](/maintenance/languages).
 
 An icon-only admin action takes its hover name from a translation key. `pnpm check:icon-titles` fails the lint when one is missing.
 
@@ -84,3 +91,10 @@ per" index list, the race helper and the two-copy CI job.
 ## Limitations
 
 There is no written release checklist and no written procedure for changing a payment provider.
+
+## Where to go next
+
+- [Engineering standards](/governance/engineering-standards): every repository guard, what its failure means and how to put it right.
+- [Release steps](/deployment/release-steps): what a deploy does with indexes, data migrations and system roles.
+- [Secrets and configuration](/operations/secrets-and-configuration): rotating a secret.
+- [Commands](/reference/commands): every command named on this page, by task.

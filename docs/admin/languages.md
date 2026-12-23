@@ -1,5 +1,5 @@
 ---
-title: Settings › Languages
+title: Language settings
 wide: true
 description: Adding, switching and removing languages for the admin and the shop, the rules the API applies, the to-do counts, the 301s for a language the shop stops showing, and the 30-day reminder before stored text is erased.
 status: implemented
@@ -19,7 +19,7 @@ source_of_truth:
     - apps/storefront/src/app/core/i18n/locale.ts
 ---
 
-# Settings › Languages
+# Language settings
 
 Settings › Languages (`/setting/languages`) holds every language the shop and the admin use. English is the default: always on in both, never switched off or removed. Every other language has two switches and a to-do count.
 

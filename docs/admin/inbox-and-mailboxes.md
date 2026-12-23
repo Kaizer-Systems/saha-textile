@@ -1,5 +1,5 @@
 ---
-title: Inbox and Mailboxes
+title: Inbox and mailboxes
 description: How staff read and answer the shop's Gmail mailboxes in the admin, how mailboxes are connected and shared, and how Contact Us messages reach them.
 status: implemented
 audience: [frontend, backend, operator]
@@ -15,7 +15,7 @@ source_of_truth:
     - e2e/inbox.admin.spec.ts
 ---
 
-# Inbox and Mailboxes
+# Inbox and mailboxes
 
 Staff read and answer the shop's Google Workspace mailboxes inside the admin. Gmail is the only mail engine and the only copy of every message: the API reads each mailbox live and stores no message content. Staff never sign in to Google themselves.
 
@@ -263,4 +263,4 @@ The storefront's Contact Us form posts to `/storefront/contact-messages`. `Conta
 - [Security and identity](../backend/security-and-identity)
 - [Composition and adapters](../backend/composition-and-adapters)
 - [Notifications](../business-flows/returns-refunds-and-notifications)
-- [Languages](../maintenance/languages)
+- [Languages and Bengali text](../maintenance/languages)

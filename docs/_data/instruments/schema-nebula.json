@@ -571,7 +571,7 @@
 			"targetAction": "refactor",
 			"owningChunks": ["G"],
 			"blockingDecisions": [],
-			"purpose": "Parcels sent for an order: courier name, tracking number and link typed by staff now (a connected courier later), shipped and delivered dates, and the proof of delivery.",
+			"purpose": "Parcels sent for an order: courier name, tracking number and link typed by staff (no courier is connected), shipped and delivered dates, and the proof of delivery.",
 			"source": "decisions § orders and checkout brief approved, with changes (2026-11-20)",
 			"references": ["orders"],
 			"currentModel": "packages/adapters-db-mongo/src/models/orders-build.model.ts"
@@ -766,7 +766,7 @@
 			"targetAction": "add",
 			"owningChunks": ["H"],
 			"blockingDecisions": [],
-			"purpose": "Planned as its own collection; the lines now live inside each purchaseInvoices document, so this star stays unbuilt until the end-of-project clean-up decides it.",
+			"purpose": "Purchase lines as a collection of their own. The lines are embedded in each purchaseInvoices document, so this collection has no model.",
 			"source": "catalog §7.35",
 			"references": ["purchaseInvoices", "products", "productVariants"]
 		},
@@ -1615,7 +1615,7 @@
 			"targetAction": "refactor",
 			"owningChunks": ["H"],
 			"blockingDecisions": [],
-			"purpose": "A supplier's own item code mapped to one of our variants, learnt from purchase lines so the next bill finds it.",
+			"purpose": "A supplier's own item code mapped to one of the shop's variants, learnt from purchase lines so the next bill finds it.",
 			"source": "decisions 2026-11-15 purchases and stock",
 			"currentModel": "packages/adapters-db-mongo/src/models/purchasing.model.ts",
 			"references": ["suppliers", "productVariants"]
@@ -1745,7 +1745,7 @@
 			"targetAction": "refactor",
 			"owningChunks": ["G"],
 			"blockingDecisions": [],
-			"purpose": "The gateway's own payment requests for an order (CCAvenue Quick Invoice, PayPal Invoicing): amount, currency and rate, the gateway's link and id, our forwarding link's token hash, who it went to, attempts, sends by hand, expiry and status.",
+			"purpose": "The gateway's own payment requests for an order (CCAvenue Quick Invoice, PayPal Invoicing): amount, currency and rate, the gateway's link and id, the token hash of the shop's forwarding link, who it went to, attempts, sends by hand, expiry and status.",
 			"source": "decisions § orders and checkout brief approved, with changes (2026-11-20)",
 			"currentModel": "packages/adapters-db-mongo/src/models/orders-build.model.ts",
 			"references": ["orders"]
@@ -1758,7 +1758,7 @@
 			"targetAction": "refactor",
 			"owningChunks": ["G"],
 			"blockingDecisions": [],
-			"purpose": "One press of Pay at the shop checkout: the gateway, amount and currency it was sent, its state as decidePaymentResult judged it, PayPal's order id, the gateway reference, the hand-off kept for a double press, and when the status enquiry runs again. A payment after the 15-minute hold for a piece sold meanwhile keeps its refund here (OD1).",
+			"purpose": "One press of Pay at the shop checkout: the gateway, amount and currency it was sent, its state as decidePaymentResult judged it, PayPal's order id, the gateway reference, the hand-off kept for a double press, and when the status enquiry runs again. A payment after the 15-minute hold for a piece sold meanwhile keeps its refund here.",
 			"source": "decisions § orders and checkout brief approved, with changes (2026-11-20); OD1 (2026-11-17)",
 			"currentModel": "packages/adapters-db-mongo/src/models/orders-build.model.ts",
 			"references": ["orders"]
@@ -2941,7 +2941,7 @@
 			"targetAction": "refactor",
 			"owningChunks": ["G"],
 			"blockingDecisions": [],
-			"purpose": "PF, ESI, professional tax and welfare fund returns paid, with the voucher that cleared each payable (audit F-19).",
+			"purpose": "PF, ESI, professional tax and welfare fund returns paid, with the voucher that cleared each payable.",
 			"source": "decisions § accounts, orders and wallet (audit findings brief F-19, 12 Dec 2026)",
 			"currentModel": "packages/adapters-db-mongo/src/models/bank.model.ts",
 			"references": ["statutoryFilings", "payrollRuns"]

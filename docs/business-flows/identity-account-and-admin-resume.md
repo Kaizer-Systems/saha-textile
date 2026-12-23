@@ -1,5 +1,5 @@
 ---
-title: Identity, Account, and Admin Resume
+title: Identity, account, and admin resume
 wide: true
 description: Storefront sessions, OTP/OAuth, account boundaries, admin authorization, soft lock, and draft recovery.
 status: scaffolded
@@ -158,6 +158,6 @@ Complex product, order and invoice forms need enough draft metadata to rebuild c
 
 ## Limitations
 
-- A guest's wishlist moves into the account at sign-in. No pending action is replayed after sign-in; the guard returns the shopper to the page they were on.
+- A guest's wishlist moves into the account at sign-in. One guest action is finished after sign-in: a Notify me request kept for the sign-in page ([Notify me across sign-in](./cart-and-intent.md#notify-me-across-sign-in)). For anything else the guard returns the shopper to the page they were on.
 - Wishlist, reviews, orders (`GET /orders/mine`), saved addresses and the wallet use the API. In My account, refunds, notifications and points read JSON data files.
 - Reload and crash recovery for complex admin forms is not built.

@@ -365,11 +365,11 @@ describe('the newsletter messages on Settings › Communications', () => {
 
 describe('consent store refusals', () => {
 	it('name a repeated request and a record that lost the race', async () => {
-		const { ConsentRecordTakenError, RepeatedConsentRequestError } = await import('../src/index');
+		const { ConsentRecordTakenError, RepeatedConsentRequestError } = await import('../src/index.js');
 		const repeated = new RepeatedConsentRequestError('rk_1');
 		expect(repeated).toMatchObject({ name: 'RepeatedConsentRequestError', requestKey: 'rk_1' });
 		expect(new ConsentRecordTakenError().name).toBe('ConsentRecordTakenError');
-		const { WelcomeCouponTakenError } = await import('../src/index');
+		const { WelcomeCouponTakenError } = await import('../src/index.js');
 		expect(new WelcomeCouponTakenError().name).toBe('WelcomeCouponTakenError');
 	});
 });

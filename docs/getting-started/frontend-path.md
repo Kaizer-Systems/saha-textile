@@ -1,5 +1,5 @@
 ---
-title: Frontend Path
+title: Frontend path
 description: Reading path for storefront and admin developers.
 status: implemented
 audience: [frontend]

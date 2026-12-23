@@ -57,7 +57,7 @@ const BOUNDARIES: Boundary[] = [
 		sub: 'Fastify + NestJS',
 		angle: -30,
 		doc: '/backend/request-lifecycle',
-		detail: 'NestJS on Fastify terminates HTTP: Helmet, credentialed CORS, one global rate limit, zod validation and OpenAPI. TRUST_PROXY / CLIENT_IP_HEADER are parsed in config but not yet applied to Fastify.',
+		detail: 'NestJS on Fastify terminates HTTP: Helmet, credentialed CORS, a rate limit counted in Redis for every API copy, zod validation and OpenAPI. Behind a proxy, TRUST_PROXY and CLIENT_IP_HEADER give Fastify the client’s own address.',
 	},
 	{
 		id: 'application',
@@ -65,15 +65,15 @@ const BOUNDARIES: Boundary[] = [
 		sub: 'Use cases',
 		angle: 30,
 		doc: '/backend/composition-and-adapters',
-		detail: 'Controllers coordinate HTTP; application services own the workflow. They ask for capabilities through ports and never reach for a vendor SDK — a controller does not own business truth.',
+		detail: 'Controllers coordinate HTTP; application services own the workflow. They ask for capabilities through ports and never call a vendor SDK. A controller holds no business rule.',
 	},
 	{
 		id: 'port',
 		label: 'Ports',
-		sub: 'Capability seams',
+		sub: 'Capability contracts',
 		angle: 90,
 		doc: '/backend/core-domain-and-ports',
-		detail: 'Repository and provider ports name capabilities in domain language — ProductRepository, AuthPort, SearchPort, PaymentGatewayPort. NotificationPort and a unit-of-work port are still planned.',
+		detail: 'Repository and provider ports name capabilities in domain language: ProductRepository, AuthPort, SearchPort, PaymentGatewayPort, NotificationPort. TransactionManagerPort is the unit of work.',
 	},
 	{
 		id: 'adapter',
@@ -81,7 +81,7 @@ const BOUNDARIES: Boundary[] = [
 		sub: 'Mongo · MSG91 · Meili · Spaces',
 		angle: 150,
 		doc: '/backend/composition-and-adapters',
-		detail: 'Adapters translate a port into a concrete provider. MongoDB, MSG91, Meilisearch, Spaces, sharp, BullMQ, Cloudflare, YouTube and Gmail are bound. The CCAvenue adapter is bound and no route calls it yet. Shipping and exchange rates have no adapter.',
+		detail: 'Adapters translate a port into a concrete provider. MongoDB, MSG91, Meilisearch, Spaces, sharp, BullMQ, Cloudflare, YouTube, Gmail, CCAvenue, PayPal and ExchangeRate-API are bound. ShippingPort has no adapter.',
 	},
 	{
 		id: 'external',
@@ -89,7 +89,7 @@ const BOUNDARIES: Boundary[] = [
 		sub: 'MongoDB rs0 · providers',
 		angle: -150,
 		doc: '/database/current-adapter-map',
-		detail: 'Self-hosted Docker MongoDB 9.0.4 single-node replica set (rs0) is the source of truth — the same profile locally (pnpm mongo:up) and in production. Meilisearch and external providers sit behind their adapters.',
+		detail: 'Self-hosted Docker MongoDB 9.0.4 single-node replica set (rs0) is the source of truth, with the same profile locally (pnpm mongo:up) and in production. Meilisearch and external providers sit behind their adapters.',
 	},
 ];
 
@@ -130,7 +130,7 @@ export function ArchitectureReactor(): React.ReactNode {
 				<h2>The platform as one hexagon.</h2>
 				<p className={styles.lede}>
 					Every request flows inward through a boundary to the domain core, then back out only through a port.
-					Hover, tap or arrow through a node to inspect what exists today.
+					Hover, tap or arrow through a node to inspect that boundary.
 				</p>
 			</div>
 

@@ -1,5 +1,5 @@
 ---
-title: Page Server Under Load
+title: Page server under load
 wide: true
 description: How the storefront's page server reads its own files from disk, limits the pages it draws at once, reports whether it is ready, stops without dropping pages, keeps each page small and stays steady after a crowd.
 status: implemented

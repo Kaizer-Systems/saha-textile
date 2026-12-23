@@ -1,5 +1,5 @@
 ---
-title: Operator Path
+title: Operator path
 description: Reading path for deployment and runtime operations.
 status: implemented
 audience: [operator]

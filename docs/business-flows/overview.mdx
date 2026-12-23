@@ -1,5 +1,5 @@
 ---
-title: Business and Commerce Journey Atlas
+title: Business and commerce journey atlas
 wide: true
 description: Interactive map of customer and operator journeys, with built behaviour, target design and failure recovery.
 status: scaffolded
@@ -16,7 +16,53 @@ import { CommerceJourneyAtlas } from '@site/src/components/CommerceJourneyAtlas'
 
 # Business and commerce journey atlas
 
-A business journey crosses more boundaries than one screen or endpoint. This section follows customer and operator actions through routes, UI state, contracts, the API, domain rules, persistence, external ports and recovery.
+A business journey crosses more boundaries than one screen or endpoint. This section follows what a shopper or a member of staff does (find a product, pay, ship an order, take goods back) through routes, UI state, contracts, the API, domain rules, persistence, external ports and recovery. It is for developers who change a journey, and for anyone who needs the rules a journey follows from end to end.
+
+## Pages in this section
+
+### Shopping and paying
+
+| Page                                                                         | What it answers                                                                                                                |
+| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| [Discovery and product configuration](./discovery-and-product-configuration) | How a shopper gets from a category or a search to a product with its options, add-ons, price and stock                         |
+| [Cart, sign-in return and offline behaviour](./cart-and-intent)              | How guest and customer carts are kept and merged at sign-in, where a shopper lands after signing in, and how long a cart lives |
+| [Checkout, pricing, tax, currency, and shipping](./checkout)                 | How the server quotes a checkout: addresses, the shipping line, coupons, currency and the gateway, up to Pay                   |
+| [Payment and order lifecycle](./payment-and-order-lifecycle)                 | How a payment attempt becomes an order, which statuses an order passes, and who owns each record                               |
+| [Identity, account, and admin resume](./identity-account-and-admin-resume)   | How shoppers and staff sign in, what each session may reach, and how interrupted work is picked up again                       |
+
+### Orders and delivery
+
+| Page                                                                       | What it answers                                                                                               |
+| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| [Admin ordering, zones and payments](./admin-ordering-and-zones)           | What an order is in the admin and which page owns each part of its path, with the order settings and messages |
+| [Order fulfilment](./order-fulfilment)                                     | How a paid order becomes a delivered parcel: the stock-out note, the tax invoice, held money, parcels         |
+| [Shipping rule sets](./shipping-rules)                                     | How shipping is priced by rule sets, and which rule set applies to each line                                  |
+| [Addresses and country data](./addresses-and-geo-data)                     | How a saved address is checked against each country's States, phone code and postal code                      |
+| [Returns, refunds, and notifications](./returns-refunds-and-notifications) | How an item comes back, how the money is reversed, and which messages each step sends                         |
+
+### Wallet and gift cards
+
+| Page                                                                        | What it answers                                                                                  |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| [Customer wallet, refund rules and payment disputes](./wallet-and-disputes) | How a wallet is filled and spent, where each refund goes, and how a PayPal dispute is recorded   |
+| [Gift cards](./gift-cards)                                                  | How gift cards are bought, sent, added and spent, how their lots expire, and what the books post |
+
+### Marketing and content
+
+| Page                                           | What it answers                                                                                              |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| [Launch and sale events](./events)             | How a launch or a sale is set up, armed by Publish, started and ended by the clock, and priced as an overlay |
+| [Marketing consent](./marketing-consent)       | How consent to offers is collected, kept and withdrawn, and what the stop links and the newsletter do        |
+| [Email templates for MSG91](./email-templates) | Which email templates exist, which rules each passes, and how the registrable HTML is built and filled       |
+| [Blog](./blog)                                 | How a post is written, checked for every language, published and read by the shop                            |
+
+### Recovery
+
+| Page                                                               | What it answers                                                              |
+| ------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
+| [Failure recovery and debugging](./failure-recovery-and-debugging) | Which symptom points to which cause, across every journey, and what to check |
+
+## Journey atlas
 
 Use the atlas to select a journey and switch between three views:
 
@@ -25,25 +71,6 @@ Use the atlas to select a journey and switch between three views:
 - **Failure recovery** shows how the system stays safe when something fails.
 
 <CommerceJourneyAtlas />
-
-## Read the deep dives
-
-1. [Discovery and product configuration](./discovery-and-product-configuration)
-2. [Cart, authentication intent, and offline reconciliation](./cart-and-intent)
-3. [Checkout, pricing, tax, currency, and shipping](./checkout)
-4. [Payment and order lifecycle](./payment-and-order-lifecycle)
-5. [Returns, refunds, and notifications](./returns-refunds-and-notifications)
-6. [Customer wallet, refund rules, and payment disputes](./wallet-and-disputes)
-7. [Identity, account, and admin resume](./identity-account-and-admin-resume)
-8. [Failure recovery and debugging](./failure-recovery-and-debugging)
-9. [Shipping rule sets](./shipping-rules)
-10. [Admin ordering, zones, and payments](./admin-ordering-and-zones)
-11. [Addresses and country data](./addresses-and-geo-data)
-12. [Launch and sale events](./events)
-13. [Blog](./blog)
-14. [Email templates for MSG91](./email-templates)
-15. [Gift cards](./gift-cards)
-16. [Marketing consent](./marketing-consent)
 
 ## How a journey is traced
 
@@ -88,3 +115,11 @@ These rules apply across all journeys:
 - The shop sells only the stock of locations that ship online orders.
 - UI permissions improve usability but do not authorize an operation.
 - Sensitive account, order, payment and admin data is never cached for offline use.
+
+## Where to go next
+
+- [Guides](../guides/overview): the same journeys as step-by-step tasks for the people who use the admin.
+- [Storefront orientation](../storefront/overview) and [Admin orientation](../admin/overview): the screens each journey passes.
+- [Accounts and tax](../accounts/overview): what each step of a journey posts to the books.
+- [Payments](/payments): the gateways behind Pay.
+- [Request lifecycle and boundary tracing](../backend/request-lifecycle): one request followed through every layer.

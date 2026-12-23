@@ -73,8 +73,12 @@ map $request_method $api_send_once {
 
 # A read (GET or HEAD) whose last try never connected is asked once more, from the list as it is then. Nginx gives up
 # a request's other tries when a part's list changes while one of them waits, and a list changes exactly when a copy
-# dies (its address leaves within a second), so without this the read that met the dead copy got the error. Nothing
-# that saves is ever asked again here, and a read that reached a copy is not either (proxy_next_upstream has it).
+# dies (its address leaves within a second), so without this the read that met the dead copy got the error. A read
+# whose tries all broke on kept connections ends the same way: Nginx does not count such a try, looks for one more
+# copy, finds none (a last try that never connected), and the read is asked once more, on new connections, so it
+# reaches each copy a second time. Nothing that saves is ever asked again here, and neither is a read whose last try
+# connected, on a new connection or a kept one (proxy_next_upstream has it): a read sent on a kept connection to a
+# copy that then stops answering without closing it waits for its answer, up to the read limit.
 map "$request_method:$upstream_connect_time" $read_never_connected {
 	volatile;
 	default                    0;

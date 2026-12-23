@@ -27,7 +27,7 @@ const lanes: Lane[] = [
 	{
 		id: 'ccavenue',
 		title: 'CCAvenue',
-		mark: 'INR · current preference',
+		mark: 'INR',
 		state: 'current',
 		href: '/payments/ccavenue',
 		summary: 'HDFC VAS hosted checkout, as printed in the bank guides.',
@@ -43,10 +43,10 @@ const lanes: Lane[] = [
 	{
 		id: 'razorpay',
 		title: 'Razorpay',
-		mark: 'INR · later',
+		mark: 'INR · no adapter',
 		state: 'later',
 		href: '/payments/razorpay',
-		summary: 'Preferred successor. DEC-INR-GATEWAY-TIMING is still open.',
+		summary: 'The second INR gateway id in the payment settings. No Razorpay adapter exists.',
 		stops: [],
 	},
 	{
@@ -55,7 +55,7 @@ const lanes: Lane[] = [
 		mark: 'Non-INR',
 		state: 'later',
 		href: '/payments/paypal',
-		summary: 'International gateway role. Provider notes are not written yet.',
+		summary: 'Every currency except rupees. The adapter follows PayPal’s Orders, Invoicing and webhook references.',
 		stops: [],
 	},
 ];
@@ -99,11 +99,11 @@ export function PaymentClearing(): React.ReactElement {
 			<div className={styles.headingRow}>
 				<div>
 					<p className={styles.kicker}>Clearing lanes</p>
-					<h2 id={labelId}>Three gateway roles, one hosted handoff</h2>
+					<h2 id={labelId}>One payment port, three gateway lanes</h2>
 				</div>
 				<p className={styles.legend}>
-					Solid lane is the current INR preference. Dashed lanes are recorded and not yet documented from a
-					provider kit.
+					The solid lane lists the steps of the CCAvenue hosted checkout, from the bank’s guides. The dashed
+					lanes have no provider documents on file; each lane’s page says what the code holds for it.
 				</p>
 			</div>
 			<div
@@ -159,7 +159,7 @@ export function PaymentClearing(): React.ReactElement {
 									</ol>
 								</div>
 							) : (
-								<p className={styles.waiting}>No provider steps are printed here yet.</p>
+								<p className={styles.waiting}>No provider steps are listed for this gateway.</p>
 							)}
 						</article>
 					);

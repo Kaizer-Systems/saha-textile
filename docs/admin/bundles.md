@@ -1,5 +1,5 @@
 ---
-title: Products › Bundles and orders with sets
+title: Bundles and orders with sets
 wide: true
 description: How a set is built in the bundle builder, priced by a price method and its own rules, stocked from its pieces, sold through the shop and staff orders as a tree, and packed piece by piece.
 status: implemented
@@ -20,9 +20,9 @@ source_of_truth:
     - apps/admin/src/app/features/product/form-product
 ---
 
-# Products › Bundles and orders with sets
+# Bundles and orders with sets
 
-A **set** is a product of type `bundle`. It holds no stock and no HSN of its own: its levels name the products it is made of, and everything — price, stock, tax — is worked out from those pieces.
+Sets are built on Products › Bundles (`/product/bundles`) and priced with the methods of Products › Bundle price methods. A **set** is a product of type `bundle`. It holds no stock and no HSN of its own: its levels name the products it is made of, and everything — price, stock, tax — is worked out from those pieces.
 
 ## The model
 
@@ -31,9 +31,9 @@ A **set** is a product of type `bundle`. It holds no stock and no HSN of its own
 - **Pricing:** a price method from **Products › Bundle price methods** (database records made in the method builder; five are seeded) plus the set's own If/Then rules, how they combine, and rounding. Core `quoteBundle` prices every choice the same way in the admin preview, the shop and checkout.
 - **Stock:** `setsPossible` is worked out from the pieces' stock and refreshed on every stock move.
 
-## Products › Bundles and the builder
+## The Bundles list and the builder
 
-The Bundles list shows each set with its levels, set price and sets possible. The builder (`/product/bundle/:id`) has tabs Build, Price rules, Details (categories, tags, description, sale window), Photos (the pieces' photos and an optional styled photo), SEO, FAQ's and Status, with a live shop preview beside it. Checks before Go Live include a warning when a piece's share of the set price falls under a different GST rate than its own price (a ready-made garment's price band). The rates come from the installed GST rate list RS-HSN-RATES, looked up by the piece's HSN on the day of the check; the code holds no band or rate.
+Products › Bundles lists each set with its levels, set price and sets possible. The builder (`/product/bundle/:id`) has tabs Build, Price rules, Details (categories, tags, description, sale window), Photos (the pieces' photos and an optional styled photo), SEO, FAQ's and Status, with a live shop preview beside it. Checks before Go Live include a warning when a piece's share of the set price falls under a different GST rate than its own price (a ready-made garment's price band). The rates come from the installed GST rate list RS-HSN-RATES, looked up by the piece's HSN on the day of the check; the code holds no band or rate.
 
 Reading needs `product.index` and saving a set needs `product.edit`. A save that changes the set's pricing also needs `product.price`, and is refused with `product_price_not_allowed` without it. Creating, changing and deleting a bundle price method need both `product.edit` and `product.price`.
 
@@ -55,6 +55,6 @@ On **Orders › Create order**, a set's card shows "N sets possible" and **Confi
 
 A set's own order line is not a physical piece. Its pieces, their free items and its extras are, as are products and their free items: `packLines` in core `orders/pack-list.ts` lays an order out flat this way.
 
-The order page checks each piece on the order's stock-out notes, one note per place the order goes from; see [Admin ordering, zones and payments](/business-flows/admin-ordering-and-zones). While tax invoices are off, the API keeps a Pack list for a Placed or Processing order: `PUT /admin/orders/:id/pack-ticks` (`order.check`) ticks or unticks one piece, and the status machine refuses Packed with `packListIncomplete` until every piece is ticked. With tax invoices on, the route answers `pack_closed` and the order is Packed by its invoices.
+The order page checks each piece on the order's stock-out notes, one note per place the order goes from; see [Order fulfilment](../business-flows/order-fulfilment.md#step-2-the-stock-out-note). While tax invoices are off, the API keeps a Pack list for a Placed or Processing order: `PUT /admin/orders/:id/pack-ticks` (`order.check`) ticks or unticks one piece, and the status machine refuses Packed with `packListIncomplete` until every piece is ticked. With tax invoices on, the route answers `pack_closed` and the order is Packed by its invoices.
 
 The packing slip (`GET /admin/orders/:id/packing-slip`, `order.index`) prints every piece flat with a tick box and where it came from, without prices, on its document format; see [Document formats](./document-formats.md).

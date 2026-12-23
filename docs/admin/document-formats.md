@@ -1,5 +1,5 @@
 ---
-title: Settings › Document formats
+title: Document formats
 wide: true
 description: How every printable document is laid out — one active format per document, the format builder, the renderer that turns a format and a document into HTML and PDF, and which screens print on it.
 status: implemented
@@ -19,9 +19,9 @@ source_of_truth:
     - apps/admin/src/app/features/setting/document-formats
 ---
 
-# Settings › Document formats
+# Document formats
 
-A **document format** is the layout one kind of document prints with: its blocks in order, each block showing only fields that document has, plus the paper (A4, A5 or an 80 mm counter roll). Formats are data in the `documentFormats` collection (`DocumentFormatModel` in `models/purchasing.model.ts`), so the same record feeds the builder's preview, the PDF and every print. Each format makes one output, set when the format is made: a PDF or, for a financial statement only, an Excel workbook (`output`: `pdf` or `xlsx`; a format stored without one makes a PDF).
+A **document format** is the layout one kind of document prints with: its blocks in order, each block showing only fields that document has, plus the paper (A4, A5 or an 80 mm counter roll). Formats are data in the `documentFormats` collection (`DocumentFormatModel` in `models/purchasing.model.ts`), so the same record feeds the builder's preview, the PDF and every print. Each format makes one output, set when the format is made: a PDF or, for a financial statement only, an Excel workbook (`output`: `pdf` or `xlsx`; a format stored without one makes a PDF). Formats are listed and built on **Settings › Document formats** (`/setting/document-formats`).
 
 ## Documents
 

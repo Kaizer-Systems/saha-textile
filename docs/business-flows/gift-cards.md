@@ -1,5 +1,5 @@
 ---
-title: Gift Cards
+title: Gift cards
 description: How gift cards are bought, sent, added and spent, how their dated lots expire and come back on a refund, what the books post, and how the gift card product's occasions and designs are kept.
 status: implemented
 audience: [backend, frontend, operator]

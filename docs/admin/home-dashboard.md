@@ -1,5 +1,5 @@
 ---
-title: Admin Home Page
+title: Admin home page
 wide: true
 description: How the admin home page reads its figures, how each widget is authorized, and the rules behind periods and stock states.
 status: implemented

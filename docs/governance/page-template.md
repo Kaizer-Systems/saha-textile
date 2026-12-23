@@ -1,5 +1,5 @@
 ---
-title: Documentation Page Template
+title: Documentation page template
 description: Copyable template for new hand-written portal pages.
 status: implemented
 audience: [frontend, backend, operator]

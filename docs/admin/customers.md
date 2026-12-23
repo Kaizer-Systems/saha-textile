@@ -1,5 +1,5 @@
 ---
-title: Admin › Customers
+title: Customers
 wide: true
 description: The customer list and recycle bin, the customer page with its addresses, orders, wallet and activation, the Customer Ledger and the gift cards — how staff look after shop customers.
 status: implemented
@@ -17,7 +17,7 @@ source_of_truth:
     - packages/contracts/src/customer.ts
 ---
 
-# Admin › Customers
+# Customers
 
 Customers are the people who shop on the storefront. **Customers** in the sidebar holds the customer list (**All Customers**), **Add Customer**, the **Customer Ledger** and **Gift cards**. Back-office staff are a separate population, managed under [Users, roles and the audit trail](./users-roles-and-audit); businesses that buy on account are under [Businesses and zones](./businesses-and-zones). This page is for staff who look after customers and for developers who change the screens or their API.
 

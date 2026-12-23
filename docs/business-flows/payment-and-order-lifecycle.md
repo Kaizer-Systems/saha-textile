@@ -1,5 +1,5 @@
 ---
-title: Payment and Order Lifecycle
+title: Payment and order lifecycle
 wide: true
 description: Gateway selection, hosted payment, idempotency, atomic order records, status transitions, and ownership.
 status: scaffolded
@@ -25,7 +25,7 @@ source_of_truth:
 
 # Payment and order lifecycle
 
-This page describes how orders and payments relate, and the rules a payment integration must follow. The shop checkout's Pay, the admin's payment requests and **Check payment status** all go through `PaymentGatewayPort` and the one rule that judges a gateway's answers. How staff create orders, take payments and run open orders is in [Admin ordering, zones and payments](/business-flows/admin-ordering-and-zones); the shop's side is in [Checkout](/business-flows/checkout).
+This page describes how orders and payments relate, and the rules a payment integration must follow. The shop checkout's Pay, the admin's payment requests and **Check payment status** all go through `PaymentGatewayPort` and the one rule that judges a gateway's answers. How staff create an order and run open orders is in [Create order](../admin/create-order.md); recording a payment and asking for one online are on [Orders list and order page](../admin/orders-list-and-order-page.md#payments); a paid order's way to a delivered parcel is in [Order fulfilment](./order-fulfilment.md); [Admin ordering, zones and payments](/business-flows/admin-ordering-and-zones) is the map of the area. The shop's side is in [Checkout](/business-flows/checkout).
 
 ## Gateway selection
 
@@ -96,7 +96,7 @@ Order history renders from the snapshot, not from the current product.
 
 `OrderStatus`: `open` (an admin order kept open to add pieces), `awaiting_payment`, `placed`, `processing`, `packed`, `shipped`, `out_for_delivery` (set only by a connected courier), `delivered` and `cancelled`. The status machine in `packages/core-domain/src/orders/status-machine.ts` offers only the next steps an order can take and names the reason a step is blocked (for example Packed without a needed invoice address). Every change is kept in the order's history with who made it and the comment. A step asked from a page left open sends the status it was opened on (`from`); when the order has moved on meanwhile, the step is refused with 409 `order_status_changed` (a parcel's step with `parcel_status_changed`), naming the status reached.
 
-When an order is placed, Settings › Order routing chooses the place it goes from, or splits it between two places, before its pieces are kept there. A paid order's pieces are then checked on one stock-out note per place, and each note becomes that place's tax invoice; see [Admin ordering, zones and payments](/business-flows/admin-ordering-and-zones#the-stock-out-note-and-the-tax-invoice).
+When an order is placed, Settings › Order routing chooses the place it goes from, or splits it between two places, before its pieces are kept there. A paid order's pieces are then checked on one stock-out note per place, and each note becomes that place's tax invoice; see [Order fulfilment](/business-flows/order-fulfilment#step-2-the-stock-out-note).
 
 A shop order still `awaiting_payment` 24 hours after Pay was last pressed is cancelled by the shop payment sweep, with the reason "Not paid". Before it cancels, the sweep asks the gateway about every attempt on the order once more, and a payment the gateway has after all places the order instead. Nothing is sent to the shopper; the order's history reads "Cancelled · automatically: not paid within 24 hours", and the shopper's order page says it was cancelled because it wasn't paid. The hours are the named order setting `cancelUnpaidShopOrdersAfterHours` (null never cancels). Admin orders follow their payment request's expiry instead, and open orders never cancel by themselves.
 

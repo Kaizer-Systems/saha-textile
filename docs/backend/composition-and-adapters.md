@@ -1,5 +1,5 @@
 ---
-title: Composition Root and Adapters
+title: Composition root and adapters
 wide: true
 description: NestJS module wiring, dependency-injection tokens, adapters, the background worker and deployment hardening.
 status: implemented

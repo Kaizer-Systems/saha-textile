@@ -161,10 +161,26 @@ describe.skipIf(!hasMongoEnv())('general ledger persistence (integration, rs0)',
 	it('keeps one lock per month and part', async () => {
 		const locks = new MongoPeriodLockRepository();
 		await locks.save([
-			{ month: '2026-10', part: 'sales', state: 'closed_for_staff', reason: 'October done', by: 'adm_1', at },
+			{
+				month: '2026-10',
+				part: 'sales',
+				state: 'closed_for_staff',
+				reason: 'October done',
+				by: 'adm_1',
+				at,
+				reopenedOn: null,
+			},
 		]);
 		await locks.save([
-			{ month: '2026-10', part: 'sales', state: 'locked', reason: 'GSTR-1 filed', by: 'adm_1', at },
+			{
+				month: '2026-10',
+				part: 'sales',
+				state: 'locked',
+				reason: 'GSTR-1 filed',
+				by: 'adm_1',
+				at,
+				reopenedOn: null,
+			},
 		]);
 		expect(await locks.list()).toMatchObject([{ month: '2026-10', part: 'sales', state: 'locked' }]);
 	});
@@ -203,6 +219,8 @@ describe.skipIf(!hasMongoEnv())('general ledger persistence (integration, rs0)',
 			updatedAt: at,
 			updatedBy: 'adm_a',
 			key: null,
+			postedVoucherId: null,
+			postedNumber: null,
 		};
 		await repo.saveDraft(draft, null);
 		const later = { ...draft, narration: 'Electricity accrual, November', updatedAt: '2026-11-23T11:00:00.000Z' };
@@ -230,6 +248,8 @@ describe.skipIf(!hasMongoEnv())('general ledger persistence (integration, rs0)',
 			updatedAt: at,
 			updatedBy: null,
 			key,
+			postedVoucherId: null,
+			postedNumber: null,
 		});
 		await repo.saveDraft(draft('vd_k1', 'recurring:rec_1:2026-11-05'), null);
 		const second = repo.saveDraft(draft('vd_k2', 'recurring:rec_1:2026-11-05'), null);

@@ -1,5 +1,5 @@
 ---
-title: Security, Sessions, and Authorization
+title: Security, sessions, and authorization
 wide: true
 description: Authentication, cookie sessions, CSRF, authorization and identity flows.
 search_keywords: 'cookies csrf st_access st_refresh st_admin_access otp msg91 jwt session bola audiences pin'
@@ -309,7 +309,8 @@ the guard used (`seeList`, `seesPlace`, `mustWorkAt` in `location-reach.guard.ts
 or exactly these": an empty list means nothing, never everything.
 
 `apps/api/test/place-marks.test.ts` walks every admin route and fails when one has no mark. To add a route, give it
-a mark; to add a record kind, add it to `PLACE_KINDS` and give it a resolver (a kind without one does not compile).
+a mark; to add a record kind, add it to `PLACE_KINDS` and give it a resolver (a kind without one does not compile). The
+record kinds, the marks with examples and the Settings › Locations screens are in [Locations](../admin/locations.md).
 
 ### Admin idle lock
 

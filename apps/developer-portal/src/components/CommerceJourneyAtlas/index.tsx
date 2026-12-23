@@ -87,12 +87,12 @@ const journeys: Journey[] = [
 			'The API holds the cart, owned by the session or the st_guest cookie, and prices every line from the live catalogue on each read. The storefront writes it through /cart/current, and sign-in merges a guest cart into the account. Classic NgRx mirrors it in the browser.',
 		target: 'An opaque guest cookie owns a 30-day server cart. Sign-in merges guest lines in a transaction before any pending action replays.',
 		recovery:
-			'Unavailable products are line errors, insufficient stock adjusts or blocks quantities, and invalid lines are reported rather than silently discarded.',
+			'Unavailable products are line errors, insufficient stock adjusts or blocks quantities, and invalid lines are reported, never silently discarded.',
 		steps: [
 			'Build cart-line signature',
 			'Validate purchase state',
 			'Write guest or user cart',
-			'Queue offline mutation when needed',
+			'Price each line from the live catalogue',
 			'Merge and revalidate after authentication',
 		],
 		sources: [
@@ -133,23 +133,24 @@ const journeys: Journey[] = [
 		area: 'commerce',
 		status: 'scaffolded',
 		summary:
-			'Turn an authenticated cart, destination, promotions, tax, currency, and shipping quote into an expiring server-calculated total.',
-		current: 'Checkout is closed: the page says so, and no quote or total is calculated.',
+			'Turn an authenticated cart, destination, coupons, currency, and shipping into a server-calculated total.',
+		current:
+			'The checkout page asks POST /storefront/checkout/quote for its totals. The API prices the signed-in shopper’s cart again from the live catalogue: addresses, buyer details, shipping from the rule sets, coupons, currency, gift cards and the wallet. Prices include GST, so the page shows no tax lines.',
 		target: 'The API recalculates INR prices, promotions, tax, exchange rates, gateway gross-up and shipping. The browser only formats returned values.',
 		recovery:
 			'Stale quotes, changed prices, invalid coupons, address failures and unavailable stock return structured corrections before payment.',
 		steps: [
 			'Require authenticated cart',
 			'Validate address and lines',
-			'Resolve promotions and tax',
-			'Fetch shipping quote',
-			'Return priced checkout snapshot',
+			'Apply coupons, gift cards and the wallet',
+			'Price shipping from the rule sets',
+			'Return the priced quote',
 		],
 		sources: [
 			'apps/storefront/src/app/features/shop/checkout',
-			'apps/api/src/promotions',
+			'apps/api/src/shop-checkout',
 			'apps/api/src/currency',
-			'packages/contracts/src/shipping.ts',
+			'packages/contracts/src/checkout.ts',
 		],
 	},
 	{
@@ -182,24 +183,25 @@ const journeys: Journey[] = [
 		id: 'fulfilment',
 		title: 'Fulfil, return, and refund',
 		area: 'operations',
-		status: 'planned',
+		status: 'scaffolded',
 		summary: 'Keep order, shipment, return, and financial reversal lifecycles separate but traceable.',
-		current: 'Order, refund and shipping screens read JSON files. No provider or financial flow exists.',
-		target: 'Separate records hold order snapshots, shipment events, item-level returns and payment-linked refunds.',
+		current:
+			'Staff move an order along its status machine from the order page and type the courier and tracking number of each parcel. A return is recorded against the order, its credit note is issued once the pieces are back and checked, and a refund goes out through the gateway, the wallet, a set-off or by hand. No courier is connected: `ShippingPort` has no adapter.',
+		target: 'Separate records hold order snapshots, shipment events, item-level returns and payment-linked refunds. A connected courier creates labels and reports shipment events.',
 		recovery:
 			'Partial fulfilment, failed labels, lost callbacks, rejected returns and partial refunds keep an auditable history.',
 		steps: [
-			'Move order to processing',
-			'Create shipment and label',
-			'Record provider events',
-			'Evaluate return lines',
-			'Process and reconcile refund',
+			'Move the order through its statuses',
+			'Record each parcel and its tracking',
+			'Record delivery',
+			'Receive and check return lines',
+			'Issue the credit note and refund',
 		],
 		sources: [
 			'apps/admin/src/app/features/order',
-			'apps/admin/src/app/features/refund',
+			'apps/api/src/admin-orders',
+			'apps/api/src/returns',
 			'packages/core-domain/src/ports/shipping.port.ts',
-			'docs/engineering-live-context/codex-catalog-db-architecture-assessment-and-plan.mdx',
 		],
 	},
 	{
@@ -209,7 +211,7 @@ const journeys: Journey[] = [
 		status: 'scaffolded',
 		summary: 'Protect privileged operations without destroying complex in-progress operator work.',
 		current:
-			'Password and PIN sessions, invites, recovery, role management, Account Security and the 15-minute idle lock work. Complex forms have no draft recovery.',
+			'Password and PIN sessions, invites, recovery, role management, Account Security and the 15-minute idle lock. The product form saves drafts on request; a complex form is not recovered after a reload or a crash.',
 		target: 'Feature-owned drafts add recovery for complex forms, on top of API authorization, audit records and the idle lock.',
 		recovery:
 			'A lost permission fails closed. A stale draft goes through normal validation. A blocked request replays only after session, permission and version checks.',
@@ -232,13 +234,14 @@ const journeys: Journey[] = [
 		title: 'Public order tracking',
 		area: 'operations',
 		status: 'deferred',
-		summary: 'A public order lookup is postponed until payment and shipment lifecycles exist.',
-		current: 'No production public tracking contract or verified lookup model exists.',
-		target: 'Define the lookup after shipment events and privacy needs are known.',
+		summary: 'Follow an order without signing in. The shop has no public order lookup.',
+		current:
+			'A signed-in shopper follows an order, its parcels and their tracking in My account (GET /orders/mine). No public lookup route or page exists.',
+		target: 'Define the lookup once its privacy needs are known.',
 		recovery: 'Do not invent a weak order-number-only lookup that could expose customer or shipment information.',
 		steps: [
-			'Complete order lifecycle',
-			'Complete shipment events',
+			'Read the order as its owner',
+			'Show parcels and tracking',
 			'Define privacy-safe lookup',
 			'Threat-model enumeration',
 			'Implement after a privacy review',

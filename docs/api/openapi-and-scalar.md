@@ -1,5 +1,5 @@
 ---
-title: OpenAPI and Scalar Reference
+title: OpenAPI and Scalar reference
 wide: true
 description: How the OpenAPI document is built from the API's own contracts and decorators, how Scalar renders it, where Test Request sends, and what the document leaves out.
 status: implemented

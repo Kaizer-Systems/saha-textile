@@ -1,5 +1,5 @@
 ---
-title: Contracts, Validation, and Serialization
+title: Contracts, validation, and serialization
 wide: true
 description: Zod contract ownership, request parsing, persistence mapping, response safety, and evolution rules.
 status: implemented

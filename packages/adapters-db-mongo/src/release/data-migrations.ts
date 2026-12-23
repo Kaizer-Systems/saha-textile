@@ -37,6 +37,7 @@ import { moveStatementsIntoFormats } from '../migrations/statement-formats';
 import { keepOnlyWaitingStockAlerts } from '../migrations/stock-alerts-waiting-only';
 import { seedTodaysHomePage } from '../migrations/todays-home-page';
 import { fillVariantPictureVersions } from '../migrations/variant-picture-version';
+import { preparePeopleForUsersAndRoles, prepareRolesForUsersAndRoles } from '../migrations/users-and-roles';
 import { updateWalletRefundPolicy } from '../migrations/wallet-refund-policy';
 import { keepStoreStockOffTheWebsite } from '../migrations/website-stock';
 
@@ -329,5 +330,19 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Document numbers (numbering review, 23 Dec 2026, N1): the register of issued numbers is filled from every paper numbered before it existed (invoices, notes, vouchers, receipts, challans on parcels, transfers and purchase returns, purchase papers, journals, payslips and the rest), one line per number, so a series carries on above its papers. Changes no paper, no counter and no line already there, and lists every number found on two papers for a person to look at. Safe to run twice: a line already there is left as it is',
 		half: 'expand',
 		up: () => fillRegisterOfIssuedNumbers(),
+	},
+	{
+		id: '0043-users-and-roles-roles',
+		description:
+			'Users and Roles (approved 22 Dec 2026; the two approvals of 23 Dec): each role made before keeps its steps as permissions are split (a role holding "Change order status", "Edit orders", "Edit products", a books permission, "Close and lock months" or "Edit media" gains the permissions split from it, once, marked on the role); permissions nothing uses yet leave every role but the system ones; the starting roles (Store manager, Accountant, Auditor, Counter staff, Godown and packing, Purchases, Content and marketing, Customer support) are added by key only where no role has that key. Nobody loses a step. Safe to run twice: a marked role gains nothing more, and a role that exists is never touched',
+		half: 'expand',
+		up: () => prepareRolesForUsersAndRoles(),
+	},
+	{
+		id: '0044-users-and-roles-people',
+		description:
+			"Users and Roles: a permission list held on a person becomes extras; a person with exactly one role takes that role's level, only ever downwards (people with no role, several, or a role above their level are listed and left as they are); accounts with a first name and surname get their staff ID through the one reservation, and the rest are listed as waiting; invitations sent before the build, which carry no role, are withdrawn with an audit row and listed to send again. Nobody gains or loses access. Safe to run twice: each write is conditional on what it changes",
+		half: 'expand',
+		up: () => preparePeopleForUsersAndRoles(),
 	},
 ];

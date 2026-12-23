@@ -7,7 +7,13 @@ import type { Model } from 'mongoose';
 
 import { reconcileIndexes } from '../migrations/reconcile-indexes';
 import * as models from '../models/index';
-import { ReleaseMigrationModel, RoleModel, type ReleaseMigrationDoc } from '../models/index';
+import {
+	AdminUserModel,
+	AdminUserRoleAssignmentModel,
+	ReleaseMigrationModel,
+	RoleModel,
+	type ReleaseMigrationDoc,
+} from '../models/index';
 import { seedFirstRun } from '../seed/first-run';
 import { SYSTEM_ROLE_IDS } from '../seed/system-roles';
 import { DATA_MIGRATIONS } from './data-migrations';
@@ -20,6 +26,19 @@ export function allModels(): Model<never>[] {
 }
 
 const plural = (count: number, word: string, many = `${word}s`) => `${count} ${count === 1 ? word : many}`;
+
+/** How many ACTIVE accounts hold the Administrator role, at Admin level (a role above the level gives nothing). */
+async function activeAdministrators(roleId: string): Promise<number> {
+	const holders = await AdminUserRoleAssignmentModel.find({ roleId, revokedAt: null }, { userId: 1 })
+		.lean<{ userId: string }[]>()
+		.exec();
+	if (!holders.length) return 0;
+	return AdminUserModel.countDocuments({
+		_id: { $in: holders.map((holder) => holder.userId) },
+		status: 'active',
+		role: 'admin',
+	}).exec();
+}
 
 /**
  * System roles, currencies and message templates (first-run setup), then the check the deploy
@@ -42,7 +61,16 @@ export function systemRolesStep(roleId: string = SYSTEM_ROLE_IDS.administrator):
 			const missing = PERMISSION_CODES.filter((code) => !held.has(code));
 			if (missing.length) return { ok: false, detail: `the Administrator role lacks ${missing.join(', ')}` };
 			if (!role.isSystem) return { ok: false, detail: 'the Administrator role is not marked as a system role' };
-			return { ok: true, detail: `Administrator holds all ${PERMISSION_CODES.length} permissions` };
+			// Users and Roles (23 Dec 2026): every release checks that someone can still get in as an Administrator. A
+			// database with no admin account at all is a new one (first-run setup makes the first Administrator after
+			// this step), so only a database that has accounts is held to it.
+			const administrators = await activeAdministrators(roleId);
+			if (administrators === 0 && (await AdminUserModel.estimatedDocumentCount().exec()) > 0)
+				return { ok: false, detail: 'no active account holds the Administrator role' };
+			return {
+				ok: true,
+				detail: `Administrator holds all ${PERMISSION_CODES.length} permissions; ${plural(administrators, 'active Administrator')}`,
+			};
 		},
 	};
 }

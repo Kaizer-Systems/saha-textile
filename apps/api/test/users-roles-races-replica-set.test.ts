@@ -1,0 +1,569 @@
+import { randomUUID } from 'node:crypto';
+
+import {
+	AdminInviteModel,
+	AdminUserExtraPermissionModel,
+	AdminUserLocationsModel,
+	AdminUserModel,
+	AdminUserRoleAssignmentModel,
+	AuditLogModel,
+	AuthRateLimitModel,
+	DATA_MIGRATIONS,
+	LocationModel,
+	MongoAdminInviteRepository,
+	MongoAdminUserAuthRepository,
+	MongoAdminUserExtraPermissionRepository,
+	MongoAdminUserRepository,
+	MongoAdminUserRoleAssignmentRepository,
+	MongoAuditLogRepository,
+	MongoAuthRateLimitRepository,
+	MongoAuthSessionRepository,
+	MongoLocationRepository,
+	MongoRoleRepository,
+	MongoStaffIdReservationRepository,
+	MongoTransactionManager,
+	PasswordCredentialModel,
+	PinCredentialModel,
+	RoleModel,
+	StaffIdReservationModel,
+	SYSTEM_ROLE_IDS,
+	buildMongoConfig,
+	connectMongo,
+	disconnectMongo,
+	ensureSystemRoles,
+	getMongoose,
+} from '@saha-textile/adapters-db-mongo';
+import type { AdminRole, AdminUserAuthState, PermissionCode } from '@saha-textile/contracts';
+import { AUTH_RATE_LIMIT_POLICY, type NotificationMessage } from '@saha-textile/core-domain';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
+import { AccessService } from '../src/access/access.service';
+import { PeoplePlacesService } from '../src/access/people-places.service';
+import { StaffIdService } from '../src/access/staff-id.service';
+import { AdminUsersService } from '../src/admin/admin-users.service';
+import { RolesService } from '../src/admin/roles.service';
+import { AdminInviteService } from '../src/auth/admin-invite.service';
+import { AuthService, PIN_MAX_ATTEMPTS } from '../src/auth/auth.service';
+
+/**
+ * Users and Roles raced on the real replica set (owner's rule "right with any number of copies"; the review of 23 Dec
+ * 2026). Each "copy" is its own set of services over the same test database, started together outside any session.
+ * Roles, assignments, extras, invitations, the staff ID reservation, the PIN record, the limiter and the audit trail
+ * are the real Mongo repositories with their real indexes; only the password hasher and the email are stand-ins.
+ *
+ * A double press, a retry and two API copies each end with ONE change:
+ * - the last Administrator is never demoted or switched off, even when two changes that each look safe cross;
+ * - the same role given twice is one assignment and one audit row; two roles given at once leave one, with its level;
+ * - the same extra given twice is one live row and one audit row;
+ * - a role is never given and deleted in the same moment;
+ * - an invitation sent twice is one invitation and one email; accepted twice, it makes one account;
+ * - a staff ID claimed by two copies goes to one, and an account's ID is written once;
+ * - forty PIN guesses sent together are checked five times, then the PIN is locked;
+ * - thirty password-reset requests for one address sent together get exactly the limit;
+ * - a person's places saved twice is one change;
+ * - the two release migrations run twice change nothing the second time.
+ *
+ *   node scripts/secrets/test-login.mjs run saha_textile_test -- pnpm --filter @saha-textile/api exec vitest run test/users-roles-races-replica-set.test.ts
+ */
+process.env.MONGODB_DB_NAME = 'saha_textile_it_users_roles_races';
+
+function hasMongoEnv(): boolean {
+	if (process.env.RUN_DB_IT !== '1') return false;
+	try {
+		buildMongoConfig();
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+const PIN_HASH = 'pin-hash';
+const RIGHT_PIN = '482915';
+const PASSWORD = 'copper-kettle-orbit-violin-27';
+
+/** One API copy: its own repositories and services over the shared database. */
+function copy(sent: NotificationMessage[] = []) {
+	const roles = new MongoRoleRepository();
+	const assignments = new MongoAdminUserRoleAssignmentRepository();
+	const extras = new MongoAdminUserExtraPermissionRepository();
+	const adminAuth = new MongoAdminUserAuthRepository();
+	const adminUsers = new MongoAdminUserRepository();
+	const locations = new MongoLocationRepository();
+	const invites = new MongoAdminInviteRepository();
+	const audit = new MongoAuditLogRepository();
+	const transactions = new MongoTransactionManager();
+	const access = new AccessService(roles, assignments, extras, adminAuth, locations);
+	const staffIds = new StaffIdService(new MongoStaffIdReservationRepository());
+	const notifications = {
+		send: async (message: NotificationMessage) => {
+			sent.push(message);
+			return { status: 'sent' as const, providerMessageId: 'test', outboxEntryId: 'test' };
+		},
+		isChannelEnabled: async () => true,
+	};
+	// The pieces of AuthService an invitation uses: hashes are the value itself, so a test can read them.
+	const authForInvites = {
+		normalizeEmail: (value: string) => value.trim().toLowerCase(),
+		hash: (value: string) => `h:${value}`,
+		findByHash: (value: string, lookup: (hash: string) => Promise<unknown>) => lookup(`h:${value}`),
+		hashPassword: async (value: string) => `pw:${value}`,
+		accountLink: (_audience: string, page: string, token: string) => `https://admin.test${page}?token=${token}`,
+	};
+	return {
+		access,
+		adminAuth,
+		users: new AdminUsersService(
+			roles,
+			assignments,
+			adminAuth,
+			adminUsers,
+			new MongoAuthSessionRepository(),
+			audit,
+			extras,
+			invites,
+			locations,
+			transactions,
+			access,
+			staffIds,
+		),
+		roles: new RolesService(roles, assignments, adminAuth, audit, transactions, access),
+		places: new PeoplePlacesService(locations, audit, transactions, access),
+		invites: new AdminInviteService(
+			authForInvites as never,
+			invites,
+			adminAuth,
+			adminUsers,
+			audit,
+			notifications,
+			transactions,
+			roles,
+			assignments,
+			extras,
+			locations,
+			access,
+			staffIds,
+		),
+	};
+}
+
+describe.runIf(hasMongoEnv())('Users and Roles: a change made twice at once happens once (rs0)', () => {
+	/** Every test works on its own people and roles, so the tests never share a row. */
+	const fresh = (name: string) => `${name}_${randomUUID().slice(0, 8)}`;
+
+	async function person(level: AdminRole, roleId?: string, over: Record<string, unknown> = {}): Promise<string> {
+		const id = `adm_${randomUUID()}`;
+		await AdminUserModel.create({
+			_id: id,
+			email: `${id}@example.test`,
+			emailVerified: true,
+			displayName: 'Test Person',
+			role: level,
+			status: 'active',
+			...over,
+		});
+		if (roleId) await hold(id, roleId);
+		return id;
+	}
+
+	async function hold(userId: string, roleId: string): Promise<void> {
+		await AdminUserRoleAssignmentModel.create({
+			_id: `ura_${randomUUID()}`,
+			userId,
+			roleId,
+			assignedByUserId: null,
+			assignedAt: new Date(),
+		});
+	}
+
+	async function role(level: AdminRole, permissions: PermissionCode[] = []): Promise<string> {
+		const id = `role_${randomUUID()}`;
+		await RoleModel.create({
+			_id: id,
+			key: fresh('role').replace(/_/g, '-'),
+			label: 'Test role',
+			baseRole: level,
+			permissions,
+			isSystem: false,
+		});
+		return id;
+	}
+
+	const administrator = () => person('admin', SYSTEM_ROLE_IDS.administrator);
+	const liveRoles = (userId: string) => AdminUserRoleAssignmentModel.find({ userId, revokedAt: null }).lean().exec();
+	const audits = (action: string, filter: Record<string, unknown>) =>
+		AuditLogModel.countDocuments({ action, ...filter }).exec();
+	const activeAdministrators = async (among: string[]) => {
+		const holders = await AdminUserRoleAssignmentModel.find({
+			roleId: SYSTEM_ROLE_IDS.administrator,
+			revokedAt: null,
+			userId: { $in: among },
+		})
+			.lean()
+			.exec();
+		return AdminUserModel.countDocuments({
+			_id: { $in: holders.map((row) => row.userId) },
+			status: 'active',
+		}).exec();
+	};
+
+	beforeAll(async () => {
+		await connectMongo();
+		await getMongoose().connection.db?.dropDatabase();
+		await Promise.all(
+			[
+				AdminUserModel,
+				RoleModel,
+				AdminUserRoleAssignmentModel,
+				AdminUserExtraPermissionModel,
+				StaffIdReservationModel,
+				AdminInviteModel,
+				AuditLogModel,
+				PinCredentialModel,
+				PasswordCredentialModel,
+				AuthRateLimitModel,
+				AdminUserLocationsModel,
+				LocationModel,
+			].map((model) => (model as { syncIndexes(): Promise<unknown> }).syncIndexes()),
+		);
+		await ensureSystemRoles();
+	});
+
+	afterAll(async () => {
+		await getMongoose().connection.db?.dropDatabase();
+		await disconnectMongo();
+	});
+
+	it('keeps an Administrator when one is demoted and the other demotes themselves at the same moment', async () => {
+		// The only two Administrators of this test; others from other tests are switched off for its length, so the
+		// count the rule reads is these two.
+		await AdminUserModel.updateMany({}, { $set: { status: 'disabled' } }).exec();
+		const first = await administrator();
+		const second = await administrator();
+		const staffRole = await role('staff', ['attendance.use']);
+
+		const results = await raceAtOnce(2, (index) =>
+			copy().users.setRole(first, index === 0 ? second : first, staffRole, null),
+		);
+
+		// Each change alone is allowed (another Administrator remains); together they would leave none.
+		expect(results.filter((result) => result.ok)).toHaveLength(1);
+		expect(await activeAdministrators([first, second])).toBe(1);
+		expect(await audits('admin.user.role.assign', { targetUserId: { $in: [first, second] } })).toBe(1);
+		await AdminUserModel.updateMany({ _id: { $nin: [first, second] } }, { $set: { status: 'active' } }).exec();
+	});
+
+	it('keeps an Administrator when two Administrators switch each other off at the same moment', async () => {
+		await AdminUserModel.updateMany({}, { $set: { status: 'disabled' } }).exec();
+		const first = await administrator();
+		const second = await administrator();
+
+		const results = await raceAtOnce(2, (index) =>
+			copy().users.setStatus(index === 0 ? first : second, index === 0 ? second : first, 'disabled', null, null),
+		);
+
+		expect(results.filter((result) => result.ok)).toHaveLength(1);
+		expect(await activeAdministrators([first, second])).toBe(1);
+		expect(await audits('admin.user.status.change', { targetUserId: { $in: [first, second] } })).toBe(1);
+		await AdminUserModel.updateMany({ _id: { $nin: [first, second] } }, { $set: { status: 'active' } }).exec();
+	});
+
+	it('gives the same role once when the button is pressed four times at once, and writes the level with it', async () => {
+		const owner = await administrator();
+		const target = await person('staff');
+		const manager = await role('admin', ['order.index', 'order.edit']);
+
+		const results = await raceAtOnce(4, () => copy().users.setRole(owner, target, manager, null));
+
+		// Nobody is told it failed: the later presses find the role already theirs.
+		expect(results.every((result) => result.ok)).toBe(true);
+		const live = await liveRoles(target);
+		expect(live.map((row) => row.roleId)).toEqual([manager]);
+		expect((await AdminUserModel.findById(target).lean().exec())?.role).toBe('admin');
+		expect(await audits('admin.user.role.assign', { targetUserId: target })).toBe(1);
+	});
+
+	it('leaves a person one role, and that role’s level, when two different roles are given at once', async () => {
+		const owner = await administrator();
+		const target = await person('staff', await role('staff', ['attendance.use']));
+		const manager = await role('admin', ['order.index']);
+		const packer = await role('staff', ['order.check']);
+
+		await raceAtOnce(2, (index) => copy().users.setRole(owner, target, index === 0 ? manager : packer, null));
+
+		const live = await liveRoles(target);
+		expect(live).toHaveLength(1);
+		const kept = live[0]?.roleId;
+		expect([manager, packer]).toContain(kept);
+		expect((await AdminUserModel.findById(target).lean().exec())?.role).toBe(kept === manager ? 'admin' : 'staff');
+	});
+
+	it('gives the same extra once when two copies give it at the same moment', async () => {
+		const owner = await administrator();
+		const target = await person('staff');
+
+		const results = await raceAtOnce(3, () => copy().users.giveExtras(owner, target, ['stock.approve'], null));
+
+		expect(results.every((result) => result.ok)).toBe(true);
+		expect(
+			await AdminUserExtraPermissionModel.countDocuments({
+				userId: target,
+				code: 'stock.approve',
+				takenAwayAt: null,
+			}),
+		).toBe(1);
+		expect(await audits('admin.user.extra.give', { targetUserId: target })).toBe(1);
+		expect((await copy().access.of(target))?.permissions).toEqual(['stock.approve']);
+	});
+
+	it('never gives a role and deletes it in the same moment', async () => {
+		const owner = await administrator();
+		const target = await person('staff');
+		const doomed = await role('staff', ['attendance.use']);
+
+		await raceAtOnce(2, async (index) => {
+			if (index === 0) await copy().users.setRole(owner, target, doomed, null);
+			else await copy().roles.remove(owner, doomed, null);
+		});
+
+		const exists = (await RoleModel.countDocuments({ _id: doomed })) === 1;
+		const held = (await liveRoles(target)).some((row) => row.roleId === doomed);
+		// Given and kept, or deleted and not given: never a person holding a role that is gone.
+		expect(held).toBe(exists);
+	});
+
+	it('sends one invitation and one email when Send is pressed twice at once', async () => {
+		const owner = await administrator();
+		const packer = await role('staff', ['order.check']);
+		const email = `${fresh('invite')}@example.test`;
+		const sent: NotificationMessage[] = [];
+
+		const results = await raceAtOnce(2, () =>
+			copy(sent).invites.create({
+				request: { email, firstName: 'Riya', surname: 'Dutta', roleId: packer },
+				invitedByUserId: owner,
+			}),
+		);
+
+		expect(results.filter((result) => result.ok)).toHaveLength(1);
+		expect(
+			await AdminInviteModel.countDocuments({ emailNormalized: email, acceptedAt: null, revokedAt: null }),
+		).toBe(1);
+		expect(sent.filter((message) => message.destination === email)).toHaveLength(1);
+	});
+
+	it('makes one account, with its role, extras and staff ID, when an invitation is accepted twice at once', async () => {
+		const owner = await administrator();
+		const packer = await role('staff', ['order.check']);
+		const email = `${fresh('accept')}@example.test`;
+		const sent: NotificationMessage[] = [];
+		const invite = await copy(sent).invites.create({
+			request: { email, firstName: 'Priya', surname: 'Ghosh', roleId: packer, extras: ['stock.hold'] },
+			invitedByUserId: owner,
+		});
+		const token = String(sent[0]?.variables?.['token']);
+
+		const results = await raceAtOnce(2, () => copy().invites.accept({ token, password: PASSWORD }));
+
+		expect(results.filter((result) => result.ok)).toHaveLength(1);
+		const accounts = await AdminUserModel.find({ email }).lean().exec();
+		expect(accounts).toHaveLength(1);
+		const account = accounts[0];
+		expect(account?.staffId).toBe(invite.staffId);
+		expect(account?.staffId).toMatch(/^ghpr\d{4}$/);
+		expect(account?.role).toBe('staff');
+		expect((await liveRoles(String(account?._id))).map((row) => row.roleId)).toEqual([packer]);
+		expect(await AdminUserExtraPermissionModel.countDocuments({ userId: account?._id, takenAwayAt: null })).toBe(1);
+		expect(await audits('admin.invite.accept', { entityId: invite.id })).toBe(1);
+	});
+
+	it('refuses an invitation at acceptance when the person who sent it has since been switched off', async () => {
+		const owner = await administrator();
+		const inviter = await administrator();
+		const packer = await role('staff', ['order.check']);
+		const email = `${fresh('void')}@example.test`;
+		const sent: NotificationMessage[] = [];
+		await copy(sent).invites.create({
+			request: { email, firstName: 'Arijit', surname: 'Paul', roleId: packer },
+			invitedByUserId: inviter,
+		});
+		const token = String(sent[0]?.variables?.['token']);
+		// Switching the inviter off withdraws what they sent, in the same transaction.
+		await copy().users.setStatus(owner, inviter, 'disabled', null, null);
+
+		await expect(copy().invites.accept({ token, password: PASSWORD })).rejects.toThrow();
+		expect(await AdminUserModel.countDocuments({ email })).toBe(0);
+		expect(await AdminInviteModel.countDocuments({ emailNormalized: email, revokedAt: { $ne: null } })).toBe(1);
+	});
+
+	it('gives a staff ID to one of two copies that draw the same one, and writes an account’s ID once', async () => {
+		const reservations = () => new MongoStaffIdReservationRepository();
+		const staffId = `zz${randomUUID()
+			.replace(/[^a-z]/g, '')
+			.padEnd(2, 'q')
+			.slice(0, 2)}${1000 + Math.floor(Math.random() * 9000)}`;
+
+		const claims = await raceAtOnce(6, (index) =>
+			reservations().reserve({
+				staffId,
+				reservedFor: 'invite',
+				refId: `inv_${index}`,
+				at: new Date().toISOString(),
+			}),
+		);
+		expect(claims.filter((claim) => claim.ok && claim.value === true)).toHaveLength(1);
+		expect(claims.every((claim) => claim.ok)).toBe(true);
+
+		const target = await person('staff');
+		const writes = await raceAtOnce(2, (index) =>
+			new MongoAdminUserRepository().setStaffId(target, index === 0 ? staffId : `${staffId.slice(0, 4)}0000`),
+		);
+		expect(writes.filter((write) => write.ok && write.value === true)).toHaveLength(1);
+	});
+
+	it('checks forty PIN guesses sent together five times, then locks the PIN and checks no more', async () => {
+		const target = await person('staff');
+		await PinCredentialModel.create({ _id: `pincred_${target}`, adminUserId: target, pinHash: PIN_HASH });
+		let checked = 0;
+		const auth = () =>
+			new AuthService(
+				{ cookies: { csrfSecret: 'test-key' }, jwt: { refreshSecret: 'test-refresh' } } as never,
+				{
+					// Counts only checks of the real PIN; the stand-in hash used to spend the same time is not a check.
+					verifyPassword: async (plain: string, hash: string) => {
+						if (hash !== PIN_HASH) return false;
+						checked += 1;
+						return plain === RIGHT_PIN;
+					},
+				} as never,
+				{} as never,
+				new MongoAdminUserAuthRepository(),
+				{} as never,
+				{} as never,
+				{} as never,
+				{} as never,
+				{} as never,
+				new MongoAuthRateLimitRepository(),
+				{} as never,
+			);
+		const state = (await new MongoAdminUserAuthRepository().findAuthStateById(target)) as AdminUserAuthState;
+
+		const guesses = await raceAtOnce(40, (index) => auth().verifyAdminPin(state, String(100000 + index)));
+
+		expect(guesses.every((guess) => guess.ok && guess.value !== 'ok')).toBe(true);
+		expect(checked).toBe(PIN_MAX_ATTEMPTS);
+		const record = await PinCredentialModel.findById(`pincred_${target}`).lean().exec();
+		expect(record?.failedPinAttempts).toBe(PIN_MAX_ATTEMPTS);
+		expect(record?.pinLockedUntil && record.pinLockedUntil.getTime() > Date.now()).toBe(true);
+		// While locked even the right PIN is not looked at.
+		expect(await auth().verifyAdminPin(state, RIGHT_PIN)).toBe('locked');
+		expect(checked).toBe(PIN_MAX_ATTEMPTS);
+	});
+
+	it('lets exactly the limit through when thirty password-reset requests for one address arrive together', async () => {
+		const auth = () =>
+			new AuthService(
+				{ cookies: { csrfSecret: 'test-key' }, jwt: { refreshSecret: 'test-refresh' } } as never,
+				{} as never,
+				{} as never,
+				{} as never,
+				{} as never,
+				{} as never,
+				{} as never,
+				{} as never,
+				{} as never,
+				new MongoAuthRateLimitRepository(),
+				{} as never,
+			);
+		const identifier = `${fresh('reset')}@example.test`;
+
+		const requests = await raceAtOnce(30, () =>
+			auth().consumeRateLimit('password_reset', { identifier, ip: '203.0.113.7' }),
+		);
+
+		expect(requests.every((request) => request.ok)).toBe(true);
+		const allowed = requests.filter((request) => request.ok && request.value.allowed);
+		expect(allowed).toHaveLength(AUTH_RATE_LIMIT_POLICY.password_reset.identifier?.max ?? 0);
+	});
+
+	it('writes a person’s places once when the same card is saved twice at once', async () => {
+		const owner = await administrator();
+		const target = await person('staff');
+		const locationId = `loc_${randomUUID()}`;
+		const now = new Date().toISOString();
+		await LocationModel.collection.insertOne({
+			_id: locationId,
+			name: 'Test shop',
+			shortCode: fresh('T')
+				.slice(0, 6)
+				.toUpperCase()
+				.replace(/[^A-Z0-9]/g, 'X'),
+			warehouse: true,
+			store: true,
+			office: false,
+			stateCode: '19',
+			active: true,
+			createdAt: now,
+			updatedAt: now,
+		} as never);
+
+		const saves = await raceAtOnce(2, () =>
+			copy().places.save(owner, target, { worksAt: [locationId], looksAt: [], homeLocationId: locationId }, null),
+		);
+
+		expect(saves.every((save) => save.ok)).toBe(true);
+		expect(await audits('admin.user.places.change', { targetUserId: target })).toBe(1);
+		expect((await copy().places.of(target)).worksAt).toEqual([locationId]);
+	});
+
+	it('changes nothing when the two release migrations run a second time', async () => {
+		const migration = (id: string) => {
+			const found = DATA_MIGRATIONS.find((one) => one.id === id);
+			if (!found) throw new Error(`no migration ${id}`);
+			return found;
+		};
+		// A role made before the build: "Change order status", a books permission and one that nothing uses.
+		const old = await role('admin', ['order.update', 'accounts.lock', 'tax.index']);
+		const named = await person('staff', undefined, { firstName: 'Moulik', surname: 'Patra' });
+		const unnamed = await person('staff');
+		const inviteId = `inv_${randomUUID()}`;
+		await AdminInviteModel.create({
+			_id: inviteId,
+			emailNormalized: `${fresh('old')}@example.test`,
+			role: 'staff',
+			invitedByUserId: named,
+			tokenHash: fresh('hash'),
+			expiresAt: new Date(Date.now() + 60_000),
+		});
+
+		await migration('0043-users-and-roles-roles').up();
+		await migration('0044-users-and-roles-people').up();
+		const after = (await RoleModel.findById(old).lean().exec())?.permissions ?? [];
+		expect(after).toEqual(
+			expect.arrayContaining([
+				'order.check',
+				'order.invoice',
+				'order.ship',
+				'order.cancel',
+				'payroll.approve',
+				'gst_return.approve',
+			]),
+		);
+		expect(after).not.toContain('tax.index');
+		const staffId = (await AdminUserModel.findById(named).lean().exec())?.staffId;
+		expect(staffId).toMatch(/^pamo\d{4}$/);
+		expect((await AdminUserModel.findById(unnamed).lean().exec())?.staffId ?? null).toBeNull();
+		const roleCount = await RoleModel.countDocuments({});
+
+		// The owner takes one of the split permissions back off the role; a second run must not put it back.
+		await RoleModel.updateOne({ _id: old }, { $pull: { permissions: 'order.invoice' } }).exec();
+		await migration('0043-users-and-roles-roles').up();
+		await migration('0044-users-and-roles-people').up();
+
+		expect((await RoleModel.findById(old).lean().exec())?.permissions).not.toContain('order.invoice');
+		expect(await RoleModel.countDocuments({})).toBe(roleCount);
+		expect((await AdminUserModel.findById(named).lean().exec())?.staffId).toBe(staffId);
+		expect((await AdminInviteModel.findById(inviteId).lean().exec())?.revokedAt).not.toBeNull();
+		expect(await audits('admin.invite.revoke', { entityId: inviteId })).toBe(1);
+	});
+});

@@ -5,9 +5,12 @@ import type {
 	EInvoiceResult,
 	EWayBillGateway,
 	EWayBillResult,
+	NotificationKind,
 	NotificationMessage,
 	NotificationPort,
 	NotificationResult,
+	NotificationSendCheck,
+	NotificationStop,
 	SandboxStore,
 } from '@saha-textile/core-domain';
 
@@ -29,16 +32,15 @@ const now = () => new Date().toISOString();
 const madeUp = (prefix: string) => `${prefix}${Date.now().toString(36).toUpperCase()}`;
 
 /** Messages (SMS, email, WhatsApp): recorded, never sent. Settings › Communications switches still apply. */
-export class SandboxNotificationOutbox implements NotificationPort {
+export class SandboxNotificationOutbox implements NotificationPort, NotificationSendCheck {
 	constructor(
 		private readonly store: Pick<SandboxStore, 'recordOutbox'>,
 		private readonly gate: Pick<CommunicationSendGate, 'allows'> | null = null,
 	) {}
 
 	async send(message: NotificationMessage): Promise<NotificationResult> {
-		if (this.gate && !(await this.gate.allows(message.templateKey, message.channel))) {
-			return { status: 'suppressed_use_disabled', providerMessageId: null, outboxEntryId: madeUp('SBX') };
-		}
+		const off = await this.stoppedNow(message);
+		if (off) return { status: off, providerMessageId: null, outboxEntryId: madeUp('SBX') };
 		const entry = await this.store.recordOutbox({
 			kind: message.channel,
 			to: maskDestination(message.destination),
@@ -50,6 +52,13 @@ export class SandboxNotificationOutbox implements NotificationPort {
 
 	async isChannelEnabled(_channel: NotificationChannel): Promise<boolean> {
 		return true;
+	}
+
+	/** What `send` goes by: only Settings › Communications can stop a message in the sandbox. */
+	async stoppedNow(kind: NotificationKind): Promise<Extract<NotificationStop, 'suppressed_use_disabled'> | null> {
+		return this.gate && !(await this.gate.allows(kind.templateKey, kind.channel))
+			? 'suppressed_use_disabled'
+			: null;
 	}
 }
 

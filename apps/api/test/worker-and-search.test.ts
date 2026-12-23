@@ -382,6 +382,18 @@ describe('composeMediaWorker', () => {
 		expect(productUrl('silk', 'bn')).toBe('/en/product/silk');
 		expect(productUrl('silk', null)).toBe('/en/product/silk');
 	});
+
+	it('keeps why a back-in-stock run was skipped in its run record', async () => {
+		const { entry } = await started();
+		const skipped = { sent: 0, held: 0, waiting: 0, skipped: 'suppressed_use_disabled' };
+		hoisted.alerts.mockResolvedValueOnce(skipped as { sent: number; held: number; waiting: number });
+		expect(await entry.handlers['stock-alerts']?.({} as never)).toBe(
+			'Stock alerts skipped, back-in-stock emails are off: Back in stock is switched off for email in Settings › Communications',
+		);
+		// The outbox's earlier answers come with the run, to find each request's key.
+		const deps = (hoisted.alerts.mock.calls.at(-1) as unknown as [{ outbox: unknown }])[0];
+		expect(deps.outbox).toBeDefined();
+	});
 });
 
 describe('buildNotificationPort', () => {

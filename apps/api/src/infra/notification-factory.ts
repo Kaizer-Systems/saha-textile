@@ -9,6 +9,7 @@ import {
 	type ConsentRepository,
 	type MessageOutboxRepository,
 	type NotificationPort,
+	type NotificationSendCheck,
 	type NotificationSettingsRepository,
 	type NotificationTemplateRepository,
 } from '@saha-textile/core-domain';
@@ -34,8 +35,14 @@ export const emailSenderFor =
 	(templateKey: string): string =>
 		senders[communicationGroupForTemplate(templateKey, COMMUNICATION_USES)];
 
-/** One choice of provider, so the API and the worker can never disagree about how mail leaves. */
-export function buildNotificationPort(config: AppConfig, stores: NotificationStores): NotificationPort {
+/**
+ * One choice of provider, so the API and the worker can never disagree about how mail leaves. Each also says whether a
+ * kind of message may go now, by its own rules, for jobs that send many (back-in-stock alerts).
+ */
+export function buildNotificationPort(
+	config: AppConfig,
+	stores: NotificationStores,
+): NotificationPort & NotificationSendCheck {
 	const gate = new CommunicationSendGate(COMMUNICATION_USES, stores.switches);
 	// The sandbox sends nothing: every message goes to its "Would have sent" outbox (sandbox brief S4).
 	if (config.sandbox?.enabled) return new SandboxNotificationOutbox(new MongoSandboxStore(), gate);

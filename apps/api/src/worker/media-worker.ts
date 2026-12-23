@@ -97,6 +97,7 @@ import { runInsightsRefresh } from '../insights/insights-refresh';
 import { warmPage } from '../page-builder/page-warm';
 
 import { leaseScheduledHandlers } from './leased-schedules';
+import { stockAlertRunWords } from './stock-alert-run';
 import { SAFETY_NET, SAFETY_NET_EVERY_MS } from './timed-jobs';
 
 /** Batch size for the 15-minute stale sweep: bounded work per tick, never one giant job. */
@@ -504,10 +505,13 @@ export const composeMediaWorker = async (config: AppConfig) => {
 						`/product/${slug}`,
 					),
 				notifications,
+				outbox: new MongoMessageOutboxRepository(),
 				now,
 			});
-			logger.log(`Stock alerts: ${result.sent} sent, ${result.held} held, ${result.waiting} waiting`);
-			return result;
+			// A run skipped while back-in-stock emails are off keeps its reason in its run record.
+			const said = stockAlertRunWords(result);
+			logger.log(said);
+			return result.skipped ? said : result;
 		},
 	};
 

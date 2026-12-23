@@ -49,12 +49,18 @@ function deps(overrides: {
 	assets?: unknown[];
 	send?: (message: { idempotencyKey?: string }) => Promise<unknown>;
 	markSent?: () => Promise<void>;
+	/** Why back-in-stock emails cannot go now (null: they can). */
+	stoppedNow?: () => Promise<string | null>;
+	/** The outbox's earlier answer under a key. */
+	earlier?: (key: string) => Promise<unknown>;
 }) {
 	const pages = overrides.pending ?? [[alert('a1')]];
 	const listPending = vi.fn(async () => pages.shift() ?? []);
 	const markSent = vi.fn(overrides.markSent ?? (async () => undefined));
 	const markFailed = vi.fn(async () => undefined);
 	const send = vi.fn(overrides.send ?? (async () => ({ status: 'sent' })));
+	const stoppedNow = vi.fn(overrides.stoppedNow ?? (async () => null));
+	const findByIdempotencyKey = vi.fn(overrides.earlier ?? (async () => null));
 	const findManyByIds = vi.fn(async (ids: readonly string[]) =>
 		(overrides.assets ?? [MAIN]).filter((asset) => ids.includes((asset as { id: string }).id)),
 	);
@@ -76,10 +82,20 @@ function deps(overrides: {
 		media: { findManyByIds },
 		storage: { getUrl: (key: string) => `https://cdn.example/${key}` },
 		productUrl: (slug: string, locale: string | null) => `https://shop.example/${locale ?? 'en'}/product/${slug}`,
-		notifications: { send, isChannelEnabled: vi.fn() },
+		notifications: { send, isChannelEnabled: vi.fn(), stoppedNow },
+		outbox: { findByIdempotencyKey },
 		now: () => new Date('2026-11-06T12:00:00.000Z'),
 	};
-	return { deps: value as StockAlertDeps, listPending, markSent, markFailed, send, findManyByIds };
+	return {
+		deps: value as StockAlertDeps,
+		listPending,
+		markSent,
+		markFailed,
+		send,
+		findManyByIds,
+		stoppedNow,
+		findByIdempotencyKey,
+	};
 }
 
 describe('delivering stock alerts', () => {
@@ -87,8 +103,15 @@ describe('delivering stock alerts', () => {
 		const run = deps({});
 
 		await expect(deliverStockAlerts(run.deps)).resolves.toEqual({ sent: 1, held: 0, waiting: 0 });
+		expect(run.stoppedNow).toHaveBeenCalledWith({
+			channel: 'email',
+			category: 'transactional',
+			templateKey: 'back_in_stock',
+		});
 		expect(run.send).toHaveBeenCalledWith(
 			expect.objectContaining({
+				channel: 'email',
+				category: 'transactional',
 				templateKey: 'back_in_stock',
 				destination: 'a@example.com',
 				idempotencyKey: 'stock:a1',
@@ -197,6 +220,18 @@ describe('delivering stock alerts', () => {
 		expect(run.markSent).not.toHaveBeenCalled();
 	});
 
+	it('holds a request refused for its own reasons and goes on with the rest', async () => {
+		const run = deps({
+			pending: [[alert('a1'), alert('a2')]],
+			send: async (message) => ({
+				status: message.idempotencyKey === 'stock:a1' ? 'suppressed_no_consent' : 'sent',
+			}),
+		});
+
+		await expect(deliverStockAlerts(run.deps)).resolves.toEqual({ sent: 1, held: 1, waiting: 0 });
+		expect(run.markFailed).toHaveBeenCalledWith('a1', 'suppressed_no_consent');
+	});
+
 	it('keeps the row when the send throws', async () => {
 		const run = deps({
 			send: async () => {
@@ -278,5 +313,163 @@ describe('delivering stock alerts', () => {
 		const run = deps({ pending: [[]] });
 
 		await expect(deliverStockAlerts(run.deps)).resolves.toEqual({ sent: 0, held: 0, waiting: 0 });
+	});
+});
+
+/**
+ * The outbox as the job sees it: the first send under a key decides that key's answer for good, as `claimSend` does
+ * (a failed one is tried again). `open` says whether back-in-stock emails may go; `limit` is the period's plan.
+ */
+function switchableOutbox(start: { open: boolean; limit?: number; earlier?: Record<string, string> }) {
+	const state = { open: start.open, used: 0, limit: start.limit ?? Number.POSITIVE_INFINITY };
+	const answers = new Map<string, string>(Object.entries(start.earlier ?? {}));
+	const delivered: string[] = [];
+	const stoppedNow = async () =>
+		!state.open ? 'suppressed_use_disabled' : state.used >= state.limit ? 'suppressed_plan_limit' : null;
+	const send = async (message: { idempotencyKey?: string }) => {
+		const key = message.idempotencyKey as string;
+		const earlier = answers.get(key);
+		if (earlier && earlier !== 'failed') return { status: earlier };
+		const status = !state.open
+			? 'suppressed_use_disabled'
+			: state.used >= state.limit
+				? 'suppressed_plan_limit'
+				: 'sent';
+		answers.set(key, status);
+		if (status === 'sent') {
+			state.used += 1;
+			delivered.push(key);
+		}
+		return { status };
+	};
+	const earlier = async (key: string) => {
+		const status = answers.get(key);
+		return status ? { status } : null;
+	};
+	return { state, answers, delivered, stoppedNow, send, earlier };
+}
+
+describe('back-in-stock emails switched off or out of plan (owner, 23 Dec 2026)', () => {
+	it('skips the whole run while they are off: nothing listed, sent or recorded, and the request still waits', async () => {
+		const box = switchableOutbox({ open: false });
+		const run = deps({ stoppedNow: box.stoppedNow, send: box.send, earlier: box.earlier });
+
+		await expect(deliverStockAlerts(run.deps)).resolves.toEqual({
+			sent: 0,
+			held: 0,
+			waiting: 0,
+			skipped: 'suppressed_use_disabled',
+		});
+		expect(run.listPending).not.toHaveBeenCalled();
+		expect(run.send).not.toHaveBeenCalled();
+		expect(run.findByIdempotencyKey).not.toHaveBeenCalled();
+		expect(run.markFailed).not.toHaveBeenCalled();
+		expect(run.markSent).not.toHaveBeenCalled();
+		expect(box.answers.size).toBe(0);
+	});
+
+	it('sends once on the first run after they are switched back on', async () => {
+		const box = switchableOutbox({ open: false });
+		const run = deps({
+			pending: [[alert('a1')], [alert('a1')]],
+			stoppedNow: box.stoppedNow,
+			send: box.send,
+			earlier: box.earlier,
+		});
+
+		await expect(deliverStockAlerts(run.deps)).resolves.toMatchObject({ skipped: 'suppressed_use_disabled' });
+		await expect(deliverStockAlerts(run.deps)).resolves.toMatchObject({ skipped: 'suppressed_use_disabled' });
+		box.state.open = true;
+		await expect(deliverStockAlerts(run.deps)).resolves.toEqual({ sent: 1, held: 0, waiting: 0 });
+		expect(box.delivered).toEqual(['stock:a1']);
+		expect(run.markSent).toHaveBeenCalledTimes(1);
+	});
+
+	it('sends once a request refused before this change, under its next key', async () => {
+		// Refused while emails were off, before runs were skipped: the outbox answers `stock:a1` with that refusal for good.
+		const box = switchableOutbox({ open: true, earlier: { 'stock:a1': 'suppressed_channel_disabled' } });
+		let removals = 0;
+		const run = deps({
+			pending: [[alert('a1')], [alert('a1')]],
+			stoppedNow: box.stoppedNow,
+			send: box.send,
+			earlier: box.earlier,
+			markSent: async () => {
+				removals += 1;
+				if (removals === 1) throw new Error('database away');
+			},
+		});
+
+		// The removal fails once; the next run walks to the same key, gets the outbox's answer, and only removes it.
+		await expect(deliverStockAlerts(run.deps)).rejects.toThrow('database away');
+		await expect(deliverStockAlerts(run.deps)).resolves.toEqual({ sent: 1, held: 0, waiting: 0 });
+		expect(box.delivered).toEqual(['stock:a1:2']);
+		expect(box.answers.get('stock:a1')).toBe('suppressed_channel_disabled');
+	});
+
+	it('walks past every refused key, and keeps a failed key for the outbox to try again', async () => {
+		const refusedTwice = switchableOutbox({
+			open: true,
+			earlier: { 'stock:a1': 'suppressed_plan_limit', 'stock:a1:2': 'suppressed_use_disabled' },
+		});
+		const run = deps({
+			stoppedNow: refusedTwice.stoppedNow,
+			send: refusedTwice.send,
+			earlier: refusedTwice.earlier,
+		});
+		await deliverStockAlerts(run.deps);
+		expect(refusedTwice.delivered).toEqual(['stock:a1:3']);
+
+		const failed = switchableOutbox({ open: true, earlier: { 'stock:a1': 'failed' } });
+		const again = deps({ stoppedNow: failed.stoppedNow, send: failed.send, earlier: failed.earlier });
+		await deliverStockAlerts(again.deps);
+		expect(failed.delivered).toEqual(['stock:a1']);
+	});
+
+	it('skips the run while the plan’s limit is reached, and sends once it has room again', async () => {
+		const box = switchableOutbox({ open: true, limit: 0 });
+		const run = deps({
+			pending: [[alert('a1')]],
+			stoppedNow: box.stoppedNow,
+			send: box.send,
+			earlier: box.earlier,
+		});
+
+		await expect(deliverStockAlerts(run.deps)).resolves.toEqual({
+			sent: 0,
+			held: 0,
+			waiting: 0,
+			skipped: 'suppressed_plan_limit',
+		});
+		expect(run.send).not.toHaveBeenCalled();
+		box.state.limit = 1;
+		await expect(deliverStockAlerts(run.deps)).resolves.toEqual({ sent: 1, held: 0, waiting: 0 });
+		expect(box.delivered).toEqual(['stock:a1']);
+	});
+
+	it('stops the run when the limit is reached mid-run: one refusal recorded, the rest untried, all sent once later', async () => {
+		const box = switchableOutbox({ open: true, limit: 1 });
+		const run = deps({
+			pending: [
+				[alert('a1'), alert('a2'), alert('a3')],
+				[alert('a2'), alert('a3')],
+			],
+			stoppedNow: box.stoppedNow,
+			send: box.send,
+			earlier: box.earlier,
+		});
+
+		await expect(deliverStockAlerts(run.deps)).resolves.toEqual({
+			sent: 1,
+			held: 1,
+			waiting: 0,
+			skipped: 'suppressed_plan_limit',
+		});
+		expect(run.markFailed).toHaveBeenCalledWith('a2', 'suppressed_plan_limit');
+		expect([...box.answers.keys()]).toEqual(['stock:a1', 'stock:a2']);
+		// The next period: the refused request goes under its next key, the untried one under its first.
+		box.state.limit = 3;
+		await expect(deliverStockAlerts(run.deps)).resolves.toEqual({ sent: 2, held: 0, waiting: 0 });
+		expect(box.delivered).toEqual(['stock:a1', 'stock:a2:2', 'stock:a3']);
 	});
 });

@@ -132,6 +132,7 @@ Each repository has a Mongo implementation in `packages/adapters-db-mongo`. A to
 | `SearchPort`                        | Index, remove and search products                        | `MeilisearchSearch`                                                                        |
 | `ListingPort`                       | Read product listings from the index                     | `MeilisearchListing`                                                                       |
 | `NotificationPort`                  | Deliver or suppress a message                            | `Msg91NotificationAdapter`, `ConsoleNotificationAdapter`, `UnavailableNotificationAdapter` |
+| `NotificationSendCheck`             | Whether a kind of message may go now, reading only       | The same four adapters `buildNotificationPort` chooses from, sandbox outbox included       |
 | `StoragePort`                       | Object storage and signed URLs                           | `SpacesStorageAdapter`, `UnconfiguredStorageAdapter`                                       |
 | `ImageCodecPort`                    | Decode and encode images                                 | `SharpImageCodec`                                                                          |
 | `ImageAnalysisPort`                 | Measure a photo                                          | `adapters-image-sharp`                                                                     |

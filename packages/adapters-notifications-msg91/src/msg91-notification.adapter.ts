@@ -4,15 +4,19 @@ import type {
 	MessageOutboxStatus,
 	NotificationCategory,
 	NotificationChannel,
+	NotificationChannelSettings,
 	NotificationTemplate,
 } from '@saha-textile/contracts';
 import type {
 	CommunicationSendGate,
 	ConsentRepository,
 	MessageOutboxRepository,
+	NotificationKind,
 	NotificationMessage,
 	NotificationPort,
 	NotificationResult,
+	NotificationSendCheck,
+	NotificationStop,
 	NotificationSettingsRepository,
 	NotificationTemplateRepository,
 } from '@saha-textile/core-domain';
@@ -47,7 +51,7 @@ export interface Msg91NotificationAdapterDeps {
  * Kill-switches / plan limits / marketing consent / outbox live here so auth/CRM
  * callers stay provider-agnostic. Authkey is constructor-only (API env).
  */
-export class Msg91NotificationAdapter implements NotificationPort {
+export class Msg91NotificationAdapter implements NotificationPort, NotificationSendCheck {
 	private readonly client: Msg91HttpClient;
 	private readonly config: Msg91AdapterConfig;
 	private readonly settings: NotificationSettingsRepository;
@@ -77,6 +81,29 @@ export class Msg91NotificationAdapter implements NotificationPort {
 		const settings = await this.settings.findSettings(channel, category);
 		// Missing row = enabled (bootstrap before admin seeds kill-switches).
 		return settings?.enabled !== false;
+	}
+
+	/**
+	 * Whether a kind of message would be tried now, by the checks `send` makes before MSG91 and in its order, reading
+	 * only: the two switches, a place left in the period's plan (what `reserveUsage` would take), the template set to
+	 * disabled. Consent and files depend on the one message, so `send` keeps them. A missing template or ID is a fault
+	 * `send` records as failed, not a switch, so it is not a stop.
+	 */
+	async stoppedNow(kind: NotificationKind): Promise<NotificationStop | null> {
+		const off = await this.switchedOff(kind);
+		if (off) return off;
+		if (!planHasRoom(await this.settings.findSettings(kind.channel, kind.category))) return 'suppressed_plan_limit';
+		const template = await this.templates.findByKey(kind.templateKey, kind.channel);
+		return template && templateDisabled(template) ? 'template_disabled' : null;
+	}
+
+	/** The channel's kill switch for the category wins; then the message's own switch on Settings › Communications. */
+	private async switchedOff(
+		kind: NotificationKind,
+	): Promise<'suppressed_channel_disabled' | 'suppressed_use_disabled' | null> {
+		if (!(await this.isChannelEnabled(kind.channel, kind.category))) return 'suppressed_channel_disabled';
+		if (this.gate && !(await this.gate.allows(kind.templateKey, kind.channel))) return 'suppressed_use_disabled';
+		return null;
 	}
 
 	async send(message: NotificationMessage): Promise<NotificationResult> {
@@ -119,14 +146,9 @@ export class Msg91NotificationAdapter implements NotificationPort {
 			return this.finish(outboxEntryId, 'failed', null, problem);
 		}
 
-		const enabled = await this.isChannelEnabled(message.channel, message.category);
-		if (!enabled) {
-			return this.finish(outboxEntryId, 'suppressed_channel_disabled', null, null);
-		}
-
-		// The channel kill switch above wins; then the per-message switch.
-		if (this.gate && !(await this.gate.allows(message.templateKey, message.channel))) {
-			return this.finish(outboxEntryId, 'suppressed_use_disabled', null, null);
+		const off = await this.switchedOff(message);
+		if (off) {
+			return this.finish(outboxEntryId, off, null, null);
 		}
 
 		// The plan's place is taken before sending, in one atomic write, so parallel sends never pass the limit. Only a
@@ -166,7 +188,7 @@ export class Msg91NotificationAdapter implements NotificationPort {
 		if (message.category === 'marketing' && template.status !== 'approved') {
 			return this.finish(outboxEntryId, 'suppressed_no_consent', null, 'Marketing template is not approved');
 		}
-		if (template.status === 'disabled') {
+		if (templateDisabled(template)) {
 			return this.finish(outboxEntryId, 'failed', null, 'Notification template is disabled');
 		}
 
@@ -218,6 +240,19 @@ export class Msg91NotificationAdapter implements NotificationPort {
 		});
 		return { status, providerMessageId, outboxEntryId };
 	}
+}
+
+/**
+ * Whether the period's plan has a place for one more send: the rule `reserveUsage` applies in one atomic write, for a
+ * check that only reads. No settings row, or no limit: a place.
+ */
+function planHasRoom(settings: Pick<NotificationChannelSettings, 'planLimit' | 'usedThisPeriod'> | null): boolean {
+	return !settings || settings.planLimit === null || settings.usedThisPeriod + 1 <= settings.planLimit;
+}
+
+/** A template stopped in Settings › Notifications: `send` fails it, and `stoppedNow` says so before trying. */
+function templateDisabled(template: NotificationTemplate): boolean {
+	return template.status === 'disabled';
 }
 
 function hashDestination(destination: string): string {

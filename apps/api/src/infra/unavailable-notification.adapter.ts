@@ -7,6 +7,8 @@ import type {
 	NotificationMessage,
 	NotificationPort,
 	NotificationResult,
+	NotificationSendCheck,
+	NotificationStop,
 } from '@saha-textile/core-domain';
 
 /**
@@ -19,7 +21,7 @@ import type {
  * nothing leaves, and a shopper would wait for a code that never comes. Like that adapter, this
  * one never logs the destination or the message's variables (codes and tokens travel there).
  */
-export class UnavailableNotificationAdapter implements NotificationPort {
+export class UnavailableNotificationAdapter implements NotificationPort, NotificationSendCheck {
 	static readonly REASON = 'MSG91_AUTH_KEY is not set on this server, so no message can be sent.';
 
 	private readonly logger = new Logger('Notifications');
@@ -60,5 +62,10 @@ export class UnavailableNotificationAdapter implements NotificationPort {
 	/** No channel can deliver anything here, so pre-flight checks say so. */
 	async isChannelEnabled(_channel: NotificationChannel, _category: NotificationCategory): Promise<boolean> {
 		return false;
+	}
+
+	/** Nothing can go from this server, so a job that sends many tries none and records no failures. */
+	async stoppedNow(): Promise<NotificationStop> {
+		return 'no_provider';
 	}
 }

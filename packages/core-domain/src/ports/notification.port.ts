@@ -85,3 +85,28 @@ export interface NotificationPort {
 	/** Whether a (channel × category) is currently enabled — for pre-flight admin checks. */
 	isChannelEnabled(channel: NotificationChannel, category: NotificationCategory): Promise<boolean>;
 }
+
+/** A kind of message: what decides whether it may go at all, apart from who it is for and what it carries. */
+export type NotificationKind = Pick<NotificationMessage, 'channel' | 'category' | 'templateKey'>;
+
+/**
+ * Why messages of one kind cannot go now, whoever they are for. The first three are the answers `send` records for
+ * them: the channel's kill switch for the category, the message switched off on the channel in Settings ›
+ * Communications, the period's plan used up. `template_disabled`: the message's template on the channel is set to
+ * disabled in Settings › Notifications. `no_provider`: this server has no provider to send with.
+ */
+export type NotificationStop =
+	| Extract<MessageOutboxStatus, 'suppressed_channel_disabled' | 'suppressed_use_disabled' | 'suppressed_plan_limit'>
+	| 'template_disabled'
+	| 'no_provider';
+
+/**
+ * Whether a kind of message may go right now, for a job that sends many and should try none while they are off
+ * (back-in-stock alerts, owner 23 Dec 2026). Each adapter answers by the same checks its `send` makes before reaching
+ * the provider, in the same order, but only reads: nothing is recorded or counted. What depends on the one message
+ * (marketing consent, files) stays with `send`.
+ */
+export interface NotificationSendCheck {
+	/** Null when a message of this kind would be tried now; otherwise why not. */
+	stoppedNow(kind: NotificationKind): Promise<NotificationStop | null>;
+}

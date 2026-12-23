@@ -703,6 +703,14 @@ export const AdminCommissionWhere = z.object({
 	),
 	/** Designations on the payroll, for a designation exception. */
 	designations: z.array(z.string()),
+	/**
+	 * The people on the payroll today, for a person's exception: who they are and nothing of their pay. Sent with
+	 * the page so someone who holds Pay payroll alone can add a person's exception (the employees list asks for See
+	 * payroll, which this page does not). Read from the employees when the page is read, never kept.
+	 */
+	people: z
+		.array(z.object({ employeeId: Id, name: z.string(), code: z.string(), designation: z.string() }))
+		.default([]),
 });
 export type AdminCommissionWhere = z.infer<typeof AdminCommissionWhere>;
 

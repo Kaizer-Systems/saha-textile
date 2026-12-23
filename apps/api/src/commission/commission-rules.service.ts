@@ -387,6 +387,11 @@ export class CommissionRulesService {
 						.filter(Boolean),
 				),
 			].sort((a, b) => a.localeCompare(b)),
+			// Who can be named in a person's exception: on the payroll today. Names and codes only, never pay.
+			people: people
+				.filter((e) => onRoll(e, today))
+				.map((e) => ({ employeeId: e.id, name: e.name, code: e.code, designation: e.designation.trim() }))
+				.sort((a, b) => a.name.localeCompare(b.name)),
 		};
 	}
 

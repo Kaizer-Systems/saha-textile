@@ -382,7 +382,7 @@
 						name="scm_target_kind"
 						[id]="'scm_target_' + kind"
 						[checked]="current.kind === kind"
-						[disabled]="!!current.id || (kind === 'employee' && !canPickPerson())"
+						[disabled]="!!current.id"
 						(change)="patch({ kind: $any(kind) })"
 					/>
 					<label
@@ -394,9 +394,6 @@
 				</div>
 				}
 			</div>
-			@if (!canPickPerson() && !current.id) {
-			<p class="help-text mb-0">{{ 'scm_target_employee_needs' | transloco }}</p>
-			}
 		</app-form-fields>
 		@if (current.kind === 'employee') {
 		<app-form-fields
@@ -405,7 +402,7 @@
 			[labelClass]="'form-label-title col-sm-3 mb-0'"
 			[gridClass]="'col-sm-9'"
 		>
-			@if (current.id || !canPickPerson()) {
+			@if (current.id) {
 			<b class="d-block pt-1">{{ personName(current) }}</b>
 			} @else {
 			<select2

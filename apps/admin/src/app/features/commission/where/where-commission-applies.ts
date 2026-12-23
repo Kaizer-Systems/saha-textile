@@ -5,11 +5,9 @@ import { RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
-import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
+import { QueryClient } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2Option } from 'ng-select2-component';
-import { firstValueFrom } from 'rxjs';
 
-import { PAYROLL_KEYS, PayrollGateway } from '@core/accounts/payroll.gateway';
 import {
 	COMMISSION_KEY,
 	CommissionGateway,
@@ -65,7 +63,6 @@ const NO_COMMISSION = 'none';
 })
 export class WhereCommissionApplies {
 	private readonly gateway = inject(CommissionGateway);
-	private readonly payroll = inject(PayrollGateway);
 	private readonly queryClient = inject(QueryClient);
 	private readonly notifier = inject(NotificationService);
 	private readonly transloco = inject(TranslocoService);
@@ -74,13 +71,6 @@ export class WhereCommissionApplies {
 
 	readonly where = injectCommissionWhereQuery();
 	readonly canChange = computed(() => this.auth.permissions().includes('payroll.post'));
-	/** A person's exception picks from the employees list, which the Accounts permission reads. */
-	readonly canPickPerson = computed(() => this.auth.permissions().includes('accounts.index'));
-	readonly employees = injectQuery(() => ({
-		queryKey: PAYROLL_KEYS.employees,
-		queryFn: () => firstValueFrom(this.payroll.employees()),
-		enabled: this.canChange() && this.canPickPerson(),
-	}));
 
 	readonly on = computed(() => this.where.data()?.settings.enabled ?? false);
 	readonly shops = signal<ShopDraft[]>([]);
@@ -106,9 +96,11 @@ export class WhereCommissionApplies {
 		(this.where.data()?.designations ?? []).map((d) => ({ value: d, label: d })),
 	);
 	readonly personOptions = computed<Select2Option[]>(() =>
-		(this.employees.data() ?? [])
-			.filter((e) => !e.leftOn)
-			.map((e) => ({ value: e.id, label: [e.name, e.code].filter((part) => !!part).join(' · ') })),
+		// The people on the payroll today come with the page itself, so Pay payroll alone is enough to pick one.
+		(this.where.data()?.people ?? []).map((e) => ({
+			value: e.employeeId,
+			label: [e.name, e.code].filter((part) => !!part).join(' · '),
+		})),
 	);
 
 	/** Something on the shops table differs from what is saved. */
@@ -231,7 +223,7 @@ export class WhereCommissionApplies {
 					}
 				: {
 						id: null,
-						kind: this.canPickPerson() ? 'employee' : 'designation',
+						kind: 'employee',
 						employeeId: '',
 						designation: '',
 						locationId: '',
@@ -253,7 +245,7 @@ export class WhereCommissionApplies {
 		this.draft.update((draft) => (draft ? { ...draft, ...change } : draft));
 	}
 
-	/** The person an exception being changed names, when the employees list can't be read. */
+	/** The person an exception being changed names: a person's exception keeps its person. */
 	personName(draft: ExceptionDraft): string {
 		const row = this.where.data()?.exceptions.find((e) => e.exception.id === draft.id);
 		return [row?.employeeName ?? draft.employeeId, row?.employeeCode].filter((part) => !!part).join(' · ');

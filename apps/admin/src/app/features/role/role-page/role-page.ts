@@ -4,16 +4,7 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
-import {
-	NgbAccordionBody,
-	NgbAccordionButton,
-	NgbAccordionCollapse,
-	NgbAccordionDirective,
-	NgbAccordionHeader,
-	NgbAccordionItem,
-	NgbModal,
-	type NgbModalRef,
-} from '@ng-bootstrap/ng-bootstrap';
+import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { PERMISSION_CODES } from '@saha-textile/contracts';
 import { isWithinTier, mayGivePermissions } from '@saha-textile/core-domain';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
@@ -82,17 +73,7 @@ const KEY_TRIES = 6;
 @Component({
 	selector: 'app-role-page',
 	templateUrl: './role-page.html',
-	imports: [
-		RouterModule,
-		TranslocoModule,
-		Select2,
-		NgbAccordionDirective,
-		NgbAccordionItem,
-		NgbAccordionHeader,
-		NgbAccordionButton,
-		NgbAccordionCollapse,
-		NgbAccordionBody,
-	],
+	imports: [RouterModule, TranslocoModule, Select2],
 })
 export class RolePage {
 	private readonly gateway = inject(AdminRolesGateway);

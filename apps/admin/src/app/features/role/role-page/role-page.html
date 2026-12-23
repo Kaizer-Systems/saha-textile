@@ -200,19 +200,18 @@
 						</div>
 					</div>
 					<div class="shipping-accordion">
-						<div
-							ngbAccordion
-							[closeOthers]="false"
-						>
+						<div class="accordion">
 							@for (module of modules(); track module.key) {
-							<div
-								ngbAccordionItem
-								[collapsed]="!module.open"
-								(shown)="module.open || toggleModule(module.key)"
-								(hidden)="!module.open || toggleModule(module.key)"
-							>
-								<div ngbAccordionHeader>
-									<button ngbAccordionButton>
+							<div class="accordion-item">
+								<h2 class="accordion-header">
+									<button
+										type="button"
+										class="accordion-button"
+										[class.collapsed]="!module.open"
+										[attr.aria-expanded]="module.open"
+										[id]="'role_module_' + module.key"
+										(click)="toggleModule(module.key)"
+									>
 										<span class="me-2">
 											{{ module.nameKey ? (module.nameKey | transloco) : ('ur_module_other' |
 											transloco) }}
@@ -221,86 +220,80 @@
 											{{ module.on }}/{{ module.total }}
 										</span>
 									</button>
-								</div>
-								<div ngbAccordionCollapse>
-									<div ngbAccordionBody>
-										<ng-template>
-											<div class="d-flex align-items-center mb-1 gap-2">
-												<label class="switch mb-0">
+								</h2>
+								@if (module.open) {
+								<div class="accordion-collapse show collapse">
+									<div class="accordion-body">
+										<div class="d-flex align-items-center mb-1 gap-2">
+											<label class="switch mb-0">
+												<input
+													type="checkbox"
+													[id]="'role_all_' + module.key"
+													[checked]="allOn(module)"
+													[disabled]="readOnly()"
+													(change)="allOf(module, $any($event.target).checked)"
+												/>
+												<span class="switch-state"></span>
+											</label>
+											<span>
+												{{ 'ur_all_of' | transloco: { module: module.nameKey ? (module.nameKey |
+												transloco) : ('ur_module_other' | transloco) } }}
+											</span>
+										</div>
+										@if (module.hintKey) {
+										<small class="text-muted d-block mb-2">{{ module.hintKey | transloco }}</small>
+										}
+										<ul class="list-unstyled row row-cols-1 row-cols-md-2 g-0 mb-0">
+											@for (t of module.ticks; track t.code) {
+											<li class="py-1 pe-3">
+												<label
+													class="d-flex align-items-start mb-0 gap-2"
+													[class.text-muted]="t.notInUse || (t.notYours && !isOn(t.code))"
+													[title]="t.notYours && !isOn(t.code) && !readOnly() ? ('ur_extra_not_yours' | transloco) : ''"
+												>
 													<input
+														class="form-check-input mt-1 flex-shrink-0"
 														type="checkbox"
-														[id]="'role_all_' + module.key"
-														[checked]="allOn(module)"
-														[disabled]="readOnly()"
-														(change)="allOf(module, $any($event.target).checked)"
+														[id]="'role_tick_' + t.code"
+														[checked]="isOn(t.code)"
+														[disabled]="!mayTick(t)"
+														(change)="toggle(t, $any($event.target).checked)"
 													/>
-													<span class="switch-state"></span>
-												</label>
-												<span>
-													{{ 'ur_all_of' | transloco: { module: module.nameKey ?
-													(module.nameKey | transloco) : ('ur_module_other' | transloco) } }}
-												</span>
-											</div>
-											@if (module.hintKey) {
-											<small class="text-muted d-block mb-2">
-												{{ module.hintKey | transloco }}
-											</small>
-											}
-											<ul class="list-unstyled row row-cols-1 row-cols-md-2 g-0 mb-0">
-												@for (t of module.ticks; track t.code) {
-												<li class="py-1 pe-3">
-													<label
-														class="d-flex align-items-start mb-0 gap-2"
-														[class.text-muted]="t.notInUse || (t.notYours && !isOn(t.code))"
-														[title]="t.notYours && !isOn(t.code) && !readOnly() ? ('ur_extra_not_yours' | transloco) : ''"
-													>
-														<input
-															class="form-check-input mt-1 flex-shrink-0"
-															type="checkbox"
-															[id]="'role_tick_' + t.code"
-															[checked]="isOn(t.code)"
-															[disabled]="!mayTick(t)"
-															(change)="toggle(t, $any($event.target).checked)"
-														/>
-														<span>
-															@if (module.nameKey) { {{ t.nameKey | transloco }} } @else {
-															{{ t.code }} } @if (t.care) {
-															<span
-																class="badge bg-light text-dark ms-1 border text-nowrap"
-															>
-																<i class="ri-error-warning-line text-warning"></i>
-																{{ 'ur_needs_care' | transloco }}
-															</span>
-															} @if (t.notInUse) {
-															<span
-																class="badge bg-light text-dark ms-1 border text-nowrap"
-															>
-																{{ 'ur_not_in_use' | transloco }}
-															</span>
-															} @if (module.nameKey && t.coversKey) {
-															<small class="text-muted d-block">
-																{{ t.coversKey | transloco }}
-															</small>
-															}
+													<span>
+														@if (module.nameKey) { {{ t.nameKey | transloco }} } @else { {{
+														t.code }} } @if (t.care) {
+														<span class="badge bg-light text-dark ms-1 border text-nowrap">
+															<i class="ri-error-warning-line text-warning"></i>
+															{{ 'ur_needs_care' | transloco }}
 														</span>
-													</label>
-												</li>
-												}
-											</ul>
-											@for (scope of module.scope; track scope) {
-											<div
-												class="alert alert-light d-flex align-items-start small mt-3 mb-0 gap-2 border"
-											>
-												<i
-													[class]="scope === 'locations' ? 'ri-map-pin-line' : scope === 'own' ? 'ri-user-line' : scope === 'cost' ? 'ri-eye-off-line' : 'ri-mail-line'"
-													aria-hidden="true"
-												></i>
-												<div>{{ 'perm_scope_' + scope | transloco }}</div>
-											</div>
+														} @if (t.notInUse) {
+														<span class="badge bg-light text-dark ms-1 border text-nowrap">
+															{{ 'ur_not_in_use' | transloco }}
+														</span>
+														} @if (module.nameKey && t.coversKey) {
+														<small class="text-muted d-block">
+															{{ t.coversKey | transloco }}
+														</small>
+														}
+													</span>
+												</label>
+											</li>
 											}
-										</ng-template>
+										</ul>
+										@for (scope of module.scope; track scope) {
+										<div
+											class="alert alert-light d-flex align-items-start small mt-3 mb-0 gap-2 border"
+										>
+											<i
+												[class]="scope === 'locations' ? 'ri-map-pin-line' : scope === 'own' ? 'ri-user-line' : scope === 'cost' ? 'ri-eye-off-line' : 'ri-mail-line'"
+												aria-hidden="true"
+											></i>
+											<div>{{ 'perm_scope_' + scope | transloco }}</div>
+										</div>
+										}
 									</div>
 								</div>
+								}
 							</div>
 							} @empty {
 							<p class="text-muted mb-0">{{ 'no_records_found' | transloco }}</p>

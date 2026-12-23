@@ -18,6 +18,7 @@ import { monthLabel } from '@features/payroll/payroll-format';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 
 import { CatchUpCard } from './catch-up-card';
+import { gstProblem, gstProblemWords } from './gst/gst-returns-page';
 
 import type { BookPart, PeriodLock, PeriodState, VoucherAttachment } from '@saha-textile/contracts';
 
@@ -186,11 +187,14 @@ export class PeriodsPage {
 			this.notifier.showSuccess(this.transloco.translate('accounts_gst_filed_saved'));
 			this.fileModal?.close();
 		} catch (error) {
-			const code = (error as { error?: { error?: { message?: string } } }).error?.error?.message ?? '';
+			// The refusal's own words (an earlier period not filed yet names its month); the pop-up's own for the rest.
+			const code = apiProblem(error, '');
 			this.notifier.showError(
-				this.transloco.translate(
-					code === 'gst_already_filed' ? 'accounts_gst_already_filed' : 'accounts_gst_file_failed',
-				),
+				code === 'gst_already_filed'
+					? this.transloco.translate('accounts_gst_already_filed')
+					: gstProblem(error) === 'gst_problem_failed'
+						? this.transloco.translate('accounts_gst_file_failed')
+						: gstProblemWords(error, this.transloco),
 			);
 		} finally {
 			this.filing.set(false);

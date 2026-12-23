@@ -11,7 +11,7 @@ import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
 
-import { gstProblem } from './gst-returns-page';
+import { gstProblemWords } from './gst-returns-page';
 
 import type { GstDraftType, VoucherAttachment } from '@saha-textile/contracts';
 
@@ -95,7 +95,7 @@ export class MarkFiledPopup {
 			this.notifier.showSuccess(this.transloco.translate('accounts_gst_filed_saved'));
 			this.modal.close(true);
 		} catch (error) {
-			this.notifier.showError(this.transloco.translate(gstProblem(error)));
+			this.notifier.showError(gstProblemWords(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}

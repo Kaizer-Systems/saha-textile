@@ -18,7 +18,7 @@ import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 
-import { FIGURES_CHANGED, GST_STATUS_PILL, changeLine, gstProblem } from './gst-returns-page';
+import { FIGURES_CHANGED, GST_STATUS_PILL, changeLine, gstProblem, gstProblemWords } from './gst-returns-page';
 import { GST_STEPS, signedRupees, stepIcon } from './gstr1-page';
 import { MarkFiledPopup } from './mark-filed-popup';
 
@@ -310,7 +310,7 @@ export class Gstr3bPage {
 			const problem = gstProblem(error);
 			// The books moved while the page was open: the warning reads what changed, as on opening.
 			if (problem === FIGURES_CHANGED) await this.changes.refetch();
-			this.notifier.showError(this.transloco.translate(problem));
+			this.notifier.showError(gstProblemWords(error, this.transloco));
 			return false;
 		} finally {
 			this.busy.set(false);

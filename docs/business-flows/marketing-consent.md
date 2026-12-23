@@ -12,6 +12,10 @@ source_of_truth:
     - packages/adapters-db-mongo/src/repositories/marketing-consent.repository.ts
     - apps/api/src/consent
     - apps/api/src/auth/activation.service.ts
+    - apps/api/src/events/event-messenger.ts
+    - apps/api/src/events/held-offer-sms.job.ts
+    - packages/adapters-db-mongo/src/models/held-offer-sms.model.ts
+    - packages/adapters-db-mongo/src/repositories/held-offer-sms.repository.ts
 ---
 
 # Marketing consent
@@ -46,8 +50,39 @@ new dated entry.
 - Offer SMS go only to Indian mobiles, proven, with the SMS switch on, inside the promotional hours of the dated rule
   data (`PROMOTIONAL_SMS_HOURS`, 09:00 to 21:00 India time). The MSG91 adapter checks the switch for the exact address
   and the hours again before anything leaves, and a marketing template must be approved.
+- An event published outside those hours sends its emails at once and holds its SMS until the hours next open (see
+  below).
 - Every offer email carries the person's own Unsubscribe link (`unsubscribe_url`) and every offer SMS their own stop
   link (`stop_url`), both signed, never stored, naming no address, opening the shop's `/offers` page.
+
+## Offer SMS held until the hours open
+
+The owner asked on 23 Dec 2026 for offer SMS published outside the hours to wait for the morning instead of being
+skipped.
+
+- **At Publish**, outside the hours, each person whose SMS offers are on gets one row in `heldOfferSms`: the event,
+  their consent record, and when the hours next open. That is the same day's opening before it, or the next day's
+  after it, read from the rule data entry in force on that day (`nextPromotionalHoursStart`). The row's key is the key
+  the SMS would have carried at once (`event:<eventId>:sms:<consentRecordId>`), and it is unique, so the same SMS is
+  held once however often Publish runs. The row keeps no phone number. Emails go at once as before, and the Publish
+  count includes the held SMS.
+- **The timed job `held-offer-sms`** runs every minute in one API copy at a time (a lease), and only inside the hours.
+  It takes each due row in one conditional write, so two copies never take the same row. Then it reads everything
+  again:
+    - the event must still be published (scheduled or running) and not past its end; otherwise the row is dropped as
+      `event_ended` or `event_not_published`;
+    - the person's record must still pass the senders' checks (`recipientById`: SMS switch on for their proven Indian
+      mobile, account active); otherwise it is dropped as `no_consent`;
+    - the SMS then goes through the MSG91 adapter under the held key, which checks the kill switches, the switch for
+      that number, the hours and the template once more, and claims the key in the outbox, so it goes at most once.
+      The event link and the stop link are read at that moment.
+- A row ends as `sent` with the sender's answer (the outbox status and row), or `dropped` with its reason, and stays as
+  the record. A copy that stops mid-send leaves its row `sending`; after five minutes another run takes it over and
+  sends under the same key, so the outbox answers instead of a second SMS. A run that cannot start before 21:00 leaves
+  its rows for the next morning.
+- **Where to see it:** each run that sent or dropped something writes a run row on the Release Console's Schedules page
+  ("Offer SMS held for the morning"), for example `Held offer SMS: sent 12, dropped no_consent 1`. The held SMS
+  themselves are the `heldOfferSms` rows; each send is also in the notification outbox under its key.
 
 ## Routes
 

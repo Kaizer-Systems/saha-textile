@@ -29,7 +29,6 @@ import {
 } from '@saha-textile/contracts';
 import {
 	mayGoLivePage,
-	SUPER_ADMIN_ROLE_KEY,
 	type AdminUserRoleAssignmentRepository,
 	type BlogPostRepository,
 	type CategoryPlacementRepository,
@@ -73,6 +72,7 @@ import {
 	SAVED_BLOCK_REPOSITORY,
 	SITE_SETTINGS_REPOSITORY,
 } from '../infra/tokens';
+import { AccessService } from '../access/access.service';
 import { LanguageStore } from '../languages/language-store';
 import { PageBuilderService, drawsBuilder } from './page-builder.service';
 
@@ -112,6 +112,11 @@ export class PageGoLiveService {
 		@Optional()
 		@Inject(ORDER_REPOSITORY)
 		private readonly orders: Pick<OrderRepository, 'paidTotalsBetween'> | null = null,
+		// The one answer to "is this person an Administrator" (the role on an active account); without it, as in a
+		// unit test built by hand, nobody is.
+		@Optional()
+		@Inject(AccessService)
+		private readonly access: Pick<AccessService, 'isAdministrator'> | null = null,
 	) {}
 
 	// ── Checks ──────────────────────────────────────────────────────────────────────────────────────
@@ -479,9 +484,7 @@ export class PageGoLiveService {
 
 	/** A super admin holds the system Administrator role. */
 	private async isSuperAdmin(userId: string | null): Promise<boolean> {
-		if (!userId) return false;
-		const role = await this.roles.findByKey(SUPER_ADMIN_ROLE_KEY);
-		return !!role && !!(await this.assignments.findActive(userId, role.id));
+		return this.access ? this.access.isAdministrator(userId) : false;
 	}
 
 	/** SG-15: super admins put a page on the shop's fixed code (and take it off again); Go Live never undoes it. */

@@ -40,9 +40,9 @@ import {
 	type NumberingYears,
 	type OrderSettingsRepository,
 	type RoleRepository,
-	SUPER_ADMIN_ROLE_KEY,
 } from '@saha-textile/core-domain';
 
+import { AccessService } from '../access/access.service';
 import { codedRefusal } from '../common/coded-refusal';
 import {
 	ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY,
@@ -80,6 +80,11 @@ export class OrderSettingsService {
 		@Optional()
 		@Inject(ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY)
 		private readonly assignments: Pick<AdminUserRoleAssignmentRepository, 'findActive'> | null = null,
+		// The one answer to "is this person an Administrator" (the role on an active account); without it, as in a
+		// unit test built by hand, nobody is.
+		@Optional()
+		@Inject(AccessService)
+		private readonly access: Pick<AccessService, 'isAdministrator'> | null = null,
 	) {}
 
 	getSettings(): Promise<OrderSettings> {
@@ -88,9 +93,7 @@ export class OrderSettingsService {
 
 	/** A super admin holds the active Administrator role (never the coarse session role). */
 	private async superAdmin(userId: string | null): Promise<boolean> {
-		if (!userId || !this.roles || !this.assignments) return false;
-		const role = await this.roles.findByKey(SUPER_ADMIN_ROLE_KEY);
-		return !!role && !!(await this.assignments.findActive(userId, role.id));
+		return this.access ? this.access.isAdministrator(userId) : false;
 	}
 
 	/** Only a super admin changes the PayPal cancellation charge (owner, 28 Nov). */

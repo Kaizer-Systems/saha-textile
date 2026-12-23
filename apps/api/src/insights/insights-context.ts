@@ -20,7 +20,6 @@ import {
 	type JobLeasePort,
 	resolveInsightRange,
 	type RoleRepository,
-	SUPER_ADMIN_ROLE_KEY,
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
@@ -180,15 +179,15 @@ export class InsightsContext {
 	/** The person asking, their roles, and the tabs open to them. */
 	async viewer(principal: AuthenticatedPrincipal | undefined): Promise<InsightViewer> {
 		if (!principal) throw new ForbiddenException(codedRefusal('insights_closed', 'Sign in to see Insights'));
-		const [settings, roles, administrator, user, profile] = await Promise.all([
+		const [settings, roles, user, profile] = await Promise.all([
 			this.repo.settings(),
 			this.assignments.listActiveForUser(principal.userId),
-			this.roles.findByKey(SUPER_ADMIN_ROLE_KEY),
 			this.users.findById(principal.userId),
 			this.company?.getProfile() ?? null,
 		]);
 		const roleIds = roles.map((assignment) => assignment.roleId);
-		const admin = !!administrator && roleIds.includes(administrator.id);
+		// The one answer to "is this person an Administrator": the session guard's, worked out for every admin request.
+		const admin = principal.administrator === true;
 		const granted = new Set(
 			settings.tabAccess.filter((entry) => roleIds.includes(entry.roleId)).flatMap((entry) => entry.tabs),
 		);

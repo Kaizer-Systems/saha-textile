@@ -5,6 +5,7 @@ import {
 	Inject,
 	Injectable,
 	NotFoundException,
+	Optional,
 } from '@nestjs/common';
 import {
 	DocumentSignature,
@@ -18,7 +19,6 @@ import {
 import {
 	DOCUMENT_SPECS,
 	SIGNATORY_FIELDS,
-	SUPER_ADMIN_ROLE_KEY,
 	signatureAt,
 	signatureRefusal,
 	type AdminUserRepository,
@@ -31,6 +31,7 @@ import {
 } from '@saha-textile/core-domain';
 import { randomUUID } from 'node:crypto';
 
+import { AccessService } from '../access/access.service';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import {
 	ADMIN_USER_REPOSITORY,
@@ -68,13 +69,19 @@ export class DocumentSignaturesService {
 		@Inject(ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY)
 		private readonly assignments: Pick<AdminUserRoleAssignmentRepository, 'findActive'>,
 		@Inject(ADMIN_USER_REPOSITORY) private readonly admins: Pick<AdminUserRepository, 'findById'>,
+		// The one answer to "is this person an Administrator" (the role on an active account); without it, as in a
+		// unit test built by hand, nobody is.
+		@Optional()
+		@Inject(AccessService)
+		private readonly access: Pick<AccessService, 'isAdministrator'> | null = null,
 	) {}
 
 	/** A super admin holds the active Administrator role (never the coarse session role). */
 	async mayChange(principal: AuthenticatedPrincipal | undefined): Promise<boolean> {
 		if (!principal) return false;
-		const role = await this.roles.findByKey(SUPER_ADMIN_ROLE_KEY);
-		return !!role && !!(await this.assignments.findActive(principal.userId, role.id));
+		// The session guard works it out for every admin request; a caller that holds only an id asks the one resolver.
+		if (principal.administrator !== undefined) return principal.administrator;
+		return this.access ? this.access.isAdministrator(principal.userId) : false;
 	}
 
 	/** "Use a saved signature": every one, newest first, with the formats using it and an address to show it. */

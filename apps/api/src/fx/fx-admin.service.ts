@@ -20,7 +20,6 @@ import {
 	type FxRatePort,
 	type RoleRepository,
 	type SiteSettingsRepository,
-	SUPER_ADMIN_ROLE_KEY,
 	foreignAmountFromINR,
 	inrPerUnitOf,
 	rateFromInrPerUnit,
@@ -34,6 +33,7 @@ import {
 	ROLE_REPOSITORY,
 	SITE_SETTINGS_REPOSITORY,
 } from '../infra/tokens';
+import { AccessService } from '../access/access.service';
 import { adminNames } from '../common/admin-names';
 import { codedRefusal, staleSaveRefusal } from '../common/coded-refusal';
 import { fetchRatesNow, readFxSettings } from './fx-fetch';
@@ -67,13 +67,16 @@ export class FxAdminService {
 		@Inject(ADMIN_USER_REPOSITORY)
 		private readonly admins: Pick<AdminUserRepository, 'findById'> | null = null,
 		@Optional() @Inject(AUDIT_LOG_REPOSITORY) private readonly audit: AuditLogRepository | null = null,
+		// The one answer to "is this person an Administrator" (the role on an active account); without it, as in a
+		// unit test built by hand, nobody is.
+		@Optional()
+		@Inject(AccessService)
+		private readonly access: Pick<AccessService, 'isAdministrator'> | null = null,
 	) {}
 
 	/** A super admin holds the system Administrator role. */
 	async isSuperAdmin(userId: string | null): Promise<boolean> {
-		if (!userId) return false;
-		const role = await this.roles.findByKey(SUPER_ADMIN_ROLE_KEY);
-		return !!role && !!(await this.assignments.findActive(userId, role.id));
+		return this.access ? this.access.isAdministrator(userId) : false;
 	}
 
 	async overview(actor: string | null): Promise<AdminFxOverview> {

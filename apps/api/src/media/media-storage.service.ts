@@ -19,7 +19,6 @@ import {
 	type StorageLedgerRepository,
 	STORAGE_HOLD_SECONDS,
 	STORAGE_PLAN_BYTES,
-	SUPER_ADMIN_ROLE_KEY,
 	decideStorage,
 	onDemand,
 	storageColour,
@@ -34,6 +33,7 @@ import {
 	STORAGE_LEDGER_REPOSITORY,
 	MEDIA_ZIP_REPOSITORY,
 } from '../infra/tokens';
+import { AccessService } from '../access/access.service';
 import { mediaRefusal } from './media-refusal';
 
 /**
@@ -52,12 +52,16 @@ export class MediaStorageService {
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: AuditLogRepository,
 		/** .zip downloads kept for their 24 hours (A47's “.zip downloads” line; media step 5). */
 		@Optional() @Inject(MEDIA_ZIP_REPOSITORY) private readonly zips?: Pick<MediaZipRepository, 'storedBytes'>,
+		// The one answer to "is this person an Administrator" (the role on an active account); without it, as in a
+		// unit test built by hand, nobody is.
+		@Optional()
+		@Inject(AccessService)
+		private readonly access: Pick<AccessService, 'isAdministrator'> | null = null,
 	) {}
 
 	/** A super admin holds the system Administrator role. */
 	async isSuperAdmin(userId: string): Promise<boolean> {
-		const role = await this.roles.findByKey(SUPER_ADMIN_ROLE_KEY);
-		return !!role && !!(await this.assignments.findActive(userId, role.id));
+		return this.access ? this.access.isAdministrator(userId) : false;
 	}
 
 	/** The nightly Spaces check's last result (R5-5), or null before the first night. */

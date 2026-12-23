@@ -74,7 +74,6 @@ import {
 	type StatementLine,
 	type StockCountRepository,
 	type StoragePort,
-	SUPER_ADMIN_ROLE_KEY,
 	type TransactionContext,
 	type TransactionManagerPort,
 	voucherProblems,
@@ -97,6 +96,7 @@ import {
 	placesIn,
 } from '@saha-textile/core-domain';
 
+import { AccessService } from '../access/access.service';
 import { accountsRefusal } from './accounts-refusal';
 import { addChartItems } from './chart-additions';
 import { EditLogService } from './edit-log';
@@ -222,6 +222,11 @@ export class LedgerService {
 		@Optional()
 		@Inject(EditLogService)
 		private readonly editLog: Pick<EditLogService, 'entries'> | null = null,
+		// The one answer to "is this person an Administrator" (the role on an active account); without it, as in a
+		// unit test built by hand, nobody is.
+		@Optional()
+		@Inject(AccessService)
+		private readonly access: Pick<AccessService, 'isAdministrator'> | null = null,
 	) {}
 
 	/** The name others see on a lock: display name, else e-mail, else username. */
@@ -233,8 +238,9 @@ export class LedgerService {
 	/** A super admin holds the active Administrator role (never the coarse session role). */
 	async isSuperAdmin(principal: AuthenticatedPrincipal | undefined): Promise<boolean> {
 		if (!principal) return false;
-		const role = await this.roles.findByKey(SUPER_ADMIN_ROLE_KEY);
-		return !!role && !!(await this.assignments.findActive(principal.userId, role.id));
+		// The session guard works it out for every admin request; a caller that holds only an id asks the one resolver.
+		if (principal.administrator !== undefined) return principal.administrator;
+		return this.access ? this.access.isAdministrator(principal.userId) : false;
 	}
 
 	/**

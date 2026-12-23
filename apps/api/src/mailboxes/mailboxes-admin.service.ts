@@ -7,6 +7,7 @@ import {
 	Inject,
 	Injectable,
 	NotFoundException,
+	Optional,
 	ServiceUnavailableException,
 } from '@nestjs/common';
 import type {
@@ -19,7 +20,6 @@ import type {
 	MailboxPeopleQuery,
 } from '@saha-textile/contracts';
 import {
-	SUPER_ADMIN_ROLE_KEY,
 	withNeededRights,
 	type AdminUserRepository,
 	type AdminUserRoleAssignmentRepository,
@@ -32,6 +32,7 @@ import {
 	type SiteSettingsRepository,
 } from '@saha-textile/core-domain';
 
+import { AccessService } from '../access/access.service';
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
 import {
 	ADMIN_USER_REPOSITORY,
@@ -76,6 +77,11 @@ export class MailboxesAdminService {
 		@Inject(OAUTH_STATE_REPOSITORY) private readonly signInStates: OAuthStateRepository,
 		@Inject(APP_CONFIG) private readonly config: AppConfig,
 		private readonly books: MailboxBookkeeping,
+		// The one answer to "is this person an Administrator" (the role on an active account); without it, as in a
+		// unit test built by hand, nobody is.
+		@Optional()
+		@Inject(AccessService)
+		private readonly accessService: Pick<AccessService, 'isAdministrator'> | null = null,
 	) {
 		this.state = config.mail.tokenKey ? new MailboxSignInState(config.mail.tokenKey) : null;
 	}
@@ -87,12 +93,7 @@ export class MailboxesAdminService {
 
 	/** A super admin holds the active system Administrator role. Disabled accounts never count. */
 	async isSuperAdmin(adminUserId: string): Promise<boolean> {
-		const [user, role] = await Promise.all([
-			this.adminUsers.findById(adminUserId),
-			this.roles.findByKey(SUPER_ADMIN_ROLE_KEY),
-		]);
-		if (!user || user.status !== 'active' || !role) return false;
-		return Boolean(await this.assignments.findActive(adminUserId, role.id));
+		return this.accessService ? this.accessService.isAdministrator(adminUserId) : false;
 	}
 
 	/** Refuses anyone who is not a super admin, whatever permissions their roles carry. */

@@ -36,7 +36,6 @@ import {
 	FEATURE_NEEDS,
 	type GeneralLedgerRepository,
 	type RoleRepository,
-	SUPER_ADMIN_ROLE_KEY,
 	type ShopDetailsRepository,
 	booksStartForPosting,
 	booksStartMoveProblem,
@@ -54,6 +53,7 @@ import {
 	withTurnover,
 } from '@saha-textile/core-domain';
 
+import { AccessService } from '../access/access.service';
 import { StartupTasks } from '../infra/cluster/startup-tasks';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import {
@@ -102,6 +102,11 @@ export class CompanyService implements OnModuleInit {
 		@Inject(ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY)
 		private readonly assignments: Pick<AdminUserRoleAssignmentRepository, 'findActive'> | null = null,
 		@Optional() @Inject(StartupTasks) private readonly startup: StartupTasks | null = null,
+		// The one answer to "is this person an Administrator" (the role on an active account); without it, as in a
+		// unit test built by hand, nobody is.
+		@Optional()
+		@Inject(AccessService)
+		private readonly access: Pick<AccessService, 'isAdministrator'> | null = null,
 	) {}
 
 	/** DT-03 runs at every start in every copy: the save is version-checked, so a second copy changes nothing. */
@@ -128,9 +133,7 @@ export class CompanyService implements OnModuleInit {
 
 	/** Whether a person holds the system Administrator role (memory: super admin is that role, never a coarse role). */
 	async isSuperAdmin(userId: string | null): Promise<boolean> {
-		if (!userId || !this.roles || !this.assignments) return false;
-		const role = await this.roles.findByKey(SUPER_ADMIN_ROLE_KEY);
-		return !!role && !!(await this.assignments.findActive(userId, role.id));
+		return this.access ? this.access.isAdministrator(userId) : false;
 	}
 
 	/** DT-03: the earliest posted document (opening balances apart) and the newest opening balances' day. */

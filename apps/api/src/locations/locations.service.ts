@@ -46,9 +46,9 @@ import {
 	type RoleRepository,
 	type ShopDetailsRepository,
 	type StockReadRepository,
-	SUPER_ADMIN_ROLE_KEY,
 } from '@saha-textile/core-domain';
 
+import { AccessService } from '../access/access.service';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import {
 	ADMIN_USER_REPOSITORY,
@@ -128,6 +128,11 @@ export class LocationsService {
 		private readonly bundleStock: Pick<BundleStockService, 'refreshContaining'> | null = null,
 		/** Every copy drops its default stock location when one is saved (N-12). */
 		@Optional() @Inject(ChangeSignals) private readonly signals: ChangeSignals | null = null,
+		// The one answer to "is this person an Administrator" (the role on an active account); without it, as in a
+		// unit test built by hand, nobody is.
+		@Optional()
+		@Inject(AccessService)
+		private readonly access: Pick<AccessService, 'isAdministrator'> | null = null,
 	) {}
 
 	/** A location was saved: every copy works out its default stock location again. */
@@ -281,10 +286,13 @@ export class LocationsService {
 	 * A super admin holds the active system Administrator role, as everywhere else in admin. The coarse
 	 * `admin` role on a session is not enough: a store manager has it too.
 	 */
-	private async isSuperAdmin(principal: Pick<AuthenticatedPrincipal, 'userId'> | undefined): Promise<boolean> {
+	private async isSuperAdmin(
+		principal: Pick<AuthenticatedPrincipal, 'userId' | 'administrator'> | undefined,
+	): Promise<boolean> {
 		if (!principal) return false;
-		const role = await this.roles.findByKey(SUPER_ADMIN_ROLE_KEY);
-		return !!role && !!(await this.assignments.findActive(principal.userId, role.id));
+		// The session guard works it out for every admin request; a caller that holds only an id asks the one resolver.
+		if (principal.administrator !== undefined) return principal.administrator;
+		return this.access ? this.access.isAdministrator(principal.userId) : false;
 	}
 
 	/** First run: the business's own place from Shop details. */

@@ -4,7 +4,11 @@ import { inject, Injectable } from '@angular/core';
 import { runtimeConfig } from '@core/config/runtime-config';
 
 import type {
+	YearCloseBankConfirm,
 	YearCloseConfirm,
+	YearCloseCountAccept,
+	YearClosePayrollOutside,
+	YearCloseStockNote,
 	YearCloseView,
 	YearFinalise,
 	YearReopenAnswer,
@@ -28,6 +32,29 @@ export class YearCloseGateway {
 
 	confirm(year: string, write: Partial<YearCloseConfirm>): Observable<YearCloseView> {
 		return this.http.post<YearCloseView>(this.api(`${year}/confirm`), write);
+	}
+
+	/**
+	 * A bank account's balance on the year's last day as its statement shows it, for an account with no statement lines
+	 * to reconcile; a null balance takes the confirmation back.
+	 */
+	confirmBank(year: string, bankAccountId: string, write: YearCloseBankConfirm): Observable<YearCloseView> {
+		return this.http.post<YearCloseView>(this.api(`${year}/banks/${bankAccountId}`), write);
+	}
+
+	/** A full count further from the year's end than the distance, accepted with a reason; a null reason withdraws. */
+	acceptCount(year: string, countId: string, write: YearCloseCountAccept): Observable<YearCloseView> {
+		return this.http.post<YearCloseView>(this.api(`${year}/stock-counts/${countId}/accept`), write);
+	}
+
+	/** The Administrator's note that a warehouse was not physically counted; a null reason takes it back. */
+	stockNotCounted(year: string, write: YearCloseStockNote): Observable<YearCloseView> {
+		return this.http.post<YearCloseView>(this.api(`${year}/stock-not-counted`), write);
+	}
+
+	/** Months the staff were paid outside the app, with the reason; a null reason takes the marks back. */
+	payrollOutside(year: string, write: YearClosePayrollOutside): Observable<YearCloseView> {
+		return this.http.post<YearCloseView>(this.api(`${year}/payroll-outside`), write);
 	}
 
 	postClosing(year: string): Observable<YearCloseView> {

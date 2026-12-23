@@ -88,10 +88,253 @@
 						<div>
 							<i [class]="icon(c.state)"></i>
 							<b class="ms-1">{{ 'year_close_check_' + c.key | transloco }}</b>
-							@switch (c.key) { @case ('stock_count') { @if (c.count) {
+							@switch (c.key) { @case ('banks') { @if (banksToSettle().length) {
+							<small class="d-block text-muted ms-4">{{ 'year_close_bank_hint' | transloco }}</small>
+							} @for (bank of banksToSettle(); track bank.bankAccountId) {
+							<div
+								class="ms-4 mt-2"
+								[id]="'yc_bank_' + bank.bankAccountId"
+							>
+								<small class="d-block">
+									{{ 'year_close_bank_line' | transloco: { name: bank.name, books:
+									money(bank.booksPaise) } }}
+								</small>
+								@if (bank.confirmedPaise !== null) {
+								<small
+									class="d-block"
+									[class.text-muted]="bank.state === 'confirmed'"
+									[class.text-danger]="bank.state !== 'confirmed'"
+								>
+									{{ (bank.state === 'confirmed' ? 'year_close_bank_confirmed' : bank.confirmedPaise
+									=== bank.booksPaise ? 'year_close_bank_unmatched' : 'year_close_bank_differs') |
+									transloco: { confirmed: money(bank.confirmedPaise), books: money(bank.booksPaise) }
+									}}
+								</small>
+								} @if (!v?.closedAt) {
+								<div
+									*hasPermission="'accounts.post'"
+									class="row g-2 mt-0"
+								>
+									@if (bank.state === 'open') {
+									<div class="col-sm-4">
+										<input
+											numbersOnly="2"
+											class="form-control form-control-sm"
+											type="number"
+											min="0"
+											[attr.aria-label]="'year_close_bank_balance' | transloco"
+											[placeholder]="'year_close_bank_balance' | transloco"
+											[ngModel]="textOf('bank:' + bank.bankAccountId)"
+											(ngModelChange)="type('bank:' + bank.bankAccountId, $event)"
+										/>
+									</div>
+									<div class="col-sm-4">
+										<select
+											class="form-select form-select-sm"
+											[attr.aria-label]="'year_close_bank_side' | transloco"
+											[ngModel]="sideOf(bank.bankAccountId)"
+											(ngModelChange)="setSide(bank.bankAccountId, $event)"
+										>
+											<option value="in">{{ 'year_close_bank_side_in' | transloco }}</option>
+											<option value="owed">{{ 'year_close_bank_side_owed' | transloco }}</option>
+										</select>
+									</div>
+									<div class="col-sm-4">
+										<button
+											type="button"
+											class="btn btn-sm btn-outline text-nowrap"
+											[disabled]="busy() || bankBalance(bank.bankAccountId) === null"
+											(click)="confirmBank(bank.bankAccountId)"
+										>
+											{{ 'year_close_bank_confirm' | transloco }}
+										</button>
+									</div>
+									} @if (bank.confirmedPaise !== null) {
+									<div class="col-12">
+										<button
+											type="button"
+											class="btn btn-sm btn-outline"
+											[disabled]="busy()"
+											(click)="takeBackBank(bank.bankAccountId)"
+										>
+											{{ 'year_close_take_back' | transloco }}
+										</button>
+									</div>
+									}
+								</div>
+								}
+							</div>
+							} } @case ('stock_count') { @if (c.count) {
 							<small class="d-block text-muted ms-4">
 								{{ 'year_close_counts_open' | transloco: { n: c.count } }}
 							</small>
+							} @for (count of farCounts(); track count.countId) {
+							<div
+								class="ms-4 mt-2"
+								[id]="'yc_count_' + count.countId"
+							>
+								<small class="d-block">
+									{{ (count.daysFromYearEnd < 0 ? 'year_close_far_count_before' :
+									'year_close_far_count_after') | transloco: { number: count.number, place:
+									placeName(count.locationId), day: (count.countedOn | date: 'd MMM y'), days:
+									daysAway(count.daysFromYearEnd) } }}
+								</small>
+								@if (count.accepted; as mark) {
+								<small class="d-block text-muted">
+									{{ 'year_close_far_accepted' | transloco: { name: mark.byName, reason: mark.reason }
+									}}
+								</small>
+								@if (!v?.closedAt) {
+								<button
+									*hasPermission="'accounts.lock'"
+									type="button"
+									class="btn btn-sm btn-outline mt-1"
+									[disabled]="busy()"
+									(click)="withdrawCount(count.countId)"
+								>
+									{{ 'year_close_take_back' | transloco }}
+								</button>
+								} } @else if (!v?.closedAt) {
+								<small class="d-block text-muted">{{ 'year_close_far_hint' | transloco }}</small>
+								<div
+									*hasPermission="'accounts.lock'"
+									class="d-flex mt-1 gap-2"
+								>
+									<input
+										class="form-control form-control-sm"
+										maxlength="500"
+										autocomplete="off"
+										[attr.aria-label]="'year_close_far_reason' | transloco: { n: reasonMin }"
+										[placeholder]="'year_close_far_reason' | transloco: { n: reasonMin }"
+										[ngModel]="textOf('count:' + count.countId)"
+										(ngModelChange)="type('count:' + count.countId, $event)"
+									/>
+									<button
+										type="button"
+										class="btn btn-sm btn-outline text-nowrap"
+										[disabled]="busy() || !reasonReady('count:' + count.countId)"
+										(click)="acceptCount(count.countId)"
+									>
+										{{ 'year_close_far_accept' | transloco }}
+									</button>
+								</div>
+								}
+							</div>
+							} @for (place of notCounted(); track place.locationId) {
+							<div
+								class="ms-4 mt-2"
+								[id]="'yc_place_' + place.locationId"
+							>
+								<small class="d-block text-muted">
+									{{ 'year_close_not_counted_noted' | transloco: { place: place.name, name:
+									place.mark?.byName, reason: place.mark?.reason } }}
+								</small>
+								@if (!v?.closedAt && administrator()) {
+								<button
+									type="button"
+									class="btn btn-sm btn-outline mt-1"
+									[disabled]="busy()"
+									(click)="takeBackNotCounted(place.locationId)"
+								>
+									{{ 'year_close_take_back' | transloco }}
+								</button>
+								}
+							</div>
+							} @for (place of uncounted(); track place.locationId) {
+							<div
+								class="ms-4 mt-2"
+								[id]="'yc_place_' + place.locationId"
+							>
+								<small class="d-block">
+									{{ 'year_close_not_counted_line' | transloco: { place: place.name } }}
+								</small>
+								@if (!v?.closedAt) {
+								<small class="d-block text-muted">
+									{{ (administrator() ? 'year_close_not_counted_help' :
+									'year_close_problem_stock_not_counted_super_admin_only') | transloco }}
+								</small>
+								@if (administrator()) {
+								<div class="d-flex mt-1 gap-2">
+									<input
+										class="form-control form-control-sm"
+										maxlength="500"
+										autocomplete="off"
+										[attr.aria-label]="'year_close_not_counted_reason' | transloco: { n: reasonMin }"
+										[placeholder]="'year_close_not_counted_reason' | transloco: { n: reasonMin }"
+										[ngModel]="textOf('place:' + place.locationId)"
+										(ngModelChange)="type('place:' + place.locationId, $event)"
+									/>
+									<button
+										type="button"
+										class="btn btn-sm btn-outline text-nowrap"
+										[disabled]="busy() || !reasonReady('place:' + place.locationId)"
+										(click)="noteNotCounted(place.locationId)"
+									>
+										{{ 'year_close_not_counted_say' | transloco }}
+									</button>
+								</div>
+								} }
+							</div>
+							} } @case ('payroll') { @for (p of payrollOutside(); track p.month) {
+							<div
+								class="ms-4 mt-2"
+								[id]="'yc_payroll_' + p.month"
+							>
+								<small class="d-block text-muted">
+									{{ 'year_close_payroll_outside_line' | transloco: { month: monthWords(p.month),
+									name: p.outside?.byName, reason: p.outside?.reason } }}
+								</small>
+								@if (!v?.closedAt) {
+								<button
+									*hasPermission="'accounts.lock'"
+									type="button"
+									class="btn btn-sm btn-outline mt-1"
+									[disabled]="busy()"
+									(click)="takeBackOutside(p.month)"
+								>
+									{{ 'year_close_take_back' | transloco }}
+								</button>
+								}
+							</div>
+							} @if (payrollOpen().length && !v?.closedAt) {
+							<small class="d-block text-muted ms-4 mt-1">
+								{{ 'year_close_payroll_help' | transloco }}
+							</small>
+							<div
+								*hasPermission="'accounts.lock'"
+								class="ms-4 mt-1"
+							>
+								<select2
+									class="custom-select"
+									id="yc_payroll_months"
+									[data]="monthOptions()"
+									[value]="outsideMonths()"
+									[multiple]="true"
+									[placeholder]="'year_close_payroll_months' | transloco"
+									[attr.aria-label]="'year_close_payroll_months' | transloco"
+									(update)="pickMonths($event)"
+								/>
+								<div class="d-flex mt-1 gap-2">
+									<input
+										class="form-control form-control-sm"
+										maxlength="500"
+										autocomplete="off"
+										[attr.aria-label]="'year_close_payroll_reason' | transloco: { n: reasonMin }"
+										[placeholder]="'year_close_payroll_reason' | transloco: { n: reasonMin }"
+										[ngModel]="textOf('payroll')"
+										(ngModelChange)="type('payroll', $event)"
+									/>
+									<button
+										type="button"
+										class="btn btn-sm btn-outline text-nowrap"
+										id="yc_payroll_mark"
+										[disabled]="busy() || !outsideMonths().length || !reasonReady('payroll')"
+										(click)="markOutside()"
+									>
+										{{ 'year_close_payroll_mark' | transloco }}
+									</button>
+								</div>
+							</div>
 							} } @case ('suspense') { @if (c.state === 'warning') {
 							<small class="d-block text-muted ms-4">{{ 'year_close_suspense_hint' | transloco }}</small>
 							<div

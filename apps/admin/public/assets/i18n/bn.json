@@ -10804,6 +10804,8 @@
 	"counter_problem_counter_price_changed": "বিল করার সময় একটি দাম বদলে গেছে। আইটেমগুলো দেখে আবার পেমেন্ট নিন।",
 	"counter_problem_counter_payments_dont_add_up": "পেমেন্ট যোগ করে বিলের সমান হচ্ছে না।",
 	"counter_problem_counter_address_needed": "ক্রেতার ঠিকানা লাগবে: বিল ₹50,000 বা তার বেশি, অথবা GSTIN আছে (CGST rule 46)।",
+	"counter_problem_counter_salesman_needed": "সেলসম্যান বেছে নিন: প্রতিটি কাউন্টার বিলে লেখা থাকে কে বিক্রি করেছেন।",
+	"counter_problem_counter_salesman_not_here": "এই ব্যক্তি আজ এই দোকানের কর্মী নন। এই দোকানের নিজের কর্মীদের একজনকে বেছে নিন।",
 	"counter_problem_counter_code_unknown": "এই SKU-র কোনো আইটেম নেই।",
 	"counter_problem_counter_sale_not_found": "এই কাউন্টার বিক্রিটি পাওয়া যায়নি।",
 	"counter_problem_cash_receipt_over_limit": "একজনের কাছ থেকে নগদ সীমার নিচে রাখতে হবে (আয়কর s.269ST, ₹2 লাখ)। বাকিটা UPI, কার্ড বা ব্যাংকে নিন।",

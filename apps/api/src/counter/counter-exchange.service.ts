@@ -117,6 +117,7 @@ export class CounterExchangeService {
 			deliveredOn: view.deliveredOn,
 			windowOpen: view.windowOpen,
 			lines: view.returnable,
+			salesman: order.salesman ?? null,
 		};
 	}
 
@@ -196,6 +197,11 @@ export class CounterExchangeService {
 						cashHandedINR: payments[0].amountINR,
 						print: 'roll80',
 						expectedTotalINR: write.expectedOutINR,
+						// The new bill's salesman: the one picked, else the old bill's (refused when the bill has none, or
+						// they no longer work at this shop: the cashier picks who is serving).
+						...((write.salesmanEmployeeId ?? order.salesman?.employeeId)
+							? { salesmanEmployeeId: write.salesmanEmployeeId ?? order.salesman?.employeeId }
+							: {}),
 					},
 					principal,
 					now,

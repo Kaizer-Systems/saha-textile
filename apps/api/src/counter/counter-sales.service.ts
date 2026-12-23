@@ -38,6 +38,8 @@ import { historyEntry, metaOf } from '../admin-orders/admin-orders.service';
 import { OrderStock } from '../admin-orders/order-stock';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { CashService } from '../cash/cash.service';
+import { CommissionEntriesService } from '../commission/commission-entries.service';
+import { paidByOf } from '../commission/commission-sale';
 import {
 	ADMIN_ORDER_REPOSITORY,
 	CASH_REPOSITORY,
@@ -193,6 +195,16 @@ export class CounterSalesService {
 			PaymentMethodsService,
 			'resolve' | 'landingFor' | 'markUsed'
 		> | null = null,
+		/**
+		 * Salesman and commission brief (owner, 23 Dec 2026): every counter bill names one of the shop's own staff, and
+		 * earns them commission while Sales commission is on for the business and the shop. Never optional where the app
+		 * wires it; a service built without it refuses to sell.
+		 */
+		@Inject(CommissionEntriesService)
+		private readonly commission: Pick<
+			CommissionEntriesService,
+			'salesmanAt' | 'withCategories' | 'ready' | 'decide' | 'earn'
+		> | null = null,
 	) {}
 
 	/**
@@ -235,6 +247,11 @@ export class CounterSalesService {
 			throw new ForbiddenException(accountsRefusal('location_out_of_scope'));
 		const store = (await this.locations.list()).find((l) => l.id === write.locationId);
 		if (!store?.active) throw refuse('location_unknown');
+		// Sold by (S4, the owner's note on R3-2): required on every counter sale, commission on or off, and only one of
+		// this shop's own staff on the payroll today.
+		if (!this.commission) throw refuse('counter_salesman_needed');
+		const commission = this.commission;
+		const salesman = await commission.salesmanAt(write.salesmanEmployeeId, write.locationId, istDay(now));
 		// Part 7 (locations brief §8, approved 7 Dec 2026): a counter sells only what this store holds.
 		const priced = await this.cart.price(
 			{ buyer: null, currency: 'INR', lines: write.lines.map((l) => ({ ...l, addons: [] })) },
@@ -267,7 +284,9 @@ export class CounterSalesService {
 		const customer = write.buyer.phone ? await this.customers.findByPhone(write.buyer.phone) : null;
 		const at = now.toISOString();
 		const actorId = access.userId;
-		const lines = counterLines(priced.lines, at, actorId);
+		const lines = await commission.withCategories(counterLines(priced.lines, at, actorId));
+		// The commission ledgers are made at first use, before the sale's transaction.
+		const commissionLedgers = await commission.ready(actorId);
 		const address = counterAddress(write.buyer.name, write.buyer.address, store);
 		const base: Omit<Order, 'id' | 'orderNumber'> = {
 			userId: customer?.id ?? null,
@@ -347,7 +366,21 @@ export class CounterSalesService {
 		} as unknown as Omit<Order, 'id' | 'orderNumber'>;
 		return this.tx.withTransaction(async (context) => {
 			const orderNumber = await this.numbers.orderNumber(context, now);
-			let order = { ...base, id: `ord_${randomUUID()}`, orderNumber } as Order;
+			// Whether commission is worked out for this bill is read inside the transaction, never before it.
+			const decision = await commission.decide(salesman, write.locationId, context);
+			let order = {
+				...base,
+				id: `ord_${randomUUID()}`,
+				orderNumber,
+				// Copied values, kept as issued on purpose: the bill keeps its salesman's name and employee code of the sale
+				// day, and whether commission was on, so a later rename, transfer or switch never changes a bill.
+				salesman: {
+					employeeId: salesman.id,
+					name: salesman.name,
+					code: salesman.code,
+					commissionOn: decision.on,
+				},
+			} as Order;
 			// §8: the pieces are taken at the store, and only while the store itself holds them free.
 			await this.stock.reserve(order, order.lines, actorId, context, at, { guardLocation: true });
 			order = { ...order, lines: order.lines.map((line) => ({ ...line, held: line.role !== 'bundle' })) };
@@ -364,6 +397,20 @@ export class CounterSalesService {
 			};
 			const saved = await this.orders.create(order, `counter:${order.id}`, context, metaOf(order));
 			const invoice = await this.invoices.issueAtCounter(saved, actorId, at, context);
+			// S6: commission is earned on the bill, in the sale's own transaction (nothing while it is off).
+			await commission.earn(
+				{
+					order: saved,
+					invoice,
+					salesman,
+					decision,
+					paidBy: paidByOf(write.payments.map((pay) => pay.method)),
+					at,
+					by: actorId,
+					ledgers: commissionLedgers,
+				},
+				context,
+			);
 			const receiptNumbers: string[] = [];
 			for (const [i, pay] of write.payments.entries()) {
 				const picked = picks[i];

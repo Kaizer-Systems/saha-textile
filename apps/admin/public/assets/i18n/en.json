@@ -10804,6 +10804,8 @@
 	"counter_problem_counter_price_changed": "A price changed while you were billing. Check the items and take payment again.",
 	"counter_problem_counter_payments_dont_add_up": "The payments don’t add up to the bill.",
 	"counter_problem_counter_address_needed": "The buyer’s address is needed: the bill is ₹50,000 or more, or has a GSTIN (CGST rule 46).",
+	"counter_problem_counter_salesman_needed": "Choose the salesman: every counter bill names who sold it.",
+	"counter_problem_counter_salesman_not_here": "That person isn’t on this shop’s staff today. Choose one of this shop’s own staff.",
 	"counter_problem_counter_code_unknown": "No item has that SKU.",
 	"counter_problem_counter_sale_not_found": "That counter sale wasn’t found.",
 	"counter_problem_cash_receipt_over_limit": "Cash from one person must stay under the limit (Income-tax s.269ST, ₹2 lakh). Take the rest by UPI, card or bank.",

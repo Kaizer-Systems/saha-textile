@@ -7205,6 +7205,7 @@
 	"biz_inactive": "বন্ধ",
 	"biz_buys_from_us": "আমাদের থেকে কেনে",
 	"biz_sells_to_us": "আমাদের কাছে বিক্রি করে",
+	"biz_supplier_incomplete": "সাপ্লায়ারের তথ্য বাকি",
 	"biz_credit_used_of": "{{limit}}-এর মধ্যে {{used}}",
 	"biz_not_a_customer": "গ্রাহক নয়",
 	"biz_filter_all": "সব",

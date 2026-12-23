@@ -24,16 +24,22 @@ import {
 	type SetOffWrite,
 } from '@saha-textile/contracts';
 import {
+	GstinTakenError,
 	checkSetOff,
 	entryOutstanding,
 	istDay,
+	partyGst,
+	supplierSide,
 	type AdminOrderRepository,
 	type AuditLogRepository,
 	type BusinessRepository,
+	type InventorySettingsRepository,
 	type LedgerRepository,
 	type PriceZoneRepository,
 	type PurchaseEntryRepository,
 	roundMoney,
+	type ShopDetailsRepository,
+	type SupplierRepository,
 	type TransactionContext,
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
@@ -43,13 +49,22 @@ import {
 	ADMIN_ORDER_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
 	BUSINESS_REPOSITORY,
+	INVENTORY_SETTINGS_REPOSITORY,
 	LEDGER_REPOSITORY,
 	PRICE_ZONE_REPOSITORY,
 	PURCHASE_ENTRY_REPOSITORY,
+	SHOP_DETAILS_REPOSITORY,
+	SUPPLIER_REPOSITORY,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { DocumentNumbersService } from './document-numbers.service';
 import { auditOrdersChange, refuseStale } from './orders-audit';
+import {
+	gstinTakenRefusal,
+	refuse as refusePurchase,
+	requireHomeStateOf,
+	shopDetailsFrom,
+} from '../purchasing/purchasing-support';
 import { placeName } from '../purchasing/suppliers.service';
 
 /** To the paisa, half away from zero (owner's money rule, 19 Dec 2026). */
@@ -110,7 +125,57 @@ export class BusinessesService {
 		@Optional()
 		@Inject(ADMIN_ORDER_REPOSITORY)
 		private readonly orders: Pick<AdminOrderRepository, 'addBuyerSearchName'> | null = null,
+		/**
+		 * The record a business shares with the purchases module: who holds a GSTIN, and whether a business has
+		 * purchase documents. Without it (a unit test built by hand) a business that sells to us cannot be saved.
+		 */
+		@Optional()
+		@Inject(SUPPLIER_REPOSITORY)
+		private readonly suppliers: Pick<SupplierRepository, 'findByGstin' | 'hasDocuments'> | null = null,
+		/** Settings › Shop details: the home State a supplier's tax type is worked out against. */
+		@Optional()
+		@Inject(SHOP_DETAILS_REPOSITORY)
+		private readonly shop: Pick<ShopDetailsRepository, 'get'> | null = null,
+		@Optional()
+		@Inject(INVENTORY_SETTINGS_REPOSITORY)
+		private readonly inventorySettings: Pick<InventorySettingsRepository, 'get'> | null = null,
 	) {}
+
+	/**
+	 * The party's GST standing and, when it sells to us, its supplier side, built by the one rule the Suppliers form
+	 * uses (core `partyGst`, `supplierSide`), so a business marked "sells to us" here is a complete supplier for
+	 * purchases, expense bills and payments. The tax type needs the shop's home State: with no shop GSTIN saved the
+	 * save is refused in words, as on the Suppliers form (no State is assumed).
+	 */
+	private async gstSideOf(input: BusinessWrite) {
+		const typed = { kind: input.kind, gstin: input.gstin, pan: input.pan, stateCode: input.stateCode };
+		if (!input.sellsToUs || !input.supplier) return { ...partyGst(typed), supplier: null };
+		if (!this.inventorySettings)
+			throw refusePurchase('supplier_side_unavailable', 'A business that sells to us cannot be saved here.');
+		const home = requireHomeStateOf(await shopDetailsFrom(this.shop, this.inventorySettings));
+		const { paymentTermsDays, usesItemCodes, taxType, ...gst } = supplierSide(
+			{ ...typed, ...input.supplier },
+			home,
+		);
+		return { ...gst, supplier: { paymentTermsDays, usesItemCodes, taxType } };
+	}
+
+	/** One party per GSTIN: refused in words, naming the holder, before the save (the index decides a tie). */
+	private async refuseGstinHeld(gstin: string | null, ownId: string | null): Promise<void> {
+		if (!gstin || !this.suppliers) return;
+		const holder = await this.suppliers.findByGstin(gstin);
+		if (holder && holder.id !== ownId) throw gstinTakenRefusal(gstin, holder);
+	}
+
+	/** The store's own answer for a GSTIN taken between the check and the write, as the same refusal. */
+	private async gstinClash<T>(gstin: string | null, save: () => Promise<T>): Promise<T> {
+		try {
+			return await save();
+		} catch (error) {
+			if (!(error instanceof GstinTakenError) || !gstin) throw error;
+			throw gstinTakenRefusal(gstin, (await this.suppliers?.findByGstin(gstin)) ?? null);
+		}
+	}
 
 	/**
 	 * What we owe a business that sells to us: its posted purchase bills still unpaid (Purchases ›
@@ -145,6 +210,8 @@ export class BusinessesService {
 					gstin: business.gstin,
 					stateName: business.stateName,
 					sellsToUs: business.roles.supplier,
+					// Sells to us, but its GST kind or terms were never saved: bills refuse it until they are.
+					supplierIncomplete: business.roles.supplier && (!business.kind || !business.supplier),
 					buysFromUs: !!customer,
 					zone: zone ? { id: zone.id, code: zone.code, name: zone.name } : null,
 					creditLimitINR: customer?.creditLimitINR ?? null,
@@ -221,15 +288,19 @@ export class BusinessesService {
 	): Promise<Business> {
 		const now = new Date().toISOString();
 		const zoneId = await this.zoneFor(input.customer?.zoneId ?? RETAIL_ZONE_ID, mayAssignZone);
+		const side = await this.gstSideOf(input);
+		await this.refuseGstinHeld(side.gstin, null);
 		const business = Business.parse({
 			id: `biz_${randomUUID()}`,
 			legalName: input.legalName,
 			tradeName: input.tradeName,
 			businessType: input.businessType,
-			gstin: input.gstin,
-			pan: input.pan ?? (input.gstin ? input.gstin.slice(2, 12) : null),
-			stateCode: input.stateCode,
-			stateName: placeName(input.stateCode, input.abroad ?? null, ''),
+			kind: side.kind,
+			gstin: side.gstin,
+			pan: side.pan,
+			stateCode: side.stateCode,
+			stateName: placeName(side.stateCode, input.abroad ?? null, ''),
+			supplier: side.supplier,
 			registeredAddress: input.registeredAddress,
 			abroad: input.abroad,
 			addresses: [],
@@ -255,7 +326,7 @@ export class BusinessesService {
 			createdAt: now,
 			updatedAt: now,
 		});
-		const saved = await this.businesses.save(business, null);
+		const saved = await this.gstinClash(side.gstin, () => this.businesses.save(business, null));
 		await auditOrdersChange(this.audit, actor, 'business.create', 'business', saved.id, {
 			legalName: saved.legalName,
 			roles: saved.roles,
@@ -281,15 +352,26 @@ export class BusinessesService {
 				? input.customer.zoneId
 				: await this.zoneFor(input.customer.zoneId, mayAssignZone)
 			: null;
+		// A business with purchase documents stays a supplier: its bills, orders and prints read the supplier side.
+		if (current.roles.supplier && !input.sellsToUs && (await this.suppliers?.hasDocuments(id)))
+			throw refusePurchase(
+				'supplier_has_documents',
+				`${current.legalName} has purchase documents, so it stays marked "Sells to us". Mark it inactive instead.`,
+			);
+		const side = await this.gstSideOf(input);
+		await this.refuseGstinHeld(side.gstin, id);
 		const next = Business.parse({
 			...current,
 			legalName: input.legalName,
 			tradeName: input.tradeName,
 			businessType: input.businessType,
-			gstin: input.gstin,
-			pan: input.pan ?? current.pan,
-			stateCode: input.stateCode,
-			stateName: placeName(input.stateCode, input.abroad ?? null, current.stateName),
+			kind: side.kind,
+			gstin: side.gstin,
+			pan: side.pan ?? current.pan,
+			stateCode: side.stateCode,
+			stateName: placeName(side.stateCode, input.abroad ?? null, current.stateName),
+			// Not selling to us any more: the terms it had stay on the record (nothing is blanked).
+			supplier: side.supplier ?? current.supplier,
 			registeredAddress: input.registeredAddress,
 			abroad: input.abroad,
 			contacts: input.contacts.map((contact) => ({ ...contact, id: contact.id ?? `bct_${randomUUID()}` })),
@@ -320,9 +402,11 @@ export class BusinessesService {
 			if (orders) await orders.addBuyerSearchName({ businessId: id }, next.legalName, context);
 			return done;
 		};
-		const saved = await refuseStale(
-			() => (orders ? this.transactions.withTransaction(write) : write()),
-			'Someone else saved this business first',
+		const saved = await this.gstinClash(side.gstin, () =>
+			refuseStale(
+				() => (orders ? this.transactions.withTransaction(write) : write()),
+				'Someone else saved this business first',
+			),
 		);
 		await auditOrdersChange(this.audit, actor, 'business.update', 'business', id, { roles: saved.roles });
 		return saved;

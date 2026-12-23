@@ -199,15 +199,6 @@ export class BusinessForm {
 	private async load(id: string): Promise<void> {
 		try {
 			this.fill(await firstValueFrom(this.gateway.get(id)));
-			// The supplier fields (GST kind, terms, item codes) live on the same record, read as a supplier.
-			const supplier = await firstValueFrom(this.purchasing.supplier(id)).catch(() => null);
-			if (supplier) {
-				this.form.patchValue({
-					kind: supplier.kind,
-					paymentTermsDays: supplier.paymentTermsDays,
-					usesItemCodes: supplier.usesItemCodes,
-				});
-			}
 		} catch (error) {
 			this.notifier.showError(apiProblem(error, this.transloco.translate('ord_action_failed')));
 		}
@@ -244,6 +235,14 @@ export class BusinessForm {
 			notes: business.notes ?? '',
 			active: business.active,
 		});
+		// The GST kind and the supplier's own fields come with the business itself. A record saved before they were
+		// kept has none: the form's own starting values show, and saving writes what the person confirms.
+		if (business.kind) this.form.patchValue({ kind: business.kind });
+		if (business.supplier)
+			this.form.patchValue({
+				paymentTermsDays: business.supplier.paymentTermsDays,
+				usesItemCodes: business.supplier.usesItemCodes,
+			});
 		this.loaded = business;
 		const setOff = business.setOff;
 		this.setOffMode.set(setOff.mode);

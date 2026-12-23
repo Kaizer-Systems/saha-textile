@@ -36,6 +36,7 @@ import {
 	widenProfileTypes,
 } from '../migrations/media-versions';
 import { keyPurchaseBillsByYear } from '../migrations/purchase-bill-years';
+import { listSuppliersToComplete } from '../migrations/suppliers-to-complete';
 import { placePurchasesAtDefaultLocation } from '../migrations/purchases-at-location';
 import { addReceiptTdsRows } from '../migrations/receipt-tds-rows';
 import { addReceiptTdsRowsLeftOut } from '../migrations/receipt-tds-rows-left-out';
@@ -522,5 +523,12 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'PayPal payments (24 Dec 2026): a PayPal payment keeps what it should bring into a payout. PayPal takes the buyer’s currency, keeps its fee and credits the rest in rupees at its own rate, so its fee and what its rate made of the money are two different figures. Payments recorded before kept them as one "charges" figure, which read as nothing whenever PayPal credited more rupees than the order was worth. This step works the expected figures out again for every PayPal payment from the capture figures the payment itself keeps (PayPal’s fee, the net it converted, the rupees it credited): the fee in rupees at PayPal’s own rate, and the rest as an exchange gain or loss. Only those expected figures are written: no amount, state, receipt, refund, voucher or month changes, and a payout already imported keeps the charges it was checked against. Safe to run twice: a payment already right is left alone, and the figures depend only on what the payment keeps',
 		half: 'expand',
 		up: () => keepPayPalFeeAndExchangeApart(),
+	},
+	{
+		id: '0077-suppliers-to-complete',
+		description:
+			'Businesses that sell to us (24 Dec 2026): the Businesses form saved a business marked "sells to us" without the supplier’s own details (its GST kind, payment terms, item codes and tax type), so no purchase or expense bill could be entered for it. The form saves them now, and a party without them is no longer read as a supplier: every screen that needs one says so in words. This step lists the businesses already saved that way, by name with what each lacks, for staff to open under Businesses and save once. It changes nothing: no kind, term or tax type is assumed for any business, and no bill, order, payment or month is touched. Safe to run twice: it only reads',
+		half: 'expand',
+		up: () => listSuppliersToComplete(),
 	},
 ];

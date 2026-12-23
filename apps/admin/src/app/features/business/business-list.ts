@@ -45,6 +45,10 @@ export function toBusinessRow(
 	const roles = [
 		row.buysFromUs ? `<span class="badge badge-theme">${escapeHtml(translate('biz_buys_from_us'))}</span>` : '',
 		row.sellsToUs ? `<span class="badge badge-theme">${escapeHtml(translate('biz_sells_to_us'))}</span>` : '',
+		// Sells to us, but its GST kind or payment terms were never saved: no bill can be entered until they are.
+		row.supplierIncomplete
+			? `<span class="badge bg-secondary">${escapeHtml(translate('biz_supplier_incomplete'))}</span>`
+			: '',
 	]
 		.filter(Boolean)
 		.join(' ');

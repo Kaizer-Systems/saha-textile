@@ -381,6 +381,7 @@ import {
 	QUEUE_STATS,
 } from './tokens';
 import { SaleAwareVariantRepository } from '../events/sale-aware-variant.repository';
+import { suppliersRefusingIncomplete } from '../purchasing/supplier-reads';
 import { BundleReader } from '../catalog/bundles/bundle-reader';
 import { BundleStockService } from '../catalog/bundles/bundle-stock.service';
 import { SalePriceBook } from '../events/sale-price-book';
@@ -623,7 +624,8 @@ import { LanguageStore } from '../languages/language-store';
 		},
 		{ provide: WISHLIST_REPOSITORY, useClass: MongoWishlistRepository },
 		// Purchases and stock (brief revision 2, accepted 2026-11-15).
-		{ provide: SUPPLIER_REPOSITORY, useClass: MongoSupplierRepository },
+		// A stored party that is not a complete supplier is refused in words wherever a supplier is read.
+		{ provide: SUPPLIER_REPOSITORY, useFactory: () => suppliersRefusingIncomplete(new MongoSupplierRepository()) },
 		// Orders and checkout (brief approved 2026-11-20).
 		{ provide: ADMIN_ORDER_REPOSITORY, useClass: MongoAdminOrderRepository },
 		{ provide: ORDER_PAYMENT_REPOSITORY, useClass: MongoOrderPaymentRepository },

@@ -51,6 +51,35 @@ export class StockMovementRefusedError extends Error {
 	}
 }
 
+/**
+ * Raised when a stored party is read as a supplier but its supplier side was never saved (a business marked "sells to
+ * us" before the Businesses form kept its GST kind and payment terms, or one that only buys from us). The store checks
+ * every party against the Supplier contract instead of handing a half-filled record to the services; nothing is
+ * assumed for the missing fields. The API answers it as a refusal in words wherever a supplier is read.
+ */
+export class SupplierIncompleteError extends Error {
+	constructor(
+		readonly id: string,
+		readonly legalName: string,
+		/** The contract fields the record lacks or holds wrongly. */
+		readonly missing: readonly string[],
+	) {
+		super(`party ${id} is not a complete supplier: ${missing.join(', ')}`);
+		this.name = 'SupplierIncompleteError';
+	}
+}
+
+/** Raised by a save when another party already holds the GSTIN (one record per GSTIN, held by a unique index). */
+export class GstinTakenError extends Error {
+	constructor(readonly gstin: string | null) {
+		super('another party already has this GSTIN');
+		this.name = 'GstinTakenError';
+	}
+}
+
+/** Who a party is, for a look-up that only names it (the GSTIN and PAN checks): read whether or not it is a supplier. */
+export type PartyIdentity = Pick<Supplier, 'id' | 'legalName' | 'gstin'>;
+
 export interface ListPage<T> {
 	items: T[];
 	total: number;
@@ -64,12 +93,25 @@ export interface SupplierListFilter {
 }
 
 export interface SupplierRepository {
+	/**
+	 * The party as a supplier, checked against the Supplier contract. Null when no such party exists; a party whose
+	 * supplier side is not complete raises `SupplierIncompleteError` (never a half-filled record).
+	 */
 	findById(id: string, context?: TransactionContext): Promise<Supplier | null>;
-	findByGstin(gstin: string): Promise<Supplier | null>;
-	findByPan(pan: string): Promise<Supplier[]>;
+	/** The party holding a GSTIN, supplier or not (one record per GSTIN). */
+	findByGstin(gstin: string): Promise<PartyIdentity | null>;
+	/** The parties under one PAN, suppliers or not. */
+	findByPan(pan: string): Promise<PartyIdentity[]>;
+	/** Parties that sell to us and whose supplier side is complete. */
 	list(filter: SupplierListFilter, owedBySupplier: ReadonlyMap<string, number>): Promise<ListPage<Supplier>>;
-	/** Suppliers with any purchase entry (posted or draft): they cannot be deleted. */
+	/** Parties marked as selling to us whose supplier side was never saved: listed for staff to complete. */
+	listIncomplete(): Promise<Array<PartyIdentity & { missing: string[] }>>;
+	/**
+	 * Whether any paper names the supplier (a purchase entry or order, an expense bill, a self-invoice; drafts too):
+	 * it then cannot be deleted, nor stop being a supplier.
+	 */
 	hasDocuments(id: string): Promise<boolean>;
+	/** Raises `GstinTakenError` when another party holds the GSTIN (the index decides between two saves at once). */
 	save(supplier: Supplier, context?: TransactionContext): Promise<void>;
 	/** Soft delete: the record stays for history and audit, hidden from lists and pickers. */
 	softDelete(id: string, actorId: string | null, at: string): Promise<void>;

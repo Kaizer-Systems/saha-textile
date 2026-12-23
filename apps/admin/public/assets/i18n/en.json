@@ -7205,6 +7205,7 @@
 	"biz_inactive": "Inactive",
 	"biz_buys_from_us": "Buys from us",
 	"biz_sells_to_us": "Sells to us",
+	"biz_supplier_incomplete": "Supplier details missing",
 	"biz_credit_used_of": "{{used}} of {{limit}}",
 	"biz_not_a_customer": "Not a customer",
 	"biz_filter_all": "All",

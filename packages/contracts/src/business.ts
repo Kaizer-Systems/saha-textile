@@ -4,7 +4,7 @@ import { PhoneNumber, PhoneNumberInput, SavedAddressRow, SavedAddressWrite } fro
 import { EnteredINR, Id, IsoDateTime, PriceINR } from './common';
 import { Gstin, Pan } from './gst';
 import { PaymentPlaceWrite } from './payment-methods';
-import { IsoDate, Supplier, SupplierWrite, supplierPlaceIssues } from './purchasing';
+import { IsoDate, PurchaseTaxType, Supplier, SupplierKind, SupplierWrite, supplierPlaceIssues } from './purchasing';
 
 /**
  * Businesses: customers and suppliers as companies in one record (owner, 2026-11-20; brief bz01–bz06,
@@ -77,11 +77,29 @@ export const SetOffSetting = z.discriminatedUnion('mode', [
 ]);
 export type SetOffSetting = z.infer<typeof SetOffSetting>;
 
+/** What a business that sells to us carries for the purchases module (the supplier form's own fields). */
+export const BusinessSupplierSide = z.object({
+	paymentTermsDays: Supplier.shape.paymentTermsDays,
+	usesItemCodes: Supplier.shape.usesItemCodes,
+	/**
+	 * A preview only: a copy of (kind, the supplier's State, the shop's home State), written again at every save of
+	 * the party. A bill never reads it where its receiving location has a GST registration: the purchase entry works
+	 * the tax type out again from that registration's State.
+	 */
+	taxType: PurchaseTaxType,
+});
+export type BusinessSupplierSide = z.infer<typeof BusinessSupplierSide>;
+
 export const Business = z.object({
 	id: Id,
 	legalName: z.string(),
 	tradeName: z.string().default(''),
 	businessType: BusinessType.default('other'),
+	/**
+	 * The party's GST kind (regular, composition, unregistered), the same field the supplier form keeps. Null only on
+	 * a record saved before the business form stored it; no kind is assumed for it.
+	 */
+	kind: SupplierKind.nullable().default(null),
 	gstin: z.string().nullable(),
 	pan: z.string().nullable(),
 	stateCode: z.string(),
@@ -99,6 +117,12 @@ export const Business = z.object({
 		/** Buys from us. */
 		customer: BusinessCustomerRole.nullable(),
 	}),
+	/**
+	 * The supplier side's own fields, as the purchases module reads them from the same record: null while the business
+	 * does not sell to us, or while a record saved without them still waits to be completed (`roles.supplier` then
+	 * says which). Purchases, expense bills and payments refuse a supplier whose side is not complete.
+	 */
+	supplier: BusinessSupplierSide.nullable().default(null),
 	setOff: SetOffSetting.default({ mode: 'never' }),
 	active: z.boolean(),
 	notes: z.string().nullable(),
@@ -367,6 +391,8 @@ export const BusinessListRow = z.object({
 	gstin: z.string().nullable(),
 	stateName: z.string(),
 	sellsToUs: z.boolean(),
+	/** Sells to us, but its GST kind or payment terms were never saved: no bill can be entered until they are. */
+	supplierIncomplete: z.boolean(),
 	buysFromUs: z.boolean(),
 	zone: z.object({ id: Id, code: z.string(), name: z.string() }).nullable(),
 	creditLimitINR: PriceINR.nullable(),

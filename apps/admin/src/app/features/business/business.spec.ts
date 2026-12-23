@@ -48,6 +48,7 @@ const row = (over: Partial<BusinessListRow> = {}): BusinessListRow => ({
 	gstin: '19AABCB1234F1Z5',
 	stateName: 'West Bengal',
 	sellsToUs: false,
+	supplierIncomplete: false,
 	buysFromUs: true,
 	zone: { id: 'zone_retail', code: 'RETAIL', name: 'RETAIL' },
 	creditLimitINR: 200_000,

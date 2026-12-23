@@ -14,7 +14,7 @@ import {
 	type PurchaseOrder,
 	type PurchaseReturn,
 	type StockCount,
-	type Supplier,
+	Supplier,
 	type SupplierPayment,
 } from '@saha-textile/contracts';
 import {
@@ -53,9 +53,13 @@ import {
 	type SupplierPaymentRepository,
 	type SupplierRepository,
 	type FinancialYearBounds,
+	type PartyIdentity,
 	type SameBillByYear,
 	type TransactionContext,
 	COMPANY_NUMBER_SCOPE,
+	GstinTakenError,
+	SupplierIncompleteError,
+	supplierSideMissing,
 	LAW_YEARS,
 	financialYearOfDay,
 	gstYearOf,
@@ -72,6 +76,7 @@ import {
 	type AggregateDoc,
 	AttributeDefinitionModel,
 	CategoryModel,
+	ExpenseBillModel,
 	type InventoryCostLayerDoc,
 	type InventoryLedgerDoc,
 	InventoryCostLayerModel,
@@ -86,6 +91,7 @@ import {
 	PurchaseInvoiceModel,
 	PurchaseOrderModel,
 	PurchaseReturnModel,
+	SelfInvoiceModel,
 	SequenceModel,
 	IssuedNumberModel,
 	type IssuedNumberDoc,
@@ -96,6 +102,7 @@ import {
 	SupplierItemCodeModel,
 	SupplierModel,
 	SupplierPaymentModel,
+	isGstinClash,
 } from '../models/index';
 import { sessionFrom } from '../transaction-manager';
 import { MongoCompanyRepository } from './company.repository';
@@ -230,27 +237,76 @@ const LAW_YEARS_SET = 'RS-YEARS';
 
 /* ------------------------------------------------------------------ suppliers */
 
+/**
+ * A stored party read as a supplier, checked against the Supplier contract (the stored shape never reaches the
+ * services by a cast). The collection also holds businesses that only buy from us and parties saved before the
+ * Businesses form kept the supplier side: those lack the supplier's own fields and raise `SupplierIncompleteError`,
+ * naming what is missing, instead of passing as a supplier with holes.
+ */
+function toSupplier(doc: AggregateDoc): Supplier {
+	const { _id, __v, ...rest } = doc as AggregateDoc & { __v?: unknown };
+	void __v;
+	const missing = supplierSideMissing(rest);
+	const parsed = Supplier.safeParse({ id: _id, ...rest });
+	if (!missing.length && parsed.success) return parsed.data;
+	const wrong = parsed.success ? [] : parsed.error.issues.map((issue) => issue.path.join('.'));
+	throw new SupplierIncompleteError(String(_id), String(rest.legalName ?? ''), [...new Set([...missing, ...wrong])]);
+}
+
+/** Who a stored party is, for the look-ups that only name it. */
+const toIdentity = (doc: AggregateDoc): PartyIdentity => ({
+	id: String(doc._id),
+	legalName: String(doc.legalName ?? ''),
+	gstin: typeof doc.gstin === 'string' ? doc.gstin : null,
+});
+
+/** The supplier's own fields being there: what the Suppliers list keeps and the "to complete" list leaves out. */
+const SUPPLIER_SIDE_SAVED = {
+	kind: { $type: 'string' },
+	paymentTermsDays: { $type: 'number' },
+	usesItemCodes: { $type: 'bool' },
+	taxType: { $type: 'string' },
+} as const;
+
 export class MongoSupplierRepository implements SupplierRepository {
 	async findById(id: string, context?: TransactionContext): Promise<Supplier | null> {
 		const doc = await SupplierModel.findOne({ _id: id, deletedAt: null })
 			.session(sessionFrom(context) ?? null)
 			.lean<AggregateDoc>()
 			.exec();
-		return fromDoc<Supplier>(doc);
+		return doc ? toSupplier(doc) : null;
 	}
 
-	async findByGstin(gstin: string): Promise<Supplier | null> {
-		return fromDoc<Supplier>(await SupplierModel.findOne({ gstin, deletedAt: null }).lean<AggregateDoc>().exec());
+	async findByGstin(gstin: string): Promise<PartyIdentity | null> {
+		const doc = await SupplierModel.findOne({ gstin, deletedAt: null }).lean<AggregateDoc>().exec();
+		return doc ? toIdentity(doc) : null;
 	}
 
-	async findByPan(pan: string): Promise<Supplier[]> {
+	async findByPan(pan: string): Promise<PartyIdentity[]> {
 		const docs = await SupplierModel.find({ pan, deletedAt: null }).lean<AggregateDoc[]>().exec();
-		return docs.map((doc) => fromDoc<Supplier>(doc) as Supplier);
+		return docs.map(toIdentity);
+	}
+
+	async listIncomplete(): Promise<Array<PartyIdentity & { missing: string[] }>> {
+		const docs = await SupplierModel.find({
+			deletedAt: null,
+			'roles.supplier': { $ne: false },
+			$nor: [SUPPLIER_SIDE_SAVED],
+		})
+			.sort({ legalName: 1 })
+			.lean<AggregateDoc[]>()
+			.exec();
+		return docs.map((doc) => ({ ...toIdentity(doc), missing: supplierSideMissing(doc) }));
 	}
 
 	async list(filter: SupplierListFilter, owedBySupplier: ReadonlyMap<string, number>): Promise<ListPage<Supplier>> {
-		// One record per business (orders brief, 2026-11-20): the Suppliers page lists those that sell to us.
-		const query: FilterQuery<AggregateDoc> = { deletedAt: null, 'roles.supplier': { $ne: false } };
+		// One record per business (orders brief, 2026-11-20): the Suppliers page lists those that sell to us and whose
+		// supplier side is saved (a party still to be completed is on the Businesses page, marked so).
+		const query: FilterQuery<AggregateDoc> = {
+			deletedAt: null,
+			'roles.supplier': { $ne: false },
+			...SUPPLIER_SIDE_SAVED,
+		};
 		if (filter.filter === 'inactive') query.active = false;
 		if (filter.filter === 'owed')
 			query._id = { $in: [...owedBySupplier].filter(([, owed]) => owed > 0).map(([id]) => id) };
@@ -268,24 +324,34 @@ export class MongoSupplierRepository implements SupplierRepository {
 			SupplierModel.find(query).sort({ legalName: 1 }).skip(skip).limit(limit).lean<AggregateDoc[]>().exec(),
 			SupplierModel.countDocuments(query).exec(),
 		]);
-		return { items: docs.map((doc) => fromDoc<Supplier>(doc) as Supplier), total };
+		return { items: docs.map(toSupplier), total };
 	}
 
 	async hasDocuments(id: string): Promise<boolean> {
-		const [entries, orders] = await Promise.all([
+		// Every paper that names the supplier and reads its record again: stock bills and orders, expense bills,
+		// self-invoices.
+		const [entries, orders, expenseBills, selfInvoices] = await Promise.all([
 			PurchaseInvoiceModel.exists({ supplierId: id }).exec(),
 			PurchaseOrderModel.exists({ supplierId: id }).exec(),
+			ExpenseBillModel.exists({ supplierId: id }).exec(),
+			SelfInvoiceModel.exists({ supplierId: id }).exec(),
 		]);
-		return Boolean(entries || orders);
+		return Boolean(entries || orders || expenseBills || selfInvoices);
 	}
 
 	async save(supplier: Supplier, context?: TransactionContext): Promise<void> {
 		const { _id, ...rest } = toDoc(supplier);
-		await SupplierModel.updateOne(
-			{ _id },
-			{ $set: { ...rest, deletedAt: null } },
-			{ upsert: true, session: sessionFrom(context) },
-		).exec();
+		try {
+			await SupplierModel.updateOne(
+				{ _id },
+				{ $set: { ...rest, deletedAt: null } },
+				{ upsert: true, session: sessionFrom(context) },
+			).exec();
+		} catch (error) {
+			// Two saves of one GSTIN at once: the index lets one through and the other is told so in words.
+			if (isGstinClash(error)) throw new GstinTakenError(supplier.gstin);
+			throw error;
+		}
 	}
 
 	async softDelete(id: string, actorId: string | null, at: string): Promise<void> {
@@ -297,8 +363,17 @@ export class MongoSupplierRepository implements SupplierRepository {
 
 	async countActive(): Promise<{ all: number; inactive: number }> {
 		const [all, inactive] = await Promise.all([
-			SupplierModel.countDocuments({ deletedAt: null, 'roles.supplier': { $ne: false } }).exec(),
-			SupplierModel.countDocuments({ deletedAt: null, active: false, 'roles.supplier': { $ne: false } }).exec(),
+			SupplierModel.countDocuments({
+				deletedAt: null,
+				'roles.supplier': { $ne: false },
+				...SUPPLIER_SIDE_SAVED,
+			}).exec(),
+			SupplierModel.countDocuments({
+				deletedAt: null,
+				active: false,
+				'roles.supplier': { $ne: false },
+				...SUPPLIER_SIDE_SAVED,
+			}).exec(),
 		]);
 		return { all, inactive };
 	}

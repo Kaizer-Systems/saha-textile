@@ -98,6 +98,46 @@ export function refuseAll(problems: ReadonlyArray<{ code: string; detail: string
 
 export const missing = (what: string) => new NotFoundException(`${what} not found`);
 
+/**
+ * Settings › Shop details (R3-1). Until they are first saved, the name, GSTIN and address kept in the purchases
+ * settings during the build (never on a screen) still print. One reading for every service that needs the shop's
+ * details, inside the purchases module or beside it (the Businesses form works the supplier's tax type out too).
+ */
+export async function shopDetailsFrom(
+	shop: Pick<ShopDetailsRepository, 'get'> | null,
+	settings: Pick<InventorySettingsRepository, 'get'>,
+): Promise<ShopDetails> {
+	const saved = await shop?.get();
+	if (saved) return saved;
+	const business = (await settings.get()).business;
+	return ShopDetails.parse({
+		legalName: business.legalName,
+		gstin: business.gstin,
+		address: business.addressLines.filter(Boolean).join('\n'),
+	});
+}
+
+/** The home State where purchase tax needs it: refused in words while the shop has no GSTIN (MC-05). */
+export function requireHomeStateOf(details: Pick<ShopDetails, 'gstin'>): string {
+	const home = homeGstStateOf(details);
+	if (!home) {
+		throw refuse(SHOP_GSTIN_NEEDED, "Save the shop's GSTIN in Settings › Shop details before entering purchases.");
+	}
+	return home;
+}
+
+/** Another party already holds the GSTIN: the refusal both forms give, naming the holder where it is known. */
+export function gstinTakenRefusal(
+	gstin: string,
+	holder: { id: string; legalName: string } | null,
+): BadRequestException {
+	return refuse(
+		'gstin_taken',
+		holder ? `${holder.legalName} already has GSTIN ${gstin}.` : `Another business already has GSTIN ${gstin}.`,
+		holder?.id ?? null,
+	);
+}
+
 /** Whether the person may see cost, stock value and margin (P8). The API leaves them out otherwise. */
 export const canSeeCost = (principal: AuthenticatedPrincipal | undefined): boolean =>
 	Boolean(principal?.permissions.includes('stock.cost'));
@@ -236,15 +276,8 @@ export class PurchasingSupport {
 	 * Settings › Shop details (R3-1). Until they are first saved, the name, GSTIN and address
 	 * kept in the purchases settings during the build (never on a screen) still print.
 	 */
-	async shopDetails(): Promise<ShopDetails> {
-		const saved = await this.shop?.get();
-		if (saved) return saved;
-		const business = (await this.settings()).business;
-		return ShopDetails.parse({
-			legalName: business.legalName,
-			gstin: business.gstin,
-			address: business.addressLines.filter(Boolean).join('\n'),
-		});
+	shopDetails(): Promise<ShopDetails> {
+		return shopDetailsFrom(this.shop, this.settingsRepository);
 	}
 
 	/**
@@ -257,14 +290,7 @@ export class PurchasingSupport {
 
 	/** The home State where purchase tax needs it: refused in words while the shop has no GSTIN (MC-05). */
 	async requireHomeState(): Promise<string> {
-		const home = await this.homeState();
-		if (!home) {
-			throw refuse(
-				SHOP_GSTIN_NEEDED,
-				"Save the shop's GSTIN in Settings › Shop details before entering purchases.",
-			);
-		}
-		return home;
+		return requireHomeStateOf(await this.shopDetails());
 	}
 
 	inTransaction<T>(work: (context: TransactionContext) => Promise<T>): Promise<T> {

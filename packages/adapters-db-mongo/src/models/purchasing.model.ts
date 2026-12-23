@@ -42,6 +42,11 @@ const SupplierSchema = new Schema<AggregateDoc>(
 		businessRevision: { type: Number },
 		/** The registered address (line, city, PIN); declared so the Suppliers search can match the city. */
 		address: { type: Schema.Types.Mixed },
+		/* The supplier's own fields: declared because the Suppliers list and the "to complete" list filter on their
+		   being there (a party saved without them is not offered as a supplier). */
+		paymentTermsDays: { type: Number },
+		usesItemCodes: { type: Boolean },
+		taxType: { type: String },
 	},
 	{ ...loose, collection: COLLECTION_NAMES.Supplier },
 );
@@ -50,6 +55,11 @@ SupplierSchema.index(
 	{ gstin: 1 },
 	{ unique: true, partialFilterExpression: { gstin: { $type: 'string' }, deletedAt: null } },
 );
+/** Mongo's duplicate-key answer on that index: a second party saved with a GSTIN another one holds. */
+export const isGstinClash = (error: unknown): boolean => {
+	const clash = error as { code?: number; keyPattern?: Record<string, unknown> };
+	return clash?.code === 11000 && 'gstin' in (clash.keyPattern ?? {});
+};
 SupplierSchema.index({ pan: 1 });
 SupplierSchema.index({ deletedAt: 1, active: 1, legalName: 1 });
 

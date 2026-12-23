@@ -26,10 +26,12 @@ import {
 	type SupplierItemCodeRepository,
 	type SupplierPaymentRepository,
 	type SupplierRepository,
+	GstinTakenError,
 	daysBetween,
 	entryOutstanding,
 	financialYearOfDay,
 	purchaseTaxType,
+	supplierSide,
 	supplierStatement,
 } from '@saha-textile/core-domain';
 
@@ -45,7 +47,7 @@ import {
 	SUPPLIER_PAYMENT_REPOSITORY,
 	SUPPLIER_REPOSITORY,
 } from '../infra/tokens';
-import { PurchasingSupport, missing, refuse } from './purchasing-support';
+import { PurchasingSupport, gstinTakenRefusal, missing, refuse } from './purchasing-support';
 
 /**
  * Suppliers (s01–s03). A supplier's GSTIN sets the tax on every bill from them: the shop's own State (its GSTIN's)
@@ -249,25 +251,37 @@ export class SuppliersService {
 	private async refuseDuplicateGstin(body: SupplierWrite, excludeId: string | null): Promise<void> {
 		if (!body.gstin) return;
 		const same = await this.suppliers.findByGstin(body.gstin);
-		if (same && same.id !== excludeId) {
-			throw refuse('gstin_taken', `${same.legalName} already has GSTIN ${body.gstin}.`, same.id);
+		if (same && same.id !== excludeId) throw gstinTakenRefusal(body.gstin, same);
+	}
+
+	/**
+	 * The save, with the store's own answer for a GSTIN another party took between the check above and the write (two
+	 * people, or two API copies): the same refusal, never a server error.
+	 */
+	private async saved(supplier: Supplier): Promise<void> {
+		try {
+			await this.suppliers.save(supplier);
+		} catch (error) {
+			if (!(error instanceof GstinTakenError) || !supplier.gstin) throw error;
+			throw gstinTakenRefusal(supplier.gstin, await this.suppliers.findByGstin(supplier.gstin));
 		}
 	}
 
 	private build(id: string, body: SupplierWrite, previous: Supplier | null, homeState: string): Supplier {
 		const now = new Date().toISOString();
-		// A registered supplier's State and PAN always come from the GSTIN (locked on the form).
-		const stateCode = body.gstin ? body.gstin.slice(0, 2) : body.stateCode;
+		// One rule for the supplier side, shared with the Businesses form (core `supplierSide`): a registered
+		// supplier's State and PAN come from the GSTIN (locked on the form), the tax type from the kind and the States.
+		const side = supplierSide(body, homeState);
 		const abroad = body.abroad ?? null;
 		return {
 			id,
 			legalName: body.legalName,
 			shortName: body.shortName,
-			kind: body.kind,
-			gstin: body.kind === 'unregistered' ? null : body.gstin,
-			pan: body.gstin ? panFromGstin(body.gstin) : body.pan,
-			stateCode,
-			stateName: placeName(stateCode, abroad),
+			kind: side.kind,
+			gstin: side.gstin,
+			pan: side.pan,
+			stateCode: side.stateCode,
+			stateName: placeName(side.stateCode, abroad),
 			address: body.address,
 			abroad,
 			// Revision 10, H3: how their recharges are billed; the uses of a prepaid recharge stay with the supplier.
@@ -277,12 +291,12 @@ export class SuppliersService {
 			contactName: body.contactName,
 			phone: body.phone,
 			email: body.email,
-			paymentTermsDays: body.paymentTermsDays,
-			usesItemCodes: body.usesItemCodes,
+			paymentTermsDays: side.paymentTermsDays,
+			usesItemCodes: side.usesItemCodes,
 			deliversParcels: body.deliversParcels ?? previous?.deliversParcels ?? false,
 			notes: body.notes,
 			active: body.active,
-			taxType: purchaseTaxType(body.kind, stateCode, homeState),
+			taxType: side.taxType,
 			createdAt: previous?.createdAt ?? now,
 			updatedAt: now,
 		};
@@ -291,7 +305,7 @@ export class SuppliersService {
 	async create(body: SupplierWrite, actor: string | null): Promise<Supplier> {
 		await this.refuseDuplicateGstin(body, null);
 		const supplier = this.build(`sup_${randomUUID()}`, body, null, await this.support.requireHomeState());
-		await this.suppliers.save(supplier);
+		await this.saved(supplier);
 		await this.support.record({
 			actor,
 			action: 'purchase.supplier.create',
@@ -307,7 +321,7 @@ export class SuppliersService {
 		await this.refuseDuplicateGstin(body, id);
 		const next = this.build(id, body, previous, await this.support.requireHomeState());
 		// Bills already posted keep the tax they were entered with; only new bills change.
-		await this.suppliers.save(next);
+		await this.saved(next);
 		const changed = (['legalName', 'kind', 'gstin', 'stateCode', 'paymentTermsDays', 'active'] as const)
 			.filter((key) => previous[key] !== next[key])
 			.map((key) => `${key} ${String(previous[key])} → ${String(next[key])}`);

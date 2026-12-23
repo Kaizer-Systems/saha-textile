@@ -23,10 +23,12 @@ import {
 	CouponUsedUpError,
 	DuplicateCouponCodeError,
 	DuplicateOrderKeyError,
+	GstinTakenError,
 	NumberingSettingsUnreadableError,
 	StaleRevisionError,
 	WelcomeCouponTakenError,
 	normalizeForSearch,
+	supplierSideMissing,
 	type AdminOrderRepository,
 	type BusinessRepository,
 	type CouponRepository,
@@ -56,6 +58,7 @@ import {
 	ShipmentModel,
 	SiteSettingModel,
 	SupplierModel,
+	isGstinClash,
 	type OrderDoc,
 	type OrdersBuildDoc,
 } from '../models/index';
@@ -981,6 +984,7 @@ export function toBusiness(doc: OrdersBuildDoc): Business {
 		legalName: row.legalName,
 		tradeName: (row.tradeName as string | undefined) ?? (row.shortName as string | undefined) ?? '',
 		businessType: row.businessType ?? 'other',
+		kind: row.kind ?? null,
 		gstin: row.gstin ?? null,
 		pan: row.pan ?? null,
 		stateCode: row.stateCode ?? '',
@@ -994,6 +998,11 @@ export function toBusiness(doc: OrdersBuildDoc): Business {
 			name: String((contact as { name?: unknown }).name || row.legalName),
 		})),
 		roles: row.roles ?? { supplier: true, customer: null },
+		// The supplier's own fields, read only when all of them were saved (nothing is assumed for a missing one).
+		supplier:
+			supplierSideMissing(row).length === 0
+				? { paymentTermsDays: row.paymentTermsDays, usesItemCodes: row.usesItemCodes, taxType: row.taxType }
+				: null,
 		setOff: row.setOff ?? { mode: 'never' },
 		active: row.active ?? true,
 		notes: row.notes ?? null,
@@ -1111,6 +1120,11 @@ export class MongoBusinessRepository implements BusinessRepository {
 			phone: accounts?.mobile ? `+${accounts.mobile.countryCallingCode} ${accounts.mobile.number}` : null,
 			email: accounts?.email ?? null,
 			roles: parsed.roles,
+			// The party's GST kind, and the supplier's own fields while it has them: the same fields the Suppliers form
+			// writes, so the purchases module reads one complete record whichever form saved it. A business that stops
+			// selling to us keeps the terms it had (its old bills still read them); they are never blanked here.
+			...(parsed.kind ? { kind: parsed.kind } : {}),
+			...(parsed.supplier ?? {}),
 			setOff: parsed.setOff,
 			active: parsed.active,
 			notes: parsed.notes,
@@ -1118,19 +1132,28 @@ export class MongoBusinessRepository implements BusinessRepository {
 			updatedAt: parsed.updatedAt,
 			deletedAt: null,
 		};
-		if (expectedRevision === null) {
-			await SupplierModel.updateOne(
-				{ _id: parsed.id },
-				{ $set: { ...set, createdAt: parsed.createdAt } },
-				{ upsert: true, session },
-			).exec();
-		} else {
-			const result = await SupplierModel.updateOne(
-				{ _id: parsed.id, businessRevision: expectedRevision === 0 ? { $in: [0, null] } : expectedRevision },
-				{ $set: set },
-				{ session },
-			).exec();
-			if (result.matchedCount === 0) throw new StaleRevisionError('business', parsed.id);
+		try {
+			if (expectedRevision === null) {
+				await SupplierModel.updateOne(
+					{ _id: parsed.id },
+					{ $set: { ...set, createdAt: parsed.createdAt } },
+					{ upsert: true, session },
+				).exec();
+			} else {
+				const result = await SupplierModel.updateOne(
+					{
+						_id: parsed.id,
+						businessRevision: expectedRevision === 0 ? { $in: [0, null] } : expectedRevision,
+					},
+					{ $set: set },
+					{ session },
+				).exec();
+				if (result.matchedCount === 0) throw new StaleRevisionError('business', parsed.id);
+			}
+		} catch (error) {
+			// Two saves of one GSTIN at once: the one-party-per-GSTIN index lets one through; the other is told so.
+			if (isGstinClash(error)) throw new GstinTakenError(parsed.gstin);
+			throw error;
 		}
 		return { ...parsed, revision: (expectedRevision ?? -1) + 1 };
 	}

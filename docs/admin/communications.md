@@ -4,7 +4,7 @@ wide: true
 description: The Settings › Communications screen, the list of messages and channels, the rules the API applies to each switch, and how every sender obeys them.
 status: implemented
 audience: [beginner, frontend, backend]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 source_of_truth:
     - packages/contracts/src/communication-use.ts
     - packages/core-domain/src/communications/communication-rules.ts
@@ -24,7 +24,7 @@ Reading needs `setting.index`; changing a switch needs `setting.edit`. The route
 
 ## The list of messages
 
-`COMMUNICATION_USES` in `packages/contracts/src/communication-use.ts` holds twenty-four messages: nine in **account and security**, eleven in **orders** (including an item on backorder, an item sold out before payment with the order refunded, payment requests and receipts, shipping, delivery, cancellation, refunds and the tax invoice), two in **shop updates** (`question_answered`, `back_in_stock`) and two in **marketing** (`sale_launch_announcement`, `newsletter`). The list is fixed in code because each row is a message the code sends; the admin only switches channels on and off. Each cell has:
+`COMMUNICATION_USES` in `packages/contracts/src/communication-use.ts` holds twenty-five messages: nine in **account and security**, twelve in **orders** (including an item on backorder, an item sold out before payment with the order refunded, payment requests and receipts, shipping, delivery, cancellation, refunds, the tax invoice and the payment reminder for an invoice on credit, which is email only and starts switched off), two in **shop updates** (`question_answered`, `back_in_stock`) and two in **marketing** (`sale_launch_announcement`, `newsletter`). The list is fixed in code because each row is a message the code sends; the admin only switches channels on and off. Each cell has:
 
 | Field       | Meaning                                                                                   |
 | ----------- | ----------------------------------------------------------------------------------------- |
@@ -72,6 +72,7 @@ A refusal is a domain refusal: `400` with one issue whose `path` is `request` an
 | `order_shipped`, `order_delivered`             | `order_shipped`, `order_delivered`     |
 | `order_cancelled`, `refund_processed`          | `order_cancelled`, `refund_processed`  |
 | `tax_invoice`                                  | `tax_invoice`                          |
+| `payment_reminder`                             | `payment_reminder`                     |
 
 `buildNotificationPort` gives the gate to both senders, in the API and in the worker. A sender checks the channel kill switch from [Notification settings](./notifications-settings.md) first, which takes precedence, then the gate. A message switched off here is recorded in the outbox as `suppressed_use_disabled` and MSG91 is never called; the console sender used in development logs the same decision and returns the same status. A template not in the table is never gated. A job that sends many messages of one kind (the back-in-stock run) asks `stoppedNow` first, which reads both switches without sending anything.
 

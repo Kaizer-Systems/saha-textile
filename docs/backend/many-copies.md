@@ -3,7 +3,7 @@ title: Many copies of the API
 description: The cluster helpers that keep the API correct with any number of copies on any number of servers - leased timed jobs, start-up tasks, change signals, shared limits, shared GST e-document sign-ins, the MongoDB seed list and the drain on stop.
 status: implemented
 audience: [backend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 source_of_truth:
     - packages/core-domain/src/ports/job-lease.port.ts
     - packages/core-domain/src/ports/change-signal.port.ts
@@ -127,6 +127,7 @@ item.
 | `payroll-drafts`        | every 15 min    | 10 min | every run                   |
 | `undo-send`             | every 2 seconds | 1 min  | only when it sent something |
 | `refund-reask-round`    | every 5 minutes | 15 min | only when it did something  |
+| `credit-reminder-round` | every hour      | 20 min | only when it sent something |
 | `held-offer-sms`        | every minute    | 2 min  | only when it did something  |
 | `sandbox-nightly-reset` | 03:00 IST       | 30 min | every run                   |
 

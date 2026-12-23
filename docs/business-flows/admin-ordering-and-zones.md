@@ -191,4 +191,4 @@ For a signed-in shopper's own cart the quote returns the shipping line with its 
 
 These are design intent and are not available.
 
-- **Credit reminders.** An invoice on credit carries a due date counted from the invoice date by the business account's credit days. The plan is for reminders to go to the buyer before and after the due date through the Notifications templates, each sent once, behind its own switch.
+- **Credit reminders.** The tax invoice of an order on account keeps the business's credit days of that day and the day its money is due, counted from the invoice date. While money is still due on it, an email reminder goes to the buyer before the due day, on the day and after it, each once, with the invoice attached. The message has its own switch in Settings › Communications and is off until it is switched on. See [Tax invoices](../accounts/tax-invoices.md#an-invoice-on-credit-and-its-reminders).

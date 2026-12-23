@@ -93,6 +93,8 @@ export const REPORT_DATASETS: Readonly<Record<ReportDatasetKey, readonly ReportF
 		text('saleEvent'),
 		text('coupon'),
 		text('supplier'),
+		// A counter bill's salesman: group by it for sales by salesman.
+		text('salesman'),
 		number('pieces'),
 		...SALE_MONEY,
 	],
@@ -109,6 +111,7 @@ export const REPORT_DATASETS: Readonly<Record<ReportDatasetKey, readonly ReportF
 		text('currency'),
 		text('saleEvent'),
 		text('coupon'),
+		text('salesman'),
 		number('lines'),
 		number('pieces'),
 		...SALE_MONEY,

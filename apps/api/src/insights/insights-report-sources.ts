@@ -56,6 +56,8 @@ function describe(line: InsightSummaryLine, name: Names, order: string, customer
 		saleEvent: name('saleEvent', d.saleEventId),
 		coupon: d.coupons.join(', ') || null,
 		supplier: name('supplier', d.supplierId),
+		// A counter bill's salesman, by the name the bill keeps; none on other orders.
+		salesman: d.salesman ?? null,
 	};
 }
 

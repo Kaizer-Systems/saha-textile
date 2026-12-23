@@ -97,6 +97,10 @@ Payroll › Sales commission lists each person's figures for a payroll month (ea
 
 **Printing.** A statement prints on the active **Sales commission statement** format (Settings › Document formats › Payroll; see [Document formats](../admin/document-formats.md)). **Print** on the month's list makes one PDF with the statement of everyone listed, each from a new page; **Print statement** on a person's statement, and on My commission, makes that person's. A statement carries the payroll month and the day it is printed, and the seller lines of the person's work location as they are that day. It is a reading of the books on the day of print, so it has no number and no copy of it is kept: a second print after a return or a payroll run shows the later figures.
 
+## Reports
+
+Every counter bill names its salesman, so sales can be read by salesman whether or not commission is worked out. In Accounts › Reports, the report builder's order lines and orders sources have a **Salesman** column: a report on orders grouped by Salesman, summing Sales and Pieces, is sales by salesman for the period, and it can be saved and shared ([Reports and the report builder](./reports-and-report-builder.md)). The column reads the name the bill keeps, so a bill whose salesman was changed counts for the new one once the sales summaries have taken the change in. Commission figures are not in these sources: they are on Payroll › Sales commission.
+
 ## Right with any number of copies
 
 - Each entry carries a key that a unique index holds to one row (`once-per.ts`: one commission entry per sale line and step, salesman change, or credit note and entry), so the same bill, change or credit note never writes twice.

@@ -40,6 +40,13 @@ export interface InsightSalesDims {
 	saleEventId: string | null;
 	coupons: string[];
 	supplierId: string | null;
+	/**
+	 * The bill's salesman by name, as the bill keeps it (a counter bill names one; other orders none). A copy for the
+	 * report builder's Salesman column, which follows its source by the queued refresh: the line is rebuilt from the
+	 * order whenever the order changes, a changed salesman included. Lines written before this was kept have none
+	 * until their order is next rebuilt.
+	 */
+	salesman?: string | null;
 	hour: number;
 	weekday: number;
 	week: string;
@@ -231,6 +238,7 @@ export function buildSalesRows(order: Order, ctx: InsightRowContext): InsightSal
 				saleEventId: line.pricing?.saleEventId ?? null,
 				coupons: order.coupons.map((coupon) => coupon.code),
 				supplierId: line.variationId ? ctx.supplierOf(line.variationId) : null,
+				salesman: order.salesman?.name ?? null,
 				hour: indiaHour(ctx.placedAt),
 				weekday: weekdayOf(day),
 				week: weekStart(day),

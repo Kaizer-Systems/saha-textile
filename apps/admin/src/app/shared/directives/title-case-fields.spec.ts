@@ -53,10 +53,9 @@ const FIELDS: Record<string, [string, typeof NAME | typeof ADDRESS][]> = {
 		['formControlName="address"', ADDRESS],
 		['formControlName="landmark"', ADDRESS],
 	],
-	'features/order/create-order/counter-sale.html': [
-		['id="counter_name"', NAME],
-		['id="counter_address"', ADDRESS],
-	],
+	// Picture 12: the counter's buyer is Create order's buyer card; "+ Add customer" there takes the name.
+	'features/order/create-order/order-buyer-card.html': [['id="counter_address"', ADDRESS]],
+	'features/order/create-order/counter-customer-popup.ts': [['id="counter_customer_name"', NAME]],
 	'features/accounts/banks/bank-form.html': [['id="bank_holder"', NAME]],
 	'features/cash/petty-popup.html': [['id="petty_supplier"', NAME]],
 	'features/setting/document-formats/format-builder/signature-panel.html': [['id="docf_sig_name"', NAME]],

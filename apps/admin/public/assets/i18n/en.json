@@ -12598,6 +12598,7 @@
 	"wl_what_document_release": "{{askedBy}} asks you to let go of {{document}} you have open",
 	"wl_what_dispute_to_confirm": "PayPal dispute {{caseId}} to confirm · order {{orderNumber}} · {{symbol}}{{amount}}",
 	"wl_what_write_off_to_approve": "Write off ₹{{amount}} owed by {{name}} · PayPal dispute on order {{orderNumber}}",
+	"wl_what_refund_waiting": "Refund {{number}} of ₹{{amount}} · order {{orderNumber}} · no answer from the gateway for {{days}} days",
 	"wl_doc_credit_note": "a credit note",
 	"wl_doc_other": "a document",
 	"wl_setup_location_no_bank": "{{name}}: no bank account linked, so bank deposits and cash moves are off",

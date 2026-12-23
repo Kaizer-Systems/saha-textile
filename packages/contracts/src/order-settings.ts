@@ -69,6 +69,14 @@ export const OrderSettings = z.object({
 	 * only a super admin changes it. Rupee orders cancel free; a problem with a shipment always refunds in full.
 	 */
 	paypalCancelChargePercent: z.number().min(0).max(25).default(6),
+	/**
+	 * A refund still waiting for its gateway's answer (audit L-09, built 23 Dec 2026): the timed re-ask reads the
+	 * gateway's own refund list for it again once this many minutes have passed since it was last asked, and saves the
+	 * answer on the same refund voucher. No screen yet, like `paymentLinkDays`.
+	 */
+	refundReaskAfterMinutes: z.number().int().min(5).max(1440).default(60),
+	/** A refund with no answer from its gateway this many days after its voucher was made goes on the Worklist. */
+	refundWaitingWorklistAfterDays: z.number().int().min(1).max(60).default(3),
 	/** "Out for delivery" shows only when a connected courier reports it. */
 	outForDeliveryOnlyFromCourier: z.boolean().default(true),
 	revision: z.number().int().nonnegative().default(0),

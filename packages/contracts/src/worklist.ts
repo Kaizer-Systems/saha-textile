@@ -44,6 +44,8 @@ export const WorklistKind = z.enum([
 	// give it back or use it, and an order waiting for a manager to choose where it goes from.
 	'money_held',
 	'order_waiting',
+	// Audit L-09 (built 23 Dec 2026): a refund whose gateway has given no answer for the set number of days.
+	'refund_waiting',
 ]);
 export type WorklistKind = z.infer<typeof WorklistKind>;
 

@@ -12598,6 +12598,7 @@
 	"wl_what_document_release": "{{askedBy}} আপনাকে আপনার খোলা {{document}} ছেড়ে দিতে বলছেন",
 	"wl_what_dispute_to_confirm": "PayPal বিবাদ {{caseId}} নিশ্চিত করতে হবে · অর্ডার {{orderNumber}} · {{symbol}}{{amount}}",
 	"wl_what_write_off_to_approve": "{{name}}-এর বাকি ₹{{amount}} মকুব · অর্ডার {{orderNumber}}-এর PayPal বিবাদ",
+	"wl_what_refund_waiting": "রিফান্ড {{number}}, ₹{{amount}} · অর্ডার {{orderNumber}} · {{days}} দিন ধরে গেটওয়ের উত্তর নেই",
 	"wl_doc_credit_note": "একটি ক্রেডিট নোট",
 	"wl_doc_other": "একটি ডকুমেন্ট",
 	"wl_setup_location_no_bank": "{{name}}: কোনো ব্যাংক অ্যাকাউন্ট যুক্ত নেই, তাই ব্যাংকে জমা আর ক্যাশ সরানো বন্ধ",

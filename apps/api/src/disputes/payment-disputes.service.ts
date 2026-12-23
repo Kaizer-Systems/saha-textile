@@ -7,6 +7,7 @@ import {
 	Inject,
 	Injectable,
 	NotFoundException,
+	Optional,
 } from '@nestjs/common';
 import {
 	type ChargebackRecovery,
@@ -83,6 +84,7 @@ import { LedgerService } from '../ledger/ledger.service';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 import { PaymentMethodsService } from '../payment-methods/payment-methods.service';
 import { ReturnsService } from '../returns/returns.service';
+import { RefundReask } from './refund-reask';
 import { WalletService } from '../wallet/wallet.service';
 
 type Ref = { role: string } | { id: string };
@@ -156,6 +158,10 @@ export class PaymentDisputesService {
 		 * rule's figure, and the order's summary is worked out again in the dispute's own transaction.
 		 */
 		@Inject(AdminOrdersService) private readonly orderMoney: Pick<AdminOrdersService, 'moneyOf' | 'moneyMoved'>,
+		/** Audit L-09: refunds with no answer from their gateway for the set number of days, as Worklist rows; last. */
+		@Optional()
+		@Inject(RefundReask)
+		private readonly refundsWaiting: Pick<RefundReask, 'worklistRows'> | null = null,
 	) {}
 
 	listForOrder(orderId: string): Promise<PaymentDispute[]> {
@@ -656,7 +662,8 @@ export class PaymentDisputesService {
 
 	/**
 	 * Wallet brief W20 (approved 30 Nov): the worklist's Accounts rows. A dispute PayPal reported, to confirm with its
-	 * figures, for whoever may post to the books; a write-off of what a customer owes, waiting for a super admin.
+	 * figures, for whoever may post to the books; a write-off of what a customer owes, waiting for a super admin; and
+	 * (audit L-09) a refund its gateway has not answered for the set number of days, for whoever may refund.
 	 */
 	async worklistRows(principal: AuthenticatedPrincipal | undefined): Promise<WorklistRow[]> {
 		const rows: WorklistRow[] = [];
@@ -700,6 +707,8 @@ export class PaymentDisputesService {
 					answerable: true,
 				});
 			}
+		// Audit L-09: a refund its gateway has not answered for the set number of days, for those who may refund.
+		if (this.refundsWaiting) rows.push(...(await this.refundsWaiting.worklistRows(principal)));
 		return rows;
 	}
 

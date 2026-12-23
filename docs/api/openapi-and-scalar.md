@@ -1,7 +1,7 @@
 ---
 title: OpenAPI and Scalar Reference
 wide: true
-description: How the OpenAPI document is built from the API's own contracts and decorators, how Scalar renders it, where Test Request sends, and what the document still leaves out.
+description: How the OpenAPI document is built from the API's own contracts and decorators, how Scalar renders it, where Test Request sends, and what the document leaves out.
 status: implemented
 audience: [beginner, backend, frontend, operator]
 last_verified: '2026-12-23'
@@ -44,7 +44,7 @@ The document also sets:
 
 | Field                                | Value                                                                                                                          |
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
-| Title and version                    | `Saha Textile API`, `0.2.0` (0.2.0 renamed tags to areas)                                                                      |
+| Title and version                    | `Saha Textile API`, `0.2.0`                                                                                                    |
 | Server                               | One entry, `Your computer`, at `https://localhost:4000` unless a server address is passed in                                   |
 | Security schemes                     | `sessionCookie` (the shop's `st_access` cookie) and `adminSessionCookie` (the admin's `st_admin_access` cookie), both httpOnly |
 | `x-tagGroups`                        | The areas, in order: Shop, Orders and payments, Catalogue, Accounts, Insights, Settings, Health and operations                 |
@@ -74,7 +74,7 @@ Each controller declares one tag. `apps/api/src/openapi-tags.ts` declares 30, ea
 | Settings              | `settings`, `staff`, `languages`, `mailboxes`                                                                  |
 | Health and operations | `health`, `operations`                                                                                         |
 
-A new controller picks the tag of its area. `scripts/check-route-contracts.mjs` and `apps/api/scripts/check-openapi.mjs` list the same tags.
+A new controller picks the tag of its area. `scripts/check-route-contracts.mjs` and `apps/api/scripts/check-openapi.mjs` list the same tags. The tags are fixed vocabulary: a generated client turns each tag into a namespace, so renaming one is a breaking change and goes with a new document version.
 
 ## Where it is served
 
@@ -96,7 +96,7 @@ flowchart LR
     Portal --> Scalar["Scalar app at /api/reference/"]
 ```
 
-To produce the file yourself, run `pnpm --filter @saha-textile/api generate:openapi`. It builds the API, writes `dist/openapi.json` (or the path given with `--output`; `--server` sets the server address) and then runs `check:openapi` on it.
+To produce the file by hand, run `pnpm --filter @saha-textile/api generate:openapi`. It builds the API, writes `dist/openapi.json` (or the path given with `--output`; `--server` sets the server address) and then runs `check:openapi` on it.
 
 ## The check
 
@@ -109,13 +109,13 @@ To produce the file yourself, run `pnpm --filter @saha-textile/api generate:open
 - a bearer security scheme, no security scheme at all, or a server that is not HTTPS;
 - a `$ref` that does not resolve.
 
-It also reports, without failing, how many operations describe their request and how many describe their answer. `node scripts/check-openapi.mjs dist/openapi.json --gaps` lists the operations still without an answer shape, by tag. Answers are added area by area with `@Returns`; stock, purchases, locations, transfers, shipping, languages, salesman commission and the `/ops` routes have theirs.
+It also reports, without failing, how many operations describe their request and how many describe their answer. `node scripts/check-openapi.mjs dist/openapi.json --gaps` lists the operations without an answer shape, by tag. A route describes its answer with `@Returns`; the stock, purchases, locations, transfers, shipping, languages, salesman commission and `/ops` routes do.
 
 ## Scalar app
 
 `apps/developer-portal-scalar` is a small Vite application. It mounts `@scalar/api-reference` (version 1.76.0) with `createApiReference`, loading the document from `/api/openapi.json`. Its settings are the modern layout, dark mode, no Scalar theme (the portal's own theme tokens style it), the Test Request button on, saved authentication off and Scalar's default fonts off. Scalar's own AI agent, MCP and SDK offers, its developer toolbar (deploy, share and configure) and its telemetry are off: they belong to Scalar's paid services and lead nowhere in a private portal. The page is marked `noindex, nofollow, noarchive`.
 
-Above Scalar, a title row says what the page is and links back to the portal's Scalar page at `/tools/scalar`, and the sandbox bar chooses where Test Request sends, signs you in as a demo role and, for the Administrator, offers Reset now; see [API sandbox](./sandbox).
+Above Scalar, a title row says what the page is and links back to the portal's Scalar page at `/tools/scalar`, and the sandbox bar chooses where Test Request sends, opens a session as a demo role and, for the Administrator, offers Reset now; see [API sandbox](./sandbox).
 
 Vite builds it with the base path `/api/reference/`. The portal build (`scripts/portal/build-site.mjs`, the same steps for `pnpm portal:persistent` and for the portal image) copies the result into the site at `/api/reference/`, beside the document at `/api/openapi.json`, and records both in `portal-build.json`.
 
@@ -138,10 +138,10 @@ All normal controls apply to Test Request: CORS, authentication, CSRF, audience,
 
 ## Limitations
 
-- Most answers are not described yet. `check:openapi --gaps` lists them.
+- Most operations do not describe their answer. `check:openapi --gaps` lists them.
 - A route that validates its body inside the handler, rather than with a contract pipe, shows no body; `x-saha-textile-coverage.uncheckedBodies` counts them.
 - `ApiErrorResponse` is not published as a response schema, and error codes, rate limits, idempotency and side effects are not described per operation.
-- The document is not generated or checked in CI. The portal build generates it, and `generate:openapi` runs the check only when you run it.
+- The document is not generated or checked in CI. The portal build generates it, and `check:openapi` runs only as the last step of `generate:openapi`.
 - The running API's copy names `http://127.0.0.1:<port>` as its server, which cannot carry the `__Host-` session cookies the document describes. Use the portal's copy for Test Request.
 
 ## Related pages

@@ -82,7 +82,7 @@ The Store manager and Accountant roles are made from `SANDBOX_ROLE_DEFINITIONS` 
 
 - **The database.** With `SANDBOX_MODE=true` the API refuses to start unless `MONGODB_DB_NAME` ends in `_sandbox`. The sandbox store checks the connection's database name again before every read or write, and a restore empties only that database. On the server the sandbox has its own database login, which can reach `saha_textile_sandbox` and nothing else.
 - **No live keys.** It refuses to start with `MSG91_AUTH_KEY`, `GOOGLE_MAIL_CLIENT_SECRET`, `CLOUDFLARE_PURGE_TOKEN` or `RESEND_API_KEY` set, with `PAYPAL_ENV=live`, with a CCAvenue host that is not a test host, or on `DEPLOY_ENV=production`. Its secrets are its own folder in the staging project, holding test keys only.
-- **Outside services swapped, not switched off.** In sandbox mode the notification factory returns the outbox sender (SMS, email and WhatsApp), and the e-document factory returns outbox gateways for the e-invoice and e-way bill portals, which answer with numbers marked `SANDBOX`. The worker builds its senders with the same switch. Gmail can never be connected, because its secret must be blank. Payments run in test mode only: PayPal's sandbox and CCAvenue's test hosts, when test keys are set. No courier adapter exists yet; when one is added, its factory must return an outbox booking in sandbox mode.
+- **Outside services swapped, not switched off.** In sandbox mode the notification factory returns the outbox sender (SMS, email and WhatsApp), and the e-document factory returns outbox gateways for the e-invoice and e-way bill portals, which answer with numbers marked `SANDBOX`. The worker builds its senders with the same switch. Gmail can never be connected, because its secret must be blank. Payments run in test mode only: PayPal's sandbox and CCAvenue's test hosts, when test keys are set. No courier adapter exists; a courier adapter's factory must return an outbox booking in sandbox mode.
 - **Same checks as live.** Nothing about sign-in, CSRF, permissions, ownership, validation or rate limits is relaxed.
 
 ## The demo data and resets
@@ -150,7 +150,7 @@ A step the routes refuse is written down and that order goes no further; the run
 
 The sandbox runs on the staging server, as its own containers from the shop's API image: `sandbox-api` and `sandbox-worker` in `docker/production/sandbox.compose.yaml`, with its own secrets file, Redis number (`REDIS_DB`) and search index (`MEILISEARCH_INDEX`), and the saved copy on its own volume. The portal's server block includes `docker/production/nginx/sandbox-api.conf`, which serves it at `/sandbox/api/`, behind the portal's private access, so its cookies are the portal host's own and Scalar's requests are same-origin.
 
-It goes live with the developer portal's own release, after the portal's private access is in place. Until then `bin/deploy.sh` starts neither file. The database login is made once with:
+The sandbox is not part of the shop's stack, so `bin/deploy.sh` starts neither container. It is released with the developer portal, and only behind the portal's private access. Its database login is made once with:
 
 ```js
 db.getSiblingDB('saha_textile_sandbox').createUser({

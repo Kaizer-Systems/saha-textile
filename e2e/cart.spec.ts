@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { withDatabase } from './database';
-import { API_URL as API, buyBoxReady, expect, test } from './support';
+import { API_URL as API, buyBoxReady, expect, signInWithCode, test } from './support';
 
 const SAREE = 'katan-banarasi-saree';
 const SHOPPER = 'meera.sharma.003@example.com';
@@ -130,13 +130,7 @@ test.describe.serial('Cart across a sign-in', { tag: '@desktop-only' }, () => {
 	test('a guest cart follows the shopper in, and stays behind on sign-out', async ({ page }) => {
 		await addToCart(page);
 		await page.goto('/en/auth/login');
-		await page.waitForLoadState('networkidle');
-		await page.locator('#email').fill(SHOPPER);
-		await page.getByRole('button', { name: /one-time code/i }).click();
-		await page.locator('#login_btn').click();
-		await page.locator('input[formcontrolname="code"]').fill('123456');
-		await page.locator('#login_btn').click();
-		await expect(page).not.toHaveURL(/auth\/login/);
+		await signInWithCode(page, SHOPPER);
 
 		await page.goto('/en/cart');
 		await expect(page.locator('.cart-table tbody tr')).toHaveCount(1);

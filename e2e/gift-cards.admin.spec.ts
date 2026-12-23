@@ -6,7 +6,7 @@ import { COOKIE_POLICY_VERSION } from '../apps/storefront/src/app/core/consent/c
 import { routeGatewaysToSimulator } from '../packages/gateway-simulator/src/gateway-hosts';
 import { AdminApi, type Json } from './business-setup';
 import { withDatabase } from './database';
-import { ADMIN, API_URL, SHOP, expect, test } from './support';
+import { ADMIN, API_URL, SHOP, expect, signInWithCode, test } from './support';
 
 /**
  * A gift card from start to end (brief "Gift cards", approved 7 Dec 2026; the card face, 11 Dec), on the shop and the
@@ -95,13 +95,7 @@ async function shopperBrowser(browser: Browser): Promise<{ context: BrowserConte
 /** Signs in with the one-time code (the local stack's fixed 123456), from wherever the shop sent the shopper. */
 async function signIn(page: Page, email: string, from = `${SHOP}/en/auth/login`): Promise<void> {
 	if (!page.url().includes('/auth/login')) await page.goto(from);
-	await page.waitForLoadState('networkidle');
-	await page.locator('#email').fill(email);
-	await page.getByRole('button', { name: /one-time code/i }).click();
-	await page.locator('#login_btn').click();
-	await page.locator('input[formcontrolname="code"]').fill('123456');
-	await page.locator('#login_btn').click();
-	await expect(page).not.toHaveURL(/auth\/login/);
+	await signInWithCode(page, email);
 }
 
 /** Empties the signed-in shopper's bag, so an earlier run's lines don't change the totals. */

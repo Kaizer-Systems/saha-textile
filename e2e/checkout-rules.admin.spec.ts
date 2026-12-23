@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 
 import { AdminApi, ensurePounds, ensureSahaTextileShipping } from './business-setup';
-import { API_URL, buyBoxReady, expect, test } from './support';
+import { API_URL, buyBoxReady, expect, signInWithCode, test } from './support';
 
 /**
  * The shop checkout's rules for every address and currency case (orders brief S1–S8, shipping brief
@@ -49,13 +49,7 @@ interface Quote {
 
 async function signInAndFillBag(page: Page): Promise<void> {
 	await page.goto('/en/auth/login');
-	await page.waitForLoadState('networkidle');
-	await page.locator('#email').fill(SHOPPER);
-	await page.getByRole('button', { name: /one-time code/i }).click();
-	await page.locator('#login_btn').click();
-	await page.locator('input[formcontrolname="code"]').fill('123456');
-	await page.locator('#login_btn').click();
-	await expect(page).not.toHaveURL(/auth\/login/);
+	await signInWithCode(page, SHOPPER);
 	await page.goto(`/en/product/${SAREE}`);
 	// A tap before Angular has taken over the buy box is lost: the bag stayed empty under a full local run (24 Nov).
 	const add = (await buyBoxReady(page)).locator('button', { hasText: /add to cart/i }).first();

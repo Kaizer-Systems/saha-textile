@@ -1,5 +1,5 @@
 import { withDatabase } from './database';
-import { expect, test } from './support';
+import { expect, signInWithCode, test } from './support';
 
 const PRODUCT = '/en/product/designer-potli-bag';
 const VARIANT = 'var_904_base';
@@ -9,15 +9,6 @@ const tidy = () =>
 	withDatabase(async (db) => {
 		await db.collection('stockAlerts').deleteMany({ variantId: VARIANT });
 	});
-
-async function signIn(page: import('@playwright/test').Page, email: string) {
-	await page.waitForLoadState('networkidle');
-	await page.locator('#email').fill(email);
-	await page.getByRole('button', { name: /one-time code/i }).click();
-	await page.locator('#login_btn').click();
-	await page.locator('input[formcontrolname="code"]').fill('123456');
-	await page.locator('#login_btn').click();
-}
 
 // One account, so the flow runs once (on the laptop project).
 test.describe.serial('Notify Me', { tag: '@desktop-only' }, () => {
@@ -30,8 +21,8 @@ test.describe.serial('Notify Me', { tag: '@desktop-only' }, () => {
 		await page.locator('[id^="notifybtn-"]').click();
 		await expect(page).toHaveURL(/auth\/login/);
 
-		await signIn(page, 'priya.sharma.001@example.com');
-		await expect(page).not.toHaveURL(/auth\/login/);
+		// The sign-in page asks for the alert itself once the sign-in has answered, before it sends the shopper on.
+		await signInWithCode(page, 'priya.sharma.001@example.com');
 		await expect.poll(alerts).toBe(1);
 	});
 
@@ -39,8 +30,7 @@ test.describe.serial('Notify Me', { tag: '@desktop-only' }, () => {
 		await page.goto('/en/auth/login');
 		// Its own shopper: checkout-rules.admin.spec.ts signs Anjali in on a parallel worker, and one account
 		// takes one one-time code at a time, so a shared one left this sign-in on the login page in CI.
-		await signIn(page, 'kabir.sharma.008@example.com');
-		await expect(page).not.toHaveURL(/auth\/login/);
+		await signInWithCode(page, 'kabir.sharma.008@example.com');
 
 		await page.goto(PRODUCT);
 		await page.waitForLoadState('networkidle');

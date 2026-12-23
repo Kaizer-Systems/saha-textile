@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 
-import { API_URL, buyBoxReady, expect, test } from './support';
+import { API_URL, buyBoxReady, expect, signInWithCode, test } from './support';
 
 /**
  * The shop checkout (shipping brief shop01–shop06, orders brief shop07–shop17): a guest signs in
@@ -15,21 +15,7 @@ const SHOPPER = 'isha.sharma.009@example.com';
 
 async function signIn(page: Page, email = SHOPPER): Promise<void> {
 	await page.goto('/en/auth/login');
-	await page.waitForLoadState('networkidle');
-	await page.locator('#email').fill(email);
-	await page.getByRole('button', { name: /one-time code/i }).click();
-	await page.locator('#login_btn').click();
-	await page.locator('input[formcontrolname="code"]').fill('123456');
-	await page.locator('#login_btn').click();
-	try {
-		await expect(page).not.toHaveURL(/auth\/login/);
-	} catch (error) {
-		// CI keeps no screenshots: say what the sign-in card showed when it stayed on the page.
-		const said = await page.locator('[role="alert"], .alert').allInnerTexts();
-		throw new Error(`Sign-in stayed on the login page; it said: ${said.join(' | ') || 'nothing'}`, {
-			cause: error,
-		});
-	}
+	await signInWithCode(page, email);
 }
 
 async function addToBag(page: Page): Promise<void> {

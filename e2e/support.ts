@@ -63,6 +63,30 @@ export const test = base.extend<{ problems: Problems }>({
 
 export { expect };
 
+/**
+ * On the shop's login page: signs a seeded shopper in with the one-time code (the stack's fixed 123456) and waits for
+ * the sign-in's own answer. With its 200 the session's cookies are set, so the test opens its next page signed in.
+ *
+ * It does not wait for the shop to open the account dashboard afterwards. That page's code comes in several files
+ * from the shop's server, which serves files between the pages it draws; while a whole run keeps it drawing, one small
+ * file took up to 2.7 s on a 16-core computer (24 Dec 2026), and on CI's runners "the login page is left within ten
+ * seconds" failed for a sign-in that had worked, with nothing on the page to say why. A test whose subject is where
+ * the shop sends the shopper after a sign-in checks that itself.
+ */
+export async function signInWithCode(page: Page, email: string): Promise<void> {
+	await page.waitForLoadState('networkidle');
+	await page.locator('#email').fill(email);
+	await page.getByRole('button', { name: /one-time code/i }).click();
+	await page.locator('#login_btn').click();
+	await page.locator('input[formcontrolname="code"]').fill('123456');
+	const [answer] = await Promise.all([
+		page.waitForResponse((response) => response.url().includes('/auth/storefront/login/email-otp/verify')),
+		page.locator('#login_btn').click(),
+	]);
+	// CI keeps no screenshots: a refused sign-in says what the API answered.
+	expect(answer.status(), `the sign-in answered ${answer.status()}: ${await answer.text()}`).toBe(200);
+}
+
 export const cards = (page: Page) => page.locator('app-collection-products app-product-box');
 
 export async function buyBoxReady(page: Page) {

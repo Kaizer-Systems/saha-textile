@@ -3,7 +3,7 @@ title: Counter sales
 description: Counter mode in Create order at a store, Take payment split between cash, UPI and card, the tax invoice printed on A4 or the 80 mm roll, exchanges at the counter on a credit note and a new sale, and the counter summary for a store's day.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 search_keywords: counter sale point of sale pos store billing scan sku barcode take payment cash upi card change roll 80 mm receipt a4 tax invoice exchange return credit note counter summary cashier copy rule 46 address 269ST
 source_of_truth:
     - packages/contracts/src/counter.ts
@@ -23,7 +23,7 @@ source_of_truth:
 
 # Counter sales
 
-A store sells over its counter from the Create order screen, switched to counter mode. A counter sale is handed over at once: its stock leaves the store, its tax invoice is issued, and each payment lands where it was taken, all in one transaction.
+A store sells over its counter from the Create order screen, switched to counter mode. A counter sale is handed over at once: its stock leaves the store, its tax invoice is issued, and each payment lands where it was taken, all in one transaction. An order number that is already given does not stop the sale: the whole sale was undone with its transaction, so it is made again under another number, up to five tries, and every paper of the sale is numbered in the try that is kept.
 
 ## Counter mode
 

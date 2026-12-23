@@ -4,7 +4,7 @@ wide: true
 description: The checkout as the shopper sees it, step by step, the page the payment gateways return to, the pay page behind a payment link, and the 15 minutes an order's pieces are held.
 status: implemented
 audience: [beginner, frontend, backend]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 search_keywords: checkout steps delivery address billing address buying as business gstin tax id address in india gift cards wallet coupon summary round off pay place order payment return paid pending refunded currency popup rate changed pay page payment link token expired hold 15 minutes handoff redirect form post
 source_of_truth:
     - apps/storefront/src/app/pages/checkout

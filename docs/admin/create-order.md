@@ -3,7 +3,7 @@ title: Create order
 description: Orders › Create order in the admin, covering the buyer, the product cards and their stock, the cart, the checkout with addresses, coupons, wallet, held money and the payment cards, what Place order checks and writes, open orders, and the routes, settings and refusals behind the screen.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 search_keywords: create order admin order cart product cards zone price variant set bundle metre checkout delivery address billing address Indian invoice address coupon wallet held money payment link UPI card bank transfer cash on delivery on account keep the order open place order idempotency credit limit override cart_problems method_off checkout_amount_changed
 source_of_truth:
     - packages/contracts/src/order-admin.ts
@@ -158,7 +158,7 @@ The button reads **Place order**, "Place order and request ₹4,600", "Place ord
 
 Every order made here is placed under the whole-rupee rule (`wholeRupees: true`), carries `channel: 'admin'`, and keeps the zone, its version and the rule that priced each line.
 
-An order number that meets one already given is saved again under another number, up to five tries, while the number format is a random one.
+An order number that meets one already given does not stop the order: the save is tried again under another number, up to five tries. A random format draws new digits. A format that counts took its count inside the save that was undone, so the same count would come back; its counter is moved past that count first (`DocumentNumbersService.skipOrderNumber`, outside the transaction), and the next try takes the following number. An order number is not a GST series, so it may skip a number. The shop's checkout and a counter sale do the same (`isOrderNumberClash` recognises the refusal in all three).
 
 ## Open orders
 
@@ -233,10 +233,6 @@ The order settings are one document read and saved through `GET` and `POST /admi
 - The order settings have no admin screen; they are changed through the API.
 - An order made here does not mark its lines as made to order: every line that holds stock keeps its pieces.
 - A cart holds at most 500 lines and an order at most five coupon codes.
-
-## Planned
-
-The next order number after a clash, for number formats that count: the plan is to skip the clashing number in the register of issued numbers and take the next one, at the shop checkout, on Create order and at the counter. This is design intent and is not available: the retry draws a different number only for a random format.
 
 ## Related pages
 

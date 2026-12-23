@@ -75,7 +75,7 @@ import {
 	SHIPPING_RULE_REPOSITORY,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
-import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
+import { DocumentNumbersService, isOrderNumberClash } from '../orders-setup/document-numbers.service';
 import { ZonePricingService } from '../orders-setup/zone-pricing.service';
 import { WalletService } from '../wallet/wallet.service';
 import { DEFAULT_SHIPPING_SETTINGS, ShippingAdminService } from '../shipping/shipping-admin.service';
@@ -465,7 +465,11 @@ export class ShopCheckoutService {
 					return this.orders.update(withShare, created.revision, context, metaOf(withShare));
 				});
 			} catch (error) {
-				if (error instanceof DuplicateOrderKeyError && error.key === 'orderNumber' && retry < 4) continue;
+				if (isOrderNumberClash(error) && retry < 4) {
+					// B-24: the next try takes another number (a counting format's counter is moved past this one).
+					await this.numbers.skipOrderNumber(now);
+					continue;
+				}
 				if (error instanceof DuplicateOrderKeyError && error.key === 'idempotencyKey') {
 					const first = await this.orders.findByIdempotencyKey(key);
 					if (first) return this.reuse(first, now);

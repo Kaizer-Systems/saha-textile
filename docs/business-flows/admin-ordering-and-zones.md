@@ -3,7 +3,7 @@ title: Admin ordering, zones and payments
 description: The overview of orders in the admin, covering what an order is and the path it takes from Create order or the shop's Pay to a delivered parcel, with the pages that own each part, the customer messages, the order settings and how a shop order is paid.
 status: scaffolded
 audience: [backend, frontend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 search_keywords: admin orders overview create order order page fulfilment routing zones payments payment request customer messages order settings open orders paying at the shop checkout quote order_confirmed order_shipped
 source_of_truth:
     - packages/contracts/src/order.ts
@@ -192,4 +192,3 @@ For a signed-in shopper's own cart the quote returns the shipping line with its 
 These are design intent and are not available.
 
 - **Credit reminders.** An invoice on credit carries a due date counted from the invoice date by the business account's credit days. The plan is for reminders to go to the buyer before and after the due date through the Notifications templates, each sent once, behind its own switch.
-- **The next order number after a clash**, for number formats that count: see [Create order](../admin/create-order.md#planned).

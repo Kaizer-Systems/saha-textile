@@ -3,7 +3,7 @@ title: Sales commission
 description: Every counter bill names its salesman. While Sales commission is on for the business and the shop, the bill earns that salesman commission by a rule set, held until its pay date, paid by payroll once, taken back on a return, and booked on the sale day.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 search_keywords: salesman sold by sales commission commission rule set rule builder where commission rules apply switch shop exception designation on hold pay date return window take back credit note payroll payslip statement my commission full and final settlement written off commission payable on hold try it on a sale test sale
 source_of_truth:
     - packages/contracts/src/commission.ts

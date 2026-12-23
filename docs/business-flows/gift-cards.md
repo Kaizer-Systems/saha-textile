@@ -3,7 +3,7 @@ title: Gift cards
 description: How gift cards are bought, sent, added and spent, how their dated lots expire and come back on a refund, what the books post, and how the gift card product's occasions and designs are kept.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 source_of_truth:
     - packages/contracts/src/gift-cards.ts
     - packages/core-domain/src/gift-cards/gift-card-basics.ts

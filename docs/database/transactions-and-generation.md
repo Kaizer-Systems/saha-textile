@@ -4,7 +4,7 @@ wide: true
 description: How atomic writes work, and how the database catalogue is generated.
 status: implemented
 audience: [beginner, backend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 source_of_truth:
     - packages/adapters-db-mongo/src
     - packages/adapters-db-mongo/scripts/generate-catalogue.ts
@@ -176,7 +176,7 @@ Moving a kind of money to another paper is a change of its one entry in that tab
 ### Order numbers and other identifiers
 
 - Order numbers use `ST-YYMM-NNNNNN` by default: the IST year and month, then random digits. Random-group and sequenced formats exist too; a sequenced format takes its count and its register line as a series does, in the company's books year.
-- Uniqueness is the order's unique index. Under a random format, the shop's checkout and the admin's order creation save again with new digits when the index refuses a number, up to five tries.
+- Uniqueness is the order's unique index, and for a sequenced format also the register of issued numbers. When either refuses a number (`isOrderNumberClash`), the shop's checkout, the admin's order creation and a counter sale save again under another number, up to five tries: a random format draws new digits, and a sequenced format first moves its counter past the refused count (`skipOrderNumber`, port method `skip`, outside the undone transaction) so the next try takes the following number. An order number is not a GST series, so it may skip one; no GST series is ever skipped. Two copies that skip the same clash move the counter one count.
 - Parcel, return and payment-request numbers are children of the order number.
 - Identifiers that are not series keep their own once-only rule, each listed in `once-per.ts`:
     - A parcel number and a payment request number (the order number with `/P1`, `/Q1`, a count of the order's own) are unique within their order (`order_parcel_number`, `order_request_number`). Release migration `0054-order-child-number-keys` builds these guarded indexes once no order holds a number twice.

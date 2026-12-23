@@ -13,6 +13,7 @@ import { GIFT_CARD_KEYS, GiftCardsGateway, injectGiftCard } from '@core/gift-car
 import { apiProblem, shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { GiftCardPreview } from '@shared/ui/gift-card-preview/gift-card-preview';
 
 import type { GiftCardEntry, GiftCardLot } from '@saha-textile/contracts';
@@ -26,7 +27,7 @@ import type { GiftCardEntry, GiftCardLot } from '@saha-textile/contracts';
 @Component({
 	selector: 'app-gift-card-page',
 	templateUrl: './gift-card-page.html',
-	imports: [TranslocoModule, FormsModule, PageWrapper, GiftCardPreview],
+	imports: [HasPermissionDirective, TranslocoModule, FormsModule, PageWrapper, GiftCardPreview],
 })
 export class GiftCardPage {
 	private readonly gateway = inject(GiftCardsGateway);

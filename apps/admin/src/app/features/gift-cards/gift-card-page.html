@@ -72,7 +72,9 @@
 					{{ 'gc_block' | transloco }}
 				</button>
 				} @if (v.can.refundToBuyer) {
+				<!-- Giving a card's money back asks Give money back since 23 Dec 2026 (it asked Edit customers). -->
 				<button
+					*hasPermission="'refund.action'"
 					type="button"
 					class="btn btn-outline"
 					id="gc_refund_buyer"

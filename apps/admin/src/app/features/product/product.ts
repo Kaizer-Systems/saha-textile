@@ -11,6 +11,7 @@ import { goLiveLabels, goLiveToast } from '@core/catalog/go-live-report';
 import { rememberProductQueue } from '@core/catalog/product-queue';
 import { productStatusView } from '@core/catalog/product-status';
 import { injectMissingLanguage } from '@core/i18n/missing-language';
+import { AuthStore } from '@core/state/auth.store';
 import { CatalogProductStatus } from '@data-access/interfaces/catalog-product.interface';
 import { Params } from '@data-access/interfaces/core.interface';
 import { ITableClickedAction, ITableConfig } from '@data-access/interfaces/table.interface';
@@ -76,6 +77,7 @@ export class Product {
 	private notifier = inject(NotificationService);
 	private transloco = inject(TranslocoService);
 	private modals = inject(NgbModal);
+	private readonly auth = inject(AuthStore);
 
 	private readonly table = viewChild(Table);
 	private readonly lang = toSignal(this.transloco.langChanges$, { initialValue: this.transloco.getActiveLang() });
@@ -123,6 +125,8 @@ export class Product {
 			},
 			{ title: 'show_on_shop', dataField: 'shop' },
 		],
+		// Go live, Take off the shop and Discontinue ask Put products live or take them off since 23 Dec 2026 (they asked
+		// Edit products), on a row and for the ticked rows alike.
 		rowActions: [
 			{
 				label: 'edit',
@@ -134,7 +138,7 @@ export class Product {
 				label: 'go_live',
 				actionToPerform: 'go_live',
 				icon: 'ri-rocket-line',
-				permission: 'product.edit',
+				permission: 'product.publish',
 			},
 			{
 				label: 'delete',
@@ -148,14 +152,14 @@ export class Product {
 				label: 'go_live',
 				actionToPerform: 'bulk_go_live',
 				icon: 'ri-rocket-line',
-				permission: 'product.edit',
+				permission: 'product.publish',
 				direct: true,
 			},
 			{
 				label: 'take_off_shop',
 				actionToPerform: 'bulk_take_off',
 				icon: 'ri-eye-off-line',
-				permission: 'product.edit',
+				permission: 'product.publish',
 				direct: true,
 			},
 			{
@@ -169,7 +173,7 @@ export class Product {
 				label: 'discontinue',
 				actionToPerform: 'bulk_discontinue',
 				icon: 'ri-forbid-line',
-				permission: 'product.edit',
+				permission: 'product.publish',
 				direct: true,
 			},
 			{
@@ -233,7 +237,9 @@ export class Product {
 					status_switch: row.status === 'live' ? '1' : '0',
 					status_label: view.label,
 					status_class: view.pill,
-					status_locked: row.status === 'discontinued',
+					// The switch is Go Live or Take off the shop: locked for someone without that permission.
+					status_locked:
+						row.status === 'discontinued' || !this.auth.permissions().includes('product.publish'),
 					shop:
 						row.showOnShop === false
 							? `<div class="status-pending"><span>${escapeHtml(this.transloco.translate('hidden_from_shop'))}</span></div>`

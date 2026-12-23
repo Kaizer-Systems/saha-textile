@@ -214,11 +214,69 @@ Anyone else holding `accounts.lock` sees that only the super admin can do this (
 
 ## Periods and locks
 
-Each month has a state per part of the books (sales, purchases, stock, cash, bank, payroll, journals):
+Each month has a state per part of the books (sales, purchases, stock, cash, bank, payroll, journals, and receipts,
+refunds and gift cards):
 
 - **Open**: anyone with permission posts.
-- **Closed for staff**: only holders of `accounts.lock` post, for adjustments.
+- **Closed for staff**: only holders of `accounts.lock` post, hand journals and documents alike (an expense bill, a
+  purchase entry): the posting carries the signed-in person's permission. A background posting never does.
 - **Locked**: nobody posts.
+
+### Which part a voucher belongs to
+
+One table decides it: `VOUCHER_SOURCES` in `packages/core-domain/src/ledger/voucher-sources.ts`, a record over the
+closed list of voucher sources (`VOUCHER_SOURCE_TYPES` in `packages/contracts/src/ledger.ts`). A new kind of posting
+does not compile until it is given its part there and how it is undone. Nothing is decided from a source's name.
+
+| Part                                       | Sources                                                                                                                                                                   |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Sales                                      | tax invoice, credit note and its cancel, customer debit note                                                                                                              |
+| Purchases                                  | purchase entry and return, expense bill and its supplier credit note, self-invoice, payment voucher, supplier payment, fee invoice, advance set-off, input tax taken back |
+| Stock                                      | stock adjustment, stock transfer                                                                                                                                          |
+| Payroll                                    | pay run and its payment, bonus, advances, statutory payments                                                                                                              |
+| Receipts, refunds and gift cards (`money`) | order payment, business receipt, refund voucher, credit note refund, PayPal refund, payment disputes, gift card sale, spend and lapse                                     |
+| Bank                                       | bank line, bank transfer, deposit, withdrawal, gateway payout                                                                                                             |
+| Cash                                       | cash move, cash sheet settlement, petty expense and refill, expense claim payment                                                                                         |
+| Journals                                   | commission, depreciation, fixed assets, government corrections, GST set-off and challan, TDS challan, year close, import, convert                                         |
+
+A voucher typed by hand goes by its kind and ledgers: a journal is a journal; a receipt, payment or contra is the
+bank's when it touches a bank ledger, else the cash's.
+
+### What a filed GST return shuts
+
+A filed return shuts the vouchers that carry its GST lines, whatever their part: a line on an output tax ledger or a
+sales ledger (GSTR-1 and GSTR-3B), or on an input tax or reverse-charge ledger (GSTR-3B), stamped with the filed
+registration. Money with no GST (a receipt, a refund, a supplier payment) still posts on its bank day in a filed month;
+only its own month lock stops it. The set-off and its challan, the year's closing entries and the opening import
+restate nothing a return reported and are never shut by one.
+
+Every voucher line is stamped with the GST registration its location falls under by the one rule the returns use (its
+own link, else the home registration in the same State). Release step `0055-line-registration-stamps` gives the same
+stamp to lines saved before.
+
+### A late document
+
+One rule, `lateDocumentPlan` in core, places every document's voucher:
+
+1. The books keep the document's true day while that month is open for its part.
+2. When only its input tax is caught by a filed return, the voucher still posts on the true day, with that tax on
+   **GST input awaiting claim** (made at first use under Loans and advances). A second voucher, keyed `<key>:claim`,
+   moves it to the input ledgers on the first day of the first month whose return is not filed.
+3. Only when the month itself is shut, or the filed return covers output or reverse-charge tax, does the voucher post
+   on the first open day, with the true day in its narration. The document keeps its own dates.
+
+An automatic posting (a gateway payment, a gift card sold or lapsed) moves by itself. A person is refused with the
+first open day in the refusal (`issues[0].params.bookOn`) and posts there by sending it back: `bookOn` in the body of
+`POST /admin/expense-bills/:id/post` and in the purchase entry's post request.
+
+### Who may reopen
+
+- Taking a month out of **Locked**, to open or to closed for staff, is the Administrator's alone
+  (`reopen_super_admin_only`); so is opening a month closed for staff.
+- A month whose GST return is filed never leaves **Locked** for the sides that return shuts, not even for the
+  Administrator (`reopen_gst_filed`).
+- A locked month the Administrator reopened locks itself again at the end of that day (`reopenedOn` on the lock row).
+- A change made on a row someone else changed meanwhile is refused (`period_lock_changed`).
 
 **Lock a month** first lists what still needs doing in that month: draft vouchers dated in it, reversals due, stock counts still open and stock changes waiting for approval. Four more checks cover cash sheets still open or waiting for a manager, transfers still on the way, assets whose depreciation for the month isn't posted, and the month's payroll still to post (from the first payroll month). A lock may go ahead anyway.
 

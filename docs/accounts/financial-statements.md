@@ -123,6 +123,21 @@ on the statement's day.
 A firm's or an LLP's partners' capital and current accounts stay a table of their own, a column per account, below
 the balance sheet on screen and after the notes in the PDF; the Excel file has them on a Partners accounts sheet.
 
+## Catch-all lines
+
+A layout line may read a heading's **rest** (`{ kind: 'rest', key: '<group key>' }`): every ledger under that group that
+no other line shows. Balance sheet version 7 gives it to other current liabilities (Current liabilities), the
+borrowings line (Loans) and other current assets (Current assets); the company profit and loss version 4 gives it to
+other expenses (Indirect expenses). A ledger made later straight under a heading, such as Gift cards outstanding or
+one an accountant adds, is therefore on a line, named in that line's note with its own figure, and the balance sheet
+balances whatever ledgers the books hold. A line that only adds up the year's profit does not count as showing a
+ledger. The new versions arrive in Settings › Accounts templates as an update a person installs; earlier versions stay
+as installed.
+
+A statement that still has a problem (a ledger on no line, the two sides apart, a source the books lack) prints
+**Draft: does not balance**, or **Draft: not final** for a profit and loss account, above its figures in the PDF and in
+the workbook's unit line, naming the ledgers.
+
 ## PDF and Excel
 
 Both come from the API with the screen's choices; with **Show notes** off, they have no Note column and no notes. Each

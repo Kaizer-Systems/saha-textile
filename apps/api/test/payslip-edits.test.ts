@@ -1,5 +1,6 @@
 import type { Attendance, Employee, PayrollRow, PayrollRun } from '@saha-textile/contracts';
 import { PayslipEditsInput } from '@saha-textile/contracts';
+import type { SwitchedScheme } from '@saha-textile/core-domain';
 import { BadRequestException } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -78,7 +79,9 @@ const EXTRA = [
 	{ ...PRIYA, id: 'emp_half' },
 	{ ...PRIYA, id: 'emp_none' },
 ];
-const ctx = { e: PRIYA, month: '2026-11', rules: RULES.pay, stateRules: RULES.states[0] ?? null };
+/** No scheme switched off in Settings › Features. */
+const NONE_OFF: ReadonlySet<SwitchedScheme> = new Set();
+const ctx = { e: PRIYA, month: '2026-11', rules: RULES.pay, stateRules: RULES.states[0] ?? null, off: NONE_OFF };
 const ATTENDANCE: Attendance = {
 	month: '2026-11',
 	daysInMonth: 30,

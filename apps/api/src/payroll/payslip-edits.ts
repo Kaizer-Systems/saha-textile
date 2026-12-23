@@ -8,6 +8,7 @@ import {
 	Inject,
 	Injectable,
 	NotFoundException,
+	Optional,
 	Param,
 	Post,
 	Put,
@@ -33,23 +34,26 @@ import {
 	statePt,
 	stateRulesFor,
 	type AuditLogRepository,
+	type CompanyRepository,
 	type EmployeeRepository,
 	type PayrollRules,
 	type PayrollRunRepository,
 	type PayrollSchemes,
 	type SalaryStructure,
 	type StateRules,
+	type SwitchedScheme,
 } from '@saha-textile/core-domain';
 import { z } from 'zod';
 
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
-import { AUDIT_LOG_REPOSITORY, EMPLOYEE_REPOSITORY, PAYROLL_RUN_REPOSITORY } from '../infra/tokens';
+import { AUDIT_LOG_REPOSITORY, COMPANY_REPOSITORY, EMPLOYEE_REPOSITORY, PAYROLL_RUN_REPOSITORY } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { API_TAGS } from '../openapi-tags';
 import { PayrollRulesService } from './payroll-rules.service';
 import { SalaryRevisionsService } from './salary-revisions';
+import { switchedOffSchemes } from './switched-off';
 import { NotPlaceBound } from '../locations/place.decorator';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
@@ -84,11 +88,22 @@ const unedited = (e: PayslipEditsInput) =>
  * Brief 26 PE2: a row with its edits applied: the payslip worked out from its lines (the rules' heads, typed over and
  * added to, beside the run's arrears, extra-day pay and welfare fund, which no edit drops), its checks, and the payslip
  * by the rules kept beside it. Edits that change nothing restore the rules'.
+ *
+ * The payslip is worked as the run works it: PF and ESI only for a person whose tick is on while the scheme's Feature
+ * switch is on (`off`: the schemes switched off for the run), and professional tax on the same pay as the run's, with
+ * what the State's tax period paid before this month (kept on the row) and the leaving month, for a State that taxes
+ * the period's actual pay.
  */
 export function applyEdits(
 	row: PayrollRow,
 	edits: PayslipEditsInput,
-	ctx: { e: Employee; month: string; rules: PayrollRules; stateRules: StateRules | null },
+	ctx: {
+		e: Employee;
+		month: string;
+		rules: PayrollRules;
+		stateRules: StateRules | null;
+		off: ReadonlySet<SwitchedScheme>;
+	},
 ): PayrollRow {
 	const base: PayslipByRules = row.byRules ?? byRulesOf(row);
 	const { edits: _e, byRules: _b, checks: _c, otherDeductionsPaise: _o, reimbursementsPaise: _r, ...plain } = row;
@@ -97,11 +112,15 @@ export function applyEdits(
 	// The State's tax on a changed gross; the run's own figure while the gross is the rules' (the gross professional
 	// tax is worked on: without the Sales commission when the payroll rules leave it out).
 	const ptOutside = row.commission && !row.commission.counts.pt ? row.commission.earnedPaise : 0;
+	const period = (gross: number) => ({
+		grossPaise: (row.ptPeriodBeforePaise ?? 0) + gross,
+		leaving: ctx.e.leftOn?.slice(0, 7) === ctx.month,
+	});
 	const ptFor = (gross: number) =>
 		gross === base.grossPaise - ptOutside
 			? base.ptPaise
 			: ctx.stateRules
-				? statePt(ctx.month, gross, ctx.stateRules, person)
+				? statePt(ctx.month, gross, ctx.stateRules, person, period(gross))
 				: 0;
 	const head = (h: keyof SalaryStructure) => base.headsPaise[h] ?? 0;
 	const rulesHeads: SalaryStructure = {
@@ -114,8 +133,8 @@ export function applyEdits(
 	};
 	const common = {
 		rulesHeads,
-		pfOn: ctx.e.pfOn,
-		esiOn: ctx.e.esiOn,
+		pfOn: ctx.e.pfOn && !ctx.off.has('pf'),
+		esiOn: ctx.e.esiOn && !ctx.off.has('esi'),
 		rules: ctx.rules,
 		ptFor,
 		tdsPaise: base.tdsPaise,
@@ -197,6 +216,10 @@ export class PayslipEditsService {
 		@Inject(PayrollRulesService) private readonly rules: Pick<PayrollRulesService, 'forMonth'>,
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: Pick<AuditLogRepository, 'append'>,
 		@Inject(SalaryRevisionsService) private readonly revisions: Pick<SalaryRevisionsService, 'accept'>,
+		/** The Feature switches, for a draft prepared before the run kept the schemes switched off for it. */
+		@Optional()
+		@Inject(COMPANY_REPOSITORY)
+		private readonly company: Pick<CompanyRepository, 'getFeatures'> | null = null,
 	) {}
 
 	/**
@@ -296,6 +319,9 @@ export class PayslipEditsService {
 			month,
 			rules: pay,
 			stateRules: stateRulesFor(states, row.stateCode ?? e.ptState),
+			// The schemes switched off for this run, as Prepare read them: every payslip of a draft follows the same
+			// switches until the draft is prepared again.
+			off: new Set(run.switchedOff ?? (await switchedOffSchemes(this.company))),
 		});
 		const rows = run.rows.map((r) => (r.employeeId === employeeId ? next : r));
 		const charges = chargesOf(rows, pay, schemes);

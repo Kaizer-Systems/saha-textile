@@ -51,6 +51,8 @@ The run keeps the first day of the rules it used (`rulesFrom`, `schemesFrom`), t
 | `paidBeyondEmployment` | People the locked rows pay for more days than they were employed that month | Approve is refused (`payroll_paid_beyond_employment`)            |
 | `schemesOff`           | Schemes the law applies this month whose Feature switch is off              | A warning. Nothing of the scheme is deducted, provided or posted |
 
+The run also keeps every scheme whose Feature switch was off when it was prepared (`switchedOff`), whether or not the law applies the scheme that month. Prepare reads the switches from Settings › Features each time and writes the list again; an approved run keeps the list it was approved with. [Editing payslips](#editing-payslips) reads it.
+
 ## Preparing
 
 **Prepare** (`POST /admin/payroll/runs/:month`) works the month out. It needs the month's attendance locked (`payroll_attendance_not_locked`) and refuses a run that has left `draft` (`payroll_run_approved`). A draft is worked out again from scratch each time, keeping its payslip edits.
@@ -133,7 +135,8 @@ What follows from an edit:
 - **The lines the run worked out stay.** Arrears, extra-day pay, the welfare fund and the Sales commission are never typed over. The page lists arrears, extra-day pay and the welfare fund read-only, with a lock named "Worked out by the run"; they change only through the pay revision or the attendance. The Sales commission is counted in the page's gross and net without a row of its own.
 - **PF wages** stay the run's while no head is typed over; with a head typed they follow the heads. PF follows the PF wages.
 - **ESI** follows the edited gross, under the same coverage rule as the run.
-- **Professional tax** follows the State's slab for the edited gross.
+- **PF and ESI follow the run's switches.** They are worked only for a person whose **PF** or **ESI** tick is on, and never for a scheme in the run's `switchedOff` list. Every payslip of a draft therefore follows the switches as Prepare read them: a switch changed since reaches the draft, edited payslips included, when it is prepared again. A scheme that is switched off raises no `pf_below_law` or `esi_below_law` check.
+- **Professional tax** follows the State's slab for the edited pay. In a State taxed half-yearly or yearly on the period's actual pay, the edited payslip is taxed on what the period paid the person before this month plus the edited pay, and in the leaving month of someone who leaves before the period ends, exactly as the run taxes it. Prepare keeps what the period paid before the month on the row (`ptPeriodBeforePaise`); a month's Sales commission is in that pay only when the payroll rules of its month count it for professional tax.
 - **TDS and the advance** stay as the run set them unless typed over.
 - **The payslip by the rules is kept** on the row (`byRules`) the first time it is edited. Undoing every edit gives the run's figures back, and **Back to the rules** restores a line.
 - **The employer's EPF charges** are worked out again for the run.
@@ -342,8 +345,6 @@ Every route is under `/admin/payroll`, admin audience, not tied to a location.
 - A run covers the whole company for the month. There is no run for one location, no second run in a month and no final-settlement run.
 - A run that has left `draft` is never reversed or worked out again. A mistake found later is put right in a later month, as arrears, as an advance, or as money paid over.
 - The kind of an added line decides where it is listed and which ledger it posts to. It does not change the month's tax: to change the tax, type the Income tax (TDS) line with a reason.
-- An edited payslip works PF and ESI by the person's own ticks; it does not read the Feature switches, so an edit made while a scheme is switched off puts that scheme's deduction on the payslip.
-- An edited payslip in a State taxed half-yearly or yearly on actual pay works its professional tax on the projected basis: the edited gross times six or twelve.
 - The payment voucher is booked at the location of the run's first row.
 
 ## Related pages

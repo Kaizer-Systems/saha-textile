@@ -65,6 +65,7 @@ import {
 	structureOn,
 	toppedUpBy,
 	schemesOffThatApply,
+	SWITCHED_SCHEMES,
 	settleCommissionRun,
 	wagesWithCommission,
 	type AttendanceRepository,
@@ -838,10 +839,11 @@ export class PayrollService {
 			const person = ptPersonOf(e, month);
 			const periodBefore = new Set(stateRules ? ptPeriodMonths(month, stateRules) : []);
 			periodBefore.delete(month);
+			// The pay professional tax is worked on: a month's Sales commission is in it only as that month's rules say.
 			const paidBefore = allRuns
 				.filter((r) => periodBefore.has(r.month))
 				.flatMap((r) => r.rows.filter((x) => x.employeeId === e.id))
-				.reduce((sum, x) => sum + x.grossPaise, 0);
+				.reduce((sum, x) => sum + grossFor('pt', x), 0);
 			const leaving = e.leftOn?.slice(0, 7) === month;
 			const base = {
 				structure,
@@ -950,6 +952,9 @@ export class PayrollService {
 				name: e.name,
 				locationId: e.locationId,
 				stateCode,
+				// Kept for a payslip edited on the draft, which is taxed on the same period's pay (a copy of the earlier
+				// runs' rows, read again each time the draft is prepared).
+				...(stateRules?.ptBasis === 'actual' && paidBefore ? { ptPeriodBeforePaise: paidBefore } : {}),
 				paidDays: a.paidDays,
 				...pay,
 				netPaise: pay.netPaise - lwf.employeePaise - (settled?.deductionPaise ?? 0),
@@ -1013,7 +1018,7 @@ export class PayrollService {
 			};
 			// Brief 26 PE2: a draft worked out again keeps each payslip's edits, applied to the fresh figures.
 			const edits = edited.get(e.id);
-			return [edits ? applyEdits(made, edits, { e, month, rules, stateRules }) : made];
+			return [edits ? applyEdits(made, edits, { e, month, rules, stateRules, off }) : made];
 		});
 		const charges = pfEstablishmentCharges(
 			rows.filter((r) => r.pfEmployeePaise > 0).map((r) => Math.min(r.pfWagesPaise, rules.pfWageCapPaise)),
@@ -1031,6 +1036,8 @@ export class PayrollService {
 			statesMissing: [...missing].sort(),
 			paidBeyondEmployment: beyond,
 			schemesOff: schemesOffThatApply({ headcount, lwfDue }, schemes, off),
+			// A copy of Settings › Features for the draft's edited payslips, read again at each Prepare.
+			switchedOff: SWITCHED_SCHEMES.filter((key) => off.has(key)),
 			voucherId: null,
 			payVoucherId: null,
 			approvedBy: null,

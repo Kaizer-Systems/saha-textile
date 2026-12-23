@@ -231,13 +231,30 @@ export class PayslipEditPage {
 		return row ? keptLinesOf(row, undefined).lwfEmployeePaise : 0;
 	});
 
+	/**
+	 * The State's tax on a changed gross, worked as the run works it: on the same period's pay (what the period paid
+	 * before this month is kept on the row) and with the leaving month, for a State that taxes the period's actual pay;
+	 * the run's own figure while the pay it is worked on is the rules'.
+	 */
 	private readonly ptFor = (gross: number): number => {
 		const base = this.base();
 		const e = this.employee();
 		const state = this.stateRules();
-		if (base && gross === base.grossPaise) return base.ptPaise;
-		return state && e ? statePt(this.month(), gross, state, ptPersonOf(e, this.month())) : 0;
+		const row = this.row();
+		const outside = row?.commission && !row.commission.counts.pt ? row.commission.earnedPaise : 0;
+		if (base && gross === base.grossPaise - outside) return base.ptPaise;
+		if (!state || !e) return 0;
+		return statePt(this.month(), gross, state, ptPersonOf(e, this.month()), {
+			grossPaise: (row?.ptPeriodBeforePaise ?? 0) + gross,
+			leaving: e.leftOn?.slice(0, 7) === this.month(),
+		});
 	};
+
+	/** The schemes switched off for this run (Settings › Features, as Prepare read them): nothing of them is taken. */
+	readonly switchedOff = computed(() => {
+		const run = this.run.data();
+		return new Set<string>(run?.switchedOff ?? run?.schemesOff ?? []);
+	});
 
 	/** Payfix: the payslip worked out as the run works it, the run's arrears, extra-day pay and welfare fund kept. */
 	private worked(edits: PayslipEditsInput) {
@@ -252,8 +269,8 @@ export class PayslipEditPage {
 				number
 			>,
 			edits,
-			pfOn: e.pfOn,
-			esiOn: e.esiOn,
+			pfOn: e.pfOn && !this.switchedOff().has('pf'),
+			esiOn: e.esiOn && !this.switchedOff().has('esi'),
 			// The admin's compiler reads the contract's nested fields as optional; the version parsed by the API has them.
 			rules: v as unknown as Parameters<typeof payslipFromLines>[0]['rules'],
 			ptFor: this.ptFor,

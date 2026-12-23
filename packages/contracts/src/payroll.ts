@@ -706,6 +706,12 @@ export const PayrollRow = z.object({
 		.string()
 		.regex(/^\d{2}$/)
 		.optional(),
+	/**
+	 * PT2: what the State's tax period paid the person before this month (the pay professional tax is worked on), kept
+	 * where the State taxes the period's actual pay, so a payslip edited on the draft is taxed on the same pay as the
+	 * run taxed it. A copy of the earlier runs' rows: read again each time the draft is prepared, kept as prepared after.
+	 */
+	ptPeriodBeforePaise: z.number().int().nonnegative().optional(),
 	/** The labour welfare fund of the person's State in its months (S2), and the month's gratuity provision. */
 	lwfEmployeePaise: z.number().int().optional(),
 	lwfEmployerPaise: z.number().int().optional(),
@@ -794,6 +800,13 @@ export const PayrollRun = z.object({
 	paidBeyondEmployment: z.array(Id).optional(),
 	/** Owner, 2 Dec 2026: schemes the law applies this month whose Feature switch is off; nothing of them is taken. */
 	schemesOff: z.array(z.enum(['pf', 'esi', 'bonus', 'gratuity', 'lwf'])).optional(),
+	/**
+	 * Every scheme whose Feature switch was off when the run was prepared, whether or not the law applies it this
+	 * month: a payslip edited on the draft takes nothing of them, as the run that made it took nothing. A copy of
+	 * Settings › Features: it follows its source by being read again each time the draft is prepared, and is kept as
+	 * prepared once the run is approved. Missing on a run prepared before it was kept.
+	 */
+	switchedOff: z.array(z.enum(['pf', 'esi', 'bonus', 'gratuity', 'lwf'])).optional(),
 	voucherId: Id.nullable().default(null),
 	payVoucherId: Id.nullable().default(null),
 	paidOn: IsoDate.nullable().optional(),

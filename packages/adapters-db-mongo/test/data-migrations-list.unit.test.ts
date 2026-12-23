@@ -25,6 +25,9 @@ vi.mock('../src/migrations/message-templates-per-channel', () => ({
 vi.mock('../src/migrations/newsletter-confirm-template', () => ({
 	addNewsletterConfirmTemplate: step('addNewsletterConfirmTemplate'),
 }));
+vi.mock('../src/migrations/newsletter-confirm-template-id', () => ({
+	fillNewsletterConfirmTemplateId: step('fillNewsletterConfirmTemplateId'),
+}));
 vi.mock('../src/migrations/order-number-format', () => ({
 	setOwnerOrderNumberFormat: step('setOwnerOrderNumberFormat'),
 }));
@@ -117,6 +120,7 @@ describe('the release data migrations list', () => {
 			'splitMessageTemplatesByChannel',
 			'keepOnlyWaitingStockAlerts',
 			'addNewsletterConfirmTemplate',
+			'fillNewsletterConfirmTemplateId',
 		]);
 		expect(new Set(DATA_MIGRATIONS.map((row) => row.id)).size).toBe(DATA_MIGRATIONS.length);
 	});

@@ -7,6 +7,7 @@ import { writeLaunchCurrencySymbols } from '../migrations/fx-launch-symbols';
 import { seedLegalPages } from '../migrations/legal-pages';
 import { splitMessageTemplatesByChannel } from '../migrations/message-templates-per-channel';
 import { addNewsletterConfirmTemplate } from '../migrations/newsletter-confirm-template';
+import { fillNewsletterConfirmTemplateId } from '../migrations/newsletter-confirm-template-id';
 import { setOwnerOrderNumberFormat } from '../migrations/order-number-format';
 import { prepareOrdersBusinessesAndZones } from '../migrations/orders-businesses-zones';
 import { giveMailboxAccessRights } from '../migrations/mailbox-rights';
@@ -281,5 +282,12 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Marketing consent (consent brief, approved 23 Dec 2026): the email row of the newsletter’s "confirm your email" message for guests, as a draft with no MSG91 template ID until that template is registered. Safe to run twice: a row already there keeps everything set',
 		half: 'expand',
 		up: () => addNewsletterConfirmTemplate(),
+	},
+	{
+		id: '0034-newsletter-confirm-template-id',
+		description:
+			'Marketing consent: the newsletter confirmation email row added by 0033 takes the MSG91 template registered for it on 23 Dec 2026 (saha_textile_email_newsletter_confirm, waiting for approval), and a draft becomes "pending approval"; staff mark it approved once MSG91 approves. Safe to run twice: only a row whose ID is still empty changes, and a status staff chose is kept',
+		half: 'expand',
+		up: () => fillNewsletterConfirmTemplateId(),
 	},
 ];

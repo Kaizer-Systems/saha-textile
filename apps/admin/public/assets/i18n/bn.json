@@ -7942,6 +7942,8 @@
 	"ord_payment_expected_gateway": "{{gateway}} পেআউটে যা আশা করছি: {{gross}} থেকে চার্জ {{charges}} বাদে = {{net}} · {{gateway}}-এর রেকর্ড থেকে · {{gateway}} ক্লিয়ারিং-এ অপেক্ষা করছে",
 	"ord_payment_expected_agreed": "{{gateway}} পেআউটে যা আশা করছি: {{gross}} থেকে চার্জ {{charges}} বাদে = {{net}} · চুক্তির চার্জে · {{gateway}} ক্লিয়ারিং-এ অপেক্ষা করছে",
 	"ord_payment_expected_gain": "{{gateway}} পেআউটে যা আশা করছি: {{net}}, অর্থাৎ {{gross}} আর বিনিময়ে লাভ {{gain}} · {{gateway}}-এর রেকর্ড থেকে · {{gateway}} ক্লিয়ারিং-এ অপেক্ষা করছে",
+	"ord_payment_expected_exchange_gain": "{{gateway}} পেআউটে যা আশা করছি: {{net}}, অর্থাৎ {{gross}} থেকে {{gateway}}-এর ফি {{charges}} বাদে, আর বিনিময়ে লাভ {{exchange}} · {{gateway}}-এর রেকর্ড থেকে · {{gateway}} ক্লিয়ারিং-এ অপেক্ষা করছে",
+	"ord_payment_expected_exchange_loss": "{{gateway}} পেআউটে যা আশা করছি: {{net}}, অর্থাৎ {{gross}} থেকে {{gateway}}-এর ফি {{charges}} আর বিনিময়ে ক্ষতি {{exchange}} বাদে · {{gateway}}-এর রেকর্ড থেকে · {{gateway}} ক্লিয়ারিং-এ অপেক্ষা করছে",
 	"ord_payment_paid_out": "{{date}} তারিখে {{reference}}-এ পেআউট হয়েছে",
 	"ord_payment_paid_out_bank": "{{date}} তারিখে {{reference}}-এ {{bank}}-এ পেআউট হয়েছে",
 	"ord_payment_paid_out_matched": "{{date}} তারিখে {{reference}}-এ পেআউট হয়েছে · {{matched}} তারিখে {{bank}}-এর স্টেটমেন্টের সঙ্গে মিলেছে",

@@ -208,7 +208,7 @@ Where money lands lets UPI land straight in a bank account or a cash ledger. Tha
 
 ## Expected charges and differences
 
-A gateway payment records what it should cost when it is taken (`expected`: charges, GST on them and net), from the gateway's own record or from the charges agreed on Settings › Payment methods. A card machine row's expected charges are read at the rate typed for its way of paying, which the file's card type names (`machineWayOf`): UPI on the machine, a credit card, an international card, and anything else a debit card. A way with no rate typed expects nothing.
+A gateway payment records what it should cost when it is taken (`expected`: charges, GST on them and net), from the gateway's own record or from the charges agreed on Settings › Payment methods. A PayPal payment's charges are PayPal's own fee in rupees, and what PayPal's exchange rate brought above or below the order's rupee value is kept beside it as its own figure (`exchangePaise`), never inside the charges; a payout row has no column for it, so it reaches the payout as a difference. A card machine row's expected charges are read at the rate typed for its way of paying, which the file's card type names (`machineWayOf`): UPI on the machine, a credit card, an international card, and anything else a debit card. A way with no rate typed expects nothing.
 
 Each matched row carries `expectedChargesPaise`, and the payout keeps `expectedPaise`, `differencePaise` and `differingRows` (`payoutExpectation`). A difference never stops an import: the books always take the fee the file shows. The **Differences** chip is the list to take up with the provider.
 

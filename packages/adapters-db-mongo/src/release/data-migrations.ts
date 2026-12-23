@@ -49,6 +49,7 @@ import { seedPremadeShippingRuleSets } from '../migrations/shipping-premade';
 import { seedPremadeCommissionRuleSets } from '../migrations/commission-premade';
 import { fillCounterBillLineCategories } from '../migrations/counter-bill-line-categories';
 import { blankStoredPayLinks } from '../migrations/pay-links-not-stored';
+import { keepPayPalFeeAndExchangeApart } from '../migrations/paypal-fee-and-exchange';
 import { addSalesmanToStarterTaxInvoices } from '../migrations/tax-invoice-salesman-line';
 import { fitStarterTemplateSources } from '../migrations/starter-template-sources';
 import { printDocumentsAtTheirLocation } from '../migrations/documents-own-location';
@@ -514,5 +515,12 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Payment links (24 Dec 2026): a payment request stored its whole link, sahatextile.com/pay/ and a token, beside the hash of that token, so whoever could read the database or a backup could open an order’s pay page. The link is no longer stored: the app works its token out from the request’s id with a server key and keeps only the hash. This step blanks the link on every request that still holds one and says how many, and how many of them are on a request still open. Only that field is written: the hash, amount, status and history of a request stay, so a link a customer already holds opens until it ends. A request written before cannot have its link built again; it gets a new one the first time staff send it again, and the stored one stops opening then. A release rolled back after this step shows no link of ours on those requests and sends none until payment is requested again. Safe to run twice: only a request that still holds a link is written',
 		half: 'contract',
 		up: () => blankStoredPayLinks(),
+	},
+	{
+		id: '0075-paypal-fee-and-exchange',
+		description:
+			'PayPal payments (24 Dec 2026): a PayPal payment keeps what it should bring into a payout. PayPal takes the buyer’s currency, keeps its fee and credits the rest in rupees at its own rate, so its fee and what its rate made of the money are two different figures. Payments recorded before kept them as one "charges" figure, which read as nothing whenever PayPal credited more rupees than the order was worth. This step works the expected figures out again for every PayPal payment from the capture figures the payment itself keeps (PayPal’s fee, the net it converted, the rupees it credited): the fee in rupees at PayPal’s own rate, and the rest as an exchange gain or loss. Only those expected figures are written: no amount, state, receipt, refund, voucher or month changes, and a payout already imported keeps the charges it was checked against. Safe to run twice: a payment already right is left alone, and the figures depend only on what the payment keeps',
+		half: 'expand',
+		up: () => keepPayPalFeeAndExchangeApart(),
 	},
 ];

@@ -131,11 +131,21 @@ export type PayPalReceivable = z.infer<typeof PayPalReceivable>;
 /**
  * Brief 26 revision 8 (R8-D2): what a gateway payment should bring into a payout, worked out when it succeeded: the
  * gateway's own record (PayPal) or the agreed charge for its way of paying, with GST on the charge, in paise.
+ *
+ * `netPaise` = the payment's rupees − `chargesPaise` − `gstPaise` + `exchangePaise`, always (core `expectedSettlement`).
  */
 export const PaymentExpected = z.object({
+	/** The gateway's fee. For PayPal its own fee figure, in rupees at the rate PayPal credited the payment at. */
 	chargesPaise: z.number().int().nonnegative(),
 	gstPaise: z.number().int().nonnegative(),
 	netPaise: z.number().int(),
+	/**
+	 * A gateway that converts the money itself (PayPal): what its exchange rate brought above (+, a gain) or below (−, a
+	 * loss) the payment's rupee value, apart from its fee. 0 for a rupee gateway. Absent on a record made before the
+	 * fee and the exchange result were kept apart; release step 0075 works those out again from the capture figures the
+	 * payment keeps.
+	 */
+	exchangePaise: z.number().int().optional(),
 	source: z.enum(['gateway', 'agreed']),
 });
 export type PaymentExpected = z.infer<typeof PaymentExpected>;

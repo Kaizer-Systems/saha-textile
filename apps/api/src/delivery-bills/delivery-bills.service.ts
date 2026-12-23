@@ -40,6 +40,7 @@ import {
 	type ShipmentRepository,
 	type SupplierRepository,
 	type TaxInvoiceRepository,
+	EVERY_PLACE,
 } from '@saha-textile/core-domain';
 
 import { accountsRefusal } from '../ledger/accounts-refusal';
@@ -315,7 +316,7 @@ export class DeliveryBillsService {
 		const chart = await this.books.chart();
 		const ledgers = chart.ledgers.filter(courierLedger);
 		const lines = (
-			await Promise.all(ledgers.map((ledger) => this.books.statementLines(ledger.id, from, to, [])))
+			await Promise.all(ledgers.map((ledger) => this.books.statementLines(ledger.id, from, to, EVERY_PLACE)))
 		).flat();
 		const closing = new Set<string>();
 		for (const id of new Set(lines.filter((line) => line.date.endsWith('-03-31')).map((line) => line.voucherId))) {

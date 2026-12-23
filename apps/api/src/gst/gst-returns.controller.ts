@@ -7,10 +7,12 @@ import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../au
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { GstReturnsService } from './gst-returns.service';
+import { EveryPlaceOnly } from '../locations/place.decorator';
 
 /** GST returns from the books (accounts brief G3, G4). */
 @ApiTags(API_TAGS.gst)
 @Audience('admin')
+@EveryPlaceOnly('see')
 @Controller('admin/accounts/gst/returns')
 export class GstReturnsController {
 	constructor(private readonly returns: GstReturnsService) {}
@@ -23,6 +25,7 @@ export class GstReturnsController {
 		return this.returns.calendar(query);
 	}
 
+	@EveryPlaceOnly('act')
 	@Post()
 	@RequirePermissions('accounts.edit')
 	@ApiOperation({ operationId: 'gstReturnPrepare', summary: 'Prepare a return from the books (G4)' })
@@ -49,6 +52,7 @@ export class GstReturnsController {
 		return this.returns.changes(id);
 	}
 
+	@EveryPlaceOnly('act')
 	@Post(':id/step')
 	@RequirePermissions('accounts.post')
 	@ApiOperation({ operationId: 'gstReturnStep', summary: 'Accountant checked, or approved by the CA (G4)' })

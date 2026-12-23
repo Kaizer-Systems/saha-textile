@@ -23,6 +23,8 @@ import { EditLogService } from '../ledger/edit-log';
 import { TdsService } from '../ledger/tds.service';
 import { API_TAGS } from '../openapi-tags';
 import { SelfInvoicesService } from './self-invoices.service';
+import { seeList } from '../locations/location-reach.guard';
+import { AtPlace, PlaceNamed, WithinReach } from '../locations/place.decorator';
 
 const pdfName = (number: string) => `inline; filename="${number.replace(/\//g, '-')}.pdf"`;
 
@@ -37,6 +39,7 @@ export class SelfInvoicesController {
 		private readonly editLog: EditLogService,
 	) {}
 
+	@WithinReach('see')
 	@Get()
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
@@ -44,10 +47,16 @@ export class SelfInvoicesController {
 		operationId: 'listSelfInvoices',
 		summary: 'Self-invoices by the day received, with every chip counted',
 	})
-	list(@Query(new ZodValidationPipe(SelfInvoiceListQuery)) query: SelfInvoiceListQuery) {
-		return this.selfInvoices.list(query);
+	list(
+		@Query(new ZodValidationPipe(SelfInvoiceListQuery)) query: SelfInvoiceListQuery,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		// The self-invoices of the locations the person may see.
+		return this.selfInvoices.list(query, new Date(), seeList(principal));
 	}
 
+	@PlaceNamed('act', 'query', 'locationId', { required: false })
+	@WithinReach('act')
 	@Get('form')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
@@ -56,9 +65,10 @@ export class SelfInvoicesController {
 		@Query(new ZodValidationPipe(SelfInvoiceFormQuery)) query: SelfInvoiceFormQuery,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
-		return this.selfInvoices.form(query.receivedOn, principal);
+		return this.selfInvoices.form(query.receivedOn, principal, query.locationId ?? null);
 	}
 
+	@PlaceNamed('act', 'body', 'locationId')
 	@Post()
 	@RequirePermissions('accounts.post')
 	@ApiOperation({ operationId: 'createSelfInvoice', summary: 'Save a reverse-charge supply as a draft' })
@@ -69,6 +79,7 @@ export class SelfInvoicesController {
 		return this.selfInvoices.create(body, principal);
 	}
 
+	@AtPlace('selfInvoice', 'see')
 	@Get(':id')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
@@ -77,6 +88,8 @@ export class SelfInvoicesController {
 		return this.selfInvoices.get(id);
 	}
 
+	@AtPlace('selfInvoice', 'act')
+	@PlaceNamed('act', 'body', 'locationId', { required: false })
 	@Put(':id')
 	@RequirePermissions('accounts.post')
 	@ApiOperation({ operationId: 'saveSelfInvoice', summary: 'Save a draft self-invoice' })
@@ -88,6 +101,7 @@ export class SelfInvoicesController {
 		return this.selfInvoices.save(id, body, principal);
 	}
 
+	@AtPlace('selfInvoice', 'act')
 	@Delete(':id')
 	@HttpCode(204)
 	@RequirePermissions('accounts.post')
@@ -96,6 +110,7 @@ export class SelfInvoicesController {
 		await this.selfInvoices.remove(id, principal);
 	}
 
+	@AtPlace('selfInvoice', 'act')
 	@Post(':id/issue')
 	@HttpCode(200)
 	@RequirePermissions('accounts.post')
@@ -108,6 +123,7 @@ export class SelfInvoicesController {
 		return this.selfInvoices.issue(id, body.version, principal);
 	}
 
+	@AtPlace('selfInvoice', 'act')
 	@Post(':id/pay')
 	@HttpCode(200)
 	@RequirePermissions('purchase.payment')
@@ -120,6 +136,7 @@ export class SelfInvoicesController {
 		return this.selfInvoices.pay(id, body, principal);
 	}
 
+	@AtPlace('selfInvoice', 'see')
 	@Get(':id/attachments')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
@@ -128,6 +145,7 @@ export class SelfInvoicesController {
 		return this.selfInvoices.attachmentLinks(id);
 	}
 
+	@AtPlace('selfInvoice', 'act')
 	@Post(':id/attachments')
 	@HttpCode(200)
 	@RequirePermissions('accounts.edit')
@@ -140,6 +158,7 @@ export class SelfInvoicesController {
 		return this.selfInvoices.attach(id, body, principal);
 	}
 
+	@AtPlace('selfInvoice', 'act')
 	@Post(':id/cancel')
 	@HttpCode(200)
 	@RequirePermissions('accounts.post')
@@ -152,6 +171,7 @@ export class SelfInvoicesController {
 		return this.selfInvoices.cancel(id, body, principal);
 	}
 
+	@AtPlace('selfInvoice', 'see')
 	@Get(':id/payment-vouchers')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
@@ -161,6 +181,7 @@ export class SelfInvoicesController {
 		return this.selfInvoices.paymentVouchersFor('selfInvoice', id);
 	}
 
+	@AtPlace('selfInvoice', 'see')
 	@Get(':id/log')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
@@ -170,6 +191,7 @@ export class SelfInvoicesController {
 		return this.editLog.entries('selfInvoice', id);
 	}
 
+	@AtPlace('selfInvoice', 'see')
 	@Get(':id/pdf')
 	@RequirePermissions('accounts.index')
 	@ApiOperation({ operationId: 'selfInvoicePdf', summary: 'A self-invoice as a PDF' })
@@ -205,14 +227,20 @@ export class PaymentVouchersController {
 		@Inject(TdsService) private readonly tds: Pick<TdsService, 'ofVoucher'>,
 	) {}
 
+	@WithinReach('see')
 	@Get()
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
 	@ApiOperation({ operationId: 'listPaymentVouchers', summary: 'Payment vouchers by date, with every chip counted' })
-	list(@Query(new ZodValidationPipe(PaymentVoucherListQuery)) query: PaymentVoucherListQuery) {
-		return this.selfInvoices.listPaymentVouchers(query);
+	list(
+		@Query(new ZodValidationPipe(PaymentVoucherListQuery)) query: PaymentVoucherListQuery,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		// The payment vouchers of the locations the person may see.
+		return this.selfInvoices.listPaymentVouchers(query, seeList(principal));
 	}
 
+	@AtPlace('paymentVoucher', 'see')
 	@Get(':id')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
@@ -221,6 +249,7 @@ export class PaymentVouchersController {
 		return this.selfInvoices.paymentVoucher(id);
 	}
 
+	@AtPlace('paymentVoucher', 'see')
 	@Get(':id/log')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
@@ -230,6 +259,7 @@ export class PaymentVouchersController {
 		return this.editLog.entries('paymentVoucher', id);
 	}
 
+	@AtPlace('paymentVoucher', 'act')
 	@Post(':id/cancel')
 	@HttpCode(200)
 	@RequirePermissions('purchase.payment')
@@ -245,6 +275,7 @@ export class PaymentVouchersController {
 		return this.selfInvoices.cancelPaymentVoucher(id, body, principal);
 	}
 
+	@AtPlace('paymentVoucher', 'see')
 	@Get(':id/pdf')
 	@RequirePermissions('accounts.index')
 	@ApiOperation({ operationId: 'paymentVoucherPdf', summary: 'A payment voucher as a PDF' })
@@ -276,6 +307,7 @@ export class PaymentVouchersController {
 export class PurchasePaymentVouchersController {
 	constructor(private readonly selfInvoices: SelfInvoicesService) {}
 
+	@AtPlace('purchaseEntry', 'act')
 	@Post(':id/pay-with-voucher')
 	@HttpCode(200)
 	@RequirePermissions('purchase.payment')
@@ -288,6 +320,7 @@ export class PurchasePaymentVouchersController {
 		return this.selfInvoices.payPurchaseEntry(id, body, principal);
 	}
 
+	@AtPlace('purchaseEntry', 'see')
 	@Get(':id/payment-vouchers')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('purchase.index')

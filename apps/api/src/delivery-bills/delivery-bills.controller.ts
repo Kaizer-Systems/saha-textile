@@ -13,6 +13,7 @@ import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../au
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { DeliveryBillsService } from './delivery-bills.service';
+import { AtPlace, EveryPlaceOnly } from '../locations/place.decorator';
 
 /**
  * Split-charge brief DB1–DB2 and MS1 (approved 30 Nov): a delivery partner's posted bill linked to our parcels, and the
@@ -24,9 +25,11 @@ import { DeliveryBillsService } from './delivery-bills.service';
 export class DeliveryBillsController {
 	constructor(private readonly delivery: DeliveryBillsService) {}
 
+	@AtPlace('expenseBill', 'see')
 	@Get('expense-bills/:id/parcels')
 	@Header('Cache-Control', 'no-store')
-	@RequirePermissions('accounts.index')
+	// Users and Roles round 2: a courier bill's parcels are part of entering the bill.
+	@RequirePermissions(['accounts.index', 'expense_bill.create'])
 	@ApiOperation({
 		operationId: 'getBillParcels',
 		summary: 'A delivery partner’s bill and the parcels it is linked to',
@@ -35,17 +38,19 @@ export class DeliveryBillsController {
 		return this.delivery.view(id);
 	}
 
+	@AtPlace('expenseBill', 'see')
 	@Get('expense-bills/:id/parcels/candidates')
 	@Header('Cache-Control', 'no-store')
-	@RequirePermissions('accounts.index')
+	@RequirePermissions(['accounts.index', 'expense_bill.create'])
 	@ApiOperation({ operationId: 'listBillParcelCandidates', summary: 'Parcels no bill lists yet, to pick by hand' })
 	candidates(@Param('id') id: string) {
 		return this.delivery.candidates(id);
 	}
 
+	@AtPlace('expenseBill', 'act')
 	@Post('expense-bills/:id/parcels/upload')
 	@HttpCode(200)
-	@RequirePermissions('accounts.edit')
+	@RequirePermissions('expense_bill.create')
 	@ApiOperation({
 		operationId: 'uploadBillParcels',
 		summary: 'Match the partner’s list to parcels by tracking number',
@@ -58,9 +63,10 @@ export class DeliveryBillsController {
 		return this.delivery.upload(id, body, principal?.userId ?? null);
 	}
 
+	@AtPlace('expenseBill', 'act')
 	@Post('expense-bills/:id/parcels/pick')
 	@HttpCode(200)
-	@RequirePermissions('accounts.edit')
+	@RequirePermissions('expense_bill.create')
 	@ApiOperation({ operationId: 'pickBillParcels', summary: 'Add parcels to the bill by hand' })
 	pick(
 		@Param('id') id: string,
@@ -70,9 +76,10 @@ export class DeliveryBillsController {
 		return this.delivery.pick(id, body, principal?.userId ?? null);
 	}
 
+	@AtPlace('expenseBill', 'act')
 	@Post('expense-bills/:id/parcels/reason')
 	@HttpCode(200)
-	@RequirePermissions('accounts.edit')
+	@RequirePermissions('expense_bill.create')
 	@ApiOperation({ operationId: 'giveBillParcelReason', summary: 'Why a row of the list matches no parcel' })
 	reason(
 		@Param('id') id: string,
@@ -82,9 +89,10 @@ export class DeliveryBillsController {
 		return this.delivery.reason(id, body, principal?.userId ?? null);
 	}
 
+	@AtPlace('expenseBill', 'act')
 	@Post('expense-bills/:id/parcels/mode')
 	@HttpCode(200)
-	@RequirePermissions('accounts.edit')
+	@RequirePermissions('expense_bill.create')
 	@ApiOperation({ operationId: 'setBillParcelsMode', summary: 'Keep the bill as one sum, or match its parcels' })
 	mode(
 		@Param('id') id: string,
@@ -94,6 +102,7 @@ export class DeliveryBillsController {
 		return this.delivery.mode(id, body, principal?.userId ?? null);
 	}
 
+	@EveryPlaceOnly('see')
 	@Get('accounts/shipping-month')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')

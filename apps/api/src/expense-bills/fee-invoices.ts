@@ -60,6 +60,7 @@ import { API_TAGS } from '../openapi-tags';
 import { PaymentMethodsService } from '../payment-methods/payment-methods.service';
 
 import { ExpenseBillsService } from './expense-bills';
+import { EveryPlaceOnly } from '../locations/place.decorator';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 const paise = (inr: number) => Math.round(inr * 100);
@@ -353,6 +354,7 @@ export class FeeInvoicesService {
 /** H8: Accounts › Settlements › Fee invoices. */
 @ApiTags(API_TAGS.accounts)
 @Audience('admin')
+@EveryPlaceOnly('see')
 @Controller('admin/accounts/fee-invoices')
 export class FeeInvoicesController {
 	constructor(private readonly invoices: FeeInvoicesService) {}
@@ -373,6 +375,7 @@ export class FeeInvoicesController {
 		return this.invoices.booked(query.methodRowId, query.month);
 	}
 
+	@EveryPlaceOnly('act')
 	@Post()
 	@RequirePermissions('accounts.edit')
 	@ApiOperation({ operationId: 'feeInvoiceSave', summary: 'Save a fee invoice as typed (H8)' })
@@ -383,6 +386,7 @@ export class FeeInvoicesController {
 		return this.invoices.create(body, principal);
 	}
 
+	@EveryPlaceOnly('act')
 	@Post(':id/match')
 	@RequirePermissions('accounts.edit')
 	@ApiOperation({ operationId: 'feeInvoiceMatch', summary: 'Match a fee invoice: post what it still has to (H8)' })

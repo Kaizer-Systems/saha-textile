@@ -36,6 +36,7 @@ import {
 	type LocationRepository,
 	type MoneyLandingRepository,
 	type TransactionManagerPort,
+	EVERY_PLACE,
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
@@ -50,6 +51,7 @@ import {
 } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { LedgerService } from '../ledger/ledger.service';
+import { seenRows } from '../locations/location-reach.guard';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 
@@ -106,7 +108,7 @@ export class BanksService {
 			...account,
 			number: whole ? account.number : maskedNumber(account.number),
 			numberShown: whole ? account.number : maskedNumber(account.number),
-			balancePaise: await this.books.balanceBefore(account.ledgerId, '9999-12-31', []),
+			balancePaise: await this.books.balanceBefore(account.ledgerId, '9999-12-31', EVERY_PLACE),
 			lastStatementOn: lines[account.id]?.lastDate ?? null,
 			toMatch: lines[account.id]?.toMatch ?? 0,
 			lands: LANDS.filter((key) => landing?.[key] === account.ledgerId),
@@ -116,12 +118,17 @@ export class BanksService {
 
 	async list(principal: AuthenticatedPrincipal | undefined): Promise<BankAccountList> {
 		const whole = this.manages(principal);
-		const [accounts, landing, lines, places] = await Promise.all([
+		const [every, landing, lines, places] = await Promise.all([
 			this.repo.list(),
 			this.landing.get(),
 			this.statements.summary(),
 			this.locations.list(),
 		]);
+		// The accounts used at the locations the person may see; one linked to no location is the whole company's.
+		// Outside a request (no reach on the principal) the list is as it was.
+		const accounts = principal?.reach
+			? seenRows(principal, every, (account) => [account.locationId, ...account.locationIds])
+			: every;
 		const items: BankAccountRow[] = [];
 		for (const account of accounts) items.push(await this.row(account, whole, landing, lines, places));
 		const counts = { all: accounts.length, current: 0, credit: 0, deposits: 0 };

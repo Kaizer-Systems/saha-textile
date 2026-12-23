@@ -58,6 +58,34 @@ export const seesPlace = (principal: Pick<AuthenticatedPrincipal, 'reach'> | und
 export const actList = (principal: Pick<AuthenticatedPrincipal, 'reach'> | undefined): string[] | null =>
 	principal?.reach ? placeIds(principal.reach.act) : [];
 
+/**
+ * Refuses a write that names, deeper than the place mark can read (a line of a bill, a row of a list), a location the
+ * person does not work at. Outside a request (no reach on the principal: a job) nothing is checked.
+ */
+export function mustWorkAt(
+	principal: Pick<AuthenticatedPrincipal, 'reach'> | undefined,
+	locationIds: readonly (string | null | undefined)[],
+): void {
+	const act = principal?.reach?.act;
+	if (act && locationIds.some((id) => !!id && !placeIn(act, id))) throw placeRefused();
+}
+
+/** The rows of a list at the locations a person may see; a row with no location is the whole company's. */
+export function seenRows<T>(
+	principal: Pick<AuthenticatedPrincipal, 'reach'> | undefined,
+	rows: readonly T[],
+	locationsOf: (row: T) => readonly (string | null | undefined)[],
+): T[] {
+	const see = principal?.reach?.see;
+	if (!see) return [];
+	if (see.every) return [...rows];
+	return rows.filter((row) => {
+		const ids = locationsOf(row).filter((id): id is string => !!id);
+		// No location of its own: seen by anyone who has at least one, as a record not placed yet is.
+		return ids.length ? ids.some((id) => placeIn(see, id)) : see.ids.length > 0;
+	});
+}
+
 /** The one coded reason of a place refusal; the admin words it in English and Bengali (`place_refused`). */
 export const PLACE_REFUSED = 'location_out_of_scope';
 /** A new record, or a step, whose request names no location. */

@@ -53,6 +53,7 @@ import { AccountsTemplatesService } from '../accounts-templates/accounts-templat
 import { accountsRefusal } from './accounts-refusal';
 import { BooksPostingService, CAME_IN } from './books-posting';
 import { LedgerService } from './ledger.service';
+import { EveryPlaceOnly } from '../locations/place.decorator';
 
 /** F-15 (P11): a business receipt whose voucher left out the TDS the customer deducted. */
 interface MissingTdsLeg {
@@ -391,6 +392,7 @@ export class BooksCatchUpService implements OnModuleInit {
 export class BooksCatchUpController {
 	constructor(private readonly catchUp: BooksCatchUpService) {}
 
+	@EveryPlaceOnly('see')
 	@Get()
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.lock')
@@ -399,6 +401,7 @@ export class BooksCatchUpController {
 		return this.catchUp.summary(principal);
 	}
 
+	@EveryPlaceOnly('act')
 	@Post()
 	@RequirePermissions('accounts.lock')
 	@ApiOperation({ operationId: 'runBooksCatchUp', summary: 'Post them, each on its own date, once' })

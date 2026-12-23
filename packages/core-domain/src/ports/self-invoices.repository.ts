@@ -9,6 +9,14 @@ import type {
 
 import type { TransactionContext } from './transaction-manager.port';
 
+/**
+ * A list limited to some locations (the place guard's "every location, or these"): absent or null is every
+ * location, and an EMPTY list is nothing at all, never everything (audit IB-1). The chips' counts follow it.
+ */
+export interface AtLocations {
+	locationIds?: readonly string[] | null;
+}
+
 /** Self-invoices (accounts brief D): drafts are saved by version; once issued, only payment and cancellation move on. */
 export interface SelfInvoiceRepository {
 	get(id: string, context?: TransactionContext): Promise<SelfInvoice | null>;
@@ -21,7 +29,7 @@ export interface SelfInvoiceRepository {
 	/** Issued (not cancelled) self-invoices of a GST registration dated within the days given (GSTR-3B 3.1(d)). */
 	issuedForGstin(gstRegistrationId: string, from: string, to: string): Promise<SelfInvoice[]>;
 	/** A7: one page and every chip's count; `dueSoonFrom` is the earliest day received still inside the 30 days. */
-	list(query: SelfInvoiceListQuery & { dueSoonFrom: string }): Promise<SelfInvoiceList>;
+	list(query: SelfInvoiceListQuery & { dueSoonFrom: string } & AtLocations): Promise<SelfInvoiceList>;
 }
 
 /** Payment vouchers (decision D5): made with the payment, never edited. */
@@ -35,5 +43,5 @@ export interface PaymentVoucherRepository {
 	/** A supplier's vouchers (their statement). */
 	forSupplier(supplierId: string): Promise<PaymentVoucher[]>;
 	/** A6: one page and every chip's count. */
-	list(query: PaymentVoucherListQuery): Promise<PaymentVoucherList>;
+	list(query: PaymentVoucherListQuery & AtLocations): Promise<PaymentVoucherList>;
 }

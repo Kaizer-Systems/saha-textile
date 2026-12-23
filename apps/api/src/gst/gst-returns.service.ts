@@ -96,7 +96,7 @@ const CALENDAR_MONTHS = 12;
 
 /**
  * GST returns from the books (accounts brief G3, G4). GSTR-1 is prepared from a GSTIN's invoices and notes of the month
- * (core `gstr1`), checked by the accountant (`accounts.post`), approved by the CA or the owner (`accounts.lock`) when it
+ * (core `gstr1`), checked by the accountant (`accounts.post`), approved by the CA or the owner (`gst_return.approve`) when it
  * has no problems, and filed on the portal; entering the ARN (`markFiled`) makes it filed and locks the month's sales.
  * It can be prepared again until approved.
  */
@@ -406,7 +406,7 @@ export class GstReturnsService {
 		return filing ? { ...draft, status: 'filed', arn: filing.arn, filedOn: filing.filedOn } : draft;
 	}
 
-	/** G4: Accountant checked (from prepared), then Approve (CA), only with `accounts.lock` and nothing to fix. */
+	/** G4: Accountant checked (from prepared), then Approve (CA), only with `gst_return.approve` and nothing to fix. */
 	async step(id: string, write: GstReturnStep, principal: AuthenticatedPrincipal | undefined, now = new Date()) {
 		const draft = await this.get(id);
 		const by = principal?.userId ?? null;
@@ -427,7 +427,8 @@ export class GstReturnsService {
 			);
 		}
 		if (draft.status !== 'checked') throw refuse('gst_return_wrong_step');
-		if (!principal?.permissions.includes('accounts.lock')) throw refuse('gst_return_approver_only');
+		// Owner, 23 Dec 2026 (audit A-14): approving a return is its own permission, apart from closing and locking months.
+		if (!principal?.permissions.includes('gst_return.approve')) throw refuse('gst_return_approver_only');
 		if (draft.problems.length) throw refuse('gst_return_has_problems');
 		const earlier = await this.earlierUnapproved(draft);
 		if (earlier) throw refuse(`gst_earlier_period_unapproved:${earlier}`);

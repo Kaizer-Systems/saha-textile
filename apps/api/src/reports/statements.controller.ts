@@ -21,6 +21,7 @@ import { API_TAGS } from '../openapi-tags';
 import { BooksReportsService } from './books-reports.service';
 import { StatementFilesService, type StatementFile } from './statement-files.service';
 import { StatementsService } from './statements.service';
+import { EveryPlaceOnly } from '../locations/place.decorator';
 
 /** A statement's file to the browser: the PDF opens in a tab, the workbook downloads (the admin decides). */
 function send(reply: FastifyReply, file: StatementFile): void {
@@ -34,6 +35,7 @@ function send(reply: FastifyReply, file: StatementFile): void {
 /** The financial statements (U2, U3), outstanding with ageing (U5) and the audit report (U8). */
 @ApiTags(API_TAGS.accounts)
 @Audience('admin')
+@EveryPlaceOnly('see')
 @Controller('admin/accounts/reports')
 export class StatementsController {
 	constructor(

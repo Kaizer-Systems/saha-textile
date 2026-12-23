@@ -15,6 +15,7 @@ import type {
 
 import type { StatementLine } from '../ledger/ledger-rules';
 import type { TransactionContext } from './transaction-manager.port';
+import type { PlaceSet } from '../locations/location-rules';
 
 /**
  * The general ledger's storage (accounts brief Q, T, D10). Vouchers and their lines are written in the caller's
@@ -48,17 +49,16 @@ export interface GeneralLedgerRepository {
 		page: number;
 		pageSize: number;
 	}): Promise<{ items: JournalVoucher[]; total: number }>;
-	/** Debit minus credit of a ledger before a day, at some locations (all when empty). */
-	balanceBefore(ledgerId: string, day: string, locationIds: readonly string[]): Promise<number>;
-	statementLines(
-		ledgerId: string,
-		from: string,
-		to: string,
-		locationIds: readonly string[],
-	): Promise<StatementLine[]>;
-	/** Debit minus credit of every ledger up to and including a day (Q1 balances), at some locations (all when empty). */
+	/**
+	 * Debit minus credit of a ledger before a day, at a set of locations. The set is two-way, never one list with a
+	 * special meaning: "every location" is said in so many words and an empty list reads nothing (audit IB-1: an
+	 * empty list read as "no filter" showed every location's ledger to a person with none).
+	 */
+	balanceBefore(ledgerId: string, day: string, locations: PlaceSet): Promise<number>;
+	statementLines(ledgerId: string, from: string, to: string, locations: PlaceSet): Promise<StatementLine[]>;
+	/** Debit minus credit of every ledger up to and including a day (Q1 balances), at a set of locations. */
 	/** Year-closing entries (T3) never count here, so every report reads a closed year as it was. */
-	balancesAt(day: string, locationIds: readonly string[]): Promise<Record<string, number>>;
+	balancesAt(day: string, locations: PlaceSet): Promise<Record<string, number>>;
 	/** Vouchers set to undo themselves on or before a day and not yet reversed (Q3 reversal date). */
 	dueReversals(day: string): Promise<JournalVoucher[]>;
 	/** Whether any posted line uses the ledger (a used ledger is switched off, never removed). */

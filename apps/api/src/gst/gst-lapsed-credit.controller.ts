@@ -7,10 +7,12 @@ import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../au
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { GstLapsedCreditService } from './gst-lapsed-credit.service';
+import { EveryPlaceOnly } from '../locations/place.decorator';
 
 /** Audit 2 C-07: credit lost under s.16(4), by GSTIN and GST year, and its write-off, one journal per bill. */
 @ApiTags(API_TAGS.gst)
 @Audience('admin')
+@EveryPlaceOnly('see')
 @Controller('admin/accounts/gst/lapsed-credit')
 export class GstLapsedCreditController {
 	constructor(private readonly lapsed: GstLapsedCreditService) {}
@@ -23,6 +25,7 @@ export class GstLapsedCreditController {
 		return this.lapsed.list(query);
 	}
 
+	@EveryPlaceOnly('act')
 	@Post()
 	@RequirePermissions('accounts.post')
 	@ApiOperation({

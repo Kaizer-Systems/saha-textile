@@ -7,10 +7,12 @@ import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../au
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { GstSetOffService } from './gst-set-off.service';
+import { EveryPlaceOnly } from '../locations/place.decorator';
 
 /** Q7 Post the set-off: a GSTR-3B's set-off journal and challan payment (accounts brief G6, Q7). */
 @ApiTags(API_TAGS.gst)
 @Audience('admin')
+@EveryPlaceOnly('act')
 @Controller('admin/accounts/gst/returns')
 export class GstSetOffController {
 	constructor(private readonly setOff: GstSetOffService) {}

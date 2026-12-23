@@ -7,10 +7,12 @@ import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../au
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { Gstr2bService } from './gstr2b.service';
+import { EveryPlaceOnly } from '../locations/place.decorator';
 
 /** GSTR-2B against our purchases (accounts brief G5). */
 @ApiTags(API_TAGS.gst)
 @Audience('admin')
+@EveryPlaceOnly('see')
 @Controller('admin/accounts/gst/2b')
 export class Gstr2bController {
 	constructor(private readonly gstr2b: Gstr2bService) {}
@@ -23,6 +25,7 @@ export class Gstr2bController {
 		return this.gstr2b.view(query);
 	}
 
+	@EveryPlaceOnly('act')
 	@Post()
 	@RequirePermissions('accounts.edit')
 	@ApiOperation({ operationId: 'gstr2bImport', summary: 'Import the GSTR-2B file from the portal (G5)' })
@@ -33,6 +36,7 @@ export class Gstr2bController {
 		return this.gstr2b.import(body, principal);
 	}
 
+	@EveryPlaceOnly('act')
 	@Post('decisions')
 	@RequirePermissions('accounts.edit')
 	@ApiOperation({ operationId: 'gstr2bDecide', summary: 'Record what was done on the portal for a 2B line (G5)' })

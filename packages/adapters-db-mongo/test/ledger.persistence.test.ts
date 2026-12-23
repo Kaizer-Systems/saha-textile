@@ -1,5 +1,5 @@
 import { JournalVoucher, type Ledger } from '@saha-textile/contracts';
-import { StaleRevisionError } from '@saha-textile/core-domain';
+import { StaleRevisionError, EVERY_PLACE } from '@saha-textile/core-domain';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { connectMongo, disconnectMongo } from '../src/connection';
@@ -136,10 +136,10 @@ describe.skipIf(!hasMongoEnv())('general ledger persistence (integration, rs0)',
 
 	it('reads balances, statement lines, the list and due reversals', async () => {
 		await repo.insertVoucher({ ...voucher('v2', 'key-two-0002', '2026-11-20', 250_000), reverseOn: '2026-12-01' });
-		expect(await repo.balanceBefore('rent', '2026-11-10', [])).toBe(1_500_000);
-		expect(await repo.balanceBefore('cash', '2026-11-30', ['loc_bar'])).toBe(-1_750_000);
-		expect(await repo.balanceBefore('cash', '2026-11-30', ['loc_other'])).toBe(0);
-		const lines = await repo.statementLines('rent', '2026-11-10', '2026-11-30', []);
+		expect(await repo.balanceBefore('rent', '2026-11-10', EVERY_PLACE)).toBe(1_500_000);
+		expect(await repo.balanceBefore('cash', '2026-11-30', { every: false, ids: ['loc_bar'] })).toBe(-1_750_000);
+		expect(await repo.balanceBefore('cash', '2026-11-30', { every: false, ids: ['loc_other'] })).toBe(0);
+		const lines = await repo.statementLines('rent', '2026-11-10', '2026-11-30', EVERY_PLACE);
 		expect(lines.map((l) => [l.number, l.debitPaise])).toEqual([['JV/26-27/v2', 250_000]]);
 		const page = await repo.listVouchers({
 			from: '2026-11-01',
@@ -155,7 +155,7 @@ describe.skipIf(!hasMongoEnv())('general ledger persistence (integration, rs0)',
 		await expect(repo.markReversed('v2', 'v2r2')).rejects.toThrow('already_reversed');
 		expect(await repo.dueReversals('2026-12-01')).toEqual([]);
 		expect(await repo.ledgerInUse('rent')).toBe(true);
-		expect(await repo.balancesAt('2026-11-30', [])).toEqual({ rent: 1_750_000, cash: -1_750_000 });
+		expect(await repo.balancesAt('2026-11-30', EVERY_PLACE)).toEqual({ rent: 1_750_000, cash: -1_750_000 });
 	});
 
 	it('keeps one lock per month and part', async () => {
@@ -417,7 +417,7 @@ describe.skipIf(!hasMongoEnv())('general ledger persistence (integration, rs0)',
 			},
 		]);
 		expect(
-			(await repo.statementLines('odd', '2026-11-01', '2026-11-30', [])).map((l) => [
+			(await repo.statementLines('odd', '2026-11-01', '2026-11-30', EVERY_PLACE)).map((l) => [
 				l.narration,
 				l.debitPaise,
 				l.creditPaise,

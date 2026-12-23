@@ -5,6 +5,7 @@ import {
 	type GeneralLedgerRepository,
 	type OpeningStockRepository,
 	openingStockInBooks,
+	EVERY_PLACE,
 } from '@saha-textile/core-domain';
 
 import { COMPANY_REPOSITORY, GENERAL_LEDGER_REPOSITORY, OPENING_STOCK_REPOSITORY } from '../infra/tokens';
@@ -41,7 +42,7 @@ export class OpeningStockBooks {
 			};
 		const [chart, balancesPaise] = await Promise.all([
 			this.books.chart(),
-			this.books.balancesAt(dayBefore(start), []),
+			this.books.balancesAt(dayBefore(start), EVERY_PLACE),
 		]);
 		const { booksPaise, differencePaise, agrees } = openingStockInBooks({
 			chart,

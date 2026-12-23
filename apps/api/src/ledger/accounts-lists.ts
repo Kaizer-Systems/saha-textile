@@ -17,6 +17,7 @@ import { API_TAGS } from '../openapi-tags';
 import { AccountsPrints } from './accounts-prints';
 import type { FastifyReply } from 'fastify';
 import { canSeeCost } from '../purchasing/purchasing-support';
+import { EveryPlaceOnly } from '../locations/place.decorator';
 
 /**
  * Accounts › Vouchers (accounts brief A1–A9) and the Day book (A3): every document of the books as list rows, with
@@ -73,6 +74,7 @@ export class AccountsListsService {
 
 @ApiTags(API_TAGS.accounts)
 @Audience('admin')
+@EveryPlaceOnly('see')
 @Controller('admin/accounts')
 export class AccountsListsController {
 	constructor(

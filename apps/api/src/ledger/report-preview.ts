@@ -10,6 +10,7 @@ import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { accountsRefusal } from './accounts-refusal';
 import { LedgerService } from './ledger.service';
+import { NotPlaceBound } from '../locations/place.decorator';
 
 /** The day before another (both YYYY-MM-DD). */
 const dayBefore = (day: string): string =>
@@ -67,6 +68,7 @@ export class ReportPreviewService {
 
 @ApiTags(API_TAGS.accounts)
 @Audience('admin')
+@NotPlaceBound('previews a report layout of an accounts template; a settings page of the whole company')
 @Controller('admin/accounts/templates')
 export class ReportPreviewController {
 	constructor(private readonly reports: ReportPreviewService) {}

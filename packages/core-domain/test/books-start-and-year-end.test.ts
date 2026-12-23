@@ -230,7 +230,7 @@ describe('balances with a voucher taken back out (V-18)', () => {
 	const balances = { pl: -5_000, capital: -94_300, drawings: 0, cash: 100_000 };
 
 	it('takes every line back out when every location is read', () => {
-		expect(withoutVoucher(balances, profitVoucher, [])).toEqual({
+		expect(withoutVoucher(balances, profitVoucher, { every: true })).toEqual({
 			pl: 0,
 			capital: -100_000,
 			drawings: 700,
@@ -239,7 +239,7 @@ describe('balances with a voucher taken back out (V-18)', () => {
 	});
 
 	it('takes back out only the lines at the locations read, and leaves the balances given untouched', () => {
-		expect(withoutVoucher({ capital: -2_000 }, profitVoucher, ['loc_shop'])).toEqual({
+		expect(withoutVoucher({ capital: -2_000 }, profitVoucher, { every: false, ids: ['loc_shop'] })).toEqual({
 			capital: -2_700,
 			drawings: 700,
 		});

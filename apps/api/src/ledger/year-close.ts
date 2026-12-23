@@ -74,6 +74,7 @@ import {
 	type TransferRepository,
 	type YearCloseRecord,
 	type YearCloseRepository,
+	EVERY_PLACE,
 } from '@saha-textile/core-domain';
 
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
@@ -99,6 +100,7 @@ import { API_TAGS } from '../openapi-tags';
 import { accountsRefusal } from './accounts-refusal';
 import { LedgerService } from './ledger.service';
 import { YearEndStockService } from './year-end-stock';
+import { EveryPlaceOnly } from '../locations/place.decorator';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 const dayAfter = (day: string, days: number) =>
@@ -225,8 +227,8 @@ export class YearCloseService {
 		const byLocation: ByLocation = {};
 		for (const location of locations) {
 			const [closing, opening] = await Promise.all([
-				this.books.balancesAt(fy.to, [location.id]),
-				this.books.balancesAt(dayAfter(fy.from, -1), [location.id]),
+				this.books.balancesAt(fy.to, { every: false, ids: [location.id] }),
+				this.books.balancesAt(dayAfter(fy.from, -1), { every: false, ids: [location.id] }),
 			]);
 			byLocation[location.id] = { closing, opening };
 		}
@@ -242,8 +244,8 @@ export class YearCloseService {
 	private async capitalTrail(ledgerId: string, year: string): Promise<CapitalTrail> {
 		const fy = await this.span(year);
 		const [before, lines] = await Promise.all([
-			this.books.balanceBefore(ledgerId, fy.from, []),
-			this.books.statementLines(ledgerId, fy.from, fy.to, []),
+			this.books.balanceBefore(ledgerId, fy.from, EVERY_PLACE),
+			this.books.statementLines(ledgerId, fy.from, fy.to, EVERY_PLACE),
 		]);
 		// Opening balances brought in are capital at the year's start, whatever day the opening entry carries.
 		const opening = lines.filter((l) => l.kind === 'opening');
@@ -384,7 +386,7 @@ export class YearCloseService {
 		const clearing = new Set(
 			chart.ledgers.filter((l) => CLEARING_ROLES.some((role) => rolesOf(l).includes(role))).map((l) => l.id),
 		);
-		const balances = await this.books.balancesAt(day, []);
+		const balances = await this.books.balancesAt(day, EVERY_PLACE);
 		return chart.ledgers
 			.filter((l) => underSuspense(l.groupId) || clearing.has(l.id))
 			.reduce((sum, l) => sum + Math.abs(balances[l.id] ?? 0), 0);
@@ -824,10 +826,12 @@ export class YearCloseService {
 /** Accounts › Periods and locks › Close the year (T3). */
 @ApiTags(API_TAGS.accounts)
 @Audience('admin')
+@EveryPlaceOnly('act')
 @Controller('admin/accounts/year-close')
 export class YearCloseController {
 	constructor(private readonly years: YearCloseService) {}
 
+	@EveryPlaceOnly('see')
 	@Get(':year')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
@@ -862,6 +866,7 @@ export class YearCloseController {
 		return this.years.confirmBank(year, bankAccountId, body, principal);
 	}
 
+	@EveryPlaceOnly('see')
 	@Get(':year/stock-counts/:countId')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')

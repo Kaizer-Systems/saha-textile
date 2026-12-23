@@ -5,6 +5,7 @@
  * Profit and loss account. Year-closing lines never count in balances, so every report reads the year as it was.
  */
 
+import { placeIn, type PlaceSet } from '../locations/location-rules';
 import { appropriationLedgerIds } from './profit-share';
 import { rolesOf } from './roles';
 
@@ -171,17 +172,18 @@ export function financialYearSpan(label: string, startMonth: number): { from: st
 }
 
 /**
- * V-18: balances with a voucher's lines taken back out (debit positive), at the locations read (all when none are
- * named), so the year's last day reads as before its profit was moved.
+ * V-18: balances with a voucher's lines taken back out (debit positive), at the locations read (every location, or
+ * exactly these: the same two-way set the balances were read with), so the year's last day reads as before its
+ * profit was moved.
  */
 export function withoutVoucher(
 	balances: Readonly<Record<string, number>>,
 	lines: readonly { ledgerId: string; locationId: string; debitPaise: number; creditPaise: number }[],
-	locationIds: readonly string[],
+	locations: PlaceSet,
 ): Record<string, number> {
 	const out: Record<string, number> = { ...balances };
 	for (const line of lines)
-		if (!locationIds.length || locationIds.includes(line.locationId))
+		if (placeIn(locations, line.locationId))
 			out[line.ledgerId] = (out[line.ledgerId] ?? 0) - line.debitPaise + line.creditPaise;
 	return out;
 }

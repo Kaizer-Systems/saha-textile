@@ -6,10 +6,12 @@ import { Audience, RequirePermissions } from '../auth/session.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { GstByMonthService } from './gst-by-month.service';
+import { EveryPlaceOnly } from '../locations/place.decorator';
 
 /** Brief 26 B11: input and output tax by month for a GSTIN. */
 @ApiTags(API_TAGS.gst)
 @Audience('admin')
+@EveryPlaceOnly('see')
 @Controller('admin/accounts/gst/by-month')
 export class GstByMonthController {
 	constructor(private readonly gst: GstByMonthService) {}

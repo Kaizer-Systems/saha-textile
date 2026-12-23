@@ -62,6 +62,7 @@ import {
 	type Suggestion,
 	type TransactionContext,
 	type TransactionManagerPort,
+	EVERY_PLACE,
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
@@ -316,7 +317,7 @@ export class ReconcileService implements OnModuleInit {
 
 	/** The account's entries in the books between two days, one per voucher, as money in or out of the account. */
 	private async entries(account: BankAccount, from: string, to: string): Promise<Map<string, BookEntry>> {
-		const rows = await this.books.statementLines(account.ledgerId, from, to, []);
+		const rows = await this.books.statementLines(account.ledgerId, from, to, EVERY_PLACE);
 		const byVoucher = new Map<string, BookEntry>();
 		for (const row of rows) {
 			const entry = byVoucher.get(row.voucherId) ?? {
@@ -379,7 +380,7 @@ export class ReconcileService implements OnModuleInit {
 			ledger.id,
 			shift(period.from, -WINDOW_DAYS),
 			shift(period.to, WINDOW_DAYS),
-			[],
+			EVERY_PLACE,
 		);
 		const found: Candidate[] = [];
 		for (const row of rows) {
@@ -634,7 +635,7 @@ export class ReconcileService implements OnModuleInit {
 	 */
 	async brs(id: string, asAt: string): Promise<Brs> {
 		const account = await this.account(id);
-		const bookPaise = await this.books.balanceBefore(account.ledgerId, shift(asAt, 1), []);
+		const bookPaise = await this.books.balanceBefore(account.ledgerId, shift(asAt, 1), EVERY_PLACE);
 		const first = await this.repo.earliestLine(id);
 		if (!first || first.date > asAt)
 			return {
@@ -649,7 +650,7 @@ export class ReconcileService implements OnModuleInit {
 		const [{ lines, found }, entries, before, opening] = await Promise.all([
 			this.suggestions(account, { from: start, to: asAt }),
 			this.entries(account, start, asAt),
-			this.books.balanceBefore(account.ledgerId, start, []),
+			this.books.balanceBefore(account.ledgerId, start, EVERY_PLACE),
 			this.repo.importById(first.importId),
 		]);
 		// The account's opening voucher is the books' side of the statement's opening, never an item outstanding.

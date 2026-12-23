@@ -59,8 +59,11 @@ export class MongoGovCorrectionRepository implements GovCorrectionRepository {
 		search: string;
 		page: number;
 		pageSize: number;
+		locationIds?: readonly string[] | null;
 	}): Promise<GovCorrectionPage> {
 		const base: Record<string, unknown> = {};
+		// Every location, or exactly these: an empty list matches nothing.
+		if (query.locationIds) base['locationId'] = { $in: [...query.locationIds] };
 		if (query.search) {
 			const re = new RegExp(escapeRegex(query.search), 'i');
 			base['$or'] = [{ number: re }, { whatWasWrong: re }, { 'order.reference': re }];

@@ -8,7 +8,12 @@ import {
 	type SelfInvoiceListFilter,
 	type SelfInvoiceListQuery,
 } from '@saha-textile/contracts';
-import type { PaymentVoucherRepository, SelfInvoiceRepository, TransactionContext } from '@saha-textile/core-domain';
+import type {
+	AtLocations,
+	PaymentVoucherRepository,
+	SelfInvoiceRepository,
+	TransactionContext,
+} from '@saha-textile/core-domain';
 
 import type { AggregateDoc } from '../models/purchasing.model';
 import { PaymentVoucherModel, SelfInvoiceModel } from '../models/self-invoices.model';
@@ -106,8 +111,10 @@ export class MongoSelfInvoiceRepository implements SelfInvoiceRepository {
 		return docs.map(selfInvoiceOf);
 	}
 
-	async list(query: SelfInvoiceListQuery & { dueSoonFrom: string }): Promise<SelfInvoiceList> {
+	async list(query: SelfInvoiceListQuery & { dueSoonFrom: string } & AtLocations): Promise<SelfInvoiceList> {
 		const base: Record<string, unknown> = { receivedOn: { $gte: query.from, $lte: query.to } };
+		// Every location, or exactly these: an empty list matches nothing.
+		if (query.locationIds) base['locationId'] = { $in: [...query.locationIds] };
 		if (query.search) {
 			const re = new RegExp(escapeRegex(query.search), 'i');
 			base['$or'] = [{ number: re }, { supplierName: re }, { 'rule.name': re }];
@@ -166,8 +173,10 @@ export class MongoPaymentVoucherRepository implements PaymentVoucherRepository {
 		if (result.matchedCount !== 1) throw new Error('payment_voucher_changed');
 	}
 
-	async list(query: PaymentVoucherListQuery): Promise<PaymentVoucherList> {
+	async list(query: PaymentVoucherListQuery & AtLocations): Promise<PaymentVoucherList> {
 		const base: Record<string, unknown> = { date: { $gte: query.from, $lte: query.to } };
+		// Every location, or exactly these: an empty list matches nothing.
+		if (query.locationIds) base['locationId'] = { $in: [...query.locationIds] };
 		if (query.search) {
 			const re = new RegExp(escapeRegex(query.search), 'i');
 			base['$or'] = [{ number: re }, { payeeName: re }, { 'against.number': re }, { reference: re }];

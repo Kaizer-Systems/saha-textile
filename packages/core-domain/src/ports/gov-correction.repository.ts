@@ -23,6 +23,8 @@ export interface GovCorrectionRepository {
 		search: string;
 		page: number;
 		pageSize: number;
+		/** Only corrections at these locations: absent or null is every location, an EMPTY list is nothing (IB-1). */
+		locationIds?: readonly string[] | null;
 	}): Promise<GovCorrectionPage>;
 	/** Every correction with an appeal or an entry: what the statements read (contingent liabilities, prior periods). */
 	forStatements(): Promise<GovCorrection[]>;

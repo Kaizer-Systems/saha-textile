@@ -31,6 +31,7 @@ import { accountsRefusal } from '../ledger/accounts-refusal';
 import { LedgerService } from '../ledger/ledger.service';
 import { API_TAGS } from '../openapi-tags';
 import { BooksReportsService } from './books-reports.service';
+import { EveryPlaceOnly } from '../locations/place.decorator';
 
 const MAX_VOUCHERS = 20_000;
 const rupees = (paise: number) => (paise / 100).toFixed(2);
@@ -229,6 +230,7 @@ export class BooksExportService {
 /** Accounts › Reports › Trial balance (U4; V-18). */
 @ApiTags(API_TAGS.accounts)
 @Audience('admin')
+@EveryPlaceOnly('see')
 @Controller('admin/accounts/trial-balance')
 export class TrialBalanceController {
 	constructor(private readonly exports: BooksExportService) {}
@@ -251,6 +253,7 @@ export class TrialBalanceController {
 /** Accounts › Import › Export the books (W4). */
 @ApiTags(API_TAGS.accounts)
 @Audience('admin')
+@EveryPlaceOnly('see')
 @Controller('admin/accounts/export')
 export class BooksExportController {
 	constructor(private readonly exports: BooksExportService) {}

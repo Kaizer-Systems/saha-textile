@@ -23,6 +23,7 @@ import {
 	type GstReturnRepository,
 	type LawUpdatesRepository,
 	type PeriodLockRepository,
+	type PlaceSet,
 	StaleRevisionError,
 	type StatementLine,
 	type TaxInvoiceRepository,
@@ -54,7 +55,8 @@ const strip = (doc: AggregateDoc): Record<string, unknown> => {
 };
 const escapeRegex = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const voucherOf = (doc: AggregateDoc): JournalVoucher => JournalVoucher.parse({ ...strip(doc), id: doc._id });
-const locationFilter = (ids: readonly string[]) => (ids.length ? { locationId: { $in: [...ids] } } : {});
+/** Every location, or exactly these: an empty list matches nothing (audit IB-1). */
+const locationFilter = (set: PlaceSet) => (set.every ? {} : { locationId: { $in: [...set.ids] } });
 
 /**
  * The general ledger in Mongo (accounts brief Q, T). A voucher and its line rows are written in the caller's
@@ -219,26 +221,21 @@ export class MongoGeneralLedgerRepository implements GeneralLedgerRepository {
 		return { items: docs.map(voucherOf), total };
 	}
 
-	async balanceBefore(ledgerId: string, day: string, locationIds: readonly string[]): Promise<number> {
+	async balanceBefore(ledgerId: string, day: string, locations: PlaceSet): Promise<number> {
 		const [row] = await JournalLineModel.aggregate<{ debit: number; credit: number }>([
-			{ $match: { ledgerId, date: { $lt: day }, ...locationFilter(locationIds) } },
+			{ $match: { ledgerId, date: { $lt: day }, ...locationFilter(locations) } },
 			{ $group: { _id: null, debit: { $sum: '$debitPaise' }, credit: { $sum: '$creditPaise' } } },
 		]).exec();
 		return row ? row.debit - row.credit : 0;
 	}
 
-	async statementLines(
-		ledgerId: string,
-		from: string,
-		to: string,
-		locationIds: readonly string[],
-	): Promise<StatementLine[]> {
+	async statementLines(ledgerId: string, from: string, to: string, locations: PlaceSet): Promise<StatementLine[]> {
 		// E1: an earlier version and its reversal cancel out on the same day; the statement shows the latest version.
 		const docs = await JournalLineModel.find({
 			ledgerId,
 			date: { $gte: from, $lte: to },
 			replaced: { $ne: true },
-			...locationFilter(locationIds),
+			...locationFilter(locations),
 		})
 			.sort({ date: 1, number: 1 })
 			.lean<AggregateDoc[]>()
@@ -255,9 +252,9 @@ export class MongoGeneralLedgerRepository implements GeneralLedgerRepository {
 		}));
 	}
 
-	async balancesAt(day: string, locationIds: readonly string[]): Promise<Record<string, number>> {
+	async balancesAt(day: string, locations: PlaceSet): Promise<Record<string, number>> {
 		const rows = await JournalLineModel.aggregate<{ _id: string; debit: number; credit: number }>([
-			{ $match: { date: { $lte: day }, closing: { $ne: true }, ...locationFilter(locationIds) } },
+			{ $match: { date: { $lte: day }, closing: { $ne: true }, ...locationFilter(locations) } },
 			{ $group: { _id: '$ledgerId', debit: { $sum: '$debitPaise' }, credit: { $sum: '$creditPaise' } } },
 		]).exec();
 		return Object.fromEntries(rows.map((row) => [row._id, row.debit - row.credit]));

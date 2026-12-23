@@ -42,6 +42,7 @@ import {
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import { API_TAGS } from '../openapi-tags';
 import { LedgerService } from './ledger.service';
+import { EveryPlaceOnly } from '../locations/place.decorator';
 
 /** The returns a month's GST is paid with: GSTR-3B, PMT-06 under QRMP outside a quarter's end, CMP-08 under composition. */
 const PAID_WITH = ['GSTR-3B', 'PMT-06', 'CMP-08'] as const;
@@ -247,6 +248,7 @@ export class AccountsOverviewService {
 
 @ApiTags(API_TAGS.accounts)
 @Audience('admin')
+@EveryPlaceOnly('see')
 @Controller('admin/accounts')
 export class AccountsOverviewController {
 	constructor(private readonly overview: AccountsOverviewService) {}

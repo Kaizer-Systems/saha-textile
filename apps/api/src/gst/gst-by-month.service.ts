@@ -8,6 +8,7 @@ import {
 	type GstHead,
 	type GstReturnDraftRepository,
 	type StatementLine,
+	type PlaceSet,
 } from '@saha-textile/core-domain';
 
 import { GENERAL_LEDGER_REPOSITORY, GST_RETURN_DRAFT_REPOSITORY } from '../infra/tokens';
@@ -33,9 +34,10 @@ export class GstByMonthService {
 	) {}
 
 	async months(query: GstMonthQuery): Promise<GstMonthRow[]> {
-		const locationIds = [...(await this.places.under(query.gstRegistrationId)).here];
-		// No location bills under the GSTIN: nothing to read (and an empty list would read every location).
-		if (!locationIds.length) throw new BadRequestException(accountsRefusal('gst_registration_no_location'));
+		const here = [...(await this.places.under(query.gstRegistrationId)).here];
+		// No location bills under the GSTIN: nothing to read.
+		if (!here.length) throw new BadRequestException(accountsRefusal('gst_registration_no_location'));
+		const locationIds: PlaceSet = { every: false, ids: here };
 		const months = monthsBetween(query.from, query.to);
 		const from = `${query.from}-01`;
 		const to = `${query.to}-31`;

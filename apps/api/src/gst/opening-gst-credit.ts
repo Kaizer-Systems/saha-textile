@@ -4,6 +4,8 @@ import {
 	type GeneralLedgerRepository,
 	type LocationRepository,
 	openingGstCredit,
+	EVERY_PLACE,
+	type PlaceSet,
 } from '@saha-textile/core-domain';
 
 import { COMPANY_REPOSITORY, GENERAL_LEDGER_REPOSITORY, LOCATION_REPOSITORY } from '../infra/tokens';
@@ -37,12 +39,14 @@ export class OpeningGstCredit {
 		const registrations = await this.company.listRegistrations();
 		const registration = registrations.find((r) => r.id === gstRegistrationId);
 		if (!registration) return undefined;
-		let locationIds: string[] = [];
+		// One GSTIN: the whole company's books, said in so many words. Several: the locations of this one's State.
+		let locationIds: PlaceSet = EVERY_PLACE;
 		if (registrations.length > 1) {
-			locationIds = (await this.locations.list())
+			const ids = (await this.locations.list())
 				.filter((l) => l.stateCode === registration.stateCode)
 				.map((l) => l.id);
-			if (!locationIds.length) return undefined;
+			if (!ids.length) return undefined;
+			locationIds = { every: false, ids };
 		}
 		const [chart, balances] = await Promise.all([
 			this.books.chart(),

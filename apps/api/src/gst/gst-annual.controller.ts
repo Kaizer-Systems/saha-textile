@@ -6,10 +6,12 @@ import { Audience, RequirePermissions } from '../auth/session.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { GstAnnualService } from './gst-annual.service';
+import { EveryPlaceOnly } from '../locations/place.decorator';
 
 /** GSTR-9 against the books, and each month's returns against the books (accounts brief G9, G7). */
 @ApiTags(API_TAGS.gst)
 @Audience('admin')
+@EveryPlaceOnly('see')
 @Controller('admin/accounts/gst/annual')
 export class GstAnnualController {
 	constructor(private readonly annual: GstAnnualService) {}
@@ -22,6 +24,7 @@ export class GstAnnualController {
 		return this.annual.view(query);
 	}
 
+	@EveryPlaceOnly('act')
 	@Post('notes')
 	@RequirePermissions('accounts.edit')
 	@ApiOperation({ operationId: 'gstAnnualNote', summary: 'Why a GSTR-9 table differs from the books (G9)' })

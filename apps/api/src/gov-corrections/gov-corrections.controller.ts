@@ -12,6 +12,8 @@ import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../au
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { GovCorrectionsService } from './gov-corrections.service';
+import { seeList } from '../locations/location-reach.guard';
+import { AtPlace, PlaceNamed, WithinReach } from '../locations/place.decorator';
 
 /**
  * Accounts › Government corrections (E7, E9, E10): the register, one correction with its entries and history, Add a
@@ -24,14 +26,19 @@ import { GovCorrectionsService } from './gov-corrections.service';
 export class GovCorrectionsController {
 	constructor(private readonly corrections: GovCorrectionsService) {}
 
+	@WithinReach('see')
 	@Get()
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
 	@ApiOperation({ operationId: 'listGovCorrections', summary: 'Government corrections, with every chip counted' })
-	list(@Query(new ZodValidationPipe(GovCorrectionListQuery)) query: GovCorrectionListQuery) {
-		return this.corrections.list(query);
+	list(
+		@Query(new ZodValidationPipe(GovCorrectionListQuery)) query: GovCorrectionListQuery,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.corrections.list(query, seeList(principal));
 	}
 
+	@PlaceNamed('act', 'body', 'locationId')
 	@Post()
 	@RequirePermissions('accounts.post')
 	@ApiOperation({
@@ -45,6 +52,7 @@ export class GovCorrectionsController {
 		return this.corrections.record(body, principal);
 	}
 
+	@AtPlace('govCorrection', 'see')
 	@Get(':id')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
@@ -53,6 +61,7 @@ export class GovCorrectionsController {
 		return this.corrections.get(id);
 	}
 
+	@AtPlace('govCorrection', 'act')
 	@Put(':id')
 	@RequirePermissions('accounts.post')
 	@ApiOperation({ operationId: 'editGovCorrection', summary: 'Change a correction, its status or its appeal' })
@@ -64,6 +73,7 @@ export class GovCorrectionsController {
 		return this.corrections.edit(id, body, principal);
 	}
 
+	@AtPlace('govCorrection', 'act')
 	@Post(':id/payments')
 	@HttpCode(200)
 	@RequirePermissions('accounts.post')
@@ -76,6 +86,7 @@ export class GovCorrectionsController {
 		return this.corrections.pay(id, body, principal);
 	}
 
+	@AtPlace('govCorrection', 'act')
 	@Post(':id/decision')
 	@HttpCode(200)
 	@RequirePermissions('accounts.lock')

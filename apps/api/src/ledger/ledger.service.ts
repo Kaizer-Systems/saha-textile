@@ -91,6 +91,10 @@ import {
 	taxRatedService,
 	termsOn,
 	versionDiffs,
+	EVERY_PLACE,
+	placeIn,
+	type PlaceSet,
+	placesIn,
 } from '@saha-textile/core-domain';
 
 import { accountsRefusal } from './accounts-refusal';
@@ -1156,9 +1160,19 @@ export class LedgerService {
 		principal: AuthenticatedPrincipal | undefined,
 		without: readonly JournalLine[] = [],
 	): Promise<Record<string, number>> {
+		const reads = await this.reads(principal);
+		return withoutVoucher(await this.books.balancesAt(day, reads), without, reads);
+	}
+
+	/**
+	 * The locations whose figures a person may read: where they may look, from the place guard (Works here and Can
+	 * only look); outside a request, where they work. Always the two-way set, so a person with no location reads
+	 * nothing (audit IB-1), and "every location" is never an empty list.
+	 */
+	private async reads(principal: AuthenticatedPrincipal | undefined): Promise<PlaceSet> {
+		if (principal?.reach) return principal.reach.see;
 		const scope = await this.locations.scope(principal);
-		const ids = scope.all ? [] : [...scope.ids];
-		return withoutVoucher(await this.books.balancesAt(day, ids), without, ids);
+		return scope.all ? EVERY_PLACE : { every: false, ids: [...scope.ids] };
 	}
 
 	/**
@@ -1173,9 +1187,8 @@ export class LedgerService {
 		without: readonly JournalLine[] = [],
 	): Promise<Record<string, number>> {
 		if (!only.length) return this.balances(day, principal, without);
-		const scope = await this.locations.scope(principal);
-		const ids = only.filter((id) => scope.all || scope.ids.includes(id));
-		return ids.length ? withoutVoucher(await this.books.balancesAt(day, ids), without, ids) : {};
+		const chosen: PlaceSet = { every: false, ids: placesIn(await this.reads(principal), only) };
+		return chosen.ids.length ? withoutVoucher(await this.books.balancesAt(day, chosen), without, chosen) : {};
 	}
 
 	/**
@@ -1189,10 +1202,10 @@ export class LedgerService {
 		principal: AuthenticatedPrincipal | undefined,
 		only: readonly string[],
 	): Promise<StatementLine[]> {
-		const scope = await this.locations.scope(principal);
-		if (!only.length) return this.books.statementLines(ledgerId, from, to, scope.all ? [] : [...scope.ids]);
-		const ids = only.filter((id) => scope.all || scope.ids.includes(id));
-		return ids.length ? this.books.statementLines(ledgerId, from, to, ids) : [];
+		const reads = await this.reads(principal);
+		if (!only.length) return this.books.statementLines(ledgerId, from, to, reads);
+		const ids = placesIn(reads, only);
+		return ids.length ? this.books.statementLines(ledgerId, from, to, { every: false, ids }) : [];
 	}
 
 	/** Q2: opening, every entry with a running balance, closing; staff see only their locations. */
@@ -1203,11 +1216,11 @@ export class LedgerService {
 	): Promise<AccountStatement> {
 		const ledger = (await this.chart()).ledgers.find((l) => l.id === ledgerId);
 		if (!ledger) throw new NotFoundException('ledger_not_found');
-		const scope = await this.locations.scope(principal);
+		const reads = await this.reads(principal);
 		const asked = query.locationIds;
-		if (!scope.all && asked.some((id) => !scope.ids.includes(id)))
+		if (asked.some((id) => !placeIn(reads, id)))
 			throw new ForbiddenException(accountsRefusal('location_out_of_scope'));
-		const locationIds = asked.length ? asked : scope.all ? [] : [...scope.ids];
+		const locationIds: PlaceSet = asked.length ? { every: false, ids: asked } : reads;
 		const [openingPaise, lines] = await Promise.all([
 			this.books.balanceBefore(ledgerId, query.from, locationIds),
 			this.books.statementLines(ledgerId, query.from, query.to, locationIds),

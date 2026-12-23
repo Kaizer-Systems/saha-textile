@@ -7,10 +7,12 @@ import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../au
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { ReportBuilderService } from './report-builder.service';
+import { EveryPlaceOnly } from '../locations/place.decorator';
 
 /** The custom report builder and saved reports (accounts brief V1, V2). */
 @ApiTags(API_TAGS.accounts)
 @Audience('admin')
+@EveryPlaceOnly('see')
 @Controller('admin/accounts/reports')
 export class ReportBuilderController {
 	constructor(private readonly builder: ReportBuilderService) {}

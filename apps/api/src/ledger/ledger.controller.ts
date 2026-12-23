@@ -23,6 +23,7 @@ import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../au
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { LedgerService } from './ledger.service';
+import { AtPlace, EveryPlaceOnly, NotPlaceBound, WithinReach } from '../locations/place.decorator';
 
 const by = (principal: AuthenticatedPrincipal | undefined): string | null => principal?.userId ?? null;
 
@@ -33,6 +34,7 @@ const by = (principal: AuthenticatedPrincipal | undefined): string | null => pri
 export class LedgerController {
 	constructor(private readonly ledger: LedgerService) {}
 
+	@NotPlaceBound('the chart of accounts is one for the whole company; it holds names, not figures')
 	@Get('chart')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
@@ -41,6 +43,7 @@ export class LedgerController {
 		return this.ledger.chart();
 	}
 
+	@EveryPlaceOnly('act')
 	@Post('templates/set-up-books')
 	@HttpCode(200)
 	@RequirePermissions('accounts_template.edit')
@@ -49,6 +52,7 @@ export class LedgerController {
 		return this.ledger.setUpBooks(by(principal));
 	}
 
+	@NotPlaceBound('the chart of accounts is one for the whole company')
 	@Post('chart/groups')
 	@RequirePermissions('accounts.edit')
 	@ApiOperation({ operationId: 'addAccountGroup', summary: 'Add a group under another' })
@@ -59,6 +63,7 @@ export class LedgerController {
 		return this.ledger.addGroup(body, by(principal));
 	}
 
+	@NotPlaceBound('the chart of accounts is one for the whole company')
 	@Post('chart/ledgers')
 	@RequirePermissions('accounts.edit')
 	@ApiOperation({ operationId: 'addLedger', summary: 'Add a ledger to a group' })
@@ -69,6 +74,7 @@ export class LedgerController {
 		return this.ledger.addLedger(body, by(principal));
 	}
 
+	@NotPlaceBound('the chart of accounts is one for the whole company')
 	@Put('chart/ledgers/:id')
 	@RequirePermissions('accounts.edit')
 	@ApiOperation({ operationId: 'saveLedger', summary: 'Rename, move or switch off a ledger over the copy read' })
@@ -80,6 +86,7 @@ export class LedgerController {
 		return this.ledger.saveLedger(id, body, by(principal));
 	}
 
+	@WithinReach('see')
 	@Get('balances')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
@@ -91,6 +98,7 @@ export class LedgerController {
 		return this.ledger.balances(query.on, principal);
 	}
 
+	@WithinReach('see')
 	@Get('ledgers/:id/statement')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
@@ -103,6 +111,7 @@ export class LedgerController {
 		return this.ledger.statement(id, query, principal);
 	}
 
+	@WithinReach('see')
 	@Get('vouchers')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
@@ -111,6 +120,7 @@ export class LedgerController {
 		return this.ledger.vouchers(query);
 	}
 
+	@EveryPlaceOnly('see')
 	@Get('vouchers/drafts')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.post')
@@ -119,6 +129,7 @@ export class LedgerController {
 		return this.ledger.drafts();
 	}
 
+	@EveryPlaceOnly('see')
 	@Get('vouchers/drafts/:id')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.post')
@@ -127,6 +138,7 @@ export class LedgerController {
 		return this.ledger.draft(id);
 	}
 
+	@EveryPlaceOnly('act')
 	@Post('vouchers/drafts')
 	@RequirePermissions('accounts.post')
 	@ApiOperation({ operationId: 'createVoucherDraft', summary: 'Save a voucher as a draft (no number yet)' })
@@ -137,6 +149,7 @@ export class LedgerController {
 		return this.ledger.saveDraft(null, body, principal);
 	}
 
+	@EveryPlaceOnly('act')
 	@Put('vouchers/drafts/:id')
 	@RequirePermissions('accounts.post')
 	@ApiOperation({ operationId: 'saveVoucherDraft', summary: 'Save a draft over the copy read' })
@@ -148,6 +161,7 @@ export class LedgerController {
 		return this.ledger.saveDraft(id, body, principal);
 	}
 
+	@EveryPlaceOnly('act')
 	@Delete('vouchers/drafts/:id')
 	@HttpCode(204)
 	@RequirePermissions('accounts.post')
@@ -156,6 +170,7 @@ export class LedgerController {
 		await this.ledger.deleteDraft(id, principal);
 	}
 
+	@AtPlace('voucher', 'see')
 	@Get('vouchers/:id')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
@@ -164,6 +179,7 @@ export class LedgerController {
 		return this.ledger.voucher(id);
 	}
 
+	@AtPlace('voucher', 'see')
 	@Get('vouchers/:id/history')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
@@ -172,6 +188,7 @@ export class LedgerController {
 		return this.ledger.history(id);
 	}
 
+	@AtPlace('voucher', 'see')
 	@Get('vouchers/:id/tax-rate')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.post')
@@ -183,6 +200,7 @@ export class LedgerController {
 		return this.ledger.taxRate(id, query.date);
 	}
 
+	@AtPlace('voucher', 'actEvery')
 	@Put('vouchers/:id')
 	@RequirePermissions('accounts.post')
 	@ApiOperation({
@@ -197,6 +215,7 @@ export class LedgerController {
 		return this.ledger.edit(id, body, principal);
 	}
 
+	@WithinReach('act')
 	@Post('vouchers')
 	@RequirePermissions('accounts.post')
 	@ApiOperation({ operationId: 'postVoucher', summary: 'Post a journal, receipt, payment or contra typed by hand' })
@@ -207,6 +226,7 @@ export class LedgerController {
 		return this.ledger.postByHand(body, principal);
 	}
 
+	@AtPlace('voucher', 'actEvery')
 	@Post('vouchers/:id/reverse')
 	@HttpCode(200)
 	@RequirePermissions('accounts.post')
@@ -222,6 +242,7 @@ export class LedgerController {
 		return this.ledger.reverseEntry(id, body, principal);
 	}
 
+	@NotPlaceBound('which months are open, closed or locked is the whole company’s calendar; it holds no figure')
 	@Get('periods')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
@@ -230,6 +251,7 @@ export class LedgerController {
 		return this.ledger.periodGrid();
 	}
 
+	@EveryPlaceOnly('act')
 	@Post('gst-filings')
 	@RequirePermissions('accounts.lock')
 	@ApiOperation({
@@ -243,6 +265,7 @@ export class LedgerController {
 		return this.ledger.markFiled(body, principal);
 	}
 
+	@EveryPlaceOnly('see')
 	@Get('periods/checks')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.lock')
@@ -251,6 +274,7 @@ export class LedgerController {
 		return this.ledger.periodChecks(query.month);
 	}
 
+	@EveryPlaceOnly('act')
 	@Post('periods')
 	@HttpCode(200)
 	@RequirePermissions('accounts.lock')
@@ -266,6 +290,7 @@ export class LedgerController {
 /** Who is editing a document (D10): open to every admin user; the page reports in every 20 seconds. */
 @ApiTags(API_TAGS.accounts)
 @Audience('admin')
+@NotPlaceBound('an editing lock on a document the person has open; the document’s own routes judge its location')
 @Controller('admin/document-locks')
 export class DocumentLocksController {
 	constructor(private readonly ledger: LedgerService) {}

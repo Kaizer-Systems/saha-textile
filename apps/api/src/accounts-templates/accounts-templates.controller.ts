@@ -17,6 +17,7 @@ import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { AccountsTemplatesService } from './accounts-templates.service';
 import { TemplateInstallsService } from './template-installs.service';
+import { NotPlaceBound } from '../locations/place.decorator';
 
 /**
  * Settings › Accounts templates (accounts templates AT2, AT3): the library, read with accounts.index; New template, Import,
@@ -25,6 +26,7 @@ import { TemplateInstallsService } from './template-installs.service';
  */
 @ApiTags(API_TAGS.accounts)
 @Audience('admin')
+@NotPlaceBound('accounts templates and law rule sets are the whole company’s')
 @Controller('admin/accounts/templates')
 export class AccountsTemplatesController {
 	constructor(

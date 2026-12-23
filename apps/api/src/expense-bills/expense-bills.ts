@@ -97,6 +97,8 @@ import { AssetsService } from '../assets/assets.service';
 
 import { FeeInvoicesController, FeeInvoicesService } from './fee-invoices';
 import { SupplierPrepaymentsService, prepaidPut } from './supplier-prepayments';
+import { actList, mustWorkAt, seenRows } from '../locations/location-reach.guard';
+import { AtPlace, EveryPlaceOnly, PlaceNamed, WithinReach } from '../locations/place.decorator';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 /**
@@ -782,44 +784,76 @@ export class ExpenseBillsController {
 		private readonly prepayments: SupplierPrepaymentsService,
 	) {}
 
+	@WithinReach('see')
 	@Get()
 	@Header('Cache-Control', 'no-store')
-	@RequirePermissions('accounts.index')
+	// Users and Roles round 2: whoever may enter expense bills reads them too, at their own locations.
+	@RequirePermissions(['accounts.index', 'expense_bill.create'])
 	@ApiOperation({ operationId: 'expenseBills', summary: 'Expense bills (brief 25 EB1)' })
-	list(@Query(new ZodValidationPipe(ExpenseBillListQuery)) query: z.infer<typeof ExpenseBillListQuery>) {
-		return this.bills.list(query);
+	async list(
+		@Query(new ZodValidationPipe(ExpenseBillListQuery)) query: z.infer<typeof ExpenseBillListQuery>,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		// Audit D-09: the bills of the locations the person may see.
+		return seenRows(principal, await this.bills.list(query), (bill) => [bill.locationId]);
 	}
 
+	@WithinReach('act')
 	@Get('form')
 	@Header('Cache-Control', 'no-store')
-	@RequirePermissions('accounts.index')
+	@RequirePermissions(['accounts.index', 'expense_bill.create'])
 	@ApiOperation({ operationId: 'expenseBillForm', summary: 'Locations and expense ledgers for the form' })
-	form() {
-		return this.bills.form();
+	async form(@Principal() principal?: AuthenticatedPrincipal) {
+		// A bill is typed for a location the person works at, so the form offers only those.
+		const form = await this.bills.form();
+		const act = actList(principal);
+		return act ? { ...form, locations: form.locations.filter((location) => act.includes(location.id)) } : form;
 	}
 
+	@AtPlace('expenseBill', 'see')
 	@Get(':id')
 	@Header('Cache-Control', 'no-store')
-	@RequirePermissions('accounts.index')
+	@RequirePermissions(['accounts.index', 'expense_bill.create'])
 	@ApiOperation({ operationId: 'expenseBill', summary: 'One expense bill' })
 	get(@Param('id') id: string) {
 		return this.bills.get(id);
 	}
 
+	@PlaceNamed('act', 'body', 'locationId')
 	@Post()
-	@RequirePermissions('accounts.edit')
+	// Users and Roles round 2: Enter expense bills. Posting stays Post vouchers.
+	@RequirePermissions('expense_bill.create')
 	@ApiOperation({ operationId: 'expenseBillCreate', summary: 'Save a new expense bill as a draft' })
-	create(@Body(new ZodValidationPipe(ExpenseBillWrite)) body: ExpenseBillWrite) {
+	create(
+		@Body(new ZodValidationPipe(ExpenseBillWrite)) body: ExpenseBillWrite,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		// The bill's own location is checked by its mark; an asset a line puts at another location is checked here.
+		mustWorkAt(
+			principal,
+			body.lines.map((line) => line.asset?.locationId),
+		);
 		return this.bills.create(body);
 	}
 
+	@AtPlace('expenseBill', 'act')
+	@PlaceNamed('act', 'body', 'locationId', { required: false })
 	@Put(':id')
-	@RequirePermissions('accounts.edit')
+	@RequirePermissions('expense_bill.create')
 	@ApiOperation({ operationId: 'expenseBillUpdate', summary: 'Change a draft expense bill' })
-	update(@Param('id') id: string, @Body(new ZodValidationPipe(ExpenseBillEditRequest)) body: ExpenseBillEditRequest) {
+	update(
+		@Param('id') id: string,
+		@Body(new ZodValidationPipe(ExpenseBillEditRequest)) body: ExpenseBillEditRequest,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		mustWorkAt(
+			principal,
+			body.lines.map((line) => line.asset?.locationId),
+		);
 		return this.bills.update(id, body);
 	}
 
+	@AtPlace('expenseBill', 'act')
 	@Post(':id/post')
 	@RequirePermissions('accounts.post')
 	@ApiOperation({ operationId: 'expenseBillPost', summary: 'Post an expense bill to the books' })
@@ -827,14 +861,16 @@ export class ExpenseBillsController {
 		return this.bills.post(id, principal);
 	}
 
+	@AtPlace('expenseBill', 'see')
 	@Get(':id/payment-vouchers')
 	@Header('Cache-Control', 'no-store')
-	@RequirePermissions('accounts.index')
+	@RequirePermissions(['accounts.index', 'expense_bill.create'])
 	@ApiOperation({ operationId: 'expenseBillPaymentVouchers', summary: 'The payment vouchers that paid a bill' })
 	paymentVouchers(@Param('id') id: string) {
 		return this.bills.paymentVouchers(id);
 	}
 
+	@AtPlace('expenseBill', 'act')
 	@Post(':id/pay')
 	@RequirePermissions('purchase.payment')
 	@ApiOperation({ operationId: 'expenseBillPay', summary: 'Pay an expense bill; its payment voucher is issued' })
@@ -846,16 +882,18 @@ export class ExpenseBillsController {
 		return this.bills.pay(id, body, principal);
 	}
 
+	@AtPlace('expenseBill', 'see')
 	@Get(':id/attachments')
 	@Header('Cache-Control', 'no-store')
-	@RequirePermissions('accounts.index')
+	@RequirePermissions(['accounts.index', 'expense_bill.create'])
 	@ApiOperation({ operationId: 'expenseBillAttachments', summary: "The bill's files with links (H6)" })
 	attachments(@Param('id') id: string) {
 		return this.bills.attachmentLinks(id);
 	}
 
+	@AtPlace('expenseBill', 'act')
 	@Post(':id/attachments')
-	@RequirePermissions('accounts.edit')
+	@RequirePermissions('expense_bill.create')
 	@ApiOperation({ operationId: 'expenseBillAttach', summary: 'Keep files with a bill (H6)' })
 	attach(
 		@Param('id') id: string,
@@ -865,6 +903,7 @@ export class ExpenseBillsController {
 		return this.bills.attach(id, body, principal);
 	}
 
+	@AtPlace('expenseBill', 'act')
 	@Post(':id/credit-notes')
 	@RequirePermissions('accounts.edit')
 	@ApiOperation({ operationId: 'expenseBillCreditNote', summary: "Record the supplier's credit note on a bill (H4)" })
@@ -876,6 +915,7 @@ export class ExpenseBillsController {
 		return this.bills.creditNote(id, body, principal);
 	}
 
+	@AtPlace('expenseBill', 'act')
 	@Post(':id/set-off')
 	@RequirePermissions('accounts.edit')
 	@ApiOperation({ operationId: 'expenseBillSetOff', summary: "Set a bill against the supplier's advance (H3)" })
@@ -887,6 +927,7 @@ export class ExpenseBillsController {
 		return this.prepayments.setOff(id, body, principal);
 	}
 
+	@AtPlace('expenseBill', 'act')
 	@Post(':id/cancel')
 	@RequirePermissions('accounts.post')
 	@ApiOperation({ operationId: 'expenseBillCancel', summary: 'Cancel an expense bill (a posted one is reversed)' })
@@ -913,6 +954,7 @@ export class SupplierPrepaymentsController {
 		private readonly bills: ExpenseBillsService,
 	) {}
 
+	@EveryPlaceOnly('see')
 	@Get(':id/prepayments')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
@@ -921,6 +963,7 @@ export class SupplierPrepaymentsController {
 		return this.prepayments.view(id);
 	}
 
+	@EveryPlaceOnly('act')
 	@Post(':id/advances')
 	@RequirePermissions('accounts.edit')
 	@ApiOperation({ operationId: 'supplierPayAdvance', summary: 'Pay a supplier before their bill (H3)' })
@@ -932,6 +975,7 @@ export class SupplierPrepaymentsController {
 		return this.prepayments.payAdvance(id, body, await this.bills.paidFrom(body), principal);
 	}
 
+	@EveryPlaceOnly('act')
 	@Post(':id/prepaid-use')
 	@RequirePermissions('accounts.edit')
 	@ApiOperation({ operationId: 'supplierPrepaidUse', summary: 'Used this month of a prepaid recharge (H3)' })

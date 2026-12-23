@@ -41,6 +41,7 @@ import {
 	type LocationRepository,
 	type PeriodLockRepository,
 	type TransactionManagerPort,
+	EVERY_PLACE,
 } from '@saha-textile/core-domain';
 
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
@@ -58,6 +59,7 @@ import {
 import { API_TAGS } from '../openapi-tags';
 import { accountsRefusal } from './accounts-refusal';
 import { LedgerService } from './ledger.service';
+import { EveryPlaceOnly } from '../locations/place.decorator';
 
 const PARTS = ['sales', 'purchases', 'stock', 'cash', 'bank', 'payroll', 'journal'] as const;
 
@@ -115,7 +117,7 @@ export class ConvertService {
 	private async plan(kind: BusinessKind, lastDay: string, from: BusinessKind, booksStartOn: string | null) {
 		const [chart, balances, template] = await Promise.all([
 			this.ledger.chart(),
-			this.books.balancesAt(lastDay, []),
+			this.books.balancesAt(lastDay, EVERY_PLACE),
 			this.template(kind),
 		]);
 		const rows = convertRows(chart, balances, 'Profit up to the last day');
@@ -255,7 +257,7 @@ export class ConvertService {
 		const chart = await this.ledger.chart();
 		const lines: ConvertLine[] = [];
 		for (const location of (await this.locations.list()).filter((l) => l.active)) {
-			const balances = await this.books.balancesAt(write.lastDay, [location.id]);
+			const balances = await this.books.balancesAt(write.lastDay, { every: false, ids: [location.id] });
 			lines.push(
 				...convertLines({
 					locationId: location.id,
@@ -335,6 +337,7 @@ export class ConvertService {
 export class ConvertController {
 	constructor(private readonly convert: ConvertService) {}
 
+	@EveryPlaceOnly('see')
 	@Get('preview')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts_template.edit')
@@ -346,6 +349,7 @@ export class ConvertController {
 		return this.convert.preview(query, principal);
 	}
 
+	@EveryPlaceOnly('act')
 	@Post()
 	@RequirePermissions('accounts_template.edit')
 	@ApiOperation({ operationId: 'convert', summary: 'Convert to another kind of business' })

@@ -32,6 +32,7 @@ import { AUDIT_LOG_REPOSITORY, GENERAL_LEDGER_REPOSITORY } from '../infra/tokens
 import { API_TAGS } from '../openapi-tags';
 import { accountsRefusal } from './accounts-refusal';
 import { LedgerService } from './ledger.service';
+import { NotPlaceBound } from '../locations/place.decorator';
 
 /**
  * Roles in this company's books (accounts templates AT4): every role the engine posts to, which ledger or group plays
@@ -118,6 +119,7 @@ export class RolesService {
 
 @ApiTags(API_TAGS.accounts)
 @Audience('admin')
+@NotPlaceBound('which ledger plays which part in the books is one setting for the whole company')
 @Controller('admin/accounts/roles')
 export class RolesController {
 	constructor(private readonly roles: RolesService) {}

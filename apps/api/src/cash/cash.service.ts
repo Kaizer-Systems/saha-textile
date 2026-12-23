@@ -58,6 +58,7 @@ import {
 	type LocationRepository,
 	type TransactionContext,
 	type TransactionManagerPort,
+	EVERY_PLACE,
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
@@ -202,7 +203,7 @@ export class CashService implements OnModuleInit {
 
 	/** The box's ledger balance: what the books say is in it. */
 	async bookOf(box: CashBox): Promise<number> {
-		return this.books.balanceBefore(box.ledgerId, '9999-12-31', []);
+		return this.books.balanceBefore(box.ledgerId, '9999-12-31', EVERY_PLACE);
 	}
 
 	/** What should physically be in the box now: the books, less every difference still carried. */

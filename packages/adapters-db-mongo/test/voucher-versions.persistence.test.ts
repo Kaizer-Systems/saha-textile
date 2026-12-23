@@ -1,5 +1,5 @@
 import { AccountsListQuery, JournalVoucher } from '@saha-textile/contracts';
-import { StaleRevisionError } from '@saha-textile/core-domain';
+import { StaleRevisionError, EVERY_PLACE } from '@saha-textile/core-domain';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { connectMongo, disconnectMongo } from '../src/connection';
@@ -80,11 +80,15 @@ describe.skipIf(!hasMongoEnv())('voucher versions persistence (integration, rs0)
 			['jv_v2', 2],
 		]);
 		// The books still hold all three; balances read only what is left: rent, never repairs.
-		expect(await repo.balancesAt('2026-12-31', [])).toEqual({ repairs: 0, rent: 2_500_000, hdfc: -2_500_000 });
-		expect(await repo.statementLines('repairs', '2026-12-01', '2026-12-31', [])).toEqual([]);
-		expect((await repo.statementLines('hdfc', '2026-12-01', '2026-12-31', [])).map((l) => l.voucherId)).toEqual([
-			'jv_v2',
-		]);
+		expect(await repo.balancesAt('2026-12-31', EVERY_PLACE)).toEqual({
+			repairs: 0,
+			rent: 2_500_000,
+			hdfc: -2_500_000,
+		});
+		expect(await repo.statementLines('repairs', '2026-12-01', '2026-12-31', EVERY_PLACE)).toEqual([]);
+		expect(
+			(await repo.statementLines('hdfc', '2026-12-01', '2026-12-31', EVERY_PLACE)).map((l) => l.voucherId),
+		).toEqual(['jv_v2']);
 		const listed = await repo.listVouchers({
 			from: '2026-12-01',
 			to: '2026-12-31',

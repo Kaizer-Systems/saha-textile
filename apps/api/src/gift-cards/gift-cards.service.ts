@@ -73,6 +73,7 @@ import {
 	soldCardExpiry,
 	spendable,
 	spendableINR,
+	EVERY_PLACE,
 } from '@saha-textile/core-domain';
 
 import { codedRefusal } from '../common/coded-refusal';
@@ -1333,7 +1334,7 @@ export class GiftCardsService {
 		const chart = await this.ledger.chart().catch(() => null);
 		const ledger = chart?.ledgers.find((l) => rolesOf(l).includes('gift_cards_outstanding'));
 		if (!ledger) return null;
-		const balances = await this.journal.balancesAt(today, []);
+		const balances = await this.journal.balancesAt(today, EVERY_PLACE);
 		// A credit balance is money owed; `0 -` keeps an empty ledger at 0, never -0.
 		return rupees(0 - (balances[ledger.id] ?? 0));
 	}

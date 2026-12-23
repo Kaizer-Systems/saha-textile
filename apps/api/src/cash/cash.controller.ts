@@ -27,6 +27,7 @@ import { CashMovesService } from './cash-moves.service';
 import { CashService } from './cash.service';
 import { ClaimsService } from './claims.service';
 import { PettyService } from './petty.service';
+import { AtPlace, EveryPlaceOnly, NotPlaceBound, PlaceNamed, WithinReach } from '../locations/place.decorator';
 
 /**
  * Cash (accounts brief O1–O14): Settings › Cash boxes, today's sheet and its counts, moves, the list of sheets,
@@ -43,6 +44,9 @@ export class CashController {
 		private readonly moves: CashMovesService,
 	) {}
 
+	@NotPlaceBound(
+		'cash settings (the boxes each location has, the limits) are the whole company’s; changing them asks for its own permission',
+	)
 	@Get('settings')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('cash.settings')
@@ -51,6 +55,7 @@ export class CashController {
 		return this.cash.settingsView();
 	}
 
+	@EveryPlaceOnly('act')
 	@Put('settings')
 	@RequirePermissions('cash.settings')
 	@ApiOperation({ operationId: 'saveCashSettings', summary: 'Save the cash boxes, notes and coins, and rules' })
@@ -61,6 +66,7 @@ export class CashController {
 		return this.cash.saveSettings(body, principal?.userId ?? null);
 	}
 
+	@WithinReach('act')
 	@Get('choices')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('cash.index')
@@ -69,6 +75,7 @@ export class CashController {
 		return this.cash.choices(principal);
 	}
 
+	@WithinReach('act')
 	@Get('today')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('cash.index')
@@ -80,6 +87,7 @@ export class CashController {
 		return this.cash.today(query.boxId, principal);
 	}
 
+	@WithinReach('act')
 	@Get('sheets')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('cash.index')
@@ -91,6 +99,7 @@ export class CashController {
 		return this.cash.list(query, principal);
 	}
 
+	@AtPlace('cashBox', 'act', 'boxId', 'body')
 	@Post('sheets')
 	@RequirePermissions('cash.count')
 	@ApiOperation({ operationId: 'openCashSheet', summary: 'Open a sheet by counting the float' })
@@ -101,6 +110,7 @@ export class CashController {
 		return this.cash.open(body, principal);
 	}
 
+	@AtPlace('cashSheet', 'see')
 	@Get('sheets/:id')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('cash.index')
@@ -109,6 +119,7 @@ export class CashController {
 		return this.cash.view(id, principal);
 	}
 
+	@AtPlace('cashSheet', 'act')
 	@Post('sheets/:id/count')
 	@HttpCode(200)
 	@RequirePermissions('cash.count')
@@ -124,6 +135,7 @@ export class CashController {
 		return this.cash.count(id, body, principal);
 	}
 
+	@AtPlace('cashSheet', 'act')
 	@Post('sheets/:id/submit-difference')
 	@HttpCode(200)
 	@RequirePermissions('cash.count')
@@ -136,6 +148,7 @@ export class CashController {
 		return this.cash.submitDifference(id, principal);
 	}
 
+	@AtPlace('cashSheet', 'act')
 	@Post('sheets/:id/moves')
 	@RequirePermissions('cash.count')
 	@ApiOperation({ operationId: 'moveCash', summary: 'A bank deposit, cash from the bank, or a move to another box' })
@@ -147,6 +160,7 @@ export class CashController {
 		return this.cash.move(id, body, principal);
 	}
 
+	@AtPlace('cashMove', 'act')
 	@Post('moves/:id/receive')
 	@RequirePermissions('cash.count')
 	@ApiOperation({
@@ -161,6 +175,7 @@ export class CashController {
 		return this.moves.receive(id, body, principal);
 	}
 
+	@AtPlace('cashSheet', 'act')
 	@Post('sheets/:id/settle')
 	@HttpCode(200)
 	@RequirePermissions('cash.manage')
@@ -173,6 +188,7 @@ export class CashController {
 		return this.cash.settle(id, body, principal);
 	}
 
+	@WithinReach('act')
 	@Post('suspense/release')
 	@HttpCode(200)
 	@RequirePermissions('cash.manage')
@@ -181,6 +197,7 @@ export class CashController {
 		return { released: await this.cash.releaseSuspense() };
 	}
 
+	@WithinReach('act')
 	@Get('petty/check')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('cash.count')
@@ -192,6 +209,7 @@ export class CashController {
 		return this.petty.check(query.boxId, query.paidTo, query.amountPaise, principal);
 	}
 
+	@WithinReach('act')
 	@Get('petty')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('cash.index')
@@ -203,6 +221,7 @@ export class CashController {
 		return this.petty.list(query, principal);
 	}
 
+	@WithinReach('act')
 	@Post('petty')
 	@RequirePermissions('cash.count')
 	@ApiOperation({ operationId: 'payPettyExpense', summary: 'Pay a petty expense from a box with its sheet open' })
@@ -213,6 +232,7 @@ export class CashController {
 		return this.petty.pay(body, principal);
 	}
 
+	@AtPlace('cashBox', 'see')
 	@Get('boxes/:id/refill')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('cash.manage')
@@ -221,6 +241,7 @@ export class CashController {
 		return this.petty.refillPreview(id, principal);
 	}
 
+	@AtPlace('cashBox', 'act')
 	@Post('boxes/:id/refill')
 	@HttpCode(200)
 	@RequirePermissions('cash.manage')
@@ -233,6 +254,7 @@ export class CashController {
 		return this.petty.refill(id, body, principal);
 	}
 
+	@WithinReach('act')
 	@Get('claims')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('cash.index')
@@ -244,6 +266,7 @@ export class CashController {
 		return this.claims.list(query, principal);
 	}
 
+	@PlaceNamed('act', 'body', 'locationId')
 	@Post('claims')
 	@RequirePermissions('expense_claim.create')
 	@ApiOperation({ operationId: 'createExpenseClaim', summary: 'A staff member’s own-pocket spend with its bill' })
@@ -254,6 +277,7 @@ export class CashController {
 		return this.claims.create(body, principal);
 	}
 
+	@AtPlace('cashClaim', 'see')
 	@Get('claims/:id')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('cash.index')
@@ -262,6 +286,7 @@ export class CashController {
 		return this.claims.get(id, principal);
 	}
 
+	@AtPlace('cashClaim', 'act')
 	@Post('claims/:id/decide')
 	@HttpCode(200)
 	@RequirePermissions('cash.manage')

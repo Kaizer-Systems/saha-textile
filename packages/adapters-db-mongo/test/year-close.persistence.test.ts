@@ -96,16 +96,19 @@ describe.skipIf(!hasMongoEnv())('year close (integration, rs0)', () => {
 			['jv_ycdbtest_sale', false],
 		]);
 		// Balances read the year as it was: sales still ₹1,000 and nothing in Profit and loss.
-		expect(await books.balancesAt('2099-03-31', [PLACE])).toEqual({
+		expect(await books.balancesAt('2099-03-31', { every: false, ids: [PLACE] })).toEqual({
 			led_ycdbtest_sales: -100_000,
 			led_ycdbtest_cash: 100_000,
 		});
 		// The ledger's statement and its balance before a day still show the closing entry.
-		expect(await books.balanceBefore('led_ycdbtest_sales', '2099-04-01', [PLACE])).toBe(0);
+		expect(await books.balanceBefore('led_ycdbtest_sales', '2099-04-01', { every: false, ids: [PLACE] })).toBe(0);
 		expect(
-			(await books.statementLines('led_ycdbtest_sales', '2099-03-01', '2099-03-31', [PLACE])).map(
-				(l) => l.voucherId,
-			),
+			(
+				await books.statementLines('led_ycdbtest_sales', '2099-03-01', '2099-03-31', {
+					every: false,
+					ids: [PLACE],
+				})
+			).map((l) => l.voucherId),
 		).toEqual(['jv_ycdbtest_sale', 'jv_ycdbtest_close']);
 	});
 });

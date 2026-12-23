@@ -13,6 +13,7 @@ import {
 	type GeneralLedgerRepository,
 	type StockEventsPort,
 	type StockReadRepository,
+	EVERY_PLACE,
 } from '@saha-textile/core-domain';
 
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
@@ -22,6 +23,7 @@ import { CompanyService } from '../company/company.service';
 import { COMPANY_REPOSITORY, GENERAL_LEDGER_REPOSITORY, STOCK_EVENTS, STOCK_READ_REPOSITORY } from '../infra/tokens';
 import { LedgerService } from '../ledger/ledger.service';
 import { API_TAGS } from '../openapi-tags';
+import { EveryPlaceOnly } from '../locations/place.decorator';
 
 /** The financial year's first month when the company has saved none: the contract's own default (data). */
 const YEAR_START_DEFAULT = CompanyProfile.shape.financialYearStartMonth.parse(undefined);
@@ -51,8 +53,8 @@ export class TaxAuditQuantitiesService {
 		if (confirmed) return { turnoverINR: confirmed.businessINR, turnoverFrom: 'confirmed' as const };
 		const sales = ledgersUnderGroups(await this.ledger.chart(), ['sales_accounts']);
 		const [closing, opening] = await Promise.all([
-			this.books.balancesAt(span.to, []),
-			this.books.balancesAt(addDays(span.from, -1), []),
+			this.books.balancesAt(span.to, EVERY_PLACE),
+			this.books.balancesAt(addDays(span.from, -1), EVERY_PLACE),
 		]);
 		const net = sales.reduce((total, id) => total + (closing[id] ?? 0) - (opening[id] ?? 0), 0);
 		return { turnoverINR: Math.round(-net) / 100, turnoverFrom: 'books' as const };
@@ -123,6 +125,7 @@ export class TaxAuditQuantitiesService {
 /** Accounts › Reports › Form 3CD clause 35 (quantities of goods traded). */
 @ApiTags(API_TAGS.accounts)
 @Audience('admin')
+@EveryPlaceOnly('see')
 @Controller('admin/accounts/reports/form-3cd-quantities')
 export class TaxAuditQuantitiesController {
 	constructor(private readonly quantities: TaxAuditQuantitiesService) {}

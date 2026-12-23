@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import {
 	BadRequestException,
 	ConflictException,
+	ForbiddenException,
 	Inject,
 	Injectable,
 	NotFoundException,
@@ -50,6 +51,7 @@ import {
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
+import { codedRefusal } from '../common/coded-refusal';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
@@ -163,13 +165,13 @@ export class SelfInvoicesService {
 	 * A7: self-invoices by the day received, each with Rule 47A's last day (`dueBy`); "Due soon" are drafts received
 	 * inside the days in force today, and never before the limit began.
 	 */
-	async list(query: SelfInvoiceListQuery, now = new Date()) {
+	async list(query: SelfInvoiceListQuery, now = new Date(), locationIds: readonly string[] | null = null) {
 		const today = istDay(now);
 		const ruleOf = await this.rule47A();
 		const rule = ruleOf(today);
 		const window = rule ? addDays(today, -rule.days) : null;
 		const dueSoonFrom = rule && window ? (window > rule.from ? window : rule.from) : addDays(today, 1);
-		const found = await this.invoices.list({ ...query, dueSoonFrom });
+		const found = await this.invoices.list({ ...query, dueSoonFrom, locationIds });
 		return {
 			...found,
 			items: found.items.map((invoice) => ({
@@ -180,8 +182,8 @@ export class SelfInvoicesService {
 	}
 
 	/** A6: every payment to a supplier. */
-	listPaymentVouchers(query: PaymentVoucherListQuery) {
-		return this.vouchers.list(query);
+	listPaymentVouchers(query: PaymentVoucherListQuery, locationIds: readonly string[] | null = null) {
+		return this.vouchers.list({ ...query, locationIds });
 	}
 
 	paymentVouchersFor(kind: PaymentVoucher['against']['kind'], id: string): Promise<PaymentVoucher[]> {
@@ -189,28 +191,45 @@ export class SelfInvoicesService {
 	}
 
 	/**
-	 * Where a self-invoice is made: the person's current location, else the first of theirs with a GSTIN, and its GST
-	 * registration. Reverse charge falls on a registered buyer, so a location without a GSTIN can't make one.
+	 * Where a self-invoice is made: the location the request names, which must be one the person works at, and its
+	 * GST registration. Reverse charge falls on a registered buyer, so a location without a GSTIN can't make one.
+	 * Never the header pill's location, nor the first one with a GSTIN (audit A-02): with no location named, a person
+	 * who works at exactly one location with a GSTIN is at that one (there is nothing to choose); anyone else is asked.
+	 * `strict` (a new self-invoice): a location must be named, whatever the person's locations.
 	 */
-	private async where(principal: AuthenticatedPrincipal | undefined) {
+	private async where(
+		principal: AuthenticatedPrincipal | undefined,
+		locationId: string | null | undefined,
+		strict = false,
+	) {
 		const scope = await this.locations.scope(principal);
-		const locations = await this.locationRepo.list();
-		const mine = (scope.current ? [scope.current] : scope.ids).flatMap((id) =>
-			locations.filter((l) => l.id === id),
-		);
-		const location = mine.find((l) => l.gstRegistrationId) ?? mine[0];
-		if (!location) throw new ConflictException(accountsRefusal('self_invoice_needs_a_location'));
-		const registration = location.gstRegistrationId
-			? await this.company.getRegistration(location.gstRegistrationId)
+		const locations = (await this.locationRepo.list()).filter((l) => l.active);
+		const works = locations.filter((l) => scope.all || scope.ids.includes(l.id));
+		const withGstin = works.filter((l) => l.gstRegistrationId);
+		const only = !strict && withGstin.length === 1 ? withGstin[0] : undefined;
+		const named = locationId ? locations.find((l) => l.id === locationId) : only;
+		if (!locationId && !named)
+			throw new BadRequestException(
+				codedRefusal('location_needed', 'Choose the location this self-invoice is made at.', 'locationId'),
+			);
+		if (!named) throw new ConflictException(accountsRefusal('self_invoice_needs_a_location'));
+		if (!works.some((l) => l.id === named.id))
+			throw new ForbiddenException(accountsRefusal('location_out_of_scope'));
+		const registration = named.gstRegistrationId
+			? await this.company.getRegistration(named.gstRegistrationId)
 			: null;
 		if (!registration) throw new ConflictException(accountsRefusal('self_invoice_needs_a_gstin'));
-		return { locationId: location.id, gstRegistrationId: registration.id, state: registration.gstin.slice(0, 2) };
+		return { locationId: named.id, gstRegistrationId: registration.id, state: registration.gstin.slice(0, 2) };
 	}
 
 	/** D2's choices: suppliers without a GSTIN, and the reverse-charge list for the day received. */
-	async form(receivedOn: string, principal: AuthenticatedPrincipal | undefined): Promise<SelfInvoiceForm> {
+	async form(
+		receivedOn: string,
+		principal: AuthenticatedPrincipal | undefined,
+		locationId: string | null = null,
+	): Promise<SelfInvoiceForm> {
 		const [{ state }, page, choices, ruleOf] = await Promise.all([
-			this.where(principal),
+			this.where(principal, locationId),
 			this.suppliers.list({ filter: 'all', page: 1, pageSize: 500 }, new Map()),
 			this.templates.rcmChoices(receivedOn),
 			this.rule47A(),
@@ -234,7 +253,8 @@ export class SelfInvoicesService {
 	): Promise<SelfInvoice> {
 		const supplier = await this.suppliers.findById(write.supplierId);
 		if (!supplier) throw new NotFoundException('supplier_not_found');
-		const where = await this.where(principal);
+		// A new one names its location; a draft keeps its own unless the save names another the person works at.
+		const where = await this.where(principal, write.locationId ?? base?.locationId, !base);
 		const choice = (await this.templates.rcmChoices(write.receivedOn)).find((c) => c.key === write.ruleKey) ?? null;
 		const [problem] = selfInvoiceProblems({
 			supplierGstin: supplier.gstin,

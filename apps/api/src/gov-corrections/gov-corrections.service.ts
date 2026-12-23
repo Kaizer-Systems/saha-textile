@@ -138,8 +138,12 @@ export class GovCorrectionsService {
 		@Inject(EditLogService) private readonly editLog: Pick<EditLogService, 'entries'>,
 	) {}
 
-	async list(query: GovCorrectionListQuery): Promise<GovCorrectionList> {
-		const page = await this.register.list(GovCorrectionListQuery.parse(query));
+	/** `locationIds`: only the corrections at these locations (null: every location; an empty list: none). */
+	async list(
+		query: GovCorrectionListQuery,
+		locationIds: readonly string[] | null = null,
+	): Promise<GovCorrectionList> {
+		const page = await this.register.list({ ...GovCorrectionListQuery.parse(query), locationIds });
 		return { ...page, items: page.items.map(rowOf) };
 	}
 

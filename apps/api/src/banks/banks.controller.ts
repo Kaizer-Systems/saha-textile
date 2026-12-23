@@ -27,6 +27,7 @@ import { API_TAGS } from '../openapi-tags';
 import { BanksService } from './banks.service';
 import { ReconcileService } from './reconcile.service';
 import { StatementsService } from './statements.service';
+import { AtPlace, NotPlaceBound, PlaceNamed, WithinReach } from '../locations/place.decorator';
 
 /** Bank accounts, their statements and reconciling them (accounts brief BA1–BA10). */
 @ApiTags(API_TAGS.accounts)
@@ -39,6 +40,7 @@ export class BanksController {
 		private readonly reconcile: ReconcileService,
 	) {}
 
+	@NotPlaceBound('the matching rules of bank statements are one setting for the whole company')
 	@Get('matching-rules')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
@@ -47,6 +49,7 @@ export class BanksController {
 		return this.reconcile.rulesShown();
 	}
 
+	@NotPlaceBound('the matching rules of bank statements are one setting for the whole company')
 	@Put('matching-rules')
 	@RequirePermissions('accounts.edit')
 	@ApiOperation({ operationId: 'bankMatchRuleSave', summary: 'Add or change a matching rule (BA10)' })
@@ -57,6 +60,7 @@ export class BanksController {
 		return this.reconcile.saveRule(body, principal);
 	}
 
+	@AtPlace('bankAccount', 'see')
 	@Get(':id/reconcile')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
@@ -65,6 +69,7 @@ export class BanksController {
 		return this.reconcile.view(id, query);
 	}
 
+	@AtPlace('bankAccount', 'see')
 	@Get(':id/reconcile/entries')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
@@ -76,6 +81,7 @@ export class BanksController {
 		return this.reconcile.findEntries(id, query.q);
 	}
 
+	@AtPlace('bankAccount', 'see')
 	@Get(':id/brs')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
@@ -87,6 +93,7 @@ export class BanksController {
 		return this.reconcile.brs(id, query.asAt);
 	}
 
+	@AtPlace('bankAccount', 'act')
 	@Post(':id/reconcile/accept-sure')
 	@RequirePermissions('accounts.edit')
 	@ApiOperation({ operationId: 'bankAcceptSure', summary: 'Accept every sure match in the period (BA7)' })
@@ -98,6 +105,7 @@ export class BanksController {
 		return this.reconcile.acceptSure(id, body, principal);
 	}
 
+	@AtPlace('bankAccount', 'act')
 	@Post(':id/lines/:lineId/accept')
 	@RequirePermissions('accounts.edit')
 	@ApiOperation({ operationId: 'bankLineAccept', summary: 'Accept a line’s suggested match (BA7)' })
@@ -110,6 +118,7 @@ export class BanksController {
 		return this.reconcile.accept(id, lineId, body, principal);
 	}
 
+	@AtPlace('bankAccount', 'act')
 	@Post(':id/lines/:lineId/confirm')
 	@RequirePermissions('accounts.post')
 	@ApiOperation({
@@ -125,6 +134,7 @@ export class BanksController {
 		return this.reconcile.confirm(id, lineId, body, principal);
 	}
 
+	@AtPlace('bankAccount', 'act')
 	@Post(':id/reconcile/confirm-drafts')
 	@RequirePermissions('accounts.post')
 	@ApiOperation({
@@ -139,6 +149,7 @@ export class BanksController {
 		return this.reconcile.confirmMany(id, body, principal);
 	}
 
+	@AtPlace('bankAccount', 'act')
 	@Post(':id/lines/:lineId/reject')
 	@RequirePermissions('accounts.edit')
 	@ApiOperation({ operationId: 'bankLineReject', summary: 'Turn down a line’s suggested match (BA7)' })
@@ -151,6 +162,7 @@ export class BanksController {
 		return this.reconcile.reject(id, lineId, body, principal);
 	}
 
+	@AtPlace('bankAccount', 'act')
 	@Post(':id/lines/:lineId/link')
 	@RequirePermissions('accounts.edit')
 	@ApiOperation({ operationId: 'bankLineLink', summary: 'Link a line to entries that come to its amount (BA8)' })
@@ -163,6 +175,7 @@ export class BanksController {
 		return this.reconcile.link(id, lineId, body, principal);
 	}
 
+	@AtPlace('bankAccount', 'act')
 	@Post(':id/lines/:lineId/unmatch')
 	@RequirePermissions('accounts.edit')
 	@ApiOperation({ operationId: 'bankLineUnmatch', summary: 'Break a line’s match (BA8)' })
@@ -174,6 +187,7 @@ export class BanksController {
 		return this.reconcile.unmatch(id, lineId, principal);
 	}
 
+	@NotPlaceBound('the saved layouts of bank statement files are one setting for the whole company')
 	@Get('layouts')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
@@ -182,6 +196,7 @@ export class BanksController {
 		return this.statements.layouts();
 	}
 
+	@NotPlaceBound('the saved layouts of bank statement files are one setting for the whole company')
 	@Put('layouts')
 	@RequirePermissions('accounts.edit')
 	@ApiOperation({ operationId: 'bankLayoutSave', summary: 'Save a statement layout, once per bank (BA5)' })
@@ -189,6 +204,7 @@ export class BanksController {
 		return this.statements.saveLayout(body);
 	}
 
+	@AtPlace('bankAccount', 'see')
 	@Post(':id/lines/preview')
 	@RequirePermissions('accounts.edit')
 	@ApiOperation({ operationId: 'bankStatementPreview', summary: 'Read a statement file’s rows by a layout (BA6)' })
@@ -196,6 +212,7 @@ export class BanksController {
 		return this.statements.preview(id, body);
 	}
 
+	@AtPlace('bankAccount', 'act')
 	@Post(':id/lines')
 	@RequirePermissions('accounts.edit')
 	@ApiOperation({ operationId: 'bankStatementSave', summary: 'Save a statement’s lines, each once (BA6)' })
@@ -207,6 +224,7 @@ export class BanksController {
 		return this.statements.save(id, body, principal);
 	}
 
+	@AtPlace('bankAccount', 'see')
 	@Get(':id/lines')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
@@ -215,6 +233,7 @@ export class BanksController {
 		return this.statements.lines(id, query);
 	}
 
+	@WithinReach('see')
 	@Get()
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
@@ -223,6 +242,7 @@ export class BanksController {
 		return this.banks.list(principal);
 	}
 
+	@NotPlaceBound('looks a branch up by its IFSC; nothing of ours is read')
 	@Get('ifsc')
 	@RequirePermissions('accounts.index')
 	@ApiOperation({ operationId: 'bankIfsc', summary: 'The bank an IFSC names, from the app’s own list (BA2)' })
@@ -230,6 +250,7 @@ export class BanksController {
 		return this.banks.ifsc(query.code);
 	}
 
+	@AtPlace('bankAccount', 'see')
 	@Get(':id')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
@@ -238,6 +259,8 @@ export class BanksController {
 		return this.banks.get(id, principal);
 	}
 
+	@PlaceNamed('act', 'body', 'locationIds', { required: false })
+	@PlaceNamed('act', 'body', 'locationId', { required: false })
 	@Post()
 	@RequirePermissions('accounts.edit')
 	@ApiOperation({
@@ -251,6 +274,9 @@ export class BanksController {
 		return this.banks.add(body, principal);
 	}
 
+	@AtPlace('bankAccount', 'act')
+	@PlaceNamed('act', 'body', 'locationIds', { required: false })
+	@PlaceNamed('act', 'body', 'locationId', { required: false })
 	@Put(':id')
 	@RequirePermissions('accounts.edit')
 	@ApiOperation({ operationId: 'bankAccountEdit', summary: 'Change a bank account’s details (BA2)' })
@@ -262,6 +288,8 @@ export class BanksController {
 		return this.banks.edit(id, body, principal);
 	}
 
+	@AtPlace('bankAccount', 'act', 'fromId', 'body')
+	@AtPlace('bankAccount', 'act', 'toId', 'body')
 	@Post('transfer')
 	@RequirePermissions('accounts.edit')
 	@ApiOperation({
@@ -275,6 +303,7 @@ export class BanksController {
 		return this.banks.transfer(body, principal);
 	}
 
+	@PlaceNamed('act', 'params', 'locationId')
 	@Put('location/:locationId')
 	@RequirePermissions('accounts.edit')
 	@ApiOperation({

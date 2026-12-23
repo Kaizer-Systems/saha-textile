@@ -11,6 +11,7 @@ import { MONEY_LANDING_REPOSITORY } from '../infra/tokens';
 import { API_TAGS } from '../openapi-tags';
 import { accountsRefusal } from './accounts-refusal';
 import { LedgerService } from './ledger.service';
+import { NotPlaceBound } from '../locations/place.decorator';
 
 /** Which kind of ledger each choice must be: a bank account, cash, or any active ledger. */
 const NEEDS: Record<keyof MoneyLandingWrite, 'bank' | 'cash' | 'any'> = {
@@ -56,6 +57,7 @@ export class MoneyLandingService {
 
 @ApiTags(API_TAGS.accounts)
 @Audience('admin')
+@NotPlaceBound('where money lands in the books is one setting for the whole company')
 @Controller('admin/accounts/money-landing')
 export class MoneyLandingController {
 	constructor(private readonly landing: MoneyLandingService) {}

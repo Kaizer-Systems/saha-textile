@@ -16,6 +16,7 @@ import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../au
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { TdsService } from './tds.service';
+import { EveryPlaceOnly, NotPlaceBound } from '../locations/place.decorator';
 
 /** Accounts › TDS payable (brief 26 B3) and the pay pop-ups' TDS block (B2). */
 @ApiTags(API_TAGS.accounts)
@@ -24,6 +25,7 @@ import { TdsService } from './tds.service';
 export class TdsController {
 	constructor(private readonly tds: TdsService) {}
 
+	@NotPlaceBound('the TDS sections and rates are rule data of the whole company')
 	@Get('choices')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
@@ -32,6 +34,7 @@ export class TdsController {
 		return this.tds.choices(query.day);
 	}
 
+	@NotPlaceBound('works out the TDS on an amount from the rule data; nothing of a location is read')
 	@Get('quote')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
@@ -40,6 +43,7 @@ export class TdsController {
 		return this.tds.quote(query);
 	}
 
+	@EveryPlaceOnly('see')
 	@Get('payable')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
@@ -48,6 +52,7 @@ export class TdsController {
 		return this.tds.payable();
 	}
 
+	@EveryPlaceOnly('act')
 	@Post('challans')
 	@RequirePermissions('accounts.edit')
 	@ApiOperation({ operationId: 'tdsChallan', summary: 'Record a challan paying a month’s TDS (B3)' })
@@ -58,6 +63,7 @@ export class TdsController {
 		return this.tds.challan(body, principal);
 	}
 
+	@EveryPlaceOnly('see')
 	@Get('26q')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
@@ -66,6 +72,7 @@ export class TdsController {
 		return this.tds.quarter(query.quarter);
 	}
 
+	@EveryPlaceOnly('see')
 	@Get('receivable')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
@@ -74,6 +81,7 @@ export class TdsController {
 		return this.tds.receivables(query.from, query.to);
 	}
 
+	@EveryPlaceOnly('act')
 	@Post('receivable/import')
 	@RequirePermissions('accounts.edit')
 	@ApiOperation({ operationId: 'tdsStatementImport', summary: 'Tick "In 26AS" from a 26AS or AIS file (H7)' })
@@ -84,6 +92,7 @@ export class TdsController {
 		return this.tds.importStatement(body, principal?.userId ?? null);
 	}
 
+	@EveryPlaceOnly('act')
 	@Post('receivable/:id/26as')
 	@RequirePermissions('accounts.edit')
 	@ApiOperation({ operationId: 'tdsReceivableIn26as', summary: 'Tick that a deduction shows in our 26AS (H7)' })

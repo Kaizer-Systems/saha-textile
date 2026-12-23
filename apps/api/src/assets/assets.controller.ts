@@ -17,6 +17,8 @@ import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { AssetsService } from './assets.service';
 import { RecurringService } from './recurring.service';
+import { seenRows } from '../locations/location-reach.guard';
+import { AtPlace, EveryPlaceOnly, NotPlaceBound, PlaceNamed, WithinReach } from '../locations/place.decorator';
 
 /** Fixed assets and their monthly depreciation (accounts brief R1–R4). */
 @ApiTags(API_TAGS.accounts)
@@ -28,6 +30,7 @@ export class AssetsController {
 		private readonly recurring: RecurringService,
 	) {}
 
+	@EveryPlaceOnly('see')
 	@Get('recurring')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
@@ -36,6 +39,7 @@ export class AssetsController {
 		return this.recurring.list();
 	}
 
+	@EveryPlaceOnly('act')
 	@Post('recurring')
 	@RequirePermissions('accounts.edit')
 	@ApiOperation({ operationId: 'recurringCreate', summary: 'Add a recurring entry (R5)' })
@@ -46,6 +50,7 @@ export class AssetsController {
 		return this.recurring.create(body, principal);
 	}
 
+	@EveryPlaceOnly('act')
 	@Put('recurring/:id')
 	@RequirePermissions('accounts.edit')
 	@ApiOperation({ operationId: 'recurringUpdate', summary: 'Change a recurring entry (R5)' })
@@ -56,6 +61,7 @@ export class AssetsController {
 		return this.recurring.update(id, body);
 	}
 
+	@EveryPlaceOnly('act')
 	@Delete('recurring/:id')
 	@HttpCode(204)
 	@RequirePermissions('accounts.edit')
@@ -64,14 +70,17 @@ export class AssetsController {
 		await this.recurring.remove(id);
 	}
 
+	@WithinReach('see')
 	@Get()
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
 	@ApiOperation({ operationId: 'assetsList', summary: 'The fixed asset register (R1)' })
-	list() {
-		return this.assets.list();
+	async list(@Principal() principal?: AuthenticatedPrincipal) {
+		// The register at the locations the person may see.
+		return seenRows(principal, await this.assets.list(), (asset) => [asset.locationId]);
 	}
 
+	@NotPlaceBound('the asset categories and their rates are rule data of the whole company')
 	@Get('categories')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
@@ -82,6 +91,7 @@ export class AssetsController {
 		return { categories: rules.categories, residualPercent: rules.residualPercent };
 	}
 
+	@EveryPlaceOnly('see')
 	@Get('ledger-tie')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
@@ -96,6 +106,7 @@ export class AssetsController {
 		return this.assets.ledgerTie(query.on, principal);
 	}
 
+	@EveryPlaceOnly('see')
 	@Get('depreciation/:month')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
@@ -104,6 +115,7 @@ export class AssetsController {
 		return this.assets.preview(month);
 	}
 
+	@EveryPlaceOnly('act')
 	@Post('depreciation/:month')
 	@HttpCode(200)
 	@RequirePermissions('accounts.post')
@@ -115,6 +127,7 @@ export class AssetsController {
 		return this.assets.post(month, principal);
 	}
 
+	@AtPlace('fixedAsset', 'see')
 	@Get(':id')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
@@ -123,6 +136,7 @@ export class AssetsController {
 		return this.assets.get(id);
 	}
 
+	@PlaceNamed('act', 'body', 'locationId')
 	@Post()
 	@RequirePermissions('accounts.post')
 	@ApiOperation({ operationId: 'assetsCreate', summary: 'Add a fixed asset (R2)' })
@@ -133,6 +147,8 @@ export class AssetsController {
 		return this.assets.create(body, principal);
 	}
 
+	@AtPlace('fixedAsset', 'act')
+	@PlaceNamed('act', 'body', 'locationId', { required: false })
 	@Put(':id')
 	@RequirePermissions('accounts.edit')
 	@ApiOperation({ operationId: 'assetsUpdate', summary: 'Change a fixed asset (R4)' })
@@ -140,6 +156,7 @@ export class AssetsController {
 		return this.assets.update(id, body);
 	}
 
+	@AtPlace('fixedAsset', 'act')
 	@Post(':id/dispose')
 	@HttpCode(200)
 	@RequirePermissions('accounts.post')

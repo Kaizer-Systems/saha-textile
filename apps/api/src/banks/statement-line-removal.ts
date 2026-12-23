@@ -20,6 +20,7 @@ import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { AUDIT_LOG_REPOSITORY, BANK_STATEMENT_REPOSITORY } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { API_TAGS } from '../openapi-tags';
+import { AtPlace } from '../locations/place.decorator';
 
 /**
  * Taking out a statement line imported by mistake (FY 2025-26 audit V-15): a line from the wrong account's file, or a
@@ -81,6 +82,7 @@ export class StatementLineRemovalService {
 export class StatementLineRemovalController {
 	constructor(private readonly removal: StatementLineRemovalService) {}
 
+	@AtPlace('bankAccount', 'act')
 	@Delete(':id/lines/:lineId')
 	@HttpCode(204)
 	@RequirePermissions('accounts.edit')

@@ -13,6 +13,7 @@ import {
 	type CompanyRepository,
 	type GeneralLedgerRepository,
 	type StockCountRepository,
+	EVERY_PLACE,
 } from '@saha-textile/core-domain';
 
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
@@ -21,6 +22,7 @@ import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { COMPANY_REPOSITORY, GENERAL_LEDGER_REPOSITORY, STOCK_COUNT_REPOSITORY } from '../infra/tokens';
 import { LedgerService } from '../ledger/ledger.service';
 import { API_TAGS } from '../openapi-tags';
+import { EveryPlaceOnly } from '../locations/place.decorator';
 
 const PAGE = 200;
 /** The financial year's first month when the company has saved none: the contract's own default (data). */
@@ -64,9 +66,9 @@ export class CaroStockService {
 		const ids = (keys: readonly string[]) => ledgersUnderGroups(chart, keys);
 		const nature = (n: string) => chart.ledgers.filter((l) => l.nature === n).map((l) => l.id);
 		const [closing, opening, previous] = await Promise.all([
-			this.books.balancesAt(year.to, []),
-			this.books.balancesAt(addDays(year.from, -1), []),
-			this.books.balancesAt(addDays(previousFrom, -1), []),
+			this.books.balancesAt(year.to, EVERY_PLACE),
+			this.books.balancesAt(addDays(year.from, -1), EVERY_PLACE),
+			this.books.balancesAt(addDays(previousFrom, -1), EVERY_PLACE),
 		]);
 		const sum = (balances: Readonly<Record<string, number>>, list: readonly string[]) =>
 			list.reduce((total, id) => total + (balances[id] ?? 0), 0);
@@ -75,12 +77,11 @@ export class CaroStockService {
 		const sales = ids(['sales_accounts']);
 		// The most owed on any day of the year, from every borrowing ledger's balance before it and its lines.
 		const loans = ids(BORROWING_GROUPS);
-		const before = (await Promise.all(loans.map((id) => this.books.balanceBefore(id, year.from, [])))).reduce(
-			(total, paise) => total + paise,
-			0,
-		);
+		const before = (
+			await Promise.all(loans.map((id) => this.books.balanceBefore(id, year.from, EVERY_PLACE)))
+		).reduce((total, paise) => total + paise, 0);
 		const lines = (
-			await Promise.all(loans.map((id) => this.books.statementLines(id, year.from, year.to, [])))
+			await Promise.all(loans.map((id) => this.books.statementLines(id, year.from, year.to, EVERY_PLACE)))
 		).flat();
 		const borrowedPaise = mostOwed(before, lines);
 		return {
@@ -148,6 +149,7 @@ export class CaroStockService {
 
 @ApiTags(API_TAGS.accounts)
 @Audience('admin')
+@EveryPlaceOnly('see')
 @Controller('admin/accounts/reports/caro-stock')
 export class CaroStockController {
 	constructor(private readonly caro: CaroStockService) {}

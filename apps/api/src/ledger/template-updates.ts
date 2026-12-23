@@ -29,6 +29,7 @@ import { API_TAGS } from '../openapi-tags';
 import { accountsRefusal } from './accounts-refusal';
 import { addChartItems } from './chart-additions';
 import { LedgerService } from './ledger.service';
+import { NotPlaceBound } from '../locations/place.decorator';
 
 /**
  * Template updates (accounts templates plan AT7, AT-D5): a newer version than the one installed is offered. The person
@@ -135,6 +136,7 @@ export class TemplateUpdatesService {
 
 @ApiTags(API_TAGS.accounts)
 @Audience('admin')
+@NotPlaceBound('updates to the accounts templates and law rule sets are the whole company’s')
 @Controller('admin/accounts/templates')
 export class TemplateUpdatesController {
 	constructor(private readonly updates: TemplateUpdatesService) {}

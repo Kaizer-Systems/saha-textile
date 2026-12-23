@@ -23,6 +23,7 @@ import {
 	ROLE_REPOSITORY,
 } from '../infra/tokens';
 import { API_TAGS } from '../openapi-tags';
+import { NotPlaceBound } from '../locations/place.decorator';
 
 /**
  * A document's edit log (Q11, B5) and the people in it: every row of the audit log for that document, oldest
@@ -113,6 +114,7 @@ export class EditLogService {
  */
 @ApiTags(API_TAGS.accounts)
 @Audience('admin')
+@NotPlaceBound('an editing lock on a document the person has open; the document’s own routes judge its location')
 @Controller('admin/document-locks')
 export class DocumentLockAsksController {
 	constructor(

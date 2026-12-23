@@ -25,6 +25,7 @@ import { type AuthenticatedPrincipal, Audience, RequirePermissions } from '../au
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { RolesService } from './roles.service';
+import { NotPlaceBound } from '../locations/place.decorator';
 
 /**
  * Role administration — the first surface in this API that is deny-by-default.
@@ -45,6 +46,7 @@ import { RolesService } from './roles.service';
  */
 @ApiTags(API_TAGS.staff)
 @Audience('admin')
+@NotPlaceBound('which ledger plays which part in the books is one setting for the whole company')
 @Controller('admin/roles')
 export class RolesController {
 	constructor(private readonly roles: RolesService) {}

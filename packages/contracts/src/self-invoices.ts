@@ -97,12 +97,20 @@ export const SelfInvoiceWrite = z.object({
 	forMonth: SelfInvoice.shape.forMonth,
 	receivedOn: IsoDate,
 	taxableINR: EnteredINR.refine((value) => value > 0, { message: 'amount_positive' }),
+	/**
+	 * Where it is made (Users and Roles round 3; audit A-02: a self-invoice landed at the first location that had a
+	 * GST registration). A new one must name a location the person works at whose GST registration it is made under;
+	 * the server refuses one that names none (`location_needed`) and never picks one itself. A draft keeps its
+	 * location when a save leaves this out. Optional in the shape only so older forms still compile.
+	 */
+	locationId: Id.nullable().optional(),
 	/** The version the form was opened on; null for a new one. */
 	version: z.number().int().nonnegative().nullable().default(null),
 });
 export type SelfInvoiceWrite = z.infer<typeof SelfInvoiceWrite>;
 
-export const SelfInvoiceFormQuery = z.object({ receivedOn: IsoDate });
+/** `locationId`: the location the self-invoice is for (its GST registration's State decides the tax shown). */
+export const SelfInvoiceFormQuery = z.object({ receivedOn: IsoDate, locationId: Id.optional() });
 export type SelfInvoiceFormQuery = z.infer<typeof SelfInvoiceFormQuery>;
 
 /** What the D2 form offers: suppliers without a GSTIN, and the reverse-charge list for the day received. */

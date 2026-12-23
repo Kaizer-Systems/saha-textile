@@ -42,6 +42,7 @@ import {
 import { API_TAGS } from '../openapi-tags';
 import { accountsRefusal } from './accounts-refusal';
 import { LedgerService } from './ledger.service';
+import { EveryPlaceOnly } from '../locations/place.decorator';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 const dayBefore = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
@@ -236,6 +237,7 @@ export class BooksImportService {
 export class BooksImportController {
 	constructor(private readonly imports: BooksImportService) {}
 
+	@EveryPlaceOnly('see')
 	@Get()
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
@@ -244,6 +246,7 @@ export class BooksImportController {
 		return this.imports.list();
 	}
 
+	@EveryPlaceOnly('act')
 	@Post('check')
 	@RequirePermissions('accounts.post')
 	@ApiOperation({
@@ -254,6 +257,7 @@ export class BooksImportController {
 		return this.imports.check(body);
 	}
 
+	@EveryPlaceOnly('act')
 	@Post()
 	@RequirePermissions('accounts.post')
 	@ApiOperation({ operationId: 'booksImportBringIn', summary: 'Bring the books in as one opening journal (W3)' })
@@ -264,6 +268,7 @@ export class BooksImportController {
 		return this.imports.bringIn(body, principal);
 	}
 
+	@EveryPlaceOnly('act')
 	@Post(':id/undo')
 	@RequirePermissions('accounts.lock')
 	@ApiOperation({ operationId: 'booksImportUndo', summary: 'Undo an import while nothing new is posted (W3)' })

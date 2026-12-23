@@ -6,6 +6,7 @@ import { Audience, RequirePermissions } from '../auth/session.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { GstReturnsService } from './gst-returns.service';
+import { NotPlaceBound } from '../locations/place.decorator';
 
 /**
  * Owner lock 12 Dec 2026: the GST rates a bill line can carry, from the RS-GST rule set, for the purchase entry and
@@ -13,6 +14,7 @@ import { GstReturnsService } from './gst-returns.service';
  */
 @ApiTags(API_TAGS.gst)
 @Audience('admin')
+@NotPlaceBound('GST rates are dated rule data of the whole company')
 @Controller('admin/accounts/gst/rates')
 export class GstRatesController {
 	constructor(private readonly gst: GstReturnsService) {}
@@ -32,6 +34,7 @@ export class GstRatesController {
  */
 @ApiTags(API_TAGS.gst)
 @Audience('admin')
+@NotPlaceBound('HSN rate bands are dated rule data of the whole company')
 @Controller('admin/accounts/gst/hsn-rates')
 export class GstHsnRatesController {
 	constructor(private readonly gst: GstReturnsService) {}

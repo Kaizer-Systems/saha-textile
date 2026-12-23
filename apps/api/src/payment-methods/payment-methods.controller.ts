@@ -15,6 +15,7 @@ import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../au
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { PaymentMethodsService } from './payment-methods.service';
+import { NotPlaceBound, WithinReach } from '../locations/place.decorator';
 
 const actor = (principal: AuthenticatedPrincipal | undefined) => principal?.userId ?? null;
 
@@ -25,10 +26,12 @@ const actor = (principal: AuthenticatedPrincipal | undefined) => principal?.user
  */
 @ApiTags(API_TAGS.payments)
 @Audience('admin')
+@WithinReach('act')
 @Controller('admin/payment-methods')
 export class AdminPaymentMethodsController {
 	constructor(private readonly methods: PaymentMethodsService) {}
 
+	@WithinReach('see')
 	@Get()
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('setting.index')
@@ -37,6 +40,7 @@ export class AdminPaymentMethodsController {
 		return this.methods.view(new Date(), await this.methods.who(principal));
 	}
 
+	@WithinReach('see')
 	@Get('choices')
 	@Header('Cache-Control', 'no-store')
 	@ApiOperation({
@@ -47,6 +51,7 @@ export class AdminPaymentMethodsController {
 		return this.methods.choices(query);
 	}
 
+	@NotPlaceBound('the list of payment providers the product knows; nothing of ours is read')
 	@Get('providers')
 	@Header('Cache-Control', 'no-store')
 	@ApiOperation({

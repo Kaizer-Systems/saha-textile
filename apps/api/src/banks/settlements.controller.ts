@@ -7,6 +7,7 @@ import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../au
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { SettlementsService } from './settlements.service';
+import { AtPlace, EveryPlaceOnly, PlaceNamed, WithinReach } from '../locations/place.decorator';
 
 /** Gateway payouts and courier COD remittances (accounts brief Q10). */
 @ApiTags(API_TAGS.accounts)
@@ -15,6 +16,7 @@ import { SettlementsService } from './settlements.service';
 export class SettlementsController {
 	constructor(private readonly settlements: SettlementsService) {}
 
+	@EveryPlaceOnly('see')
 	@Get()
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
@@ -23,6 +25,8 @@ export class SettlementsController {
 		return this.settlements.list(query);
 	}
 
+	@PlaceNamed('act', 'body', 'locationId', { required: false })
+	@WithinReach('act')
 	@Post('preview')
 	@RequirePermissions('accounts.edit')
 	@ApiOperation({
@@ -33,6 +37,8 @@ export class SettlementsController {
 		return this.settlements.preview(body);
 	}
 
+	@PlaceNamed('act', 'body', 'locationId', { required: false })
+	@WithinReach('act')
 	@Post()
 	@RequirePermissions('accounts.edit')
 	@ApiOperation({ operationId: 'settlementImport', summary: 'Import a payout file and post each payout (Q10)' })
@@ -43,6 +49,7 @@ export class SettlementsController {
 		return this.settlements.import(body, principal);
 	}
 
+	@AtPlace('settlement', 'see')
 	@Get(':id')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')

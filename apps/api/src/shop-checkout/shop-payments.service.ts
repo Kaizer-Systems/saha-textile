@@ -16,6 +16,7 @@ import {
 	type Order,
 	type OrderPayment,
 	type PaymentAttempt,
+	type RefundVoucher,
 } from '@saha-textile/contracts';
 import {
 	type AdminOrderRepository,
@@ -31,10 +32,10 @@ import {
 	type OrderPaymentRepository,
 	type OrderSettingsRepository,
 	type PaymentAttemptRepository,
-	type PaymentGatewayPort,
 	paymentPopup,
 	type PaymentReport,
 	type PaymentRequestRepository,
+	refundEvent,
 	refundsToWallet,
 	type ShippingRuleRepository,
 	type TransactionContext,
@@ -754,9 +755,22 @@ export class ShopPaymentsService {
 	}
 
 	/**
-	 * Paid, but the pieces can't be kept (OD1): the payment is recorded, then refunded in full through
-	 * the gateway with our own reference (a retry can't refund twice), and the order is cancelled with
-	 * the sold lines named. A refund the gateway refuses or doesn't answer is flagged for staff.
+	 * Paid, but the pieces can't be kept (OD1): the payment is recorded, the order is cancelled with the sold lines
+	 * named, and the whole payment goes back. Since the audit verdict of 23 Dec 2026 (RR-02, RR-03 on this path) the
+	 * refund follows the one refund path:
+	 *
+	 * 1. Intent: in ONE transaction the attempt, the cancelled order and the refund voucher are saved, the voucher under
+	 *    this refund's own event key with the payment's cap taken. PayPal and wallet money goes to the wallet in that
+	 *    same transaction (no gateway is asked, so its voucher is refunded there and then).
+	 * 2. Only then is the gateway asked, with the reference the voucher keeps (a retry can never refund twice).
+	 * 3. The answer is saved on that voucher alone: the payment's refunded total, the books and the order's summary
+	 *    follow it. "Duplicate" is read from the gateway's own refund list, never taken as refunded; no answer waits.
+	 *
+	 * Two answers for one attempt at the same moment (the return and the webhook, two API copies): the intent's
+	 * transaction writes the attempt's own refund record, so one saves the intent and the other, run again by the
+	 * database after the first has finished, finds the attempt already being refunded and leaves it to the first. A
+	 * refund the gateway refuses or does not answer is flagged for staff and stays on its voucher, which the timed
+	 * re-ask and the voucher's own page resume.
 	 */
 	private async refund(
 		attempt: PaymentAttempt,
@@ -769,6 +783,7 @@ export class ShopPaymentsService {
 		const at = now.toISOString();
 		const reference = attempt.gatewayReference ?? attempt.id;
 		const refundReference = `R${attempt.id.replace(/[^A-Za-z0-9]/g, '')}`.slice(0, 30);
+		const eventKey = refundEvent.automatic(refundReference);
 		let payment = await this.payments.findByGatewayReference(attempt.gateway, reference);
 		if (!payment) {
 			payment = await this.transactions.withTransaction(async (context) => {
@@ -779,38 +794,31 @@ export class ShopPaymentsService {
 				return row;
 			});
 		}
-		// Owner, 29 Nov: PayPal money is never sent back through PayPal; its refund voucher puts it in the customer's wallet.
-		let outcome: NonNullable<PaymentAttempt['refund']>['outcome'] = 'unknown';
-		if (attempt.gateway === 'paypal') outcome = 'accepted';
-		else {
-			// Only settle() leads here, and it went on only because this gateway is set up.
-			const port = gatewayNamed(this.gateways, attempt.gateway) as PaymentGatewayPort;
-			try {
-				outcome = (
-					await port.refundPayment({
-						gatewayReference: reference,
-						refundReference,
-						amountMinor: attempt.amountMinor,
-						currency: attempt.currency,
-					})
-				).outcome;
-			} catch (error) {
-				this.logger.warn(`Refund of ${attempt.id} got no answer: ${reasonOf(error)}`);
-			}
-		}
-		const refunded = outcome === 'accepted' || outcome === 'duplicate';
 		const savedPayment = payment;
-		// A PayPal payment's refund is its wallet credit: it stands or falls with this step, so a payment never reads
-		// Refunded (and the shopper is never told so) without the money in the wallet. A failure undoes the step and
-		// the next check of this attempt tries again.
+		// Owner, 29 Nov: PayPal money is never sent back through PayPal; its refund voucher puts it in the customer's
+		// wallet, inside the intent's own transaction, so a payment never reads Refunded (and the shopper is never told
+		// so) without the money in the wallet. Every other payment waits for its gateway's answer.
 		const toWallet = refundsToWallet(savedPayment);
-		const saved = await this.transactions
-			.withTransaction(async (context) => {
+		const voucherReason = reason === 'soldOutBeforePayment' ? 'sold_out_before_payment' : 'paid_after_cancel';
+		const told = reason === 'soldOutBeforePayment' ? 'order_refunded_sold_out' : 'refund_processed';
+		let intent: { attempt: PaymentAttempt; voucher: RefundVoucher | null };
+		try {
+			intent = await this.transactions.withTransaction(async (context) => {
+				// Read here, in the transaction: another answer for this attempt may have saved its refund already.
+				const stored = await this.attempts.findById(attempt.id);
+				if (stored?.refund) return { attempt: stored, voucher: null };
 				const next = await this.attempts.save(
-					{ ...attempt, refund: { reference: refundReference, outcome, soldOutLineIds, at } },
+					{
+						...attempt,
+						refund: {
+							reference: refundReference,
+							outcome: toWallet ? 'accepted' : 'unknown',
+							soldOutLineIds,
+							at,
+						},
+					},
 					context,
 				);
-				if (refunded) await this.payments.save({ ...savedPayment, state: 'refunded' }, context);
 				const current = await this.orders.get(order.id);
 				const cancelled: Order =
 					current.status === 'awaiting_payment'
@@ -824,8 +832,9 @@ export class ShopPaymentsService {
 									historyEntry(SYSTEM, at, 'status', {
 										from: current.status,
 										to: 'cancelled',
+										// A gateway refund is told once its gateway has answered (step 3).
 										messages:
-											refunded && reason === 'soldOutBeforePayment'
+											toWallet && reason === 'soldOutBeforePayment'
 												? this.orders.told(current, ['order_refunded_sold_out'])
 												: [],
 										detail: { reason, soldOutLines: soldOutLineIds.join(',') },
@@ -836,15 +845,10 @@ export class ShopPaymentsService {
 				await this.orders.settle(cancelled, current.revision, SYSTEM, at, context, {
 					kind: 'payment',
 					// Already cancelled: the refund's own message is listed here (a cancel made here lists it on the cancel).
-					messages:
-						cancelled === current && refunded
-							? this.orders.told(current, [
-									reason === 'soldOutBeforePayment' ? 'order_refunded_sold_out' : 'refund_processed',
-								])
-							: [],
+					messages: cancelled === current && toWallet ? this.orders.told(current, [told]) : [],
 					detail: {
 						refund: refundReference,
-						outcome,
+						outcome: toWallet ? 'accepted' : 'unknown',
 						attempt: attempt.id,
 						gateway: attempt.gateway,
 						amountINR: attempt.amountINR,
@@ -854,74 +858,96 @@ export class ShopPaymentsService {
 							: {}),
 					},
 				});
-				// The order as this step left it (a read here would see the copy from before the transaction).
-				if (toWallet)
-					await this.voucherWithin(
-						cancelled,
-						savedPayment,
-						{
-							reference: refundReference,
-							outcome,
-							reason: reason === 'soldOutBeforePayment' ? 'sold_out_before_payment' : 'paid_after_cancel',
-						},
-						now,
-						context,
-					);
+				// The intent, on the order as this step left it (a read here would see the copy from before the
+				// transaction): the voucher under this refund's own key, with the payment's cap taken; the order's summary
+				// is worked out again with it. Wallet money is refunded here; a gateway's waits to be asked.
+				const voucher = await this.voucherWithin(
+					cancelled,
+					savedPayment,
+					{ reference: refundReference, outcome: toWallet ? 'accepted' : 'unknown', reason: voucherReason },
+					now,
+					context,
+				);
 				// The order ends cancelled: its wallet share goes back to the wallet in the same step.
 				if (cancelled.status === 'cancelled') await this.sharesBack(cancelled, now, context);
-				return next;
-			})
-			.catch(async (error: unknown) => {
-				await this.flag(order.id, attempt.id, 'refundVoucherNotMade', now);
-				throw error;
+				return { attempt: next, voucher };
 			});
-		// A gateway refund went back through the gateway already: its voucher is only the books, made after.
-		if (!toWallet) await this.refundVoucher(order, savedPayment, refundReference, outcome, reason, now, attempt.id);
-		if (!refunded) await this.flag(order.id, attempt.id, 'refundNotConfirmed', now);
-		else {
-			// OD1: sold before the money arrived → "Sorry, it sold out" with the full refund; a payment
-			// that reached an order already cancelled → "Refund processed".
-			const after = await this.orders.get(order.id);
-			await this.notices?.send(
-				after,
-				[reason === 'soldOutBeforePayment' ? 'order_refunded_sold_out' : 'refund_processed'],
-				{ soldOutLineIds, refundedINR: attempt.amountINR },
-				`refund:${attempt.id}`,
-			);
+		} catch (error) {
+			await this.flag(order.id, attempt.id, 'refundVoucherNotMade', now);
+			throw error;
 		}
+		// Another answer for this attempt saved the intent first: the refund is its to send.
+		if (!intent.voucher) return intent.attempt;
+		let saved = intent.attempt;
+		// Steps 2 and 3, on the voucher's own row: the gateway's refund list is read for this reference, the refund is
+		// asked for when the gateway holds none, and the answer is saved on the voucher. A voucher made for another
+		// refund of this payment (nothing was left for this one) is never sent from here.
+		const refunds = this.refundVouchers;
+		let voucher: RefundVoucher = intent.voucher;
+		if (voucher.eventKey === eventKey && voucher.status !== 'refunded' && refunds) {
+			const made = voucher;
+			voucher = await refunds.retry(made.id, null, now).catch((error: unknown) => {
+				this.logger.warn(`Refund of ${attempt.id} could not be sent: ${reasonOf(error)}`);
+				// As it stands now: the timed re-ask or a person may have answered it at this very moment.
+				return refunds.get(made.id).catch(() => made);
+			});
+		}
+		const refunded = voucher.eventKey === eventKey && voucher.status === 'refunded';
+		const outcome: NonNullable<PaymentAttempt['refund']>['outcome'] = refunded
+			? 'accepted'
+			: voucher.status === 'failed'
+				? 'refused'
+				: 'unknown';
+		if (saved.refund && saved.refund.outcome !== outcome)
+			saved = await this.attempts.save({ ...saved, refund: { ...saved.refund, outcome } });
+		if (!refunded) {
+			await this.flag(order.id, attempt.id, 'refundNotConfirmed', now);
+			return saved;
+		}
+		// OD1: sold before the money arrived → "Sorry, it sold out" with the full refund; a payment that reached an
+		// order already cancelled → "Refund processed".
+		const after = await this.orders.get(order.id);
+		if (!toWallet) await this.refundTold(after, attempt, refundReference, told, now);
+		await this.notices?.send(
+			after,
+			[told],
+			{ soldOutLineIds, refundedINR: attempt.amountINR },
+			`refund:${attempt.id}`,
+		);
 		return saved;
 	}
 
 	/**
-	 * The refund's RF voucher, in its own step after the refund is saved, so a voucher that can't be made never undoes
-	 * money already given back: the payment is flagged for staff instead.
+	 * The order's History says the gateway gave the money back and what the shopper was told, once the gateway has
+	 * answered (the intent's own row was written before it was asked). Best effort: the refund itself stands on its
+	 * voucher; an order someone changed at that moment keeps the voucher's log as the record.
 	 */
-	private async refundVoucher(
+	private async refundTold(
 		order: Order,
-		payment: OrderPayment,
-		reference: string,
-		outcome: NonNullable<PaymentAttempt['refund']>['outcome'],
-		reason: 'soldOutBeforePayment' | 'orderCancelled',
+		attempt: PaymentAttempt,
+		refundReference: string,
+		told: string,
 		now: Date,
-		attemptId: string,
 	): Promise<void> {
-		if (!this.refundVouchers) return;
-		const made = await this.refundVouchers
-			.automatic(
-				order,
-				payment,
-				{
-					reference,
-					outcome,
-					reason: reason === 'soldOutBeforePayment' ? 'sold_out_before_payment' : 'paid_after_cancel',
-				},
-				now,
-			)
+		const at = now.toISOString();
+		await this.transactions
+			.withTransaction(async (context) => {
+				const current = await this.orders.get(order.id);
+				await this.orders.settle(current, current.revision, SYSTEM, at, context, {
+					kind: 'payment',
+					messages: this.orders.told(current, [told]),
+					detail: {
+						refund: refundReference,
+						outcome: 'accepted',
+						attempt: attempt.id,
+						gateway: attempt.gateway,
+						amountINR: attempt.amountINR,
+					},
+				});
+			})
 			.catch((error: unknown) => {
-				this.logger.warn(`Refund voucher for ${attemptId} not made: ${reasonOf(error)}`);
-				return null;
+				this.logger.warn(`Refund of ${attempt.id} not written in the order's history: ${reasonOf(error)}`);
 			});
-		if (!made) await this.flag(order.id, attemptId, 'refundVoucherNotMade', now);
 	}
 
 	/* ------------------------------------------------------------------ not paid */
@@ -1096,9 +1122,10 @@ export class ShopPaymentsService {
 		refund: Parameters<RefundVouchersService['automatic']>[2],
 		now: Date,
 		context: TransactionContext,
-	): Promise<void> {
+	): Promise<RefundVoucher> {
 		const made = await this.refundVouchers?.automatic(order, payment, refund, now, context);
 		if (!made) throw new ConflictException(accountsRefusal('refund_voucher_not_made'));
+		return made;
 	}
 
 	async localeOf(attempt: PaymentAttempt): Promise<string> {

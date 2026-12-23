@@ -53,7 +53,7 @@ Write for a competent developer who is new to this repository. Portal pages desc
 
 ### Page shape
 
-Use the sections that apply, in this order: overview, how it works, reference, procedures, limitations, related pages.
+Use the sections that apply, in this order: overview, how it works, reference, procedures, limitations, related pages. A heading names its subject, such as "Refunds by payment", never an event, such as "Refund changes".
 
 ### Unfinished behaviour
 
@@ -65,9 +65,11 @@ The validator rejects project-tracking language in portal pages. Avoid:
 
 - Milestone labels, such as chunk, phase, pass, wave and step numbers.
 - How the work was made: names and ids of briefs, questions, revisions and pictures, chats, sessions, AI tools and prompts. Keep the fact the sentence states and drop the reference.
-- Decision history, such as "the owner decided", "approved", "ratified" and "locked". Where a rule is provisional in code, state it as a plain fact in **Limitations**.
+- Decision history, such as "the owner decided", "approved", "ratified" and "locked". Where a design reason matters, give the reason itself, with nobody named and no date. Where a rule is provisional in code, state it as a plain fact in **Limitations**.
 - Time and change narrative, such as "currently", "now", "new", "added", "not yet", "no longer", "recently", "was X, is now Y" and event dates. Vendor document versions, legal rules and versions the code itself stores are exceptions.
+- Repair narrative, such as "fixed", "the fix", "bug", "regression" and "this used to fail". State the rule the repair protects, or leave it out when the rule is too small to document.
 - Progress notes, who did what, test counts, commit ids and run logs. These belong in Engineering Live Context.
+- Conversation, such as questions to nobody, asides, apologies, promises about the future and filler ("basically", "simply", "just", "note that").
 - "The owner" for a person who uses the software. Name the role instead, such as the Administrator role or the business owner.
 - Internal jargon, such as "seam", "evidence" and "governed". Say what the thing is.
 

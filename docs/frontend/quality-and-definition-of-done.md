@@ -124,7 +124,7 @@ A change is done when it passes these checks, not when it renders once.
 ## Limitations
 
 - `COVERAGE_FLOOR` in `scripts/coverage.mjs` is 100, so one missed statement, branch, function or line in any file fails its workspace, even when the file was not part of your change. The list of files with missed lines shows where it is.
-- The speed gate reports and does not fail the build until the repository variable `SPEED_GATE_ENFORCE` is `true`.
+- The speed gate fails the build only when the repository variable `SPEED_GATE_ENFORCE` is `true`. Otherwise it reports its scores without failing.
 
 ## Changing a status
 

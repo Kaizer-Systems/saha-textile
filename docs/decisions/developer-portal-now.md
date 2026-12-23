@@ -32,8 +32,8 @@ Start the portal with stable structure, navigation, source-of-truth rules, archi
 - Storybook, TypeDoc and the database catalogue are generated from source. Scalar is generated and carries the **Scaffolded** status.
 - The portal builds before the full application surface is complete.
 - The complete portal runs behind a local sign-in (`/__portal/login`, served from `apps/developer-portal/local-auth`). That sign-in is loopback-only and separate from the API, MongoDB and customer accounts.
-- Hosted access is `DEC-PORTAL-PRIVATE-ACCESS`, answered 2026-12-03: a Cloudflare tunnel and Access over the whole host. The local sign-in is separate from it. The portal can run on a server or on the Mac (`docker/developer-portal/README.md`).
-- The portal holds one live page, the [Live CA questionnaire](/tooling/live-ca-questionnaire). Its answers program is separate from the portal's static files and trusts only the person Cloudflare Access names. On the local server it answers as the developer.
+- Hosted access follows `DEC-PORTAL-PRIVATE-ACCESS`: a Cloudflare tunnel with Cloudflare Access over the whole host. The local sign-in is separate from it. The portal runs from its own image on a server or on a developer's Mac (`docker/developer-portal/README.md`).
+- The portal holds one live page, the [Live CA questionnaire](/tooling/live-ca-questionnaire). Its answers program is separate from the portal's static files and trusts only the person Cloudflare Access names. Started on a developer's Mac with `pnpm portal:answers`, it treats that machine as the developer.
 
 ## Related
 

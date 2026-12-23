@@ -111,11 +111,11 @@ When behaviour becomes stable across both applications, extract the smallest sha
 
 ## Dependency rule
 
-Before importing across boundaries, ask:
+An import across a boundary passes four tests:
 
-1. Is the dependency a contract, configuration value, or genuinely reusable UI primitive?
-2. Does it point inward toward a stable abstraction?
-3. Does it expose secrets, persistence shapes, or adapter behaviour?
-4. Would replacing the backend adapter force this frontend import to change?
+1. It is a contract, a configuration value or a reusable UI primitive.
+2. It points inward toward a stable abstraction.
+3. It exposes no secrets, persistence shapes or adapter behaviour.
+4. Replacing the backend adapter would leave it unchanged.
 
-If the last two answers are yes, the dependency is in the wrong layer.
+An import that fails either of the last two tests is in the wrong layer.

@@ -172,7 +172,7 @@ The palette recognizes a command as the first word and switches from page search
 | `gate <decision>`  | The decision gate data, with its open or resolved state         | Opens the Decision Gate Console with that validated gate selected through a deep-link parameter. |
 | `status <surface>` | Every portal page                                               | Opens the matching surface and shows its `implemented`/`scaffolded`/`planned`/etc. state in ⌘K.  |
 
-Try `trace checkout`, `gate numbering` or `status api`. The chips below the input list the commands, and ordinary page search keeps working.
+For example, `trace checkout`, `gate numbering` or `status api`. The chips below the input list the commands, and ordinary page search keeps working.
 
 Commands only navigate. They cannot change a decision, call an API or modify the repository.
 

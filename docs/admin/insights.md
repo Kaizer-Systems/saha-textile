@@ -35,7 +35,7 @@ source_of_truth:
 
 # Business Insights
 
-Admin › Insights (`/insights`) is where the business owner and the Administrator role see how the business is doing. It has three layers: **Everyday** charts that anyone can read, each with two lines in plain words; the **Deep dive**, a business-school set grouped by the question each chart answers; and the **builders** — a chart builder, boards a person arranges, and a pivot report. This page is for developers changing a chart, a figure or the summaries behind them, and for administrators deciding who sees what.
+Admin › Insights (`/insights`) is where the business owner and the Administrator role see how the business is doing. It has three layers: **Everyday** charts that anyone can read, each with two lines in plain words; the **Deep dive**, a set of analytical charts grouped by the question each one answers; and the **builders** — a chart builder, boards a person arranges, and a pivot report. This page is for developers changing a chart, a figure or the summaries behind them, and for administrators deciding who sees what.
 
 ## How the numbers are made
 
@@ -84,7 +84,7 @@ Money is always rupees. Foreign orders count at the rupee amount the shop receiv
 | `insights.export` | Export tables as CSV or Excel                                                                        |
 | `insights.manage` | Settings › Insights, including tab access per role and Rebuild                                       |
 
-Cost, margin and profit also need `stock.cost`; running costs and profit also need `accounts.index`. The API applies every check: a hidden tab is not just hidden, its data is refused (`InsightsContext.allow`). Customer lists show only what the person may already see in Customers.
+Cost, margin and profit also need `stock.cost`; running costs and profit also need `accounts.index`. The API applies every check: a tab a person may not see is hidden in the admin and its data is refused by the API (`InsightsContext.allow`). Customer lists show only what the person may already see in Customers.
 
 ## The admin side
 
@@ -128,7 +128,7 @@ The Overview tab carries a large card, "Where orders come from" (`app-ins-globe`
 
 1. **World**: continents only, shaded by their orders, with no country borders. Pointing at a continent brightens it and draws its outline.
 2. **Continent**: its countries with their borders and their numbers; other continents are dimmed.
-3. **Country**: its States, loaded only now. Neighbouring countries stay as dim outlines.
+3. **Country**: its States, loaded when the country opens. Neighbouring countries stay as dim outlines.
 4. **State**: numbers at its cities.
 5. **City**: one number per postal code (PIN code in India) at its position. A city whose orders have no postal position (in a country whose postal codes are not published, such as the UAE) opens straight to its orders.
 6. **Postal code**: each order as a dot around the code's position, and the orders in a table under the globe, newest first. Pointing at a dot marks its row and the other way round; a row opens the order.
@@ -146,7 +146,7 @@ The Overview tab carries a large card, "Where orders come from" (`app-ins-globe`
 
 - **Chart builder** (`/insights/builder`): pick what to count, what to group by and what to split by. `allowedTypes` greys out the types that would mislead and `recommendedType` marks the clearest (★). A second number is drawn as its own chart beside the first, never on a second scale. **Save as report** (for those who see Accounts) saves the chart as a report in Accounts › Reports on the order-lines source, its split as the Columns field, and opens it; a chart with filter-bar filters is not offered, because the report builder's conditions work on names, not the filter bar's ids.
 - **Chart builder sources**: "Look at" offers sales (order lines), orders, customers, returns, stock, purchases and running costs. Sales, orders and customers read the daily summaries through `breakdown`. Returns, stock, purchases and running costs are read through `source-breakdown`, which asks for the source:
-    - **Returns** are the `returns` summary rows: value and pieces returned, by month, day, kind, type, saree, State, country, market, channel, payment, new or returning, price band, fabric, colour, occasion, supplier and reason for the return. A return belongs to the day it came back; the reason is written when the summaries are rebuilt, so returns made before that show "Not known" until the nightly rebuild or a backfill. The filter bar applies.
+    - **Returns** are the `returns` summary rows: value and pieces returned, by month, day, kind, type, saree, State, country, market, channel, payment, new or returning, price band, fabric, colour, occasion, supplier and reason for the return. A return belongs to the day it came back. The reason is written into the row when the row is built; a row that holds none reads "Not known" until its order's rows are built again. The filter bar applies.
     - **Stock** is what is on the shelf, one fact per cost layer with pieces left: pieces in stock, and stock value at cost (needs `stock.cost`), by kind, type, saree, supplier, where it is kept and time on the shelf (up to 30 days, 31–90, 91–180, over 6 months, counted from the day the layer arrived). Stock with no purchase record is not counted.
     - **Purchases** are the lines of posted purchase entries billed in the dates: spend at cost (needs `stock.cost`) and pieces bought, by month, day, supplier, kind, type and saree.
     - **Running costs** are the expense ledgers of the books by month, kind of cost and cost, without what the Money tab names on its own (goods sold, courier, gateway and bank charges). They need `accounts.index`, so the source is greyed without it.
@@ -157,19 +157,19 @@ The Overview tab carries a large card, "Where orders come from" (`app-ins-globe`
 - **Boards** (`/insights/boards`): a person's own page of charts on a 12-column grid in four sizes (small 3, medium 6, large 8, full 12 columns), moved with the ⋮⋮ handle (CDK drag-drop). A board follows the page's dates or keeps its own, opens to its maker, roles or everyone, and can be the person's Insights home. **Shop screen** shows it full screen and refreshes its figures every five minutes.
 - **Reports** (`/insights/reports`): the sales summaries as a pivot — rows, columns and a figure, heat colours, kinds that open into their types, "Chart this" into the builder, and Export.
 
-## The Accounts report builder, grown into a pivot (B3)
+## The Accounts report builder as a pivot
 
-Accounts › Reports keeps its look, conditions (all / any / none, three deep), saved reports, sharing and Export, and gains:
+The report builder in Accounts › Reports reads the Insights summaries as well as the books, and works as a pivot. Beside its conditions (all / any / none, three deep), saved reports, sharing and Export, it has these parts:
 
-- **New sources**, read through `InsightsReportSources` in the API: sales order lines, orders, customers and returns from the daily summaries (brought up to date first, at most 50,000 lines a report), stock as it stands today, purchases by supplier, and shipments delivered. They are offered to people who hold `insights.index`, see the Insights **Reports** tab and may see the source's own area (`INSIGHT_REPORT_AREAS`: `order.index` for order lines, orders, returns and shipments, `customer.index`, `stock.index`, `purchase.index`); a saved report shared with someone outside that area says so instead of showing rows; cost, margin, stock value at cost and spend stay empty without `stock.cost`, and customers are named only for people who may see Customers.
+- **Insights sources**, read through `InsightsReportSources` in the API: sales order lines, orders, customers and returns from the daily summaries (brought up to date first, at most 50,000 lines a report), stock as it stands today, purchases by supplier, and shipments delivered. They are offered to people who hold `insights.index`, see the Insights **Reports** tab and may see the source's own area (`INSIGHT_REPORT_AREAS`: `order.index` for order lines, orders, returns and shipments, `customer.index`, `stock.index`, `purchase.index`); a saved report shared with someone outside that area says so instead of showing rows; cost, margin, stock value at cost and spend stay empty without `stock.cost`, and customers are named only for people who may see Customers.
 - **Sum up as** per value column (`aggregates`): sum, count, average, lowest, highest or distinct. A word or date column shows in a grouped report only when it is counted. A percent is always worked out from its sums.
 - **Date groups** (`buckets`): a grouped date reads as its day, week (from Monday), month, quarter or financial year. Quarters and years are the company's books year, from Settings › Company › **Financial year starts** (the setting's default, April, until the profile is saved); a year is named by the calendar year it starts in, and Q1 is its first three months. The API passes the start month to `runReport` (a spec with a quarter or year group is refused without one, `report_year_start_missing`); the admin turns a group back into days with the same month (`bucketRange`).
-- **Quarters and years in Insights breakdowns**: the summaries are grouped by quarter or financial year when read, from each row's month and the company's year start (`yearFields` in the Mongo adapter), so a change of the setting applies to every past row at once. The April years each stored row still carries (`dims.fy`, `dims.quarter`) are not read. The Deep tab's season wheel rings the books years from their first month: the API sends `startMonth` with the rings and the chart and its table label the months from it (from April, as before, for the default year).
+- **Quarters and years in Insights breakdowns**: the summaries are grouped by quarter or financial year when read, from each row's month and the company's year start (`yearFields` in the Mongo adapter), so a change of the setting applies to every past row at once. The `dims.fy` and `dims.quarter` values stored on each row assume an April start and are not read. The Deep tab's season wheel rings the books years from their first month: the API sends `startMonth` with the rings and the chart and its table label the months from it (from April for the default year).
 - **Columns** (`pivot`): a grouped list spreads one column's values (at most 24) across the table. Each figure repeats per value as `<figure>@<value>`, with its own total; the table shows two header rows and heat colours, using the Insights pivot table's classes.
 - **▸** opens a kind into its types (when the report is grouped by kind first); **right-click a number** for the rows behind it, the same report as a plain list with the row's groups and Columns value as conditions.
 - **Chart this** opens the chart builder on the report's first group, first figure and Columns field, for the same days (order lines and orders only).
 
-The engine keeps every report saved before B3 reading the same: the three choices default to sums, no date groups and no Columns field. `report-shape.ts` holds the pure helpers (`bucketOf`, `summarise`, `pivotValues`).
+A saved report that names none of the three reads as a plain grouped list: `aggregates` defaults to sums, `buckets` to no date groups and `pivot` to no Columns field. `report-shape.ts` holds the pure helpers (`bucketOf`, `summarise`, `pivotValues`).
 
 Saved charts, boards and notes live in `insightCharts`, `insightBoards` and `insightNotes`; settings in `insightSettings`. Each save carries a revision, and a save over someone else's newer change is refused with "Someone else saved this first".
 

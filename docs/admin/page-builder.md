@@ -1,7 +1,7 @@
 ---
 title: Page Builder
 wide: true
-description: Store Front › Page Builder arranges the shop's pages from layouts stored as data — page types, sections, pieces, append-only revisions and a schedule — drawn by the shop's server with section kinds shipped ahead of time. Home is the first page type.
+description: Store Front › Page Builder arranges the shop's pages from layouts stored as data — page types, sections, pieces, append-only revisions and a schedule — drawn by the shop's server with section kinds shipped ahead of time. Home is the registered page type.
 status: implemented
 audience: [beginner, frontend, backend, operator]
 last_verified: '2026-12-23'
@@ -27,13 +27,13 @@ Layouts are data, never stored HTML. The shop's server draws a page from its liv
 
 ## The model
 
-| Part        | What it is                                                                                                                                                                          | Where                                                 |
-| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
-| Page type   | A kind of page the builder may arrange, registered in code: its slots, the section types each slot takes, where its one main heading comes from, and its budget. Home is the first. | `PageTypeKey` in contracts, `pageTypeRules()` in core |
-| Page        | A page type and a target (Home has one target, the whole page) with its schedule                                                                                                    | `builderPages`                                        |
-| Layout      | One arrangement of a page, named for admins only, pointing at its draft and last live revision                                                                                      | `pageLayouts`                                         |
-| Revision    | A saved state of a layout that never changes once written: its sections, pieces and pictures                                                                                        | `pageLayoutRevisions`                                 |
-| Saved block | A section kept on its own, copied or linked into layouts                                                                                                                            | `savedBlocks`                                         |
+| Part        | What it is                                                                                                                                                                                    | Where                                                 |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| Page type   | A kind of page the builder may arrange, registered in code: its slots, the section types each slot takes, where its one main heading comes from, and its budget. Home is the registered type. | `PageTypeKey` in contracts, `pageTypeRules()` in core |
+| Page        | A page type and a target (Home has one target, the whole page) with its schedule                                                                                                              | `builderPages`                                        |
+| Layout      | One arrangement of a page, named for admins only, pointing at its draft and last live revision                                                                                                | `pageLayouts`                                         |
+| Revision    | A saved state of a layout that never changes once written: its sections, pieces and pictures                                                                                                  | `pageLayoutRevisions`                                 |
+| Saved block | A section kept on its own, copied or linked into layouts                                                                                                                                      | `savedBlocks`                                         |
 
 Every setting is a choice or a bounded number (spacing steps, widths, alignment, backgrounds, 3–15 seconds a slide), so the server knows every box's size before it draws. Links are shop paths or https addresses; words are drawn as text.
 
@@ -61,13 +61,13 @@ Each revision and saved block lists every photo it shows (`assetIds`), so Media 
 
 ## Today's home page
 
-Release step `0005-page-builder-todays-home` makes Home's first layout, "Today's home page", from the live home banners and the fixed home sections in their order at the time of the release, and puts it on Home's schedule. The hero's words become darker brand words and the two promos get darker words on a soft light backing, the lightest change that makes every line readable on computer and phone. The banner records stay as they are. The shop draws its fixed home page until a switch made with Go Live or Put back is showing (see [The shop](#the-shop)).
+Release step `0005-page-builder-todays-home` makes a layout named "Today's home page" (id `lay_home_today`) from the live home banners and the fixed home sections, in the order the shop shows them when the step runs, and puts it on Home's schedule. The step runs once: a database that holds the layout is left as it is. In the layout the hero's words are darker brand words and the two promos carry darker words on a soft light backing, the lightest change that makes every line readable on computer and phone. The banner records stay as they are. The shop draws its fixed home page until a switch made with Go Live or Put back is showing (see [The shop](#the-shop)).
 
 ## Admin screens
 
 Store Front › Page Builder is the first item under Store Front (`/page-builder`, `theme_option.index`).
 
-- **The list** shows the registered pages. Home is Ready, with the layout showing now, how many layouts it has and the next switch; the ten pages that join later say what you would arrange there and what each needs first. A note names the pages never arranged here.
+- **The list** shows the registered pages. Home is Ready, with the layout showing now, how many layouts it has and the next switch. Ten further pages (About, collection, product, blog list, blog post, Videos, Contact, FAQ, Offers and events) are listed without a builder: each row says how the page is drawn, what the builder would arrange there and what registering it needs. A note names the pages never arranged here.
 - **Page Builder › Home** (`/page-builder/home`) shows what shoppers see and when (the live layout, each switch to come, and the hand-back), the page's address, and the page's layouts as cards: an outline picture drawn from the layout's sections, its status (Live, Scheduled, Draft, Ended), when, and Duplicate.
 - **New layout** asks for a name only admins see and where to start: blank, or a copy of one of the page's layouts with its sections and pictures.
 - **Coming up, across every page**, under the list, names every switch still ahead on every page, soonest first: a layout showing now with an end still to come, and each one still to start (`GET /admin/page-builder/coming-up`).
@@ -79,7 +79,8 @@ Store Front › Page Builder is the first item under Store Front (`/page-builder
 - **Home's schedule** shows Go Lives waiting for pictures too. Those who may go live cancel a switch still to come or a waiting Go Live, put back the layout that showed before, and switch safe mode (super admins only; a warning line says who switched it on and when). Each asks first with the admin's usual confirmation. A layout someone asked to review carries a "Review asked" chip.
 - **The bell and the worklist** list each draft waiting for review and each Go Live waiting for its pictures (for those who may go live on that page; the person who asked sees them under "Asked by me"), and each live or scheduled layout the nightly check found something to fix in; each opens the layout.
 - **Roles** shows the permission as "Page Builder · Go Live and schedule".
-  The outline picture (`app-pb-thumb`) and the card text around it are the only styles of their own (`pages/_page-builder.scss`); colours come from the Media screens' tokens, which carry their dark values.
+
+The outline picture (`app-pb-thumb`) and the card text around it are the only styles of their own (`pages/_page-builder.scss`); colours come from the Media screens' tokens, which carry their dark values.
 
 ## Preview
 
@@ -162,7 +163,7 @@ The same answer carries "What will change on the shop" (sections added, removed,
 
 **The words map.** A picture's own fields show how its words read before Go Live: for the computer version and the phone version (the computer one when the picture has no phone version of its own), a small file of that version with the nine spots drawn over it. A shaded box is where the lines written (in any language) would not reach the ratio with the colours chosen; the ringed box is where they sit, and a line under each picture says whether they read there, with each line's ratio. When they don't, **Fix it with** lists up to three colour choices that read on every band at that spot (other colours first, then a backing, as Go Live lists them), and **Or move the words to** lists the spots that read with the colours as they are; a click applies either. The map is one call, `GET /admin/page-builder/words-map?desktop=&desktopVersion=&phone=&phoneVersion=` (`theme_option.index`), answering every colour choice for every spot at once (core `wordsMap`, the same rule as the Go Live check), so the popup redraws instantly. A version not measured yet is sent to the worker and the popup asks again every 4 seconds, eight times at most; a photo stored without a version says it can't be measured.
 
-**Cache warming at a switch.** The schedule decides what the shop shows at every request, so a switch never waits for a job. To spare the first shopper after a switch the time it takes to draw the new layout and resolve its pictures, each Go Live, waiting Go Live that goes live and Put back queues a `page-warm` job just after every start and end on that page in the next 26 hours (`switchesWithin`, two seconds after the moment), plus one at once when the change shows now. The worker asks `SHOP_ORIGIN/{language}/` for every shop language and logs what answered (`warmPage`); without `SHOP_ORIGIN` it logs a skip. Jobs are one per page and moment (`page-warm-<page>-<time>`), however often the schedule is saved, and the nightly check queues the next day's again in case the queue lost one. Page types without a single address (item and collection pages) join when they get their targets.
+**Cache warming at a switch.** The schedule decides what the shop shows at every request, so a switch never waits for a job. To spare the first shopper after a switch the time it takes to draw the new layout and resolve its pictures, each Go Live, waiting Go Live that goes live and Put back queues a `page-warm` job just after every start and end on that page in the next 26 hours (`switchesWithin`, two seconds after the moment), plus one at once when the change shows now. The worker asks `SHOP_ORIGIN/{language}/` for every shop language and logs what answered (`warmPage`); without `SHOP_ORIGIN` it logs a skip. Jobs are one per page and moment (`page-warm-<page>-<time>`), however often the schedule is saved, and the nightly check queues the next day's again in case the queue lost one. Only a page type with a single address is warmed; for any other the job logs a skip (`no_single_address`).
 
 **The nightly check** runs every live and scheduled revision through the same checks again (a collection that went off the shop, a photo gone, a language switched on) and keeps the result for the bell (`page_builder_nightly_check`).
 
@@ -172,7 +173,7 @@ A page joins the builder by being registered in core (`registerPageType` in `pac
 
 ## The speed gate in CI
 
-`scripts/speed-gate.mjs` runs Lighthouse 12.6.1 on the shop's Home in English and বাংলা, on a 390 × 844 phone and a 1440 × 900 computer, three runs each, and compares the medians with the floor: Performance 97 or more, Accessibility, Best Practices and SEO 100, layout shift 0. `pnpm e2e:stack -- --speed` starts the production builds on a throwaway database and runs it; the CI job **Speed gate** does that on every pull request and writes the table into the job summary. It only reports while the repository variable `SPEED_GATE_ENFORCE` is not `true`; with it set to `true` the gate fails a pull request below the floor. Phone scores are below the floor (see Speed baseline), so the variable stays off. CI's stack has no edge compression, so its numbers sit a little below the production edge's. Other pages go in through `SPEED_GATE_PAGES`.
+`scripts/speed-gate.mjs` runs Lighthouse 12.6.1 on the shop's Home in English and বাংলা, on a 390 × 844 phone and a 1440 × 900 computer, three runs each, and compares the medians with the floor: Performance 97 or more, Accessibility, Best Practices and SEO 100, layout shift 0. `pnpm e2e:stack -- --speed` starts the production builds on a throwaway database and runs it; the CI job **Speed gate** does that on every pull request and writes the table into the job summary. It only reports while the repository variable `SPEED_GATE_ENFORCE` is not `true`; with it set to `true` the gate fails a pull request below the floor. Phone scores are below the floor (see [Speed baseline](#speed-baseline)), so the variable is off. CI's stack has no edge compression, so its numbers sit a little below the production edge's. Other pages go in through `SPEED_GATE_PAGES`.
 
 - **Layouts.** On pull requests the gate measures Home as seeded, then with each template and a stress layout (every section type, 15 sections, sliders of 10 pictures), each made live in turn on the stack's own database by `pnpm --filter @saha-textile/api speed:layouts live <case>` (`apps/api/src/speed-layouts.ts`, which refuses any database but `…_e2e`). The table names the layout in its first column.
 - **Seven parts in parallel.** The pull-request job runs as seven parallel parts, **Speed gate (… part 1)** to **part 7**, each on its own runner with its own stack. Part _n_ measures every layout whose place in `speed:layouts list` is _n_, _n_ + 7, …, set by `SPEED_GATE_PART` and `SPEED_GATE_PARTS` (from the job's matrix), so every layout is measured by exactly one part and a new layout is never left out. The measurements and the floor are the same as one long job's; the run takes about 10 minutes. A part with no layout says so in its summary. A name in `SPEED_GATE_LAYOUT_CASES` that is not a layout stops the gate instead of measuring nothing.
@@ -195,11 +196,11 @@ The figures come from a local build with no compression, so they sit below the p
 What the page does to keep layout shift at 0 and the first load small:
 
 - The header's cart and account load their code after the first paint, and the count still follows the cart.
-- Search loads with the page: hydrating it on the first tap left the box unfocused and the suggestions short (`e2e/search.spec.ts`).
+- Search loads with the page rather than on the first tap, so the box takes the cursor and lists its full suggestions at once (`e2e/search.spec.ts`).
 - বাংলা pages preload their Bengali text font (`core/i18n/locale-fonts.ts`), so the cookie box's heading stays still when it arrives. The preload adds about 106 KB to a phone's simulated first load.
 - The video cards' date and title use the blog card's heading markup (`p.h6`, `h3.h5`), so headings stay in order.
 
 ## Limitations
 
-- Home is the only registered page type; the ten other pages in the list say what they need before they can be arranged.
+- Home is the only registered page type. The ten other pages in the list cannot be arranged; each row says what registering it needs.
 - Phone Performance scores on Home are below the speed gate's floor, so the gate reports and does not fail pull requests.

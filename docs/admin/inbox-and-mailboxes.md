@@ -70,7 +70,7 @@ Each mailbox has its own access list. A person's rights in one mailbox come from
 | `settings`       | Basic Gmail settings and the mailbox's shared saved replies         |
 
 - **Needed rights.** Each right brings the ones it cannot work without (`withNeededRights`): everything needs `read`, and `delete_forever` needs `bin`.
-- **Older rows.** Data migration `0007-mailbox-rights` turns Read into `read` and Read-and-send into `read`, `send`, `organise` and `bin`. It grants nobody `delete_forever`, `labels` or `settings`. `canSend` is still written for older builds.
+- **Rows without rights.** An access row that stores only the `canSend` flag reads as `read` when the flag is off, and as `read`, `send`, `organise` and `bin` when it is on (`legacyMailboxRights`); it never gives `delete_forever`, `labels` or `settings`. Data migration `0007-mailbox-rights` writes those rights onto such rows. Every save also writes `canSend`, true when the rights include `send`.
 - **Unknown mailboxes.** A mailbox the operator has no right in answers 404, so its existence is not revealed. A missing right answers 403.
 - **Super admin.** The super admin manages mailboxes but reads one only when its access list names them.
 - **Editing the list.** The Access popup lists the people the server names, then adds people found by `GET /admin/mailboxes/people`, which searches every page of the admin directory. Save sends the list with the version it was read at; a newer version answers 409 and nothing is written. Save stays off until the current list has loaded.
@@ -118,8 +118,8 @@ People with two or more mailboxes see **All mailboxes** under Inbox. It shows th
 
 - **Toolbar and status line.** The list's toolbar is one 40 px row that never wraps: Refresh and the newer and older arrows normally, the selection's actions and a close button once rows are ticked. Under it a 22 px status line is always there and says one thing at a time: new mail waiting, a check that failed, a partly failed bulk action with Retry, the folder opening, what is ticked and "Select all about N", the search and **Clear search**, the Bin's 30-day note with **Empty Bin now**, or "1–20 of about 132 · Checked 10:42". Nothing above the list changes height, so the rows never move.
 - **Selection.** Each row has a checkbox; Select all ticks the current page and shows a mixed state for part of it. "Select all about N" acts on every conversation that matches, read on the server when the action runs (up to 5,000). With rows ticked, the toolbar offers the actions the folder and the person's rights allow. Ticks stay through a search and through pages, as in the products table; changing mailbox, folder or label clears them, since one bulk action can't act on two lists. A new search or page drops only "Select all about N". A refresh never ticks new arrivals.
-- **Bulk results.** `POST …/bulk` reports each conversation as done or failed with a reason. Failed ones stay ticked with a **Retry** for just those.
-- **Labels.** People with `labels` create, rename and delete labels. Deleting a label keeps every conversation's mail and other labels. A link to a label Gmail has since deleted lands on the Inbox with a note.
+- **Bulk results.** `POST …/bulk` reports each conversation as done or failed with a reason. Failed ones stay ticked with a **Retry** for those alone.
+- **Labels.** People with `labels` create, rename and delete labels. Deleting a label keeps every conversation's mail and other labels. A link to a label that Gmail does not hold lands on the Inbox with a note.
 - **Delete.** Outside the Bin, Delete moves to the Bin. Inside the Bin it asks before deleting for good. **Empty Bin** has its own question with Gmail's counts. The API reads each conversation's labels from Gmail when the action runs and deletes only messages in the Bin; a conversation partly in the Bin keeps its other messages and is reported as partly kept.
 
 ### Showing a message
@@ -150,7 +150,7 @@ Mail HTML passes two barriers before anyone sees it.
 
 ### Drafts and Undo Send
 
-- **Opening the reply box.** Reply, Reply all and Forward, in the top bar and under the conversation, open the reply box under the conversation, scroll it to the top of the mail pane, outline it for a moment and put the cursor in the message (`revealOpened`, see Admin Forms, Tables, and CRUD). A filter's Edit and New filter in Mailbox settings bring the filter form into view with the cursor in From.
+- **Opening the reply box.** Reply, Reply all and Forward, in the top bar and under the conversation, open the reply box under the conversation, scroll it to the top of the mail pane, outline it for a moment and put the cursor in the message (`revealOpened`, see [Forms, tables, and CRUD](./forms-tables-and-crud)). A filter's Edit and New filter in Mailbox settings bring the filter form into view with the cursor in From.
 - **Saved to Gmail.** The compose box saves to a Gmail draft three seconds after typing stops (`AUTOSAVE_MS`). A reply opened and left untouched makes no draft. The line beside **Send** says **Saved to Gmail** with the time only after the API has answered, and says when a save failed or the browser is offline.
 - **What a draft holds.** A draft holds the typed text, the addresses and the uploaded files. The signature, the quote and a forward's original files are added when it is sent. Two headers, `X-Saha-Textile-Quote` and `X-Saha-Textile-Forward`, record the quote and forward choices so a draft reopens as it was left; a sent message carries neither.
 - **Files.** A file is uploaded with the first save after it is picked. Later saves ask the API to keep the files already in the draft (`keepAttachments`), and the API copies them from Gmail into the new version.
@@ -173,7 +173,7 @@ Saved replies are short answers written once, such as delivery times or return s
 
 ### Mailbox settings
 
-People with a mailbox's Settings right see **Mailbox settings** in the Inbox sidebar. The screen reads Gmail live and needs Google's basic-settings permission; a mailbox connected before that permission was asked for answers "needs reconnecting".
+People with a mailbox's Settings right see **Mailbox settings** in the Inbox sidebar. The screen reads Gmail live and needs Google's basic-settings permission; a mailbox whose grant lacks it answers "needs reconnecting".
 
 - **Filters.** Filters are listed, added and deleted. They match on From, To, Subject, Gmail search words and attachments, and can skip the Inbox, mark read, star, mark important or never important, never send to spam, move to the Bin, or apply one of the mailbox's labels. Gmail has no way to edit a filter, so **Change** adds the new filter and then deletes the old one; when Gmail refuses the new one, the old one keeps working.
 - **Forwarding filters.** Filters that forward mail are shown with where they forward to, and are never made, changed or deleted here. Automatic forwarding stays in Gmail and Workspace.
@@ -209,9 +209,9 @@ The storefront's Contact Us form posts to `/storefront/contact-messages`. `Conta
 - **Spam checks.** The form has built-in checks only: a hidden field, a minimum of three seconds on the form, stored rate limits, at most three links (`MAX_CONTACT_LINKS`) and a 24-hour repeat check. A bot or a repeat gets the same answer as a real message.
 - **Retries.** Waiting messages are retried every 5 minutes for 72 hours, then stay `failed`. The retry round is the timed job `contact-messages`: one API copy runs it at a time under a lease, and it stops between messages when its copy starts draining. A draining copy claims no new message, so a message sent to it waits for another copy's round.
 - **Once per message, with any number of API copies.** Each attempt first claims the message: one conditional write moves it from `queued` or `failed` to `sending`, names the copy in `claimedBy` and sets `claimUntil` two minutes ahead on the database's clock (`CONTACT_CLAIM_MS`). A second copy asking at the same moment gets nothing. The attempt's outcome is saved only while the copy still holds the claim. A copy that stops mid-attempt lets the claim run out, and the next round takes the message over.
-- **Fixed Message-ID.** The import carries `<contact_<uuid>@sahatextile.com>`, the stored message's id at the shop's domain (`contactMailId` in `packages/core-domain/src/mailbox/mailbox-rules.ts`). An attempt that takes over a claim that ran out, or follows a failed attempt, first searches the mailbox for `rfc822msgid:<that id>` and records the message found instead of importing it again. The Inbox marks a conversation as Contact Us by this Message-ID, and by the older `<contact-<uuid>@saha-textile.local>` form on mail imported before.
+- **Fixed Message-ID.** The import carries `<contact_<uuid>@sahatextile.com>`, the stored message's id at the shop's domain (`contactMailId` in `packages/core-domain/src/mailbox/mailbox-rules.ts`). An attempt that takes over a claim that ran out, or follows a failed attempt, first searches the mailbox for `rfc822msgid:<that id>` and records the message found instead of importing it again. The Inbox marks a conversation as Contact Us by this Message-ID, and also recognises the `<contact-<uuid>@saha-textile.local>` form.
 - **One stored message per Gmail message.** `contactMessages.gmailMessageId` has a unique index over the rows that have one.
-- **Not MSG91.** Contact Us messages never use `NotificationPort`. MSG91 email carries only one-time codes and the newsletter.
+- **Separate from MSG91.** Contact Us messages never use `NotificationPort`. MSG91 email carries only one-time codes and the newsletter.
 
 ## Reference
 
@@ -252,11 +252,11 @@ The storefront's Contact Us form posts to `/storefront/contact-messages`. `Conta
 - The browser journey and unit tests do not reach Gmail. Sign-in, sending, import, labels and permanent delete need a real Workspace mailbox to verify.
 - Files already saved in a draft are removed together, by discarding the draft, or one at a time in Gmail.
 - A reply reopened from Drafts sends without the collision check, because the compose box cannot know which messages its writer had read.
-- Finding a send whose answer was lost relies on Gmail keeping the message's own `Message-ID`, which is unconfirmed until it is tried on a real mailbox. Without it such a send ends as unconfirmed, never as a second copy.
+- Finding a send whose answer was lost relies on Gmail keeping the message's own `Message-ID`, which is not verified against a real mailbox. Where Gmail does not keep it, such a send ends as unconfirmed, never as a second copy.
 - A sent message cannot be recalled after the ten seconds.
 - Saved replies are plain text; formatting in them is not kept.
 - Alias signatures, forwarding filters and signatures with pictures are changed in Gmail.
-- Whether Gmail's own filters run on mail placed by import (Contact Us) is unconfirmed until it is tried on a real mailbox.
+- Whether Gmail's own filters run on mail placed by import (Contact Us) is not verified against a real mailbox.
 
 ## Related pages
 

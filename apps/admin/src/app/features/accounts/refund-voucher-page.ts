@@ -15,7 +15,8 @@ import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 
-import { editLogRows } from './edit-log-rows';
+import { editLogHistory } from './edit-log-rows';
+import { HistoryList } from './history-list';
 import { rupees } from './ledger-helpers';
 import { RefundByHandPopup } from './refund-by-hand-popup';
 
@@ -29,7 +30,7 @@ import type { Ledger, RefundVoucher } from '@saha-textile/contracts';
  */
 @Component({
 	selector: 'app-refund-voucher-page',
-	imports: [PageWrapper, TranslocoModule, RouterLink],
+	imports: [PageWrapper, TranslocoModule, RouterLink, HistoryList],
 	templateUrl: './refund-voucher-page.html',
 })
 export class RefundVoucherPage {
@@ -65,9 +66,10 @@ export class RefundVoucherPage {
 		enabled: !!this.orderId(),
 	}));
 	readonly pieces = computed(() => (this.order.data()?.order.lines ?? []).reduce((sum, l) => sum + l.quantity, 0));
-	readonly logRows = computed(() => {
+	/** B9-HIST: the log as the voucher page's History. */
+	readonly history = computed(() => {
 		this.lang();
-		return editLogRows(this.log.data() ?? [], (key, params) => this.transloco.translate(key, params), this.inr);
+		return editLogHistory(this.log.data() ?? [], (key, params) => this.transloco.translate(key, params), this.inr);
 	});
 	/** Try again or pay by hand: only while the money hasn't gone back, and only with the right to refund. */
 	readonly canAct = computed(

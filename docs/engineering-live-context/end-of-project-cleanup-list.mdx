@@ -300,6 +300,7 @@ The owner chose to remove these with the Legal Pages build instead of keeping th
 The owner chose to remove this with the page-change loader instead of keeping it for the end (page-change loader brief, question 9, answer 9A):
 
 - The shop's top progress bar on page changes: `<ngx-loading-bar>` in `layout.html`, `LoadingBarModule` (`layout.ts`), `LoadingBarRouterModule` (`app.config.ts`), its `.loader-bg` styles and the shop's two `@ngx-loading-bar` packages. The admin keeps its own bar.
+
 ## Dropdowns, alerts and screen polish build (Insights part, 19 Dec 2026)
 
 | #   | Piece                                 | Files                                                                                                                      | Replaced by                                                                                    | The removal also touches                                  |
@@ -347,3 +348,12 @@ Replaced, still in place until the end-of-project pass (consent brief, "What bec
 | MC3 | Staff choosing a status when creating a customer | `CreateCustomerRequest.status` (`packages/contracts/src/admin-customer.ts`): still accepted, never used                                                                                                                       | Every account staff create starts waiting for activation                                                                                                                  |
 | MC4 | The cookie box's Marketing category for messages | `ConsentRepository` is no longer given to the notification senders; the cookie records stay for cookies                                                                                                                       | `marketingConsents` read by `MarketingConsentService.recipients` and the MSG91 adapter's offer check                                                                      |
 | MC5 | The shop's old consent words                     | `marketing_opt_in` ("Send me offers and news by email"), `newsletter_signup_coming_soon` and `create_password` (the reset screen's activation title) in `apps/storefront/public/assets/i18n/{en,bn}.json`, no longer shown    | `ofr_box` and `ofr_line` on sign-up and activation; the newsletter box's real status lines (`ofr_check_email`, `ofr_subscribed`); the activation mode of the sign-up page |
+
+## One History look on the document pages (B9-HIST, 2026-12-23)
+
+Replaced, still in place until the end-of-project pass:
+
+| #   | Piece                                                            | Files                                                                                                                                                                                                                    | Replaced by                                                                                        |
+| --- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
+| BH1 | The Edit log table builders                                      | `editLogRows`, `logWhen` and `EditLogRow` in `apps/admin/src/app/features/accounts/edit-log-rows.ts`; `adjustmentLog` and `AdjustmentLogRow` in `apps/admin/src/app/features/stock/adjustment-page.ts`; their spec cases | `editLogHistory` and `adjustmentHistory`, drawn by the shared `app-history-list` (voucher History) |
+| BH2 | The Edit log table's words, used only by the five document pages | `cn_edit_log`, `log_when`, `log_who`, `log_what`, `log_field`, `log_before`, `log_after`, `log_why`, `log_empty`, `log_system`, `sa_log_reverses` in `apps/admin/public/assets/i18n/{en,bn}.json`                        | `vh_history`, `vh_field_changed`, `vh_field_set`, `vh_reason`, `vh_the_app`, `sa_hist_reverses`    |

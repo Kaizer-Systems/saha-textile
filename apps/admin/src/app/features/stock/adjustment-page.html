@@ -100,28 +100,10 @@
 			<div class="card">
 				<div class="card-body">
 					<div class="title-header">
-						<h5>{{ 'cn_edit_log' | transloco }}</h5>
+						<h5>{{ 'vh_history' | transloco }}</h5>
 					</div>
-					<div class="table-responsive datatable-wrapper border-table">
-						<table class="all-package theme-table no-footer table">
-							<thead>
-								<tr>
-									<th>{{ 'log_when' | transloco }}</th>
-									<th>{{ 'log_who' | transloco }}</th>
-									<th>{{ 'log_what' | transloco }}</th>
-								</tr>
-							</thead>
-							<tbody>
-								@for (row of log(); track $index) {
-								<tr>
-									<td class="text-nowrap">{{ row.at | shortDateTime }}</td>
-									<td>{{ row.who }}</td>
-									<td>{{ row.key | transloco: row.params }}</td>
-								</tr>
-								}
-							</tbody>
-						</table>
-					</div>
+					<!-- B9-HIST (owner, 23 Dec 2026): the History the voucher page shows, in place of the Edit log table. -->
+					<app-history-list [steps]="history()" />
 				</div>
 			</div>
 		</div>

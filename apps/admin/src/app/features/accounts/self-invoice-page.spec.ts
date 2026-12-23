@@ -130,7 +130,7 @@ function setup(
 describe('an issued self-invoice (D3)', () => {
 	it('shows the day it was made on, what is owed, and offers Pay and Cancel to the right people', async () => {
 		const { fixture, page } = setup();
-		expect([page.madeOnDay(), page.owed(), page.canPay(), page.canCancel(), page.logRows()]).toEqual([
+		expect([page.madeOnDay(), page.owed(), page.canPay(), page.canCancel(), page.history()]).toEqual([
 			0,
 			0,
 			false,
@@ -139,7 +139,7 @@ describe('an issued self-invoice (D3)', () => {
 		]);
 		fixture.detectChanges();
 		await vi.waitFor(() => expect(page.invoice.data()).toBeTruthy());
-		await vi.waitFor(() => expect(page.logRows()).toHaveLength(1));
+		await vi.waitFor(() => expect(page.history()).toHaveLength(1));
 		expect([page.madeOnDay(), page.owed(), page.canPay(), page.canCancel()]).toEqual([20, 60_000, true, true]);
 		expect([page.day('2026-11-21'), page.monthName('2026-11')]).toEqual(['21 Nov 2026', 'November 2026']);
 		for (const options of [

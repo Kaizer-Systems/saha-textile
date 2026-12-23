@@ -13,9 +13,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { StockGateway } from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { historyWhen } from '@features/accounts/voucher-history';
 
 import { AdjustPopup } from './adjust-popup';
-import { AdjustmentPage, adjustmentLog, layerCost, signedQuantity } from './adjustment-page';
+import { AdjustmentPage, adjustmentHistory, adjustmentLog, layerCost, signedQuantity } from './adjustment-page';
 import { StockItem, documentLink, movementPill } from './stock-item';
 
 import type { AdjustmentDetail, AdjustmentRequest, StockListRow } from '@saha-textile/contracts';
@@ -160,6 +161,115 @@ describe('E3 helpers', () => {
 		expect(named[0]).toMatchObject({ who: 'Store manager', params: { number: 'SA/26-27/0003' } });
 	});
 
+	it("writes the History (B9-HIST): asked, approved with the stock it changed, the app's voucher, the reversal's why", () => {
+		const steps = adjustmentHistory(
+			detail(
+				{ reversedBy: { id: 'adj_2', number: 'SA/26-27/0005', byName: 'Owner', note: 'Counted again' } },
+				{ reversedAt: '2026-11-24T05:00:00.000Z' },
+			),
+			words,
+		);
+		expect(steps.map((s) => [s.icon, s.what, s.who, s.lines])).toEqual([
+			[
+				'ri-file-text-line',
+				'sa_log_asked:{"change":"−2","reason":"reason_code_damage"}',
+				'Store manager',
+				['vh_reason:{"reason":"Two stained in the store-room leak."}'],
+			],
+			[
+				'ri-check-line',
+				'sa_log_approved:{"number":"SA/26-27/0004"}',
+				'Owner',
+				['vh_field_changed:{"field":"on_hand","before":"14","after":"12"}'],
+			],
+			['ri-check-line', 'sa_log_journal_itc:{"journal":"JV/26-27/000013","amount":"₹31"}', 'vh_the_app', []],
+			[
+				'ri-arrow-go-back-line',
+				'sa_log_reversed:{"number":"SA/26-27/0005"}',
+				'Owner',
+				['vh_reason:{"reason":"Counted again"}'],
+			],
+		]);
+		expect(steps.map((s) => s.when)).toEqual([
+			historyWhen('2026-11-22T05:32:00.000Z'),
+			historyWhen('2026-11-22T06:00:00.000Z'),
+			historyWhen('2026-11-22T06:00:00.000Z'),
+			historyWhen('2026-11-24T05:00:00.000Z'),
+		]);
+	});
+
+	it('writes a History for one made at once, one rejected, one waiting, and a reversal, dashes for what is missing', () => {
+		const made = adjustmentHistory(
+			detail({}, { selfApproved: true, requestedByName: null, itcReversedINR: null, decidedAt: null }),
+			words,
+		);
+		expect(made.map((s) => [s.what, s.who, s.lines])).toEqual([
+			[
+				'sa_log_made:{"number":"SA/26-27/0004"}',
+				'—',
+				[
+					'vh_field_changed:{"field":"on_hand","before":"14","after":"12"}',
+					'vh_reason:{"reason":"reason_code_damage · Two stained in the store-room leak."}',
+				],
+			],
+			['sa_log_journal:{"journal":"JV/26-27/000013","amount":"—"}', 'vh_the_app', []],
+		]);
+		const plain = adjustmentHistory(
+			detail(
+				{ whatChanged: { ledger: null, layers: [], valueINR: null, itc: null } },
+				{
+					selfApproved: true,
+					reasonCode: null,
+					note: '',
+					journalNumber: null,
+				},
+			),
+			words,
+		);
+		expect(plain.map((s) => s.lines)).toEqual([[]]);
+		const rejected = adjustmentHistory(
+			detail(
+				{},
+				{
+					status: 'rejected',
+					rejectReason: null,
+					number: null,
+					journalNumber: null,
+					decidedByName: null,
+					note: '',
+				},
+			),
+			words,
+		);
+		expect(rejected.map((s) => [s.icon, s.what, s.who, s.lines])).toEqual([
+			['ri-file-text-line', 'sa_log_asked:{"change":"−2","reason":"reason_code_damage"}', 'Store manager', []],
+			['ri-close-circle-line', 'sa_log_rejected:{"why":""}', '—', []],
+		]);
+		const waiting = adjustmentHistory(
+			detail({}, { status: 'pending', decidedAt: null, journalNumber: null, reasonCode: null }),
+			words,
+		);
+		expect(waiting.map((s) => s.what)).toEqual(['sa_log_asked:{"change":"−2","reason":"—"}']);
+		const reversal = adjustmentHistory(
+			detail(
+				{ reverses: { id: 'adj_0', number: null }, reversedBy: { id: 'adj_9', number: null, byName: null } },
+				{ requestedByName: null, note: 'Found', number: null, journalNumber: null, reversedAt: null },
+			),
+			words,
+		);
+		expect(reversal.map((s) => [s.icon, s.what, s.who, s.lines])).toEqual([
+			[
+				'ri-arrow-go-back-line',
+				'sa_hist_reverses:{"number":"—"}',
+				'—',
+				['vh_field_changed:{"field":"on_hand","before":"14","after":"12"}', 'vh_reason:{"reason":"Found"}'],
+			],
+			['ri-arrow-go-back-line', 'sa_log_reversed:{"number":"—"}', '—', []],
+		]);
+		const named = adjustmentHistory(detail({ reverses: { id: 'adj_0', number: 'SA/26-27/0003' } }), words);
+		expect(named[0]?.what).toBe('sa_hist_reverses:{"number":"SA/26-27/0003"}');
+	});
+
 	it('links a write-off or addition in Stock history to its page, never a hold', () => {
 		expect(
 			documentLink({ documentType: 'stock_adjustment', documentId: 'adj_1', source: 'manual_adjustment' }),
@@ -294,7 +404,8 @@ describe('the adjustment page (E3)', () => {
 		expect(text).toContain('sa_changed_layer_taken');
 		expect(text).toContain('JV/26-27/000013');
 		expect(p.status(p.detail.data() as AdjustmentDetail)).toBe('posted');
-		expect(p.log()).toHaveLength(3);
+		expect(p.history()).toHaveLength(3);
+		expect(text).toContain('vh_history');
 		expect((fixture.nativeElement as HTMLElement).querySelector('#sa_reverse_open')).not.toBeNull();
 	});
 
@@ -399,7 +510,7 @@ describe('the adjustment page (E3)', () => {
 	it('waits for an id before asking', () => {
 		const { page: p, gateway, fixture } = page({ noId: true });
 		fixture.detectChanges();
-		expect([p.id(), p.log()]).toEqual(['', []]);
+		expect([p.id(), p.history()]).toEqual(['', []]);
 		expect(gateway.adjustment).not.toHaveBeenCalled();
 	});
 });

@@ -124,45 +124,10 @@
 			<div class="card">
 				<div class="card-body">
 					<div class="title-header">
-						<h5>{{ 'cn_edit_log' | transloco }}</h5>
+						<h5>{{ 'vh_history' | transloco }}</h5>
 					</div>
-					<div class="table-responsive datatable-wrapper border-table">
-						<table class="all-package theme-table no-footer table">
-							<thead>
-								<tr>
-									<th>{{ 'log_when' | transloco }}</th>
-									<th>{{ 'log_who' | transloco }}</th>
-									<th>{{ 'log_what' | transloco }}</th>
-									<th>{{ 'log_field' | transloco }}</th>
-									<th>{{ 'log_before' | transloco }}</th>
-									<th>{{ 'log_after' | transloco }}</th>
-									<th>{{ 'log_why' | transloco }}</th>
-								</tr>
-							</thead>
-							<tbody>
-								@for (row of logRows(); track $index) {
-								<tr>
-									<td class="text-nowrap">{{ row.when }}</td>
-									<td>{{ row.who }}</td>
-									<td>{{ row.what }}</td>
-									<td>{{ row.field }}</td>
-									<td>{{ row.before }}</td>
-									<td>{{ row.after }}</td>
-									<td>{{ row.why }}</td>
-								</tr>
-								} @empty {
-								<tr>
-									<td
-										colspan="7"
-										class="text-muted"
-									>
-										{{ 'log_empty' | transloco }}
-									</td>
-								</tr>
-								}
-							</tbody>
-						</table>
-					</div>
+					<!-- B9-HIST (owner, 23 Dec 2026): the History the voucher page shows, in place of the Edit log table. -->
+					<app-history-list [steps]="history()" />
 					<p class="help-text mt-2 mb-0">{{ 'log_caption' | transloco }}</p>
 				</div>
 			</div>

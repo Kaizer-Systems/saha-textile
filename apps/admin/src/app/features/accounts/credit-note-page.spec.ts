@@ -260,7 +260,7 @@ describe('a credit note’s page (B4, B5, B8, B9)', () => {
 	it('loads the note and works out what the page shows', async () => {
 		const { fixture, page } = setup();
 		expect([page.draft(), page.goodsKind(), page.taxHeads()]).toEqual([false, true, ['CGST', 'SGST']]);
-		expect(page.logRows()).toEqual([]);
+		expect(page.history()).toEqual([]);
 		expect([page.goods(), page.inputTax()]).toEqual([[], 0]);
 		fixture.detectChanges();
 		await vi.waitFor(() => expect(page.note.data()).toBeTruthy());
@@ -773,8 +773,11 @@ describe('a credit note’s page (B4, B5, B8, B9)', () => {
 		});
 		const { fixture, page } = setup({ current: issued });
 		fixture.detectChanges();
-		await vi.waitFor(() => expect(page.logRows()).toHaveLength(1));
-		expect(page.logRows()[0]).toMatchObject({ who: 'Meera (Store manager)', after: 'CN/26-27/000012' });
+		await vi.waitFor(() => expect(page.history()).toHaveLength(1));
+		expect(page.history()[0]).toMatchObject({
+			who: 'Meera',
+			lines: ['vh_field_set'],
+		});
 		await vi.waitFor(() => expect(page.returnEntry.data()?.number).toBe('ST-2611-482190/R1'));
 		expect(page.goods().map((l) => l.lineId)).toEqual(['a', 'b', 'c']);
 		expect(page.inputTax()).toBe(100);

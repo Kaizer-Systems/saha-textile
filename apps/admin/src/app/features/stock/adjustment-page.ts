@@ -10,7 +10,6 @@ import { firstValueFrom, map } from 'rxjs';
 import {
 	RupeesPipe,
 	ShortDatePipe,
-	ShortDateTimePipe,
 	StockQuantityPipe,
 	apiIssues,
 	apiProblem,
@@ -20,6 +19,8 @@ import {
 } from '@core/purchasing/purchasing-format';
 import { STOCK_KEYS, StockGateway } from '@core/purchasing/stock.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
+import { HistoryList } from '@features/accounts/history-list';
+import { historyWhen, type HistoryStep } from '@features/accounts/voucher-history';
 import { ReasonPopup } from '@features/purchasing/shared/reason-popup';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 
@@ -110,21 +111,111 @@ export function adjustmentLog(
 }
 
 /**
+ * B9-HIST (owner, 23 Dec 2026): the adjustment's log as the History the voucher page shows (B8-HIST): the same steps as
+ * the edit log, each with its time as vouchers write it and "the app" for the voucher the app posted, the stock it
+ * changed ("On hand: 89 → 87.") on the step that changed it, and each reason: the person's, a reversal's own note.
+ */
+export function adjustmentHistory(
+	detail: AdjustmentDetail,
+	words: (key: string, params?: Record<string, unknown>) => string,
+): HistoryStep[] {
+	const r = detail.request;
+	const dash = '—';
+	const number = r.number ?? dash;
+	const ledger = detail.whatChanged.ledger;
+	const onHand = ledger
+		? [
+				words('vh_field_changed', {
+					field: words('on_hand'),
+					before: quantity(ledger.onHandBefore, r.soldBy),
+					after: quantity(ledger.onHandAfter, r.soldBy),
+				}),
+			]
+		: [];
+	const reason = (text: string | null | undefined) => (text ? [words('vh_reason', { reason: text })] : []);
+	const code = r.reasonCode ? words(`reason_code_${r.reasonCode}`) : '';
+	const step = (at: string, who: string | null, icon: string, what: string, lines: string[]): HistoryStep => ({
+		icon,
+		what,
+		when: historyWhen(at),
+		who: who ?? dash,
+		lines,
+	});
+	const steps: HistoryStep[] = [];
+	if (detail.reverses)
+		steps.push(
+			step(
+				r.requestedAt,
+				r.requestedByName,
+				'ri-arrow-go-back-line',
+				words('sa_hist_reverses', { number: detail.reverses.number ?? dash }),
+				[...onHand, ...reason(r.note)],
+			),
+		);
+	else if (r.selfApproved)
+		steps.push(
+			step(r.requestedAt, r.requestedByName, 'ri-check-line', words('sa_log_made', { number }), [
+				...onHand,
+				...reason([code, r.note].filter(Boolean).join(' · ')),
+			]),
+		);
+	else {
+		steps.push(
+			step(
+				r.requestedAt,
+				r.requestedByName,
+				'ri-file-text-line',
+				words('sa_log_asked', { change: signedQuantity(r), reason: code || dash }),
+				reason(r.note),
+			),
+		);
+		if (r.decidedAt)
+			steps.push(
+				r.status === 'rejected'
+					? step(
+							r.decidedAt,
+							r.decidedByName,
+							'ri-close-circle-line',
+							words('sa_log_rejected', { why: r.rejectReason ?? '' }),
+							[],
+						)
+					: step(r.decidedAt, r.decidedByName, 'ri-check-line', words('sa_log_approved', { number }), onHand),
+			);
+	}
+	if (r.journalNumber)
+		steps.push(
+			step(
+				r.decidedAt ?? r.requestedAt,
+				words('vh_the_app'),
+				'ri-check-line',
+				words(r.itcReversedINR ? 'sa_log_journal_itc' : 'sa_log_journal', {
+					journal: r.journalNumber,
+					amount: rupees(r.itcReversedINR),
+				}),
+				[],
+			),
+		);
+	if (detail.reversedBy)
+		steps.push(
+			step(
+				r.reversedAt ?? r.requestedAt,
+				detail.reversedBy.byName,
+				'ri-arrow-go-back-line',
+				words('sa_log_reversed', { number: detail.reversedBy.number ?? dash }),
+				reason(detail.reversedBy.note),
+			),
+		);
+	return steps;
+}
+
+/**
  * A stock adjustment (accounts brief D5, E3): its details, edit log and what it changed in the stock ledger, cost
  * layers, stock reports and input credit; Print on its document format; Reverse for a super admin, which makes the
  * opposite adjustment and a reversing voucher and leaves this one as it is, marked reversed.
  */
 @Component({
 	selector: 'app-adjustment-page',
-	imports: [
-		PageWrapper,
-		TranslocoModule,
-		RouterLink,
-		RupeesPipe,
-		ShortDatePipe,
-		ShortDateTimePipe,
-		StockQuantityPipe,
-	],
+	imports: [PageWrapper, TranslocoModule, RouterLink, RupeesPipe, ShortDatePipe, StockQuantityPipe, HistoryList],
 	templateUrl: './adjustment-page.html',
 })
 export class AdjustmentPage {
@@ -147,10 +238,11 @@ export class AdjustmentPage {
 	readonly signed = signedQuantity;
 	readonly cost = layerCost;
 
-	readonly log = computed(() => {
+	/** B9-HIST: the log as the voucher page's History. */
+	readonly history = computed(() => {
 		this.lang();
 		const detail = this.detail.data();
-		return detail ? adjustmentLog(detail, (key, params) => this.transloco.translate(key, params)) : [];
+		return detail ? adjustmentHistory(detail, (key, params) => this.transloco.translate(key, params)) : [];
 	});
 
 	/** Posted, reversed, waiting or rejected. */

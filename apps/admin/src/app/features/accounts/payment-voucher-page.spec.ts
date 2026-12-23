@@ -87,10 +87,10 @@ describe('a payment voucher’s page', () => {
 		Object.assign(URL, { createObjectURL: () => 'blob:x', revokeObjectURL: () => undefined });
 		vi.spyOn(window, 'open').mockReturnValue(null);
 		const { fixture, page, gateway } = setup();
-		expect(page.logRows()).toEqual([]);
+		expect(page.history()).toEqual([]);
 		fixture.detectChanges();
 		await vi.waitFor(() => expect(page.voucher.data()).toBeTruthy());
-		await vi.waitFor(() => expect(page.logRows()).toHaveLength(1));
+		await vi.waitFor(() => expect(page.history()).toHaveLength(1));
 		expect(page.againstLink(voucher as never)).toEqual(['/accounts/self-invoices', 'si_1']);
 		expect(page.againstLink({ against: { kind: 'purchaseEntry', id: 'pe_31' } } as never)).toEqual([
 			'/purchase-entries',

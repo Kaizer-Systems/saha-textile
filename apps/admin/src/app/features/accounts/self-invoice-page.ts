@@ -23,7 +23,8 @@ import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { AttachmentsBox } from '@shared/ui/attachments-box/attachments-box';
 
 import { bankLedgers } from './cash-bank-ledgers';
-import { editLogRows } from './edit-log-rows';
+import { editLogHistory } from './edit-log-rows';
+import { HistoryList } from './history-list';
 import { rupees } from './ledger-helpers';
 import { TdsDeduct, type TdsPicked } from './tds-deduct';
 
@@ -36,7 +37,16 @@ import type { Ledger, PaymentMode, SelfInvoice, VoucherAttachment } from '@saha-
  */
 @Component({
 	selector: 'app-self-invoice-page',
-	imports: [NumberDirective, AttachmentsBox, PageWrapper, TranslocoModule, FormsModule, RouterLink, TdsDeduct],
+	imports: [
+		NumberDirective,
+		AttachmentsBox,
+		PageWrapper,
+		TranslocoModule,
+		FormsModule,
+		RouterLink,
+		TdsDeduct,
+		HistoryList,
+	],
 	templateUrl: './self-invoice-page.html',
 })
 export class SelfInvoicePage {
@@ -100,9 +110,10 @@ export class SelfInvoicePage {
 		});
 	}
 
-	readonly logRows = computed(() => {
+	/** B9-HIST: the log as the voucher page's History. */
+	readonly history = computed(() => {
 		this.lang();
-		return editLogRows(this.log.data() ?? [], (key, params) => this.transloco.translate(key, params), this.inr);
+		return editLogHistory(this.log.data() ?? [], (key, params) => this.transloco.translate(key, params), this.inr);
 	});
 	/** "Made on day 20 of 30". */
 	readonly madeOnDay = computed(() => {

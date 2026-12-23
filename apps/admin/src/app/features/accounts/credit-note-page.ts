@@ -26,7 +26,8 @@ import { DocumentLockBanner } from '@shared/components/document-lock/document-lo
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
 import { bankLedgers, cashAndBankLedgers } from './cash-bank-ledgers';
-import { editLogRows } from './edit-log-rows';
+import { editLogHistory } from './edit-log-rows';
+import { HistoryList } from './history-list';
 import { rupees } from './ledger-helpers';
 import { RefundUndoPopup } from './refund-undo-popup';
 import { RefundWaysTable } from './refund-ways-table';
@@ -66,6 +67,7 @@ const NOTE_KINDS: ReadonlySet<string> = new Set([
 		LowerCasePipe,
 		SetOffChoice,
 		RefundWaysTable,
+		HistoryList,
 	],
 	templateUrl: './credit-note-page.html',
 })
@@ -287,9 +289,10 @@ export class CreditNotePage {
 		queryFn: () => firstValueFrom(this.gateway.creditNoteLog(this.id())),
 		enabled: !!this.id() && !!this.note.data() && !this.draft(),
 	}));
-	readonly logRows = computed(() => {
+	/** B9-HIST: the log as the voucher page's History. */
+	readonly history = computed(() => {
 		this.lang();
-		return editLogRows(this.log.data() ?? [], (key, params) => this.transloco.translate(key, params), this.inr);
+		return editLogHistory(this.log.data() ?? [], (key, params) => this.transloco.translate(key, params), this.inr);
 	});
 
 	/** "When you press Issue" / "What it changed" (B4, B5) and Cancel's "What this changes" (B8). */

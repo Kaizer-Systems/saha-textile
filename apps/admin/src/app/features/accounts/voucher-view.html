@@ -236,22 +236,7 @@
 		id="voucher_history"
 	>
 		<p class="form-label mb-1">{{ 'vh_history' | transloco }}</p>
-		<ul class="list-unstyled small mb-0">
-			@for (step of steps(); track $index) {
-			<li
-				class="d-flex gap-2 py-2"
-				[class.border-bottom]="!$last"
-			>
-				<i [class]="step.icon"></i>
-				<div>
-					<b>{{ step.what }}</b>
-					· {{ step.when }} · {{ step.who }} @for (line of step.lines; track $index) {
-					<span class="d-block">{{ line }}</span>
-					}
-				</div>
-			</li>
-			}
-		</ul>
+		<app-history-list [steps]="steps()" />
 	</div>
 	} }
 </app-page-wrapper>

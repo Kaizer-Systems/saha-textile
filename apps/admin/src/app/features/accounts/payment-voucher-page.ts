@@ -15,7 +15,8 @@ import { NotificationService } from '@data-access/services/notification.service'
 import { ReasonPopup } from '@features/purchasing/shared/reason-popup';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 
-import { editLogRows } from './edit-log-rows';
+import { editLogHistory } from './edit-log-rows';
+import { HistoryList } from './history-list';
 import { rupees } from './ledger-helpers';
 
 import type { PaymentVoucher } from '@saha-textile/contracts';
@@ -26,7 +27,7 @@ import type { PaymentVoucher } from '@saha-textile/contracts';
  */
 @Component({
 	selector: 'app-payment-voucher-page',
-	imports: [PageWrapper, TranslocoModule, RouterLink],
+	imports: [PageWrapper, TranslocoModule, RouterLink, HistoryList],
 	templateUrl: './payment-voucher-page.html',
 })
 export class PaymentVoucherPage {
@@ -52,9 +53,10 @@ export class PaymentVoucherPage {
 		queryFn: () => firstValueFrom(this.gateway.voucherLog(this.id())),
 		enabled: !!this.id(),
 	}));
-	readonly logRows = computed(() => {
+	/** B9-HIST: the log as the voucher page's History. */
+	readonly history = computed(() => {
 		this.lang();
-		return editLogRows(this.log.data() ?? [], (key, params) => this.transloco.translate(key, params), this.inr);
+		return editLogHistory(this.log.data() ?? [], (key, params) => this.transloco.translate(key, params), this.inr);
 	});
 
 	/** Cancel (brief table): a super admin, while its month is open; the API says why not. */

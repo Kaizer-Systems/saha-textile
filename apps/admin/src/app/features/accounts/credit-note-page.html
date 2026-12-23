@@ -205,16 +205,19 @@
 						{{ 'cn_lines_from_invoice' | transloco }}
 					</div>
 					}
-					<div class="table-responsive datatable-wrapper border-table">
-						<table class="all-package theme-table no-footer table">
+					<!-- B9-HIST (owner, 23 Dec 2026, "vertically elongated"): columns sized to what they hold (table-fit, Payfix
+					REQUEST-24), so the item takes the spare width and the figures stay on one line; a tax head may wrap under its
+					rate; the HSN sits in the item's small line, as the tax invoice page writes it. Phones show each line as its own
+					bordered card, as the bank draft popup's lines are (picture c3). -->
+					<div class="table-responsive datatable-wrapper border-table d-none d-md-block">
+						<table class="all-package theme-table no-footer table-fit table">
 							<thead>
 								<tr>
 									<th class="text-start">{{ 'inv_item' | transloco }}</th>
-									<th>HSN</th>
-									<th>{{ 'inv_qty' | transloco }}</th>
+									<th class="text-end">{{ 'inv_qty' | transloco }}</th>
 									<th class="text-end">{{ 'cn_col_taxable' | transloco }}</th>
 									@for (head of taxHeads(); track head) {
-									<th class="text-end">{{ head }}</th>
+									<th class="text-end text-wrap">{{ head }}</th>
 									}
 									<th class="text-end">{{ 'accounts_total' | transloco }}</th>
 								</tr>
@@ -226,12 +229,11 @@
 										{{ line.delivery ? ('cn_delivery_share' | transloco) : line.title }}
 										<small class="text-muted d-block">
 											@if (line.delivery) { {{ 'cn_delivery_' + line.note | transloco }} } @else {
-											{{ line.sku }} @if (line.outcome) { · {{ 'ret_outcome_' + line.outcome |
-											transloco }} } }
+											{{ line.sku }} } · HSN {{ line.hsn }} @if (line.outcome) { · {{
+											'ret_outcome_' + line.outcome | transloco }} }
 										</small>
 									</td>
-									<td class="text-nowrap">{{ line.hsn }}</td>
-									<td>
+									<td class="text-end text-nowrap">
 										@if (canEdit() && goodsKind() && !line.delivery) {
 										<input
 											[numbersOnly]="perShown(line) === 10 ? 1 : 0"
@@ -260,7 +262,7 @@
 								<tr>
 									<td
 										class="text-start"
-										colspan="3"
+										colspan="2"
 									>
 										<b>{{ 'accounts_total' | transloco }}</b>
 									</td>
@@ -286,51 +288,100 @@
 							</tbody>
 						</table>
 					</div>
+					<div class="d-md-none">
+						@for (line of n.lines; track line.lineId) {
+						<div class="mb-2 rounded border p-2">
+							<b class="d-block">{{ line.delivery ? ('cn_delivery_share' | transloco) : line.title }}</b>
+							<small class="text-muted d-block">
+								@if (line.delivery) { {{ 'cn_delivery_' + line.note | transloco }} } @else { {{ line.sku
+								}} } · HSN {{ line.hsn }} @if (line.outcome) { · {{ 'ret_outcome_' + line.outcome |
+								transloco }} }
+							</small>
+							<div class="row g-2 small mt-1">
+								<div class="col-4">
+									<span class="text-muted d-block">{{ 'inv_qty' | transloco }}</span>
+									@if (canEdit() && goodsKind() && !line.delivery) {
+									<input
+										class="form-control form-control-sm"
+										type="number"
+										min="0"
+										[max]="line.quantity / perShown(line)"
+										[step]="1 / perShown(line)"
+										[attr.aria-label]="('inv_qty' | transloco) + ': ' + line.title"
+										[ngModel]="quantity(line.lineId, line.quantity) / perShown(line)"
+										(ngModelChange)="setQuantity(line.lineId, $event, line.quantity, line.unit)"
+									/>
+									} @else if (!line.delivery) {
+									<b>{{ line.quantity | stockQty: (line.unit === 'MTR' ? 'metre' : 'piece') }}</b>
+									} @else {
+									<b>—</b>
+									}
+								</div>
+								<div class="col-4">
+									<span class="text-muted d-block">{{ 'cn_col_taxable' | transloco }}</span>
+									<b>{{ inr(line.taxableINR) }}</b>
+								</div>
+								@if (n.interState) {
+								<div class="col-4">
+									<span class="text-muted d-block">{{ taxHeads()[0] }}</span>
+									<b>{{ inr(line.igstINR) }}</b>
+								</div>
+								} @else {
+								<div class="col-4">
+									<span class="text-muted d-block">{{ taxHeads()[0] }}</span>
+									<b>{{ inr(line.cgstINR) }}</b>
+								</div>
+								<div class="col-4">
+									<span class="text-muted d-block">{{ taxHeads()[1] }}</span>
+									<b>{{ inr(line.sgstINR) }}</b>
+								</div>
+								}
+								<div class="col-4">
+									<span class="text-muted d-block">{{ 'accounts_total' | transloco }}</span>
+									<b>{{ inr(line.totalINR) }}</b>
+								</div>
+							</div>
+						</div>
+						}
+						<div class="rounded border p-2">
+							<b class="d-block">{{ 'accounts_total' | transloco }}</b>
+							<div class="row g-2 small mt-1">
+								<div class="col-4">
+									<span class="text-muted d-block">{{ 'cn_col_taxable' | transloco }}</span>
+									<b>{{ inr(n.taxableINR) }}</b>
+								</div>
+								@if (n.interState) {
+								<div class="col-4">
+									<span class="text-muted d-block">{{ taxHeads()[0] }}</span>
+									<b>{{ inr(n.igstINR) }}</b>
+								</div>
+								} @else {
+								<div class="col-4">
+									<span class="text-muted d-block">{{ taxHeads()[0] }}</span>
+									<b>{{ inr(n.cgstINR) }}</b>
+								</div>
+								<div class="col-4">
+									<span class="text-muted d-block">{{ taxHeads()[1] }}</span>
+									<b>{{ inr(n.sgstINR) }}</b>
+								</div>
+								}
+								<div class="col-4">
+									<span class="text-muted d-block">{{ 'accounts_total' | transloco }}</span>
+									<b>{{ inr(n.totalINR) }}</b>
+								</div>
+							</div>
+						</div>
+					</div>
 				</div>
 			</div>
 			@if (!draft()) {
 			<div class="card">
 				<div class="card-body">
 					<div class="title-header">
-						<h5>{{ 'cn_edit_log' | transloco }}</h5>
+						<h5>{{ 'vh_history' | transloco }}</h5>
 					</div>
-					<div class="table-responsive datatable-wrapper border-table">
-						<table class="all-package theme-table no-footer table">
-							<thead>
-								<tr>
-									<th>{{ 'log_when' | transloco }}</th>
-									<th>{{ 'log_who' | transloco }}</th>
-									<th>{{ 'log_what' | transloco }}</th>
-									<th>{{ 'log_field' | transloco }}</th>
-									<th>{{ 'log_before' | transloco }}</th>
-									<th>{{ 'log_after' | transloco }}</th>
-									<th>{{ 'log_why' | transloco }}</th>
-								</tr>
-							</thead>
-							<tbody>
-								@for (row of logRows(); track $index) {
-								<tr>
-									<td class="text-nowrap">{{ row.when }}</td>
-									<td>{{ row.who }}</td>
-									<td>{{ row.what }}</td>
-									<td>{{ row.field }}</td>
-									<td>{{ row.before }}</td>
-									<td>{{ row.after }}</td>
-									<td>{{ row.why }}</td>
-								</tr>
-								} @empty {
-								<tr>
-									<td
-										colspan="7"
-										class="text-muted"
-									>
-										{{ 'log_empty' | transloco }}
-									</td>
-								</tr>
-								}
-							</tbody>
-						</table>
-					</div>
+					<!-- B9-HIST (owner, 23 Dec 2026): the History the voucher page shows, in place of the Edit log table. -->
+					<app-history-list [steps]="history()" />
 					<p class="help-text mt-2 mb-0">{{ 'log_caption' | transloco }}</p>
 				</div>
 			</div>

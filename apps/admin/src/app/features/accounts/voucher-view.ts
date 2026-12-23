@@ -14,6 +14,7 @@ import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 
+import { HistoryList } from './history-list';
 import { rupees } from './ledger-helpers';
 import { historySteps } from './voucher-history';
 
@@ -70,7 +71,7 @@ export function documentLink(source: { type: string; id: string } | null): strin
  */
 @Component({
 	selector: 'app-voucher-view',
-	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink, AdminDatePipe],
+	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink, AdminDatePipe, HistoryList],
 	templateUrl: './voucher-view.html',
 })
 export class VoucherViewPage {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { editLogRows, logWhen } from './edit-log-rows';
+import { editLogHistory, editLogRows, logWhen } from './edit-log-rows';
+import { historyWhen } from './voucher-history';
 
 import type { EditLogEntry } from '@saha-textile/contracts';
 
@@ -221,6 +222,115 @@ describe('the edit log rows (Q11)', () => {
 			['log_cancelled', '—', '—', '—', 'Typed twice'],
 			['log_cancelled', '—', '—', '—', 'Paid twice'],
 			['log_tried_cancel', '—', '—', 'log_refused{"why":"si_problem_month_locked"}', '—'],
+		]);
+	});
+});
+
+describe("the document History (B9-HIST: the voucher page's History on every document page)", () => {
+	const history = (entries: EditLogEntry[]) => editLogHistory(entries, t, inr);
+
+	it('writes one step per entry: icon, what, when as vouchers write it, who, and each change and reason', () => {
+		const steps = history([
+			entry('creditNote.draft', { metadata: { kind: 'price_adjustment' } }),
+			entry('creditNote.save', {
+				diffs: [
+					{ field: 'reason', before: 'Goodwill discount', after: 'Pull in the pallu' },
+					{ field: 'quantity:Teal Saree', before: 2, after: 1 },
+				],
+			}),
+			entry('creditNote.issue', { metadata: { number: 'CN/26-27/000002' } }),
+			entry('creditNote.posted', {
+				who: null,
+				role: null,
+				metadata: { stock: [], outputTaxINR: 11.9, inputTaxINR: 0, refund: 'due', totalINR: 250 },
+			}),
+		]);
+		expect(steps.map((s) => [s.icon, s.what, s.when, s.who])).toEqual([
+			['ri-file-text-line', 'log_drafted', historyWhen(at), 'Meera'],
+			['ri-edit-line', 'log_edited', historyWhen(at), 'Meera'],
+			['ri-check-line', 'log_issued', historyWhen(at), 'Meera'],
+			['ri-check-line', 'log_posted', historyWhen(at), 'vh_the_app'],
+		]);
+		expect(steps.map((s) => s.lines)).toEqual([
+			['cn_kind_price_adjustment'],
+			[
+				'vh_field_changed{"field":"log_field_reason","before":"Goodwill discount","after":"Pull in the pallu"}',
+				'vh_field_changed{"field":"Teal Saree · log_field_qty","before":"2","after":"1"}',
+			],
+			['vh_field_set{"field":"log_field_number","after":"CN/26-27/000002"}'],
+			[
+				'vh_field_set{"field":"log_field_books","after":"log_posted_tax{\\"amount\\":\\"₹11.9\\"} · log_posted_refund_due{\\"amount\\":\\"₹250\\"}"}',
+			],
+		]);
+	});
+
+	it("says a payment voucher's cancel with its status, its “Against …” as a plain line, and a why as the reason", () => {
+		const steps = history([
+			entry('paymentVoucher.issue', { metadata: { number: 'PV/25-26/000012', against: 'PE/25-26/000004' } }),
+			entry('paymentVoucher.cancel', {
+				diffs: [{ field: 'status', before: 'paid', after: 'cancelled' }],
+				metadata: { reason: 'UPI failed, money never left' },
+			}),
+			entry('selfInvoice.cancel', {
+				diffs: [
+					{ field: 'status', before: 'issued', after: 'cancelled' },
+					{ field: 'note', before: null, after: 'x' },
+				],
+				metadata: { reason: 'Wrong supplier' },
+			}),
+			entry('creditNote.cancel', { metadata: { reason: 'Typed twice' } }),
+		]);
+		expect(steps.map((s) => [s.icon, s.lines])).toEqual([
+			[
+				'ri-check-line',
+				[
+					'vh_field_set{"field":"log_field_number","after":"PV/25-26/000012"}',
+					'log_pv_against{"number":"PE/25-26/000004"}',
+				],
+			],
+			[
+				'ri-arrow-go-back-line',
+				[
+					'vh_field_changed{"field":"log_field_status","before":"pv_status_paid","after":"pv_status_cancelled"}',
+					'vh_reason{"reason":"UPI failed, money never left"}',
+				],
+			],
+			[
+				'ri-arrow-go-back-line',
+				[
+					'vh_field_changed{"field":"log_field_status","before":"si_status_issued","after":"si_status_cancelled"}',
+					'vh_reason{"reason":"Wrong supplier"}',
+				],
+			],
+			['ri-arrow-go-back-line', ['vh_reason{"reason":"Typed twice"}']],
+		]);
+	});
+
+	it("gives each kind of step the voucher History's icon, a refusal its warning, and the rest a plain one", () => {
+		const icons = history([
+			entry('refundVoucher.print'),
+			entry('refundVoucher.buyer_asked', { metadata: { how: 'whatsapp', words: 'Keep it' } }),
+			entry('refundVoucher.retry', { diffs: [{ field: 'status', before: 'failed', after: 'refunded' }] }),
+			entry('refundVoucher.outcome', { metadata: { how: 'gateway', status: 'failed', refusal: 'Invalid ref' } }),
+			entry('refundVoucher.outcome', { metadata: { how: 'wallet', status: 'refunded' } }),
+			entry('document.lock.take_over', { diffs: [{ field: 'holder', before: 'Meera', after: 'Sudip' }] }),
+			entry('selfInvoice.delete'),
+			entry('something.new'),
+		]);
+		expect(icons.map((s) => [s.icon, s.lines])).toEqual([
+			['ri-printer-line', ['PDF']],
+			['ri-chat-1-line', ['vh_field_set{"field":"rf_asked_how_whatsapp","after":"“Keep it”"}']],
+			[
+				'ri-refresh-line',
+				[
+					'vh_field_changed{"field":"log_field_status","before":"rf_status_failed","after":"rf_status_refunded"}',
+				],
+			],
+			['ri-error-warning-line', ['vh_reason{"reason":"Invalid ref"}']],
+			['ri-check-line', []],
+			['ri-information-line', ['Meera → Sudip']],
+			['ri-information-line', []],
+			['ri-information-line', []],
 		]);
 	});
 });

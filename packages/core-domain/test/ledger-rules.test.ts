@@ -52,7 +52,7 @@ const ledgers = new Map(
 		ledger('cash', 'g_cash'),
 		ledger('hdfc', 'g_bank'),
 		ledger('rent', 'g_exp'),
-		ledger('output_cgst', 'g_tax', { handPosting: false }),
+		ledger('output_cgst', 'g_tax', { handPosting: false, roles: ['output_cgst'] }),
 		ledger('old', 'g_exp', { active: false }),
 	].map((l) => [l.id, l]),
 );
@@ -149,8 +149,24 @@ describe('general ledger rules (accounts brief Q, T)', () => {
 	it('follows the month’s lock: closed for staff lets an accounts manager post, locked lets nobody', () => {
 		const lines = [line('rent', 100, 0), line('cash', 0, 100)];
 		const closed: PeriodLock[] = [
-			{ month: '2026-10', part: 'journal', state: 'closed_for_staff', reason: 'Oct done', by: null, at: null },
-			{ month: '2026-09', part: 'journal', state: 'locked', reason: 'Filed', by: null, at: null },
+			{
+				month: '2026-10',
+				part: 'journal',
+				state: 'closed_for_staff',
+				reason: 'Oct done',
+				by: null,
+				at: null,
+				reopenedOn: null,
+			},
+			{
+				month: '2026-09',
+				part: 'journal',
+				state: 'locked',
+				reason: 'Filed',
+				by: null,
+				at: null,
+				reopenedOn: null,
+			},
 		];
 		expect(voucherProblems({ kind: 'journal', date: '2026-10-31', lines }, context({ locks: closed }))).toContain(
 			'period_closed_for_staff',
@@ -225,14 +241,21 @@ describe('general ledger rules (accounts brief Q, T)', () => {
 		expect(monthsBetween('2026-11', '2027-02')).toEqual(['2026-11', '2026-12', '2027-01', '2027-02']);
 	});
 
-	it('refuses a voucher in a part locked by a filed GST return for that GSTIN and month', () => {
-		const lines = [line('rent', 100, 0), line('cash', 0, 100)];
-		const filed = [{ gstRegistrationId: 'reg_wb', month: '2026-10', parts: ['journal'] as const }];
+	it('refuses a voucher whose GST lines carry a GSTIN whose return for that month is filed', () => {
+		// A filed return shuts the vouchers that carry its GST lines, whatever their part of the books.
+		const lines = [line('cash', 100, 0), line('output_cgst', 0, 100)];
+		const filed = [{ gstRegistrationId: 'reg_wb', month: '2026-10', parts: ['sales'] as const }];
+		const posted = { ...context({ byHand: false }), filedGst: filed };
+		expect(voucherProblems({ kind: 'journal', date: '2026-10-31', lines }, posted)).toContain('gst_filed');
+		expect(voucherProblems({ kind: 'journal', date: '2026-11-01', lines }, posted)).toEqual([]);
+		// The same month takes a voucher with no GST line, and one whose GST line the filed return does not cover.
+		const rent = [line('rent', 100, 0), line('cash', 0, 100)];
 		expect(
-			voucherProblems({ kind: 'journal', date: '2026-10-31', lines }, { ...context(), filedGst: filed }),
-		).toContain('gst_filed');
+			voucherProblems({ kind: 'journal', date: '2026-10-31', lines: rent }, { ...context(), filedGst: filed }),
+		).toEqual([]);
+		const inputSide = [{ gstRegistrationId: 'reg_wb', month: '2026-10', parts: ['purchases'] as const }];
 		expect(
-			voucherProblems({ kind: 'journal', date: '2026-11-01', lines }, { ...context(), filedGst: filed }),
+			voucherProblems({ kind: 'journal', date: '2026-10-31', lines }, { ...posted, filedGst: inputSide }),
 		).toEqual([]);
 	});
 
@@ -247,7 +270,7 @@ describe('general ledger rules (accounts brief Q, T)', () => {
 	it('files each document in its part of the books, and hand vouchers by their cash or bank side', () => {
 		expect(bookPartOf('document', ['other'], 'purchaseEntry')).toBe('purchases');
 		expect(bookPartOf('document', ['other'], 'stockAdjustment')).toBe('stock');
-		expect(bookPartOf('document', ['other'], 'payrollRun')).toBe('payroll');
+		expect(bookPartOf('document', ['other'], 'payroll')).toBe('payroll');
 		expect(bookPartOf('document', ['other'], 'something')).toBe('journal');
 		expect(bookPartOf('document', ['other'])).toBe('journal');
 		expect(bookPartOf('payment', ['bank', 'other'])).toBe('bank');

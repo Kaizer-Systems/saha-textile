@@ -23,11 +23,11 @@ source_of_truth:
 
 # Marketing consent
 
-The owner approved the consent brief on 23 Dec 2026. The shop keeps its own record of each person's yes and no to
-offers, because DLT has no consent template for promotional SMS: our records are the consent. This page describes the
-server side (build A) and the shop screens (build B, [below](#the-shop-screens)); the admin screens (build C: the customer's Offers tab with
-"Stop at the customer's request", and the coupon builder's welcome switch and offers ticks, in
-[Customers](/admin/customers) and [Coupons](/admin/coupons)) use the routes below.
+The shop keeps its own record of each person's yes and no to offers by email and SMS. DLT has no consent template for
+promotional SMS, so these records are the consent. This page describes the record, who gets an offer, the routes and
+[the shop's screens](#the-shop-screens). The admin's screens use the same routes: the customer's Offers tab with
+**Stop at the customer's request** is in [Customers](/admin/customers), and the coupon builder's welcome switch and
+offers ticks are in [Coupons](/admin/coupons).
 
 ## The record
 
@@ -54,20 +54,19 @@ new dated entry.
   data (`PROMOTIONAL_SMS_HOURS`, 09:00 to 21:00 India time). The MSG91 adapter checks the switch for the exact address
   and the hours again before anything leaves, and a marketing template must be approved.
 - An event published outside those hours sends its emails at once and holds its SMS until the hours next open (see
-  below).
+  [Offer SMS held until the hours open](#offer-sms-held-until-the-hours-open)).
 - Every offer email carries the person's own Unsubscribe link (`unsubscribe_url`) and every offer SMS their own stop
   link (`stop_url`), both signed, never stored, naming no address, opening the shop's `/offers` page.
 
 ## Offer SMS held until the hours open
 
-The owner asked on 23 Dec 2026 for offer SMS published outside the hours to wait for the morning instead of being
-skipped.
+An offer SMS published outside the promotional hours is never skipped: it waits until the hours next open.
 
 - **At Publish**, outside the hours, each person whose SMS offers are on gets one row in `heldOfferSms`: the event,
   their consent record, and when the hours next open. That is the same day's opening before it, or the next day's
   after it, read from the rule data entry in force on that day (`nextPromotionalHoursStart`). The row's key is the key
   the SMS would have carried at once (`event:<eventId>:sms:<consentRecordId>`), and it is unique, so the same SMS is
-  held once however often Publish runs. The row keeps no phone number. Emails go at once as before, and the Publish
+  held once however often Publish runs. The row keeps no phone number. Emails go at once, and the Publish
   count includes the held SMS.
 - **The timed job `held-offer-sms`** runs every minute in one API copy at a time (a lease), and only inside the hours.
   It takes each due row in one conditional write, so two copies never take the same row. Then it reads everything
@@ -99,17 +98,17 @@ skipped.
 | `POST /offers/resume`                   | public, limited             | Turn back on, for a link whose channel is already off                                           |
 | `POST /offers/one-click?token=`         | public, limited             | RFC 8058 one-click Unsubscribe from a mail app (form body); stops email offers                  |
 | `POST /newsletter/subscribe`            | public, limited per address | Guest: always `check_email` and a confirm email. Signed in: `subscribed` at once                |
-| `POST /newsletter/confirm`              | public, limited             | The confirm link: `confirmed` or `already`, the welcome coupon read now, `couponEnded`          |
+| `POST /newsletter/confirm`              | public, limited             | The confirm link: `confirmed` or `already`, the welcome coupon as it stands then, `couponEnded` |
 | `POST /auth/storefront/activate/read`   | public, limited             | The activation form's values, which address the link proves, the current terms versions         |
 | `POST /auth/storefront/activate`        | public, limited             | Terms (needed), offers (optional), optional password typed twice; signs in                      |
 | `POST /auth/storefront/email/verify`    | public, limited             | Marks the email proven; signs in an active account                                              |
-| `POST /auth/storefront/signup/finalise` | signup cookie               | Now needs `termsAccepted: true`; takes `offers` and the wording and terms versions shown        |
+| `POST /auth/storefront/signup/finalise` | signup cookie               | Needs `termsAccepted: true`; takes `offers` and the wording and terms versions shown            |
 | `GET /admin/customers/:id/offers`       | `customer.index`            | Both switches, how each was set, and the history                                                |
 | `POST /admin/customers/:id/offers/stop` | `customer.update`           | Stop at the customer's request (how they asked, a note); staff never start offers               |
 
 Refusals travel as issue codes (`ConsentErrorCode`, `AccountLinkErrorCode`, the coupon refusal `needsOffers`).
 
-## Links that say why they did nothing
+## Activation and verification links
 
 Activation links (one per channel, 48 hours) and "verify your email" links (24 hours) keep their row 30 days after they
 stop working, so a late tap is told `link_expired` rather than `link_invalid`; a spent link is `link_used`. Activating
@@ -141,7 +140,7 @@ terms row and, when ticked, both offer switches. Staff-created accounts always s
 - **Any account link that did nothing** lands on the home page with the shop's error toast: "This link has already been
   used.", "This link has expired." or "This link isn't valid.".
 - **Account › Notifications** shows both switches with where they go and since when; each saves at once and says
-  "Saved. …". The switch rows are the cookie settings' rows (`cookie-group`, `cookie-switch`), shared since this build.
+  "Saved. …". The switch rows are the cookie settings' rows (`cookie-group`, `cookie-switch`).
 - **`/offers?stop=`** (no sign-in) reads the link after it opens, names the part-hidden address, offers "this channel
   only" (picked) or "all offers" when both are on, and stops nothing until Confirm; the done card has Undo, which turns
   back on exactly what that stop turned off. A link whose channel is off offers Turn back on; a link for a changed

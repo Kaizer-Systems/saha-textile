@@ -133,7 +133,7 @@ or paid) and adds it to the Summary's total. Sending the parcel it is for while 
 another parcel; it stays due.
 
 - **Records.** Each parcel is a `Shipment` with its own `status` (`shipped`, `out_for_delivery`, `delivered`) and
-  `pieces` (`{ lineId, quantity }`). Parcels saved before quantities were recorded hold their lines whole
+  `pieces` (`{ lineId, quantity }`). A parcel saved without quantities holds its lines whole
   (`piecesOf` in `core-domain/orders/shipments.ts`). Pieces invoiced from a checked stock-out note left stock when
   that invoice was made, before any parcel; a parcel with no invoice yet has its invoice issued in its own Shipped
   transaction and takes only its own pieces out of stock, at their recorded cost. When the pieces of one tax invoice
@@ -155,8 +155,9 @@ another parcel; it stays due.
 - **Returns.** Each delivered parcel has its own return window, from its own delivery day; a return may name its
   parcel (`ReturnStart.shipmentId`).
 - **Messages.** `order_shipped` and `order_delivered` carry the parcel's number, its items, the order's items and
-  how many have shipped or been delivered (`is_split`, `all_done`). Parcels before the last send email only; their SMS
-  waits for approved templates (`PARCEL_SMS_AWAITING_DLT`).
+  how many have shipped or been delivered (`is_split`, `all_done`). The last parcel, and an order in one parcel,
+  go by email and by SMS. A parcel before the last goes by email only: its own SMS wording has no approved DLT template, so
+  `PARCEL_SMS_AWAITING_DLT` holds the SMS back.
 - **Screens.** The admin order page lists each parcel with its pieces, status, courier and tracking, dates and
   proof; the orders list shows "1 of 2 parcels shipped · 2 of 21 items" under the status. The shop's order page
   shows one block per parcel with its own steps and tracking, and says which parcel holds each piece.
@@ -194,8 +195,8 @@ kinds, routes, the mark-up and set-off) are in [Customer wallet, refund rules an
 - **Books.** The wallet is the `customer_wallet` ledger, a current liability. A refund voucher to the wallet posts
   Dr Customer advances, Cr Customer wallet balances, with any kept charge to Other income. A mark-up given back is
   Dr PayPal mark-up refunded (an indirect expense, role `paypal_markup_refunded`) on the same voucher, and the wallet
-  entry notes it. A credit note refunded to the wallet posts Dr Customers, Cr Customer wallet balances. Books set up
-  before the ledger existed get it at the first wallet posting (`LedgerService.ensureRoleLedger`), and keep the name
+  entry notes it. A credit note refunded to the wallet posts Dr Customers, Cr Customer wallet balances. Books that
+  lack the ledger get it at the first wallet posting (`LedgerService.ensureRoleLedger`), and keep the name
   they have until someone renames the ledger on Accounts › Ledgers; reports find it by its role. The balance sheet
   reads the ledger once the current report version is installed in Settings › Accounts templates, where it shows as an
   update; until then the statement page names the wallet's ledger as a ledger no line reads.
@@ -279,26 +280,28 @@ sent to PayPal or to the customer. The same record takes a dispute PayPal settle
 
 ### Money from abroad and export details
 
-Built for standard export and hidden while export is off (the shop's setting today): PayPal stays the only way money
-comes from abroad, and orders abroad keep an Indian invoice address and a domestic invoice. Every part below checks
-`exportOn` (Settings › Shipping › Orders abroad set to standard export); with export off, the screens, records, books,
-prints and GSTR-1 stay as they were. `AdminOrderDetail.exportOn` and `exportShipment` are sent only while export is on.
+Every part of this section applies only while export is on (`exportOn`: Settings › Shipping › Orders abroad set to
+standard export). Standard export cannot be chosen in settings
+([Shipping rule sets](./shipping-rules.md#orders-delivered-abroad)), so the shop runs with export off: PayPal is the
+only way money comes from abroad, orders abroad keep an Indian invoice address and a domestic invoice, and the
+screens, records, books, prints and GSTR-1 carry none of the parts below. `AdminOrderDetail.exportOn` and
+`exportShipment` are sent only while export is on.
 
 - **Record payment › From abroad.** A second tab beside In India (rupees). Staff type the bank's credit advice:
-  currency, amount sent, the bank's rate (₹ per 1 unit), the charges taken out (the foreign banks' in the currency, our
-  bank's in rupees), the FIRA or FIRC number and date, and the bank reference. The currency sets the sign on the
+  currency, amount sent, the bank's rate (₹ per 1 unit), the charges taken out (the foreign banks' in the currency, the
+  shop's bank's in rupees), the FIRA or FIRC number and date, and the bank reference. The currency sets the sign on the
   foreign-money boxes; rupee boxes keep ₹. Rupees credited are worked out as the bank does,
-  (amount sent − foreign charges) × rate − our charge, read-only, and must match the bank statement. The payment is
+  (amount sent − foreign charges) × rate − the shop's bank's charge, read-only, and must match the bank statement. The payment is
   the usual record (`method: bankTransfer`, received, with its receipt number): `currency` and `amount` are the
   buyer's, `amountINR` the amount due it settles, `receivedOn` the FIRA date, and `OrderPayment.abroad` keeps the
   bank's figures. The server works the rupees out again (`remittanceFigures`) and refuses the payment while export is
   off (`abroad_export_off`), as anything but a bank transfer already in (`abroad_bank_transfer_only`), and when the
   charges take everything (`abroad_nothing_credited`).
 - **In the books.** The bank is debited with the rupees credited; both banks' charges go to Bank charges, the GST in
-  our bank's charge (18%, as the built-in bank charges rule takes it) to input CGST and SGST; the customer is credited
+  the shop's bank's charge (18%, as the built-in bank charges rule takes it) to input CGST and SGST; the customer is credited
   at the amount due, on their advance or their debt as any receipt; what the money was worth at the bank's rate,
   against that amount, goes to Exchange gain or loss (`foreignReceiptPosting`). Example: $1,200 sent, $15 kept abroad,
-  ₹590 our charge, ₹84.6125 a dollar, ₹1,01,076 due: bank ₹99,675.81, bank charges ₹1,769.19, CGST and SGST ₹45 each,
+  ₹590 the shop's bank's charge, ₹84.6125 a dollar, ₹1,01,076 due: bank ₹99,675.81, bank charges ₹1,769.19, CGST and SGST ₹45 each,
   exchange gain ₹459.
 - **Shipped › Export.** A parcel going abroad while export is on needs its shipping bill number and date and the
   customs port code (six letters and digits); refused without them (`export_details_needed`). They are kept on the
@@ -354,7 +357,7 @@ Customers can read only their own orders. A mismatch returns not-found. The shop
 
 `packages/core-domain/src/orders/numbering.ts` renders and checks every number and says which counter a paper takes; counters and the register of issued numbers live behind `NumberAllocatorPort`.
 
-- **Order number:** `ST-YYMM-NNNNNN`, the year and month followed by six random digits (`ST-2611-482190`). It never restarts, reveals nothing about volume and is checked for uniqueness. Its SMS form drops the hyphens (`ST2611482190`).
+- **Order number:** `ST-YYMM-NNNNNN`, the year and month followed by six random digits (`ST-2611-482190`). It never restarts and reveals nothing about volume, and a unique index on the order number refuses a repeat. Its SMS form drops the hyphens (`ST2611482190`).
 - **Numbers hung off the order:** shipments `/P1`, returns `/R1`, payment requests `/Q1` (`ST-2611-482190/P1`).
 - **GST papers** (tax invoice, credit and debit note, receipt voucher, refund voucher, payment voucher, delivery challan, self-invoice): one series per document type, counted by each GST registration for itself, at most 16 characters, restarting each GST financial year (`RC/26-27/000457`). Whoever numbers one names the registration that issues it.
 - **Ordinary papers** (the stock-out note `SN`, the money receipt `MR`, the supplier payment `SP`, journals, purchase and stock papers, payslips): one series each, counted for the company in its books year. The table `PAPER_KINDS` says which kind each paper is and which day is its one date: its own date, or the India day it is issued.
@@ -396,5 +399,5 @@ Customers can read only their own orders. A mismatch returns not-found. The shop
 Provider reference material is under [Payments](/payments):
 
 - [CCAvenue](/payments/ccavenue): the INR gateway role.
-- [Razorpay](/payments/razorpay): a possible later INR gateway.
+- [Razorpay](/payments/razorpay): the second INR gateway id, with no adapter.
 - [PayPal](/payments/paypal): the non-INR role.

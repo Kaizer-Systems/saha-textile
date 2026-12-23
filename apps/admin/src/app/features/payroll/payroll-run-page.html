@@ -115,6 +115,16 @@
 			>
 				{{ 'payroll_mark_paid' | transloco }}
 			</button>
+			<button
+				*hasPermission="'payroll.post'"
+				type="button"
+				class="btn btn-outline"
+				id="run_undo_posting"
+				[disabled]="busy()"
+				(click)="undoPosting(r)"
+			>
+				{{ 'undo_payroll' | transloco }}
+			</button>
 			} @default {} } }
 		</div>
 	</div>

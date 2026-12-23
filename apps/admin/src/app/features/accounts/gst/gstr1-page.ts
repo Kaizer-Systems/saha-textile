@@ -14,6 +14,7 @@ import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
 import { dateWords } from '@core/i18n/date-language';
 import { saveBlob, shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
+import { askUndo } from '@features/accounts/document-undo';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
@@ -210,6 +211,24 @@ export class Gstr1Page {
 		return s ? s.cash.igst + s.cash.cgst + s.cash.sgst : 0;
 	});
 	readonly rupees = rupees;
+
+	/** NB-01: a payment or distribution posted and not yet filed can be undone here. */
+	readonly canUndoPostings = computed(() => {
+		const d = this.draft.data();
+		return !!d && d.status !== 'filed' && !!(d.challanVoucherId || d.expenseVoucherId || d.distributionVoucherId);
+	});
+
+	async undoPostings(draft: GstReturnDraft): Promise<void> {
+		const done = await askUndo(this.modals, this.transloco, {
+			title: 'undo_gst_postings_title',
+			body: 'undo_gst_postings_body',
+			params: { month: draft.month },
+			act: (reason) => firstValueFrom(this.gateway.undoPostings(draft.id, { reason, version: draft.version })),
+		});
+		if (!done) return;
+		await this.queries.invalidateQueries({ queryKey: GST_KEYS.all });
+		this.notifier.showSuccess(this.transloco.translate('undo_done'));
+	}
 
 	openPay(template: TemplateRef<unknown>): void {
 		this.payOpen.set(true);

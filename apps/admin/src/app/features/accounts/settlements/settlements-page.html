@@ -171,13 +171,24 @@
 						>
 							{{ 'fee_match' | transloco }}
 						</button>
-						} @else if (f.expenseBillId) {
+						} @else { @if (f.expenseBillId) {
 						<a
 							class="small text-decoration-underline"
 							[routerLink]="['/expense-bills', f.expenseBillId]"
 						>
 							{{ 'fee_bill' | transloco }}
 						</a>
+						}
+						<button
+							*hasPermission="'accounts.edit'"
+							type="button"
+							class="btn btn-sm btn-outline ms-2"
+							[id]="'fee_unmatch_' + f.id"
+							[disabled]="busy()"
+							(click)="unmatchFee(f)"
+						>
+							{{ 'undo_fee_match' | transloco }}
+						</button>
 						}
 					</td>
 				</tr>

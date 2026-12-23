@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { EnteredINR, Id, IsoDateTime } from './common';
-import { YearMonth } from './ledger';
+import { DocumentUndo, DocumentUndone, YearMonth } from './ledger';
 import { BiometricColumns } from './locations';
 import { IsoDate } from './purchasing';
 
@@ -797,6 +797,13 @@ export const PayrollRun = z.object({
 	voucherId: Id.nullable().default(null),
 	payVoucherId: Id.nullable().default(null),
 	paidOn: IsoDate.nullable().optional(),
+	/**
+	 * NB-01: how many times the run's posting was undone. A posting after an undo carries this number in its key, so
+	 * it is a new entry that still posts once. Missing on a run never undone: read as 0.
+	 */
+	postRun: z.number().int().nonnegative().optional(),
+	/** NB-01: each undo of the run's posting, oldest first. */
+	postingsUndone: z.array(DocumentUndone).optional(),
 	approvedBy: Id.nullable().default(null),
 	approvedAt: IsoDateTime.nullable().default(null),
 	createdAt: IsoDateTime,
@@ -813,6 +820,10 @@ export const PayrollStep = z.object({
 	version: z.number().int().nonnegative(),
 });
 export type PayrollStep = z.infer<typeof PayrollStep>;
+
+/** NB-01: undo a posted run's posting (it goes back to approved), over the run's version as read. */
+export const PayrollPostingUndo = DocumentUndo.extend({ version: z.number().int().nonnegative() });
+export type PayrollPostingUndo = z.infer<typeof PayrollPostingUndo>;
 
 const Pct = z.number().min(0).max(100);
 const Paise = z.number().int().nonnegative();
@@ -1452,6 +1463,17 @@ export const StatutoryPaymentWrite = z
 	.refine((w) => w.amountINR + w.interestINR + w.damagesINR > 0, { message: 'amount_positive' });
 export type StatutoryPaymentWrite = z.infer<typeof StatutoryPaymentWrite>;
 export type StatutoryPaymentWriteInput = z.input<typeof StatutoryPaymentWrite>;
+
+/** NB-01: undo a statutory payment recorded wrongly, named by its challan reference (and its State, where paid by State). */
+export const StatutoryPaymentUndo = DocumentUndo.extend({
+	reference: z.string().trim().min(1).max(60),
+	stateCode: z
+		.string()
+		.regex(/^\d{2}$/)
+		.nullable()
+		.default(null),
+});
+export type StatutoryPaymentUndo = z.infer<typeof StatutoryPaymentUndo>;
 
 /**
  * F-19: the employees' own PF and ESI money of a month, when it was due and when it reached the fund. Paid after the

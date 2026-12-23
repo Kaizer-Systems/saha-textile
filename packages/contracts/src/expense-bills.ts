@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { EnteredINR, hasAtMostTwoDecimals, Id, IsoDateTime } from './common';
-import { VoucherAttachment } from './ledger';
+import { DocumentUndo, DocumentUndone, VoucherAttachment } from './ledger';
 import { IsoDate } from './purchasing';
 import { RemittanceRecord, SelfInvoicePayWrite } from './self-invoices';
 
@@ -161,6 +161,11 @@ export const ExpenseBill = ExpenseBillWrite.extend({
 	/** H4: the supplier's credit notes on it, and their total (what is owed is the total less paid and credited). */
 	creditNotes: z.array(ExpenseBillCreditNote).optional(),
 	creditedINR: z.number().nonnegative().optional(),
+	/**
+	 * NB-01: credit notes recorded wrongly and undone. An undone note leaves `creditNotes` (so nothing that reads the
+	 * bill's notes counts it) and is kept here with its mark; its entry was turned round.
+	 */
+	creditNotesUndone: z.array(ExpenseBillCreditNote.extend({ undone: DocumentUndone })).optional(),
 	/** Revision 10, H3: what was set against the supplier's advance (counted in `paidINR`). */
 	setOffs: z.array(z.object({ date: IsoDate, amountINR: z.number().positive(), journalVoucherId: Id })).optional(),
 	cancelledAt: IsoDateTime.nullable().default(null),
@@ -254,3 +259,7 @@ export const ExpenseBillCreditNoteWrite = z.object({
 	version: z.number().int().nonnegative(),
 });
 export type ExpenseBillCreditNoteWrite = z.infer<typeof ExpenseBillCreditNoteWrite>;
+
+/** NB-01: undo a supplier's credit note recorded on a bill, over the bill's version as read. */
+export const ExpenseBillCreditNoteUndo = DocumentUndo.extend({ version: z.number().int().nonnegative() });
+export type ExpenseBillCreditNoteUndo = z.infer<typeof ExpenseBillCreditNoteUndo>;

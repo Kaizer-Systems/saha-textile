@@ -608,6 +608,7 @@
 							<th>{{ 'date' | transloco }}</th>
 							<th class="text-end">{{ 'eb_taxable' | transloco }}</th>
 							<th class="text-end">{{ 'doc_amount' | transloco }}</th>
+							<th></th>
 						</tr>
 					</thead>
 					<tbody>
@@ -617,6 +618,19 @@
 							<td class="text-nowrap">{{ n.date | shortDate }}</td>
 							<td class="text-end text-nowrap">{{ inr(n.taxableINR) }}</td>
 							<td class="text-end text-nowrap">{{ inr(n.totalINR) }}</td>
+							<td class="text-end">
+								@if (canBooksEdit()) {
+								<button
+									type="button"
+									class="btn btn-sm btn-outline"
+									[id]="'eb_note_undo_' + n.id"
+									[disabled]="busy()"
+									(click)="undoCreditNote(n)"
+								>
+									{{ 'undo_this' | transloco }}
+								</button>
+								}
+							</td>
 						</tr>
 						}
 					</tbody>

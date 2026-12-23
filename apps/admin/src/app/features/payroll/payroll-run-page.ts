@@ -12,6 +12,7 @@ import { PAYROLL_KEYS, PayrollGateway } from '@core/accounts/payroll.gateway';
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
 import { apiProblem, saveBlob, shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
+import { askUndo } from '@features/accounts/document-undo';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { askConfirm, askYesNo } from '@features/purchasing/shared/popups';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
@@ -313,6 +314,19 @@ export class PayrollRunPage {
 
 	prepare(): Promise<void> {
 		return this.act(() => firstValueFrom(this.gateway.prepare(this.month())), 'payroll_run_prepared');
+	}
+
+	/** NB-01: a posted run's posting is undone here while it is not paid; the run is approved again. */
+	async undoPosting(run: PayrollRun): Promise<void> {
+		const done = await askUndo(this.modals, this.transloco, {
+			title: 'undo_payroll_title',
+			body: 'undo_payroll_body',
+			params: { month: run.month },
+			act: (reason) => firstValueFrom(this.gateway.undoPosting(this.month(), { reason, version: run.version })),
+		});
+		if (!done) return;
+		await this.queries.invalidateQueries({ queryKey: PAYROLL_KEYS.all });
+		this.notifier.showSuccess(this.transloco.translate('undo_done'));
 	}
 
 	step(run: PayrollRun, to: 'approved' | 'posted' | 'paid'): Promise<void> {

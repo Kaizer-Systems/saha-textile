@@ -13,6 +13,7 @@ import { GST_KEYS, GstReturnsGateway } from '@core/accounts/gst-returns.gateway'
 import { dateWords } from '@core/i18n/date-language';
 import { saveBlob, shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
+import { askUndo } from '@features/accounts/document-undo';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
@@ -255,6 +256,19 @@ export class Gstr3bPage {
 		this.postOpen.set(true);
 		this.challan.set('');
 		this.postModal = this.modals.open(template, { centered: true });
+	}
+
+	/** NB-01: the set-off and the challan's payment are undone here, until the return is marked filed. */
+	async undoPostings(draft: GstReturnDraft): Promise<void> {
+		const done = await askUndo(this.modals, this.transloco, {
+			title: 'undo_gst_postings_title',
+			body: 'undo_gst_postings_body',
+			params: { month: draft.month },
+			act: (reason) => firstValueFrom(this.gateway.undoPostings(draft.id, { reason, version: draft.version })),
+		});
+		if (!done) return;
+		await this.queries.invalidateQueries({ queryKey: GST_KEYS.all });
+		this.notifier.showSuccess(this.transloco.translate('undo_done'));
 	}
 
 	async postSetOff(draft: GstReturnDraft): Promise<void> {

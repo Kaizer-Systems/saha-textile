@@ -11,6 +11,7 @@ import { LocationsGateway } from '@core/locations/locations.gateway';
 import { apiIssues, apiProblem, shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { accountsHint, accountsRange } from '@features/accounts/accounts-period';
+import { askUndo } from '@features/accounts/document-undo';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
@@ -105,6 +106,19 @@ export class SettlementsPage {
 		if (!saved) return;
 		this.feeMonth.set(saved.month);
 		await this.queries.invalidateQueries({ queryKey: ['settlements', 'fee-invoices'] });
+	}
+
+	/** NB-01: a match made wrongly is undone here; the invoice goes back to saved and can be matched again. */
+	async unmatchFee(invoice: FeeInvoice): Promise<void> {
+		const done = await askUndo(this.modals, this.transloco, {
+			title: 'undo_fee_match_title',
+			body: 'undo_fee_match_body',
+			params: { number: invoice.number },
+			act: (reason) => firstValueFrom(this.gateway.unmatchFeeInvoice(invoice.id, reason)),
+		});
+		if (!done) return;
+		await this.queries.invalidateQueries({ queryKey: ['settlements', 'fee-invoices'] });
+		this.notifier.showSuccess(this.transloco.translate('undo_done'));
 	}
 
 	/** H8 Match: what the invoice still has to post, posted once. */

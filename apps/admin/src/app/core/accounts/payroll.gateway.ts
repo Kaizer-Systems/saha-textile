@@ -251,6 +251,20 @@ export class PayrollGateway {
 		});
 	}
 
+	/** NB-01: undo a posted run's posting (it is approved again). */
+	undoPosting(month: string, write: { reason: string; version: number }): Observable<PayrollRun> {
+		return this.http.post<PayrollRun>(this.api(`runs/${month}/posting/undo`), write, QUIET);
+	}
+
+	/** NB-01: undo a statutory payment recorded wrongly, named by its challan reference. */
+	undoStatutoryPayment(
+		kind: StatutoryKind,
+		period: string,
+		write: { reason: string; reference: string; stateCode: string | null },
+	): Observable<{ undone: boolean }> {
+		return this.http.post<{ undone: boolean }>(this.api(`statutory/${kind}/${period}/paid/undo`), write, QUIET);
+	}
+
 	markFiled(kind: StatutoryKind, period: string, write: StatutoryFiling): Observable<StatutoryReturn> {
 		return this.http.post<StatutoryReturn>(this.api(`statutory/${kind}/${period}/filed`), write);
 	}

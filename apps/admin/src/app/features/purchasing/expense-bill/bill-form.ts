@@ -20,6 +20,7 @@ import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { bankLedgers } from '@features/accounts/cash-bank-ledgers';
 import { BillParcels } from '@features/accounts/delivery-bills/bill-parcels';
+import { askUndo } from '@features/accounts/document-undo';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { TdsDeduct, type TdsPicked } from '@features/accounts/tds-deduct';
 import { defaultRate, rateChoices } from '@features/purchasing/purchase-entry/entry-lines';
@@ -533,6 +534,26 @@ export class ExpenseBillFormPage {
 		const message = apiProblem(error, this.transloco.translate('purchasing_action_failed'));
 		const known = expenseBillProblemKey(message);
 		return known ? this.transloco.translate(known.key, known.params) : message;
+	}
+
+	/** NB-01: a supplier's credit note recorded wrongly is undone here: its entry is turned round. */
+	async undoCreditNote(note: { id: string; number: string }): Promise<void> {
+		const bill = this.bill.data();
+		if (!bill) return;
+		let saved: ExpenseBill | null = null;
+		const done = await askUndo(this.modals, this.transloco, {
+			title: 'undo_eb_note_title',
+			body: 'undo_eb_note_body',
+			params: { number: note.number },
+			act: async (reason) => {
+				saved = await firstValueFrom(
+					this.gateway.undoCreditNote(bill.id, note.id, { reason, version: bill.version }),
+				);
+			},
+		});
+		if (!done || !saved) return;
+		await this.settle(saved);
+		this.notifier.showSuccess(this.transloco.translate('undo_done'));
 	}
 
 	private async settle(bill: ExpenseBill): Promise<void> {

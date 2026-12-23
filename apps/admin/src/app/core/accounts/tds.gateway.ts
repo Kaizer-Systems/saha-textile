@@ -52,6 +52,11 @@ export class TdsGateway {
 		return this.http.post<TdsChallan>(this.api('challans'), write);
 	}
 
+	/** NB-01: undo a challan recorded wrongly. */
+	undoChallan(id: string, reason: string): Observable<TdsChallan> {
+		return this.http.post<TdsChallan>(this.api(`challans/${encodeURIComponent(id)}/undo`), { reason }, QUIET);
+	}
+
 	quarter(quarter: string): Observable<TdsDeduction[]> {
 		return this.http.get<TdsDeduction[]>(this.api('26q'), { params: { quarter } });
 	}

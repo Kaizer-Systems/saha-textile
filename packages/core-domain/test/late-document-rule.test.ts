@@ -78,6 +78,29 @@ describe('the part of the books a source belongs to (one table, no name patterns
 	it('every source says how it is undone', () => {
 		for (const rule of Object.values(VOUCHER_SOURCES)) expect(['document', 'by_hand']).toContain(rule.undo);
 	});
+
+	it('NB-01: every document source says which way, and a plain book entry says none', () => {
+		for (const [source, rule] of Object.entries(VOUCHER_SOURCES)) {
+			if (rule.undo === 'document') expect(['undo', 'next_document', 'owed'], source).toContain(rule.way);
+			else expect(rule.way, source).toBeUndefined();
+		}
+		// What is never undone, and what still waits for its undo.
+		const of = (way: string) =>
+			Object.entries(VOUCHER_SOURCES)
+				.filter(([, rule]) => rule.way === way)
+				.map(([source]) => source)
+				.sort();
+		expect(of('next_document')).toEqual([
+			'creditNoteCancel',
+			'creditNoteInputTaxCancel',
+			'debitNote',
+			'debitNoteInputTax',
+			'payrollPay',
+			'refundVoucher',
+			'taxInvoice',
+		]);
+		expect(of('owed')).toEqual(['bonus', 'gstLapsedCredit', 'orderPayment', 'purchaseItcReversal']);
+	});
 });
 
 describe('what a filed return shuts: the vouchers that carry its GST lines', () => {
@@ -93,6 +116,18 @@ describe('what a filed return shuts: the vouchers that carry its GST lines', () 
 		['a year’s closing entries on the sales ledger, GSTR-1 filed', INVOICE, gstr1, 'yearClose', false],
 		['a bill of another registration', BILL.map((l) => line(l.ledgerId, 'reg_mh')), both, 'expenseBill', false],
 		['a line with no stamp', BILL.map((l) => line(l.ledgerId, null)), both, 'expenseBill', false],
+		// RR-06: a bank charge with GST is a bank entry, and its input tax is shut by the filed 3B all the same; so
+		// an Edit, which posts the old version's reversal and the new version through this check, is refused there.
+		['a bank line’s charge with input tax, 3B filed', [line('led_bank'), ...BILL], both, 'bankLine', true],
+		['a hand journal with input tax, 3B filed', BILL, both, undefined, true],
+		[
+			'a bank line’s charge with input tax, only GSTR-1 filed',
+			[line('led_bank'), ...BILL],
+			gstr1,
+			'bankLine',
+			false,
+		],
+		['a bank line with no GST, 3B filed', RECEIPT, both, 'bankLine', false],
 	] as const)('%s', (_name, lines, filings, source, shut) => {
 		expect(gstFiledFor(lines, LEDGERS, '2026-04', filings, source)).toBe(shut);
 	});
@@ -230,6 +265,37 @@ describe('month locks: who may take a month out of locked, and when it locks its
 			'the Administrator reopening the stock part of a GST-filed month',
 			{ administrator: true, part: 'stock' as const, filedGst: [filed('2026-04', ['sales', 'purchases'])] },
 			null,
+		],
+		// C-10: a month of a closed year loosens only once the year is reopened; of a finalised year, never.
+		[
+			'the Administrator stepping down a month of a closed year',
+			{ administrator: true, year: 'closed' as const },
+			'year_closed_reopen_year_first',
+		],
+		[
+			'the Administrator opening a month of a finalised year',
+			{ administrator: true, to: 'open' as const, year: 'finalised' as const },
+			'year_finalised',
+		],
+		[
+			'the Administrator stepping down a month of a reopened year',
+			{ administrator: true, year: 'open' as const },
+			null,
+		],
+		[
+			'a lock holder stepping down a month of a reopened year',
+			{ year: 'open' as const },
+			'reopen_super_admin_only',
+		],
+		[
+			'locking a month of a closed year again',
+			{ from: 'open' as const, to: 'locked' as const, year: 'closed' as const },
+			null,
+		],
+		[
+			'a finalised year, GST filed too: the year is named first',
+			{ administrator: true, year: 'finalised' as const, filedGst: [filed('2026-04', ['sales', 'purchases'])] },
+			'year_finalised',
 		],
 	])('%s', (_name, over, refusal) => {
 		expect(ask(over)).toBe(refusal);

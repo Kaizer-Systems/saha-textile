@@ -442,7 +442,39 @@ export class MongoStatutoryFilingRepository implements StatutoryFilingRepository
 	}
 
 	async payments(): Promise<StatutoryPaymentRecord[]> {
-		return StatutoryPaymentModel.find({}, { _id: 0 }).sort({ period: -1 }).lean<StatutoryPaymentRecord[]>().exec();
+		// NB-01: a payment that was undone is kept, and pays nothing.
+		return StatutoryPaymentModel.find({ undone: { $exists: false } }, { _id: 0 })
+			.sort({ period: -1 })
+			.lean<StatutoryPaymentRecord[]>()
+			.exec();
+	}
+
+	async undoPayment(
+		payment: Pick<StatutoryPaymentRecord, 'kind' | 'period' | 'stateCode' | 'reference' | 'paidAt'>,
+		undone: NonNullable<StatutoryPaymentRecord['undone']>,
+		context?: TransactionContext,
+	): Promise<boolean> {
+		const session = sessionFrom(context);
+		const id = [payment.kind, payment.period, payment.stateCode, payment.reference].filter(Boolean).join(':');
+		// The claim: the standing payment is taken out by its id; of two undos at once only one finds it.
+		const taken = await StatutoryPaymentModel.findOneAndDelete({ _id: id, undone: { $exists: false } }, { session })
+			.lean<AggregateDoc>()
+			.exec();
+		if (!taken) return false;
+		const { _id, ...kept } = taken;
+		await StatutoryPaymentModel.create([{ ...kept, _id: `${String(_id)}:undone:${undone.at}`, undone }], {
+			session: session ?? null,
+		});
+		// The filing this payment made by being recorded (paying is filing) goes back with it; one marked filed by
+		// hand before the payment stays.
+		const filing = payment.stateCode
+			? `${payment.kind}:${payment.period}:${payment.stateCode}`
+			: `${payment.kind}:${payment.period}`;
+		await StatutoryFilingModel.deleteOne(
+			{ _id: filing, reference: payment.reference, filedAt: payment.paidAt },
+			{ session },
+		).exec();
+		return true;
 	}
 
 	async insertPayment(payment: StatutoryPaymentRecord, context?: TransactionContext): Promise<void> {

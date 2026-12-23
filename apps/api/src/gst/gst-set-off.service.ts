@@ -1,8 +1,9 @@
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import type { GstDistributionPost, GstReturnDraft, GstSetOffPost } from '@saha-textile/contracts';
+import type { DocumentUndo, GstDistributionPost, GstReturnDraft, GstSetOffPost } from '@saha-textile/contracts';
 import {
 	GST_INTEREST_LEDGER,
 	defaultStockLocation,
+	istDay,
 	quarterOf,
 	setOffPostings,
 	type GstPostingRow,
@@ -20,6 +21,13 @@ import { GstReturnsService } from './gst-returns.service';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 
+/**
+ * NB-01: the key of one of a return's postings. A return never undone keeps the keys it always had; after each undo
+ * the next posting's keys carry the run, so it is a new entry that still posts once.
+ */
+const postingKey = (type: string, draft: Pick<GstReturnDraft, 'id' | 'postingRun'>): string =>
+	draft.postingRun ? `${type}:${draft.id}:${draft.postingRun}` : `${type}:${draft.id}`;
+
 /** The last day of a `YYYY-MM` month. */
 const monthEnd = (month: string) => {
 	const [y, m] = month.split('-').map(Number) as [number, number];
@@ -35,11 +43,12 @@ const monthEnd = (month: string) => {
 export class GstSetOffService {
 	constructor(
 		@Inject(GstReturnsService) private readonly returns: Pick<GstReturnsService, 'get'>,
-		@Inject(GST_RETURN_DRAFT_REPOSITORY) private readonly drafts: Pick<GstReturnDraftRepository, 'save'>,
+		@Inject(GST_RETURN_DRAFT_REPOSITORY) private readonly drafts: Pick<GstReturnDraftRepository, 'save' | 'find'>,
 		@Inject(BANK_REPOSITORY) private readonly banks: Pick<BankRepository, 'get'>,
 		@Inject(GstLocations) private readonly places: Pick<GstLocations, 'under'>,
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
-		@Inject(LedgerService) private readonly ledger: Pick<LedgerService, 'post' | 'ensureRoleLedger'>,
+		@Inject(LedgerService)
+		private readonly ledger: Pick<LedgerService, 'post' | 'ensureRoleLedger' | 'undoHold' | 'undoByKeys'>,
 	) {}
 
 	/** The ledgers the other taxpayers' payments post to, made in the books the first time they are needed. */
@@ -165,7 +174,7 @@ export class GstSetOffService {
 							date: monthEnd(quarterOf(draft.month).last),
 							narration: `Composition tax on the quarter's turnover, ${what}`,
 							source: { type: 'compositionTax', id: draft.id, number: null },
-							idempotencyKey: `compositionTax:${draft.id}`,
+							idempotencyKey: postingKey('compositionTax', draft),
 							lines: lines(expense),
 						},
 						context,
@@ -179,7 +188,7 @@ export class GstSetOffService {
 							date: write.paidOn,
 							narration: `GST set-off, ${what} (s.49, rule 88A)`,
 							source: { type: 'gstSetOff', id: draft.id, number: null },
-							idempotencyKey: `gstSetOff:${draft.id}`,
+							idempotencyKey: postingKey('gstSetOff', draft),
 							lines: lines(journal),
 						},
 						context,
@@ -193,7 +202,7 @@ export class GstSetOffService {
 							date: write.paidOn,
 							narration: `GST challan ${write.challan} (PMT-06), ${what}`,
 							source: { type: 'gstChallan', id: draft.id, number: write.challan },
-							idempotencyKey: `gstChallan:${draft.id}`,
+							idempotencyKey: postingKey('gstChallan', draft),
 							lines: [
 								...lines(challan),
 								{ ledger: { id: bank.ledgerId }, locationId, creditPaise: cashPaise },
@@ -233,6 +242,71 @@ export class GstSetOffService {
 			throw error;
 		}
 	}
+
+	/**
+	 * NB-01 (owner, 23 Dec 2026): a return's postings are undone here, never on their vouchers' pages: the set-off
+	 * journal, the challan's payment and a CMP-08's composition tax together, or a GSTR-6's distribution.
+	 *
+	 * Never once the return is marked filed (`gst_postings_filed`): a filed return is corrected in the next return.
+	 * Never while a later return used what this one paid in: a PMT-06 deposit the quarter's GSTR-3B has set off
+	 * (`gst_deposit_used`). Never while an accepted bank line is matched to the challan's payment
+	 * (`undo_bank_matched`), nor dated after today.
+	 *
+	 * In one transaction every standing entry is turned round (`reverseByKey`, keyed, so a second run posts nothing);
+	 * the draft is then saved with its vouchers and challan cleared and its run moved on, over the version read, so
+	 * the return can be posted again under new keys. A failure between the two is put right by pressing again: the
+	 * entries already turned round are not turned round twice.
+	 */
+	async undo(
+		id: string,
+		write: DocumentUndo & { version: number },
+		principal: AuthenticatedPrincipal | undefined,
+		now = new Date(),
+	): Promise<GstReturnDraft> {
+		const draft = await this.returns.get(id);
+		const posted =
+			draft.setOffVoucherId || draft.challanVoucherId || draft.expenseVoucherId || draft.distributionVoucherId;
+		if (!posted) throw refuse('gst_postings_none');
+		if (draft.status === 'filed') throw refuse('gst_postings_filed');
+		if (draft.version !== write.version) throw new ConflictException(accountsRefusal('gst_draft_changed'));
+		if (draft.returnType === 'PMT-06') {
+			const quarter = await this.drafts.find(draft.gstRegistrationId, 'GSTR-3B', quarterOf(draft.month).last);
+			if (quarter?.setOffVoucherId || quarter?.challanVoucherId) throw refuse('gst_deposit_used');
+		}
+		const keys = ['compositionTax', 'gstSetOff', 'gstChallan', 'isdDistribution'].map((type) =>
+			postingKey(type, draft),
+		);
+		const on = write.on ?? istDay(now);
+		const hold = await this.ledger.undoHold(keys, on, istDay(now));
+		if (hold) throw refuse(hold);
+		const by = principal?.userId ?? null;
+		const reversal = await this.transactions.withTransaction((context) =>
+			this.ledger.undoByKeys(keys, { on, reason: write.reason }, context, by),
+		);
+		try {
+			return await this.drafts.save(
+				{
+					...draft,
+					setOffVoucherId: null,
+					challanVoucherId: null,
+					expenseVoucherId: null,
+					distributionVoucherId: null,
+					challan: null,
+					postingRun: (draft.postingRun ?? 0) + 1,
+					postingsUndone: [
+						...(draft.postingsUndone ?? []),
+						{ on, reason: write.reason, at: now.toISOString(), by, voucherId: reversal?.id ?? null },
+					],
+				},
+				write.version,
+			);
+		} catch (error) {
+			if (error instanceof Error && error.message === 'gst_draft_changed')
+				throw new ConflictException(accountsRefusal('gst_draft_changed'));
+			throw error;
+		}
+	}
+
 	/**
 	 * GSTR-6 Post the distribution: one journal moving the approved credit from the ISD's input tax to each recipient
 	 * GSTIN's (IGST to another State), dated the month's last day, once. The recipients' GSTR-3B take it in 4A(4).
@@ -271,7 +345,7 @@ export class GstSetOffService {
 					date: monthEnd(draft.month),
 					narration: `ISD distribution, GSTR-6 ${draft.month} · ${draft.gstin} (rule 39)`,
 					source: { type: 'isdDistribution', id: draft.id, number: null },
-					idempotencyKey: `isdDistribution:${draft.id}`,
+					idempotencyKey: postingKey('isdDistribution', draft),
 					lines,
 				},
 				context,

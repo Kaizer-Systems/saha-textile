@@ -287,6 +287,19 @@
 						</li>
 						}
 					</ul>
+					@if (d.status === 'filed') {
+					<small class="d-block text-muted mt-2">{{ 'undo_gst_postings_filed' | transloco }}</small>
+					} @else {
+					<button
+						*hasPermission="'accounts.post'"
+						type="button"
+						class="btn btn-sm btn-outline mt-2"
+						id="gst_postings_undo"
+						(click)="undoPostings(d)"
+					>
+						{{ 'undo_gst_postings' | transloco }}
+					</button>
+					}
 				</div>
 			</div>
 			}

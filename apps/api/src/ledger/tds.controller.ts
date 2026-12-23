@@ -1,6 +1,8 @@
 import { Body, Controller, Get, Header, Param, Post, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
+	DocumentUndo,
+	Id,
 	PeriodQuery,
 	Tds26qQuery,
 	TdsChallanWrite,
@@ -61,6 +63,21 @@ export class TdsController {
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.tds.challan(body, principal);
+	}
+
+	@EveryPlaceOnly('act')
+	@Post('challans/:id/undo')
+	@RequirePermissions('accounts.edit')
+	@ApiOperation({
+		operationId: 'tdsChallanUndo',
+		summary: 'Undo a challan recorded wrongly: its entry is turned round and its deductions are free again',
+	})
+	undoChallan(
+		@Param('id', new ZodValidationPipe(Id)) id: string,
+		@Body(new ZodValidationPipe(DocumentUndo)) body: DocumentUndo,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.tds.undoChallan(id, body, principal);
 	}
 
 	@EveryPlaceOnly('see')

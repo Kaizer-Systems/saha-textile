@@ -202,7 +202,17 @@
 								@if (d.challanVoucherId) { {{ 'gst_payment_posted' | transloco }} } @else { {{
 								'gst_post_payment_body_' + d.returnType | transloco }} }
 							</div>
-							@if (canPay()) {
+							@if (canUndoPostings()) {
+							<button
+								*hasPermission="'accounts.post'"
+								type="button"
+								class="btn btn-sm btn-outline mt-2"
+								id="gst_payment_undo"
+								(click)="undoPostings(d)"
+							>
+								{{ 'undo_gst_postings' | transloco }}
+							</button>
+							} @if (canPay()) {
 							<button
 								*hasPermission="'accounts.post'"
 								type="button"
@@ -222,7 +232,17 @@
 								@if (d.distributionVoucherId) { {{ 'gst_distribution_posted' | transloco }} } @else { {{
 								'gst_post_distribution_body' | transloco }} }
 							</div>
-							@if (canDistribute()) {
+							@if (canUndoPostings()) {
+							<button
+								*hasPermission="'accounts.post'"
+								type="button"
+								class="btn btn-sm btn-outline mt-2"
+								id="gst_distribution_undo"
+								(click)="undoPostings(d)"
+							>
+								{{ 'undo_gst_postings' | transloco }}
+							</button>
+							} @if (canDistribute()) {
 							<button
 								*hasPermission="'accounts.post'"
 								type="button"

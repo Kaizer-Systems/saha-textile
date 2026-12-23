@@ -85,6 +85,7 @@ import {
 	periodStateOf,
 	lateDocumentPlan,
 	lockChangeRefusal,
+	gstFiledFor,
 	yearStanding,
 	type YearCloseRepository,
 	ledgerClass,
@@ -1282,6 +1283,63 @@ export class LedgerService {
 	}
 
 	/**
+	 * NB-01 (owner, 23 Dec 2026): what stops a document's own undo, by the entries it posted under these keys; null
+	 * when nothing does. One answer for every document, so each undo refuses the same things in the same words:
+	 * - `undo_in_future`: the undo is dated after today;
+	 * - `undo_bank_matched`: an accepted bank statement line is matched to one of the entries (the money did move:
+	 *   unmatch the line first);
+	 * - `undo_cash_sheet_closed`: an entry moved a cash box on a day whose cash sheet is closed;
+	 * - `undo_gst_filed`: an entry carries GST lines of a month whose return is filed for that registration. A filed
+	 *   month never reopens, so such a document is corrected by its next document (a note against it), never undone.
+	 */
+	async undoHold(
+		keys: readonly string[],
+		on: string,
+		today = istDay(new Date()),
+	): Promise<'undo_in_future' | 'undo_bank_matched' | 'undo_cash_sheet_closed' | 'undo_gst_filed' | null> {
+		if (on > today) return 'undo_in_future';
+		const vouchers: JournalVoucher[] = [];
+		for (const key of keys) {
+			const voucher = await this.books.findVoucherByKey(key);
+			if (voucher && !voucher.reversedById) vouchers.push(voucher);
+			const claim = await this.books.findVoucherByKey(claimKey(key));
+			if (claim && !claim.reversedById) vouchers.push(claim);
+		}
+		const holds = await this.entryHolds(vouchers.map((voucher) => voucher.id));
+		if (holds.bankMatched) return 'undo_bank_matched';
+		if (holds.cashSheetClosed) return 'undo_cash_sheet_closed';
+		const ledgers = new Map((await this.chart()).ledgers.map((l) => [l.id, l]));
+		const filed = filedGstMonths(await this.gstReturns.list());
+		const shut = vouchers.some((voucher) =>
+			gstFiledFor(voucher.lines, ledgers, monthOf(voucher.date), filed, voucher.source?.type),
+		);
+		return shut ? 'undo_gst_filed' : null;
+	}
+
+	/**
+	 * NB-01: a document's undo turning round every entry it posted under these keys (`reverseByKey`), in the
+	 * document's own transaction, each reversal keyed `<key>:undo` so a second run posts nothing. The last reversal
+	 * made, or null when the document had posted nothing.
+	 */
+	async undoByKeys(
+		keys: readonly string[],
+		write: { on: string; reason: string },
+		context: TransactionContext,
+		by: string | null,
+	): Promise<JournalVoucher | null> {
+		let last: JournalVoucher | null = null;
+		for (const key of keys)
+			last =
+				(await this.reverseByKey(
+					key,
+					{ date: write.on, reason: write.reason, idempotencyKey: `${key}:undo` },
+					context,
+					by,
+				)) ?? last;
+		return last;
+	}
+
+	/**
 	 * B7-ED5: what holds a document's posted entries where they stand: an accepted bank statement line matched to one (the
 	 * money did move), or a cash sheet of an entry's day already closed for a cash box it moved. With each entry's number.
 	 */
@@ -1401,6 +1459,7 @@ export class LedgerService {
 			source: fromLine && voucher.source ? { ...voucher.source, number: fromLine.description } : voucher.source,
 			attachmentLinks: await this.attachmentLinks(voucher.attachments),
 			postedByDocument: postedByDocument(voucher),
+			undoWay: postedByDocument(voucher) ? (voucherSourceRule(voucher.source?.type)?.way ?? null) : null,
 			versionCount: Math.max(versions.length, 1),
 			latestId: versions.find((v) => !v.supersededById && v.id !== voucher.id)?.id ?? null,
 		};

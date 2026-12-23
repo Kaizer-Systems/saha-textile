@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { TaxRuleEntry } from './accounts-templates';
 import { Id, IsoDateTime } from './common';
-import { YearMonth } from './ledger';
+import { DocumentUndo, DocumentUndone, YearMonth } from './ledger';
 import { IsoDate } from './purchasing';
 
 /**
@@ -153,6 +153,14 @@ export const GstReturnDraft = z.object({
 		.nullish(),
 	/** CMP-08 only: the quarter's composition tax booked as an expense, once posted. */
 	expenseVoucherId: Id.nullish(),
+	/**
+	 * NB-01: how many times the return's postings (set-off, challan, composition tax, ISD distribution) were undone.
+	 * A posting after an undo carries this number in its keys, so it is a new entry and still posts once. Missing on
+	 * a draft never undone: read as 0.
+	 */
+	postingRun: z.number().int().nonnegative().optional(),
+	/** NB-01: each undo of the return's postings, oldest first. */
+	postingsUndone: z.array(DocumentUndone).optional(),
 	version: z.number().int().nonnegative().default(0),
 });
 export type GstReturnDraft = z.infer<typeof GstReturnDraft>;
@@ -170,6 +178,10 @@ export const GstSetOffPost = z.object({
 	version: z.number().int().nonnegative(),
 });
 export type GstSetOffPost = z.infer<typeof GstSetOffPost>;
+
+/** NB-01: undo a return's postings, over the draft's version as read. */
+export const GstPostingsUndo = DocumentUndo.extend({ version: z.number().int().nonnegative() });
+export type GstPostingsUndo = z.infer<typeof GstPostingsUndo>;
 
 /** GSTR-6 Post the distribution: the ISD's credit moved to each recipient GSTIN, as the approved return says. */
 export const GstDistributionPost = z.object({ version: z.number().int().nonnegative() });

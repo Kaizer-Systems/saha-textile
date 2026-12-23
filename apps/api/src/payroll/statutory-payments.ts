@@ -17,6 +17,7 @@ import {
 	FinancialYearQuery,
 	StatutoryDuesQuery,
 	StatutoryKind,
+	StatutoryPaymentUndo,
 	StatutoryPaymentWrite,
 	YearMonth,
 	type LateContribution,
@@ -84,7 +85,14 @@ export class StatutoryPaymentsService {
 		@Inject(LedgerService)
 		private readonly ledger: Pick<
 			LedgerService,
-			'chart' | 'post' | 'saveLedger' | 'addLedger' | 'ensureRoleLedger'
+			| 'chart'
+			| 'post'
+			| 'saveLedger'
+			| 'addLedger'
+			| 'ensureRoleLedger'
+			| 'voucherByKey'
+			| 'undoHold'
+			| 'undoByKeys'
 		>,
 		@Inject(TRANSACTION_MANAGER) private readonly tx: TransactionManagerPort,
 		@Inject(LOCATION_REPOSITORY) private readonly locations: Pick<LocationRepository, 'list'>,
@@ -133,6 +141,7 @@ export class StatutoryPaymentsService {
 		const returnKey = [kind, period, state].filter(Boolean).join(':');
 		// One challan once: a second press with the same challan is refused, never paid twice.
 		const key = `${returnKey}:${write.reference}`;
+		const postingKey = await this.postingKey(`statutoryPayment:${key}`);
 		const at = now.toISOString();
 		const paid = await this.tx
 			.withTransaction(async (context) => {
@@ -149,7 +158,7 @@ export class StatutoryPaymentsService {
 							damages,
 						}).map((line) => ({ ...line, locationId })),
 						source: { type: 'statutoryPayment', id: key, number: write.reference },
-						idempotencyKey: `statutoryPayment:${key}`,
+						idempotencyKey: postingKey,
 					},
 					context,
 					by,
@@ -215,6 +224,72 @@ export class StatutoryPaymentsService {
 			paymentReference: write.reference,
 			paidLate: !!full && full > found.due,
 		};
+	}
+
+	/**
+	 * NB-01: the key a challan's payment posts under: `<base>`, or `<base>:1`, `<base>:2`… after each undo of that
+	 * same challan. The first of them that no undone (turned round) entry holds: a challan recorded again after an
+	 * undo is a new entry, and the same press sent twice still lands on one key.
+	 */
+	private async postingKey(base: string): Promise<string> {
+		for (let n = 0; ; n += 1) {
+			const key = n ? `${base}:${n}` : base;
+			const voucher = await this.ledger.voucherByKey(key);
+			if (!voucher?.reversedById) return key;
+		}
+	}
+
+	/**
+	 * NB-01 (owner, 23 Dec 2026): a statutory payment recorded wrongly is undone here, never on its voucher's page.
+	 * In one transaction its entry is turned round (`reverseByKey`, keyed, so a second run posts nothing) and the
+	 * payment leaves the payments that count, only while it stands; the filing it made by being recorded goes back
+	 * with it, so the return reads as before the payment. The same challan can then be recorded again. Refused when
+	 * an accepted bank line is matched to the payment (`undo_bank_matched`) and when dated after today.
+	 */
+	async undoPayment(
+		kind: StatutoryKind,
+		period: string,
+		write: StatutoryPaymentUndo,
+		principal: AuthenticatedPrincipal | undefined,
+		now = new Date(),
+	): Promise<{ undone: boolean }> {
+		const payment = (await this.filings.payments()).find(
+			(p) =>
+				p.kind === kind &&
+				p.period === period &&
+				p.reference === write.reference &&
+				(!write.stateCode || p.stateCode === write.stateCode),
+		);
+		if (!payment) throw new NotFoundException(accountsRefusal('statutory_payment_not_found'));
+		const base = `statutoryPayment:${[kind, period, payment.stateCode].filter(Boolean).join(':')}:${payment.reference}`;
+		const key = await this.postingKey(base);
+		const on = write.on ?? istDay(now);
+		const hold = await this.ledger.undoHold([key], on, istDay(now));
+		if (hold) throw refuse(hold);
+		const by = principal?.userId ?? null;
+		const undone = await this.tx.withTransaction(async (context) => {
+			const reversal = await this.ledger.undoByKeys(
+				[key],
+				{ on, reason: `${NAME[payment.kind]} payment ${payment.reference} undone: ${write.reason}` },
+				context,
+				by,
+			);
+			const taken = await this.filings.undoPayment(
+				payment,
+				{ on, reason: write.reason, at: now.toISOString(), by, voucherId: reversal?.id ?? null },
+				context,
+			);
+			// Someone undid it at the same moment: this transaction is undone and theirs stands.
+			if (!taken) throw new ConflictException(accountsRefusal('statutory_payment_not_found'));
+			return taken;
+		});
+		await this.log.append(by, 'statutory.payment.undo', 'statutoryPayment', base, [], {
+			reason: write.reason,
+			on,
+			amountPaise: payment.amountPaise,
+			voucherId: payment.voucherId,
+		});
+		return { undone };
 	}
 
 	/**
@@ -306,7 +381,8 @@ export class StatutoryDuesService {
 @Controller('admin/payroll/statutory')
 export class StatutoryPaymentsController {
 	constructor(
-		@Inject(StatutoryPaymentsService) private readonly payments: Pick<StatutoryPaymentsService, 'pay' | 'late'>,
+		@Inject(StatutoryPaymentsService)
+		private readonly payments: Pick<StatutoryPaymentsService, 'pay' | 'late' | 'undoPayment'>,
 	) {}
 
 	@Get('late')
@@ -333,6 +409,21 @@ export class StatutoryPaymentsController {
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.payments.pay(kind, period, body, principal);
+	}
+
+	@Post(':kind/:period/paid/undo')
+	@RequirePermissions('payroll.post')
+	@ApiOperation({
+		operationId: 'payrollStatutoryPaidUndo',
+		summary: 'Undo a statutory payment recorded wrongly: its entry is turned round and it can be recorded again',
+	})
+	undoPayment(
+		@Param('kind', new ZodValidationPipe(StatutoryKind)) kind: StatutoryKind,
+		@Param('period', new ZodValidationPipe(YearMonth)) period: string,
+		@Body(new ZodValidationPipe(StatutoryPaymentUndo)) body: StatutoryPaymentUndo,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.payments.undoPayment(kind, period, body, principal);
 	}
 }
 

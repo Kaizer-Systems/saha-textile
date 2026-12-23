@@ -527,6 +527,11 @@ export const VoucherDetail = JournalVoucher.extend({
 	attachmentLinks: z.array(VoucherAttachment.extend({ url: z.string().nullable() })).default([]),
 	/** E3: a document posted it, so it changes only through that document (its Edit and Reverse are hidden). */
 	postedByDocument: z.boolean().default(false),
+	/**
+	 * NB-01: for an entry a document posted, how it is undone (core `VOUCHER_SOURCES`): by the document's own undo,
+	 * never (the next document of its kind corrects it), or by an undo not built yet. Null on a plain book entry.
+	 */
+	undoWay: z.enum(['undo', 'next_document', 'owed']).nullable().default(null),
 	/** E1: how many versions the voucher has, and the latest one's id when a later version replaced this one. */
 	versionCount: z.number().int().min(1).default(1),
 	latestId: Id.nullable().default(null),
@@ -713,6 +718,27 @@ export type ConvertWrite = z.infer<typeof ConvertWrite>;
 
 export const ConvertResult = z.object({ voucherId: Id.nullable(), months: z.number().int().nonnegative() });
 export type ConvertResult = z.infer<typeof ConvertResult>;
+
+/**
+ * NB-01 (owner, 23 Dec 2026): a document's own undo. An entry a document posted changes only through its document,
+ * so each such document has an undo of its own, with a reason; the entry is turned round on `on` (left out: today in
+ * India), never before the entry's own day and never after today.
+ */
+export const DocumentUndo = z.object({
+	reason: z.string().trim().min(3).max(300),
+	on: IsoDate.optional(),
+});
+export type DocumentUndo = z.infer<typeof DocumentUndo>;
+
+/** NB-01: the mark an undone document keeps: when, by whom, why, and the entry that turned its own round. */
+export const DocumentUndone = z.object({
+	on: IsoDate,
+	reason: z.string(),
+	at: IsoDateTime,
+	by: Id.nullable(),
+	voucherId: Id.nullable(),
+});
+export type DocumentUndone = z.infer<typeof DocumentUndone>;
 
 /** T3: closing a financial year. */
 export const YearCloseCheckKey = z.enum([

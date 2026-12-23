@@ -68,7 +68,21 @@
 		>
 			{{ 'accounts_open_document' | transloco: { document: doc.number ?? doc.kind } }}
 		</a>
-		} }
+		} } @if (v.undoWay === 'next_document' && v.source) {
+		<small
+			class="d-block mt-1"
+			id="voucher_never_undone"
+		>
+			{{ 'accounts_doc_next_' + v.source.type | transloco }}
+		</small>
+		} @else if (v.undoWay === 'owed') {
+		<small
+			class="d-block mt-1"
+			id="voucher_undo_owed"
+		>
+			{{ 'accounts_doc_undo_owed' | transloco }}
+		</small>
+		}
 	</div>
 	} @if (v.latestId) {
 	<div

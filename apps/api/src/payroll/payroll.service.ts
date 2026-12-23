@@ -23,6 +23,7 @@ import type {
 	PayrollRow,
 	PayrollRun,
 	PayrollStep,
+	PayrollPostingUndo,
 } from '@saha-textile/contracts';
 import {
 	ageBand,
@@ -78,7 +79,11 @@ import {
 	type PayInput,
 	type PayrollRunRepository,
 	type SalaryStructure,
+	type StatutoryFilingRepository,
+	type TdsRepository,
 	type TransactionManagerPort,
+	istDay,
+	salaryTdsCode,
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
@@ -92,6 +97,8 @@ import {
 	EMPLOYEE_REPOSITORY,
 	LOCATION_REPOSITORY,
 	PAYROLL_RUN_REPOSITORY,
+	STATUTORY_FILING_REPOSITORY,
+	TDS_REPOSITORY,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
@@ -304,7 +311,10 @@ export class PayrollService {
 		@Inject(ATTENDANCE_REPOSITORY) private readonly attendance: AttendanceRepository,
 		@Inject(PAYROLL_RUN_REPOSITORY) private readonly runs: PayrollRunRepository,
 		@Inject(LedgerService)
-		private readonly ledger: Pick<LedgerService, 'chart' | 'addLedger' | 'saveLedger' | 'post' | 'voucherByKey'>,
+		private readonly ledger: Pick<
+			LedgerService,
+			'chart' | 'addLedger' | 'saveLedger' | 'post' | 'voucherByKey' | 'undoHold' | 'undoByKeys'
+		>,
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: Pick<AuditLogRepository, 'append'>,
 		@Inject(PayrollRulesService) private readonly rules: Pick<PayrollRulesService, 'forMonth'>,
@@ -324,6 +334,13 @@ export class PayrollService {
 		 */
 		@Inject(CommissionPayrollService)
 		private readonly commission: Pick<CommissionPayrollService, 'plans' | 'claim' | 'clearing'> | null = null,
+		/** NB-01: what stands on a posted run (its returns filed or paid, its salary TDS paid), read before its undo. */
+		@Optional()
+		@Inject(STATUTORY_FILING_REPOSITORY)
+		private readonly statutory: Pick<StatutoryFilingRepository, 'list' | 'payments'> | null = null,
+		@Optional()
+		@Inject(TDS_REPOSITORY)
+		private readonly tdsStore: Pick<TdsRepository, 'challans'> | null = null,
 	) {}
 
 	switchedOff(): Promise<Set<SwitchedScheme>> {
@@ -1037,6 +1054,107 @@ export class PayrollService {
 		return payrollLedger(this.ledger, which, by);
 	}
 
+	/**
+	 * NB-01 (owner, 23 Dec 2026): a posted run's posting is undone here, never on its voucher's page; the run goes
+	 * back to approved, to be put right (sent back to draft from there) and posted again under a new key.
+	 *
+	 * Never once the run is paid (`payroll_undo_paid`): salaries that left the bank are corrected in the next run.
+	 * Refused while something stands on it: a later month's run approved, posted or paid, whose tax and advances were
+	 * worked out after this one (`payroll_undo_later_run`); a statutory return of the month filed or paid
+	 * (`payroll_undo_statutory`: undo that payment first); a challan that paid the month's salary TDS
+	 * (`payroll_undo_tds_paid`: undo that challan first).
+	 *
+	 * In one transaction the run's entry is turned round (`reverseByKey`, keyed, so a second run posts nothing), each
+	 * advance the posting recovered is owed again, and the run is saved over the version read as approved with its run
+	 * number moved on.
+	 */
+	async undoPosting(
+		month: string,
+		write: PayrollPostingUndo,
+		principal: AuthenticatedPrincipal | undefined,
+		now = new Date(),
+	): Promise<PayrollRun> {
+		const run = await this.runs.get(month);
+		if (!run) throw new NotFoundException(accountsRefusal('payroll_run_not_found'));
+		if (run.version !== write.version) throw new ConflictException(accountsRefusal('payroll_run_changed'));
+		if (run.status === 'paid') throw refuse('payroll_undo_paid');
+		if (run.status !== 'posted') throw refuse('payroll_wrong_step');
+		const later = (await this.runs.list()).find((other) => other.month > month && other.status !== 'draft');
+		if (later) throw new BadRequestException(accountsRefusal('payroll_undo_later_run', { month: later.month }));
+		const [filings, payments, challans] = await Promise.all([
+			this.statutory?.list() ?? [],
+			this.statutory?.payments() ?? [],
+			this.tdsStore?.challans() ?? [],
+		]);
+		if ([...filings, ...payments].some((kept) => kept.period === month)) throw refuse('payroll_undo_statutory');
+		if (challans.some((c) => !c.undone && c.month === month && c.code === salaryTdsCode(month)))
+			throw refuse('payroll_undo_tds_paid');
+		const key = run.postRun ? `payroll:${month}:${run.postRun}` : `payroll:${month}`;
+		const on = write.on ?? istDay(now);
+		const hold = await this.ledger.undoHold([key], on, istDay(now));
+		if (hold) throw refuse(hold);
+		const by = principal?.userId ?? null;
+		return this.transactions.withTransaction(async (context) => {
+			const reversal = await this.ledger.undoByKeys(
+				[key],
+				{ on, reason: `Payroll for ${month} undone: ${write.reason}` },
+				context,
+				by,
+			);
+			// What the posting recovered from each advance is owed again (the posting took it off in its transaction).
+			for (const row of run.rows) {
+				if (!row.advancePaise) continue;
+				const e = await this.employees.get(row.employeeId);
+				if (e)
+					await this.employees.save(
+						{
+							...e,
+							advanceDueINR: e.advanceDueINR + row.advancePaise / 100,
+							updatedAt: now.toISOString(),
+						},
+						e.version,
+						context,
+					);
+			}
+			const saved = await this.save(
+				{
+					...run,
+					status: 'approved',
+					voucherId: null,
+					postRun: (run.postRun ?? 0) + 1,
+					postingsUndone: [
+						...(run.postingsUndone ?? []),
+						{ on, reason: write.reason, at: now.toISOString(), by, voucherId: reversal?.id ?? null },
+					],
+					updatedAt: now.toISOString(),
+				},
+				run.version,
+				context,
+			);
+			await this.audit.append(
+				{
+					id: `aud_${randomUUID()}`,
+					actorUserId: by,
+					targetUserId: null,
+					audience: 'admin',
+					action: 'payroll.run.posting_undone',
+					entityType: 'payrollRun',
+					entityId: run.id,
+					severity: 'info',
+					retentionTier: 'books',
+					diffs: [{ field: 'status', before: 'posted', after: 'approved' }],
+					metadata: { month, reason: write.reason, on },
+					requestId: null,
+					ipHash: null,
+					userAgentHash: null,
+					createdAt: now.toISOString(),
+				},
+				context,
+			);
+			return saved;
+		});
+	}
+
 	/** S5: Approve (the Approve payroll permission), Post (one journal per location), Paid (net pay from a bank). */
 	async step(month: string, write: PayrollStep, principal: AuthenticatedPrincipal | undefined, now = new Date()) {
 		const run = await this.runs.get(month);
@@ -1192,7 +1310,7 @@ export class PayrollService {
 						date: monthEnd(month),
 						narration: `Payroll for ${month}`,
 						source: { type: 'payroll', id: run.id, number: null },
-						idempotencyKey: `payroll:${month}`,
+						idempotencyKey: run.postRun ? `payroll:${month}:${run.postRun}` : `payroll:${month}`,
 						lines,
 					},
 					context,

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { EnteredINR, Id, IsoDateTime, PriceINR } from './common';
-import { YearMonth } from './ledger';
+import { DocumentUndone, YearMonth } from './ledger';
 import { IsoDate } from './purchasing';
 
 /**
@@ -129,6 +129,11 @@ export const TdsChallan = TdsChallanWrite.extend({
 	voucherId: Id,
 	createdAt: IsoDateTime,
 	createdBy: Id.nullable(),
+	/**
+	 * NB-01: a challan recorded wrongly and undone: its entry was turned round and the deductions it paid are free
+	 * again. An undone challan pays nothing and stays on record.
+	 */
+	undone: DocumentUndone.nullable().default(null),
 });
 export type TdsChallan = z.infer<typeof TdsChallan>;
 
@@ -139,7 +144,15 @@ export const TdsPayableRow = z.object({
 	deductedINR: PriceINR,
 	dueOn: IsoDate,
 	paidINR: PriceINR,
-	challans: z.array(z.object({ cin: z.string(), paidOn: IsoDate, amountINR: PriceINR })),
+	challans: z.array(
+		z.object({
+			/** The challan's id, for its own undo (NB-01); absent on a row worked out without one. */
+			id: Id.nullable().optional(),
+			cin: z.string(),
+			paidOn: IsoDate,
+			amountINR: PriceINR,
+		}),
+	),
 });
 export type TdsPayableRow = z.infer<typeof TdsPayableRow>;
 

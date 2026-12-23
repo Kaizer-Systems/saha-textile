@@ -6,6 +6,7 @@ import {
 	EmployeeEdit,
 	EmployeeWrite,
 	FinancialYear,
+	PayrollPostingUndo,
 	PayrollStep,
 	YearMonth,
 } from '@saha-textile/contracts';
@@ -133,5 +134,20 @@ export class PayrollController {
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.payroll.step(month, body, principal);
+	}
+
+	@Post('runs/:month/posting/undo')
+	@RequirePermissions('payroll.post')
+	@ApiOperation({
+		operationId: 'payrollPostingUndo',
+		summary:
+			'Undo a posted month’s posting while it is not paid: its entry is turned round and it is approved again',
+	})
+	undoPosting(
+		@Param('month', new ZodValidationPipe(YearMonth)) month: string,
+		@Body(new ZodValidationPipe(PayrollPostingUndo)) body: PayrollPostingUndo,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.payroll.undoPosting(month, body, principal);
 	}
 }

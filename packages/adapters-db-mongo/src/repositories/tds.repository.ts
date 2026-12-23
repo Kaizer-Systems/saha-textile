@@ -66,6 +66,25 @@ export class MongoTdsRepository implements TdsRepository {
 		).exec();
 	}
 
+	async undoChallan(
+		id: string,
+		undone: NonNullable<TdsChallan['undone']>,
+		context?: TransactionContext,
+	): Promise<TdsChallan | null> {
+		const session = sessionFrom(context);
+		// The claim: only a challan nobody has undone takes the mark, so two undos at once leave one.
+		const doc = await TdsChallanModel.findOneAndUpdate(
+			{ _id: id, $or: [{ undone: null }, { undone: { $exists: false } }] },
+			{ $set: { undone } },
+			{ returnDocument: 'after', session },
+		)
+			.lean<AggregateDoc>()
+			.exec();
+		if (!doc) return null;
+		await TdsDeductionModel.updateMany({ challanId: id }, { $set: { challanId: null } }, { session }).exec();
+		return challanOf(doc);
+	}
+
 	async challans(): Promise<TdsChallan[]> {
 		const docs = await TdsChallanModel.find({}).sort({ month: -1, paidOn: -1 }).lean<AggregateDoc[]>().exec();
 		return docs.map(challanOf);

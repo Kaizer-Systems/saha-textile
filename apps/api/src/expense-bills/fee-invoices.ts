@@ -17,6 +17,7 @@ import {
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
+	DocumentUndo,
 	FeeInvoiceWrite,
 	type FeeInvoice,
 	type FeeInvoiceBooked,
@@ -31,6 +32,7 @@ import {
 	defaultStockLocation,
 	feeAdjustmentPosting,
 	feeBankPosting,
+	istDay,
 	methodOf,
 	receiptLanding,
 	type LedgerRef,
@@ -64,6 +66,13 @@ import { EveryPlaceOnly } from '../locations/place.decorator';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 const paise = (inr: number) => Math.round(inr * 100);
+
+/**
+ * NB-01: the key of one of an invoice's match postings. An invoice never unmatched keeps the keys it always had;
+ * after each undo the next match's keys carry the run, so it is a new entry that still posts once.
+ */
+const matchKey = (invoice: Pick<FeeInvoice, 'id' | 'matchRun'>, part: 'adjustment' | 'bank'): string =>
+	invoice.matchRun ? `feeInvoice:${invoice.id}:${part}:${invoice.matchRun}` : `feeInvoice:${invoice.id}:${part}`;
 
 /** The charges ledger a provider's kind books to when its row names none (as payouts do). */
 const KIND_CHARGES: Record<string, string> = {
@@ -120,7 +129,7 @@ export class FeeInvoicesService {
 		@Inject(SUPPLIER_REPOSITORY) private readonly suppliers: Pick<SupplierRepository, 'findById'>,
 		@Inject(LOCATION_REPOSITORY) private readonly locations: Pick<LocationRepository, 'list'>,
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
-		@Inject(LedgerService) private readonly ledger: Pick<LedgerService, 'post'>,
+		@Inject(LedgerService) private readonly ledger: Pick<LedgerService, 'post' | 'undoHold' | 'undoByKeys'>,
 		@Inject(BooksPostingService) private readonly books: Pick<BooksPostingService, 'gatewayClearing'>,
 		@Inject(PaymentMethodsService)
 		private readonly methods: Pick<PaymentMethodsService, 'rows' | 'feesOf' | 'clearingFor'>,
@@ -262,7 +271,7 @@ export class FeeInvoicesService {
 								clearing,
 							).map((line) => ({ ...line, locationId: at.id })),
 							source: { type: 'feeInvoice', id: invoice.id, number: invoice.number },
-							idempotencyKey: `feeInvoice:${invoice.id}:adjustment`,
+							idempotencyKey: matchKey(invoice, 'adjustment'),
 						},
 						context,
 						by,
@@ -284,7 +293,7 @@ export class FeeInvoicesService {
 								).map((posting) => ({ ...posting, locationId: at.id })),
 							),
 							source: { type: 'feeInvoice', id: invoice.id, number: invoice.number },
-							idempotencyKey: `feeInvoice:${invoice.id}:bank`,
+							idempotencyKey: matchKey(invoice, 'bank'),
 						},
 						context,
 						by,
@@ -307,6 +316,64 @@ export class FeeInvoicesService {
 			gstDiffPaise: gstDiff,
 		});
 		return matched;
+	}
+
+	/**
+	 * NB-01 (owner, 23 Dec 2026): a fee invoice matched wrongly is unmatched here, never on its vouchers' pages. In
+	 * one transaction the difference-from-payouts entry and the debited-from-bank entry are turned round
+	 * (`reverseByKey`, keyed, so a second run posts nothing) and the invoice goes back to saved with its run moved
+	 * on, only while it is still matched on the run read; it can then be corrected and matched again under new keys.
+	 *
+	 * Refused while the expense bill it made for charges still to be paid stands (`fee_invoice_bill_stands`: cancel
+	 * that bill on its own page first, which is itself refused once the bill is paid); when its month's GST return is
+	 * filed (`undo_gst_filed`: the provider's next invoice or note corrects it); when an accepted bank line is matched
+	 * to the debited-from-bank entry (`undo_bank_matched`); and when dated after today.
+	 */
+	async unmatch(
+		id: string,
+		write: DocumentUndo,
+		principal: AuthenticatedPrincipal | undefined,
+		now = new Date(),
+	): Promise<FeeInvoice> {
+		const invoice = await this.store.feeInvoice(id);
+		if (!invoice) throw new NotFoundException(accountsRefusal('fee_invoice_not_found'));
+		if (invoice.status !== 'matched') throw new ConflictException(accountsRefusal('fee_invoice_not_matched'));
+		if (invoice.expenseBillId && (await this.bills.get(invoice.expenseBillId)).status === 'posted')
+			throw refuse('fee_invoice_bill_stands');
+		const keys = [matchKey(invoice, 'adjustment'), matchKey(invoice, 'bank')];
+		const on = write.on ?? istDay(now);
+		const hold = await this.ledger.undoHold(keys, on, istDay(now));
+		if (hold) throw refuse(hold);
+		const by = principal?.userId ?? null;
+		const run = invoice.matchRun ?? 0;
+		const next = await this.transactions.withTransaction(async (context) => {
+			const reversal = await this.ledger.undoByKeys(
+				keys,
+				{ on, reason: `Fee invoice ${invoice.number} unmatched: ${write.reason}` },
+				context,
+				by,
+			);
+			const saved: FeeInvoice = {
+				...invoice,
+				status: 'saved',
+				adjustmentVoucherId: null,
+				bankVoucherId: null,
+				// The bill it made was cancelled before this; the next match makes its own.
+				expenseBillId: null,
+				matchedAt: null,
+				matchRun: run + 1,
+				matchesUndone: [
+					...(invoice.matchesUndone ?? []),
+					{ on, reason: write.reason, at: now.toISOString(), by, voucherId: reversal?.id ?? null },
+				],
+			};
+			// Someone unmatched it at the same moment: this transaction is undone and theirs stands.
+			if (!(await this.store.unmatchFeeInvoice(saved, run, context)))
+				throw new ConflictException(accountsRefusal('fee_invoice_not_matched'));
+			return saved;
+		});
+		await this.log.append(by, 'feeInvoice.unmatch', 'feeInvoice', invoice.id, [], { reason: write.reason, on });
+		return next;
 	}
 
 	/**
@@ -392,5 +459,20 @@ export class FeeInvoicesController {
 	@ApiOperation({ operationId: 'feeInvoiceMatch', summary: 'Match a fee invoice: post what it still has to (H8)' })
 	match(@Param('id') id: string, @Principal() principal?: AuthenticatedPrincipal) {
 		return this.invoices.match(id, principal);
+	}
+
+	@EveryPlaceOnly('act')
+	@Post(':id/unmatch')
+	@RequirePermissions('accounts.edit')
+	@ApiOperation({
+		operationId: 'feeInvoiceUnmatch',
+		summary: 'Undo a fee invoice’s match: what it posted is turned round and it can be matched again',
+	})
+	unmatch(
+		@Param('id') id: string,
+		@Body(new ZodValidationPipe(DocumentUndo)) body: DocumentUndo,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.invoices.unmatch(id, body, principal);
 	}
 }

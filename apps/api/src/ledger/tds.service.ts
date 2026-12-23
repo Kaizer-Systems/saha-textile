@@ -5,6 +5,7 @@ import {
 	TdsChallan,
 	TdsChallanWrite,
 	TdsQuoteQuery,
+	type DocumentUndo,
 	type PaymentVoucher,
 	type TaxRuleEntry,
 	type TdsChoice,
@@ -110,7 +111,8 @@ export class TdsService {
 		@Inject(PAYMENT_VOUCHER_REPOSITORY) private readonly vouchers: Pick<PaymentVoucherRepository, 'forSupplier'>,
 		@Inject(AccountsTemplatesService)
 		private readonly templates: Pick<AccountsTemplatesService, 'ruleSetEntries' | 'kind' | 'tdsSectionsOn'>,
-		@Inject(LedgerService) private readonly ledger: Pick<LedgerService, 'post' | 'chart' | 'ensureRoleLedger'>,
+		@Inject(LedgerService)
+		private readonly ledger: Pick<LedgerService, 'post' | 'chart' | 'ensureRoleLedger' | 'undoHold' | 'undoByKeys'>,
 		@Inject(TRANSACTION_MANAGER) private readonly tx: TransactionManagerPort,
 		@Inject(LOCATION_REPOSITORY) private readonly locations: Pick<LocationRepository, 'list'>,
 		@Inject(EditLogService) private readonly log: Pick<EditLogService, 'append'>,
@@ -353,11 +355,13 @@ export class TdsService {
 
 	/** B3: each month and section, due date and challans; salary TDS (392, or 192 before April 2026) as its own section. */
 	async payable(): Promise<TdsPayableRow[]> {
-		const [deductions, challans, runs] = await Promise.all([
+		const [deductions, recorded, runs] = await Promise.all([
 			this.store.deductions('2000-01-01', '9999-12-31'),
 			this.store.challans(),
 			this.payroll.list(),
 		]);
+		// NB-01: a challan that was undone pays nothing.
+		const challans = recorded.filter((c) => !c.undone);
 		const all = [...deductions, ...salaryTdsDeductions(runs)];
 		// Owner lock (12 Dec 2026): each month's due day is the TDS due-date rule in force for that month (every
 		// installed entry read, each applying by its own dates to the period it is for).
@@ -382,10 +386,11 @@ export class TdsService {
 		now = new Date(),
 	): Promise<TdsChallan> {
 		if (write.paidOn > istDay(now)) throw refuse('paid_in_future');
-		const [month, challans] = await Promise.all([
+		const [month, recorded] = await Promise.all([
 			this.store.deductions(`${write.month}-01`, `${write.month}-31`),
 			this.store.challans(),
 		]);
+		const challans = recorded.filter((c) => !c.undone);
 		// V-06: a challan quotes the company's TAN, unless every deduction it pays is under a section paid by PAN (194M,
 		// 194-IB, 194-IA on Forms 26QD, 26QC, 26QB), which needs none; salary TDS always does.
 		const paying = month.filter((d) => d.code === write.code && !d.reversed);
@@ -434,6 +439,41 @@ export class TdsService {
 			{ field: 'amount', before: null, after: write.amountINR },
 		]);
 		return challan;
+	}
+
+	/**
+	 * NB-01 (owner, 23 Dec 2026): a challan recorded wrongly is undone here, never on its voucher's page. In one
+	 * transaction its entry is turned round (`reverseByKey`, keyed, so a second run posts nothing), the challan is
+	 * marked undone only while nobody has undone it, and the deductions it paid are free for the next challan.
+	 * Refused when an accepted bank line is matched to its payment (`undo_bank_matched`), when dated after today, or
+	 * before the challan's own day (the reversal's own check).
+	 */
+	async undoChallan(
+		id: string,
+		write: DocumentUndo,
+		principal: AuthenticatedPrincipal | undefined,
+		now = new Date(),
+	): Promise<TdsChallan> {
+		const challan = (await this.store.challans()).find((c) => c.id === id);
+		if (!challan) throw new NotFoundException(accountsRefusal('tds_challan_not_found'));
+		if (challan.undone) return challan;
+		const on = write.on ?? istDay(now);
+		const key = `tdsChallan:${id}`;
+		const hold = await this.ledger.undoHold([key], on, istDay(now));
+		if (hold) throw refuse(hold);
+		const by = principal?.userId ?? null;
+		const undone = await this.tx.withTransaction(async (context) => {
+			const reversal = await this.ledger.undoByKeys([key], { on, reason: write.reason }, context, by);
+			return this.store.undoChallan(
+				id,
+				{ on, reason: write.reason, at: now.toISOString(), by, voucherId: reversal?.id ?? null },
+				context,
+			);
+		});
+		// Someone undid it at the same moment: theirs stands, and this call changed nothing.
+		if (!undone) return (await this.store.challans()).find((c) => c.id === id) as TdsChallan;
+		await this.log.append(by, 'tds.challan.undo', 'tdsChallan', id, [], { reason: write.reason, on });
+		return undone;
 	}
 
 	/**

@@ -166,7 +166,7 @@ export function salaryTdsDeductions(
  */
 export function tdsPayableRows(
 	deductions: readonly Pick<TdsDeduction, 'date' | 'code' | 'amountINR' | 'reversed'>[],
-	challans: readonly Pick<TdsChallan, 'month' | 'code' | 'cin' | 'paidOn' | 'amountINR'>[],
+	challans: readonly (Pick<TdsChallan, 'month' | 'code' | 'cin' | 'paidOn' | 'amountINR'> & { id?: string })[],
 	dueOn: (month: string) => string,
 ): TdsPayableRow[] {
 	const rows = new Map<string, TdsPayableRow>();
@@ -187,7 +187,7 @@ export function tdsPayableRows(
 	for (const c of challans) {
 		const r = row(c.month, c.code);
 		r.paidINR += c.amountINR;
-		r.challans.push({ cin: c.cin, paidOn: c.paidOn, amountINR: c.amountINR });
+		r.challans.push({ id: c.id ?? null, cin: c.cin, paidOn: c.paidOn, amountINR: c.amountINR });
 	}
 	return [...rows.values()].sort((a, b) => b.month.localeCompare(a.month) || a.code.localeCompare(b.code));
 }

@@ -19,7 +19,9 @@ import {
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
+	Id,
 	DocumentAttachmentsWrite,
+	ExpenseBillCreditNoteUndo,
 	ExpenseBillCreditNoteWrite,
 	ExpenseBillPayWrite,
 	ExpenseBillSetOffWrite,
@@ -136,7 +138,7 @@ export class ExpenseBillsService {
 		@Inject(LedgerService)
 		private readonly ledger: Pick<
 			LedgerService,
-			'post' | 'voucherByKey' | 'chart' | 'attachmentLinks' | 'reverseByKey'
+			'post' | 'voucherByKey' | 'chart' | 'attachmentLinks' | 'reverseByKey' | 'undoHold' | 'undoByKeys'
 		>,
 		@Inject(DocumentNumbersService)
 		private readonly numbers: Pick<DocumentNumbersService, 'issue' | 'issueMoney' | 'registrationAt'>,
@@ -812,6 +814,74 @@ export class ExpenseBillsService {
 		return saved;
 	}
 
+	/**
+	 * NB-01 (owner, 23 Dec 2026): a supplier's credit note recorded wrongly is undone here, never on its voucher's
+	 * page. In one transaction its entry is turned round (`reverseByKey`, keyed, so a second run posts nothing) and the
+	 * bill is saved over the version read with the note moved from `creditNotes` to `creditNotesUndone` and its total
+	 * taken back off what was credited: every reader of the bill's notes (the returns, the 2B match, prepaid use, what
+	 * is still owed) then stops counting it. Refused when the note's month's GST return is filed (`undo_gst_filed`: a
+	 * filed month never reopens; the supplier's next note or bill corrects it), when dated after today or before the
+	 * note's own day.
+	 */
+	async undoCreditNote(
+		id: string,
+		noteId: string,
+		write: ExpenseBillCreditNoteUndo,
+		principal: AuthenticatedPrincipal | undefined,
+		now = new Date(),
+	): Promise<ExpenseBill> {
+		const bill = await this.get(id);
+		if (write.version !== bill.version) throw new ConflictException(accountsRefusal('expense_bill_changed'));
+		const note = (bill.creditNotes ?? []).find((n) => n.id === noteId);
+		if (!note) {
+			// Undone already (a second press): the bill as it stands.
+			if (bill.creditNotesUndone?.some((n) => n.id === noteId)) return bill;
+			throw new NotFoundException(accountsRefusal('expense_bill_note_not_found'));
+		}
+		const on = write.on ?? istDay(now);
+		const key = `expenseBillCreditNote:${noteId}`;
+		const hold = await this.ledger.undoHold([key], on, istDay(now));
+		if (hold) throw refuse(hold);
+		const by = principal?.userId ?? null;
+		const saved = await this.transactions.withTransaction(async (context) => {
+			const reversal = await this.ledger.undoByKeys(
+				[key],
+				{ on, reason: `Credit note ${note.number} undone: ${write.reason}` },
+				context,
+				by,
+			);
+			return this.saved(
+				{
+					...bill,
+					creditNotes: (bill.creditNotes ?? []).filter((n) => n.id !== noteId),
+					creditNotesUndone: [
+						...(bill.creditNotesUndone ?? []),
+						{
+							...note,
+							undone: {
+								on,
+								reason: write.reason,
+								at: now.toISOString(),
+								by,
+								voucherId: reversal?.id ?? null,
+							},
+						},
+					],
+					creditedINR: Math.max(0, roundMoney((bill.creditedINR ?? 0) - note.totalINR)),
+					updatedAt: now.toISOString(),
+				},
+				bill.version,
+				context,
+			);
+		});
+		await this.log.append(by, 'expenseBill.creditNote.undo', 'expenseBill', bill.id, [], {
+			number: note.number,
+			totalINR: note.totalINR,
+			reason: write.reason,
+		});
+		return saved;
+	}
+
 	/** Revision 10, H6: the files kept with a bill, replaced whole; any bill but a cancelled one. */
 	async attach(id: string, write: DocumentAttachmentsWrite, principal: AuthenticatedPrincipal | undefined) {
 		const bill = await this.get(id);
@@ -975,6 +1045,22 @@ export class ExpenseBillsController {
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.bills.creditNote(id, body, principal);
+	}
+
+	@AtPlace('expenseBill', 'act')
+	@Post(':id/credit-notes/:noteId/undo')
+	@RequirePermissions('accounts.edit')
+	@ApiOperation({
+		operationId: 'expenseBillCreditNoteUndo',
+		summary: "Undo a supplier's credit note recorded wrongly on a bill: its entry is turned round",
+	})
+	undoCreditNote(
+		@Param('id') id: string,
+		@Param('noteId', new ZodValidationPipe(Id)) noteId: string,
+		@Body(new ZodValidationPipe(ExpenseBillCreditNoteUndo)) body: ExpenseBillCreditNoteUndo,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.bills.undoCreditNote(id, noteId, body, principal);
 	}
 
 	@AtPlace('expenseBill', 'act')

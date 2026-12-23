@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { EnteredINR, Id, IsoDateTime } from './common';
+import { DocumentUndone } from './ledger';
 import { IsoDate } from './purchasing';
 
 /**
@@ -275,5 +276,12 @@ export const FeeInvoice = FeeInvoiceWrite.extend({
 	createdAt: IsoDateTime,
 	createdBy: Id.nullable(),
 	matchedAt: IsoDateTime.nullable(),
+	/**
+	 * NB-01: how many times its match was undone. A match after an undo carries this number in its keys, so it is a
+	 * new entry that still posts once. Missing on an invoice never undone: read as 0.
+	 */
+	matchRun: z.number().int().nonnegative().optional(),
+	/** NB-01: each undo of its match, oldest first. */
+	matchesUndone: z.array(DocumentUndone).optional(),
 });
 export type FeeInvoice = z.infer<typeof FeeInvoice>;

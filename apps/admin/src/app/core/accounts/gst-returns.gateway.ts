@@ -1,7 +1,8 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpContext } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 
 import { runtimeConfig } from '@core/config/runtime-config';
+import { QUIET_ERRORS } from '@core/interceptors/global-error-handler.interceptor';
 
 import type {
 	GstAnnual,
@@ -22,6 +23,9 @@ import type {
 	GstMonthRow,
 } from '@saha-textile/contracts';
 import type { Observable } from 'rxjs';
+
+/** The page shows the refusal in its own words, so the global error toast stays quiet. */
+const QUIET = { context: new HttpContext().set(QUIET_ERRORS, true) };
 
 export const GST_KEYS = {
 	all: ['gst-returns'] as const,
@@ -67,6 +71,11 @@ export class GstReturnsGateway {
 	}
 
 	/** GSTR-6: post the approved distribution of the ISD's credit to each GSTIN. */
+	/** NB-01: undo a return's set-off, challan or distribution while the return is not marked filed. */
+	undoPostings(id: string, write: { reason: string; version: number }): Observable<GstReturnDraft> {
+		return this.http.post<GstReturnDraft>(this.api(`/${encodeURIComponent(id)}/postings/undo`), write, QUIET);
+	}
+
 	distribute(id: string, write: { version: number }): Observable<GstReturnDraft> {
 		return this.http.post<GstReturnDraft>(this.api(`/${encodeURIComponent(id)}/distribute`), write);
 	}

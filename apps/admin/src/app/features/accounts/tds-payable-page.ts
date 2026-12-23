@@ -11,6 +11,7 @@ import { TDS_KEYS, TdsGateway } from '@core/accounts/tds.gateway';
 import { apiProblem, downloadCsv, shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { bankLedgers } from '@features/accounts/cash-bank-ledgers';
+import { askUndo } from '@features/accounts/document-undo';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { monthLabel } from '@features/payroll/payroll-format';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
@@ -126,6 +127,21 @@ export class TdsPayablePage {
 		const fy = Number(quarterOf(this.today).slice(0, 4));
 		return [fy, fy - 1].flatMap((year) => [4, 3, 2, 1].map((q) => `${year}-Q${q}`));
 	});
+
+	/** NB-01: a challan recorded wrongly is undone here: its entry is turned round and its deductions are free again. */
+	async undoChallan(challan: { id?: string | null; cin: string }): Promise<void> {
+		const id = challan.id;
+		if (!id) return;
+		const done = await askUndo(this.modals, this.transloco, {
+			title: 'undo_tds_challan_title',
+			body: 'undo_tds_challan_body',
+			params: { cin: challan.cin },
+			act: (reason) => firstValueFrom(this.gateway.undoChallan(id, reason)),
+		});
+		if (!done) return;
+		await this.queries.invalidateQueries({ queryKey: TDS_KEYS.all });
+		this.notifier.showSuccess(this.transloco.translate('undo_done'));
+	}
 
 	/** The challan being recorded. */
 	readonly challan = signal<{ row: TdsPayableRow; amount: string; paidOn: string; cin: string; bank: string } | null>(

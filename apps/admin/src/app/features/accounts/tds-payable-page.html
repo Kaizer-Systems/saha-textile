@@ -27,7 +27,19 @@
 					<td [class.text-danger]="r.paidINR < r.deductedINR && r.dueOn < today">{{ day(r.dueOn) }}</td>
 					<td>
 						@for (c of r.challans; track c.cin) {
-						<small class="d-block">{{ inr(c.amountINR) }} · CIN {{ c.cin }} · {{ day(c.paidOn) }}</small>
+						<small class="d-block">
+							{{ inr(c.amountINR) }} · CIN {{ c.cin }} · {{ day(c.paidOn) }} @if (c.id) {
+							<button
+								*hasPermission="'accounts.edit'"
+								type="button"
+								class="btn btn-sm btn-outline ms-2"
+								[id]="'tds_challan_undo_' + c.id"
+								(click)="undoChallan(c)"
+							>
+								{{ 'undo_this' | transloco }}
+							</button>
+							}
+						</small>
 						} @empty { — }
 					</td>
 					<td class="text-end">

@@ -17,6 +17,14 @@ export interface VoucherSourceRule {
 	 */
 	undo: 'document' | 'by_hand';
 	/**
+	 * For a `document` source, how its entry is undone (owner, 23 Dec 2026: every document has its own undo, locked
+	 * to it). `undo`: the document's own undo turns the entry round (where it lives is listed under the table).
+	 * `next_document`: never undone; it is corrected by the next document of its kind (a tax invoice by a credit
+	 * note, a paid payroll by the next run, a return's set-off once filed by the next return): the voucher page says
+	 * so. `owed`: its undo is not built yet; the entry is locked all the same.
+	 */
+	way?: 'undo' | 'next_document' | 'owed';
+	/**
 	 * The posting restates nothing a GST return reported: it settles or carries forward what filed figures already say
 	 * (the set-off and its challan, the lapsed-credit write-off, the ISD distribution, the year's closing entries, the
 	 * opening balances brought in). A filed return therefore never refuses it, whatever ledgers it touches.
@@ -24,54 +32,74 @@ export interface VoucherSourceRule {
 	outsideGstFiling?: true;
 }
 
-const document = (part: BookPart): VoucherSourceRule => ({ part, undo: 'document' });
+const document = (part: BookPart, way: NonNullable<VoucherSourceRule['way']> = 'undo'): VoucherSourceRule => ({
+	part,
+	undo: 'document',
+	way,
+});
 const byHand = (part: BookPart): VoucherSourceRule => ({ part, undo: 'by_hand' });
-const ownPosting = (part: BookPart, undo: VoucherSourceRule['undo']): VoucherSourceRule => ({
+const ownPosting = (
+	part: BookPart,
+	undo: VoucherSourceRule['undo'],
+	way?: VoucherSourceRule['way'],
+): VoucherSourceRule => ({
 	part,
 	undo,
+	...(undo === 'document' ? { way: way ?? 'undo' } : {}),
 	outsideGstFiling: true,
 });
 
 /**
- * Where each `document` source's undo lives (apps/api/src), or `owed` where the document has none yet: its entry is
- * locked on the voucher page all the same (owner, 23 Dec 2026: an entry that carries GST or a statutory payment is
- * never changed apart from its document), and its own undo is to be built on `LedgerService.reverseForDocument`.
- * - taxInvoice: corrected only by a credit note against it (returns/returns.service.ts)
- * - creditNote, creditNoteInputTax: cancel or a debit note (returns/returns.service.ts cancel, debitNote)
- * - creditNoteCancel, creditNoteInputTaxCancel, debitNote, debitNoteInputTax: owed (returns/returns.service.ts)
- * - orderPayment: the unpaid sweep voids an order's gift card payments (gift-cards/gift-cards.service.ts returnSpend);
- *   a staff undo of a received payment ("Cheque bounced", audit A-31) is owed
- * - refundVoucher: never edited or cancelled; a refused refund is tried again or paid by hand on the refund voucher
+ * How each `document` source's entry is undone, and where (apps/api/src). `way` on its row says which of the three.
+ *
+ * Its own undo (`undo`):
+ * - creditNote, creditNoteInputTax: cancel (returns/returns.service.ts cancel)
  * - creditNoteRefund: Reverse this refund (returns/returns.service.ts undoRefund)
  * - giftCard: the sale undone (gift-cards/gift-cards.service.ts undoSale)
  * - purchaseEntry: void (purchasing/purchase-entries.service.ts void)
  * - purchaseReturn: cancelled while sent with nothing settled (purchasing/purchase-return-undo.service.ts); a
  *   settlement's refund entry has no undo, so it stays the voucher page's (see `postedByDocument`)
- * - purchaseItcReversal: owed; it belongs to a stock count booked to the closing year (purchasing/stock-counts)
  * - supplierPayment: reverse (purchasing/purchase-entries.service.ts reversePayment)
- * - expenseBill: cancel (expense-bills/expense-bills.ts cancel); expenseBillCreditNote: owed (same file)
- * - feeInvoice: owed (expense-bills/fee-invoices.ts)
+ * - expenseBill: cancel (expense-bills/expense-bills.ts cancel)
+ * - expenseBillCreditNote: Undo this credit note (expense-bills/expense-bills.ts undoCreditNote); refused once its
+ *   month's GST return is filed
+ * - feeInvoice: Undo the match (expense-bills/fee-invoices.ts unmatch); refused while the bill it made stands, and
+ *   once its month's GST return is filed
  * - selfInvoice, paymentVoucher: cancel (self-invoices/self-invoices.service.ts)
  * - stockAdjustment: reverse (purchasing/stock-adjustment-pages.ts), but not a count's own rows
  * - stockTransfer: cancelled in transit (transfers/transfers.service.ts undo)
- * - payroll, payrollPay, bonus: owed (payroll/payroll.service.ts); statutoryPayment: owed (payroll/statutory-payments.ts)
- * - gstSetOff, gstChallan, compositionTax, isdDistribution: owed (gst/gst-set-off.service.ts; the return's draft must
- *   let the set-off be posted again under a new key once undone)
- * - gstLapsedCredit: owed (gst/gst-lapsed-credit.service.ts)
- * - tdsChallan: owed (ledger/tds.service.ts)
+ * - payroll: Undo posting, while the run is not paid and nothing stands on it (payroll/payroll.service.ts
+ *   undoPosting): no later run, no statutory return of the month filed or paid, no challan for its salary TDS
+ * - statutoryPayment: Undo this payment (payroll/statutory-payments.ts undoPayment)
+ * - gstSetOff, gstChallan, compositionTax, isdDistribution: Undo the postings, until the return is marked filed and
+ *   while no later return used what it paid in (gst/gst-set-off.service.ts undo); once filed, the next return
+ * - tdsChallan: Undo this challan (ledger/tds.service.ts undoChallan)
  * - yearClose, profitShare: posted again (ledger/year-close.ts postClosing); import: undone (ledger/books-import.ts)
+ *
+ * Never undone, corrected by the next document (`next_document`):
+ * - taxInvoice: a credit note against it (returns/returns.service.ts)
+ * - creditNoteCancel, creditNoteInputTaxCancel: a credit note cancelled by mistake is issued again as a new one
+ * - debitNote, debitNoteInputTax: a credit note against the invoice it raised
+ * - refundVoucher: never edited or cancelled; a refused refund is tried again or paid by hand on the refund voucher
+ * - payrollPay: salaries that left the bank are put right in the next run
+ *
+ * Not built yet (`owed`), locked all the same:
+ * - orderPayment: the unpaid sweep voids an order's gift card payments (gift-cards/gift-cards.service.ts
+ *   returnSpend); a staff undo of a received payment ("Cheque bounced", audit A-31) is owed
+ * - purchaseItcReversal: it belongs to a stock count booked to the closing year (purchasing/stock-counts)
+ * - bonus (payroll/payroll.service.ts); gstLapsedCredit (gst/gst-lapsed-credit.service.ts)
  */
 export const VOUCHER_SOURCES: Readonly<Record<VoucherSourceType, VoucherSourceRule>> = {
 	// Sales: what GSTR-1 reports.
-	taxInvoice: document('sales'),
+	taxInvoice: document('sales', 'next_document'),
 	creditNote: document('sales'),
-	creditNoteCancel: document('sales'),
-	debitNote: document('sales'),
+	creditNoteCancel: document('sales', 'next_document'),
+	debitNote: document('sales', 'next_document'),
 	courierClaim: byHand('journal'),
 	// Money: receipts, refunds and gift cards are no supply by themselves (a voucher is neither goods nor services).
-	orderPayment: document('money'),
+	orderPayment: document('money', 'owed'),
 	businessReceipt: byHand('money'),
-	refundVoucher: document('money'),
+	refundVoucher: document('money', 'next_document'),
 	creditNoteRefund: document('money'),
 	paypalRefund: byHand('money'),
 	paymentDispute: byHand('money'),
@@ -82,7 +110,7 @@ export const VOUCHER_SOURCES: Readonly<Record<VoucherSourceType, VoucherSourceRu
 	// Purchases: bills, their notes, self-invoices and what is paid on them.
 	purchaseEntry: document('purchases'),
 	purchaseReturn: document('purchases'),
-	purchaseItcReversal: document('purchases'),
+	purchaseItcReversal: document('purchases', 'owed'),
 	supplierPayment: document('purchases'),
 	expenseBill: document('purchases'),
 	expenseBillCreditNote: document('purchases'),
@@ -92,18 +120,18 @@ export const VOUCHER_SOURCES: Readonly<Record<VoucherSourceType, VoucherSourceRu
 	selfInvoice: document('purchases'),
 	paymentVoucher: document('purchases'),
 	creditNoteInputTax: document('purchases'),
-	creditNoteInputTaxCancel: document('purchases'),
-	debitNoteInputTax: document('purchases'),
+	creditNoteInputTaxCancel: document('purchases', 'next_document'),
+	debitNoteInputTax: document('purchases', 'next_document'),
 	// Stock
 	stockAdjustment: document('stock'),
 	stockTransfer: document('stock'),
 	// Payroll and its statutory payments
 	payroll: document('payroll'),
-	payrollPay: document('payroll'),
+	payrollPay: document('payroll', 'next_document'),
 	payrollAdvance: byHand('payroll'),
 	payrollOverpayment: byHand('payroll'),
 	payrollOverpaymentSettle: byHand('payroll'),
-	bonus: document('payroll'),
+	bonus: document('payroll', 'owed'),
 	statutoryPayment: document('payroll'),
 	// Bank
 	bankAccount: byHand('bank'),
@@ -132,7 +160,7 @@ export const VOUCHER_SOURCES: Readonly<Record<VoucherSourceType, VoucherSourceRu
 	gstChallan: ownPosting('journal', 'document'),
 	compositionTax: ownPosting('journal', 'document'),
 	isdDistribution: ownPosting('journal', 'document'),
-	gstLapsedCredit: ownPosting('journal', 'document'),
+	gstLapsedCredit: ownPosting('journal', 'document', 'owed'),
 	tdsChallan: document('journal'),
 	yearClose: ownPosting('journal', 'document'),
 	profitShare: ownPosting('journal', 'document'),

@@ -107,6 +107,14 @@ export class ExpenseBillsGateway {
 	creditNote(id: string, write: ExpenseBillCreditNoteWrite): Observable<ExpenseBill> {
 		return this.http.post<ExpenseBill>(this.one(id, '/credit-notes'), write, QUIET);
 	}
+	/** NB-01: undo a supplier's credit note recorded wrongly on a bill. */
+	undoCreditNote(id: string, noteId: string, write: { reason: string; version: number }): Observable<ExpenseBill> {
+		return this.http.post<ExpenseBill>(
+			this.one(id, `/credit-notes/${encodeURIComponent(noteId)}/undo`),
+			write,
+			QUIET,
+		);
+	}
 	/** Revision 10, H3: set a posted bill against the supplier's advance held. */
 	setOff(id: string, write: ExpenseBillSetOffWrite): Observable<ExpenseBill> {
 		return this.http.post<ExpenseBill>(this.one(id, '/set-off'), write, QUIET);

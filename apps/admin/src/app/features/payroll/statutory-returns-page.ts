@@ -9,6 +9,7 @@ import { firstValueFrom } from 'rxjs';
 import { PAYROLL_KEYS, PayrollGateway } from '@core/accounts/payroll.gateway';
 import { apiProblem, saveBlob, shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
+import { askUndo } from '@features/accounts/document-undo';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
@@ -103,5 +104,27 @@ export class StatutoryReturnsPage {
 		} finally {
 			this.busy.set(false);
 		}
+	}
+
+	/** NB-01: a payment recorded wrongly is undone here; its challan can then be recorded again. */
+	async undoPayment(row: StatutoryReturn): Promise<void> {
+		const reference = row.paymentReference;
+		if (!reference || row.kind === 'tds') return;
+		const done = await askUndo(this.modals, this.transloco, {
+			title: 'undo_statutory_title',
+			body: 'undo_statutory_body',
+			params: { reference },
+			act: (reason) =>
+				firstValueFrom(
+					this.gateway.undoStatutoryPayment(row.kind, row.period, {
+						reason,
+						reference,
+						stateCode: row.stateCode ?? null,
+					}),
+				),
+		});
+		if (!done) return;
+		await this.queries.invalidateQueries({ queryKey: PAYROLL_KEYS.statutory });
+		this.notifier.showSuccess(this.transloco.translate('undo_done'));
 	}
 }

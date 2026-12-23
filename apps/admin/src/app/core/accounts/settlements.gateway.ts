@@ -63,4 +63,9 @@ export class SettlementsGateway {
 	matchFeeInvoice(id: string): Observable<FeeInvoice> {
 		return this.http.post<FeeInvoice>(this.fees(`/${encodeURIComponent(id)}/match`), {}, QUIET);
 	}
+
+	/** NB-01: undo a fee invoice's match. */
+	unmatchFeeInvoice(id: string, reason: string): Observable<FeeInvoice> {
+		return this.http.post<FeeInvoice>(this.fees(`/${encodeURIComponent(id)}/unmatch`), { reason }, QUIET);
+	}
 }

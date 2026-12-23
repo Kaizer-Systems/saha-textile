@@ -137,4 +137,16 @@ export class MongoSettlementRepository implements SettlementRepository {
 		const { id, ...rest } = invoice;
 		await FeeInvoiceModel.replaceOne({ _id: id }, { _id: id, ...rest }, { session: sessionFrom(context) }).exec();
 	}
+
+	async unmatchFeeInvoice(invoice: FeeInvoice, run: number, context?: TransactionContext): Promise<boolean> {
+		const { id, ...rest } = invoice;
+		// The claim: only an invoice still matched on the run read is replaced, so two undos at once leave one.
+		const onRun = run ? { matchRun: run } : { $or: [{ matchRun: 0 }, { matchRun: { $exists: false } }] };
+		const result = await FeeInvoiceModel.replaceOne(
+			{ _id: id, status: 'matched', ...onRun },
+			{ _id: id, ...rest },
+			{ session: sessionFrom(context) },
+		).exec();
+		return result.matchedCount === 1;
+	}
 }

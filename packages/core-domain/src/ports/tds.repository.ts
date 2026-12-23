@@ -19,6 +19,15 @@ export interface TdsRepository {
 	/** Audit 2, C-12: the challan that paid these deductions (only those not tied to one yet). */
 	tieChallan(deductionIds: readonly string[], challanId: string, context?: TransactionContext): Promise<void>;
 	challans(): Promise<TdsChallan[]>;
+	/**
+	 * NB-01: marks a challan undone and frees the deductions tied to it, only while it is not undone yet. The challan
+	 * as it then stands; null when there is none, or when someone undid it first (nothing is changed then).
+	 */
+	undoChallan(
+		id: string,
+		undone: NonNullable<TdsChallan['undone']>,
+		context?: TransactionContext,
+	): Promise<TdsChallan | null>;
 	/** Revision 10, H7: TDS customers deducted from what they paid us. */
 	insertReceivable(receivable: TdsReceivable, context?: TransactionContext): Promise<void>;
 	/** Dated from–to (inclusive), oldest first. */

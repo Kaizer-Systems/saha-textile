@@ -128,6 +128,8 @@ export interface StatutoryPaymentRecord {
 	voucherId: string;
 	paidBy: string | null;
 	paidAt: string;
+	/** NB-01: the mark of a payment recorded wrongly and undone; such a payment pays nothing. */
+	undone?: import('@saha-textile/contracts').DocumentUndone;
 }
 
 export interface StatutoryFilingRepository {
@@ -138,6 +140,16 @@ export interface StatutoryFilingRepository {
 	payments(): Promise<StatutoryPaymentRecord[]>;
 	/** Refused with `statutory_already_paid` when that return (and State) is already paid. */
 	insertPayment(payment: StatutoryPaymentRecord, context?: TransactionContext): Promise<void>;
+	/**
+	 * NB-01: a payment undone. It leaves the payments that count (so its challan reference can be recorded again) and
+	 * is kept beside them with its mark; the filing that payment itself made (same reference, same moment) is taken
+	 * back with it. Only while the payment stands: false when there is none or someone undid it first.
+	 */
+	undoPayment(
+		payment: Pick<StatutoryPaymentRecord, 'kind' | 'period' | 'stateCode' | 'reference' | 'paidAt'>,
+		undone: NonNullable<StatutoryPaymentRecord['undone']>,
+		context?: TransactionContext,
+	): Promise<boolean>;
 }
 
 /** S9: advances given to employees. */

@@ -3,7 +3,7 @@ title: 'SAHA TEXTILE — TAX & COMPLIANCE CLARIFICATIONS, ROUND 2'
 description: 'Open tax and compliance questions for the CA and accountant, each with options, for and against, and a recommended answer.'
 audience: [engineering, product, operator, agent]
 document_role: canonical
-last_verified: '2026-11-30'
+last_verified: '2026-12-23'
 search_keywords: 'gst tax compliance clarifications round 2 ca accountant hsn place of supply loyalty gift card credit note rounding purchase stock'
 ---
 
@@ -103,10 +103,20 @@ Mostly consumer law: answer what is in your practice and mark the rest Out of sc
 - **(d) Custom.**
 - Please tell us if an RBI or consumer-law limit makes any of these unlawful.
 
-**A2.5** A refund that staff make inside PayPal itself, by hand, for an order paid by PayPal in a foreign currency. Who bears the exchange-rate difference, and how is it booked? Our rule is that refunds of PayPal-paid orders never go back through PayPal: they go to the customer's wallet at the order's own rupee value (A2.8), so no exchange difference arises there. This question covers only the rare exception: staff settle a complaint off the website, refund inside PayPal, and record it on the order afterwards. That record takes the amount in the buyer's currency, the rupees PayPal actually debited, PayPal's own rate on that transaction (never our rate service's), PayPal's fee and the GST on it, and the credit note, refund voucher or cancellation it belongs to.
+{/* Rewritten in fuller words on 23 Dec 2026 after the owner's first answers (the filled PDF of 18 Dec); the answer is cleared on the live page. */}
 
-- **(a) We bear the difference: book the rupees PayPal actually debited, and the difference from the credit note's or voucher's rupee value goes to Exchange gain or loss; PayPal's fee is an expense with its GST as input tax (Recommended; the owner's choice, and how our system records it today).** The goods side stays on the credit note, refund voucher or cancellation the record settles; the record takes what the customer was owed off their debt (a credit note still due), their advance (a cancelled order's payment) or the customer's wallet (money that went there first), and books the rupees out of where PayPal took them (Gateway clearing, our account for money on its way between PayPal and the bank, or the bank PayPal debited). PayPal's fee goes to Gateway charges, with its GST as input IGST only when PayPal's tax invoice shows it charged to our GSTIN. Disputes and chargebacks use the same record. For: the books show what really left the bank. Against: a small gain or loss line on each such refund.
-- **(b) Adjust the refund to what PayPal debited, with no exchange line.** For: one figure. Against: the credit note's value is fixed once issued, so the two would disagree.
+**A2.5** **A refund made by hand inside PayPal, for an order paid in a foreign currency: who bears the change in the exchange rate, and how is it booked?**
+
+What this is about. Our normal rule is that a refund of an order paid by PayPal never goes back through PayPal: it goes to the customer's wallet on our website, at the order's own rupee value (A2.8). The wallet holds rupees, so no exchange rate is involved. This question covers only a rare exception: to settle a complaint, staff refund part or all of the payment inside PayPal, outside the website, and then record that refund on the order in our system.
+
+Why the rupee amounts can differ. PayPal refunds the buyer in the buyer's own currency. To do it, PayPal takes rupees from our bank account (or holds them back from our later receipts) at PayPal's own exchange rate on the day of the refund. Our credit note or refund voucher was made in rupees at the rate of the original payment. If the currency has moved since then, PayPal takes more or fewer rupees than our document shows. PayPal also charges a fee on the refund, with GST on that fee.
+
+Example. A buyer in London paid £106 for an order of ₹10,600, at ₹100 to the pound. The parcel arrived late, and staff agree to refund £50 inside PayPal. Our credit note for that refund is ₹5,000, at the original rate. On the day of the refund PayPal's rate is ₹108 to the pound, so PayPal takes ₹5,400 from our bank, plus its fee. The ₹400 between the two is the exchange difference.
+
+What our record of the refund takes: the amount in the buyer's currency, the rupees PayPal actually took, PayPal's own rate on that refund (never the rate from our rate service), PayPal's fee and the GST on it, and the credit note, refund voucher or cancellation it belongs to.
+
+- **(a) We bear the difference: book the rupees PayPal actually debited, and the difference from the credit note's or voucher's rupee value goes to Exchange gain or loss; PayPal's fee is an expense with its GST as input tax (Recommended; the owner's choice, and how our system records it today).** In the example: the credit note stays at ₹5,000, and the customer's account is settled for ₹5,000. The bank shows ₹5,400 going out, and ₹400 goes to Exchange gain or loss (it would be a gain if the pound had fallen). Behind the scenes, the record takes the ₹5,000 off whatever the customer was owed: a credit note still due, their advance (a cancelled order's payment), or the wallet (money that went there first). It books the rupees out of wherever PayPal took them: Gateway clearing (our account for money on its way between PayPal and the bank), or the bank account PayPal debited. PayPal's fee goes to Gateway charges, with its GST as input IGST only when PayPal's tax invoice shows it charged to our GST number. Disputes and chargebacks use the same record. For: the books show exactly what left the bank, and the credit note keeps its value. Against: a small gain or loss line on each such refund.
+- **(b) Adjust the refund to what PayPal debited, with no exchange line.** In the example: the refund is recorded as ₹5,400. For: one figure. Against: the credit note says ₹5,000 and can't be changed once issued, so the books and the credit note would disagree by ₹400.
 - **(c) Custom.**
 
 **A2.6** Items a customer can't return. Our refund policy, approved by the owner, lists as not returnable: made-to-measure, customised or altered garments; innerwear and petticoats (for hygiene); and anything sent back after the published return window, though staff may accept one as an exception. Each product page shows before purchase whether it can be returned. Is it lawful to refuse returns of these under the Consumer Protection Act 2019 and the E-Commerce Rules 2020?
@@ -134,7 +144,11 @@ The mark-up is shown before payment and on the cancel screen. PayPal keeps its f
 - **(b) A buyer in India who paid by PayPal may ask in writing for the original method; staff then refund inside PayPal and record it (A2.5).** What it means for us: a written-request route for those buyers only; everyone else stays wallet only. For: closest to the Rules' "original method" wording. Against: the PayPal refund cost comes back for those orders.
 - **(c) Custom.**
 
+{/* Rewritten in fuller words on 23 Dec 2026 after the owner's first answers (the filled PDF of 18 Dec); the answer is cleared on the live page. */}
+
 **A2.9** **FEMA: money from a buyer abroad, kept as wallet credit after a cancellation or refund.**
+
+In short. When a buyer abroad cancels, or a delivered order is refunded, we keep the money in rupees as credit in the buyer's wallet on our website, and send nothing back abroad. That money first came into India from abroad, as a foreign inward remittance through PayPal. We need to know whether the foreign exchange rules (FEMA, and the RBI's directions under it) let us hold it that way, whether there is a time limit, and what must happen to credit that is never used. Refunds of orders paid in rupees are not part of this question: our refund policy sends them back to the card, UPI or bank account the buyer paid from.
 
 How the money moves today:
 
@@ -163,14 +177,16 @@ What we need to know:
 3. When the credit is later spent on a new order, does anything need to be reported to the bank? For example, linking the old remittance to the new order, or changing the purpose code.
 4. If a balance from abroad is never used, what should happen to it, under FEMA and in the books, once any time limit has passed?
 
-- **(a) Allowed as we do it today. No time limit and nothing extra to report, because the money is received for a domestic sale (export off) and the credit is our liability to the buyer under our published refund policy (Recommended; how our system works today).** What it means for us: nothing changes. For: our current rule stands, and no money goes back through PayPal. Against: if the one-year advance rule does apply, unused balances older than a year could become a compliance issue.
-- **(b) Allowed, but only for a limited time: if the one-year advance rule of question 2 applies, wallet credit that came from a payment abroad must be used within one year (or the period you name), and credit still unused then must go back to the buyer.** What it means for us: this is not a refund the buyer asks for; it matters only if FEMA limits how long we may hold the money. The wallet would record the source and date of each such credit and remind the buyer before the limit. For: stays within the advance rule. Against: the "no expiry" rule changes for these credits, and sending money back abroad has a cost.
-- **(c) Allowed, with the same time limit, but unused credit is kept by us after it (forfeited) and booked as income, with buyers told in advance in the refund policy.** What it means for us: a policy change and a yearly sweep of old foreign credit into income. For: no money goes out. Against: consumer-law and PayPal-dispute risk, and the policy and the "no expiry" rule both change.
-- **(d) Allowed, but each time a foreign credit is spent on a new order, the bank is told the link between the original remittance and the new order (and any purpose-code change).** What it means for us: a small report to the bank on every wallet spend that came from abroad. For: clean bank records. Against: paperwork on every use.
-- **(e) Not allowed: a cancelled or refunded order paid from abroad must be refunded through PayPal.** What it means for us: the wallet is never used for money from abroad; refunds of foreign orders go back through PayPal again. For: the plainest FEMA position. Against: the conversion and fee cost on every refund, which the owner chose to avoid.
+How the options fit together. Options (a), (b), (c) and (e) are different answers to questions 1, 2 and 4, so please tick one of them. Option (d) answers question 3 and can apply on top of any of them; if it does, say so in the box.
+
+- **(a) Allowed as we do it today. No time limit and nothing extra to report, because the money is received for a domestic sale (export off) and the credit is our liability to the buyer under our published refund policy (Recommended; how our system works today).** What it means for us: nothing changes, and the wallet keeps having no expiry. In the example: the London buyer's ₹10,000 stays in the wallet until it is spent, however long that takes. For: our current rule stands, and no money goes back through PayPal. Against: if the one-year advance rule does apply, unused balances older than a year could become a compliance issue.
+- **(b) Allowed, but only for a limited time: if the one-year advance rule of question 2 applies, wallet credit that came from a payment abroad must be used within one year (or the period you name), and credit still unused then must go back to the buyer.** What it means for us: a time limit only on credit that came from a payment abroad, and only because FEMA requires it, not as a store rule. This is not a refund the buyer asks for. The wallet would record where each such credit came from and its date, remind the buyer before the limit, and on the last day send what is left back to the buyer abroad, through PayPal. In the example: if the limit is one year, the buyer who never orders again gets the unused balance back through PayPal one year after paying, at PayPal's rate on that day. For: stays within the advance rule. Against: the "no expiry" rule changes for these credits, and sending money back abroad has a cost.
+- **(c) Allowed, with the same time limit, but unused credit is kept by us after it (forfeited) and booked as income, with buyers told in advance in the refund policy.** What it means for us: a policy change, and a yearly sweep of old foreign credit into income. In the example: the buyer who never orders again loses the balance once the limit passes, and we book it as income. For: no money goes out. Against: consumer-law and PayPal-dispute risk, and the policy and the "no expiry" rule both change.
+- **(d) Allowed, but each time a foreign credit is spent on a new order, the bank is told the link between the original remittance and the new order (and any purpose-code change).** What it means for us: a small report to the bank on every wallet spend that came from abroad. In the example: on 1 March, the ₹10,000 spent from the wallet is reported to our bank as linked to the £106 received on 1 December. For: clean bank records. Against: paperwork on every use.
+- **(e) Not allowed: a cancelled or refunded order paid from abroad must be refunded through PayPal.** What it means for us: the wallet is never used for money from abroad; refunds of foreign orders go back through PayPal. In the example: on 3 December PayPal refunds the buyer in pounds, and the wallet is not used. For: the plainest FEMA position. Against: the conversion and fee cost on every refund, which the owner chose to avoid.
 - **(f) Custom.**
 
-Tick the one of (a), (b), (c) or (e) that answers questions 1, 2 and 4; if the reporting of (d) also applies, say so in the box. Please also tell us if any other form or bank document is needed for these refunds or credits.
+Please also tell us if any other form or bank document is needed for these refunds or credits.
 
 **A2.9, question 5** **The same money set off against an invoice the buyer still owes.**
 
@@ -315,13 +331,29 @@ the receipt leaves the invoice part unpaid. How should we record it, and when do
 - **(b) Yes.** Please name the rule and the role.
 - **(c) Custom.**
 
-**A4.4** Legal Metrology (Packaged Commodities) Rules for a saree in a polybag, a stitched garment in a polybag, an unstitched fabric piece, fabric cut by the metre, a made-to-measure garment and a gift box: which are "pre-packaged", and what must be declared where?
+{/* Rewritten in fuller words on 23 Dec 2026 after the owner's first answers (the filled PDF of 18 Dec); the answer is cleared on the live page. */}
 
-- **(a) Treat every packed ready item as pre-packaged: MRP including taxes, net quantity (pieces or metres), packer name and address, month and year of packing, and consumer-care contact on the label and on the product page; made-to-measure and cut-to-order fabric exempt (Recommended).** For: the safe reading; the product page and MRP already exist. Against: label printing for every piece.
-- **(b) Online declaration only.** For: no physical labels. Against: likely not enough for packed goods.
-- **(c) Your rule per item.**
+**A4.4** **Legal Metrology labelling: which of our items count as "pre-packaged", and what must be declared on the label and on the website?**
+
+What this is about. The Legal Metrology (Packaged Commodities) Rules apply to goods packed before the buyer sees them ("pre-packaged"). For those, the package must carry set details, and a website selling them must show the same details on the product page before the sale. Goods measured, cut or made for the buyer are treated differently. We sell several kinds of items and are not sure which count. The details we understand a pre-packaged item needs: the maximum retail price (MRP) including all taxes, the net quantity (number of pieces, or length in metres), the packer's name and address, the month and year of packing, and a consumer-care contact.
+
+Example. A saree folded in a polybag, ready on the shelf, is probably pre-packaged. A blouse stitched to the buyer's measurements, or fabric cut from a roll to the length the buyer asks for, is probably not.
+
+- **(a) Treat every packed ready item as pre-packaged: MRP including taxes, net quantity (pieces or metres), packer name and address, month and year of packing, and consumer-care contact on the label and on the product page; made-to-measure and cut-to-order fabric exempt (Recommended).** What it means for us: a printed label on every packed ready piece, and the same details on its product page. For: the safe reading; the product page and MRP already exist. Against: label printing for every piece.
+- **(b) Online declaration only.** The details are shown on the product page, with no physical label. For: no physical labels. Against: likely not enough for packed goods.
+- **(c) A rule for each item: please fill in the table below.** For: exact for each kind of item we sell. Against: more of your time.
 - **(d) Custom.**
-- Please also say how MRP sits beside a lower website price during a sale.
+
+| Item                                        | Pre-packaged? | What goes on the label | What goes on the product page |
+| ------------------------------------------- | ------------- | ---------------------- | ----------------------------- |
+| A saree folded in a polybag                 |               |                        |                               |
+| A ready stitched garment in a polybag       |               |                        |                               |
+| An unstitched fabric piece (dress material) |               |                        |                               |
+| Fabric cut by the metre from a roll         |               |                        |                               |
+| A garment made to the buyer's measurements  |               |                        |                               |
+| A gift box holding several items            |               |                        |                               |
+
+- Please also say how the MRP sits beside a lower website price during a sale. For example, a saree with an MRP of ₹5,000 is on sale on our website for ₹4,000: must the product page show both prices, and may the label keep ₹5,000?
 
 **A4.5** Any textile-specific labelling (fibre composition, care instructions, size, BIS)?
 
@@ -557,10 +589,16 @@ We don't sell gift cards yet; we want the rules settled before we do. Store cred
 - **(b) One invoice for the order.** For: simpler for the customer. Against: the second parcel goes without its own invoice.
 - **(c) Custom.**
 
-**B5.8** Must advances outstanding at month end be reported for a goods-only business? Example: on 31 March we hold ₹40,000 paid for ten orders that are not dispatched until April.
+{/* Rewritten in fuller words on 23 Dec 2026 after the owner's first answers (the filled PDF of 18 Dec); the answer is cleared on the live page. */}
 
-- **(a) No (Recommended, if true; how our system works today).** For: nothing to set up. Against: please confirm.
-- **(b) Yes.** We will add the report; please give the fields.
+**B5.8** **Money paid in advance for goods: does it need to be reported in the GST returns at month end?**
+
+What this is about. Customers pay before we hand the goods over. Between the payment and the tax invoice, the money is an advance: we hold it, but for GST the sale has not happened yet. For services, GST is due on an advance when it is received, and advances are reported in GSTR-1, the monthly return of sales. For goods, as we understand it, no GST is due on an advance: the tax falls due with the invoice, and nothing is reported for the advance itself. We sell goods. In our books, an advance sits in "Advances from customers" until its invoice is made.
+
+Example. On 31 March ten customers have paid ₹40,000 in all, and their orders are invoiced only in April. On 31 March we hold ₹40,000 of advances. Must that ₹40,000 appear anywhere in March's GSTR-1 or GSTR-3B?
+
+- **(a) No (Recommended, if true; how our system works today).** Nothing is reported for advances on goods; GST is reported on each invoice in the month it is made. In the example: the ₹40,000 appears only in our books for March, and in April's returns once invoiced. For: nothing to set up. Against: please confirm this holds for us.
+- **(b) Yes.** We will add a month-end report of the advances held and show them in the return; please give the fields and the table. For: safe if the rule for goods does not cover us. Against: one more monthly step.
 - **(c) Custom.**
 
 ### B6. Document numbering
@@ -799,11 +837,18 @@ Round-off ₹0.00; payable ₹8,348 (eight thousand three hundred and forty-eigh
 - **(d) Custom.**
 - Worked example for (a): a saree at ₹1,050 (5%, taxable ₹1,000), a garment at ₹3,540 (18%, taxable ₹3,000) and ₹100 delivery. The saree's share is ₹25 (taxable ₹23.81, GST ₹1.19) and the garment's ₹75 (taxable ₹63.56, GST ₹11.44). Please confirm or correct.
 
-**C2.3** Free delivery above an order value: nothing is shown and no delivery value is imputed.
+{/* Rewritten in fuller words on 23 Dec 2026 after the owner's first answers (the filled PDF of 18 Dec); the answer is cleared on the live page. */}
 
-- **(a) Confirmed (Recommended; how our system works today).**
-- **(b) Not confirmed.**
-- **(c) Custom.**
+**C2.3** **Free delivery above an order value: is it right to show no delivery line and add no delivery value for GST?**
+
+What this is about. Orders above a set value get free delivery; the owner decides which orders qualify, and some products will still carry a delivery charge. On an order where delivery is free, the tax invoice today shows no delivery line at all, and we add no notional value for the delivery to what is taxed. We want you to confirm that this is right. Which orders get free delivery is the owner's setting and doesn't change this question: it is only about orders where delivery is actually free.
+
+Example. A saree costs ₹6,000, and free delivery applies above ₹5,000. The invoice shows ₹6,000 for the saree, with its GST, and nothing for delivery. The courier still charges us for the parcel; that cost is our own expense.
+
+- **(a) Confirmed: no delivery line and no delivery value (Recommended; how our system works today).** For: the invoice shows what the buyer actually pays. Against: none known.
+- **(b) Show a delivery line at ₹0 on the invoice.** For: the buyer sees that delivery was free. Against: an extra line with no value.
+- **(c) Not confirmed: a value must be added for the delivery and taxed.** Please say how the value is worked out. For: safe if free delivery counts as a supply with a value of its own. Against: GST on money we never receive.
+- **(d) Custom.**
 
 **C2.4** Gift-wrapping charge:
 
@@ -864,10 +909,16 @@ Round-off ₹0.00; payable ₹8,348 (eight thousand three hundred and forty-eigh
 - **(b) A GST credit note (how our system works today).** Against: only if agreed before the sale.
 - **(c) Custom.**
 
-**D1.5** A discount that takes a garment across the ₹2,500 threshold. Example: a kurta priced at ₹3,000 (taxable value ₹2,542.37 at 18%, above the line) is sold at 15% off for ₹2,550 (taxable value ₹2,428.57 at 5%, under the line). The rate is tested on:
+{/* Rewritten in fuller words on 23 Dec 2026 after the owner's first answers (the filled PDF of 18 Dec); the answer is cleared on the live page. */}
 
-- **(a) The value after discount (Recommended: our reading of the law; how our system works today).**
-- **(b) The value before discount.**
+**D1.5** **A discount that moves a garment from 18% GST to 5%: is the ₹2,500 line tested on the price before or after the discount?**
+
+What this is about. A garment pays 5% GST when the value of a piece is ₹2,500 or less, and 18% when it is more. Our prices include GST, so the value tested is the price without its GST. A discount can bring a garment that is normally above the line below it, and we need to know which value the line is tested on. This matters for any stitched piece we sell as a garment, ready-made or made to the buyer's measurements (for example a stitched blouse). If we sell no garments, it does not apply.
+
+Example. A kurta is priced at ₹3,000 including GST. Without a discount its value at 18% is ₹2,542.37, above ₹2,500, so 18% applies. In a 15% off sale it sells for ₹2,550. Taken out at 5%, that is ₹2,428.57, below ₹2,500.
+
+- **(a) The value after discount (Recommended: our reading of the law; how our system works today).** In the example: the kurta is billed at 5%, ₹2,428.57 plus ₹121.43 GST. For: GST follows the price actually charged, with the discount shown on the invoice at the time of sale. Against: the same kurta can carry different rates on different days.
+- **(b) The value before discount.** In the example: the kurta is billed at 18% although it sells for ₹2,550, ₹2,161.02 plus ₹388.98 GST. For: one rate per product. Against: more tax than the sale price suggests.
 - **(c) Custom.**
 
 - Please also say whether the same applies when the price drops because of a coupon share (D1.1) or coins.
@@ -880,18 +931,30 @@ Round-off ₹0.00; payable ₹8,348 (eight thousand three hundred and forty-eigh
 - **(b) The second item at zero value (how our system works today).** Against: may need ITC reversal on it.
 - **(c) Custom.**
 
-**D2.2** A free dupatta added to orders above ₹5,000:
+{/* Rewritten in fuller words on 23 Dec 2026 after the owner's first answers (the filled PDF of 18 Dec); the answer is cleared on the live page. */}
 
-- **(a) The order value is spread across all items including the dupatta; no ITC reversal (Recommended: our reading of the law).**
-- **(b) The dupatta at zero value with ITC reversed.**
+**D2.2** **A free dupatta given with every order above ₹5,000: how is it billed for GST?**
+
+What this is about. Suppose we run an offer: every order above ₹5,000 gets a dupatta free. The dupatta is stock we bought, and we claimed input tax (ITC) on it when we bought it. The buyer pays only for what they ordered. We need to know how the invoice shows the dupatta, and whether we must pay back the input tax claimed on it. D2.5 asks the same for a free item that always comes with one product; your answers to the two would normally match.
+
+Example. An order for a ₹6,000 saree qualifies for the free dupatta, which normally sells for ₹500. The buyer pays ₹6,000.
+
+- **(a) The order value is spread across all items including the dupatta; no ITC reversal (Recommended: our reading of the law).** In the example: the ₹6,000 is shared in proportion to the two normal prices, so the saree line is ₹5,538.46 and the dupatta line ₹461.54, each with its own GST, and the total stays ₹6,000. For: the dupatta is part of what the buyer pays for, so it is not a gift and the input tax stays claimed. Against: the invoice shows the saree below its listed price.
+- **(b) The dupatta at zero value with ITC reversed.** In the example: the saree line is ₹6,000, the dupatta line ₹0, and the input tax we claimed on buying the dupatta is paid back. For: the invoice shows the saree at its price. Against: we lose the input tax on every free dupatta.
 - **(c) Custom.**
 
-**D2.3** Goods leaving with no payment: (i) free samples given with nothing in return; (ii) goods given to influencers who post about us in return.
+{/* Rewritten in fuller words on 23 Dec 2026 after the owner's first answers (the filled PDF of 18 Dec); the answer is cleared on the live page. */}
 
-- **(a) A delivery challan, no GST, ITC reversed on those goods (Recommended: our reading of the law).**
-- **(b) Your rule.**
+**D2.3** **Goods that leave with no payment: free samples, and goods given to influencers who post about us.**
+
+What this is about. Two cases. (i) Free samples: we give a piece away and get nothing back, for example a saree for a boutique to look at before a bulk order. (ii) Influencers: we give a saree to someone who posts photos or videos of it in return. In both cases no money comes in. We need to know which document goes with the goods, whether GST is charged, and what happens to the input tax we claimed when we bought them.
+
+Example. A saree that cost us ₹3,000 plus ₹150 GST (claimed as input tax), and sells for ₹5,000, goes (i) as a free sample to a boutique, or (ii) to an influencer for two posts.
+
+- **(a) A delivery challan, no GST, ITC reversed on those goods (Recommended: our reading of the law).** In the example, in both cases: the saree goes on a delivery challan, no GST is charged, and we pay back the ₹150 input tax. For: one rule for everything given away. Against: if the influencer's posts count as payment, case (ii) is a sale, not a gift.
+- **(b) Samples as in (a); goods for an influencer billed as a sale paid for with the posts.** In the example: the free sample goes as in (a). For the influencer, we issue a tax invoice at the saree's value (₹5,000 including GST), pay that GST and keep the ₹150 input tax. For: follows the view that goods given for a service in return are a supply. Against: GST on goods we get no money for, and a value to agree for each one.
 - **(c) Custom.**
-- Please also say whether (ii) is a supply in return for the posts, and whether TDS on business benefits (194R, now in section 393) applies, and from what value.
+- Please also say whether TDS on business benefits (194R, now in section 393) applies to the influencer's goods, and from what value.
 
 **D2.4** Staff purchases at a discount, and goods the owner takes for personal use (the proprietor of K.R. Marketing, or a partner of the shops' firm):
 
@@ -978,54 +1041,108 @@ Example: a Kanchipuram saree at ₹26,700 with a free cotton petticoat (selling 
 - **(b) Different.** Please give it.
 - **(c) Custom.**
 
-**D5.4** Goods sent to a tailor or to an exhibition:
+{/* Rewritten in fuller words on 23 Dec 2026 after the owner's first answers (the filled PDF of 18 Dec); the answer is cleared on the live page. */}
 
-- **(a) E-way bill whatever the value for inter-State job work; otherwise the same threshold (Recommended: our reading of the law).**
-- **(b) Your rule.**
+**D5.4** **E-way bills for goods we send to a tailor or to an exhibition.**
+
+What this is about. An e-way bill is an electronic record, made on the government's e-way bill portal, for goods moved by road above a set value. It is needed for sales, and also for goods that move without a sale. Two such movements happen for us: (i) fabric sent to a tailor to be stitched and brought back (job work), and (ii) stock taken to an exhibition, with what isn't sold brought back. Both go on a delivery challan, since nothing is sold. As we understand it, goods sent to a job worker in another State need an e-way bill whatever their value; other movements follow the usual value limit (D5.1–D5.2).
+
+Example. (i) Fabric worth ₹20,000 goes to a tailor in Odisha. (ii) Sarees worth ₹3,00,000 go to an exhibition in another city.
+
+- **(a) E-way bill whatever the value for inter-State job work; otherwise the same threshold (Recommended: our reading of the law).** In the example: (i) the fabric needs an e-way bill although it is worth only ₹20,000; (ii) the exhibition stock needs one because it is above the limit. For: follows the rule as we read it. Against: none known.
+- **(b) An e-way bill for every movement to a tailor or an exhibition, whatever the value.** For: the cautious choice, with no limit to check. Against: e-way bills that may not be needed.
 - **(c) Custom.**
+- Please also say whether the way back (the stitched pieces from the tailor, the unsold stock from the exhibition) needs its own e-way bill.
 
-**D5.5** Build e-way bill generation now?
+{/* Rewritten in fuller words on 23 Dec 2026 after the owner's first answers (the filled PDF of 18 Dec); the answer is cleared on the live page. */}
 
-- **(a) Store the data and flag the orders now; generate on the portal by hand until volume grows (Recommended).**
-- **(b) Build generation now.**
-- **(c) Custom.**
+**D5.5** **Making e-way bills: by hand on the government portal, or automatically from our system?**
+
+What this is about. When an e-way bill is needed (D5.1 to D5.4), it is made on the government's e-way bill portal. Our system already keeps with each order everything the e-way bill needs (the invoice, the goods' HSN codes and values, the addresses and the transporter) and flags the orders that need one. Today staff make the e-way bill on the portal from those details and record its number in our system. Our system can also make e-way bills itself, either straight through the portal's connection for software, or through a paid provider licensed by GSTN (a GSP). Those two ways stay switched off until we choose one and our access keys pass a test.
+
+Example. A business buyer orders sarees worth ₹80,000, sent by courier, and the order is flagged. By hand, staff spend a few minutes on the portal. Automatically, our system makes the e-way bill when the parcel is packed.
+
+- **(a) Store the data and flag the orders now; generate on the portal by hand until volume grows (Recommended; how our system works today).** For: no access keys or provider cost while few orders need one. Against: a few minutes of staff time each, and room for typing mistakes.
+- **(b) Make them automatically now, straight through the portal's connection for software.** For: no typing and no provider fee. Against: we apply for access and keep its keys safe.
+- **(c) Make them automatically now, through a paid provider.** For: the provider handles the access to the portal. Against: a fee for each e-way bill, or a yearly plan.
+- **(d) Custom.**
 
 ### D6. Reverse charge on our purchases
 
-**D6.1** Foreign software and services billed from outside India (hosting, email, analytics, design tools, SMS and WhatsApp providers):
+{/* Rewritten in fuller words on 23 Dec 2026 after the owner's first answers (the filled PDF of 18 Dec); the answer is cleared on the live page. */}
 
-- **(a) Import of services under reverse charge at 18%, except where the provider's bill charges Indian GST (Recommended: our reading of the law; how our system works today).**
-- **(b) Some differ.** Please list them.
+**D6.1** **Software and services billed to us from abroad (hosting, email, analytics, design tools, SMS and WhatsApp providers): do we pay the GST on them ourselves?**
+
+What reverse charge means (for D6.1 to D6.6). Normally the seller charges GST on its bill and pays it to the government. Under reverse charge, the buyer pays that GST instead, in its own monthly return (GSTR-3B), and the seller's bill shows no GST. When the purchase is for our business we can usually claim the same GST back as input tax (ITC) in the same return, so the cost often nets to nil, but the tax and the credit must both be reported. A service bought from a supplier abroad (an "import of services") is under reverse charge.
+
+What this is about. Several of our tools bill us from abroad, in dollars, with no Indian GST on the bill. Some foreign providers have an Indian company that bills us with Indian GST instead; that is an ordinary purchase, not reverse charge.
+
+Example. A hosting company in the USA bills $20 a month, about ₹1,700, with no GST. We pay 18% IGST on it ourselves, ₹306, in that month's GSTR-3B, and claim the same ₹306 back as input tax in the same return. If instead the provider's Indian company bills ₹1,700 plus ₹306 GST, we pay the bill as it is and claim the ₹306, as with any supplier.
+
+- **(a) Import of services under reverse charge at 18%, except where the provider's bill charges Indian GST (Recommended: our reading of the law; how our system works today).** For: follows the rule for imports of services. Against: none known.
+- **(b) Some differ.** Please list them, with the right treatment. For: catches any provider that should be treated differently. Against: none.
 - **(c) Custom.**
 
-**D6.2** Transport:
+{/* Rewritten in fuller words on 23 Dec 2026 after the owner's first answers (the filled PDF of 18 Dec); the answer is cleared on the live page. */}
 
-- **(a) Courier: forward charge. Goods transport agency: reverse charge unless the GTA charges GST (Recommended: our reading of the law).**
-- **(b) Your rule.**
+**D6.2** **Transport: who pays the GST on courier and transport bills?**
+
+What this is about. Two kinds of carrier move our goods. A courier, for example the couriers our shipping partner books for parcels, bills us with GST like any supplier: that is forward charge. A goods transport agency, a transporter that issues a consignment note (lorry receipt) for goods it carries by road, for example stock brought from a supplier in another State, is different: either the agency charges GST on its bill, or, if it doesn't, we pay that GST ourselves under reverse charge (see D6.1).
+
+Example. A transporter brings stock from another State and bills ₹12,000 with a consignment note and no GST: we pay the GST on the ₹12,000 ourselves in that month's GSTR-3B and claim it back as input tax. A courier's bill for ₹500 plus ₹90 GST is paid as it is.
+
+- **(a) Courier: forward charge. Goods transport agency: reverse charge unless the GTA charges GST (Recommended: our reading of the law).** For: follows the rules as we read them. Against: staff must tell a courier from a transport agency on each bill.
+- **(b) A different rule.** Please write it, for example for a carrier that is neither. For: covers carriers we haven't thought of. Against: none.
 - **(c) Custom.**
 
-**D6.3** Reverse charge on services either business may buy: advocate's fees, sponsorship, rent of a shop or office from an unregistered landlord.
+{/* Rewritten in fuller words on 23 Dec 2026 after the owner's first answers (the filled PDF of 18 Dec); the answer is cleared on the live page. */}
 
-- **(a) None applies to either business today; we will tell you before any starts (Recommended, if true).**
-- **(b) Some apply.** Please mark which.
+**D6.3** **Do either of our businesses buy any of these services under reverse charge: an advocate's fees, sponsorship, or the rent of a shop, office or godown from a landlord who is not registered for GST?**
+
+What this is about. For these services the buyer pays the GST instead of the seller (reverse charge, see D6.1). Our system needs to know whether any of them happens today, at K.R. Marketing (the website) or at the partnership (the shops), so that the right documents and tax entries are made. The owner can tell us the facts; we ask you to confirm the treatment.
+
+- An advocate's fees: a lawyer's or law firm's bill for legal work, for example drafting an agreement or a notice.
+- Sponsorship: paying to have our name shown at an event, a school function or a sports team.
+- Rent from an unregistered landlord: a shop, office or godown rented from someone with no GST number.
+
+Example. The partnership rents a godown for ₹30,000 a month from a landlord with no GST number. Under reverse charge, the partnership pays the GST on that rent itself each month, and claims it back as input tax.
+
+- **(a) None applies to either business today; we will tell you before any starts (Recommended, if true).** For: nothing to set up. Against: none, if true.
+- **(b) Some apply.** Please mark which, and for which business. For: the entries are set up before the next bill. Against: none.
 - **(c) Custom.**
 
-**D6.4** Document for a reverse-charge purchase:
+{/* Rewritten in fuller words on 23 Dec 2026 after the owner's first answers (the filled PDF of 18 Dec); the answer is cleared on the live page. */}
 
-- **(a) A self-invoice plus a payment voucher (series PV/), within 30 days (Recommended: our reading of the law).**
-- **(b) Your rule.**
+**D6.4** **The documents we make for a reverse-charge purchase.**
+
+What this is about. When we pay GST under reverse charge (see D6.1), the supplier's bill shows no GST. The law asks the buyer to make its own documents instead: a self-invoice (our own invoice for what we received, showing the GST we pay) and a payment voucher (a record made when we pay the supplier). Our system makes both in its own numbering, with payment vouchers in the series PV/.
+
+Example. On 5 May we receive a ₹1,700 hosting bill from the USA. By 4 June we make a self-invoice for ₹1,700 plus ₹306 IGST, and when we pay the bill we make a payment voucher in the PV/ series.
+
+- **(a) A self-invoice plus a payment voucher (series PV/), within 30 days (Recommended: our reading of the law).** For every reverse-charge purchase, from any supplier. For: one routine for every case. Against: a self-invoice even where the supplier's own bill might be enough.
+- **(b) A self-invoice only when the supplier is not registered for GST (every supplier abroad, an unregistered landlord); for a registered supplier under reverse charge, such as an advocate or a transport agency, its own bill is kept instead; a payment voucher for every reverse-charge payment.** For: fewer documents. Against: staff must check each supplier's registration.
 - **(c) Custom.**
 
-**D6.5** ITC on reverse-charge GST:
+{/* Rewritten in fuller words on 23 Dec 2026 after the owner's first answers (the filled PDF of 18 Dec); the answer is cleared on the live page. */}
 
-- **(a) Claimable in the same month it is paid (Recommended: our reading of the law).**
-- **(b) Your rule.**
+**D6.5** **When we can claim back the GST we paid under reverse charge.**
+
+What this is about. GST under reverse charge (see D6.1) is paid in cash through GSTR-3B; it can't be paid out of our input tax credit. Once paid, it can usually be claimed back as input tax. We need to know whether the claim goes in the same return as the payment, or must wait for the next one.
+
+Example. A ₹1,700 hosting bill from the USA arrives in May. In May's GSTR-3B we pay ₹306 IGST under reverse charge, in cash.
+
+- **(a) Claimable in the same month it is paid (Recommended: our reading of the law).** In the example: May's GSTR-3B also claims the ₹306 as input tax, so the net cost is nil that month. For: the payment and the claim sit in one return. Against: none known.
+- **(b) Claimable only in the return after the month it is paid.** In the example: the ₹306 is paid in May and claimed in June. For: the cautious reading, since the credit exists only once the tax is paid. Against: ₹306 of our money is held for a month.
 - **(c) Custom.**
 
-**D6.6** A short monthly reverse-charge checklist for our accounts staff.
+{/* Rewritten in fuller words on 23 Dec 2026 after the owner's first answers (the filled PDF of 18 Dec); the answer is cleared on the live page. */}
 
-- **(a) Ours, below (Recommended).** 1. List the month's bills from suppliers abroad, from unregistered suppliers, and from registered suppliers whose service is under reverse charge (a goods transport agency not charging GST, an advocate). 2. Make a self-invoice for each reverse-charge service. 3. Pay the reverse-charge tax in cash in GSTR-3B 3.1(d). 4. Claim it back as input tax the same month, in 4(A)(2) for imports of services and 4(A)(3) for the rest. 5. Keep the self-invoices and payment vouchers with the bills.
-- **(b) Your own checklist.** Please write it.
+**D6.6** **A short monthly reverse-charge checklist for our accounts staff.**
+
+What this is about. Our accounts staff will follow this list every month before the GST return is filed, so that no reverse-charge purchase (see D6.1) is missed. Step 1 finds the bills; steps 2 and 3 are the tax we pay ourselves; step 4 claims it back; step 5 keeps the papers for an audit. Please confirm our draft or give your own.
+
+- **(a) Ours, below (Recommended).** 1. List the month's bills that come under reverse charge: bills from suppliers abroad; bills from suppliers with no GST number for a service under reverse charge (for example rent from an unregistered landlord); and bills from registered suppliers whose service is under reverse charge (a goods transport agency not charging GST, an advocate). 2. Make a self-invoice for each reverse-charge service. 3. Pay the reverse-charge tax in cash in GSTR-3B table 3.1(d). 4. Claim it back as input tax the same month, in table 4(A)(2) for imports of services and 4(A)(3) for the rest. 5. Keep the self-invoices and payment vouchers with the bills. For: short, and matches how our system posts these. Against: none, if it is right.
+- **(b) Your own checklist.** Please write it. For: the list follows your practice. Against: none.
 - **(c) Custom.**
 
 ### D7. Payment gateway and settlements
@@ -1054,7 +1171,13 @@ Example: a Kanchipuram saree at ₹26,700 with a free cotton petticoat (selling 
 - **(b) Your rule.**
 - **(c) Custom.**
 
-**D7.6** Where every charge lands in the books and the GST returns. Card machine providers, payment gateways and couriers keep their fees out of what they pay us, and send a monthly tax invoice for them. Other suppliers bill us from abroad, in advance, or for equipment. The table below is how our system posts each case today. Please confirm or correct each row.
+{/* Rewritten in fuller words on 23 Dec 2026 after the owner's first answers (the filled PDF of 18 Dec); the answer is cleared on the live page. */}
+
+**D7.6** **Where every charge lands in the books and the GST returns.** Card machine providers, payment gateways and couriers keep their fees out of what they pay us, and send a monthly tax invoice for them. Other suppliers bill us from abroad, in advance, or for equipment. The table below is how our system posts each case today. Please confirm or correct each row.
+
+How to read the table. Each row is one kind of charge or bill. "Debit" and "Credit" are the two sides of its entry in our books: the debit is usually the expense (and the input tax we claim), and the credit is where the money came from or whom we owe. "GST, GSTR-3B" is the table of the monthly return where the tax shows. "GSTR-2B" is where the supplier's invoice shows in the statement the GST portal makes for us each month. "TDS" is the tax we deduct when we pay, if any.
+
+Example, row 2. PayPal pays us ₹9,800 for a ₹10,000 sale and keeps ₹200: a fee of ₹169.49 plus ₹30.51 GST. We book ₹169.49 to Payment gateway charges and ₹30.51 to input GST, against PayPal's clearing account. The ₹30.51 is claimed in GSTR-3B table 4(A)(5); the month it is claimed is question D7.12.
 
 | #   | Charge or bill                                                                                        | Debit                                                                                                                                                                                                                              | Credit                                                                                         | GST, GSTR-3B                                             | GSTR-2B                           | TDS                                                                                                |
 | --- | ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | -------------------------------------------------------- | --------------------------------- | -------------------------------------------------------------------------------------------------- |
@@ -1104,10 +1227,16 @@ Example: a Kanchipuram saree at ₹26,700 with a free cotton petticoat (selling 
 - **(b) A credit note for the unpaid ₹3,300, reducing the GST.** What it means for us: a credit note on each write-off. For: lower GST. Against: as we read section 34, a credit note needs goods returned or a price reduction agreed with the buyer, and a lost dispute is neither.
 - **(c) Custom.**
 
-**D7.10** A bill whose GST credit is blocked (section 17(5)) but whose tax we pay under reverse charge, including an import of services such as software or hosting from abroad. Our system today pays the full tax under reverse charge, puts the blocked part into the expense's cost, and counts the whole self-invoice as credit in GSTR-3B table 4(A)(2) (import of services) or 4(A)(3) (other reverse charge).
+{/* Rewritten in fuller words on 23 Dec 2026 after the owner's first answers (the filled PDF of 18 Dec); the answer is cleared on the live page. */}
 
-- **(a) Report the full credit in 4(A)(2) or 4(A)(3) and take the blocked part back in 4(B)(1) (Recommended: our reading of the CBIC GSTR-3B format; how our system works today).**
-- **(b) Leave the blocked part out of 4(A) and show it in 4(D) as ineligible.**
+**D7.10** **GST paid under reverse charge on a bill whose credit is blocked: which tables of GSTR-3B show it?**
+
+What this is about. For some purchases the law gives no input tax credit at all (section 17(5)), for example food and drink, or anything for personal use. When such a purchase is also under reverse charge (see D6.1), including an import of services such as software or hosting from abroad, we still pay the GST ourselves, but we can't keep the credit. Our system today pays the full tax under reverse charge and puts the blocked part into the expense's cost. In GSTR-3B it counts the whole self-invoice as credit in table 4(A)(2) (import of services) or 4(A)(3) (other reverse charge), and takes the blocked part back in table 4(B)(1). We need to know whether that is how the return should show it.
+
+Example. We pay ₹1,800 IGST under reverse charge on a ₹10,000 service from abroad whose credit is blocked. Either way we keep no credit; the question is only which lines of the return show it.
+
+- **(a) Report the full credit in 4(A)(2) or 4(A)(3) and take the blocked part back in 4(B)(1) (Recommended: our reading of the CBIC GSTR-3B format; how our system works today).** In the example: ₹1,800 in 4(A)(2) and ₹1,800 in 4(B)(1), so the net credit is nil. For: matches CBIC's instructions for the GSTR-3B format as we read them. Against: two lines for a credit we never keep.
+- **(b) Leave the blocked part out of 4(A) and show it in 4(D) as ineligible.** In the example: nothing in 4(A)(2) for it, and ₹1,800 in 4(D). For: the credit never appears as claimed. Against: may not match the format's instructions.
 - **(c) Custom.**
 
 **D7.11** A supplier abroad gives a credit note on a service we have already self-invoiced under reverse charge (an import of services, with the IGST paid by us). How do we adjust that reverse-charge IGST? Today our system refuses such a credit note until you answer, because the self-invoice would change too; credit notes on bills from Indian suppliers are already handled.
@@ -1169,13 +1298,19 @@ Example: a Kanchipuram saree at ₹26,700 with a free cotton petticoat (selling 
 - **(b) Something else is required.**
 - **(c) Custom.**
 
-**D8.6** A buyer abroad pays through PayPal in a foreign currency, and the GST invoice is made out to an Indian address (the buyer's Indian delivery address, or an Indian address the buyer gives for the invoice; export is off). In which currency is that order invoiced, and on how many documents? The order stores the exchange rate it was priced at and PayPal's own rate for the payment.
+{/* Rewritten in fuller words on 23 Dec 2026 after the owner's first answers (the filled PDF of 18 Dec); the answer is cleared on the live page. */}
 
-- **(a) One GST tax invoice in rupees to the Indian address, plus a receipt in the payment currency to the buyer's own billing address, marked "not a tax invoice" and showing the tax invoice number and the rate used (Recommended; the owner's preference, for you to confirm).** For: one tax invoice per sale, GST values in rupees as filed, and the buyer still sees what they paid. Against: two documents to design.
-- **(b) One GST tax invoice in rupees only (how our system works today).** For: simplest. Against: the buyer sees rupee amounts and an Indian address they may not recognise.
-- **(c) Two tax invoices: one in the foreign currency to the buyer's billing address, one in rupees to the Indian address.** For: each side gets its own version. Against: two tax invoices for one sale can read as a duplicate invoice in an audit.
+**D8.6** **A buyer abroad who pays by PayPal in a foreign currency: in which currency is the order invoiced, and on how many documents?**
+
+What this is about. A few buyers abroad order on our website and pay through PayPal in their own currency. We don't export (export off): the buyer gives an Indian address at checkout (their Indian delivery address, or an Indian address they give for the invoice), and the GST tax invoice is made out to that address, in rupees, as a domestic sale. The buyer also has their own billing address abroad. Each order stores the exchange rate it was priced at and PayPal's own rate for the payment. We need to know which documents the buyer gets, and in which currency.
+
+Example. A buyer in London orders a saree priced at ₹10,600 (₹10,000 plus the 6% mark-up for PayPal's charges) and pays £106 through PayPal, at our rate of ₹100 to the pound. PayPal converts the £106 at its own rate of ₹99.50, so ₹10,547 reaches us before its fee. The invoice address the buyer gave is in Kolkata.
+
+- **(a) One GST tax invoice in rupees to the Indian address, plus a receipt in the payment currency to the buyer's own billing address, marked "not a tax invoice" and showing the tax invoice number and the rate used (Recommended; the owner's preference, for you to confirm).** In the example: a tax invoice for ₹10,600 to the Kolkata address, and a receipt for £106 to the London address naming the tax invoice and the rate of ₹100 to the pound. For: one tax invoice per sale, GST values in rupees as filed, and the buyer still sees what they paid. Against: two documents to design.
+- **(b) One GST tax invoice in rupees only (how our system works today).** In the example: only the ₹10,600 tax invoice, to the Kolkata address. For: simplest. Against: the buyer sees rupee amounts and an Indian address they may not recognise.
+- **(c) Two tax invoices: one in the foreign currency to the buyer's billing address, one in rupees to the Indian address.** In the example: a tax invoice for £106 to London and one for ₹10,600 to Kolkata. For: each side gets its own version. Against: two tax invoices for one sale can read as a duplicate invoice in an audit.
 - **(d) Custom.**
-- Please also say which exchange rate sets the rupee value: the rate the order was priced at, PayPal's rate for the payment, or a reference rate (Rule 34).
+- Please also say which exchange rate sets the rupee value: the rate the order was priced at (₹100 in the example), PayPal's rate for the payment (₹99.50), or a reference rate (Rule 34).
 
 - Please also confirm the taxable value is the full amount the buyer paid (including the 6% mark-up of D19.1 and any rounding), converted to rupees.
 
@@ -1209,7 +1344,13 @@ Example: a Kanchipuram saree at ₹26,700 with a free cotton petticoat (selling 
 
 ### D10. Returns filing
 
-**D10.1** Our GST filing calendar, for the filing frequency you choose in D10.2:
+{/* Rewritten in fuller words on 23 Dec 2026 after the owner's first answers (the filled PDF of 18 Dec); the answer is cleared on the live page. */}
+
+**D10.1** **Our GST filing calendar: are these due dates right?**
+
+What this is about. Our system reminds staff before each GST return is due, from the dates below. They depend on how often we file, which you choose in D10.2: monthly, or quarterly under the QRMP scheme (quarterly returns, monthly payment), which smaller businesses may choose. In plain words: GSTR-1 lists our sales, invoice by invoice; GSTR-3B is the summary with which the tax is paid; PMT-06 is the challan for paying tax in the months between quarterly returns; GSTR-9 is the yearly return.
+
+Example. With monthly filing, April's sales go in GSTR-1 by 11 May, and April's tax is paid with GSTR-3B by 20 May.
 
 | Return                    | Monthly filing                        | Quarterly filing (QRMP)                                                                                             |
 | ------------------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
@@ -1219,7 +1360,7 @@ Example: a Kanchipuram saree at ₹26,700 with a free cotton petticoat (selling 
 | GSTR-9 (annual)           | By 31 December, once required (D11.1) | The same                                                                                                            |
 
 - **(a) These dates are right (Recommended, if correct).** For: our reminders are set from them. Against: none.
-- **(b) Corrections.** Please write them against the row.
+- **(b) Corrections.** Please write them against the row. For: our reminders follow your dates. Against: none.
 - **(c) Custom.**
 
 **D10.2** Monthly or quarterly (QRMP) filing:
@@ -1834,17 +1975,19 @@ Each statement adds up groups or ledgers of the chart. Income and expense ledger
 
 One question about the shop that only the owner can answer.
 
-**O1** Fabric sold by the metre: what happens when a cut would leave too little on the roll.
+{/* Rewritten in fuller words on 23 Dec 2026 after the owner's first answers (the filled PDF of 18 Dec); the answer is cleared on the live page. */}
+
+**O1** **Fabric sold by the metre: what happens when a cut would leave too little on the roll.**
 
 Some fabrics are sold by the metre, cut from a roll. For each fabric the owner sets the shortest piece worth keeping on the roll, for example 1 metre: a piece shorter than that is hard to sell on its own. When a shopper asks for a length that would leave less than that on the roll, the website must decide what to offer.
 
-Example: a roll has 4.5 m left, and its shortest piece worth keeping is 1 m. A shopper asks for 4.0 m. Cutting 4.0 m would leave 0.5 m on the roll, too short to sell easily. What should the website do?
+Example: a roll has 4.5 m left at ₹400 a metre, and its shortest piece worth keeping is 1 m. A shopper asks for 4.0 m (₹1,600). Cutting 4.0 m would leave 0.5 m on the roll, too short to sell easily. What should the website do?
 
-- **(a) Offer the shopper a choice, and charge any extra length at the normal price per metre (Recommended).** The website shows "Take all 4.5 m" or "Cut 4.0 m". If the shopper takes all, they pay for 4.5 m at the normal price. If they keep 4.0 m, we cut it and the 0.5 m piece stays with us. For: the shopper decides, and many take the rest. Against: some short pieces stay on the shelf, to sell later as remnants or write off.
-- **(b) Offer the same choice, but sell the extra length at a discount.** The extra 0.5 m costs less per metre than the rest (please write the discount in the box). For: more shoppers take the whole roll, so fewer remnants. Against: a little less money on those orders.
-- **(c) Only "Take all 4.5 m".** The shopper can't buy 4.0 m from this roll. For: no remnants ever. Against: shoppers who want only 4.0 m may not buy at all.
-- **(d) Cut 4.0 m without asking.** The 0.5 m piece stays with us. For: the simplest for the shopper. Against: short, hard-to-sell pieces pile up.
-- **(e) Custom.**
+- **(a) Offer the shopper a choice, and charge any extra length at the normal price per metre (Recommended).** The website shows "Take all 4.5 m" or "Cut 4.0 m". If the shopper takes all, they pay for 4.5 m at the normal price, ₹1,800. If they keep 4.0 m, they pay ₹1,600, we cut it, and the 0.5 m piece stays with us. For: the shopper decides, and many take the rest. Against: some short pieces stay on the shelf, to sell later as remnants or write off.
+- **(b) Offer the same choice, but sell the extra length at a discount.** The extra 0.5 m costs less per metre than the rest (please write the discount in the box). For example, at half price the whole roll costs ₹1,700: ₹1,600 for 4.0 m plus ₹100 for the last 0.5 m. For: more shoppers take the whole roll, so fewer remnants. Against: a little less money on those orders.
+- **(c) Only "Take all 4.5 m".** The shopper can't buy 4.0 m from this roll; it is ₹1,800 for all of it or nothing. For: no remnants ever. Against: shoppers who want only 4.0 m may not buy at all.
+- **(d) Cut 4.0 m without asking.** The shopper pays ₹1,600, and the 0.5 m piece stays with us. For: the simplest for the shopper. Against: short, hard-to-sell pieces pile up.
+- **(e) Custom.** Please write what the website should do instead.
 
 ---
 

@@ -3464,6 +3464,7 @@ Brief: https://claude.ai/artifact/QqUTEVPhKg7Uzvmxj7Vqiz (rounds 1–5). Consent
   consent (owner: "we will go with your recommendation where we collect the customer consent and store it").
 - **Gift cards go by email only** (owner: "gift card was always supposed to be sent via email only with the proper
   graphics of the card template chosen as uploaded in our admin panel"); the gift card SMS are not registered.
+  Changed on 23 Dec 2026: email always, plus an SMS to an Indian mobile (below, templates brief round 9 h).
 - **Email:** sending domain is sahatextile.com itself (verified in MSG91); MSG91's automatic unsubscribe link is off.
   All 28 email designs approved. One-time codes come first in the subject and are tap-to-select (no copy button can
   run in an email). MSG91 template IDs are `saha_textile_email_<key>` with no version suffix (owner: names must contain
@@ -3508,3 +3509,21 @@ questions of the CA round." Words kept in `.claude/money-and-bug-fixes/REQUEST.m
   without hindrance from constant logs". The "Audit findings brief and critique" chat builds them; E5 is done
   (42ef9dd86).
 
+## Owner decision (2026-12-23) — gift cards by email and an Indian mobile's SMS; the staff invitation names the role
+
+Templates brief https://claude.ai/artifact/QqUTEVPhKg7Uzvmxj7Vqiz round 9, questions h and i, both "approved" (db answers,
+23 Dec 2026).
+
+- **h. Gift cards: email and mobile, both required.** Owner: "you can still collect email and phone number both during
+  that purchase. screen so that the previously built screens are fine. till we get more clarity on the foreign sms thing
+  you can make it so that the phone number if indian sends out the gift card sms and the email ofcourse because both are
+  mandatory fields, and if its international number, then the notification only goes by email and sms is not triggered
+  in that case for now." In the pop-up: "Two fields, both required (Recommended)". The gift card page asks for "Their
+  email address" and "Their mobile number" (the address form's country code picker), both required. The email always
+  goes; the SMS `gift_card_received` goes too when the number is Indian (+91, 10 digits starting 6–9), and the reminder
+  SMS `gift_card_reminder` when the holder's account mobile is Indian; a number from abroad gets the email only. Both
+  SMS were registered as drafted ("Register both as drafted"): DLT 1777179797662897834 and 1777179797677112440, and wait
+  in Settings › Notifications until they are added to MSG91. Replaces the 22 Dec "email only" rule above.
+- **i. The staff invitation names the role.** The invitation email's `role` is the role's name as the admin shows it, in
+  English: today the tier's ("Staff", "Admin"); once the Users and Roles build makes Add user pick a named role, that
+  role's name ("Store manager"). Sender change only; the registered template already reads `{{role}}` as the role's name.

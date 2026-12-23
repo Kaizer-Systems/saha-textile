@@ -263,29 +263,29 @@ export const PERMISSION_CODES: readonly PermissionCode[] = PermissionCode.option
  */
 export const SERVER_ONLY_PERMISSION_CODES: Readonly<Partial<Record<PermissionCode, string>>> = {
 	'payroll.approve':
-		"Approve payroll (owner, 23 Dec 2026): approve a month's payroll run before it is paid, apart from preparing it (payroll.edit) and paying it (payroll.post). The approve step of POST /admin/payroll/runs/:month/step asks for accounts.lock until the payroll chunk of the roles build moves it; a role that holds accounts.lock is given this code at release, so nobody loses the step.",
+		"Approve payroll (owner, 23 Dec 2026): approve a month's payroll run before it is paid, apart from preparing it (payroll.edit) and paying it (payroll.post). The approve step of POST /admin/payroll/runs/:month/step asks for it since 23 Dec 2026 (accounts.lock before); a role that holds accounts.lock is given this code at release, so nobody loses the step.",
 	'gst_return.approve':
-		'Approve GST returns (owner, 23 Dec 2026; audit A-14): the Approve step on a prepared and checked GSTR-1 or GSTR-3B (Accounts › GST returns), apart from closing and locking months. The step asks for accounts.lock until the books chunk of the roles build moves it; a role that holds accounts.lock is given this code at release.',
+		'Approve GST returns (owner, 23 Dec 2026; audit A-14): the Approve step on a prepared and checked GSTR-1 or GSTR-3B (POST /admin/accounts/gst/returns/:id/step), apart from closing and locking months. On that step since 23 Dec 2026 (accounts.lock before); a role that holds accounts.lock is given this code at release.',
 	'order.check':
-		"Check pieces on the stock-out note (Users and Roles round 2, approved 22 Dec 2026): print the note and mark each piece Good or Can't go on the order page (GET /admin/orders/:id/stock-out-notes/:noteId/pdf, PUT .../rows/:rowId), at a place the person works at. On these routes since 23 Dec 2026 (they asked for order.update before); a role that holds order.update is given this code at release.",
+		"Check pieces on the stock-out note (Users and Roles round 2, approved 22 Dec 2026): print the note and mark each piece Good or Can't go on the order page (GET /admin/orders/:id/stock-out-notes/:noteId/pdf, PUT .../rows/:rowId), and the older pack ticks (PUT /admin/orders/:id/pack-ticks), at a location the person works at. On these routes since 23 Dec 2026 (they asked for order.update before); a role that holds order.update is given this code at release.",
 	'order.invoice':
 		'Make the tax invoice from a checked stock-out note, or close a note none of whose pieces can go (Users and Roles round 2): POST /admin/orders/:id/stock-out-notes/:noteId/invoice and .../close. On these routes since 23 Dec 2026 (order.update before).',
 	'order.ship':
-		'Parcels on the order page (Users and Roles round 2): send a parcel and mark it out for delivery or delivered (POST /admin/orders/:id/parcels and its status route), and the Shipped, Out for delivery and Delivered steps of POST /admin/orders/:id/status, which checks the code its target needs. On these routes since 23 Dec 2026 (order.update before). Marking a parcel undelivered or lost is still on its credit note route.',
+		'Parcels on the order page (Users and Roles round 2): send a parcel and mark it out for delivery or delivered (POST /admin/orders/:id/parcels and its status route), mark a parcel undelivered or lost (POST /admin/orders/:id/parcels/:shipmentId/undelivered and /lost, which start a credit note draft), and the Shipped, Out for delivery and Delivered steps of POST /admin/orders/:id/status, which checks the code its target needs. On these routes since 23 Dec 2026 (order.update and order.edit before).',
 	'order.cancel':
-		'Cancel an order or its waiting pieces (Users and Roles round 2): Cancel and refund on the order page and the Cancelled step of Change order status. Giving the money back also needs refund.action. On order.edit and order.update until the orders chunk moves them.',
+		'Cancel an order or its waiting pieces (Users and Roles round 2): Cancel and refund and Cancel waiting pieces on the order page (POST /admin/orders/:id/cancel-and-refund, /cancel-waiting-pieces), and the Cancelled step of POST /admin/orders/:id/status. Giving the money back also needs refund.action. A cancel changes every location an order goes from, so it needs the person to work at each of them. On these routes since 23 Dec 2026 (order.edit and order.update before).',
 	'order.return':
-		'Returns and exchanges (Users and Roles round 2): start a return, receive and check it and make its credit note draft (POST /admin/orders/:id/returns, /admin/returns/:id/step, /check, /credit-note), and a counter exchange. On order.edit, and the counter on cash.count, until the orders chunk moves them.',
+		'Returns and exchanges (Users and Roles round 2): start a return, receive and check it and make its credit note draft (POST /admin/orders/:id/returns, /admin/returns/:id/step, /check, /credit-note), and a counter exchange (POST /admin/counter/sales/:orderId/exchange, with cash.count; an exchange that hands money back also needs refund.action). On these routes since 23 Dec 2026 (order.edit, and the counter on cash.count alone, before).',
 	'order.adjust':
-		'Price adjustment after the sale (Users and Roles round 2): money off an order already paid, as a credit note draft (POST /admin/orders/:id/price-adjustment). On order.edit until the orders chunk moves it.',
+		'Price adjustment after the sale (Users and Roles round 2): money off an order already paid, as a credit note draft (POST /admin/orders/:id/price-adjustment). On that route since 23 Dec 2026 (order.edit before).',
 	'product.price':
-		'Change prices (Users and Roles round 2): the price and sale price boxes of a product and its variants, add-on prices and bundle price methods; read only without it. The product saves ask for product.edit until the catalogue chunk of the roles build checks these fields.',
+		'Change prices (Users and Roles round 2): the MRP and selling price of a product and its variants and the add-on price, checked field by field inside the product save (POST /admin/catalog/products/:idOrSlug refuses a change with product_price_not_allowed); a new product’s price, the draft product made from a purchase line, an add-on option, a bundle price method and a bundle’s pricing ask for it too. Since 23 Dec 2026 (product.edit and product.create before).',
 	'product.publish':
-		'Put products live or take them off the shop (Users and Roles round 2): Go Live, Take off shop and Discontinue on the product pages and the bulk actions. On product.edit until the catalogue chunk moves them.',
+		'Put products live or take them off the shop (Users and Roles round 2): Go Live, Take off shop and Discontinue on the product pages and the bulk actions (POST /admin/catalog/products/:idOrSlug/go-live, /discontinue, /bulk/go-live, /bulk/take-off, /bulk/discontinue); the plain product save refuses a change of status or Show on shop without it (product_publish_not_allowed). Since 23 Dec 2026 (product.edit before).',
 	'expense_bill.create':
-		'Enter expense bills (Users and Roles round 2): expense bill drafts with the bill attached, and courier bills (POST/PUT /admin/expense-bills, /admin/delivery-bills); posting one stays accounts.post. On accounts.edit until the books chunk moves them.',
+		'Enter expense bills (Users and Roles round 2): expense bill drafts with the bill attached, and a courier bill’s parcels (POST/PUT /admin/expense-bills, its attachments, /admin/expense-bills/:id/parcels/*), at a location the person works at; whoever holds it also reads the bills of their locations. Posting one stays accounts.post. On these routes since 23 Dec 2026 (accounts.edit before).',
 	'attachment.share':
-		'Make share links on the Media page (Users and Roles round 2): links anyone outside can open, and stopping one (POST /admin/media/files/:id/links, PATCH /admin/media/links/:linkId). On attachment.edit until the catalogue and media chunk moves them.',
+		'Make share links on the Media page (Users and Roles round 2): links anyone outside can open, and stopping one (POST /admin/media/files/:id/links, PATCH /admin/media/links/:linkId). On these routes since 23 Dec 2026 (attachment.edit before).',
 	'insights.create':
 		'Save buttons of the Insights chart builder, My boards and day notes (insights-builder.html, insights-boards.html; POST/PUT/DELETE /admin/insights/charts, /boards, /notes). Reading Insights stays insights.index.',
 	'insights.export':
@@ -388,9 +388,9 @@ export const SERVER_ONLY_PERMISSION_CODES: Readonly<Partial<Record<PermissionCod
 	'gift_card.promo':
 		'Issue a promotional card on Customers › Gift cards (gift cards brief, decision 5, approved 7 Dec 2026: only people with "Issue promotional gift cards", each card logged with a reason); POST /admin/gift-cards/promotional. Seeing cards stays customer.index.',
 	'order.edit':
-		"Order table row Edit action on both the Orders page and the dashboard's recent-orders table (order.ts, dashboard.ts). Navigation gates order.index and order.create only.",
+		'Notes on an order, its invoice address steps and where it ships from (POST /admin/orders/:id/comments, /ships-from), and the salesman on a counter bill. Returns, the price adjustment, cancelling and parcels each have their own code since 23 Dec 2026. Navigation gates order.index and order.create only.',
 	'order.update':
-		'Changing an order status (PATCH /orders/:id/status). Navigation gates order.index and order.create only.',
+		'Changing an order status on the order page (POST /admin/orders/:id/status), for the steps that are neither a parcel (order.ship) nor a cancel (order.cancel). Navigation gates order.index and order.create only.',
 	'page.create': 'Add-page button on the Pages screen. No Pages navigation entry exists.',
 	'page.destroy': 'Pages table row Delete action (page.ts).',
 	'page.edit': 'Pages table row Edit action (page.ts).',
@@ -448,7 +448,7 @@ export const SERVER_ONLY_PERMISSION_CODES: Readonly<Partial<Record<PermissionCod
 	'question_and_answer.edit':
 		'Questions & Answers table row Edit action (questions-answers.ts). Corrected from store.edit, which had let a Store grant carry Q&A authority.',
 	'refund.action':
-		'Reserved for the kept Refund page, which has no API yet. The payout modal that page opens gates on withdraw_request.action instead; nothing gates on this code today.',
+		'Give money back: Cancel and refund and Cancel waiting pieces (with order.cancel), held money back (with order.index), a credit note’s Refund now and its undo, a refund voucher’s retry and by-hand steps, a gift card’s money back to its buyer, and a counter exchange that hands money back (returns/refund-vouchers.controller.ts, returns/returns.controller.ts, returns/gift-card-buyer-refund.ts, counter/counter-exchange.service.ts). Never given by a release step.',
 	'refund.create': 'Reserved for the kept Refund page. Nothing gates on it until that page is wired.',
 	'review.create':
 		'Reserved for the kept Reviews page, which exposes no create surface today; only review.destroy is gated there.',

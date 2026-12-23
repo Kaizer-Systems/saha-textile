@@ -38,6 +38,7 @@ import { printDocumentsAtTheirLocation } from '../migrations/documents-own-locat
 import { moveStatementsIntoFormats } from '../migrations/statement-formats';
 import { keepOnlyWaitingStockAlerts } from '../migrations/stock-alerts-waiting-only';
 import { seedTodaysHomePage } from '../migrations/todays-home-page';
+import { carryStepsMovedByThePlaceGuard } from '../migrations/users-and-roles-moves';
 import { fillVariantPictureVersions } from '../migrations/variant-picture-version';
 import { preparePeopleForUsersAndRoles, prepareRolesForUsersAndRoles } from '../migrations/users-and-roles';
 import { updateWalletRefundPolicy } from '../migrations/wallet-refund-policy';
@@ -360,5 +361,12 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Order to Invoice (audit verdict, 23 Dec 2026: OS-09): an order on account is charged to its business from its tax invoices, and its own account row is only a hold against the credit limit. Every on-account order invoiced before that rule gets its rows now: for each issued tax invoice the hold let go of and the invoice charged (due from the invoice day plus the credit days), and an order every piece of which is on an invoice or left out lets go of what it still holds, so a piece left out is no longer owed. Rows are only added; no posted document and no earlier row changes. Safe to run twice: each row has its invoice’s (or order’s) own id and is written only when missing',
 		half: 'expand',
 		up: () => chargeOnAccountOrdersFromInvoices(),
+	},
+	{
+		id: '0047-users-and-roles-moved-steps',
+		description:
+			'Users and Roles on the server, the place guard and the new permissions (23 Dec 2026): steps that moved onto another permission are carried to the roles made before, once, marked on the role, by the same step as migration 0043: a role holding "Edit orders" gains "Make e-invoices and e-way bills" (an order\'s e-invoice and e-way bill), one holding the cash sheet gains "Create order" and "Returns and exchanges" (a counter sale and a counter exchange), one holding "Add products" gains "Change prices" (a new product\'s price). It then lists the roles that hold "Edit customers" or the cash sheet without "Give money back", which a gift card\'s money back and a counter exchange that hands money back now also ask for: that permission is never given by a release step. Nobody else loses a step. Safe to run twice: a marked role gains nothing more, and the list only reads',
+		half: 'expand',
+		up: () => carryStepsMovedByThePlaceGuard(),
 	},
 ];

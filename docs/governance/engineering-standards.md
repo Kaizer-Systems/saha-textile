@@ -1,0 +1,241 @@
+---
+title: Engineering Standards
+description: The standing rules of the codebase, the reason for each, and the repository guards that enforce them, with what every failure means and how to put it right.
+status: implemented
+audience: [beginner, frontend, backend, operator]
+last_verified: '2026-12-23'
+search_keywords: rules standards conventions hexagonal ports adapters dependency rule swappability typescript strict zod contracts INR law values rule data copied value any number of copies single copy naming brand customer adminUser mock translations i18n parity icon titles security baseline conventional commits signed commits branches pull requests pnpm lint guards check allowlist
+source_of_truth:
+    - AGENTS.md
+    - package.json
+    - eslint.config.mjs
+    - tsconfig.base.json
+    - packages/config/eslint.base.mjs
+    - scripts/check-nitro-handlers.mjs
+    - scripts/check-naming.sh
+    - scripts/check-account-naming.mjs
+    - scripts/check-browser-auth.mjs
+    - scripts/check-i18n-parity.mjs
+    - scripts/check-route-contracts.mjs
+    - scripts/check-route-authorization.mjs
+    - scripts/portal/route-inventory.mjs
+    - scripts/check-permission-registry.mjs
+    - scripts/check-icon-titles.mjs
+    - scripts/check-law-values.mjs
+    - scripts/check-single-copy.mjs
+    - scripts/check-infisical-names.mjs
+    - e2e/tsconfig.json
+    - packages/core-domain/test/runtime-purity.test.ts
+    - .github/workflows/ci.yml
+---
+
+# Engineering standards
+
+These are the rules every change to the repository follows, whoever writes it. Each rule is stated with its reason, and most are held by a guard that runs in `pnpm lint` and in CI, so a rule does not depend on a reviewer remembering it. Read this page before a first change; come back to [The lint guards, one by one](#the-lint-guards-one-by-one) when a guard fails.
+
+## How the rules are held
+
+| Where a rule is checked | What runs                                                                                                  | When                            |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------- |
+| Repository guards       | The fourteen `pnpm check:*` scripts at the start of `pnpm lint`                                            | Locally before a commit, and CI |
+| ESLint                  | `turbo run lint`: the shared flat config, plus the import bans on `core-domain` and `http-transport`       | The end of `pnpm lint`, and CI  |
+| TypeScript              | `pnpm typecheck`, strict in every workspace                                                                | Locally and CI                  |
+| Tests                   | `pnpm coverage`: every workspace's tests, each at 100% coverage                                            | Before a commit, and CI         |
+| Architecture tests      | `runtime-purity.test.ts` in `core-domain` and `http-transport`, `place-marks.test.ts` in the API           | With the tests                  |
+| Browser tests           | `pnpm e2e:stack`, alone and with two copies of every part                                                  | CI on every pull request        |
+| Review                  | The rules no script can read: layering, how a copied value follows its source, names, reuse of existing UI | Every pull request              |
+
+CI runs `pnpm lint:shop`, which is `pnpm lint` without the Release Console's three workspaces; those are checked by `pnpm check:console` in a job of their own. [Testing and coverage](../backend/testing-and-coverage.md) describes the test side.
+
+## Architecture: ports and adapters
+
+The codebase is hexagonal. Business rules sit in the middle and know nothing about the database, the web framework or any provider; everything that talks to the outside world is an adapter at the edge.
+
+| Layer        | Where                           | What it holds                                                                                    | May import                                      |
+| ------------ | ------------------------------- | ------------------------------------------------------------------------------------------------ | ----------------------------------------------- |
+| Core         | `packages/core-domain`          | Entities, value objects, use cases and the port interfaces (repositories and capability ports)   | Its own modules, Node built-ins, contract types |
+| Contracts    | `packages/contracts`            | zod schemas of every API request and response, shared by the API and both Angular apps           | zod                                             |
+| Adapters     | `packages/adapters-*`           | One implementation of a port per provider: MongoDB, Spaces, MSG91, payments, search, queues, PDF | Core, contracts, their provider's SDK           |
+| Composition  | `apps/api`                      | Controllers, services and the NestJS modules that bind each port to an adapter                   | Everything above                                |
+| Browser apps | `apps/storefront`, `apps/admin` | Screens. They reach the system only through the API over HTTP                                    | Contracts, `http-transport`, never an adapter   |
+
+**The dependency rule.** Every import points inward. Core never imports an adapter, a framework or a provider SDK, as a value or as a type. It may name a contract shape only through `import type`, which is erased when the code is compiled, so core has no runtime dependency on zod.
+
+**The swappability test.** Replacing MongoDB with PostgreSQL must need one new database adapter and one changed binding, and nothing in core, the use cases or the screens. The same holds for the payment gateway, the courier, the message provider, the search engine and object storage. A change that needs edits across layers to swap an edge concern shows that the layering is wrong: stop and raise it instead of working round it.
+
+**Mapping at the edge.** An adapter maps its stored shape to a domain entity and back. A Mongoose document or a provider's response never reaches core.
+
+Two things hold the rule mechanically:
+
+- ESLint (`eslint.config.mjs`) refuses, in `packages/core-domain`, any import of zod, a value import of `@saha-textile/contracts`, and every infrastructure package: `mongoose`, `@saha-textile/adapters-*`, `fastify`, `@nestjs/*`, `ioredis`, `@aws-sdk/*`, `bullmq`, `sharp`, `meilisearch` and the rest of the list in that file. `packages/http-transport`, which is bundled into both browser apps, has the same ban on frameworks, adapters and core.
+- `packages/core-domain/test/runtime-purity.test.ts` compiles the package and rejects any import in the compiled output that is not one of its own modules or a Node built-in, so the rule does not rest on lint alone.
+
+[Core domain, pricing, and ports](../backend/core-domain-and-ports.md) lists the ports, and [Composition root and adapters](../backend/composition-and-adapters.md) shows where each is bound.
+
+## Scope and the pinned stack
+
+The product is a boutique shop: a storefront, an admin panel, an API and this portal in one monorepo. Marketplace features, several sellers, warehouse management and recommendation models are outside its scope; a clean, secure, maintainable build is preferred to a larger one. Nothing is sized on the number of products in a test database, because the real catalogue is large.
+
+Versions are pinned and a major version is never upgraded as a side effect of other work. The package manager is pnpm only (`packageManager` in `package.json`); Node comes from `.nvmrc`. An upgrade is a change of its own, as [Maintenance](../maintenance/overview.md#dependency-upgrades) describes.
+
+## TypeScript and validation
+
+- **Strict TypeScript.** `tsconfig.base.json` switches on `strict`, `noUncheckedIndexedAccess`, `noImplicitOverride`, `noImplicitReturns` and `noFallthroughCasesInSwitch`. `any` is not used: an unknown value is typed `unknown` and narrowed. A non-null `!` needs a reason beside it.
+- **zod at every boundary.** Everything that comes from outside is parsed before it is used: API request bodies, environment settings, webhooks, search parameters and files.
+- **One source for API shapes.** Every request body a route accepts is validated by a schema from `packages/contracts`, never by one declared inside a controller, so the Angular apps and the OpenAPI document read the same shape the API enforces. `pnpm check:route-contracts` holds this. [Contracts, validation, and serialization](../backend/contracts-and-validation.md) gives the conventions.
+- **Small modules, tests beside them.** A module does one thing. Use cases and adapters are covered by tests in the same change.
+- **Formatting.** Prettier formats every file (tabs, width 4, 120 columns, single quotes; `.prettierrc`). Run `pnpm format` before a commit; `pnpm format:check` reports a file that differs.
+
+## Prices are in rupees
+
+The stored price of a product is always in INR. Every other currency is worked out by the API at the time of the request, from the stored exchange rate and the payment provider's gross-up. A price in another currency is never stored on a product, because two stored prices for one product drift apart the day a rate changes.
+
+## Law values live in dated rule data
+
+No value the law sets is written in code: time limits, tax rates and rate lists, HSN lists, thresholds and slabs, due days and counting windows. Each lives in dated rule data: an entry with its own from and to dates and its source, looked up by the date of the document it applies to, never by today's date or the date the rule was entered. Two rules for the same thing can therefore be in force for different periods, and a past year that is still open for correction keeps the rules of its own time.
+
+- A State is never a constant. It comes from the GST registration, the location or the employee.
+- A difference between kinds of company goes through the kind's own data (`kindEffects` and kind-tagged templates), never through `if (kind === …)` in a service.
+- The admin keeps no copy of a rate or a rule list; it reads them from the API.
+- A change in the law is a change of data, never of code.
+
+`pnpm check:law-values` fails on a State code, an ISO date, a rate or a money limit written as a literal in shipping source. [Maintenance](../maintenance/overview.md#law-values) describes what it reads and its allowlist; [Payroll rules](../accounts/payroll-rules.md) is one worked example of rule data.
+
+## A copied value says how it follows its source
+
+A value is often copied into another collection or document: a customer's name on an order, an amount on a voucher, a word in the search index, a running balance. A copy that nothing keeps in step is wrong from the first edit of its source. So every new copy states, in a comment where it is written and in the text of its commit or pull request, which of three ways it follows a change to its source:
+
+| How it follows             | Meaning                                                    | Example                                             |
+| -------------------------- | ---------------------------------------------------------- | --------------------------------------------------- |
+| In the same transaction    | The source and the copy are written together or not at all | A balance beside the entries it sums                |
+| By a queued refresh        | A change is queued and a job brings the copy up to date    | A product's document in the search index            |
+| Kept as issued, on purpose | The copy is a record of its day and must not change        | The name, GSTIN and address on a posted tax invoice |
+
+A copy that is none of the three is a fault. No script reads this; reviewers check it on every change.
+
+## Right with any number of copies
+
+Every part of the system runs as one copy, two or many, on one server or several. Code never assumes it is the only copy running:
+
+- A timed job goes through the lease registry in `apps/api/src/infra/cluster`, never its own `setInterval`, so one copy runs it at a time.
+- Whatever sends, posts, charges, refunds or imports first claims the record or carries a key, so a second run does nothing.
+- Each "once per" rule is a unique index listed in `packages/adapters-db-mongo/src/once-per.ts`.
+- Start-up work is registered as a start-up task that says how it is safe to run twice (`safeTwice`).
+- Memory that a copy changes and keeps is a cache that hears about changes, or a value that never changes.
+- Request limits are counted in one shared place.
+- Nothing is written to a server's own disk, and every part is reached by a configured name, never a fixed address.
+
+`pnpm check:single-copy` refuses any other shape. [Many copies of the API](../backend/many-copies.md) explains the mechanisms and [Any number of copies](../maintenance/any-number-of-copies.md) the guard, its allowlist and the race tests.
+
+## Names
+
+- **The brand in full.** Every identifier and every sentence uses the whole brand: `saha-textile`, `saha_textile` or "Saha Textile", in containers, volumes, database names, settings, paths and sample data. The first word alone names nothing, and a short form that spreads through identifiers cannot be searched for or replaced safely. The same holds in Bengali. The exceptions are place names in geography data, the registered SMS sender `SAHAT`, and the compact `st_*` cookie names. `pnpm check:naming` holds this.
+- **Customers and admin users.** A shopper is a `Customer`; a person who works in the admin is an `AdminUser` (`adminUser`, `admin_user`). The bare noun "user" names neither, because one word for two populations is how their records come to share a collection. No type, interface, class or enum is declared as `User…`, no collection is named `users`, and no permission code starts with `user.` or `user_`. `pnpm check:account-naming` holds this.
+- **No test words in shipping names.** No class, function, variable, file, route or CSS class that ships contains `mock`, `fake`, `dummy` or `stub`. Those words belong only in `*.test.ts`, `*.spec.ts` and test helpers. Name a thing for what it is: an interceptor that answers an empty 200 is `emptyResponse`. When the honest name would need one of those words, the code is temporary and is deleted, not labelled. Checked in review.
+- **Branches.** `feat/<scope>`, `fix/<scope>` or `chore/<scope>`.
+
+## Languages
+
+The shop and the admin run in English and Bengali, switched at run time through Transloco. Every interface string is a key present in both `en.json` and `bn.json` of its app, with the same placeholders. Bengali follows the glossary and spelling rules in [Languages](../maintenance/languages.md): standard spelling, English digits, and names and delivery details in English letters. A missing translation shows the English string instead of failing, so nothing on screen reveals the gap; `pnpm check:i18n-parity` does.
+
+## Screens: reuse first
+
+- **Assemble from what exists.** A screen is built from the app's own `shared/ui` components and feature templates first, then from pages removed earlier (recoverable from git), then from the vendor theme kept under `vendor/` as a reference for layout and behaviour. The reference is read and copied from; it is never forked or imported.
+- **Three ways to reuse.** Use an element as it is; copy it under a new name prefix and change the copy, when one shared component would serve neither caller well; or promote it to a shared component, when several callers need it identically.
+- **Custom work is shown before it is built.** A new element or CSS class is proposed with a picture of the layout at desktop, tablet and phone width, the conditions the screen applies, the existing elements it reuses and a plain statement of what is custom, and is built once that is agreed. An element or class added without that step is the failure this rule prevents.
+- **Styling.** Bootstrap 5, ng-bootstrap and SCSS. Forms are Angular reactive or signal forms. Charts in the Insights area and every chart added after it use Apache ECharts through the `ins-chart` frame.
+- **An icon-only action names itself.** Any admin button, link or click target that shows only an icon carries a translated hover name, `[title]="'edit' | transloco"`, with the key in both language files. No tooltip library is used. `pnpm check:icon-titles` holds this.
+
+## State and data in the browser apps
+
+Feature and screen state lives in `@ngrx/signals` stores. Classic `@ngrx/store` with effects and entities is used only where the browser changes data heavily, such as the cart. Data that belongs to the server is read and cached with TanStack Angular Query. The storefront's search box never queries MongoDB with a regular expression or `$text`: search goes through the search port to the search index, which is rebuilt from MongoDB whenever needed.
+
+## Security baseline
+
+- **Authorization on the object.** Every order, cart, address and account route checks that the caller owns the record or holds the permission and works at its location. A route that authorizes by role alone is refused by `pnpm check:route-authorization` unless it is self-service on the caller's own credentials.
+- **Sessions in cookies the script cannot read.** The API sets `httpOnly`, `Secure`, `SameSite` cookies with double-submit CSRF protection, short-lived access tokens and rotating refresh tokens. The browser holds no credential, stores none and forwards none; `pnpm check:browser-auth` holds this.
+- **Credentials.** Passwords are hashed with argon2id. One-time codes are short-lived, limited in attempts and never reveal whether an account exists. The admin PIN locks out after failed attempts.
+- **Limits and edges.** Sign-in, one-time codes, checkout and search are rate-limited. CORS is an allowlist. The Nginx reverse proxy behind Cloudflare sets the content security policy and the security headers.
+- **Card data never reaches the servers.** Payment pages are the gateway's own, and the providers' SDKs stay inside `packages/adapters-payments`.
+- **Fail closed.** An error answer carries no stack trace, connection detail or provider response. A security control is never weakened to make something pass.
+- **Dependencies and images.** Run `pnpm audit` regularly. Docker base images are pinned to a version.
+
+[Security, sessions, and authorization](../backend/security-and-identity.md) is the reference.
+
+## Secrets and configuration
+
+No secret is written in code, in a log line or in a browser bundle. Secrets reach the API and the worker as run-time settings on the server. The Angular apps receive only non-secret configuration, read at run time, so one build serves every environment. The source repository is public, which makes this rule absolute: a committed secret is a published one. Every setting the API reads has a place in the secrets inventory; `pnpm check:infisical-names` fails when the two disagree.
+
+## Tests, coverage and documentation
+
+- Every change keeps its own code at 100% coverage of statements, branches, functions and lines. A file is never excluded and no coverage-ignore comment is added to reach it: a branch that can never run is restructured.
+- Tests and portal pages are written with the code they describe, not after it. [Documentation contribution standard](./contribution-standard.md) says when a page must change and how it is written.
+
+## Commits, branches and pull requests
+
+- **Conventional Commits.** A message starts with `feat:`, `fix:`, `chore:`, `docs:`, `refactor:`, `test:` or `ci:`, with an optional scope.
+- **Signed commits.** Local signing with an SSH or GPG key is configured before a first commit; `main` and `staging` accept only signed commits.
+- **No tool attribution.** A commit message or a pull request description names no assistant or tool that helped write it: no co-author line, no "generated with" footer.
+- **Protected branches.** `main`, `dev` and `staging` are never pushed to directly. A feature branch reaches `dev` through a pull request with one approval, by any merge method.
+- **Promotion.** Code moves `dev` to `staging` to `main` by ordinary merge commits, never a squash: a squash between permanent branches makes the next merge conflict with itself.
+- **Merging.** A pull request is opened by its author and merged into a protected branch only by the repository's reviewer.
+- **One coherent unit per pull request.** Prefer an edit to a rewrite and keep the difference small enough to read.
+
+[Release pipeline](../deployment/release-pipeline.md) describes what happens after a merge.
+
+## The lint guards, one by one
+
+`pnpm lint` runs these in order and stops at the first that fails; `turbo run lint` (ESLint in every workspace) runs last. Each can be run alone by its own command.
+
+| Command                          | Reads                                                                                                       | Fails when                                                                                                                                                                                                                                                   | To put it right                                                                                                                                                |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm check:nitro-handlers`      | `apps/storefront/src/server/middleware` and `routes`                                                        | A file there is a spec, or has no `export default`. Nitro registers every file in those folders as a request handler, and the production build breaks on one that is not                                                                                     | Keep specs and helpers in `apps/storefront/src/server/`, outside those two folders                                                                             |
+| `pnpm check:naming`              | Every text file outside vendored, built and working folders                                                 | The brand's first word stands alone, in Latin or Bengali letters                                                                                                                                                                                             | Write the brand in full. A line that must quote the short form carries the marker `naming-law:allow`                                                           |
+| `pnpm check:account-naming`      | Contracts, core, the Mongo adapter, `http-transport`, the API and both apps                                 | A type, interface, class or enum is declared `User…`; `collection-names.ts` names a collection `users` or `userSomething`; a permission code is in the `user.` or `user_` family                                                                             | Name the population: `Customer…` or `AdminUser…`                                                                                                               |
+| `pnpm check:browser-auth`        | `apps/storefront/src/app` and `apps/admin/src/app`                                                          | A placeholder session token; an `Authorization: Bearer` header; browser storage used inside the auth code; an `/auth/…` path outside `core/auth/http-auth.gateway.ts`; a path of the other app's sign-in                                                     | Leave the session to the cookie and route every auth call through the one gateway. A deliberate exception carries `browser-auth:allow` on its line             |
+| `pnpm check:i18n-parity`         | `apps/admin/public/assets/i18n` and `apps/storefront/public/assets/i18n`                                    | A key is missing from or extra in `bn.json`; two keys differ only by case; English holds another language's text; a Bengali value is still English or has no Bengali letters; placeholders differ; a zero-width character; the brand written short           | Add the string to both files. A value that is truly the same in both languages (a brand, a unit) is added to `SHARED_WORDS` in the script                      |
+| `pnpm check:route-contracts`     | Every controller in `apps/api/src`                                                                          | A controller declares no `@ApiTags(API_TAGS.<family>)` or an undeclared family; a body is validated by an inline `z.` shape or by a schema not imported from `@saha-textile/contracts`; a `@Body` has no `ZodValidationPipe`                                 | Declare the schema in `packages/contracts` and import it; add a new family to `apps/api/src/openapi-tags.ts`                                                   |
+| `pnpm check:route-authorization` | Every controller in `apps/api/src`                                                                          | A route with `@RequireRoles` declares no `@Audience`; a route authorizes by role alone and is not listed in `ROLE_ONLY_ROUTES`; that list names a route that does not exist                                                                                  | Add `@RequirePermissions`. A self-service route on the caller's own credentials is listed in `ROLE_ONLY_ROUTES` with its reason                                |
+| `pnpm check:route-inventory`     | The controllers and `docs/api/route-inventory.md`                                                           | The page differs from what the controllers would write; a route fits no group; a decorator cannot be read                                                                                                                                                    | Run `pnpm docs:routes` and commit the page. Hand-written text for the page lives in `scripts/portal/route-inventory-text.md`                                   |
+| `pnpm check:permission-registry` | `packages/contracts/src/permission.ts` and `apps/admin/src/app/shared/data/menu.ts`                         | A code's halves are not declared; codes are unsorted or repeated; a resource or action has no code; the menu gates on a code the registry lacks; the registry holds a code no menu entry uses and that is not listed as server-only with a reason            | Add the code to the registry and to the menu entry it opens, or to `SERVER_ONLY_PERMISSION_CODES` with why only the server checks it                           |
+| `pnpm check:icon-titles`         | Every admin template, with Angular's own parser                                                             | A button, link or element with `(click)` or `routerLink` prints no text and has no `title`                                                                                                                                                                   | Give it `[title]="'key' \| transloco"` with the key in both language files. A template that builds its words another way marks it `data-icon-title-ok`         |
+| `pnpm check:law-values`          | Tracked source under `apps/*/src` and `packages/*/src`, tests and rule data left out                        | A new State code, ISO date, rate or money-limit literal is not in `scripts/law-values-allowlist.json`                                                                                                                                                        | Move the value into dated rule data. A line that only looks like law carries `law-values:allow` and why                                                        |
+| `pnpm check:single-copy`         | `apps/api/src`, `apps/storefront/src` and `packages/*/src`, with TypeScript's compiler                      | A timer outside the lease registry, start-up work in a lifecycle hook, state a module or service changes, a write to local disk, a fixed host or port, a limit counted in one copy, an unkeyed effect in a timed job, or a start-up task without `safeTwice` | Use the lease registry, a start-up task, a signalled cache, shared storage or a configured name. An accepted case goes in `scripts/single-copy-allowlist.json` |
+| `pnpm check:infisical-names`     | The settings the API and packages read, `apps/api/.env.example`, the secrets inventory and the deploy files | A setting the code reads has no place in `docker/infisical/variable-names.json`, or the inventory, the example file, the required-secrets list and the production compose file disagree                                                                      | Add the name to the inventory and the example file with the change that reads it; remove a name nothing reads                                                  |
+| `pnpm check:e2e-types`           | The `e2e` folder (`tsc --noEmit -p e2e/tsconfig.json`)                                                      | A browser test does not type-check                                                                                                                                                                                                                           | Correct the type error; the folder has no lint or build step of its own                                                                                        |
+
+### Exceptions are written down
+
+A guard with a quiet way round it stops being a rule, so every exception is visible and carries its reason:
+
+| Exception                                    | Where                                                 | What it needs                                              |
+| -------------------------------------------- | ----------------------------------------------------- | ---------------------------------------------------------- |
+| A line that quotes the short brand           | The marker `naming-law:allow` on the line             | Only for text that states the rule itself                  |
+| A deliberate auth pattern in a browser app   | The marker `browser-auth:allow` on the line           | A comment beside it saying why                             |
+| A literal that only looks like a law value   | The marker `law-values:allow <why>` on the line       | The reason after the marker                                |
+| A law value waiting to move into rule data   | `scripts/law-values-allowlist.json`                   | Path, kind, line text, and why it may stay or who moves it |
+| A code shape that is right for many copies   | `scripts/single-copy-allowlist.json`                  | File, rule, symbol, the reason and who accepted it         |
+| A route that authorizes by role alone        | `ROLE_ONLY_ROUTES` in `check-route-authorization.mjs` | The reason; a listed route that is gone fails the guard    |
+| A permission only the server checks          | `SERVER_ONLY_PERMISSION_CODES` in the registry        | A reason of real length; an empty one fails the guard      |
+| An icon action that prints words another way | The attribute `data-icon-title-ok`                    | A comment saying how the words are built                   |
+
+An allowlist entry is deleted with the change that makes it unnecessary; `node scripts/check-law-values.mjs --prune` and `node scripts/check-single-copy.mjs --prune` list entries that match nothing.
+
+## Checks outside `pnpm lint`
+
+| Command                                                 | What it checks                                                                                       |
+| ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `pnpm typecheck`                                        | Types in every workspace                                                                             |
+| `pnpm test:scripts`                                     | The repository's own scripts, with Node's test runner                                                |
+| `pnpm coverage`                                         | Every workspace's tests and its 100% coverage floor                                                  |
+| `pnpm format:check`                                     | Prettier formatting                                                                                  |
+| `pnpm --filter @saha-textile/developer-portal validate` | Portal pages: metadata, sources, wording, links and interactive component data                       |
+| `pnpm --filter @saha-textile/api check:openapi`         | The generated OpenAPI document after a route change                                                  |
+| `pnpm pipeline:local`                                   | The CI stages on a developer's machine, ending with the built images running on the full local stack |
+
+## Related pages
+
+- [Monorepo map](../architecture/monorepo-map.md): what each workspace is.
+- [Testing and coverage](../backend/testing-and-coverage.md): the test layers and what CI runs.
+- [Maintenance](../maintenance/overview.md): upgrades, schema changes, adding a permission.
+- [Documentation contribution standard](./contribution-standard.md): how portal pages are written.

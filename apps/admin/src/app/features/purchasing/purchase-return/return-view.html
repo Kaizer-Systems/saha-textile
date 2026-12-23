@@ -25,7 +25,13 @@
 	<div class="col-xxl-9">
 		<app-page-wrapper
 			[gridClass]="'col-sm-12'"
-			[title]="current.kind === 'short_supply' ? 'short_supply_claim' : 'debit_note'"
+			[title]="
+				current.kind === 'short_supply'
+					? 'short_supply_claim'
+					: current.paper === 'debitNote'
+						? 'debit_note'
+						: 'purchase_return_note'
+			"
 		>
 			<span
 				option
@@ -76,7 +82,7 @@
 					(click)="pdf('debit-note')"
 				>
 					<i class="ri-download-2-line me-1"></i>
-					{{ 'debit_note_pdf' | transloco }}
+					{{ (current.paper === 'debitNote' ? 'debit_note_pdf' : 'purchase_return_note_pdf') | transloco }}
 				</button>
 				@if (current.challanNumber) {
 				<button
@@ -240,7 +246,8 @@
 				<div class="tracking-total tracking-wrapper">
 					<ul>
 						<li>
-							{{ 'debit_note_total' | transloco }}
+							{{ (current.paper === 'debitNote' ? 'debit_note_total' : 'purchase_return_note_total') |
+							transloco }}
 							<span>{{ current.totalINR | rupees }}</span>
 						</li>
 						<li>

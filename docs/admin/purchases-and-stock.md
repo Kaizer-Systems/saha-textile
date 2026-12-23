@@ -4,7 +4,7 @@ wide: true
 description: Suppliers, purchase orders, purchase entries, purchase returns, stock with held pieces and approvals, counts, opening stock, reports, the settings pages (purchases and shop details), the product and category form rules, and fabric sold by the metre in the admin, the API and the shop.
 status: implemented
 audience: [beginner, frontend, backend]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 source_of_truth:
     - packages/contracts/src/purchasing.ts
     - packages/contracts/src/shop-details.ts
@@ -150,7 +150,7 @@ Every purchase names one of the business's locations: a purchase order's **Deliv
 
 ## Cancelling a sent purchase return
 
-A sent purchase return can be cancelled while nothing is settled on it. **Cancel this return** (`purchase_return.send`) sits beside Debit note PDF and Challan PDF on such a return.
+A sent purchase return can be cancelled while nothing is settled on it. **Cancel this return** (`purchase_return.send`) sits beside Purchase return note PDF (Debit note PDF on a return sent before the `PR` series, which keeps that paper) and Challan PDF on such a return. The return's page, its total and its row in an entry's list of returns name the paper the same way.
 
 Its pop-up's checks come from `GET /admin/purchase-returns/:id/undo?on=<day>` (`PurchaseReturnUndoService.checks`):
 

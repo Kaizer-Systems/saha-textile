@@ -73,7 +73,7 @@ export class ReturnList {
 
 	readonly tableConfig = signal<ITableConfig<ReturnTableRow>>({
 		columns: [
-			{ title: 'debit_note', dataField: 'number', width: 190 },
+			{ title: 'purchase_return_note', dataField: 'number', width: 190 },
 			{ title: 'supplier', dataField: 'supplier', width: 200 },
 			{ title: 'from_entry', dataField: 'entry', width: 160 },
 			{ title: 'pr_why', dataField: 'why' },

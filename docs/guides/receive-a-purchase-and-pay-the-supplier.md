@@ -3,7 +3,7 @@ title: Receive a purchase and pay the supplier
 description: Add a supplier, order goods, enter the supplier's bill, count what arrived, post it to stock, print labels, pay the bill with TDS where it applies, and send back what was damaged or short.
 status: implemented
 audience: [beginner, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 search_keywords: supplier purchase order purchase entry supplier bill their bill no goods received check goods good damaged missing short supplied post to stock barcode labels record payment payment voucher tds deduct purchase return debit note settle credit note void
 source_of_truth:
     - apps/admin/src/app/features/purchasing/supplier
@@ -146,7 +146,7 @@ On the posted entry, press **Print barcode labels**. The label sheet lists every
 9. When tax must be deducted at source, tick **Deduct TDS** and choose the **Section**. The software works the TDS on the bill before GST and says why it applies: the payment crosses the section's yearly or monthly limit, or the supplier has no PAN. Under the limits it says that no TDS applies to this payment.
 10. Press **Save payment**.
 
-Each payment gets its own payment voucher, numbered `PV/…`, which can be printed. The entry's **Payments** list shows it with its voucher.
+Each payment gets its own paper, a supplier payment numbered `SP/…`, which can be printed. A GST payment voucher (`PV/…`) is only for a payment under reverse charge. The entry's **Payments** list shows it with its voucher.
 
 To undo a payment typed by mistake, press the **Reverse payment** icon beside it and give the reason. The payment stays in the history marked "Reversed", and the bill shows what is left again.
 
@@ -161,7 +161,7 @@ Posting an entry with damaged or missing pieces makes drafts under **Purchases �
 
 To return good pieces later, open the posted entry and press **Return to supplier**.
 
-1. Open the draft, check its lines and press **Send to supplier**. The return gets its number; **Debit note PDF** and **Challan PDF** print its papers.
+1. Open the draft, check its lines and press **Send to supplier**. The return gets its number; **Purchase return note PDF** and **Challan PDF** print its papers.
 2. When the supplier answers, open the return and press **Settle**.
 3. Choose **How they settled**, the **Date** and the **Amount**, attach their credit note under **Copy**, and press **Mark settled**. An amount below the open value leaves the gap open on the supplier's statement.
 

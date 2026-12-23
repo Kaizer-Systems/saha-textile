@@ -1,6 +1,6 @@
 <app-page-wrapper
 	[gridClass]="'col-sm-12'"
-	[title]="'pv_title'"
+	[title]="voucher.data()?.paper === 'supplierPayment' ? 'sp_title' : 'pv_title'"
 >
 	@if (voucher.data(); as v) {
 	<div class="d-flex align-items-start justify-content-between mb-3 flex-wrap gap-2">
@@ -16,7 +16,8 @@
 				</div>
 			</h5>
 			<small class="text-muted">
-				{{ 'pv_title_line' | transloco: { date: day(v.date), payee: v.payeeName } }}
+				{{ (v.paper === 'supplierPayment' ? 'sp_title_line' : 'pv_title_line') | transloco: { date: day(v.date),
+				payee: v.payeeName } }}
 			</small>
 		</div>
 		<div class="d-flex flex-wrap gap-2">

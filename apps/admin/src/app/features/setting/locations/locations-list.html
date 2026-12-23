@@ -67,6 +67,19 @@
 						<small class="d-block text-muted">
 							{{ l.shortCode }} @if (l.isDefault) { · {{ 'locations_default_online' | transloco }} }
 						</small>
+						@if (l.lookOnly) {
+						<!-- Users and Roles round 3: a location the reader can only look at is listed, and says so. -->
+						<span
+							class="badge rounded-pill bg-secondary"
+							[title]="'location_problem_location_out_of_scope' | transloco"
+						>
+							<i
+								class="ri-eye-line me-1"
+								aria-hidden="true"
+							></i>
+							{{ 'ur_loc_can_only_look' | transloco }}
+						</span>
+						}
 					</td>
 					<td>
 						{{ kinds(l) }} @if (l.needsBank) {

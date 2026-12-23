@@ -15,7 +15,7 @@ import { injectQuery, keepPreviousData, QueryClient } from '@tanstack/angular-qu
 import { firstValueFrom, map } from 'rxjs';
 
 import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
-import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
+import { LOCATION_KEYS, LocationsGateway, worksAtRows } from '@core/locations/locations.gateway';
 import { shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
@@ -173,7 +173,8 @@ export class VoucherFormPage {
 			.filter((l) => l.handPosting && l.active)
 			.sort((a, b) => a.name.localeCompare(b.name)),
 	);
-	readonly activeLocations = computed(() => (this.locations.data() ?? []).filter((l) => l.active));
+	/** Where a line may be booked: active, and a location the person works at. */
+	readonly activeLocations = computed(() => worksAtRows(this.locations.data() ?? []));
 	/** Cash and bank ledgers, the only ones a contra moves money between. */
 	readonly moneyLedgers = computed(() => {
 		const groups = this.chart.data()?.groups ?? [];

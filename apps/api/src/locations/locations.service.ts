@@ -80,6 +80,11 @@ export interface LocationRow extends Location {
 	stockValuePaise: number | null;
 	/** K1: the default location for online orders ("BAR · default for online orders"). */
 	isDefault: boolean;
+	/**
+	 * Users and Roles round 3: the reader can only look at this location (they do not work there). Worked out for
+	 * the reader at each request, never stored. A form that makes a record offers only the others.
+	 */
+	lookOnly: boolean;
 }
 
 /**
@@ -352,11 +357,20 @@ export class LocationsService {
 		const count = (id: string) => people.filter((u) => u.worksAt.includes(id)).length;
 		const needs = await this.needingBank(locations);
 		const home = defaultStockLocation(locations);
-		const shown = locations.filter((l) => scope.all || scope.ids.includes(l.id) || !l.active);
-		// K1 draws each warehouse's stock value; the default location also holds stock not yet placed anywhere.
+		// The locations the person works at, and (round 3) the ones they can only look at, marked as such: a giver who
+		// only looks somewhere can give "Can only look" there, and the Users list can name other people's locations.
+		const user = principal ? await this.repo.adminUserLocations(principal.userId) : null;
+		const reach = placeReach(user, {
+			administrator: await this.isSuperAdmin(principal),
+			activeIds: locations.filter((l) => l.active).map((l) => l.id),
+		});
+		const works = (l: Location) => scope.all || scope.ids.includes(l.id);
+		const shown = locations.filter((l) => works(l) || placeIn(reach.see, l.id) || !l.active);
+		// K1 draws each warehouse's stock value; the default location also holds stock not yet placed anywhere. Cost
+		// follows where the person works, so a location they can only look at shows no value.
 		const values = await Promise.all(
 			shown.map((l) =>
-				l.active && l.warehouse && this.use ? this.use.stockValuePaise(l.id, l.id === home) : null,
+				l.active && l.warehouse && this.use && works(l) ? this.use.stockValuePaise(l.id, l.id === home) : null,
 			),
 		);
 		return shown.map((l, at) => ({
@@ -365,6 +379,7 @@ export class LocationsService {
 			needsBank: needs.has(l.id),
 			stockValuePaise: values[at] ?? null,
 			isDefault: l.id === home,
+			lookOnly: l.active && !works(l),
 		}));
 	}
 

@@ -9,7 +9,7 @@ import { firstValueFrom, map } from 'rxjs';
 
 import { ASSET_KEYS, AssetsGateway } from '@core/accounts/assets.gateway';
 import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
-import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
+import { LOCATION_KEYS, LocationsGateway, worksAtRows } from '@core/locations/locations.gateway';
 import { apiProblem } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { rupees } from '@features/accounts/ledger-helpers';
@@ -114,7 +114,8 @@ export class AssetFormPage {
 			this.fill(a);
 		});
 		effect(() => {
-			const first = (this.locations.data() ?? []).find((l) => l.active);
+			// An asset is kept at a location the person works at (the list also names the ones they can only look at).
+			const first = worksAtRows(this.locations.data() ?? [])[0];
 			if (first && !this.locationId()) this.locationId.set(first.id);
 		});
 	}

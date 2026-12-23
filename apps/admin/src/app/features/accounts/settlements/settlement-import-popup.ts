@@ -10,7 +10,7 @@ import { BANK_KEYS, BanksGateway } from '@core/accounts/banks.gateway';
 import { PAYMENT_METHOD_KEYS, PaymentMethodsGateway } from '@core/accounts/payment-methods.gateway';
 import { SettlementsGateway } from '@core/accounts/settlements.gateway';
 import { injectPaymentRoutingQuery } from '@core/fx/fx.gateway';
-import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
+import { LOCATION_KEYS, LocationsGateway, worksAtRows } from '@core/locations/locations.gateway';
 import { apiProblem, shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { DATE_FORMATS, guessDateFormat } from '@features/accounts/banks/statement-columns';
@@ -97,7 +97,7 @@ export class SettlementImportPopup {
 		queryKey: LOCATION_KEYS.list,
 		queryFn: () => firstValueFrom(this.places.list()),
 	}));
-	readonly storeChoices = computed(() => (this.stores.data() ?? []).filter((l) => l.active && l.store));
+	readonly storeChoices = computed(() => worksAtRows(this.stores.data() ?? []).filter((l) => l.store));
 	readonly kinds = SETTLEMENT_KINDS;
 
 	readonly kind = signal<SettlementKind>('gateway');

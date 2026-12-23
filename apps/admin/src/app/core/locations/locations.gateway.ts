@@ -26,7 +26,16 @@ export type LocationRow = Location & {
 	needsBank?: boolean;
 	stockValuePaise?: number | null;
 	isDefault?: boolean;
+	/** Users and Roles round 3: the reader can only look at this location; a form that makes a record leaves it out. */
+	lookOnly?: boolean;
 };
+
+/**
+ * The locations a new record can be made at: active, and one the reader works at. `GET /admin/locations` also lists
+ * the locations they can only look at (marked `lookOnly`), where the server refuses every change.
+ */
+export const worksAtRows = <T extends Pick<LocationRow, 'active' | 'lookOnly'>>(rows: readonly T[]): T[] =>
+	rows.filter((row) => row.active && !row.lookOnly);
 
 export const LOCATION_KEYS = {
 	list: ['locations', 'list'] as const,

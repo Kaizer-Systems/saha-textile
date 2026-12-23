@@ -260,9 +260,9 @@
 									(ngModelChange)="setLine(i, { locationId: $event })"
 								>
 									<option value="">—</option>
-									@for (loc of locations.data() ?? []; track loc.id) {
+									@for (loc of locations.data() ?? []; track loc.id) { @if (!loc.lookOnly) {
 									<option [value]="loc.id">{{ loc.name }}</option>
-									}
+									} }
 								</select>
 							</td>
 							<td>

@@ -8,7 +8,7 @@ import { firstValueFrom } from 'rxjs';
 
 import { BanksGateway } from '@core/accounts/banks.gateway';
 import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
-import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
+import { LOCATION_KEYS, LocationsGateway, worksAtRows } from '@core/locations/locations.gateway';
 import { apiProblem, shortDate } from '@core/purchasing/purchasing-format';
 import { type JournalRow, journalChecks, rupees, toPaise } from '@features/accounts/ledger-helpers';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
@@ -77,7 +77,8 @@ export class DraftEditPopup {
 			.filter((l) => l.active && (l.handPosting || this.drafted().has(l.id)))
 			.sort((a, b) => a.name.localeCompare(b.name)),
 	);
-	readonly activeLocations = computed(() => (this.locations.data() ?? []).filter((l) => l.active));
+	/** Where a line may be booked: active, and a location the person works at. */
+	readonly activeLocations = computed(() => worksAtRows(this.locations.data() ?? []));
 	readonly checks = computed(() => journalChecks(this.rows(), []));
 	readonly ready = computed(() => {
 		const c = this.checks();

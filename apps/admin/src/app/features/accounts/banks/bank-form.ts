@@ -8,7 +8,7 @@ import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
 import { BANK_KEYS, BanksGateway } from '@core/accounts/banks.gateway';
-import { LocationsGateway } from '@core/locations/locations.gateway';
+import { LocationsGateway, worksAtRows } from '@core/locations/locations.gateway';
 import { apiProblem } from '@core/purchasing/purchasing-format';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
@@ -115,7 +115,7 @@ export class BankFormPage {
 	}));
 	/** Brief 26 B6: the locations it can be used at, for the "Used at" search. */
 	readonly placeOptions = computed(() =>
-		(this.locations.data() ?? []).filter((l) => l.active).map((l) => ({ id: l.id, name: l.name })),
+		worksAtRows(this.locations.data() ?? []).map((l) => ({ id: l.id, name: l.name })),
 	);
 	readonly form = signal<BankAccountWrite>(blank());
 	/** B8: why the account couldn't be switched off, as word keys. */

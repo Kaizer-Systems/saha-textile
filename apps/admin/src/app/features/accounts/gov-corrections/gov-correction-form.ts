@@ -7,7 +7,7 @@ import { istDay } from '@saha-textile/core-domain/purchasing';
 import { firstValueFrom } from 'rxjs';
 
 import { GovCorrectionsGateway, govCorrectionProblemKey } from '@core/accounts/gov-corrections.gateway';
-import { LocationsGateway, type LocationRow } from '@core/locations/locations.gateway';
+import { LocationsGateway, worksAtRows, type LocationRow } from '@core/locations/locations.gateway';
 import { apiProblem } from '@core/purchasing/purchasing-format';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
@@ -108,7 +108,8 @@ export class GovCorrectionFormPopup {
 	/** Opens empty (Add a correction) or with a correction to change; the locations the person may see are read here. */
 	async start(correction: GovCorrection | null = null): Promise<void> {
 		this.editing.set(correction);
-		const locations = (await firstValueFrom(this.locationsGateway.list())).filter((l) => l.active);
+		// A correction is made at a location the person works at.
+		const locations = worksAtRows(await firstValueFrom(this.locationsGateway.list()));
 		this.locations.set(locations);
 		this.locationId.set(correction?.locationId ?? locations[0]?.id ?? '');
 		if (!correction) return;

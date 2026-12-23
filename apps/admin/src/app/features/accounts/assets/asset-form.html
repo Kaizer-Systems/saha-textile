@@ -59,7 +59,7 @@
 								[ngModel]="locationId()"
 								(ngModelChange)="locationId.set($event)"
 							>
-								@for (l of locations.data() ?? []; track l.id) { @if (l.active) {
+								@for (l of locations.data() ?? []; track l.id) { @if (l.active && !l.lookOnly) {
 								<option [value]="l.id">{{ l.name }}</option>
 								} }
 							</select>

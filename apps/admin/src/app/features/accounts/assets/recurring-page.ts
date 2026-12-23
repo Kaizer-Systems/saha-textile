@@ -14,6 +14,7 @@ import { NotificationService } from '@data-access/services/notification.service'
 import { rupees, toPaise, type JournalRow } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
+import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
 import type { RecurringEntry } from '@saha-textile/contracts';
 
@@ -37,7 +38,7 @@ const blank = (): JournalRow => ({ ledgerId: '', locationId: '', debit: '', cred
  */
 @Component({
 	selector: 'app-recurring-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective],
+	imports: [NumberDirective, PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective],
 	templateUrl: './recurring-page.html',
 })
 export class RecurringPage {

@@ -233,6 +233,7 @@
 									@if (t.may.pack) {
 									<td>
 										<input
+											numbersOnly
 											class="form-control w-auto"
 											type="number"
 											min="0"
@@ -245,6 +246,7 @@
 									} @if (!t.may.pack && t.may.receive) {
 									<td>
 										<input
+											numbersOnly
 											class="form-control w-auto"
 											type="number"
 											min="0"
@@ -255,6 +257,7 @@
 									</td>
 									<td>
 										<input
+											numbersOnly
 											class="form-control w-auto"
 											type="number"
 											min="0"
@@ -343,6 +346,7 @@
 								{{ 'tr_boxes' | transloco }}
 							</label>
 							<input
+								numbersOnly
 								class="form-control"
 								id="tr_boxes"
 								type="number"
@@ -389,6 +393,7 @@
 								{{ 'tr_eway_bill' | transloco }}
 							</label>
 							<input
+								numbersOnly
 								class="form-control"
 								id="tr_eway"
 								inputmode="numeric"
@@ -706,6 +711,7 @@
 					{{ 'tr_eway_bill' | transloco }}
 				</label>
 				<input
+					numbersOnly
 					class="form-control"
 					id="tr_ewb_entry_number"
 					inputmode="numeric"

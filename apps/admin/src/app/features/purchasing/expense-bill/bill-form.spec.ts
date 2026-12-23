@@ -435,7 +435,8 @@ describe('a new expense bill (EB1)', () => {
 			expenseLedgerId: 'power',
 			what: 'Electricity',
 			sac: '996912',
-			taxable: '1,200.50',
+			// B11-ED3T: the box keeps digits and one point.
+			taxable: '1200.50',
 		});
 		expect(page.lines()[0]?.what).toBe('Shop rent');
 		(fixture.nativeElement.querySelector('#actions a, #actions button') as HTMLElement).click();

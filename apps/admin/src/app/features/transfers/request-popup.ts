@@ -10,6 +10,7 @@ import { istToday } from '@core/counter/counter.gateway';
 import { money } from '@core/orders/order-format';
 import { apiProblem } from '@core/purchasing/purchasing-format';
 import { TransfersGateway, transferProblemKey } from '@core/transfers/transfers.gateway';
+import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
 import { NEEDED_BY_DAYS } from './request-review-popup';
 import { quantityText } from './transfer-format';
@@ -36,7 +37,7 @@ export type SendRoute = 'challan' | 'cgst_sgst' | 'igst' | 'sender_unregistered'
 @Component({
 	selector: 'app-request-popup',
 	templateUrl: './request-popup.html',
-	imports: [TranslocoModule, FormsModule],
+	imports: [NumberDirective, TranslocoModule, FormsModule],
 })
 export class RequestPopup {
 	readonly modal = inject(NgbActiveModal);

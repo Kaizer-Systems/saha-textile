@@ -369,6 +369,7 @@
 							</td>
 							<td>
 								<input
+									numbersOnly
 									class="form-control"
 									inputmode="numeric"
 									maxlength="8"
@@ -383,6 +384,7 @@
 								<div class="input-group">
 									<span class="input-group-text">{{ foreign() ? currency() : '₹' }}</span>
 									<input
+										numbersOnly="2"
 										class="form-control text-end"
 										inputmode="decimal"
 										autocomplete="off"
@@ -690,6 +692,7 @@
 								<div class="input-group">
 									<span class="input-group-text">₹</span>
 									<input
+										numbersOnly="2"
 										class="form-control text-end"
 										inputmode="decimal"
 										[id]="'eb_cn_take_' + i"
@@ -773,6 +776,7 @@
 					<div class="input-group">
 						<span class="input-group-text">{{ v.currency }}</span>
 						<input
+							numbersOnly="2"
 							class="form-control"
 							id="eb_pay_foreign"
 							inputmode="decimal"
@@ -793,6 +797,7 @@
 					<div class="input-group">
 						<span class="input-group-text">₹</span>
 						<input
+							numbersOnly="2"
 							class="form-control"
 							id="eb_pay_amount"
 							inputmode="decimal"

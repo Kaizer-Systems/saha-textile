@@ -11,6 +11,7 @@ import { apiProblem } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { TransfersGateway, transferProblemKey } from '@core/transfers/transfers.gateway';
 import { quantityText } from '@features/transfers/transfer-format';
+import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
 import type { AdminCardStock } from '@saha-textile/contracts';
 
@@ -127,6 +128,7 @@ export interface StockPlaceRow {
 													−
 												</button>
 												<input
+													[numbersOnly]="soldBy() === 'metre' ? 1 : 0"
 													class="form-control text-center"
 													inputmode="numeric"
 													[attr.aria-label]="'ord_stock_ask_for' | transloco"
@@ -213,7 +215,7 @@ export interface StockPlaceRow {
 			width: 110px;
 		}
 	`,
-	imports: [TranslocoModule, FormsModule, RouterModule],
+	imports: [NumberDirective, TranslocoModule, FormsModule, RouterModule],
 })
 export class OrderStockPopup {
 	readonly modal = inject(NgbActiveModal);

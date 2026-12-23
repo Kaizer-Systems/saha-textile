@@ -183,6 +183,7 @@
 						{{ 'recurring_day' | transloco }}
 					</label>
 					<input
+						numbersOnly
 						class="form-control"
 						id="rec_day"
 						type="number"
@@ -266,6 +267,7 @@
 							</td>
 							<td>
 								<input
+									numbersOnly="2"
 									class="form-control"
 									inputmode="decimal"
 									[attr.aria-label]="'accounts_debit' | transloco"
@@ -275,6 +277,7 @@
 							</td>
 							<td>
 								<input
+									numbersOnly="2"
 									class="form-control"
 									inputmode="decimal"
 									[attr.aria-label]="'accounts_credit' | transloco"

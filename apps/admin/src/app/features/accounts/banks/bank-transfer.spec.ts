@@ -135,7 +135,9 @@ describe('the transfer pop-up (B6)', () => {
 		transfer.start(ACCOUNTS, 'b1');
 		await settle(fixture);
 		await enter('#bank_transfer_to', 'b2', 'change');
+		// B11-ED3T: the box takes two decimals at most, so the third is never typed.
 		await enter('#bank_transfer_amount', '1234.565');
+		expect(find<HTMLInputElement>('#bank_transfer_amount').value).toBe('1234.56');
 		await enter('#bank_transfer_date', '2026-11-26');
 		await enter('#bank_transfer_reference', '  UTR 9981  ');
 		await enter('#bank_transfer_note', '  Rent float  ');
@@ -146,7 +148,7 @@ describe('the transfer pop-up (B6)', () => {
 				{
 					fromId: 'b1',
 					toId: 'b2',
-					amountPaise: 123_457,
+					amountPaise: 123_456,
 					date: '2026-11-26',
 					reference: 'UTR 9981',
 					note: 'Rent float',

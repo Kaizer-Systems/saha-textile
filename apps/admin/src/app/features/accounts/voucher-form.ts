@@ -21,6 +21,7 @@ import { NotificationService } from '@data-access/services/notification.service'
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { DocumentLockBanner } from '@shared/components/document-lock/document-lock';
+import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { PeriodPicker, type PeriodChoice } from '@shared/ui/period-picker/period-picker';
 
 import { type JournalRow, journalChecks, rupees, toPaise } from './ledger-helpers';
@@ -99,7 +100,7 @@ export function contraOf(rows: readonly JournalRow[]): { from: string; to: strin
  */
 @Component({
 	selector: 'app-voucher-form',
-	imports: [PageWrapper, TranslocoModule, FormsModule, DocumentLockBanner, PeriodPicker],
+	imports: [NumberDirective, PageWrapper, TranslocoModule, FormsModule, DocumentLockBanner, PeriodPicker],
 	templateUrl: './voucher-form.html',
 })
 export class VoucherFormPage {

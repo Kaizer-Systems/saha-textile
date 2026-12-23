@@ -12,6 +12,7 @@ import { apiProblem, shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
 import { SHEET_PILL, istTime, signedRupees } from './cash-format';
 import { CashCountPopup, type CountPopupOptions } from './count-popup';
@@ -36,7 +37,7 @@ export const ARRIVES = [
  */
 @Component({
 	selector: 'app-cash-today',
-	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink],
+	imports: [NumberDirective, PageWrapper, TranslocoModule, FormsModule, RouterLink],
 	templateUrl: './today-sheet.html',
 })
 export class CashTodayPage {

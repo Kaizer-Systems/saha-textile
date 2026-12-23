@@ -13,6 +13,7 @@ import { RupeesPipe, apiProblem, rupees } from '@core/purchasing/purchasing-form
 import { bankLedgers } from '@features/accounts/cash-bank-ledgers';
 import { TdsDeduct, type TdsPicked } from '@features/accounts/tds-deduct';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
+import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
 import type { Ledger, PaymentMode } from '@saha-textile/contracts';
 
@@ -54,7 +55,7 @@ export function parseRupees(text: string): number | null {
 @Component({
 	selector: 'app-payment-popup',
 	templateUrl: './payment-popup.html',
-	imports: [FormsModule, RupeesPipe, TranslocoModule, TdsDeduct],
+	imports: [NumberDirective, FormsModule, RupeesPipe, TranslocoModule, TdsDeduct],
 })
 export class PaymentPopup {
 	readonly modal = inject(NgbActiveModal);

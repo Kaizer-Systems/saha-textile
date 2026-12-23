@@ -11,6 +11,7 @@ import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
 import { apiProblem, shortDate } from '@core/purchasing/purchasing-format';
 import { type JournalRow, journalChecks, rupees, toPaise } from '@features/accounts/ledger-helpers';
+import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
 import { reconcileProblem } from './reconcile-problem';
 
@@ -43,7 +44,7 @@ const formRow = (line: DraftLine): JournalRow => ({
 @Component({
 	selector: 'app-draft-edit-popup',
 	templateUrl: './draft-edit-popup.html',
-	imports: [TranslocoModule, FormsModule],
+	imports: [NumberDirective, TranslocoModule, FormsModule],
 })
 export class DraftEditPopup {
 	readonly modal = inject(NgbActiveModal);

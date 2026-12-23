@@ -18,6 +18,7 @@ import { RupeesPipe, apiProblem, saveBlob } from '@core/purchasing/purchasing-fo
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { PluralPipe } from '@shared/pipes/language.pipes';
 
 import { LineSearch } from '../shared/line-search';
@@ -60,7 +61,16 @@ export function barsPath(sku: string): { d: string; width: number } | null {
 @Component({
 	selector: 'app-label-sheet',
 	templateUrl: './label-sheet.html',
-	imports: [FormsModule, LineSearch, PageWrapper, PluralPipe, RouterModule, RupeesPipe, TranslocoModule],
+	imports: [
+		NumberDirective,
+		FormsModule,
+		LineSearch,
+		PageWrapper,
+		PluralPipe,
+		RouterModule,
+		RupeesPipe,
+		TranslocoModule,
+	],
 })
 export class LabelSheet {
 	private readonly route = inject(ActivatedRoute);

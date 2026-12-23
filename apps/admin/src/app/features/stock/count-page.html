@@ -99,6 +99,7 @@
 						−
 					</button>
 					<input
+						[numbersOnly]="line.soldBy === 'metre' ? 1 : 0"
 						class="form-control fs-5 text-center"
 						inputmode="decimal"
 						[id]="'count-input-' + line.variantId"

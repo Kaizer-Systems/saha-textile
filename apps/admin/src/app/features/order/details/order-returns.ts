@@ -21,6 +21,7 @@ import { dateWords } from '@core/i18n/date-language';
 import { apiProblem, StockQuantityPipe } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
 import { OrderDocuments } from './order-documents';
 import { BuyerAskedFields } from '../../accounts/buyer-asked-fields';
@@ -63,6 +64,7 @@ export const ADJUSTMENT_REASONS = [
 @Component({
 	selector: 'app-order-returns',
 	imports: [
+		NumberDirective,
 		TranslocoModule,
 		FormsModule,
 		NgTemplateOutlet,

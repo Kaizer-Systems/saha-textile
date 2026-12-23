@@ -25,6 +25,7 @@ import { defaultRate, rateChoices } from '@features/purchasing/purchase-entry/en
 import { PAYMENT_MODES, parseRupees } from '@features/purchasing/shared/payment-popup';
 import { askReason } from '@features/purchasing/shared/popups';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { AttachmentsBox } from '@shared/ui/attachments-box/attachments-box';
 import { BillParcels } from '@features/accounts/delivery-bills/bill-parcels';
 
@@ -144,6 +145,7 @@ export function expenseLineWrite(
 @Component({
 	selector: 'app-expense-bill-form',
 	imports: [
+		NumberDirective,
 		AttachmentsBox,
 		BillParcels,
 		PageWrapper,

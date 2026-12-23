@@ -10,6 +10,7 @@ import { CashGateway, cashProblemKey } from '@core/cash/cash.gateway';
 import { apiProblem } from '@core/purchasing/purchasing-format';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
+import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 
 import { istTime, paiseOf } from './cash-format';
@@ -26,7 +27,7 @@ export const PETTY_RATES = [5, 12, 18, 28, 40] as const;
  */
 @Component({
 	selector: 'app-cash-petty-popup',
-	imports: [TranslocoModule, FormsModule, TitleCaseDirective],
+	imports: [NumberDirective, TranslocoModule, FormsModule, TitleCaseDirective],
 	templateUrl: './petty-popup.html',
 })
 export class CashPettyPopup {

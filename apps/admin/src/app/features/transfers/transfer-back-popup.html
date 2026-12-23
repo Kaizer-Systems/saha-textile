@@ -42,6 +42,7 @@
 					</label>
 					<!-- No [max] (round 10): with min and max both set the browser sizes the box to its digits. -->
 					<input
+						numbersOnly
 						#cardBox
 						class="form-control form-control-sm"
 						type="number"
@@ -102,6 +103,7 @@
 					<td class="text-end text-nowrap">{{ text(row.offer.free, row.line.soldBy) }}</td>
 					<td class="text-start">
 						<input
+							numbersOnly
 							#rowBox
 							class="form-control form-control-sm"
 							style="width: 112px"

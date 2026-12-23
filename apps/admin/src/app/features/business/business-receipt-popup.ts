@@ -8,6 +8,7 @@ import { BusinessesGateway } from '@core/business/businesses.gateway';
 import { RupeesPipe, apiProblem, rupees, shortDate } from '@core/purchasing/purchasing-format';
 import { indiaToday } from '@features/order/details/order-status-popup';
 import { parseRupees } from '@features/purchasing/shared/payment-popup';
+import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { PaymentMethodPickerComponent, type PaymentPick } from '@shared/ui/payment-method-picker/payment-method-picker';
 import { PaymentPlaceComponent } from '@shared/ui/payment-method-picker/payment-place';
 
@@ -120,6 +121,7 @@ export function oldestFirst(orders: readonly BusinessOpenOrder[], amountINR: num
 					<div class="input-group">
 						<span class="input-group-text">₹</span>
 						<input
+							numbersOnly="2"
 							class="form-control"
 							id="receipt_amount"
 							inputmode="decimal"
@@ -141,6 +143,7 @@ export function oldestFirst(orders: readonly BusinessOpenOrder[], amountINR: num
 					<div class="input-group">
 						<span class="input-group-text">₹</span>
 						<input
+							numbersOnly="2"
 							class="form-control"
 							id="receipt_tds"
 							inputmode="decimal"
@@ -221,6 +224,7 @@ export function oldestFirst(orders: readonly BusinessOpenOrder[], amountINR: num
 									<td class="text-end text-nowrap">{{ share.order.dueINR | rupees }}</td>
 									<td class="text-end">
 										<input
+											numbersOnly="2"
 											class="form-control form-control-sm text-end"
 											inputmode="decimal"
 											[attr.aria-label]="'biz_col_this_receipt' | transloco"
@@ -268,7 +272,7 @@ export function oldestFirst(orders: readonly BusinessOpenOrder[], amountINR: num
 			</div>
 		</div>
 	`,
-	imports: [PaymentMethodPickerComponent, PaymentPlaceComponent, RupeesPipe, TranslocoModule],
+	imports: [NumberDirective, PaymentMethodPickerComponent, PaymentPlaceComponent, RupeesPipe, TranslocoModule],
 })
 export class BusinessReceiptPopup {
 	readonly modal = inject(NgbActiveModal);

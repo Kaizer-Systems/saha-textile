@@ -206,6 +206,7 @@
 							{{ 'ret_return_now' | transloco }}
 						</label>
 						<input
+							[numbersOnly]="perShown(row) === 10 ? 1 : 0"
 							class="form-control form-control-sm"
 							type="number"
 							min="0"
@@ -249,6 +250,7 @@
 						<td>{{ row.returnedBefore | stockQty: (row.unit === 'MTR' ? 'metre' : 'piece') }}</td>
 						<td>
 							<input
+								[numbersOnly]="perShown(row) === 10 ? 1 : 0"
 								class="form-control form-control-sm"
 								type="number"
 								min="0"
@@ -421,6 +423,7 @@
 							<div class="input-group input-group-sm">
 								<span class="input-group-text">₹</span>
 								<input
+									numbersOnly="2"
 									class="form-control"
 									type="number"
 									min="0"

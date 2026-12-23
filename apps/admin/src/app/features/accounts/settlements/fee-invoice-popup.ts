@@ -13,6 +13,7 @@ import { bankLedgers } from '@features/accounts/cash-bank-ledgers';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { indiaToday } from '@features/order/details/order-status-popup';
 import { parseRupees } from '@features/purchasing/shared/payment-popup';
+import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
 import type { FeeChargeHow, FeeInvoiceBooked, Ledger, PaymentMethodRowView } from '@saha-textile/contracts';
 
@@ -48,7 +49,7 @@ export function feeProviders(rows: readonly PaymentMethodRowView[]): PaymentMeth
  */
 @Component({
 	selector: 'app-fee-invoice-popup',
-	imports: [FormsModule, TranslocoModule],
+	imports: [NumberDirective, FormsModule, TranslocoModule],
 	templateUrl: './fee-invoice-popup.html',
 })
 export class FeeInvoicePopup {

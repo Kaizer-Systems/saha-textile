@@ -366,8 +366,11 @@ describe('a company’s general reserve, and picking and saving a choice (YC1)',
 		expect(notes(fixture)).toContain('year_close_choice_unsaved');
 		expect(notes(fixture)).not.toContain('year_close_reserve_moves');
 		expect(el<HTMLButtonElement>(fixture, '#yc_choice_save')?.disabled).toBe(false);
+		// B11-ED3T: the box takes no minus, so "-5" reads 5; a value below nothing set any other way still reads 0.
 		enter(el(fixture, '#yc_reserve_value'), '-5');
 		fixture.detectChanges();
+		expect(page.chosen()?.reserveValue).toBe(5);
+		page.setReserve({ reserveValue: -5 });
 		expect(page.chosen()?.reserveValue).toBe(0);
 		page.setReserve({ reserveValue: 'lots' as unknown as number });
 		expect(page.chosen()?.reserveValue).toBe(0);

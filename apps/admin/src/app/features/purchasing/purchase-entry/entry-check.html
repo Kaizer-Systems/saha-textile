@@ -83,6 +83,7 @@
 							−
 						</button>
 						<input
+							numbersOnly
 							class="form-control text-center"
 							inputmode="numeric"
 							[attr.aria-label]="'count_good' | transloco"
@@ -111,6 +112,7 @@
 							−
 						</button>
 						<input
+							numbersOnly
 							class="form-control text-center"
 							inputmode="numeric"
 							[attr.aria-label]="'count_damaged' | transloco"
@@ -229,6 +231,7 @@
 						@for (field of ['good', 'damaged', 'missing']; track field) {
 						<td class="text-end">
 							<input
+								numbersOnly
 								class="form-control form-control-sm d-inline-block text-end"
 								inputmode="numeric"
 								style="width: 80px"

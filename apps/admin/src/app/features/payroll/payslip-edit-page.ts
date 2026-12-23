@@ -23,6 +23,7 @@ import { apiProblem } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
 import { rangeWords, weekdayDate } from './attendance-words';
 import { monthLabel } from './payroll-format';
@@ -151,7 +152,7 @@ export function keptEarnings(row: PayrollRow, history: readonly Pick<SalaryVersi
  */
 @Component({
 	selector: 'app-payslip-edit-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink],
+	imports: [NumberDirective, PageWrapper, TranslocoModule, FormsModule, RouterLink],
 	templateUrl: './payslip-edit-page.html',
 })
 export class PayslipEditPage {

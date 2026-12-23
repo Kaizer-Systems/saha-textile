@@ -12,6 +12,7 @@ import { OrdersGateway } from '@core/orders/orders.gateway';
 import { apiIssues, apiProblem, rupees, shortDate } from '@core/purchasing/purchasing-format';
 import { cashAndBankLedgers } from '@features/accounts/cash-bank-ledgers';
 import { parseRupees } from '@features/purchasing/shared/payment-popup';
+import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { PaymentMethodPickerComponent, type PaymentPick } from '@shared/ui/payment-method-picker/payment-method-picker';
 import { PaymentPlaceComponent } from '@shared/ui/payment-method-picker/payment-place';
 
@@ -42,7 +43,7 @@ export const RECOVERY_KINDS: readonly ChargebackRecoveryMethod[] = ['upi', 'card
 @Component({
 	selector: 'app-order-dispute-popup',
 	templateUrl: './order-dispute-popup.html',
-	imports: [FormsModule, PaymentMethodPickerComponent, PaymentPlaceComponent, TranslocoModule],
+	imports: [NumberDirective, FormsModule, PaymentMethodPickerComponent, PaymentPlaceComponent, TranslocoModule],
 })
 export class OrderDisputePopup {
 	readonly modal = inject(NgbActiveModal);

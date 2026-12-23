@@ -13,6 +13,7 @@ import { UnsavedChanges } from '@core/unsaved/unsaved-changes';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
+import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { Pagination } from '@shared/ui/pagination/pagination';
 
 import { RequestPopup, type RequestStart } from './request-popup';
@@ -46,7 +47,7 @@ export interface GridAsk extends AskedLine {
  */
 @Component({
 	selector: 'app-stock-by-location',
-	imports: [PageWrapper, TranslocoModule, FormsModule, Pagination, HasPermissionDirective],
+	imports: [NumberDirective, PageWrapper, TranslocoModule, FormsModule, Pagination, HasPermissionDirective],
 	templateUrl: './stock-by-location.html',
 	// §8b: the boxes in the table's cells and the running-total bar (new, as drawn).
 	styles: `

@@ -19,6 +19,7 @@ import { NotificationService } from '@data-access/services/notification.service'
 import { PAYMENT_MODES, parseRupees } from '@features/purchasing/shared/payment-popup';
 import { ReasonPopup } from '@features/purchasing/shared/reason-popup';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { AttachmentsBox } from '@shared/ui/attachments-box/attachments-box';
 
 import { bankLedgers } from './cash-bank-ledgers';
@@ -35,7 +36,7 @@ import type { Ledger, PaymentMode, SelfInvoice, VoucherAttachment } from '@saha-
  */
 @Component({
 	selector: 'app-self-invoice-page',
-	imports: [AttachmentsBox, PageWrapper, TranslocoModule, FormsModule, RouterLink, TdsDeduct],
+	imports: [NumberDirective, AttachmentsBox, PageWrapper, TranslocoModule, FormsModule, RouterLink, TdsDeduct],
 	templateUrl: './self-invoice-page.html',
 })
 export class SelfInvoicePage {

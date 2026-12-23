@@ -209,6 +209,7 @@
 					<td class="text-end">
 						<div class="input-group input-group-sm justify-content-end">
 							<input
+								[numbersOnly]="line.soldBy === 'metre' ? 1 : 0"
 								class="form-control text-end"
 								inputmode="decimal"
 								style="max-width: 90px"
@@ -224,6 +225,7 @@
 					</td>
 					<td class="text-end">
 						<input
+							numbersOnly="2"
 							class="form-control form-control-sm text-end"
 							inputmode="decimal"
 							[attr.aria-label]="'agreed_price' | transloco"

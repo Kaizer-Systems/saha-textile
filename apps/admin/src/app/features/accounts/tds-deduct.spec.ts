@@ -184,9 +184,16 @@ describe('Deduct TDS (B2)', () => {
 		});
 		await tick();
 		await enter('1000');
-		for (const base of ['0', '-20', 'lots', '']) {
+		for (const base of ['0', '']) {
 			await pick('contract');
 			await enter(base);
+			expect([deduct.quote(), picked.at(-1)]).toEqual([null, null]);
+		}
+		// B11-ED3T: the box takes no sign or letters, so a base like these only arrives from elsewhere; it asks nothing.
+		for (const base of ['-20', 'lots']) {
+			await pick('contract');
+			deduct.setBase(base);
+			await new Promise((resolve) => setTimeout(resolve, 0));
 			expect([deduct.quote(), picked.at(-1)]).toEqual([null, null]);
 		}
 		await pick('');

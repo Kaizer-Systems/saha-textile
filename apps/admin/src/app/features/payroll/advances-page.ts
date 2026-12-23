@@ -16,6 +16,7 @@ import { NotificationService } from '@data-access/services/notification.service'
 import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
+import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
 import { monthLabel } from './payroll-format';
 import { payingFrom } from './payroll-run-page';
@@ -35,7 +36,7 @@ export function advanceState(a: Pick<AdvanceSchedule, 'leftPaise'>): 'recovering
  */
 @Component({
 	selector: 'app-advances-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink, HasPermissionDirective, Select2],
+	imports: [NumberDirective, PageWrapper, TranslocoModule, FormsModule, RouterLink, HasPermissionDirective, Select2],
 	templateUrl: './advances-page.html',
 })
 export class AdvancesPage {

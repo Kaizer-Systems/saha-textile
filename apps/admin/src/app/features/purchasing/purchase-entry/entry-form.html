@@ -229,6 +229,7 @@
 					<div class="input-group">
 						<span class="input-group-text">₹</span>
 						<input
+							numbersOnly="2"
 							class="form-control"
 							id="pe_freight"
 							inputmode="decimal"
@@ -248,6 +249,7 @@
 					<div class="input-group">
 						<span class="input-group-text">₹</span>
 						<input
+							numbersOnly="2"
 							class="form-control"
 							id="pe_printed"
 							inputmode="decimal"
@@ -392,6 +394,7 @@
 					</td>
 					<td>
 						<input
+							numbersOnly
 							class="form-control form-control-sm"
 							inputmode="numeric"
 							maxlength="8"
@@ -436,6 +439,7 @@
 					<td class="text-end">
 						<div class="input-group input-group-sm justify-content-end">
 							<input
+								[numbersOnly]="line.soldBy === 'metre' ? 1 : 0"
 								class="form-control text-end"
 								inputmode="decimal"
 								style="max-width: 80px"
@@ -451,6 +455,7 @@
 					</td>
 					<td class="text-end">
 						<input
+							numbersOnly="2"
 							class="form-control form-control-sm text-end"
 							inputmode="decimal"
 							[disabled]="line.freeOnBill"

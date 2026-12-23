@@ -12,6 +12,7 @@ import { StockGateway } from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
 import { parseQuantity } from '@features/purchasing/shared/variant-grid';
+import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
 import type {
 	AdjustmentOutcome,
@@ -73,7 +74,7 @@ export function adjustProblem(input: {
 @Component({
 	selector: 'app-adjust-popup',
 	templateUrl: './adjust-popup.html',
-	imports: [FormsModule, RupeesPipe, StockQuantityPipe, TranslocoModule],
+	imports: [NumberDirective, FormsModule, RupeesPipe, StockQuantityPipe, TranslocoModule],
 })
 export class AdjustPopup {
 	readonly modal = inject(NgbActiveModal);

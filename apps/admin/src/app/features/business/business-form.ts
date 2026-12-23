@@ -26,6 +26,7 @@ import { askConfirm, askReason } from '@features/purchasing/shared/popups';
 import { cleanGstin, gstinVerdict } from '@features/purchasing/supplier/supplier-form';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
+import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
 
@@ -64,6 +65,7 @@ const RETAIL_ZONE = 'zone_retail';
 	selector: 'app-business-form',
 	templateUrl: './business-form.html',
 	imports: [
+		NumberDirective,
 		FormFields,
 		HasPermissionDirective,
 		PageWrapper,

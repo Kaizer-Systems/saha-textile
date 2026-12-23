@@ -124,6 +124,7 @@
 								−
 							</button>
 							<input
+								[numbersOnly]="item.soldBy === 'metre' ? 1 : 0"
 								class="form-control text-center"
 								inputmode="numeric"
 								[attr.aria-label]="'tr_how_many' | transloco"

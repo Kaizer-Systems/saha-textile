@@ -67,6 +67,7 @@
 				<div class="input-group">
 					<span class="input-group-text">{{ sign() }}</span>
 					<input
+						numbersOnly="2"
 						class="form-control"
 						id="pay_sent"
 						inputmode="decimal"
@@ -116,6 +117,7 @@
 								{{ 'ord_abroad_foreign_bank' | transloco }} {{ sign() }}
 							</span>
 							<input
+								numbersOnly="2"
 								class="form-control"
 								id="pay_foreign_charges"
 								inputmode="decimal"
@@ -129,6 +131,7 @@
 						<div class="input-group">
 							<span class="input-group-text">{{ 'ord_abroad_our_bank' | transloco }} ₹</span>
 							<input
+								numbersOnly="2"
 								class="form-control"
 								id="pay_our_charges"
 								inputmode="decimal"
@@ -267,6 +270,7 @@
 			<div class="input-group">
 				<span class="input-group-text">₹</span>
 				<input
+					numbersOnly="2"
 					class="form-control"
 					id="pay_amount"
 					inputmode="decimal"

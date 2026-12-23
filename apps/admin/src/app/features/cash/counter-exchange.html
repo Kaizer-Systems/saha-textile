@@ -83,6 +83,7 @@
 									</td>
 									<td>
 										<input
+											[numbersOnly]="perShown(row) === 10 ? 1 : 0"
 											class="form-control w-auto"
 											type="number"
 											min="0"

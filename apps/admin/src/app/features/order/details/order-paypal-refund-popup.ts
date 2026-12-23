@@ -12,6 +12,7 @@ import { OrdersGateway } from '@core/orders/orders.gateway';
 import { apiIssues, apiProblem, rupees } from '@core/purchasing/purchasing-format';
 import { cashAndBankLedgers } from '@features/accounts/cash-bank-ledgers';
 import { parseRupees } from '@features/purchasing/shared/payment-popup';
+import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
 import { indiaToday } from './order-status-popup';
 
@@ -40,7 +41,7 @@ export interface PaypalRefundChoice {
 @Component({
 	selector: 'app-order-paypal-refund-popup',
 	templateUrl: './order-paypal-refund-popup.html',
-	imports: [FormsModule, TranslocoModule],
+	imports: [NumberDirective, FormsModule, TranslocoModule],
 })
 export class OrderPaypalRefundPopup {
 	readonly modal = inject(NgbActiveModal);

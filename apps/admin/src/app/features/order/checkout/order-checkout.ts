@@ -17,6 +17,7 @@ import { buyerLabel } from '@features/order/create-order/order-buyer-card';
 import { indiaToday } from '@features/order/details/order-status-popup';
 import { parseRupees } from '@features/purchasing/shared/payment-popup';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
+import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 import { PaymentMethodPickerComponent, type PaymentPick } from '@shared/ui/payment-method-picker/payment-method-picker';
 import { PaymentPlaceComponent } from '@shared/ui/payment-method-picker/payment-place';
@@ -91,6 +92,7 @@ function newKey(): string {
 	selector: 'app-order-checkout',
 	templateUrl: './order-checkout.html',
 	imports: [
+		NumberDirective,
 		HasPermissionDirective,
 		PaymentMethodPickerComponent,
 		PaymentPlaceComponent,

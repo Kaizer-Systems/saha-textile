@@ -19,6 +19,7 @@ import { parseRupees } from '@features/purchasing/shared/payment-popup';
 import { metresText } from '@features/purchasing/shared/purchasing-labels';
 import { parseCsv } from '@features/purchasing/shared/sheet-rows';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { PluralPipe, translateCount } from '@shared/pipes/language.pipes';
 
 import type { OpeningStockCheckResult, OpeningStockRow } from '@saha-textile/contracts';
@@ -113,7 +114,7 @@ export const OPENING_PILL: Record<RowResult, string> = {
 @Component({
 	selector: 'app-opening-stock',
 	templateUrl: './opening-stock.html',
-	imports: [PageWrapper, PluralPipe, RupeesPipe, ShortDatePipe, ShortDateTimePipe, TranslocoModule],
+	imports: [NumberDirective, PageWrapper, PluralPipe, RupeesPipe, ShortDatePipe, ShortDateTimePipe, TranslocoModule],
 })
 export class OpeningStock {
 	private readonly gateway = inject(StockGateway);

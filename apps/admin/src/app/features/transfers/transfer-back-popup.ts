@@ -8,6 +8,7 @@ import { firstValueFrom } from 'rxjs';
 import { money } from '@core/orders/order-format';
 import { apiProblem } from '@core/purchasing/purchasing-format';
 import { TransfersGateway, transferProblemKey } from '@core/transfers/transfers.gateway';
+import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
 import { quantityText } from './transfer-format';
 
@@ -24,7 +25,7 @@ type BackLine = NonNullable<TransferView['back']>['lines'][number];
  */
 @Component({
 	selector: 'app-transfer-back-popup',
-	imports: [TranslocoModule, FormsModule],
+	imports: [NumberDirective, TranslocoModule, FormsModule],
 	templateUrl: './transfer-back-popup.html',
 })
 export class TransferBackPopup {

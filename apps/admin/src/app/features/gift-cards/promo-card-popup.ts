@@ -10,6 +10,7 @@ import { type AdminCustomer, AdminCustomersGateway } from '@core/admin-customers
 import { GiftCardsGateway } from '@core/gift-cards/gift-cards.gateway';
 import { apiProblem, shortDate } from '@core/purchasing/purchasing-format';
 import { indiaToday } from '@features/order/details/order-status-popup';
+import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { PeriodPicker } from '@shared/ui/period-picker/period-picker';
 
 import type { PromotionalGiftCardIssued } from '@saha-textile/contracts';
@@ -22,7 +23,7 @@ import type { PromotionalGiftCardIssued } from '@saha-textile/contracts';
 @Component({
 	selector: 'app-promo-card-popup',
 	templateUrl: './promo-card-popup.html',
-	imports: [TranslocoModule, FormsModule, PeriodPicker],
+	imports: [NumberDirective, TranslocoModule, FormsModule, PeriodPicker],
 })
 export class PromoCardPopup {
 	readonly modal = inject(NgbActiveModal);

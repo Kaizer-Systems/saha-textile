@@ -171,6 +171,7 @@
 					</td>
 					<td class="text-end">
 						<input
+							[numbersOnly]="row.line.soldBy === 'metre' ? 1 : 0"
 							class="form-control form-control-sm d-inline-block text-end"
 							inputmode="decimal"
 							style="width: 90px"

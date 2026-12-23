@@ -15,6 +15,7 @@ import { NotificationService } from '@data-access/services/notification.service'
 import { ScanPopup } from '@features/purchasing/shared/scan-popup';
 import { parseQuantity } from '@features/purchasing/shared/variant-grid';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { PluralPipe } from '@shared/pipes/language.pipes';
 
 import { countQuantity } from './count-quantity';
@@ -55,7 +56,16 @@ export function changedEntries(
 @Component({
 	selector: 'app-count-page',
 	templateUrl: './count-page.html',
-	imports: [FormsModule, PageWrapper, PluralPipe, RouterModule, RupeesPipe, StockQuantityPipe, TranslocoModule],
+	imports: [
+		NumberDirective,
+		FormsModule,
+		PageWrapper,
+		PluralPipe,
+		RouterModule,
+		RupeesPipe,
+		StockQuantityPipe,
+		TranslocoModule,
+	],
 })
 export class CountPage {
 	private readonly route = inject(ActivatedRoute);

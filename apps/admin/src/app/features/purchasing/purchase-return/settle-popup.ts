@@ -9,6 +9,7 @@ import { firstValueFrom } from 'rxjs';
 import { RupeesPipe, apiProblem } from '@core/purchasing/purchasing-format';
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
+import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
 import { parseRupees } from '../shared/payment-popup';
 
@@ -23,7 +24,7 @@ export const SETTLE_HOWS: readonly SettlementHow[] = ['credit_note', 'refund', '
 @Component({
 	selector: 'app-settle-popup',
 	templateUrl: './settle-popup.html',
-	imports: [FormsModule, RupeesPipe, TranslocoModule],
+	imports: [NumberDirective, FormsModule, RupeesPipe, TranslocoModule],
 })
 export class SettlePopup {
 	readonly modal = inject(NgbActiveModal);

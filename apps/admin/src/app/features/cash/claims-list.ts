@@ -17,6 +17,7 @@ import { accountsHint, accountsRange } from '@features/accounts/accounts-period'
 import { rupees } from '@features/accounts/ledger-helpers';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { PeriodPicker, type PeriodChoice } from '@shared/ui/period-picker/period-picker';
 import { Table } from '@shared/ui/table/table';
 
@@ -46,7 +47,7 @@ type ClaimRow = ExpenseClaim & { locationName: string; [key: string]: unknown };
  */
 @Component({
 	selector: 'app-cash-claims-list',
-	imports: [PageWrapper, TranslocoModule, FormsModule, Table, PeriodPicker],
+	imports: [NumberDirective, PageWrapper, TranslocoModule, FormsModule, Table, PeriodPicker],
 	templateUrl: './claims-list.html',
 })
 export class CashClaimsListPage {

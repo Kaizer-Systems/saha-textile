@@ -9,6 +9,7 @@ import { firstValueFrom } from 'rxjs';
 import { GovCorrectionsGateway, govCorrectionProblemKey } from '@core/accounts/gov-corrections.gateway';
 import { LocationsGateway, type LocationRow } from '@core/locations/locations.gateway';
 import { apiProblem } from '@core/purchasing/purchasing-format';
+import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
 import { toPaise } from '../ledger-helpers';
 import { FORMS_BY_TAX, ORDER_FORMS } from './gov-correction-words';
@@ -33,7 +34,7 @@ const rupeesOf = (paise: number) => (paise ? String(paise / 100) : '');
  */
 @Component({
 	selector: 'app-gov-correction-form',
-	imports: [TranslocoModule, FormsModule],
+	imports: [NumberDirective, TranslocoModule, FormsModule],
 	templateUrl: './gov-correction-form.html',
 })
 export class GovCorrectionFormPopup {

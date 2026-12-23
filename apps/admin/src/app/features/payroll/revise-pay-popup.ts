@@ -9,6 +9,7 @@ import { firstValueFrom } from 'rxjs';
 import { PAYROLL_KEYS, PayrollGateway } from '@core/accounts/payroll.gateway';
 import { apiProblem } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
+import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
 import { ExtraDayArrearsPopup } from './extra-day-arrears-popup';
 import { monthShortLabel } from './payroll-format';
@@ -31,7 +32,7 @@ export function nextMonthStart(now = new Date()): string {
  */
 @Component({
 	selector: 'app-revise-pay-popup',
-	imports: [TranslocoModule, FormsModule],
+	imports: [NumberDirective, TranslocoModule, FormsModule],
 	templateUrl: './revise-pay-popup.html',
 })
 export class RevisePayPopup {

@@ -7,6 +7,7 @@ import { firstValueFrom } from 'rxjs';
 
 import { BanksGateway } from '@core/accounts/banks.gateway';
 import { apiProblem } from '@core/purchasing/purchasing-format';
+import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
 import { bankProblemKey } from './bank-form';
 
@@ -22,7 +23,7 @@ const indiaToday = (now = new Date()) => new Date(now.getTime() + 330 * 60_000).
 @Component({
 	selector: 'app-bank-transfer-popup',
 	templateUrl: './transfer-popup.html',
-	imports: [TranslocoModule, FormsModule],
+	imports: [NumberDirective, TranslocoModule, FormsModule],
 })
 export class BankTransferPopup {
 	readonly modal = inject(NgbActiveModal);

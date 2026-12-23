@@ -14,6 +14,7 @@ import { PURCHASING_KEYS, PurchasingGateway } from '@core/purchasing/purchasing.
 import { NotificationService } from '@data-access/services/notification.service';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
 
 import { CapPopup } from './cap-popup';
@@ -62,6 +63,7 @@ export function unitsOf(row: ReturnRow): number {
 	selector: 'app-return-form',
 	templateUrl: './return-form.html',
 	imports: [
+		NumberDirective,
 		FormFields,
 		FormsModule,
 		PageWrapper,

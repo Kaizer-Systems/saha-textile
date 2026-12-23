@@ -19,6 +19,7 @@ import { apiProblem } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
 import { bankLedgers } from '../cash-bank-ledgers';
 import { toPaise } from '../ledger-helpers';
@@ -129,7 +130,7 @@ export function historyRows(entries: readonly EditLogEntry[], view: GovCorrectio
  */
 @Component({
 	selector: 'app-gov-correction-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink],
+	imports: [NumberDirective, PageWrapper, TranslocoModule, FormsModule, RouterLink],
 	templateUrl: './gov-correction-page.html',
 })
 export class GovCorrectionPage {

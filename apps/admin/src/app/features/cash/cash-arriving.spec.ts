@@ -190,9 +190,19 @@ describe('cash on its way here (B5)', () => {
 	});
 
 	it('reads what was counted as rupees, nothing arrived allowed, and holds Confirm until it can be read', async () => {
-		const { page, el, type } = await cashSheet(today([], [request('mv1')]));
+		const { fixture, page, el, type } = await cashSheet(today([], [request('mv1')]));
 		const confirm = () => (el.querySelector('#cash_receive_mv1') as HTMLButtonElement).disabled;
 		expect([page.countedPaise('mv1'), confirm()]).toEqual([null, true]);
+		// B11-ED3T: the box takes digits and one point with two decimals at most, so a sign, letters or a third decimal
+		// never reach the count.
+		for (const [typed, kept] of [
+			['-5', '5'],
+			['a lot', ''],
+			['₹ 1,499.505', '1499.50'],
+		] as const) {
+			await type('mv1', typed);
+			expect(page.counted()['mv1']).toBe(kept);
+		}
 		for (const [typed, paise] of [
 			['', null],
 			['  ', null],
@@ -201,7 +211,8 @@ describe('cash on its way here (B5)', () => {
 			['0', 0],
 			['₹ 1,499.505', 149_951],
 		] as const) {
-			await type('mv1', typed);
+			page.setCounted('mv1', typed);
+			fixture.detectChanges();
 			expect([page.counted()['mv1'], page.countedPaise('mv1'), confirm()]).toEqual([
 				typed,
 				paise,

@@ -12,6 +12,7 @@ import { money } from '@core/orders/order-format';
 import { apiProblem, openPdf, shortDate, StockQuantityPipe } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
 import type { AdminCartLine, CounterExchangeWrite, CounterPaymentMethod, ReturnReason } from '@saha-textile/contracts';
 
@@ -58,7 +59,7 @@ let counter = 0;
 @Component({
 	selector: 'app-counter-exchange',
 	templateUrl: './counter-exchange.html',
-	imports: [TranslocoModule, FormsModule, PageWrapper, StockQuantityPipe],
+	imports: [NumberDirective, TranslocoModule, FormsModule, PageWrapper, StockQuantityPipe],
 })
 export class CounterExchangePage {
 	private readonly gateway = inject(CounterGateway);

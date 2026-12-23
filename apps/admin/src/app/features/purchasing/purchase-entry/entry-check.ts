@@ -14,6 +14,7 @@ import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { translateCount } from '@shared/pipes/language.pipes';
 
 import { ENTRY_STEPS } from './entry-steps';
@@ -32,7 +33,7 @@ import type { DamageReason, PurchaseEntry } from '@saha-textile/contracts';
 @Component({
 	selector: 'app-entry-check',
 	templateUrl: './entry-check.html',
-	imports: [FormsModule, PageWrapper, RouterModule, RupeesPipe, StockQuantityPipe, TranslocoModule],
+	imports: [NumberDirective, FormsModule, PageWrapper, RouterModule, RupeesPipe, StockQuantityPipe, TranslocoModule],
 })
 export class EntryCheck {
 	private readonly route = inject(ActivatedRoute);

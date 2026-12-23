@@ -7,6 +7,7 @@ import { firstValueFrom } from 'rxjs';
 
 import { CashGateway, cashProblemKey } from '@core/cash/cash.gateway';
 import { apiProblem } from '@core/purchasing/purchasing-format';
+import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
 import { paiseOf } from './cash-format';
 
@@ -18,7 +19,7 @@ import type { CashBox, CashMoveWrite } from '@saha-textile/contracts';
  */
 @Component({
 	selector: 'app-cash-move-popup',
-	imports: [TranslocoModule, FormsModule],
+	imports: [NumberDirective, TranslocoModule, FormsModule],
 	templateUrl: './move-popup.html',
 })
 export class CashMovePopup {

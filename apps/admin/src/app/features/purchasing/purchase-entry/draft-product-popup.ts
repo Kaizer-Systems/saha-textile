@@ -9,6 +9,7 @@ import { catchError, firstValueFrom, of } from 'rxjs';
 import { apiIssues, apiProblem } from '@core/purchasing/purchasing-format';
 import { PurchasingGateway, type DraftProductDefaults } from '@core/purchasing/purchasing.gateway';
 import { CategoryService } from '@data-access/services/category.service';
+import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
 import type { AdminCategoryRow, PurchaseItemOption } from '@saha-textile/contracts';
 
@@ -47,7 +48,7 @@ export function wholeRupees(text: string): number | null {
 @Component({
 	selector: 'app-draft-product-popup',
 	templateUrl: './draft-product-popup.html',
-	imports: [FormsModule, TranslocoModule],
+	imports: [NumberDirective, FormsModule, TranslocoModule],
 })
 export class DraftProductPopup {
 	readonly modal = inject(NgbActiveModal);

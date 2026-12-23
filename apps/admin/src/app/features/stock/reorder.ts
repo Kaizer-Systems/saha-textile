@@ -14,6 +14,7 @@ import { quantityText } from '@features/purchasing/shared/purchasing-labels';
 import { parseQuantity } from '@features/purchasing/shared/variant-grid';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
+import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { PluralPipe } from '@shared/pipes/language.pipes';
 import { ExportMenu, captured, type CsvWriter, type ExportSource } from '@shared/ui/export-menu/export-menu';
 
@@ -52,6 +53,7 @@ export function orderLines(
 	selector: 'app-reorder',
 	templateUrl: './reorder.html',
 	imports: [
+		NumberDirective,
 		FormsModule,
 		HasPermissionDirective,
 		PageWrapper,

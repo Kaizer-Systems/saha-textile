@@ -9,6 +9,7 @@ import { money } from '@core/orders/order-format';
 import { OrdersGateway } from '@core/orders/orders.gateway';
 import { RupeesPipe, apiProblem } from '@core/purchasing/purchasing-format';
 import { parseRupees } from '@features/purchasing/shared/payment-popup';
+import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
 import type { Order, PaymentRequest, PaymentRequestPreview } from '@saha-textile/contracts';
 
@@ -29,7 +30,7 @@ export function rupeesPerUnit(rateFromINR: number | null | undefined): number | 
 @Component({
 	selector: 'app-order-request-popup',
 	templateUrl: './order-request-popup.html',
-	imports: [FormsModule, RupeesPipe, TranslocoModule],
+	imports: [NumberDirective, FormsModule, RupeesPipe, TranslocoModule],
 })
 export class OrderRequestPopup {
 	readonly modal = inject(NgbActiveModal);

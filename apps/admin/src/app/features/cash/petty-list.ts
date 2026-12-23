@@ -14,6 +14,7 @@ import { NotificationService } from '@data-access/services/notification.service'
 import { accountsHint, accountsRange } from '@features/accounts/accounts-period';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { PeriodPicker, type PeriodChoice } from '@shared/ui/period-picker/period-picker';
 import { Table } from '@shared/ui/table/table';
 
@@ -31,7 +32,7 @@ type PettyRow = PettyList['items'][number] & { [key: string]: unknown };
  */
 @Component({
 	selector: 'app-cash-petty-list',
-	imports: [PageWrapper, TranslocoModule, FormsModule, Table, PeriodPicker],
+	imports: [NumberDirective, PageWrapper, TranslocoModule, FormsModule, Table, PeriodPicker],
 	templateUrl: './petty-list.html',
 })
 export class CashPettyListPage {

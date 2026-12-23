@@ -15,6 +15,7 @@ import { rupees } from '@features/accounts/ledger-helpers';
 import { monthLabel } from '@features/payroll/payroll-format';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
+import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
 import type { TdsPayableRow, TdsStatementImportResult } from '@saha-textile/contracts';
 
@@ -45,7 +46,7 @@ export function quarterDays(quarter: string): [string, string] {
  */
 @Component({
 	selector: 'app-tds-payable-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective],
+	imports: [NumberDirective, PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective],
 	templateUrl: './tds-payable-page.html',
 })
 export class TdsPayablePage {

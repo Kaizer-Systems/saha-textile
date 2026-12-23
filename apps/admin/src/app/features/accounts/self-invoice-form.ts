@@ -17,6 +17,7 @@ import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { parseRupees } from '@features/purchasing/shared/payment-popup';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
 import { rupees } from './ledger-helpers';
 
@@ -31,7 +32,7 @@ const daysFrom = (from: string, to: string) =>
  */
 @Component({
 	selector: 'app-self-invoice-form',
-	imports: [PageWrapper, TranslocoModule, FormsModule],
+	imports: [NumberDirective, PageWrapper, TranslocoModule, FormsModule],
 	templateUrl: './self-invoice-form.html',
 })
 export class SelfInvoiceFormPage {

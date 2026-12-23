@@ -6,6 +6,7 @@ import { firstValueFrom } from 'rxjs';
 
 import { TdsGateway } from '@core/accounts/tds.gateway';
 import { rupees } from '@features/accounts/ledger-helpers';
+import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
 import type { TdsChoice, TdsQuote } from '@saha-textile/contracts';
 
@@ -23,7 +24,7 @@ export interface TdsPicked {
  */
 @Component({
 	selector: 'app-tds-deduct',
-	imports: [TranslocoModule, FormsModule],
+	imports: [NumberDirective, TranslocoModule, FormsModule],
 	templateUrl: './tds-deduct.html',
 })
 export class TdsDeduct {

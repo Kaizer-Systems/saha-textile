@@ -17,6 +17,7 @@ import { NotificationService } from '@data-access/services/notification.service'
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
+import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { PluralPipe, translateCount } from '@shared/pipes/language.pipes';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
 
@@ -79,6 +80,7 @@ export function freightRate(lines: readonly EntryFormLine[]): number {
 	selector: 'app-entry-form',
 	templateUrl: './entry-form.html',
 	imports: [
+		NumberDirective,
 		FormFields,
 		FormsModule,
 		HasPermissionDirective,

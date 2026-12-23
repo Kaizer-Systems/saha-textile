@@ -7,6 +7,7 @@ import { firstValueFrom } from 'rxjs';
 
 import { DeliveryBillsGateway } from '@core/accounts/delivery-bills.gateway';
 import { apiProblem, rupees } from '@core/purchasing/purchasing-format';
+import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
 import { dayMonth, deliveryProblemKey } from './delivery-words';
 
@@ -18,7 +19,7 @@ import type { BillParcelCandidate, BillParcelsView } from '@saha-textile/contrac
  */
 @Component({
 	selector: 'app-bill-parcels-pick',
-	imports: [TranslocoModule, FormsModule],
+	imports: [NumberDirective, TranslocoModule, FormsModule],
 	templateUrl: './bill-parcels-pick.html',
 })
 export class BillParcelsPickPopup {

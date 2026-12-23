@@ -9,6 +9,7 @@ import { RupeesPipe, apiProblem, rupees, shortDate } from '@core/purchasing/purc
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
 import { indiaToday } from '@features/order/details/order-status-popup';
 import { parseRupees } from '@features/purchasing/shared/payment-popup';
+import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
 import type { Business, SetOffWrite } from '@saha-textile/contracts';
 
@@ -80,6 +81,7 @@ export function standingAgreement(business: Business, today: string) {
 					<div class="input-group">
 						<span class="input-group-text">₹</span>
 						<input
+							numbersOnly="2"
 							class="form-control"
 							id="setoff_amount"
 							inputmode="decimal"
@@ -218,7 +220,7 @@ export function standingAgreement(business: Business, today: string) {
 			</div>
 		</div>
 	`,
-	imports: [RupeesPipe, TranslocoModule],
+	imports: [NumberDirective, RupeesPipe, TranslocoModule],
 })
 export class BusinessSetOffPopup {
 	readonly modal = inject(NgbActiveModal);

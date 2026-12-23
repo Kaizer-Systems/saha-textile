@@ -11,6 +11,7 @@ import { currencyDisplayName } from '@core/fx/fx.gateway';
 import { OrdersGateway } from '@core/orders/orders.gateway';
 import { RupeesPipe, apiProblem, rupees } from '@core/purchasing/purchasing-format';
 import { parseRupees } from '@features/purchasing/shared/payment-popup';
+import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { PaymentMethodPickerComponent, type PaymentPick } from '@shared/ui/payment-method-picker/payment-method-picker';
 import { PaymentPlaceComponent } from '@shared/ui/payment-method-picker/payment-place';
 
@@ -52,7 +53,14 @@ const foreign = (value: number) => value.toLocaleString('en-US', { maximumFracti
 @Component({
 	selector: 'app-order-payment-popup',
 	templateUrl: './order-payment-popup.html',
-	imports: [FormsModule, PaymentMethodPickerComponent, PaymentPlaceComponent, RupeesPipe, TranslocoModule],
+	imports: [
+		NumberDirective,
+		FormsModule,
+		PaymentMethodPickerComponent,
+		PaymentPlaceComponent,
+		RupeesPipe,
+		TranslocoModule,
+	],
 })
 export class OrderPaymentPopup {
 	readonly modal = inject(NgbActiveModal);

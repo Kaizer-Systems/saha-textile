@@ -16,6 +16,7 @@ import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
+import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { PluralPipe } from '@shared/pipes/language.pipes';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
 
@@ -122,6 +123,7 @@ export function orderEstimate(lines: readonly OrderFormLine[]): {
 	selector: 'app-order-form',
 	templateUrl: './order-form.html',
 	imports: [
+		NumberDirective,
 		FormFields,
 		FormsModule,
 		HasPermissionDirective,

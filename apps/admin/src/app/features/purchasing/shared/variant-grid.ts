@@ -6,6 +6,7 @@ import { firstValueFrom } from 'rxjs';
 
 import { RupeesPipe, StockQuantityPipe, apiProblem } from '@core/purchasing/purchasing-format';
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
+import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { PluralPipe } from '@shared/pipes/language.pipes';
 
 import { canTakeStock } from './line-search';
@@ -50,7 +51,7 @@ export interface GridPick {
 @Component({
 	selector: 'app-variant-grid',
 	templateUrl: './variant-grid.html',
-	imports: [PluralPipe, RupeesPipe, StockQuantityPipe, TranslocoModule],
+	imports: [NumberDirective, PluralPipe, RupeesPipe, StockQuantityPipe, TranslocoModule],
 })
 export class VariantGrid {
 	readonly modal = inject(NgbActiveModal);

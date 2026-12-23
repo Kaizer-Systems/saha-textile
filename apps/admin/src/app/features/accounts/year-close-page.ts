@@ -15,6 +15,7 @@ import { NotificationService } from '@data-access/services/notification.service'
 import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
+import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
 import type {
 	ProfitChoice,
@@ -70,7 +71,15 @@ export function checkIcon(state: YearCloseCheck['state']): string {
  */
 @Component({
 	selector: 'app-year-close-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink, HasPermissionDirective, AdminDatePipe],
+	imports: [
+		NumberDirective,
+		PageWrapper,
+		TranslocoModule,
+		FormsModule,
+		RouterLink,
+		HasPermissionDirective,
+		AdminDatePipe,
+	],
 	templateUrl: './year-close-page.html',
 })
 export class YearClosePage {

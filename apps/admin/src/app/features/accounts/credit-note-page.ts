@@ -23,6 +23,7 @@ import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { DocumentLockBanner } from '@shared/components/document-lock/document-lock';
+import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
 import { bankLedgers, cashAndBankLedgers } from './cash-bank-ledgers';
 import { editLogRows } from './edit-log-rows';
@@ -55,6 +56,7 @@ const NOTE_KINDS: ReadonlySet<string> = new Set([
 @Component({
 	selector: 'app-credit-note-page',
 	imports: [
+		NumberDirective,
 		PageWrapper,
 		TranslocoModule,
 		FormsModule,

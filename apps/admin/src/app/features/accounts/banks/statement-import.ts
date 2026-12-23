@@ -12,6 +12,7 @@ import { apiProblem, shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
 import { bankProblemKey } from './bank-form';
 import {
@@ -49,7 +50,7 @@ export function statementProblem(code: string): Problem {
  */
 @Component({
 	selector: 'app-statement-import',
-	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink],
+	imports: [NumberDirective, PageWrapper, TranslocoModule, FormsModule, RouterLink],
 	templateUrl: './statement-import.html',
 })
 export class StatementImportPage {

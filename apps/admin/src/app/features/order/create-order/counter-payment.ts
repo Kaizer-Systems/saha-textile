@@ -9,6 +9,7 @@ import { PAYMENT_KIND_ICON } from '@core/accounts/payment-methods.gateway';
 import { CounterGateway, counterProblemKey } from '@core/counter/counter.gateway';
 import { money } from '@core/orders/order-format';
 import { apiProblem } from '@core/purchasing/purchasing-format';
+import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
 import type {
 	CounterHere,
@@ -63,7 +64,7 @@ export function rupeesTyped(text: string): number | null {
 @Component({
 	selector: 'app-counter-payment',
 	templateUrl: './counter-payment.html',
-	imports: [TranslocoModule, FormsModule],
+	imports: [NumberDirective, TranslocoModule, FormsModule],
 })
 export class CounterPayment {
 	readonly modal = inject(NgbActiveModal);

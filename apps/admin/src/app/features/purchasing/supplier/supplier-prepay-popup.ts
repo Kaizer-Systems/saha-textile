@@ -12,6 +12,7 @@ import { bankLedgers } from '@features/accounts/cash-bank-ledgers';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { indiaToday } from '@features/order/details/order-status-popup';
 import { PAYMENT_MODES, parseRupees } from '@features/purchasing/shared/payment-popup';
+import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
 import type { Ledger, PaymentMode } from '@saha-textile/contracts';
 
@@ -25,7 +26,7 @@ export type PrepayStep = 'advance' | 'use';
  */
 @Component({
 	selector: 'app-supplier-prepay-popup',
-	imports: [FormsModule, TranslocoModule],
+	imports: [NumberDirective, FormsModule, TranslocoModule],
 	template: `
 		<div class="modal-header">
 			<h5 class="mb-0">{{ 'supplier_prepay_title_' + step() | transloco: { name: name() } }}</h5>
@@ -51,6 +52,7 @@ export type PrepayStep = 'advance' | 'use';
 					<div class="input-group">
 						<span class="input-group-text">₹</span>
 						<input
+							numbersOnly="2"
 							class="form-control"
 							id="prepay_amount"
 							inputmode="decimal"

@@ -5,6 +5,7 @@ import { TranslocoModule } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 
 import { rupees } from '@features/accounts/ledger-helpers';
+import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
 import { countingOrder } from './cash-format';
 
@@ -30,7 +31,7 @@ export interface CountPopupOptions {
  */
 @Component({
 	selector: 'app-cash-count-popup',
-	imports: [TranslocoModule, FormsModule],
+	imports: [NumberDirective, TranslocoModule, FormsModule],
 	templateUrl: './count-popup.html',
 })
 export class CashCountPopup {

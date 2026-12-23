@@ -185,7 +185,7 @@ describe.skipIf(!hasMongoEnv())('returns and notes persistence (integration, rs0
 		expect((await debits.listForOrder('ord_1')).map((d) => d.id)).toEqual(['dn_1']);
 	});
 
-	it('keeps one refund voucher per payment, lists them, and saves only over the copy read', async () => {
+	it('keeps one refund voucher per payment and refund event, lists them, and saves only over the copy read', async () => {
 		const vouchers = new MongoRefundVoucherRepository();
 		const voucher = RefundVoucher.parse({
 			id: 'rf_1',
@@ -194,6 +194,7 @@ describe.skipIf(!hasMongoEnv())('returns and notes persistence (integration, rs0
 			orderId: 'ord_1',
 			orderNumber: 'ST-2611-688796',
 			paymentId: 'pay_1',
+			eventKey: 'cancel:ord_1',
 			receiptNumber: 'RC/26-27/000013',
 			receiptDate: '2026-11-22',
 			payee: 'Priya Sharma',
@@ -213,6 +214,18 @@ describe.skipIf(!hasMongoEnv())('returns and notes persistence (integration, rs0
 		await expect(vouchers.insert({ ...voucher, id: 'rf_2', number: 'RF/26-27/000004' })).rejects.toThrow(
 			'duplicate_refund_voucher',
 		);
+		// RR-01 (23 Dec 2026): another refund event on the same payment is its own voucher (pieces cancelled later).
+		await vouchers.insert({
+			...voucher,
+			id: 'rf_4',
+			number: 'RF/26-27/000006',
+			orderId: 'ord_other',
+			eventKey: 'pieces:ord_1~4',
+			date: '2026-10-01',
+		});
+		expect((await vouchers.findByEvent('pay_1', 'pieces:ord_1~4'))?.id).toBe('rf_4');
+		expect((await vouchers.findByEvent('pay_1', 'cancel:ord_1'))?.id).toBe('rf_1');
+		expect(await vouchers.findByEvent('pay_1', 'held:ord_1:x')).toBeNull();
 		await vouchers.insert({
 			...voucher,
 			id: 'rf_3',

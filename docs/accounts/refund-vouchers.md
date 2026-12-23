@@ -3,12 +3,16 @@ title: Refund vouchers
 description: Cancel and refund a paid order before its invoice; the refund voucher (Rule 51) made with each refund, tried again or paid by bank transfer when the gateway refuses.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-22'
+last_verified: '2026-12-23'
 search_keywords: refund voucher RF rule 51 advance cancel paid order cancel and refund gateway refund retry bank transfer customer advance gateway clearing sold out before payment paid after cancel shop refund set-off set off unpaid invoices business account paypal set-off switch buyer asked wallet at your request how the buyer asked their words one refund instruction per payment each way card machine refund machine refund reference UPI back cash refund change link refund table refund refused refund still due gateway's answer what happened amber toast paid so far refunded
 source_of_truth:
     - packages/contracts/src/refund-ways.ts
     - packages/contracts/src/refund-vouchers.ts
     - packages/core-domain/src/invoicing/refund-voucher-rules.ts
+    - packages/core-domain/src/orders/order-money.ts
+    - packages/core-domain/src/orders/refund-steps.ts
+    - packages/adapters-db-mongo/src/migrations/refund-voucher-per-event.ts
+    - packages/adapters-db-mongo/src/release/refund-money-check.ts
     - packages/adapters-db-mongo/src/repositories/returns.repository.ts
     - apps/api/src/returns/refund-vouchers.service.ts
     - apps/api/src/returns/refund-vouchers.controller.ts
@@ -29,6 +33,41 @@ source_of_truth:
 # Refund vouchers
 
 Money paid for an order that is cancelled before anything was invoiced is an advance returned with no supply. The law wants a refund voucher against the receipt (CGST Rule 51). Once a tax invoice exists, the credit note is the tax document and the refund is paid against it instead (see [Returns and credit notes](./returns-and-credit-notes.md)).
+
+## How a refund is made: the intent, the gateway, the answer
+
+Since 23 December 2026 every refund voucher is made in three steps, so a refund can never be paid twice or lose its record.
+
+1. **The intent.** In one transaction with the order's own change (the cancel, the pieces cancelled, the held money claimed, a gift card given back), each payment's refund is saved as a voucher with status **To send** (`to_send`). The voucher carries the key of its refund event (`eventKey`), and the database keeps one voucher per payment and event. In the same transaction the payment's refund cap is raised by a guarded update: what refunds have claimed of a payment never goes above the amount paid (`refundClaimedINR` on the payment; a plain save never writes it). If any part fails, nothing happened: the order is not cancelled and no voucher exists.
+2. **The gateway.** Only then is each voucher sent, one at a time. A gateway refund is asked for with the voucher's own id as its reference, so asking again cannot refund twice. Money that needs no gateway (bank transfer, UPI, cash, card machine, wallet, gift card, set-off) is posted.
+3. **The answer** is saved on that voucher alone, in its own transaction. Accepted: **Refunded**. Refused: **Failed**, with the gateway's words. No answer: **Waiting for the gateway**; it is never read as a refusal. When the gateway answers "duplicate", its own refund list says what became of the refund.
+
+How much goes back is always the order money rule's figure (`orderMoney` in core-domain), read inside the transaction: what the order holds above what it is now worth, less what is already on a refund voucher or a credit note, less what is held for the buyer. A second Cancel pieces therefore gives back only its own pieces.
+
+| Refund event                                        | Key                                                                  |
+| --------------------------------------------------- | -------------------------------------------------------------------- |
+| Cancel and refund                                   | `cancel:<order>` (and `cancel:<order>:set_off` for the part set off) |
+| One press of Cancel pieces                          | `pieces:<order>~<the order revision it was pressed on>`              |
+| Held money given back                               | `held:<order>:<held since>`                                          |
+| A bought gift card given back to its buyer          | `gift_card:<card>`                                                   |
+| The shop's own refund (sold out, paid after cancel) | `auto:<the shop's gateway reference>`                                |
+
+### A voucher that stopped
+
+A voucher that is not Refunded says where it stopped, and is resumed from its own page or from the order's "Refund still due". The server sends each voucher with the actions its state allows, and the screens offer exactly those.
+
+| Status                  | Offered                                 | What it does                                                                                                                                                                                 |
+| ----------------------- | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| To send                 | **Send it now**                         | Sends it (the gateway is asked, or the entry is posted). "Why it stopped" shows the reason when our own step refused it.                                                                     |
+| Waiting for the gateway | **Ask the gateway again**               | Reads the gateway's own refund list first. A refund it made is recorded; one it did not make becomes Failed; only when it holds none is the refund asked for again, with the same reference. |
+| Failed                  | **Try again**, **Pay by bank transfer** | Try again asks with the same reference.                                                                                                                                                      |
+| Refunded, or Set off    | Nothing                                 |                                                                                                                                                                                              |
+
+**Pay by bank transfer** is taken only when the gateway has answered that it made no refund. On a voucher still to send or waiting, the server reads the gateway's refund list at that moment and refuses with `refund_voucher_gateway_unanswered` unless the gateway really answered that it holds no such refund (`refund_voucher_gateway_refunded` when it made it). It is never taken on a set-off voucher (`refund_voucher_set_off`) or on wallet or gift card money (`refund_voucher_to_balance`). A voucher paid by bank keeps the reference the gateway was asked with (`gatewayReference`).
+
+### At a release
+
+Migration `0037-refund-voucher-per-event` drops the old one-voucher-per-payment index by name, gives earlier vouchers the key `legacy:<id>` and gives payments already refunded their cap. The release step **Refunds tie with payments** (`refund-money-check`) lists, and never changes, orders whose refunds add up to more than was paid, payments refunded with no voucher, and cancelled orders still holding a payment with no voucher. Each is a warning row in Governance › Audit (`refund.money_check`).
 
 ## Cancel and refund
 

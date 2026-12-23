@@ -31,6 +31,7 @@ import {
 	InventoryCostLayer,
 	LedgerEntry,
 	type LostParcelWrite,
+	type GiftCardPromoBack,
 	type Order,
 	type OrderDocumentRow,
 	type OrderLine,
@@ -70,6 +71,7 @@ import {
 	ledgerClass,
 	type LedgerRepository,
 	moneyTakenBefore,
+	notePromoBack,
 	noteTotals,
 	oppositePosting,
 	type OrderPaymentRepository,
@@ -79,6 +81,10 @@ import {
 	piecesOf,
 	priceAdjustmentLines,
 	type ProductVariantRepository,
+	promoCarryingPaise,
+	promoLeftPaise,
+	promoMeasure,
+	promoShareOf,
 	refundInPaymentCurrency,
 	refundLedgerRefusal,
 	refundsToGiftCard,
@@ -110,6 +116,8 @@ import {
 
 import { type CheckoutGateways, gatewayNamed } from '../infra/payment-gateway-factory';
 import { accountsRefusal } from '../ledger/accounts-refusal';
+import { metaOf } from '../admin-orders/admin-orders.service';
+import { refuseStale } from '../orders-setup/orders-audit';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import { codedRefusal } from '../common/coded-refusal';
@@ -218,7 +226,7 @@ function refuseAccountWithoutBusiness(refundTo: RefundTo, order: Pick<Order, 'bu
 @Injectable()
 export class ReturnsService {
 	constructor(
-		@Inject(ADMIN_ORDER_REPOSITORY) private readonly orders: Pick<AdminOrderRepository, 'findById'>,
+		@Inject(ADMIN_ORDER_REPOSITORY) private readonly orders: Pick<AdminOrderRepository, 'findById' | 'update'>,
 		@Inject(SHIPMENT_REPOSITORY) private readonly shipments: Pick<ShipmentRepository, 'listByOrder'>,
 		@Inject(TAX_INVOICE_REPOSITORY)
 		private readonly invoices: Pick<TaxInvoiceRepository, 'listForOrder' | 'get'>,
@@ -255,7 +263,13 @@ export class ReturnsService {
 		@Inject(GiftCardsService)
 		private readonly giftCards: Pick<
 			GiftCardsService,
-			'refundToCards' | 'refundPreview' | 'refundLotsWhole' | 'takeBackRefund'
+			| 'refundToCards'
+			| 'refundPreview'
+			| 'refundLotsWhole'
+			| 'takeBackRefund'
+			| 'givePromoBack'
+			| 'promoLotsWhole'
+			| 'takeBackPromo'
 		> | null = null,
 		// Owner lock 12 Dec 2026: the s.34(2) credit-note limit is RS-GST rule data, read by the original invoice's date.
 		@Optional()
@@ -1393,6 +1407,104 @@ export class ReturnsService {
 		return { ways, walletINR: roundMoney(walletINR), voucherIds };
 	}
 
+	/** B10-PROMO: the order, all its promotional give-backs, and those of a credit note's current refund round not undone. */
+	private async roundPromoBacks(
+		note: CreditNote,
+	): Promise<{ order: Order; all: GiftCardPromoBack[]; backs: GiftCardPromoBack[] }> {
+		const order = await this.order(note.orderId);
+		const all = order.promoBacks ?? [];
+		const backs = all.filter(
+			(back) =>
+				back.document?.type === 'creditNote' &&
+				back.document.id === note.id &&
+				back.round === refundUndos(note) &&
+				!back.undoneAt,
+		);
+		return { order, all, backs };
+	}
+
+	/**
+	 * B10-PROMO (owner, 22 Dec 2026: "Give it back to the card as promotional balance, usable until the promotion's own
+	 * date; no money entry"): a credit note's refund gives the promotional gift card share of its pieces back to their
+	 * cards (pieces returned, never delivered, lost or damaged, or cancelled before they left; a price agreed lower gives
+	 * none), in the refund's own transaction, with the order's record of it. Nothing is posted: the note credited what the
+	 * buyer paid, never the promotional money. Copied values: the draws' `refundedINR` and `promoBacks` on the order follow
+	 * the lots made in this same transaction; the round keys a refund made again after an undo apart from the first.
+	 */
+	private async promoBack(note: CreditNote, actorId: string | null, now: Date, context: TransactionContext) {
+		const order = await this.order(note.orderId);
+		const leftPaise = promoLeftPaise(order.giftCardDiscounts);
+		if (!this.giftCards || leftPaise <= 0 || !notePromoBack(note)) return;
+		const goods = note.lines.filter((line) => !line.delivery);
+		// A price note for cancelled pieces lowers their lines by what was paid for them; a goods note names its pieces.
+		const valuePaise =
+			note.kind === 'price_adjustment'
+				? goods.reduce((sum, line) => sum + Math.round(line.totalINR * 100), 0)
+				: promoMeasure(
+						order.lines,
+						goods.map((line) => ({ lineId: line.lineId, quantity: line.quantity })),
+					).valuePaise;
+		const sharePaise = promoShareOf({ leftPaise, carryingPaise: promoCarryingPaise(order), valuePaise });
+		if (sharePaise <= 0) return;
+		const round = refundUndos(note);
+		const given = await this.giftCards.givePromoBack(
+			order,
+			sharePaise,
+			{
+				key: `creditNote:${note.id}:promo~${round}`,
+				reason: 'credit_note',
+				by: actorId,
+				document: { type: 'creditNote', id: note.id, number: note.number },
+				round,
+				valuePaise,
+			},
+			context,
+			now,
+		);
+		const next: Order = {
+			...order,
+			giftCardDiscounts: given.draws,
+			promoBacks: [...(order.promoBacks ?? []), ...given.backs],
+		};
+		await refuseStale(
+			() => this.orders.update(next, order.revision, context, metaOf(next)),
+			'Someone else changed this order first',
+		);
+	}
+
+	/**
+	 * B10-PROMO with B7-ED5: a refund undone takes back the promotional balance its round gave back (refused while any is
+	 * spent) and marks those parts undone on the order, in the undo's transaction, so the next refund gives them afresh.
+	 */
+	private async takeBackPromo(
+		note: CreditNote,
+		undoRound: number,
+		actorId: string | null,
+		context: TransactionContext,
+		now: Date,
+	): Promise<void> {
+		const { order, all, backs } = await this.roundPromoBacks(note);
+		if (!backs.length) return;
+		const draws = await (this.giftCards as Pick<GiftCardsService, 'takeBackPromo'>).takeBackPromo(
+			order,
+			backs,
+			{ key: `creditNote:${note.id}:promo_undone~${undoRound}`, by: actorId },
+			context,
+			now,
+		);
+		const undone = new Set(backs);
+		const at = now.toISOString();
+		const next: Order = {
+			...order,
+			giftCardDiscounts: draws,
+			promoBacks: all.map((back) => (undone.has(back) ? { ...back, undoneAt: at } : back)),
+		};
+		await refuseStale(
+			() => this.orders.update(next, order.revision, context, metaOf(next)),
+			'Someone else changed this order first',
+		);
+	}
+
 	/**
 	 * B7-ED5 (brief "Refunds, fees and draft entries", round 7; owner, 22 Dec 2026: "build all three as drawn, each undo
 	 * and its entry's lock together"): what Reverse this refund checks for the day. "It never went out" is offered for a
@@ -1421,14 +1533,18 @@ export class ReturnsService {
 			const available = customerId && this.wallet ? await this.wallet.available(customerId) : 0;
 			walletShortINR = Math.max(0, roundMoney(made.walletINR - available));
 		}
-		const giftCard = !!refund?.giftCard;
+		// B10-PROMO: promotional balance this refund gave back counts as a gift card share: undone only while unspent.
+		const promo = (await this.roundPromoBacks(note)).backs.filter((back) => back.lotId);
+		const giftCard = !!refund?.giftCard || promo.length > 0;
 		// The approved rule: a gift card share only while its new lots are unspent.
 		const giftCardSpent =
-			!!refund?.giftCard &&
-			!(
-				this.giftCards &&
-				(await this.giftCards.refundLotsWhole({ type: 'creditNote', id: note.id }, refund.giftCard.lots))
-			);
+			(!!refund?.giftCard &&
+				!(
+					this.giftCards &&
+					(await this.giftCards.refundLotsWhole({ type: 'creditNote', id: note.id }, refund.giftCard.lots))
+				)) ||
+			(promo.length > 0 &&
+				!(await (this.giftCards as Pick<GiftCardsService, 'promoLotsWhole'>).promoLotsWhole(promo)));
 		const setOff = refund?.method === 'set_off' || (refund?.setOffINR ?? 0) > 0;
 		const debitNote = !!note.debitNoteId || note.status !== 'issued';
 		const open = paid && !debitNote && !setOff && booksOpen;
@@ -1572,6 +1688,8 @@ export class ReturnsService {
 					);
 					for (const payment of changed) await this.payments.save(payment, context);
 				}
+				// B10-PROMO: the promotional balance it gave back comes back off its cards while whole, as the gift card share.
+				await this.takeBackPromo(note, round, actorId, context, now);
 			} else {
 				const voucher = await this.ledger.post(
 					{
@@ -2154,6 +2272,7 @@ export class ReturnsService {
 				giftPaise > 0 ? await this.giftCardShare(note, giftPays, giftPaise, actorId, now, context) : null;
 			const order = await this.order(note.orderId);
 			await this.account(order, note, 'refund', (totalPaise + giftPaise) / 100, actorId, at, context);
+			await this.promoBack(note, actorId, now, context);
 			if (customerId && this.wallet)
 				await this.wallet.move(
 					{
@@ -2417,6 +2536,7 @@ export class ReturnsService {
 				at,
 				context,
 			);
+			await this.promoBack(note, actorId, now, context);
 			if (customerId)
 				await (this.wallet as Pick<WalletService, 'move'>).move(
 					{
@@ -2518,6 +2638,7 @@ export class ReturnsService {
 		return this.tx.withTransaction(async (context) => {
 			const giftCard = await this.giftCardShare(note, pays, giftPaise, actorId, now, context);
 			await this.account(await this.order(note.orderId), note, 'refund', giftPaise / 100, actorId, at, context);
+			await this.promoBack(note, actorId, now, context);
 			const next = await this.notes.save(
 				CreditNote.parse({
 					...note,
@@ -2564,6 +2685,7 @@ export class ReturnsService {
 	): Promise<CreditNote> {
 		const order = await this.order(note.orderId);
 		await this.account(order, note, 'refund', note.totalINR, actorId, now.toISOString(), context);
+		await this.promoBack(note, actorId, now, context);
 		const next = await this.notes.save(CreditNote.parse({ ...note, refund }), note.version, context);
 		if (note.returnId) {
 			const entry = await this.returns.get(note.returnId, context);

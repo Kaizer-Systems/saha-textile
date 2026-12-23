@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { PhoneNumber, PostalAddressFields } from './address-book';
 import { AppliedCoupon } from './coupon';
 import { I18nString, Id, isCalendarDate, IsoDateTime, LocaleCode, PriceINR } from './common';
-import { GiftCardDraw, OrderGiftCard } from './gift-cards';
+import { GiftCardDraw, GiftCardPromoBack, OrderGiftCard } from './gift-cards';
 import { OrderZoneSnapshot, ZoneRuleRef } from './price-zone';
 import { StockOutReason } from './stock-out-notes';
 
@@ -439,6 +439,11 @@ export const Order = z.object({
 	 * a payment; kept so an order never paid gives it back to the same lots.
 	 */
 	giftCardDiscounts: z.array(GiftCardDraw).optional(),
+	/**
+	 * B10-PROMO (owner, 22 Dec 2026): that promotional money given back on a cancel, each part with its card and the
+	 * promotion's own date (or ended). Written in the same step as the draws' `refundedINR` above, which it adds up to.
+	 */
+	promoBacks: z.array(GiftCardPromoBack).optional(),
 	balance: OrderBalance.optional(),
 	paymentStatus: OrderPaymentStatus.default('unpaid'),
 	/** How the admin checkout chose to take the money (ck01–ck08); null for shop orders and older rows. */

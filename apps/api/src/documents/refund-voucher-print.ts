@@ -20,11 +20,29 @@ export const REFUND_REASON_WORDS: Record<RefundVoucherReason, string> = {
  * How the money went back, as the voucher prints it. A rupee payment put in the shop wallet because the buyer asked
  * prints the owner's words (7 Dec 2026); PayPal money goes to the wallet without asking.
  */
-export function refundMethodWords(voucher: Pick<RefundVoucher, 'how' | 'buyerAsked'>): string {
+export function refundMethodWords(
+	voucher: Pick<RefundVoucher, 'how' | 'buyerAsked'> & Partial<Pick<RefundVoucher, 'giftCardLots'>>,
+): string {
 	if (voucher.how === 'wallet') return voucher.buyerAsked ? WALLET_AT_REQUEST_WORDS : 'To your shop wallet';
 	if (voucher.how === 'set_off') return 'Set off against your unpaid invoices';
-	if (voucher.how === 'gift_card') return 'To your gift card balance';
+	if (voucher.how === 'gift_card') return giftCardWords(voucher);
 	return REFUND_WAY_WORDS[voucher.how];
+}
+
+/**
+ * B10-PROMO (owner, 22 Dec 2026): a gift card refund names promotional money apart: it went back to its card as
+ * promotional balance, usable until the promotion's own date.
+ */
+function giftCardWords(voucher: Partial<Pick<RefundVoucher, 'giftCardLots'>>): string {
+	return [
+		'To your gift card balance',
+		...(voucher.giftCardLots ?? [])
+			.filter((lot) => lot.why.rule === 'promotional')
+			.map(
+				(lot) =>
+					`${money(lot.backINR)} as promotional balance on the card ending ${lot.last4}, usable until ${longDate(lot.until)}`,
+			),
+	].join('; ');
 }
 
 /** Brief "Refunds, fees and draft entries" §1 (19 Dec 2026): each payment back its own way, or by hand. */

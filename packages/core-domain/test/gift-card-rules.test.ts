@@ -24,7 +24,14 @@ import {
 	matchesFilter,
 	orderGiftCardsINR,
 	paymentDraws,
+	promoBackShares,
+	promoCarryingPaise,
+	promoLeftPaise,
+	promoMeasure,
+	promoShareOf,
+	promotionEnded,
 	refundableINR,
+	refundBacks,
 	refundLotDate,
 	refundPreviewLots,
 	refundShares,
@@ -213,6 +220,53 @@ describe('refunds: a new lot, max(card date, refund + 90 days), once per amount'
 		expect(refundPreviewLots([], 10_000, '2027-01-05')).toEqual([]);
 	});
 
+	it('B10-PROMO: gives promotional money back after the money, as promotional balance until the promotion’s own date', () => {
+		const money = draw({ lotId: 'm', cardId: 'gc_m', last4: 'MMMM', expiresOn: '2027-01-10', amountINR: 1_000 });
+		const promo = draw({
+			lotId: 'p',
+			cardId: 'gc_p',
+			last4: 'CZQP',
+			lotKind: 'promotional',
+			expiresOn: '2027-12-31',
+			amountINR: 1_750,
+		});
+		expect(refundLotDate(promo, '2027-01-05')).toEqual({ until: '2027-12-31', why: { rule: 'promotional' } });
+		// The money draw first though the promotion runs later; then the promotional share, on its own date (no grace).
+		expect(refundShares([promo, money], 200_000).map((s) => [s.draw.lotId, s.paise])).toEqual([
+			['m', 100_000],
+			['p', 100_000],
+		]);
+		expect(refundPreviewLots([money, promo], 275_000, '2027-01-05')).toEqual([
+			{
+				cardId: 'gc_m',
+				last4: 'MMMM',
+				paidINR: 1_000,
+				backINR: 1_000,
+				until: '2027-04-05',
+				why: { rule: 'grace', cardExpiresOn: '2027-01-10', days: 90 },
+			},
+			{
+				cardId: 'gc_p',
+				last4: 'CZQP',
+				paidINR: 1_750,
+				backINR: 1_750,
+				until: '2027-12-31',
+				why: { rule: 'promotional' },
+			},
+		]);
+	});
+
+	it('B10-PROMO: a promotion already ended on the refund day makes no lot, though its share is used up', () => {
+		const promo = draw({ lotId: 'p', lotKind: 'promotional', expiresOn: '2026-12-20', amountINR: 1_750 });
+		expect(promotionEnded(promo, '2026-12-23')).toBe(true);
+		expect(promotionEnded(promo, '2026-12-20')).toBe(false);
+		expect(promotionEnded(draw({ expiresOn: '2026-12-01' }), '2026-12-23')).toBe(false);
+		expect(refundBacks([promo], 175_000, '2026-12-23')).toEqual([
+			{ draw: promo, paise: 175_000, until: '2026-12-20', why: { rule: 'promotional' }, ended: true },
+		]);
+		expect(refundPreviewLots([promo], 175_000, '2026-12-23')).toEqual([]);
+	});
+
 	it('previews each received gift card payment in full, by payment id, for Cancel and refund', () => {
 		const base = giftCardPayment({
 			id: 'pay_gc',
@@ -246,6 +300,86 @@ describe('refunds: a new lot, max(card date, refund + 90 days), once per amount'
 			},
 		]);
 		expect(previews['pay_no_draws']).toEqual([]);
+	});
+});
+
+describe('B10-PROMO: an order’s promotional money back on a cancel', () => {
+	const later = draw({
+		lotId: 'p1',
+		cardId: 'gc_p1',
+		lotKind: 'promotional',
+		expiresOn: '2027-06-30',
+		amountINR: 500,
+	});
+	const sooner = draw({
+		lotId: 'p2',
+		cardId: 'gc_p2',
+		lotKind: 'promotional',
+		expiresOn: '2026-12-20',
+		amountINR: 300,
+		refundedINR: 100,
+	});
+
+	it('counts what is still out, and spreads a give-back latest expiry first, an ended promotion marked', () => {
+		expect(promoLeftPaise([later, sooner])).toBe(70_000);
+		expect(promoLeftPaise(undefined)).toBe(0);
+		expect(promoBackShares([sooner, later, draw()], 60_000, '2026-12-23')).toEqual([
+			{ draw: later, paise: 50_000, ended: false },
+			{ draw: sooner, paise: 10_000, ended: true },
+		]);
+		expect(promoBackShares([], 60_000, '2026-12-23')).toEqual([]);
+	});
+
+	it('shares it over the pieces as checkout spread it: in proportion to what they cost, never more than is out', () => {
+		expect(promoShareOf({ leftPaise: 175_000, carryingPaise: 325_000, valuePaise: 65_000 })).toBe(35_000);
+		// The last pieces take all that is out.
+		expect(promoShareOf({ leftPaise: 175_000, carryingPaise: 325_000, valuePaise: 325_000 })).toBe(175_000);
+		expect(promoShareOf({ leftPaise: -5, carryingPaise: 0, valuePaise: 0 })).toBe(0);
+		expect(promoShareOf({ leftPaise: 100, carryingPaise: 300, valuePaise: -10 })).toBe(0);
+	});
+
+	it('measures the pieces by what the buyer paid for them, or by the lines’ totals when nothing was left to pay', () => {
+		const lines = [
+			{ lineId: 'l1', quantity: 2, lineTotalINR: 4_000, couponINR: 1_400 },
+			{ lineId: 'l2', quantity: 1, lineTotalINR: 1_000, couponINR: 350 },
+			{ quantity: 1, lineTotalINR: 0, couponINR: 0 },
+		];
+		expect(promoMeasure(lines, [{ lineId: 'l1', quantity: 1 }])).toEqual({
+			valuePaise: 130_000,
+			carryingPaise: 325_000,
+		});
+		// A line not on the order adds nothing.
+		expect(promoMeasure(lines, [{ lineId: 'gone', quantity: 1 }]).valuePaise).toBe(0);
+		const free = [
+			{ lineId: 'l1', quantity: 2, lineTotalINR: 4_000, couponINR: 4_000 },
+			{ lineId: 'l2', quantity: 1, lineTotalINR: 1_000, couponINR: 1_200 },
+		];
+		expect(promoMeasure(free, [{ lineId: 'l2', quantity: 1 }])).toEqual({
+			valuePaise: 100_000,
+			carryingPaise: 500_000,
+		});
+	});
+
+	it('leaves out of what carries it the pieces a refunded credit note gave the share back for', () => {
+		const lines = [{ lineId: 'l1', quantity: 2, lineTotalINR: 5_000, couponINR: 1_750 }] as never;
+		const back = (patch: Record<string, unknown>) => ({
+			reason: 'credit_note',
+			valueINR: 1_625,
+			undoneAt: null,
+			...patch,
+		});
+		expect(promoCarryingPaise({ lines })).toBe(325_000);
+		expect(
+			promoCarryingPaise({
+				lines,
+				promoBacks: [
+					back({}),
+					back({ undoneAt: '2026-12-23T00:00:00.000Z' }),
+					back({ reason: 'pieces_cancelled' }),
+				] as never,
+			}),
+		).toBe(162_500);
+		expect(promoCarryingPaise({ lines, promoBacks: [back({ valueINR: 9_000 })] as never })).toBe(0);
 	});
 });
 

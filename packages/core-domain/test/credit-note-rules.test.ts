@@ -15,7 +15,9 @@ import {
 	deliveryShareLine,
 	extraChargeLine,
 	NOTE_DELIVERY_SAC,
+	notePromoBack,
 	noteTotals,
+	PIECES_CANCELLED_REASON,
 	priceAdjustmentLines,
 	restockCost,
 	returnWindow,
@@ -325,5 +327,15 @@ describe('an extra charge on an earlier invoice (orders Q1 case B, 30 Nov)', () 
 			roundOffINR: 0,
 			totalINR: 150,
 		});
+	});
+});
+
+describe('B10-PROMO: which credit notes give the promotional gift card share back', () => {
+	it('pieces returned, not delivered, lost or cancelled before they left; never a price agreed lower', () => {
+		expect(notePromoBack({ kind: 'goods_returned', reason: 'Wrong colour' })).toBe(true);
+		expect(notePromoBack({ kind: 'undelivered', reason: 'Parcel came back undelivered' })).toBe(true);
+		expect(notePromoBack({ kind: 'lost_in_transit', reason: 'Parcel lost by the courier' })).toBe(true);
+		expect(notePromoBack({ kind: 'price_adjustment', reason: PIECES_CANCELLED_REASON })).toBe(true);
+		expect(notePromoBack({ kind: 'price_adjustment', reason: 'Price agreed lower' })).toBe(false);
 	});
 });

@@ -331,4 +331,21 @@ describe('one refund instruction per payment (brief "Refunds, fees and draft ent
 			),
 		).toEqual(['Refunded on the card machine', 'UPI', 'Cash', 'Bank transfer', 'Gateway refund']);
 	});
+
+	it('B10-PROMO: prints promotional money given back as promotional balance until the promotion’s own date', () => {
+		const lot = { cardId: 'gc_1', paidINR: 1_750, backINR: 1_750, until: '2027-03-31' };
+		expect(refundMethodWords({ how: 'gift_card', buyerAsked: null })).toBe('To your gift card balance');
+		expect(
+			refundMethodWords({
+				how: 'gift_card',
+				buyerAsked: null,
+				giftCardLots: [
+					{ ...lot, last4: '7Q4R', why: { rule: 'once', lotExpiresOn: '2027-03-31' } },
+					{ ...lot, last4: 'CZQP', why: { rule: 'promotional' } },
+				],
+			}),
+		).toBe(
+			'To your gift card balance; ₹1,750.00 as promotional balance on the card ending CZQP, usable until 31 Mar 2027',
+		);
+	});
 });

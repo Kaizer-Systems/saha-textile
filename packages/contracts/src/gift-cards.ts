@@ -767,7 +767,10 @@ export type PromotionalGiftCardIssued = z.infer<typeof PromotionalGiftCardIssued
 
 /* ------------------------------------------------------------------ refunds */
 
-/** A refund's gift card share for the refund popup: the new lot, its date, and why. */
+/**
+ * A refund's gift card share for the refund popup: the new lot, its date, and why. A promotional share (B10-PROMO) is a
+ * promotional lot whose why is `promotional`: usable until the promotion's own date.
+ */
 export const GiftCardRefundLot = z.object({
 	cardId: Id,
 	last4: z.string(),
@@ -777,3 +780,42 @@ export const GiftCardRefundLot = z.object({
 	why: GiftCardLotWhy,
 });
 export type GiftCardRefundLot = z.infer<typeof GiftCardRefundLot>;
+
+/**
+ * B10-PROMO (owner, 22 Dec 2026: "Give it back to the card as promotional balance, usable until the promotion's own
+ * date; no money entry"): an order's promotional gift card money (its `giftCardDiscounts`) given back when the order or
+ * some of its pieces are cancelled, or pieces come back on a credit note that is refunded. It goes back to the same card
+ * as a new promotional lot usable until the date of the lot it was drawn from, never a fresh one; when that date has
+ * passed on the day, nothing usable can come back and it is kept as ended. Never money, so nothing is posted. Kept on the
+ * order as issued on purpose: the day, the card and the date it went back with; only an undo of its credit note's refund
+ * marks it later.
+ */
+export const GiftCardPromoBack = z.object({
+	/** The promotional lot it was drawn from at checkout, and its card. */
+	drawLotId: Id,
+	cardId: Id,
+	last4: z.string(),
+	amountINR: z.number().positive(),
+	/** The promotion's own date: the new lot's last usable day, or the day the promotion ended. */
+	until: IsoDate,
+	/** The promotion had ended before the day: nothing was put back. */
+	ended: z.boolean(),
+	/** The new promotional lot; null when the promotion had ended. */
+	lotId: Id.nullable(),
+	reason: z.enum(['order_cancelled', 'pieces_cancelled', 'credit_note']),
+	/** The document it went back for: the order, or the credit note whose refund gave it back. */
+	document: z
+		.object({ type: z.enum(['order', 'creditNote']), id: Id, number: z.string().nullable() })
+		.nullable()
+		.default(null),
+	/** A credit note's refund round (B7-ED5: the undos before it); 0 for every other give-back. */
+	round: z.number().int().nonnegative().default(0),
+	/** What the buyer paid for the pieces it was the share of, in rupees: a credit note's pieces stay on the order. */
+	valueINR: z.number().nonnegative().default(0),
+	on: IsoDate,
+	at: IsoDateTime,
+	by: Id.nullable(),
+	/** B7-ED5: its credit note's refund was undone: taken back off the card (or, ended, simply undone). */
+	undoneAt: IsoDateTime.nullable().default(null),
+});
+export type GiftCardPromoBack = z.infer<typeof GiftCardPromoBack>;

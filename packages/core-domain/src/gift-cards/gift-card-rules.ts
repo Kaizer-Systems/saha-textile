@@ -8,6 +8,8 @@ import type {
 	GiftCardRefundLot,
 	GiftCardStatus,
 	OrderGiftCard,
+	Order,
+	OrderLine,
 	OrderPayment,
 	ReportPreviewRow,
 	StatementCheck,
@@ -130,12 +132,14 @@ export function spreadDiscount(
 /**
  * The date of a refund's lot, given back from one draw: a loaded card's money gets max(the lot's own date, the refund day +
  * 90 days); money that came from a refund lot keeps that lot's date (the grace is given once per amount). Promotional
- * money is a discount and never comes back here.
+ * money (B10-PROMO, owner 22 Dec 2026) is never money: it comes back as promotional balance until the promotion's own
+ * date, the date of the lot it was drawn from, never a fresh one and never a grace.
  */
 export function refundLotDate(
 	draw: Pick<GiftCardDraw, 'lotKind' | 'expiresOn'>,
 	refundDay: string,
 ): { until: string; why: GiftCardLotWhy } {
+	if (draw.lotKind === 'promotional') return { until: draw.expiresOn, why: { rule: 'promotional' } };
 	if (draw.lotKind === 'refund')
 		return { until: draw.expiresOn, why: { rule: 'once', lotExpiresOn: draw.expiresOn } };
 	const grace = plusDays(refundDay, REFUND_GRACE_DAYS);
@@ -149,16 +153,22 @@ export interface RefundShare {
 	paise: number;
 }
 
+/** The latest expiry first: the kindest to the shopper. */
+const latestFirst = <T extends Pick<GiftCardDraw, 'expiresOn'>>(draws: readonly T[]): T[] =>
+	[...draws].sort((a, b) => b.expiresOn.localeCompare(a.expiresOn));
+
 /**
- * How a gift card refund of `refundPaise` spreads over the payment's draws: the latest expiry first (the kindest to the
- * shopper), each up to what it paid less what came back before. Promotional draws never come back as money.
+ * How a gift card refund of `refundPaise` spreads over the payment's draws: the money draws first, the latest expiry
+ * first (the kindest to the shopper), each up to what it paid less what came back before; then the promotional draws the
+ * same way (B10-PROMO, owner 22 Dec 2026), whose share comes back as promotional balance, never as money.
  */
 export function refundShares(draws: readonly GiftCardDraw[], refundPaise: number): RefundShare[] {
 	let left = Math.max(0, refundPaise);
 	const shares: RefundShare[] = [];
-	const order = [...draws]
-		.filter((draw) => draw.lotKind !== 'promotional')
-		.sort((a, b) => b.expiresOn.localeCompare(a.expiresOn));
+	const order = [
+		...latestFirst(draws.filter((draw) => draw.lotKind !== 'promotional')),
+		...latestFirst(draws.filter((draw) => draw.lotKind === 'promotional')),
+	];
 	for (const draw of order) {
 		if (left <= 0) break;
 		const room = paise(draw.amountINR) - paise(draw.refundedINR);
@@ -170,26 +180,119 @@ export function refundShares(draws: readonly GiftCardDraw[], refundPaise: number
 	return shares;
 }
 
+/** One share of a gift card refund with the lot it makes, or (B10-PROMO) a promotion already ended that makes none. */
+export interface RefundBack extends RefundShare {
+	until: string;
+	why: GiftCardLotWhy;
+	/** A promotional share whose promotion's date passed before the refund day: nothing usable comes back. */
+	ended: boolean;
+}
+
+/**
+ * B10-PROMO: whether a promotional share can come back on a day. Its lot would be usable only until the promotion's own
+ * date, so once that date has passed nothing usable can be put back (the owner's rule allows no fresh date).
+ */
+export function promotionEnded(draw: Pick<GiftCardDraw, 'lotKind' | 'expiresOn'>, day: string): boolean {
+	return draw.lotKind === 'promotional' && draw.expiresOn < day;
+}
+
+/** Each share of a gift card refund with its new lot's date and why, and whether its promotion has ended. */
+export function refundBacks(draws: readonly GiftCardDraw[], refundPaise: number, refundDay: string): RefundBack[] {
+	return refundShares(draws, refundPaise).map((share) => ({
+		...share,
+		...refundLotDate(share.draw, refundDay),
+		ended: promotionEnded(share.draw, refundDay),
+	}));
+}
+
 /**
  * Where a gift card payment's refund of `refundPaise` comes back, before it is made (brief "Gift cards" A3): new lots on
- * the cards it was drawn from, the latest expiry first, each with its date and why. The refund popups show these.
+ * the cards it was drawn from, the latest expiry first, each with its date and why. The refund popups show these. A
+ * promotional share whose promotion has ended makes no lot, so it is not among them.
  */
 export function refundPreviewLots(
 	draws: readonly GiftCardDraw[],
 	refundPaise: number,
 	refundDay: string,
 ): GiftCardRefundLot[] {
-	return refundShares(draws, refundPaise).map(({ draw, paise: amount }) => {
-		const date = refundLotDate(draw, refundDay);
-		return {
-			cardId: draw.cardId,
-			last4: draw.last4,
-			paidINR: draw.amountINR,
-			backINR: rupees(amount),
-			until: date.until,
-			why: date.why,
-		};
-	});
+	return refundBacks(draws, refundPaise, refundDay)
+		.filter((back) => !back.ended)
+		.map((back) => ({
+			cardId: back.draw.cardId,
+			last4: back.draw.last4,
+			paidINR: back.draw.amountINR,
+			backINR: rupees(back.paise),
+			until: back.until,
+			why: back.why,
+		}));
+}
+
+/* ------------------------------------------------------------------ promotional money on a cancel (B10-PROMO) */
+
+/** What of an order's promotional money is still out: each draw's amount less what came back before, in paise. */
+export function promoLeftPaise(draws: readonly Pick<GiftCardDraw, 'amountINR' | 'refundedINR'>[] | undefined): number {
+	return (draws ?? []).reduce((sum, draw) => sum + paise(draw.amountINR) - paise(draw.refundedINR), 0);
+}
+
+/**
+ * The promotional share of pieces the buyer paid `valuePaise` for. Checkout spread the promotional money over the goods in
+ * proportion to what each line cost after its coupons (`spreadDiscount`), and a cancel shrinks a line's price and coupon
+ * share alike, so what is still out stands to what the lines still cost (`carryingPaise`, after their coupon share) in
+ * the same proportion as it did at checkout: the pieces' share is that proportion of what they cost, to the paisa, never
+ * more than is out; the last pieces take all of it.
+ */
+export function promoShareOf(input: { leftPaise: number; carryingPaise: number; valuePaise: number }): number {
+	const left = Math.max(0, input.leftPaise);
+	if (input.valuePaise >= input.carryingPaise) return left;
+	return Math.min(left, Math.round((left * Math.max(0, input.valuePaise)) / input.carryingPaise));
+}
+
+/**
+ * What pieces of an order's lines cost the buyer, and what all its lines still cost, for `promoShareOf`: each line's
+ * total less its coupon share (the promotional share is part of it), the pieces at that line's price per piece. When the
+ * promotional money paid for every line (nothing left to pay), the lines' own totals measure them instead.
+ */
+export function promoMeasure(
+	lines: readonly Pick<OrderLine, 'lineId' | 'quantity' | 'lineTotalINR' | 'couponINR'>[],
+	pieces: readonly { lineId: string; quantity: number }[],
+): { valuePaise: number; carryingPaise: number } {
+	const paidOf = (line: (typeof lines)[number]) => Math.max(0, paise(line.lineTotalINR) - paise(line.couponINR));
+	const paid = lines.reduce((sum, line) => sum + paidOf(line), 0);
+	const measure = paid > 0 ? paidOf : (line: (typeof lines)[number]) => Math.max(0, paise(line.lineTotalINR));
+	let value = 0;
+	for (const piece of pieces) {
+		const line = lines.find((row) => row.lineId === piece.lineId);
+		if (line) value += Math.round((measure(line) * piece.quantity) / line.quantity);
+	}
+	return { valuePaise: value, carryingPaise: lines.reduce((sum, line) => sum + measure(line), 0) };
+}
+
+/**
+ * What the order's lines still cost that carries promotional money, for `promoShareOf`: what they cost now
+ * (`promoMeasure`), less the pieces a refunded credit note already gave the promotional share back for (returned pieces
+ * stay on the order's lines; cancelled ones leave them).
+ */
+export function promoCarryingPaise(order: Pick<Order, 'lines' | 'promoBacks'>): number {
+	const credited = (order.promoBacks ?? [])
+		.filter((back) => back.reason === 'credit_note' && !back.undoneAt)
+		.reduce((sum, back) => sum + paise(back.valueINR), 0);
+	return Math.max(0, promoMeasure(order.lines, []).carryingPaise - credited);
+}
+
+/**
+ * How a promotional give-back of `sharePaise` spreads over the order's promotional draws, the latest expiry first (the
+ * same order a refund uses), each up to what it drew less what came back before. Each part goes back as a promotional
+ * lot until its draw's own date, or is ended when that date has passed on `day`.
+ */
+export function promoBackShares(
+	draws: readonly GiftCardDraw[],
+	sharePaise: number,
+	day: string,
+): { draw: GiftCardDraw; paise: number; ended: boolean }[] {
+	return refundShares(
+		draws.filter((draw) => draw.lotKind === 'promotional'),
+		sharePaise,
+	).map((share) => ({ ...share, ended: promotionEnded(share.draw, day) }));
 }
 
 /**

@@ -22,6 +22,18 @@ const rupees = (p: number): number => p / 100;
 /** The services code for delivery on a note's delivery share line. */
 export const NOTE_DELIVERY_SAC = '996812';
 
+/** OD11 Q2: the reason on the price-adjustment note for pieces already invoiced that were cancelled before they left. */
+export const PIECES_CANCELLED_REASON = 'Pieces cancelled before they left';
+
+/**
+ * B10-PROMO (owner, 22 Dec 2026): whether a credit note's refund gives back the promotional gift card share of its pieces:
+ * pieces that came back, never reached the buyer, or were cancelled before they left; a price agreed lower on pieces the
+ * buyer keeps gives none.
+ */
+export function notePromoBack(note: { kind: CreditNoteKind; reason: string }): boolean {
+	return note.kind !== 'price_adjustment' || note.reason === PIECES_CANCELLED_REASON;
+}
+
 /** D4: a return can be started until N days after delivery (inclusive). No delivery yet: no window. */
 export function returnWindow(
 	deliveredOn: string | null,

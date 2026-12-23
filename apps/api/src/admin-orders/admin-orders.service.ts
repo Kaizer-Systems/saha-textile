@@ -75,6 +75,7 @@ import {
 	type PaymentRequestRepository,
 	type PaypalRefundRepository,
 	piecesOf,
+	promoLeftPaise,
 	refundablePayments,
 	refundLeft,
 	type RefundVoucherRepository,
@@ -137,6 +138,7 @@ import { DEFAULT_SHIPPING_SETTINGS } from '../shipping/shipping-admin.service';
 import { OrderNoticesService, type OrderNoticeFacts } from './order-notices.service';
 import { OrderStock } from './order-stock';
 import { ParcelChallansService } from './parcel-challans.service';
+import { GiftCardsService } from '../gift-cards/gift-cards.service';
 import { auditOrdersChange, refuseStale } from '../orders-setup/orders-audit';
 
 export interface Actor {
@@ -414,6 +416,10 @@ export class AdminOrdersService implements OnModuleInit {
 		@Optional()
 		@Inject(ParcelChallansService)
 		private readonly challans: Pick<ParcelChallansService, 'issue'> | null = null,
+		/** B10-PROMO: a cancelled order's promotional gift card money goes back to its cards in the cancel's step; last. */
+		@Optional()
+		@Inject(GiftCardsService)
+		private readonly giftCards: Pick<GiftCardsService, 'givePromoBack'> | null = null,
 	) {}
 
 	/**
@@ -968,7 +974,9 @@ export class AdminOrdersService implements OnModuleInit {
 		const saved = await this.transactions.withTransaction(async (context) => {
 			let lines = order.lines;
 			let parcelsAfter: readonly Shipment[] = parcelsBefore;
+			let promo: Pick<Order, 'giftCardDiscounts' | 'promoBacks'> = {};
 			if (input.to === 'cancelled') {
+				promo = await this.promoBackOnCancel(order, actor, now, context);
 				// Cancelled: the kept pieces go back on sale at once.
 				await this.stock.release(order, lines, actor.id, context, at);
 				lines = lines.map((line) => ({ ...line, held: false }));
@@ -1025,6 +1033,7 @@ export class AdminOrdersService implements OnModuleInit {
 			const next: Order = {
 				...order,
 				...money,
+				...promo,
 				lines,
 				// OD11 version 5: what the list's Part shipped and Part delivered read.
 				parcelState: parcelStateOf(lines, parcelsAfter),
@@ -1085,6 +1094,31 @@ export class AdminOrdersService implements OnModuleInit {
 				totalINR: order.totalINR,
 			});
 		return this.detail(id, now);
+	}
+
+	/**
+	 * B10-PROMO (owner, 22 Dec 2026: "Give it back to the card as promotional balance, usable until the promotion's own
+	 * date; no money entry"): an order cancelled, from the menu or by Cancel and refund, gives all its promotional gift card
+	 * money still out back to its cards in the cancel's own transaction, as promotional lots until each promotion's own
+	 * date (or ended). Copied values: the draws' `refundedINR` and `promoBacks` are saved on the order in that same
+	 * transaction; the order's revision stops a second copy, the entries' keys a retry. Nothing is posted.
+	 */
+	private async promoBackOnCancel(
+		order: Order,
+		actor: Actor,
+		now: Date,
+		context: TransactionContext,
+	): Promise<Pick<Order, 'giftCardDiscounts' | 'promoBacks'>> {
+		const left = promoLeftPaise(order.giftCardDiscounts);
+		if (left <= 0 || !this.giftCards) return {};
+		const given = await this.giftCards.givePromoBack(
+			order,
+			left,
+			{ key: `order:${order.id}:promo:cancel`, reason: 'order_cancelled', by: actor.id },
+			context,
+			now,
+		);
+		return { giftCardDiscounts: given.draws, promoBacks: [...(order.promoBacks ?? []), ...given.backs] };
 	}
 
 	/**

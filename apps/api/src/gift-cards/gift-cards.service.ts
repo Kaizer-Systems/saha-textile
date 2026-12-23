@@ -26,6 +26,7 @@ import {
 	type GiftCardEntry,
 	type GiftCardEntryKind,
 	type GiftCardLot,
+	type GiftCardPromoBack,
 	type GiftCardRefundLot,
 	type GiftCardStatement,
 	type GiftCardStatementQuery,
@@ -62,6 +63,8 @@ import {
 	normalizeCode,
 	paymentDraws,
 	plusDays,
+	promoBackShares,
+	refundBacks,
 	refundPreviewLots,
 	reminderDays,
 	rolesOf,
@@ -751,7 +754,13 @@ export class GiftCardsService {
 		const spent = (await this.payments.listByOrder(order.id)).filter(
 			(p) => p.method === 'giftCard' && p.state === 'received',
 		);
-		const draws = [...spent.flatMap((p) => p.giftCardDraws ?? []), ...(order.giftCardDiscounts ?? [])];
+		// B10-PROMO: promotional money a cancel already gave back as a new lot is not given to its old lot as well.
+		const draws = [
+			...spent.flatMap((p) => p.giftCardDraws ?? []),
+			...(order.giftCardDiscounts ?? [])
+				.map((draw) => ({ ...draw, amountINR: rupees(paise(draw.amountINR) - paise(draw.refundedINR)) }))
+				.filter((draw) => draw.amountINR > 0),
+		];
 		if (!draws.length) return;
 		const today = indianDay(now);
 		const at = now.toISOString();
@@ -761,6 +770,10 @@ export class GiftCardsService {
 		}
 		let balance = customerId ? paise(await this.balanceOf(customerId, today, context)) : 0;
 		for (const draw of draws) {
+			// Claimed by its entry's key: a second round (a payment reaching the order after it was cancelled) gives
+			// nothing back twice, promotional money included.
+			const key = `order:${order.id}:returned:${draw.lotId}`;
+			if (await this.cards.findEntryByKey(key, context)) continue;
 			await this.cards.giveToLot(draw.lotId, paise(draw.amountINR), context);
 			balance += paise(draw.amountINR);
 			const card = await this.refresh(draw.cardId, today, context);
@@ -779,7 +792,7 @@ export class GiftCardsService {
 					orderNumber: order.orderNumber,
 					document: { type: 'order', id: order.id, number: order.orderNumber },
 					until: draw.expiresOn,
-					key: `order:${order.id}:returned:${draw.lotId}`,
+					key,
 					at,
 				},
 				context,
@@ -799,7 +812,8 @@ export class GiftCardsService {
 		return (
 			lots.find(
 				(row) =>
-					row.kind === 'refund' &&
+					// B10-PROMO: a promotional share came back as a promotional lot.
+					row.kind === (lot.why.rule === 'promotional' ? 'promotional' : 'refund') &&
 					row.source.document?.type === document.type &&
 					row.source.document.id === document.id &&
 					row.expiresOn === lot.until &&
@@ -867,6 +881,8 @@ export class GiftCardsService {
 					lotId: row.id,
 					customerId: holder,
 					kind: 'refund_undone',
+					// B10-PROMO: promotional balance taken back is no money owed, as it was when it came back.
+					promotional: row.kind === 'promotional',
 					amountINR: row.amountINR,
 					cardBalanceINR: saved.leftINR,
 					balanceINR: holder ? await this.balanceOf(holder, today, context) : 0,
@@ -883,7 +899,9 @@ export class GiftCardsService {
 			let left = paise(row.amountINR);
 			for (const draw of changed
 				.flatMap((payment) => payment.giftCardDraws)
-				.filter((d) => d.cardId === lot.cardId)
+				.filter(
+					(d) => d.cardId === lot.cardId && (d.lotKind === 'promotional') === (row.kind === 'promotional'),
+				)
 				.sort((a, b) => b.expiresOn.localeCompare(a.expiresOn))) {
 				const take = Math.min(paise(draw.refundedINR), left);
 				draw.refundedINR = rupees(paise(draw.refundedINR) - take);
@@ -909,6 +927,11 @@ export class GiftCardsService {
 	 * A refund's gift card share comes back as new lots on the cards it was drawn from, on their holder's account, in the
 	 * refund's own transaction; the payment's draws record what came back. The caller posts the money (its credit note or
 	 * refund voucher credits Gift cards outstanding) and saves the payment returned here.
+	 *
+	 * B10-PROMO (owner, 22 Dec 2026): a promotional draw's share comes back as a promotional lot on the same card, usable
+	 * until the promotion's own date (never a fresh one), its entry marked promotional so the books' check leaves it out;
+	 * a promotion already ended makes no lot, though its draw records the share as used. Copied values: the lot's amount
+	 * and date are written in this same transaction; its date is the draw's, kept as issued on purpose.
 	 */
 	async refundToCards(
 		payment: OrderPayment,
@@ -926,9 +949,23 @@ export class GiftCardsService {
 	): Promise<{ lots: GiftCardRefundLot[]; payment: OrderPayment }> {
 		const today = indianDay(now);
 		const at = now.toISOString();
-		const lots = this.refundPreview(payment, amountINR, today);
 		const draws = (payment.giftCardDraws ?? []).map((draw) => ({ ...draw }));
-		for (const lot of lots) {
+		const lots: GiftCardRefundLot[] = [];
+		for (const back of refundBacks(payment.giftCardDraws ?? [], paise(amountINR), today)) {
+			// The draw it came from records what has come back, an ended promotion's share too (it is never offered again).
+			const draw = draws.find((d) => d.lotId === back.draw.lotId) as GiftCardDraw;
+			draw.refundedINR = rupees(paise(draw.refundedINR) + back.paise);
+			if (back.ended) continue;
+			const promotional = back.draw.lotKind === 'promotional';
+			const lot: GiftCardRefundLot = {
+				cardId: back.draw.cardId,
+				last4: back.draw.last4,
+				paidINR: back.draw.amountINR,
+				backINR: rupees(back.paise),
+				until: back.until,
+				why: back.why,
+			};
+			lots.push(lot);
 			const card = (await this.cards.getCard(lot.cardId, context)) as GiftCard;
 			const holder = card.heldBy?.customerId ?? null;
 			const before = holder ? paise(await this.balanceOf(holder, today, context)) : 0;
@@ -938,7 +975,7 @@ export class GiftCardsService {
 					id: lotId,
 					cardId: card.id,
 					customerId: holder,
-					kind: 'refund',
+					kind: promotional ? 'promotional' : 'refund',
 					amountINR: lot.backINR,
 					leftINR: lot.backINR,
 					expiresOn: lot.until,
@@ -959,6 +996,7 @@ export class GiftCardsService {
 					lotId,
 					customerId: holder,
 					kind: 'refund',
+					promotional,
 					amountINR: lot.backINR,
 					cardBalanceINR: saved.leftINR,
 					balanceINR: holder ? rupees(before + paise(lot.backINR)) : 0,
@@ -968,23 +1006,194 @@ export class GiftCardsService {
 					voucherNumber: input.document.number,
 					until: lot.until,
 					by: input.by,
-					key: `${input.document.type}:${input.document.id}:refund${input.round ? `~${input.round}` : ''}:${card.id}:${lot.until}`,
+					// A promotional lot's move has its own key: it may share its card and day with a money lot.
+					key: `${input.document.type}:${input.document.id}:refund${input.round ? `~${input.round}` : ''}:${card.id}:${lot.until}${promotional ? ':promo' : ''}`,
 					at,
 				},
 				context,
 			);
-			// The draw it came from records what has come back (latest expiry first, as the preview spread it).
-			let left = paise(lot.backINR);
-			for (const draw of draws
-				.filter((d) => d.cardId === lot.cardId)
-				.sort((a, b) => b.expiresOn.localeCompare(a.expiresOn))) {
-				const room = paise(draw.amountINR) - paise(draw.refundedINR);
-				const take = Math.min(room, left);
-				draw.refundedINR = rupees(paise(draw.refundedINR) + take);
-				left -= take;
-			}
 		}
 		return { lots, payment: { ...payment, giftCardDraws: draws } };
+	}
+
+	/**
+	 * B10-PROMO (owner, 22 Dec 2026: "Give it back to the card as promotional balance, usable until the promotion's own
+	 * date; no money entry"): `sharePaise` of an order's promotional money (its `giftCardDiscounts`, a discount on the
+	 * goods that was never a payment) goes back on a cancel or a credit note's refund, the latest expiry first: each part a
+	 * new promotional lot on the same card until its draw's own date, or ended (no lot) when that date has passed today.
+	 * Nothing is posted: the sale's books never held it. Each part is claimed by its entry's key (`key` and the draw's
+	 * lot), so a second run makes no second lot (the store's one-entry-per-key index stops two copies at once). Returns the
+	 * draws with what came back and the parts made, each with its share of `valuePaise`; the caller saves both on the
+	 * order in this same transaction.
+	 */
+	async givePromoBack(
+		order: Pick<Order, 'id' | 'orderNumber' | 'giftCardDiscounts'>,
+		sharePaise: number,
+		input: {
+			key: string;
+			reason: GiftCardPromoBack['reason'];
+			by: string | null;
+			/** The credit note whose refund gives it back, with its round; the order itself when left out. */
+			document?: { type: 'creditNote'; id: string; number: string | null };
+			round?: number;
+			/** What the buyer paid for the pieces it is the share of (a credit note's pieces stay on the order). */
+			valuePaise?: number;
+		},
+		context: TransactionContext,
+		now: Date,
+	): Promise<{ draws: GiftCardDraw[]; backs: GiftCardPromoBack[] }> {
+		const today = indianDay(now);
+		const at = now.toISOString();
+		const draws = (order.giftCardDiscounts ?? []).map((draw) => ({ ...draw }));
+		const backs: GiftCardPromoBack[] = [];
+		const document = input.document ?? { type: 'order' as const, id: order.id, number: order.orderNumber };
+		const parts = promoBackShares(order.giftCardDiscounts ?? [], sharePaise, today);
+		let valueLeft = input.valuePaise ?? 0;
+		for (const [index, part] of parts.entries()) {
+			const draw = draws.find((d) => d.lotId === part.draw.lotId) as GiftCardDraw;
+			draw.refundedINR = rupees(paise(draw.refundedINR) + part.paise);
+			// Each part carries its share of the pieces' value, the last what rounding leaves.
+			const value =
+				index === parts.length - 1
+					? valueLeft
+					: Math.round(((input.valuePaise ?? 0) * part.paise) / sharePaise);
+			valueLeft -= value;
+			const back = {
+				drawLotId: draw.lotId,
+				cardId: draw.cardId,
+				last4: draw.last4,
+				amountINR: rupees(part.paise),
+				until: draw.expiresOn,
+				ended: part.ended,
+				reason: input.reason,
+				document,
+				round: input.round ?? 0,
+				valueINR: rupees(value),
+				on: today,
+				at,
+				by: input.by,
+				undoneAt: null,
+			};
+			if (part.ended) {
+				backs.push({ ...back, lotId: null });
+				continue;
+			}
+			const key = `${input.key}:${draw.lotId}`;
+			const earlier = await this.cards.findEntryByKey(key, context);
+			if (earlier) {
+				backs.push({ ...back, lotId: earlier.lotId });
+				continue;
+			}
+			const card = (await this.cards.getCard(draw.cardId, context)) as GiftCard;
+			const holder = card.heldBy?.customerId ?? null;
+			const lotId = `gcl_${randomUUID()}`;
+			await this.cards.insertLot(
+				{
+					id: lotId,
+					cardId: card.id,
+					customerId: holder,
+					kind: 'promotional',
+					amountINR: back.amountINR,
+					leftINR: back.amountINR,
+					// The promotion's own date, kept as issued on purpose: never a fresh year, never a grace.
+					expiresOn: back.until,
+					addedOn: today,
+					why: { rule: 'promotional' },
+					source: { orderId: order.id, orderNumber: order.orderNumber, document },
+					lapsedOn: null,
+					reminded: [],
+					createdAt: at,
+				},
+				context,
+			);
+			const saved = await this.refresh(card.id, today, context);
+			await this.entry(
+				{
+					cardId: card.id,
+					last4: card.last4,
+					lotId,
+					customerId: holder,
+					kind: 'refund',
+					promotional: true,
+					amountINR: back.amountINR,
+					cardBalanceINR: saved.leftINR,
+					balanceINR: holder ? await this.balanceOf(holder, today, context) : 0,
+					orderId: order.id,
+					orderNumber: order.orderNumber,
+					document,
+					until: back.until,
+					by: input.by,
+					key,
+					at,
+				},
+				context,
+			);
+			backs.push({ ...back, lotId });
+		}
+		return { draws, backs };
+	}
+
+	/** B7-ED5 for B10-PROMO: whether every promotional lot a credit note's refund gave back is still whole (unspent). */
+	async promoLotsWhole(backs: readonly Pick<GiftCardPromoBack, 'cardId' | 'lotId'>[]): Promise<boolean> {
+		for (const back of backs.filter((row) => row.lotId)) {
+			const lot = (await this.cards.lotsOfCard(back.cardId)).find((row) => row.id === back.lotId);
+			if (!lot || paise(lot.leftINR) !== paise(lot.amountINR)) return false;
+		}
+		return true;
+	}
+
+	/**
+	 * B7-ED5 for B10-PROMO (the approved rule "Gift card: only while the new lot is unspent"): a credit note's refund
+	 * undone takes its promotional lots back off the cards while whole, in the undo's own transaction: each lot emptied
+	 * (refused, `gift_card_spent`, when any of it went meanwhile), its card refreshed, a promotional `refund_undone` entry
+	 * once per key. Returns the order's draws with what came back lowered again by every part (an ended one too, so the
+	 * next refund works it out afresh); the caller marks the parts undone on the order in this same transaction.
+	 */
+	async takeBackPromo(
+		order: Pick<Order, 'id' | 'orderNumber' | 'giftCardDiscounts'>,
+		backs: readonly GiftCardPromoBack[],
+		input: { key: string; by: string | null },
+		context: TransactionContext,
+		now: Date,
+	): Promise<GiftCardDraw[]> {
+		const today = indianDay(now);
+		const at = now.toISOString();
+		const draws = (order.giftCardDiscounts ?? []).map((draw) => ({ ...draw }));
+		for (const back of backs) {
+			const draw = draws.find((d) => d.lotId === back.drawLotId);
+			if (draw) draw.refundedINR = rupees(Math.max(0, paise(draw.refundedINR) - paise(back.amountINR)));
+			if (!back.lotId) continue;
+			const key = `${input.key}:${back.lotId}`;
+			if (await this.cards.findEntryByKey(key, context)) continue;
+			if (!(await this.cards.takeFromLot(back.lotId, paise(back.amountINR), context)))
+				throw new ConflictException({
+					code: 'gift_card_spent',
+					message: 'credit_note_refund_undo_refused:gift_card_spent',
+				});
+			const card = await this.refresh(back.cardId, today, context);
+			const holder = card.heldBy?.customerId ?? null;
+			await this.entry(
+				{
+					cardId: card.id,
+					last4: card.last4,
+					lotId: back.lotId,
+					customerId: holder,
+					kind: 'refund_undone',
+					promotional: true,
+					amountINR: back.amountINR,
+					cardBalanceINR: card.leftINR,
+					balanceINR: holder ? await this.balanceOf(holder, today, context) : 0,
+					orderId: order.id,
+					orderNumber: order.orderNumber,
+					document: back.document,
+					by: input.by,
+					key,
+					at,
+				},
+				context,
+			);
+		}
+		return draws;
 	}
 
 	/* ------------------------------------------------------------------ the shopper's views */

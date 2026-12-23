@@ -139,19 +139,31 @@ The checkout's **Your gift cards and wallet** step shows the balance, ticked by 
 
 A refund spreads over the payment's draws, the latest expiry first, never more than each draw paid less what came back before. Each part becomes a new lot on the card it came from, on its holder's account. The lot's "why" records the rule that set its day: `grace`, `card_date` or `once`.
 
+**Promotional money on a cancel or a return** (owner, 22 Dec 2026, B10-PROMO: "Give it back to the card as promotional balance, usable until the promotion's own date; no money entry"). Promotional money spent at checkout is a discount on the goods (`giftCardDiscounts`), never a payment, so no refund voucher carries it. It comes back to the **same** card as a new **promotional** lot, usable until the date of the lot it was drawn from (`why: promotional`), never a fresh year and never the 90-day grace. When that date has already passed on the day, nothing usable can come back, and the share is recorded as ended. Nothing is posted: the books never held it. Each part is kept on the order (`promoBacks`, with each draw's `refundedINR`) in the same transaction as the lot, and its statement entry is marked promotional, so the balance sheet's gift card check leaves it out.
+
+| When                                                              | What comes back                                                                                                                      |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| The whole order cancelled (the status menu, or Cancel and refund) | all of the promotional money still out, in the cancel's own transaction                                                              |
+| Cancel pieces still waiting                                       | the share of the pieces not invoiced yet; pieces on a tax invoice come back with their credit note                                   |
+| A credit note's refund                                            | the share of its pieces (returned, never delivered, lost or damaged, or cancelled before they left); a price agreed lower gives none |
+| Reverse this refund (B7-ED5)                                      | its promotional lots taken back while unspent; refused with `gift_card_spent` once any of it is spent                                |
+
+A part's share is the promotional money still out in proportion to what the pieces cost against what the order's lines still carry, as checkout spread it over the lines. Gift card and wallet refund vouchers are never paid by bank transfer or tried again at a gateway (`refund_voucher_to_balance`).
+
 **Cancel and refund on the order page.** The admin order (`AdminOrderDetail.giftCardRefunds`) carries, for each received gift card payment, the new lots a full refund would make today, each with its day and why. Update status › Cancelled shows the refund as the table of the credit note's Refund now (Paid by · Paid · Back · Goes to), one row per payment (the owner's choice, 12 Dec 2026; one row per rupee payment since 19 Dec, brief "Refunds, fees and draft entries" §1): a row per card, "Back to the card, usable until …" with the reason; one row for each rupee payment, back its own way for its own share, its underlined **Change** link offering a bank transfer, cash, or the shop wallet when the buyer asked ([Refund vouchers](../accounts/refund-vouchers.md#the-refund-table-each-payment-back-its-own-way)); a row for the wallet's own share, back to the wallet; and a row for PayPal money, to the customer's wallet in rupees. Card, wallet and PayPal rows have no Change. A line under it gives each way's share ("Each method gets back the share it paid: ₹750 of ₹750 is 100%"). Cancelling waiting pieces shows the same table with the pieces' share, and Start a return's Refund to shows it with the picked pieces' value, the card's row saying the money comes back when the credit note is refunded. The gift card share is never shown as paid by hand and never asks for a bank or a UTR.
 
 The write names each rupee payment's way back (`refund: { how: 'each', payments }`). When there is no rupee money (gift cards paid all of it, with any wallet share), the popup sends `refund: { how: 'gift_card' }`. The API refuses any other way then (`refund_gift_card_goes_back_to_card`), and refuses `gift_card` while rupee money still needs a way (`refund_gift_card_rest_needs_a_way`), both before anything is cancelled. Start a return offers a choice only in the rupee row.
 
 ## The books
 
-| Event                                   | Posting                                                                                          |
-| --------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| A card sold                             | Customer advances → **Gift cards outstanding** (no GST: a voucher is not a supply until used)    |
-| A card used                             | the receipt: Gift cards outstanding → customer advance; the tax invoice is the sale with its GST |
-| A refund back to a card                 | the voucher or credit note credits Gift cards outstanding again, as a new lot                    |
-| A lot's last day passes with money left | Gift cards outstanding → **Gift cards lapsed** (indirect incomes), one journal per day           |
-| A promotional card                      | nothing at issue; a discount on the invoice when used                                            |
+| Event                                    | Posting                                                                                          |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| A card sold                              | Customer advances → **Gift cards outstanding** (no GST: a voucher is not a supply until used)    |
+| A card used                              | the receipt: Gift cards outstanding → customer advance; the tax invoice is the sale with its GST |
+| A refund back to a card                  | the voucher or credit note credits Gift cards outstanding again, as a new lot                    |
+| A lot's last day passes with money left  | Gift cards outstanding → **Gift cards lapsed** (indirect incomes), one journal per day           |
+| A promotional card                       | nothing at issue; a discount on the invoice when used                                            |
+| Promotional money given back on a cancel | nothing: a promotional lot on the card, never money (B10-PROMO)                                  |
 
 The two ledgers come with **CH-COMMON v12**. Books set up earlier get each one the first time it is used, so no migration is needed. A whole-business balance sheet adds a check: the open lots on its day (promotional lots left out) against the Gift cards outstanding ledger, "agrees" or apart by how much. The GST and expiry questions are with the CA in round 2 (B4.1–B4.2, A1.8, A2.1–A2.2).
 

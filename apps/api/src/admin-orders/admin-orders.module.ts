@@ -36,6 +36,7 @@ import { InvoicingModule } from '../invoicing/invoicing.module';
 import { LedgerModule } from '../ledger/ledger.module';
 import { OrderRoutingModule } from '../routing/order-routing.module';
 import { FxModule } from '../fx/fx.module';
+import { GiftCardsModule } from '../gift-cards/gift-cards.module';
 import { LocationsModule } from '../locations/locations.module';
 import { OrderStock } from './order-stock';
 import { ParcelChallansService } from './parcel-challans.service';
@@ -64,6 +65,8 @@ import { PaymentRequestsService } from './payment-requests.service';
 		FxModule,
 		// V-19: the order list follows the store access of whoever reads it.
 		LocationsModule,
+		// B10-PROMO: a cancelled order's promotional gift card money goes back to its cards.
+		GiftCardsModule,
 	],
 	controllers: [
 		AdminOrdersController,

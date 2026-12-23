@@ -32,6 +32,11 @@ import {
 	ledgerClass,
 	type LocationRepository,
 	type OrderPaymentRepository,
+	PIECES_CANCELLED_REASON,
+	promoCarryingPaise,
+	promoLeftPaise,
+	promoMeasure,
+	promoShareOf,
 	proRataParts,
 	refundablePayments,
 	refundInPaymentCurrency,
@@ -54,7 +59,7 @@ import {
 } from '@saha-textile/core-domain';
 
 import { accountsRefusal } from '../ledger/accounts-refusal';
-import { type Actor, AdminOrdersService } from '../admin-orders/admin-orders.service';
+import { type Actor, AdminOrdersService, metaOf } from '../admin-orders/admin-orders.service';
 import { PaymentRequestsService } from '../admin-orders/payment-requests.service';
 import { type CheckoutGateways, gatewayNamed } from '../infra/payment-gateway-factory';
 import {
@@ -69,6 +74,7 @@ import {
 import { EditLogService } from '../ledger/edit-log';
 import { LedgerService } from '../ledger/ledger.service';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
+import { refuseStale } from '../orders-setup/orders-audit';
 import { WalletService } from '../wallet/wallet.service';
 import { GiftCardsService } from '../gift-cards/gift-cards.service';
 import { PaymentMethodsService } from '../payment-methods/payment-methods.service';
@@ -148,7 +154,7 @@ const walletAtRequest = (asked: Asked | null): boolean =>
 export class RefundVouchersService {
 	constructor(
 		private readonly adminOrders: AdminOrdersService,
-		@Inject(ADMIN_ORDER_REPOSITORY) private readonly orders: Pick<AdminOrderRepository, 'findById'>,
+		@Inject(ADMIN_ORDER_REPOSITORY) private readonly orders: Pick<AdminOrderRepository, 'findById' | 'update'>,
 		@Inject(ORDER_PAYMENT_REPOSITORY)
 		private readonly payments: Pick<OrderPaymentRepository, 'listByOrder' | 'findById' | 'save'>,
 		@Inject(TAX_INVOICE_REPOSITORY) private readonly invoices: Pick<TaxInvoiceRepository, 'listForOrder'>,
@@ -174,7 +180,7 @@ export class RefundVouchersService {
 		// Gift cards (7 Dec 2026): a gift card payment's refund comes back as new lots; last, like the above.
 		@Optional()
 		@Inject(GiftCardsService)
-		private readonly giftCards: Pick<GiftCardsService, 'refundToCards'> | null = null,
+		private readonly giftCards: Pick<GiftCardsService, 'refundToCards' | 'givePromoBack'> | null = null,
 		// Brief "Refunds, fees and draft entries" §1: a card machine refund goes against that machine's clearing; last.
 		@Optional()
 		@Inject(PaymentMethodsService)
@@ -277,6 +283,7 @@ export class RefundVouchersService {
 		);
 		const order = await this.order(orderId);
 		const made: RefundVoucher[] = [];
+		// B10-PROMO: the order's promotional gift card money went back to its cards in the cancel's own step.
 		if (setOff) return this.cancelBySetOff(order, paid, earlier, setOff, write, actor, now);
 		for (const payment of paid)
 			made.push(
@@ -292,6 +299,37 @@ export class RefundVouchersService {
 				),
 			);
 		return made;
+	}
+
+	/**
+	 * B10-PROMO (owner, 22 Dec 2026: "Give it back to the card as promotional balance, usable until the promotion's own
+	 * date; no money entry"): `sharePaise` of the order's promotional money back to its cards (or ended) for pieces
+	 * cancelled, in one transaction with the order's record of it. Copied values: the draws' `refundedINR` and `promoBacks` on the order
+	 * follow the lots made in that same transaction; the order's revision stops a second copy, the entries' keys a retry.
+	 * Nothing is posted: promotional money was a discount on the goods, never money in the books.
+	 */
+	private async promoBack(
+		orderId: string,
+		sharePaise: number,
+		input: { key: string; reason: 'pieces_cancelled' },
+		actor: Actor,
+		now: Date,
+	): Promise<void> {
+		if (sharePaise <= 0 || !this.giftCards) return;
+		const giftCards = this.giftCards;
+		const order = await this.order(orderId);
+		await this.tx.withTransaction(async (context) => {
+			const given = await giftCards.givePromoBack(order, sharePaise, { ...input, by: actor.id }, context, now);
+			const next: Order = {
+				...order,
+				giftCardDiscounts: given.draws,
+				promoBacks: [...(order.promoBacks ?? []), ...given.backs],
+			};
+			await refuseStale(
+				() => this.orders.update(next, order.revision, context, metaOf(next)),
+				'Someone else changed this order first',
+			);
+		});
 	}
 
 	/**
@@ -371,7 +409,7 @@ export class RefundVouchersService {
 							lines: credit
 								.filter((row) => row.invoiceId === invoiceId)
 								.map(({ lineId, lowerByINR }) => ({ lineId, lowerByINR })),
-							reason: 'Pieces cancelled before they left',
+							reason: PIECES_CANCELLED_REASON,
 							refundTo: 'original_payment',
 						},
 						actor.id,
@@ -406,6 +444,23 @@ export class RefundVouchersService {
 				),
 			);
 		}
+		// B10-PROMO: the promotional share of the pieces not invoiced yet goes back to its cards now, measured on the lines
+		// as they were before the cancel; pieces on a tax invoice come back with their credit note's refund.
+		const { valuePaise } = promoMeasure(
+			before.lines,
+			write.pieces.filter((piece) => !invoiceOf.has(piece.lineId)),
+		);
+		await this.promoBack(
+			orderId,
+			promoShareOf({
+				leftPaise: promoLeftPaise(before.giftCardDiscounts),
+				carryingPaise: promoCarryingPaise(before),
+				valuePaise,
+			}),
+			{ key: `order:${orderId}:promo:pieces~${saved.revision}`, reason: 'pieces_cancelled' },
+			actor,
+			now,
+		);
 		// SC6: a link still open for more than is now due (a dropped extra charge) stops; best effort, after the money.
 		await this.requests?.cancelBeyondDue(orderId, actor, now).catch(() => null);
 		return { vouchers, creditNoteId: notes[0]?.id ?? null, creditNoteIds: notes.map((note) => note.id) };
@@ -952,8 +1007,15 @@ export class RefundVouchersService {
 		);
 	}
 
+	/**
+	 * A voucher Try again or Pay by bank transfer may act on. Gift card and wallet money goes back to its balance at once,
+	 * never through a gateway or by hand (owner's note on B10-RF3), so such a voucher is refused by name whatever its
+	 * status says; then one whose money has gone back already.
+	 */
 	private async open(id: string): Promise<{ voucher: RefundVoucher; payment: OrderPayment }> {
 		const voucher = await this.get(id);
+		if (voucher.how === 'gift_card' || voucher.how === 'wallet')
+			throw new ConflictException(accountsRefusal('refund_voucher_to_balance'));
 		if (voucher.status === 'refunded')
 			throw new ConflictException(accountsRefusal('refund_voucher_already_refunded'));
 		const payment = await this.payments.findById(voucher.paymentId);

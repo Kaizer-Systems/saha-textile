@@ -6,8 +6,11 @@ import { defineConfig, devices } from '@playwright/test';
  */
 const RACES = /\.race\.spec\.ts$/;
 
-/** The admin specs that take an order through its tax invoice: they run in their own project (`admin-tax-invoices`). */
-const TAX_INVOICES = /(orders|split-shipments)\.admin\.spec\.ts$/;
+/**
+ * The admin specs that take an order through its tax invoice, and the one that switches Tax invoices off for the whole
+ * shop: they run in their own project (`admin-tax-invoices`).
+ */
+const TAX_INVOICES = /(orders|split-shipments|tax-invoices-off)\.admin\.spec\.ts$/;
 
 /**
  * End-to-end tests against a running shop. Start the API and the storefront first, or point
@@ -74,7 +77,8 @@ export default defineConfig({
 		// stock-out note, the note's tax invoice making the order Packed. As test data these specs give the pieces they
 		// sell an older cost, which the business flows must not meet (they check that their saree leaves stock at the
 		// cost of their own purchase), and the invoice reads Shop details, which the shop-details spec empties. So they
-		// run after both; one file at a time, as both set the shop up first.
+		// run after both; one file at a time, as both set the shop up first. The spec that switches Tax invoices off is
+		// here for the same reason: with the switch off no order can be packed, so nothing that packs may run beside it.
 		{
 			name: 'admin-tax-invoices',
 			testMatch: TAX_INVOICES,
@@ -86,8 +90,9 @@ export default defineConfig({
 				storageState: 'node_modules/.cache/playwright/admin-state.json',
 			},
 		},
-		// The light/dark comparison loads each screen twice; it runs after every other project, when no test is placing
-		// orders or changing products, so both loads read the same data.
+		// The light/dark comparison opens each signed-in screen once and switches it in place, so both modes show the
+		// same data; its contrast checks read whole pages in each mode. It runs after every other project, when no test
+		// is placing orders or changing products.
 		{
 			name: 'admin-visual',
 			testMatch: /dark-mode\.admin\.spec\.ts/,

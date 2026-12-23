@@ -157,15 +157,15 @@ pnpm e2e                                               # the suite alone, agains
 
 `pnpm e2e:stack` (`e2e/stack/run.mjs`) builds the three apps for production, empties and seeds the database `saha_textile_e2e`, makes a throwaway administrator, fills the search index `products_e2e`, runs the release steps a deployment runs, starts the API, the shop behind a TLS front and the admin, runs the suite and stops everything. A worker runs only with `--two-copies`. It never touches the working database: `E2E_DATABASE` and `E2E_SEARCH_INDEX` may name another database and index, which must end in `_e2e`. Messages go to the console provider and one-time codes use the stack's fixed code.
 
-| Project              | Runs                                                                                                 |
-| -------------------- | ---------------------------------------------------------------------------------------------------- |
-| `desktop`, `phone`   | Every shop spec at laptop and phone size. A test tagged `@desktop-only` or `@phone-only` runs in one |
-| `admin-setup`        | Signs the test administrator in once and saves the session                                           |
-| `admin`              | Files named `*admin.spec.ts`, with that session                                                      |
-| `admin-shop-details` | The shop-details spec, after the other admin specs, because it empties the shop's details            |
-| `admin-tax-invoices` | The order specs that pack on the screens, one file at a time, after `admin` and `admin-shop-details` |
-| `admin-visual`       | The light and dark comparison, after everything else, when no test is changing data                  |
-| `races`              | `e2e/two-copies/*.race.spec.ts`, only with two copies                                                |
+| Project              | Runs                                                                                                                                            |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `desktop`, `phone`   | Every shop spec at laptop and phone size. A test tagged `@desktop-only` or `@phone-only` runs in one                                            |
+| `admin-setup`        | Signs the test administrator in once and saves the session                                                                                      |
+| `admin`              | Files named `*admin.spec.ts`, with that session                                                                                                 |
+| `admin-shop-details` | The shop-details spec, after the other admin specs, because it empties the shop's details                                                       |
+| `admin-tax-invoices` | The order specs that pack on the screens and the one that switches Tax invoices off, one file at a time, after `admin` and `admin-shop-details` |
+| `admin-visual`       | The light and dark comparison, after everything else, when no test is changing data                                                             |
+| `races`              | `e2e/two-copies/*.race.spec.ts`, only with two copies                                                                                           |
 
 The run has no retries and four workers; a failing test keeps its trace and a screenshot under `node_modules/.cache/playwright`. After a whole run, the specs that pay at a gateway run once more in a **gateway round**: the API restarts on the gateways' test settings and the gateway simulator (`packages/gateway-simulator`) plays CCAvenue and PayPal. [Readiness, observability, and verification](./readiness-testing-and-observability.md#test-layers) lists the settings for the stack's addresses and how to run a second stack on its own ports beside local servers.
 

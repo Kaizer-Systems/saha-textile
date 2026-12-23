@@ -515,6 +515,12 @@ export const DOCUMENT_SPECS: Record<DocumentKind, CoreDocumentSpec> = {
 			footer,
 		],
 	},
+	/**
+	 * Numbering review, 23 Dec 2026 (N3; owner: "Their own series"): the paper a purchase return is sent on, in its own
+	 * PR series. Our own commercial paper, not a GST debit note (the supplier's credit note is the GST paper), so no
+	 * line is locked by law; it carries the supplier's bill, the HSN and the tax of each line, which the supplier needs
+	 * to raise that credit note and which the return printed on the Debit note format until then.
+	 */
 	purchaseReturnNote: {
 		doc: 'purchaseReturnNote',
 		group: 'purchases',
@@ -522,9 +528,12 @@ export const DOCUMENT_SPECS: Record<DocumentKind, CoreDocumentSpec> = {
 		blocks: [
 			sellerBlock('party'),
 			block('title', []),
-			block('facts', ['returnNo', 'date', 'entryNo'], { required: true }),
+			block('facts', ['returnNo', 'date', 'entryNo', 'billNo', 'billDate'], { required: true }),
 			block('parties', ['supplier']),
-			block('table', ['index', 'item', 'qty', 'rate', 'amount'], { locked: ['item', 'qty'], required: true }),
+			block('table', ['index', 'item', 'hsn', 'qty', 'rate', 'taxable', 'gstRate', 'tax', 'amount'], {
+				locked: ['item', 'qty'],
+				required: true,
+			}),
 			block('totals', ['totals']),
 			block('note', ['reason']),
 			text,

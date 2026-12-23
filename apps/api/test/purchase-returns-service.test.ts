@@ -129,12 +129,13 @@ function setup(o: Options = {}) {
 	const listed: unknown[] = [];
 	let layerReads = 0;
 	const books = { purchaseReturnSent: vi.fn(async () => null), purchaseReturnSettled: vi.fn(async () => null) };
-	// Every counter a number is taken from, with its period (one DN and one DC series: DN@ and DC@<registration>).
+	// Every counter a number is taken from, with its period: the company's PR series for the return's own note, and
+	// the one DC series of the registration it is sent under (DC@<registration>).
 	const counters: string[] = [];
 	const allocator = {
 		issue: async (key: NumberSeriesKey, print: (count: number) => string) => {
 			counters.push(counterId(key));
-			const count = key.series === 'debitNote' ? 3 : 9;
+			const count = key.series === 'purchaseReturnNote' ? 3 : 9;
 			return { ...key, count, number: print(count) };
 		},
 	};
@@ -332,9 +333,10 @@ describe('Sent from (§1, 7 Dec 2026)', () => {
 		).toEqual(['location_required']);
 	});
 
-	it('numbers the debit note and the challan in the series of the GSTIN the return is sent under (one DN and one DC series)', async () => {
+	it('numbers the return on its own PR series, which the company counts, and the challan in the series of the GSTIN it is sent under', async () => {
 		const send = { courier: null, docket: null, requestKey: 'send-key-0001' } as never;
-		// Agartala has its own registration: its debit notes and challans are counted under it.
+		// Agartala has its own registration: its challans are counted under it; the note is the company's (owner, 23 Dec
+		// 2026: "Their own series"), kept as issued with the paper it is and the challan's registration.
 		const tripura = setup({
 			entries: [entryOf({ locationId: 'loc_aga' })],
 			returns: [returnOf({ locationId: 'loc_aga' })],
@@ -342,35 +344,42 @@ describe('Sent from (§1, 7 Dec 2026)', () => {
 			places: places(),
 		});
 		const sent = (await tripura.service.send('pr_1', send, null)) as unknown as Row;
-		expect(sent).toMatchObject({ number: 'DN/26-27/000003', challanNumber: 'DC/26-27/000009' });
-		expect(tripura.counters).toEqual(['DN@gst_tripura:2026-27', 'DC@gst_tripura:2026-27']);
+		expect(sent).toMatchObject({
+			number: 'PR/26-27/000003',
+			paper: 'purchaseReturnNote',
+			challanNumber: 'DC/26-27/000009',
+			challanRegistrationId: 'gst_tripura',
+		});
+		expect(tripura.counters).toEqual(['doc:purchaseReturnNote:2026-27', 'DC@gst_tripura:2026-27']);
 		// The main warehouse has none of its own and falls under the home registration (Shop details' GSTIN): the
-		// counters an order's debit notes and parcels under that GSTIN take.
+		// challan counter an order's parcels under that GSTIN take.
 		const home = setup({
 			returns: [returnOf({ locationId: 'loc_main' })],
 			layers: atMain,
 			places: places({ home: HOME }),
 		});
 		await home.service.send('pr_1', send, null);
-		expect(home.counters).toEqual(['DN@gst_home:2026-27', 'DC@gst_home:2026-27']);
-		// A short-supply claim has a debit note and no challan, in the same GSTIN's series.
+		expect(home.counters).toEqual(['doc:purchaseReturnNote:2026-27', 'DC@gst_home:2026-27']);
+		// A short-supply claim has its note and no challan, so it keeps no challan registration.
 		const claim = setup({
 			returns: [returnOf({ kind: 'short_supply', reason: 'short_supplied', locationId: 'loc_main' })],
 			entries: [entryOf({ lines: [entryLine({ missing: 3 })] })],
 			places: places({ home: HOME }),
 		});
-		expect(((await claim.service.send('pr_1', send, null)) as unknown as Row)['challanNumber']).toBeNull();
-		expect(claim.counters).toEqual(['DN@gst_home:2026-27']);
+		const claimed = (await claim.service.send('pr_1', send, null)) as unknown as Row;
+		expect(claimed['challanNumber']).toBeNull();
+		expect(claimed).not.toHaveProperty('challanRegistrationId');
+		expect(claim.counters).toEqual(['doc:purchaseReturnNote:2026-27']);
 		// Goods-check pieces recorded before locations leave from the default stock location; with no location that
-		// holds stock, both take their series' counter of no registration.
+		// holds stock, the challan takes its series' counter of no registration.
 		const checked = (places: PurchaseLocations) =>
 			setup({ returns: [returnOf({ origin: 'goods_check', locationId: null })], places });
 		const atDefault = checked(places({ home: HOME }));
 		await atDefault.service.send('pr_1', send, null);
-		expect(atDefault.counters).toEqual(['DN@gst_home:2026-27', 'DC@gst_home:2026-27']);
+		expect(atDefault.counters).toEqual(['doc:purchaseReturnNote:2026-27', 'DC@gst_home:2026-27']);
 		const nowhere = checked(purchasePlaces({ locations: [] }));
 		await nowhere.service.send('pr_1', send, null);
-		expect(nowhere.counters).toEqual(['DN:2026-27', 'DC:2026-27']);
+		expect(nowhere.counters).toEqual(['doc:purchaseReturnNote:2026-27', 'DC:2026-27']);
 	});
 
 	it('takes the pieces out of stock at the location it is sent from', async () => {
@@ -638,17 +647,17 @@ describe('sending a debit note', () => {
 			holds: [{ id: 'hold_1', status: 'open', variantId: 'v1', quantity: 2 }],
 		});
 		const sent = (await service.send('pr_1', send(), 'adm_b')) as unknown as Row;
-		// One DN and one DC series (owner, 23 Dec 2026): both numbers are their series' of no registration here (the main
-		// warehouse has none, and no home GSTIN is saved).
-		expect(counters).toEqual(['DN:2026-27', 'DC:2026-27']);
+		// The note is the company's PR series; the challan is its series' of no registration here (the main warehouse
+		// has none, and no home GSTIN is saved).
+		expect(counters).toEqual(['doc:purchaseReturnNote:2026-27', 'DC:2026-27']);
 		expect(sent).toMatchObject({
 			status: 'sent',
-			number: 'DN/26-27/000003',
+			number: 'PR/26-27/000003',
 			challanNumber: 'DC/26-27/000009',
 			courier: 'DTDC',
 			sentBy: 'adm_b',
 		});
-		expect(moves[1]).toMatchObject({ quantityDelta: -2, heldDelta: -2, referenceNumber: 'DN/26-27/000003' });
+		expect(moves[1]).toMatchObject({ quantityDelta: -2, heldDelta: -2, referenceNumber: 'PR/26-27/000003' });
 		expect(holdSaves[0]).toMatchObject({ status: 'returned', closedBy: 'adm_b' });
 		expect(entrySaves[0]).toMatchObject({ creditedINR: 210 });
 		expect(books.purchaseReturnSent).toHaveBeenCalledWith(

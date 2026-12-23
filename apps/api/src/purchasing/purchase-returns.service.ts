@@ -73,7 +73,7 @@ const movesStock = (doc: Pick<PurchaseReturn, 'kind' | 'origin'>): boolean =>
 	doc.kind === 'return_goods' && doc.origin !== 'goods_check';
 
 /**
- * Purchase returns and debit notes (r01–r04). A return always starts from a posted entry, so the
+ * Purchase returns and their notes (r01–r04). A return always starts from a posted entry, so the
  * cost that comes off is that entry's own cost. Stock leaves when the return is SENT; a short-
  * supply claim and pieces kept out at the goods check never move stock.
  */
@@ -90,8 +90,8 @@ export class PurchaseReturnsService {
 		/** Sent from (§1, 2026-12-07): the pieces leave one of the business's locations. */
 		@Inject(PurchaseLocations) private readonly places: PurchaseLocations,
 		/**
-		 * One DC series, then one DN series (owner, 23 Dec 2026): the challan takes the number transfers and parcels take,
-		 * the debit note the number an order's debit notes take.
+		 * Owner, 23 Dec 2026: "One DC series", then "Their own series". The challan takes the number transfers and
+		 * parcels take; the return's own paper is the Purchase return note, in its own PR series.
 		 */
 		@Inject(DocumentNumbersService) private readonly documentNumbers: Pick<DocumentNumbersService, 'issue'>,
 		@Optional() @Inject(SEARCH_OUTBOX) private readonly searchOutbox: SearchOutboxRepository | null = null,
@@ -104,9 +104,9 @@ export class PurchaseReturnsService {
 	}
 
 	/**
-	 * One DC series and one DN series: the GST registration whose Debit note and Delivery challan series number a
-	 * return's documents, the one the location it is sent from falls under (none recorded: the default stock location);
-	 * null with none (each series' counter of no registration).
+	 * One DC series: the GST registration whose Delivery challan series numbers a return's challan, the one the
+	 * location it is sent from falls under (none recorded: the default stock location); null with none (the counter
+	 * of no registration). The return's own note is counted for the company and takes none.
 	 */
 	private async seriesOf(locationId: string | null): Promise<string | null> {
 		const from = locationId ?? (await this.places.defaultId());
@@ -379,7 +379,7 @@ export class PurchaseReturnsService {
 	}
 
 	/**
-	 * r04: sending gives the debit note its number (and a delivery challan when goods travel),
+	 * r04: sending gives the purchase return note its number (and a delivery challan when goods travel),
 	 * takes the goods out of stock from the entry's own cost layer, and lowers what is owed on the
 	 * bill. Idempotent per request key.
 	 */
@@ -426,14 +426,16 @@ export class PurchaseReturnsService {
 		const hold = doc.holdId ? await this.holds.findById(doc.holdId) : null;
 		const layers = movesStock(doc) ? await this.stock.layersForEntry(doc.purchaseEntryId) : [];
 		const now = new Date().toISOString();
-		// One DC series and one DN series (owner, 23 Dec 2026, "One DC series", then "Fix both"): the debit note's number
-		// comes from Settings › Document numbering's Debit note series and the challan's from its Delivery challan series,
-		// each counted for the GST registration the return is sent under (counters DN@<registration>, DC@<registration>):
-		// the counters an order's debit notes, order parcels and stock transfers take, so no DN or DC number repeats under
-		// one GSTIN in a year. The purchase settings' own formats are no longer read; numbers issued before keep theirs.
+		// Owner, 23 Dec 2026 ("Their own series", numbering review N3): the return's own paper is the Purchase return
+		// note, numbered in Settings › Document numbering's Purchase return note series (PR), which the company counts
+		// in its books year like PO and PE. It is our commercial paper, not a GST debit note, so it no longer takes a
+		// number of the Debit note series GSTR-1 lists. The register of issued numbers keeps each PR number once. Returns
+		// sent before keep their DN number and their Debit note print.
+		// "One DC series": the challan's number comes from the Delivery challan series of the GST registration the return
+		// is sent under (counter DC@<registration>), the one order parcels and stock transfers take.
 		const series = await this.seriesOf(fresh.locationId);
-		// Both are numbered on the day the return is sent, so they share its financial year.
-		const sentOn = new Date(`${today}T12:00:00+05:30`);
+		// Both are numbered on the day the return is sent.
+		const holder = { kind: 'purchaseReturn', id: doc.id };
 
 		const sent = await this.support
 			.guardStale(() =>
@@ -442,19 +444,15 @@ export class PurchaseReturnsService {
 						throw refuse('send_in_progress', 'This return is being sent already. Reload in a moment.');
 					}
 					const number = await this.documentNumbers.issue(
-						'debitNote',
-						{ date: sentOn, gstRegistrationId: series, holder: { kind: 'purchaseReturn', id: doc.id } },
+						'purchaseReturnNote',
+						{ date: today, holder, by: actor },
 						context,
 					);
 					const challanNumber =
 						doc.kind === 'return_goods'
 							? await this.documentNumbers.issue(
 									'deliveryChallan',
-									{
-										date: sentOn,
-										gstRegistrationId: series,
-										holder: { kind: 'purchaseReturn', id: doc.id },
-									},
+									{ date: today, gstRegistrationId: series, holder, by: actor },
 									context,
 								)
 							: null;
@@ -504,7 +502,10 @@ export class PurchaseReturnsService {
 						...fresh,
 						status: 'sent',
 						number,
+						// Copied values: the paper and the challan's registration are kept as issued on purpose.
+						paper: 'purchaseReturnNote',
 						challanNumber,
+						...(challanNumber ? { challanRegistrationId: series } : {}),
 						courier: body.courier,
 						docket: body.docket,
 						sentAt: now,
@@ -514,7 +515,7 @@ export class PurchaseReturnsService {
 					};
 					const version = await this.returns.save(next, doc.version, context);
 					await this.creditEntry(entry.id, [next], context);
-					// The debit note in the books, in this same transaction (Postings and Convert brief P1).
+					// The return in the books, in this same transaction (Postings and Convert brief P1).
 					await this.books.purchaseReturnSent(next, entry.itcClaimable, context, actor);
 					const units = describeUnits(
 						next.lines.map((line) => ({ units: line.quantity, soldBy: line.soldBy })),
@@ -580,17 +581,13 @@ export class PurchaseReturnsService {
 			);
 		const open = settlementOpen(doc.totalINR, doc.settledINR);
 		if (body.amountINR > open + 0.005) {
-			throw refuse(
-				'settle_too_much',
-				`Only ${formatRupees(open)} is still open on this debit note.`,
-				'amountINR',
-			);
+			throw refuse('settle_too_much', `Only ${formatRupees(open)} is still open on this return.`, 'amountINR');
 		}
 		if (body.amountINR <= 0) throw refuse('amount_positive', 'The amount must be more than ₹0.', 'amountINR');
 		if (body.date > this.support.today())
 			throw refuse('date_in_future', 'A settlement cannot be dated in the future.', 'date');
 		if (doc.sentAt && body.date < doc.sentAt.slice(0, 10)) {
-			throw refuse('settled_before_sent', 'A settlement cannot come before the debit note was sent.', 'date');
+			throw refuse('settled_before_sent', 'A settlement cannot come before the return was sent.', 'date');
 		}
 		const settings = await this.support.settings();
 		const closed = booksClosedProblem([body.date], settings.booksClosedUpTo);

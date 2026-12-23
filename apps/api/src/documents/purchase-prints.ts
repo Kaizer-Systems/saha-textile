@@ -1,14 +1,27 @@
-import type { PurchaseEntry, PurchaseReturn, Supplier } from '@saha-textile/contracts';
+import type { PurchaseEntry, PurchaseReturn, PurchaseReturnPaper, Supplier } from '@saha-textile/contracts';
 import { formatQuantity, formatRupees } from '@saha-textile/core-domain';
 
 import { longDate } from '../purchasing/purchase-order-document';
 import type { DocumentData } from './document-data';
 
 /**
- * Goods receipt, debit note and delivery challan on their document formats (bundle builder brief F-BUY / F-NOTES,
- * approved 2026-11-22), replacing the theme's invoice template. Same content as before: what was counted, what goes
- * back and why, against which bill.
+ * Goods receipt, purchase return note and delivery challan on their document formats (bundle builder brief F-BUY /
+ * F-NOTES, approved 2026-11-22), replacing the theme's invoice template. Same content as before: what was counted,
+ * what goes back and why, against which bill.
  */
+
+/**
+ * The paper a return's own number was issued on (numbering review, 23 Dec 2026, N3): its Purchase return note, or
+ * the Debit note of a return sent before the PR series, which keeps that paper and its DN number.
+ */
+export const returnPaperOf = (doc: Pick<PurchaseReturn, 'paper'>): PurchaseReturnPaper => doc.paper ?? 'debitNote';
+
+/** The title each of a return's papers prints. */
+export const RETURN_PAPER_TITLES: Readonly<Record<PurchaseReturnPaper | 'deliveryChallan', string>> = {
+	purchaseReturnNote: 'Purchase return note',
+	debitNote: 'Debit note',
+	deliveryChallan: 'Delivery challan',
+};
 
 function supplierBox(name: string, supplier: Supplier | null, heading: string) {
 	return {
@@ -95,7 +108,11 @@ const REASONS: Record<PurchaseReturn['reason'], string> = {
 	other: 'Other',
 };
 
-/** A purchase return as its debit note (to the supplier) or as the challan the goods travel on (not a sale). */
+/**
+ * A purchase return as its own paper to the supplier or as the challan the goods travel on (not a sale). `debit-note`
+ * is the name its route has always had: it prints the paper the return was issued on (`returnPaperOf`), the Purchase
+ * return note, or the Debit note of a return sent before the PR series.
+ */
 export function purchaseReturnData(
 	kind: 'debit-note' | 'challan',
 	doc: PurchaseReturn,
@@ -135,7 +152,7 @@ export function purchaseReturnData(
 	if (challan) {
 		return {
 			doc: 'deliveryChallan',
-			title: 'Delivery challan',
+			title: RETURN_PAPER_TITLES.deliveryChallan,
 			number,
 			date,
 			seller,
@@ -160,17 +177,45 @@ export function purchaseReturnData(
 			signatures: {},
 		};
 	}
+	if (returnPaperOf(doc) === 'debitNote') {
+		// A return sent before the PR series: its Debit note, as it was printed then.
+		return {
+			doc: 'debitNote',
+			title: RETURN_PAPER_TITLES.debitNote,
+			number,
+			date,
+			seller,
+			values: { noteNo: number, noteDate: date, originalInvoiceNo: against, reason: note },
+			parties: { party: supplierBox(doc.supplierName, supplier, 'To') },
+			taxHeading,
+			rows,
+			totals: { totals: [{ label: 'Total', value: formatRupees(doc.totalINR) }] },
+			signatures: {},
+		};
+	}
 	return {
-		doc: 'debitNote',
-		title: 'Debit note',
+		doc: 'purchaseReturnNote',
+		title: RETURN_PAPER_TITLES.purchaseReturnNote,
 		number,
 		date,
 		seller,
-		values: { noteNo: number, noteDate: date, originalInvoiceNo: against, reason: note },
-		parties: { party: supplierBox(doc.supplierName, supplier, 'To') },
+		values: {
+			returnNo: number,
+			date,
+			entryNo: doc.purchaseEntryNumber ?? '',
+			...(entry ? { billNo: entry.billNumber, billDate: longDate(entry.billDate) } : {}),
+			reason: note,
+		},
+		parties: { supplier: supplierBox(doc.supplierName, supplier, 'To') },
 		taxHeading,
 		rows,
-		totals: { totals: [{ label: 'Total', value: formatRupees(doc.totalINR) }] },
+		totals: {
+			totals: [
+				{ label: 'Taxable value', value: formatRupees(doc.taxableINR) },
+				{ label: taxHeading, value: formatRupees(doc.cgstINR + doc.sgstINR + doc.igstINR) },
+				{ label: 'Total', value: formatRupees(doc.totalINR) },
+			],
+		},
 		signatures: {},
 	};
 }

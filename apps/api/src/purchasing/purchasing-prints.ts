@@ -34,7 +34,7 @@ import {
 	SUPPLIER_REPOSITORY,
 } from '../infra/tokens';
 import { DocumentFormatsService } from '../documents/document-formats.service';
-import { goodsReceiptData, purchaseReturnData } from '../documents/purchase-prints';
+import { RETURN_PAPER_TITLES, goodsReceiptData, purchaseReturnData, returnPaperOf } from '../documents/purchase-prints';
 import { PurchaseOrderDocument, escapeHtml, longDate, shopLines } from './purchase-order-document';
 import { PurchasingSupport, missing, refuse } from './purchasing-support';
 
@@ -81,7 +81,7 @@ const row = (cells: readonly string[]) => `<tr>${cells.map((cell) => `<td>${cell
 
 /**
  * The printable documents of purchases and stock beside the purchase order: the goods receipt
- * (p01), the debit note and delivery challan of a sent return (r04), and A4 barcode label sheets
+ * (p01), the purchase return note and delivery challan of a sent return (r04), and A4 barcode label sheets
  * (l01). Each is drawn from the vendor's invoice template (or exact label geometry) and printed by
  * the Chromium renderer in the worker, with the network closed.
  */
@@ -175,7 +175,7 @@ export class PurchasingPrints {
 		};
 	}
 
-	/* ------------------------------------------------------------ debit note and challan (r04) */
+	/* ------------------------------------------------------------ purchase return note and challan (r04) */
 
 	returnHtml(
 		kind: 'debit-note' | 'challan',
@@ -186,7 +186,8 @@ export class PurchasingPrints {
 		brand: Brand,
 	): string {
 		const ours = ourBlock(shop, brand);
-		const heading = kind === 'challan' ? 'Delivery challan' : 'Debit note';
+		// The return's own paper prints the title it was issued under: a return sent before the PR series stays a Debit note.
+		const heading = RETURN_PAPER_TITLES[kind === 'challan' ? 'deliveryChallan' : returnPaperOf(doc)];
 		const number = kind === 'challan' ? doc.challanNumber : doc.number;
 		const taxHead = doc.taxType === 'intra_state' ? 'CGST + SGST' : doc.taxType === 'inter_state' ? 'IGST' : 'GST';
 		const lines = doc.lines
@@ -233,7 +234,7 @@ export class PurchasingPrints {
 		const doc = await this.returns.findById(id);
 		if (!doc) throw missing('Purchase return');
 		if (doc.status === 'draft' || !doc.number)
-			throw refuse('not_sent', 'The debit note gets its number when it is sent.');
+			throw refuse('not_sent', 'The purchase return note gets its number when it is sent.');
 		if (kind === 'challan' && !doc.challanNumber)
 			throw refuse('no_challan', 'No goods travelled on this return, so it has no challan.');
 		const [entry, supplier] = await Promise.all([
@@ -242,26 +243,25 @@ export class PurchasingPrints {
 		]);
 		// Both numbers were checked above: a sent return has its number, and a challan its own.
 		const number = (kind === 'challan' ? doc.challanNumber : doc.number) as string;
-		// On the debit note's or challan's document format (bundle builder brief F); the theme template without formats.
+		// N3 (23 Dec 2026): the return's own paper is its Purchase return note; one sent before the PR series keeps the
+		// Debit note it was issued on, with its DN number, and prints on that format as it always did.
+		const paper = kind === 'challan' ? 'deliveryChallan' : returnPaperOf(doc);
+		// On that paper's document format (bundle builder brief F); the theme template without formats.
 		const data = this.formats
 			? await this.formats.renderActive(
-					kind === 'challan' ? 'deliveryChallan' : 'debitNote',
+					paper,
 					purchaseReturnData(
 						kind,
 						doc,
 						entry,
 						supplier,
 						// §9b: our side is the location the goods were sent from.
-						await this.formats.sellerOf({
-							doc: kind === 'challan' ? 'deliveryChallan' : 'debitNote',
-							id: doc.id,
-							locationId: doc.locationId ?? null,
-						}),
+						await this.formats.sellerOf({ doc: paper, id: doc.id, locationId: doc.locationId ?? null }),
 					),
 				)
 			: await this.print((brand, shop) => ({
 					html: this.returnHtml(kind, doc, entry, supplier, shop, brand),
-					title: `${kind === 'challan' ? 'Delivery challan' : 'Debit note'} ${number}`,
+					title: `${RETURN_PAPER_TITLES[paper]} ${number}`,
 				}));
 		return { fileName: `${number.replace(/\//g, '-')}.pdf`, data };
 	}

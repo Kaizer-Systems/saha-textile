@@ -946,9 +946,23 @@ export const PurchaseReturnLine = z.object({
 });
 export type PurchaseReturnLine = z.infer<typeof PurchaseReturnLine>;
 
+/**
+ * The paper a purchase return's number is issued on (numbering review, 23 Dec 2026, N3; owner: "Their own series").
+ * `purchaseReturnNote`: our own commercial paper, titled Purchase return note, in the PR series the company counts.
+ * `debitNote`: a return sent before, which keeps its DN number and its Debit note print for ever.
+ */
+export const PurchaseReturnPaper = z.enum(['debitNote', 'purchaseReturnNote']);
+export type PurchaseReturnPaper = z.infer<typeof PurchaseReturnPaper>;
+
 export const PurchaseReturn = z.object({
 	id: Id,
 	number: z.string().nullable(),
+	/**
+	 * The paper `number` was issued on, written when the return is sent. Copied value: kept as issued on purpose (an
+	 * issued paper is never renumbered or retitled). Absent on a draft; a sent return without it was sent before the PR
+	 * series and reads as `debitNote` (release step 0048 writes that on each).
+	 */
+	paper: PurchaseReturnPaper.optional(),
 	kind: PurchaseReturnKind,
 	status: PurchaseReturnStatus,
 	origin: z.enum(['goods_check', 'manual', 'held', 'ageing']),
@@ -969,6 +983,12 @@ export const PurchaseReturn = z.object({
 	igstINR: PriceINR,
 	totalINR: PriceINR,
 	challanNumber: z.string().nullable(),
+	/**
+	 * The GST registration whose Delivery challan series counted `challanNumber` (null: the company has none). Copied
+	 * value: kept as issued on purpose, so the challan stays in that registration's series whatever its location's
+	 * link says later. Absent on a return with no challan and on one sent before 23 Dec 2026.
+	 */
+	challanRegistrationId: Id.nullable().optional(),
 	courier: z.string().nullable(),
 	docket: z.string().nullable(),
 	sentAt: IsoDateTime.nullable(),
@@ -1203,9 +1223,9 @@ export const NumberFormats = z.object({
 	openingStock: z.string().default('OS/{fy}/{seq6}'),
 	stockCount: z.string().default('SC/{fy}/{seq6}'),
 	/**
-	 * No longer read (owner, 23 Dec 2026, "Fix both"): a purchase return's debit note is numbered in Settings › Document
-	 * numbering's Debit note series, counted per GST registration as an order's debit notes are. Kept so saved settings
-	 * still read (on the end-of-project clean-up list).
+	 * No longer read (owner, 23 Dec 2026, "Their own series"): a purchase return's note is numbered in Settings ›
+	 * Document numbering's Purchase return note series (PR), counted for the company. Kept so saved settings still read
+	 * (on the end-of-project clean-up list).
 	 */
 	debitNote: z.string().default('DN/{fy}/{seq6}'),
 	/**

@@ -94,7 +94,7 @@ const found = (row: Row, kind: string, number: string, gstRegistrationId: string
 });
 
 /** The registration a place's papers are numbered under: its own, else the home registration (null with none). */
-async function registrationOfPlaces(): Promise<(locationId: unknown) => string | null> {
+export async function registrationOfPlaces(): Promise<(locationId: unknown) => string | null> {
 	const company = new MongoCompanyRepository();
 	const [locations, shop] = await Promise.all([
 		new MongoLocationRepository().list(),

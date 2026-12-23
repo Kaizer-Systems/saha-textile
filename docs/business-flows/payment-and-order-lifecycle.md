@@ -25,7 +25,7 @@ source_of_truth:
 
 # Payment and order lifecycle
 
-This page describes how orders and payments relate, and the rules a payment integration must follow. The shop checkout's Pay, the admin's payment requests and **Check payment status** all go through `PaymentGatewayPort` and the one rule that judges a gateway's answers. How staff create orders, take payments and run open orders is in [Admin ordering, zones and payments](/business-flows/admin-ordering-and-zones); the shop's side is in [Checkout](/business-flows/checkout).
+This page describes how orders and payments relate, and the rules a payment integration must follow. The shop checkout's Pay, the admin's payment requests and **Check payment status** all go through `PaymentGatewayPort` and the one rule that judges a gateway's answers. How staff create an order and run open orders is in [Create order](../admin/create-order.md); recording a payment and asking for one online are on [Orders list and order page](../admin/orders-list-and-order-page.md#payments); a paid order's way to a delivered parcel is in [Order fulfilment](./order-fulfilment.md); [Admin ordering, zones and payments](/business-flows/admin-ordering-and-zones) is the map of the area. The shop's side is in [Checkout](/business-flows/checkout).
 
 ## Gateway selection
 

@@ -18,7 +18,7 @@ source_of_truth:
 
 The admin application is the private workspace of the people who run the shop. It covers the catalogue, orders, stock, purchases, the books, cash, payroll, people, content and settings. It is an Angular single-page application with lazy-loaded feature routes, and it reads and writes through the API.
 
-This page is the map of the section. People who use the admin find every screen of the menu below, with the page that describes it. Developers find where to start under [For developers](#for-developers).
+This page is the map of the section. People who use the admin find every screen of the menu below, with the page that describes it. Developers find where to start under [For developers](#for-developers). Step-by-step instructions for everyday tasks are in the Guides section, and the project's words are defined in the [Glossary](../reference/glossary.md).
 
 ## How the menu works
 

@@ -245,12 +245,12 @@ A category's own HSN and what changing it does to its products are on [Catalogue
 
 Choosing **Metre** under Sold by turns the product into cloth cut to length. Lengths are stored in tenths of a metre.
 
-| Field                | Rule                                                                                                                                                                                                                   |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Shortest cut**     | Required. The least a customer may buy, in steps of 0.1 m. A product switched to Metre starts at 1.0 m.                                                                                                                |
-| **Quick lengths**    | Up to four buttons on the product page, each a length and a label ("2.5 m · blouse"). A length cannot be shorter than the shortest cut. Each needs an English label, and Go Live asks for the label in every language. |
-| **Width**            | Inches, optional, up to 200. Shown in Product Information.                                                                                                                                                             |
-| **Weight per metre** | Required, whole grams. An order line weighs its length times this, which sets the delivery charge.                                                                                                                     |
+| Field                | Rule                                                                                                                                                                                                                                                                |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Shortest cut**     | Required. The least a customer may buy, in steps of 0.1 m. A product switched to Metre starts at 1.0 m.                                                                                                                                                             |
+| **Quick lengths**    | Up to four buttons on the product page, each a length and a label ("2.5 m · blouse"). A length cannot be shorter than the shortest cut. Each needs an English label, and the Language switch counts a label missing in another language among that language's gaps. |
+| **Width**            | Inches, optional, up to 200. Shown in Product Information.                                                                                                                                                                                                          |
+| **Weight per metre** | Required, whole grams. An order line weighs its length times this, which sets the delivery charge.                                                                                                                                                                  |
 
 Stock figures and the low-stock threshold of a metre product are shown in metres. The variant's selling price is the price of one metre.
 

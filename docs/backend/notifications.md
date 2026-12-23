@@ -164,17 +164,17 @@ The adapter can send an approved WhatsApp template through MSG91 from the number
 
 A marketing message is sent only when both of these hold at the moment of sending:
 
-- **The person's own switch.** `offerAllowedTo` reads the marketing consent record (a customer's by id, a guest's by email): the switch for this channel is on, for exactly this address. An offer SMS goes only to an Indian mobile. The cookie box is never read for messages. [Marketing consent](../business-flows/marketing-consent.md) owns the record and its screens.
-- **The promotional hours, for an SMS.** `withinPromotionalHours` reads dated rule data (`PROMOTIONAL_SMS_HOURS`): each entry has its own from and to dates, its window in India time and its source, and is looked up by the moment of sending. With no entry in force, no offer SMS goes.
+- **The person's own switch.** `offerAllowedTo` reads the marketing consent record (a customer's by id, a guest's by email): the switch for this channel is on, for exactly this address. An offer SMS goes to a mobile of any country (owner, 24 Dec 2026). The cookie box is never read for messages. [Marketing consent](../business-flows/marketing-consent.md) owns the record and its screens.
+- **The number's sending window, for an SMS.** `SmsSendWindow.openFor` (given to the adapter as `smsWindow`) finds the number's country from its calling code and digits, that country's zones in `countryTimeZones`, its hours in the dated rule data of `promotionalSmsHours` (India 09:00–21:00 India time, the default 09:00–21:00 local, and the countries with hours of their own) and its public holidays in `countryHolidays`, and answers whether the moment of sending is inside the hours in every one of the country's zones. With no window, no zone or no entry in force, no offer SMS goes. [Offer SMS by each country's hours](../business-flows/marketing-consent.md#offer-sms-by-each-countrys-hours) describes the data.
 
 ### Held offer SMS
 
-An event published outside the hours does not lose its SMS. `EventMessenger.announce` sends the emails at once and holds each person's SMS until the hours next open (`nextPromotionalHoursStart`).
+Every offer SMS is batched for its own number's window. `EventMessenger.announce` sends the emails at once and gives each person's SMS a row due at its window's opening: the moment of Publish when the window is open then.
 
-1. **Hold.** One row per person goes into `heldOfferSms` under the key the send would carry, `event:<eventId>:sms:<consentRecordId>`. The key is unique, so holding twice holds once. The row keeps no phone number.
-2. **Release.** The timed job `held-offer-sms` runs every minute in one API copy at a time, and only inside the hours. It takes one due row in a conditional write, so two copies never take the same row.
-3. **Read again.** The event must still be published and not over, and the person's SMS switch still on for their proven Indian mobile. Otherwise the row is dropped with the reason: `event_not_published`, `event_ended` or `no_consent`.
-4. **Send.** The SMS goes through the port under the held key, which runs every check on this page once more and claims the key.
+1. **Batch.** One row per person goes into `heldOfferSms` under the key the send carries, `event:<eventId>:sms:<consentRecordId>`, with the number's country and zones and its due time. The key is unique, so batching twice batches once. The row keeps no phone number. A number with no window (`no_time_zone`, `no_promotional_hours`) or a sale that ends before its window opens (`event_ended`) is written as dropped at once.
+2. **Release.** The timed job `held-offer-sms` runs every minute, all day, in one API copy at a time. It takes one due row in a conditional write, so two copies never take the same row.
+3. **Read again.** The event must still be published and not over, and the person's SMS switch still on for their proven mobile. Otherwise the row is dropped with the reason: `event_not_published`, `event_ended` or `no_consent`. The number's window is worked out again: shut, the row waits for its next opening.
+4. **Send.** The SMS goes through the port under the batched key, which runs every check on this page once more and claims the key.
 
 A row left `sending` by a copy that stopped is taken over after five minutes and sent under the same key, so the outbox answers instead of a second SMS. Rows are kept after they end, as the record of what was held, sent and dropped.
 
@@ -241,7 +241,7 @@ These settings belong to the whole company and are not tied to a location. The o
 | `notificationTemplates`       | One row per message and channel (unique on `key` and `channel`)                                                                         |
 | `notificationChannelSettings` | One row per channel and category: the switch, the plan and its use                                                                      |
 | `communicationSwitches`       | One row per message and channel that someone changed, with who and when                                                                 |
-| `heldOfferSms`                | Offer SMS held until the hours open, and what became of each                                                                            |
+| `heldOfferSms`                | Offer SMS batched for each number's own window, and what became of each                                                                 |
 
 ## Adding a message
 

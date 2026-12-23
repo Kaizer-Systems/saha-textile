@@ -3627,3 +3627,47 @@ conflict are rewritten in fuller words and asked again.
 - **One copy on purpose:** the answers file lives on the tools server under the Release Console's DigitalOcean volume
   (portal-answers/), outside the layout part. It moves from the Mac with `pnpm portal:answers send`.
 - Words and details: `.claude/ca-live-answers/REQUEST.md` and `HANDOVER.md`.
+
+## Owner decision (2026-12-24) — offer SMS go abroad, each in its own country's sending window
+
+The owner, 24 Dec 2026 (dictated): "Same goes for offer SMS as well, both to Indian and external countries. Each basis
+their time zones along with computation of daylight savings with respect to each of their promotional SMS sending
+window." and "Offer SMS should be 9 a.m. 9 p.m. Indian time, fine. But if we are sending other countries, then basis on
+that country's time zone along with daylight computation time saving, if any, should be calculated, and those SMS for
+those numbers should be triggered respectively in that particular window". On the plan: "India keeps 9 AM to 9 PM as
+per TRAI. Every other country gets 9 AM to 9 PM local time by default. If you know of any country which has other
+promotional SMS timings, please do inform me and make the data accordingly. And you're saying any country can get its
+own hours later as a data change. That's also great. So it will probably require a screen.", "countries with several
+time zones ... send only while it's daytime in all of the countries' zones. Yes, that's correct.", "Batches per customer
+... Nobody is tried. Fine, good." and "before each batch goes, consent is checked again. If the sale ended before a
+customer's batch, it's dropped. Fine, cool." Replaces the consent build's "offer SMS only to Indian mobiles" (audit G4)
+and 09:00–21:00 India time for everyone (G6).
+
+- **Any country.** `offerDestination` and `offerAllowedTo` no longer test for an Indian mobile; the switch, the proven
+  own number and the active account still decide.
+- **The number's country** from its calling code and digits (`LibphonenumberPhoneCountry`, libphonenumber's full data):
+  +1 by area code (USA, Canada, each Caribbean country), +44 and +7 likewise; a number fitting no country of its code
+  counts as the code's main country (USA for +1).
+- **Zones as data.** `countryTimeZones`: every country's IANA zones from the tz data in Node's ICU, loaded at every
+  start (`country-time-zones`, safe twice as versioned: written only where missing or older, so newer tz data reloads
+  it); Kosovo, Ascension and Tristan da Cunha added by hand. Daylight saving from the same data at the send (`Intl`).
+- **Hours as dated rule data.** `promotionalSmsHours` (`promotional-sms-hours`, safe twice as keyed: starting entries
+  added where missing, never overwritten): India 09:00–21:00 IST (TRAI 2018), the default 09:00–21:00 local from
+  24 Dec 2026, and 27 countries from the research of 24 Dec 2026, each cut to 09:00–21:00 with its sources and dates.
+  An entry has windows by weekday (the USA Monday–Saturday 09:00–19:00, Colombia's Saturday to 15:00, Taiwan's
+  12:30–13:30 gap), a flag for skipping the country's public holidays (`countryHolidays`, dated, empty until entered:
+  no calendar invented), and an `uncertain` flag with a note where sources conflict (the stricter reading used: UAE
+  09:00–18:00, China Monday–Friday, Qatar, Malaysia, Chile, Sri Lanka; India marked for 09:00 against some vendors'
+  10:00, kept at 09:00 as the owner and MSG91 said). Of a country's entries in force, the one that started last applies,
+  so a dated season can override. No Saudi Ramadan row: no source gave the dates.
+- **All zones.** A country with several zones gets an SMS only while every zone is inside its hours; for the USA with
+  Alaska and Hawaii that is 14:00–19:00 New York time in winter, 15:00–19:00 in summer, Monday to Saturday (the owner's
+  "noon to 9 PM Eastern" example counted the mainland zones only, and the default hours).
+- **Batches per person.** At Publish every offer SMS gets a `heldOfferSms` row with its own due time (at once when its
+  window is open) and the country and zones it was batched by (copied, kept as issued); a number with no zone, a window
+  that never opens or a sale ending first is written as dropped at once. The every-minute `held-offer-sms` job (lease)
+  takes due rows, checks the event, consent and the window again, and puts a row whose window has shut back to wait.
+  The MSG91 adapter's last check is the number's window (`smsWindow`), never India time.
+- **Not built:** the admin screen for the hours by country (being briefed); per-number caps (Vietnam, Bangladesh: three
+  a day) the window cannot count. Words and details: `.claude/msg91-templates-brief/HANDOVER.md`, the research in
+  `promo-sms-hours-by-country.md`.

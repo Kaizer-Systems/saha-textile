@@ -3,11 +3,18 @@ title: Marketing consent
 description: How the shop collects, keeps and withdraws each person's consent to offers by email and SMS, the stop links in every offer, the newsletter for guests, activation of accounts staff create, and coupons only for people who get offers.
 status: implemented
 audience: [frontend, backend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 source_of_truth:
     - packages/contracts/src/marketing-consent.ts
     - packages/core-domain/src/consent
     - packages/core-domain/src/templates/promotional-hours.ts
+    - packages/core-domain/src/templates/promotional-hours-by-country.ts
+    - packages/core-domain/src/consent/sms-send-window.ts
+    - packages/contracts/src/promotional-sms-hours.ts
+    - packages/adapters-geo/src/phone-and-zones.adapter.ts
+    - packages/adapters-db-mongo/src/models/sms-send-window.model.ts
+    - packages/adapters-db-mongo/src/repositories/sms-send-window.repository.ts
+    - apps/api/src/events/sms-send-window.setup.ts
     - packages/adapters-db-mongo/src/models/marketing-consent.model.ts
     - packages/adapters-db-mongo/src/repositories/marketing-consent.repository.ts
     - apps/api/src/consent
@@ -50,41 +57,92 @@ new dated entry.
 
 - Email offers go to active customers and confirmed guests whose email switch is on, at the address the yes was given
   for, which the customer has proven. A guest whose email now belongs to an account is left to the account's record.
-- Offer SMS go only to Indian mobiles, proven, with the SMS switch on, inside the promotional hours of the dated rule
-  data (`PROMOTIONAL_SMS_HOURS`, 09:00 to 21:00 India time). The MSG91 adapter checks the switch for the exact address
-  and the hours again before anything leaves, and a marketing template must be approved.
-- An event published outside those hours sends its emails at once and holds its SMS until the hours next open (see
+- Offer SMS go to a proven mobile of any country with the SMS switch on (owner, 24 Dec 2026: "Same goes for offer SMS
+  as well, both to Indian and external countries"), each only inside the sending window of its own country (see
+  [Offer SMS by each country's hours](#offer-sms-by-each-countrys-hours)). The MSG91 adapter checks the switch for the
+  exact address and that number's window again before anything leaves, and a marketing template must be approved.
+- An event's emails go at once at Publish; each SMS is batched for its own window's opening (see
   [Offer SMS held until the hours open](#offer-sms-held-until-the-hours-open)).
 - Every offer email carries the person's own Unsubscribe link (`unsubscribe_url`) and every offer SMS their own stop
   link (`stop_url`), both signed, never stored, naming no address, opening the shop's `/offers` page.
 
+## Offer SMS by each country's hours
+
+Owner, 24 Dec 2026: "Offer SMS should be 9 a.m. 9 p.m. Indian time, fine. But if we are sending other countries, then
+basis on that country's time zone along with daylight computation time saving, if any, should be calculated, and those
+SMS for those numbers should be triggered respectively in that particular window".
+
+- **The number's country** comes from its calling code, and where several countries share a code, from its own digits
+  (`LibphonenumberPhoneCountry`, libphonenumber's full data): +1 tells the USA, Canada and each Caribbean country apart
+  by area code, +44 the UK from Guernsey, Jersey and the Isle of Man, +7 Russia from Kazakhstan. A number whose digits
+  fit no country of its code counts as the code's main country (the USA for +1). A non-geographic code (+800) has none.
+- **The country's zones** come from `countryTimeZones`: every country with its IANA zones, loaded at every start from the
+  tz data inside Node's ICU (start-up task `country-time-zones`, safe twice as `versioned`: a row is written only where
+  it is missing or of an older tz version, so a Node upgrade with newer tz data reloads the table by itself). Kosovo,
+  Ascension and Tristan da Cunha, which the tz data has no zone row for, have rows added by hand (`origin: added`,
+  `COUNTRY_TIME_ZONE_ADDITIONS`), which no reload overwrites. Daylight saving is worked out at the send by `Intl` from
+  the same tz data.
+- **The sending hours** are dated rule data in `promotionalSmsHours` (start-up task `promotional-sms-hours`, safe twice
+  as `keyed`: the starting entries in core are added where their key is missing; a stored entry is never overwritten).
+  Each entry is for one country, or with no country the default, from one date to another, with its windows of the
+  local day by weekday, whether it allows nothing on the country's public holidays, whether its sources are uncertain
+  (with a note), and its sources with their dates. Of a country's entries in force on a day, the one that started last
+  applies, so a dated season (Saudi Arabia's Ramadan) can override the open-ended entry for its own dates.
+    - India: 09:00–21:00 India time (TRAI, since 19 Jul 2018), marked uncertain: some vendors read 10:00, MSG91 wrote
+      9:00 AM–9:00 PM IST and the owner kept 09:00.
+    - Every other country: 09:00–21:00 local, every day (the default, owner, 24 Dec 2026).
+    - 27 countries with rules of their own (research of 24 Dec 2026, `promotional-hours-by-country.ts`), each cut to the
+      owner's 09:00–21:00: for example the USA Monday–Saturday 09:00–19:00 and no legal holidays; France, Italy and
+      Brazil Monday–Saturday; Colombia weekdays 09:00–19:00 and Saturday 09:00–15:00; South Africa weekdays to 20:00 and
+      Saturday to 13:00; Egypt and Jordan Sunday–Thursday; Qatar no Fridays; Taiwan not 12:30–13:30; Malawi to 17:00;
+      Kenya to 19:00. Where sources conflict the stricter reading is used and the entry is marked `uncertain` (UAE
+      09:00–18:00, Qatar, Malaysia, China Monday–Friday, Chile, Sri Lanka). No Ramadan row is added for Saudi Arabia: no
+      source gave its dates.
+- **Public holidays** come from `countryHolidays` (one row per country and date, with its name and source), for the
+  entries that allow nothing on them. It is empty until the holidays are entered; no calendar is invented.
+- **A country with several zones** gets an SMS only while every one of its zones is inside its hours (owner, 24 Dec
+  2026: "send only while it's daytime in all of the countries' zones"). For the USA, with Alaska and Hawaii, the window
+  is 14:00–19:00 New York time in winter and 15:00–19:00 in summer (Hawaii keeps no daylight saving), Monday to
+  Saturday. A day with no hours common to all zones is skipped and named in the log; a window that opens on no day of
+  the next 14 (and the first days of any later entry) drops the SMS as `no_promotional_hours`.
+- **A screen** to edit the hours by country is being briefed separately; until then they are changed as data in the
+  collection.
+
 ## Offer SMS held until the hours open
 
-An offer SMS published outside the promotional hours is never skipped: it waits until the hours next open.
+Every offer SMS is batched for the opening of its own window; nobody is tried outside it (owner, 24 Dec 2026: "each
+customer is put in a batch for their own next 9 AM. Nobody is tried.").
 
-- **At Publish**, outside the hours, each person whose SMS offers are on gets one row in `heldOfferSms`: the event,
-  their consent record, and when the hours next open. That is the same day's opening before it, or the next day's
-  after it, read from the rule data entry in force on that day (`nextPromotionalHoursStart`). The row's key is the key
-  the SMS would have carried at once (`event:<eventId>:sms:<consentRecordId>`), and it is unique, so the same SMS is
-  held once however often Publish runs. The row keeps no phone number. Emails go at once, and the Publish
-  count includes the held SMS.
-- **The timed job `held-offer-sms`** runs every minute in one API copy at a time (a lease), and only inside the hours.
-  It takes each due row in one conditional write, so two copies never take the same row. Then it reads everything
-  again:
+- **At Publish** each person whose SMS offers are on gets one row in `heldOfferSms`: the event, their consent record,
+  the number's country and zones (copied, kept as issued: the window the row was batched for), and when that window
+  next opens: the moment of Publish itself when it is open then, else its next opening, each day's hours read from that
+  day's entry. The row's key is the key the SMS carries (`event:<eventId>:sms:<consentRecordId>`), and it is unique, so
+  the same SMS is batched once however often Publish runs. The row keeps no phone number. A number with no known zone
+  (`no_time_zone`), a window that never opens (`no_promotional_hours`), or a sale that ends before the window opens
+  (`event_ended`) is written as dropped at once, with the reason. Emails go at once, and the Publish count includes the
+  batched SMS. Each batch is logged with its country, due time and any skipped days.
+- **The timed job `held-offer-sms`** runs every minute, all day, in one API copy at a time (a lease). It takes each due
+  row in one conditional write, so two copies never take the same row. Then it reads everything again:
     - the event must still be published (scheduled or running) and not past its end; otherwise the row is dropped as
       `event_ended` or `event_not_published`;
-    - the person's record must still pass the senders' checks (`recipientById`: SMS switch on for their proven Indian
-      mobile, account active); otherwise it is dropped as `no_consent`;
-    - the SMS then goes through the MSG91 adapter under the held key, which checks the kill switches, the switch for
-      that number, the hours and the template once more, and claims the key in the outbox, so it goes at most once.
+    - the person's record must still pass the senders' checks (`recipientById`: SMS switch on for their proven mobile,
+      account active); otherwise it is dropped as `no_consent`;
+    - the number's window is worked out again with the hours in force now: shut (the run came after the window closed),
+      the row goes back to wait for its next opening with the place it was worked out for; never opening, it is
+      dropped as `no_promotional_hours`; a sale that ends before the next opening drops it as `event_ended`;
+    - the SMS then goes through the MSG91 adapter under the batched key, which checks the kill switches, the switch for
+      that number, its window and the template once more, and claims the key in the outbox, so it goes at most once.
       The event link and the stop link are read at that moment.
 - A row ends as `sent` with the sender's answer (the outbox status and row), or `dropped` with its reason, and stays as
   the record. A copy that stops mid-send leaves its row `sending`; after five minutes another run takes it over and
-  sends under the same key, so the outbox answers instead of a second SMS. A run that cannot start before 21:00 leaves
-  its rows for the next morning.
-- **Where to see it:** each run that sent or dropped something writes a run row on the Release Console's Schedules page
-  ("Offer SMS held for the morning"), for example `Held offer SMS: sent 12, dropped no_consent 1`. The held SMS
-  themselves are the `heldOfferSms` rows; each send is also in the notification outbox under its key.
+  sends under the same key, so the outbox answers instead of a second SMS.
+- **Example (a sale published on Thursday 24 Dec 2026 at 22:00 India time):** a UK number's window is open (16:30 in
+  London), so its row is due at once and goes at the next run; a New York number waits for 19:00 UTC (14:00 in New
+  York, 09:00 in Hawaii); an Indian number waits for 09:00 India time on 25 Dec.
+- **Where to see it:** each run that sent, dropped or re-batched something writes a run row on the Release Console's
+  Schedules page ("Offer SMS by each country's hours"), for example
+  `Held offer SMS: sent 12, waiting for its window 2, dropped no_consent 1`. The batched SMS themselves are the
+  `heldOfferSms` rows; each send is also in the notification outbox under its key.
 
 ## Routes
 

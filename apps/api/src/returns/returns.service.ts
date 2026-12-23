@@ -121,6 +121,7 @@ import {
 import { type CheckoutGateways, gatewayNamed } from '../infra/payment-gateway-factory';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { AdminOrdersService, metaOf } from '../admin-orders/admin-orders.service';
+import { CommissionEntriesService } from '../commission/commission-entries.service';
 
 /** A credit note refund's claim on one payment (contracts `CreditNoteRefundClaim`). */
 type Claim = { paymentId: string; paise: number; gatewayReference: string | null };
@@ -297,6 +298,12 @@ export class ReturnsService {
 		@Optional()
 		@Inject(AdminOrdersService)
 		private readonly orderMoney: Pick<AdminOrdersService, 'moneyOf' | 'moneyMoved'> | null = null,
+		/**
+		 * Salesman and commission brief (S7): a counter bill's commission follows its credit notes; last. Not optional
+		 * where the app wires it (a missing one stops the start-up instead of silently skipping take-backs).
+		 */
+		@Inject(CommissionEntriesService)
+		private readonly commission: Pick<CommissionEntriesService, 'takeBack' | 'restore'> | null = null,
 	) {}
 
 	/**
@@ -1299,6 +1306,8 @@ export class ReturnsService {
 			);
 			// A-58, L-06: the order's worth and what it owes follow the note in this same transaction.
 			await this.orderMoney?.moneyMoved(note.orderId, context, now);
+			// S7: the salesman's commission on the pieces that came back is taken back, in this same transaction.
+			await this.commission?.takeBack(next, actorId, now, context);
 			if (note.returnId) {
 				const entry = await this.returns.get(note.returnId, context);
 				if (entry) await this.saveReturn(entry, { status: 'credit_note' }, actorId, now, context);
@@ -1411,6 +1420,8 @@ export class ReturnsService {
 				context,
 			);
 			await this.orderMoney?.moneyMoved(note.orderId, context, now);
+			// S7: the sale stands again, so the commission this note took back is given back.
+			await this.commission?.restore(next, actorId, now, context);
 			if (note.returnId) {
 				const entry = await this.returns.get(note.returnId, context);
 				if (entry)
@@ -1875,6 +1886,8 @@ export class ReturnsService {
 			await this.debits.insert(debit, context);
 			await this.notes.save(CreditNote.parse({ ...note, debitNoteId: debit.id }), note.version, context);
 			await this.orderMoney?.moneyMoved(note.orderId, context, now);
+			// S7: a debit note undoes the credit note, so the commission that note took back is given back.
+			await this.commission?.restore(note, actorId, now, context);
 			await this.log(
 				actorId,
 				'debitNote.issue',

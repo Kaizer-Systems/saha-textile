@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 
 import { AccountsTemplatesModule } from '../accounts-templates/accounts-templates.module';
 import { AdminOrdersModule } from '../admin-orders/admin-orders.module';
+import { CommissionModule } from '../commission/commission.module';
 import { DocumentsModule } from '../documents/documents.module';
 import { LedgerModule } from '../ledger/ledger.module';
 import { OrdersSetupModule } from '../orders-setup/orders-setup.module';
@@ -23,6 +24,8 @@ import { ReturnsService } from './returns.service';
 		OrdersSetupModule,
 		DocumentsModule,
 		AdminOrdersModule,
+		// Salesman and commission brief (S7): a credit note takes back, or gives back, its bill's commission.
+		CommissionModule,
 		WalletModule,
 		GiftCardsModule,
 		// The s.34(2) credit-note limit is read from RS-GST.

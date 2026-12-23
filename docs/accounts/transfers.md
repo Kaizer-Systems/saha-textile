@@ -37,7 +37,7 @@ Settings › Locations has chips for All, Warehouses, Stores and Inactive with t
 
 ## A location's own page
 
-Settings › Locations › a location's name opens its page. Across the top: what its stock cost, how many pieces it holds, its open orders, and today's cash sheet (open since when, closed, or not opened). Edit opens the location's form; Deactivate is the form's own action, refused while anything is still open or held there The People here card lists the admin users who work there with their roles.
+Settings › Locations › a location's name opens its page. Across the top: what its stock cost, how many pieces it holds, its open orders, and today's cash sheet (open since when, closed, or not opened). Edit opens the location's form; Deactivate is the form's own action, refused while anything is still open or held there. The People here card lists the admin users who work there with their roles.
 
 Its tabs:
 
@@ -48,7 +48,7 @@ Its tabs:
 - **Users**: the people who work there, with their email and roles.
 - **P&L**: its own column of Reports › P&L by location for the financial year so far; the head office's costs stay in their own column there.
 
-Cost layers placed before locations carry no location; they count as the default stock location's (the first active warehouse that ships online, as transfers draw them), so its stock at cost includes them and no other location's does. Staff see only the locations they work at, as in the list.
+Cost layers that carry no location count as the default stock location's (the first active warehouse that ships online, as transfers draw them), so its stock at cost includes them and no other location's does. Staff see only the locations they work at, as in the list.
 
 A stock move whose document names no location goes to the default stock location (`LocationStockMovement`, `apps/api/src/infra/location-stock-movement.ts`). Each API copy keeps the default in memory. Saving a location (add, edit, switch on or off, the first place seeded from Shop details) raises the change record `default-stock-location`, and every copy works the default out again at once. A copy that missed every signal works it out again after 5 minutes (`DEFAULT_STOCK_LOCATION_MAX_AGE_MS`). Stock that has no location yet is placed at the default the first time a copy uses it; placing writes a row only where none exists, so copies placing at once leave the same rows.
 
@@ -67,8 +67,8 @@ A stock move whose document names no location goes to the default stock location
 
 ## Dispatch
 
-- The pieces leave the sender oldest first: its own cost layers, and layers from before locations when it is the default stock location. A piece with no recorded cost is refused.
-- **Within one GSTIN:** a delivery challan is numbered (`DC/…`, Rule 55: not a sale), and the books move Stock in transit Dr · Stock-in-hand Cr at cost. No tax. The number comes from Settings › Document numbering's Delivery challan series of the registration the sending location falls under (its own, else the home registration whose GSTIN is on Shop details; counter `DC@<gstRegistrationId>`, `GstLocations.registrationIdAt`). Order parcels and purchase returns under that GSTIN take the same counter, so no `DC/…` number repeats under one GSTIN in a financial year (owner, 23 Dec 2026, "Fix both"). Challans numbered before, when a location with no registration of its own counted on the series' counter of no registration, keep their numbers.
+- The pieces leave the sender oldest first: its own cost layers, and layers that carry no location when it is the default stock location. A piece with no recorded cost is refused.
+- **Within one GSTIN:** a delivery challan is numbered (`DC/…`, Rule 55: not a sale), and the books move Stock in transit Dr · Stock-in-hand Cr at cost. No tax. The number comes from Settings › Document numbering's Delivery challan series of the registration the sending location falls under (its own, else the home registration whose GSTIN is on Shop details; counter `DC@<gstRegistrationId>`, `GstLocations.registrationIdAt`). Order parcels and purchase returns under that GSTIN take the same counter, so no `DC/…` number repeats under one GSTIN in a financial year. A challan that was numbered on the series' counter of no registration keeps its number.
 - **To another GSTIN:** two GSTINs are two persons under GST, so it is a supply at cost on a tax invoice from the sender's own series: IGST to another State, CGST and SGST (half the rate each) to another GSTIN of the same State. The sender posts Branch account Dr · Branch transfer sales Cr · Output IGST (or CGST and SGST) Cr, and the cost leaves its stock (Cost of goods sold Dr · Stock-in-hand Cr). Every line needs its HSN and rate; the rate is the one in force on the day of dispatch (for garments, that day's price bands). The branch invoice is a B2B supply in the sending GSTIN's GSTR-1 (table 4A, and the HSN summary), the receiving GSTIN as the buyer.
 - **Another State needs a registration at each end.** A location in another State with no GST registration of its own can't send or receive a transfer; within one State such a location shares the challan path.
 - **The e-way bill's dates.** A number typed at packing, needed or not, is kept only with the portal's two dates: **E-way bill made on** (its "Generated date") and **Valid until** (its "Valid upto"), in India time. Dispatch stays off until both are in, while made on is later than now or valid until isn't after it, and while the bill has already ended; the check line then says to extend it on the portal and type the new date. The server repeats the check (`transferEWayBillProblem` in core) and refuses with `transfer_cannot_dispatch:eway_bill_dates_missing`, `…dates_wrong` or `…ended`. The portal's PDF, picked from the file manager, becomes the record's PDF for Print e-way bill.
@@ -79,19 +79,19 @@ A stock move whose document names no location goes to the default stock location
 
 - What arrived (good or damaged) enters the receiver's stock at the cost it left at: the layers are made again at the receiver with their original dates. Damaged pieces are held, not for sale.
 - Short pieces are taken from the newest layers and become a **claim on the carrier** (Claims on carriers Dr) or a **transit loss** (Transit loss Dr), chosen on the checklist. The transfer reads "Received short".
-- Within one GSTIN: Stock-in-hand (receiver) Dr · claim or loss Dr · Stock in transit Cr. Short pieces are goods lost (s.17(5)(h)), so the input tax claimed when they were bought is taken back at each line's rate today: Stock loss Dr · Input CGST Cr · Input SGST Cr. A short line with no HSN or rate is refused until the product has one.
+- Within one GSTIN: Stock-in-hand (receiver) Dr · claim or loss Dr · Stock in transit Cr. Short pieces are goods lost (s.17(5)(h)), so the input tax claimed when they were bought is taken back at each line's rate on the day they are received: Stock loss Dr · Input CGST Cr · Input SGST Cr. A short line with no HSN or rate is refused until the product has one.
 - Across GSTINs: Stock-in-hand Dr · Input IGST (or CGST and SGST) Dr on what arrived · claim or loss Dr (cost and its tax: no input credit on lost goods) · Branch account Cr. Company reports net the branch accounts and branch transfer sales out. The receiving GSTIN's GSTR-2B looks for the branch invoice from the month the goods arrived, with the tax on what arrived, so the credit the receipt booked is claimed in its GSTR-3B 4(A)(5) once the sender's GSTR-1 shows it (see GST returns).
 
-Version 4 of the shared chart adds the Transit loss and Claims on carriers ledgers; existing books receive them through the update on Settings › Accounts templates. Locking a month lists transfers that left in it and are still on the way.
+The Transit loss and Claims on carriers ledgers come with version 4 of the shared chart; books installed from an earlier version receive them through the update on Settings › Accounts templates. Locking a month lists transfers that left in it and are still on the way.
 
 ## Turning a transfer round
 
-Brief "Refunds, fees and draft entries", round 7 (B7-ED5, approved as drawn on 22 Dec 2026).
+A transfer that has left is turned round in one of two ways: cancelled by its sender while it is in transit, or sent back by its receiver once it has arrived.
 
-**In transit, Cancel the transfer** (the sender, `transfer.manage`) opens a pop-up built from the credit note's Cancel pop-up. Its checks come from `GET /admin/transfers/:id/undo?on=<day>` for the day the books would date the undo:
+**In transit, Cancel the transfer** (the sender, `transfer.manage`) opens a pop-up laid out as the credit note's Cancel pop-up. Its checks come from `GET /admin/transfers/:id/undo?on=<day>` for the day the books would date the undo:
 
 - **Received at the receiver?** Anything counted there refuses it (`transfer_undo_received`).
-- **Within one GSTIN?** Shown only for a branch invoice, which refuses it (`transfer_undo_branch_invoice`). Undoing a supply to another GSTIN needs a credit note against the branch invoice, and no document makes one yet.
+- **Within one GSTIN?** Shown only for a branch invoice, which refuses it (`transfer_undo_branch_invoice`). Undoing a supply to another GSTIN needs a credit note against the branch invoice, and no document makes one.
 - **E-way bill.** With none live it reads "None" ("not needed under ₹50,000" below Rule 138's limit). A live bill must be cancelled first with Cancel under E-way bill (`transfer_undo_eway_live`, with the time it can be cancelled until). A bill past its cancel window (`eWayBillCancelOpenUntil` in core) refuses it for good (`transfer_undo_eway_too_old`). The undo never cancels a bill itself, because the portal's cancel needs its own reason.
 - **Books for the day.** `LedgerService.dayOpenFor(day, 'stockTransfer')` must say the stock part of that month is open (`transfer_undo_books_locked`).
 

@@ -16,8 +16,9 @@ source_of_truth:
 
 # Year close
 
-Accounts › Periods and locks › Close the year. The accountant prepares; someone with `accounts.lock` (the CA login or
-the Administrator role) closes.
+Closing a financial year runs ten checks, posts where the year's profit goes together with the closing entries, and
+locks the year. It is done on Accounts › Periods and locks › Close the year: the accountant prepares, and someone with
+`accounts.lock` (the CA login or the Administrator role) closes.
 
 The page offers the running year and the three before it, leaving out any year that ended before the books began
 (Settings › Company, books start), and opens on the last year that has ended, or on the running year when the books
@@ -39,9 +40,9 @@ be closed once they are posted and up to date.
   (`banks[]`: state, books' balance, confirmed balance); who confirmed and when are kept on the year-close record. A
   statement line imported by mistake (not an accepted one) can be taken out from the bank account
   (`DELETE /admin/accounts/banks/:id/lines/:lineId`, kept in the edit log).
-- **Payroll** (audit 2 C-19): every month in which someone was on the rolls (joined by its last day, not gone before
+- **Payroll**: every month in which someone was on the rolls (joined by its last day, not gone before
   its first) needs a posted or paid run, counted from the month the books start; staff on the rolls with no run at
-  all never pass. A month the owner paid outside the app carries a logged mark with the reason
+  all never pass. A month paid outside the app carries a logged mark with the reason
   (`POST …/payroll-outside`, `months` and `reason`, `accounts.lock`; null takes the marks back). The view lists each
   month (`payroll[]`: posted, outside or open). With nobody on the rolls, the check reads "not in use".
 - **GST**: each active GSTIN's returns for the months it was registered; a quarterly return is due for its quarter,
@@ -57,9 +58,8 @@ for a year that has not reached its last day (`year_not_over`) or that ended bef
 
 ## The year-end stock
 
-Each active warehouse's stock at the year's end is settled in one of four ways (audit 2 A-27, FY 2025-26 V-17; AS 2
-needs the year-end quantity, ICAI SA 501 accepts a count on another date with the movements in between accounted
-for). The view's `stock` lists each warehouse with how it is settled, the count and its day, and the days from the
+Each active warehouse's stock at the year's end is settled in one of four ways (AS 2 needs the year-end quantity;
+ICAI SA 501 accepts a count on another date with the movements in between accounted for). The view's `stock` lists each warehouse with how it is settled, the count and its day, and the days from the
 year's end; the check counts the warehouses not settled and the counts around the year's end still open.
 
 - **A full count on the year's last day**, or on another day **worked back** (after the year's end) or **forward**
@@ -75,9 +75,9 @@ year's end; the check counts the warehouses not settled and the counts around th
 - **Cycle counts**, when the company keeps its stock that way (`yearEndCount.cycleCounts`): the posted counts of the
   year at a warehouse (or of every location) that together counted every item the warehouse held in the books on the
   year's last day, by the day movements happened. The view gives how many held items no count of the year counted.
-- **The owner's note** that a warehouse (or every warehouse) was not physically counted, with the reason: only the
-  owner or a super admin (`POST …/stock-not-counted`, `stock_not_counted_super_admin_only` otherwise; null takes it
-  back). It is kept on the year-close record with their name and the time.
+- **A note that a warehouse (or every warehouse) was not physically counted**, with the reason: a super admin only
+  (`POST …/stock-not-counted`, `stock_not_counted_super_admin_only` otherwise; null takes it back). It is kept on the
+  year-close record with their name and the time.
 
 When the year closes, how each warehouse was settled is kept on the record (`stockBasis`) for the notes to the
 statements. `GET …/stock-counts/:countId` works a count's lines to the year's last day: the physical quantity there is
@@ -96,7 +96,7 @@ Two reports follow the kind of business and its situation, from dated rule data:
 
 - **CARO 2020 clause 3(ii)(a)** (`GET /admin/accounts/reports/caro-stock?from=&to=&locationId=`): stock counts posted in
   the period, each class (pieces; fabric by the metre) with book against counted quantity, the net difference and its
-  share, flagged at RS-CARO `caro_inventory_discrepancy`'s line (10% today). Whether CARO applies is read for the
+  share, flagged at RS-CARO `caro_inventory_discrepancy`'s line (10%). Whether CARO applies is read for the
   financial year the period ends in, on its last day (`caro`: `applies`, `basis`, `linePercent`): never for a kind
   whose effects say it may not (`kindEffects().caroMayApply`: a proprietorship, a firm, an LLP: `not_a_company`), not
   for a one person company (`excluded_kind`), a small company (`small_company`) or a private company within the
@@ -107,8 +107,8 @@ Two reports follow the kind of business and its situation, from dated rule data:
 - **Form 3CD clause 35** (`GET /admin/accounts/reports/form-3cd-quantities?year=`): each item's opening stock, opening
   stock brought in during the year, purchases, purchase returns, sales, sales returns, shortages, excesses and closing
   stock for the year (pieces, or tenths of a metre), by the day each movement happened; holds, reservations and moves
-  between locations are left out. Beside it, whether a tax audit applies (`taxAudit`): the year's turnover (the owner's
-  confirmed one for the whole PAN, else the books' sales) against RS-LIMITS `tax_audit_turnover` and
+  between locations are left out. Beside it, whether a tax audit applies (`taxAudit`): the year's turnover (the one
+  confirmed for the whole PAN in Settings › Company › Turnover, else the books' sales) against RS-LIMITS `tax_audit_turnover` and
   `tax_audit_turnover_low_cash` read on the year's last day: `yes`, `no`, `depends_on_cash_share` between the two, or
   `no_rule_data`.
 
@@ -123,8 +123,8 @@ business set in Settings › Company:
 | Partnership firm, LLP               | Keep in profit and loss · share as the deed says · share in the ratio only                                     |
 | Private limited, one person company | Keep as surplus · move an amount or a % of the profit to general reserve                                       |
 
-A company that closed the year before keeps "keep in profit and loss" until someone picks another choice; otherwise
-the default is the kind's usual one (capital for a proprietor, the deed for a firm or LLP, keep for a company).
+A business that has closed an earlier year keeps "keep in profit and loss" until someone picks another choice;
+otherwise the default is the kind's usual one (capital for a proprietor, the deed for a firm or LLP, keep for a company).
 Dividends are not posted at close.
 
 The choice posts its own voucher, dated 31 March, before the closing entries (source `profitShare`). Unlike the
@@ -144,7 +144,7 @@ books and the record as they were. Posting again while entries stand needs the A
 
 Settings › Company › Partners holds the deed: each partner's profit share, interest on capital, whether they work in
 the business, and remuneration as a fixed sum a month, a % of book profit, or none. "A new deed from a date" keeps
-today's terms as an earlier deed ending the day before; a year that spans two deeds uses each for its own days. A day
+the terms in force as an earlier deed ending the day before; a year that spans two deeds uses each for its own days. A day
 no deed covers (before the deed began with no earlier one holding it, or a gap between deeds) pays no interest or
 remuneration, and the partners share that day's profit equally (Partnership Act s.13(a), (b); s.40(b) allows only what
 a deed authorises, from its date).
@@ -183,7 +183,7 @@ Statements and the trial balance export carry every earlier year's profit (incom
 start) into the profit and loss account, where the choice above takes it out again: the balance sheet balances in
 every year, and the trial balance shows income and expense for the year so far.
 
-The trial balance on a year's last day reads the books before its closing (FY 2025-26 audit V-18): the voucher that
+The trial balance on a year's last day reads the books before its closing: the voucher that
 moved the year's profit (read from the year-close record, while it stands) is left out there as the closing entries
 are, so the day never shows the year's income and expense beside a capital that already holds the profit. The export
 (`trial_balance_csv`) and Reports › Trial balance (`GET /admin/accounts/trial-balance?on=&locationId=`, with
@@ -208,7 +208,7 @@ Reports › Balance sheet reads the owners' funds as a capital account (`capital
 | POST   | `/admin/accounts/year-close/:year/banks/:bankAccountId`         | Confirm (or take back) a bank account's 31 March statement balance         |
 | GET    | `/admin/accounts/year-close/:year/stock-counts/:countId`        | A count's lines worked to the year's last day                              |
 | POST   | `/admin/accounts/year-close/:year/stock-counts/:countId/accept` | Accept (or withdraw) a full count further than the distance, with a reason |
-| POST   | `/admin/accounts/year-close/:year/stock-not-counted`            | The owner's note that a warehouse was not physically counted               |
+| POST   | `/admin/accounts/year-close/:year/stock-not-counted`            | The note that a warehouse was not physically counted                       |
 | POST   | `/admin/accounts/year-close/:year/payroll-outside`              | Mark months paid outside the app, with the reason                          |
 | POST   | `/admin/accounts/year-close/:year/close`                        | Close and lock the year                                                    |
 

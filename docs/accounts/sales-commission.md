@@ -33,7 +33,7 @@ An exchange's new bill takes the salesman picked, else the old bill's.
 
 ## Rule sets
 
-A commission rule set is built from the same blocks as a shipping rule set (`packages/contracts/src/rule-builder.ts`, `packages/core-domain/src/rule-builder`): conditions joined by and / or, If / Then / Otherwise, and Choose by value with its bands. The fields, values and results are commission's own.
+Rule sets are made and changed on Settings › Commission rules. A commission rule set is built from the same blocks as a shipping rule set (`packages/contracts/src/rule-builder.ts`, `packages/core-domain/src/rule-builder`): conditions joined by and / or, If / Then / Otherwise, and Choose by value with its bands. The fields, values and results are commission's own.
 
 - **Fields** read the line (category, main category, product, taxable value, selling price, MRP, discounted, discount %, sale event, sold by, quantity), the bill (value, pieces, paid by, buyer has a GSTIN, shop), the salesman (designation, department, person, months since joining) and the month (day of the week, sale date, the salesman's sales this month).
 - **A result** is a percentage of the line's taxable value, a rupee amount per line or per piece, or nothing, with when it is paid: in the month of the sale, or a number of days after it.
@@ -43,6 +43,8 @@ A commission rule set is built from the same blocks as a shipping rule set (`pac
 Pre-made rule sets are locked; a business copies one and changes the copy. A draft is saved against the revision it started from. Making a draft active runs the checks and every saved test sale, asks for each changed test sale to be accepted, and writes a new version: a version is never changed afterwards, and each commission entry names the version that worked it out. Try it on a sale works a body out on real products, priced as the counter prices them, without saving anything.
 
 ## Where commission rules apply
+
+Where commission rules apply, a page of Settings › Commission rules (`/setting/commission-rules/where`), holds the switch, each shop and the exceptions.
 
 - **Sales commission**, the switch for the whole business. Turned off, nothing new is worked out; what was already earned stays on the statements and payroll pays it on its dates. Who turned it, and when, is kept.
 - **Each shop** has its own switch and its rule set. A shop turned on needs a rule set with an active version. Shops are the active places with a day-sheet cash box.
@@ -70,7 +72,7 @@ Changing a bill's salesman (`PATCH /admin/orders/:orderId/salesman`, `order.edit
 ## Payroll
 
 - **Prepare.** The run of a month takes every open commission whose pay date falls in the month or before, less the take-backs it covers, as an earning inside the gross (`PayrollRow.commission`). What is still on hold is listed by the month it falls due. In a person's leaving month everything on hold is paid, and a take-back the settlement can't recover is written off.
-- **How it counts** for PF, ESI, bonus, gratuity, TDS and professional tax is dated rule data in each payroll rules version (`earnings.salesCommission`), never decided in the program. The built-in reading leaves it out of wages for PF, ESI, bonus and gratuity, except that wages are never under half of all the pay; it is salary for TDS and inside the gross for professional tax.
+- **How it counts** for PF, ESI, bonus, gratuity, TDS and professional tax is dated rule data in each payroll rules version (`earnings.salesCommission`), never a value in code. The built-in reading leaves it out of wages for PF, ESI, bonus and gratuity, except that wages are never under half of all the pay; it is salary for TDS and inside the gross for professional tax.
 - **A take-back with no commission to cover it** is a payslip deduction, within what the rules' limit on deductions leaves after PF, ESI, professional tax, TDS, the welfare fund and the advance.
 - **Approve.** The run claims its commission in the approval's own transaction: each entry is marked paid by this run, over the version read. An entry therefore reaches payroll once. A second approval, another month's run prepared on the same entry, or a return that cut an entry after the run was prepared is refused with `payroll_commission_changed`; preparing the run again puts it right.
 - **Payslip.** A Sales commission earning, a "Sales commission taken back" deduction when there is one, and what is still on hold by month. An edited payslip keeps all three; the commission is never typed over.
@@ -90,7 +92,7 @@ The two ledgers (roles `sales_commission` and `commission_on_hold`) are made the
 
 ## Statements
 
-Payroll › Sales commission lists each person's figures for a payroll month (earned this year, on hold, due in the month, paid, taken back), for the people of the reader's own shops, and one person's commission sale by sale with where each line stands. My commission shows the signed-in person their own.
+Payroll › Sales commission lists each person's figures for a payroll month (earned this year, on hold, due in the month, paid, taken back), for the people of the reader's own shops, and one person's commission sale by sale with where each line stands. Payroll › My commission shows the signed-in person their own.
 
 ## Right with any number of copies
 
@@ -105,7 +107,6 @@ Payroll › Sales commission lists each person's figures for a payroll month (ea
 - The company profit and loss layout (Schedule III) does not list Sales commission under employee benefits; the partnership layout shows it through its group.
 - The salesman's sales of the month, which a rule can read, count sales made while commission was on, and two bills made for one salesman at the same moment may each read the month's sales without the other.
 - A price-adjustment credit note does not change commission.
-- The admin screens for the rule sets, Where commission rules apply, the counter's Sold by card and the statements are not built; the API below is what they read.
 
 ## API
 

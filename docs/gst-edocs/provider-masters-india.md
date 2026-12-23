@@ -33,7 +33,7 @@ The account's token is shared by every API copy (one stored session per base add
 | By document   | GET `/getIrnDetailsByDocDetails` | `user_gstin, document_type, document_number, document_date`                                                                                                                                                                                                                          |
 | GSTIN details | GET `/gstinDetails`              | `user_gstin, gstin`                                                                                                                                                                                                                                                                  |
 
-Their plain-JSON documentation lists e-way bill by IRN only as SOAP, so this path makes the e-way bill together with the e-invoice (`ewaybill_details`).
+Masters India's plain-JSON documentation lists e-way bill by IRN only as SOAP, so this path makes the e-way bill together with the e-invoice (`ewaybill_details`).
 
 ## E-way bill
 
@@ -44,4 +44,4 @@ Their plain-JSON documentation lists e-way bill by IRN only as SOAP, so this pat
 | Cancel   | POST `/ewayBillCancel`                                           |
 | Extend   | POST `/ewayBillValidityExtend`                                   |
 
-Their pages don't publish separate sandbox and production addresses, so the base address is a setting. Some field values (state codes or names, reason texts) are not fixed by their pages; the path's Test and a sandbox generate confirm them before it is switched on.
+Masters India's pages publish no separate sandbox and production addresses, so the base address is a setting. Some field values (state codes or names, reason texts) are not fixed by those pages; the path's Test and a sandbox generate confirm them before it is switched on.

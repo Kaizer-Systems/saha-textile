@@ -59,7 +59,7 @@ The grid shows seven columns: **Cash and bank** is one column over the two parts
 | Closed for staff | Only people who hold `accounts.lock`, for hand journals and documents alike: a document's posting carries the signed-in person's permission. |
 | Locked           | Nobody.                                                                                                                                      |
 
-A month closed for staff is the working state at month end: day-to-day entry stops and the accountant and the CA still post adjustments. A voucher set to reverse on a later day (**Reverse on**) reverses into a month closed for staff by itself.
+A month closed for staff is the working state at month end: day-to-day entry stops and the people who hold `accounts.lock` (**Close and lock months**) still post adjustments. The Accountant starting role does not hold that permission; it is given as an extra permission to the accountant or CA who posts after the month is closed. A voucher set to reverse on a later day (**Reverse on**) reverses into a month closed for staff by itself.
 
 ## Which part a posting belongs to
 
@@ -189,7 +189,7 @@ You need `accounts.lock` (**Close and lock months**) and every location.
 1. Open Accounts › **Periods and locks** and press **Lock a month**, or click the month.
 2. Choose the **Month**.
 3. Under **Parts**, keep **Everything** or pick **Choose parts** and tick the parts.
-4. Under **Lock for**, choose **Staff only (accountant and CA may still adjust)** or **Everyone**.
+4. Under **Lock for**, choose **Staff only (people who hold “Close and lock months” may still adjust)** or **Everyone**.
 5. Type the **Reason** (5 to 300 characters).
 6. Read the checks listed under the form.
 7. Press **Lock**.

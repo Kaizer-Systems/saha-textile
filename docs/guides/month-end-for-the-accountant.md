@@ -180,7 +180,7 @@ Closing for staff first stops day-to-day postings while the month is reviewed an
 
     The checks advise. The software lets a lock go ahead with a check open; go back and finish the step whenever you can.
 
-5. Under **Lock for** choose **Staff only (accountant and CA may still adjust)**.
+5. Under **Lock for** choose **Staff only (people who hold “Close and lock months” may still adjust)**.
 6. Type a **Reason** of at least five characters and press **Lock**. The month reads **Closed for staff**.
 7. When the review is finished, open the pop-up again, choose **Everyone** and press **Lock**. The month reads **Locked**.
 
@@ -207,7 +207,7 @@ Two rules follow from the purpose of a lock:
 | The screen says                                                                                                                  | What it means                                                                            | What to do                                                                                                  |
 | -------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
 | "That month is locked."                                                                                                          | The document's date falls in a locked month.                                             | Date it in an open month, or ask the Administrator to reopen the month for the day.                         |
-| "That month is closed for staff. Ask the accounts manager."                                                                      | The month is closed for staff and you do not hold **Close and lock months**.             | Ask a person who holds it to post the adjustment.                                                           |
+| "That month is closed for staff. Someone who holds “Close and lock months” can post into it."                                    | The month is closed for staff and you do not hold **Close and lock months**.             | Ask a person who holds it to post the adjustment.                                                           |
 | "That month's GST return is filed for this GSTIN, so this part is locked."                                                       | The entry carries GST of a month whose return is filed.                                  | Date it in the first month whose return is not filed.                                                       |
 | "Only a super admin can reopen a month."                                                                                         | You chose **Reopen**, or took a month out of **Locked**, without being an Administrator. | Ask an Administrator.                                                                                       |
 | "(The month): the GST return is filed, so (the part) can never be reopened for that month. Put the correction in an open month." | A filed GST return keeps that part of the month locked.                                  | Date the correction in an open month.                                                                       |

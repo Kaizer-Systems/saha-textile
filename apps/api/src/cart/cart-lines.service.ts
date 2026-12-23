@@ -309,6 +309,8 @@ export class CartLinesService {
 			})),
 			setHeading: page.bundle?.heading ?? null,
 			setOnSale: row.setOnSale ?? false,
+			// The product's made-to-order switch as it reads now (no stored copy); checkout marks the order line with it.
+			...(page.madeToOrder ? { madeToOrder: true } : {}),
 			problem:
 				cartQuantityProblem(row, line.quantity) === 'below_shortest_cut'
 					? 'below_shortest_cut'

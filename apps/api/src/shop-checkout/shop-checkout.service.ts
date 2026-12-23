@@ -520,6 +520,10 @@ export class ShopCheckoutService {
 				},
 				couponINR: built.couponByLine.get(line.id) ?? 0,
 				categoryIds: [...new Set(fact?.categoryPaths.flat() ?? [])],
+				// OD12: made to order as the cart read the product's switch at checkout. Copied value, kept as sold on
+				// purpose: the order line is a snapshot of the sale, so turning the switch off later never changes an
+				// order already made.
+				...(line.madeToOrder ? { madeToOrder: true } : {}),
 				held: false,
 				addedAt: at,
 				addedBy: null,

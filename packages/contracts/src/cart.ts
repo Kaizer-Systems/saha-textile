@@ -161,6 +161,12 @@ export const CartViewLine = z.object({
 	setOnSale: z.boolean().default(false),
 	/** A gift card line: who it is for, when it goes, the design; null for goods. */
 	giftCard: CartGiftCard.nullable().optional(),
+	/**
+	 * The product is made to order (its own switch, read live each time the cart is priced): checkout marks the order
+	 * line with it (OD12), so the order keeps no stock for it and it waits on its stock-out note as "Being made".
+	 * Left out: not made to order.
+	 */
+	madeToOrder: z.boolean().optional(),
 });
 export type CartViewLine = z.infer<typeof CartViewLine>;
 

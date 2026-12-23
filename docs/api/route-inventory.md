@@ -84,7 +84,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1294 routes in 54 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1295 routes in 54 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -1464,6 +1464,7 @@ Payroll runs, employees, pay revisions, attendance and the worklist.
 | `POST`   | `/admin/attendance/penalties/:employeeId/:month`                       | `attendance.index`                        | Correct a month’s penalties, or ask to                                                                 |
 | `POST`   | `/admin/attendance/penalties/:employeeId/:month/:correctionId/approve` | `attendance.approve`                      | Approve a waiting penalty correction                                                                   |
 | `POST`   | `/admin/attendance/penalties/:employeeId/:month/:correctionId/reject`  | `attendance.approve`                      | Turn down a waiting penalty correction                                                                 |
+| `GET`    | `/admin/payroll/employees/logins`                                      | `payroll.edit`                            | The logins an employee can be linked to, each with the employee it is linked to already                |
 | `GET`    | `/admin/payroll/employees/:id/form16`                                  | `payroll.index`                           | The years a person’s Form 16 Part B can be made for                                                    |
 | `GET`    | `/admin/payroll/employees/:id/form16/:year`                            | `payroll.index`                           | A person’s Form 16 Part B for a year, as a PDF                                                         |
 | `GET`    | `/admin/payroll/increment-plans`                                       | `payroll.index`                           | Increment plans saved by name                                                                          |

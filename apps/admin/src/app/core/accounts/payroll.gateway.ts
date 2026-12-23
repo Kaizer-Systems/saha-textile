@@ -11,6 +11,7 @@ import type {
 	AttendanceWrite,
 	BonusPay,
 	BonusYear,
+	EmployeeLoginChoice,
 	EmployeeView,
 	Form16Year,
 	EmployeeWriteInput,
@@ -43,6 +44,7 @@ import type { Observable } from 'rxjs';
 export const PAYROLL_KEYS = {
 	all: ['payroll'] as const,
 	employees: ['payroll', 'employees'] as const,
+	logins: ['payroll', 'employees', 'logins'] as const,
 	attendance: (month: string) => ['payroll', 'attendance', month] as const,
 	runs: ['payroll', 'runs'] as const,
 	run: (month: string) => ['payroll', 'run', month] as const,
@@ -65,6 +67,11 @@ export class PayrollGateway {
 
 	employees(): Observable<EmployeeView[]> {
 		return this.http.get<EmployeeView[]>(this.api('employees'));
+	}
+
+	/** The logins an employee can be linked to, each with the employee it is linked to already (the form's Login list). */
+	employeeLogins(): Observable<EmployeeLoginChoice[]> {
+		return this.http.get<EmployeeLoginChoice[]>(this.api('employees/logins'), QUIET);
 	}
 
 	createEmployee(write: EmployeeWriteInput): Observable<EmployeeView> {

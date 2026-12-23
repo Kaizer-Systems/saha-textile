@@ -63,6 +63,7 @@ import { PenaltiesService } from './penalties';
 import { Form16Controller, Form16Service } from './form16';
 import { SalaryRevisionsController, SalaryRevisionsService } from './salary-revisions';
 import { SalaryTemplatesService } from './salary-templates.service';
+import { EmployeeLoginsController, EmployeeLoginsService } from './employee-logins';
 import { employeeStoreFor } from './employee-store';
 
 /** Employees' store, sealing personal numbers with PAYROLL_PII_KEY when it is set (D29); also provided to the ledger. */
@@ -90,6 +91,7 @@ export { employeeStoreFor };
 	],
 	controllers: [
 		PayrollController,
+		EmployeeLoginsController,
 		PayrollSetupController,
 		AttendanceDaysController,
 		AttendanceCalendarsController,
@@ -116,6 +118,7 @@ export { employeeStoreFor };
 		PenaltiesService,
 		IncrementsService,
 		PayslipEditsService,
+		EmployeeLoginsService,
 		PayrollDraftsService,
 		WorklistService,
 		SetupChecksService,

@@ -14,6 +14,7 @@ import {
 	type LeaveType as CoreLeaveType,
 } from '@saha-textile/core-domain/payroll-rules';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
+import { Select2, type Select2Option } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { PAYROLL_KEYS, PayrollGateway } from '@core/accounts/payroll.gateway';
@@ -184,7 +185,15 @@ export function employeeWrite(e: EmployeeView): EmployeeWriteInput {
  */
 @Component({
 	selector: 'app-employees-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink, HasPermissionDirective, TitleCaseDirective],
+	imports: [
+		PageWrapper,
+		TranslocoModule,
+		FormsModule,
+		RouterLink,
+		HasPermissionDirective,
+		TitleCaseDirective,
+		Select2,
+	],
 	templateUrl: './employees-page.html',
 })
 export class EmployeesPage {
@@ -228,6 +237,39 @@ export class EmployeesPage {
 	readonly templateId = signal('');
 	readonly templatePay = signal(0);
 	readonly editing = signal<EmployeeView | null>(null);
+	/** The form was opened: its Login list is read then, and only by someone who may change employees. */
+	readonly formOpened = signal(false);
+	readonly logins = injectQuery(() => ({
+		queryKey: PAYROLL_KEYS.logins,
+		queryFn: () => firstValueFrom(this.gateway.employeeLogins()),
+		enabled: this.formOpened(),
+	}));
+	/**
+	 * The Login list: no login, then every account by its name and email. An account linked to another employee is
+	 * shown with that person's name and cannot be picked (a login is one person's; the server refuses it as well). A
+	 * login saved on the person that the list does not hold stays offered, so opening the form never drops it.
+	 */
+	readonly loginOptions = computed<Select2Option[]>(() => {
+		const mine = this.editing()?.id ?? null;
+		const choices = this.logins.data() ?? [];
+		const current = this.form().userId ?? null;
+		const kept = current && !choices.some((c) => c.userId === current) ? [{ value: current, label: current }] : [];
+		return [
+			{ value: '', label: this.transloco.translate('payroll_emp_login_none') },
+			...kept,
+			...choices.map((c) => {
+				const login = c.email ? `${c.name} · ${c.email}` : c.name;
+				const other = c.employeeId && c.employeeId !== mine ? c.employeeName : null;
+				return {
+					value: c.userId,
+					label: other
+						? this.transloco.translate('payroll_emp_login_linked', { login, employee: other })
+						: login,
+					disabled: !!other,
+				};
+			}),
+		];
+	});
 	/** TX1: this financial year, its declaration in the form, and the saved year worked both ways. */
 	readonly taxYear = yearOf(currentMonth());
 	readonly metroBefore = METRO_BEFORE;
@@ -549,6 +591,7 @@ export class EmployeesPage {
 		if (employee) {
 			this.form.set(employeeWrite(employee));
 		} else this.form.set({ ...blank(), locationId: this.locations.data()?.find((l) => l.active)?.id ?? '' });
+		this.formOpened.set(true);
 		this.modal = this.modals.open(template, { centered: true, size: 'lg' });
 	}
 

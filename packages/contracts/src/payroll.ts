@@ -228,6 +228,21 @@ export type EmployeeView = z.infer<typeof EmployeeView>;
 export const EmployeeEdit = EmployeeWrite.extend({ version: z.number().int().nonnegative() });
 export type EmployeeEdit = z.infer<typeof EmployeeEdit>;
 
+/**
+ * A login the employee form can link a person to: an admin account by its name and email, and the employee it is
+ * linked to already (a login is one person's, so that one is not offered to anyone else).
+ */
+export const EmployeeLoginChoice = z.object({
+	userId: Id,
+	name: z.string(),
+	email: z.string(),
+	/** False for an account that is switched off or locked: it can be linked, and cannot sign in until it is on. */
+	active: z.boolean(),
+	employeeId: Id.nullable(),
+	employeeName: z.string().nullable(),
+});
+export type EmployeeLoginChoice = z.infer<typeof EmployeeLoginChoice>;
+
 /** S8: a month's paid days per person, locked before the run. */
 /** Brief 26 N6: what working an extra day pays: a multiple of a day's pay, a fixed amount, a % of a day's pay. */
 export const ExtraDayPay = z.discriminatedUnion('kind', [

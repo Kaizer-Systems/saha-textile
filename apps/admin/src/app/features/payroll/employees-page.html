@@ -188,15 +188,6 @@
 						[ngModel]="f.name"
 						(ngModelChange)="patch({ name: $event })"
 					/>
-					@if (editing() && !f.userId) {
-					<!-- Brief 26 B8: My attendance needs the employee linked to a login. -->
-					<small
-						class="help-text d-block"
-						id="emp_no_login"
-					>
-						{{ 'payroll_emp_no_login' | transloco }}
-					</small>
-					}
 				</div>
 				<div class="col-md-3">
 					<label
@@ -227,6 +218,30 @@
 						[ngModel]="f.designation"
 						(ngModelChange)="patch({ designation: $event })"
 					/>
+				</div>
+				<div class="col-md-6">
+					<!-- My attendance, the person's own calendar and their leave find them by this login. -->
+					<label
+						class="form-label-title"
+						for="emp_login"
+					>
+						{{ 'payroll_emp_login' | transloco }}
+					</label>
+					<select2
+						class="custom-select keep-case"
+						id="emp_login"
+						[data]="loginOptions()"
+						[value]="f.userId ?? ''"
+						(update)="patch({ userId: $any($event.value) || null })"
+					/>
+					@if (!f.userId) {
+					<small
+						class="help-text d-block"
+						id="emp_no_login"
+					>
+						{{ 'payroll_emp_no_login' | transloco }}
+					</small>
+					}
 				</div>
 				<div class="col-md-3">
 					<label

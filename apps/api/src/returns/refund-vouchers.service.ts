@@ -847,7 +847,7 @@ export class RefundVouchersService {
 		const at = now.toISOString();
 		const voucher = RefundVoucher.parse({
 			id,
-			number: await this.numbers.issue('refundVoucher', context, now),
+			number: await this.numbers.issue('refundVoucher', { date: now }, context),
 			date: istDay(now),
 			orderId: order.id,
 			orderNumber: order.orderNumber,

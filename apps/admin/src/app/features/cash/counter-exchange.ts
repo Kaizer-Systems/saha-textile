@@ -10,9 +10,11 @@ import { firstValueFrom, map } from 'rxjs';
 import { COUNTER_KEYS, CounterGateway, counterProblemKey } from '@core/counter/counter.gateway';
 import { money } from '@core/orders/order-format';
 import { apiProblem, openPdf, shortDate, StockQuantityPipe } from '@core/purchasing/purchasing-format';
+import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { CounterSoldBy } from '@features/order/create-order/counter-sold-by';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { ActsAtDirective } from '@shared/directives/acts-at.directive';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
 import type {
@@ -63,11 +65,24 @@ let counter = 0;
  * out instead. The credit note, the new tax invoice and the cash move together; money given back is cash from the
  * till, money the buyer pays may be cash, UPI or card. What goes out is a new bill, so it names its salesman
  * (Salesman and commission brief): the old bill's to start with, and it can be changed.
+ *
+ * Who may (Users and Roles, 23 Dec 2026): the page and its reads ask for the cash sheet permission; the exchange
+ * itself also asks for Returns and exchanges, and for Give money back when the buyer gets money back. The button is
+ * offered only to someone the server will accept, with a line saying what is missing, and is greyed on a bill of a
+ * location the person can only look at.
  */
 @Component({
 	selector: 'app-counter-exchange',
 	templateUrl: './counter-exchange.html',
-	imports: [CounterSoldBy, NumberDirective, TranslocoModule, FormsModule, PageWrapper, StockQuantityPipe],
+	imports: [
+		ActsAtDirective,
+		CounterSoldBy,
+		NumberDirective,
+		TranslocoModule,
+		FormsModule,
+		PageWrapper,
+		StockQuantityPipe,
+	],
 })
 export class CounterExchangePage {
 	private readonly gateway = inject(CounterGateway);
@@ -75,6 +90,12 @@ export class CounterExchangePage {
 	private readonly router = inject(Router);
 	private readonly transloco = inject(TranslocoService);
 	private readonly notifier = inject(NotificationService);
+	private readonly auth = inject(AuthStore);
+
+	/** `POST /admin/counter/sales/:orderId/exchange` asks for Returns and exchanges beside the cash sheet. */
+	readonly mayExchange = computed(() => this.auth.permissions().includes('order.return'));
+	/** An exchange that hands money back also needs Give money back (the server checks it in the service). */
+	readonly mayGiveBack = computed(() => this.auth.permissions().includes('refund.action'));
 
 	readonly orderId = toSignal(this.route.paramMap.pipe(map((p) => p.get('orderId'))), { initialValue: null });
 	readonly bill = injectQuery(() => ({
@@ -134,8 +155,12 @@ export class CounterExchangePage {
 	readonly outINR = computed(() => (this.out().length ? (this.quote.data()?.totalINR ?? 0) : 0));
 	/** Positive: the buyer pays it; negative: given back in cash. */
 	readonly differenceINR = computed(() => round2(this.outINR() - this.backINR()));
+	/** Money goes back to the buyer and the person may not give money back: the server would refuse the exchange. */
+	readonly moneyBackRefused = computed(() => this.differenceINR() < 0 && !this.mayGiveBack());
 	readonly canExchange = computed(
 		() =>
+			this.mayExchange() &&
+			!this.moneyBackRefused() &&
 			!this.busy() &&
 			this.backINR() > 0 &&
 			// What goes out is a new bill: it waits for its price and for who sold it.

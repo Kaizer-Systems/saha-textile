@@ -11238,6 +11238,7 @@
 	"counter_problem_invoice_no_gst_registration": "The store has no GST registration. Set it in Settings › Locations.",
 	"counter_problem_invoice_no_lines": "The bill has no items the invoice can take.",
 	"counter_exchange_title": "Exchange at the counter",
+	"counter_exchange_needs_return": "You can find a bill and look at it here. Making an exchange needs the “Returns and exchanges” permission.",
 	"counter_exchange_find": "Bill number",
 	"counter_exchange_find_button": "Find the bill",
 	"counter_exchange_find_help": "The order number or the tax invoice number printed on the bill.",

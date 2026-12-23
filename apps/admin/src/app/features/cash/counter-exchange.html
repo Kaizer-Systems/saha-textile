@@ -44,6 +44,7 @@
 			type="button"
 			class="btn btn-theme"
 			id="exchange_do"
+			[appActsAt]="b.locationId"
 			[disabled]="!canExchange()"
 			(click)="exchange()"
 		>
@@ -52,7 +53,21 @@
 			}} } @if (differenceINR() === 0) { {{ 'counter_exchange_even' | transloco }} }
 		</button>
 	</div>
-	@if (!b.windowOpen) {
+	@if (!mayExchange()) {
+	<div
+		class="alert alert-warning"
+		id="exchange_not_allowed"
+	>
+		{{ 'counter_exchange_needs_return' | transloco }}
+	</div>
+	} @else if (moneyBackRefused()) {
+	<div
+		class="alert alert-warning"
+		id="exchange_no_money_back"
+	>
+		{{ 'counter_problem_counter_exchange_money_back_not_allowed' | transloco }}
+	</div>
+	} @if (!b.windowOpen) {
 	<div class="alert alert-warning">{{ 'ret_problem_return_window_closed' | transloco }}</div>
 	}
 	<div class="row">

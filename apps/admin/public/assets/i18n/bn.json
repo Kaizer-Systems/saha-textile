@@ -11238,6 +11238,7 @@
 	"counter_problem_invoice_no_gst_registration": "দোকানের GST রেজিস্ট্রেশন নেই। Settings › Locations-এ ঠিক করুন।",
 	"counter_problem_invoice_no_lines": "বিলে ইনভয়েসে নেওয়ার মতো কোনো আইটেম নেই।",
 	"counter_exchange_title": "কাউন্টারে বদল",
+	"counter_exchange_needs_return": "এখানে বিল খুঁজে দেখতে পারেন। বদল করতে “ফেরত ও বদল” অনুমতি লাগে।",
 	"counter_exchange_find": "বিল নম্বর",
 	"counter_exchange_find_button": "বিল খুঁজুন",
 	"counter_exchange_find_help": "বিলে ছাপা অর্ডার নম্বর বা ট্যাক্স ইনভয়েস নম্বর।",

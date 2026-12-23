@@ -517,7 +517,8 @@ export const menu: IMenu[] = [
 		icon: 'ri-wallet-3-line',
 		type: 'sub',
 		level: 1,
-		acl_permission: ['cash.index'],
+		// Either: a cashier who only runs a cash sheet still reaches Exchange at the counter and the counter summary.
+		acl_permission: ['cash.index', 'cash.count'],
 		children: [
 			{
 				parent_id: 26,
@@ -565,7 +566,8 @@ export const menu: IMenu[] = [
 				path: '/cash/exchange',
 				type: 'link',
 				level: 2,
-				permission: ['cash.count'],
+				// Both: the server asks for the cash sheet AND Returns and exchanges (a list here means all of them).
+				permission: ['cash.count', 'order.return'],
 			},
 			{
 				parent_id: 26,

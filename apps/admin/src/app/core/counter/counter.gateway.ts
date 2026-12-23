@@ -107,6 +107,7 @@ const COUNTER_CODES = new Set([
 	'counter_sale_not_found',
 	'counter_salesman_needed',
 	'counter_salesman_not_here',
+	'counter_exchange_money_back_not_allowed',
 	'cash_receipt_over_limit',
 	'cash_handed_short',
 	'location_unknown',

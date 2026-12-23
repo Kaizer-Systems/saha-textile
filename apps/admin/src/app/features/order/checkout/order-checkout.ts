@@ -220,6 +220,16 @@ export class OrderCheckout {
 		const held = this.held();
 		return this.walletCovers() || (!!held && held.toPayINR <= 0);
 	});
+	/**
+	 * What is left to pay in rupees once held money (picture 4) and the wallet (W1) are taken off, as the summary's last
+	 * line says: cash on delivery collects this, and a typed amount opens at it.
+	 */
+	readonly leftToPayINR = computed(() => {
+		const quote = this.quote.data();
+		if (!quote) return 0;
+		if (quote.held) return quote.held.toPayINR;
+		return Math.round((quote.totals.totalINR - (quote.wallet?.takesINR ?? 0)) * 100) / 100;
+	});
 	/** Set once the order is saved, so clearing the draft doesn't send the page back to Create order. */
 	private placed = false;
 
@@ -600,11 +610,10 @@ export class OrderCheckout {
 			const preferred = rows.find((row) => row.isDefault) ?? rows[0];
 			this.deliveryPick.set(preferred ? { kind: 'saved', id: preferred.id } : { kind: 'new' });
 		});
-		// The amount typed by hand opens at the order's ₹ total (K3), less the wallet's share (W1).
+		// The amount typed by hand opens at the order's ₹ total (K3), less held money (picture 4) and the wallet (W1).
 		effect(() => {
-			const quote = this.quote.data();
-			if (!quote || this.amount()) return;
-			this.amount.set(String(Math.round((quote.totals.totalINR - (quote.wallet?.takesINR ?? 0)) * 100) / 100));
+			if (!this.quote.data() || this.amount()) return;
+			this.amount.set(String(this.leftToPayINR()));
 		});
 	}
 

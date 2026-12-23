@@ -115,6 +115,11 @@ afterEach(() => {
 });
 
 describe('admin checkout: the customer’s wallet (wallet brief W6, W22)', () => {
+	it('has nothing left to pay before the quote comes', () => {
+		const { page } = render();
+		expect(page.leftToPayINR()).toBe(0);
+	});
+
 	it('names whose wallet it is, takes its share off, and opens a typed amount at what is left', () => {
 		addresses.set([home]);
 		quote.set(
@@ -134,6 +139,8 @@ describe('admin checkout: the customer’s wallet (wallet brief W6, W22)', () =>
 		expect(page.walletUsed()?.toPay).toBe(3_800);
 		expect(page.walletCovers()).toBe(false);
 		expect(page.amount()).toBe('3800');
+		// Cash on delivery collects what is left after the wallet, as the summary's "To pay" says, not the total.
+		expect(page.leftToPayINR()).toBe(3_800);
 		expect(page.walletOwnerName()).toBe('Kavita Iyer');
 		draft.setBuyer({
 			kind: 'business',
@@ -290,6 +297,8 @@ describe('admin checkout: using money held on another order (Order to Invoice br
 		page.sameParcel.set(false);
 		expect(page.body()?.heldFrom).toEqual({ orderId: 'ord_a', sameParcel: false });
 		expect(page.held()?.toPayINR).toBe(4_700);
+		// Cash on delivery collects, and a typed amount opens at, what is left after the held money.
+		expect([page.leftToPayINR(), page.amount()]).toEqual([4_700, '4700']);
 		// "Place order and request ₹4,700" with the link; another way keeps its own words.
 		expect([page.paidAhead(), page.placeWords()]).toEqual([false, 'ord_place_request_amount(₹4,700)']);
 		page.method.set('cashOnDelivery');

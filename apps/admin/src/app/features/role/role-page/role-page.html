@@ -1,0 +1,466 @@
+<div class="container-fluid">
+	@if (missing()) {
+	<div
+		class="alert alert-warning"
+		role="status"
+	>
+		{{ 'ur_role_missing' | transloco }}
+	</div>
+	} @else {
+	<div class="row">
+		<div class="col-xl-8">
+			<div
+				class="card"
+				id="role_about"
+			>
+				<div class="card-body">
+					<div class="title-header">
+						<div class="d-flex align-items-center flex-wrap gap-2">
+							<h5>
+								{{ (mode() === 'add' ? 'add_role' : readOnly() ? 'ur_role_see' : 'edit_role') |
+								transloco }}
+							</h5>
+							@if (system()) {
+							<span class="badge bg-light text-dark border">
+								<i
+									class="ri-lock-line"
+									aria-hidden="true"
+								></i>
+								{{ 'ur_role_built_in' | transloco }}
+							</span>
+							}
+						</div>
+					</div>
+					@if (system()) {
+					<div
+						class="alert alert-info"
+						role="status"
+					>
+						{{ 'ur_refused_system_role_closed' | transloco }} {{ 'ur_role_copy_instead' | transloco }}
+					</div>
+					}
+					<div class="theme-form theme-form-2 mega-form">
+						<div class="align-items-center g-2 row mb-4">
+							<label
+								class="col-sm-3 col-xxl-2 form-label-title mb-0"
+								for="role_name"
+							>
+								{{ 'name' | transloco }}
+								<span class="theme-color required-dot ms-2">*</span>
+							</label>
+							<div class="col-sm-9 col-xxl-10">
+								<input
+									class="form-control"
+									type="text"
+									id="role_name"
+									maxlength="120"
+									[value]="name()"
+									[disabled]="readOnly()"
+									(input)="name.set($any($event.target).value)"
+								/>
+								@if (touched() && !name().trim()) {
+								<div class="invalid-feedback d-block">{{ 'name_is_required' | transloco }}</div>
+								}
+							</div>
+						</div>
+						<div class="align-items-center g-2 row mb-4">
+							<label
+								class="col-sm-3 col-xxl-2 form-label-title mb-0"
+								for="role_description"
+							>
+								{{ 'description' | transloco }}
+							</label>
+							<div class="col-sm-9 col-xxl-10">
+								<textarea
+									class="form-control"
+									rows="3"
+									id="role_description"
+									maxlength="500"
+									[value]="description()"
+									[disabled]="readOnly()"
+									(input)="description.set($any($event.target).value)"
+								></textarea>
+							</div>
+						</div>
+						<div class="align-items-center g-2 row mb-4">
+							<label class="col-sm-3 col-xxl-2 form-label-title mb-0">{{ 'ur_level' | transloco }}</label>
+							<div class="col-sm-9 col-xxl-10">
+								<div
+									class="d-flex flex-wrap gap-4"
+									id="role_level"
+								>
+									<label
+										class="d-flex align-items-center mb-0 gap-1"
+										[class.text-muted]="mode() === 'edit'"
+									>
+										<input
+											class="form-check-input mt-0"
+											type="radio"
+											name="role_level"
+											[checked]="level() === 'staff'"
+											[disabled]="mode() === 'edit' || readOnly()"
+											(change)="level.set('staff')"
+										/>
+										{{ 'ur_level_word_staff' | transloco }}
+									</label>
+									<span
+										class="d-inline-block"
+										[title]="mayMakeAdmin() ? '' : ('ur_refused_grant_above_own_level' | transloco)"
+									>
+										<label
+											class="d-flex align-items-center mb-0 gap-1"
+											[class.text-muted]="mode() === 'edit' || !mayMakeAdmin()"
+										>
+											<input
+												class="form-check-input mt-0"
+												type="radio"
+												name="role_level"
+												[checked]="level() === 'admin'"
+												[disabled]="mode() === 'edit' || readOnly() || !mayMakeAdmin()"
+												(change)="level.set('admin')"
+											/>
+											{{ 'ur_level_word_admin' | transloco }}
+										</label>
+									</span>
+								</div>
+								<small class="help-text d-block mt-1">
+									{{ (mode() === 'edit' ? 'ur_level_fixed' : 'ur_level_help') | transloco }}
+								</small>
+							</div>
+						</div>
+						@if (mode() === 'add') {
+						<div class="align-items-center g-2 row mb-0">
+							<label class="col-sm-3 col-xxl-2 form-label-title mb-0">
+								{{ 'ur_start_from' | transloco }}
+							</label>
+							<div class="col-sm-9 col-xxl-10">
+								<select2
+									class="custom-select"
+									id="role_start_from"
+									[data]="startOptions()"
+									[value]="startFrom()"
+									[resettable]="true"
+									[placeholder]="'ur_start_from_nothing' | transloco"
+									[noResultMessage]="'no_data_found' | transloco"
+									(update)="pickStart($event)"
+								/>
+								<small class="help-text d-block mt-1">{{ 'ur_start_from_help' | transloco }}</small>
+								@if (leftOut()) {
+								<small class="help-text d-block mt-1">
+									{{ 'ur_start_from_left_out' | transloco: { n: leftOut() } }}
+								</small>
+								}
+							</div>
+						</div>
+						}
+					</div>
+				</div>
+			</div>
+
+			<div
+				class="card"
+				id="role_permissions"
+			>
+				<div class="card-body">
+					<div class="title-header">
+						<h5>{{ 'ur_role_can_do' | transloco }}</h5>
+					</div>
+					<div class="d-flex align-items-center mb-3 flex-wrap gap-2">
+						<input
+							class="form-control w-auto flex-grow-1"
+							type="search"
+							id="role_find"
+							[placeholder]="'ur_find_permission' | transloco"
+							[attr.aria-label]="'ur_find_permission' | transloco"
+							[value]="find()"
+							(input)="find.set($any($event.target).value)"
+						/>
+						<div
+							class="btn-group"
+							role="group"
+						>
+							<button
+								type="button"
+								class="btn btn-sm"
+								[class.btn-theme]="!onlyTicked()"
+								[class.btn-outline]="onlyTicked()"
+								(click)="onlyTicked.set(false)"
+							>
+								{{ 'ur_all_modules' | transloco: { n: moduleCount } }}
+							</button>
+							<button
+								type="button"
+								class="btn btn-sm"
+								[class.btn-theme]="onlyTicked()"
+								[class.btn-outline]="!onlyTicked()"
+								(click)="onlyTicked.set(true)"
+							>
+								{{ 'ur_only_ticked' | transloco: { n: counts().modules } }}
+							</button>
+						</div>
+					</div>
+					<div class="shipping-accordion">
+						<div
+							ngbAccordion
+							[closeOthers]="false"
+						>
+							@for (module of modules(); track module.key) {
+							<div
+								ngbAccordionItem
+								[collapsed]="!module.open"
+								(shown)="module.open || toggleModule(module.key)"
+								(hidden)="!module.open || toggleModule(module.key)"
+							>
+								<div ngbAccordionHeader>
+									<button ngbAccordionButton>
+										<span class="me-2">
+											{{ module.nameKey ? (module.nameKey | transloco) : ('ur_module_other' |
+											transloco) }}
+										</span>
+										<span class="badge bg-light text-dark border">
+											{{ module.on }}/{{ module.total }}
+										</span>
+									</button>
+								</div>
+								<div ngbAccordionCollapse>
+									<div ngbAccordionBody>
+										<ng-template>
+											<div class="d-flex align-items-center mb-1 gap-2">
+												<label class="switch mb-0">
+													<input
+														type="checkbox"
+														[id]="'role_all_' + module.key"
+														[checked]="allOn(module)"
+														[disabled]="readOnly()"
+														(change)="allOf(module, $any($event.target).checked)"
+													/>
+													<span class="switch-state"></span>
+												</label>
+												<span>
+													{{ 'ur_all_of' | transloco: { module: module.nameKey ?
+													(module.nameKey | transloco) : ('ur_module_other' | transloco) } }}
+												</span>
+											</div>
+											@if (module.hintKey) {
+											<small class="text-muted d-block mb-2">
+												{{ module.hintKey | transloco }}
+											</small>
+											}
+											<ul class="list-unstyled row row-cols-1 row-cols-md-2 g-0 mb-0">
+												@for (t of module.ticks; track t.code) {
+												<li class="py-1 pe-3">
+													<label
+														class="d-flex align-items-start mb-0 gap-2"
+														[class.text-muted]="t.notInUse || (t.notYours && !isOn(t.code))"
+														[title]="t.notYours && !isOn(t.code) && !readOnly() ? ('ur_extra_not_yours' | transloco) : ''"
+													>
+														<input
+															class="form-check-input mt-1 flex-shrink-0"
+															type="checkbox"
+															[id]="'role_tick_' + t.code"
+															[checked]="isOn(t.code)"
+															[disabled]="!mayTick(t)"
+															(change)="toggle(t, $any($event.target).checked)"
+														/>
+														<span>
+															@if (module.nameKey) { {{ t.nameKey | transloco }} } @else {
+															{{ t.code }} } @if (t.care) {
+															<span
+																class="badge bg-light text-dark ms-1 border text-nowrap"
+															>
+																<i class="ri-error-warning-line text-warning"></i>
+																{{ 'ur_needs_care' | transloco }}
+															</span>
+															} @if (t.notInUse) {
+															<span
+																class="badge bg-light text-dark ms-1 border text-nowrap"
+															>
+																{{ 'ur_not_in_use' | transloco }}
+															</span>
+															} @if (module.nameKey && t.coversKey) {
+															<small class="text-muted d-block">
+																{{ t.coversKey | transloco }}
+															</small>
+															}
+														</span>
+													</label>
+												</li>
+												}
+											</ul>
+											@for (scope of module.scope; track scope) {
+											<div
+												class="alert alert-light d-flex align-items-start small mt-3 mb-0 gap-2 border"
+											>
+												<i
+													[class]="scope === 'locations' ? 'ri-map-pin-line' : scope === 'own' ? 'ri-user-line' : scope === 'cost' ? 'ri-eye-off-line' : 'ri-mail-line'"
+													aria-hidden="true"
+												></i>
+												<div>{{ 'perm_scope_' + scope | transloco }}</div>
+											</div>
+											}
+										</ng-template>
+									</div>
+								</div>
+							</div>
+							} @empty {
+							<p class="text-muted mb-0">{{ 'no_records_found' | transloco }}</p>
+							}
+						</div>
+					</div>
+				</div>
+			</div>
+		</div>
+
+		<div class="col-xl-4">
+			<div
+				class="card"
+				id="role_summary"
+			>
+				<div class="card-body">
+					<div class="title-header">
+						<h5>{{ 'summary' | transloco }}</h5>
+					</div>
+					<div class="alert alert-info mb-3">
+						<b>
+							{{ 'ur_sum_counts' | transloco: { permissions: counts().permissions, modules:
+							counts().modules } }}
+						</b>
+					</div>
+					<ul class="list-unstyled small mb-3">
+						<li class="border-bottom py-2">
+							<span class="text-muted d-block">{{ 'ur_people' | transloco }}</span>
+							@if (mode() === 'add') { {{ 'ur_role_nobody_yet' | transloco }} } @else if (!canSeePeople())
+							{ — } @else if (!holderCount()) { {{ 'ur_role_nobody' | transloco }} } @else {
+							<a
+								[routerLink]="['/admin-user']"
+								[queryParams]="{ role: roleId() }"
+							>
+								{{ 'ur_role_people_n' | transloco: { n: holderCount() } }}
+							</a>
+							<span class="d-block">
+								@for (person of holders(); track person.id; let last = $last) { {{ person.name }}@if
+								(!last) {, } }
+							</span>
+							}
+						</li>
+						<li class="border-bottom py-2">
+							<span class="text-muted d-block">{{ 'user_loc_title' | transloco }}</span>
+							{{ 'ur_role_places_per_person' | transloco }}
+						</li>
+						<li class="border-bottom py-2">
+							<span class="text-muted d-block">{{ 'ur_needs_care' | transloco }}</span>
+							@for (key of careNames(); track key; let last = $last) { {{ key | transloco }}@if (!last) {,
+							} } @empty { {{ 'ur_none' | transloco }} }
+						</li>
+					</ul>
+					<div class="d-flex flex-wrap gap-2">
+						<a
+							class="btn btn-outline"
+							[routerLink]="['/role']"
+						>
+							{{ (readOnly() ? 'close' : 'cancel') | transloco }}
+						</a>
+						@if (!readOnly()) {
+						<button
+							type="button"
+							class="btn btn-theme"
+							id="role_save"
+							[disabled]="busy()"
+							(click)="submit()"
+						>
+							{{ 'ur_role_save' | transloco }}
+						</button>
+						}
+					</div>
+				</div>
+			</div>
+			<div
+				class="card"
+				id="role_never"
+			>
+				<div class="card-body">
+					<div class="title-header">
+						<h5>{{ 'ur_never_in_role' | transloco }}</h5>
+					</div>
+					<p class="small text-muted">{{ 'ur_admin_only' | transloco }}:</p>
+					<ul class="list-unstyled small mb-0">
+						@for (step of steps; track step) {
+						<li class="border-bottom py-1">
+							<i
+								class="ri-lock-line text-muted me-1"
+								aria-hidden="true"
+							></i>
+							{{ step | transloco }}
+						</li>
+						}
+					</ul>
+				</div>
+			</div>
+		</div>
+	</div>
+	}
+</div>
+
+<!-- Picture 8: saving a role people hold. -->
+<ng-template
+	#savePopup
+	let-modal
+>
+	<div class="modal-header">
+		<h5 class="mb-0">{{ 'ur_role_save_title' | transloco: { role: name().trim() } }}</h5>
+		<button
+			type="button"
+			class="btn btn-close"
+			[title]="'close' | transloco"
+			[attr.aria-label]="'close' | transloco"
+			(click)="modal.dismiss()"
+		>
+			<i class="ri-close-line"></i>
+		</button>
+	</div>
+	<div class="modal-body">
+		<p>
+			<b>{{ 'ur_role_people_have' | transloco: { n: holderCount() } }}</b>
+			@for (person of holders(); track person.id; let last = $last) { {{ person.name }}@if (!last) {, } }
+		</p>
+		<b class="d-block mb-1">{{ 'ur_role_changes_for_them' | transloco }}</b>
+		<ul class="list-unstyled mb-3">
+			@for (line of changes().added; track line.nameKey) {
+			<li class="d-flex align-items-start border-bottom gap-2 py-2">
+				<span class="badge bg-success">{{ 'ur_change_add' | transloco }}</span>
+				<span>{{ line.moduleKey | transloco }} › {{ line.nameKey | transloco }}</span>
+			</li>
+			} @for (line of changes().removed; track line.nameKey) {
+			<li class="d-flex align-items-start border-bottom gap-2 py-2">
+				<span class="badge bg-danger">{{ 'ur_change_remove' | transloco }}</span>
+				<span>{{ line.moduleKey | transloco }} › {{ line.nameKey | transloco }}</span>
+			</li>
+			}
+		</ul>
+		<div class="alert alert-info mb-0">
+			<i
+				class="ri-information-line me-1"
+				aria-hidden="true"
+			></i>
+			{{ 'ur_role_reaches_next_click' | transloco }}
+		</div>
+	</div>
+	<div class="modal-footer">
+		<button
+			type="button"
+			class="btn btn-outline"
+			(click)="modal.dismiss()"
+		>
+			{{ 'cancel' | transloco }}
+		</button>
+		<button
+			type="button"
+			class="btn btn-theme"
+			id="role_save_for"
+			[disabled]="busy()"
+			(click)="save()"
+		>
+			{{ 'ur_role_save_for' | transloco: { n: holderCount() } }}
+		</button>
+	</div>
+</ng-template>

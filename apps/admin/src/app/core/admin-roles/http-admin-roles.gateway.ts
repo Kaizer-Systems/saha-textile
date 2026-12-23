@@ -1,10 +1,11 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpContext } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 
 import { Observable } from 'rxjs';
 import { map } from 'rxjs/operators';
 
 import { runtimeConfig } from '@core/config/runtime-config';
+import { QUIET_ERRORS } from '@core/interceptors/global-error-handler.interceptor';
 
 import {
 	AdminRolesGateway,
@@ -20,6 +21,12 @@ const ROUTES = {
 	role: (roleId: string) => `/admin/roles/${roleId}`,
 	permissions: '/admin/permissions',
 } as const;
+
+/**
+ * Saving and deleting a role are quiet: the Roles screens word a refusal themselves (only what you hold, a built-in
+ * role, a role people still hold), so the shared toast does not say it a second time in the server's English.
+ */
+const QUIET = { context: new HttpContext().set(QUIET_ERRORS, true) };
 
 @Injectable({ providedIn: 'root' })
 export class HttpAdminRolesGateway extends AdminRolesGateway {
@@ -42,17 +49,19 @@ export class HttpAdminRolesGateway extends AdminRolesGateway {
 	}
 
 	override create(input: AdminRoleCreateInput): Observable<AdminRole> {
-		return this.http.post<AdminRole>(this.url(ROUTES.roles), input).pipe(map((role) => this.normalizeRole(role)));
+		return this.http
+			.post<AdminRole>(this.url(ROUTES.roles), input, QUIET)
+			.pipe(map((role) => this.normalizeRole(role)));
 	}
 
 	override update(roleId: string, input: AdminRoleUpdateInput): Observable<AdminRole> {
 		return this.http
-			.patch<AdminRole>(this.url(ROUTES.role(roleId)), input)
+			.patch<AdminRole>(this.url(ROUTES.role(roleId)), input, QUIET)
 			.pipe(map((role) => this.normalizeRole(role)));
 	}
 
 	override remove(roleId: string): Observable<void> {
-		return this.http.delete<void>(this.url(ROUTES.role(roleId)));
+		return this.http.delete<void>(this.url(ROUTES.role(roleId)), QUIET);
 	}
 
 	override listPermissions(): Observable<PermissionListResponse> {

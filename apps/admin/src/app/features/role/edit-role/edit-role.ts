@@ -1,13 +1,12 @@
 import { Component } from '@angular/core';
 
-import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { RolePage } from '../role-page/role-page';
 
-import { FormRole } from '../form-role/form-role';
-
+/** Edit role; a built-in role opens read only (Users and Roles brief, picture 7). */
 @Component({
 	selector: 'app-edit-role',
 	templateUrl: './edit-role.html',
 	styleUrls: ['./edit-role.scss'],
-	imports: [PageWrapper, FormRole],
+	imports: [RolePage],
 })
 export class EditRole {}

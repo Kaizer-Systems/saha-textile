@@ -62,6 +62,17 @@ const ROUTES = {
 } as const;
 
 /**
+ * The invitation paths the Users screen works with (waiting invitations, send again, take back). Every `/auth/admin`
+ * path is written in this file only, so a change to the sign-in contract is edited once; `check:browser-auth` holds
+ * every other file to it.
+ */
+export const ADMIN_INVITE_ROUTES = {
+	invites: ROUTES.invites,
+	invite: (inviteId: string) => `${ROUTES.invites}/${encodeURIComponent(inviteId)}`,
+	inviteResend: (inviteId: string) => `${ROUTES.invites}/${encodeURIComponent(inviteId)}/resend`,
+} as const;
+
+/**
  * Routes where a `401` means the submitted credential was refused, not that the session
  * lapsed — so the transport must not try to rotate and retry.
  *

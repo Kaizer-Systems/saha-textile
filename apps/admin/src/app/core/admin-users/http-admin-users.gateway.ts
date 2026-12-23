@@ -4,6 +4,7 @@ import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { map } from 'rxjs/operators';
 
+import { ADMIN_INVITE_ROUTES } from '@core/auth/http-auth.gateway';
 import { runtimeConfig } from '@core/config/runtime-config';
 import { QUIET_ERRORS } from '@core/interceptors/global-error-handler.interceptor';
 
@@ -35,9 +36,6 @@ const ROUTES = {
 	extras: (userId: string) => `/admin/users/${userId}/extras`,
 	extra: (userId: string, code: string) => `/admin/users/${userId}/extras/${encodeURIComponent(code)}`,
 	name: (userId: string) => `/admin/users/${userId}/name`,
-	invites: '/auth/admin/invites',
-	invite: (inviteId: string) => `/auth/admin/invites/${encodeURIComponent(inviteId)}`,
-	inviteResend: (inviteId: string) => `/auth/admin/invites/${encodeURIComponent(inviteId)}/resend`,
 } as const;
 
 /** The screens of the Users and Roles build word each refusal themselves, so the shared toast stays out of it. */
@@ -152,23 +150,23 @@ export class HttpAdminUsersGateway extends AdminUsersGateway {
 
 	override invites(): Observable<PendingInvite[]> {
 		return this.http
-			.get<{ items: PendingInvite[] }>(this.url(ROUTES.invites), QUIET)
+			.get<{ items: PendingInvite[] }>(this.url(ADMIN_INVITE_ROUTES.invites), QUIET)
 			.pipe(map((body) => body.items ?? []));
 	}
 
 	override invite(body: InviteToSend): Observable<{ id: string; staffId: string | null; expiresAt: string }> {
 		return this.http.post<{ id: string; staffId: string | null; expiresAt: string }>(
-			this.url(ROUTES.invites),
+			this.url(ADMIN_INVITE_ROUTES.invites),
 			body,
 			QUIET,
 		);
 	}
 
 	override resendInvite(inviteId: string): Observable<{ sent: boolean }> {
-		return this.http.post<{ sent: boolean }>(this.url(ROUTES.inviteResend(inviteId)), {}, QUIET);
+		return this.http.post<{ sent: boolean }>(this.url(ADMIN_INVITE_ROUTES.inviteResend(inviteId)), {}, QUIET);
 	}
 
 	override withdrawInvite(inviteId: string): Observable<void> {
-		return this.http.delete<void>(this.url(ROUTES.invite(inviteId)), QUIET);
+		return this.http.delete<void>(this.url(ADMIN_INVITE_ROUTES.invite(inviteId)), QUIET);
 	}
 }

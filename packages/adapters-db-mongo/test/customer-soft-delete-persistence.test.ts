@@ -253,6 +253,9 @@ describe.skipIf(!hasTestMongo())('customer soft delete and restore (integration,
 			createdAt: new Date(now).toISOString(),
 			expiresAt: new Date(now + 600_000).toISOString(),
 			consumedAt: null,
+			purpose: 'password_reset' as const,
+			channel: null,
+			usableUntil: null,
 		});
 		const mine = token(row.id);
 		const theirs = token(`${PREFIX}someone_else`);
@@ -266,6 +269,7 @@ describe.skipIf(!hasTestMongo())('customer soft delete and restore (integration,
 			createdAt: new Date(now).toISOString(),
 			expiresAt: new Date(now + 600_000).toISOString(),
 			consumedAt: null,
+			usableUntil: null,
 		});
 
 		const at = new Date().toISOString();

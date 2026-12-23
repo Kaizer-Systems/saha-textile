@@ -291,6 +291,9 @@ describe.skipIf(!hasMongoEnv())('auth persistence (integration, rs0)', () => {
 				createdAt: now(),
 				expiresAt: future(30),
 				consumedAt: null,
+				purpose: 'password_reset' as const,
+				channel: null,
+				usableUntil: null,
 			};
 			await resets.create(token);
 
@@ -309,6 +312,9 @@ describe.skipIf(!hasMongoEnv())('auth persistence (integration, rs0)', () => {
 				createdAt: past(60),
 				expiresAt: past(1),
 				consumedAt: null,
+				purpose: 'password_reset' as const,
+				channel: null,
+				usableUntil: null,
 			};
 			await resets.create(token);
 			expect(await resets.consume(token.tokenHash, now())).toBeNull();

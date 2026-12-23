@@ -53,7 +53,7 @@ The TDS the customer deducted settles their orders together with the money recei
 
 Two steps bring stored receipts to the same rule:
 
-- Data migration `0026-receipt-tds-rows` adds the TDS row to the account of a receipt stored without one.
+- Data migrations `0026-receipt-tds-rows` and `0064-receipt-tds-rows-left-out` add the TDS row to the account of a receipt stored without one. The second leaves out a receipt taken back as entered wrongly, whose TDS is reversed with it, and gives the row its receipt's own id (`led_tds_<receipt id>`), so two runners add one row.
 - `BooksCatchUpService.releaseReceiptTdsLegs` runs at every API start. A posted receipt whose voucher holds only the money received gets its TDS leg as a separate journal on the receipt voucher's own day and location, with TDS receivable debited and Debtors credited. The journal is keyed `businessReceipt:<id>:tds`, so it posts once, and the receipt's voucher is never edited. A receipt whose day the books refuse (a locked period, a filed month, a day before the books start) is not posted; the API log lists it with the reason at every start until it is corrected in an open period.
 
 #### Taking a receipt back

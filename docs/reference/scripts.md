@@ -42,6 +42,7 @@ Each fails `pnpm lint` when its rule is broken. [Commands](./commands.md#reposit
 | `scripts/check-icon-titles.mjs`         | `pnpm check:icon-titles`                                                                       |
 | `scripts/check-law-values.mjs`          | `pnpm check:law-values`, with its allowlist `scripts/law-values-allowlist.json`                |
 | `scripts/check-single-copy.mjs`         | `pnpm check:single-copy`, `pnpm report:single-copy`, with `scripts/single-copy-allowlist.json` |
+| `scripts/check-query-fields.mjs`        | `pnpm check:query-fields`, with its allowlist `scripts/query-fields-allowlist.json`            |
 | `scripts/check-infisical-names.mjs`     | `pnpm check:infisical-names`                                                                   |
 
 `scripts/api-controllers.mjs` is the one reader of the API's routes. The route contract check, the route authorization check and the route inventory all find controllers through it: any class under `@Controller` in `apps/api/src`, whatever its file is called.

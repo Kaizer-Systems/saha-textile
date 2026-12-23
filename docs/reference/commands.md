@@ -3,7 +3,7 @@ title: Commands
 description: Every pnpm command a developer or operator runs, grouped by task, with what each does and when to use it.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 search_keywords: pnpm commands scripts cheat sheet dev lint typecheck test coverage e2e build mongo redis stack secrets deploy server layout console portal seed search rebuild local refresh format
 source_of_truth:
     - package.json
@@ -91,6 +91,7 @@ Each guard runs alone under its own name and as part of `pnpm lint`. Each script
 | `pnpm check:icon-titles`         | An icon-only admin action has no translated hover name                                                          |
 | `pnpm check:law-values`          | Shipping source holds a State code, legal date, rate or money limit as a literal                                |
 | `pnpm check:single-copy`         | Code is right only while one copy of a part runs. `pnpm report:single-copy` lists every finding without failing |
+| `pnpm check:query-fields`        | A database query filters on a field its model's schema does not declare, or cannot be read                      |
 | `pnpm check:infisical-names`     | The settings the code reads differ from the Infisical names inventory                                           |
 | `pnpm check:e2e-types`           | The browser tests or their helpers have a type error                                                            |
 

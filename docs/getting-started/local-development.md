@@ -78,6 +78,7 @@ pnpm turbo run lint typecheck test
 | `check:icon-titles`         | An icon-only admin action without a translated hover name                     |
 | `check:law-values`          | A new State code, date, rate or money limit written into shipping source      |
 | `check:single-copy`         | Code that is only right while one copy of a part runs                         |
+| `check:query-fields`        | A database query that filters on a field its model's schema does not declare  |
 | `check:infisical-names`     | API settings that differ from the Infisical name inventory                    |
 | `check:e2e-types`           | Type errors in the Playwright specs and their helpers                         |
 

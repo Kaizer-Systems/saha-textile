@@ -11,6 +11,7 @@ source_of_truth:
     - scripts/check-i18n-parity.mjs
     - scripts/check-icon-titles.mjs
     - scripts/check-single-copy.mjs
+    - scripts/check-query-fields.mjs
     - scripts/check-permission-registry.mjs
     - apps/api/src/locations/place.decorator.ts
 ---
@@ -81,6 +82,20 @@ Code must stay right with any number of copies of each part. `pnpm check:single-
 outside the lease registry, start-up work, state held in one copy, local disk, fixed hosts, per-copy limits and
 unclaimed effects in timed jobs; see [Any number of copies](/maintenance/any-number-of-copies) for its rules, the "once
 per" index list, the race helper and the two-copy CI job.
+
+## Query filters
+
+The Mongo connection drops, without an error, a filter on a path the model's schema does not declare, and the query then matches every document. `pnpm check:query-fields` (part of `pnpm lint` and CI) reads every query on a model in `packages/adapters-db-mongo` and fails when a filter names an undeclared path, or cannot be read. When it fails, declare the field on the schema with its stored type, or correct the filter; a path that is free-form on purpose says so on the query with `.setOptions({ strictQuery: false })`. [Engineering standards](../governance/engineering-standards.md#a-query-filters-only-on-fields-its-model-declares) gives the rule in full.
+
+| Command                                        | What it does                                                                |
+| ---------------------------------------------- | --------------------------------------------------------------------------- |
+| `pnpm check:query-fields`                      | Builds the adapter's dependencies, then fails on any finding                |
+| `node scripts/check-query-fields.mjs --list`   | Every finding and every allowlisted one, as JSON                            |
+| `node scripts/check-query-fields.mjs --sites`  | Every query read: file, line, model, method and the keys cast               |
+| `node scripts/check-query-fields.mjs --writes` | Fields a write names that a strict schema does not declare; never a failure |
+| `node scripts/check-query-fields.mjs --prune`  | Allowlist entries that match nothing                                        |
+
+A list of `{ model, path }` that a query walks (the media owner registry) is named in the script's `REGISTRIES`, and each of its entries is cast on its own model.
 
 ## Security
 

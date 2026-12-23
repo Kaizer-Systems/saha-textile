@@ -59,6 +59,7 @@ import {
 	creditNoteDeadline,
 	creditNotePosting,
 	creditNoteProblems,
+	invoiceLeft,
 	type CreditNoteRepository,
 	CUSTOMER_WALLET_LEDGER_NAME,
 	debitNotePosting,
@@ -656,6 +657,8 @@ export class ReturnsService {
 			// NA-30: pieces that came back, never arrived or were lost, and pieces a price-adjustment note cancelled.
 			pieces: piecesGoneBefore(notes),
 			money: notes.reduce((sum, n) => sum + Math.round(n.totalINR * 100), 0) / 100,
+			// OS-15: the notes themselves, for what the invoice still has to give back as stated and to the paisa.
+			notes,
 			// V-21: each line's money already given back, price adjustments included, so a return credits what is left.
 			taken: moneyTakenBefore(notes),
 		};
@@ -681,6 +684,8 @@ export class ReturnsService {
 			input.kind === 'price_adjustment' || input.kind === 'not_sent'
 				? lines
 				: [...lines, deliveryShareLine(invoice)];
+		// OS-15 (audit verdict, 23 Dec 2026): a note that takes everything its invoice has left takes exactly that.
+		const before = await this.credited(invoice.id, null);
 		return CreditNote.parse({
 			id: `cn_${randomUUID()}`,
 			status: 'draft',
@@ -698,7 +703,7 @@ export class ReturnsService {
 			placeOfSupply: invoice.placeOfSupply,
 			interState: invoice.interState,
 			lines: all,
-			...noteTotals(all),
+			...noteTotals(all, invoiceLeft(invoice, before.notes)),
 			deadline: await this.noteDeadline(invoice),
 			ratesPendingCa: invoice.ratesPendingCa,
 			createdAt: now.toISOString(),
@@ -709,13 +714,18 @@ export class ReturnsService {
 	private refuseIfProblems(
 		note: CreditNote,
 		invoice: TaxInvoice,
-		credited: { pieces: Map<string, number>; money: number },
+		credited: { pieces: Map<string, number>; money: number; notes: readonly CreditNote[] },
 		today: string,
 	) {
 		const [problem] = creditNoteProblems({
 			lines: note.lines,
 			invoice,
 			creditedINR: credited.money,
+			// OS-15: lines are compared with the invoice's lines to the paisa, so an invoice rounded down to the rupee
+			// can be credited in full.
+			creditedExactINR: roundMoney(
+				invoice.totalINR - invoice.roundOffINR - invoiceLeft(invoice, credited.notes).leftExactINR,
+			),
 			creditedPieces: credited.pieces,
 			kind: note.kind,
 			deadline: note.deadline,
@@ -1135,7 +1145,12 @@ export class ReturnsService {
 				deliveryShareLine(invoice),
 			];
 		}
-		const next = CreditNote.parse({ ...note, lines, ...noteTotals(lines), reason: write.reason ?? note.reason });
+		const next = CreditNote.parse({
+			...note,
+			lines,
+			...noteTotals(lines, invoiceLeft(invoice, credited.notes)),
+			reason: write.reason ?? note.reason,
+		});
 		this.refuseIfProblems(next, invoice, credited, next.date);
 		const saved = await this.notes.save(next, write.version).catch((error: Error) => {
 			throw new ConflictException(accountsRefusal(error.message));
@@ -1317,7 +1332,8 @@ export class ReturnsService {
 			if (note.status !== 'draft') throw new ConflictException(accountsRefusal('credit_note_not_draft'));
 			if (note.version !== version) throw new ConflictException(accountsRefusal('credit_note_changed'));
 			const invoice = await this.invoice(note.invoiceId);
-			this.refuseIfProblems(note, invoice, await this.credited(invoice.id, note.id, context), date);
+			const credited = await this.credited(invoice.id, note.id, context);
+			this.refuseIfProblems(note, invoice, credited, date);
 			const number = await this.numbers.issue(
 				'creditNote',
 				{
@@ -1336,7 +1352,7 @@ export class ReturnsService {
 						? await this.putBack(note, number, line, order, actorId, at, date, context)
 						: line,
 				);
-			const totals = noteTotals(lines);
+			const totals = noteTotals(lines, invoiceLeft(invoice, credited.notes));
 			const voucher = await this.ledger.post(
 				{
 					date,

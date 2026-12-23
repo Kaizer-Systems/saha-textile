@@ -176,6 +176,27 @@ function lightness(selector: string): number {
 	return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
 }
 
+/**
+ * The open page in the other mode, by the header's own switch: the same page, with the data it already holds. Two
+ * loads of a screen can read different live data (on CI the bell had its worklist line for the light load and not for
+ * the dark one a few seconds later, 24 Dec 2026), and then light and dark are not compared like with like.
+ */
+async function switchMode(page: Page, to: 'light' | 'dark'): Promise<void> {
+	// By its key, not by a click: the pointer stays where a page just opened has it, over nothing.
+	await page.locator('#mode_switch_btn').press('Enter');
+	if (to === 'dark') {
+		await expect(page.locator('body')).toHaveClass(/dark-only/);
+		// The dark stylesheet has arrived and the browser has read it whole.
+		await expect.poll(() => page.evaluate(darkRulesRead)).toBeGreaterThan(1000);
+	} else {
+		await expect(page.locator('body')).not.toHaveClass(/dark-only/);
+		await expect(page.locator('#theme-dark')).toHaveCount(0);
+	}
+	// The focus leaves the switch, as on a page just opened.
+	await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+	await settled(page);
+}
+
 test.describe('Admin dark mode', () => {
 	test('downloads the dark stylesheet only in dark mode, and remembers the switch', async ({ browser }) => {
 		const page = await open(browser, 'light', '/dashboard');
@@ -240,23 +261,25 @@ test.describe('Admin dark mode', () => {
 test.describe('Admin light and dark: layout and contrast on every screen', () => {
 	for (const path of [...SCREENS, '/auth/login']) {
 		test(`${path} has the same layout and readable text in light and dark mode`, async ({ browser }) => {
+			// A signed-in screen is opened once and switched in place, so both modes show the same data. The sign-in
+			// page has no switch and reads nothing that changes: it is opened once in each mode.
 			const signedIn = path !== '/auth/login';
 			const light = await open(browser, 'light', path, { signedIn });
-			const dark = await open(browser, 'dark', path, { signedIn });
-			const [before, after] = await Promise.all([
-				light.evaluate(firstScreen, UNSTABLE),
-				dark.evaluate(firstScreen, UNSTABLE),
-			]);
+			const before = await light.evaluate(firstScreen, UNSTABLE);
+			const dark = signedIn ? light : await open(browser, 'dark', path, { signedIn });
+			if (signedIn) await switchMode(dark, 'dark');
+			const after = await dark.evaluate(firstScreen, UNSTABLE);
 			expect(Object.keys(before).length).toBeGreaterThan(20);
 			const changed = Object.keys(before).filter((key) => key in after && before[key] !== after[key]);
 			expect(
 				changed.map((key) => `${key}: ${before[key]} → ${after[key]}`),
 				'layout',
 			).toEqual([]);
-			expect(await readable(light), 'light mode').toEqual([]);
 			expect(await readable(dark), 'dark mode').toEqual([]);
+			if (signedIn) await switchMode(light, 'light');
+			expect(await readable(light), 'light mode').toEqual([]);
 			await light.context().close();
-			await dark.context().close();
+			if (!signedIn) await dark.context().close();
 		});
 	}
 

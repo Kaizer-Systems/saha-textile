@@ -4,7 +4,7 @@ wide: true
 description: How the admin's global stylesheet is built, the named colours that keep every text at WCAG AA, how dark mode is split into a colour-only file that loads only in dark mode, how a dark choice is applied before the app starts, and the checks that keep both modes readable and the same layout.
 status: implemented
 audience: [beginner, frontend]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 source_of_truth:
     - apps/admin/scripts/dark-theme.mjs
     - apps/admin/scripts/build-dark-theme.mjs
@@ -169,12 +169,12 @@ The production admin container (`docker/images/admin-nginx.conf`) marks hashed b
 
 ## Checks
 
-| Check                  | Where                                   | What it proves                                                                                                                                                                                                      |
-| ---------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Split and filter       | `scripts/dark-theme.spec.ts`            | Dark selectors leave the main stylesheet, mixed lists keep their light half, only paint survives, hidden borders become transparent.                                                                                |
-| Store and boot script  | `src/app/core/brand/theme-mode.spec.ts` | Saved choice, toggling, refused storage, other tabs, `pick`, and the boot script's behaviour and agreement with the app.                                                                                            |
-| Downloads and no flash | `e2e/dark-mode.admin.spec.ts`           | Light pages request no dark file; the switch loads it and is remembered; a reload is dark before Angular runs; the main stylesheet has no dark rules.                                                               |
-| Parity                 | `e2e/dark-mode.admin.spec.ts`           | On every admin screen and on sign-in, every visible element on the first screen has the same position, size, padding, margin and font in both modes.                                                                |
-| Contrast               | `e2e/dark-mode.admin.spec.ts`           | Every visible text on every admin screen (the whole page), six screens at phone size, and the delete question, header menus, an open select list, the media upload popup and the search suggestions, in both modes. |
+| Check                  | Where                                   | What it proves                                                                                                                                                                                                                                                                                                |
+| ---------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Split and filter       | `scripts/dark-theme.spec.ts`            | Dark selectors leave the main stylesheet, mixed lists keep their light half, only paint survives, hidden borders become transparent.                                                                                                                                                                          |
+| Store and boot script  | `src/app/core/brand/theme-mode.spec.ts` | Saved choice, toggling, refused storage, other tabs, `pick`, and the boot script's behaviour and agreement with the app.                                                                                                                                                                                      |
+| Downloads and no flash | `e2e/dark-mode.admin.spec.ts`           | Light pages request no dark file; the switch loads it and is remembered; a reload is dark before Angular runs; the main stylesheet has no dark rules.                                                                                                                                                         |
+| Parity                 | `e2e/dark-mode.admin.spec.ts`           | On every admin screen and on sign-in, every visible element on the first screen has the same position, size, padding, margin and font in both modes. A signed-in screen is opened once and switched in place with the header's switch, so both modes show the same data; sign-in is opened once in each mode. |
+| Contrast               | `e2e/dark-mode.admin.spec.ts`           | Every visible text on every admin screen (the whole page), six screens at phone size, and the delete question, header menus, an open select list, the media upload popup and the search suggestions, in both modes.                                                                                           |
 
 `e2e/colour-checks.ts` holds the page functions both apps' dark-mode specs use: `firstScreen` for parity and `lowContrast` for WCAG AA text contrast. The admin runs `lowContrast` with see-through layers blended as the eye sees them and with text under a popup's backdrop skipped; the shop's spec runs it with both switched off.

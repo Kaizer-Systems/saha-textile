@@ -142,7 +142,7 @@ With several servers each edge also answers its parts' readiness on the server's
 404 for anything else), for the other servers' watchers; the Cloud Firewall lets in only the layout's other servers.
 
 In `public` mode with several edges, the certificate is renewed once per environment. The API keeps
-the environment's current certificate (`GET` and `PUT /ops/certificates/public`, behind the operations key), and each
+the environment's current certificate (`GET` and `PUT /ops/certificates/public`, behind the servers' operations key, on the private network only), and each
 edge takes that copy while it has more than 30 days left. When it has not, one edge renews it under the environment's
 `certificate` lock (the same `/ops/locks` route as the change lock) and hands the new one to the API; an edge that
 finds the lock held leaves it to that one and takes the copy at its next daily check. With no such address in the API,
@@ -156,6 +156,7 @@ The list below describes the `cloudflare` mode.
 - **Security headers.** HSTS, `nosniff`, `Referrer-Policy`, `Permissions-Policy` and a Content Security Policy per site. The shop's policy lets in YouTube's player script and its `youtube-nocookie` frame, which load only when a shopper presses play on a video. The admin's policy lets it fetch from the API, the bucket (browser uploads) and the environment's CDN (the Insights order globe's map files). Headers are set at server level, because an `add_header` inside a location would cancel the inherited ones.
 - **Readiness stays private.** `/health/ready` answers only inside the Docker network; outside it is 404.
 - **Internal routes stay internal.** `/internal/` answers 404 on every public host, from inside the network too: the shop's server reaches the API's `/internal/` routes at `http://api:4000` on the private network, with its own key (`SHOP_SERVER_TOKEN`, a server-only env file the deploy writes from `api.env`).
+- **The servers' operations routes stay on the private network.** On the API's host the edge lets in only what the Release Console asks for under `/ops` (`/ops/jobs`, `/ops/messages`, `/ops/switches`, `/ops/timed-jobs`, `/ops/timed-jobs/<job>` and `/ops/jobs-paused`), and answers 404 for every other address under `/ops`, however it is spelt: the locks, the watchers' reports, the shared certificate and the scaler's sale events. The server scripts and the scaler reach those at `http://api:4000` with the servers' key (`OPS_TOKEN`); the console's key (`OPS_CONSOLE_TOKEN`) does not open them. A route added under `/ops` is closed at the edge until `$ops_closed` in `edge.conf.template` names it, and `scripts/deploy/edge-config.test.mjs` fails while the edge's list and the API's marks (`@OpsCaller`) differ.
 - **Unknown hostnames** get 421.
 - **Storefront `config.json`** is served by Nginx, because the storefront's server sends public files at their build-time size.
 

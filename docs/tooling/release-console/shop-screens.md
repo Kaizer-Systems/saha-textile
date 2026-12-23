@@ -3,7 +3,7 @@ title: Shop screens
 description: The Release Console screens that read the shop itself; job queues, schedules, the message switches, messages, client versions and search engines, and the shop API's read-only operations address they use.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 search_keywords: release console shop screens job queues schedules timed jobs switches kill switches messages client versions x-client-build search engines sitemap check pages not found redirect search console ops token operations address
 source_of_truth:
     - apps/release-console/src/app/screens/ops-screens.ts
@@ -30,15 +30,15 @@ Payments, Messages, Client versions and Search engines are this repository's own
 
 ## The operations address
 
-The shop API serves a read-only operations address under `/ops`.
+The shop API serves the console a read-only operations address under `/ops`.
 
-| Rule            | Detail                                 |
-| --------------- | -------------------------------------- |
-| When it is on   | Only when the API's `OPS_TOKEN` is set |
-| Rate            | At most 60 reads a minute              |
-| What it answers | Counts and statuses only               |
+| Rule            | Detail                                                                       |
+| --------------- | ---------------------------------------------------------------------------- |
+| When it is on   | Only when the API's `OPS_CONSOLE_TOKEN` (or the servers' `OPS_TOKEN`) is set |
+| Rate            | At most 60 reads a minute                                                    |
+| What it answers | Counts and statuses only                                                     |
 
-The console reads each environment with its own key, the same value as that environment's `OPS_TOKEN`:
+The console reads each environment with its own key, the same value as that environment's `OPS_CONSOLE_TOKEN`. That key opens the routes below and nothing else: the servers' own routes under `/ops` take the servers' key and are not reachable from outside the server.
 
 | Environment          | Key in the console's key file  | Read through               |
 | -------------------- | ------------------------------ | -------------------------- |

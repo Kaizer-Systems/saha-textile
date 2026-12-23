@@ -78,6 +78,19 @@ map $request_method $api_send_once {
 	DELETE  1;
 }
 
+# The operations address (/ops/…) answers here only what the Release Console asks for with its own key: its reads and
+# its one notice. Everything else under /ops is between the servers themselves (the server scripts' locks, the
+# watchers' reports, the certificate the edges hand over, the scaler's reads). Those callers reach the API on the
+# private network, at http://api:4000, and never through this listener, so here they answer 404, like /internal/.
+# A route added under /ops stays closed here until the first line names it; the API marks the same routes for the
+# console's key (@OpsCaller('console')), and scripts/deploy/edge-config.test.mjs keeps the two lists in step. The
+# address is the one Nginx has already decoded and tidied, and the first line that matches decides.
+map $uri $ops_closed {
+	default 0;
+	"~^/ops/(jobs|messages|switches|jobs-paused|timed-jobs(/[a-z0-9-]+)?)$" 0;
+	"~*^/ops(/|$)" 1;
+}
+
 # A read (GET or HEAD) whose last try never connected is asked once more, from the list as it is then. Nginx gives up
 # a request's other tries when a part's list changes while one of them waits, and a list changes exactly when a copy
 # dies (its address leaves within two seconds), so without this the read that met the dead copy got the error. A read
@@ -405,6 +418,8 @@ server {
 	server_name ${API_HOST};
 	include /etc/nginx/snippets/tls-${EDGE_TLS}.conf;
 	if ($origin_refused) { return 403; }
+	# The servers' own routes under /ops never come in from here ($ops_closed above).
+	if ($ops_closed) { return 404; }
 
 	# The API's routes for the shop's server (/internal/…) are reached on the private network only, at http://api:4000.
 	location ^~ /internal/ {

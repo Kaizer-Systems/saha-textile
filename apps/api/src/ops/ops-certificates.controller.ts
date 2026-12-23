@@ -18,7 +18,7 @@ import { MongoOpsCertificateStore } from '@saha-textile/adapters-db-mongo';
 import { OpsCertificate, OpsCertificateStored } from '@saha-textile/contracts';
 import type { AuditLogRepository, OpsCertificateStore } from '@saha-textile/core-domain';
 
-import { OpsTokenGuard } from './ops-token.guard';
+import { OpsCaller, OpsTokenGuard } from './ops-token.guard';
 import { Public } from '../auth/session.guard';
 import { Returns } from '../common/returns.decorator';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
@@ -42,12 +42,13 @@ const PUBLIC = 'public';
 /**
  * One public certificate renewal per environment (F-CERT-ONCE): the edge that renewed the certificate under the
  * `certificate` lock hands it over here, and every other edge takes this copy while it has more than 30 days left.
- * Same key and limits as the rest of the operations address. The key is sealed at rest with OPS_SEAL_KEY and never
+ * The servers' own key (`OPS_TOKEN`) only, on the private network only (the edge answers 404 for it). The key is sealed at rest with OPS_SEAL_KEY and never
  * logged; without OPS_SEAL_KEY (or before a first hand-over) the address answers 404 and each edge renews its own.
  */
 @ApiTags(API_TAGS.operations)
 @Public()
 @UseGuards(OpsTokenGuard)
+@OpsCaller('servers')
 @Controller('ops/certificates')
 export class OpsCertificatesController {
 	constructor(

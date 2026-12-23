@@ -232,10 +232,11 @@ Each is 32 bytes, base64. A wrong length stops the start.
 
 ### Operations and internal addresses
 
-| Name                | Purpose                                                                                                                                              | Deploy without it? |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ |
-| `OPS_TOKEN`         | The bearer key of the `/ops` addresses: read-only counts, the environment's locks and the shared certificate. Blank, `/ops` answers 404              | Yes                |
-| `SHOP_SERVER_TOKEN` | The key the storefront's server sends to the API's `/internal/` routes. Blank, those routes answer 404 and each shop copy keeps its own critical CSS | Yes                |
+| Name                | Purpose                                                                                                                                                                                                                           | Deploy without it? |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ |
+| `OPS_TOKEN`         | The servers' own bearer key of the `/ops` addresses: the environment's locks, the watchers' reports, the shared certificate and the scaler's reads. It opens every `/ops` route. Blank, the servers' routes answer 404            | Yes                |
+| `OPS_CONSOLE_TOKEN` | The Release Console's bearer key of the `/ops` addresses: its read-only counts and its background-jobs-paused notice, and nothing the servers do. Never the same value as `OPS_TOKEN`. Blank, only `OPS_TOKEN` opens those routes | Yes                |
+| `SHOP_SERVER_TOKEN` | The key the storefront's server sends to the API's `/internal/` routes. Blank, those routes answer 404 and each shop copy keeps its own critical CSS                                                                              | Yes                |
 
 Each server also receives `OPS_TOKEN` in `secrets/ops-lock.env` for the environment's change lock, and a server that runs the scaler in `env/scaler.env`.
 
@@ -313,7 +314,7 @@ With `DEPLOY_ENV` set to `development`, `staging` or `production`, or with a pro
 | No database login, `REDIS_PASSWORD` unset, or `MEILISEARCH_HOST` unset                                                                           |
 | `MEILISEARCH_API_KEY` unset, shorter than 16 characters, or a local or placeholder value                                                         |
 | The media store not configured without the release naming all three keys, or `SPACES_CDN_URL` unset or not `https`                               |
-| A set `OPS_TOKEN` or `SHOP_SERVER_TOKEN` that fails the signing-secret tests                                                                     |
+| A set `OPS_TOKEN`, `OPS_CONSOLE_TOKEN` or `SHOP_SERVER_TOKEN` that fails the signing-secret tests                                                |
 | A set `MSG91_RECEIPT_TOKEN` shorter than 48 letters or digits, a placeholder, or too repetitive                                                  |
 | With CCAvenue configured: a live host on `staging` or `development`, or a test host in production                                                |
 
@@ -468,16 +469,16 @@ The console's keys live in the `tools` project. On a Mac `pnpm console:env` writ
 
 ### Folder `/release-console`
 
-| Name                                                                                                            | Purpose                                                                 | Needed |
-| --------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ------ |
-| `CONSOLE_DO_READ_TOKEN`, `CONSOLE_DO_WRITE_TOKEN`                                                               | DigitalOcean keys: one to read, one to change. Either is enough         | One    |
-| `CONSOLE_CF_READ_TOKEN`, `CONSOLE_CF_WRITE_TOKEN`                                                               | Cloudflare keys: one to read, one to change. Either is enough           | One    |
-| `CONSOLE_SPACES_ACCESS_KEY`, `CONSOLE_SPACES_SECRET_KEY`                                                        | The console's own Spaces key pair                                       | Yes    |
-| `CONSOLE_GITHUB_TOKEN`                                                                                          | The console's GitHub token                                              | Yes    |
-| `CONSOLE_CF_USER_TOKEN`                                                                                         | A personal Cloudflare token, which Cloudflare's Page Rules API needs    | No     |
-| `CONSOLE_OPS_TOKEN_LOCAL`, `CONSOLE_OPS_TOKEN_DEV`, `CONSOLE_OPS_TOKEN_STAGING`, `CONSOLE_OPS_TOKEN_PRODUCTION` | Each environment's `OPS_TOKEN`, for the console's reads of `/ops`       | No     |
-| `GOOGLE_SEARCH_CONSOLE_KEY`                                                                                     | A Google Search Console key, kept with the console's keys               | No     |
-| `CONSOLE_FLEET_URL`, `CONSOLE_FLEET_ACCESS_ID`, `CONSOLE_FLEET_ACCESS_SECRET`                                   | Make a Mac read Fleet from the console on its server. All three or none | No     |
+| Name                                                                                                            | Purpose                                                                   | Needed |
+| --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- | ------ |
+| `CONSOLE_DO_READ_TOKEN`, `CONSOLE_DO_WRITE_TOKEN`                                                               | DigitalOcean keys: one to read, one to change. Either is enough           | One    |
+| `CONSOLE_CF_READ_TOKEN`, `CONSOLE_CF_WRITE_TOKEN`                                                               | Cloudflare keys: one to read, one to change. Either is enough             | One    |
+| `CONSOLE_SPACES_ACCESS_KEY`, `CONSOLE_SPACES_SECRET_KEY`                                                        | The console's own Spaces key pair                                         | Yes    |
+| `CONSOLE_GITHUB_TOKEN`                                                                                          | The console's GitHub token                                                | Yes    |
+| `CONSOLE_CF_USER_TOKEN`                                                                                         | A personal Cloudflare token, which Cloudflare's Page Rules API needs      | No     |
+| `CONSOLE_OPS_TOKEN_LOCAL`, `CONSOLE_OPS_TOKEN_DEV`, `CONSOLE_OPS_TOKEN_STAGING`, `CONSOLE_OPS_TOKEN_PRODUCTION` | Each environment's `OPS_CONSOLE_TOKEN`, for the console's reads of `/ops` | No     |
+| `GOOGLE_SEARCH_CONSOLE_KEY`                                                                                     | A Google Search Console key, kept with the console's keys                 | No     |
+| `CONSOLE_FLEET_URL`, `CONSOLE_FLEET_ACCESS_ID`, `CONSOLE_FLEET_ACCESS_SECRET`                                   | Make a Mac read Fleet from the console on its server. All three or none   | No     |
 
 ### Folder `/tools`
 

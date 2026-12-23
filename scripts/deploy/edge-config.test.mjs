@@ -7,7 +7,7 @@
  */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -277,6 +277,139 @@ test('the books import: its own location with its own request limit, the same as
 	assert.deepEqual(lines('/admin/accounts/import'), lines('/'));
 });
 
+/** The edge's list of what under /ops it lets in ($ops_closed), as the template states it: [pattern, closed] in order. */
+function opsClosedLines() {
+	const block = /\nmap \$uri \$ops_closed \{\n([^}]*)\}/.exec(TEMPLATE)?.[1] ?? '';
+	return block
+		.split('\n')
+		.map((line) => /^\t"(~\*?)(.+)" ([01]);$/.exec(line))
+		.filter(Boolean)
+		.map(([, kind, pattern, value]) => [new RegExp(pattern, kind === '~*' ? 'i' : ''), value === '1']);
+}
+/** Whether the edge answers 404 for this address under its list: Nginx takes the first pattern that matches. */
+function opsClosedAtEdge(path) {
+	return opsClosedLines().find(([pattern]) => pattern.test(path))?.[1] ?? false;
+}
+
+/**
+ * The API's routes under /ops, read from its controllers: the method, the address with a sample value in each
+ * parameter, and who calls it (`@OpsCaller` on the route, else on its controller, else the servers).
+ */
+function opsRoutes() {
+	const folder = join(ROOT, 'apps/api/src/ops');
+	const sample = { ':job': 'shop-payment-round', ':name': 'environment', ':watcher': 'web-1', ':server': 'web-1' };
+	const routes = [];
+	for (const file of readdirSync(folder).filter((name) => name.endsWith('.controller.ts'))) {
+		const text = readFileSync(join(folder, file), 'utf8');
+		const [head, body] = text.split(/^export class /m);
+		const base = /@Controller\('(ops[^']*)'\)/.exec(head)?.[1];
+		if (!base) continue;
+		const ofClass = /@OpsCaller\('(console|servers)'\)/.exec(head)?.[1];
+		// The class's members are set apart by an empty line; each route's decorators sit in its own member.
+		const members = body.split('\n\n').filter((member) => /@(Get|Put|Post|Delete|Patch)\(/.test(member));
+		assert.equal(members.length, body.match(/@(Get|Put|Post|Delete|Patch)\(/g).length, file);
+		for (const member of members) {
+			const [, method, sub] = /@(Get|Put|Post|Delete|Patch)\((?:'([^']*)')?\)/.exec(member);
+			const address = `/${[base, sub].filter(Boolean).join('/')}`.replace(/:[a-z]+/g, (name) => {
+				assert.ok(sample[name], `${file}: a sample value for ${name}`);
+				return sample[name];
+			});
+			const caller = /@OpsCaller\('(console|servers)'\)/.exec(member)?.[1] ?? ofClass ?? 'servers';
+			routes.push({ method: method.toUpperCase(), address, caller, file });
+		}
+	}
+	return routes;
+}
+
+test('the operations address: only the Release Console’s routes come in through the edge; the servers’ own answer 404', () => {
+	// The list, word for word: what the console asks for, then everything else under /ops.
+	assert.equal(
+		/\nmap \$uri \$ops_closed \{\n([^}]*)\}/.exec(TEMPLATE)?.[1],
+		'\tdefault 0;\n\t"~^/ops/(jobs|messages|switches|jobs-paused|timed-jobs(/[a-z0-9-]+)?)$" 0;\n\t"~*^/ops(/|$)" 1;\n',
+	);
+	// Refused in the API's server block, before any location is chosen, and nowhere else.
+	const apiServer = TEMPLATE.slice(TEMPLATE.indexOf('server_name ${API_HOST};'));
+	assert.match(
+		apiServer,
+		/^server_name \$\{API_HOST\};\n\tinclude [^\n]+\n\tif \(\$origin_refused\) \{ return 403; \}\n(?:\t#[^\n]*\n)*\tif \(\$ops_closed\) \{ return 404; \}\n/,
+	);
+	assert.equal(TEMPLATE.match(/if \(\$ops_closed\)/g)?.length, 1);
+	// The servers' routes, and every other spelling of an address under /ops, are closed.
+	for (const path of [
+		'/ops',
+		'/ops/',
+		'/ops/locks/environment/take',
+		'/ops/locks/backup/renew',
+		'/ops/locks/environment/release',
+		'/ops/watch',
+		'/ops/watch/web-1',
+		'/ops/watch/web-1/claim',
+		'/ops/watch/web-1/rotated',
+		'/ops/certificates/public',
+		'/ops/sale-events',
+		'/ops/anything-added-later',
+		'/ops/jobs/',
+		'/ops/jobs/x',
+		'/ops/jobs-paused/x',
+		'/ops/timed-jobs/a/b',
+		'/ops/timed-jobs/A',
+		'/OPS/locks/environment/take',
+		'/Ops/watch',
+	])
+		assert.equal(opsClosedAtEdge(path), true, path);
+	for (const path of [
+		'/ops/jobs',
+		'/ops/messages',
+		'/ops/switches',
+		'/ops/jobs-paused',
+		'/ops/timed-jobs',
+		'/ops/timed-jobs/shop-payment-round',
+		// Not under /ops at all.
+		'/',
+		'/opsx',
+		'/admin/ops/locks',
+		'/catalog/products',
+	])
+		assert.equal(opsClosedAtEdge(path), false, path);
+	// In step with the API: a route is let in here exactly when the API marks it as the console's, so the console's
+	// key and the edge open the same routes, and a route nobody marked is the servers' own in both places.
+	const routes = opsRoutes();
+	assert.ok(routes.length >= 17, `read ${routes.length} routes from the API's controllers`);
+	assert.ok(routes.some((route) => route.caller === 'console') && routes.some((route) => route.caller === 'servers'));
+	for (const route of routes)
+		assert.equal(
+			opsClosedAtEdge(route.address),
+			route.caller === 'servers',
+			`${route.method} ${route.address} (${route.file}) is the ${route.caller}' route`,
+		);
+	assert.deepEqual(
+		routes
+			.filter((route) => route.caller === 'console')
+			.map((route) => `${route.method} ${route.address}`)
+			.sort(),
+		[
+			'DELETE /ops/jobs-paused',
+			'GET /ops/jobs',
+			'GET /ops/jobs-paused',
+			'GET /ops/messages',
+			'GET /ops/switches',
+			'GET /ops/timed-jobs',
+			'GET /ops/timed-jobs/shop-payment-round',
+			'PUT /ops/jobs-paused',
+		],
+	);
+	// The servers' callers never go through the edge: the scripts' tools container and the scaler ask the API by its
+	// name on the private network.
+	assert.match(
+		readFileSync(join(ROOT, 'docker/production/bin/env-lock.sh'), 'utf8'),
+		/--request "\$method" "http:\/\/api:4000\$path"/,
+	);
+	assert.match(
+		readFileSync(join(ROOT, 'apps/server-scaler/src/settings.ts'), 'utf8'),
+		/OPS_URL: z\.url\(\)\.default\('http:\/\/api:4000'\)/,
+	);
+});
+
 test('the micro-cache: anonymous shop pages for a minute, keyed by address, colour mode and currency', () => {
 	const shop = /location \/ \{\n([\s\S]*?proxy_cache pages;[\s\S]*?)\n\t\}\n/.exec(TEMPLATE)?.[1] ?? '';
 	assert.match(shop, /proxy_cache_key "\$host\$request_uri\|\$page_theme\|\$cookie_selectedCurrency";/);
@@ -534,6 +667,26 @@ test(
 				['admin.test', 'GET', '/internal/'],
 			]))
 				assert.equal(answer.status, 404);
+			// Nor do the servers' own routes of the operations address, however the address is spelt.
+			const closedOps = [
+				['api.test', 'POST', '/ops/locks/environment/take'],
+				['api.test', 'POST', '/ops/locks/backup/renew'],
+				['api.test', 'GET', '/ops/watch'],
+				['api.test', 'PUT', '/ops/watch/web-1'],
+				['api.test', 'POST', '/ops/watch/web-1/claim'],
+				['api.test', 'GET', '/ops/certificates/public'],
+				['api.test', 'PUT', '/ops/certificates/public'],
+				['api.test', 'GET', '/ops/sale-events'],
+				['api.test', 'GET', '/ops/'],
+				['api.test', 'GET', '/OPS/locks/environment/take'],
+				['api.test', 'POST', '//ops//locks/environment/take'],
+				['api.test', 'GET', '/ops/jobs/../certificates/public'],
+				['api.test', 'GET', '/ops%2Fcertificates%2Fpublic'],
+				['api.test', 'GET', '/ops/timed-jobs/..%2Fcertificates/public'],
+				['api.test', 'GET', '/x/../ops/watch'],
+			];
+			for (const [index, answer] of ask(closedOps).entries())
+				assert.equal(answer.status, 404, closedOps[index].join(' '));
 			// The read that crashes its copy is the API's first request here, so each try opens a connection of its own.
 			// A try on a connection the edge had kept is one Nginx does not count: the same read could then reach a copy
 			// a second time, and how often that happens follows the number of worker processes (one per CPU).
@@ -576,6 +729,11 @@ test(
 			assert.match(lines.find((line) => line.uri === '/a').upstream, /^\d+\.\d+\.\d+\.\d+:4000$/);
 			assert.equal(lines.filter((line) => line.edge_cache === 'HIT').length, 1);
 			assert.ok(lines.filter((line) => line.uri.startsWith('/internal/')).every((line) => line.upstream === ''));
+			// None of the refused operations requests reached a copy: by the edge's lines and by the copies' own.
+			const refusedOps = lines.filter((line) => line.host === 'api.test' && /ops/i.test(line.uri));
+			assert.equal(refusedOps.length, 15);
+			assert.ok(refusedOps.every((line) => line.status === 404 && line.upstream === ''));
+			assert.ok(copyLogs.every((log) => !/ops/i.test(log)));
 			// The copies were reached on kept connections: no request asked for the connection to close.
 			const copyLog = copyLogs.join('');
 			assert.ok(copyLog.includes('"connection":""'));
@@ -612,6 +770,43 @@ test(
 			// The status page answers on the private network.
 			const status = run('docker', ['exec', `${tag}-edge`, 'wget', '-qO-', 'http://127.0.0.1:8090/edge-status']);
 			assert.match(status.stdout, /Active connections: \d+/);
+			// What the Release Console asks for still comes in through the edge and reaches a copy, a save once.
+			const consoleOps = [
+				['api.test', 'GET', '/ops/jobs'],
+				['api.test', 'GET', '/ops/messages?hours=24'],
+				['api.test', 'GET', '/ops/switches'],
+				['api.test', 'GET', '/ops/timed-jobs'],
+				['api.test', 'GET', '/ops/timed-jobs/shop-payment-round'],
+				['api.test', 'GET', '/ops/jobs-paused'],
+				['api.test', 'PUT', '/ops/jobs-paused'],
+				['api.test', 'DELETE', '/ops/jobs-paused'],
+			];
+			for (const [index, answer] of ask(consoleOps).entries()) {
+				assert.equal(answer.status, 200, consoleOps[index].join(' '));
+				assert.equal(JSON.parse(answer.body).host, kept, consoleOps[index].join(' '));
+			}
+			const afterConsole = run('docker', ['logs', `${tag}-api-2`]).stdout;
+			for (const [, method, path] of consoleOps)
+				assert.equal(
+					afterConsole.split(`{"method":"${method}","url":"${path}"`).length - 1,
+					1,
+					`${method} ${path}`,
+				);
+			// The servers' own callers do not go through the edge at all: on the private network the API answers
+			// them by its name, as the scripts' tools container and the scaler ask it (http://api:4000).
+			const inside = run('docker', [
+				'run',
+				'--rm',
+				'--network',
+				tag,
+				NODE_IMAGE,
+				'node',
+				'-e',
+				`Promise.all([['POST', '/ops/locks/environment/take'], ['PUT', '/ops/watch/web-1'], ['GET', '/ops/certificates/public']]
+					.map(([method, path]) => fetch('http://api:4000' + path, { method }).then((res) => res.status)))
+					.then((all) => console.log(JSON.stringify(all)))`,
+			]);
+			assert.equal(inside.stdout.trim(), '[200,200,200]', inside.stderr);
 		} catch (error) {
 			console.error(edgeEvidence(`${tag}-edge`));
 			throw error;

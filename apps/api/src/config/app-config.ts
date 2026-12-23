@@ -327,8 +327,11 @@ const ConfigSchema = z.object({
 	 */
 	geo: z.object({ dataDir: z.string().min(1).optional() }).default({}),
 	/**
-	 * The Release Console's read-only `/ops` address (approved manifest brief, screens 3 and 8).
-	 * `token` (OPS_TOKEN) is the bearer key the console sends; blank means `/ops` answers 404.
+	 * The operations address, `/ops` (approved manifest brief, screens 3 and 8), and its two bearer keys.
+	 * `token` (OPS_TOKEN) is the servers' own key (the server scripts, the scaler): it opens every route.
+	 * `consoleToken` (OPS_CONSOLE_TOKEN) is the Release Console's key: it opens the console's reads and its one
+	 * notice, and nothing the servers do. A route answers 404 while no key that opens it is set, and the two keys
+	 * are never the same value.
 	 * `msg91ReceiptToken` (MSG91_RECEIPT_TOKEN) is the secret in MSG91's delivery-receipt address,
 	 * sent as its `token` query value so every log shows it as `{{token}}`; blank turns that address
 	 * off. Both are never logged.
@@ -336,6 +339,7 @@ const ConfigSchema = z.object({
 	ops: z
 		.object({
 			token: z.string().min(1).optional(),
+			consoleToken: z.string().min(1).optional(),
 			msg91ReceiptToken: z.string().min(1).optional(),
 			/**
 			 * `sealKey` (OPS_SEAL_KEY, 32 bytes base64) seals the key of the environment's public certificate the edges hand
@@ -358,6 +362,11 @@ const ConfigSchema = z.object({
 		.refine((ops) => !ops.sealKeyPrevious || !!ops.sealKey, {
 			message: 'OPS_SEAL_KEY_PREVIOUS goes only with OPS_SEAL_KEY.',
 			path: ['sealKeyPrevious'],
+		})
+		// One value for both would hand the console the servers' key again.
+		.refine((ops) => !ops.consoleToken || ops.consoleToken !== ops.token, {
+			message: 'OPS_CONSOLE_TOKEN must not be the same value as OPS_TOKEN.',
+			path: ['consoleToken'],
 		})
 		.default({}),
 	/**
@@ -722,6 +731,7 @@ function parseConfig(env: NodeJS.ProcessEnv): AppConfig {
 		geo: { dataDir: env.GEO_DATA_DIR || undefined },
 		ops: {
 			token: env.OPS_TOKEN || undefined,
+			consoleToken: env.OPS_CONSOLE_TOKEN || undefined,
 			msg91ReceiptToken: env.MSG91_RECEIPT_TOKEN || undefined,
 			sealKey: env.OPS_SEAL_KEY || undefined,
 			sealKeyPrevious: env.OPS_SEAL_KEY_PREVIOUS || undefined,

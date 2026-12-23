@@ -232,7 +232,8 @@ release or a wave of one, an undo, a retire, a rollback, a move step, a restart,
 restart on one server never runs while another server is mid-deploy, and two servers never take their last API copies
 out of traffic at once. The lock lives in the API's database behind its operations address
 (`POST /ops/locks/environment/take|renew|release`, the API's `OPS_TOKEN` as the key, which every server of a shop
-environment receives in `secrets/ops-lock.env` and every server reaches through its link). Each run holds it under its
+environment receives in `secrets/ops-lock.env` and every server reaches through its link, at `http://api:4000` on
+the private network; from outside the edge answers 404 for these routes). Each run holds it under its
 own name (`<server>:<kind>[:<who>]:<process>`) for 120 seconds, renewed every 40 seconds while it runs, and gives it
 back when it ends; a run that dies lets it lapse within two minutes. The audit trail records every take and release.
 

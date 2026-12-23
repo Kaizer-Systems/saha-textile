@@ -116,6 +116,8 @@ describe('settings, sign-in and operations: the last cases', () => {
 		});
 		await expect(
 			guard.canActivate({
+				getHandler: () => () => undefined,
+				getClass: () => Object,
 				switchToHttp: () => ({ getRequest: () => ({ headers: { authorization: 'Bearer ops-token' } }) }),
 			} as never),
 		).resolves.toBe(true);

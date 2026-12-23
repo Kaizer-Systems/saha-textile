@@ -3,7 +3,7 @@ import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { NotificationSettingsRepository } from '@saha-textile/core-domain';
 import type { OpsSwitches } from '@saha-textile/contracts';
 
-import { OpsTokenGuard } from './ops-token.guard';
+import { OpsCaller, OpsTokenGuard } from './ops-token.guard';
 import { Public } from '../auth/session.guard';
 import { NOTIFICATION_SETTINGS_REPOSITORY } from '../infra/tokens';
 import { API_TAGS } from '../openapi-tags';
@@ -21,6 +21,7 @@ export class OpsSwitchesController {
 	constructor(@Inject(NOTIFICATION_SETTINGS_REPOSITORY) private readonly settings: NotificationSettingsRepository) {}
 
 	@Get('switches')
+	@OpsCaller('console')
 	@ApiOperation({ operationId: 'opsSwitches', summary: 'The message kill switches per channel and kind' })
 	async switches(): Promise<OpsSwitches> {
 		const rows = await this.settings.listSettings();

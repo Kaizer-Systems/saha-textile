@@ -3,12 +3,22 @@ import { OpsSaleEvents } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import { SharedLimit } from '../infra/cluster/shared-limit';
-import { OpsTokenGuard } from './ops-token.guard';
+import { OpsCaller, OpsTokenGuard } from './ops-token.guard';
 import { OpsService } from './ops.service';
 
 const TOKEN = 'a'.repeat(64);
-const context = (authorization?: string, ip = '10.0.0.1') =>
+const CONSOLE_TOKEN = 'c'.repeat(64);
+/** Three routes as the controllers mark theirs: one for the console, one for the servers, one with no mark. */
+const forConsole = () => undefined;
+const forServers = () => undefined;
+const unmarked = () => undefined;
+OpsCaller('console')(forConsole);
+OpsCaller('servers')(forServers);
+class Routes {}
+const context = (authorization?: string, ip = '10.0.0.1', handler: () => undefined = forConsole) =>
 	({
+		getHandler: () => handler,
+		getClass: () => Routes,
 		switchToHttp: () => ({ getRequest: () => ({ headers: authorization ? { authorization } : {}, ip }) }),
 	}) as never;
 
@@ -35,6 +45,27 @@ describe('operations address', () => {
 		await expect(guard.canActivate(context(`Bearer ${TOKEN}`))).resolves.toBe(true);
 	});
 
+	it('has a key for the console that opens only the console’s routes, and the servers’ key for every route', async () => {
+		const limit = sharedCounts();
+		const both = new OpsTokenGuard({ ops: { token: TOKEN, consoleToken: CONSOLE_TOKEN } }, limit);
+		const asked = (guard: OpsTokenGuard, key: string, handler: () => undefined) =>
+			guard.canActivate(context(`Bearer ${key}`, '10.0.0.2', handler));
+		await expect(asked(both, CONSOLE_TOKEN, forConsole)).resolves.toBe(true);
+		// What the servers do (locks, watchers' reports, the certificate) is not the console's: its key is a wrong key there.
+		await expect(asked(both, CONSOLE_TOKEN, forServers)).rejects.toThrow(UnauthorizedException);
+		// A route nobody marked is the servers' own.
+		await expect(asked(both, CONSOLE_TOKEN, unmarked)).rejects.toThrow(UnauthorizedException);
+		for (const handler of [forConsole, forServers, unmarked])
+			await expect(asked(both, TOKEN, handler)).resolves.toBe(true);
+		// Only the console's key set: its routes answer, the servers' routes do not exist.
+		const consoleOnly = new OpsTokenGuard({ ops: { consoleToken: CONSOLE_TOKEN } }, limit);
+		await expect(asked(consoleOnly, CONSOLE_TOKEN, forConsole)).resolves.toBe(true);
+		await expect(asked(consoleOnly, CONSOLE_TOKEN, forServers)).rejects.toThrow(NotFoundException);
+		// Only the servers' key set: the console's key is unknown everywhere.
+		const serversOnly = new OpsTokenGuard({ ops: { token: TOKEN } }, limit);
+		await expect(asked(serversOnly, CONSOLE_TOKEN, forConsole)).rejects.toThrow(UnauthorizedException);
+	});
+
 	it('answers at most 60 a minute per address across every API copy (N-13)', async () => {
 		const limit = sharedCounts();
 		const take = vi.spyOn(limit, 'take');
@@ -52,6 +83,8 @@ describe('operations address', () => {
 		// A client with no address shares one count.
 		await expect(
 			one.canActivate({
+				getHandler: () => forConsole,
+				getClass: () => Routes,
 				switchToHttp: () => ({ getRequest: () => ({ headers: { authorization: `Bearer ${TOKEN}` } }) }),
 			} as never),
 		).resolves.toBe(true);

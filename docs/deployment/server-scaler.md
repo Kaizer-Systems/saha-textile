@@ -3,7 +3,7 @@ title: Server scaler
 description: The on-server scaler's two halves, its health checks, its scaling decisions, the servers' health watchers and Cloudflare rotation, the files it reads and writes, and how it is installed and tested.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 source_of_truth:
     - apps/server-scaler/src/scaler.ts
     - apps/server-scaler/src/rules.ts
@@ -105,7 +105,7 @@ The server agent mounts `scaler/out` read-only and adds three fields to each fra
 ## Installing and running
 
 - The image `saha-textile-server-scaler` is built with the others (`publish-images.yml`, optional like the agent's). A deploy finds it by the code's tree tag and writes `SCALER_IMAGE` into `release.env`. The part runs only where the release names it.
-- Its one setting, the API's operations key (`OPS_TOKEN`, for queue counts, sale events and the watchers' routes), comes in `env/scaler.env`. Without it the decider runs without queue counts or sale events, and its watcher stays idle.
+- Its one setting, the servers' operations key (`OPS_TOKEN`, for queue counts, sale events and the watchers' routes), comes in `env/scaler.env`. It asks the API at `http://api:4000` on the private network; the edge answers 404 for the watchers' routes and the sale events. Without it the decider runs without queue counts or sale events, and its watcher stays idle.
 - The host helper's unit is in `first-boot.yaml`; the deploy installs it on a server that lacks it.
 
 ## Tests

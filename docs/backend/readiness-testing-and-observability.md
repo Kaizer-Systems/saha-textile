@@ -59,7 +59,18 @@ Redact tokens, cookies, OTPs, passwords, raw IPs, provider secrets, payment payl
 
 ## Operations counts
 
-The Release Console and the on-server scaler read routes that answer with counts and times only, with no personal data. They use the `OPS_TOKEN` bearer key instead of a session and answer 404 when the key is not set. They answer at most 60 reads a minute per client address across every API copy: `OpsTokenGuard` counts in Redis through `SharedLimit` (key `ops:<address>`), and a Redis outage lets the read through.
+The Release Console and the on-server scaler read routes that answer with counts and times only, with no personal data. They use a bearer key instead of a session. They answer at most 60 reads a minute per client address across every API copy: `OpsTokenGuard` counts in Redis through `SharedLimit` (key `ops:<address>`), and a Redis outage lets the read through to the key check.
+
+The operations address has two keys, so that the key kept on the operator's computer cannot do what the servers do:
+
+| Key                 | Held by                                                     | Opens                                                                                            |
+| ------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `OPS_CONSOLE_TOKEN` | The Release Console                                         | The routes marked `@OpsCaller('console')`: its reads below and the background-jobs-paused notice |
+| `OPS_TOKEN`         | The servers: the server scripts, the scaler and its watcher | Every route under `/ops`                                                                         |
+
+- A route with no `@OpsCaller` mark is the servers' own. The console's key on a servers' route is a wrong key (401).
+- A route answers 404 while no key that opens it is set. The two keys are never the same value: the API refuses to start with one value for both.
+- The servers' routes (`/ops/locks`, `/ops/watch`, `/ops/certificates`, `/ops/sale-events`) answer on the private network only. The edge answers 404 for every address under `/ops` except the console's ([Hosting topology](../deployment/production-topology.md#nginx-edge)), and `scripts/deploy/edge-config.test.mjs` fails while the edge's list and the marks differ.
 
 | Route                      | Answer                                                                                                                                                                         |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -69,11 +80,11 @@ The Release Console and the on-server scaler read routes that answer with counts
 | `GET /ops/timed-jobs/:job` | One job's totals over the 14 days kept, the newest 50 runs that failed or were cut short, and its newest 50 runs; 404 for an unknown name                                      |
 | `GET /ops/sale-events`     | Sale events coming up and running, soonest start first: each one's id, start and end, nothing else. The on-server scaler raises the shop's minimum copies before a sale starts |
 
-The same key and limit guard the rest of the operations address: the shop's switches (`GET /ops/switches`), the background-jobs-paused notice (`/ops/jobs-paused`), the servers' health watchers (`/ops/watch`), and the locks and the certificate below. The [route inventory](../api/route-inventory) lists each one.
+The same guard and limit cover the rest of the operations address: for the console, the shop's switches (`GET /ops/switches`) and the background-jobs-paused notice (`/ops/jobs-paused`); for the servers, the health watchers (`/ops/watch`), and the locks and the certificate below. The [route inventory](../api/route-inventory) lists each one.
 
 ## Environment-wide locks
 
-The server scripts take locks on the same address, with the same key and limits, so that across every server of an environment only one change runs at a time (`environment`: a deploy, restart, scale, traffic change or move), only one backup runs per database (`backup`) and only one edge renews the public certificate (`certificate`):
+The server scripts take locks on the same address, with the servers' key and the same limits, so that across every server of an environment only one change runs at a time (`environment`: a deploy, restart, scale, traffic change or move), only one backup runs per database (`backup`) and only one edge renews the public certificate (`certificate`):
 
 | Route                           | Body                           | Answer                                                                                |
 | ------------------------------- | ------------------------------ | ------------------------------------------------------------------------------------- |

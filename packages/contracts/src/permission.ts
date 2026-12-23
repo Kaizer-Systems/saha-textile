@@ -274,16 +274,12 @@ export const SERVER_ONLY_PERMISSION_CODES: Readonly<Partial<Record<PermissionCod
 		'Parcels on the order page (Users and Roles round 2): send a parcel and mark it out for delivery or delivered (POST /admin/orders/:id/parcels and its status route), mark a parcel undelivered or lost (POST /admin/orders/:id/parcels/:shipmentId/undelivered and /lost, which start a credit note draft), and the Shipped, Out for delivery and Delivered steps of POST /admin/orders/:id/status, which checks the code its target needs. On these routes since 23 Dec 2026 (order.update and order.edit before).',
 	'order.cancel':
 		'Cancel an order or its waiting pieces (Users and Roles round 2): Cancel and refund and Cancel waiting pieces on the order page (POST /admin/orders/:id/cancel-and-refund, /cancel-waiting-pieces), and the Cancelled step of POST /admin/orders/:id/status. Giving the money back also needs refund.action. A cancel changes every location an order goes from, so it needs the person to work at each of them. On these routes since 23 Dec 2026 (order.edit and order.update before).',
-	'order.return':
-		'Returns and exchanges (Users and Roles round 2): start a return, receive and check it and make its credit note draft (POST /admin/orders/:id/returns, /admin/returns/:id/step, /check, /credit-note), and a counter exchange (POST /admin/counter/sales/:orderId/exchange, with cash.count; an exchange that hands money back also needs refund.action). On these routes since 23 Dec 2026 (order.edit, and the counter on cash.count alone, before).',
 	'order.adjust':
 		'Price adjustment after the sale (Users and Roles round 2): money off an order already paid, as a credit note draft (POST /admin/orders/:id/price-adjustment). On that route since 23 Dec 2026 (order.edit before).',
 	'product.price':
 		'Change prices (Users and Roles round 2): the MRP and selling price of a product and its variants and the add-on price, checked field by field inside the product save (POST /admin/catalog/products/:idOrSlug refuses a change with product_price_not_allowed); a new product’s price, the draft product made from a purchase line, an add-on option, a bundle price method and a bundle’s pricing ask for it too. Since 23 Dec 2026 (product.edit and product.create before).',
 	'product.publish':
 		'Put products live or take them off the shop (Users and Roles round 2): Go Live, Take off shop and Discontinue on the product pages and the bulk actions (POST /admin/catalog/products/:idOrSlug/go-live, /discontinue, /bulk/go-live, /bulk/take-off, /bulk/discontinue); the plain product save refuses a change of status or Show on shop without it (product_publish_not_allowed). Since 23 Dec 2026 (product.edit before).',
-	'expense_bill.create':
-		'Enter expense bills (Users and Roles round 2): expense bill drafts with the bill attached, and a courier bill’s parcels (POST/PUT /admin/expense-bills, its attachments, /admin/expense-bills/:id/parcels/*), at a location the person works at; whoever holds it also reads the bills of their locations. Posting one stays accounts.post. On these routes since 23 Dec 2026 (accounts.edit before).',
 	'attachment.share':
 		'Make share links on the Media page (Users and Roles round 2): links anyone outside can open, and stopping one (POST /admin/media/files/:id/links, PATCH /admin/media/links/:linkId). On these routes since 23 Dec 2026 (attachment.edit before).',
 	'insights.create':
@@ -470,6 +466,8 @@ export const SERVER_ONLY_PERMISSION_CODES: Readonly<Partial<Record<PermissionCod
 		'The open boxes and Save on Settings › Shop details (X04) and PUT /admin/settings/shop-details: the legal name, GSTIN and address printed on business documents. Reading the page is setting.index (read only, X04D). Held by the Administrator role.',
 	'company.edit':
 		'Save on Settings › Company, Registrations and Features (accounts brief J, CT, G1–G2) and PUT /admin/company, /admin/company/registrations, /admin/company/features. Reading them is setting.index. Held by the Administrator role.',
+	'accounts.edit':
+		'Change what the books are built from, short of posting: the chart of accounts, an asset’s details, bank accounts and their statements, settlements and payout imports, fee invoices, GSTR-2B and its decisions, annual-return notes, a supplier credit note or an advance set against an expense bill (the Add and Save buttons on those Accounts pages; POST/PUT /admin/accounts/banks, /settlements, /fee-invoices, /gst/2b, /gst/annual/notes, /admin/expense-bills/:id/credit-notes, /set-off). No menu entry asks for it by itself since 23 Dec 2026, when Payroll › Increments moved to the Payroll permissions.',
 	'accounts.post':
 		'Post a journal, receipt, payment or contra voucher by hand on Accounts › Vouchers (accounts brief Q3, Q4); POST /admin/accounts/vouchers. Reversing a posted voucher also needs the Administrator role (brief tests: a store manager cannot reverse).',
 	'accounts.lock':

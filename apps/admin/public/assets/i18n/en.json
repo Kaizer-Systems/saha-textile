@@ -16748,6 +16748,7 @@
 	"ur_pin_failed_use_password": "If your PIN is locked, or you have not signed in on this device before, sign in with your password.",
 	"ur_account_created_staff_id": "Your account is ready. Your staff ID is {{staffId}}: sign in with it or your email.",
 	"ur_pill_look_only": "Looking only: you can't make changes at {{name}}",
+	"ur_pill_all_mine": "All my locations",
 	"ur_staff_id_how": "Two letters of the surname and two of the first name, then a number: Das + Rahul = dara. A one-word name gives its first four letters, and a name with fewer than four letters is filled with x. They can sign in with it or their email.",
 	"ur_role_needs_give": "Picking a role needs “Give a role or extra permissions”. Ask an Administrator."
 }

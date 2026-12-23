@@ -1,6 +1,6 @@
 ---
 title: Settlements
-description: Payouts from payment gateways and card machines and cash-on-delivery remittances from couriers: importing a payout file, matching its rows to payments, what each payout posts, charges and their GST, money kept back, refunds taken out of a payout, the clearing ledgers and monthly fee invoices.
+description: 'Payouts from payment gateways and card machines and cash-on-delivery remittances from couriers: importing a payout file, matching its rows to payments, what each payout posts, charges and their GST, money kept back, refunds taken out of a payout, the clearing ledgers and monthly fee invoices.'
 status: implemented
 audience: [backend, frontend, operator]
 last_verified: '2026-12-23'

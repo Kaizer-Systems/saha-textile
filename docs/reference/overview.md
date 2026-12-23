@@ -1,6 +1,6 @@
 ---
 title: Reference overview
-description: The look-up pages of the portal in one place: commands, scripts, workflows, settings, routes and the generated references.
+description: 'The look-up pages of the portal in one place: commands, scripts, workflows, settings, routes and the generated references.'
 status: implemented
 audience: [beginner, frontend, backend, operator]
 last_verified: '2026-12-23'

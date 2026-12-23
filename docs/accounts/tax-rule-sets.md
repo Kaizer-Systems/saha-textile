@@ -1,6 +1,6 @@
 ---
 title: Tax rule sets
-description: Legal values kept as dated rule data: what a rule set and an entry are, the rule sets that ship, how an entry is looked up by a document's own date, how a law change becomes a data change, and the guard that keeps law values out of code.
+description: 'Legal values kept as dated rule data: what a rule set and an entry are, the rule sets that ship, how an entry is looked up by a document''s own date, how a law change becomes a data change, and the guard that keeps law values out of code.'
 status: implemented
 audience: [backend, frontend, operator]
 last_verified: '2026-12-23'

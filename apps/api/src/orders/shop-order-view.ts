@@ -1,5 +1,25 @@
-import type { Order, Shipment, ShopOrderLine, ShopOrderSummary, ShopOrderView } from '@saha-textile/contracts';
-import { itemsIn, piecesOf, roundMoney, shipmentProgress, shipmentStatusOf } from '@saha-textile/core-domain';
+import type {
+	Order,
+	Shipment,
+	ShopOrderLine,
+	ShopOrderSummary,
+	ShopOrderView,
+	StockOutReason,
+	TaxInvoice,
+} from '@saha-textile/contracts';
+import {
+	invoicedPieces,
+	invoicedTotalINR,
+	itemsIn,
+	type LineTrailRow,
+	lineTrail,
+	piecesOf,
+	replacedByOrders,
+	roundMoney,
+	shipmentProgress,
+	shipmentStatusOf,
+	trailOf,
+} from '@saha-textile/core-domain';
 
 /** To the paisa, half away from zero (owner's money rule, 19 Dec 2026). */
 const round2 = (value: number): number => roundMoney(value);
@@ -17,7 +37,38 @@ function titleOf(row: Order['lines'][number]): string {
 	return row.title['en'] ?? Object.values(row.title)[0] ?? row.sku;
 }
 
-function line(order: Order, row: Order['lines'][number]): ShopOrderLine {
+/**
+ * Why a piece couldn't be sent, as the buyer is told (Order to Invoice brief, picture 6: "couldn't be sent: damaged").
+ * Staff's five reasons become three plain ones; "other" says nothing, since its meaning is in staff's own comment,
+ * which stays in the admin.
+ */
+const BUYER_REASON: Record<StockOutReason, 'damaged' | 'stained' | 'unavailable' | null> = {
+	damaged: 'damaged',
+	stained: 'stained',
+	missing: 'unavailable',
+	wrong_item: 'unavailable',
+	other: null,
+};
+
+type ShopTrailRow = NonNullable<ShopOrderLine['trail']>[number];
+
+/** A line's rows for the buyer, when some of its pieces couldn't be sent; none when every piece goes. */
+function buyerTrail(rows: readonly LineTrailRow[]): { trail: ShopTrailRow[] } | Record<string, never> {
+	if (!rows.some((row) => row.part === 'left_out')) return {};
+	return {
+		trail: rows.map((row) => ({
+			part: row.part,
+			quantity: row.quantity,
+			ofOrdered: row.ofOrdered,
+			total: row.totalPaid,
+			reasons: [
+				...new Set(row.leftOut.flatMap((piece) => BUYER_REASON[piece.reason] ?? [])),
+			] as ShopTrailRow['reasons'],
+		})),
+	};
+}
+
+function line(order: Order, row: Order['lines'][number], trail: readonly LineTrailRow[] = []): ShopOrderLine {
 	const isSet = row.role === 'bundle';
 	const total = isSet ? setTotal(order, row.lineId) : row.lineTotalPaid;
 	const rupees = order.currency === 'INR';
@@ -40,6 +91,7 @@ function line(order: Order, row: Order['lines'][number]): ShopOrderLine {
 		mrp: row.role === 'free' && rupees ? (row.pricing?.mrpUnitINR ?? null) : null,
 		imageUrl: row.imageUrl ?? null,
 		set: isSet && row.set ? { heading: row.set.heading, saved: saved && saved > 0 ? saved : null } : null,
+		...buyerTrail(trailOf(trail, row)),
 	};
 }
 
@@ -141,11 +193,72 @@ export interface OrderGiftCardMoney {
 	back: { amountINR: number; until: string }[];
 }
 
+/**
+ * Order to Invoice brief, picture 6: what the pieces that couldn't be sent came to, and where the money for them
+ * went. The figures are the order's own: the order money rule's "left out" (kept on the order in the same transaction
+ * as every event that moves it), `moneyLeft` for what is held and what other orders used, and the History's own
+ * "given back" rows for the rest. None for an order with nothing left out, or a cancelled one (its cancel gives
+ * everything back).
+ */
+function notSentOf(order: Order, money: (inr: number) => number): Pick<ShopOrderView, 'notSent'> {
+	const leftOutINR = order.balance?.leftOutINR ?? 0;
+	if (leftOutINR <= 0 || order.status === 'cancelled') return {};
+	const left = order.moneyLeft ?? null;
+	return {
+		notSent: {
+			amount: money(leftOutINR),
+			held: left && !left.settledAt ? money(left.amountINR) : 0,
+			replacedBy: replacedByOrders(order).map((other) => other.orderNumber),
+			usedOn: (left?.usedOn ?? []).map((use) => ({
+				orderNumber: use.orderNumber,
+				amount: money(use.amountINR),
+				at: use.at,
+			})),
+			givenBack: order.history.flatMap((entry) => {
+				const amountINR = entry.detail['amountINR'];
+				const how = entry.detail['how'];
+				return entry.kind === 'moneyLeft' && how !== 'different_item' && typeof amountINR === 'number'
+					? [
+							{
+								how: how === 'wallet' ? ('wallet' as const) : ('refund' as const),
+								amount: money(amountINR),
+								at: entry.at,
+							},
+						]
+					: [];
+			}),
+		},
+	};
+}
+
+/**
+ * Pictures 6 and 10: the order's tax invoices in force for the buyer to download, oldest first, what they come to
+ * together and how many of our shops they come from. None until one is issued.
+ */
+function invoicesOf(invoices: readonly TaxInvoice[]): Pick<ShopOrderView, 'invoices' | 'invoiceShops' | 'invoicedINR'> {
+	const issued = invoices
+		.filter((invoice) => invoice.status === 'issued')
+		.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+	const total = invoicedTotalINR(issued);
+	if (!issued.length || total === null) return {};
+	return {
+		invoices: issued.map((invoice) => ({
+			id: invoice.id,
+			number: invoice.number,
+			items: [...new Set(invoice.lines.map((row) => row.title))],
+			totalINR: invoice.totalINR,
+		})),
+		invoiceShops: new Set(issued.map((invoice) => invoice.locationId)).size,
+		invoicedINR: total,
+	};
+}
+
 export function shopOrderView(
 	order: Order,
 	shipments: readonly Shipment[] = [],
 	payRequest: OpenPayRequest | null = null,
 	giftCardMoney: OrderGiftCardMoney = { paid: [], back: [] },
+	invoices: readonly TaxInvoice[] = [],
 ): ShopOrderView {
 	const progress = shipmentProgress(order.lines, shipments);
 	const delivery = order.addresses?.delivery ?? null;
@@ -155,9 +268,11 @@ export function shopOrderView(
 	// Gift cards bought on the order: in its total, never goods (in the currency paid, as bought).
 	const cards = round2((order.giftCards ?? []).reduce((sum, card) => sum + card.amount, 0));
 	const money = inCurrencyPaid(order);
+	// Picture 6: a line with pieces that couldn't be sent is shown in two rows, by the rule the admin's page reads.
+	const trail = lineTrail(order, invoicedPieces(invoices));
 	return {
 		...shopOrderSummary(order, shipments),
-		lines: order.lines.map((row) => line(order, row)),
+		lines: order.lines.map((row) => line(order, row, trail)),
 		goods,
 		// Coupons are kept in rupees; in the currency paid they are what the goods and delivery came to less the total.
 		coupon: round2(Math.max(0, goods + shipping + cards - order.totalPaid)),
@@ -212,5 +327,7 @@ export function shopOrderView(
 			: {}),
 		...(giftCardMoney.paid.length ? { giftCardPaid: giftCardMoney.paid } : {}),
 		...(giftCardMoney.back.length ? { giftCardBack: giftCardMoney.back } : {}),
+		...invoicesOf(invoices),
+		...notSentOf(order, money),
 	};
 }

@@ -2,6 +2,7 @@ import { NotFoundException } from '@nestjs/common';
 import { TaxInvoice } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
+import { InvoicePdfService } from '../src/invoicing/invoice-pdf.service';
 import { AccountsInvoicesController, InvoicesController } from '../src/invoicing/invoices.controller';
 
 /** The order's invoice list, its accounting view and its prints (accounts brief D1, Q5, EI10, AE4). */
@@ -51,16 +52,20 @@ function setup(edocs: Record<string, unknown> = {}) {
 		get: async () => invoice,
 		accounting: async () => ({ lines: [], checks: [] }),
 	};
+	// The print is the invoicing module's own step since the buyer's download shares it; the controller is built
+	// with the real one over the same stand-ins, so these cases still print through the route.
 	const controller = new InvoicesController(
 		service as never,
-		{
-			sellerOf,
-			renderActiveCopies: async (doc: string, copies: never[]) => (
-				rendered.push({ doc, copies }),
-				new Uint8Array([37])
-			),
-		} as never,
-		{ findActive: async (kind: string, id: string) => edocs[`${kind}:${id}`] ?? null } as never,
+		new InvoicePdfService(
+			{
+				sellerOf,
+				renderActiveCopies: async (doc: string, copies: never[]) => (
+					rendered.push({ doc, copies }),
+					new Uint8Array([37])
+				),
+			} as never,
+			{ findActive: async (kind: string, id: string) => edocs[`${kind}:${id}`] ?? null } as never,
+		),
 	);
 	const headers: Record<string, string> = {};
 	const reply = {

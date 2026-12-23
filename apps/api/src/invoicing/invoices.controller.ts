@@ -1,15 +1,13 @@
-import { Controller, Get, Header, Inject, NotFoundException, Optional, Param, Query, Res } from '@nestjs/common';
+import { Controller, Get, Header, NotFoundException, Param, Query, Res, UnauthorizedException } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { InvoiceCopy } from '@saha-textile/contracts';
-import type { AdminOrderRepository, EDocRepository } from '@saha-textile/core-domain';
 import type { FastifyReply } from 'fastify';
-import { renderSVG } from 'uqr';
 
-import { Audience, RequirePermissions } from '../auth/session.guard';
-import { DocumentFormatsService } from '../documents/document-formats.service';
-import { type InvoiceEDocs, taxInvoiceData } from '../documents/tax-invoice-print';
-import { ADMIN_ORDER_REPOSITORY, EDOC_REPOSITORY } from '../infra/tokens';
+import { Principal } from '../auth/ownership';
+import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { API_TAGS } from '../openapi-tags';
+import { OrdersService } from '../orders/orders.service';
+import { InvoicePdfService } from './invoice-pdf.service';
 import { InvoicesService } from './invoices.service';
 import { AtPlace } from '../locations/place.decorator';
 
@@ -20,12 +18,7 @@ import { AtPlace } from '../locations/place.decorator';
 export class InvoicesController {
 	constructor(
 		private readonly invoices: InvoicesService,
-		private readonly formats: DocumentFormatsService,
-		@Inject(EDOC_REPOSITORY) private readonly edocs: Pick<EDocRepository, 'findActive'>,
-		/** The order's salesman, for the invoice's Salesman line (a counter bill; other bills have none). */
-		@Optional()
-		@Inject(ADMIN_ORDER_REPOSITORY)
-		private readonly orders: Pick<AdminOrderRepository, 'findById'> | null = null,
+		private readonly prints: InvoicePdfService,
 	) {}
 
 	@AtPlace('order', 'see')
@@ -69,40 +62,50 @@ export class InvoicesController {
 			copyParam === 'all'
 				? ['original', 'duplicate', 'triplicate']
 				: [InvoiceCopy.catch('original').parse(copyParam)];
-		const [eInvoice, eWayBill] = await Promise.all([
-			this.edocs.findActive('eInvoice', invoice.id).then((d) => d ?? this.edocs.findActive('eInvoice', id)),
-			this.edocs.findActive('eWayBill', invoice.id).then((d) => d ?? this.edocs.findActive('eWayBill', id)),
-		]);
-		// Locations brief §9b (audit D-10): the invoice's own location and GST registration, as on the day it was issued.
-		const seller = await this.formats.sellerOf({
-			doc: 'taxInvoice',
-			id: invoice.id,
-			locationId: invoice.locationId,
-			registrationId: invoice.gstRegistrationId,
-			issuedAt: invoice.createdAt,
-		});
-		const band: InvoiceEDocs | null = eInvoice?.irn
-			? {
-					irn: eInvoice.irn,
-					ackNo: eInvoice.ackNo ?? null,
-					ackDate: eInvoice.ackDate ?? null,
-					signedQrSvg: eInvoice.signedQr ? renderSVG(eInvoice.signedQr, { ecc: 'M', border: 1 }) : null,
-					ewayBill: eWayBill?.ewbNumber ?? null,
-				}
-			: eWayBill?.ewbNumber
-				? { irn: null, ackNo: null, ackDate: null, signedQrSvg: null, ewayBill: eWayBill.ewbNumber }
-				: null;
-		const [first, ...others] = copies;
-		// Printed as the bill keeps it: the salesman's name of the day the bill was made (kept as issued on purpose).
-		const salesman = (await this.orders?.findById(id))?.salesman?.name ?? null;
-		const print = (copy: InvoiceCopy) => taxInvoiceData(invoice, seller, copy, band, salesman);
-		const pdf = await this.formats.renderActiveCopies('taxInvoice', [print(first), ...others.map(print)]);
-		const copy = others.length ? 'all copies' : first;
+		// The print itself is the invoicing module's one step, shared with the buyer's own download below.
+		const { pdf, filename } = await this.prints.render(invoice, copies);
 		void reply
 			.header('Content-Type', 'application/pdf')
-			.header('Content-Disposition', `inline; filename="${invoice.number.replace(/\//g, '-')} ${copy}.pdf"`)
+			.header('Content-Disposition', `inline; filename="${filename}"`)
 			.header('Cache-Control', 'no-store')
-			.send(Buffer.from(pdf));
+			.send(pdf);
+	}
+}
+
+/**
+ * The buyer's own tax invoices (Order to Invoice brief, pictures 6 and 10: "the invoice to download"). A storefront
+ * session only, read by the signed-in shopper's own id: the order must be theirs and the invoice must be one of that
+ * order's invoices in force, or the answer is "not found" (never "forbidden", so a guessed number or id says nothing).
+ * The paper is the "original for recipient" copy, printed by the same step as the admin's.
+ */
+@ApiTags(API_TAGS.orders)
+@Audience('storefront')
+@Controller('orders/mine/:orderNumber/invoices')
+export class ShopInvoicesController {
+	constructor(
+		private readonly orders: OrdersService,
+		private readonly prints: InvoicePdfService,
+	) {}
+
+	@Get(':invoiceId/pdf')
+	@ApiOperation({
+		operationId: 'getMyShopOrderInvoicePdf',
+		summary: 'A tax invoice of one of the signed-in shopper’s own orders, the original for recipient (PDF)',
+	})
+	async pdf(
+		@Param('orderNumber') orderNumber: string,
+		@Param('invoiceId') invoiceId: string,
+		@Principal() principal: AuthenticatedPrincipal | undefined,
+		@Res() reply: FastifyReply,
+	) {
+		if (!principal || principal.audience !== 'storefront') throw new UnauthorizedException();
+		const invoice = await this.orders.ownInvoice(principal.userId, orderNumber, invoiceId);
+		const { pdf } = await this.prints.render(invoice, ['original']);
+		void reply
+			.header('Content-Type', 'application/pdf')
+			.header('Content-Disposition', `attachment; filename="${invoice.number.replace(/\//g, '-')}.pdf"`)
+			.header('Cache-Control', 'private, no-store')
+			.send(pdf);
 	}
 }
 

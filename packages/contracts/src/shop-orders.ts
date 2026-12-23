@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { IsoDateTime } from './common';
+import { Id, IsoDateTime } from './common';
 import { OrderStatus } from './order';
 import { ParcelPiece, ShipmentStatus } from './order-payment';
 
@@ -25,6 +25,26 @@ export const ShopOrderLine = z.object({
 	imageUrl: z.string().nullable(),
 	/** A set's line: its heading on the shop and what it saved against its pieces bought separately. */
 	set: z.object({ heading: z.enum(['components', 'choose']), saved: z.number().nonnegative().nullable() }).nullable(),
+	/**
+	 * Order to Invoice brief, picture 6 ("The same order, as the buyer sees it"): the line's rows when some of its pieces
+	 * couldn't be sent, from the rule the admin's order page reads (core-domain `lineTrail`): the pieces being sent,
+	 * then the pieces that couldn't be, each with its share of the line total in the currency paid. Absent when every
+	 * piece goes: the line is then drawn whole, as before. The buyer is told why in three plain words at most; staff's
+	 * own comment, photos and the stock-out note's number never leave the admin.
+	 */
+	trail: z
+		.array(
+			z.object({
+				part: z.enum(['going', 'left_out']),
+				quantity: z.number().int().positive(),
+				/** The line's ordered quantity when it is shown in two rows; null for a line left out whole. */
+				ofOrdered: z.number().int().positive().nullable(),
+				total: z.number().nonnegative(),
+				/** A left-out row: why, as the buyer is told (several checks may give several). */
+				reasons: z.array(z.enum(['damaged', 'stained', 'unavailable'])),
+			}),
+		)
+		.optional(),
 });
 export type ShopOrderLine = z.infer<typeof ShopOrderLine>;
 
@@ -130,6 +150,47 @@ export const ShopOrderView = ShopOrderSummary.extend({
 		.object({ url: z.string(), amount: z.number().positive(), currency: z.string().length(3) })
 		.nullable()
 		.default(null),
+	/**
+	 * Order to Invoice brief, pictures 6 and 10: the order's tax invoices in force, oldest first, each with what it
+	 * bills and what it comes to in rupees (a tax invoice is always in rupees), for the buyer to download; and how
+	 * many of our shops they come from ("Your order comes from two of our shops, so it has two invoices"). Read from
+	 * the invoices at each request, never stored; absent until one is issued.
+	 */
+	invoices: z
+		.array(
+			z.object({
+				id: Id,
+				number: z.string(),
+				items: z.array(z.string()),
+				totalINR: z.number().nonnegative(),
+			}),
+		)
+		.optional(),
+	invoiceShops: z.number().int().nonnegative().optional(),
+	/** What those invoices come to together, each total as its invoice states it ("On your invoice"), in rupees. */
+	invoicedINR: z.number().nonnegative().optional(),
+	/**
+	 * Picture 6, when pieces couldn't be sent: what they came to, in the currency paid (the order money rule's figure),
+	 * and where the money for them went, so every rupee the buyer paid is accounted for: used on another of their
+	 * orders (its number, how much, when), given back (to their wallet, or refunded), or still held for them. The
+	 * other orders also take the place of the left-out pieces ("Replaced by order ST-… at your choice").
+	 */
+	notSent: z
+		.object({
+			amount: z.number().nonnegative(),
+			held: z.number().nonnegative(),
+			/** The buyer's other orders the money went to, each once: they took the place of the left-out pieces. */
+			replacedBy: z.array(z.string()),
+			usedOn: z.array(z.object({ orderNumber: z.string(), amount: z.number().nonnegative(), at: IsoDateTime })),
+			givenBack: z.array(
+				z.object({
+					how: z.enum(['wallet', 'refund']),
+					amount: z.number().nonnegative(),
+					at: IsoDateTime,
+				}),
+			),
+		})
+		.optional(),
 });
 export type ShopOrderView = z.infer<typeof ShopOrderView>;
 

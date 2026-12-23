@@ -84,7 +84,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1280 routes in 54 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1281 routes in 54 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -888,6 +888,7 @@ invoices and order documents.
 | `GET`  | `/admin/orders/:id/invoices`                            | `order.index`                                    | The tax invoices issued for an order                                                                          |
 | `GET`  | `/admin/orders/:id/invoices/:invoiceId/accounting`      | `accounts.index`                                 | A tax invoice's posted lines and checks                                                                       |
 | `GET`  | `/admin/orders/:id/invoices/:invoiceId/pdf`             | `order.index`                                    | One copy of a tax invoice: original for recipient, duplicate for transporter or triplicate for supplier (PDF) |
+| `GET`  | `/orders/mine/:orderNumber/invoices/:invoiceId/pdf`     | Storefront session                               | A tax invoice of one of the signed-in shopper’s own orders, the original for recipient (PDF)                  |
 | `GET`  | `/admin/accounts/invoices/:id`                          | `accounts.index`                                 | One tax invoice                                                                                               |
 | `GET`  | `/admin/accounts/invoices/:id/accounting`               | `accounts.index`                                 | A tax invoice's posted lines and checks                                                                       |
 | `GET`  | `/admin/orders/:id/ships-from`                          | `order.index`                                    | Where an order ships from, with free stock per location                                                       |

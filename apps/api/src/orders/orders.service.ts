@@ -1,5 +1,5 @@
 import { Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
-import type { Order, ShopOrderPage, ShopOrderView } from '@saha-textile/contracts';
+import type { Order, ShopOrderPage, ShopOrderView, TaxInvoice } from '@saha-textile/contracts';
 import {
 	type GiftCardRepository,
 	type OrderRepository,
@@ -7,6 +7,7 @@ import {
 	type PaymentRequestRepository,
 	roundMoney,
 	type ShipmentRepository,
+	type TaxInvoiceRepository,
 } from '@saha-textile/core-domain';
 
 import { type OpenPayRequest, type OrderGiftCardMoney, shopOrderSummary, shopOrderView } from './shop-order-view';
@@ -15,6 +16,7 @@ import {
 	ORDER_REPOSITORY,
 	PAYMENT_REQUEST_REPOSITORY,
 	SHIPMENT_REPOSITORY,
+	TAX_INVOICE_REPOSITORY,
 } from '../infra/tokens';
 
 /**
@@ -42,6 +44,10 @@ export class OrdersService {
 		@Optional()
 		@Inject(GIFT_CARD_REPOSITORY)
 		private readonly giftCards: Pick<GiftCardRepository, 'entriesOfOrder'> | null = null,
+		/** Order to Invoice brief, pictures 6 and 10: the order's tax invoices, for the buyer to see and download. */
+		@Optional()
+		@Inject(TAX_INVOICE_REPOSITORY)
+		private readonly taxInvoices: Pick<TaxInvoiceRepository, 'listForOrder'> | null = null,
 	) {}
 
 	/** A shopper's own orders, newest first, in the shape the shop shows (brief E06). */
@@ -67,17 +73,39 @@ export class OrdersService {
 
 	/** One of the shopper's own orders by its number (E05); another's is "not found", never "forbidden". */
 	async shopView(userId: string, orderNumber: string): Promise<ShopOrderView> {
-		// Shop addresses are lower case ("/account/order/details/st-2611-482190"); order numbers are kept upper case.
-		const typed = orderNumber.trim();
-		const order =
-			(await this.orders.findByOrderNumber(typed)) ?? (await this.orders.findByOrderNumber(typed.toUpperCase()));
-		const own = ownOrder(order, userId);
+		const own = await this.own(userId, orderNumber);
 		return shopOrderView(
 			own,
 			(await this.shipments?.listByOrder(own.id)) ?? [],
 			await this.openRequest(own),
 			await this.giftCardMoney(own.id),
+			(await this.taxInvoices?.listForOrder(own.id)) ?? [],
 		);
+	}
+
+	/**
+	 * The shopper's own order by its number; another's, or none, is "not found". The one ownership check of every
+	 * route under `/orders/mine/:orderNumber` (the page, and a tax invoice's download).
+	 */
+	async own(userId: string, orderNumber: string): Promise<Order> {
+		// Shop addresses are lower case ("/account/order/details/st-2611-482190"); order numbers are kept upper case.
+		const typed = orderNumber.trim();
+		const order =
+			(await this.orders.findByOrderNumber(typed)) ?? (await this.orders.findByOrderNumber(typed.toUpperCase()));
+		return ownOrder(order, userId);
+	}
+
+	/**
+	 * Pictures 6 and 10: one of the tax invoices in force of the shopper's own order, to download. An invoice of
+	 * another order, a cancelled one, or any invoice of someone else's order is "not found".
+	 */
+	async ownInvoice(userId: string, orderNumber: string, invoiceId: string): Promise<TaxInvoice> {
+		const order = await this.own(userId, orderNumber);
+		const invoice = ((await this.taxInvoices?.listForOrder(order.id)) ?? []).find(
+			(row) => row.id === invoiceId && row.status === 'issued',
+		);
+		if (!invoice) throw new NotFoundException('Invoice not found');
+		return invoice;
 	}
 
 	/** The order's gift card spends (one line per payment, with its cards) and the refunds back to the balance. */

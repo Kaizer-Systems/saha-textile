@@ -107,6 +107,11 @@ feed the Release Console's Schedules page (`GET /ops/timed-jobs`) and the overla
   rows say `api-2` or `worker-1` (`ownCopyName`). Elsewhere, or when no name comes within 2 seconds, they carry the host
   name. Two servers of one environment can each have an `api-1`: the process id and random part after the name tell them
   apart in the database, the page does not.
+- **A round ended by a stopping copy.** A copy that is told to stop (a deploy's drain, a restart) asks its running
+  rounds to stop, and a job that honours the signal returns what it did so far. Such a round is written as `lost`
+  (cut short) with the copy's name and what the job said, never as `done`, and its lease is given back with the job
+  still due: another copy runs the round within its next poll, not an interval later. Running a finished round again
+  is harmless, because every item is claimed or keyed.
 - **A copy killed part-way** cannot write its row. The lease it never gave back names its run, so the copy that takes the
   lease over writes that row as `lost`, once per run (`recordCutShort`): it finished when the lease lapsed, and its length
   is null because nobody saw it end.

@@ -94,6 +94,52 @@ describe('a run whose copy was killed', () => {
 		expect(next.runs.rows.filter((row) => row.outcome === 'lost')).toHaveLength(1);
 	});
 
+	it('a round a stopping copy ended early is cut short, not done, and stays due: another copy runs it at once', async () => {
+		let now = START;
+		const clock = () => now;
+		const stopping = clusterHarness('api-2:1:aaaaaaaa', clock);
+		let started: () => void = () => {};
+		const begun = new Promise<void>((done) => (started = done));
+		// An hourly job that honours the stop signal: it returns what it did so far.
+		const job = (run: Parameters<typeof defineJob>[0]['run']) =>
+			defineJob({ name: 'recurring-entries', every: 3_600_000, leaseMs: 60_000, run });
+		stopping.jobs.register(
+			job(async ({ signal }) => {
+				started();
+				await new Promise<void>((stopped) => signal.addEventListener('abort', () => stopped(), { once: true }));
+				return '2 of 5 drafts made';
+			}),
+		);
+		const round = stopping.jobs.poll('recurring-entries');
+		await begun;
+		now += 4_000;
+		// The deploy's drain: the round is asked to stop, and is waited for.
+		await stopping.jobs.stop();
+		expect(await round).toBe('ran');
+		expect(stopping.runs.rows).toMatchObject([
+			{
+				holder: 'api-2:1:aaaaaaaa',
+				outcome: 'lost',
+				ms: 4_000,
+				detail: 'api-2 was stopping and ended the round early; it stays due for another copy (it had said: 2 of 5 drafts made)',
+			},
+		]);
+		// The other copy's next poll, seconds later and not an hour: the job is due and its lease was given back.
+		const next = clusterHarness('api-1:1:bbbbbbbb', clock, stopping.shared);
+		const whole = vi.fn(async () => '3 drafts made');
+		next.jobs.register(job(whole));
+		now += 3_000;
+		expect(await next.jobs.poll('recurring-entries')).toBe('ran');
+		expect(whole).toHaveBeenCalledTimes(1);
+		// One row each, and no second cut-short row: the lease was given back, not left to lapse.
+		expect(next.runs.rows.map((row) => [copyOf(row.holder), row.outcome])).toEqual([
+			['api-2', 'lost'],
+			['api-1', 'done'],
+		]);
+		// A round that ran to its end on a copy that is not stopping moves the job on by its interval, as before.
+		expect(await next.jobs.poll('recurring-entries')).toBe('not-taken');
+	});
+
 	it('never stops the job when its row cannot be written', async () => {
 		let now = START;
 		const { jobs, leases, runs } = clusterHarness('api-1:1:bbbbbbbb', () => now);

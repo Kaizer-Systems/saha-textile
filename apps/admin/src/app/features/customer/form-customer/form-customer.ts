@@ -48,10 +48,11 @@ import {
 	phoneTextOf,
 	postalLabelKeyOf,
 } from './customer-address-popup';
+import { CustomerOffers } from './customer-offers';
 
 import type { OrderStatus, SavedAddressWrite } from '@saha-textile/contracts';
 
-export type CustomerTab = 'details' | 'addresses' | 'orders' | 'security';
+export type CustomerTab = 'details' | 'addresses' | 'orders' | 'offers' | 'security';
 
 /** One row of the customer's Orders tab. Values are escaped: they are drawn as HTML. */
 export interface CustomerOrderRow {
@@ -95,6 +96,7 @@ function channelsMatchContact(group: AbstractControl): ValidationErrors | null {
 		AsyncPipe,
 		Table,
 		TitleCaseDirective,
+		CustomerOffers,
 	],
 })
 export class FormCustomer {
@@ -111,7 +113,7 @@ export class FormCustomer {
 
 	readonly type = input<string>(undefined);
 
-	private readonly customerId = signal<string | null>(null);
+	readonly customerId = signal<string | null>(null);
 	private readonly customerQuery = injectAdminCustomerQuery(() => this.customerId());
 	/** Country id for the Add Address modal state filter. */
 	private readonly modalCountryId = signal<number | null>(null);
@@ -142,6 +144,8 @@ export class FormCustomer {
 		{ key: 'details' as const, label: 'cust_tab_details' },
 		{ key: 'addresses' as const, label: 'cust_tab_addresses' },
 		{ key: 'orders' as const, label: 'cust_tab_orders' },
+		// Consent brief (23 Dec 2026): offers by email and SMS, between Orders and Login and security.
+		{ key: 'offers' as const, label: 'cust_tab_offers' },
 		...(this.canResendActivation() ? [{ key: 'security' as const, label: 'cust_tab_security' }] : []),
 	]);
 	private readonly ordersParams = signal<Params>({});

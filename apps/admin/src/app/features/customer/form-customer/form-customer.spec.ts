@@ -670,7 +670,7 @@ describe('FormCustomer tabs and address cards (ad04)', () => {
 		customer.set(saved({ status: 'active' }));
 		TestBed.tick();
 		const keys = page.tabs().map((tab) => tab.key);
-		expect(keys.slice(0, 3)).toEqual(['details', 'addresses', 'orders']);
+		expect(keys.slice(0, 4)).toEqual(['details', 'addresses', 'orders', 'offers']);
 		expect(keys.includes('security')).toBe(page.canResendActivation());
 	});
 

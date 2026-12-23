@@ -1,0 +1,99 @@
+<div class="modal-header">
+	<h2 id="customer_offers_stop_title">{{ 'cofr_stop_title' | transloco: { name: customerName() } }}</h2>
+	<button
+		type="button"
+		class="btn btn-close"
+		[title]="'close' | transloco"
+		(click)="modal.dismiss()"
+	>
+		<i class="ri-close-line"></i>
+	</button>
+</div>
+<div class="modal-body theme-form theme-form-2">
+	<div class="mb-3">
+		<label class="form-label-title">{{ 'cofr_which' | transloco }}</label>
+		@for (choice of choices(); track choice.channel) {
+		<div class="form-check">
+			<input
+				class="checkbox_animated form-check-input"
+				type="checkbox"
+				[id]="'cofr_pick_' + choice.channel"
+				[checked]="choice.ticked"
+				[disabled]="!choice.on"
+				(change)="tick(choice.channel, $any($event.target).checked)"
+			/>
+			<label
+				class="form-check-label m-0"
+				[class.text-muted]="!choice.on"
+				[for]="'cofr_pick_' + choice.channel"
+			>
+				{{ 'cofr_title_' + choice.channel | transloco }} @if (choice.suffix) { {{ choice.suffix | transloco }} }
+			</label>
+		</div>
+		}
+	</div>
+	<div class="mb-3">
+		<label
+			class="form-label-title"
+			for="cofr_stop_how"
+		>
+			{{ 'cofr_how_asked' | transloco }}
+		</label>
+		<select
+			class="form-select"
+			id="cofr_stop_how"
+			(change)="setHow($any($event.target).value)"
+		>
+			@for (option of hows; track option) {
+			<option
+				[value]="option"
+				[selected]="option === how()"
+			>
+				{{ 'cofr_asked_' + option | transloco }}
+			</option>
+			}
+		</select>
+	</div>
+	<div class="mb-0">
+		<label
+			class="form-label-title"
+			for="cofr_stop_note"
+		>
+			{{ 'cofr_note' | transloco }}
+		</label>
+		<input
+			class="form-control"
+			id="cofr_stop_note"
+			maxlength="500"
+			[value]="note()"
+			(input)="note.set($any($event.target).value)"
+		/>
+	</div>
+	@if (error(); as problem) {
+	<div
+		class="alert alert-warning d-flex align-items-start mt-3 mb-0 gap-2"
+		role="alert"
+	>
+		<i class="ri-error-warning-line mt-1"></i>
+		<div>{{ problem }}</div>
+	</div>
+	}
+</div>
+<div class="modal-footer">
+	<button
+		type="button"
+		class="btn btn-outline"
+		(click)="modal.dismiss()"
+	>
+		{{ 'close' | transloco }}
+	</button>
+	<button
+		type="button"
+		class="btn btn-theme"
+		id="cofr_stop_submit"
+		[disabled]="!canStop()"
+		(click)="stop()"
+	>
+		{{ 'cofr_stop_offers' | transloco }}
+	</button>
+</div>

@@ -14,7 +14,7 @@
 	</button>
 	}
 </div>
-<!-- Brief ad04: Details · Addresses · Orders · Login and security -->
+<!-- Brief ad04: Details · Addresses · Orders · Login and security; consent brief (23 Dec 2026): Offers before the last -->
 <ul class="nav nav-tabs mb-3">
 	@for (item of tabs(); track item.key) {
 	<li class="nav-item">
@@ -358,6 +358,11 @@
 	[tableConfig]="ordersTable()"
 	(tableChanged)="onOrdersTableChange($event)"
 	(rowClicked)="openOrder($event)"
+/>
+} @if (type() === 'edit' && tab() === 'offers' && customerId(); as id) {
+<app-customer-offers
+	[customerId]="id"
+	[customerName]="customer()?.displayName ?? ''"
 />
 }
 

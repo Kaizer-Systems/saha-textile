@@ -138,6 +138,37 @@ const steps = JSON.parse(process.argv[2]);
 })();
 `;
 
+/**
+ * A stand-in for the server's own resolver, which Docker's DNS asks about a name no container answers to. It answers
+ * every question with no record and the code in ANSWER: 3 is "no such name", 2 a failure.
+ */
+const RESOLVER = `const socket = require('dgram').createSocket('udp4');
+socket.on('message', (question, from) => {
+	// The header is 12 bytes; the name's labels end at a zero byte, and the type and class follow in 4 more.
+	let end = 12;
+	while (question[end]) end += question[end] + 1;
+	const answer = Buffer.from(question.subarray(0, end + 5));
+	// An answer, recursion asked for and on offer, the code; no answer, authority or extra record.
+	answer[2] = 0x81; answer[3] = 0x80 | Number(process.env.ANSWER);
+	answer.writeUInt16BE(0, 6); answer.writeUInt16BE(0, 8); answer.writeUInt16BE(0, 10);
+	socket.send(answer, from.port, from.address);
+}).bind(53);
+`;
+
+/**
+ * What the edge itself wrote, for the output of a run that failed: its line for each request (every try's copy,
+ * status and connect time) and its error lines (a copy that refused or did not answer, a list it could not read).
+ */
+function edgeEvidence(edge) {
+	const logs = run('docker', ['logs', '--timestamps', edge]);
+	const kept = (text, wanted) => (text ?? '').split('\n').filter(wanted);
+	return [
+		`What ${edge} wrote:`,
+		...kept(logs.stdout, (line) => line.includes('"kind":"edge"')),
+		...kept(logs.stderr, (line) => /\[(?:error|crit|alert|emerg)\]/.test(line)),
+	].join('\n');
+}
+
 test('the edge file: an upstream per part from its lists, least busy first, kept connections, per-copy log', () => {
 	for (const part of ['storefront', 'api', 'admin']) {
 		const block = new RegExp(`upstream ${part} \\{([^}]*)\\}`).exec(TEMPLATE)?.[1] ?? '';
@@ -152,6 +183,8 @@ test('the edge file: an upstream per part from its lists, least busy first, kept
 	// No route finds a copy its own old way any more.
 	assert.doesNotMatch(TEMPLATE, /set \$upstream/);
 	assert.match(TEMPLATE, /^resolver 127\.0\.0\.11 valid=1s ipv6=off;$/m);
+	// A list that could not be read is asked for again after a second, not after Nginx's own 30.
+	assert.match(TEMPLATE, /^resolver_timeout 1s;$/m);
 	// A plain request sends no Connection header, so the kept connection is reused.
 	assert.match(TEMPLATE, /map \$http_upgrade \$connection_upgrade \{ default upgrade; '' ''; \}/);
 	for (const field of [
@@ -537,6 +570,9 @@ test(
 			// The status page answers on the private network.
 			const status = run('docker', ['exec', `${tag}-edge`, 'wget', '-qO-', 'http://127.0.0.1:8090/edge-status']);
 			assert.match(status.stdout, /Active connections: \d+/);
+		} catch (error) {
+			console.error(edgeEvidence(`${tag}-edge`));
+			throw error;
 		} finally {
 			if (names.length) run('docker', ['rm', '-f', ...names]);
 			run('docker', ['network', 'rm', tag]);
@@ -544,196 +580,245 @@ test(
 	},
 );
 
-test(
-	'when copies fail: with none left the back-soon page, never an old page; a read whose try met a list that changed is asked again, a save never',
-	{ skip: !docker && 'Docker is not installed', timeout: 240_000 },
-	() => {
-		assert.ok(IMAGE && NODE_IMAGE);
-		const tag = `saha-textile-edge-fail-${process.pid}`;
-		const folder = edgeFolder();
-		// Timing only, so each step lands inside its window on every run: a page runs out of the micro-cache after 2 s
-		// instead of a minute, and a try to a copy that does not answer waits 5 s instead of 2.
-		const template = join(folder.dir, 'templates', 'default.conf.template');
-		writeFileSync(
-			template,
-			readFileSync(template, 'utf8').replace(
-				'proxy_cache_valid 200 301 302 60s;',
-				'proxy_cache_valid 200 301 302 2s;',
-			),
-		);
-		writeFileSync(
-			join(folder.snippets, 'proxy.conf'),
-			PROXY.replace(/proxy_connect_timeout\s+2s;/, 'proxy_connect_timeout 5s;'),
-		);
-		const fallback = join(folder.dir, 'fallback');
-		mkdirSync(join(fallback, 'storefront'), { recursive: true });
-		mkdirSync(join(fallback, 'admin'));
-		for (const name of ['en', 'bn', 'payment-en', 'payment-bn'])
-			writeFileSync(join(fallback, 'storefront', `${name}.html`), `<p>Back soon (${name})</p>\n`);
-		writeFileSync(join(fallback, 'admin', 'en.html'), '<p>Admin is restarting</p>\n');
-		writeFileSync(join(folder.dir, 'stub.js'), STUB);
-		writeFileSync(join(folder.dir, 'client.js'), CLIENT);
-		const names = [];
-		const copy = (service, number, port, { alias = true, link = false } = {}) => {
-			const name = `${tag}-${service}-${number}`;
-			names.push(name);
-			const started = run('docker', [
-				'run',
-				'-d',
-				'--name',
-				name,
-				// A copy still to come waits on Docker's default network, out of the edge's sight.
-				...(alias ? ['--network', tag, '--network-alias', service] : []),
-				// So the test can take its link down: the copy stops answering, and its address stays in the list.
-				...(link ? ['--cap-add', 'NET_ADMIN'] : []),
-				'-e',
-				`PORT=${port}`,
-				// No connection to these copies is kept, so each try below opens its own and waits to connect. A read
-				// sent on a kept connection to a copy that then stops answering has reached a copy as far as the edge
-				// can tell: it waits for its answer and is not asked again, which is not what this test is about. Whether
-				// a request meets a kept connection follows the number of worker processes (one per CPU).
-				'-e',
-				'ONE_ANSWER_A_CONNECTION=1',
-				'-v',
-				`${join(folder.dir, 'stub.js')}:/stub.js:ro`,
-				NODE_IMAGE,
-				'node',
-				'/stub.js',
-			]);
-			assert.equal(started.status, 0, started.stderr);
-			return name;
-		};
-		const clientArgs = (steps, mode = '') => [
-			'--network',
-			tag,
-			'-v',
-			`${join(folder.dir, 'client.js')}:/client.js:ro`,
-			NODE_IMAGE,
-			'node',
-			'/client.js',
-			JSON.stringify(steps),
-			...(mode ? [mode] : []),
-		];
-		const ask = (steps) => {
-			for (let i = 0; i < 20; i += 1) {
-				const answers = JSON.parse(run('docker', ['run', '--rm', ...clientArgs(steps)]).stdout || '[]');
-				if (answers.length && !answers.some((answer) => answer.error)) return answers;
-				run('sleep', ['0.5']);
-			}
-			assert.fail('The edge did not answer.');
-		};
-		const hostOf = (name) => run('docker', ['inspect', '--format', '{{.Config.Hostname}}', name]).stdout.trim();
-		const edgeLines = () =>
-			run('docker', ['logs', `${tag}-edge`])
-				.stdout.split('\n')
-				.filter((line) => line.includes('"kind":"edge"'))
-				.map((line) => JSON.parse(line));
-		try {
-			assert.equal(run('docker', ['network', 'create', tag]).status, 0);
-			const subnet = JSON.parse(run('docker', ['network', 'inspect', tag]).stdout)[0].IPAM.Config[0];
-			const shop1 = copy('storefront', 1, 4200, { link: true });
-			const shop2 = copy('storefront', 2, 4200, { alias: false });
-			const api1 = copy('api', 1, 4000, { link: true });
-			const api2 = copy('api', 2, 4000, { alias: false });
-			copy('admin', 1, 8080);
-			names.push(`${tag}-edge`);
-			const edge = run('docker', [
-				'run',
-				'-d',
-				'--name',
-				`${tag}-edge`,
+// While no container answers to a part's name, Docker's DNS passes the edge's question on to the server's own resolver,
+// and what that says differs from one machine to the next. "No such name" empties the part's list. Anything else (a
+// failure here) leaves the edge the list it had, and it asks again a second later (resolver_timeout): with Nginx's own
+// 30 seconds the edge saw no copy come or go for that long, and the read below got the back-soon page. So the edge of
+// this case has a resolver of its own, once with each answer.
+for (const [said, code, heard] of [
+	['no such name', 3, 'storefront could not be resolved (3: Host not found)'],
+	['a failure', 2, 'storefront could not be resolved (2: Server failure)'],
+])
+	test(
+		`when copies fail, and the server’s resolver says ${said} of a part with no copy: with none left the back-soon page, never an old page; a read whose try met a list that changed is asked again, a save never`,
+		{ skip: !docker && 'Docker is not installed', timeout: 240_000 },
+		() => {
+			assert.ok(IMAGE && NODE_IMAGE);
+			const tag = `saha-textile-edge-fail-${code}-${process.pid}`;
+			const folder = edgeFolder();
+			// Timing only, so each step lands inside its window on every run: a page runs out of the micro-cache after 2 s
+			// instead of a minute, and a try to a copy that does not answer waits 5 s instead of 2.
+			const template = join(folder.dir, 'templates', 'default.conf.template');
+			writeFileSync(
+				template,
+				readFileSync(template, 'utf8').replace(
+					'proxy_cache_valid 200 301 302 60s;',
+					'proxy_cache_valid 200 301 302 2s;',
+				),
+			);
+			writeFileSync(
+				join(folder.snippets, 'proxy.conf'),
+				PROXY.replace(/proxy_connect_timeout\s+2s;/, 'proxy_connect_timeout 5s;'),
+			);
+			const fallback = join(folder.dir, 'fallback');
+			mkdirSync(join(fallback, 'storefront'), { recursive: true });
+			mkdirSync(join(fallback, 'admin'));
+			for (const name of ['en', 'bn', 'payment-en', 'payment-bn'])
+				writeFileSync(join(fallback, 'storefront', `${name}.html`), `<p>Back soon (${name})</p>\n`);
+			writeFileSync(join(fallback, 'admin', 'en.html'), '<p>Admin is restarting</p>\n');
+			writeFileSync(join(folder.dir, 'stub.js'), STUB);
+			writeFileSync(join(folder.dir, 'client.js'), CLIENT);
+			writeFileSync(join(folder.dir, 'resolver.js'), RESOLVER);
+			const names = [];
+			const copy = (service, number, port, { alias = true, link = false } = {}) => {
+				const name = `${tag}-${service}-${number}`;
+				names.push(name);
+				const started = run('docker', [
+					'run',
+					'-d',
+					'--name',
+					name,
+					// A copy still to come waits on Docker's default network, out of the edge's sight.
+					...(alias ? ['--network', tag, '--network-alias', service] : []),
+					// So the test can take its link down: the copy stops answering, and its address stays in the list.
+					...(link ? ['--cap-add', 'NET_ADMIN'] : []),
+					'-e',
+					`PORT=${port}`,
+					// No connection to these copies is kept, so each try below opens its own and waits to connect. A read
+					// sent on a kept connection to a copy that then stops answering has reached a copy as far as the edge
+					// can tell: it waits for its answer and is not asked again, which is not what this test is about. Whether
+					// a request meets a kept connection follows the number of worker processes (one per CPU).
+					'-e',
+					'ONE_ANSWER_A_CONNECTION=1',
+					'-v',
+					`${join(folder.dir, 'stub.js')}:/stub.js:ro`,
+					NODE_IMAGE,
+					'node',
+					'/stub.js',
+				]);
+				assert.equal(started.status, 0, started.stderr);
+				return name;
+			};
+			const clientArgs = (steps, mode = '') => [
 				'--network',
 				tag,
-				'--network-alias',
-				'edge',
-				...edgeArgs(folder, { tls: 'public', subnet: subnet.Subnet, gateway: subnet.Gateway, fallback }),
-				IMAGE,
-			]);
-			assert.equal(edge.status, 0, edge.stderr);
+				'-v',
+				`${join(folder.dir, 'client.js')}:/client.js:ro`,
+				NODE_IMAGE,
+				'node',
+				'/client.js',
+				JSON.stringify(steps),
+				...(mode ? [mode] : []),
+			];
+			const ask = (steps) => {
+				for (let i = 0; i < 20; i += 1) {
+					const answers = JSON.parse(run('docker', ['run', '--rm', ...clientArgs(steps)]).stdout || '[]');
+					if (answers.length && !answers.some((answer) => answer.error)) return answers;
+					run('sleep', ['0.5']);
+				}
+				assert.fail('The edge did not answer.');
+			};
+			const hostOf = (name) => run('docker', ['inspect', '--format', '{{.Config.Hostname}}', name]).stdout.trim();
+			const edgeLines = () =>
+				run('docker', ['logs', `${tag}-edge`])
+					.stdout.split('\n')
+					.filter((line) => line.includes('"kind":"edge"'))
+					.map((line) => JSON.parse(line));
+			try {
+				assert.equal(run('docker', ['network', 'create', tag]).status, 0);
+				const subnet = JSON.parse(run('docker', ['network', 'inspect', tag]).stdout)[0].IPAM.Config[0];
+				const shop1 = copy('storefront', 1, 4200, { link: true });
+				const shop2 = copy('storefront', 2, 4200, { alias: false });
+				const api1 = copy('api', 1, 4000, { link: true });
+				const api2 = copy('api', 2, 4000, { alias: false });
+				copy('admin', 1, 8080);
+				names.push(`${tag}-resolver`);
+				const resolver = run('docker', [
+					'run',
+					'-d',
+					'--name',
+					`${tag}-resolver`,
+					'--network',
+					tag,
+					'-e',
+					`ANSWER=${code}`,
+					'-v',
+					`${join(folder.dir, 'resolver.js')}:/resolver.js:ro`,
+					NODE_IMAGE,
+					'node',
+					'/resolver.js',
+				]);
+				assert.equal(resolver.status, 0, resolver.stderr);
+				const resolverAddress = run('docker', [
+					'inspect',
+					'--format',
+					'{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}',
+					`${tag}-resolver`,
+				]).stdout.trim();
+				names.push(`${tag}-edge`);
+				const edge = run('docker', [
+					'run',
+					'-d',
+					'--name',
+					`${tag}-edge`,
+					'--network',
+					tag,
+					'--network-alias',
+					'edge',
+					// The resolver Docker's DNS asks, for this container, about a name it does not know itself.
+					'--dns',
+					resolverAddress,
+					...edgeArgs(folder, { tls: 'public', subnet: subnet.Subnet, gateway: subnet.Gateway, fallback }),
+					IMAGE,
+				]);
+				assert.equal(edge.status, 0, edge.stderr);
 
-			// No copy left to draw a page: the back-soon page (503), never the page the micro-cache held once it ran out.
-			assert.deepEqual(
-				ask([
-					['shop.test', 'GET', '/en/p/1'],
-					['shop.test', 'GET', '/en/p/1'],
-				]).map((answer) => answer.cache),
-				['MISS', 'HIT'],
-			);
-			run('sleep', ['2.5']);
-			assert.equal(run('docker', ['stop', '--time', '1', shop1]).status, 0);
-			const [outage] = ask([['shop.test', 'GET', '/en/p/1']]);
-			assert.equal(outage.status, 503);
-			assert.equal(outage.body, '<p>Back soon (en)</p>\n');
-			assert.notEqual(outage.cache, 'STALE');
-			assert.equal(run('docker', ['start', shop1]).status, 0);
-			for (let i = 0; i < 20 && ask([['shop.test', 'GET', '/en/p/2']])[0].status !== 200; i += 1)
-				run('sleep', ['0.5']);
-
-			// The only copy of the shop and of the API stops answering while a page read, an API read and an API save wait
-			// on it; meanwhile its address leaves the list and another copy's joins (a copy that died, and one that came).
-			// Nginx gives up a request's other tries when its list changes under it: each read is asked once more, from
-			// the list as it is now; the save never.
-			assert.equal(ask([['api.test', 'GET', '/a']])[0].status, 200);
-			for (const name of [shop1, api1])
-				assert.equal(run('docker', ['exec', name, 'ip', 'link', 'set', 'eth0', 'down']).status, 0);
-			names.push(`${tag}-client`);
-			const waiting = run('docker', [
-				'run',
-				'-d',
-				'--name',
-				`${tag}-client`,
-				...clientArgs(
-					[
-						['shop.test', 'GET', '/en/q/1'],
-						['api.test', 'GET', '/after'],
-						['api.test', 'POST', '/after'],
-					],
-					'together',
-				),
-			]);
-			assert.equal(waiting.status, 0, waiting.stderr);
-			// The three tries are waiting once the edge holds their connections (and the status page's own).
-			const waitingNow = () =>
-				Number(
-					/Active connections: (\d+)/.exec(
-						run('docker', ['exec', `${tag}-edge`, 'wget', '-qO-', 'http://127.0.0.1:8090/edge-status'])
-							.stdout,
-					)?.[1] ?? 0,
+				// No copy left to draw a page: the back-soon page (503), never the page the micro-cache held once it ran out.
+				assert.deepEqual(
+					ask([
+						['shop.test', 'GET', '/en/p/1'],
+						['shop.test', 'GET', '/en/p/1'],
+					]).map((answer) => answer.cache),
+					['MISS', 'HIT'],
 				);
-			for (let i = 0; i < 50 && waitingNow() < 4; i += 1) run('sleep', ['0.1']);
-			assert.ok(waitingNow() >= 4, 'the three requests reached the edge');
-			// The new copies first, so neither takes an address a waiting try is knocking on; then the old ones leave.
-			for (const [come, service] of [
-				[shop2, 'storefront'],
-				[api2, 'api'],
-			]) {
-				const joined = run('docker', ['network', 'connect', '--alias', service, tag, come]);
-				assert.equal(joined.status, 0, joined.stderr);
+				run('sleep', ['2.5']);
+				assert.equal(run('docker', ['stop', '--time', '1', shop1]).status, 0);
+				// The edge asks for the shop's copies again within two seconds: wait until it has heard the resolver's answer,
+				// so every run goes on from there and none from a list not yet asked for.
+				const heardIt = () => run('docker', ['logs', `${tag}-edge`]).stderr.includes(heard);
+				for (let i = 0; i < 100 && !heardIt(); i += 1) run('sleep', ['0.1']);
+				assert.ok(heardIt(), `the edge wrote "${heard}"`);
+				const [outage] = ask([['shop.test', 'GET', '/en/p/1']]);
+				assert.equal(outage.status, 503);
+				assert.equal(outage.body, '<p>Back soon (en)</p>\n');
+				assert.notEqual(outage.cache, 'STALE');
+				// "No such name" left the list empty, so there was no copy to try; a failure left the copy's address in it,
+				// which was tried. Either way the read was asked once more and found the same.
+				const tried = edgeLines().findLast((one) => one.uri === '/en/p/1').upstream;
+				if (code === 3) assert.equal(tried, 'storefront : storefront');
+				else assert.match(tried, /^(\d+\.\d+\.\d+\.\d+:4200) : \1$/);
+				assert.equal(run('docker', ['start', shop1]).status, 0);
+				for (let i = 0; i < 20 && ask([['shop.test', 'GET', '/en/p/2']])[0].status !== 200; i += 1)
+					run('sleep', ['0.5']);
+
+				// The only copy of the shop and of the API stops answering while a page read, an API read and an API save wait
+				// on it; meanwhile its address leaves the list and another copy's joins (a copy that died, and one that came).
+				// Nginx gives up a request's other tries when its list changes under it: each read is asked once more, from
+				// the list as it is now; the save never.
+				assert.equal(ask([['api.test', 'GET', '/a']])[0].status, 200);
+				for (const name of [shop1, api1])
+					assert.equal(run('docker', ['exec', name, 'ip', 'link', 'set', 'eth0', 'down']).status, 0);
+				names.push(`${tag}-client`);
+				const waiting = run('docker', [
+					'run',
+					'-d',
+					'--name',
+					`${tag}-client`,
+					...clientArgs(
+						[
+							['shop.test', 'GET', '/en/q/1'],
+							['api.test', 'GET', '/after'],
+							['api.test', 'POST', '/after'],
+						],
+						'together',
+					),
+				]);
+				assert.equal(waiting.status, 0, waiting.stderr);
+				// The three tries are waiting once the edge holds their connections (and the status page's own).
+				const waitingNow = () =>
+					Number(
+						/Active connections: (\d+)/.exec(
+							run('docker', ['exec', `${tag}-edge`, 'wget', '-qO-', 'http://127.0.0.1:8090/edge-status'])
+								.stdout,
+						)?.[1] ?? 0,
+					);
+				for (let i = 0; i < 50 && waitingNow() < 4; i += 1) run('sleep', ['0.1']);
+				assert.ok(waitingNow() >= 4, 'the three requests reached the edge');
+				// The new copies first, so neither takes an address a waiting try is knocking on; then the old ones leave.
+				for (const [come, service] of [
+					[shop2, 'storefront'],
+					[api2, 'api'],
+				]) {
+					const joined = run('docker', ['network', 'connect', '--alias', service, tag, come]);
+					assert.equal(joined.status, 0, joined.stderr);
+				}
+				for (const gone of [shop1, api1]) {
+					const left = run('docker', ['network', 'disconnect', '--force', tag, gone]);
+					assert.equal(left.status, 0, left.stderr);
+				}
+				assert.equal(run('docker', ['wait', `${tag}-client`]).stdout.trim(), '0');
+				const [page, read, save] = JSON.parse(run('docker', ['logs', `${tag}-client`]).stdout);
+				assert.equal(page.status, 200);
+				assert.equal(JSON.parse(page.body).host, hostOf(shop2));
+				assert.equal(read.status, 200);
+				assert.equal(JSON.parse(read.body).host, hostOf(api2));
+				assert.equal(save.status, 503);
+				assert.equal(save.body, '{"error":"temporarily_unavailable"}');
+				const lines = edgeLines();
+				const line = (method, uri) => lines.find((one) => one.method === method && one.uri === uri);
+				// Asked again in a second group (`:` in the list of copies); the save reached no other copy.
+				assert.equal(line('GET', '/en/q/1').upstream.split(' : ').length, 2);
+				assert.equal(line('GET', '/after').upstream.split(' : ').length, 2);
+				assert.match(line('POST', '/after').upstream, /^\d+\.\d+\.\d+\.\d+:4000$/);
+				const later = run('docker', ['logs', api2]).stdout;
+				assert.match(later, /"method":"GET","url":"\/after"/);
+				assert.doesNotMatch(later, /"method":"POST"/);
+			} catch (error) {
+				console.error(edgeEvidence(`${tag}-edge`));
+				throw error;
+			} finally {
+				if (names.length) run('docker', ['rm', '-f', ...names]);
+				run('docker', ['network', 'rm', tag]);
 			}
-			for (const gone of [shop1, api1]) {
-				const left = run('docker', ['network', 'disconnect', '--force', tag, gone]);
-				assert.equal(left.status, 0, left.stderr);
-			}
-			assert.equal(run('docker', ['wait', `${tag}-client`]).stdout.trim(), '0');
-			const [page, read, save] = JSON.parse(run('docker', ['logs', `${tag}-client`]).stdout);
-			assert.equal(page.status, 200);
-			assert.equal(JSON.parse(page.body).host, hostOf(shop2));
-			assert.equal(read.status, 200);
-			assert.equal(JSON.parse(read.body).host, hostOf(api2));
-			assert.equal(save.status, 503);
-			assert.equal(save.body, '{"error":"temporarily_unavailable"}');
-			const lines = edgeLines();
-			const line = (method, uri) => lines.find((one) => one.method === method && one.uri === uri);
-			// Asked again in a second group (`:` in the list of copies); the save reached no other copy.
-			assert.equal(line('GET', '/en/q/1').upstream.split(' : ').length, 2);
-			assert.equal(line('GET', '/after').upstream.split(' : ').length, 2);
-			assert.match(line('POST', '/after').upstream, /^\d+\.\d+\.\d+\.\d+:4000$/);
-			const later = run('docker', ['logs', api2]).stdout;
-			assert.match(later, /"method":"GET","url":"\/after"/);
-			assert.doesNotMatch(later, /"method":"POST"/);
-		} finally {
-			if (names.length) run('docker', ['rm', '-f', ...names]);
-			run('docker', ['network', 'rm', tag]);
-		}
-	},
-);
+		},
+	);

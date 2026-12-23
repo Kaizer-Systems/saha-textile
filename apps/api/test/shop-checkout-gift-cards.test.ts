@@ -151,7 +151,11 @@ function harness(options: Options = {}) {
 				state: 'received',
 				amountINR: share.takesINR,
 			}),
-			placedByWallet: async (order: Order) => ({ ...order, status: 'placed' }),
+			// The order money rule's answer, as this stand-in can give it: what the balances paid against the total.
+			placeWhenNothingDue: async (order: Order) => {
+				const paid = (options.paidByTenders ?? []).reduce((sum, tender) => sum + tender.amountINR, 0);
+				return paid > 0 && paid >= order.totalINR ? { ...order, status: 'placed' } : order;
+			},
 			start: async () => ({ handoff: { kind: 'redirect', url: 'https://gateway.test' } }),
 		} as never,
 		{ findById: async () => ({ id: 'cus_1', addresses: [], displayName: 'Priya', email: null }) } as never,

@@ -148,7 +148,11 @@ export class ShopCheckoutService {
 		@Inject(SHIPPING_RULE_REPOSITORY) private readonly shippingRules: ShippingRuleRepository,
 		@Inject(PAYMENT_REQUEST_PORTS) private readonly gateways: PaymentRequestPorts,
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
-		/** The customer wallet (owner, 29 Nov): its balance at checkout, and the order's payments to see what it paid. */
+		/**
+		 * The customer wallet (owner, 29 Nov): its balance at checkout. What the balances paid on an order is read by
+		 * the order money rule when Pay decides whether anything is left for a gateway
+		 * (`ShopPaymentsService.placeWhenNothingDue`), so the payments store below is not read here.
+		 */
 		@Optional()
 		@Inject(WalletService)
 		private readonly wallet: Pick<WalletService, 'available' | 'balance' | 'holds'> | null = null,
@@ -220,28 +224,23 @@ export class ShopCheckoutService {
 		);
 		const existing =
 			(await this.orders.findByIdempotencyKey(key)) ?? (await this.orders.findOpenByCheckoutKey(checkoutKey));
+		// The same request again for an order that is placed already (a second press after the first placed it with
+		// nothing to pay, or a request sent again after its payment landed): the same answer, and nothing is done twice.
+		if (existing && placedAlready(existing)) return noGatewayStep(existing);
 		const order = existing
 			? await this.reuse(existing, now)
 			: await this.create(input, principal, { request: key, checkout: checkoutKey }, locale, now);
-		// The customer wallet paid it all: placed now, nothing to pay at a gateway.
-		if (order.status === 'awaiting_payment' && (await this.walletCovers(order))) {
-			const placed = await this.payments.placedByWallet(order, now);
-			return { orderId: placed.id, orderNumber: placed.orderNumber, handoff: { kind: 'none' } };
-		}
-		const attempt = await this.payments.start(order, order.locale ?? locale, now);
+		// Nothing left to pay places the order now, with no gateway step: one rule, read from the order's own money,
+		// whether the wallet or the gift card balance paid it all or its discounts took its whole price
+		// (`ShopPaymentsService.placeWhenNothingDue`). Only an order with something still due goes to a gateway.
+		const settled =
+			order.status === 'awaiting_payment' ? await this.payments.placeWhenNothingDue(order, now) : order;
+		if (placedAlready(settled)) return noGatewayStep(settled);
+		const attempt = await this.payments.start(settled, settled.locale ?? locale, now);
 		if (!attempt.handoff) {
 			throw new ConflictException(codedRefusal('payment_not_started', 'The payment could not start', 'pay'));
 		}
-		return { orderId: order.id, orderNumber: order.orderNumber, handoff: attempt.handoff };
-	}
-
-	/** Whether the wallet's and the gift card balance's shares already pay the whole order. */
-	private async walletCovers(order: Order): Promise<boolean> {
-		if (!this.walletPayments) return false;
-		const paid = (await this.walletPayments.listByOrder(order.id))
-			.filter((p) => (p.method === 'wallet' || p.method === 'giftCard') && p.state === 'received')
-			.reduce((sum, p) => sum + Math.round(p.amountINR * 100), 0);
-		return paid > 0 && paid >= Math.round(order.totalINR * 100);
+		return { orderId: settled.id, orderNumber: settled.orderNumber, handoff: attempt.handoff };
 	}
 
 	private async reuse(order: Order, now: Date): Promise<Order> {
@@ -825,7 +824,9 @@ export class ShopCheckoutService {
 		const giftINR = giftPlan.view?.takesINR ?? 0;
 		const takesINR = input.useWallet ? walletTake(balanceINR, round2(totalINR - giftINR)) : 0;
 		const tendersINR = round2(giftINR + takesINR);
-		if (gatewayMissing && !(tendersINR > 0 && tendersINR >= totalINR)) payBlocked ??= 'noGateway';
+		// A gateway is needed only for what is left after the balances; with nothing left (the balances pay it all, or
+		// the discounts took the whole price) the order is placed without one, so a missing gateway blocks nothing.
+		if (gatewayMissing && round2(totalINR - tendersINR) > 0) payBlocked ??= 'noGateway';
 		const wallet: CheckoutQuote['wallet'] =
 			wholeINR > 0
 				? {
@@ -1004,6 +1005,16 @@ export class ShopCheckoutService {
 		const checked = await this.addressBook.check(choice.address);
 		return checked;
 	}
+}
+
+/** An order past waiting for its payment and not cancelled: placed, or further along. */
+function placedAlready(order: Order): boolean {
+	return order.status !== 'awaiting_payment' && order.status !== 'cancelled' && order.status !== 'open';
+}
+
+/** Pay's answer for an order with no gateway step to take: the shop shows it as placed. */
+function noGatewayStep(order: Order): CheckoutHandoff {
+	return { orderId: order.id, orderNumber: order.orderNumber, handoff: { kind: 'none' } };
 }
 
 /** The shopper, as the order's history names them when the shop changes the order for them. */

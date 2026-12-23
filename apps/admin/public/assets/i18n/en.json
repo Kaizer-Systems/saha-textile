@@ -6942,6 +6942,8 @@
 	"ord_review_state-regression": "The gateway’s answer went backwards",
 	"ord_review_paidTwice": "Paid twice: one payment is more than due",
 	"ord_review_refundNotConfirmed": "A refund the gateway hasn’t confirmed",
+	"ord_review_referenceOnAnotherOrder": "The gateway says this payment was made, under a reference already recorded on another order. Nothing was recorded here: check both orders with the gateway",
+	"ord_review_paymentNotRecorded": "The gateway has this payment, but it could not be recorded here. It is tried again by itself; if this stays, check the order’s payments with the gateway",
 	"ord_request_online": "Request online payment",
 	"ord_request_again_title": "Request payment again",
 	"ord_request_again": "Request again",

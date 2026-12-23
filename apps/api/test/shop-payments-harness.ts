@@ -128,7 +128,8 @@ export function harness(options: Options = {}) {
 		id: 'cart_1',
 		userId: 'cus_1',
 		lines: [
-			{ id: 'c1', productId: 'p1', variationId: null },
+			// The ordered line as the bag keeps it: the order's line carries this bag line's id (`lineId`).
+			{ id: 'l1', productId: 'p1', variationId: null },
 			{ id: 'c2', productId: 'p9', variationId: null },
 		],
 	};
@@ -175,6 +176,22 @@ export function harness(options: Options = {}) {
 		},
 		tell: async (before: Order, after: Order) => void calls.told.push(`${before.status}→${after.status}`),
 		told: () => [],
+		// The order's money as this stand-in reads it, the way its `settle` below does: paid by its received payments
+		// against its total.
+		summary: async (order: Order) => {
+			const paid = payments
+				.filter((row) => row.state === 'received')
+				.reduce((sum, row) => sum + row.amountINR, 0);
+			return {
+				paymentStatus:
+					paid >= order.totalINR
+						? ('paid' as const)
+						: paid > 0
+							? ('part_paid' as const)
+							: ('unpaid' as const),
+				balance: { ...(order.balance as NonNullable<Order['balance']>), paidINR: paid },
+			};
+		},
 		settle: async (
 			order: Order,
 			revision: number,

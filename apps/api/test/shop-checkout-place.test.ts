@@ -114,7 +114,12 @@ function harness(options: Options = {}) {
 				calls.push(`spend:${share.takesINR}`);
 				return { id: 'pay_w', method: 'wallet', state: 'received', amountINR: share.takesINR };
 			},
-			placedByWallet: async (order: Order) => (calls.push('placedByWallet'), { ...order, status: 'placed' }),
+			// The order money rule's answer, as this stand-in can give it: what the balances paid against the total.
+			placeWhenNothingDue: async (order: Order) => {
+				if ((options.walletPaidINR ?? 0) < order.totalINR) return order;
+				calls.push('placeWhenNothingDue');
+				return { ...order, status: 'placed' };
+			},
 			start: async (order: Order, locale: string) => {
 				calls.push(`start:${locale}`);
 				return {
@@ -403,7 +408,7 @@ describe('shop checkout: the customer’s wallet (owner, 29 Nov)', () => {
 	it('places an order the wallet pays in full, with nothing to pay at a gateway', async () => {
 		const h = harness({ walletBalance: 30_000, walletPaidINR: 20_200 });
 		const handoff = await h.svc.place(withWallet(), principal, 'en', NOW);
-		expect(h.calls).toEqual(['save:Home', 'reserve', 'spend:20200', 'placedByWallet']);
+		expect(h.calls).toEqual(['save:Home', 'reserve', 'spend:20200', 'placeWhenNothingDue']);
 		expect(handoff.handoff).toEqual({ kind: 'none' });
 	});
 

@@ -110,13 +110,13 @@ describe('the wallet’s share of an order', () => {
 		const h = walletHarness();
 		const order = h.orders.get('ord_1') as Order;
 		await h.service.spendWallet(order, { takesINR: order.totalINR, takes: order.totalINR }, {} as never, NOW);
-		const placed = await h.service.placedByWallet(order, NOW);
+		const placed = await h.service.placeWhenNothingDue(order, NOW);
 		expect(placed.status).toBe('placed');
 		expect(h.calls.told).toContain('awaiting_payment→placed');
 		const part = walletHarness();
 		const waiting = part.orders.get('ord_1') as Order;
 		await part.service.spendWallet(waiting, { takesINR: 100, takes: 100 }, {} as never, NOW);
-		expect((await part.service.placedByWallet(waiting, NOW)).status).toBe('awaiting_payment');
+		expect((await part.service.placeWhenNothingDue(waiting, NOW)).status).toBe('awaiting_payment');
 		expect(part.calls.told).toEqual([]);
 	});
 });

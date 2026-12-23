@@ -150,7 +150,7 @@ A coupon marked "only for customers who get our offers by" email or SMS is check
 
 **Without a bank to pay into.** Keys alone don't open a gateway: Settings › Payment method needs **Pays into**, the bank account the gateway settles into (`PaymentRoutingSettings.paysInto`, one list per gateway, each change from its own day). Until one is chosen the gateway shows as not taking new payments, **Takes new payments** can't be switched on (`pay_bank_needed`), the quote says `noGateway` and Pay is refused (`pay_blocked`, reason `noGateway`) exactly as without keys, and Setup to finish lists "Online payment: choose the bank account CCAvenue pays into" (check `gateway_bank_missing`). Its **Open**, like the rows for missing keys, lands on Settings › Payment method at that gateway's tab (`/setting?tab=payment_method&gateway=ccavenue`). The API asks `PaymentRoutingService.gatewayReady(id)`: keys set and a bank chosen.
 
-A line marked for `lineProblem` is one the cart reports as unavailable, out of stock, or below the shortest cut for fabric; "only a few left" lowers the quantity and doesn't stop Pay.
+A line marked for `lineProblem` is one the cart reports as unavailable (a product that is gone, or one left without a selling price), out of stock, or below the shortest cut for fabric; "only a few left" lowers the quantity and doesn't stop Pay.
 
 ## Paying with the wallet
 
@@ -158,7 +158,23 @@ When the shopper's wallet holds a balance, the quote carries `wallet`: the balan
 
 The same step holds the gift card balance (`giftCards` in the quote, `useGiftCards` in the request, ticked at first). It is taken off before the wallet, from the cards that expire first, and is switched off while a gift card is in the bag. See [Gift cards](./gift-cards.md).
 
-Pay sends what the screen showed, for the wallet as for everything else (see [What the shopper saw](#what-the-shopper-saw)): when our rate has moved, the wallet's rupees are worth another amount in the order's currency, nothing is charged and the shop shows the new figures in a popup. An order the wallet covers in full is placed without a gateway and opens on its paid view. The wallet's share is a payment of its own, never a discount. The rules for the wallet are in [Customer wallet, refund rules and payment disputes](/business-flows/wallet-and-disputes).
+Pay sends what the screen showed, for the wallet as for everything else (see [What the shopper saw](#what-the-shopper-saw)): when our rate has moved, the wallet's rupees are worth another amount in the order's currency, nothing is charged and the shop shows the new figures in a popup. An order the wallet covers in full is placed without a gateway and opens on its paid view (see [An order with nothing to pay](#an-order-with-nothing-to-pay)). The wallet's share is a payment of its own, never a discount. The rules for the wallet are in [Customer wallet, refund rules and payment disputes](/business-flows/wallet-and-disputes).
+
+## An order with nothing to pay
+
+An order with nothing left to pay is placed at Pay with no gateway step. It is one rule, read from the order's own money, whatever left nothing due:
+
+| What left nothing due                                                                  | How the order reads                                                            |
+| -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| The wallet, the gift card balance, or both, pay the whole total                        | Paid, by those payments                                                        |
+| A coupon for the whole price of the goods, with delivery free or taken off by a coupon | Paid, with a total of ₹0 and no payment record                                 |
+| Promotional gift card money over the whole of the goods, with nothing else to pay      | Paid, with a total of ₹0; the promotional money is a discount, never a payment |
+
+- **The rule.** `ShopPaymentsService.placeWhenNothingDue` reads the order's money by the order money rule (`AdminOrdersService.summary`) and places the order when its payment status is placeable. Core's `derivePaymentStatus` reads an order whose discounts take its whole price as **Paid** (`coveredByDiscounts`: goods with a price, a total of ₹0 and nothing due), so the same rule places such an order made by staff.
+- **No gateway is asked.** No payment attempt is made for the order, a missing or switched-off gateway does not stop it (`noGateway` is given only when something is left for a gateway), and `start` refuses a payment of nothing (`nothing_to_pay`).
+- **Once.** The order is read again inside the placing transaction and placed by a write guarded by its revision; the steps after placing (the bag, coupon uses, gift cards, **Order confirmed**) are claimed once. Two presses, two tabs or two copies of the API place it once, and the same request sent again is answered with the same placed order.
+- **What the shopper sees.** Pay answers `handoff.kind: 'none'` and the shop opens the payment return page on its paid view ("Thank you! Your order is placed").
+- **Goods without a price are never sold for nothing.** A product, variation or set whose own selling price is ₹0 cannot go in a bag (`priceCartLine` refuses it as `no_price`); a line already in a bag reads as unavailable, which keeps Pay off (`lineProblem`). An order whose goods themselves come to ₹0 is not placed by this rule.
 
 ## What the shopper saw
 
@@ -187,6 +203,13 @@ A saved address is checked again each time it is used, by the same check a typed
 - A checkout changed in any way (an address corrected, a line added, another currency, business details) has another key and makes its own order. The earlier order stays open until it is paid or the unpaid sweep cancels it.
 
 Each press of Pay is its own attempt at the gateway. When two gateway pages of the one order are both paid, the second payment is kept on the order as money paid ahead and the order is marked for review with the reason `paidTwice`, for staff to refund.
+
+Two more reasons mark an order for review when a gateway says a payment is made (both show under Needs attention on the order page):
+
+| Reason                    | When                                                                                                                                                                                                                                                                                             |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `referenceOnAnotherOrder` | The gateway's reference for the payment is already recorded on a payment of another order. A reference is recorded once, so nothing is saved on this order; a person checks both orders with the gateway. The same reference reported again for the same order changes nothing and marks nothing |
+| `paymentNotRecorded`      | The gateway has the money and the payment could not be saved. The attempt stays as it was, so the sweep asks the gateway again and records the payment when it can; the mark comes off when it does                                                                                              |
 
 ## Pay and the return
 

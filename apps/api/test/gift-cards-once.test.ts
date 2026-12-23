@@ -107,7 +107,9 @@ describe('the after-placing steps, once per order', () => {
 		const wallet = harness();
 		wallet.placedEffects.add('ord_1');
 		wallet.payments.push({ id: 'pay_w', orderId: 'ord_1', state: 'received', amountINR: 20_000 } as never);
-		expect((await wallet.service.placedByWallet(wallet.orders.get('ord_1') as Order, NOW)).status).toBe('placed');
+		expect((await wallet.service.placeWhenNothingDue(wallet.orders.get('ord_1') as Order, NOW)).status).toBe(
+			'placed',
+		);
 		expect(wallet.calls.told).toEqual([]);
 	});
 

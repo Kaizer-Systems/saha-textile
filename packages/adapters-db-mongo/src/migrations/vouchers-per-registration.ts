@@ -64,9 +64,19 @@ const NOTHING_TO_DROP: ReadonlySet<number> = new Set([26, 27]);
 type Row = Record<string, unknown>;
 const text = (value: unknown): string | null => (typeof value === 'string' && value ? value : null);
 
-/** Drops an index by name; 0 when it is not there. */
-async function dropByName(collection: { dropIndex(name: string): Promise<unknown> }, name: string): Promise<number> {
+/** A collection as far as dropping one index goes. */
+interface IndexedCollection {
+	indexes(): Promise<Array<{ name?: string }>>;
+	dropIndex(name: string): Promise<unknown>;
+}
+
+/**
+ * Drops an index by name and answers 1, or 0 when it is not there. The index is looked for first: some servers answer
+ * a drop of a missing index without an error, so the drop's own answer cannot say whether anything was dropped.
+ */
+async function dropByName(collection: IndexedCollection, name: string): Promise<number> {
 	try {
+		if (!(await collection.indexes()).some((index) => index.name === name)) return 0;
 		await collection.dropIndex(name);
 		return 1;
 	} catch (error) {
@@ -210,7 +220,7 @@ export async function countVouchersPerRegistration(): Promise<string> {
 	const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 	return [
 		`${count(refunds, 'refund voucher')} and ${count(payments, 'payment voucher')} given the GST registration they were issued under`,
-		`one number per registration on refund vouchers, payment vouchers and self-invoices (${count(dropped, 'old index')} dropped)`,
+		`one number per registration on refund vouchers, payment vouchers and self-invoices (${dropped} old ${dropped === 1 ? 'index' : 'indexes'} dropped)`,
 		`${count(raised, 'registration counter')} raised to the company's`,
 		elsewhere.length
 			? `${count(elsewhere.length, 'issued self-invoice')} under a registration other than their location's, for a person to look at: ${elsewhere.slice(0, 20).join(', ')}${elsewhere.length > 20 ? ', …' : ''}`

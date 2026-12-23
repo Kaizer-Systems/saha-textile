@@ -16,7 +16,8 @@ import { hasMongoEnv, runPrefix } from './mongo-test-env';
  * issued numbers are written by one call inside the transaction that saves the document, so
  *  - a refused posting never uses up a number (audit 2 DT-03) and leaves no line in the register;
  *  - two writers on one series get n and n+1, never the same number;
- *  - an opening number is set once, whoever asks twice or at the same moment;
+ *  - an opening number is set once, whoever asks twice or at the same moment, corrected higher or lower only over the
+ *    number its editor read, and never after the series issued its first number;
  *  - the register's unique key refuses a repeat, and a counter moved back carries on above the highest number issued.
  * Each case counts in a scope of its own, so only this file's counters and lines are touched:
  *   node scripts/secrets/test-login.mjs run saha_textile_y_test -- pnpm --filter @saha-textile/adapters-db-mongo exec vitest run test/refused-posting-number.persistence.test.ts
@@ -104,17 +105,43 @@ describe.skipIf(!hasMongoEnv())('document numbers and their register (integratio
 		});
 		const allocator = new MongoNumberAllocator();
 		expect((await allocator.openingNumbers()).filter((row) => row.scope === series.scope)).toEqual([won]);
-		// A correction only over the number its editor read, and only upwards.
+		// A correction only over the number its editor read, higher or lower (lead's decision, 23 Dec 2026).
 		expect((await allocator.setOpeningNumber(opening(500, 'adm_9'), 7)).outcome).toBe('already_set');
-		expect((await allocator.setOpeningNumber(opening(won.lastNumber - 1, 'adm_9'), won.lastNumber)).outcome).toBe(
-			'already_set',
+		const lowered = won.lastNumber - 1;
+		expect((await allocator.setOpeningNumber(opening(lowered, 'adm_9'), won.lastNumber)).outcome).toBe('set');
+		// The number an editor read is no longer the one saved: refused, and told the saved one.
+		expect(await allocator.setOpeningNumber(opening(300, 'adm_9'), won.lastNumber)).toMatchObject({
+			outcome: 'already_set',
+			opening: { lastNumber: lowered },
+		});
+		expect((await allocator.setOpeningNumber(opening(200, 'adm_9'), lowered)).outcome).toBe('set');
+		// Two people correct the same saved number at the same moment: exactly one wins.
+		const corrected = await expectOneWinner(
+			2,
+			(index: number) => new MongoNumberAllocator().setOpeningNumber(opening(210 + index, `adm_${index}`), 200),
+			{ won: (value: { outcome: string }) => value.outcome === 'set' },
 		);
-		expect((await allocator.setOpeningNumber(opening(200, 'adm_9'), won.lastNumber)).outcome).toBe('set');
-		// Ours is the next number; from then on the start can no longer be chosen.
-		expect((await post(series)).count).toBe(201);
+		const saved = (corrected.winner.value as { opening: OpeningNumber }).opening.lastNumber;
+		// Ours is the next number; from then on the start can never change, higher or lower.
+		expect((await post(series)).count).toBe(saved + 1);
 		expect(await allocator.setOpeningNumber(opening(900, 'adm_9'), null)).toEqual({ outcome: 'already_issued' });
-		expect(await allocator.setOpeningNumber(opening(900, 'adm_9'), 200)).toEqual({ outcome: 'already_issued' });
-		expect((await post(series)).count).toBe(202);
+		expect(await allocator.setOpeningNumber(opening(900, 'adm_9'), saved)).toEqual({ outcome: 'already_issued' });
+		expect(await allocator.setOpeningNumber(opening(1, 'adm_9'), saved)).toEqual({ outcome: 'already_issued' });
+		expect((await post(series)).count).toBe(saved + 2);
+		// A correction downwards at the very moment the series issues its first number: either the correction is saved
+		// and the first number follows it, or the first number is out and the correction is refused. Never both.
+		const racing = key('opening-race');
+		await allocator.setOpeningNumber({ ...opening(100, 'adm_9'), scope: racing.scope }, null);
+		const [issued, lower] = await raceAtOnce(2, (index: number) =>
+			index === 0
+				? post(racing)
+				: new MongoNumberAllocator().setOpeningNumber({ ...opening(50, 'adm_9'), scope: racing.scope }, 100),
+		);
+		expect(issued?.ok && lower?.ok).toBe(true);
+		const first = (issued as { value: { count: number } }).value.count;
+		const outcome = (lower as { value: { outcome: string } }).value.outcome;
+		expect([first, outcome]).toEqual(first === 51 ? [51, 'set'] : [101, 'already_issued']);
+		expect((await post(racing)).count).toBe(first + 1);
 		// A series that started at 1 by itself has no opening number to set either.
 		const started = key('started');
 		await post(started);

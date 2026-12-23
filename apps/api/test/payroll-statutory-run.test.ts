@@ -8,7 +8,8 @@ import { PayrollService, allocate } from '../src/payroll/payroll.service';
 
 const at = '2026-12-31T06:00:00.000Z';
 const now = new Date(at);
-const ca = { userId: 'adm_ca', permissions: ['accounts.post', 'accounts.lock'] } as never;
+/** Someone who approves, posts and pays payroll, and may lock the books. */
+const ca = { userId: 'adm_ca', permissions: ['payroll.approve', 'payroll.post', 'accounts.lock'] } as never;
 const step = (
 	to: 'approved' | 'posted' | 'paid',
 	version: number,
@@ -69,8 +70,11 @@ function build(options: { employees?: Employee[]; attendance?: Attendance[]; run
 			{ id: 'g_cl', systemKey: 'current_liabilities' },
 			{ id: 'g_dt', systemKey: 'duties_and_taxes' },
 			{ id: 'g_prov', systemKey: 'provisions' },
+			{ id: 'g_bank', systemKey: 'bank_accounts' },
 		],
 		ledgers: [
+			// The bank the net pay leaves from: money is paid only from a bank or cash ledger.
+			{ id: 'led_hdfc', groupId: 'g_bank', name: 'HDFC current account', roles: [], active: true },
 			{ id: 'led_tds', groupId: 'g_cl', name: 'TDS payable', roles: ['tds_payable'] },
 			{ id: 'led_advance', groupId: 'g_ca', name: 'Staff advances', roles: ['staff_advance'] },
 		] as Record<string, unknown>[],
@@ -191,7 +195,9 @@ describe('the welfare fund and gratuity in the run (S2)', () => {
 		await service.prepare('2026-12', now);
 		await service.step('2026-12', step('approved', 0), ca);
 		await service.step('2026-12', step('posted', 1), ca);
-		await service.step('2026-12', step('paid', 2, { bankLedgerId: 'led_hdfc', paidOn: '2027-01-01' }), ca);
+		// Marked paid on the day itself: a day after today is refused.
+		const paidDay = new Date('2027-01-01T06:00:00.000Z');
+		await service.step('2026-12', step('paid', 2, { bankLedgerId: 'led_hdfc', paidOn: '2027-01-01' }), ca, paidDay);
 		expect(runStore.get('2026-12')).toMatchObject({ status: 'paid', paidOn: '2027-01-01' });
 	});
 });

@@ -634,9 +634,11 @@ describe('My attendance and asking for leave (AT1)', () => {
 			present: 2.5,
 			leaveByType: { CL: 2, SL: 0.5 },
 		});
-		// EL: 15.5 carried from 2025-26 and 10.5 worked this year; CL: 10 less 2; SL: 3.5 + 14 carried, 14 less a half.
+		// EL, one day for every 20 worked: 15.5 carried from 2025 (313 days by the calendar, no day marked then) and
+		// 13 this year: 261 days by the calendar up to 1 Nov, the day before the first day marked, and 2.5 days marked
+		// since (two present, one half), 263.5 in all. CL: 10 less 2; SL: 3.5 + 14 carried, 14 less a half.
 		expect(Object.fromEntries(me.leave.map((l) => [l.key, l.left]))).toEqual({
-			EL: 29.5,
+			EL: 28.5,
 			CL: 8,
 			SL: 31,
 			ML: null,

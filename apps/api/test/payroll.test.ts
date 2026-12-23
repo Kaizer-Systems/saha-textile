@@ -11,7 +11,8 @@ const at = '2026-12-01T06:00:00.000Z';
 const now = new Date(at);
 const refusal = (code: string) => ({ response: { message: code } });
 const clerk = { userId: 'adm_clerk', permissions: ['accounts.edit'] } as never;
-const ca = { userId: 'adm_ca', permissions: ['accounts.post', 'accounts.lock'] } as never;
+/** Someone who approves, posts and pays payroll, and may lock the books. */
+const ca = { userId: 'adm_ca', permissions: ['payroll.approve', 'payroll.post', 'accounts.lock'] } as never;
 
 const employee = (id: string, name: string, each: number, over: Partial<Employee> = {}): Employee => ({
 	name,
@@ -125,8 +126,11 @@ function build(options: Options = {}) {
 			{ id: 'g_cl', systemKey: 'current_liabilities' },
 			{ id: 'g_dt', systemKey: 'duties_and_taxes' },
 			{ id: 'g_prov', systemKey: 'provisions' },
+			{ id: 'g_bank', systemKey: 'bank_accounts' },
 		],
 		ledgers: [
+			// The bank the net pay leaves from: money is paid only from a bank or cash ledger.
+			{ id: 'led_hdfc', groupId: 'g_bank', name: 'HDFC current account', roles: [], active: true },
 			{ id: 'led_salaries', groupId: 'g_ind', name: 'Salaries and wages', roles: [] },
 			{ id: 'led_tds', groupId: 'g_cl', name: 'TDS payable', roles: ['tds_payable'] },
 			{ id: 'led_advance', groupId: 'g_ca', name: 'Staff advances', roles: ['staff_advance'] },
@@ -367,7 +371,7 @@ describe('attendance (S8)', () => {
 		});
 	});
 
-	it('says on locking which rows differ from the leave record, and nothing when saving without a lock (F-20)', async () => {
+	it('refuses the first lock, and says which rows differ from the leave record when a locked month is put right (F-20)', async () => {
 		const leaveRecord = [
 			{ employeeId: 'emp_meera', paidDays: 28, leaveTaken: 2, note: 'LOP 2' },
 			{ employeeId: 'emp_priya', paidDays: 30, leaveTaken: 0, note: '' },
@@ -384,17 +388,25 @@ describe('attendance (S8)', () => {
 			clerk,
 		);
 		expect(open).not.toHaveProperty('leaveDifferences');
-		const { service, attendance } = build({ leaveRecord });
-		const locked = await service.saveAttendance('2026-11', { rows, lock: true, version: 0 }, clerk, now);
+		// The sheet never takes the first lock (the daily attendance's, with its checks): nothing is saved.
+		const unlocked = build({ leaveRecord });
+		await expect(
+			unlocked.service.saveAttendance('2026-11', { rows, lock: true, version: 0 }, clerk, now),
+		).rejects.toMatchObject(refusal('attendance_lock_on_days'));
+		expect(unlocked.attendance.save).not.toHaveBeenCalled();
+		// A month the daily attendance locked, put right by someone who may change days: the answer says what differs.
+		const editor = { userId: 'adm_hr', permissions: ['payroll.edit', 'attendance.edit'] } as never;
+		const { service, attendance } = build({ leaveRecord, attendance: [lockedAttendance(rows)] });
+		const locked = await service.saveAttendance('2026-11', { rows, lock: false, version: 1 }, editor, now);
 		expect(locked.leaveDifferences).toEqual([
 			{ employeeId: 'emp_meera', paidDays: 30, expectedPaidDays: 28, leaveTaken: 0, expectedLeaveTaken: 2 },
 			{ employeeId: 'emp_rahul', paidDays: 0, expectedPaidDays: 0, leaveTaken: 1, expectedLeaveTaken: 0 },
 		]);
-		// The differences are the lock's answer only, never kept with the month.
+		// The differences are the answer only, never kept with the month.
 		expect(attendance.save.mock.calls.at(-1)?.[0]).not.toHaveProperty('leaveDifferences');
 	});
 
-	it('saves it first, then over its version, and locks it with who and when', async () => {
+	it('saves it first, then over its version, and never takes the first lock', async () => {
 		const { service, attendance } = build();
 		const rows = [{ employeeId: 'emp_meera', paidDays: 30, leaveTaken: 0, note: '' }];
 		const first = await service.saveAttendance('2026-11', { rows, lock: false, version: 0 }, clerk, now);
@@ -403,11 +415,15 @@ describe('attendance (S8)', () => {
 			null,
 		);
 		expect(first.version).toBe(0);
-		const locked = await service.saveAttendance('2026-11', { rows, lock: true, version: 0 }, clerk, now);
+		const again = await service.saveAttendance('2026-11', { rows, lock: false, version: 0 }, clerk, now);
 		expect(attendance.save).toHaveBeenLastCalledWith(expect.anything(), 0);
-		expect(locked).toMatchObject({ lockedAt: at, lockedBy: 'adm_clerk', daysInMonth: 30, version: 1 });
-		const nobody = await build().service.saveAttendance('2026-11', { rows, lock: true, version: 0 }, undefined);
-		expect(nobody.lockedBy).toBeNull();
+		expect(again).toMatchObject({ lockedAt: null, lockedBy: null, daysInMonth: 30, version: 1 });
+		// Locking is the daily attendance's: asked for here it is refused, whoever asks, and nothing more is saved.
+		for (const who of [clerk, undefined])
+			await expect(
+				service.saveAttendance('2026-11', { rows, lock: true, version: 1 }, who, now),
+			).rejects.toMatchObject(refusal('attendance_lock_on_days'));
+		expect(attendance.save).toHaveBeenCalledTimes(2);
 	});
 
 	it('puts a locked month right only with “Edit attendance” while its run is a draft, and keeps it locked (AT-D2, F-20)', async () => {
@@ -727,13 +743,20 @@ describe('approving, posting and paying the run (S5)', () => {
 		expect(posted).toMatchObject({ status: 'posted', voucherId: 'jv_1', version: 2 });
 	});
 
-	it('never leaves an advance below nothing, posting by nobody when no one is signed in', async () => {
+	it('never leaves an advance below nothing, and is posted only by someone who may pay payroll', async () => {
 		const { service, people, employees, ledger } = await prepared();
 		// Her advance was cut to ₹400 after the run recovered ₹1,000 of it.
 		people.set('emp_priya', { ...(people.get('emp_priya') as Employee), advanceDueINR: 400 });
 		await service.step('2026-11', { to: 'approved', version: 0, bankLedgerId: null, paidOn: null }, ca);
-		await service.step('2026-11', { to: 'posted', version: 1, bankLedgerId: null, paidOn: null }, undefined);
-		expect(ledger.post.mock.calls[0]?.[2]).toBeNull();
+		// Posting is the "Pay payroll" permission's: nobody, and someone who may only approve, post nothing.
+		const approver = { userId: 'adm_owner', permissions: ['payroll.approve'] } as never;
+		for (const who of [undefined, approver])
+			await expect(
+				service.step('2026-11', { to: 'posted', version: 1, bankLedgerId: null, paidOn: null }, who),
+			).rejects.toMatchObject(refusal('payroll_payer_only'));
+		expect(ledger.post).not.toHaveBeenCalled();
+		await service.step('2026-11', { to: 'posted', version: 1, bankLedgerId: null, paidOn: null }, ca);
+		expect(ledger.post.mock.calls[0]?.[2]).toBe('adm_ca');
 		expect(people.get('emp_priya')?.advanceDueINR).toBe(0);
 		expect(employees.save).toHaveBeenCalledTimes(1);
 	});
@@ -819,7 +842,10 @@ describe('approving, posting and paying the run (S5)', () => {
 			ca,
 			now,
 		);
-		const total = 3_005_000 + 1_509_500 + 1_479_000 + 5_300_000;
+		// Location by location, as Post credited Salary payable: Meera, Priya and Sudip at the Barasat shop, Rahul at
+		// the other.
+		const atBar = 3_005_000 + 1_509_500 + 5_300_000;
+		const atShop = 1_479_000;
 		expect(ledger.post).toHaveBeenLastCalledWith(
 			{
 				kind: 'payment',
@@ -827,9 +853,12 @@ describe('approving, posting and paying the run (S5)', () => {
 				narration: 'Salaries paid for 2026-11',
 				source: { type: 'payrollPay', id: run.id, number: null },
 				idempotencyKey: 'payrollPay:2026-11',
+				mayPostWhenClosed: true,
 				lines: [
-					{ ledger: { id: 'led_salary_payable' }, locationId: run.rows[0]?.locationId, debitPaise: total },
-					{ ledger: { id: 'led_hdfc' }, locationId: run.rows[0]?.locationId, creditPaise: total },
+					{ ledger: { id: 'led_salary_payable' }, locationId: 'loc_bar', debitPaise: atBar },
+					{ ledger: { id: 'led_hdfc' }, locationId: 'loc_bar', creditPaise: atBar },
+					{ ledger: { id: 'led_salary_payable' }, locationId: 'loc_shop', debitPaise: atShop },
+					{ ledger: { id: 'led_hdfc' }, locationId: 'loc_shop', creditPaise: atShop },
 				],
 			},
 			{ session: 'tx' },

@@ -206,7 +206,7 @@ describe('a payslip edited on a draft (PE2)', () => {
 			payroll.step(
 				'2026-11',
 				{ to: 'approved', bankLedgerId: null, paidOn: null, version: again.version },
-				{ userId: 'adm_owner', permissions: ['accounts.lock'] } as never,
+				{ userId: 'adm_owner', permissions: ['payroll.approve', 'payroll.post'] } as never,
 				now,
 			),
 		).rejects.toSatisfy((e) => code(e) === 'payroll_payslip_checks_blocking');
@@ -227,7 +227,7 @@ describe('a payslip edited on a draft (PE2)', () => {
 			undefined,
 			now,
 		);
-		const owner = { userId: 'adm_owner', permissions: ['accounts.lock'] } as never;
+		const owner = { userId: 'adm_owner', permissions: ['payroll.approve', 'payroll.post'] } as never;
 		const approved = await payroll.step(
 			'2026-11',
 			{ to: 'approved', bankLedgerId: null, paidOn: null, version: run.version },

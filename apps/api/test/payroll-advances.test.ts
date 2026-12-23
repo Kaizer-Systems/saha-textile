@@ -68,9 +68,13 @@ function build(
 		insert: vi.fn(async (advance: PayrollAdvance, _context?: unknown) => void given.push(advance)),
 	};
 	const ledger = {
+		// The cash box an advance is paid from sits under the group that plays "cash in hand", as in the real chart.
 		chart: async () => ({
-			groups: [],
-			ledgers: options.ledgers ?? [{ id: 'led_staff_advance', roles: ['staff_advance'] }],
+			groups: [{ id: 'g_cash', systemKey: 'cash_in_hand' }],
+			ledgers: [
+				...(options.ledgers ?? [{ id: 'led_staff_advance', roles: ['staff_advance'] }]),
+				{ id: 'led_cash', groupId: 'g_cash', name: 'Shop cash', active: true },
+			],
 		}),
 		post: vi.fn(async (_request: unknown, _context: unknown, _by: string | null) => ({ id: 'jv_new' })),
 	};

@@ -43,7 +43,11 @@ describe('a structure from the CTC (SR1)', () => {
 		const c = new PayrollSetupController({} as never, templates as never, {} as never, {} as never);
 		c.preview({ components: STORE_STAFF, payINR: 360_000, ctc: true });
 		c.preview({ components: STORE_STAFF, payINR: 20_000, ctc: false });
-		expect(templates.previewCtc).toHaveBeenCalledWith(STORE_STAFF, 360_000);
+		// On PF and ESI unless the form says the person is not.
+		expect(templates.previewCtc).toHaveBeenCalledWith(STORE_STAFF, 360_000, expect.any(Date), {
+			pfOn: true,
+			esiOn: true,
+		});
 		expect(templates.preview).toHaveBeenCalledWith(STORE_STAFF, 20_000);
 	});
 });

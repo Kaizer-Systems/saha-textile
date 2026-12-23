@@ -18,7 +18,8 @@ import { PayrollService } from '../src/payroll/payroll.service';
 const at = '2027-04-20T06:00:00.000Z';
 const now = new Date(at);
 const refusal = (code: string) => ({ response: { message: code } });
-const ca = { userId: 'adm_ca', permissions: ['accounts.post', 'accounts.lock'] } as never;
+/** Someone who approves, posts and pays payroll, and may post into a closed month. */
+const ca = { userId: 'adm_ca', permissions: ['payroll.approve', 'payroll.post', 'accounts.lock'] } as never;
 /** ₹7,000 of bonus wages for a full month at 8.33%. */
 const MONTH_BONUS = bonusOn(7_000_00, BONUS_2026);
 
@@ -129,12 +130,15 @@ function build(options: Options = {}) {
 			{ id: 'g_cl', systemKey: options.noCurrentLiabilities ? 'loans_liability' : 'current_liabilities' },
 			{ id: 'g_dt', systemKey: 'duties_and_taxes' },
 			{ id: 'g_prov', systemKey: 'provisions' },
+			{ id: 'g_bank', systemKey: 'bank_accounts' },
 		],
 		ledgers: [
 			{ id: 'led_tds', groupId: 'g_cl', name: 'TDS payable', roles: ['tds_payable'] },
 			{ id: 'led_advance', groupId: 'g_ca', name: 'Staff advances', roles: ['staff_advance'] },
+			// The bank the bonus is paid from: money leaves only a bank or cash ledger.
+			{ id: 'led_bank', groupId: 'g_bank', name: 'HDFC current account', roles: [], active: true },
 			...(options.oldLedgers ?? []).map((l) => ({ ...l, roles: [] })),
-		] as { id: string; groupId: string; name: string; roles: string[] }[],
+		] as { id: string; groupId: string; name: string; roles: string[]; active?: boolean }[],
 	};
 	const posted: { idempotencyKey: string; id: string }[] = [];
 	const ledger = {
@@ -317,7 +321,7 @@ describe('the year’s bonus (BN1)', () => {
 
 	it('pays it once from a bank: provision off the payable, the rest to expense, any over-provision back', async () => {
 		const { service, ledger } = build({ runs: YEAR_RUNS });
-		const paid = await service.payBonus('2026-27', { bankLedgerId: 'led_bank', paidOn: '2027-04-20' }, ca);
+		const paid = await service.payBonus('2026-27', { bankLedgerId: 'led_bank', paidOn: '2027-04-20' }, ca, now);
 		const [request, context, by] = ledger.post.mock.calls[0] as unknown as [
 			{ lines: { ledger: { id: string }; locationId: string; debitPaise?: number; creditPaise?: number }[] },
 			unknown,
@@ -350,10 +354,10 @@ describe('the year’s bonus (BN1)', () => {
 		expect(paid.paidVoucherId).toBe('jv_1');
 		// Paid once.
 		await expect(
-			service.payBonus('2026-27', { bankLedgerId: 'led_bank', paidOn: '2027-04-21' }, undefined),
+			service.payBonus('2026-27', { bankLedgerId: 'led_bank', paidOn: '2027-04-21' }, undefined, now),
 		).rejects.toBeInstanceOf(ConflictException);
 		await expect(
-			service.payBonus('2026-27', { bankLedgerId: 'led_bank', paidOn: '2027-04-21' }, undefined),
+			service.payBonus('2026-27', { bankLedgerId: 'led_bank', paidOn: '2027-04-21' }, undefined, now),
 		).rejects.toMatchObject(refusal('bonus_paid'));
 	});
 
@@ -372,7 +376,7 @@ describe('the year’s bonus (BN1)', () => {
 			['emp_meera', 30, MONTH_BONUS],
 			['emp_kavya', 29, 0],
 		]);
-		await service.payBonus('2026-27', { bankLedgerId: 'led_bank', paidOn: '2027-04-20' }, ca);
+		await service.payBonus('2026-27', { bankLedgerId: 'led_bank', paidOn: '2027-04-20' }, ca, now);
 		const { lines } = ledger.post.mock.calls[0]?.[0] as unknown as {
 			lines: { ledger: { id: string }; locationId: string; debitPaise?: number; creditPaise?: number }[];
 		};
@@ -385,16 +389,21 @@ describe('the year’s bonus (BN1)', () => {
 
 	it('refuses a year with no bonus to pay, and posts as no one when no one is signed in', async () => {
 		await expect(
-			build({ runs: [] }).service.payBonus('2026-27', { bankLedgerId: 'led_bank', paidOn: '2027-04-20' }, ca),
+			build({ runs: [] }).service.payBonus(
+				'2026-27',
+				{ bankLedgerId: 'led_bank', paidOn: '2027-04-20' },
+				ca,
+				now,
+			),
 		).rejects.toMatchObject(refusal('bonus_nothing'));
 		const { service, ledger } = build({ runs: YEAR_RUNS });
-		await service.payBonus('2026-27', { bankLedgerId: 'led_bank', paidOn: '2027-04-20' }, undefined);
+		await service.payBonus('2026-27', { bankLedgerId: 'led_bank', paidOn: '2027-04-20' }, undefined, now);
 		expect(ledger.post.mock.calls[0]?.[2]).toBeNull();
 	});
 });
 
 describe('the bonus routes and rules (BN1)', () => {
-	it('reads the year with accounts.index and pays it with accounts.post', async () => {
+	it('reads the year with payroll.index and pays it with payroll.post', async () => {
 		const payroll = { bonusYear: vi.fn(async () => 'year'), payBonus: vi.fn(async () => 'paid') };
 		const controller = new PayrollController(payroll as never);
 		const pay = { bankLedgerId: 'led_bank', paidOn: '2027-04-20' };
@@ -409,7 +418,7 @@ describe('the bonus routes and rules (BN1)', () => {
 		]);
 		const perm = (m: 'bonusYear' | 'payBonus') =>
 			new Reflector().get(PERMISSIONS_KEY, PayrollController.prototype[m]);
-		expect([perm('bonusYear'), perm('payBonus')]).toEqual([['accounts.index'], ['accounts.post']]);
+		expect([perm('bonusYear'), perm('payBonus')]).toEqual([['payroll.index'], ['payroll.post']]);
 		expect(Reflect.getMetadata('path', PayrollController.prototype.bonusYear)).toBe('bonus/:year');
 		expect(Reflect.getMetadata('path', PayrollController.prototype.payBonus)).toBe('bonus/:year/pay');
 	});

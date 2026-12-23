@@ -19,6 +19,7 @@ import {
 	istDay,
 	prepaidUsePosting,
 	rolesOf,
+	VOUCHER_TITLES,
 	type ExpenseBillRepository,
 	type LocationRepository,
 	type PaymentVoucherRepository,
@@ -64,7 +65,7 @@ export class SupplierPrepaymentsService {
 		@Inject(LOCATION_REPOSITORY) private readonly locations: Pick<LocationRepository, 'list'>,
 		@Inject(LedgerService)
 		private readonly ledger: Pick<LedgerService, 'post' | 'ensureRoleLedger' | 'chart'>,
-		@Inject(DocumentNumbersService) private readonly numbers: Pick<DocumentNumbersService, 'issue'>,
+		@Inject(DocumentNumbersService) private readonly numbers: Pick<DocumentNumbersService, 'issueMoney'>,
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
 		@Inject(EditLogService) private readonly log: Pick<EditLogService, 'append'>,
 	) {}
@@ -118,7 +119,7 @@ export class SupplierPrepaymentsService {
 		};
 	}
 
-	/** "Pay in advance": a payment voucher (PV) to Advances to suppliers, from the bank or cash. */
+	/** "Pay in advance": a supplier payment (SP) to Advances to suppliers, from the bank or cash. */
 	async payAdvance(
 		supplierId: string,
 		write: SupplierAdvanceWrite,
@@ -133,12 +134,19 @@ export class SupplierPrepaymentsService {
 		const locationId = await this.bookedAt();
 		const at = now.toISOString();
 		const voucher = await this.transactions.withTransaction(async (context) => {
-			const number = await this.numbers.issue('paymentVoucher', { date: now }, context);
 			const voucherId = `pv_${randomUUID()}`;
+			// N4: an advance to a supplier is not a payment under reverse charge, so it takes a supplier payment number,
+			// which the company counts (core `MONEY_PAPERS`, where the CA's answer on advances would move it).
+			const issued = await this.numbers.issueMoney(
+				{ money: 'supplierAdvance' },
+				{ date: now, locationId, holder: { kind: 'paymentVoucher', id: voucherId }, by },
+				context,
+			);
+			const number = issued.number;
 			const posted = await this.ledger.post(
 				{
 					date: write.paidOn,
-					narration: `Payment voucher ${number} · ${supplier.legalName} · advance`,
+					narration: `${VOUCHER_TITLES[issued.paper]} ${number} · ${supplier.legalName} · advance`,
 					lines: advancePaymentPosting(write.amountINR, advancesId, paidFrom).map((line) => ({
 						...line,
 						locationId,
@@ -152,6 +160,9 @@ export class SupplierPrepaymentsService {
 			const made = PaymentVoucher.parse({
 				id: voucherId,
 				number,
+				// Copied values: the paper and the registration are kept as issued on purpose.
+				paper: issued.paper,
+				gstRegistrationId: issued.gstRegistrationId,
 				date: write.paidOn,
 				supplierId,
 				payeeName: supplier.legalName,

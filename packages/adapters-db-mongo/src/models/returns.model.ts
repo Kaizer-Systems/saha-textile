@@ -49,12 +49,21 @@ export const REFUND_VOUCHER_OLD_PAYMENT_INDEX = 'paymentId_1';
 /** One refund voucher per payment and refund event (`eventKey`): the once-per rule since 23 Dec 2026. */
 export const REFUND_VOUCHER_EVENT_KEY = { paymentId: 1, eventKey: 1 } as const;
 
-/** Refund vouchers (C, Rule 51): one per payment and refund event; RF numbers are unique. */
+/**
+ * The index that kept one RF number in the whole company until 23 Dec 2026. Each GST registration now counts its own
+ * Refund voucher series (numbering review N4), so migration 0049 drops it by this name.
+ */
+export const REFUND_VOUCHER_OLD_NUMBER_INDEX = 'number_1';
+
+/** One RF number per GST registration (N4); the register of issued numbers guards the series itself. */
+export const REFUND_VOUCHER_NUMBER_KEY = { gstRegistrationId: 1, number: 1 } as const;
+
+/** Refund vouchers (C, Rule 51): one per payment and refund event; an RF number is unique within its GST registration. */
 const RefundVoucherSchema = new Schema<AggregateDoc>(
 	{ _id: { type: String, required: true }, paymentId: { type: String, required: true } },
 	{ ...loose, collection: COLLECTION_NAMES.RefundVoucher },
 );
-RefundVoucherSchema.index({ number: 1 }, { unique: true });
+RefundVoucherSchema.index(REFUND_VOUCHER_NUMBER_KEY, { unique: true });
 RefundVoucherSchema.index(REFUND_VOUCHER_EVENT_KEY, { unique: true });
 RefundVoucherSchema.index({ orderId: 1 });
 RefundVoucherSchema.index({ date: -1 });

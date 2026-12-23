@@ -48,6 +48,7 @@ import {
 	type SupplierRepository,
 	supplierPaymentPosting,
 	type TransactionContext,
+	VOUCHER_TITLES,
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
@@ -83,8 +84,13 @@ const addressOf = (supplier: { address: { line: string; city: string; pin: strin
  * Reverse charge (accounts brief D, Rules 47A and 52; on roles and the RS-RCM rule set, accounts templates AT-D8).
  * A self-invoice is a draft until issued: issuing numbers it (SI/) and posts the expense and input tax against the
  * supplier and the reverse-charge tax payable. Paying the supplier issues a payment voucher (PV/) and posts it. Every
- * payment to a supplier gets a voucher (decision D5): a purchase entry's payment is recorded by the purchases page's
- * own step, unchanged, and then given its voucher.
+ * payment to a supplier gets a paper (decision D5): a purchase entry's payment is recorded by the purchases page's
+ * own step, unchanged, and then given its own.
+ *
+ * Numbering review, 23 Dec 2026 (N4): a self-invoice (s.31(3)(f)) and the payment voucher of a payment under reverse
+ * charge (s.31(3)(g), rule 52) are GST papers, each numbered in the series of the GST registration the self-invoice
+ * is made under. A payment of a stock bill is not a GST paper: it takes a supplier payment number (SP/), which the
+ * company counts. Which is which is one table, core `MONEY_PAPERS`.
  */
 @Injectable()
 export class SelfInvoicesService {
@@ -191,11 +197,15 @@ export class SelfInvoicesService {
 	}
 
 	/**
-	 * Where a self-invoice is made: the location the request names, which must be one the person works at, and its
-	 * GST registration. Reverse charge falls on a registered buyer, so a location without a GSTIN can't make one.
-	 * Never the header pill's location, nor the first one with a GSTIN (audit A-02): with no location named, a person
-	 * who works at exactly one location with a GSTIN is at that one (there is nothing to choose); anyone else is asked.
-	 * `strict` (a new self-invoice): a location must be named, whatever the person's locations.
+	 * Where a self-invoice is made ("Received at"): the location that received the service or goods, which the request
+	 * names and which must be one the person works at; for rent, the building's own location. Its GST registration is
+	 * the one that location falls under by the one location rule (`GstLocations.registrationIdAt`: its own, else the
+	 * home registration), the rule sales, purchases and transfers follow, so its State decides the tax and its
+	 * Self-invoice series the number. Reverse charge falls on a registered buyer, so a company with no registration
+	 * can't make one. Never the header pill's location, nor the first one with a GSTIN (audit A-02): with no location
+	 * named, a person who works at exactly one location with a GSTIN of its own is at that one (there is nothing to
+	 * choose); anyone else is asked. `strict` (a new self-invoice): a location must be named, whatever the person's
+	 * locations.
 	 */
 	private async where(
 		principal: AuthenticatedPrincipal | undefined,
@@ -215,9 +225,8 @@ export class SelfInvoicesService {
 		if (!named) throw new ConflictException(accountsRefusal('self_invoice_needs_a_location'));
 		if (!works.some((l) => l.id === named.id))
 			throw new ForbiddenException(accountsRefusal('location_out_of_scope'));
-		const registration = named.gstRegistrationId
-			? await this.company.getRegistration(named.gstRegistrationId)
-			: null;
+		const registrationId = await this.numbers.registrationAt(named.id);
+		const registration = registrationId ? await this.company.getRegistration(registrationId) : null;
 		if (!registration) throw new ConflictException(accountsRefusal('self_invoice_needs_a_gstin'));
 		return { locationId: named.id, gstRegistrationId: registration.id, state: registration.gstin.slice(0, 2) };
 	}
@@ -367,7 +376,17 @@ export class SelfInvoicesService {
 		// Rule 47A by the day the supply was received (RS-GST); no limit in force: never late.
 		const dueBy = selfInvoiceDeadline(draft.receivedOn, (await this.rule47A())(draft.receivedOn)?.days ?? null);
 		const issued = await this.tx.withTransaction(async (context) => {
-			const number = await this.numbers.issue('selfInvoice', { date: now }, context);
+			// s.31(3)(f): counted by the GST registration the self-invoice is made under (kept on the draft).
+			const number = await this.numbers.issue(
+				'selfInvoice',
+				{
+					date: now,
+					gstRegistrationId: draft.gstRegistrationId,
+					holder: { kind: 'selfInvoice', id },
+					by: actor,
+				},
+				context,
+			);
 			const posted = await this.ledger.post(
 				{
 					date,
@@ -439,12 +458,24 @@ export class SelfInvoicesService {
 		const actor = actorOf(principal);
 		const at = now.toISOString();
 		const result = await this.tx.withTransaction(async (context) => {
-			const number = await this.numbers.issue('paymentVoucher', { date: now }, context);
 			const voucherId = `pv_${randomUUID()}`;
+			// A payment under reverse charge: the GST payment voucher (s.31(3)(g)), in the series of the self-invoice's
+			// own registration.
+			const issued = await this.numbers.issueMoney(
+				{ money: 'reverseChargePayment' },
+				{
+					date: now,
+					gstRegistrationId: invoice.gstRegistrationId,
+					holder: { kind: 'paymentVoucher', id: voucherId },
+					by: actor,
+				},
+				context,
+			);
+			const number = issued.number;
 			const posted = await this.ledger.post(
 				{
 					date: write.paidOn,
-					narration: `Payment voucher ${number} · ${invoice.supplierName} · ${invoice.number}`,
+					narration: `${VOUCHER_TITLES[issued.paper]} ${number} · ${invoice.supplierName} · ${invoice.number}`,
 					lines: supplierPaymentPosting(write.amountINR, from, tdsINR).map((line) => ({
 						...line,
 						locationId: invoice.locationId,
@@ -458,6 +489,9 @@ export class SelfInvoicesService {
 			const voucher = PaymentVoucher.parse({
 				id: voucherId,
 				number,
+				// Copied values: the paper and the registration are kept as issued on purpose.
+				paper: issued.paper,
+				gstRegistrationId: issued.gstRegistrationId,
 				date: write.paidOn,
 				supplierId: invoice.supplierId,
 				payeeName: invoice.supplierName,
@@ -572,7 +606,8 @@ export class SelfInvoicesService {
 
 	/**
 	 * D4 (decision D5): a purchase entry's payment, recorded by the purchases page's own step unchanged, then given its
-	 * payment voucher. Purchase bills don't post to the books, so neither does this voucher.
+	 * paper. Purchase bills don't post to the books, so neither does it. N4: a payment of a stock bill is not under
+	 * reverse charge, so the paper is a supplier payment (SP/), counted for the company, at the entry's own location.
 	 */
 	async payPurchaseEntry(
 		entryId: string,
@@ -587,9 +622,23 @@ export class SelfInvoicesService {
 		if (!payment) throw new ConflictException(accountsRefusal('payment_not_recorded'));
 		const supplier = await this.suppliers.findById(entry.supplierId);
 		const voucher = await this.tx.withTransaction(async (context) => {
+			const voucherId = `pv_${randomUUID()}`;
+			const issued = await this.numbers.issueMoney(
+				{ money: 'supplierBill' },
+				{
+					date: now,
+					locationId: entry.locationId ?? null,
+					holder: { kind: 'paymentVoucher', id: voucherId },
+					by: actor,
+				},
+				context,
+			);
 			const made = PaymentVoucher.parse({
-				id: `pv_${randomUUID()}`,
-				number: await this.numbers.issue('paymentVoucher', { date: now }, context),
+				id: voucherId,
+				number: issued.number,
+				// Copied values: the paper and the registration are kept as issued on purpose.
+				paper: issued.paper,
+				gstRegistrationId: issued.gstRegistrationId,
 				date: payment.paidOn,
 				supplierId: entry.supplierId,
 				payeeName: entry.supplierName,
@@ -603,7 +652,8 @@ export class SelfInvoicesService {
 				supplierPaymentId: payment.id,
 				tdsINR: payment.tdsINR,
 				journalVoucherId: null,
-				locationId: null,
+				// The entry's own location (where its goods were received), so the paper has a place.
+				locationId: entry.locationId ?? null,
 				createdAt: now.toISOString(),
 				createdBy: actor,
 			});
@@ -673,7 +723,7 @@ export class SelfInvoicesService {
 						const posted = await this.ledger.post(
 							{
 								date: istDay(now),
-								narration: `Cancelled payment voucher ${voucher.number} · ${write.reason}`,
+								narration: `Cancelled ${VOUCHER_TITLES[voucher.paper ?? 'paymentVoucher'].toLowerCase()} ${voucher.number} · ${write.reason}`,
 								lines: paid.map((line) => ({
 									ledger: line.ledger,
 									locationId: voucher.locationId as string,

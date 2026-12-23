@@ -51,6 +51,7 @@ import {
 	ledgerClass,
 	rolesOf,
 	roundMoney,
+	VOUCHER_TITLES,
 	supplierCreditNotePosting,
 	supplierPaymentPosting,
 	termsOn,
@@ -129,7 +130,8 @@ export class ExpenseBillsService {
 		@Inject(COMPANY_REPOSITORY) private readonly company: Pick<CompanyRepository, 'listRegistrations'>,
 		@Inject(LedgerService)
 		private readonly ledger: Pick<LedgerService, 'post' | 'voucherByKey' | 'chart' | 'attachmentLinks'>,
-		@Inject(DocumentNumbersService) private readonly numbers: Pick<DocumentNumbersService, 'issue'>,
+		@Inject(DocumentNumbersService)
+		private readonly numbers: Pick<DocumentNumbersService, 'issue' | 'issueMoney' | 'registrationAt'>,
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
 		@Inject(PAYMENT_VOUCHER_REPOSITORY)
 		private readonly vouchers: Pick<PaymentVoucherRepository, 'insert' | 'forDocument'>,
@@ -359,7 +361,11 @@ export class ExpenseBillsService {
 		if (bill.status !== 'draft') throw refuse('expense_bill_not_draft');
 		const by = principal?.userId ?? null;
 		const posted = await this.transactions.withTransaction(async (context) => {
-			const number = await this.numbers.issue('expenseBill', { date: bill.billDate }, context);
+			const number = await this.numbers.issue(
+				'expenseBill',
+				{ date: bill.billDate, holder: { kind: 'expenseBill', id: bill.id }, by },
+				context,
+			);
 			const voucher = await this.ledger.post(
 				{
 					kind: 'document',
@@ -501,11 +507,19 @@ export class ExpenseBillsService {
 			this.locations.list().then((rows) => rows.find((l) => l.id === bill.locationId)),
 		]);
 		const first = bill.lines[0] as ExpenseBill['lines'][number];
-		const number = await this.numbers.issue('selfInvoice', { date: bill.billDate }, context);
+		const invoiceId = `si_${randomUUID()}`;
+		// A-02, N4: the self-invoice is made under the GST registration the bill's location falls under by the one
+		// location rule (its own, else the home registration), and numbered in that registration's Self-invoice series.
+		const gstRegistrationId = await this.numbers.registrationAt(bill.locationId);
+		const number = await this.numbers.issue(
+			'selfInvoice',
+			{ date: bill.billDate, gstRegistrationId, holder: { kind: 'selfInvoice', id: invoiceId }, by },
+			context,
+		);
 		const at = now.toISOString();
 		const tax = roundMoney(bill.igstINR + bill.blockedTaxINR);
 		const invoice = SelfInvoice.parse({
-			id: `si_${randomUUID()}`,
+			id: invoiceId,
 			number,
 			status: 'issued',
 			supplierId: bill.supplierId,
@@ -526,7 +540,8 @@ export class ExpenseBillsService {
 			receivedOn: bill.billDate,
 			date: bill.billDate,
 			locationId: bill.locationId,
-			gstRegistrationId: location?.gstRegistrationId ?? null,
+			// Copied value: the registration is kept as issued on purpose.
+			gstRegistrationId,
 			placeOfSupply: location?.stateCode ?? '',
 			interState: true,
 			taxableINR: bill.taxableINR,
@@ -605,12 +620,25 @@ export class ExpenseBillsService {
 		const by = principal?.userId ?? null;
 		const at = now.toISOString();
 		const result = await this.transactions.withTransaction(async (context) => {
-			const number = await this.numbers.issue('paymentVoucher', { date: now }, context);
 			const voucherId = `pv_${randomUUID()}`;
+			// N4: a bill on which we pay the GST ourselves (a bill from abroad) is paid on the GST payment voucher
+			// (s.31(3)(g)), in the series of the registration its location falls under; every other bill on a supplier
+			// payment, which the company counts.
+			const issued = await this.numbers.issueMoney(
+				{ money: bill.reverseCharge ? 'reverseChargePayment' : 'supplierBill' },
+				{
+					date: now,
+					locationId: bill.locationId,
+					holder: { kind: 'paymentVoucher', id: voucherId },
+					by,
+				},
+				context,
+			);
+			const number = issued.number;
 			const posted = await this.ledger.post(
 				{
 					date: write.paidOn,
-					narration: `Payment voucher ${number} · ${bill.supplierName} · ${bill.number ?? bill.billNumber}`,
+					narration: `${VOUCHER_TITLES[issued.paper]} ${number} · ${bill.supplierName} · ${bill.number ?? bill.billNumber}`,
 					lines: (foreign
 						? foreignPaymentPosting(settledINR, write.amountINR, from)
 						: supplierPaymentPosting(write.amountINR, from, tdsINR)
@@ -627,6 +655,9 @@ export class ExpenseBillsService {
 			const voucher = PaymentVoucher.parse({
 				id: voucherId,
 				number,
+				// Copied values: the paper and the registration are kept as issued on purpose.
+				paper: issued.paper,
+				gstRegistrationId: issued.gstRegistrationId,
 				date: write.paidOn,
 				supplierId: bill.supplierId,
 				payeeName: bill.supplierName,

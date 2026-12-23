@@ -4,7 +4,7 @@ wide: true
 description: Testing approach and completion checks for storefront and admin changes.
 status: scaffolded
 audience: [beginner, frontend, operator]
-last_verified: '2026-12-06'
+last_verified: '2026-12-23'
 source_of_truth:
     - apps/storefront/vite.config.ts
     - apps/storefront/package.json
@@ -12,6 +12,7 @@ source_of_truth:
     - apps/developer-portal-storybook/scripts/check-component-coverage.mjs
     - package.json
     - scripts/coverage.mjs
+    - scripts/check-single-copy.mjs
     - .github/workflows/ci.yml
     - e2e/dark-mode.spec.ts
     - e2e/dark-mode.admin.spec.ts
@@ -27,13 +28,14 @@ Both applications have unit tests beside their source (`vitest run`, run with `p
 
 ## Checks that run on every pull request
 
-| CI job                             | What it runs                                                                                                                                 |
-| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| Lint & Typecheck                   | `pnpm lint:shop` (ESLint and the repository guards, such as naming, i18n parity and icon titles), `pnpm test:scripts`, `pnpm typecheck:shop` |
-| Tests at 100% coverage             | `pnpm coverage`: every workspace's tests, with coverage measured                                                                             |
-| Production builds                  | Builds the apps                                                                                                                              |
-| Browser tests on production builds | `pnpm e2e:stack`: the Playwright suite against built apps                                                                                    |
-| Speed gate                         | Lighthouse on the shop's Home, in parts                                                                                                      |
+| CI job                                | What it runs                                                                                                                                                               |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Lint & Typecheck                      | `pnpm lint:shop` (ESLint and the repository guards, such as naming, i18n parity, icon titles, law values and single-copy code), `pnpm test:scripts`, `pnpm typecheck:shop` |
+| Tests at 100% coverage                | `pnpm coverage`: every workspace's tests, with coverage measured                                                                                                           |
+| Production builds                     | Builds the apps                                                                                                                                                            |
+| Browser tests on production builds    | `pnpm e2e:stack`: the Playwright suite against built apps                                                                                                                  |
+| Business flows with two of every part | `pnpm e2e:stack -- --two-copies`: the same suite with two copies of the API, the storefront and the worker, then the races between the API copies and the duplicate checks |
+| Speed gate                            | Lighthouse on the shop's Home, in parts                                                                                                                                    |
 
 ## Coverage
 
@@ -116,6 +118,7 @@ A change is done when it passes these checks, not when it renders once.
 - [ ] High-risk logic has focused automated coverage.
 - [ ] Provider popups, user-gesture limits, reload behaviour and multi-page social flows are tested in a real browser.
 - [ ] No browser secrets or sensitive logs were introduced.
+- [ ] The storefront's server code is right with two copies running (`pnpm check:single-copy`; see [Any number of copies](/maintenance/any-number-of-copies)).
 - [ ] The portal status, sources and verification date are updated.
 
 ## Limitations

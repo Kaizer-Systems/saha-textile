@@ -4,7 +4,7 @@ wide: true
 description: Shared decision rules for state, contracts, layers, reusable UI, and cross-application behavior.
 status: scaffolded
 audience: [beginner, frontend]
-last_verified: '2026-12-05'
+last_verified: '2026-12-23'
 source_of_truth:
     - apps/storefront/src/app/app.config.ts
     - apps/admin/src/app/app.config.ts
@@ -15,6 +15,8 @@ source_of_truth:
     - apps/admin/src/app/core/config/runtime-config.ts
     - packages/http-transport/src
     - packages/config
+    - apps/admin/src/app/shared/ui/toast/admin-toast.ts
+    - apps/admin/src/app/shared/ui/select/search-threshold.ts
 ---
 
 import { FrontendDecisionLab } from '@site/src/components/ApplicationAtlas';
@@ -77,6 +79,7 @@ Each application has its own `shared/ui` tree. There is no shared UI package, so
 - Reuse within an application is the norm: assemble a screen from the application's own `shared/ui` and feature templates before you add a component or a CSS class.
 - Do not import a package that does not exist, or duplicate a complex widget to prepare for one.
 - Name an icon-only admin action with a translated hover title (`pnpm check:icon-titles` enforces it).
+- The admin has one toast, `AdminToast`, and one rule for when a theme dropdown shows its search box. Both are set once in `apps/admin/src/app/app.config.ts`; see [Toasts](/admin/forms-tables-and-crud#toasts) and [Dropdowns](/admin/forms-tables-and-crud#dropdowns).
 - Give every reusable component a story in `apps/developer-portal-storybook`; see [Quality and definition of done](./quality-and-definition-of-done.md).
 
 When behaviour becomes stable across both applications, extract the smallest shared primitive, with accessibility and test coverage.

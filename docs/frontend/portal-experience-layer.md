@@ -3,7 +3,7 @@ title: Portal Experience Layer
 description: The developer portal's own interactive layer and its code map.
 status: implemented
 audience: [frontend]
-last_verified: '2026-12-07'
+last_verified: '2026-12-23'
 source_of_truth:
     - docs/engineering-live-context/owner-decisions-log.mdx
     - docs/engineering-live-context/project-progress.mdx
@@ -83,7 +83,7 @@ Every file carries a `NEXT-GEN-UI` banner comment. To list the whole layer, run 
 | `local-auth/{index.html,identity-loom.css,identity-loom.js}`       | Standalone sign-in page, animation and sound.                                      |
 | `static/img/saha-textile-seal.png`, `saha-textile-seal-180.png`    | The Saha Textile seal (navbar, sign-in, arrival) and the tab icon.                 |
 | `../../scripts/developer-portal-local-auth.mjs`                    | Loopback checks, credential comparison and session handling.                       |
-| `../../scripts/serve-developer-portal-persistent.mjs`              | Sign-in gate, routes and protected file serving.                                   |
+| `../../scripts/serve-developer-portal-persistent.mjs`              | Sign-in gate, routes, protected file serving and the `/live/` pass-through.        |
 | `src/components/ArchitectureReactor/{index.tsx,styles.module.css}` | The architecture diagram.                                                          |
 | `src/css/custom.css` (NEXT-GEN-UI block)                           | Global panel, highlight and scroll-reveal styles.                                  |
 | `plugins/portal-search`                                            | Build-time plugin that indexes page front matter for ⌘K.                           |
@@ -108,6 +108,8 @@ Every file carries a `NEXT-GEN-UI` banner comment. To list the whole layer, run 
 | `src/css/nextgen-theme.css`                                        | Shared theme tokens for the portal and its child tools.                            |
 | `src/data/command-verbs.ts`                                        | Typed adapter for palette commands.                                                |
 | `src/data/first-flight.ts`                                         | Typed adapter for tour paths.                                                      |
+
+The live CA questionnaire is outside this layer. Its page component (`src/components/CaQuestionnaire`), its build plugin (`plugins/ca-questionnaire`) and its table of contents (`src/theme/DocItem/TOC`) are described in [Live CA questionnaire](/tooling/live-ca-questionnaire).
 
 ## How search and instruments get their data
 

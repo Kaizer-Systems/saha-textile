@@ -45,6 +45,8 @@ export default [
 	},
 	{
 		path: 'image-profiles',
+		// The list is read with See files (`GET /admin/media/profiles`), not See Settings pages.
+		data: asks('attachment.index'),
 		loadComponent: () => import('./image-profiles/image-profiles').then((m) => m.ImageProfilesSettings),
 	},
 	{

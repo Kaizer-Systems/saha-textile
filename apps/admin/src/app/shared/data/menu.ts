@@ -279,7 +279,8 @@ export const menu: IMenu[] = [
 				path: '/measurement',
 				type: 'link',
 				level: 2,
-				permission: ['attribute.index'],
+				// See products: what the add-on templates' read asks on the server.
+				permission: ['product.index'],
 			},
 			{
 				parent_id: 3,
@@ -1183,7 +1184,8 @@ export const menu: IMenu[] = [
 				path: '/setting/image-profiles',
 				type: 'link',
 				level: 2,
-				permission: ['setting.index'],
+				// Both: it sits under Settings, and its list is read with See files.
+				permission: ['setting.index', 'attachment.index'],
 			},
 			{
 				parent_id: 19,

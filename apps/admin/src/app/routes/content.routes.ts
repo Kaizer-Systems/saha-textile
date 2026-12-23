@@ -51,8 +51,9 @@ export const content: Routes = [
 	},
 	{
 		path: 'measurement',
-		// The menu's code for Measurements; the same pages under `addon-template` ask for See products.
-		data: asks('attribute.index'),
+		// The same pages as `addon-template`, and the same read on the server: See products (the menu asked for See
+		// attributes, so the page opened for someone the server refused, and was hidden from someone it allowed).
+		data: asks('product.index'),
 		loadChildren: () => import('@features/addon-template/addon-template.routes'),
 	},
 	{

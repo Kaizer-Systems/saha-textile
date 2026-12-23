@@ -6,12 +6,14 @@ import { QUIET_ERRORS } from '@core/interceptors/global-error-handler.intercepto
 
 import type {
 	CounterBill,
+	CounterCommissionStatus,
 	CounterExchange,
 	CounterExchangeWrite,
 	CounterHere,
 	CounterQuote,
 	CounterQuoteWrite,
 	CounterSale,
+	CounterSalesman,
 	CounterSaleWrite,
 	CounterScan,
 	CounterSummary,
@@ -24,6 +26,8 @@ export const COUNTER_KEYS = {
 	quote: (write: CounterQuoteWrite | null) => ['counter', 'quote', write] as const,
 	bill: (orderId: string) => ['counter', 'bill', orderId] as const,
 	summary: (query: CounterSummaryQuery | null) => ['counter', 'summary', query] as const,
+	salesmen: (locationId: string | null, q: string) => ['counter', 'salesmen', locationId, q] as const,
+	commission: (locationId: string | null) => ['counter', 'commission', locationId] as const,
 };
 
 /** Today in India, as the counter's day. */
@@ -70,6 +74,16 @@ export class CounterGateway {
 		return this.http.post<CounterExchange>(this.api(`sales/${encodeURIComponent(orderId)}/exchange`), write);
 	}
 
+	/** Sold by (Salesman and commission brief, S4): this shop's own staff by name or employee code, 20 at most. */
+	salesmen(locationId: string, q: string): Observable<CounterSalesman[]> {
+		return this.http.get<CounterSalesman[]>(this.api('salesmen'), { params: { locationId, ...(q ? { q } : {}) } });
+	}
+
+	/** Whether commission is worked out at this shop now, and the rule set in force today; never an amount (S11). */
+	commission(locationId: string): Observable<CounterCommissionStatus> {
+		return this.http.get<CounterCommissionStatus>(this.api('commission'), { params: { locationId } });
+	}
+
 	summary(query: CounterSummaryQuery): Observable<CounterSummary> {
 		return this.http.get<CounterSummary>(this.api('summary'), { params: { ...query } });
 	}
@@ -91,6 +105,8 @@ const COUNTER_CODES = new Set([
 	'counter_address_needed',
 	'counter_code_unknown',
 	'counter_sale_not_found',
+	'counter_salesman_needed',
+	'counter_salesman_not_here',
 	'cash_receipt_over_limit',
 	'cash_handed_short',
 	'location_unknown',

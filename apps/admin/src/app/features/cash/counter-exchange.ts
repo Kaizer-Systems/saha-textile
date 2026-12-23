@@ -11,10 +11,17 @@ import { COUNTER_KEYS, CounterGateway, counterProblemKey } from '@core/counter/c
 import { money } from '@core/orders/order-format';
 import { apiProblem, openPdf, shortDate, StockQuantityPipe } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
+import { CounterSoldBy } from '@features/order/create-order/counter-sold-by';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
-import type { AdminCartLine, CounterExchangeWrite, CounterPaymentMethod, ReturnReason } from '@saha-textile/contracts';
+import type {
+	AdminCartLine,
+	CounterExchangeWrite,
+	CounterPaymentMethod,
+	CounterSalesman,
+	ReturnReason,
+} from '@saha-textile/contracts';
 
 /** What can come back from the bill, with the screen's own choices. */
 interface BackRow {
@@ -54,12 +61,13 @@ let counter = 0;
 /**
  * Exchange at the counter (accounts brief P3): find the bill, pick what comes back and where it goes, scan what goes
  * out instead. The credit note, the new tax invoice and the cash move together; money given back is cash from the
- * till, money the buyer pays may be cash, UPI or card.
+ * till, money the buyer pays may be cash, UPI or card. What goes out is a new bill, so it names its salesman
+ * (Salesman and commission brief): the old bill's to start with, and it can be changed.
  */
 @Component({
 	selector: 'app-counter-exchange',
 	templateUrl: './counter-exchange.html',
-	imports: [NumberDirective, TranslocoModule, FormsModule, PageWrapper, StockQuantityPipe],
+	imports: [CounterSoldBy, NumberDirective, TranslocoModule, FormsModule, PageWrapper, StockQuantityPipe],
 })
 export class CounterExchangePage {
 	private readonly gateway = inject(CounterGateway);
@@ -84,6 +92,14 @@ export class CounterExchangePage {
 	readonly settle = signal<CounterPaymentMethod>('cash');
 	readonly reference = signal('');
 	readonly busy = signal(false);
+	/** The new bill's salesman as picked here; `undefined` until someone is picked or cleared: the old bill's. */
+	readonly pickedSalesman = signal<CounterSalesman | null | undefined>(undefined);
+	readonly salesman = computed<CounterSalesman | null>(() => {
+		const picked = this.pickedSalesman();
+		if (picked !== undefined) return picked;
+		const old = this.bill.data()?.salesman;
+		return old ? { employeeId: old.employeeId, name: old.name, code: old.code, designation: '' } : null;
+	});
 	readonly problem = signal<{ key: string; params: Record<string, string> } | null>(null);
 
 	readonly rows = computed<BackRow[]>(() =>
@@ -122,7 +138,9 @@ export class CounterExchangePage {
 		() =>
 			!this.busy() &&
 			this.backINR() > 0 &&
-			(!this.out().length || (!this.quote.isFetching() && !!this.quote.data()?.lines.length)) &&
+			// What goes out is a new bill: it waits for its price and for who sold it.
+			(!this.out().length ||
+				(!this.quote.isFetching() && !!this.quote.data()?.lines.length && !!this.salesman())) &&
 			(this.differenceINR() <= 0 || this.settle() === 'cash' || this.reference().trim().length > 0),
 	);
 
@@ -219,6 +237,7 @@ export class CounterExchangePage {
 	async exchange(): Promise<void> {
 		const orderId = this.orderId();
 		if (!orderId || !this.canExchange()) return;
+		const salesman = this.out().length ? this.salesman() : null;
 		const write: CounterExchangeWrite = {
 			back: this.rows().flatMap((row) => {
 				const pick = this.back()[row.lineId];
@@ -237,6 +256,7 @@ export class CounterExchangePage {
 			reference: this.reference().trim(),
 			expectedBackINR: this.backINR(),
 			expectedOutINR: this.outINR(),
+			...(salesman ? { salesmanEmployeeId: salesman.employeeId } : {}),
 		};
 		this.busy.set(true);
 		this.problem.set(null);
@@ -251,6 +271,7 @@ export class CounterExchangePage {
 			if (done.sale) await this.printSale(done.sale.orderId);
 			this.back.set({});
 			this.out.set([]);
+			this.pickedSalesman.set(undefined);
 			await this.router.navigate(['/cash/exchange']);
 		} catch (error) {
 			this.problem.set(counterProblemKey(apiProblem(error, 'cash_failed')));

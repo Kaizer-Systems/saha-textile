@@ -1,0 +1,35 @@
+<!-- Pictures a1, a2, f2: the list on the left, what it means for commission on the right (below it on a phone). -->
+<div class="row g-3 align-items-start">
+	<div class="col-xl-6">
+		<label class="form-label-title d-block mb-2">
+			{{ 'counter_sold_by' | transloco }}
+			<span class="theme-color required-dot ms-2">*</span>
+		</label>
+		<!-- keep-case: a name and an employee code keep their own case. -->
+		<select2
+			class="custom-select keep-case"
+			id="counter_sold_by"
+			[placeholder]="'counter_sold_by_find' | transloco"
+			[data]="options()"
+			[value]="salesman()?.employeeId ?? ''"
+			[customSearchEnabled]="true"
+			[minCountForSearch]="0"
+			[resettable]="true"
+			[noResultMessage]="'counter_sold_by_none' | transloco"
+			(search)="search($event)"
+			(update)="pick($event)"
+		/>
+	</div>
+	<div class="col-xl-6">
+		<p
+			class="help-text mt-xl-4 pt-xl-3 mb-0"
+			id="counter_sold_by_help"
+		>
+			@if (off(); as why) { {{ 'counter_sold_by_required' | transloco }} {{ (why === 'off' ? 'counter_sold_by_off'
+			: 'counter_sold_by_no_rule_set') | transloco }} } @else { @if (!salesman()) { {{ 'counter_sold_by_required'
+			| transloco }} {{ (storeName() ? 'counter_sold_by_staff' : 'counter_sold_by_staff_here') | transloco: {
+			store: storeName() } }} } @if (ruleSet(); as set) { {{ 'counter_sold_by_rule_set' | transloco: { name:
+			set.name, version: set.version } }} @if (salesman()) { {{ 'counter_sold_by_amount_note' | transloco }} } } }
+		</p>
+	</div>
+</div>

@@ -7,6 +7,17 @@
 	<div class="row">
 		<div class="col-xxl-8">
 			@if (desk.on()) {
+			<!-- Salesman and commission brief, pictures a1, a2, f2: who sold the bill, above who it is for. -->
+			<div class="card">
+				<div class="card-body">
+					<app-counter-sold-by
+						[locationId]="desk.store()?.locationId ?? null"
+						[storeName]="desk.store()?.name ?? ''"
+						[salesman]="desk.salesman()"
+						(salesmanChange)="desk.setSalesman($event)"
+					/>
+				</div>
+			</div>
 			<app-order-buyer-card [counter]="true" />
 			} @else if (draft.addingTo(); as adding) {
 			<!-- oo02 "Add pieces": the buyer is the open order's; the cart joins that order. -->

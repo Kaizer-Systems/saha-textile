@@ -29,6 +29,7 @@ import { ProductBoxSkeleton } from '@shared/ui/skeleton/product-box-skeleton/pro
 import { cartKidRows, CartKidRow } from './cart-kids';
 import { CounterDesk } from './counter-desk';
 import { CounterSale } from './counter-sale';
+import { CounterSoldBy } from './counter-sold-by';
 import { OrderBuyerCard } from './order-buyer-card';
 import { OrderProductCard } from './order-product-card';
 import { OrderSetPopup } from './order-set-popup';
@@ -67,6 +68,7 @@ export interface ShownRow {
  * needs in it (`CounterDesk`): the buyer card in counter mode, "Scan or search an item" (Enter adds a scanned SKU),
  * the cards counting the store's own stock ("2 here · 4 elsewhere", "Not here"), and the cart priced at the store with
  * Taxable, CGST + SGST and Total, ending in "Take payment", which takes the money and issues the tax invoice at once.
+ * Above the buyer card sits "Sold by" (Salesman and commission brief, a1, a2, f2): required on every counter sale.
  */
 @Component({
 	selector: 'app-create-order',
@@ -90,6 +92,7 @@ export interface ShownRow {
 		OrderBuyerCard,
 		OrderProductCard,
 		CounterSale,
+		CounterSoldBy,
 	],
 })
 export class CreateOrder {

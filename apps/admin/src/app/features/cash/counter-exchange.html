@@ -196,6 +196,14 @@
 							</tbody>
 						</table>
 					</div>
+					<!-- The new bill names who sold it: the old bill's salesman to start with (Salesman and commission brief). -->
+					<div class="mt-3">
+						<app-counter-sold-by
+							[locationId]="b.locationId"
+							[salesman]="salesman()"
+							(salesmanChange)="pickedSalesman.set($event)"
+						/>
+					</div>
 					} @else {
 					<p class="help-text mb-0">{{ 'counter_going_out_none' | transloco }}</p>
 					}

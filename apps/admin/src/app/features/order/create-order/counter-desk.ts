@@ -27,6 +27,7 @@ import type {
 	CounterLineWrite,
 	CounterQuoteWrite,
 	CounterSale as CounterSaleDone,
+	CounterSalesman,
 	CustomerBuyerOption,
 	SavedAddressRow,
 } from '@saha-textile/contracts';
@@ -79,6 +80,10 @@ export function addressLine(rows: readonly SavedAddressRow[]): string {
  * and fills in its name and address. The address appears only when the bill needs one (CGST rule 46: with a GSTIN, or
  * from the limit RS-GST gives for today), and then the name is needed too. Take payment (P2) sells, invoices and prints
  * in one go. One per Create order screen (provided there): leaving the page clears the bill, as before.
+ *
+ * Sold by (Salesman and commission brief, pictures a1, a2, f2; owner 23 Dec 2026): every counter bill names one of the
+ * shop's own staff, whether Sales commission is on or off, so Take payment waits for one. The choice belongs to the
+ * shop it was made at (another shop's counter starts with nobody) and to one bill (the next bill asks again).
  */
 @Injectable()
 export class CounterDesk {
@@ -141,6 +146,13 @@ export class CounterDesk {
 	readonly billBuyer = signal<CounterBillBuyer | null>(null);
 	readonly business = signal<BusinessBuyerOption | null>(null);
 	readonly address = signal('');
+	/** Who sold this bill, with the shop they were chosen at. */
+	private readonly soldBy = signal<{ locationId: string; salesman: CounterSalesman } | null>(null);
+	/** The bill's salesman; nobody while the counter is at another shop than the one they were chosen at. */
+	readonly salesman = computed(() => {
+		const pick = this.soldBy();
+		return pick && pick.locationId === this.store()?.locationId ? pick.salesman : null;
+	});
 
 	/** The bill's buyer as the sale sends it: the business's GSTIN, name and phone, or the customer's name and phone. */
 	readonly buyer = computed<CounterBuyerWrite>(() => {
@@ -178,11 +190,15 @@ export class CounterDesk {
 			: this.transloco.translate('counter_needs_address_value', { limit: this.rupees(limit) });
 	});
 
-	/** Take payment waits for priced lines the invoice can take, a business when Business is chosen, and rule 46. */
+	/**
+	 * Take payment waits for the salesman, priced lines the invoice can take, a business when Business is chosen, and
+	 * rule 46.
+	 */
 	readonly canPay = computed(() => {
 		const quote = this.quote.data();
 		return (
 			!!this.store() &&
+			!!this.salesman() &&
 			this.lines().length > 0 &&
 			!this.quote.isFetching() &&
 			!!quote &&
@@ -196,6 +212,12 @@ export class CounterDesk {
 
 	toggle(on: boolean): void {
 		this.on.set(on);
+	}
+
+	/** Sold by: one of this shop's own staff, or nobody again. */
+	setSalesman(salesman: CounterSalesman | null): void {
+		const store = this.store();
+		this.soldBy.set(salesman && store ? { locationId: store.locationId, salesman } : null);
 	}
 
 	/** Enter in "Scan or search an item": an exact SKU joins the bill as scanned (true); anything else stays a search. */
@@ -336,7 +358,8 @@ export class CounterDesk {
 	async takePayment(): Promise<void> {
 		const store = this.store();
 		const quote = this.quote.data();
-		if (!this.canPay() || !store || !quote) return;
+		const salesman = this.salesman();
+		if (!this.canPay() || !store || !quote || !salesman) return;
 		// Revision 9 (F3): the methods taken at this store's counter; the popup keeps its fixed rows if they can't be read.
 		const methods = await firstValueFrom(
 			this.methodsGateway.choices({ screen: 'counter', locationId: store.locationId }),
@@ -361,6 +384,7 @@ export class CounterDesk {
 				lines: counterWrites(this.lines()),
 				buyer: this.buyer(),
 				expectedTotalINR: quote.totalINR,
+				salesmanEmployeeId: salesman.employeeId,
 			},
 			methods,
 		};
@@ -369,6 +393,8 @@ export class CounterDesk {
 		if (!sold) return;
 		this.lines.set([]);
 		this.setKind('person');
+		// One salesman per bill: the next bill asks who sold it.
+		this.soldBy.set(null);
 		this.notifier.showSuccess(this.transloco.translate('counter_sold', { number: sold.invoiceNumber }));
 		try {
 			openPdf(await firstValueFrom(this.gateway.print(sold.orderId, sold.print)));

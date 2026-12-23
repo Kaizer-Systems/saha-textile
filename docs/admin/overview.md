@@ -83,27 +83,27 @@ The groups are listed in the order of the sidebar. The last column of each table
 
 ### Accounts
 
-| Menu entry                       | What it is for                                                                    | Page                                                                                           |
-| -------------------------------- | --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| **Overview**                     | Eight cards of balances and what is waiting for someone                           | [Accounts menu, lists and Overview](../accounts/accounts-lists.md#overview)                    |
-| **Day book**                     | Every posted voucher of a day or a period                                         | [Accounts menu, lists and Overview](../accounts/accounts-lists.md#day-book)                    |
-| **Sales and purchases**          | Sales and purchase documents as lists                                             | [Accounts menu, lists and Overview](../accounts/accounts-lists.md#sales-and-purchases)         |
-| **Vouchers**                     | Receipts, payments, journals and the other vouchers, and the voucher form         | [Accounts menu, lists and Overview](../accounts/accounts-lists.md#vouchers-tabs)               |
-| **Ledgers**                      | The chart of accounts and each ledger's entries                                   | [General ledger](../accounts/general-ledger.md)                                                |
-| **Bank accounts**                | Bank accounts, statements and reconciliation                                      | [Bank accounts](../accounts/banks.md)                                                          |
-| **Settlements**                  | Gateway, card machine and courier payouts                                         | [Settlements](../accounts/settlements.md)                                                      |
-| **Shipping: charged and paid**   | Delivery partners' bills against what customers were charged                      | [Delivery partners' bills](../accounts/delivery-bills.md)                                      |
-| **GST returns**                  | The returns of each GSTIN, from the books                                         | [GST returns](../accounts/gst-returns.md)                                                      |
-| **Input credit check (GSTR-2B)** | Purchase credit checked against the GSTR-2B statement                             | [GST returns](../accounts/gst-returns.md)                                                      |
-| **GST reports**                  | Every GST report in one list, with which a GSTIN files                            | [GST returns](../accounts/gst-returns.md)                                                      |
-| **TDS payable**                  | Tax deducted on payments, its challans and returns                                | [TDS](../accounts/tds.md)                                                                      |
-| **Government corrections**       | Corrections filed with, or demanded by, the government for a period already filed | [Government corrections](../accounts/government-corrections.md)                                |
-| **E-invoices**, **E-way bills**  | E-invoices and e-way bills, made by hand or through a provider                    | [E-invoice and e-way bill](../gst-edocs/overview.md)                                           |
-| **Rent and recurring entries**   | Drafts made on their day each month, for someone to check and post                | [Accounts menu, lists and Overview](../accounts/accounts-lists.md)                             |
-| **Fixed assets**                 | The asset register and depreciation                                               | [Fixed assets](../accounts/fixed-assets.md)                                                    |
-| **Reports**                      | Financial statements, outstanding amounts and the report library                  | [Financial statements](../accounts/financial-statements.md), Reports and report builder        |
-| **Periods and locks**            | Closing and locking months, and closing the year                                  | [Periods and locks](../accounts/periods-and-locks.md), [Year close](../accounts/year-close.md) |
-| **Import**                       | Bringing the books in when the company starts on the software                     | [General ledger](../accounts/general-ledger.md)                                                |
+| Menu entry                       | What it is for                                                                    | Page                                                                                                                                 |
+| -------------------------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| **Overview**                     | Eight cards of balances and what is waiting for someone                           | [Accounts menu, lists and Overview](../accounts/accounts-lists.md#overview)                                                          |
+| **Day book**                     | Every posted voucher of a day or a period                                         | [Accounts menu, lists and Overview](../accounts/accounts-lists.md#day-book)                                                          |
+| **Sales and purchases**          | Sales and purchase documents as lists                                             | [Accounts menu, lists and Overview](../accounts/accounts-lists.md#sales-and-purchases)                                               |
+| **Vouchers**                     | Receipts, payments, journals and the other vouchers, and the voucher form         | [Accounts menu, lists and Overview](../accounts/accounts-lists.md#vouchers-tabs)                                                     |
+| **Ledgers**                      | The chart of accounts and each ledger's entries                                   | [General ledger](../accounts/general-ledger.md)                                                                                      |
+| **Bank accounts**                | Bank accounts, statements and reconciliation                                      | [Bank accounts](../accounts/banks.md)                                                                                                |
+| **Settlements**                  | Gateway, card machine and courier payouts                                         | [Settlements](../accounts/settlements.md)                                                                                            |
+| **Shipping: charged and paid**   | Delivery partners' bills against what customers were charged                      | [Delivery partners' bills](../accounts/delivery-bills.md)                                                                            |
+| **GST returns**                  | The returns of each GSTIN, from the books                                         | [GST returns](../accounts/gst-returns.md)                                                                                            |
+| **Input credit check (GSTR-2B)** | Purchase credit checked against the GSTR-2B statement                             | [GST returns](../accounts/gst-returns.md)                                                                                            |
+| **GST reports**                  | Every GST report in one list, with which a GSTIN files                            | [GST returns](../accounts/gst-returns.md)                                                                                            |
+| **TDS payable**                  | Tax deducted on payments, its challans and returns                                | [TDS](../accounts/tds.md)                                                                                                            |
+| **Government corrections**       | Corrections filed with, or demanded by, the government for a period already filed | [Government corrections](../accounts/government-corrections.md)                                                                      |
+| **E-invoices**, **E-way bills**  | E-invoices and e-way bills, made by hand or through a provider                    | [E-invoice and e-way bill](../gst-edocs/overview.md)                                                                                 |
+| **Rent and recurring entries**   | Drafts made on their day each month, for someone to check and post                | [Accounts menu, lists and Overview](../accounts/accounts-lists.md)                                                                   |
+| **Fixed assets**                 | The asset register and depreciation                                               | [Fixed assets](../accounts/fixed-assets.md)                                                                                          |
+| **Reports**                      | Financial statements, outstanding amounts and the report library                  | [Financial statements](../accounts/financial-statements.md), [Reports and report builder](../accounts/reports-and-report-builder.md) |
+| **Periods and locks**            | Closing and locking months, and closing the year                                  | [Periods and locks](../accounts/periods-and-locks.md), [Year close](../accounts/year-close.md)                                       |
+| **Import**                       | Bringing the books in when the company starts on the software                     | [General ledger](../accounts/general-ledger.md)                                                                                      |
 
 ### Cash
 
@@ -117,18 +117,18 @@ The groups are listed in the order of the sidebar. The last column of each table
 
 ### Payroll
 
-| Menu entry                             | What it is for                                       | Page                                                |
-| -------------------------------------- | ---------------------------------------------------- | --------------------------------------------------- |
-| **My attendance**                      | A person's own attendance and leave                  | Attendance and leave                                |
-| **My commission**                      | A salesman's own commission                          | [Sales commission](../accounts/sales-commission.md) |
-| **Employees**, **Salary structures**   | Employees and how their pay is made up               | Employees and pay                                   |
-| **Attendance and leave**               | A location's month of attendance, leave and holidays | Attendance and leave                                |
-| **Payroll runs**                       | The month's payroll, from draft to payslips          | Payroll runs and payslips                           |
-| **Increments**, **Advances and loans** | Pay revisions, advances and their recovery           | Employees and pay                                   |
-| **Sales commission**                   | Commission earned on counter bills                   | [Sales commission](../accounts/sales-commission.md) |
-| **Statutory returns**                  | PF, ESI, professional tax and salary TDS             | Statutory returns and tax                           |
+| Menu entry                             | What it is for                                       | Page                                                                 |
+| -------------------------------------- | ---------------------------------------------------- | -------------------------------------------------------------------- |
+| **My attendance**                      | A person's own attendance and leave                  | [Attendance and leave](../payroll/attendance-and-leave.md)           |
+| **My commission**                      | A salesman's own commission                          | [Sales commission](../accounts/sales-commission.md)                  |
+| **Employees**, **Salary structures**   | Employees and how their pay is made up               | [Employees and pay](../payroll/employees-and-pay.md)                 |
+| **Attendance and leave**               | A location's month of attendance, leave and holidays | [Attendance and leave](../payroll/attendance-and-leave.md)           |
+| **Payroll runs**                       | The month's payroll, from draft to payslips          | [Payroll runs and payslips](../payroll/payroll-runs-and-payslips.md) |
+| **Increments**, **Advances and loans** | Pay revisions, advances and their recovery           | [Employees and pay](../payroll/employees-and-pay.md)                 |
+| **Sales commission**                   | Commission earned on counter bills                   | [Sales commission](../accounts/sales-commission.md)                  |
+| **Statutory returns**                  | PF, ESI, professional tax and salary TDS             | [Statutory returns and tax](../payroll/statutory-returns-and-tax.md) |
 
-The area as a whole is introduced on Payroll overview.
+The area as a whole is introduced on [Payroll overview](../payroll/overview.md).
 
 ### Purchases and Stock
 

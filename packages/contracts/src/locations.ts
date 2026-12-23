@@ -102,8 +102,11 @@ export const Location = z.object({
 	gstRegistrationId: Id.nullable().default(null),
 	/** Name and address on its invoices: the company's as registered, or this location's under the company name. */
 	invoiceIdentity: z.enum(['company', 'location']).default('company'),
-	/** One series for the whole GSTIN, or one per location; GST needs unique numbers per GSTIN per year. */
-	numberSeries: z.enum(['gstin', 'location']).default('gstin'),
+	/*
+	 * `numberSeries` (one series for the whole GSTIN, or one per location) was removed on 23 Dec 2026 (owner: "Yes,
+	 * remove them"; numbering review F6): nothing ever read it, and a GST paper's series is each GST registration's own
+	 * (core `PAPER_KINDS`). A location saved with it still reads: the object drops a key it does not name.
+	 */
 	counterCashBox: z.boolean().default(false),
 	pettyCashFloatINR: z.number().nonnegative().max(10_000_000).default(0),
 	/**

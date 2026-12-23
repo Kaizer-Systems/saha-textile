@@ -60,7 +60,6 @@ const place = (over: Record<string, unknown> = {}) => ({
 	shopsEstablishmentNo: '',
 	gstRegistrationId: null,
 	invoiceIdentity: 'location',
-	numberSeries: 'gstin',
 	counterCashBox: false,
 	pettyCashFloatINR: 0,
 	active: true,

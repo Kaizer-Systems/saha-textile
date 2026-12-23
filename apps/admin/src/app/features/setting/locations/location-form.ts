@@ -51,7 +51,6 @@ const blank = (): LocationWrite => ({
 	shopsEstablishmentNo: '',
 	gstRegistrationId: null,
 	invoiceIdentity: 'location',
-	numberSeries: 'gstin',
 	counterCashBox: false,
 	pettyCashFloatINR: 0,
 	active: true,

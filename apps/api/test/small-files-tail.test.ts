@@ -69,7 +69,6 @@ describe('locations: the last cases', () => {
 					shopsEstablishmentNo: '',
 					gstRegistrationId: null,
 					invoiceIdentity: 'company',
-					numberSeries: 'gstin',
 					counterCashBox: false,
 					pettyCashFloatINR: 0,
 					active: true,

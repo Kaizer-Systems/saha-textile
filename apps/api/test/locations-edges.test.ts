@@ -96,7 +96,6 @@ const write = (patch: Partial<LocationWrite> = {}): LocationWrite => ({
 	shopsEstablishmentNo: '',
 	gstRegistrationId: null,
 	invoiceIdentity: 'company',
-	numberSeries: 'gstin',
 	counterCashBox: false,
 	pettyCashFloatINR: 0,
 	active: true,

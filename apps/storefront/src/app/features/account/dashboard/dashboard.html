@@ -32,10 +32,7 @@
 							/>
 							<div class="totle-detail">
 								<h5>{{ 'balance'| transloco}}</h5>
-								<h3>
-									{{ ((user$ | async)?.wallet ? (user$ | async)?.wallet?.balance : 0) | currencySymbol
-									}}
-								</h3>
+								<h3>{{ walletBalance() }}</h3>
 							</div>
 						</div>
 					</div>
@@ -73,7 +70,7 @@
 							/>
 							<div class="totle-detail">
 								<h5>{{ 'total_orders' | transloco}}</h5>
-								<h3>{{ (user$ | async)?.orders_count ? (user$ | async)?.orders_count : 0 }}</h3>
+								<h3>{{ ordersCount() }}</h3>
 							</div>
 						</div>
 					</div>

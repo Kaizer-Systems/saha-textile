@@ -19,6 +19,12 @@ vi.mock('@data-access/queries/notification.queries', () => ({
 	injectNotificationsQuery: () => ({ data: notifications }),
 }));
 
+// The Dashboard's two tiles read the wallet's and My orders' first pages.
+const wallet = signal<{ balanceINR: number } | undefined>(undefined);
+const orders = signal<{ total: number } | undefined>(undefined);
+vi.mock('@data-access/queries/wallet.queries', () => ({ injectWalletTransactionsQuery: () => ({ data: wallet }) }));
+vi.mock('@data-access/queries/order.queries', () => ({ injectMyOrdersQuery: () => ({ data: orders }) }));
+
 afterEach(() => notifications.set(undefined));
 
 describe('Account shell', () => {

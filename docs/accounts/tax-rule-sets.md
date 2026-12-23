@@ -34,7 +34,7 @@ This page covers the rule data itself. Making, publishing and installing version
 
 A law value has a first day, often a last day, and a source. Two values for the same thing can both matter on the same working day: a bill dated last year is judged by last year's limit while today's bill is judged by today's. A constant in code can hold only one of them, and changing it needs a release.
 
-Rule data solves both:
+Rule data removes both problems:
 
 - every entry carries its own law dates, so entries for the same thing sit side by side;
 - a look-up takes the document's own date, so each document meets the entry that was law on its day;
@@ -44,11 +44,11 @@ Rule data solves both:
 
 A rule set is an accounts template of type `taxRules` with a reference code such as `RS-TDS`.
 
-| Level    | Holds                                                                                                     | Changes how                                                   |
-| -------- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| Rule set | Its code, name, the kinds of business it applies to, and the list it holds (`list`, fixed once published) | Never, once published                                         |
-| Version  | A complete copy of the entries, the day it was published (`validFrom`), its source and CA review state    | Never: a change is the next version                           |
-| Entry    | One legal value with its law dates, source and scope                                                      | Never inside a version: a newer version carries the new entry |
+| Level    | Holds                                                                                                  | Changes how                                                   |
+| -------- | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------- |
+| Rule set | Its code, name, the kinds of business it applies to, and the list it holds (`list`)                    | Its list is fixed once published                              |
+| Version  | A complete copy of the entries, the day it was published (`validFrom`), its source and CA review state | Never: a change is the next version                           |
+| Entry    | One legal value with its law dates, source and scope                                                   | Never inside a version: a newer version carries the new entry |
 
 The company uses one installed version of each rule set (`templateInstalls`). The version's `validFrom` is only its publishing day. It never decides what applies on a day; the entries' own dates do.
 

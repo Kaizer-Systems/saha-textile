@@ -60,7 +60,7 @@ import {
 	type PayrollRunRepository,
 	type CompanyRepository,
 	type DocumentLockRepository,
-	fiscalYearOf,
+	financialYearOfDay,
 	type GeneralLedgerRepository,
 	type GstReturnRepository,
 	istDay,
@@ -116,6 +116,7 @@ import { CompanyService } from '../company/company.service';
 import { hsnRates } from '../gst/gst-law-entries';
 import { GstLocations } from '../gst/gst-locations';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { yearStartMonthOf } from '../common/company-year';
 import {
 	ADJUSTMENT_REQUEST_REPOSITORY,
 	ADMIN_USER_REPOSITORY,
@@ -1479,13 +1480,14 @@ export class LedgerService {
 	async periodGrid(
 		today = istDay(new Date()),
 	): Promise<{ months: string[]; locks: PeriodLock[]; filings: GstReturnFiling[] }> {
-		const fy = fiscalYearOf(today);
-		const start = Number(fy.slice(0, 4)) - 1;
+		// The books year, by the company's own setting (Settings › Company, "Financial year starts in"): the month it
+		// starts in is read, never written here.
+		const startMonth = yearStartMonthOf(await this.company.getProfile());
+		const start = Number(financialYearOfDay(today, startMonth).from.slice(0, 4)) - 1;
 		const months: string[] = [];
 		for (let i = 0; i < 24; i += 1) {
-			const month = ((3 + i) % 12) + 1;
-			const year = start + Math.floor((3 + i) / 12);
-			months.push(`${year}-${String(month).padStart(2, '0')}`);
+			const at = startMonth - 1 + i;
+			months.push(`${start + Math.floor(at / 12)}-${String((at % 12) + 1).padStart(2, '0')}`);
 		}
 		const [locks, filings] = await Promise.all([this.periods.list(), this.gstReturns.list()]);
 		// A month reopened on an earlier day reads as locked again: the grid shows each row's state as it stands today.

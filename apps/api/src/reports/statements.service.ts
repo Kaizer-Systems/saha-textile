@@ -25,7 +25,6 @@ import {
 	capitalAccountPlan,
 	cashFlowStatement,
 	financialYearOfDay,
-	fiscalYearOf,
 	istDay,
 	ratios,
 	reportRows,
@@ -238,7 +237,10 @@ export class StatementsService {
 		if (!plan || !line || !plan.columns.length) return null;
 		const ids = plan.columns.flatMap((column) => column.ledgerIds);
 		const entries = Object.fromEntries(await Promise.all(ids.map(async (id) => [id, await read(id)] as const)));
-		const record = await this.years.get(fiscalYearOf(day.at));
+		// The books year the day falls in, by the company's own setting (Settings › Company).
+		const record = await this.years.get(
+			financialYearOfDay(day.at, yearStartMonthOf(await this.company.getProfile())).label,
+		);
 		const nominal = chart.ledgers.filter((l) => l.nature === 'income' || l.nature === 'expense');
 		const movement = (column: Readonly<Record<string, number>>) =>
 			nominal.reduce((sum, l) => sum + (column[l.id] ?? 0), 0);

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import {
 	type PurchaseTaxType,
 	type Supplier,
@@ -17,6 +17,7 @@ import {
 import {
 	billLeft,
 	type ExpenseBillRepository,
+	type CompanyRepository,
 	type PaymentVoucherRepository,
 	type PurchaseEntryRepository,
 	type PurchaseReturnRepository,
@@ -27,12 +28,14 @@ import {
 	type SupplierRepository,
 	daysBetween,
 	entryOutstanding,
-	fiscalYearOf,
+	financialYearOfDay,
 	purchaseTaxType,
 	supplierStatement,
 } from '@saha-textile/core-domain';
 
+import { yearStartMonthOf } from '../common/company-year';
 import {
+	COMPANY_REPOSITORY,
 	EXPENSE_BILL_REPOSITORY,
 	PAYMENT_VOUCHER_REPOSITORY,
 	PURCHASE_ENTRY_REPOSITORY,
@@ -43,8 +46,6 @@ import {
 	SUPPLIER_REPOSITORY,
 } from '../infra/tokens';
 import { PurchasingSupport, missing, refuse } from './purchasing-support';
-
-const fiscalYearStart = (fiscalYear: string): string => `${fiscalYear.slice(0, 4)}-04-01`;
 
 /**
  * Suppliers (s01–s03). A supplier's GSTIN sets the tax on every bill from them: the shop's own State (its GSTIN's)
@@ -73,6 +74,10 @@ export class SuppliersService {
 		@Inject(SELF_INVOICE_REPOSITORY) private readonly selfInvoices: Pick<SelfInvoiceRepository, 'forSupplier'>,
 		@Inject(PAYMENT_VOUCHER_REPOSITORY) private readonly vouchers: Pick<PaymentVoucherRepository, 'forSupplier'>,
 		@Inject(EXPENSE_BILL_REPOSITORY) private readonly expenseBills: Pick<ExpenseBillRepository, 'list'>,
+		/** The month the company's books year starts in (Settings › Company); without it, that setting's default. */
+		@Optional()
+		@Inject(COMPANY_REPOSITORY)
+		private readonly company: Pick<CompanyRepository, 'getProfile'> | null = null,
 	) {}
 
 	/** What each supplier is owed across their posted, unpaid bills: purchase entries and expense bills (brief 25 EB). */
@@ -151,7 +156,8 @@ export class SuppliersService {
 			.filter((invoice) => invoice.status === 'issued')
 			.reduce((sum, invoice) => sum + Math.max(0, invoice.taxableINR - invoice.paidINR), 0);
 		const today = this.support.today();
-		const yearStart = fiscalYearStart(fiscalYearOf(today));
+		// "This year" is the company's books year, by its own setting (Settings › Company); no month is written here.
+		const yearStart = financialYearOfDay(today, yearStartMonthOf((await this.company?.getProfile()) ?? null)).from;
 		const posted = entries.filter((entry) => entry.status === 'posted');
 		const open = [
 			...posted

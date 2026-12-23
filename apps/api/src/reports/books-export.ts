@@ -14,19 +14,25 @@ import {
 import {
 	TALLY_GROUPS,
 	csvText,
-	fiscalYearOf,
+	financialYearOfDay,
 	tallyXml,
 	yearFigures,
-	yearSpan,
 	type AuditLogRepository,
+	type CompanyRepository,
 	type GeneralLedgerRepository,
 	type YearCloseRepository,
 } from '@saha-textile/core-domain';
 
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
+import { yearStartMonthOf } from '../common/company-year';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
-import { AUDIT_LOG_REPOSITORY, GENERAL_LEDGER_REPOSITORY, YEAR_CLOSE_REPOSITORY } from '../infra/tokens';
+import {
+	AUDIT_LOG_REPOSITORY,
+	COMPANY_REPOSITORY,
+	GENERAL_LEDGER_REPOSITORY,
+	YEAR_CLOSE_REPOSITORY,
+} from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { LedgerService } from '../ledger/ledger.service';
 import { API_TAGS } from '../openapi-tags';
@@ -55,13 +61,18 @@ export class BooksExportService {
 		@Optional()
 		@Inject(YEAR_CLOSE_REPOSITORY)
 		private readonly years: Pick<YearCloseRepository, 'get'> | null = null,
+		/** The month the company's books year starts in (Settings › Company); without it, that setting's default. */
+		@Optional()
+		@Inject(COMPANY_REPOSITORY)
+		private readonly company: Pick<CompanyRepository, 'getProfile'> | null = null,
 	) {}
 
 	/** V-18: the profit voucher of the year a day ends, while it stands; null on any other day. */
 	private async profitVoucherEnding(day: string): Promise<JournalVoucher | null> {
-		const year = fiscalYearOf(day);
-		if (!this.years || yearSpan(year).to !== day) return null;
-		const id = (await this.years.get(year))?.profitVoucherId;
+		// The books year the day falls in, by the company's own setting (Settings › Company); no month is written here.
+		const year = financialYearOfDay(day, yearStartMonthOf((await this.company?.getProfile()) ?? null));
+		if (!this.years || year.to !== day) return null;
+		const id = (await this.years.get(year.label))?.profitVoucherId;
 		const voucher = id ? await this.books.getVoucher(id) : null;
 		return voucher && !voucher.reversedById ? voucher : null;
 	}

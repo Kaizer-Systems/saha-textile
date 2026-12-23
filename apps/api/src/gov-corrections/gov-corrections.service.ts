@@ -38,7 +38,6 @@ import {
 	decisionProblems,
 	disputable,
 	financialYearOfDay,
-	fiscalYearOf,
 	GOV_CORRECTION_LEDGERS,
 	GOV_CORRECTION_ORDER_FORMS,
 	type GovCorrectionPostingLine,
@@ -168,7 +167,8 @@ export class GovCorrectionsService {
 		const yearState =
 			booksStartOn && end < booksStartOn
 				? ('finalised' as const)
-				: (await this.years.get(fiscalYearOf(end)))?.closingVoucherId
+				: // The books year the period ends in, by the company's own setting (Settings › Company).
+					(await this.years.get(financialYearOfDay(end, startMonth).label))?.closingVoucherId
 					? ('closed' as const)
 					: null;
 		const ledgerName = new Map(chart.ledgers.map((l) => [l.id, l.name]));

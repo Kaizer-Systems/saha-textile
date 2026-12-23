@@ -36,6 +36,10 @@
 			<app-location-chip />
 		</div>
 		<ul class="nav-menus">
+			<!-- Below desktop width the location pill is its short form here: the pin and the location's short code. -->
+			<li class="d-lg-none">
+				<app-location-chip [compact]="true" />
+			</li>
 			<li>
 				<span
 					[title]="'search' | transloco"

@@ -16712,5 +16712,6 @@
 	"ur_sign_in_name": "Email, staff ID or username",
 	"ur_sign_in_name_needed": "Type your email or staff ID.",
 	"ur_pin_failed_use_password": "If your PIN is locked, or you have not signed in on this device before, sign in with your password.",
-	"ur_account_created_staff_id": "Your account is ready. Your staff ID is {{staffId}}: sign in with it or your email."
+	"ur_account_created_staff_id": "Your account is ready. Your staff ID is {{staffId}}: sign in with it or your email.",
+	"ur_pill_look_only": "Looking only: you can't make changes at {{name}}"
 }

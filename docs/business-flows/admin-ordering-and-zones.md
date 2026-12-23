@@ -97,6 +97,19 @@ These rules were added on 23 Dec 2026 after the review of the Order to Invoice f
 - **The promotional gift card share of a left-out piece** goes back to its cards when the note is decided, whatever happens to the held money.
 - **Permissions.** Printing a note and marking pieces need Order › Check pieces; making the invoice or closing a note needs Order › Make the tax invoice; parcels need Order › Ship, and the status step checks the permission its target needs. Each step on a note also checks that the person works at the note's place.
 
+### How the order page shows and saves it
+
+These screen rules were added on 23 Dec 2026 after the review of the Order to Invoice screens.
+
+- **The note stays on the page.** A note that is invoiced or closed folds to one line ("Checked by … 2 good, 1 can't go", with Print) and shows in every status of the order. Where the order goes from sits directly above its notes.
+- **Marks are saved one after another.** What staff choose shows at once. The saves go to the server in turn, each carrying the newest revision the screen holds (the last answer's), so a comment saved as its box loses focus and the next click never refuse each other. "Other" waits for its note; photos and "what happens" chosen meanwhile are kept with it.
+- **A change by someone else is read again.** When the server answers "changed meanwhile" (the note card, Make the tax invoice, Give back, Assign location, the routing settings), the screen reads the data again before the person can act again, and a pop-up closes if its step is no longer possible. A pop-up stays open while its request runs, and the page reads the order again however the pop-up closes.
+- **A refusal says why.** Make the tax invoice shows the server's own reason (no HSN code, no GST rate, no GST registration on the place, no place, no address in India, a place the person doesn't work at) with a link to the page that puts it right.
+- **Buttons follow permissions.** The ways to give held money back are offered only to someone with Order › Edit and Refund › Action; the wallet and "Use it for another item" also need the buyer to have an account, so a guest's money can only be refunded. One rule (`order-money-rights.ts`) serves the invoice pop-up and the Held card.
+- **Money figures are the server's.** The Summary's "Left out" is the order money rule's figure sent with the order, and "On the invoice" is what the issued tax invoices state.
+- **History** words every step (where it goes from, a piece left out or swapped, a note closed, the invoice made, held money given back or used, a salesman changed). Its words are a map over the contract's own list of history kinds, so a new kind cannot be shown as a raw code.
+- **On a phone** the order's items, the note's pieces, Ships from, parcels, documents and the "Customer money we hold" report are small cards.
+
 ### Cancelling after the invoice
 
 An order whose tax invoice is made but which no parcel has taken can still be cancelled with **Cancel and refund**. The owner's rule is that after the invoice a cancel is always a credit note. In one transaction each of the order's invoices gets a "not sent" credit note for every piece still on it and for its delivery charge, issued at once; the pieces go back into stock at the place they were sold from, at the cost the invoice recorded; and the order is cancelled. The note's money goes back from the note (Refund now). Refund vouchers are made only for money no note covers. The status menu's own Cancel is refused for such an order (`cancelNeedsCreditNote`).

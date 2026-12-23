@@ -489,8 +489,9 @@ export class Checkout {
 		if (q.payBlocked === 'pieceCannotShip') return t('chk_remove_cannot_ship');
 		// Revision 6, C5: with no gateway the Payment box says why; Pay keeps its amount and stays off.
 		if (q.payBlocked && q.payBlocked !== 'noGateway') return t(`chk_pay_off_${q.payBlocked}`);
-		// W2: when the balances cover the whole order there is nothing to pay at a gateway.
-		if (this.balancesUsed() && this.toPay() === 0) return t('chk_place_order');
+		// Nothing left to pay (the balances cover the whole order, or its discounts take the whole price): there is no
+		// gateway step, so the button places the order and names no amount.
+		if (this.toPay() === 0) return t('chk_place_order');
 		const total = this.money(this.toPay());
 		return q.currency === 'INR' ? t('chk_pay_amount', { amount: total }) : t('chk_pay_paypal', { amount: total });
 	}

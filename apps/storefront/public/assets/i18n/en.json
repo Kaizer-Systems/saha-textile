@@ -1117,6 +1117,7 @@
 	"chk_to_pay": "To pay",
 	"chk_place_order": "Place order",
 	"chk_pay_wallet_covers": "Your wallet covers the whole order, so there is nothing more to pay.",
+	"chk_pay_nothing_due": "Nothing to pay: your discount covers the whole order.",
 	"chk_pay_rest_lead": "You pay the rest,",
 	"chk_pay_rest_inr": ", by card, UPI or net banking on the next step.",
 	"chk_pay_rest_paypal": ", with PayPal on the next step.",

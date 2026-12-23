@@ -518,6 +518,9 @@
 										} @else { @if (balancesUsed() && toPay() === 0) {
 										<!-- W2, gift cards S3: the balances cover the whole order, so there is no gateway step. -->
 										<p class="text-content mb-0">{{ 'chk_gc_nothing_more' | transloco }}</p>
+										} @else { @if (toPay() === 0) {
+										<!-- The discounts take the whole price: nothing is left to pay, so there is no gateway step. -->
+										<p class="text-content mb-0">{{ 'chk_pay_nothing_due' | transloco }}</p>
 										} @else { @if (balancesUsed()) {
 										<p class="text-content mb-0">
 											{{ 'chk_pay_rest_lead' | transloco }}
@@ -533,7 +536,7 @@
 											<b>{{ money(quote.totals.total) }}</b>
 											{{ 'chk_pay_paypal_help_rest' | transloco }}
 										</p>
-										} } }
+										} } } }
 										<!-- Wallet brief W4 (version 4): our £ and $ prices include the PayPal mark-up, kept on a cancel by choice. -->
 										@if (quote.currency !== 'INR') {
 										<p class="small text-content mt-1 mb-0">

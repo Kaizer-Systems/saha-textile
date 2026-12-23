@@ -182,8 +182,8 @@ export const content: Routes = [
 		// Payroll: employees, attendance and leave, payroll runs (accounts brief S).
 		path: 'payroll',
 		// The default (employees, structures, runs, advances, statutory); the attendance pages, increments and
-		// commission say their own.
-		data: asks('accounts.index'),
+		// commission say their own. See payroll: what the server asks for payroll's reads (23 Dec 2026).
+		data: asks('payroll.index'),
 		loadChildren: () => import('@features/payroll/payroll.routes'),
 	},
 	{

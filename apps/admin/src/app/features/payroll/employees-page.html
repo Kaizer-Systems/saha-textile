@@ -5,7 +5,7 @@
 	<div class="d-flex align-items-center justify-content-between mb-3 flex-wrap gap-2">
 		<h5 class="mb-0">{{ 'payroll_employees' | transloco }}</h5>
 		<button
-			*hasPermission="'accounts.edit'"
+			*hasPermission="'payroll.edit'"
 			type="button"
 			class="btn btn-theme"
 			id="emp_add"
@@ -56,7 +56,7 @@
 									<i class="ri-calendar-2-line"></i>
 								</button>
 							</li>
-							<li *hasPermission="'accounts.edit'">
+							<li *hasPermission="'payroll.edit'">
 								<button
 									type="button"
 									class="btn btn-sm p-0"
@@ -66,7 +66,7 @@
 									<i class="ri-pencil-line"></i>
 								</button>
 							</li>
-							<li *hasPermission="'accounts.edit'">
+							<li *hasPermission="'payroll.edit'">
 								<button
 									type="button"
 									class="btn btn-sm p-0"
@@ -78,7 +78,7 @@
 								</button>
 							</li>
 							@if (lastRevision(e); as from) {
-							<li *hasPermission="'accounts.index'">
+							<li *hasPermission="'payroll.index'">
 								<button
 									type="button"
 									class="btn btn-sm p-0"
@@ -90,7 +90,7 @@
 								</button>
 							</li>
 							}
-							<li *hasPermission="'accounts.index'">
+							<li *hasPermission="'payroll.index'">
 								<button
 									type="button"
 									class="btn btn-sm p-0"

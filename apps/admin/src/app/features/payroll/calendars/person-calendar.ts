@@ -298,7 +298,7 @@ export class PersonCalendar {
 	readonly netPay = (paise: number) =>
 		`₹${(paise / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 	readonly payslipBadgeOf = (status: string) => payslipBadge(status, this.t);
-	readonly mayOpenPayslip = computed(() => this.auth.permissions().includes('accounts.index'));
+	readonly mayOpenPayslip = computed(() => this.auth.permissions().includes('payroll.index'));
 	readonly shortDay = shortDay;
 
 	/* ----------------------------------------------------------------------------------------------- year */

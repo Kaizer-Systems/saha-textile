@@ -10,7 +10,7 @@
 				[source]="exportSource"
 			/>
 			<button
-				*hasPermission="'accounts.edit'"
+				*hasPermission="'payroll.edit'"
 				type="button"
 				class="btn btn-theme"
 				id="inc_accept"
@@ -191,7 +191,7 @@
 					(ngModelChange)="planName.set($event)"
 				/>
 				<button
-					*hasPermission="'accounts.edit'"
+					*hasPermission="'payroll.edit'"
 					type="button"
 					class="btn btn-outline text-nowrap"
 					id="inc_plan_save"

@@ -9,7 +9,7 @@
 					<div class="d-flex justify-content-between align-items-center mb-2">
 						<h6 class="mb-0">{{ 'payroll_structures' | transloco }}</h6>
 						<button
-							*hasPermission="'accounts.edit'"
+							*hasPermission="'payroll.edit'"
 							type="button"
 							class="btn btn-sm btn-outline"
 							(click)="pick(null)"
@@ -45,7 +45,7 @@
 					</small>
 				</div>
 				<button
-					*hasPermission="'accounts.edit'"
+					*hasPermission="'payroll.edit'"
 					type="button"
 					class="btn btn-theme"
 					id="sst_save"

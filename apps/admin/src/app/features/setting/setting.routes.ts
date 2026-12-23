@@ -111,7 +111,8 @@ export default [
 	{
 		// Payroll rules as dated versions (accounts brief S1).
 		path: 'payroll-rules',
-		data: asks('accounts.index'),
+		// `GET /admin/payroll/rules` asks for See payroll (23 Dec 2026); adding a version still asks Close and lock months.
+		data: asks('payroll.index'),
 		loadComponent: () => import('@features/payroll/payroll-rules-page').then((m) => m.PayrollRulesPage),
 	},
 	{

@@ -13504,7 +13504,7 @@
 	"payroll_problem_payroll_commission_changed": "Sales commission changed after this payroll was prepared (a return, or another month’s payroll took it). Prepare the payroll again.",
 	"payroll_problem_payroll_run_not_found": "There's no payroll for this month yet.",
 	"payroll_problem_payroll_wrong_step": "That step can't come next.",
-	"payroll_problem_payroll_approver_only": "Only someone who can lock the books may approve payroll.",
+	"payroll_problem_payroll_approver_only": "Only someone with the “Approve payroll” permission can approve payroll.",
 	"payroll_problem_payroll_bank_needed": "Pick the bank it was paid from and the day.",
 	"payroll_problem_books_not_set_up": "Set up the books first (Settings › Company).",
 	"payroll_structures": "Salary structures",

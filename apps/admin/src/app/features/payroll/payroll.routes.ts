@@ -5,9 +5,10 @@ import { asks } from '@core/guards/permission.guard';
 /**
  * Payroll (accounts brief S): employees, structures, attendance, runs and payslips, advances, statutory returns.
  *
- * A page asks for See the books (the section's default in `routes/content.routes.ts`, what the server asks for payroll
- * today) unless it says otherwise here: the attendance pages (either attendance permission, as the menu has it), a
- * person's own pages, increments and a payslip's edit page.
+ * A page asks for See payroll (the section's default in `routes/content.routes.ts`, what the server asks for payroll's
+ * reads since 23 Dec 2026, when payroll left the books' permissions) unless it says otherwise here: the attendance
+ * pages (either attendance permission, as the menu has it), a person's own pages, and a payslip's edit page (Prepare
+ * payroll). Increments opens with See payroll, as its read on the server does; its buttons ask for Prepare payroll.
  */
 export default [
 	{ path: '', pathMatch: 'full', redirectTo: 'runs' },
@@ -41,7 +42,7 @@ export default [
 	{ path: 'runs', loadComponent: () => import('./payroll-run-page').then((m) => m.PayrollRunPage) },
 	{
 		path: 'runs/:month/payslips/:employeeId/edit',
-		data: asks('accounts.edit'),
+		data: asks('payroll.edit'),
 		loadComponent: () => import('./payslip-edit-page').then((m) => m.PayslipEditPage),
 	},
 	{
@@ -54,7 +55,6 @@ export default [
 	},
 	{
 		path: 'increments',
-		data: asks('accounts.edit'),
 		loadComponent: () => import('./increments-page').then((m) => m.IncrementsPage),
 	},
 	{ path: 'advances', loadComponent: () => import('./advances-page').then((m) => m.AdvancesPage) },

@@ -598,7 +598,7 @@ export const menu: IMenu[] = [
 		icon: 'ri-team-line',
 		type: 'sub',
 		level: 1,
-		acl_permission: ['accounts.index', 'attendance.use', 'attendance.index', 'attendance.export', 'payroll.index'],
+		acl_permission: ['attendance.use', 'attendance.index', 'attendance.export', 'payroll.index'],
 		children: [
 			// Brief 26 AT1: a person's own attendance, on their phone.
 			{
@@ -624,7 +624,7 @@ export const menu: IMenu[] = [
 				path: '/payroll/employees',
 				type: 'link',
 				level: 2,
-				permission: ['accounts.index'],
+				permission: ['payroll.index'],
 			},
 			{
 				parent_id: 27,
@@ -632,7 +632,7 @@ export const menu: IMenu[] = [
 				path: '/payroll/structures',
 				type: 'link',
 				level: 2,
-				permission: ['accounts.index'],
+				permission: ['payroll.index'],
 			},
 			// AC A (owner, 5 Dec 2026): a store's month for those in charge of it, or read only for payroll (either one).
 			{
@@ -649,7 +649,7 @@ export const menu: IMenu[] = [
 				path: '/payroll/runs',
 				type: 'link',
 				level: 2,
-				permission: ['accounts.index'],
+				permission: ['payroll.index'],
 			},
 			// Brief 26 SR3: increment cycles.
 			{
@@ -658,7 +658,7 @@ export const menu: IMenu[] = [
 				path: '/payroll/increments',
 				type: 'link',
 				level: 2,
-				permission: ['accounts.edit'],
+				permission: ['payroll.index'],
 			},
 			{
 				parent_id: 27,
@@ -666,7 +666,7 @@ export const menu: IMenu[] = [
 				path: '/payroll/advances',
 				type: 'link',
 				level: 2,
-				permission: ['accounts.index'],
+				permission: ['payroll.index'],
 			},
 			// Salesman and commission brief (S2, picture d1): after Advances and loans; it stays while Sales commission
 			// is off (R3-6).
@@ -684,7 +684,7 @@ export const menu: IMenu[] = [
 				path: '/payroll/statutory',
 				type: 'link',
 				level: 2,
-				permission: ['accounts.index'],
+				permission: ['payroll.index'],
 			},
 		],
 	},
@@ -1261,7 +1261,7 @@ export const menu: IMenu[] = [
 				path: '/setting/payroll-rules',
 				type: 'link',
 				level: 2,
-				permission: ['accounts.index'],
+				permission: ['payroll.index'],
 			},
 			{
 				parent_id: 19,

@@ -25,7 +25,7 @@
 				{{ 'payroll_all_advances' | transloco }}
 			</a>
 			<button
-				*hasPermission="'accounts.post'"
+				*hasPermission="'payroll.post'"
 				type="button"
 				class="btn btn-theme"
 				(click)="open(giveModal)"
@@ -61,7 +61,7 @@
 	<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
 		<h5 class="mb-0">{{ 'payroll_advances' | transloco }}</h5>
 		<button
-			*hasPermission="'accounts.post'"
+			*hasPermission="'payroll.post'"
 			type="button"
 			class="btn btn-theme"
 			(click)="open(giveModal)"

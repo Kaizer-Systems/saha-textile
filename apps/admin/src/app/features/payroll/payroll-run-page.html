@@ -29,7 +29,7 @@
 			/>
 			@if (!r || r.status === 'draft') {
 			<button
-				*hasPermission="'accounts.edit'"
+				*hasPermission="'payroll.edit'"
 				type="button"
 				class="btn btn-outline"
 				id="run_prepare"
@@ -50,7 +50,7 @@
 			</button>
 			} @if (r) { @switch (r.status) { @case ('draft') {
 			<button
-				*hasPermission="['accounts.lock', 'accounts.post']"
+				*hasPermission="['payroll.approve', 'payroll.post']"
 				type="button"
 				class="btn btn-theme"
 				id="run_approve"
@@ -61,7 +61,7 @@
 			</button>
 			<!-- Brief 26 PE1: Publish = Approve and Post together, with the pop-ups of PE3 and PE4 for edited payslips. -->
 			<button
-				*hasPermission="['accounts.lock', 'accounts.post']"
+				*hasPermission="['payroll.approve', 'payroll.post']"
 				type="button"
 				class="btn btn-theme"
 				id="run_publish"
@@ -72,7 +72,7 @@
 			</button>
 			} @case ('approved') {
 			<button
-				*hasPermission="'accounts.post'"
+				*hasPermission="'payroll.post'"
 				type="button"
 				class="btn btn-theme"
 				id="run_post"
@@ -106,7 +106,7 @@
 				(picked)="pickPaidOn('run', $event)"
 			/>
 			<button
-				*hasPermission="'accounts.post'"
+				*hasPermission="'payroll.post'"
 				type="button"
 				class="btn btn-theme"
 				id="run_pay"
@@ -238,7 +238,7 @@
 									<td>
 										@if (r?.status === 'draft') {
 										<a
-											*hasPermission="'accounts.edit'"
+											*hasPermission="'payroll.edit'"
 											class="btn btn-sm p-0"
 											[id]="'run_edit_' + row.employeeId"
 											[routerLink]="['/payroll/runs', month(), 'payslips', row.employeeId, 'edit']"
@@ -337,7 +337,7 @@
 					</a>
 					} @else {
 					<div
-						*hasPermission="'accounts.post'"
+						*hasPermission="'payroll.post'"
 						class="mt-2"
 					>
 						<select

@@ -579,6 +579,8 @@
 
 		<div class="col-xxl-4">
 			<div class="sticky-top-sec">
+				@if (canDraft()) {
+				<!-- Trying a sale is the server's work and needs Prepare payroll or Pay payroll, as saving a draft does. -->
 				<app-crb-try
 					[body]="body()"
 					[shops]="shopOptions()"
@@ -587,6 +589,7 @@
 					[blocked]="errors().length > 0"
 					(saveTestSale)="addTestSale($event)"
 				/>
+				}
 				<div class="card">
 					<div class="card-body">
 						<div class="title-header">

@@ -290,9 +290,10 @@ export class CommissionRuleBuilder {
 			.subscribe((now) => this.testSaleNow.set(now));
 		inject(DestroyRef).onDestroy(() => sub.unsubscribe());
 		effect(() => {
-			// The shops are read again here so a test sale with no shop of its own waits for the list.
+			// The shops are read again here so a test sale with no shop of its own waits for the list. Someone who may
+			// only read the rule sets can't try a sale, so their saved test sales show what they should be, not "now".
 			this.shopOptions();
-			this.recheck.next({ body: this.body(), sales: this.testSales() });
+			if (this.canDraft()) this.recheck.next({ body: this.body(), sales: this.testSales() });
 		});
 		effect(() => {
 			const detail = this.detail();

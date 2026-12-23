@@ -129,6 +129,7 @@ import { EDocsService, type EWayBillChange } from '../edocs/edocs.service';
 import { BooksDocumentsService } from '../invoicing/books-documents.service';
 import { PaymentMethodsService } from '../payment-methods/payment-methods.service';
 import { AccountHoldService } from '../invoicing/account-hold.service';
+import { CreditRemindersService } from './credit-reminders.service';
 import { InvoicesService } from '../invoicing/invoices.service';
 import { BooksPostingService } from '../ledger/books-posting';
 import { AddressBookService } from '../addresses/address-book.service';
@@ -512,6 +513,10 @@ export class AdminOrdersService implements OnModuleInit {
 		@Optional()
 		@Inject(AccountHoldService)
 		private readonly accountHold: Pick<AccountHoldService, 'letGo'> | null = null,
+		/** Picture 18: what the Credit card says about an order's invoices on credit and their reminders. */
+		@Optional()
+		@Inject(CreditRemindersService)
+		private readonly creditReminders: Pick<CreditRemindersService, 'picture'> | null = null,
 	) {}
 
 	/** What the status machine reads beside the order: its issued invoices, and whether tax invoices are on. */
@@ -869,7 +874,8 @@ export class AdminOrdersService implements OnModuleInit {
 		const refundsDue = await this.refundsDue(id);
 		// The page shows the order money rule's own figures, worked out at this read: no stored copy is trusted, so an
 		// event that has not saved the order yet still shows right.
-		const live = this.summaryOf(order, (await this.moneyOf(order)).money, {
+		const { money } = await this.moneyOf(order);
+		const live = this.summaryOf(order, money, {
 			activeRequest: requests.some((request) => isRequestActive(request, now)),
 			pendingAtBank: payments.some((payment) => payment.state === 'pending'),
 		});
@@ -895,7 +901,7 @@ export class AdminOrdersService implements OnModuleInit {
 			paypalCancelChargePercent: settings.paypalCancelChargePercent,
 			// Brief "Gift cards" A3: the gift card share's new date and why, for Cancel and refund; absent without one.
 			...(Object.keys(giftCardRefunds).length ? { giftCardRefunds } : {}),
-			credit: await this.credit(order),
+			credit: await this.credit(order, money),
 			eDocuments: {
 				shown: eDocumentsRequired(machine, rules),
 				eInvoice: {
@@ -1081,7 +1087,7 @@ export class AdminOrdersService implements OnModuleInit {
 		);
 	}
 
-	private async credit(order: Order): Promise<AdminOrderDetail['credit']> {
+	private async credit(order: Order, money?: OrderMoney): Promise<AdminOrderDetail['credit']> {
 		const businessId = order.buyer?.kind === 'business' ? order.buyer.businessId : null;
 		if (!businessId) return null;
 		const business = await this.businesses.findById(businessId);
@@ -1095,6 +1101,10 @@ export class AdminOrdersService implements OnModuleInit {
 			availableINR: Math.max(0, customer.creditLimitINR - Math.max(0, used)),
 			standing: customer.standing,
 			creditDays: customer.creditDays,
+			// Picture 18: the order's invoices on credit, what is due on each, and the reminders of the one unpaid.
+			...(money && this.creditReminders && this.taxInvoices
+				? await this.creditReminders.picture(await this.taxInvoices.listForOrder(order.id), money)
+				: {}),
 		};
 	}
 

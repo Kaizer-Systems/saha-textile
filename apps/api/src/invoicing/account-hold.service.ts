@@ -14,7 +14,7 @@ import {
 import { BUSINESS_REPOSITORY, LEDGER_REPOSITORY } from '../infra/tokens';
 
 /** The business an order on account is charged to; null for every other order. */
-const onAccountBusiness = (order: Pick<Order, 'buyer' | 'placedWith'>): string | null =>
+export const onAccountBusiness = (order: Pick<Order, 'buyer' | 'placedWith'>): string | null =>
 	order.placedWith === 'onAccount' && order.buyer?.kind === 'business' ? (order.buyer.businessId ?? null) : null;
 
 /**
@@ -61,11 +61,12 @@ export class AccountHoldService {
 	 * A tax invoice of an order on account: the hold is let go of by the invoice's total (all of it once every piece of
 	 * the order is decided), and the account is charged the invoice, due from the invoice's own day plus the business's
 	 * credit days. Copied values: the rows keep the invoice's number, total and due day as issued on purpose (a row is a
-	 * record of that day); they are written in the invoice's own transaction.
+	 * record of that day); they are written in the invoice's own transaction. The due day is read from the invoice
+	 * (`credit.dueOn`), so the account row and the invoice can never state two days.
 	 */
 	async invoiced(
 		order: Order,
-		invoice: Pick<TaxInvoice, 'id' | 'number' | 'date' | 'totalINR'>,
+		invoice: Pick<TaxInvoice, 'id' | 'number' | 'date' | 'totalINR' | 'credit'>,
 		allDecided: boolean,
 		actorId: string | null,
 		at: string,
@@ -95,7 +96,11 @@ export class AccountHoldService {
 				),
 				context,
 			);
-		const creditDays = (await this.businesses.findById(businessId))?.roles.customer?.creditDays ?? 0;
+		// The due day is the invoice's own (kept on it when it was made); an invoice from before it was kept is worked
+		// out here as before.
+		const creditDays = invoice.credit
+			? invoice.credit.days
+			: ((await this.businesses.findById(businessId))?.roles.customer?.creditDays ?? 0);
 		await this.ledgers.append(
 			this.row(
 				order,
@@ -107,7 +112,7 @@ export class AccountHoldService {
 					documentType: 'taxInvoice',
 					documentId: invoice.id,
 					documentNumber: invoice.number,
-					dueOn: addDays(invoice.date, creditDays),
+					dueOn: invoice.credit?.dueOn ?? addDays(invoice.date, creditDays),
 					note: `Order ${order.orderNumber}`,
 				},
 				actorId,

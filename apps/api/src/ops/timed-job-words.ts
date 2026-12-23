@@ -31,6 +31,10 @@ export const TIMED_JOB_WORDS: Readonly<Record<string, TimedJobWords>> = {
 		title: 'Refunds waiting for the gateway',
 		about: 'Asks CCAvenue again about refunds it has not answered, and saves each answer on its refund voucher',
 	},
+	'credit-reminder-round': {
+		title: 'Payment reminders for invoices on credit',
+		about: 'Emails a reminder for a tax invoice on credit before it is due, on the day and after, while money is still due and the message is switched on',
+	},
 	'undo-send': {
 		title: 'Emails waiting out Undo send',
 		about: 'Sends the Inbox’s emails once their Undo time is over',

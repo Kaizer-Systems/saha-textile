@@ -21,6 +21,7 @@ import {
 	invoiceBuyerName,
 	invoicedPieces,
 	buildInvoiceLines,
+	type BusinessRepository,
 	closingInvoiceTotals,
 	type CompanyRepository,
 	type CreditNoteRepository,
@@ -32,6 +33,7 @@ import {
 	gstStateName,
 	type InvoiceLineInput,
 	type InvoiceTotals,
+	invoiceDueOn,
 	isExport,
 	invoicePosting,
 	istDay,
@@ -50,6 +52,7 @@ import {
 } from '@saha-textile/core-domain';
 
 import {
+	BUSINESS_REPOSITORY,
 	COMPANY_REPOSITORY,
 	CREDIT_NOTE_REPOSITORY,
 	LOCATION_REPOSITORY,
@@ -67,7 +70,7 @@ import { accountsRefusal } from '../ledger/accounts-refusal';
 import { BooksPostingService } from '../ledger/books-posting';
 import { LedgerService } from '../ledger/ledger.service';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
-import { AccountHoldService } from './account-hold.service';
+import { AccountHoldService, onAccountBusiness } from './account-hold.service';
 
 export interface DispatchInput {
 	order: Order;
@@ -140,6 +143,10 @@ export class InvoicesService {
 		@Optional()
 		@Inject(CREDIT_NOTE_REPOSITORY)
 		private readonly creditNotes: Pick<CreditNoteRepository, 'listForOrder'> | null = null,
+		/** Picture 18: the credit days of the business an order on account is for, as they are when its invoice is made. */
+		@Optional()
+		@Inject(BUSINESS_REPOSITORY)
+		private readonly businesses: Pick<BusinessRepository, 'findById'> | null = null,
 	) {
 		this.gst = new GstLocations(locations, shop, company);
 	}
@@ -483,6 +490,17 @@ export class InvoicesService {
 		return closingInvoiceTotals(totals, (paise(invoicesINR) + extras - before) / 100);
 	}
 
+	/**
+	 * Order to Invoice brief, picture 18 ("Credit days count from the invoice date"): the invoice of an order on account
+	 * keeps the business's credit days of today and the day its money is due. Null for every other order.
+	 */
+	private async creditOf(order: Order, date: string): Promise<NonNullable<TaxInvoice['credit']> | null> {
+		const businessId = onAccountBusiness(order);
+		if (!businessId || !this.businesses) return null;
+		const days = (await this.businesses.findById(businessId))?.roles.customer?.creditDays ?? 0;
+		return { days, dueOn: invoiceDueOn(date, days) };
+	}
+
 	private async issue(
 		order: Order,
 		lineIds: readonly string[],
@@ -550,6 +568,7 @@ export class InvoicesService {
 			throw new BadRequestException(accountsRefusal(`invoice_problem:${problem.problem}${sku ? `:${sku}` : ''}`));
 		}
 		const totals = await this.closing(order, shipped, earlier, built.totals, extraDeliveryINR);
+		const credit = await this.creditOf(order, date);
 		const id = `ti_${randomUUID()}`;
 		const number = await this.numbers.issue(
 			'taxInvoice',
@@ -615,6 +634,8 @@ export class InvoicesService {
 			ratesPendingCa: true,
 			billOfSupply: composition,
 			...(exported ? { export: exported } : {}),
+			// Copied values, kept as issued on purpose: the credit days and the due day of the day the invoice is made.
+			...(credit ? { credit } : {}),
 			voucherId: voucher.id,
 			createdBy: actorId,
 			createdAt: at,

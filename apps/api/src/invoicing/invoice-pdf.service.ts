@@ -4,7 +4,7 @@ import type { AdminOrderRepository, EDocRepository } from '@saha-textile/core-do
 import { renderSVG } from 'uqr';
 
 import { DocumentFormatsService } from '../documents/document-formats.service';
-import { type InvoiceEDocs, taxInvoiceData } from '../documents/tax-invoice-print';
+import { creditPaymentLine, type InvoiceEDocs, taxInvoiceData } from '../documents/tax-invoice-print';
 import { ADMIN_ORDER_REPOSITORY, EDOC_REPOSITORY } from '../infra/tokens';
 
 /**
@@ -54,8 +54,12 @@ export class InvoicePdfService {
 				: null;
 		const [first, ...others] = copies;
 		// Printed as the bill keeps it: the salesman's name of the day the bill was made (kept as issued on purpose).
-		const salesman = (await this.orders?.findById(orderId))?.salesman?.name ?? null;
-		const print = (copy: InvoiceCopy) => taxInvoiceData(invoice, seller, copy, band, salesman);
+		const order = await this.orders?.findById(orderId);
+		const salesman = order?.salesman?.name ?? null;
+		// Picture 22: an invoice on credit says "Not paid yet" with its due day while its order still has money due
+		// (the order's own summary, kept in step with every payment); once nothing is due the line is left out.
+		const payment = invoice.credit && (order?.balance?.dueINR ?? 0) > 0 ? creditPaymentLine(invoice.credit) : null;
+		const print = (copy: InvoiceCopy) => taxInvoiceData(invoice, seller, copy, band, salesman, payment);
 		const pdf = await this.formats.renderActiveCopies('taxInvoice', [print(first), ...others.map(print)]);
 		const copy = others.length ? 'all copies' : first;
 		return { pdf: Buffer.from(pdf), filename: `${invoice.number.replace(/\//g, '-')} ${copy}.pdf` };

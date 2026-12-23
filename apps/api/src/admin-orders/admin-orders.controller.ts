@@ -56,6 +56,7 @@ import { AdminOrderCreateService, type CheckoutRights } from './admin-order-crea
 import { AdminOrdersService, statusStepPermission, type Actor } from './admin-orders.service';
 import { BusinessAddressesService } from './business-addresses.service';
 import { BusinessReceiptsService } from './business-receipts.service';
+import { CreditReminderRound } from './credit-reminder-round';
 import { OpenOrdersService } from './open-orders.service';
 import { PaymentRequestsService } from './payment-requests.service';
 import { AtPlace, NotPlaceBound, PlaceNamed, WithinReach } from '../locations/place.decorator';
@@ -89,6 +90,7 @@ export class AdminOrdersController {
 		private readonly checkout: AdminOrderCreateService,
 		private readonly paymentRequests: PaymentRequestsService,
 		private readonly openOrders: OpenOrdersService,
+		private readonly creditReminders: CreditReminderRound,
 	) {}
 
 	@WithinReach('see')
@@ -464,6 +466,22 @@ export class AdminOrdersController {
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.paymentRequests.cancel(id, requestId, actorOf(principal));
+	}
+
+	@AtPlace('order', 'act')
+	@Post(':id/invoices/:invoiceId/reminders')
+	@HttpCode(200)
+	@RequirePermissions('order.send')
+	@ApiOperation({
+		operationId: 'sendPaymentReminder',
+		summary: 'Send a payment reminder for a tax invoice on credit now (one a day for an invoice)',
+	})
+	sendReminder(
+		@Param('id') id: string,
+		@Param('invoiceId') invoiceId: string,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.creditReminders.sendNow(id, invoiceId, actorOf(principal));
 	}
 
 	@AtPlace('order', 'see')

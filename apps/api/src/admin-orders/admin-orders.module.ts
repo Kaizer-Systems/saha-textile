@@ -44,6 +44,8 @@ import { ParcelChallansService } from './parcel-challans.service';
 import { OpenOrdersService } from './open-orders.service';
 import { PayPageController } from './pay-page.controller';
 import { PaymentRequestSweep } from './payment-request-sweep';
+import { CreditReminderRound } from './credit-reminder-round';
+import { CreditRemindersService } from './credit-reminders.service';
 import { PaymentRequestsService } from './payment-requests.service';
 
 /** The admin ordering system (orders and checkout brief, approved 2026-11-20). */
@@ -89,6 +91,9 @@ import { PaymentRequestsService } from './payment-requests.service';
 		ParcelChallansService,
 		PaymentRequestsService,
 		PaymentRequestSweep,
+		// Order to Invoice brief, picture 18: payment reminders for a tax invoice on credit, and their timed round.
+		CreditRemindersService,
+		CreditReminderRound,
 		OpenOrdersService,
 		OrderNoticesService,
 		{ provide: CHECKOUT_GATEWAYS, useFactory: buildCheckoutGateways, inject: [APP_CONFIG, INR_PAYMENT_GATEWAY] },

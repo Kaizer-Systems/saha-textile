@@ -61,6 +61,19 @@ The rate comes from the `RS-HSN-RATES` rule set the company has installed: the e
 
 Branch invoices between GSTINs, the input tax a loss or a short transfer takes back (for a cost layer that kept no rate), our product's rate on a supplier's bill, and the bundle check that a piece's share of the set price falls under another rate read the same rule set by their own dates.
 
+### Round off, and the last invoice of an order
+
+Every tax invoice comes to a whole rupee. Its lines and delivery add up in paise; the difference to the whole rupee is its **Round off** row, posted to the Rounding off ledger.
+
+An order placed under the whole-rupee rule ([Checkout](../business-flows/checkout.md#whole-rupees)) was paid as a whole rupee, so its invoices must come to that figure together:
+
+- With one invoice, the invoice rounds the same lines the order rounded, and comes to the order's total.
+- With several (an order that leaves from two shops), each invoice but the last rounds itself. The invoice that decides the order's last pieces comes to what the order's invoices must come to together, less the invoices before it. Its Round off row takes the difference, which is always under ₹1. Two shops at ₹100.49 each on an order paid as ₹201 are invoiced ₹100 and ₹101.
+- "What the invoices must come to together" is the order money rule's `invoicesINR`: goods less coupons and left-out pieces, plus delivery, rounded to the rupee. `InvoicesService` reads it inside the invoice's own transaction.
+- An invoice is never moved more than a rupee from its own rounding. When the figures it is given would ask for more (an order from before the rule, an older parcel invoice), it rounds itself.
+
+An order placed before the rule is never closed this way: each of its invoices rounds itself, as before.
+
 ### Pieces and metres
 
 Each line carries its unit of quantity code (UQC): `PCS` for products sold by the piece, `MTR` for fabric sold by the metre (the product's `soldBy`). The books keep metre quantities in whole tenths of a metre, so 2.5 m is stored as `25`; returns, credit notes and stock compare in those tenths. Documents convert at the edge with the core helpers `documentQuantity`, `documentQuantityText` and `documentUnitPrice`:
@@ -91,12 +104,12 @@ When a line can't be invoiced, Shipped or Generate is refused with `invoice_prob
 
 The invoice posts one voucher in the same transaction (`invoicePosting`, idempotency key `taxInvoice:<id>`), at the ships-from location:
 
-| Debit                                                      | Credit                                      |
-| ---------------------------------------------------------- | ------------------------------------------- |
-| Customer advances (paid before dispatch) or Sundry debtors | Sales (taxable value)                       |
-| Cost of goods sold (the pieces' cost, oldest layers first) | Output CGST and SGST, or Output IGST        |
-|                                                            | Rounding off (when the total is rounded up) |
-|                                                            | Stock in hand (the same cost)               |
+| Debit                                                      | Credit                                                                                 |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| Customer advances (paid before dispatch) or Sundry debtors | Sales (taxable value)                                                                  |
+| Cost of goods sold (the pieces' cost, oldest layers first) | Output CGST and SGST, or Output IGST                                                   |
+|                                                            | Rounding off (when the total is rounded up; on the debit side when it is rounded down) |
+|                                                            | Stock in hand (the same cost)                                                          |
 
 ## One invoice in several parcels: delivery challans
 

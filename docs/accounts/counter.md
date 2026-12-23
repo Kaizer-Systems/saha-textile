@@ -66,7 +66,7 @@ A counter sells only what its store holds. The scan, the cards, the variant list
 
 "What this changes" lists the tax invoice, the pieces leaving the store, the cash line and the books lines before anything is taken. Taking it:
 
-- prices the lines again and refuses a total that changed meanwhile;
+- prices the lines again and refuses a total that changed meanwhile. The bill is a whole rupee ([Checkout](../business-flows/checkout.md#whole-rupees)): when a length of fabric leaves paise, the totals show a **Round off** row between CGST + SGST and Total, and the payments add up to the whole-rupee total;
 - refuses cash from one person at or over the limits rule set's `cash_receipt_one_person` (Income-tax s.269ST, ₹2 lakh) and cash handed over below the cash part;
 - makes the order (channel `counter`, status delivered), reserves and sells the stock at the store only while the store itself holds it free (the move is guarded on the store's own share, so two counters can't sell its last piece), issues the tax invoice, and records a receipt per payment: cash into the store's day-sheet box ledger, a UPI or card payment into the clearing of the level that holds its machine's or QR code's bank, else the shared `upi_card_clearing` ledger, each posted in the same transaction; a payment keeps its method, instrument and printed name, and the rows are marked used;
 - prints the invoice from `GET /admin/counter/sales/:orderId/print`, behind the counter's own permission so a cashier prints what they sold.

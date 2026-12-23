@@ -3,7 +3,7 @@ title: Start Developer Portal Early
 description: ADR for starting the portal before all generated artifacts exist.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-07'
+last_verified: '2026-12-23'
 source_of_truth:
     - docs/engineering-live-context/execution-roadmap.mdx
     - docs/engineering-live-context/owner-decisions-log.mdx
@@ -33,6 +33,7 @@ Start the portal with stable structure, navigation, source-of-truth rules, archi
 - The portal builds before the full application surface is complete.
 - The complete portal runs behind a local sign-in (`/__portal/login`, served from `apps/developer-portal/local-auth`). That sign-in is loopback-only and separate from the API, MongoDB and customer accounts.
 - Hosted access is `DEC-PORTAL-PRIVATE-ACCESS`, answered 2026-12-03: a Cloudflare tunnel and Access over the whole host. The local sign-in is separate from it. The portal can run on a server or on the Mac (`docker/developer-portal/README.md`).
+- The portal holds one live page, the [Live CA questionnaire](/tooling/live-ca-questionnaire). Its answers program is separate from the portal's static files and trusts only the person Cloudflare Access names. On the local server it answers as the developer.
 
 ## Related
 

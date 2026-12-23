@@ -3,7 +3,7 @@ title: Documentation Contribution Standard
 description: When to update the portal and how to write for it.
 status: implemented
 audience: [frontend, backend, operator]
-last_verified: '2026-12-07'
+last_verified: '2026-12-23'
 source_of_truth:
     - AGENTS.md
     - scripts/validate-developer-portal.mjs
@@ -34,7 +34,7 @@ Every Markdown or MDX page declares:
 - `last_verified`, as an ISO date.
 - `source_of_truth`, as one or more repository paths.
 
-The portal renders these values near the page title. The validator rejects missing or unsupported values, missing source paths, and a verification date older than a source's latest change.
+The portal renders these values near the page title. The validator rejects missing or unsupported values, missing source paths, a verification date in the future, and a verification date older than a source's latest change.
 
 Facts shown by interactive components belong in `docs/_data`, not in React components. To change one, edit `docs/_data/portal-manifest.json`, the matching file in `docs/_data/instruments/`, and the portal-data compiler if the shape changes.
 
@@ -71,7 +71,7 @@ The validator rejects project-tracking language in portal pages. Avoid:
 - "The owner" for a person who uses the software. Name the role instead, such as the Administrator role or the business owner.
 - Internal jargon, such as "seam", "evidence" and "governed". Say what the thing is.
 
-The validator rejects the project-tracking words in this list when they appear in prose. Run it with `pnpm --filter @saha-textile/developer-portal validate`.
+The validator rejects these in prose: chunk, a numbered phase or wave, ratified, "owner decided" and its variants, currently, right now, not yet, no longer, recently, seam, evidence, governed, decision identifiers and ISO dates. It does not read inline code or code blocks, and it skips Engineering Live Context, the decision pages, Mission Control, this page and the CCAvenue vendor reference pages. The rest of the list is checked in review. Run the validator with `pnpm --filter @saha-textile/developer-portal validate`.
 
 Decision identifiers such as `DEC-PORTAL-PRIVATE-ACCESS` appear only on the decision pages and in Engineering Live Context.
 

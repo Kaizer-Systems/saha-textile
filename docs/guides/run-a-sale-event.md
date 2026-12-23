@@ -182,3 +182,4 @@ At the start, each draft product is checked once more. One that was edited since
 - [Media page](../admin/media-page.md): uploading the popup's pictures.
 - [Languages](../admin/languages.md): the languages a title and a message must be written in.
 - [Bundles](../admin/bundles.md): sets and their own prices.
+- [Add a product and put it on sale](./add-a-product-and-put-it-on-sale.md): what a product needs before it can go live.

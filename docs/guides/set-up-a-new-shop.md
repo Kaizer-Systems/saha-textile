@@ -174,7 +174,7 @@ Stock, open bills and fixed assets are not read from the file. Stock comes in th
 
 ## Step 9: opening stock
 
-Opening stock tells the system what is on the shelves and what it cost, so that profit and stock value are right from the first day. The products must exist first.
+Opening stock tells the system what is on the shelves and what it cost, so that profit and stock value are right from the first day. The products must exist first ([Add a product and put it on sale](./add-a-product-and-put-it-on-sale.md)).
 
 1. Open **Purchases › Opening stock** and press **Download template**.
 2. Fill the sheet, one row per SKU: the SKU, the quantity (pieces, or metres in steps of 0.1 for fabric sold by the metre), the cost each as in the books, the day it was received and a note.

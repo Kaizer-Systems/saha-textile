@@ -10,6 +10,7 @@ import { PAYMENT_KIND_ICON } from '@core/accounts/payment-methods.gateway';
 import { injectGeoCountryQuery } from '@core/geo/geo.gateway';
 import { OrderDraftStore } from '@core/orders/order-draft.store';
 import { couponWhy, money, shippingReason } from '@core/orders/order-format';
+import { orderRefusal } from '@core/orders/order-refusal';
 import { ORDERS_KEY, OrdersGateway } from '@core/orders/orders.gateway';
 import { RupeesPipe, apiProblem, rupees, shortDate, shortDateTime } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -81,6 +82,13 @@ function newKey(): string {
 		? `admin-order-${crypto.randomUUID()}`
 		: `admin-order-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
+
+/** OA-09: the server's refusals about held money (picture 4), and the words for each. */
+const HELD_REFUSALS: Readonly<Record<string, string>> = {
+	held_money_none: 'ord_held_gone',
+	held_money_other_buyer: 'ord_held_other_buyer',
+	held_money_rupees_only: 'ord_held_rupees_only',
+};
 
 /**
  * Admin › Orders › Checkout (brief ck01–ck08, ad07, cp07; concerns K2, K3, K7, K9): the theme's checkout
@@ -197,6 +205,11 @@ export class OrderCheckout {
 	readonly wallet = computed(() => this.quote.data()?.wallet ?? null);
 	/** Order to Invoice brief, picture 4: the new order goes in the first order's parcel unless unticked. */
 	readonly sameParcel = signal(true);
+	/**
+	 * OA-09: the server said the held money can't be used on this order (given back or used elsewhere meanwhile, or it
+	 * is another buyer's): the order is priced without it, and this says why in the alert's place.
+	 */
+	readonly heldGone = signal<{ key: string; number: string } | null>(null);
 	/** Picture 4: the money held on another order of this buyer, used first, as the server works it out. */
 	readonly held = computed(() => this.quote.data()?.held ?? null);
 	/** The wallet's share when it takes something off: the summary's Wallet and "To pay" lines. */
@@ -381,7 +394,13 @@ export class OrderCheckout {
 	});
 	readonly quote = injectQuery(() => ({
 		queryKey: [...ORDERS_KEY, 'checkout-quote', this.quoteBody()],
-		queryFn: () => firstValueFrom(this.gateway.checkoutQuote(this.quoteBody() as AdminOrderCreate)),
+		queryFn: () =>
+			firstValueFrom(this.gateway.checkoutQuote(this.quoteBody() as AdminOrderCreate)).catch((error: unknown) => {
+				// OA-09: a quote refused because of the held money lets go of it, so the order is priced again without
+				// it (a new quote, as the body changes), and the page says why.
+				this.heldRefused(error);
+				throw error;
+			}),
 		enabled: !!this.quoteBody(),
 		placeholderData: (previous) => previous,
 	}));
@@ -617,6 +636,26 @@ export class OrderCheckout {
 		});
 	}
 
+	/**
+	 * A refusal about the held money, at the quote or at Place order: the draft lets go of it (the quote then prices the
+	 * order without it), and the page says what happened. True when the refusal was one of these.
+	 */
+	private heldRefused(error: unknown): boolean {
+		const key = HELD_REFUSALS[orderRefusal(error).code];
+		const held = this.draft.heldFrom();
+		if (!key) return false;
+		this.heldGone.set({ key, number: held?.orderNumber ?? this.heldGone()?.number ?? '' });
+		this.amount.set('');
+		this.draft.dropHeld();
+		return true;
+	}
+
+	/** The alert's ×: staff choose not to use the held money on this order; it stays held on the first one. */
+	dropHeld(): void {
+		this.amount.set('');
+		this.draft.dropHeld();
+	}
+
 	/** The goods in the order's currency (lines the server can sell). */
 	readonly subtotal = computed(() =>
 		(this.quote.data()?.lines ?? [])
@@ -770,6 +809,9 @@ export class OrderCheckout {
 				);
 				this.amount.set('');
 				void this.quote.refetch();
+			} else if (this.heldRefused(error)) {
+				// Nothing is placed: the order is priced again without the held money, and the alert says why.
+				this.error.set(this.t(this.heldGone()?.key ?? 'ord_held_gone', { number: this.heldGone()?.number }));
 			} else this.error.set(apiProblem(error, this.transloco.translate('ord_action_failed')));
 		} finally {
 			this.busy.set(false);

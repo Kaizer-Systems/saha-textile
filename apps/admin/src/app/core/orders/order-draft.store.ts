@@ -190,6 +190,13 @@ export const OrderDraftStore = signalStore(
 			startUsingHeld(heldFrom: DraftHeldFrom, buyer: DraftBuyer): void {
 				commit({ ...EMPTY, buyer, buyerKind: buyer.kind, currency: 'INR', heldFrom });
 			},
+			/**
+			 * OA-09: the order goes on without the held money: staff let go of it at the checkout, or the server said
+			 * none is held on that order any more. The buyer and the cart stay.
+			 */
+			dropHeld(): void {
+				if (store.heldFrom()) commit({ heldFrom: null });
+			},
 		};
 	}),
 	withHooks({

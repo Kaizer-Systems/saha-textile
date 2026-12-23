@@ -7,13 +7,31 @@
 				<div
 					class="alert alert-info d-flex align-items-center gap-2"
 					role="status"
-					id="ml_a"
+					id="ord_held_alert"
 				>
 					<i class="ri-wallet-3-line"></i>
-					<div>
+					<div class="flex-grow-1">
 						<b>{{ 'ord_held_paid' | transloco: { amount: (h.availableINR | rupees) } }}</b>
 						{{ 'ord_held_from' | transloco: { number: h.orderNumber } }}
 					</div>
+					<!-- OA-09: staff can let go of it on purpose; it stays held on the first order. -->
+					<button
+						type="button"
+						class="btn btn-close"
+						[title]="'ord_held_dont_use' | transloco"
+						[attr.aria-label]="'ord_held_dont_use' | transloco"
+						(click)="dropHeld()"
+					></button>
+				</div>
+				} @else if (heldGone(); as gone) {
+				<!-- OA-09: the held money went back or was used elsewhere meanwhile; the order is priced without it. -->
+				<div
+					class="alert alert-warning d-flex align-items-center gap-2"
+					role="status"
+					id="ord_held_gone"
+				>
+					<i class="ri-information-line"></i>
+					<div>{{ gone.key | transloco: { number: gone.number } }}</div>
 				</div>
 				}
 				<div class="left-sidebar-checkout">
@@ -479,24 +497,31 @@
 											<b>{{ money(q.shipping.charge) }}</b>
 											}
 										</p>
-										@if (held(); as h) {
+										@if (held(); as h) { @if (h.sameParcelPossible === false) {
+										<!-- OA-10: the first order's parcel has left, or it goes to another address: this order
+											 goes on its own and delivery is charged, as the server prices it. -->
+										<p class="small text-muted mt-3 mb-0">
+											<i class="ri-information-line"></i>
+											{{ 'ord_same_parcel_not_possible' | transloco }}
+										</p>
+										} @else {
 										<!-- Picture 4: in the first order's parcel, so no second delivery charge. -->
 										<label
 											class="d-flex align-items-center mt-3 mb-0 gap-2"
-											for="ml_same_box"
+											for="ord_held_same_box"
 										>
-											<span id="ml_same">
+											<span id="ord_held_same">
 												<input
 													type="checkbox"
 													class="form-check-input me-2 mt-0"
-													id="ml_same_box"
+													id="ord_held_same_box"
 													[checked]="sameParcel()"
 													(change)="sameParcel.set($any($event.target).checked)"
 												/>
 												{{ 'ord_held_same_parcel' | transloco: { number: h.orderNumber } }}
 											</span>
 										</label>
-										}
+										} }
 										<p class="small text-muted mb-0">
 											@if (shipWhy()?.reason; as reason) { {{ reason }}. } @for (set of
 											q.shipping.ruleSets; track set.id) { {{ 'ord_priced_by_version' | transloco:
@@ -1168,7 +1193,7 @@
 							</li>
 							@if (held(); as h) {
 							<!-- Picture 4: the held money, then what is left to pay now. -->
-							<li id="ml_left">
+							<li id="ord_held_left">
 								<h4>{{ 'ord_already_paid' | transloco }}</h4>
 								<h4 class="price">−{{ h.takesINR | rupees }}</h4>
 							</li>

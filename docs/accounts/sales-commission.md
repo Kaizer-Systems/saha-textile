@@ -1,0 +1,136 @@
+---
+title: Sales commission
+description: Every counter bill names its salesman. While Sales commission is on for the business and the shop, the bill earns that salesman commission by a rule set, held until its pay date, paid by payroll once, taken back on a return, and booked on the sale day.
+status: implemented
+audience: [backend, frontend, operator]
+last_verified: '2026-12-23'
+search_keywords: salesman sold by sales commission commission rule set rule builder where commission rules apply switch shop exception designation on hold pay date return window take back credit note payroll payslip statement my commission full and final settlement written off commission payable on hold try it on a sale test sale
+source_of_truth:
+    - packages/contracts/src/commission.ts
+    - packages/contracts/src/rule-builder.ts
+    - packages/core-domain/src/commission
+    - packages/core-domain/src/rule-builder
+    - packages/core-domain/src/payroll/commission-earning.ts
+    - packages/adapters-db-mongo/src/repositories/commission.repository.ts
+    - packages/adapters-db-mongo/src/once-per.ts
+    - apps/api/src/commission
+    - apps/api/src/counter/counter-sales.service.ts
+    - apps/api/src/payroll/payroll.service.ts
+    - apps/api/src/returns/returns.service.ts
+---
+
+# Sales commission
+
+Every counter bill names one salesman, whether Sales commission is on or off, so reports always know who sold what. Commission is worked out only while Sales commission is on for the business and the shop's own switch is on. It is earned on the bill, held until its pay date, paid by the payroll of the month that date falls in, and taken back when the pieces come back.
+
+## The salesman on a counter bill
+
+A counter sale needs a salesman: one of the counter shop's own staff, on the payroll that day (joined, not left). The server refuses a sale without one (`counter_salesman_needed`) and one naming anyone else (`counter_salesman_not_here`). The Sold by list (`GET /admin/counter/salesmen`) therefore offers only that shop's staff, searched by name or employee code.
+
+The bill keeps the salesman's employee id, name and employee code, and whether commission was on when the bill was made (`Order.salesman`). These are copies kept as issued on purpose: a later rename, transfer or switch never changes a bill. The tax invoice prints the name on its Salesman line (Settings › Document formats, ticked on the three starter formats). Orders not made at a counter have no salesman and leave the line out.
+
+An exchange's new bill takes the salesman picked, else the old bill's.
+
+## Rule sets
+
+A commission rule set is built from the same blocks as a shipping rule set (`packages/contracts/src/rule-builder.ts`, `packages/core-domain/src/rule-builder`): conditions joined by and / or, If / Then / Otherwise, and Choose by value with its bands. The fields, values and results are commission's own.
+
+- **Fields** read the line (category, main category, product, taxable value, selling price, MRP, discounted, discount %, sale event, sold by, quantity), the bill (value, pieces, paid by, buyer has a GSTIN, shop), the salesman (designation, department, person, months since joining) and the month (day of the week, sale date, the salesman's sales this month).
+- **A result** is a percentage of the line's taxable value, a rupee amount per line or per piece, or nothing, with when it is paid: in the month of the sale, or a number of days after it.
+- **After the lines**: the lines are added up, or only the highest line counts; then at most, at least and round-down adjustments on the bill's total, shared back over the lines.
+- **Leaves out**: GST (the taxable value is before GST) and pieces taken back always; pieces on a sale event and pieces sold more than a set % below MRP when the set says so.
+
+Pre-made rule sets are locked; a business copies one and changes the copy. A draft is saved against the revision it started from. Making a draft active runs the checks and every saved test sale, asks for each changed test sale to be accepted, and writes a new version: a version is never changed afterwards, and each commission entry names the version that worked it out. Try it on a sale works a body out on real products, priced as the counter prices them, without saving anything.
+
+## Where commission rules apply
+
+- **Sales commission**, the switch for the whole business. Turned off, nothing new is worked out; what was already earned stays on the statements and payroll pays it on its dates. Who turned it, and when, is kept.
+- **Each shop** has its own switch and its rule set. A shop turned on needs a rule set with an active version. Shops are the active places with a day-sheet cash box.
+- **Exceptions** give one person, or a designation, their own rule set or no commission, at every shop or one shop. A person's exception wins over a designation's, a designation's over the shop's rule set, and one for this shop over one for every shop.
+
+The version in force on the sale day is the newest active version whose dates cover that day.
+
+## What a bill earns
+
+In the counter sale's own transaction, after the order, the stock and the tax invoice: the bill's lines (each line's taxable value from its tax invoice) are worked out by the rule set, and one commission entry is written for each line and step, with the rule that decided it and its pay date. The pay date is the sale date plus the result's delay, never before the end of the return window (the line's own window, else Settings › Accounts › Returns).
+
+Entries are written for every line while commission is on, amounts of nothing too, so the salesman's sales of the month can be read from them; statements and payroll read only the lines that earn. Each entry keeps the sale's facts of the day (how it was paid, whether the buyer had a GSTIN, the salesman's designation, department and joining date, the return window), so a return works the same bill out again the same way.
+
+## Returns and a changed salesman
+
+A credit note issued on a counter bill takes back the commission of the pieces that came back, in the note's own transaction. The bill is worked out again with the pieces that are left, on the version and the facts kept on its entries, so a slab on the bill's value or a cap per bill gives what the smaller bill earns. Each line's difference is taken back, never more than the line still earns:
+
+- an entry **not yet paid** is cut down, or cancelled at nothing; no money moves;
+- an entry **already paid** gets a minus line. Payroll takes it from the next commission due; when there is none, from the payslip within the limit on deductions; what doesn't fit waits a month.
+
+A credit note that takes no pieces back changes nothing. A credit note cancelled, or undone by a debit note, gives back what it took.
+
+Changing a bill's salesman (`PATCH /admin/orders/:orderId/salesman`, `order.edit`, with a reason kept in the order's history) takes back everything the old salesman still earns on the bill and, when the bill was made with commission on, gives the new salesman what the bill earns now.
+
+## Payroll
+
+- **Prepare.** The run of a month takes every open commission whose pay date falls in the month or before, less the take-backs it covers, as an earning inside the gross (`PayrollRow.commission`). What is still on hold is listed by the month it falls due. In a person's leaving month everything on hold is paid, and a take-back the settlement can't recover is written off.
+- **How it counts** for PF, ESI, bonus, gratuity, TDS and professional tax is dated rule data in each payroll rules version (`earnings.salesCommission`), never decided in the program. The built-in reading leaves it out of wages for PF, ESI, bonus and gratuity, except that wages are never under half of all the pay; it is salary for TDS and inside the gross for professional tax.
+- **A take-back with no commission to cover it** is a payslip deduction, within what the rules' limit on deductions leaves after PF, ESI, professional tax, TDS, the welfare fund and the advance.
+- **Approve.** The run claims its commission in the approval's own transaction: each entry is marked paid by this run, over the version read. An entry therefore reaches payroll once. A second approval, another month's run prepared on the same entry, or a return that cut an entry after the run was prepared is refused with `payroll_commission_changed`; preparing the run again puts it right.
+- **Payslip.** A Sales commission earning, a "Sales commission taken back" deduction when there is one, and what is still on hold by month. An edited payslip keeps all three; the commission is never typed over.
+
+## Books
+
+| When                                    | Debit                                            | Credit                       |
+| --------------------------------------- | ------------------------------------------------ | ---------------------------- |
+| The sale (the bill's commission)        | Sales commission                                 | Commission payable — on hold |
+| A take-back, before or after payout     | Commission payable — on hold                     | Sales commission             |
+| A credit note undone                    | Sales commission                                 | Commission payable — on hold |
+| Payroll posts (commission paid)         | Commission payable — on hold                     | Salary payable (in the net)  |
+| Payroll posts (a take-back recovered)   | Salary payable (a lower net, or less commission) | Commission payable — on hold |
+| Payroll posts (a take-back written off) | Sales commission                                 | Commission payable — on hold |
+
+The two ledgers (roles `sales_commission` and `commission_on_hold`) are made the first time something posts to them. Payroll debits Salaries and wages with the gross less the commission, since its expense was booked on the sale day, and clears the on-hold ledger at the shop each entry was earned at. A minus line for someone who had already left is written off the day it is made and never reaches the books.
+
+## Statements
+
+Payroll › Sales commission lists each person's figures for a payroll month (earned this year, on hold, due in the month, paid, taken back), for the people of the reader's own shops, and one person's commission sale by sale with where each line stands. My commission shows the signed-in person their own.
+
+## Right with any number of copies
+
+- Each entry carries a key that a unique index holds to one row (`once-per.ts`: one commission entry per sale line and step, salesman change, or credit note and entry), so the same bill, change or credit note never writes twice.
+- Every change to an entry names the version it read. A payroll approval and a return on the same entry never both win: one is refused and nothing is half done.
+- A bill's salesman change saves the order over its revision, so two changes at once make one.
+
+## Limitations
+
+- Only counter sales earn commission.
+- A person whose leaving date is entered after their leaving month's run was approved has no later run to pay what is on hold: there is no final-settlement run.
+- The company profit and loss layout (Schedule III) does not list Sales commission under employee benefits; the partnership layout shows it through its group.
+- The salesman's sales of the month, which a rule can read, count sales made while commission was on, and two bills made for one salesman at the same moment may each read the month's sales without the other.
+- A price-adjustment credit note does not change commission.
+- The admin screens for the rule sets, Where commission rules apply, the counter's Sold by card and the statements are not built; the API below is what they read.
+
+## API
+
+| Method | Path                                           | Needs                                             | What                                            |
+| ------ | ---------------------------------------------- | ------------------------------------------------- | ----------------------------------------------- |
+| GET    | `/admin/commission/rule-sets`                  | `payroll.index`, `payroll.edit` or `payroll.post` | Every rule set, with where each is used         |
+| POST   | `/admin/commission/rule-sets`                  | `payroll.edit` or `payroll.post`                  | A new rule set: blank, or a copy                |
+| GET    | `/admin/commission/rule-sets/:id`              | `payroll.index`, `payroll.edit` or `payroll.post` | A rule set with its versions and checks         |
+| PUT    | `/admin/commission/rule-sets/:id`              | `payroll.edit` or `payroll.post`                  | Save the working copy                           |
+| POST   | `/admin/commission/try`                        | `payroll.edit` or `payroll.post`                  | Try a body on a sale, saving nothing            |
+| POST   | `/admin/commission/rule-sets/:id/activate`     | `payroll.post`                                    | Make the working copy the next active version   |
+| DELETE | `/admin/commission/rule-sets/:id?revision=`    | `payroll.post`                                    | Delete a rule set nothing uses                  |
+| GET    | `/admin/commission/where`                      | `payroll.index`, `payroll.edit` or `payroll.post` | The switch, each shop, the exceptions           |
+| PUT    | `/admin/commission/switch`                     | `payroll.post`                                    | Sales commission on or off for the business     |
+| PUT    | `/admin/commission/shops`                      | `payroll.post`                                    | Each shop's switch and rule set                 |
+| POST   | `/admin/commission/exceptions`                 | `payroll.post`                                    | Add an exception                                |
+| PUT    | `/admin/commission/exceptions/:id`             | `payroll.post`                                    | Change an exception                             |
+| DELETE | `/admin/commission/exceptions/:id`             | `payroll.post`                                    | Remove an exception                             |
+| GET    | `/admin/counter/salesmen?locationId=&q=`       | `cash.count`                                      | The Sold by list for a shop                     |
+| GET    | `/admin/counter/commission?locationId=`        | `cash.count`                                      | On or off at this shop, and the rule set's name |
+| PATCH  | `/admin/orders/:orderId/salesman`              | `order.edit`                                      | Change a counter bill's salesman, with a reason |
+| GET    | `/admin/payroll/commission?month=`             | `payroll.index`                                   | Everyone's commission for a payroll month       |
+| GET    | `/admin/payroll/commission/:employeeId?month=` | `payroll.index`                                   | One person's statement                          |
+| GET    | `/admin/payroll/commission/mine?month=`        | `attendance.use`                                  | The signed-in person's own statement            |
+
+## Refusals
+
+`counter_salesman_needed`, `counter_salesman_not_here`, `order_salesman_same`, `counter_sale_not_found`, `location_out_of_scope`, `premade_locked`, `rule_set_in_use`, `rule_set_not_active`, `stale_revision`, `commission_shop_unknown`, `commission_shop_twice`, `commission_try_line_unpriced`, `employee_not_found`, `commission_entry_exists`, `commission_entry_changed`, `payroll_commission_changed`.

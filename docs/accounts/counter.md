@@ -39,6 +39,10 @@ Create order shows the **Sold at the counter** switch on top only to a person wh
 | Cards                  | The categories, search and cards of Create order, counting this store's own stock (see below).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | Cart                   | Create order's cart priced as the sale will be: − to nothing takes a line off. A line the shop can't sell, or one whose HSN the invoice can't take, is named and payment waits. Below it, Taxable value, CGST + SGST and the total, worked out with the invoice's own rules (a counter sale is always within the store's State), and **Take payment · ₹…**: the payment and the tax invoice happen together.                                                                                                                                                                                                                                                                                                                                                                                      |
 
+## The salesman
+
+Every counter sale names one salesman: one of the shop's own staff, on the payroll that day. The sale is refused without one (`counter_salesman_needed`), or with anyone who isn't that shop's staff (`counter_salesman_not_here`), whether Sales commission is on or off. `GET /admin/counter/salesmen` lists who can be picked, and `GET /admin/counter/commission` says whether commission is worked out at the shop now and by which rule set, never an amount. The bill keeps the salesman's name and employee code as they were that day and prints the name on its tax invoice. While Sales commission is on for the business and the shop, the bill's commission is written in the sale's own transaction ([Sales commission](./sales-commission.md)). An exchange's new bill takes the salesman picked, else the old bill's.
+
 ## Stock at the counter
 
 A counter sells only what its store holds. The scan, the cards, the variant list, the priced items and the sale all count the store's own free stock (on hand less held pieces and pieces kept for orders there); stock at another location never makes a line sellable here.
@@ -94,9 +98,11 @@ Cash › Counter summary shows a store's day: bills and amounts by cash, UPI and
 | GET    | `/admin/counter/sales/:orderId/print?paper=` | The tax invoice, `roll80` or the format's paper (PDF)     |
 | POST   | `/admin/counter/sales/:orderId/exchange`     | Credit note, refund, new sale                             |
 | GET    | `/admin/counter/summary?date=&locationId=`   | The store's day                                           |
+| GET    | `/admin/counter/salesmen?locationId=&q=`     | The shop's own staff, for the bill's salesman             |
+| GET    | `/admin/counter/commission?locationId=`      | Commission on or off at the shop, and its rule set's name |
 
 Every route needs `cash.count`.
 
 ## Refusals
 
-`location_out_of_scope`, `location_unknown`, `counter_price_changed`, `counter_payments_dont_add_up`, `counter_address_needed`, `counter_line_problem:<problem>:<sku>`, `invoice_problem:<problem>:<sku>`, `cash_receipt_over_limit`, `cash_handed_short`, `cash_sheet_not_open`, `voucher_problem:role_not_mapped:upi_card_clearing`, `tax_invoices_off`, `counter_code_unknown`, `counter_sale_not_found`, `counter_exchange_refund_in_cash`, and the returns' own `return_*` codes for what comes back. Each is shown in words.
+`location_out_of_scope`, `location_unknown`, `counter_salesman_needed`, `counter_salesman_not_here`, `counter_price_changed`, `counter_payments_dont_add_up`, `counter_address_needed`, `counter_line_problem:<problem>:<sku>`, `invoice_problem:<problem>:<sku>`, `cash_receipt_over_limit`, `cash_handed_short`, `cash_sheet_not_open`, `voucher_problem:role_not_mapped:upi_card_clearing`, `tax_invoices_off`, `counter_code_unknown`, `counter_sale_not_found`, `counter_exchange_refund_in_cash`, and the returns' own `return_*` codes for what comes back. Each is shown in words.

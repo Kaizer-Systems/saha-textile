@@ -456,6 +456,12 @@ the edit page under its own name; lines added as deductions sit with the deducti
 reimbursements are listed after the deductions, paid beside the wages. The printed payslip lists the added lines the
 same way.
 
+A salesman's payslip also carries the month's Sales commission as an earning inside the gross, a "Sales commission
+taken back" deduction when a return's take-back had no commission to come from, and a note of what is still on hold by
+month ([Sales commission](./sales-commission.md)). Which parts of payroll the commission counts in (PF wages, ESI,
+bonus and gratuity wages, the half-of-pay add-back, TDS, professional tax) is part of each payroll rules version
+(`earnings.salesCommission`).
+
 Editing a payslip keeps every line the run worked out for the person: arrears (and their PF wages), extra day pay and
 the labour welfare fund stay as the run made them, so the edited gross is the run's gross with the edit's own changes.
 PF wages stay the run's while no head is typed over; ESI follows the new gross but, as in the run, arrears and extra

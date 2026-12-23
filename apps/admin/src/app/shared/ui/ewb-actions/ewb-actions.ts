@@ -13,6 +13,7 @@ import { dateWords } from '@core/i18n/date-language';
 import { apiIssues } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
+import { ActsAtDirective } from '@shared/directives/acts-at.directive';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
 import type {
@@ -61,7 +62,7 @@ export function istLocal(iso: string | null | undefined): string {
  */
 @Component({
 	selector: 'app-ewb-actions',
-	imports: [NumberDirective, TranslocoModule, FormsModule, NgTemplateOutlet],
+	imports: [ActsAtDirective, NumberDirective, TranslocoModule, FormsModule, NgTemplateOutlet],
 	templateUrl: './ewb-actions.html',
 })
 export class EWayBillActionsView {

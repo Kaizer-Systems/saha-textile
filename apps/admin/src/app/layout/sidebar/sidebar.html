@@ -74,7 +74,8 @@
 					#recursiveMenu
 					let-menus
 				>
-					@for (menu of menus; track menu) { @if (hasMainLevelMenuPermission(menu?.acl_permission)) {
+					@for (menu of menus; track menu) { @if (hasMainLevelMenuPermission(menu?.acl_permission) &&
+					withinReach(menu)) {
 					<li
 						[class.sidebar-list]="menu.type === 'sub'"
 						*hasPermission="menu?.permission"

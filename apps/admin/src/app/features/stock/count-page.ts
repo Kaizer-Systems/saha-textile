@@ -18,6 +18,7 @@ import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { ActsAtDirective } from '@shared/directives/acts-at.directive';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { PluralPipe } from '@shared/pipes/language.pipes';
+import { injectLocationReach } from '@shared/util/location-reach';
 
 import { countQuantity } from './count-quantity';
 import { injectStockPlaces } from './stock-places';
@@ -87,6 +88,12 @@ export class CountPage {
 		const id = this.count()?.locationId ?? null;
 		return { every: !id, name: this.places.nameOf(id) };
 	});
+	private readonly reach = injectLocationReach();
+	/**
+	 * The locations the count belongs to, for greying its actions: its own, or every open location for a count of
+	 * every location (the server judges such a count by all of them, and each step needs Works here at each).
+	 */
+	readonly countedAt = computed(() => this.count()?.locationId ?? this.reach.everyOpen());
 	readonly typed = signal<ReadonlyMap<string, { text: string; note: string }>>(new Map());
 	readonly recount = signal<ReadonlySet<string>>(new Set());
 	readonly busy = signal(false);

@@ -93,6 +93,17 @@ export interface SignedInReach {
 	lookOnly(at: RecordLocations, need?: ReachNeed): boolean;
 	/** The name of a location of the person's, for words; an empty text when it is not one of theirs. */
 	nameOf(id: string | null | undefined): string;
+	/**
+	 * True when the person may look at every location the company has open (they work or can look at each one, or
+	 * hold "every location"): what a page of whole-company figures needs. True until the answer is known, so
+	 * nothing is hidden before it; the server still decides.
+	 */
+	seesEvery: Signal<boolean>;
+	/**
+	 * Every location the company has open, for a record that belongs to all of them (a stock count of every
+	 * location): with `lookOnly(…, 'actEvery')` it is greyed for anyone who does not work at each one.
+	 */
+	everyOpen: Signal<readonly string[]>;
 }
 
 export function injectLocationReach(): SignedInReach {
@@ -119,6 +130,15 @@ export function injectLocationReach(): SignedInReach {
 		current,
 		startAt,
 		mustPick: computed(() => ready() && worksAt().length > 1),
+		everyOpen: computed(() => {
+			const data = chip.data();
+			return data ? [...data.choices, ...(data.lookOnly ?? []), ...(data.elsewhere ?? [])].map((l) => l.id) : [];
+		}),
+		// `elsewhere` lists the open locations the person has no access to: none left means they see every one.
+		seesEvery: computed(() => {
+			const data = chip.data();
+			return !data || data.maySeeAll === true || (data.elsewhere ?? []).length === 0;
+		}),
 		lookOnly(at, need = 'act') {
 			if (!ready()) return false;
 			const list = (Array.isArray(at) ? at : [at]) as readonly (string | null | undefined)[];

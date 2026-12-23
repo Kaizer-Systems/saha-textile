@@ -783,6 +783,47 @@ describe('the order page: more words', () => {
 		expect([page.packRows(), page.lapsedRequest(), page.heldPieces()]).toEqual([[], null, 0]);
 	});
 
+	it('B10-PROMO screens: names promotional gift card money apart from coupons, and what of it went back', () => {
+		const draw = { lotId: 'gcl_1', cardId: 'gc_1', last4: 'PHMQ', lotKind: 'promotional', amountINR: 1000 };
+		const back = (over: Record<string, unknown>) => ({
+			drawLotId: 'gcl_1',
+			cardId: 'gc_1',
+			last4: 'PHMQ',
+			amountINR: 1000,
+			until: '2027-03-31',
+			ended: false,
+			undoneAt: null,
+			...over,
+		});
+		data.set(
+			detail({
+				status: 'cancelled',
+				balance: { couponINR: 1200 },
+				giftCardDiscounts: [draw, { ...draw, lotId: 'gcl_2', last4: 'ZZ01', amountINR: 100 }],
+				promoBacks: [back({}), back({ amountINR: 100, last4: 'ZZ01', ended: true }), back({ undoneAt: 'x' })],
+			}),
+		);
+		const { page } = render();
+		expect([page.promoDiscount(), page.couponsOnly(), page.promoGivenBack()]).toEqual([
+			{ amountINR: 1100, cards: 'PHMQ, ZZ01' },
+			100,
+			1000,
+		]);
+		expect(page.promoBacks().map((b) => [b.last4, b.ended])).toEqual([
+			['PHMQ', false],
+			['ZZ01', true],
+		]);
+		data.set(detail({ balance: { couponINR: 0 } }));
+		expect([page.promoDiscount(), page.couponsOnly(), page.promoBacks(), page.promoGivenBack()]).toEqual([
+			null,
+			0,
+			[],
+			0,
+		]);
+		data.set(detail({ balance: undefined }));
+		expect(page.couponsOnly()).toBe(0);
+	});
+
 	it('a free item whose piece has no set, and a piece of a set with no name', () => {
 		const piece = line({ lineId: 'p', parentLineId: 'gone', role: 'piece' });
 		const free = line({ lineId: 'f', parentLineId: 'p', role: 'free' });

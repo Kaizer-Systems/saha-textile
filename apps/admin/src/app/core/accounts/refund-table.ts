@@ -15,6 +15,7 @@ import {
 
 import type {
 	CreditNoteRefundSplit,
+	GiftCardDraw,
 	GiftCardRefundLot,
 	OrderPayment,
 	PaymentMethod,
@@ -57,6 +58,12 @@ export interface RefundTableRow {
 	 * Null on every other row.
 	 */
 	kept: { amountINR: number; cards: string } | null;
+	/**
+	 * B10-PROMO screens (proposal, 23 Dec 2026): the order's promotional gift card money, taken off at checkout as its
+	 * discount (never a payment), going back to its card as promotional balance; no refund voucher carries it. Its card
+	 * and the promotion's own date; null on every other row.
+	 */
+	promo: { last4: string; until: string } | null;
 }
 
 /** The table and its last line: each way of paying gets back the share it paid. */
@@ -100,6 +107,7 @@ const row = (patch: Partial<RefundTableRow> & Pick<RefundTableRow, 'kind' | 'by'
 	openHelp: '',
 	notes: [],
 	kept: null,
+	promo: null,
 	...patch,
 });
 
@@ -203,12 +211,18 @@ export function refundTableOf(input: {
 	paypalNotes?: readonly string[];
 	/** Why a gift card row has no date yet (Start a return: set when the credit note is refunded). */
 	undatedWhy?: string;
+	/**
+	 * B10-PROMO: the order's promotional gift card money (its `giftCardDiscounts`) and the day, for a whole order cancelled:
+	 * what of it is still out goes back to its card, or is kept when its promotion ended before the day.
+	 */
+	promo?: { draws: readonly GiftCardDraw[]; today: string };
 	t: Translate;
 	money: (value: number) => string;
 }): RefundTable | null {
 	const { t } = input;
 	const paid = input.payments.filter((p) => p.amountINR > 0);
 	if (!paid.length) return null;
+	const promoRows = input.partINR === null && input.promo ? promoBackRows(input.promo, t) : [];
 	const payments = paymentBacks(paid, input.partINR, input.offINR);
 	const rows: RefundTableRow[] = [];
 	for (const p of payments.filter(giftCardBound)) {
@@ -301,10 +315,41 @@ export function refundTableOf(input: {
 			}),
 		);
 	}
-	const paidINR = sumINR(payments.map((p) => p.amountINR));
+	// B10-PROMO: the promotional money's rows come first, as the gift card balance does; the share counts them too.
+	rows.unshift(...promoRows);
+	const paidINR = sumINR([...payments.map((p) => p.amountINR), ...promoRows.map((r) => r.paidINR)]);
 	const returned = sumINR(rows.map((r) => r.backINR));
 	const percent = Math.round((returned / paidINR) * 100);
 	return { rows, share: t('gc_split_share', { back: input.money(returned), paid: input.money(paidINR), percent }) };
+}
+
+/**
+ * B10-PROMO screens (proposal, 23 Dec 2026): the order's promotional gift card money still out, one row per card it was
+ * drawn from: back to that card as promotional balance until the promotion's own date (the server's rule, never a fresh
+ * date), or, its promotion ended before the day, kept with why. Its "Paid by" says it was the discount taken off at
+ * checkout, not a payment.
+ */
+function promoBackRows(promo: { draws: readonly GiftCardDraw[]; today: string }, t: Translate): RefundTableRow[] {
+	return promo.draws
+		.filter((draw) => draw.lotKind === 'promotional' && paise(draw.amountINR) > paise(draw.refundedINR))
+		.map((draw) => {
+			const by = t('gc_split_by_card', { last4: draw.last4 });
+			const leftINR = (paise(draw.amountINR) - paise(draw.refundedINR)) / 100;
+			const sub = t('rf_sub_promo');
+			const card = { last4: draw.last4, until: draw.expiresOn };
+			if (draw.expiresOn < promo.today)
+				return { ...keptRow(by, draw.amountINR, leftINR, draw.last4, draw.expiresOn, t), sub, promo: card };
+			return row({
+				kind: 'card',
+				by,
+				sub,
+				paidINR: draw.amountINR,
+				backINR: leftINR,
+				until: t('gc_split_until_promo', { date: dayMonth(draw.expiresOn, true) }),
+				why: t('gc_why_promotional'),
+				promo: card,
+			});
+		});
 }
 
 /**
@@ -381,4 +426,36 @@ export function creditNoteTableOf(
 	const back = sumINR([carried, split.walletINR, split.restINR]);
 	const percent = paid > 0 ? Math.round((back / paid) * 100) : 0;
 	return { rows, share: t('gc_split_share', { back: money(back), paid: money(paid), percent }) };
+}
+
+/**
+ * B10-PROMO screens: "What happened" after Cancel and refund names the order's promotional gift card money given back,
+ * card by card, with the promotion's date (or the promotion that had ended), as the server's cancel step did it.
+ */
+export function promoHappened(
+	table: RefundTable | null,
+	t: Translate,
+	money: (value: number) => string,
+): { done: boolean; title: string; text: string }[] {
+	return (table?.rows ?? []).flatMap((row) =>
+		row.promo
+			? [
+					{
+						done: true,
+						title: t('rf_how_gift_card'),
+						text: row.kept
+							? t('rf_res_gift_card_kept', {
+									amount: money(row.kept.amountINR),
+									cards: row.promo.last4,
+									date: dayMonth(row.promo.until, true),
+								})
+							: t('rf_res_gift_card_promo', {
+									amount: money(row.backINR),
+									cards: row.promo.last4,
+									date: dayMonth(row.promo.until, true),
+								}),
+					},
+				]
+			: [],
+	);
 }

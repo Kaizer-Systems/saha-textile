@@ -275,6 +275,52 @@ describe('Cancel and refund after the server answered (B7-RF3)', () => {
 		expect(close).toHaveBeenCalledTimes(2);
 	});
 
+	it("B10-PROMO screens: the order's promotional money in the table, What this changes, the result and What happened", async () => {
+		const promo = (last4: string, amountINR: number, expiresOn: string) => ({
+			lotId: `gcl_${last4}`,
+			cardId: `gc_${last4}`,
+			last4,
+			lotKind: 'promotional',
+			amountINR,
+			expiresOn,
+			refundedINR: 0,
+		});
+		const { fixture, popup } = setup({ answer: [refused] });
+		popup.start({
+			...detail,
+			order: {
+				...detail.order,
+				giftCardDiscounts: [promo('PHMQ', 1_000, '2099-03-31'), promo('OLDX', 300, '2026-01-01')],
+			},
+			payments: [online],
+		} as never);
+		popup.to.set('cancelled');
+		// Not the gift card payment's: nothing of it is counted there.
+		expect(popup.giftCardRefund()).toBeNull();
+		expect(popup.refundTable()?.rows.map((r) => [r.kind, r.backINR, r.promo?.last4 ?? null])).toEqual([
+			['card', 1_000, 'PHMQ'],
+			['card', 0, 'OLDX'],
+			['rupee', 3_250, null],
+		]);
+		expect(popup.promoChanges().map((line) => line.replace(/^en\./, ''))).toEqual([
+			'rf_change_promo_back',
+			'rf_change_gift_card_kept',
+		]);
+		fixture.detectChanges();
+		const before = (fixture.nativeElement as HTMLElement).textContent ?? '';
+		for (const word of ['rf_sub_promo', 'gc_split_until_promo', 'rf_change_promo_back'])
+			expect(before).toContain(word);
+		await popup.save();
+		expect(popup.resultRows()?.map((row) => [row.backINR, row.items.map((item) => item.status)])).toEqual([
+			[1_000, ['rf_res_pill_promo_back']],
+			[0, ['rf_res_pill_kept']],
+			[0, ['rf_status_failed']],
+		]);
+		expect(popup.happened().map((row) => row.text.replace(/^en\./, ''))).toContain('rf_res_gift_card_promo');
+		fixture.detectChanges();
+		expect((fixture.nativeElement as HTMLElement).textContent).toContain('rf_res_pill_promo_back');
+	});
+
 	it('B10-PROMO: says a promotion that ended is not given back, before the press and after it', async () => {
 		const draw = (last4: string, lotKind: string, amountINR: number, expiresOn = '2027-03-31') => ({
 			lotId: `lot_${last4}`,

@@ -794,6 +794,46 @@
 								}
 							</div>
 						</div>
+						} @for (back of promoBacks(); track $index) {
+						<div class="mb-2 rounded border p-2">
+							<div class="mb-2">
+								<h6 class="mb-0">{{ 'ord_row_promo_back' | transloco }}</h6>
+							</div>
+							<div class="d-flex small flex-wrap gap-3">
+								<div>
+									<span class="d-block text-muted">{{ 'ord_col_reference' | transloco }}</span>
+									<b>•••• {{ back.last4 }}</b>
+									<div class="small text-muted">
+										{{ (back.ended ? 'rf_gift_card_kept_why' : 'gc_split_until_promo') | transloco:
+										{ date: day(back.until) } }}
+									</div>
+								</div>
+								<div>
+									<span class="d-block text-muted">{{ 'ord_col_amount' | transloco }}</span>
+									<b>−{{ back.amountINR | rupees }}</b>
+								</div>
+								<div>
+									<span class="d-block text-muted">{{ 'ord_col_received' | transloco }}</span>
+									<b>{{ day(back.at) }}</b>
+									<div class="small text-muted">{{ clock(back.at) }}</div>
+								</div>
+								<div>
+									<span class="d-block text-muted">{{ 'ord_col_recorded_by' | transloco }}</span>
+									<b>{{ staffName(back.by) }}</b>
+								</div>
+								@if (o.status !== 'open') {
+								<div>
+									<span class="d-block text-muted">{{ 'ord_col_status' | transloco }}</span>
+									<div [class]="back.ended ? 'status-pending' : 'status-success'">
+										<span>
+											{{ (back.ended ? 'rf_res_pill_kept' : 'rf_res_pill_promo_back') | transloco
+											}}
+										</span>
+									</div>
+								</div>
+								}
+							</div>
+						</div>
 						}
 					</div>
 					<div class="table-responsive datatable-wrapper border-table d-none d-lg-block">
@@ -914,6 +954,35 @@
 									<td>
 										<div class="status-pending">
 											<span>{{ 'ord_row_recorded' | transloco }}</span>
+										</div>
+									</td>
+									}
+								</tr>
+								}
+								<!-- B10-PROMO screens: promotional gift card money given back to its card, as the wallet's refunds read. -->
+								@for (back of promoBacks(); track $index) {
+								<tr>
+									<td>{{ 'ord_row_promo_back' | transloco }}</td>
+									<td>
+										•••• {{ back.last4 }}
+										<div class="small text-muted">
+											{{ (back.ended ? 'rf_gift_card_kept_why' : 'gc_split_until_promo') |
+											transloco: { date: day(back.until) } }}
+										</div>
+									</td>
+									<td class="text-end text-nowrap">−{{ back.amountINR | rupees }}</td>
+									<td class="text-nowrap">
+										{{ day(back.at) }}
+										<div class="small text-muted">{{ clock(back.at) }}</div>
+									</td>
+									<td>{{ staffName(back.by) }}</td>
+									@if (o.status !== 'open') {
+									<td>
+										<div [class]="back.ended ? 'status-pending' : 'status-success'">
+											<span>
+												{{ (back.ended ? 'rf_res_pill_kept' : 'rf_res_pill_promo_back') |
+												transloco }}
+											</span>
 										</div>
 									</td>
 									}
@@ -1393,10 +1462,16 @@
 									{{ 'ord_subtotal' | transloco }}
 									<span>{{ money(o.subtotalPaid) }}</span>
 								</li>
-								@if ((o.balance?.couponINR ?? 0) > 0) {
+								@if (couponsOnly() > 0) {
 								<li>
 									{{ 'ord_coupons' | transloco }}
-									<span>− {{ rupees(o.balance?.couponINR) }}</span>
+									<span>− {{ rupees(couponsOnly()) }}</span>
+								</li>
+								} @if (promoDiscount(); as promo) {
+								<!-- B10-PROMO screens: promotional gift card money is the order's discount, named apart from coupons. -->
+								<li>
+									{{ 'ord_promo_discount' | transloco: { cards: promo.cards } }}
+									<span>− {{ rupees(promo.amountINR) }}</span>
 								</li>
 								} @if (leftOut() > 0) {
 								<!-- Order to Invoice brief, picture 3: pieces a stock-out note left out are not on the invoice. -->
@@ -1449,6 +1524,12 @@
 							<li class="d-flex justify-content-between">
 								<span class="text-muted">{{ 'ord_pay_refunded' | transloco }}</span>
 								<span>{{ balance.refundedINR | rupees }}</span>
+							</li>
+							} @if (promoGivenBack() > 0) {
+							<!-- B10-PROMO screens: never money, so apart from Refunded. -->
+							<li class="d-flex justify-content-between">
+								<span class="text-muted">{{ 'ord_promo_given_back' | transloco }}</span>
+								<span>{{ promoGivenBack() | rupees }}</span>
 							</li>
 							} @if (refundStillDue() > 0) {
 							<li class="d-flex justify-content-between">

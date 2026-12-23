@@ -85,6 +85,10 @@
 						<div class="col-md-3 col-6">
 							<span class="text-muted d-block">{{ 'rf_how' | transloco }}</span>
 							<b>{{ 'rf_how_' + v.how | transloco }} · {{ v.reference }}</b>
+							@for (line of promoLines().how; track $index) {
+							<!-- B10-PROMO screens: promotional balance back on its card, as the print names it. -->
+							<span class="text-muted d-block">{{ line }}</span>
+							}
 						</div>
 						@if (v.refusal) {
 						<!-- B7-RF3 (picture r7-rf3-voucher): the gateway's own words when it refused. -->
@@ -158,6 +162,18 @@
 								</span>
 							</div>
 						</li>
+						@for (line of promoLines().changed; track $index) {
+						<!-- B10-PROMO screens: the order's promotional gift card money, back on its card in the same cancel. -->
+						<li class="d-flex border-bottom gap-2 py-2">
+							<i
+								[class]="line.ended ? 'ri-close-circle-line text-danger' : 'ri-checkbox-circle-line text-success'"
+							></i>
+							<div>
+								<b>{{ 'rf_how_gift_card' | transloco }}</b>
+								<span class="d-block">{{ line.text }}</span>
+							</div>
+						</li>
+						}
 						<li class="d-flex gap-2 py-2">
 							<i class="ri-checkbox-circle-line text-success"></i>
 							<div>

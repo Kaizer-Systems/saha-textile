@@ -616,7 +616,16 @@
 						</span>
 					</div>
 				</li>
-				} } @if (toWalletLine()) {
+				} } @for (line of promoChanges(); track $index) {
+				<!-- B10-PROMO screens: the order's promotional gift card money, back to its card in the cancel's own step. -->
+				<li class="d-flex border-bottom gap-2 py-2">
+					<i class="ri-gift-line"></i>
+					<div>
+						<b>{{ 'rf_how_gift_card' | transloco }}</b>
+						<span class="d-block">{{ line }}</span>
+					</div>
+				</li>
+				} @if (toWalletLine()) {
 				<li class="d-flex border-bottom gap-2 py-2">
 					<i class="ri-wallet-3-line"></i>
 					<div>

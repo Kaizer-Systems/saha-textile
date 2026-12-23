@@ -38,6 +38,8 @@ const voucher = (patch: Record<string, unknown> = {}) => ({
 function setup(
 	options: {
 		current?: Record<string, unknown>;
+		/** B10-PROMO screens: the order's promotional gift card money given back. */
+		promoBacks?: unknown[];
 		fail?: string | null;
 		permissions?: string[];
 		id?: string | null;
@@ -87,7 +89,14 @@ function setup(
 			{
 				provide: OrdersGateway,
 				useValue: {
-					detail: () => of({ order: { status: 'cancelled', lines: [{ quantity: 1 }, { quantity: 2 }] } }),
+					detail: () =>
+						of({
+							order: {
+								status: 'cancelled',
+								lines: [{ quantity: 1 }, { quantity: 2 }],
+								promoBacks: options.promoBacks,
+							},
+						}),
 				},
 			},
 			{ provide: LedgerGateway, useValue: { chart } },
@@ -180,5 +189,72 @@ describe('a refund voucher’s page (C2)', () => {
 			expect(notifier.showError).toHaveBeenCalledWith(expect.stringContaining(shown));
 			expect(page.busy()).toBe(false);
 		}
+	});
+});
+
+describe("a refund voucher's promotional gift card money (B10-PROMO screens)", () => {
+	const back = (over: Record<string, unknown> = {}) => ({
+		last4: 'PHMQ',
+		amountINR: 1_000,
+		until: '2027-03-31',
+		ended: false,
+		undoneAt: null,
+		reason: 'order_cancelled',
+		on: '2026-11-22',
+		...over,
+	});
+
+	it("names what went back to the card in the same cancel, or was not given back, and a gift card refund's promotional balance", async () => {
+		const { fixture, page } = setup({
+			current: {
+				status: 'refunded',
+				how: 'gift_card',
+				giftCardLots: [
+					{
+						cardId: 'gc_1',
+						last4: 'AB12',
+						paidINR: 500,
+						backINR: 500,
+						until: '2027-06-30',
+						why: { rule: 'once' },
+					},
+					{
+						cardId: 'gc_2',
+						last4: 'CZQP',
+						paidINR: 250,
+						backINR: 250,
+						until: '2027-01-10',
+						why: { rule: 'promotional' },
+					},
+				],
+			},
+			promoBacks: [
+				back(),
+				back({ last4: 'OLDX', amountINR: 300, ended: true }),
+				back({ undoneAt: '2026-11-23T00:00:00.000Z' }),
+				back({ reason: 'credit_note' }),
+				back({ on: '2026-11-21' }),
+			],
+		});
+		expect(page.promoLines()).toEqual({ how: [], changed: [] });
+		fixture.detectChanges();
+		await vi.waitFor(() => expect(page.promoLines().changed).toHaveLength(2));
+		expect(page.promoLines()).toEqual({
+			how: ['en.rf_res_gift_card_promo'],
+			changed: [
+				{ ended: false, text: 'en.rf_res_gift_card_promo' },
+				{ ended: true, text: 'en.rf_res_gift_card_kept' },
+			],
+		});
+		fixture.detectChanges();
+		expect((fixture.nativeElement as HTMLElement).textContent).toContain('rf_res_gift_card_kept');
+	});
+
+	it('names none for a voucher of another kind of refund', async () => {
+		const { fixture, page } = setup({ current: { reason: 'paid_after_cancel' }, promoBacks: [back()] });
+		fixture.detectChanges();
+		await vi.waitFor(() => expect(page.voucher.data()).toBeTruthy());
+		await vi.waitFor(() => expect(page.order.data()).toBeTruthy());
+		expect(page.promoLines()).toEqual({ how: [], changed: [] });
 	});
 });

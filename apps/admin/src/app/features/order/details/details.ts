@@ -174,6 +174,35 @@ export class Details {
 		(this.moneyRows.data()?.walletEntries ?? []).filter((entry) => entry.kind === 'refund' && entry.amountINR > 0),
 	);
 	readonly paypalRefunds = computed(() => this.moneyRows.data()?.paypalRefunds ?? []);
+	/**
+	 * B10-PROMO screens (proposal, 23 Dec 2026): the promotional gift card money checkout took off the order (its discount,
+	 * never a payment) and the cards it was on; null when none.
+	 */
+	readonly promoDiscount = computed(() => {
+		const draws = this.order()?.giftCardDiscounts ?? [];
+		const paise = draws.reduce((sum, draw) => sum + Math.round(draw.amountINR * 100), 0);
+		return paise > 0
+			? { amountINR: paise / 100, cards: [...new Set(draws.map((draw) => draw.last4))].join(', ') }
+			: null;
+	});
+	/** The coupons alone: the balance's coupon figure holds the promotional money too. */
+	readonly couponsOnly = computed(
+		() =>
+			Math.max(
+				0,
+				Math.round((this.order()?.balance?.couponINR ?? 0) * 100) -
+					Math.round((this.promoDiscount()?.amountINR ?? 0) * 100),
+			) / 100,
+	);
+	/** That promotional money given back on a cancel or a return, each part with its card and date; undone ones left out. */
+	readonly promoBacks = computed(() => (this.order()?.promoBacks ?? []).filter((back) => !back.undoneAt));
+	/** What of it went back to the cards as promotional balance (a promotion that had ended gave none). */
+	readonly promoGivenBack = computed(
+		() =>
+			this.promoBacks()
+				.filter((back) => !back.ended)
+				.reduce((sum, back) => sum + Math.round(back.amountINR * 100), 0) / 100,
+	);
 	/** Wallet brief W13–W17: the order's disputes, and whether the one looking may approve a write-off. */
 	readonly disputes = computed(() => this.moneyRows.data()?.disputes.disputes ?? []);
 	readonly canApproveWriteOff = computed(() => !!this.moneyRows.data()?.disputes.canApproveWriteOff);

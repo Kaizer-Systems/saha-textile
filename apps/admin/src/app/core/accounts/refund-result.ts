@@ -164,6 +164,50 @@ function itemOf(voucher: Voucher, t: Translate, money: Money): RefundResultItem 
 }
 
 /**
+ * B10-PROMO screens (proposal, 23 Dec 2026): the row of the order's promotional gift card money once the cancel is done:
+ * given back to its card as promotional balance until the promotion's date, or not given back because it had ended.
+ * There is no voucher to open.
+ */
+function promoResult(
+	row: Pick<RefundTableRow, 'backINR' | 'kept'>,
+	promo: { last4: string; until: string },
+	t: Translate,
+	money: Money,
+): RefundRowResult {
+	const date = dayMonth(promo.until, true);
+	const item = (pill: RefundResultItem['pill'], status: string, line: string): RefundResultItem => ({
+		id: '',
+		number: '',
+		through: true,
+		pill,
+		status,
+		line,
+		due: null,
+	});
+	return row.kept
+		? {
+				backINR: 0,
+				items: [
+					item(
+						'pending',
+						'rf_res_pill_kept',
+						t('rf_res_gift_card_kept', { amount: money(row.kept.amountINR), cards: promo.last4, date }),
+					),
+				],
+			}
+		: {
+				backINR: row.backINR,
+				items: [
+					item(
+						'success',
+						'rf_res_pill_promo_back',
+						t('rf_res_went_gift_card_promo', { amount: money(row.backINR), date }),
+					),
+				],
+			};
+}
+
+/**
  * Each row of the refund table with its answer: a rupee row gets back what its vouchers paid out; a gift card, wallet or
  * PayPal row what the table planned once its vouchers went through, else nothing yet.
  */
@@ -175,6 +219,8 @@ export function rowResults(
 	money: Money,
 ): RefundRowResult[] {
 	return table.rows.map((row) => {
+		// B10-PROMO screens: the order's promotional money went back in the cancel's own step, with no voucher.
+		if (row.promo) return promoResult(row, row.promo, t, money);
 		const own = vouchersOf(row, vouchers, payments);
 		// Round 10: the row of a promotional share gives back nothing; its vouchers say so.
 		if (row.kept) return { backINR: 0, items: own.filter((v) => keptBack(v) > 0).map((v) => keptItem(v, t)) };

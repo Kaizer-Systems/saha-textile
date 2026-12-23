@@ -1097,6 +1097,8 @@ describe('Cancel and refund an order paid with gift card balance (brief "Gift ca
 	it('sends all of it back to the card, chosen, with its date and why, and never asks for a bank', async () => {
 		const { popup, refunds, chart } = setup();
 		expect(popup.giftCardRefund()).toBeNull();
+		// B10-PROMO screens: before it starts there is no table, so nothing to say about promotional money.
+		expect(popup.promoChanges()).toEqual([]);
 		popup.start(paid([card]));
 		popup.to.set('cancelled');
 		expect(popup.giftCardRefund()).toEqual({ backINR: 750, keptINR: 0, cards: '' });
@@ -1118,6 +1120,7 @@ describe('Cancel and refund an order paid with gift card balance (brief "Gift ca
 					openHelp: '',
 					notes: [],
 					kept: null,
+					promo: null,
 				},
 			],
 			share: 'en.gc_split_share',

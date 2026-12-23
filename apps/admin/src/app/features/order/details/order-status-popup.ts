@@ -18,9 +18,10 @@ import {
 	wentThrough,
 	type HappenedRow,
 } from '@core/accounts/refund-result';
-import { refundTableOf, tableWays } from '@core/accounts/refund-table';
+import { promoHappened, refundTableOf, tableWays } from '@core/accounts/refund-table';
 import { RefundVouchersGateway, refundProblemKey } from '@core/accounts/refund-vouchers.gateway';
 import { invoicesAfter, planSetOff, type SetOffPlan } from '@core/accounts/set-off';
+import { dayMonth } from '@core/gift-cards/gift-card-words';
 import { money } from '@core/orders/order-format';
 import { OrdersGateway } from '@core/orders/orders.gateway';
 import { apiIssues, apiProblem, rupees, shortDate } from '@core/purchasing/purchasing-format';
@@ -411,7 +412,8 @@ export class OrderStatusPopup {
 		const all = sumINR(paid);
 		const base = this.mode() === 'cancelPieces' ? this.backValue() : all;
 		const share = Math.round((base * sumINR(cards) * 100) / all);
-		const kept = table.rows.flatMap((row) => (row.kept ? [row.kept] : []));
+		// B10-PROMO: the order's own promotional money is not the gift card payment's; its rows are left out here.
+		const kept = table.rows.flatMap((row) => (row.kept && !row.promo ? [row.kept] : []));
 		const keptPaise = kept.reduce((sum, k) => sum + Math.round(k.amountINR * 100), 0);
 		return {
 			backINR: (share - keptPaise) / 100,
@@ -436,9 +438,33 @@ export class OrderStatusPopup {
 				ours: this.cancelReason() !== 'customerAsked',
 			},
 			paypalNotes: this.paypalNotes(),
+			// B10-PROMO screens: the order's promotional gift card money goes back to its card on a whole cancel.
+			promo: { draws: this.detail()?.order.giftCardDiscounts ?? [], today: this.today },
 			t: this.t,
 			money: rupees,
 		}),
+	);
+	/**
+	 * B10-PROMO screens (proposal, 23 Dec 2026): what Cancel and refund does with the order's promotional gift card money,
+	 * card by card: back as promotional balance until the promotion's date, or, its promotion ended, not given back.
+	 */
+	readonly promoChanges = computed(() =>
+		(this.refundTable()?.rows ?? []).flatMap((row) =>
+			row.promo
+				? [
+						row.kept
+							? this.t('rf_change_gift_card_kept', {
+									amount: rupees(row.kept.amountINR),
+									cards: row.promo.last4,
+								})
+							: this.t('rf_change_promo_back', {
+									amount: rupees(row.backINR),
+									cards: row.promo.last4,
+									date: dayMonth(row.promo.until, true),
+								}),
+					]
+				: [],
+		),
 	);
 	/** Picture a5: the PayPal row's rupee value at the order's rate, and its mark-up given back or kept. */
 	private readonly paypalNotes = computed(() => {
@@ -593,6 +619,7 @@ export class OrderStatusPopup {
 	readonly happened = computed<HappenedRow[]>(() => [
 		{ done: true, title: this.t('rf_change_order_title'), text: this.t('rf_res_order') },
 		...happenedRows(this.answer() ?? [], this.paidBy(), this.t, rupees),
+		...promoHappened(this.refundTable(), this.t, rupees),
 		...(this.emailed()
 			? [{ done: true, title: this.t('rf_change_customer_title'), text: this.t('rf_res_customer') }]
 			: []),

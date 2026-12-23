@@ -8,6 +8,7 @@ import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
 import { REFUND_VOUCHER_KEYS, RefundVouchersGateway, refundProblemKey } from '@core/accounts/refund-vouchers.gateway';
+import { dayMonth } from '@core/gift-cards/gift-card-words';
 import { dateWords } from '@core/i18n/date-language';
 import { ORDERS_KEY, OrdersGateway } from '@core/orders/orders.gateway';
 import { apiProblem, openPdf, rupees as wholeRupees } from '@core/purchasing/purchasing-format';
@@ -20,7 +21,13 @@ import { HistoryList } from './history-list';
 import { rupees } from './ledger-helpers';
 import { RefundByHandPopup } from './refund-by-hand-popup';
 
-import type { Ledger, RefundVoucher } from '@saha-textile/contracts';
+import type { GiftCardPromoBack, Ledger, RefundVoucher } from '@saha-textile/contracts';
+
+/** B10-PROMO screens: the cancel a refund voucher was made for, as the order's promotional money records it. */
+const PROMO_REASON: Partial<Record<RefundVoucher['reason'], GiftCardPromoBack['reason']>> = {
+	order_cancelled: 'order_cancelled',
+	line_cancelled: 'pieces_cancelled',
+};
 
 /**
  * A refund voucher (accounts brief C2, as drawn): what it gives back and why, its edit log and what it changed.
@@ -70,6 +77,32 @@ export class RefundVoucherPage {
 	readonly history = computed(() => {
 		this.lang();
 		return editLogHistory(this.log.data() ?? [], (key, params) => this.transloco.translate(key, params), this.inr);
+	});
+	/**
+	 * B10-PROMO screens (proposal, 23 Dec 2026), as the print names it: a gift card refund's promotional balance, back on
+	 * its card until the promotion's own date, and the order's promotional gift card money (its checkout discount, never a
+	 * payment) given back in the same cancel as this refund, or not given back because its promotion had ended.
+	 */
+	readonly promoLines = computed(() => {
+		this.lang();
+		const v = this.voucher.data();
+		if (!v) return { how: [], changed: [] };
+		const t = (key: string, params?: Record<string, unknown>) => this.transloco.translate(key, params);
+		const words = (part: { amountINR: number; last4: string; until: string; ended: boolean }) =>
+			t(part.ended ? 'rf_res_gift_card_kept' : 'rf_res_gift_card_promo', {
+				amount: this.inr(part.amountINR),
+				cards: part.last4,
+				date: dayMonth(part.until, true),
+			});
+		const reason = PROMO_REASON[v.reason];
+		return {
+			how: (v.giftCardLots ?? [])
+				.filter((lot) => lot.why.rule === 'promotional')
+				.map((lot) => words({ amountINR: lot.backINR, last4: lot.last4, until: lot.until, ended: false })),
+			changed: (this.order.data()?.order.promoBacks ?? [])
+				.filter((back) => !back.undoneAt && back.reason === reason && back.on === v.date)
+				.map((back) => ({ ended: back.ended, text: words(back) })),
+		};
 	});
 	/** Try again or pay by hand: only while the money hasn't gone back, and only with the right to refund. */
 	readonly canAct = computed(

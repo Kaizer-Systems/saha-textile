@@ -1,8 +1,16 @@
 import { describe, expect, it } from 'vitest';
 
-import { creditNoteTableOf, ownWords, paymentBacks, refundTableOf, rowChoice, tableWays } from './refund-table';
+import {
+	creditNoteTableOf,
+	ownWords,
+	paymentBacks,
+	promoHappened,
+	refundTableOf,
+	rowChoice,
+	tableWays,
+} from './refund-table';
 
-import type { CreditNoteRefundSplit, GiftCardRefundLot, OrderPayment } from '@saha-textile/contracts';
+import type { CreditNoteRefundSplit, GiftCardDraw, GiftCardRefundLot, OrderPayment } from '@saha-textile/contracts';
 
 /** Owner, 12 Dec 2026 (option B): every refund screen splits the refund the way the order was paid, as a table. */
 
@@ -146,6 +154,75 @@ describe('the refund table', () => {
 		]);
 	});
 
+	it("B10-PROMO screens: puts the order's promotional money first, back to its card until its date, or kept once ended", () => {
+		const draw = (last4: string, amountINR: number, expiresOn: string, refundedINR = 0): GiftCardDraw => ({
+			lotId: `gcl_${last4}`,
+			cardId: `gc_${last4}`,
+			last4,
+			lotKind: 'promotional',
+			amountINR,
+			expiresOn,
+			refundedINR,
+		});
+		const promo = {
+			draws: [
+				draw('PHMQ', 1_000, '2027-03-31'),
+				draw('OLDX', 300, '2026-12-01'),
+				draw('DONE', 200, '2027-01-01', 200),
+			],
+			today: '2026-12-23',
+		};
+		const view = table([pay('w', 'wallet', 1_500)], { promo });
+		expect(
+			view?.rows.map((r) => [r.kind, r.by, r.sub, r.paidINR, r.backINR, r.until, r.why, r.kept, r.promo]),
+		).toEqual([
+			[
+				'card',
+				'gc_split_by_card {"last4":"PHMQ"}',
+				'rf_sub_promo',
+				1_000,
+				1_000,
+				'gc_split_until_promo {"date":"31 Mar 2027"}',
+				'gc_why_promotional',
+				null,
+				{ last4: 'PHMQ', until: '2027-03-31' },
+			],
+			[
+				'card',
+				'gc_split_by_card {"last4":"OLDX"}',
+				'rf_sub_promo',
+				300,
+				0,
+				'',
+				'rf_gift_card_kept_why {"date":"1 Dec 2026"}',
+				{ amountINR: 300, cards: 'OLDX' },
+				{ last4: 'OLDX', until: '2026-12-01' },
+			],
+			['wallet', 'ord_method_wallet', '', 1_500, 1_500, '', '', null, null],
+		]);
+		// The share counts the promotional money with the money paid.
+		expect(view?.share).toBe('gc_split_share {"back":"₹2500","paid":"₹2800","percent":89}');
+		// Cancelling pieces leaves it to the server's own share; none to give back without draws.
+		expect(table([pay('w', 'wallet', 1_500)], { promo, partINR: 500 })?.rows.map((r) => r.kind)).toEqual([
+			'wallet',
+		]);
+		expect(table([pay('w', 'wallet', 1_500)], { promo: { draws: [], today: '2026-12-23' } })?.rows).toHaveLength(1);
+		// "What happened" names each card's promotional balance given back, or not given back once ended.
+		expect(promoHappened(view, t, money)).toEqual([
+			{
+				done: true,
+				title: 'rf_how_gift_card',
+				text: 'rf_res_gift_card_promo {"amount":"₹1000","cards":"PHMQ","date":"31 Mar 2027"}',
+			},
+			{
+				done: true,
+				title: 'rf_how_gift_card',
+				text: 'rf_res_gift_card_kept {"amount":"₹300","cards":"OLDX","date":"1 Dec 2026"}',
+			},
+		]);
+		expect(promoHappened(null, t, money)).toEqual([]);
+	});
+
 	it('leaves out a rupee payment a set-off took all of', () => {
 		const view = table([pay('a', 'upi', 500), pay('b', 'cash', 500)], { offINR: 500 });
 		expect(view?.rows.map((r) => r.paymentId)).toEqual(['b']);
@@ -169,6 +246,7 @@ describe('the refund table', () => {
 				openHelp: '',
 				notes: ['rf_wallet_paypal_help', 'rate'],
 				kept: null,
+				promo: null,
 			},
 		]);
 		expect(table(paypal, { markup: { percent: 6, ours: false } })?.rows[0]).toMatchObject({

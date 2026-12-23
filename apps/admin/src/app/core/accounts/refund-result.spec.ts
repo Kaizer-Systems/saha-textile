@@ -65,7 +65,59 @@ const row = (patch: Partial<RefundTableRow>): RefundTableRow => ({
 	openHelp: '',
 	notes: [],
 	kept: null,
+	promo: null,
 	...patch,
+});
+
+describe("the order's promotional money in Cancel and refund's answer (B10-PROMO screens)", () => {
+	it('reads Given back with its date, or Not given back when the promotion had ended, with no voucher to open', () => {
+		const table: RefundTable = {
+			rows: [
+				row({ kind: 'card', backINR: 1_000, promo: { last4: 'PHMQ', until: '2027-03-31' } }),
+				row({
+					kind: 'card',
+					backINR: 0,
+					kept: { amountINR: 300, cards: 'OLDX' },
+					promo: { last4: 'OLDX', until: '2026-12-01' },
+				}),
+				row({ kind: 'card', backINR: 1_750 }),
+			],
+			share: '',
+		};
+		const results = rowResults(table, [voucher(), refused], [], t, money);
+		expect(results.slice(0, 2)).toEqual([
+			{
+				backINR: 1_000,
+				items: [
+					{
+						id: '',
+						number: '',
+						through: true,
+						pill: 'success',
+						status: 'rf_res_pill_promo_back',
+						line: 'rf_res_went_gift_card_promo{"amount":"₹1000","date":"31 Mar 2027"}',
+						due: null,
+					},
+				],
+			},
+			{
+				backINR: 0,
+				items: [
+					{
+						id: '',
+						number: '',
+						through: true,
+						pill: 'pending',
+						status: 'rf_res_pill_kept',
+						line: 'rf_res_gift_card_kept{"amount":"₹300","cards":"OLDX","date":"1 Dec 2026"}',
+						due: null,
+					},
+				],
+			},
+		]);
+		// The gift card payment's own row still reads its voucher.
+		expect(results[2]?.items.map((item) => item.id)).toEqual(['rf_17']);
+	});
 });
 
 describe('Cancel and refund’s answer (B7-RF3)', () => {

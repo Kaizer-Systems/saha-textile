@@ -3,7 +3,7 @@ title: Database overview
 description: How MongoDB is used, what the adapter holds, and where to find database documentation.
 status: implemented
 audience: [beginner, backend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 source_of_truth:
     - packages/adapters-db-mongo/src
     - packages/contracts/src

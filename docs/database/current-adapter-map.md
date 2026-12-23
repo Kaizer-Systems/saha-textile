@@ -4,7 +4,7 @@ description: Mongoose models, repositories, mappers, seed tools and local replic
 search_keywords: 'mongo rs0 replica set connection uri directConnection seed list MONGODB_HOSTS models indexes repositories'
 status: implemented
 audience: [beginner, backend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 source_of_truth:
     - packages/adapters-db-mongo/src/models
     - packages/adapters-db-mongo/src/repositories

@@ -4,7 +4,7 @@ wide: true
 description: How the OpenAPI document is built from the API's own contracts and decorators, how Scalar renders it, where Test Request sends, and what the document leaves out.
 status: implemented
 audience: [beginner, backend, frontend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 source_of_truth:
     - apps/api/src/openapi.ts
     - apps/api/src/openapi-routes.ts

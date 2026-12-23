@@ -3,7 +3,7 @@ title: Payroll and attendance
 description: The payroll area end to end - who does what, the month's cycle from the first mark in to the paid payslip and the filed return, the menu, and where each part is built.
 status: implemented
 audience: [beginner, backend, frontend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 search_keywords: payroll attendance overview employees salary month cycle lock prepare approve post pay payslip statutory returns permissions roles staff accountant store manager menu collections timed job payroll-drafts audit trail worklist
 source_of_truth:
     - packages/contracts/src/payroll.ts

@@ -3,7 +3,7 @@ title: Payroll rules
 description: Dated versions of the payroll rules, with professional tax and the labour welfare fund kept per State and applied by each employee's work location.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 search_keywords: payroll rules version professional tax labour welfare fund state slab half-yearly yearly due day work location women slabs february exemption actual pay starting set income tax slabs regime rebate surcharge bonus wages code on wages leave types PF ESI rates ceiling feature switches
 source_of_truth:
     - packages/contracts/src/payroll.ts

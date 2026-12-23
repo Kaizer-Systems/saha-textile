@@ -4,7 +4,7 @@ wide: true
 description: The front door of the admin section, with what the admin application is, its menu group by group with the page that documents each screen, and where a developer starts before changing it.
 status: implemented
 audience: [beginner, frontend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 search_keywords: admin back office menu sidebar screens map where is dashboard insights users customers products accounts cash payroll purchases stock orders media blog shipping events store front settings
 source_of_truth:
     - apps/admin/src/app

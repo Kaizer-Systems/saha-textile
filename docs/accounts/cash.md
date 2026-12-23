@@ -83,7 +83,7 @@ A fixed float is refilled from a bank back to its float: the refill shows what w
 
 ## Expense claims
 
-A staff member's own-pocket spend with its bill (`EC/26-27/000001`). A manager may claim for another. A manager approves (never their own claim, unless the Administrator role) and chooses how it is paid back:
+An expense claim is a staff member's own-pocket spend with its bill, numbered `EC/26-27/000001`. A manager may claim for another. A manager approves (never their own claim, unless the Administrator role) and chooses how it is paid back:
 
 | How                                    | Posts                                                        |
 | -------------------------------------- | ------------------------------------------------------------ |
@@ -96,7 +96,7 @@ A rejected claim keeps its reason.
 
 ## The ledgers cash needs
 
-Shared chart v3 adds the Petty expenses group with eight heads (refreshments and staff welfare, customer hospitality, local delivery and conveyance, courier and postage, stationery and printing, cleaning and upkeep, small repairs, miscellaneous) and the ledgers Loss by theft, Counterfeit note loss, Insurance claims receivable and Staff reimbursements payable. Existing books receive them through the update on Settings › Accounts templates. A posting to a role with no ledger is refused in words.
+Version 3 of the shared chart (`CH-COMMON`) adds the Petty expenses group with eight heads (refreshments and staff welfare, customer hospitality, local delivery and conveyance, courier and postage, stationery and printing, cleaning and upkeep, small repairs, miscellaneous) and the ledgers Loss by theft, Counterfeit note loss, Insurance claims receivable and Staff reimbursements payable. Books on an earlier version receive them through the update on Settings › Accounts templates ([Accounts templates](./accounts-templates.md#updates)). A posting to a role with no ledger is refused in words.
 
 ## API
 

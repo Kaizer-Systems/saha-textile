@@ -41,7 +41,7 @@ A template applies to every kind of company (`appliesTo.all`) or to the kinds it
 | `CH-OPC`    | Share capital and reserves (one person company) | one person company    |
 | `RS-RCM`    | Reverse-charge list (a tax rule set)            | every kind, per entry |
 
-The starter charts are split from the starting chart of each kind: what all five kinds share goes to `CH-COMMON`, the rest to each kind's own. Each is marked `caReview: pending` until the CA confirms it. Version 2 of `CH-COMMON`, `CH-PVT` and `CH-OPC` adds the expense ledgers the reverse-charge list posts to ([self-invoices](./self-invoices.md)). A starter template a library lacks is added to it, and a newer starter version is added to a template no person has published a version of; either way, installing a newer version is a person's choice.
+The starter charts divide each kind's chart in two: what all five kinds share is in `CH-COMMON`, the rest in the kind's own template. Each is marked `caReview: pending` until the CA confirms it. Version 2 of `CH-COMMON`, `CH-PVT` and `CH-OPC` adds the expense ledgers the reverse-charge list posts to ([self-invoices](./self-invoices.md)). A starter template a library lacks is added to it, and a newer starter version is added to a template no person has published a version of; either way, installing a newer version is a person's choice.
 
 ## Company setup
 
@@ -49,7 +49,7 @@ Settings › Company shows what the kind picked opens: its chart templates with 
 
 Once the books are set up the kind is kept: the choice is greyed on Settings › Company and the API refuses a different kind with `kind_locked_books_exist`. Changing the kind of a business goes through Convert.
 
-The books start day is never empty (`booksStartOn`). A company without one gets the day proposed from its books set at start-up and on its first posting: the day after the opening balances, or else the first day of the month of the earliest entry; the owner confirms or changes it once (`GET`/`PUT /admin/company/books-start`). It never moves after the earliest posted document other than the opening balances (`books_start_after_first_entry`), and only the super admin moves it earlier (`books_start_earlier_super_admin`). Postings read it through `CompanyService.booksStartFor(day)` and are never refused for want of it.
+The books start day is never empty (`booksStartOn`). A company without one gets the day proposed from its books set at start-up and on its first posting: the day after the opening balances, or else the first day of the month of the earliest entry; a person holding `company.edit` confirms or changes it once (`GET`/`PUT /admin/company/books-start`). It never moves after the earliest posted document other than the opening balances (`books_start_after_first_entry`), and only the super admin moves it earlier (`books_start_earlier_super_admin`). Postings read it through `CompanyService.booksStartFor(day)` and are never refused for want of it.
 
 Each year's turnover for the whole PAN, split into business and profession, is confirmed in April for the year just ended (`GET`/`PUT /admin/company/turnover`); the TDS duty reads the year before a payment's. A company's books year starts in the month `RS-YEARS` gives (`books_year_fixed_by_law` otherwise).
 
@@ -71,6 +71,8 @@ Settings › Company › **Convert to another kind** (shown once the books exist
 4. changes the kind (only Convert may, once the books exist), records the new kind's templates as installed, and writes `company.convert` to the edit log with the kind before and after.
 
 Nothing is deleted and a conversion isn't undone; the opening voucher can be reversed like any voucher while its month is open. Only the super admin may preview or convert (`convert_super_admin_only`); other refusals are `convert_books_not_set_up`, `convert_same_kind`, `convert_last_day_not_month_end`, `convert_last_day_not_past`, `convert_row_not_mapped:<row>` and `convert_target_unknown:<row>`. The rules are in `packages/core-domain/src/ledger/convert.ts`.
+
+## The template library
 
 Settings › Accounts templates lists every template with its code, type, the kinds it applies to, its newest version with its first day and CA review state, and its state here: Installed, Installed with an update waiting, Not installed, or Locked (another kind's, greyed). It filters by kind and type, and reads with `accounts.index`.
 
@@ -102,7 +104,7 @@ The library ships these starter templates, each marked for CA review (`packages/
 - `RS-DOC-FIELDS`: the seller lines GST documents print (`locked`: always; `ticked`: on in the starter format);
 - `RS-GSTR1-DOCS`: the row of GSTR-1 table 13 (documents issued) each numbered paper is listed in (the paper's document type in `code`, the row in `tableRow`; see [GST returns](./gst-returns.md));
 - `RS-DUE`: GST return due dates; version 2 adds IFF, PMT-06, CMP-08, GSTR-4 and GSTR-6 (see [GST returns](./gst-returns.md));
-- statements: `RP-NCE-PL` and `RP-NCE-BS-PROP` / `RP-NCE-BS-FIRM` (non-corporate), `RP-APPROP` (firms and LLPs), `RP-LLP-BS` and `RP-LLP-PL`, `RP-SCH3-BS` and `RP-SCH3-PL` (private limited and one person company). `RP-SCH3-PL` version 2 lists payroll's expense heads under employee benefits by their roles (`payroll_salaries`, `employer_pf`, `employer_esi`, `employer_lwf`, `gratuity_expense`, `bonus_expense`), and adds staff reimbursements, composition tax, the petty expense heads, theft and counterfeit losses, transit loss and bad debts to other expenses; version 1 listed only named ledgers, so these were in the profit but on no line above it. The balance sheets' version 4 adds each payment gateway's own clearing (roles `gateway_clearing_ccavenue`, `gateway_clearing_razorpay`, `gateway_clearing_paypal`) to other current assets, on top of version 3's wallet and disputes lines; version 5 adds the payment methods' clearing (below).
+- statements: `RP-NCE-PL` and `RP-NCE-BS-PROP` / `RP-NCE-BS-FIRM` (non-corporate), `RP-APPROP` (firms and LLPs), `RP-LLP-BS` and `RP-LLP-PL`, `RP-SCH3-BS` and `RP-SCH3-PL` (private limited and one person company). `RP-SCH3-PL` version 2 lists payroll's expense heads under employee benefits by their roles (`payroll_salaries`, `employer_pf`, `employer_esi`, `employer_lwf`, `gratuity_expense`, `bonus_expense`), and adds staff reimbursements, composition tax, the petty expense heads, theft and counterfeit losses, transit loss and bad debts to other expenses; version 1 lists only named ledgers, which leaves these in the profit but on no line above it. The balance sheets' version 4 adds each payment gateway's own clearing (roles `gateway_clearing_ccavenue`, `gateway_clearing_razorpay`, `gateway_clearing_paypal`) to other current assets, on top of version 3's wallet and disputes lines; version 5 adds the payment methods' clearing (below).
 
 A library that already exists receives each starter template it lacks, and each newer chart version as an update to install. Every starter passes the checks a person's publish would face (`templates-starter-packs.test.ts`).
 
@@ -144,6 +146,8 @@ A tax rule set is read from the version the company has installed, and each of i
 
 Each `RS-TDS` entry names its deductor classes and test (`tds`). A company's kind gives its class (`kindEffects().tdsDeductorClass`): a proprietorship deducts as an individual, a partnership or LLP as a firm, a private limited or one person company as a company. Firms and companies deduct under 194A, 194C, 194H, 194-I and 194J always; an individual only when the preceding year's turnover crossed `RS-LIMITS`' limits (business or profession). 194M and 194-IB fall to an individual with no duty under those, by PAN without a TAN. An unconfirmed turnover counts as above the limit until it is confirmed.
 
+### Chart and layout versions
+
 `CH-COMMON` is at version 13. Each version adds to the one before:
 
 | Version | Adds                                                                                                                                                                                                                                                                                                             |
@@ -166,7 +170,7 @@ Version 6 of the four balance sheets adds the note of contingent liabilities und
 items line, noted by period (`noteRows: 'periods'`), with Other expenses leaving it to its own line (`except`); a
 company's adds income tax for earlier years to tax expense and interest on taxes, late fees and penalties to other
 expenses ([Financial statements](./financial-statements.md)). A report line's `except` sources are checked like its
-sources when it is published. Version 5 of the balance sheets: other current assets read the group **Money on its way to the bank** ledger by ledger, and the role `payment_method_clearing` (a method clearing made before the group existed sits in Current assets). `payment_method_clearing` is a first-use role. Version 7 of the four balance sheets gives the "Other" lines a catch-all: other current liabilities take what is left under Current liabilities, the borrowings line what is left under Loans, and other current assets what is left under Current assets, so a ledger made later straight under a heading is on a line without a new version. Version 4 of `RP-SCH3-PL` does the same for Other expenses under Indirect expenses.
+sources when it is published. Version 5 of the balance sheets: other current assets read the group **Money on its way to the bank** ledger by ledger, and the role `payment_method_clearing` (which reaches a method clearing that sits outside the group, under Current assets). `payment_method_clearing` is a first-use role. Version 7 of the four balance sheets gives the "Other" lines a catch-all: other current liabilities take what is left under Current liabilities, the borrowings line what is left under Loans, and other current assets what is left under Current assets, so a ledger made later straight under a heading is on a line without a new version. Version 4 of `RP-SCH3-PL` does the same for Other expenses under Indirect expenses.
 
 ### Updates
 
@@ -181,7 +185,7 @@ A law rule set is a tax rule set (`taxRules`): its entries are what the law says
 | A law rule set the company's kind opens, never installed | the release                                       | at the next release, in either setting                                                       |
 | A newer version of an installed law rule set             | the release, when it changes no recorded document | at the next release; otherwise it waits for a person, with the documents it would change     |
 | A newer chart or report version                          | a person                                          | **Install** on Settings › Accounts templates, after seeing what it adds, removes and renames |
-| The charts for the company's kind                        | a person                                          | **Save and set up the books** (AT1)                                                          |
+| The charts for the company's kind                        | a person                                          | **Save and set up the books**                                                                |
 | A rule set read before any release step ran              | the system, on first use                          | the first time a screen needs it: a safety net, logged like every install                    |
 
 ### The release step
@@ -205,11 +209,11 @@ An area that keeps a `RuleEntryRef` on its documents registers a source with `Ru
 
 ### The setting
 
-**Law updates that change no recorded document** (`LawUpdateSettings.lawUpdates`): `automatic` (the default) installs them with the release; `always_ask` leaves every law update waiting for a person, for a CA who wants to see each one. A brand-new rule set installs with the release either way, or the law's checks would run with no data. A save is refused with `law_updates_changed` when someone saved since the copy read, and is logged (`accounts.template.law_updates`). It is kept in `ledgerSettings` (`_id: 'lawUpdates'`).
+**Law updates that change no recorded document** (`LawUpdateSettings.lawUpdates`): `automatic` (the default) installs them with the release; `always_ask` leaves every law update waiting for a person, for a CA who wants to see each one. A rule set never installed installs with the release under either value; without it the law's checks would run with no data. A save is refused with `law_updates_changed` when someone saved since the copy read, and is logged (`accounts.template.law_updates`). It is kept in `ledgerSettings` (`_id: 'lawUpdates'`).
 
 ### Who installed each version
 
-Each install row records who installed it (`actor`): the release (with its id and why), a person (`installedBy` holds their id; the library shows their name), or the system (`first_use`, `set_up` with nobody named, `books_before_templates`). A row saved before this was kept reads as `unrecorded`, or as the person in `installedBy`. Statement layouts recorded when a statement first needs them are the system's `first_use`, logged with the person whose statement asked. The library row carries `installedAt`, `installedBy`, `installReason`, `waiting` and `notNow`; a mark counts only while its version is the newest and still to install.
+Each install row records who installed it (`actor`): the release (with its id and why), a person (`installedBy` holds their id; the library shows their name), or the system (`first_use`, `set_up` with nobody named, `books_before_templates`). A row with no `actor` reads as the person in `installedBy`, or as the system's `unrecorded` when it names nobody. Statement layouts recorded when a statement first needs them are the system's `first_use`, logged with the person whose statement asked. The library row carries `installedAt`, `installedBy`, `installReason`, `waiting` and `notNow`; a mark counts only while its version is the newest and still to install.
 
 ### What needs a person
 
@@ -261,7 +265,7 @@ The library row for each template says which version is installed, by whom and w
 | `GET /admin/company/convert/preview?kind=&lastDay=` | what converting would do (super admin)                                     | `accounts_template.edit` |
 | `POST /admin/company/convert`                       | convert to another kind (super admin)                                      | `accounts_template.edit` |
 
-Making and publishing templates and setting up the books need `accounts_template.edit`, held by the Administrator role and the CA login. After adding it, run `pnpm seed:system-roles` so the Administrator role holds it.
+Making and publishing templates and setting up the books need `accounts_template.edit`, held by the Administrator role and the CA login. `pnpm --filter @saha-textile/adapters-db-mongo seed:system-roles` writes every permission code to the Administrator role.
 
 ## Collections
 

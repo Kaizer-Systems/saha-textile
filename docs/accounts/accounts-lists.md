@@ -26,7 +26,7 @@ The Accounts menu lists **Overview**, **Day book**, **Sales and purchases**, **V
 
 ## Overview
 
-`/accounts/overview` shows eight cards. Balances are as of today; the month picker (This month or Last month) chooses the GST and month cards:
+`/accounts/overview` shows eight cards. Balances are as at today; the month picker (This month or Last month) chooses the GST and month cards:
 
 | Card              | What it shows                                                                                                                                                                                                                                                                                     |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

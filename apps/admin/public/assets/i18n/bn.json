@@ -16264,5 +16264,20 @@
 	"log_refund_due": "বাকি",
 	"gc_entry_refund_undone": "রিফান্ড ফেরত নেওয়া, ক্রেডিট নোট {{number}}",
 	"cn_undo_gift_spent": "আংশিক বা পুরো খরচ হয়েছে",
-	"cn_undo_problem_gift_card_spent": "গিফট কার্ডের রিফান্ড আগেই আংশিক বা পুরো খরচ হয়েছে, তাই ফেরত নেওয়া যাবে না।"
+	"cn_undo_problem_gift_card_spent": "গিফট কার্ডের রিফান্ড আগেই আংশিক বা পুরো খরচ হয়েছে, তাই ফেরত নেওয়া যাবে না।",
+	"doc_numbering_err_repeats_each_year": "যে গণনা প্রতি বছর নতুন করে শুরু হয়, তার নম্বরে বছর থাকতেই হবে। না থাকলে পরের বছরের নম্বর এ বছরের নম্বরের সঙ্গে মিলে যাবে। নম্বরে বছর যোগ করুন, অথবা গণনা একটানা চলতে দিন।",
+	"doc_numbering_err_order_start_below_issued": "এই শুরুর নম্বরে আগে দেওয়া অর্ডার নম্বর আবার চলে আসবে। একই অক্ষর দিয়ে শুরু হওয়া সবচেয়ে বড় অর্ডার নম্বরের চেয়ে বড় নম্বর থেকে শুরু করুন।",
+	"doc_numbering_err_number_already_issued": "{{number}} নম্বরটি আগেই অন্য একটি নথিতে দেওয়া হয়েছে। কিছুই সেভ হয়নি।",
+	"doc_numbering_err_series_full": "এই সিরিজের সংখ্যার ঘরে যত নম্বর ধরে, সব ব্যবহার হয়ে গেছে। কিছুই সেভ হয়নি।",
+	"doc_numbering_err_number_year_unknown": "{{day}} তারিখের জন্য কোনো GST আর্থিক বছর ঠিক করা নেই, তাই এই নথিতে নম্বর দেওয়া যাচ্ছে না।",
+	"doc_numbering_err_numbering_settings_unreadable": "সেভ করা নথি নম্বরের ফরম্যাট পড়া যাচ্ছে না, তাই কোনো নম্বর দেওয়া হয়নি। অ্যাডমিনিস্ট্রেটরকে নথি নম্বরের সেটিং দেখে নিতে বলুন।",
+	"doc_numbering_err_opening_number_super_admin_only": "শুরুর নম্বর শুধু Administrator রোলের লোক ঠিক করতে পারেন।",
+	"doc_numbering_err_registration_required": "এই সিরিজ কোন GST রেজিস্ট্রেশনের জন্য গোনা হয়, তা বেছে নিন।",
+	"doc_numbering_err_registration_not_used": "এই সিরিজ পুরো কোম্পানির জন্য গোনা হয়, কোনো একটি GST রেজিস্ট্রেশনের জন্য নয়।",
+	"doc_numbering_err_registration_unknown": "এই GST রেজিস্ট্রেশনটি কোম্পানির রেজিস্ট্রেশনের মধ্যে নেই।",
+	"doc_numbering_err_opening_year_unknown": "শুরুর নম্বর শুধু এই সিরিজের গত বছর, এ বছর বা পরের বছরের জন্য ঠিক করা যায়।",
+	"doc_numbering_err_opening_number_too_long": "পরের নম্বরটি এই সিরিজের সংখ্যার ঘরে ধরবে না। আগে ফরম্যাটে সংখ্যার ঘর বাড়ান।",
+	"doc_numbering_err_opening_already_set": "এই সিরিজ ও বছরের জন্য শুরুর নম্বর আগেই সেভ করা আছে: {{lastNumber}}।",
+	"doc_numbering_err_opening_not_higher": "সংশোধনে শুরুর নম্বর শুধু বাড়ানো যায়।",
+	"doc_numbering_err_series_already_issued": "এই সিরিজ ওই বছরে আগেই নম্বর দিয়ে ফেলেছে, তাই এর শুরুর নম্বর আর ঠিক করা যাবে না।"
 }

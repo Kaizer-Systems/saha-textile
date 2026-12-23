@@ -16264,5 +16264,20 @@
 	"log_refund_due": "Due",
 	"gc_entry_refund_undone": "Refund taken back, credit note {{number}}",
 	"cn_undo_gift_spent": "Partly or fully spent",
-	"cn_undo_problem_gift_card_spent": "The gift card refund is already partly or fully spent, so it can’t be taken back."
+	"cn_undo_problem_gift_card_spent": "The gift card refund is already partly or fully spent, so it can’t be taken back.",
+	"doc_numbering_err_repeats_each_year": "A count that starts again each year must have the year in the number. Without it, next year's numbers would repeat this year's. Add the year, or let the count run on without starting again.",
+	"doc_numbering_err_order_start_below_issued": "This starting number would repeat an order number already given. Choose a start above the highest order number given with this prefix.",
+	"doc_numbering_err_number_already_issued": "The number {{number}} has already been given to another document. Nothing was saved.",
+	"doc_numbering_err_series_full": "This series has used every number its digits allow. Nothing was saved.",
+	"doc_numbering_err_number_year_unknown": "No GST financial year is set for {{day}}, so this document cannot be numbered.",
+	"doc_numbering_err_numbering_settings_unreadable": "The saved document number formats cannot be read, so no number was given. Ask the Administrator to check Document numbering.",
+	"doc_numbering_err_opening_number_super_admin_only": "Only the Administrator role can set an opening number.",
+	"doc_numbering_err_registration_required": "Choose the GST registration this series is counted for.",
+	"doc_numbering_err_registration_not_used": "This series is counted for the whole company, not for one GST registration.",
+	"doc_numbering_err_registration_unknown": "That GST registration is not one of the company's.",
+	"doc_numbering_err_opening_year_unknown": "An opening number can be set only for last year, this year or next year of this series.",
+	"doc_numbering_err_opening_number_too_long": "The next number would not fit this series' digits. Use more digits in the format first.",
+	"doc_numbering_err_opening_already_set": "An opening number is already saved for this series and year: {{lastNumber}}.",
+	"doc_numbering_err_opening_not_higher": "A correction can only raise the opening number.",
+	"doc_numbering_err_series_already_issued": "This series has already given a number in that year, so its opening number can no longer be set."
 }

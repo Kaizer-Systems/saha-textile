@@ -828,7 +828,7 @@ export class Details {
 		instance.start(detail);
 		// B7-RF3: once Cancel and refund has answered, the order changed even if the popup is closed by its × or Esc.
 		const result: unknown = await popup.result.catch(() => instance.answer());
-		if (!result) return;
+		if (!result) return this.readIfChanged(instance);
 		// A refund refused or not answered: the amber toast, with the voucher to open, in place of "Status updated".
 		const warning = Array.isArray(result) ? refundToast(result, this.t, rupees) : null;
 		if (warning) await this.refreshWarning(warning);
@@ -967,8 +967,10 @@ export class Details {
 			windowClass: 'theme-modal',
 			ariaLabelledBy: 'order_status_popup_title',
 		});
-		(popup.componentInstance as OrderStatusPopup).startCancelPieces(detail);
+		const instance = popup.componentInstance as OrderStatusPopup;
+		instance.startCancelPieces(detail);
 		if (await popup.result.catch(() => null)) await this.refresh('ord_pieces_cancelled');
+		else await this.readIfChanged(instance);
 	}
 
 	/** OD11: another parcel for the pieces still waiting, or one parcel updated; the status popup in that mode. */
@@ -985,6 +987,16 @@ export class Details {
 		if (parcel) instance.startUpdateParcel(detail, parcel);
 		else instance.startParcel(detail);
 		if (await popup.result.catch(() => null)) await this.refresh('ord_status_saved');
+		else await this.readIfChanged(instance);
+	}
+
+	/**
+	 * Owner, 23 Dec 2026: the status pop-up reads the order again when it opens and when the server refuses a step as
+	 * out of date. Closed without saving after it found the order changed, it leaves this page reading the order again,
+	 * so the tab left open stops showing the order as it used to be.
+	 */
+	private async readIfChanged(popup: OrderStatusPopup): Promise<void> {
+		if (popup.moved()) await this.queryClient.invalidateQueries({ queryKey: [...ORDERS_KEY] });
 	}
 
 	/** OD11: a parcel's own status ("Delivered"), read the same way for parcels saved before it had one. */

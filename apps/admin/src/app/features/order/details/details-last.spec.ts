@@ -126,6 +126,8 @@ function render(options: { lang?: string; popups?: unknown[]; permissions?: stri
 		startCancelPieces: vi.fn(),
 		// B7-RF3: Cancel and refund's answer, read when the popup is closed by its × or Esc (none by default).
 		answer: vi.fn((): unknown => null),
+		// Owner, 23 Dec 2026: whether the pop-up found the order changed (the page then reads it again on close).
+		moved: vi.fn(() => false),
 	};
 	const modals = {
 		open: vi.fn(() => {

@@ -4,6 +4,7 @@ import { Router } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { Select2, type Select2Data, type Select2UpdateEvent } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { invoiceProblemKey } from '@core/accounts/invoices.gateway';
@@ -26,8 +27,9 @@ import { money } from '@core/orders/order-format';
 import { orderRefusal } from '@core/orders/order-refusal';
 import { OrdersGateway } from '@core/orders/orders.gateway';
 import { apiProblem, rupees, shortDate } from '@core/purchasing/purchasing-format';
-import { TitleCaseDirective } from '@shared/directives/title-case.directive';
+import { AuthStore } from '@core/state/auth.store';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
+import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 
 import { bankLedgers, cashAndBankLedgers } from '../../accounts/cash-bank-ledgers';
 import { RefundByHandPopup } from '../../accounts/refund-by-hand-popup';
@@ -80,17 +82,42 @@ const STEP_PROBLEMS: readonly string[] = [
 	'status_step_not_allowed',
 	'gift_card_kept_on_cancel',
 ];
+/** The server's two refusals of a step asked from a status the order, or the parcel, has left (owner, 23 Dec 2026). */
+const MOVED_ON: readonly string[] = ['order_status_changed', 'parcel_status_changed'];
+/** The order was saved by someone else while its status stayed: read again, the pick kept. */
+const CHANGED = 'stale_revision';
+/** A greyed step's row takes no pointer (Bootstrap's own utility), so the theme never paints it as the one under it. */
+const GREYED_ROW = 'pe-none';
+
+/** What a dropdown row carries beside its name: the small second line, and whether the step is greyed. */
+interface StepNote {
+	blocked: boolean;
+	note: string | null;
+}
 
 /**
  * Update status (brief st01–st05, concern K4): only the next steps this order can take are offered;
  * blocked ones stay in the list with their reason. Shipped asks for the courier and tracking number
  * (a connected courier is shown but off until one exists), Delivered for the date and an optional
  * proof, Cancelled for a reason. The last line says what the customer will be told.
+ *
+ * Owner, 23 Dec 2026: the steps are the admin's theme dropdown, a step that can't be taken greyed with its reason as
+ * a small second line, nothing picked when it opens. The pop-up reads the order again from the server when it opens,
+ * sends the status it shows with every step (`from`), and when the server answers that the order moved on it says
+ * so, reads the order again and shows its steps anew; the page behind reads the order again when it closes.
  */
 @Component({
 	selector: 'app-order-status-popup',
 	templateUrl: './order-status-popup.html',
-	imports: [FormsModule, TranslocoModule, NumberDirective, SetOffChoice, TitleCaseDirective, RefundWaysTable],
+	imports: [
+		FormsModule,
+		TranslocoModule,
+		Select2,
+		NumberDirective,
+		SetOffChoice,
+		TitleCaseDirective,
+		RefundWaysTable,
+	],
 })
 export class OrderStatusPopup {
 	readonly modal = inject(NgbActiveModal);
@@ -100,6 +127,7 @@ export class OrderStatusPopup {
 	private readonly ledgerGateway = inject(LedgerGateway);
 	private readonly router = inject(Router);
 	private readonly modals = inject(NgbModal);
+	private readonly auth = inject(AuthStore);
 
 	readonly detail = signal<AdminOrderDetail | null>(null);
 	readonly options = computed<readonly AllowedNextStatus[]>(() => this.detail()?.allowedNext ?? []);
@@ -113,10 +141,31 @@ export class OrderStatusPopup {
 	readonly viaCreditNote = computed(
 		() => this.mode() === 'status' && this.chosen()?.to === 'cancelled' && this.chosen()?.reason === CREDIT_NOTE,
 	);
-	/** A choice the person may take: allowed by the server, or the cancel that goes through its credit note. */
-	choosable(option: AllowedNextStatus): boolean {
+	/** A step the order can take: allowed by the server, or the cancel that goes through its credit note. */
+	private reachable(option: AllowedNextStatus): boolean {
 		return option.allowed || (option.to === 'cancelled' && option.reason === CREDIT_NOTE);
 	}
+	/**
+	 * A step the person may make: they hold the permission the server sent with it; a cancel that gives money back, or
+	 * makes a credit note, is saved through Cancel and refund, which also asks Refund › Action.
+	 */
+	private mayTake(option: AllowedNextStatus): boolean {
+		const held = this.auth.permissions();
+		if (option.permission && !held.includes(option.permission)) return false;
+		const refunds = option.to === 'cancelled' && (this.refunding().paidINR > 0 || option.reason === CREDIT_NOTE);
+		return !refunds || held.includes('refund.action');
+	}
+	/** A choice the person can pick: a step the order can take and they may make. */
+	choosable(option: AllowedNextStatus): boolean {
+		return this.reachable(option) && this.mayTake(option);
+	}
+	/** The order is being read again: when the pop-up opens, and after a step the server refused as out of date. */
+	readonly reading = signal(false);
+	/** The order was found changed since the page read it: the page behind reads it again when the pop-up closes. */
+	readonly moved = signal(false);
+	/** The order (and parcel) this pop-up is about, for reading them again. */
+	private orderId = '';
+	private parcelId = '';
 	readonly comment = signal('');
 	readonly courierName = signal('');
 	readonly trackingNumber = signal('');
@@ -275,6 +324,65 @@ export class OrderStatusPopup {
 		() =>
 			this.detail()?.allowedNext.find((option) => option.to === 'out_for_delivery')?.reason === 'onlyFromCourier',
 	);
+	/** The small second line of a step: why it can't be taken, or a hint about a step that can. */
+	private noteOf(option: AllowedNextStatus): StepNote {
+		if (this.reachable(option) && !this.mayTake(option))
+			return { blocked: true, note: this.t('ord_problem_status_step_not_allowed') };
+		if (option.reason) return { blocked: !this.reachable(option), note: this.t(`ord_block_${option.reason}`) };
+		return { blocked: false, note: this.hintFor(option) };
+	}
+
+	/** The grey words under a step that can be taken, if any. */
+	private hintFor(option: AllowedNextStatus): string | null {
+		if (option.warning) return this.t(`ord_block_${option.warning}`);
+		if (option.to === 'cancelled') return this.cancelHint();
+		const parcel = option.to === 'delivered' ? this.deliversParcel() : null;
+		return parcel ? this.t('ord_hint_delivers_parcel', { parcel }) : null;
+	}
+
+	/**
+	 * Owner, 23 Dec 2026: the steps as the admin's theme dropdown, in the server's order. A step that can't be taken is
+	 * disabled and greyed, with its reason as a small second line.
+	 */
+	readonly statusData = computed<Select2Data>(() =>
+		this.options().map((option) => {
+			const data = this.noteOf(option);
+			return {
+				value: option.to,
+				label: this.t(`ord_status_${option.to}`),
+				disabled: data.blocked,
+				classes: data.blocked ? GREYED_ROW : '',
+				data,
+			};
+		}),
+	);
+
+	/** The step picked in the dropdown; a greyed step can't be picked there, and is never taken from here either. */
+	pickStatus(event: Select2UpdateEvent): void {
+		const picked = this.options().find((option) => option.to === event.value);
+		this.to.set(picked && this.choosable(picked) ? picked.to : null);
+	}
+
+	/** A4: the parcel's own next steps as the theme dropdown; cleared, the parcel's status stays (a correction only). */
+	readonly parcelData = computed<Select2Data>(() =>
+		this.parcelOptions().map((option) => ({
+			value: option.to,
+			label: this.t(`ord_status_${option.to}`),
+			disabled: !option.allowed,
+			classes: option.allowed ? '' : GREYED_ROW,
+			data: {
+				blocked: !option.allowed,
+				note: option.allowed ? null : this.t('ord_block_onlyFromCourier'),
+			} satisfies StepNote,
+		})),
+	);
+
+	pickParcelTo(event: Select2UpdateEvent): void {
+		this.parcelTo.set(
+			this.parcelOptions().find((option) => option.allowed && option.to === event.value)?.to ?? null,
+		);
+	}
+
 	/** A4: the parcel's own next steps (it only moves forward). */
 	readonly parcelOptions = computed(() => {
 		const parcel = this.parcel();
@@ -741,12 +849,74 @@ export class OrderStatusPopup {
 		'other',
 	];
 
+	/** Update status: nothing is picked when it opens (owner, 23 Dec 2026). */
 	start(detail: AdminOrderDetail): void {
+		this.to.set(null);
+		this.begin('status', detail);
+	}
+
+	/**
+	 * Every way in (owner, 23 Dec 2026): the pop-up shows the order as the page has it and reads it again from the
+	 * server at once, so a tab left open shows the order's steps, parcels and pieces as they are now.
+	 */
+	private begin(mode: 'status' | 'parcel' | 'updateParcel' | 'cancelPieces', detail: AdminOrderDetail): void {
+		this.mode.set(mode);
 		this.detail.set(detail);
-		this.to.set(detail.allowedNext.find((option) => option.allowed)?.to ?? null);
-		if (this.rupeeShown()) void this.readLedgers();
+		this.orderId = detail.order.id;
+		void this.opened();
+	}
+
+	/** What the pop-up reads when it opens: the order again, then what its payments need for a cancel. */
+	private async opened(): Promise<void> {
+		await this.refresh();
+		const mode = this.mode();
+		// The ledgers money paid back by hand leaves from: only where a cancel gives money back.
+		if ((mode === 'status' || mode === 'cancelPieces') && this.rupeeShown()) void this.readLedgers();
 		// W24: only a business account buys on account, so only its money can be set off.
-		if (detail.order.buyer?.businessId && this.refunding().paidINR > 0) void this.readSetOff(detail.order.id);
+		if (mode === 'status' && this.detail()?.order.buyer?.businessId && this.refunding().paidINR > 0)
+			void this.readSetOff(this.orderId);
+	}
+
+	/**
+	 * Owner, 23 Dec 2026: the order read again from the server, so a tab left open shows its steps as they are now. When
+	 * it cannot be read (offline), the steps stay as the page had them; the server still refuses a step from a status
+	 * the order has left.
+	 */
+	private async refresh(): Promise<AdminOrderDetail | null> {
+		this.reading.set(true);
+		const before = this.detail()?.order.revision;
+		const fresh = await firstValueFrom(this.gateway.detail(this.orderId)).catch(() => null);
+		if (fresh) {
+			if (fresh.order.revision !== before) this.moved.set(true);
+			this.detail.set(fresh);
+			const parcel = fresh.shipments.find((row) => row.id === this.parcelId);
+			if (parcel) this.showParcel(parcel);
+		}
+		this.reading.set(false);
+		return fresh;
+	}
+
+	/** The parcel as read, with its own courier details in the boxes and no step picked. */
+	private showParcel(parcel: Shipment): void {
+		this.parcel.set(parcel);
+		this.courierName.set(parcel.courierName);
+		this.trackingNumber.set(parcel.trackingNumber);
+		this.trackingUrl.set(parcel.trackingUrl ?? '');
+		this.parcelTo.set(null);
+	}
+
+	/**
+	 * The server refused a step because the order is no longer as this pop-up shows it: the order is read again and its
+	 * steps shown anew. A status that moved on clears the pick; a save by someone else that left the status where it was
+	 * keeps a pick that can still be taken.
+	 */
+	private async readAgain(clearPick: boolean): Promise<void> {
+		this.moved.set(true);
+		if (clearPick) this.to.set(null);
+		await this.refresh();
+		// A pick the order no longer offers, or no longer allows, is cleared too.
+		const still = this.chosen();
+		if (!still || !this.choosable(still)) this.to.set(null);
 	}
 
 	/** W24: without the read, Cancel and refund offers the usual ways back only. */
@@ -756,31 +926,22 @@ export class OrderStatusPopup {
 
 	/** A3: another parcel, with every piece still here filled in. */
 	startParcel(detail: AdminOrderDetail): void {
-		this.mode.set('parcel');
-		this.detail.set(detail);
+		this.begin('parcel', detail);
 	}
 
 	/** A11 (Q2 B): pieces still at the shop, all of them filled in, cancelled with their money given back. */
 	startCancelPieces(detail: AdminOrderDetail): void {
-		this.mode.set('cancelPieces');
-		this.detail.set(detail);
-		if (this.rupeeShown()) void this.readLedgers();
+		this.begin('cancelPieces', detail);
 	}
 
-	/** A4: one parcel moves on, or its courier details are corrected. */
+	/**
+	 * A4: one parcel moves on, or its courier details are corrected. Nothing is picked when it opens, and the parcel is
+	 * read again from the server at once (owner, 23 Dec 2026).
+	 */
 	startUpdateParcel(detail: AdminOrderDetail, parcel: Shipment): void {
-		this.mode.set('updateParcel');
-		this.detail.set(detail);
-		this.parcel.set(parcel);
-		this.courierName.set(parcel.courierName);
-		this.trackingNumber.set(parcel.trackingNumber);
-		this.trackingUrl.set(parcel.trackingUrl ?? '');
-		this.parcelTo.set(this.parcelOptions().find((option) => option.allowed)?.to ?? null);
-	}
-
-	/** A4: picking the chosen step again leaves the status as it is. */
-	chooseParcelTo(to: 'out_for_delivery' | 'delivered'): void {
-		this.parcelTo.set(this.parcelTo() === to ? null : to);
+		this.parcelId = parcel.id;
+		this.showParcel(parcel);
+		this.begin('updateParcel', detail);
 	}
 
 	/** The button: "Mark P2 delivered", "Mark P2 out for delivery", or Save for a correction. */
@@ -813,7 +974,7 @@ export class OrderStatusPopup {
 	}
 
 	canSave(): boolean {
-		if (this.busy()) return false;
+		if (this.busy() || this.reading()) return false;
 		if (this.mode() === 'parcel')
 			return (
 				this.courierReady() &&
@@ -823,7 +984,12 @@ export class OrderStatusPopup {
 				(!this.unpaidExtra() || this.sendAnyway())
 			);
 		if (this.mode() === 'updateParcel')
-			return this.courierReady() && (this.parcelTo() !== 'delivered' || !!this.deliveredOn());
+			return (
+				this.courierReady() &&
+				(this.parcelTo() !== 'delivered' || !!this.deliveredOn()) &&
+				// A parcel found delivered when it was read again takes no step and no correction.
+				this.parcelOptions().length > 0
+			);
 		if (this.mode() === 'cancelPieces') return this.parcelItems() > 0 && this.refundReady();
 		const chosen = this.chosen();
 		if (!chosen || !this.choosable(chosen)) return false;
@@ -918,6 +1084,8 @@ export class OrderStatusPopup {
 							podReference: null,
 							comment,
 							revision: detail.order.revision,
+							// The parcel's status as this pop-up shows it: refused by name once the parcel has moved on.
+							from: parcelStatusOf(parcel),
 						}),
 					)
 				: await firstValueFrom(
@@ -940,6 +1108,8 @@ export class OrderStatusPopup {
 		if (!detail || !chosen || !this.canSave()) return;
 		const body: StatusChangeWrite = {
 			to: chosen.to,
+			// The status this pop-up shows: the server refuses the step by name once the order has moved on.
+			from: detail.order.status,
 			comment: this.comment().trim() || null,
 			shipped: chosen.to === 'shipped' ? this.shippedWrite() : null,
 			delivered:
@@ -963,6 +1133,7 @@ export class OrderStatusPopup {
 				const refund = this.refundWrite();
 				const vouchers = await firstValueFrom(
 					this.refunds.cancelAndRefund(detail.order.id, {
+						from: body.from,
 						comment: body.comment,
 						cancel: body.cancel,
 						revision: body.revision,
@@ -989,8 +1160,20 @@ export class OrderStatusPopup {
 		try {
 			await work();
 		} catch (error) {
-			// OD11: a parcel refusal in the admin's own words.
 			const { code, params } = orderRefusal(error);
+			// Owner, 23 Dec 2026: the order (or the parcel) moved on since this pop-up read it: said by name, read again.
+			if (MOVED_ON.includes(code)) {
+				this.error.set(this.t(`ord_problem_${code}`, { status: this.t(`ord_status_${params['status']}`) }));
+				await this.readAgain(true);
+				return;
+			}
+			// Someone else saved the order and left its status where it was: read again, the pick kept.
+			if (code === CHANGED) {
+				this.error.set(this.t('ships_from_changed'));
+				await this.readAgain(false);
+				return;
+			}
+			// OD11: a parcel refusal in the admin's own words.
 			if (code.startsWith('parcel_') || STEP_PROBLEMS.includes(code)) {
 				this.error.set(this.t(`ord_problem_${code}`, params));
 				return;

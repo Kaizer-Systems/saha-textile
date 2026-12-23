@@ -5622,6 +5622,8 @@
 	"ord_problem_parcel_cannot_move": "ওই পার্সেল এই ধাপ পেরিয়ে গেছে।",
 	"ord_problem_parcel_delivered": "ওই পার্সেল ডেলিভারি হয়ে গেছে; এখন তার কুরিয়ারের তথ্য বদলানো যাবে না।",
 	"ord_problem_parcel_cancel_not_now": "কোনো পার্সেল বেরিয়ে যাওয়ার পরেই এখান থেকে পিস বাতিল করা যায়।",
+	"ord_problem_order_status_changed": "এর মধ্যে এই অর্ডারের অবস্থা বদলেছে, এখন: {{status}}। এর ধাপগুলো আবার দেখানো হল।",
+	"ord_problem_parcel_status_changed": "এর মধ্যে এই পার্সেলের স্ট্যাটাস বদলেছে, এখন: {{status}}। এর ধাপগুলো আবার দেখানো হল।",
 	"ord_problem_parcel_cancel_linked": "সেটের পিস বা ফ্রি জিনিস সহ পিস যার অংশ তার সঙ্গেই বাতিল হয়।",
 	"ord_problem_parcel_needs_invoice": "{{sku}} একটা স্টক-আউট নোটে আছে, যার ট্যাক্স ইনভয়েস এখনও হয়নি। আগে ট্যাক্স ইনভয়েস তৈরি করুন।",
 	"ord_problem_shipped_on_after_today": "পাঠানোর দিন আজকের পরে হতে পারে না।",

@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { RefundVouchersGateway } from '@core/accounts/refund-vouchers.gateway';
 import { OrdersGateway } from '@core/orders/orders.gateway';
+import { AuthStore } from '@core/state/auth.store';
 
 import { OrderStatusPopup } from './order-status-popup';
 
@@ -40,6 +41,11 @@ function setup() {
 			{ provide: OrdersGateway, useValue: orders },
 			{ provide: RefundVouchersGateway, useValue: { setOff: () => of(null) } },
 			{ provide: LedgerGateway, useValue: { chart: () => of({ groups: [], ledgers: [] }) } },
+			// The person holds every permission a step can ask (the pop-up greys a step they may not make).
+			{
+				provide: AuthStore,
+				useValue: { permissions: () => ['order.update', 'order.ship', 'order.cancel', 'refund.action'] },
+			},
 		],
 	});
 	const fixture = TestBed.createComponent(OrderStatusPopup);

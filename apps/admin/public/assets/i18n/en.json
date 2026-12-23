@@ -5622,6 +5622,8 @@
 	"ord_problem_parcel_cannot_move": "That parcel is already past this step.",
 	"ord_problem_parcel_delivered": "That parcel has been delivered; its courier details can’t change now.",
 	"ord_problem_parcel_cancel_not_now": "Pieces can be cancelled here only once a parcel has left.",
+	"ord_problem_order_status_changed": "This order moved to {{status}} in the meantime. Its steps are shown again.",
+	"ord_problem_parcel_status_changed": "This parcel moved to {{status}} in the meantime. Its steps are shown again.",
 	"ord_problem_parcel_cancel_linked": "A piece of a set, or one with a free item, is cancelled with what it belongs to.",
 	"ord_problem_parcel_needs_invoice": "{{sku}} is on a stock-out note with no tax invoice yet. Make the tax invoice first.",
 	"ord_problem_shipped_on_after_today": "The shipped day can’t be after today.",

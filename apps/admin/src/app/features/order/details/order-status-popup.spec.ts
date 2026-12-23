@@ -10,6 +10,7 @@ import { ownChoice } from '@core/accounts/refund-choice';
 import { RefundVouchersGateway } from '@core/accounts/refund-vouchers.gateway';
 import { OrdersGateway } from '@core/orders/orders.gateway';
 import { shortDate } from '@core/purchasing/purchasing-format';
+import { AuthStore } from '@core/state/auth.store';
 
 import { indiaToday, OrderStatusPopup } from './order-status-popup';
 
@@ -98,6 +99,11 @@ function setup(fail: unknown = null, setOff: SetOffView | 'down' | null = null) 
 			{ provide: OrdersGateway, useValue: orders },
 			{ provide: RefundVouchersGateway, useValue: refunds },
 			{ provide: LedgerGateway, useValue: { chart } },
+			// The person holds every permission a step can ask (the pop-up greys a step they may not make).
+			{
+				provide: AuthStore,
+				useValue: { permissions: () => ['order.update', 'order.ship', 'order.cancel', 'refund.action'] },
+			},
 		],
 	});
 	const popup = TestBed.createComponent(OrderStatusPopup).componentInstance;
@@ -504,8 +510,8 @@ describe('Cancel and refund a paid order (C1)', () => {
 				comment: null,
 				revision: 4,
 			});
-			// Picking Delivered again keeps the status: a correction only, telling no one.
-			popup.chooseParcelTo('delivered');
+			// The dropdown cleared keeps the status: a correction only, telling no one.
+			popup.pickParcelTo({ value: null } as never);
 			popup.trackingNumber.set('D2');
 			popup.trackingUrl.set('');
 			popup.receivedBy.set('');
@@ -521,7 +527,7 @@ describe('Cancel and refund a paid order (C1)', () => {
 				receivedBy: null,
 				courier: { trackingNumber: 'D2', trackingUrl: null },
 			});
-			popup.chooseParcelTo('out_for_delivery');
+			popup.pickParcelTo({ value: 'out_for_delivery' } as never);
 			expect(popup.parcelButton()).toContain('ord_parcel_mark_out_for_delivery');
 			popup.parcel.set(null);
 			expect(popup.parcelButton()).toContain('ord_parcel_mark_out_for_delivery');
@@ -555,13 +561,13 @@ describe('Cancel and refund a paid order (C1)', () => {
 				parcelDetail({ ...afterP1, parcels: { ...afterP1.parcels, itemsByShipment: { p1: 1 } } }),
 				parcel('p1') as never,
 			);
-			one.popup.chooseParcelTo('delivered');
+			one.popup.pickParcelTo({ value: 'delivered' } as never);
 			expect(one.popup.toldLine()).toContain('ord_told_parcel_delivered_one');
 			await one.popup.save();
 			expect(one.orders.moveParcel.mock.lastCall?.[2]).toMatchObject({ to: 'delivered', receivedBy: null });
 			// A parcel the page has no count for, and a page with no parcel facts.
 			popup.startUpdateParcel(parcelDetail({ ...afterP1, parcels: undefined }), parcel('p9') as never);
-			popup.chooseParcelTo('delivered');
+			popup.pickParcelTo({ value: 'delivered' } as never);
 			expect([popup.parcelItemsOf(), popup.toldLine()]).toEqual([0, expect.stringContaining('_delivered')]);
 		});
 

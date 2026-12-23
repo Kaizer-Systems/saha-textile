@@ -12,6 +12,8 @@ source_of_truth:
     - packages/core-domain/src/ledger/profit-share.ts
     - apps/api/src/ledger/year-close.ts
     - apps/admin/src/app/features/accounts/year-close-page.ts
+    - apps/admin/src/app/features/accounts/year-close-page.html
+    - apps/admin/src/app/core/accounts/year-close.gateway.ts
 ---
 
 # Year close
@@ -26,8 +28,8 @@ began after it.
 
 ## The ten checks
 
-Cash sheets closed, banks reconciled or confirmed to 31 March, the year-end stock count, no transfer in transit,
-depreciation to March, every month's payroll posted, every GST return the year needs filed, suspense and clearing
+Cash sheets closed, banks reconciled or confirmed to the year's last day, the year-end stock count, no transfer in
+transit, depreciation to the year's last month, every month's payroll posted, every GST return the year needs filed, suspense and clearing
 ledgers empty (or carried with a note), accruals confirmed, and the closing entries posted. A check for a part of the
 software not in use reads "not in use". The closing entries may be posted once every other check is done; the year may
 be closed once they are posted and up to date.
@@ -48,6 +50,28 @@ be closed once they are posted and up to date.
 - **GST**: each active GSTIN's returns for the months it was registered; a quarterly return is due for its quarter,
   named by the quarter's last month, as the GST module's periods give it.
 - **Stock count**: every active warehouse's year-end stock settled (see [The year-end stock](#the-year-end-stock)).
+
+### What is settled on the page itself
+
+Three checks carry their own controls on Close the year while the year is open; on a closed year the page shows what
+was recorded and nothing to press. [Close the financial year](../guides/close-the-financial-year.md) walks through
+them.
+
+| Check       | The page lists                                                              | The control                                                                                                                     | Who               |
+| ----------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
+| Banks       | Each account whose state is `open` or `confirmed`, with the books' balance  | The statement balance (a numbers-only box) and which way it is, then **Confirm this balance**; **Take back** on a confirmed one | `accounts.post`   |
+| Stock count | Each count in `stock.farCounts`                                             | A reason and **Accept for the year**; **Take back** on an accepted one                                                          | `accounts.lock`   |
+| Stock count | Each warehouse no count settles, and each that carries the not-counted note | A reason and **Record that it was not counted**; **Take back** on a note                                                        | The Administrator |
+| Payroll     | The months marked as paid outside the app                                   | The open months in a list, a reason and **Mark as paid outside the app**; **Take back** on a marked month                       | `accounts.lock`   |
+
+- The balance box takes digits only, so an overdrawn or owed balance is chosen beside it and sent as a negative
+  amount. A confirmed balance that differs from the books, or agrees while lines of the year are unmatched, is said in
+  words under the account.
+- A reason is at least 10 characters, as the routes ask.
+- The page records a not-counted note for one warehouse at a time. A note recorded for every warehouse at once (the
+  route takes a null location) still stands after a warehouse's own note is taken back, so **Take back** asks before
+  it takes that one back for all of them.
+- While a check holds the close, a line under the heading says that some checks are still open.
 
 ## Which years can be worked on
 
@@ -273,7 +297,7 @@ Reports › Balance sheet reads the owners' funds as a capital account (`capital
 | GET    | `/admin/accounts/year-close/:year`                              | The checks, the profit choice in force, the choices and their plan                |
 | POST   | `/admin/accounts/year-close/:year/confirm`                      | Confirm accruals, carry suspense with a note, or save `profitChoice`              |
 | POST   | `/admin/accounts/year-close/:year/closing-entries`              | Post where the profit goes and the closing entries                                |
-| POST   | `/admin/accounts/year-close/:year/banks/:bankAccountId`         | Confirm (or take back) a bank account's 31 March statement balance                |
+| POST   | `/admin/accounts/year-close/:year/banks/:bankAccountId`         | Confirm (or take back) a bank account's statement balance on the year's last day  |
 | GET    | `/admin/accounts/year-close/:year/stock-counts/:countId`        | A count's lines worked to the year's last day                                     |
 | POST   | `/admin/accounts/year-close/:year/stock-counts/:countId/accept` | Accept (or withdraw) a full count further than the distance, with a reason        |
 | POST   | `/admin/accounts/year-close/:year/stock-not-counted`            | The note that a warehouse was not physically counted                              |

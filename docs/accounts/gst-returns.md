@@ -184,7 +184,7 @@ A bill dated in a month whose GSTR-3B is filed posts on its true day with its in
 - **GSTR-9.** The year's credit by month counts the bill on its claim's day.
 - **Credit lost.** The bill reads as claimed in the month of its claim voucher.
 
-A filed month is not worked out again, so the credit never lands there. A claim turned round by its bill's cancel no longer counts.
+A filed month is not worked out again, so the credit never lands there. A claim turned round by its bill's cancel does not count.
 
 ## Undoing a return's postings
 
@@ -213,6 +213,11 @@ A GSTIN's GSTR-1, GSTR-3B, CMP-08 and GSTR-6 are approved in period order: a per
 (`gst_earlier_period_unapproved:<month>`) while an earlier period of the same return is neither approved nor marked
 filed, counted from the month the books start; drafts can always be prepared and checked. Mark filed follows the same
 order (`gst_earlier_period_unfiled:<month>`).
+
+The return pages, the returns list and the Mark filed pop-up say both refusals in words: the earlier period is named by
+its month, with what to do next (open that return, finish it, then come back to this one). `gstProblem` in
+`gst-returns-page.ts` holds the refusals that have their own words; `gstProblemWords` writes the sentence. A refusal
+outside that list reads "That didn't go through. Try again."
 
 ## Approving on today's books
 

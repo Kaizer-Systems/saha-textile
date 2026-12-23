@@ -159,7 +159,7 @@ The role also reads orders and customers, adds a note or the invoice address to 
 | "Too late to undo: the message is already on its way."                                                                       | The ten seconds had passed.                                     | Write a follow-up.                                                               |
 | "Gmail did not confirm the send. Check Sent in a minute before sending again."                                               | The answer to the send was lost on the way.                     | Look in **Sent** first. Send again only when the message is not there.           |
 | "Not sent: Gmail did not answer."                                                                                            | The message could not be sent and is still in Drafts.           | Open it from **Drafts** and send again.                                          |
-| "The review could not be moderated."                                                                                         | The decision was not saved.                                     | Reload **Reviews** and try the row again.                                        |
+| "The review could not be approved or rejected. Try again."                                                                   | The decision was not saved.                                     | Reload **Reviews** and try the row again.                                        |
 | **Approve**, **Reject** or **Answer** is missing on a row                                                                    | You can see the list and may not change it.                     | Ask for the permission in the table at the top.                                  |
 
 ## Behind this guide

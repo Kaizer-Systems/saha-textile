@@ -134,6 +134,8 @@ The consequences:
 
 Returns are marked filed in period order. A GSTIN's GSTR-1, GSTR-3B, CMP-08 or GSTR-6 is refused with `gst_earlier_period_unfiled:<month>` while an earlier period of the same return is not marked, counted from the month the books start. IFF, PMT-06 and the yearly returns are not held to the order. A second filing of the same return and period is refused with `gst_already_filed`.
 
+The pop-up that marks a return filed, here and on the GST return pages, says each refusal in words. For a period out of order it names the earlier period by its month and says what to do: open that return from Accounts › GST returns, mark it filed with its ARN, then mark this one. A person who does not work at every location is told the step covers the whole company.
+
 ## Late documents
 
 A supplier's bill often arrives after its month's return is filed. One rule, `lateDocumentPlan`, places the voucher of every document that posts:
@@ -154,7 +156,7 @@ When no month up to today's can take the voucher, the posting is refused by the 
 | Made by a person                                                   | It is refused with the reason and the first open day in `issues[0].params.bookOn`. Sending the same request with `bookOn` set to that day posts it there. |
 | Dated by rule (a year's closing entries on the year's last day)    | It never moves.                                                                                                                                           |
 
-`bookOn` is accepted in the body of `POST /admin/expense-bills/:id/post` and in a purchase entry's post request. Both screens ask **Book it on <day>?** when the refusal carries a day, and post again with it; a person who says no leaves the bill a draft.
+`bookOn` is accepted in the body of `POST /admin/expense-bills/:id/post` and in a purchase entry's post request. Both screens ask `Book it on <day>?` when the refusal carries a day, and post again with it; a person who says no leaves the bill a draft.
 
 ### Worked example
 
@@ -227,6 +229,7 @@ The rules are `lockChangeRefusal` in the core:
 - **The grid says who reopened.** A cell taken out of `locked` today shows who reopened it and the day it holds through; from the next day it reads as locked again.
 - **A reopened month locks itself again.** When a row leaves `locked`, the day is kept on it as `reopenedOn`. The new state holds through that day; from the next day `periodStateOf` reads the row as locked whatever state it was given. A correction is therefore made on the day the month is reopened.
 - **Two people at once.** Each row is written only while it still stands as it was read, all rows of a save or none. A save that meets a newer change is refused with `409 period_lock_changed`.
+- **The pop-up says why.** Each refusal above, and `403 location_out_of_scope` for a person who does not work at every location, has its own sentence on the Lock a month pop-up, with the month, the part and the year it names.
 - Every change is written to the edit log as `accounts.period.lock`, with each month and part's state before and after and the reason, in the `books` tier.
 
 ## Marking GSTR-3B filed
@@ -298,7 +301,7 @@ The requests, the approval, the finalised mark and the year's history are in [Ye
 
 ## Limitations
 
-- The **Book it on <day>?** question is asked on the expense bill, on the purchase entry's post pop-up and on **Cheque bounced**. The API also takes `bookOn` for a receipt on a business's account (`POST /admin/businesses/:id/receipts`) and for an order payment typed by hand (`POST /admin/orders/:id/payments`, `…/payments/:paymentId/received`): the receipt keeps the day the money was received and only its entry takes the day. Their two pop-ups do not ask the question yet, so a person sees the refusal with its reason. Payments to suppliers and hand journals take no `bookOn`: a journal is dated by the day the person types.
+- The `Book it on <day>?` question is asked on the expense bill, on the purchase entry's post pop-up and on **Cheque bounced**. The API also takes `bookOn` for a receipt on a business's account (`POST /admin/businesses/:id/receipts`) and for an order payment typed by hand (`POST /admin/orders/:id/payments`, `…/payments/:paymentId/received`): the receipt keeps the day the money was received and only its entry takes the day. Their two pop-ups do not ask the question yet, so a person sees the refusal with its reason. Payments to suppliers and hand journals take no `bookOn`: a journal is dated by the day the person types.
 - The **Lock a month** pop-up sets one month at a time.
 - The grid's **GSTR-3B** column marks GSTR-3B only.
 - A filing has no undo.

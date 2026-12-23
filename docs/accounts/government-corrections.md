@@ -123,19 +123,20 @@ The shared chart's version 13 (`CH-COMMON`, see [Accounts templates](./accounts-
 **Prior-period items** under Indirect expenses, with Tax for earlier years, GST for earlier periods and TDS for earlier
 periods in it; Interest on taxes, Late fees on returns and Penalties and fines under Indirect expenses; Tax paid under
 protest and Tax refunds due under Loans and advances; Tax demands payable under Duties and taxes; and Interest on tax
-refunds under Indirect incomes. Each is also a first-use role (`GOV_CORRECTION_LEDGERS`): books set up before version 13
-get the ledger the first time a correction posts there, and a prior-period ledger then sits under Indirect expenses
-until the group exists (the statements read it by its role either way). A person may post to these ledgers by hand for
+refunds under Indirect incomes. Each is also a first-use role (`GOV_CORRECTION_LEDGERS`): books on an earlier chart
+version get the ledger the first time a correction posts there, and a prior-period ledger then sits under Indirect
+expenses until the group exists (the statements read it by its role either way). A person may post to these ledgers by hand for
 anything the register doesn't cover.
 
 ## In the statements
 
-- **Prior-period items** ([Financial statements](./financial-statements.md)): the profit and loss layouts' new versions
-  show the prior-period ledgers on their own line, and its note names the period and correction behind each amount
-  ("Oct 2025 · GSTR-1 · GC/26-27/0002"), with anything posted by hand as Other entries. A company's statement shows
+- **Prior-period items** ([Financial statements](./financial-statements.md)): the profit and loss layouts (from
+  version 2 of `RP-NCE-PL` and `RP-LLP-PL` and version 3 of `RP-SCH3-PL`) show the prior-period ledgers on their own
+  line, and its note names the period and correction behind each amount ("Oct 2025 · GSTR-1 · GC/26-27/0002"), with
+  anything posted by hand as Other entries. A company's statement shows
   income tax for earlier years under tax expense, and interest on taxes, late fees and penalties among other expenses.
-- **Contingent liabilities**: the balance sheets' new versions carry a note listing each demand under appeal on the
-  statement's day, less what was paid towards it and under protest, from the day the appeal was filed until the day of
+- **Contingent liabilities**: the balance sheet layouts (from version 6) carry a note listing each demand under appeal
+  on the statement's day, less what was paid towards it and under protest, from the day the appeal was filed until the day of
   its decision. It is not an expense and adds nothing to the balance sheet.
 
 ## History

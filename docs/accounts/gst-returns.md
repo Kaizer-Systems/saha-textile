@@ -24,17 +24,17 @@ The software makes the portal's JSON file; filing itself happens on the portal.
 One registration covers every place of business in its State. A location linked to a registration (Settings ›
 Locations) is that registration's. A location with no link falls under the home registration when it is in that
 registration's State, and under none otherwise. The home registration is the principal place of business: the
-registration whose GSTIN is on Settings › Shop details, the one invoices and printed documents already name for a
+registration whose GSTIN is on Settings › Shop details, the one invoices and printed documents name for a
 location with no registration of its own. The rule is `registrationOfLocation` in `location-gstin.ts`; in the API,
 `GstLocations` holds it: `under(registrationId)` gives a GSTIN's locations to every return, and
 `registrationOf(locationId)` is the one resolver for which registration a location's business falls under. A store
 never linked to the West Bengal GSTIN still has its stock losses taken back in that GSTIN's GSTR-3B and its bills
-matched in its GSTR-2B. A purchase entry counts at the GSTIN of the location it was received at; an entry made before
-"Received at" counts at the default stock location. Sales (tax invoices, counter sales) and purchases (the GSTIN that
-receives a purchase entry) take their registration from the same resolver, `GstLocations.registrationOf`. Only a
-location in another State with no registration of its own, which that rule places under none, is still billed and
-bought under the home registration, so nothing is refused; whether such a location must be linked or refused waits on
-the owner's answer to audit V-02.
+matched in its GSTR-2B. A purchase entry counts at the GSTIN of the location it was received at; an entry with no
+"Received at" location counts at the default stock location. Sales (tax invoices, counter sales) and purchases (the
+GSTIN that receives a purchase entry) take their registration from the same resolver, `GstLocations.registrationOf`.
+The one exception is a location in another State with no registration of its own, which that rule places under none:
+its documents are issued and numbered under the home registration (`GstLocations.registrationIdAt`), and nothing is
+refused.
 
 ## Which returns a GSTIN files
 
@@ -87,9 +87,8 @@ paper's document type in `code`, the row in `tableRow`), read by the paper's own
 | 12  | Delivery challans, other than by way of supply         | Delivery challan of a parcel, a stock transfer or a purchase return (`DC`)          |
 
 Money receipts (`MR`), supplier payments (`SP`) and purchase return notes (`PR`) are not GST papers and have no row.
-A change of row (the CA's answer on parcel challans or on which receipts are vouchers) is a new entry in the rule set.
-A voucher numbered before vouchers were counted by GST registration sits in the register under the company; it is
-listed under the registration kept on its own record, else under the home registration.
+A change of row is a new entry in the rule set. A voucher whose number sits in the register under the company, with
+no registration, is listed under the registration kept on its own record, else under the home registration.
 
 The LUT for exports is kept on the GST registration (Settings › GST registrations: ARN and valid till, furnished once a
 financial year). The fields show only while export is on; a save that leaves them out keeps the LUT the registration
@@ -104,8 +103,8 @@ GSTR-9 table 7 count it too. The set-off follows
 section 49 and rule 88A, using first the credit the last approved or filed GSTR-3B before the month carried forward; Post the set-off posts the journal and the challan's payment.
 
 - **Rule 37** looks at purchase entries and expense bills at the GSTIN's locations. A bill counts as paid by what
-  reached the supplier and the TDS deducted from it (CA round 4 J1.1, recommended reading), by an advance set against
-  it, and lowered by debit notes and the supplier's credit notes.
+  reached the supplier and the TDS deducted from it, by an advance set against it, and lowered by debit notes and the
+  supplier's credit notes.
 - **4(A)(5)** is never below nil: a head where 2B's credit notes take more than its invoices give shows nil, and the
   rest goes to 4(B)(2) with rule 37's reversals. The net credit is the same.
 - **Table 3.1** is never below nil either. A head whose credit notes beat the month's supplies shows nil and pays
@@ -119,9 +118,9 @@ section 49 and rule 88A, using first the credit the last approved or filed GSTR-
   liquor, by HSN heading. A bill from abroad is reverse charge and stays in 3.1(d).
 - **Table 5.1** (interest) is suggested on rule 37's reversals (section 50(3)): each bill's reversed tax, head by head,
   at RS-GST's `interest_wrong_itc` rate a year (of 365 days), for each day from the day after its unpaid limit to the
-  return's due date (RS-DUE), a rate change inside the period splitting it. The whole reversal counts; whether the
-  credit was used (rule 88B) is the CA's call, and the accountant may change the figure with a reason (an adjustment
-  to table `5.1`, never below nil). The interest goes into the portal file (`intr_ltfee.intr_details`) and the
+  return's due date (RS-DUE), a rate change inside the period splitting it. The whole reversal counts, whether or not
+  the credit was used (rule 88B); the accountant may change the figure with a reason (an adjustment to table `5.1`,
+  never below nil). The interest goes into the portal file (`intr_ltfee.intr_details`) and the
   set-off (`interest`), is paid in cash with the challan and posts to the "Interest on GST" ledger (role
   `gst_interest`, indirect expenses, made the first time it is needed). With reversals but no due date or no rate for
   some days, the return says so (`interest_due_date_missing`, `interest_rate_missing`).
@@ -131,7 +130,7 @@ at its locations, expense bills billed to them, and branch invoices another GSTI
 invoice counts once its goods were received, with the tax on what arrived, as the receipt booked it, so the receiving
 GSTIN claims its input tax in 4(A)(5) once the sender's GSTR-1 shows it. A bill is looked for while the month's return
 may still claim it under section 16(4): the limit is read from the RS-GST rule set by the supplier's invoice date (30
-November after the bill's financial year today), or the day the GSTIN's GSTR-9 of that year was marked filed, if
+November after the bill's financial year, under the entry in force), or the day the GSTIN's GSTR-9 of that year was marked filed, if
 earlier; the last return that can claim it is the last period over before that day — October for a monthly filer,
 the July–September quarter under QRMP. How far back bills are read comes from the same rule. Bills are matched by
 supplier, number and GST financial year, since a supplier's numbers need only be unique within a year. A bill whose line an
@@ -172,6 +171,10 @@ With no entry in force the return says so instead of guessing (`b2cl_limit_missi
 `pmt06_share_missing`), and a time limit with no entry is not applied. The annual GSTR-9 can be marked filed (under its
 year's last month); its filing day ends the year's credit when it comes before 30 November.
 
+The GST financial year (April to March under the entry in force) is the RS-YEARS rule set's
+`gst_financial_year_start`: s.16(4) and s.34(2) count from its end, GSTR-9 and GSTR-4 are prepared for its last month,
+and bills are matched within it. A return for a year no entry gives is refused (`gst_year_not_in_rules`).
+
 ## Credit lost under section 16(4)
 
 Credit the books took on a bill is lost when the bill was never claimed in a GSTR-3B filed by the day its claim ended
@@ -186,8 +189,8 @@ bill) and the filing of that period's GSTR-3B.
 journal): debit "Input tax not claimable (time-barred)" (role `input_tax_time_barred`, indirect expenses), credit the
 Input IGST, CGST and SGST heads at the bill's location, dated the day the credit was lost when that month is open for
 input tax, else the first day of the first open month after it. Refusals: `gst_lapse_unknown` (the bill's credit is not
-lost), `gst_lapse_no_open_month`. Whether a purchase's lost credit should join the stock's cost instead of an expense
-is the CA's point.
+lost), `gst_lapse_no_open_month`. The write-off always goes to that expense ledger; a purchase's lost credit is not
+added to the stock's cost.
 
 ## Approving in period order
 
@@ -221,8 +224,8 @@ are greyed until the return is prepared again.
 - **GSTR-1 for the quarter** leaves out of 4A and 9B whatever a filed IFF reported; its HSN summary and table 13 still
   cover the whole quarter.
 - **PMT-06** is worked out by self-assessment (the month's own tax less its credit, its GSTR-3B worked out but not
-  filed) or by fixed sum (the rule's share of the last quarter's cash, 35% today, or all of the last month's when that quarter was filed
-  monthly), rounded up to a rupee per head. Post the payment puts the deposit in the GST electronic cash ledger
+  filed) or by fixed sum (the rule's share of the last quarter's cash, 35% under the entry in force, or all of the last month's when that
+  quarter was filed monthly), rounded up to a rupee per head. Post the payment puts the deposit in the GST electronic cash ledger
   (a ledger playing `gst_cash_ledger`, made the first time it is needed).
 - **GSTR-3B for the quarter** adds the three months' books (with the blocked reverse-charge tax taken back in 4(B)(1)
   and table 5's inward supplies) and pays each head's cash from the quarter's deposits first; the challan pays the
@@ -279,10 +282,8 @@ A filing stores the months it covers (`months`), so a quarterly return locks all
   a change in its tax is entered by hand. Amended notes (2B's CDNRA) are not read.
 - A bill posted after its last claim month (section 16(4)) still books its input tax; the lost-credit list finds it
   and its write-off moves the tax out of the input ledgers.
-
-- The GST financial year (April to March today) is the RS-YEARS rule set's `gst_financial_year_start`: s.16(4) and
-  s.34(2) count from its end, GSTR-9 and GSTR-4 are prepared for its last month, and bills are matched within it. A
-  return for a year no entry gives is refused (`gst_year_not_in_rules`).
+- A location in another State with no registration of its own is not refused: its documents go under the home
+  registration ([Which GSTIN a location belongs to](#which-gstin-a-location-belongs-to)).
 
 ## API
 

@@ -71,17 +71,17 @@
 				[class.active]="to() === option.to"
 				[class.fw-bold]="to() === option.to"
 				[class.opacity-100]="to() === option.to"
-				[class.disabled]="!option.allowed"
-				[class.text-muted]="!option.allowed"
-				[disabled]="!option.allowed"
+				[class.disabled]="!choosable(option)"
+				[class.text-muted]="!choosable(option)"
+				[disabled]="!choosable(option)"
 				[attr.aria-pressed]="to() === option.to"
 				(click)="to.set(option.to)"
 			>
 				{{ 'ord_status_' + option.to | transloco }} @if (option.reason) {
 				<small
 					class="ms-3"
-					[class.text-danger]="!option.allowed"
-					[class.text-muted]="option.allowed"
+					[class.text-danger]="!choosable(option)"
+					[class.text-muted]="choosable(option)"
 				>
 					{{ 'ord_block_' + option.reason | transloco }}
 				</small>
@@ -677,6 +677,9 @@
 				<span class="text-muted">{{ 'ord_cancel_refund' | transloco }}:</span>
 				{{ view.refund }}
 			</li>
+			} @if (view.creditNote) {
+			<!-- OS-04: after the invoice, the cancel makes a credit note; the money goes back from it. -->
+			<li class="mb-1">{{ 'ord_cancel_with_credit_note' | transloco }}</li>
 			}
 			<li class="mb-1">
 				<span class="text-muted">{{ 'ord_cancel_stock' | transloco }}:</span>

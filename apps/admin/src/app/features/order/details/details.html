@@ -1046,11 +1046,11 @@
 									<h6 class="mb-0">{{ 'ord_einvoice' | transloco }}</h6>
 									<div
 										class="d-inline-block"
-										[class.status-success]="!!o.eInvoice"
-										[class.status-pending]="!o.eInvoice"
+										[class.status-success]="irnDone()"
+										[class.status-pending]="!irnDone()"
 									>
 										<span>
-											{{ (o.eInvoice ? 'ord_edoc_generated' : 'ord_edoc_needed') | transloco }}
+											{{ (irnDone() ? 'ord_edoc_generated' : 'ord_edoc_needed') | transloco }}
 										</span>
 									</div>
 								</div>
@@ -1059,10 +1059,16 @@
 									<span class="text-muted">IRN:</span>
 									{{ irn.irn.slice(0, 12) }}… · {{ 'ord_ack_no' | transloco }} {{ irn.ackNo }}
 								</p>
-								<p class="small text-muted mb-0">
+								<p
+									class="small text-muted"
+									[class.mb-0]="irnDone()"
+									[class.mb-2]="!irnDone()"
+								>
 									{{ 'ord_edoc_source_' + irn.source | transloco }} · {{ when(irn.at) }}
 								</p>
-								} @else {
+								} @if (!irnDone()) {
+								<!-- OS-11: each tax invoice of the order needs its own IRN; the order's own field is only the
+									 latest one, so the card follows what the server says is still missing. -->
 								<p class="small text-danger mb-2">{{ 'ord_einvoice_missing' | transloco }}</p>
 								<button
 									*hasPermission="'order.edit'"

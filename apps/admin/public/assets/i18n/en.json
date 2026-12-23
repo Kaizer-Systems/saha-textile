@@ -5626,6 +5626,7 @@
 	"ord_problem_gift_card_kept_on_cancel": "Someone has added or spent this gift card, so it stays with its holder and is not refunded.",
 	"ord_same_parcel_not_possible": "The first order has already left, or goes to another address, so this one is sent on its own and delivery is charged.",
 	"ord_cancel_with_credit_note": "The tax invoice is made, so the cancel makes a credit note: the pieces go back into stock, and the money goes back from the credit note.",
+	"ord_cancel_credit_note_button": "Cancel with a credit note",
 	"ord_list_parcels_waiting": "{{sent}} of {{parcels}} parcels shipped · {{shipped}} of {{total}} items",
 	"ord_list_parcels_sent": "{{sent}} of {{sent}} parcels shipped · {{delivered}} of {{total}} items delivered",
 	"ord_list_part_delivered": "{{n}} delivered",

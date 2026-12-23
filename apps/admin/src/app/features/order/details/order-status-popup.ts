@@ -23,8 +23,9 @@ import { RefundVouchersGateway, refundProblemKey } from '@core/accounts/refund-v
 import { invoicesAfter, planSetOff, type SetOffPlan } from '@core/accounts/set-off';
 import { dayMonth } from '@core/gift-cards/gift-card-words';
 import { money } from '@core/orders/order-format';
+import { orderRefusal } from '@core/orders/order-refusal';
 import { OrdersGateway } from '@core/orders/orders.gateway';
-import { apiIssues, apiProblem, rupees, shortDate } from '@core/purchasing/purchasing-format';
+import { apiProblem, rupees, shortDate } from '@core/purchasing/purchasing-format';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
@@ -70,6 +71,16 @@ export const parcelStatusOf = (parcel: Pick<Shipment, 'status' | 'deliveredOn'>)
 /** Today in India, as the date fields take it. */
 export const indiaToday = (): string => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
 
+/** The status step refuses a cancel once the tax invoice is made; Cancel and refund does it with the credit note. */
+const CREDIT_NOTE = 'cancelNeedsCreditNote';
+/** Refusals of a status step the pop-up words itself (`ord_problem_…`), besides the parcels' own. */
+const STEP_PROBLEMS: readonly string[] = [
+	'shipped_on_after_today',
+	'shipped_on_before_order',
+	'status_step_not_allowed',
+	'gift_card_kept_on_cancel',
+];
+
 /**
  * Update status (brief st01–st05, concern K4): only the next steps this order can take are offered;
  * blocked ones stay in the list with their reason. Shipped asks for the courier and tracking number
@@ -94,6 +105,18 @@ export class OrderStatusPopup {
 	readonly options = computed<readonly AllowedNextStatus[]>(() => this.detail()?.allowedNext ?? []);
 	readonly to = signal<AllowedNextStatus['to'] | null>(null);
 	readonly chosen = computed(() => this.options().find((option) => option.to === this.to()) ?? null);
+	/**
+	 * OS-04: an order whose tax invoice is made is cancelled with Cancel and refund, which makes the credit note. The
+	 * status step itself refuses that cancel (`cancelNeedsCreditNote`), so Cancelled stays choosable here and is saved
+	 * through Cancel and refund, also when nothing was paid (an order on credit).
+	 */
+	readonly viaCreditNote = computed(
+		() => this.mode() === 'status' && this.chosen()?.to === 'cancelled' && this.chosen()?.reason === CREDIT_NOTE,
+	);
+	/** A choice the person may take: allowed by the server, or the cancel that goes through its credit note. */
+	choosable(option: AllowedNextStatus): boolean {
+		return option.allowed || (option.to === 'cancelled' && option.reason === CREDIT_NOTE);
+	}
 	readonly comment = signal('');
 	readonly courierName = signal('');
 	readonly trackingNumber = signal('');
@@ -344,6 +367,8 @@ export class OrderStatusPopup {
 				{ count: pieces },
 			),
 			told: this.t(paidINR > 0 ? 'ord_cancel_told_refund' : 'ord_cancel_told_plain'),
+			// OS-04: the tax invoice is made, so the cancel makes its credit note.
+			creditNote: this.viaCreditNote(),
 			button: this.settingOff()
 				? this.t(this.setOffPlan().restINR > 0 ? 'so_cancel_button_rest' : 'so_cancel_button', {
 						off: rupees(this.setOffPlan().offINR),
@@ -365,7 +390,7 @@ export class OrderStatusPopup {
 								),
 							},
 						)
-					: this.t('ord_cancel_the_order'),
+					: this.t(this.viaCreditNote() ? 'ord_cancel_credit_note_button' : 'ord_cancel_the_order'),
 		};
 	});
 	/** C1: the received payments with a receipt, the ones a refund gives back. */
@@ -529,7 +554,12 @@ export class OrderStatusPopup {
 	readonly setOffView = signal<SetOffView | null>(null);
 	readonly setOffPick = signal(true);
 	readonly setOffShown = computed(
-		() => this.mode() === 'status' && this.refundsOnCancel() && (this.setOffView()?.rows.length ?? 0) > 0,
+		// A set-off is worked out on the order's payments; after the invoice the money goes back from the credit note.
+		() =>
+			this.mode() === 'status' &&
+			this.refundsOnCancel() &&
+			!this.viaCreditNote() &&
+			(this.setOffView()?.rows.length ?? 0) > 0,
 	);
 	/** Set-off is chosen and allowed (a PayPal refund's is greyed until Settings › Features turns it on). */
 	readonly settingOff = computed(() => this.setOffShown() && !this.setOffView()?.blocked && this.setOffPick());
@@ -796,7 +826,7 @@ export class OrderStatusPopup {
 			return this.courierReady() && (this.parcelTo() !== 'delivered' || !!this.deliveredOn());
 		if (this.mode() === 'cancelPieces') return this.parcelItems() > 0 && this.refundReady();
 		const chosen = this.chosen();
-		if (!chosen?.allowed) return false;
+		if (!chosen || !this.choosable(chosen)) return false;
 		if (chosen.to === 'shipped')
 			return this.courierReady() && !!this.shippedOn() && this.piecesReady() && this.exportReady();
 		if (chosen.to === 'delivered') return !!this.deliveredOn();
@@ -928,7 +958,7 @@ export class OrderStatusPopup {
 			revision: detail.order.revision,
 		};
 		await this.run(async () => {
-			if (this.refundsOnCancel() && body.cancel) {
+			if ((this.refundsOnCancel() || this.viaCreditNote()) && body.cancel) {
 				// C1: the same cancel step on the server, then each payment back with its refund voucher.
 				const refund = this.refundWrite();
 				const vouchers = await firstValueFrom(
@@ -960,9 +990,9 @@ export class OrderStatusPopup {
 			await work();
 		} catch (error) {
 			// OD11: a parcel refusal in the admin's own words.
-			const code = apiIssues(error)[0]?.code ?? '';
-			if (code.startsWith('parcel_')) {
-				this.error.set(this.t(`ord_problem_${code}`));
+			const { code, params } = orderRefusal(error);
+			if (code.startsWith('parcel_') || STEP_PROBLEMS.includes(code)) {
+				this.error.set(this.t(`ord_problem_${code}`, params));
 				return;
 			}
 			const message = apiProblem(error, this.transloco.translate('ord_action_failed'));

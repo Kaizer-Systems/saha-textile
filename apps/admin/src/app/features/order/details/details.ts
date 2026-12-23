@@ -163,6 +163,16 @@ export class Details {
 			? issued.reduce((sum, invoice) => sum + Math.round(invoice.totalINR * 100), 0) / 100
 			: null;
 	});
+	/**
+	 * OS-11: every issued tax invoice of the order has its IRN, as the server reads its e-document records (the order's
+	 * own `eInvoice` is only the latest one). An order that needs none and has one typed in reads as done.
+	 */
+	readonly irnDone = computed(() => {
+		const detail = this.detail();
+		if (!detail) return false;
+		const state = detail.eDocuments.eInvoice;
+		return state.present || (!state.required && !!detail.order.eInvoice);
+	});
 	private readonly auth = inject(AuthStore);
 	/**
 	 * Update status: Order › Update for the steps before dispatch, or Order › Ship for Shipped, Out for delivery and

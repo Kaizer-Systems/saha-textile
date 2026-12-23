@@ -13,7 +13,6 @@ import { NestFactory } from '@nestjs/core';
 import { SwaggerModule } from '@nestjs/swagger';
 
 import { AppModule, type AppModuleOptions } from './app.module';
-import { acceptFormBodies } from './common/form-body';
 import { HttpExceptionFilter } from './common/http-exception.filter';
 import { REQUEST_ID_HEADER, attachRequestContext, resolveRequestId } from './common/request-context';
 import { attachRequestLimitStore, requestLimitOptions, requestLimitStore } from './common/request-limit';
@@ -168,8 +167,8 @@ export async function createApp(config: AppConfig, options: AppModuleOptions = {
 	// these cookies are not signed — session integrity comes from the opaque token's own
 	// entropy and its server-side hash, not from a cookie signature.
 	await app.register(cookie);
-	// A mail app's one-click Unsubscribe posts a form body (consent brief, RFC 8058).
-	acceptFormBodies(instance);
+	// A mail app's one-click Unsubscribe posts a form body (consent brief, RFC 8058): Nest's Fastify adapter already
+	// registers a reader for form-encoded bodies, so a second one here would stop the app at start-up.
 	// Adds Accept-Encoding to Vary without losing Origin, so a shared cache keeps CORS right.
 	await app.register(compress, { threshold: 1024, encodings: ['br', 'gzip'] });
 	await app.register(helmet);

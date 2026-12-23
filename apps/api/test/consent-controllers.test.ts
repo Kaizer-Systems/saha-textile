@@ -1,8 +1,6 @@
 import { UnauthorizedException } from '@nestjs/common';
-import Fastify from 'fastify';
 import { describe, expect, it, vi } from 'vitest';
 
-import { acceptFormBodies } from '../src/common/form-body';
 import { AccountOffersController } from '../src/consent/account-offers.controller';
 import { AdminCustomerOffersController } from '../src/consent/admin-customer-offers.controller';
 import { NewsletterController, OffersController } from '../src/consent/offers.controller';
@@ -25,22 +23,6 @@ describe('who asked, for the proof', () => {
 			locale: 'en',
 			userAgent: null,
 		});
-	});
-});
-
-describe('form bodies (a mail app’s one-click Unsubscribe)', () => {
-	it('reads a form body as plain fields', async () => {
-		const app = Fastify();
-		acceptFormBodies(app);
-		app.post('/echo', async (req) => req.body);
-		const answer = await app.inject({
-			method: 'POST',
-			url: '/echo',
-			headers: { 'content-type': 'application/x-www-form-urlencoded' },
-			payload: 'List-Unsubscribe=One-Click',
-		});
-		expect(answer.json()).toEqual({ 'List-Unsubscribe': 'One-Click' });
-		await app.close();
 	});
 });
 

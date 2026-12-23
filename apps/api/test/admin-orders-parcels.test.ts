@@ -982,6 +982,7 @@ describe('cancelling pieces still waiting once a parcel has left (OD11 Q2)', () 
 			status: 'out_for_delivery',
 			extraDeliveryINR: 90,
 			extraBilledBy: { kind: 'debitNote', id: 'dn_1' },
+			challans: [],
 			createdBy: null,
 			createdAt: '2026-11-27T05:00:00.000Z',
 		});
@@ -1033,6 +1034,7 @@ describe('cancelling pieces still waiting once a parcel has left (OD11 Q2)', () 
 			status: 'out_for_delivery',
 			extraDeliveryINR: 0,
 			extraBilledBy: null,
+			challans: [],
 			createdBy: null,
 			createdAt: '2026-11-27T05:00:00.000Z',
 		});

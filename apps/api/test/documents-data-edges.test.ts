@@ -265,6 +265,8 @@ describe('an order’s printed documents', () => {
 			{ findById: async () => found } as never,
 			{ get: async () => ({ parcel: { separator: '/', letter: 'P' } }) } as never,
 			{ listByOrder: async () => payments } as never,
+			// The order's parcels, where a delivery challan is looked up (none here: receipts and packing slips only).
+			{ listByOrder: async () => [] } as never,
 		);
 
 	it('refuses an order it can’t find, for the receipt and the packing slip', async () => {

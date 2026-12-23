@@ -63,8 +63,10 @@ describe.skipIf(!hasMongoEnv())('release step 0058: due days on invoices on cred
 		await invoice('not_credit', 'paid');
 	});
 	afterAll(async () => {
-		for (const model of [OrderModel, TaxInvoiceModel, SupplierModel])
-			await model.deleteMany({ _id: { $regex: `^${scope}` } });
+		const mine = { _id: { $regex: `^${scope}` } };
+		await OrderModel.deleteMany(mine);
+		await TaxInvoiceModel.deleteMany(mine);
+		await SupplierModel.deleteMany(mine);
 		await LedgerEntryModel.deleteMany({ _id: { $regex: `^led_inv_${scope}` } });
 		await disconnectMongo();
 	});

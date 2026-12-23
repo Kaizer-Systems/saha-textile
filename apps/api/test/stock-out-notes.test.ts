@@ -78,6 +78,7 @@ function setup(options: Setup = {}) {
 			get: async (id: string) => notes.find((n) => n.id === id) ?? null,
 			forOrder: async (orderId: string) => notes.filter((n) => n.orderId === orderId),
 			openPieces: async () => [],
+			invoicedAwaitingDispatch: async () => [],
 		},
 		{ findById: async () => order },
 		{

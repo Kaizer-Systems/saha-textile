@@ -129,6 +129,7 @@ function setup(options: Setup = {}) {
 			forOrder: async () => [current as StockOutNote, ...(options.others ?? [])],
 			insert: async () => undefined,
 			openPieces: async () => [],
+			invoicedAwaitingDispatch: async () => [],
 		},
 		{ findById: async () => order, update } as never,
 		stock as never,

@@ -1,0 +1,300 @@
+---
+title: Settlements
+description: Payouts from payment gateways and card machines and cash-on-delivery remittances from couriers: importing a payout file, matching its rows to payments, what each payout posts, charges and their GST, money kept back, refunds taken out of a payout, the clearing ledgers and monthly fee invoices.
+status: implemented
+audience: [backend, frontend, operator]
+last_verified: '2026-12-23'
+search_keywords: settlements payout gateway payout card machine payout courier COD remittance UTR import payout file CSV match order payment clearing ledger gateway clearing UPI and card clearing cash on delivery with couriers charges TDR MDR GST on charges kept back refund taken expected difference unsettled fee invoice match terminal ID card type
+source_of_truth:
+    - packages/contracts/src/settlements.ts
+    - packages/core-domain/src/settlements/settlement-rules.ts
+    - packages/core-domain/src/ledger/gateway-clearing.ts
+    - apps/api/src/banks/settlements.controller.ts
+    - apps/api/src/banks/settlements.service.ts
+    - apps/api/src/expense-bills/fee-invoices.ts
+    - apps/admin/src/app/features/accounts/settlements
+---
+
+# Settlements
+
+Money a customer pays through a payment gateway, on a card machine or to a courier at the door does not reach the bank at once. The gateway, the machine's bank or the courier holds it and later pays it out in one lump, less its charges. A settlement is one such payout. Accounts › **Settlements** imports the provider's payout file, matches each row to the payment it pays, and posts the payout so the bank, the charges and the clearing ledgers all agree with the provider's statement. Accountants use it at month end, before reconciling the bank.
+
+## Terms
+
+| Term            | Meaning                                                                                          |
+| --------------- | ------------------------------------------------------------------------------------------------ |
+| Provider        | Who holds the money and pays it out: a gateway, a card machine's bank or provider, or a courier. |
+| Payout          | One transfer from the provider to a bank account, known by its reference (the bank UTR).         |
+| Remittance      | A courier's payout of the cash it collected on delivery.                                         |
+| Row             | One line of a payout file: a payment it pays, or a refund it takes back.                         |
+| Gross           | What the customer paid.                                                                          |
+| Charges         | The provider's fee on a row, and the GST on that fee.                                            |
+| Kept back       | What a gateway held back from a payout to make up its balance after a dispute.                   |
+| Refund taken    | A refund the gateway or machine paid out of this payout.                                         |
+| Net             | What reached the bank: gross less refunds taken, charges, their GST and anything kept back.      |
+| Clearing ledger | The ledger a payment waits in between the customer paying and the payout reaching the bank.      |
+| Fee invoice     | The provider's monthly tax invoice for its charges.                                              |
+
+## The three kinds of payout
+
+| Kind           | Tab             | Rows are matched to                                                    | Clears                                                              |
+| -------------- | --------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `gateway`      | Gateway payouts | The order payment, by the gateway's own payment id or the order number | The clearing ledger each payment landed in                          |
+| `cod`          | Courier COD     | The order's cash-on-delivery payment, by the order number              | The courier's own clearing, else **Cash on delivery with couriers** |
+| `card_machine` | Card machine    | A store's or a machine's card sales on the batch's sales day           | The machine's own clearing, else **UPI and card clearing**          |
+
+## The clearing ledgers
+
+A payout is the second half of a payment. The first half posted when the customer paid: the clearing ledger was debited and the customer credited. The payout credits the same clearing ledger and debits the bank.
+
+| Ledger                                                | Role                            | Holds                                                                                    |
+| ----------------------------------------------------- | ------------------------------- | ---------------------------------------------------------------------------------------- |
+| Payment gateway clearing                              | `gateway_clearing`              | Gateway payments of a gateway with no bank set on Settings › Payment methods             |
+| CCAvenue clearing, Razorpay clearing, PayPal clearing | `gateway_clearing_<gateway>`    | One gateway's payments, once that gateway has a bank; made at first use                  |
+| UPI and card clearing                                 | `upi_card_clearing`             | UPI and card money typed in the admin, and card machines without a clearing of their own |
+| Cash on delivery with couriers                        | `cod_receivable`                | Cash a courier has collected and not remitted                                            |
+| A payment method's own clearing                       | `payment_method_clearing_<key>` | One machine's, courier's or method's money; made at first use                            |
+
+They sit under Current assets, the methods' and gateways' own in the group **Money on its way to the bank**. A clearing ledger with a balance at month end is money the provider still holds. Where each way of paying lands is set on Settings › Payment methods and Settings › Where money lands ([Payment methods](./payment-methods.md), [General ledger](./general-ledger.md#where-money-lands)).
+
+## The Settlements screen
+
+Accounts › **Settlements** (`/accounts/settlements`) opens for anyone with `accounts.index` who has every location. It has four tabs: **Gateway payouts**, **Courier COD**, **Card machine** and **Fee invoices**.
+
+Each payout tab lists the period's payouts:
+
+| Column          | Shows                                                                                   |
+| --------------- | --------------------------------------------------------------------------------------- |
+| Payout          | The provider, the UTR and the day                                                       |
+| Orders          | How many rows the payout has                                                            |
+| Gross           | What customers paid                                                                     |
+| Refund taken    | Refunds taken out of the payout (gateway and card machine tabs)                         |
+| Charges + GST   | The provider's fee and its GST                                                          |
+| Paid to bank    | The net                                                                                 |
+| Matched         | "3 of 3": rows matched to a payment                                                     |
+| Machines, Store | The card machine tab: the machines matched and each machine's store on the payout's day |
+
+- **Differences** shows only payouts whose charges differ from what their payments were expected to cost, with the count on the chip.
+- The card machine tab has a store filter.
+- Above the gateway table, a line counts gateway payments received 7 to 90 days ago that are in no payout: "Paid through the gateway but in no payout after 7 days".
+- A payout opens in a pop-up: its rows with the order each was matched to, what was expected, and **Print**.
+
+## Importing a payout file
+
+You need `accounts.edit`, and you must work at the bank account's location and at the store the payout books at.
+
+1. Download the payout or settlement report from the provider's dashboard as CSV. Save an Excel file as CSV first.
+2. On Accounts › **Settlements**, press **Import payout file**.
+3. Choose **Payout from**: Gateway payouts, Courier COD or Card machine.
+4. Name the provider. For a card machine or a courier, **Which** lists the providers set up on Settings › Payment methods; picking one fills **Paid into**. For a store's own card machine with no provider set up, choose the **Store**.
+5. Check **Paid into**, the bank account the payout reached. For a gateway it starts at the gateway's own bank.
+6. Choose the file. The columns are guessed from the headings; correct any that are wrong.
+7. Press **Next**. **Import payout file · Check** shows each payout with its rows matched.
+8. Read the check, then press **Import**.
+
+### The columns
+
+The browser reads the file. The heading row is the first row with three or more filled cells, and each field's column is guessed from the heading's words:
+
+| Field                    | Guessed from headings such as                                | Needed                |
+| ------------------------ | ------------------------------------------------------------ | --------------------- |
+| Payout reference (UTR)   | UTR, Settlement ID, Payout ID, Remittance ref, Withdrawal ID | yes                   |
+| Payout date              | Settlement date, Payout date, Date                           | yes                   |
+| Payment or order         | Tracking, Order no., AWB, Txn ID, Payment ID, Batch no.      | yes                   |
+| Amount                   | Gross, COD amount, Txn amount, Amount                        | yes                   |
+| Charges                  | Fee, Charge, Commission, TDR, MDR                            | no                    |
+| GST on charges           | GST, Tax                                                     | no                    |
+| Card sales date          | Txn date, Sales date, Batch date                             | card machine          |
+| Terminal ID              | Terminal, TID                                                | card machine          |
+| Card type                | Card type, Network, Scheme                                   | card machine          |
+| Kept back by the gateway | Balance recovery, Reserve, Withheld, Hold                    | gateway               |
+| Refund taken             | Refund, Chargeback refund                                    | gateway, card machine |
+| Payment or refund        | Txn type, Transaction type                                   | gateway, card machine |
+
+Days and amounts are read by the same reader as bank statements. A row that cannot be read (no day, no reference, an amount that is not a number) is left out and named by its row number.
+
+Rows with the same payout reference make one payout, dated by its latest row (`payoutsOf`).
+
+### How a row finds its payment
+
+| Kind         | Tried first                                                           | Then                                                                             |
+| ------------ | --------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| Gateway      | The gateway's own payment id (CCAvenue and PayPal)                    | The order number: the order's money taken through the gateway, by UPI or by card |
+| Courier      | —                                                                     | The order number: the order's cash-on-delivery payment                           |
+| Card machine | The terminal ID, to the machine and its card sales on the batch's day | Without a provider picked: the store's counter card sales on that day            |
+
+By order number, only money that was taken counts: a payment that is received, refunded or part refunded, never one that is pending, failed or void. Among an order's payments, the one for the row's own amount is taken first, and one still waiting in a clearing ledger before one that landed straight in a bank or cash ledger.
+
+A card machine batch's sales day is the file's card sales date, or else the day before the payout (`cardSalesDay`).
+
+### The check
+
+The check lists each payout: the provider and UTR with its day, **Paid into** and **Reached the bank**, then its rows with Gross, Refund taken, Charges, GST and Net. Under each row is what it was matched to:
+
+| Line                                                       | Meaning                               |
+| ---------------------------------------------------------- | ------------------------------------- |
+| Payment, matched by the gateway's id                       | Found by the gateway's payment id     |
+| Payment, matched by the order number                       | Found by the order                    |
+| Payment, not matched (red)                                 | No payment found; the row still posts |
+| Refund, matched to RF/… or CN/…                            | A refund row tied to its refund       |
+| Refund, matching no refund made here (red)                 | The file cannot be imported           |
+| Card sales of 11 Nov / No card sales on 12 Nov: not posted | A card machine batch                  |
+
+**We expected** and **Difference** appear for a file whose payments said what they would cost. A payout imported before reads "Imported already: skipped".
+
+### What Import does
+
+For each payout not imported before, in its own transaction:
+
+1. posts one receipt voucher on the payout's day, with source `settlement` and the UTR as its number;
+2. saves the payout with its rows (`settlements`);
+3. writes `settlement.import` to the audit log, with the provider, the UTR, the net and how many rows matched.
+
+The answer lists the payouts `saved`, those `skipped` as already imported, and the card machine payouts left `unmatched`. A card machine payout with a batch that has no card sales on its day is never posted; it is named after the import.
+
+Importing the same file twice posts nothing the second time: a payout is unique by kind, provider and UTR, and its voucher's key is `settlement:<kind>:<provider>:<UTR>`. Before the books are set up, a payout is saved without a voucher.
+
+## What a payout posts
+
+| Ledger                              | Debit              | Credit                                 |
+| ----------------------------------- | ------------------ | -------------------------------------- |
+| The bank account                    | Net                |                                        |
+| Charges                             | The provider's fee |                                        |
+| Input GST                           | GST on the fee     |                                        |
+| The clearing ledger of each payment |                    | Gross less kept back and refunds taken |
+
+`settlementRows` builds the lines:
+
+- **Charges** go to the ledger set on the provider's row in Settings › Payment methods. Without one: Payment gateway charges for a gateway, Courier charges for a courier, Bank charges for a card machine.
+- **GST on charges** follows the State of the supplier who sends the provider's fee invoice: IGST when it differs from the booking location's State, CGST and SGST when it is the same (the odd paisa goes to CGST). With no supplier named: IGST for a gateway or courier, CGST and SGST for a card machine.
+- **Clearing.** A gateway payout clears each row from the ledger its payment's receipt landed in; a row with no receipt clears from the gateway's own clearing, else from where gateway money lands. A provider's card machine payout clears each machine's own clearing, else UPI and card clearing. A courier's payout clears the courier's clearing, else Cash on delivery with couriers.
+- **Where.** The voucher is booked at the store picked, else the bank account's location, else the default stock location.
+
+### Worked example
+
+A gateway payout of 4 June, UTR `HDFC0604A1`, pays two orders:
+
+| Row        | Gross     | Charges | GST    | Net       |
+| ---------- | --------- | ------- | ------ | --------- |
+| ORD-1042   | ₹4,000.00 | ₹80.00  | ₹14.40 | ₹3,905.60 |
+| ORD-1043   | ₹2,500.00 | ₹50.00  | ₹9.00  | ₹2,441.00 |
+| **Payout** | ₹6,500.00 | ₹130.00 | ₹23.40 | ₹6,346.60 |
+
+It posts Bank Dr ₹6,346.60, Payment gateway charges Dr ₹130.00, Input IGST Dr ₹23.40, the gateway's clearing Cr ₹6,500.00. The bank statement's line of ₹6,346.60 carries the same UTR, so reconciling matches it by reference.
+
+## Special rows
+
+### Money a gateway keeps back
+
+After a dispute takes money out of a gateway's balance, the gateway may keep back part of a later payout to make the balance up. The dispute already took that money out of the clearing ledger. The payout therefore credits the clearing with gross less what was kept back, and the bank is debited with exactly what its statement shows. Only gateway files carry it (`settlement_kept_back_gateway_only`).
+
+### Refunds taken out of a payout
+
+A gateway or a card machine may pay a refund out of its next payout. The file then holds refund rows. A row is a refund row when its **Refund taken** column holds money, its **Payment or refund** column says refund, or its amount is below nothing. A refund row has no gross; its charges and GST are the fee on the refund.
+
+Each refund row is matched to its refund:
+
+1. the refunded payment by the gateway's payment id, else the order by its number;
+2. among that order's refunds made through the same gateway or on the machine: a refund voucher (RF/…) that was refunded, or a credit note (CN/…) that was paid back;
+3. the one whose books entry paid out exactly the row's amount, and that no earlier payout or other row of the file has taken.
+
+The row keeps the refund (`refundDocument`) and no `paymentId`, so the refunded payment is never read as paid by this payout. The refund was already taken out of the clearing when it posted, so the payout clears that ledger by that much less.
+
+A refund row that matches nothing stops the import (`settlement_refund_unmatched:<UTR>:<row reference>`): make the refund in the app first, then import again. A courier's file takes no refunds (`settlement_refund_gateway_or_machine`), and a row is a payment or a refund, never both (`settlement_row_payment_or_refund`).
+
+### A payment that is already in hand
+
+Where money lands lets UPI land straight in a bank account or a cash ledger. That money is in hand and is part of no payout. Import refuses a payout while one of its rows pays such a payment (`payout_payment_in_hand`, naming the order and the payout), so the same money never reaches the bank twice.
+
+## Expected charges and differences
+
+A gateway payment records what it should cost when it is taken (`expected`: charges, GST on them and net), from the gateway's own record or from the charges agreed on Settings › Payment methods. A card machine row's expected charges are read at the rate typed for its way of paying, which the file's card type names (`machineWayOf`): UPI on the machine, a credit card, an international card, and anything else a debit card. A way with no rate typed expects nothing.
+
+Each matched row carries `expectedChargesPaise`, and the payout keeps `expectedPaise`, `differencePaise` and `differingRows` (`payoutExpectation`). A difference never stops an import: the books always take the fee the file shows. The **Differences** chip is the list to take up with the provider.
+
+## Fee invoices
+
+A provider's monthly tax invoice confirms the charges its payouts already booked, and it is what the input credit is claimed on. The **Fee invoices** tab holds one invoice per provider and month.
+
+1. Press **Add a fee invoice**.
+2. Choose the **Provider**: a card machine provider or a courier inside its method, or a gateway's own row. The provider must name the supplier who invoices it on Settings › Payment methods.
+3. Type the **Month**, **Their invoice no.** and its date.
+4. Type each line from the invoice and say how it was paid:
+
+| How it was paid       | `how`             | What Match does with it                                                        |
+| --------------------- | ----------------- | ------------------------------------------------------------------------------ |
+| Kept from payouts     | `keptFromPayouts` | Compares it with what the month's payouts booked and posts only the difference |
+| Debited from our bank | `debitedFromBank` | Posts the charge and its GST against that bank                                 |
+| To be paid            | `toBePaid`        | Makes a posted expense bill of the supplier, paid like any bill                |
+
+5. Save. The row reads **To match**, beside "Our books: … from n payouts".
+6. Press **Match**. It posts once and the row reads **Matched**.
+
+The difference between the invoice's kept charges and what the payouts booked posts against the provider's clearing, each side by its own sign (`feeAdjustmentPosting`). The GST split follows the supplier's State against the booking location's. See [Payment methods](./payment-methods.md#fee-invoices-and-charges).
+
+## After importing
+
+- **Reconcile the bank.** The payout's voucher carries its UTR, so the bank's payout line matches it by reference ([Bank accounts](./banks.md#reconciling)).
+- **On the order.** Each gateway payment on an order's page shows what it should bring, then the payout that paid it and, once the payout's bank line is accepted, the day of that line.
+- **Money paid to a gateway.** When a gateway makes up its balance by debiting the bank, the bank line is accepted as money paid to that gateway: the gateway's clearing Dr, the bank Cr ([Bank accounts](./banks.md#money-paid-to-a-gateway-from-the-bank)).
+- **Chase what is unpaid.** The line above the gateway table lists payments in no payout after 7 days.
+
+## API
+
+| Method | Path                                     | Permission       | Does                                                  |
+| ------ | ---------------------------------------- | ---------------- | ----------------------------------------------------- |
+| GET    | `/admin/accounts/settlements`            | `accounts.index` | A kind's payouts in a period, counts, and `unsettled` |
+| GET    | `/admin/accounts/settlements/:id`        | `accounts.index` | One payout with its rows                              |
+| POST   | `/admin/accounts/settlements/preview`    | `accounts.edit`  | The file's payouts with rows matched; saves nothing   |
+| POST   | `/admin/accounts/settlements`            | `accounts.edit`  | Import: save and post each payout not imported before |
+| GET    | `/admin/accounts/fee-invoices?month=`    | `accounts.index` | Fee invoices of a month, or all                       |
+| GET    | `/admin/accounts/fee-invoices/booked`    | `accounts.index` | What a provider's month of payouts booked             |
+| POST   | `/admin/accounts/fee-invoices`           | `accounts.edit`  | Save a fee invoice as typed                           |
+| POST   | `/admin/accounts/fee-invoices/:id/match` | `accounts.edit`  | Match: post what the invoice still has to             |
+
+The list covers every location's payouts and needs every location. A payout's own page follows its location. Preview and import need the person to work at the bank account's locations and at the `locationId` named ([the place guard](../backend/security-and-identity.md)). Saving and matching a fee invoice need every location.
+
+The body of preview and import is `SettlementImportWrite`: `kind`, `provider`, `bankAccountId`, `fileName`, up to 5,000 `rows`, and `locationId` or `methodRowId` for a card machine. Amounts are in paise.
+
+### Refusals
+
+| Code                                            | Meaning                                                                  |
+| ----------------------------------------------- | ------------------------------------------------------------------------ |
+| `bank_account_not_found`                        | The bank account does not exist (404)                                    |
+| `location_unknown`                              | The store named is not an active location                                |
+| `settlement_store_needed`                       | A card machine import names neither a store nor a provider               |
+| `settlement_empty:<UTR>`                        | A payout has no money in it                                              |
+| `settlement_net_negative:<UTR>`                 | More is taken off a payout than it held                                  |
+| `settlement_kept_back_gateway_only`             | A kept-back amount on a courier's or card machine's file                 |
+| `settlement_row_payment_or_refund`              | A row is both a payment and a refund                                     |
+| `settlement_refund_gateway_or_machine`          | A refund row on a courier's file                                         |
+| `settlement_refund_unmatched:<UTR>:<reference>` | A refund row matches no refund made here                                 |
+| `payout_payment_in_hand`                        | A row pays a payment whose money already landed in a bank or cash ledger |
+| `books_need_a_location`                         | No location to book the payout at                                        |
+| `settlement_not_found`                          | The payout does not exist (404)                                          |
+| `fee_invoice_not_a_provider`                    | The row picked is not a provider that pays out                           |
+| `fee_invoice_needs_supplier`                    | The provider names no supplier who invoices it                           |
+| `fee_invoice_bank_needed`                       | A line debited from the bank names no bank                               |
+| `fee_invoice_month_taken`                       | The provider already has an invoice for the month (409)                  |
+| `fee_invoice_ledger_needed`                     | Charges still to be paid need a charges ledger on the provider's row     |
+| `fee_invoice_matched`                           | The invoice is already matched (409)                                     |
+
+## Collections
+
+| Collection    | Holds                                              | Kept unique by                        |
+| ------------- | -------------------------------------------------- | ------------------------------------- |
+| `settlements` | One payout with its rows, totals and voucher       | `kind`, `provider`, `payoutReference` |
+| `feeInvoices` | One provider's invoice for a month, with its lines | `methodRowId`, `month`                |
+
+## Extending
+
+- **A provider whose file uses other headings.** Add the words to `GUESSES` in `apps/admin/src/app/features/accounts/settlements/payout-columns.ts`. The person can always set a column by hand.
+- **A gateway matched by its own payment id.** Add it to `GATEWAYS` in `settlements.service.ts` and to the gateway clearings in `packages/core-domain/src/ledger/gateway-clearing.ts`.
+- **Another kind of payout.** Add it to `SettlementKind`, give `settlementRows` its lines, say what its rows pay in `PAID_OUT_BY`, and add its tab.
+
+## Limitations
+
+- The file is CSV only; a spreadsheet is saved as CSV first.
+- An imported payout has no undo on the screen. Its voucher is a plain book entry (`settlement` is undone `by_hand`), reversed on Accounts › Vouchers by the Administrator role; the payout record stays.
+- A gateway or courier row that matches no payment still posts with its payout and clears the provider's default clearing.
+- A saved fee invoice cannot be edited or deleted from the screen.

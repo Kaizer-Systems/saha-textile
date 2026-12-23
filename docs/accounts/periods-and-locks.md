@@ -1,0 +1,298 @@
+---
+title: Periods and locks
+description: How a month of the books is closed for staff and locked part by part, the table that places every posting in a part, what a filed GST return shuts, where a late document posts, the checks before a lock, and who may reopen a month.
+status: scaffolded
+audience: [backend, frontend, operator]
+last_verified: '2026-12-23'
+search_keywords: periods and locks month lock close month closed for staff locked reopen parts of the books sales purchases stock cash bank payroll journals receipts refunds voucher sources GST return filed gst_filed late document first open day book on GST input awaiting claim lock checks period_locked period_closed_for_staff reopen_super_admin_only reopen_gst_filed reopenedOn close the year
+source_of_truth:
+    - packages/contracts/src/ledger.ts
+    - packages/core-domain/src/ledger/ledger-rules.ts
+    - packages/core-domain/src/ledger/voucher-sources.ts
+    - packages/core-domain/src/ledger/gst-filing-order.ts
+    - packages/core-domain/src/gst/gst-schemes.ts
+    - apps/api/src/ledger/ledger.controller.ts
+    - apps/api/src/ledger/ledger.service.ts
+    - apps/api/src/ledger/books-posting.ts
+    - apps/admin/src/app/features/accounts/periods.ts
+    - apps/admin/src/app/features/accounts/periods.html
+---
+
+# Periods and locks
+
+A period is a calendar month of the books. Each month is open, closed for staff or locked, separately for each part of the books, so the accountant can shut sales for a month while purchases are still being entered. A GST return marked as filed shuts its own side of its month for its GSTIN. Accountants and the CA work on Accounts › **Periods and locks**; every posting in the system passes the same check in `packages/core-domain/src/ledger/ledger-rules.ts`.
+
+## Terms
+
+| Term           | Meaning                                                                                          |
+| -------------- | ------------------------------------------------------------------------------------------------ |
+| Month          | A calendar month, written `YYYY-MM`. A voucher belongs to the month of its date.                 |
+| Part           | One of eight divisions of the books that can be shut on their own.                               |
+| State          | A month's state for one part: open, closed for staff, or locked.                                 |
+| Lock row       | The stored state of one month and part (`periodLocks`). No row means open.                       |
+| Filing         | A GST return recorded as filed for one GSTIN and period (`gstReturns`).                          |
+| Late document  | A document dated in a month that is already shut for its part, or whose return is already filed. |
+| First open day | The first day of the first later month, up to today's, that can take a late document's voucher.  |
+
+## The parts of the books
+
+| Part        | Name on the screens              | Holds                                                                 |
+| ----------- | -------------------------------- | --------------------------------------------------------------------- |
+| `sales`     | Sales                            | Tax invoices, credit notes and customer debit notes                   |
+| `purchases` | Purchases                        | Purchase bills, expense bills, self-invoices and what is paid on them |
+| `stock`     | Stock                            | Stock adjustments and transfers                                       |
+| `cash`      | Cash                             | Cash moves, cash sheet settlements and petty cash                     |
+| `bank`      | Bank                             | Bank lines, transfers, deposits, withdrawals and payouts              |
+| `payroll`   | Payroll                          | Pay runs, their payment, bonus, advances and statutory payments       |
+| `money`     | Receipts, refunds and gift cards | Money in and out that is no supply by itself                          |
+| `journal`   | Journals                         | Hand journals and the journals the books make themselves              |
+
+The grid shows seven columns: **Cash and bank** is one column over the two parts and shows the stricter of their states.
+
+`money` is its own part because a receipt, a refund or a gift card carries no GST. A filed return never shuts it; only its own month lock does.
+
+## The three states
+
+| State            | Who may post                                                                                                                                 |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Open             | Anyone with the permission for what they are doing.                                                                                          |
+| Closed for staff | Only people who hold `accounts.lock`, for hand journals and documents alike: a document's posting carries the signed-in person's permission. |
+| Locked           | Nobody.                                                                                                                                      |
+
+A month closed for staff is the working state at month end: day-to-day entry stops and the accountant and the CA still post adjustments. A voucher set to reverse on a later day (**Reverse on**) reverses into a month closed for staff by itself.
+
+## Which part a posting belongs to
+
+One table decides it: `VOUCHER_SOURCES` in `packages/core-domain/src/ledger/voucher-sources.ts`. It is a record over the closed list of voucher sources (`VOUCHER_SOURCE_TYPES` in `packages/contracts/src/ledger.ts`), so a new kind of posting does not compile until it is given a row. Nothing is decided from a source's name.
+
+Each row says three things:
+
+| Field              | Meaning                                                                                                                                                                                         |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `part`             | The part of the books a month lock reads for the source.                                                                                                                                        |
+| `undo`             | `document`: the entry changes only through the document that posted it, and Edit and Reverse on Accounts › Vouchers are refused. `by_hand`: a plain book entry changed on its own voucher page. |
+| `outsideGstFiling` | The posting restates nothing a GST return reported, so a filed return never refuses it.                                                                                                         |
+
+| Part        | Sources                                                                                                                                                                                                                                                                                                              |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sales`     | `taxInvoice`, `creditNote`, `creditNoteCancel`, `debitNote`                                                                                                                                                                                                                                                          |
+| `money`     | `orderPayment`, `businessReceipt`, `refundVoucher`, `creditNoteRefund`, `paypalRefund`, `paymentDispute`, `chargebackRecovery`, `chargebackWriteOff`, `giftCard`, `giftCardLapse`                                                                                                                                    |
+| `purchases` | `purchaseEntry`, `purchaseReturn`, `purchaseItcReversal`, `supplierPayment`, `expenseBill`, `expenseBillCreditNote`, `advanceSetOff`, `prepaidUse`, `feeInvoice`, `selfInvoice`, `paymentVoucher`, `creditNoteInputTax`, `creditNoteInputTaxCancel`, `debitNoteInputTax`                                             |
+| `stock`     | `stockAdjustment`, `stockTransfer`                                                                                                                                                                                                                                                                                   |
+| `payroll`   | `payroll`, `payrollPay`, `payrollAdvance`, `payrollOverpayment`, `payrollOverpaymentSettle`, `bonus`, `statutoryPayment`                                                                                                                                                                                             |
+| `bank`      | `bankAccount`, `bankLine`, `bankTransfer`, `bankDeposit`, `bankWithdrawal`, `settlement`                                                                                                                                                                                                                             |
+| `cash`      | `cashMove`, `cashSettlement`, `cashSuspenseRelease`, `pettyExpense`, `pettyRefill`, `expenseClaimPayment`                                                                                                                                                                                                            |
+| `journal`   | `courierClaim`, `expenseClaim`, `commission`, `commissionRestore`, `commissionTakeBack`, `commissionSalesmanChange`, `depreciation`, `fixedAsset`, `govCorrection`, `gstSetOff`, `gstChallan`, `compositionTax`, `isdDistribution`, `gstLapsedCredit`, `tdsChallan`, `yearClose`, `profitShare`, `import`, `convert` |
+
+The sources marked `outsideGstFiling` are `gstSetOff`, `gstChallan`, `compositionTax`, `isdDistribution`, `gstLapsedCredit`, `yearClose`, `profitShare`, `import` and `convert`.
+
+A voucher typed by hand, or one whose source is not in the table, goes by its kind and ledgers (`bookPartOf`): a journal or an opening entry is `journal`; a receipt, payment or contra is `bank` when it touches a bank ledger, `cash` when it touches a cash ledger, and `journal` otherwise.
+
+## What every posting is checked against
+
+`voucherProblems` runs for every voucher, typed or posted by a document. Three of its checks read the calendar:
+
+| Problem                   | Raised when                                                                                                            |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `period_locked`           | The voucher's month is locked for its part.                                                                            |
+| `period_closed_for_staff` | The month is closed for staff and the person does not hold `accounts.lock`.                                            |
+| `gst_filed`               | One of the voucher's GST lines is stamped with a GSTIN whose return for the month is filed and covers the line's side. |
+
+The API answers a refused posting with `voucher_problem:<problem>`. The voucher form shows the same checks before **Post**: "Period open", "Month closed for staff" or "Month locked".
+
+One posting passes a lock by rule: a year-end stock count's differences, booked to the closing year's last day by someone who holds `accounts.lock` while the year is open (`yearEndAdjustment`). It carries no GST; the input tax it takes back posts as a voucher of its own in the first open GST month.
+
+## What a filed GST return shuts
+
+A return recorded as filed shuts the vouchers that carry its GST lines, whatever part they belong to.
+
+**Which lines are GST lines.** A line on a ledger that plays one of the roles in `GST_LINE_ROLES`:
+
+| Side        | Ledger roles                                                             |
+| ----------- | ------------------------------------------------------------------------ |
+| `sales`     | `sales`, `sales_returns`, `output_cgst`, `output_sgst`, `output_igst`    |
+| `purchases` | `input_cgst`, `input_sgst`, `input_igst`, `input_gst_rcm`, `rcm_payable` |
+
+Each line carries the GST registration its location falls under, stamped when the line is written.
+
+**Which return shuts which side** (`GST_RETURN_LOCKS`):
+
+| Return filed           | Shuts               |
+| ---------------------- | ------------------- |
+| GSTR-1, IFF            | sales               |
+| GSTR-3B, CMP-08        | sales and purchases |
+| GSTR-6                 | purchases           |
+| PMT-06, GSTR-4, GSTR-9 | nothing             |
+
+A filing stores the months it covers. A quarterly GSTR-1 or GSTR-3B and a CMP-08 cover their quarter's three months (`coveredMonths`).
+
+The consequences:
+
+- An expense bill, a journal or a payroll entry that carries a GST line is shut like a purchase, even though its part differs.
+- A receipt, a refund or a supplier payment has no GST line. It still posts on its bank day in a filed month, unless the month is locked for its own part.
+- The set-off, the tax challan, the year's closing entries and the opening import are `outsideGstFiling` and are never refused by a filing.
+
+Returns are marked filed in period order. A GSTIN's GSTR-1, GSTR-3B, CMP-08 or GSTR-6 is refused with `gst_earlier_period_unfiled:<month>` while an earlier period of the same return is not marked, counted from the month the books start. IFF, PMT-06 and the yearly returns are not held to the order. A second filing of the same return and period is refused with `gst_already_filed`.
+
+## Late documents
+
+A supplier's bill often arrives after its month's return is filed. One rule, `lateDocumentPlan`, places the voucher of every document that posts:
+
+1. **The month takes it.** While the document's month is open for its part and no filed return covers its GST lines, the voucher is dated the document's own day.
+2. **Only the input tax is caught.** When the month is open and the filed return covers only the input tax lines, the voucher still posts on the document's own day. Its input tax goes to **GST input awaiting claim** in place of the input tax ledgers. A second voucher, dated the first day of the first month whose return is not filed and whose purchases can still be posted, moves the tax to the input ledgers there.
+3. **The whole voucher moves.** When the month itself is shut for the part, or the filed return covers output tax, the value of sales or reverse-charge tax, the whole voucher posts on the first open day. Its narration ends with the true day, as in `· dated 2026-05-28, booked on the first open day`. The document keeps its own dates.
+
+When no month up to today's can take the voucher, the posting is refused by the ordinary checks.
+
+**GST input awaiting claim** is a ledger under Loans and advances, made at first use (role `gst_input_awaiting_claim`). It plays no GST role, so the filed return does not read it. The second voucher has the document's key with `:claim` added, and its narration starts `Input tax claimed in the return for 2026-06`. Reversing the document's voucher reverses its claim voucher with it.
+
+### Who accepts the first open day
+
+| Posting                                                            | What happens when the voucher must move                                                                                                                   |
+| ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Made by the system (a gateway payment, a gift card sold or lapsed) | It moves by itself.                                                                                                                                       |
+| Made by a person                                                   | It is refused with the reason and the first open day in `issues[0].params.bookOn`. Sending the same request with `bookOn` set to that day posts it there. |
+| Dated by rule (a year's closing entries on the year's last day)    | It never moves.                                                                                                                                           |
+
+`bookOn` is accepted in the body of `POST /admin/expense-bills/:id/post` and in a purchase entry's post request.
+
+### Worked example
+
+A courier's bill dated 28 May arrives on 24 June. May's GSTR-3B was marked filed on 20 June; May's purchases part is still open.
+
+1. Posting the bill finds its month open and its input tax lines covered by the filed return. The rest of the bill carries no GST line.
+2. The voucher posts on 28 May: the expense Dr, GST input awaiting claim Dr, the supplier Cr.
+3. A second voucher posts on 1 June: Input IGST Dr, GST input awaiting claim Cr. June's GSTR-3B claims the credit.
+
+Had May's purchases part been locked, the bill's post would have been refused with `voucher_problem:period_locked` and `bookOn` of 1 June.
+
+## The Periods and locks screen
+
+Accounts › **Periods and locks** (`/accounts/periods`) opens for anyone with `accounts.index`. It shows one financial year at a time, **This financial year** or **Last financial year**, by the company's own year start (Settings › Company).
+
+| Column                                                                          | Shows                                                                                                                     |
+| ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Month                                                                           | The month. With `accounts.lock` it is a link that opens **Lock a month** on it.                                           |
+| Sales, Purchases, Stock, Cash and bank, Payroll, Receipts and refunds, Journals | Open, Closed for staff (amber) or Locked (red).                                                                           |
+| GSTR-3B                                                                         | Filed, Not filed, "1 of 2 filed" with several GSTINs, or No GSTIN. With `accounts.lock`, a month still to file is a link. |
+
+Above the grid are **Close the year**, which opens [Year close](./year-close.md), and **Lock a month** (with `accounts.lock`). Below it, people with `accounts.lock` see the **Saved before the books took them** card ([General ledger](./general-ledger.md#documents-saved-before-the-books-took-them)).
+
+The grid shows each state as it stands today: a month reopened on an earlier day reads Locked again.
+
+## Locking a month
+
+You need `accounts.lock` (**Close and lock months**) and every location.
+
+1. Open Accounts › **Periods and locks** and press **Lock a month**, or click the month.
+2. Choose the **Month**.
+3. Under **Parts**, keep **Everything** or pick **Choose parts** and tick the parts.
+4. Under **Lock for**, choose **Staff only (accountant and CA may still adjust)** or **Everyone**.
+5. Type the **Reason** (5 to 300 characters).
+6. Read the checks listed under the form.
+7. Press **Lock**.
+
+### The checks before a lock
+
+The pop-up lists what still needs doing in the month (`GET /admin/accounts/periods/checks?month=`). A check is `ok`, needs `attention` with a count, or is `not_in_use` when its part of the software holds nothing to check. A lock may go ahead whatever they say.
+
+| Check             | Needs attention when                                                                      |
+| ----------------- | ----------------------------------------------------------------------------------------- |
+| `cash_sheets`     | A cash sheet of the month is still open or waiting for a manager                          |
+| `transfers`       | A transfer that left in the month is still on its way                                     |
+| `depreciation`    | An asset in use has no depreciation posted for the month                                  |
+| `payroll`         | The month has no posted or paid payroll run, counted from the first month payroll was run |
+| `drafts`          | A draft voucher is dated in the month                                                     |
+| `reversals`       | A voucher set to reverse in the month has not reversed                                    |
+| `stock_counts`    | A stock count is still being counted or reviewed                                          |
+| `stock_approvals` | A stock change is waiting for approval                                                    |
+
+## Reopening a month
+
+Reopening is done in the same pop-up, with **Lock for** set to **Reopen (super admin)** or to **Staff only**.
+
+| Change                                                   | Who may make it                         |
+| -------------------------------------------------------- | --------------------------------------- |
+| Open → closed for staff, open → locked, closed → locked  | Anyone with `accounts.lock`             |
+| Closed for staff → open                                  | The Administrator role only             |
+| Locked → closed for staff, locked → open                 | The Administrator role only             |
+| Any change out of locked for a side a filed return shuts | Nobody, the Administrator role included |
+
+The rules are `lockChangeRefusal` in the core:
+
+- A refused change answers `403 reopen_super_admin_only` or `403 reopen_gst_filed`, with the month and part.
+- **A reopened month locks itself again.** When a row leaves `locked`, the day is kept on it as `reopenedOn`. The new state holds through that day; from the next day `periodStateOf` reads the row as locked whatever state it was given. A correction is therefore made on the day the month is reopened.
+- **Two people at once.** Each row is written only while it still stands as it was read, all rows of a save or none. A save that meets a newer change is refused with `409 period_lock_changed`.
+- Every change is written to the edit log as `accounts.period.lock`, with each month and part's state before and after and the reason, in the `books` tier.
+
+## Marking GSTR-3B filed
+
+1. In the **GSTR-3B** column, click **Not filed** on the month.
+2. Choose the GSTIN when the company has several, and type the ARN and **Filed on**.
+3. Attach the portal's **Acknowledgement** from the file manager, if you have it.
+4. Read **What this changes**: the month's sales and purchases under that GSTIN lock.
+5. Press **Mark filed and lock**.
+
+The filing is saved with who marked it and the ARN (`accounts.gst.filed` in the edit log). GSTR-1 and the other returns are marked filed on their own pages ([GST returns](./gst-returns.md#locks)). A filing cannot be taken back from a screen.
+
+## API
+
+All routes are under `/admin/accounts`.
+
+| Method | Path                     | Permission       | Does                                                                            |
+| ------ | ------------------------ | ---------------- | ------------------------------------------------------------------------------- |
+| GET    | `/periods`               | `accounts.index` | The 24 months of this financial year and the last, every lock row, every filing |
+| POST   | `/periods`               | `accounts.lock`  | Set a state for months and parts: `{ months, parts, state, reason }`            |
+| GET    | `/periods/checks?month=` | `accounts.lock`  | The eight checks for a month                                                    |
+| POST   | `/gst-filings`           | `accounts.lock`  | Record a return as filed                                                        |
+
+The grid holds no figure and opens with its permission alone. The other three cover the whole company and need every location (`403 location_out_of_scope`; [the place guard](../backend/security-and-identity.md)). One `POST /periods` takes up to 24 months.
+
+### Refusals
+
+| Code                                      | Status | Meaning                                                            |
+| ----------------------------------------- | ------ | ------------------------------------------------------------------ |
+| `voucher_problem:period_locked`           | 400    | The month is locked for the voucher's part                         |
+| `voucher_problem:period_closed_for_staff` | 400    | The month is closed for staff and the person lacks `accounts.lock` |
+| `voucher_problem:gst_filed`               | 400    | A filed return covers one of the voucher's GST lines               |
+| `reopen_super_admin_only`                 | 403    | Only the Administrator role reopens                                |
+| `reopen_gst_filed`                        | 403    | The month's return is filed for that side                          |
+| `period_lock_changed`                     | 409    | Someone else changed one of the rows meanwhile                     |
+| `gst_registration_unknown`                | 400    | The GSTIN does not exist                                           |
+| `gst_earlier_period_unfiled:<month>`      | 400    | An earlier period of the same return is not marked filed           |
+| `gst_already_filed`                       | 409    | The return is already marked filed for the period                  |
+
+## Collections
+
+| Collection    | Holds                                                                                    |
+| ------------- | ---------------------------------------------------------------------------------------- |
+| `periodLocks` | One row per month and part: `state`, `reason`, `by`, `at`, `reopenedOn`                  |
+| `gstReturns`  | One filing per GSTIN, return and period: ARN, day filed, acknowledgement, months covered |
+
+## Extending
+
+**A posting of a different kind.** Add its name to `VOUCHER_SOURCE_TYPES` in the contracts. The build then fails in `voucher-sources.ts` until the source has a row: choose its part, how it is undone, and whether it sits outside GST filing. Post it through `LedgerService.post` with that source, so it meets the same checks and the late-document rule.
+
+**A posting that people may be late with.** Pass the signed-in person's permission as `mayPostWhenClosed`, and pass a `bookOn` the person accepted as `late: { bookOn }`. Pass `late: 'automatic'` only for a posting nobody is present for.
+
+**A check before a lock.** Add its key to `PeriodCheckKey`, work it out in `LedgerService.periodChecks`, and add its three lines of words (`accounts_check_<key>`, `…_attention`, `…_ok`) to both languages.
+
+## Planned
+
+The rules below for a closed financial year are design intent. They are not available: a closed year's record refuses every change with `year_closed`, and no route reopens a year.
+
+- The latest closed year reopens on the Administrator's request with a second person approving: someone else who may lock months. With no such person active, the Administrator reopens alone, with a reason.
+- A reopened year's months follow the month rule above: a reopened month locks itself again at the end of that day.
+- The year's closing entries are marked out of date when the year reopens and are posted again before it closes again.
+- A year marked finalised (its accounts approved, audited, or its income-tax return filed) never changes. Corrections to it go as prior-period entries in the open year.
+- A month whose GST return is filed never reopens for the sides the return shuts.
+- Years close in order.
+
+How a year is closed is in [Year close](./year-close.md).
+
+## Limitations
+
+- No admin screen sends `bookOn`. A person whose bill is refused for a shut month sees the refusal; posting on the first open day is available through the API.
+- The **Lock a month** pop-up sets one month at a time.
+- The grid's **GSTR-3B** column marks GSTR-3B only.
+- A filing has no undo.

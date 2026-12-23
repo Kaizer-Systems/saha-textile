@@ -236,6 +236,10 @@ export function toOrder(doc: OrderDoc): Order {
 		// it travels in; older orders have neither.
 		...(row.moneyLeft ? { moneyLeft: row.moneyLeft as Order['moneyLeft'] } : {}),
 		...(row.sameParcelAs ? { sameParcelAs: row.sameParcelAs as Order['sameParcelAs'] } : {}),
+		// B10-PROMO: the promotional gift card money checkout took off the order, and what of it went back on a cancel or a
+		// return; read back so a cancel can give it back. Older orders, and orders paid without it, have neither.
+		...(row.giftCardDiscounts ? { giftCardDiscounts: row.giftCardDiscounts as Order['giftCardDiscounts'] } : {}),
+		...(row.promoBacks ? { promoBacks: row.promoBacks as Order['promoBacks'] } : {}),
 		revision: (row.revision ?? 0) as number,
 		createdAt: iso(doc.createdAt),
 		updatedAt: iso(doc.updatedAt),

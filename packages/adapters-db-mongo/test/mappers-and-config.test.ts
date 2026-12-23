@@ -267,6 +267,13 @@ describe('mappers fill the gaps in an old row', () => {
 			moneyLeft: left,
 			sameParcelAs: parcel,
 		});
+		// B10-PROMO: promotional gift card money taken off at checkout, and what went back, read back; none on older orders.
+		expect(['giftCardDiscounts' in plain, 'promoBacks' in plain]).toEqual([false, false]);
+		const draws = [{ lotId: 'gcl_1', cardId: 'gc_1', last4: 'PHMQ', lotKind: 'promotional', amountINR: 1000 }];
+		const backs = [{ drawLotId: 'gcl_1', cardId: 'gc_1', last4: 'PHMQ', amountINR: 1000, until: '2027-03-31' }];
+		expect(
+			toOrder({ _id: 'o', orderNumber: 'n', giftCardDiscounts: draws, promoBacks: backs } as never),
+		).toMatchObject({ giftCardDiscounts: draws, promoBacks: backs });
 	});
 
 	it('customer and admin user', () => {

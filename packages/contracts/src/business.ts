@@ -210,6 +210,13 @@ export const LedgerEntryKind = z.enum([
 	 * document and number; the note holds the section). With it the account clears as the voucher clears Debtors.
 	 */
 	'tdsDeducted',
+	/**
+	 * OS-09 (audit verdict, 23 Dec 2026; lead's decision): an order on account is charged from its tax invoices
+	 * (`invoice` rows, due from the invoice's day). The order's own row (`orderOnAccount`) is only a hold against the
+	 * credit limit; this row lets go of that hold as invoices are made, pieces are left out or the order is cancelled.
+	 * Always a negative amount on the order's own document.
+	 */
+	'orderHoldRelease',
 ]);
 export type LedgerEntryKind = z.infer<typeof LedgerEntryKind>;
 

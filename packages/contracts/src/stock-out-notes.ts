@@ -39,7 +39,11 @@ export const StockOutRow = z.object({
 });
 export type StockOutRow = z.infer<typeof StockOutRow>;
 
-export const StockOutNoteStatus = z.enum(['open', 'invoiced', 'cancelled']);
+/**
+ * `closed` (OS-06, audit verdict 23 Dec 2026): every piece at the place failed its check, so the note is closed with
+ * nothing to invoice; its pieces are left out on the order's lines and the order goes on with its other places.
+ */
+export const StockOutNoteStatus = z.enum(['open', 'invoiced', 'closed', 'cancelled']);
 export type StockOutNoteStatus = z.infer<typeof StockOutNoteStatus>;
 
 export const StockOutNote = z.object({
@@ -78,6 +82,10 @@ export const StockOutRowWrite = z
 	});
 export type StockOutRowWrite = z.infer<typeof StockOutRowWrite>;
 
+/** "Close the note: nothing can go" (OS-06): over the note as read, when every piece is marked Can't go and left out. */
+export const StockOutCloseWrite = z.object({ revision: z.number().int().nonnegative() });
+export type StockOutCloseWrite = z.infer<typeof StockOutCloseWrite>;
+
 /** "Make the tax invoice" (picture 2): over the note as read, with what happens to money left over. */
 export const StockOutInvoiceWrite = z.object({
 	revision: z.number().int().nonnegative(),
@@ -98,10 +106,18 @@ export const StockOutNoteView = StockOutNote.extend({
 			amountINR: z.number().nonnegative(),
 			/** Free pieces of the same item at this place, for "Send another one of the same". */
 			spare: z.number().int().nonnegative(),
+			/**
+			 * OS-02: a made-to-order or stitched piece. Unchecked, it is "being made"; it is marked Good when it is ready
+			 * (it moves no stock and has no spare for a swap). Read from the order's line at each request, never stored;
+			 * always sent by the API (absent reads as false).
+			 */
+			madeToOrder: z.boolean().optional(),
 		}),
 	),
 	/** Every row is Good or Can't go: the note may become the invoice. */
 	ready: z.boolean(),
+	/** OS-06: every row is checked and none can go (no swap either): the note can only be closed with nothing to invoice. */
+	nothingToInvoice: z.boolean().optional(),
 	/** Who marked its latest piece, and when ("Checked by Shop Owner on 22 Dec 2026 at 12:40 am", picture 3). */
 	lastCheck: z.object({ byName: z.string().nullable(), at: IsoDateTime }).nullable(),
 	/**

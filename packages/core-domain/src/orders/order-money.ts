@@ -8,7 +8,7 @@ import type {
 	RefundVoucher,
 } from '@saha-textile/contracts';
 
-import { cancelsPieces } from '../invoicing/credit-note-rules';
+import { takesPiecesOffOrder } from '../invoicing/credit-note-rules';
 import { fromPaise, toPaise } from '../purchasing/money';
 
 /**
@@ -50,9 +50,10 @@ export interface MoneyNote {
 	/** Undone by a debit note. */
 	undone: boolean;
 	/**
-	 * A price-adjustment note for pieces invoiced and then cancelled before they left. The cancel already took those
-	 * pieces off the order's lines, so this note never lowers the order's worth a second time; its money is owed back
-	 * from the moment it is drafted.
+	 * A note for pieces invoiced and then cancelled before they left: a "not sent" credit note (OS-03, OS-04: issued in
+	 * the cancel's own step, its goods back in stock), or an older price-adjustment note that cancels pieces. The cancel
+	 * already took those pieces off the order's lines, so this note never lowers the order's worth a second time; its
+	 * money is owed back from the moment it is made.
 	 */
 	piecesCancelled: boolean;
 	totalINR: number;
@@ -150,7 +151,7 @@ export function noteMoney(
 	return {
 		status: note.status,
 		undone: !!note.debitNoteId,
-		piecesCancelled: note.kind === 'price_adjustment' && cancelsPieces(note),
+		piecesCancelled: takesPiecesOffOrder(note),
 		totalINR: note.totalINR,
 		refund: refund === 'kept' && !note.refund?.method && !buyerHasAccount ? 'due' : refund,
 	};

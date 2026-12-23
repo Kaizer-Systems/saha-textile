@@ -1,12 +1,85 @@
-import type { Order, OrderLine, OrderPayment, StockOutReason, StockOutRow } from '@saha-textile/contracts';
+import type {
+	Order,
+	OrderLine,
+	OrderPayment,
+	StockOutNote,
+	StockOutReason,
+	StockOutRow,
+	TaxInvoice,
+} from '@saha-textile/contracts';
 
 import { lineFrom } from './places';
 
-/** The lines a place's note lists: stocked lines (not a set's own line, not made to order) that go from that place. */
-export function noteLines(order: Pick<Order, 'shipsFromLocationId' | 'lines'>, locationId: string): OrderLine[] {
+/**
+ * OS-05 (audit verdict, 23 Dec 2026): a line is invoiced once. The pieces of each order line on the order's issued tax
+ * invoices; a line found here is closed for stock-out notes, for Assign location and for any second invoice.
+ */
+export function invoicedPieces(
+	invoices: readonly {
+		status: TaxInvoice['status'];
+		lines: readonly Pick<TaxInvoice['lines'][number], 'lineId' | 'quantity'>[];
+	}[],
+): Map<string, number> {
+	const pieces = new Map<string, number>();
+	for (const invoice of invoices)
+		if (invoice.status === 'issued')
+			for (const line of invoice.lines) pieces.set(line.lineId, (pieces.get(line.lineId) ?? 0) + line.quantity);
+	return pieces;
+}
+
+/** A line's pieces a stock-out note left out. */
+export const leftOutOf = (line: Pick<OrderLine, 'leftOut'>): number =>
+	(line.leftOut ?? []).reduce((sum, piece) => sum + piece.quantity, 0);
+
+/**
+ * A line whose pieces are all decided: on a tax invoice (its good pieces; the rest were left out on that same note), or
+ * every one of them left out. Nothing more is checked, moved or invoiced for it.
+ */
+export function lineDecided(
+	line: Pick<OrderLine, 'lineId' | 'quantity' | 'leftOut'>,
+	invoiced: ReadonlyMap<string, number>,
+): boolean {
+	return (!!line.lineId && invoiced.has(line.lineId)) || leftOutOf(line) >= line.quantity;
+}
+
+/** A line that is a physical piece of the order: not a set's own line (its pieces are lines of their own). */
+const physical = (line: Pick<OrderLine, 'lineId' | 'role'>): boolean => !!line.lineId && line.role !== 'bundle';
+
+/**
+ * The lines a place's note lists: every physical line that goes from that place and is not decided yet. OS-02 (lead's
+ * decision, 23 Dec 2026): a made-to-order or stitched line is listed too; unchecked it is "being made", it is marked
+ * Good when it is ready, and it is billed on this note's invoice with the ready pieces.
+ */
+export function noteLines(
+	order: Pick<Order, 'shipsFromLocationId' | 'lines'>,
+	locationId: string,
+	invoiced: ReadonlyMap<string, number> = new Map(),
+): OrderLine[] {
 	return order.lines.filter(
-		(line) => !line.madeToOrder && line.role !== 'bundle' && lineFrom(order, line) === locationId && !!line.lineId,
+		(line) => physical(line) && lineFrom(order, line) === locationId && !lineDecided(line, invoiced),
 	);
+}
+
+/** The order's physical lines no note has decided yet (on no tax invoice, and not left out whole). */
+export function undecidedLines(order: Pick<Order, 'lines'>, invoiced: ReadonlyMap<string, number>): OrderLine[] {
+	return order.lines.filter((line) => physical(line) && !lineDecided(line, invoiced));
+}
+
+/**
+ * OS-05: how a piece leaves in a parcel. `invoiced`: it was sold on its stock-out note's tax invoice, so dispatch
+ * neither sells nor invoices it. `at_dispatch`: the older way, kept ONLY for a line that was never listed on any
+ * stock-out note (an order packed before the Order to Invoice flow, or a made-to-order line of an order whose note was
+ * invoiced before such lines joined notes): it is sold and invoiced as its parcel leaves. `refused`: the line is on a
+ * note that has not become an invoice yet, so it cannot leave.
+ */
+export function dispatchWay(
+	line: Pick<OrderLine, 'lineId'>,
+	invoiced: ReadonlyMap<string, number>,
+	notes: readonly Pick<StockOutNote, 'rows'>[],
+): 'invoiced' | 'at_dispatch' | 'refused' {
+	if (line.lineId && invoiced.has(line.lineId)) return 'invoiced';
+	const listed = notes.some((note) => note.rows.some((row) => row.lineId === line.lineId));
+	return listed ? 'refused' : 'at_dispatch';
 }
 
 /**
@@ -29,6 +102,34 @@ export function noteCounts(rows: readonly Pick<StockOutRow, 'check'>[]) {
 	const good = rows.filter((row) => row.check === 'good').length;
 	const cantGo = rows.filter((row) => row.check === 'cant_go').length;
 	return { checked: good + cantGo, good, cantGo, of: rows.length };
+}
+
+/**
+ * OS-06: every row is checked and none goes (each is Can't go and left out; a swap still sends a piece): the note has
+ * nothing to invoice and can only be closed.
+ */
+export function noteNothingToInvoice(
+	rows: readonly Pick<StockOutRow, 'check' | 'reason' | 'comment' | 'outcome'>[],
+): boolean {
+	return noteReady(rows) && rows.every((row) => row.check === 'cant_go' && row.outcome !== 'swap');
+}
+
+/**
+ * OS-12: "Send another one of the same" needs a free piece of the same item at the note's place for every piece
+ * swapped; a made-to-order piece has none. The pieces short, by variant (empty: every swap can be met).
+ */
+export function swapsShort(
+	rows: readonly Pick<StockOutRow, 'variantId' | 'quantity' | 'check' | 'outcome'>[],
+	freeAt: (variantId: string) => number,
+): { variantId: string; short: number }[] {
+	const wanted = new Map<string, number>();
+	for (const row of rows)
+		if (row.check === 'cant_go' && row.outcome === 'swap')
+			wanted.set(row.variantId, (wanted.get(row.variantId) ?? 0) + row.quantity);
+	return [...wanted].flatMap(([variantId, quantity]) => {
+		const short = quantity - Math.max(0, freeAt(variantId));
+		return short > 0 ? [{ variantId, short }] : [];
+	});
 }
 
 /** Every row checked, each can't-go piece with its reason (and "Other" its comment): the note may become the invoice. */

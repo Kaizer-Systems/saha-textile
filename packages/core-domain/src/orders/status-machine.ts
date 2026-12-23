@@ -13,9 +13,12 @@ import type { AllowedNextStatus, OrderStatus, StatusBlockReason, StatusNeed } fr
  * - Placed → Processing → Packed → Shipped → (Out for delivery, from a connected courier only) → Delivered.
  * - Split shipments (OD11): Shipped once the first parcel leaves; Delivered only when every piece is in a parcel and,
  *   marked as a whole, at most one parcel is still on its way (the rest are marked parcel by parcel).
- * - Packed needs a complete invoice address when the order needs one.
+ * - Packed needs a complete invoice address when the order needs one. While tax invoices are on, an order becomes Packed
+ *   only through its stock-out notes (every piece on a tax invoice or left out), never by the menu's own step (OS-05).
  * - Cancelled: never after Shipped; made-to-order pieces not after Processing; ready pieces not after
- *   Packed (OD12, Processing = Accepted).
+ *   Packed (OD12, Processing = Accepted). OS-04 (owner: "after the invoice, always a credit note"): an order whose tax
+ *   invoice stands is cancelled only together with its credit note (Cancel and refund), and that way it can still be
+ *   cancelled once Packed, as long as no parcel has left. Pieces a stock-out note left out count for nothing here.
  * - E-invoice / e-way bill before Shipped (`DEC-EDOCS-GATE`, block when required): the IRN on business
  *   orders while the e-invoice switch is on; the e-way bill for goods at or above the threshold.
  */
@@ -26,8 +29,12 @@ export interface StatusMachineOrder {
 	/** Business orders carry the e-documents block. */
 	buyerKind: 'person' | 'business';
 	invoiceAddressNeeded: boolean;
-	/** Lines still on the order. */
+	/** Lines still on the order with a piece that may still go (a line left out whole on its note is not listed). */
 	lines: ReadonlyArray<{ madeToOrder: boolean }>;
+	/** OS-05: tax invoices are on and a piece is neither on a tax invoice nor left out, so Packed waits for its note. */
+	invoiceFirst?: boolean;
+	/** OS-04: an issued tax invoice stands on the order. */
+	invoiced?: boolean;
 	/** Money settled enough to place: paid in full, cash on delivery or on account. */
 	placeable: boolean;
 	hasEInvoice: boolean;
@@ -146,12 +153,14 @@ function blockFor(
 	to: OrderStatus,
 	order: StatusMachineOrder,
 	settings: StatusMachineSettings,
+	how: MoveOptions = {},
 ): StatusBlockReason | null {
 	const from = order.status;
 	if (!NEXT[from].includes(to)) return offListReason(to, from);
 	if (to === 'placed' && !order.placeable) return 'notPaid';
 	if (to === 'placed' && from === 'open' && order.lines.length === 0) return 'closeOpenOrderFirst';
 	if (to === 'packed' && order.invoiceAddressNeeded) return 'addInvoiceAddressFirst';
+	if (to === 'packed' && order.invoiceFirst) return 'invoiceFirst';
 	if (to === 'packed' && order.packListIncomplete) return 'packListIncomplete';
 	if (to === 'out_for_delivery' && settings.outForDeliveryOnlyFromCourier && !settings.courierConnected)
 		return 'onlyFromCourier';
@@ -160,7 +169,11 @@ function blockFor(
 	if (to === 'delivered' && (order.undeliveredParcels ?? 0) > 1) return 'parcelsNotDelivered';
 	// Cancelled follows only statuses before Shipped (NEXT), so a shipped order never gets here.
 	if (to === 'cancelled') {
-		if (RANK[from] > RANK.processing && order.lines.some((line) => !line.madeToOrder)) return 'readyPastPacked';
+		// OS-04: with a tax invoice standing, only the step that also makes its credit note may cancel; that step may
+		// cancel ready pieces once Packed too, since they go back into stock on the note.
+		if (order.invoiced && !how.withCreditNote) return 'cancelNeedsCreditNote';
+		if (RANK[from] > RANK.processing && order.lines.some((line) => !line.madeToOrder) && !order.invoiced)
+			return 'readyPastPacked';
 		if (RANK[from] >= RANK.processing && order.lines.some((line) => line.madeToOrder)) {
 			// Made-to-order pieces can't be cancelled once accepted (Processing).
 			return 'madeToOrderPastProcessing';
@@ -186,14 +199,21 @@ export function allowedNextStatuses(order: StatusMachineOrder, settings: StatusM
 	});
 }
 
+/** How a move is being made. */
+export interface MoveOptions {
+	/** OS-04: the cancel makes the credit note for every invoiced piece in its own transaction (Cancel and refund). */
+	withCreditNote?: boolean;
+}
+
 /** Whether one move is allowed (the server checks this on every status change). */
 export function canMoveTo(
 	order: StatusMachineOrder,
 	to: OrderStatus,
 	settings: StatusMachineSettings,
+	how: MoveOptions = {},
 ): { allowed: true } | { allowed: false; reason: StatusBlockReason } {
 	if (!NEXT[order.status].includes(to)) return { allowed: false, reason: offListReason(to, order.status) };
-	const reason = blockFor(to, order, settings);
+	const reason = blockFor(to, order, settings, how);
 	return reason ? { allowed: false, reason } : { allowed: true };
 }
 

@@ -584,6 +584,13 @@ export const StatusBlockReason = z.enum([
 	'piecesNotShipped',
 	/** OD11: Delivered as a whole waits while more than one parcel is still on its way (mark each parcel). */
 	'parcelsNotDelivered',
+	/**
+	 * OS-05 (audit verdict, 23 Dec 2026): while tax invoices are on, an order is Packed only by its stock-out notes'
+	 * invoices; the menu's own Packed step waits while a piece is neither on a tax invoice nor left out.
+	 */
+	'invoiceFirst',
+	/** OS-04: a Packed order with its tax invoice is cancelled only with a credit note (Cancel and refund). */
+	'cancelNeedsCreditNote',
 ]);
 export type StatusBlockReason = z.infer<typeof StatusBlockReason>;
 

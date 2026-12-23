@@ -267,11 +267,11 @@ export const SERVER_ONLY_PERMISSION_CODES: Readonly<Partial<Record<PermissionCod
 	'gst_return.approve':
 		'Approve GST returns (owner, 23 Dec 2026; audit A-14): the Approve step on a prepared and checked GSTR-1 or GSTR-3B (Accounts › GST returns), apart from closing and locking months. The step asks for accounts.lock until the books chunk of the roles build moves it; a role that holds accounts.lock is given this code at release.',
 	'order.check':
-		"Check pieces on the stock-out note (Users and Roles round 2, approved 22 Dec 2026): mark each piece Good or Can't go on the order page (PUT /admin/orders/:id/stock-out-notes/:noteId). The route asks for order.update until the orders chunk of the roles build moves it; a role that holds order.update is given this code at release.",
+		"Check pieces on the stock-out note (Users and Roles round 2, approved 22 Dec 2026): print the note and mark each piece Good or Can't go on the order page (GET /admin/orders/:id/stock-out-notes/:noteId/pdf, PUT .../rows/:rowId), at a place the person works at. On these routes since 23 Dec 2026 (they asked for order.update before); a role that holds order.update is given this code at release.",
 	'order.invoice':
-		'Make the tax invoice from a checked stock-out note (Users and Roles round 2): POST /admin/orders/:id/stock-out-notes/:noteId/invoice. On order.update until the orders chunk moves it.',
+		'Make the tax invoice from a checked stock-out note, or close a note none of whose pieces can go (Users and Roles round 2): POST /admin/orders/:id/stock-out-notes/:noteId/invoice and .../close. On these routes since 23 Dec 2026 (order.update before).',
 	'order.ship':
-		'Parcels on the order page (Users and Roles round 2): send a parcel, mark it out for delivery or delivered, and mark it undelivered or lost (POST /admin/orders/:id/parcels and its status routes). On order.update and order.edit until the orders chunk moves them.',
+		'Parcels on the order page (Users and Roles round 2): send a parcel and mark it out for delivery or delivered (POST /admin/orders/:id/parcels and its status route), and the Shipped, Out for delivery and Delivered steps of POST /admin/orders/:id/status, which checks the code its target needs. On these routes since 23 Dec 2026 (order.update before). Marking a parcel undelivered or lost is still on its credit note route.',
 	'order.cancel':
 		'Cancel an order or its waiting pieces (Users and Roles round 2): Cancel and refund on the order page and the Cancelled step of Change order status. Giving the money back also needs refund.action. On order.edit and order.update until the orders chunk moves them.',
 	'order.return':

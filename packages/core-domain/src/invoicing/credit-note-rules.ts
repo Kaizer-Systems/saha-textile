@@ -51,6 +51,94 @@ export function cancelsPieces(note: {
 	);
 }
 
+/** OS-03, OS-04: the reason on the credit note for pieces on a tax invoice that were cancelled before any parcel took them. */
+export const NOT_SENT_REASON = 'Cancelled before the goods left';
+
+/**
+ * A note whose pieces have left the order's lines already (the cancel took them off): a "not sent" note, or a price
+ * adjustment that cancels pieces. The order money rule never lowers the order's worth a second time for such a note.
+ */
+export function takesPiecesOffOrder(note: {
+	kind: CreditNoteKind;
+	reason: string;
+	lines?: readonly Pick<CreditNoteLine, 'piecesCancelled'>[];
+}): boolean {
+	return note.kind === 'not_sent' || (note.kind === 'price_adjustment' && cancelsPieces(note));
+}
+
+/**
+ * OS-03, OS-04 (audit verdict, 23 Dec 2026; owner: "after the invoice, always a credit note"): the lines of a credit
+ * note for pieces on a tax invoice that no parcel took. Each piece comes back at its share of the invoice line (what
+ * earlier notes left of it) and says how many pieces it cancels. `sold`: the invoice sold the piece out of stock (a
+ * stock-out note's invoice), so it goes back into stock (`restock`) at the cost the invoice recorded; a piece an older
+ * invoice billed before its parcel was sold is still kept for the order, so no stock moves for it (the cancel lets go
+ * of it). `delivery`: nothing of the order has left, so the delivery charge this invoice billed was never supplied
+ * and is credited in full, as its own line; otherwise no delivery line is made.
+ */
+export function notSentLines(
+	invoice: Pick<TaxInvoice, 'lines' | 'shippingINR' | 'taxableINR' | 'cgstINR' | 'sgstINR' | 'igstINR'>,
+	picks: readonly { lineId: string; quantity: number; unitCostINR: number | null; sold: boolean }[],
+	creditedBefore: ReadonlyMap<string, number>,
+	takenBefore: ReadonlyMap<string, LineMoney>,
+	delivery: { credit: boolean; creditedBeforeINR?: number },
+): CreditNoteLine[] {
+	const goods = creditLinesFor(
+		invoice.lines,
+		picks.map((pick) => ({
+			lineId: pick.lineId,
+			quantity: pick.quantity,
+			outcome: pick.sold ? ('restock' as const) : null,
+			unitCostINR: pick.sold ? pick.unitCostINR : null,
+		})),
+		creditedBefore,
+		takenBefore,
+	).map((line) => ({ ...line, piecesCancelled: line.quantity }));
+	const back = delivery.credit ? deliveryBackLine(invoice, delivery.creditedBeforeINR ?? 0) : null;
+	return back ? [...goods, back] : goods;
+}
+
+/**
+ * The delivery charge an invoice billed, as a credit line: the invoice's totals less its goods lines, tax head by tax
+ * head, so the line carries exactly the tax the invoice charged on delivery. Null when the invoice billed none, or
+ * earlier notes already gave some of it back (then a person decides the rest on a note of their own).
+ */
+export function deliveryBackLine(
+	invoice: Pick<TaxInvoice, 'lines' | 'shippingINR' | 'taxableINR' | 'cgstINR' | 'sgstINR' | 'igstINR'>,
+	creditedBeforeINR = 0,
+): CreditNoteLine | null {
+	if (paise(invoice.shippingINR) <= 0 || paise(creditedBeforeINR) > 0) return null;
+	const less = (field: 'taxableINR' | 'cgstINR' | 'sgstINR' | 'igstINR') =>
+		Math.max(0, paise(invoice[field]) - invoice.lines.reduce((sum, line) => sum + paise(line[field]), 0));
+	const taxable = less('taxableINR');
+	const cgst = less('cgstINR');
+	const sgst = less('sgstINR');
+	const igst = less('igstINR');
+	const total = taxable + cgst + sgst + igst;
+	if (total <= 0) return null;
+	return {
+		lineId: 'delivery',
+		sku: '',
+		title: 'Delivery charge',
+		hsn: NOTE_DELIVERY_SAC,
+		quantity: 1,
+		unit: 'PCS',
+		unitPriceINR: rupees(total),
+		// The rate the invoice charged on it, read back from its own figures (it took its goods' rate that day).
+		ratePercent: taxable > 0 ? Math.round(((cgst + sgst + igst) * 100) / taxable) : 0,
+		taxableINR: rupees(taxable),
+		cgstINR: rupees(cgst),
+		sgstINR: rupees(sgst),
+		igstINR: rupees(igst),
+		totalINR: rupees(total),
+		outcome: null,
+		unitCostINR: null,
+		layerId: null,
+		holdId: null,
+		delivery: true,
+		note: 'not_supplied',
+	};
+}
+
 /**
  * NA-30: the pieces of each invoice line already gone through the notes in force: pieces that came back, never arrived
  * or were lost (every note that is not a price adjustment), and pieces a price-adjustment note cancelled before they

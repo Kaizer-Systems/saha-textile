@@ -133,7 +133,18 @@ export type ReturnCheck = z.infer<typeof ReturnCheck>;
  * Goods returned, a price agreed lower after the sale (no goods back), a parcel the courier brought back, or a parcel
  * the courier lost or damaged on the way (CA D14, D14.2): refunded in full, the pieces written off or held as damaged.
  */
-export const CreditNoteKind = z.enum(['goods_returned', 'price_adjustment', 'undelivered', 'lost_in_transit']);
+/**
+ * `not_sent` (OS-03, OS-04; audit verdict, 23 Dec 2026): pieces on a tax invoice that were cancelled before any parcel
+ * took them. The goods never left, so the note is issued in the cancel's own step and the pieces go back into stock at
+ * the cost the invoice recorded; when nothing of the invoice has left at all, its delivery charge is credited in full.
+ */
+export const CreditNoteKind = z.enum([
+	'goods_returned',
+	'price_adjustment',
+	'undelivered',
+	'lost_in_transit',
+	'not_sent',
+]);
 export type CreditNoteKind = z.infer<typeof CreditNoteKind>;
 
 export const CreditNoteStatus = z.enum(['draft', 'issued', 'cancelled']);

@@ -259,6 +259,11 @@ export interface LedgerRepository {
 		range: { from?: string; to?: string; page: number; pageSize: number },
 	): Promise<{ rows: LedgerEntry[]; total: number; openingINR: number }>;
 	findById(id: string): Promise<LedgerEntry | null>;
+	/**
+	 * Every row written for one document (an order, a tax invoice), oldest first, on either side; joins the caller's
+	 * transaction, so rows appended earlier in it are seen (OS-09: what an order still holds of the credit limit).
+	 */
+	forDocument(documentId: string, context?: TransactionContext): Promise<LedgerEntry[]>;
 }
 
 export interface PriceZoneRepository {

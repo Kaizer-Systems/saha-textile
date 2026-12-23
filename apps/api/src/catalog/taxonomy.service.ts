@@ -1,6 +1,13 @@
 import { randomUUID } from 'node:crypto';
 
-import { BadRequestException, Inject, Injectable, Optional, NotFoundException } from '@nestjs/common';
+import {
+	BadRequestException,
+	ForbiddenException,
+	Inject,
+	Injectable,
+	Optional,
+	NotFoundException,
+} from '@nestjs/common';
 import {
 	AdminCategoryRow,
 	AttributeDefinition,
@@ -324,9 +331,16 @@ export class TaxonomyService {
 		return this.attributes.listAll();
 	}
 
-	async saveAttribute(body: AdminAttributeWrite, actorUserId: string | null) {
+	/**
+	 * Adds an attribute or changes one. `held` is the signed-in person's permissions when a person is saving (the
+	 * route passes them): a code that is not stored yet needs Add attributes, a stored one needs Edit attributes. A
+	 * caller that is not a person passes none and is not asked.
+	 */
+	async saveAttribute(body: AdminAttributeWrite, actorUserId: string | null, held?: readonly string[]) {
 		if (!body.label['en']?.trim()) throw new BadRequestException('An attribute needs an English name');
 		const existing = await this.attributes.findByCode(body.code);
+		if (held && !held.includes(existing ? 'attribute.edit' : 'attribute.create'))
+			throw new ForbiddenException('Insufficient permissions');
 		const used = await this.usedTerms(body.code);
 		const kept = new Set(body.terms.map((term) => term.code));
 		const removed = [...used].filter((code) => !kept.has(code));

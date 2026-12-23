@@ -342,7 +342,7 @@ export const SERVER_ONLY_PERMISSION_CODES: Readonly<Partial<Record<PermissionCod
 	'attachment.edit':
 		'Media library SEO edits (slug, alt, title, caption) and the Reprocess action (PATCH /admin/media/:id, POST /admin/media/:id/reprocess). No Media navigation entry exists to gate.',
 	'attribute.create':
-		'Add-attribute button on the Attributes page. menu.ts gates attribute.index beneath Products; creation is in-page only.',
+		'Add-attribute button on the Attributes page and its Add page (/attribute/create); POST /admin/catalog/attributes asks for it when the code is not stored yet. menu.ts gates attribute.index beneath Products.',
 	'attendance.approve':
 		'Approve or turn down a change to a day, or leave asked for, that a manager without attendance.edit asked for (brief 26 AT3, WL1); POST /admin/attendance/requests/:id/approve|reject and the worklist row’s ✓ ✕. It acts on the Attendance page and the worklist, which their own codes open; nobody approves their own.',
 	'attendance.edit':
@@ -350,7 +350,7 @@ export const SERVER_ONLY_PERMISSION_CODES: Readonly<Partial<Record<PermissionCod
 	'attribute.destroy':
 		'Attributes table row Delete action, configured in attribute.ts. Row actions never appear in navigation.',
 	'attribute.edit':
-		'Attributes table row Edit action, configured in attribute.ts. The Fastkart-era .edit spelling is kept because the row action still sends it.',
+		'Attributes table row Edit action, configured in attribute.ts, and the Edit page; POST /admin/catalog/attributes asks for it when the attribute is already stored. The Fastkart-era .edit spelling is kept because the row action still sends it.',
 	'blog.create': 'Add-blog button on the Blog page. menu.ts gates blog.index only.',
 	'blog.destroy': 'Blog table row Delete action (blog.ts).',
 	'blog.edit': 'Blog table row Edit action (blog.ts).',

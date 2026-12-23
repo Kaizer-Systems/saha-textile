@@ -48,7 +48,9 @@ export class CompanyController {
 
 	@Get()
 	@Header('Cache-Control', 'no-store')
-	@RequirePermissions('setting.index')
+	// Settings › Company reads it, and so do the books' own pages (the chart of accounts, Year close, Accounts
+	// templates and Convert): See the books, or Change accounts templates, is enough to read it.
+	@RequirePermissions(['setting.index', 'accounts.index', 'accounts_template.edit'])
 	@ApiOperation({ operationId: 'getCompanyProfile', summary: 'The kind of business, its numbers and its owners' })
 	profile() {
 		return this.company.profile();
@@ -119,7 +121,9 @@ export class CompanyController {
 
 	@Get('registrations')
 	@Header('Cache-Control', 'no-store')
-	@RequirePermissions('setting.index')
+	// Settings › GST registrations reads it, and so does every GST page of the books and Periods and locks (a
+	// return, GSTR-2B, the annual return are each for one GSTIN): See the books is enough to read it.
+	@RequirePermissions(['setting.index', 'accounts.index'])
 	@ApiOperation({ operationId: 'listGstRegistrations', summary: 'Every GSTIN with its dated terms' })
 	registrations() {
 		return this.company.registrations();

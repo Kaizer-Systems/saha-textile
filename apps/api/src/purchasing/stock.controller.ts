@@ -517,7 +517,9 @@ export class InventorySettingsController {
 
 	@Get()
 	@Header('Cache-Control', 'no-store')
-	@RequirePermissions('setting.index')
+	// Settings › Purchases and stock reads it, and so do the purchase entry, purchase order and supplier forms (which
+	// steps are on, the default credit days): See purchases, See purchase orders or See suppliers is enough to read it.
+	@RequirePermissions(['setting.index', 'purchase.index', 'purchase_order.index', 'supplier.index'])
 	@Returns(InventorySettingsView)
 	@ApiOperation({ operationId: 'getInventorySettings', summary: 'Purchases and stock settings' })
 	get(@Principal() principal: AuthenticatedPrincipal | undefined) {
@@ -548,7 +550,9 @@ export class ShopDetailsController {
 
 	@Get()
 	@Header('Cache-Control', 'no-store')
-	@RequirePermissions('setting.index')
+	// Settings › Shop details reads it, and so do the supplier and business account forms (the shop's own State and
+	// GSTIN decide how a party's GSTIN is read): See suppliers or See business accounts is enough to read it.
+	@RequirePermissions(['setting.index', 'supplier.index', 'business.index'])
 	@Returns(ShopDetailsView)
 	@ApiOperation({ operationId: 'getShopDetails', summary: "The shop's name, GSTIN and address on documents" })
 	get(@Principal() principal: AuthenticatedPrincipal | undefined) {

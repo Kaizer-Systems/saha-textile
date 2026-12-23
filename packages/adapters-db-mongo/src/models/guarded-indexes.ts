@@ -24,7 +24,19 @@ export const SOLD_CARD_LINE_KEY: GuardedIndex = {
 	partialFilterExpression: { kind: 'sold', blocked: null, refundedAt: null },
 };
 
-export const GUARDED_INDEXES: readonly GuardedIndex[] = [SOLD_CARD_LINE_KEY];
+/**
+ * OS-05 (audit verdict, 23 Dec 2026): a line is invoiced once. One issued tax invoice per order line; a cancelled
+ * invoice no longer counts. Two copies making an invoice for the same line at the same moment end with one invoice:
+ * the other's insert is refused by this key, whatever each of them read before.
+ */
+export const INVOICED_LINE_KEY: GuardedIndex = {
+	collection: COLLECTION_NAMES.TaxInvoice,
+	name: 'issued_invoice_order_line',
+	key: { orderId: 1, 'lines.lineId': 1 },
+	partialFilterExpression: { status: 'issued' },
+};
+
+export const GUARDED_INDEXES: readonly GuardedIndex[] = [SOLD_CARD_LINE_KEY, INVOICED_LINE_KEY];
 
 /** The guarded index names of one collection. */
 export function guardedIndexNames(collection: string, list: readonly GuardedIndex[] = GUARDED_INDEXES): Set<string> {

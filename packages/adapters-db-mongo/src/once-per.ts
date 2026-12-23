@@ -4,7 +4,7 @@ import { COMMISSION_ENTRY_KEY } from './models/commission.model';
 import { MESSAGE_CHANNEL_KEY } from './models/governance.model';
 import { HELD_OFFER_SMS_KEY } from './models/held-offer-sms.model';
 import { ISSUED_NUMBER_KEY } from './models/issued-number.model';
-import { SOLD_CARD_LINE_KEY } from './models/guarded-indexes';
+import { INVOICED_LINE_KEY, SOLD_CARD_LINE_KEY } from './models/guarded-indexes';
 import { CONSENT_CUSTOMER_KEY, CONSENT_GUEST_KEY, CONSENT_REQUEST_KEY } from './models/marketing-consent.model';
 import { WELCOME_COUPON_KEY } from './models/orders-build.model';
 import { LIVE_EXTRA_KEY } from './models/rbac.model';
@@ -40,6 +40,13 @@ export const ONCE_PER: readonly OncePerRule[] = [
 		collection: SOLD_CARD_LINE_KEY.collection,
 		key: SOLD_CARD_LINE_KEY.key,
 		partialFilterExpression: SOLD_CARD_LINE_KEY.partialFilterExpression,
+		guarded: true,
+	},
+	{
+		rule: 'one issued tax invoice per order line (OS-05, audit verdict 23 Dec 2026)',
+		collection: INVOICED_LINE_KEY.collection,
+		key: INVOICED_LINE_KEY.key,
+		partialFilterExpression: INVOICED_LINE_KEY.partialFilterExpression,
 		guarded: true,
 	},
 	{

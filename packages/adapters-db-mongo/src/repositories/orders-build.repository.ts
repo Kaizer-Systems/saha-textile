@@ -1103,6 +1103,15 @@ export class MongoLedgerRepository implements LedgerRepository {
 		const doc = fromDoc(await LedgerEntryModel.findById(id).lean<OrdersBuildDoc>().exec());
 		return doc ? LedgerEntry.parse(doc) : null;
 	}
+
+	async forDocument(documentId: string, context?: TransactionContext): Promise<LedgerEntry[]> {
+		const docs = await LedgerEntryModel.find({ documentId })
+			.sort({ at: 1, _id: 1 })
+			.session(sessionFrom(context) ?? null)
+			.lean<OrdersBuildDoc[]>()
+			.exec();
+		return docs.map((doc) => LedgerEntry.parse(fromDoc(doc)));
+	}
 }
 
 /* ---------------------------------------------------------------------------------------------- */

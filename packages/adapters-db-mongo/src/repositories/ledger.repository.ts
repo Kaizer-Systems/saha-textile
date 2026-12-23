@@ -425,7 +425,11 @@ export class MongoTaxInvoiceRepository implements TaxInvoiceRepository {
 		try {
 			await TaxInvoiceModel.create([{ _id: id, ...rest }], { session: sessionFrom(context) });
 		} catch (error) {
-			if ((error as { code?: number }).code === 11000) throw new Error('duplicate_tax_invoice', { cause: error });
+			const duplicate = error as { code?: number; keyPattern?: Record<string, unknown> };
+			// OS-05: the key "one issued invoice per order line" answers differently from a taken number or parcel.
+			if (duplicate.code === 11000 && duplicate.keyPattern && 'lines.lineId' in duplicate.keyPattern)
+				throw new Error('tax_invoice_line_taken', { cause: error });
+			if (duplicate.code === 11000) throw new Error('duplicate_tax_invoice', { cause: error });
 			throw error;
 		}
 	}

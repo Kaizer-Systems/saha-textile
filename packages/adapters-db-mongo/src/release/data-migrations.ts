@@ -1,5 +1,6 @@
 import type { DataMigration } from '@saha-textile/core-domain';
 
+import { chargeOnAccountOrdersFromInvoices } from '../migrations/account-hold-catch-up';
 import { convertBundlesToLevels, seedBundlePriceMethods, showProductsOnShop } from '../migrations/bundles-v2';
 import { seedDocumentFormatsStep } from '../migrations/document-formats';
 import { fillEmailTemplateIds } from '../migrations/email-template-ids';
@@ -344,5 +345,12 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			"Users and Roles: a permission list held on a person becomes extras; a person with exactly one role takes that role's level, only ever downwards (people with no role, several, or a role above their level are listed and left as they are); accounts with a first name and surname get their staff ID through the one reservation, and the rest are listed as waiting; invitations sent before the build, which carry no role, are withdrawn with an audit row and listed to send again. Nobody gains or loses access. Safe to run twice: each write is conditional on what it changes",
 		half: 'expand',
 		up: () => preparePeopleForUsersAndRoles(),
+	},
+	{
+		id: '0045-on-account-orders-charged-from-invoices',
+		description:
+			'Order to Invoice (audit verdict, 23 Dec 2026: OS-09): an order on account is charged to its business from its tax invoices, and its own account row is only a hold against the credit limit. Every on-account order invoiced before that rule gets its rows now: for each issued tax invoice the hold let go of and the invoice charged (due from the invoice day plus the credit days), and an order every piece of which is on an invoice or left out lets go of what it still holds, so a piece left out is no longer owed. Rows are only added; no posted document and no earlier row changes. Safe to run twice: each row has its invoice’s (or order’s) own id and is written only when missing',
+		half: 'expand',
+		up: () => chargeOnAccountOrdersFromInvoices(),
 	},
 ];

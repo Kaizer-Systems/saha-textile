@@ -4,7 +4,7 @@ wide: true
 description: How back-office users are invited, enabled and given roles, how a role's permission codes are chosen and resolved, and how Settings › Audit trail reads what every user changed.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 source_of_truth:
     - apps/admin/src/app/features/user
     - apps/admin/src/app/features/role
@@ -52,6 +52,20 @@ source_of_truth:
 - `PERMISSIONS_NOT_IN_USE` in `packages/contracts/src/role.ts` lists the codes nothing reads. The server refuses to add one to a role, to a person or to an invitation.
 
 `GET /admin/permissions` (`permission.index`) returns every code with its resource, its action and whether it is server-only. The role form builds its checkbox list from it.
+
+### What a page asks and what its routes ask
+
+A page asks the permission its routes ask, so a person is never shown a form the server will refuse:
+
+- **One route that adds and changes.** `POST /admin/catalog/faq` and `POST /admin/catalog/attributes` each save a new entry and an existing one. The route opens for either permission (`faq.create` or `faq.edit`; `attribute.create` or `attribute.edit`) and the save asks for the one its entry needs: Add when it is not stored yet, Edit when it is. The Add page asks the Add code and the Edit page the Edit code.
+- **A save that asks for several permissions.** Saving an add-on template, or a bundle price method, asks for `product.edit` and `product.price` together, because each carries a price. The add-on template form pages ask for both (`asksEvery`), and the Create link and the row's Edit show only with both; a price method's Save, Add and Delete show only with both. Removing an add-on template asks `product.edit` alone.
+- **Field rules inside a save.** The product save refuses a changed price without `product.price` (`product_price_not_allowed`) and a changed status or Show on shop without `product.publish` (`product_publish_not_allowed`). On the product form the price boxes (a new product's price and discount, the add-on price, each variant's MRP, selling price and percent) are read only without `product.price`, and Show on shop and Status are read only and Go live is not offered without `product.publish`; each says why underneath. The form sends the stored value of a read-only box.
+- **Lookups other pages read.** A read that pages of another module make when they open is open to those pages' own permissions: the locations list (`setting.index`, `accounts.index`, `payroll.index` or `cash.settings`), the company profile (`setting.index`, `accounts.index` or `accounts_template.edit`), the GST registrations (`setting.index` or `accounts.index`), the category tree (`category.index` or `product.index`), Purchases and stock settings (`setting.index`, `purchase.index`, `purchase_order.index` or `supplier.index`) and Shop details (`setting.index`, `supplier.index` or `business.index`). Each widens a read only; the writes keep their own codes.
+- **A step on a page that opens with See.** A page that opens with its See permission offers a step only to someone who holds the step's own permission: on today's cash sheet, opening the day, a petty expense, a deposit, the close count and confirming arriving cash need `cash.count`, and a cash sheet's Resolve needs `cash.manage`; Home banners saves need `theme_option.edit`; the Brand Kit's and a document format's Save need `setting.edit`; a gift card's Send again and Block need `customer.update`; a location page's Cash sheets tab needs `cash.index` and its Profit and loss tab `accounts.index`.
+- **Held money.** Giving held money back asks for `order.index` and `refund.action`. The order page's Held card, the Held card on a customer's and a business account's page and the Worklist's held-money row all follow that one rule (`heldMoneyRights`).
+- **A month closed for staff.** Posting into it needs `accounts.lock` (Close and lock months). The Accountant starting role does not hold it; it is given as an extra permission to the people who post adjustments after the month is closed.
+
+The page guard (`core/guards/permission.guard.ts`) is presentation only. The server checks every request again.
 
 ### The grant rules
 
@@ -172,9 +186,14 @@ A record belongs to one location, or to several (an order split between two, a t
 - `shared/util/location-reach.ts` (`injectLocationReach`) reads where the signed-in person works and where they can only look from the header pill's answer (`GET /admin/me/location`), which every signed-in person may read. It holds no rule of its own. It also gives the location a new record starts at, and says when a form must ask for one.
 - `[appActsAt]` (`shared/directives/acts-at.directive.ts`) goes on a button or link with the record's location, or on the element that holds a row of them. While the person can only look, the action is dimmed, its hover shows the reason, and a press does nothing. `actsAtNeed="actEvery"` is for a change to every location's part at once, such as cancelling the pieces of a split order.
 - `[appRecordAt]` on a page says the record's locations once; every `appActsAt` inside it, in that template or in a card it holds, can then be written without a value. A pop-up opens outside the page, so an action inside one names its record itself.
-- `placeRefusalKey` gives the words for the guard's two refusals: `location_out_of_scope`, and `location_needed` when a new record names no location.
+- `placeRefusalKey` gives the words for the guard's refusals: `location_out_of_scope`, the same code marked `every` for a figure of the whole company, and `location_needed` when a new record names no location. The admin's one toast for a failed call (`data-access/services/error.service.ts`) asks it first, so a call no screen handles itself still shows these in the reader's language.
+- `seesEvery` says whether the person may look at every open location, and `everyOpen` lists them. A stock count of every location belongs to all of them: its actions are greyed for anyone who does not work at each one.
 
-These pages use it: the order page and its cards, a credit note, a refund voucher, an expense bill, a purchase order, a purchase entry, a purchase return, a stock adjustment, a stock count, the stock approvals list, a cash sheet, an expense claim, the counter exchange and the self-invoice form.
+These pages use it: the order page and its cards, the e-way bill buttons on it, a credit note, a refund voucher, an expense bill, a purchase order, a purchase entry, a purchase return, a stock adjustment, a stock count, the stock approvals list, a cash sheet, an expense claim, the counter exchange and the self-invoice form.
+
+A page whose own read is a figure of the whole company opens only for someone whose locations are every location. Its menu entry carries `every_location: true` in `shared/data/menu.ts`, and the sidebar lists it only when `seesEvery` is true; a menu group is listed while at least one of its pages is. The entries are the Insights tabs, the books' overview, day book, sales and purchases, vouchers, settlements, shipping, GST returns, GSTR-2B, TDS, e-invoices, e-way bills, recurring entries, the reports library and the books import, opening stock, reorder, stock movements and stock reports, and Settings › Insights.
+
+What a page shows of ANOTHER record follows that record's own locations. The order page's "Money left over" card names the buyer's other order the held money went to; its items, total and payments are sent only to a reader who may see that order, and for anyone else the card shows the order's number, the amount and the day, without a link (`outOfReach` on the entry).
 
 A form that makes a record at a location offers only the locations the person works at. `GET /admin/locations` also lists the ones they can only look at, each marked `lookOnly`; `worksAtRows` in `core/locations/locations.gateway.ts` leaves those out. A new self-invoice has "Received at" and the stock adjust pop-up asks for its location, because the server never picks one from the pill.
 
@@ -237,8 +256,10 @@ The answer leaves out the hashed IP address and user agent. Entries live in `aud
 ## Limitations
 
 - The three plain lists on the order page (what is wrong and what happens on a stock-out note, "goes from" in Assign location) are not theme dropdowns. They sit inside scrolling tables, where a theme dropdown's list is cut off; the library's overlay mode needs the CDK overlay style sheet, which the admin does not load, and would open behind a pop-up.
-- A page that opens only for people with every location (Insights, the reports, GST, the Vouchers lists) is offered in the menu to a person without every location; the server answers `403 location_out_of_scope` with `every: 1`.
-- On the product form, the price boxes and the status controls stay editable for someone without Change prices or Put products live or take them off; the server refuses the change.
+- A whole-company page opened by its address by a person without every location is refused by the server (`403 location_out_of_scope` with `every: 1`), and the page shows the refusal's words; only the menu entry is hidden. The admin search still lists such pages by permission.
+- Product, customer, blog post and event pages have no read-only view: each opens only with its Edit permission. Someone who holds Add products without Edit products can make a product and is refused when the form saves the rest onto it.
+- The Held card on a customer's or a business account's page links each order the held money was used on, also when that order is at a location the reader may not see; the link then leads to "not found".
+- The named order settings (which payment methods the admin checkout offers, open orders and their reminder, payment link days) have server routes and no admin page.
 - The components `features/user/user.ts`, `form-user`, `user-locations`, `features/role/role.ts`, `form-role` and `permissions` have no route.
 - No screen reads `GET /admin/users/roles-above-tier`.
 - The module filter lists fixed names. Actions whose first part is not in the list, such as the `admin.user.role.*` actions written when roles are granted or revoked, show only when no module is chosen.

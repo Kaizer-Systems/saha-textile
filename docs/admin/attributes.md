@@ -4,7 +4,7 @@ wide: true
 description: Attributes and their values, the reusable lists that product options are picked from, with the attribute form, default role and style, hiding a value, how a renamed value reaches the products that use it, and the routes.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 search_keywords: attributes attribute values colour size fabric default role style swatch use as a filter hide value search words option groups
 source_of_truth:
     - apps/admin/src/app/features/attribute
@@ -70,11 +70,11 @@ An attribute that any product uses cannot be deleted.
 
 ## API
 
-| Method   | Path                              | Permission          | What it does                                       |
-| -------- | --------------------------------- | ------------------- | -------------------------------------------------- |
-| `GET`    | `/admin/catalog/attributes`       | `attribute.index`   | Every attribute and its values                     |
-| `POST`   | `/admin/catalog/attributes`       | `attribute.edit`    | Adds an attribute, or saves the one with that code |
-| `DELETE` | `/admin/catalog/attributes/:code` | `attribute.destroy` | Deletes an attribute no product uses               |
+| Method   | Path                              | Permission                             | What it does                                                                                         |
+| -------- | --------------------------------- | -------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `GET`    | `/admin/catalog/attributes`       | `attribute.index`                      | Every attribute and its values                                                                       |
+| `POST`   | `/admin/catalog/attributes`       | `attribute.create` or `attribute.edit` | Adds an attribute (asks `attribute.create`), or saves the one with that code (asks `attribute.edit`) |
+| `DELETE` | `/admin/catalog/attributes/:code` | `attribute.destroy`                    | Deletes an attribute no product uses                                                                 |
 
 | Refusal                                                             | Cause                               |
 | ------------------------------------------------------------------- | ----------------------------------- |
@@ -88,5 +88,5 @@ Saves and deletions write the audit lines `catalog.attribute.save` and `catalog.
 ## Limitations
 
 - A value can be the attribute's base value, the one that means "none" (No Stitching, No Design), which a product's add-on group must offer and default to. The form has no field for this mark (`isBase`): a value added here is never a base value, and a value that already carries the mark keeps it.
-- Adding an attribute goes through the same route as saving one, which asks for `attribute.edit`. Someone who holds `attribute.create` without `attribute.edit` can open the Add page but cannot save it.
+- Adding an attribute goes through the same route as saving one. The route opens for `attribute.create` or `attribute.edit`, and the save asks for the one its attribute needs: `attribute.create` when no attribute has that code yet, `attribute.edit` when one has.
 - A rename is copied to the products that use the attribute inside the request, one product at a time, so a rename of an attribute used by a very large number of products is slow.

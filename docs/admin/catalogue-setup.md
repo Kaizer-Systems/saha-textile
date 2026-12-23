@@ -4,7 +4,7 @@ wide: true
 description: Categories and their tree, add-on templates (the Measurements screen), and Redirects — the Products menu pages that set up how the catalogue is organised and how old shop addresses keep working.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 source_of_truth:
     - apps/admin/src/app/features/category
     - apps/admin/src/app/features/addon-template
@@ -72,7 +72,7 @@ Categories live in `categories`; their addresses in `categoryPlacements`. The co
 
 ## Add-on templates and Measurements
 
-A template describes a priced add-on (for example stitching) and what the customer must measure for it. The sidebar has two entries, **Measurements** (`/measurement`) and **Add-on templates** (`/addon-template`). Both open the same screen and need `product.index`; the create and edit pages need `product.edit`.
+A template describes a priced add-on (for example stitching) and what the customer must measure for it. The sidebar has two entries, **Measurements** (`/measurement`) and **Add-on templates** (`/addon-template`). Both open the same screen and need `product.index`. Saving a template asks for `product.edit` and `product.price` together, so the create and edit pages, the Create link and a row's Edit need both; Delete needs `product.edit`.
 
 The list shows **Name**, **Code** and **Price**, with search, and the row actions **Edit** and **Delete**. **Create** and **Edit** open the form:
 

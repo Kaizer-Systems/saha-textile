@@ -52,7 +52,7 @@ Each kind of row appears only for people who hold the permission that lets them 
 | `opening_leave_over_cap`                                       | Payroll    | Check   | `payroll.edit`                              | Tick accepts as it is; the cross opens the employee form to correct it |
 | `stock_approval`                                               | Stock      | Approve | `stock.approve`                             | No (opens the approvals page)                                          |
 | `transfer_request`                                             | Stock      | Approve | `transfer.manage`                           | Yes                                                                    |
-| `money_held`                                                   | Orders     | Check   | `order.edit` and `refund.action`            | No (opens the order)                                                   |
+| `money_held`                                                   | Orders     | Check   | `order.index` and `refund.action`           | No (opens the order)                                                   |
 | `order_waiting`                                                | Orders     | Approve | `order.edit`                                | No (opens the order)                                                   |
 | `expense_claim`                                                | Purchases  | Approve | `cash.manage`                               | No (decided on its own page)                                           |
 | `cash_over_limit`, `cash_deposit`, `cash_move`, `cash_receive` | Purchases  | per row | `cash.count` or `cash.manage`               | Deposits and moves answer in the row                                   |

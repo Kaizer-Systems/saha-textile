@@ -3,7 +3,7 @@ title: Locations
 description: Warehouses, stores and offices as the software keeps them, the Settings › Locations screens, the default stock location, Works here and Can only look, the header pill, the place mark every admin route carries with its guard and test, and how the admin greys what a person can only look at.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 search_keywords: location warehouse store office short code ships online courier pickup stores page GST registration default stock location works here can only look header pill place mark place guard AtPlace PlaceNamed WithinReach EveryPlaceOnly NotPlaceBound location_out_of_scope location_needed appActsAt appRecordAt look only reach
 source_of_truth:
     - packages/contracts/src/locations.ts
@@ -51,7 +51,7 @@ The first read of the locations makes the first location from Settings › Shop 
 
 ## Settings › Locations
 
-**Settings › Locations** (`/setting/locations`, permission `setting.index`) lists the locations.
+**Settings › Locations** (`/setting/locations`, permission `setting.index`) lists the locations. The list's own read (`GET /admin/locations`) also opens for `accounts.index`, `payroll.index` and `cash.settings`, because the forms of the books, of payroll and of the cash boxes that name a location read it.
 
 - **Chips** with counts: **All**, **Warehouses**, **Stores** and **Inactive**. Warehouses and Stores count active locations only.
 - **Search** by name, code or city.
@@ -63,7 +63,7 @@ What a person sees follows their own card: the locations they work at, the ones 
 
 ### A location's page
 
-The name opens `/setting/locations/:id/page`. Under the name it shows the short code, the kinds and the GSTIN, then four figures: **Stock at cost**, **Pieces**, **Open orders** and **Today's cash sheet** ("Open since 10:05", "Closed" or "Not opened"). **People here** lists the admin users who work there with their roles. **Edit** opens the form; **Deactivate** or **Activate** switches the location off or on.
+The name opens `/setting/locations/:id/page`, for every location the list shows: one the person works at, one they can only look at, or an inactive one. At a location the person can only look at, **Stock at cost** and the Stock tab's value column are empty, because cost follows where a person works. The **Cash** tab is listed only with `cash.index` and the **P&L** tab only with `accounts.index`, the permissions their reads ask. Under the name it shows the short code, the kinds and the GSTIN, then four figures: **Stock at cost**, **Pieces**, **Open orders** and **Today's cash sheet** ("Open since 10:05", "Closed" or "Not opened"). **People here** lists the admin users who work there with their roles. **Edit** opens the form; **Deactivate** or **Activate** switches the location off or on.
 
 | Tab           | Shows                                                                                                                                                      |
 | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -99,17 +99,18 @@ A new location starts in the company's home State. Bank deposits and cash moves 
 
 The server normalises the kinds first (Store switches Warehouse on; Warehouse or Store switches Office off) and refuses the first problem it finds. A refusal's message is `location_problem:` followed by the code.
 
-| Code                            | Meaning                                                                                                              |
-| ------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `kind_needed`                   | None of Warehouse, Store or Office is ticked.                                                                        |
-| `office_holds_no_stock`         | Office together with Warehouse or Store.                                                                             |
-| `short_code_taken`              | Another location uses the short code.                                                                                |
-| `gstin_other_state`             | The GST registration picked is in another State.                                                                     |
-| `gst_registration_unknown`      | The GST registration picked does not exist.                                                                          |
-| `stores_page_needs_store`       | Show on the shop's Stores page without Store.                                                                        |
-| `address_needed`                | A store, or a location on the Stores page, without its address or PIN code.                                          |
-| `shift_in_use:<shift>=<people>` | A named shift was removed while employees at the location still work it. The message names the shift and the people. |
-| `in_use:<reason>=<count>,…`     | The location is being switched off while something is open or held there (see below).                                |
+| Code                             | Meaning                                                                                                                                 |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `kind_needed`                    | None of Warehouse, Store or Office is ticked.                                                                                           |
+| `office_holds_no_stock`          | Office together with Warehouse or Store.                                                                                                |
+| `short_code_taken`               | Another location uses the short code.                                                                                                   |
+| `gstin_other_state`              | The GST registration picked is in another State.                                                                                        |
+| `gst_registration_unknown`       | The GST registration picked does not exist.                                                                                             |
+| `stores_page_needs_store`        | Show on the shop's Stores page without Store.                                                                                           |
+| `address_needed`                 | A store, or a location on the Stores page, without its address or PIN code.                                                             |
+| `used_cannot_stop_holding_stock` | Warehouse is being switched off on a location that still holds stock. The pieces held there are read when the save would switch it off. |
+| `shift_in_use:<shift>=<people>`  | A named shift was removed while employees at the location still work it. The message names the shift and the people.                    |
+| `in_use:<reason>=<count>,…`      | The location is being switched off while something is open or held there (see below).                                                   |
 
 A save names the copy it read (`expectedUpdatedAt`) and is refused when someone else saved first. Every save keeps a version of the location (`locationVersions`), so a document printed later shows the address and name in force on the day it was issued.
 
@@ -296,18 +297,18 @@ A form that makes a record at a location offers only the locations the person wo
 
 ## API
 
-| Method and path                      | Permission      | Place mark                | Behaviour                                                                                                         |
-| ------------------------------------ | --------------- | ------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `GET /admin/locations`               | `setting.index` | Not place-bound           | The locations the person may see, each with `people`, `needsBank`, `stockValuePaise`, `isDefault` and `lookOnly`. |
-| `GET /admin/locations/:id/page`      | `setting.index` | Named, `see`              | The location's page: its figures, people, open orders and transfers.                                              |
-| `GET /admin/locations/:id/stock`     | `setting.index` | Named, `see`              | The items held there, a page at a time (`search`, `page`, `pageSize` up to 100).                                  |
-| `POST /admin/locations`              | `location.edit` | Not place-bound           | Add a location.                                                                                                   |
-| `PUT /admin/locations/:id`           | `location.edit` | Not place-bound           | Save a location over the copy read.                                                                               |
-| `POST /admin/locations/:id/active`   | `location.edit` | Not place-bound           | Switch it off or on.                                                                                              |
-| `GET /admin/locations/users/:userId` | `setting.index` | Not place-bound           | Where an admin user works.                                                                                        |
-| `PUT /admin/locations/users/:userId` | `location.edit` | Not place-bound (a grant) | Set where an admin user works and where they can only look; audited.                                              |
-| `GET /admin/me/location`             | Signed in       | Not place-bound           | The header pill.                                                                                                  |
-| `PUT /admin/me/location`             | Signed in       | Not place-bound           | Move the pill.                                                                                                    |
+| Method and path                      | Permission                                                            | Place mark                | Behaviour                                                                                                         |
+| ------------------------------------ | --------------------------------------------------------------------- | ------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `GET /admin/locations`               | `setting.index`, `accounts.index`, `payroll.index` or `cash.settings` | Not place-bound           | The locations the person may see, each with `people`, `needsBank`, `stockValuePaise`, `isDefault` and `lookOnly`. |
+| `GET /admin/locations/:id/page`      | `setting.index`                                                       | Named, `see`              | The location's page: its figures, people, open orders and transfers.                                              |
+| `GET /admin/locations/:id/stock`     | `setting.index`                                                       | Named, `see`              | The items held there, a page at a time (`search`, `page`, `pageSize` up to 100).                                  |
+| `POST /admin/locations`              | `location.edit`                                                       | Not place-bound           | Add a location.                                                                                                   |
+| `PUT /admin/locations/:id`           | `location.edit`                                                       | Not place-bound           | Save a location over the copy read.                                                                               |
+| `POST /admin/locations/:id/active`   | `location.edit`                                                       | Not place-bound           | Switch it off or on.                                                                                              |
+| `GET /admin/locations/users/:userId` | `setting.index`                                                       | Not place-bound           | Where an admin user works.                                                                                        |
+| `PUT /admin/locations/users/:userId` | `location.edit`                                                       | Not place-bound (a grant) | Set where an admin user works and where they can only look; audited.                                              |
+| `GET /admin/me/location`             | Signed in                                                             | Not place-bound           | The header pill.                                                                                                  |
+| `PUT /admin/me/location`             | Signed in                                                             | Not place-bound           | Move the pill.                                                                                                    |
 
 Adding and editing locations are settings of the whole company, so they stand behind the permission alone.
 

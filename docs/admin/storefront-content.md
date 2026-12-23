@@ -4,7 +4,7 @@ wide: true
 description: How staff moderate product reviews and questions, write FAQ entries, and set the home page hero layout, promo banners and newsletter popup image.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 source_of_truth:
     - apps/admin/src/app/features/review
     - apps/admin/src/app/features/faq
@@ -69,7 +69,7 @@ The list accepts `status`, `search`, `page` and `pageSize` (at most 100, default
 
 ## FAQ's
 
-**FAQ's** (`/faq`, `faq.index`) lists entries with **Title**, **Created At** and a **Status** switch, with **Edit** (`faq.edit`) and **Delete** (`faq.destroy`). **Add FAQ's** opens the form. The create page asks for `faq.create` and the edit page for `faq.edit`; saving either goes through `POST /admin/catalog/faq`, which needs `faq.edit`.
+**FAQ's** (`/faq`, `faq.index`) lists entries with **Title**, **Created At** and a **Status** switch, with **Edit** (`faq.edit`) and **Delete** (`faq.destroy`). **Add FAQ's** opens the form. The create page asks for `faq.create` and the edit page for `faq.edit`; saving either goes through `POST /admin/catalog/faq`, which opens for `faq.create` or `faq.edit` and asks for the one its entry needs: `faq.create` for an entry not stored yet, `faq.edit` for a stored one.
 
 The form has **Title** (the question), **Description** (the answer), **Scope**, **Categories** and **Products** (shown as the scope needs them) and **Status**. Text is written per language with the Language switch.
 
@@ -84,17 +84,17 @@ A product page shows its own questions first, then those of its categories, when
 
 An entry is `draft` or `live`. The API refuses to save a `live` entry unless the question and the answer are written in both English and বাংলা. The status switch in the list saves the entry again with the new status.
 
-| Method and path                 | Permission    |
-| ------------------------------- | ------------- |
-| `GET /admin/catalog/faq`        | `faq.index`   |
-| `POST /admin/catalog/faq`       | `faq.edit`    |
-| `DELETE /admin/catalog/faq/:id` | `faq.destroy` |
+| Method and path                 | Permission                 |
+| ------------------------------- | -------------------------- |
+| `GET /admin/catalog/faq`        | `faq.index`                |
+| `POST /admin/catalog/faq`       | `faq.create` or `faq.edit` |
+| `DELETE /admin/catalog/faq/:id` | `faq.destroy`              |
 
 `POST` creates when the body has no `id` and replaces when it does. The list reads up to 200 entries. Entries live in `faqEntries`; the public `GET /catalog/faq?productId=&categoryId=` returns live entries for one page. Saves are audited (`catalog.faq.save`, `catalog.faq.remove`).
 
 ## Home banners
 
-**Home banners** (`/home-banners`, `theme_option.index`) sets the pictures and words of the home page. Saving needs `theme_option.edit`. The page has three parts.
+**Home banners** (`/home-banners`, `theme_option.index`) sets the pictures and words of the home page. Saving needs `theme_option.edit`: without it the layout choice is read only and a slot's Save and Delete are not shown. The page has three parts.
 
 **Hero layout** offers four arrangements, each with the slots it draws:
 

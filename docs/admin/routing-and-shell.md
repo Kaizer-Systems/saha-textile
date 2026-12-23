@@ -4,7 +4,7 @@ wide: true
 description: How admin guards, layouts, lazy routes, and feature families compose the operator workspace.
 status: implemented
 audience: [beginner, frontend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 source_of_truth:
     - apps/admin/src/app/app.routes.ts
     - apps/admin/src/app/routes/content.routes.ts
@@ -64,7 +64,7 @@ Used for full-page screens, such as the error pages, where admin navigation shou
 The rules:
 
 - The guard is presentation and navigation policy, not API authorization.
-- `PermissionGuard` reads `route.data.permission`, written with the `asks()` helper so a mistyped code fails the typecheck: one code, a list of which any one is enough (as the menu's `acl_permission`), or `SIGNED_IN` for a page every signed-in person uses (the dashboard, `/account`, the Worklist and their own notifications). A person without it lands on the No access page, `/error/403`.
+- `PermissionGuard` reads `route.data.permission`, written with the `asks()` helper so a mistyped code fails the typecheck: one code, a list of which any one is enough (as the menu's `acl_permission`), every one of several codes written with `asksEvery('a', 'b')` (for a page whose own save asks the server for all of them, such as the add-on template form, which asks Edit products and Change prices), or `SIGNED_IN` for a page every signed-in person uses (the dashboard, `/account`, the Worklist and their own notifications). A person without it lands on the No access page, `/error/403`.
 - A lazy section's `data` in `routes/content.routes.ts` is the default for its pages; a child route with its own `data` asks for that instead (a create page asks for the create code, an edit page for the edit code). A route that only groups others is passed, and its pages are asked one by one.
 - A page under the content shell that asks for nothing is refused, so a route added without a permission is noticed at once.
 - Permissions held in the store shape UI only. The API rechecks audience, role, declared permission and current versions.
@@ -106,7 +106,7 @@ When a page's tabs are sections of the same page, each tab is a child route of t
 2. Create or extend the feature’s local `*.routes.ts` file.
 3. Lazy-load the standalone component.
 4. Reuse the established list/create/edit naming unless the workflow needs a different model.
-5. Name the permission that opens each page with `data: asks('<code>')` (`core/guards/permission.guard.ts`); a page under the content shell without one shows No access. Use the code the page's first read asks for on the server.
+5. Name the permission that opens each page with `data: asks('<code>')` (`core/guards/permission.guard.ts`); a page under the content shell without one shows No access. Use the code the page's first read asks for on the server; when the page's own save asks for several codes together, ask for all of them with `asksEvery`. A read the page makes of another module's data (a list of locations, categories or suppliers) must be one its own people may make: either the route opens for the page's permission, or the page reads it only for someone who holds the route's permission (`enabled` on the query).
 6. Verify deep-link refresh, browser back/forward, invalid IDs, and missing permissions.
 7. Keep data loading in query/service layers rather than a route file.
 

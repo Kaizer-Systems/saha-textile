@@ -3580,3 +3580,14 @@ decided page https://claude.ai/artifact/1Yg9P6ui5EFuf52N3oX91n, the answers are 
   R3-4, the owner's pop-up "The salesman's name"); a "Sales by salesman" Insights report gets its own picture round (R4-1); build
   from the pictures once the counter is in (R4-2). The build started on 23 Dec after Order to Invoice chunk G.
 
+
+## Owner decision (2026-12-23) — Stock transfers keep their own TR/ number
+
+Asked in the refunds brief chat why a stock transfer has its own TR/ series beside the delivery challan's DC/, the owner
+accepted the recommendation (his word: "okay"): **TR/ stays the transfer's own internal number, and the GST paper is the
+DC/ delivery challan within one GSTIN, or the TI/ branch tax invoice between two GSTINs.**
+
+- Why: a transfer exists before and without any challan (a request, approved or rejected, cancellable before it leaves);
+  the DC/ series must run unbroken, so its number is taken only at dispatch; a transfer between GSTINs gets a TI/, never
+  a DC/. Transfer back (B7-ED5) is an ordinary new transfer with its own TR/ number and, on dispatch, its own DC/ or TI/.
+- The DC/ counter is shared with purchase returns and kept per sending GSTIN. Nothing changes in code or screens.

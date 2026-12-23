@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { Customer } from '@saha-textile/contracts';
 import { DuplicateIdentifierError, type PendingContactChange } from '@saha-textile/core-domain';
@@ -67,6 +67,8 @@ function harness(
 		password?: string;
 		writeFails?: unknown;
 		auditFails?: boolean;
+		/** The consent store, when the change must also end that channel's offers (consent brief, 23 Dec 2026). */
+		consents?: { contactChanged: (...args: unknown[]) => Promise<void> };
 	} = {},
 ): Harness {
 	const password = options.password ?? 'the-current-passphrase';
@@ -199,6 +201,7 @@ function harness(
 		audit as never,
 		transactions as never,
 		auth as never,
+		(options.consents ?? null) as never,
 	);
 	return result;
 }
@@ -311,6 +314,23 @@ describe('the old value keeps working until the new one is proven', () => {
 
 		await h.service.confirm(CUSTOMER_ID, RIGHT_CODE);
 		expect(h.row.phone).toBe('+919900000002');
+	});
+
+	it('ends that channel’s offers in the same transaction: the yes named the old address', async () => {
+		const contactChanged = vi.fn(async () => {});
+		const email = harness({ consents: { contactChanged } });
+		await startEmail(email);
+		await email.service.confirm(CUSTOMER_ID, RIGHT_CODE);
+		expect(contactChanged).toHaveBeenCalledWith(CUSTOMER_ID, 'email', 'new@example.test');
+		const phone = harness({ consents: { contactChanged } });
+		await phone.service.start({
+			customerId: CUSTOMER_ID,
+			field: 'phone',
+			rawValue: '+919900000002',
+			proof: { password: 'the-current-passphrase' },
+		});
+		await phone.service.confirm(CUSTOMER_ID, RIGHT_CODE);
+		expect(contactChanged).toHaveBeenLastCalledWith(CUSTOMER_ID, 'sms', '+919900000002');
 	});
 });
 

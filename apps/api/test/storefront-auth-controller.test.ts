@@ -702,30 +702,88 @@ describe('session and password routes', () => {
 		expect(h.auth.startPasswordReset).toHaveBeenCalledTimes(1);
 	});
 
-	it('completes a reset and an activation, signing everyone out', async () => {
+	it('completes a reset, signing everyone out', async () => {
 		await h.controller.resetPassword({ token: 't', newPassword: 'n' } as never, reply() as never);
-		await h.controller.activate({ token: 't', newPassword: 'n' } as never, reply() as never);
-		expect(h.sessions.revokeAllForUser).toHaveBeenCalledTimes(2);
-		expect(h.sessions.clearCookies).toHaveBeenCalledTimes(2);
+		expect(h.sessions.revokeAllForUser).toHaveBeenCalledTimes(1);
+		expect(h.sessions.clearCookies).toHaveBeenCalledTimes(1);
 	});
 
-	it('refuses a bad token', async () => {
+	it('refuses a bad reset token', async () => {
 		h.auth.completePasswordReset.mockResolvedValue(null);
 		await expect(
 			h.controller.resetPassword({ token: 't', newPassword: 'n' } as never, reply() as never),
 		).rejects.toBeInstanceOf(UnauthorizedException);
-		h.auth.activateCustomer.mockResolvedValue(null);
-		await expect(
-			h.controller.activate({ token: 't', newPassword: 'n' } as never, reply() as never),
-		).rejects.toBeInstanceOf(UnauthorizedException);
-		h.auth.completeEmailVerification.mockResolvedValue(false);
-		await expect(h.controller.verifyEmail({ token: 't' } as never)).rejects.toBeInstanceOf(UnauthorizedException);
+	});
+});
+
+describe('account links: activation and "verify your email" (consent brief, 23 Dec 2026)', () => {
+	const withLinks = () => {
+		const activation = {
+			read: vi.fn(async () => ({ proves: 'email' })),
+			activate: vi.fn(async () => ({ userId: 'cus_1' })),
+			verifyEmail: vi.fn(async () => ({ userId: 'cus_1' })),
+		};
+		const controller = new StorefrontAuthController(
+			h.auth as never,
+			h.sessions as never,
+			h.carts as never,
+			h.signup as never,
+			h.oauth as never,
+			h.transactions as never,
+			{ cookies: {}, nodeEnv: 'test', sessions: {} } as never,
+			LanguageStore.fixed(['en', 'bn']),
+			null,
+			activation as never,
+		);
+		return { controller, activation };
+	};
+
+	it('reads an activation link and activates, signing the customer in', async () => {
+		const { controller, activation } = withLinks();
+		expect(await controller.readActivation({ token: 't' }, request(), reply() as never)).toEqual({
+			proves: 'email',
+		});
+		const body = { token: 't', termsAccepted: true as const, offers: true, locale: 'bn' as const };
+		const answer = await controller.activate(
+			body,
+			{ ...(request() as object), headers: {} } as never,
+			reply() as never,
+		);
+		expect(answer.session.audience).toBe('storefront');
+		expect(activation.activate).toHaveBeenCalledWith(
+			body,
+			expect.objectContaining({ locale: 'bn', ip: '1.2.3.4' }),
+		);
+		expect(h.sessions.establish).toHaveBeenCalledWith(expect.objectContaining({ persistent: true }));
 	});
 
-	it('verifies an email', async () => {
-		await expect(h.controller.verifyEmail({ token: 't' } as never)).resolves.toBeUndefined();
+	it('signs in from a verify-email link only an account that may sign in', async () => {
+		const { controller } = withLinks();
+		const signedIn = await controller.verifyEmail({ token: 't' }, request(), reply() as never);
+		expect(signedIn.session?.audience).toBe('storefront');
+		h.repo.findAuthStateById.mockResolvedValueOnce({ ...activeUser, status: 'pending' });
+		expect(await controller.verifyEmail({ token: 't' }, request(), reply() as never)).toEqual({
+			user: null,
+			session: null,
+		});
+		h.repo.findAuthStateById.mockResolvedValueOnce({ ...activeUser, tokenVersion: undefined } as never);
+		h.repo.findAuthStateById.mockResolvedValueOnce(null);
+		await controller.verifyEmail({ token: 't' }, request(), reply() as never);
 	});
 
+	it('counts link tries in the shared limit, from one address', async () => {
+		const { controller, activation } = withLinks();
+		h.auth.consumeRateLimit.mockResolvedValue({ allowed: false, scope: 'ip', retryAfterSeconds: 60 });
+		const out = reply();
+		await expect(controller.readActivation({ token: 't' }, request(), out as never)).rejects.toMatchObject({
+			status: 429,
+		});
+		expect(out.header).toHaveBeenCalledWith('retry-after', '60');
+		expect(activation.read).not.toHaveBeenCalled();
+	});
+});
+
+describe('who is signed in', () => {
 	it('reads who is signed in', async () => {
 		expect(await h.controller.me(undefined)).toEqual({ user: null });
 		expect((await h.controller.me(principal)).user).toBeDefined();

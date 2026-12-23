@@ -1,6 +1,5 @@
 import type { MessageOutboxEntry, NotificationTemplate } from '@saha-textile/contracts';
 import type {
-	ConsentRepository,
 	MessageOutboxClaim,
 	MessageOutboxRepository,
 	NotificationMessage,
@@ -107,7 +106,7 @@ function build(options: { planLimit?: number | null; clock?: () => number } = {}
 		settings,
 		templates: { findByKey: async () => template } as unknown as NotificationTemplateRepository,
 		outbox,
-		consent: {} as ConsentRepository,
+		offers: { findByCustomer: async () => null, findByGuestEmail: async () => null },
 		fetchImpl: msg91.fetchImpl,
 		idFactory: () => `outbox_${(ids += 1)}`,
 	});

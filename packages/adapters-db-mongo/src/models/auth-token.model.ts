@@ -1,4 +1,4 @@
-import { AdminRole, SessionAudience } from '@saha-textile/contracts';
+import { ActivationLinkChannel, AdminRole, ResetTokenPurpose, SessionAudience } from '@saha-textile/contracts';
 import { type Model, Schema, model, models } from 'mongoose';
 
 /**
@@ -17,6 +17,9 @@ export interface PasswordResetTokenDoc {
 	createdAt: Date;
 	expiresAt: Date;
 	consumedAt: Date | null;
+	purpose: string;
+	channel: string | null;
+	usableUntil: Date | null;
 }
 
 const PasswordResetTokenSchema = new Schema<PasswordResetTokenDoc>(
@@ -29,6 +32,12 @@ const PasswordResetTokenSchema = new Schema<PasswordResetTokenDoc>(
 		userAgentHash: { type: String, default: null },
 		expiresAt: { type: Date, required: true },
 		consumedAt: { type: Date, default: null },
+		/** A customer activation link only activates; a reset link only resets (consent brief, 23 Dec 2026). */
+		purpose: { type: String, enum: ResetTokenPurpose.options, default: 'password_reset' },
+		/** The channel an activation link went by: the one used proves only its own address. */
+		channel: { type: String, enum: ActivationLinkChannel.options, default: null },
+		/** The link works until then; the row stays to `expiresAt` so a late tap reads "expired". */
+		usableUntil: { type: Date, default: null },
 	},
 	{ collection: 'passwordResetTokens', timestamps: { createdAt: true, updatedAt: false } },
 );
@@ -49,6 +58,7 @@ export interface EmailVerificationTokenDoc {
 	createdAt: Date;
 	expiresAt: Date;
 	consumedAt: Date | null;
+	usableUntil: Date | null;
 }
 
 const EmailVerificationTokenSchema = new Schema<EmailVerificationTokenDoc>(
@@ -59,6 +69,8 @@ const EmailVerificationTokenSchema = new Schema<EmailVerificationTokenDoc>(
 		tokenHash: { type: String, required: true, select: false },
 		expiresAt: { type: Date, required: true },
 		consumedAt: { type: Date, default: null },
+		/** The link works until then; the row stays to `expiresAt` so a late tap reads "expired". */
+		usableUntil: { type: Date, default: null },
 	},
 	{ collection: 'emailVerificationTokens', timestamps: { createdAt: true, updatedAt: false } },
 );

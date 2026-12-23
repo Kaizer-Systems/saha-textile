@@ -110,7 +110,14 @@ const freeShip = {
 	value: 0,
 };
 
-function harness(cart = view(), limitINR = 200_000, outstanding = 0, orderSettings: Record<string, unknown> = {}) {
+function harness(
+	cart = view(),
+	limitINR = 200_000,
+	outstanding = 0,
+	orderSettings: Record<string, unknown> = {},
+	/** The order customer's own offer switches (consent brief, 23 Dec 2026). */
+	offers: { email: boolean; sms: boolean } | null = null,
+) {
 	const created: Order[] = [];
 	const ledger: Array<Record<string, unknown>> = [];
 	const reserved: number[] = [];
@@ -200,7 +207,14 @@ function harness(cart = view(), limitINR = 200_000, outstanding = 0, orderSettin
 			append: async (entry: Record<string, unknown>) => ledger.push(entry),
 		} as never,
 		{
-			findByCode: async (code: string) => (code === 'TEN' ? tenOff : code === 'FREESHIP' ? freeShip : null),
+			findByCode: async (code: string) =>
+				code === 'TEN'
+					? tenOff
+					: code === 'FREESHIP'
+						? freeShip
+						: code === 'NEWS'
+							? { ...tenOff, id: 'cpn_news', code: 'NEWS', onlyForOffersBy: { email: true, sms: false } }
+							: null,
 			listUsable: async () => [tenOff],
 			usesBy: async () => 0,
 			recordUse: async () => undefined,
@@ -213,6 +227,11 @@ function harness(cart = view(), limitINR = 200_000, outstanding = 0, orderSettin
 			send: async (order: { orderNumber: string }, templates: string[]) =>
 				void told.push(...templates.map((template) => `${order.orderNumber}:${template}`)),
 		} as never,
+		null,
+		null,
+		null,
+		null,
+		(offers ? { offersOf: async () => offers } : null) as never,
 	);
 	return { svc, created, ledger, reserved, payments, saved, told };
 }
@@ -274,6 +293,22 @@ describe('create order (oc01–oc03, ck01–ck08)', () => {
 		expect(result.deliveryOff).toEqual({ code: 'FREESHIP', amountINR: 100 });
 		expect(result.lines[0]?.byCoupon).toEqual([{ code: 'WEDDING10', amountINR: 4_000 }]);
 		expect(result.totalAfterINR).toBe(36_000);
+	});
+
+	it('checks a coupon only for customers who get our offers on the order’s customer, read live', async () => {
+		const person = (on: boolean) => harness(view(), 200_000, 0, {}, { email: on, sms: false });
+		const body = (buyer: AdminOrderCreate['cart']['buyer']): AdminOrderCreate => ({
+			...input({ method: 'paymentLink' }),
+			cart: { ...input({ method: 'paymentLink' }).cart, buyer },
+			couponCodes: ['NEWS'],
+		});
+		const refused = await person(false).svc.quote(body({ kind: 'person', customerId: 'cus_1' }), rights);
+		expect(refused.couponRefusals).toEqual([{ code: 'NEWS', refusal: 'needsOffers' }]);
+		const applied = await person(true).svc.quote(body({ kind: 'person', customerId: 'cus_1' }), rights);
+		expect(applied.couponRefusals).toEqual([]);
+		// A business has no offer switches.
+		const business = await person(true).svc.quote(body({ kind: 'business', businessId: 'biz_1' }), rights);
+		expect(business.couponRefusals).toEqual([{ code: 'NEWS', refusal: 'needsOffers' }]);
 	});
 
 	it('lists the coupons a checkout can use, with what each would take off', async () => {

@@ -108,6 +108,12 @@ export const COLLECTION_NAMES = {
 	// --- Governance, privacy, notifications ----------------------------------
 	AuditLog: 'auditLogs',
 	ConsentEvent: 'consentEvents',
+	/** Offers by email and SMS: one record per person (consent brief, approved 23 Dec 2026). */
+	MarketingConsent: 'marketingConsents',
+	/** Every yes and no to offers, add-only: the proof. */
+	MarketingConsentEvent: 'marketingConsentEvents',
+	/** Every tick of the terms box, with the Terms and Privacy page versions agreed to; add-only. */
+	TermsAcceptance: 'termsAcceptances',
 	NotificationChannelSettings: 'notificationChannelSettings',
 	NotificationTemplate: 'notificationTemplates',
 	MessageOutbox: 'messageOutbox',

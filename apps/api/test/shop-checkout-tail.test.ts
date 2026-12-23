@@ -76,6 +76,8 @@ interface Options {
 	settings?: Record<string, unknown>;
 	enabled?: string[];
 	facts?: unknown[];
+	/** The customer's own offer switches (consent brief, 23 Dec 2026). */
+	offers?: { email: boolean; sms: boolean };
 }
 
 function harness(options: Options = {}) {
@@ -151,6 +153,12 @@ function harness(options: Options = {}) {
 			['paypal', {}],
 		]) as never,
 		{ withTransaction: async <T>(work: (context: object) => Promise<T>) => work({}) } as never,
+		null,
+		null,
+		null,
+		null,
+		null,
+		(options.offers ? { offersOf: async () => options.offers } : null) as never,
 	);
 	return { svc, created };
 }
@@ -171,6 +179,20 @@ const ask = (over: Partial<CheckoutRequest> = {}): CheckoutRequest => ({
 });
 
 describe('shop checkout: the last cases', () => {
+	it('applies a coupon only for customers who get our offers by email, read live, and refuses it plainly otherwise', async () => {
+		const news = coupon('NEWS15', { value: 15, onlyForOffersBy: { email: true, sms: false } });
+		const refused = await harness({ coupons: [news], offers: { email: false, sms: true } }).svc.quote(
+			ask({ couponCodes: ['NEWS15'] }),
+			shopper,
+		);
+		expect(refused.couponRefusals).toEqual([{ code: 'NEWS15', refusal: 'needsOffers' }]);
+		const applied = await harness({ coupons: [news], offers: { email: true, sms: false } }).svc.quote(
+			ask({ couponCodes: ['NEWS15'] }),
+			shopper,
+		);
+		expect(applied.couponRefusals).toEqual([]);
+	});
+
 	it('needs a signed-in shopper whose account still exists', async () => {
 		await expect(harness().svc.quote(ask(), undefined)).rejects.toBeInstanceOf(UnauthorizedException);
 		await expect(harness({ customer: null }).svc.quote(ask(), shopper)).rejects.toBeInstanceOf(

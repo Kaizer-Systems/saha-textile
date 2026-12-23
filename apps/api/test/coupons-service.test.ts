@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { Coupon } from '@saha-textile/contracts';
-import { DuplicateCouponCodeError } from '@saha-textile/core-domain';
+import { DuplicateCouponCodeError, WelcomeCouponTakenError } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { CouponsService } from '../src/orders-setup/coupons.service';
@@ -96,5 +96,60 @@ describe('coupons', () => {
 			refused: [{ id: 'cpn_none', code: '', reason: 'not_found' }],
 		});
 		expect((await svc.bulk({ action: 'turnOn', ids: [made.id] } as never, null)).done).toEqual([made.id]);
+	});
+});
+
+describe('the welcome coupon mark (consent brief, 23 Dec 2026)', () => {
+	const welcome = { ...(write as object), newsletterWelcome: true } as never;
+
+	function withTransactions(save?: (coupon: Coupon) => Promise<Coupon>) {
+		const steps: string[] = [];
+		const stored = new Map<string, Coupon>();
+		const repo = {
+			findById: async (id: string) => stored.get(id) ?? null,
+			save: vi.fn(
+				save ??
+					(async (coupon: Coupon) => {
+						steps.push(`save:${coupon.newsletterWelcome}`);
+						stored.set(coupon.id, coupon);
+						return coupon;
+					}),
+			),
+			clearWelcome: vi.fn(async (exceptId: string, by: string) => (steps.push(`clear:${by}`), [exceptId])),
+		};
+		const transactions = {
+			withTransaction: vi.fn(async <T>(work: () => Promise<T>) => {
+				steps.push('begin');
+				return work();
+			}),
+		};
+		return { svc: new CouponsService(repo as never, null, transactions as never), repo, steps, transactions };
+	}
+
+	it('moves the mark in one transaction when a coupon is saved with it', async () => {
+		const { svc, steps } = withTransactions();
+		const made = await svc.create(welcome, 'adm');
+		expect(steps).toEqual(['begin', 'clear:adm', 'save:true']);
+		await svc.update(made.id, { ...(welcome as object), revision: 0 } as never, null);
+		expect(steps.slice(3)).toEqual(['begin', 'clear:system', 'save:true']);
+	});
+
+	it('saves an ordinary coupon without a transaction, and one without a transaction store as before', async () => {
+		const { svc, steps } = withTransactions();
+		await svc.create(write, 'adm');
+		expect(steps).toEqual(['save:false']);
+		const plain = setup();
+		expect((await plain.svc.create(welcome, 'adm')).newsletterWelcome).toBe(true);
+	});
+
+	it('tells the second of two staff saving a welcome coupon at once to reload', async () => {
+		const { svc } = withTransactions(async () => {
+			throw new WelcomeCouponTakenError();
+		});
+		const refusal = await svc.create(welcome, 'adm').catch((error: ConflictException) => error);
+		expect(refusal).toBeInstanceOf(ConflictException);
+		expect((refusal as ConflictException).getResponse()).toMatchObject({
+			issues: [expect.objectContaining({ code: 'welcome_coupon_taken', path: 'newsletterWelcome' })],
+		});
 	});
 });

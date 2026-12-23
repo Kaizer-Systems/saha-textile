@@ -9,6 +9,7 @@ import {
 	HttpStatus,
 	Inject,
 	Logger,
+	Optional,
 	Param,
 	Post,
 	Req,
@@ -18,7 +19,10 @@ import {
 import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
 	ActivateCustomerRequest,
+	ActivationReadRequest,
+	type ActivationReadResponse,
 	type AuthSessionResponse,
+	type EmailVerificationResult,
 	EmailOtpRequest,
 	EmailOtpVerifyRequest,
 	EmailVerificationRequest,
@@ -71,6 +75,9 @@ import {
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
+import { MarketingConsentService } from '../consent/marketing-consent.service';
+import { consentMeta } from '../consent/request-meta';
+import { ActivationService } from './activation.service';
 import { OAuthIdentityConflictError, OAuthService, OAuthStateInvalidError } from './oauth.service';
 import { SignupError, SignupService } from './signup.service';
 import { tooManyRequests } from './rate-limit-response';
@@ -104,6 +111,10 @@ export class StorefrontAuthController {
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
 		@Inject(APP_CONFIG) private readonly config: AppConfig,
 		private readonly languages: LanguageStore,
+		/** The terms row and the offers box at sign-up (consent brief, 23 Dec 2026). */
+		@Optional() private readonly consents: MarketingConsentService | null = null,
+		/** Activation and the "verify your email" link, under the owner's link rules. */
+		@Optional() private readonly activation: ActivationService | null = null,
 	) {}
 
 	/**
@@ -435,6 +446,22 @@ export class StorefrontAuthController {
 			if (resolution.kind === 'conflict') throw new SignupError('signup_identifier_conflict');
 			if (resolution.kind === 'existing') throw new SignupError('signup_identifier_taken');
 
+			/**
+			 * The terms versions and the offers box's words are checked here too, before the proof is spent (consent
+			 * brief, 23 Dec 2026). The box is read now, when Sign Up is pressed: it used to go only with the first Verify,
+			 * so a tick after that was lost, and nothing saved it.
+			 */
+			const consent = this.consents
+				? {
+						service: this.consents,
+						terms: await this.consents.termsShown(body.termsVersions),
+						meta: consentMeta(request, body),
+					}
+				: null;
+			if (consent && body.offers) {
+				consent.service.wording('offers_box', consent.meta.locale, body.offersWording?.date);
+			}
+
 			// Only now is the one-shot proof spent, and only now is the cookie cleared with it.
 			const consumed = await this.signup.consume(record);
 			void reply.setCookie(cookieNames(this.config).signup, '', sessionCookieOptions(this.config, 0));
@@ -495,6 +522,19 @@ export class StorefrontAuthController {
 						created.id,
 						await this.auth.hashPassword(body.password),
 					);
+				}
+
+				// The terms row, a confirmed newsletter guest with this email joining the account, and the offers box: in
+				// the same commit as the account, so neither exists without the other.
+				if (consent) {
+					await consent.service.afterAccountCreated({
+						customer: created,
+						source: 'signup',
+						terms: consent.terms,
+						offers: body.offers === true,
+						offersWording: body.offersWording,
+						meta: consent.meta,
+					});
 				}
 
 				return created;
@@ -1107,22 +1147,68 @@ export class StorefrontAuthController {
 		}
 	}
 
+	/** Account links are long and random; this only stops one address trying many (shared count). */
+	private async limitAccountLinks(request: FastifyRequest, reply: FastifyReply): Promise<void> {
+		const limit = await this.auth.consumeRateLimit('account_link', { ip: request.ip });
+		if (!limit.allowed) throw tooManyRequests(limit, reply);
+	}
+
+	/** Signs the customer in after a link proved them, and answers as a sign-in does. */
+	private async signInFromLink(userId: string, request: FastifyRequest, reply: FastifyReply) {
+		const state = await this.auth.customerAuthRepository.findAuthStateById(userId);
+		const { session } = await this.sessions.establish({
+			user: { id: userId, role: null, tokenVersion: state?.tokenVersion ?? 0, permissionsVersion: 0 },
+			audience: 'storefront',
+			request,
+			reply,
+			persistent: true,
+		});
+		return {
+			user: await this.auth.publicCustomer(userId),
+			session: {
+				audience: session.audience,
+				expiresAt: session.expiresAt,
+				refreshExpiresAt: session.absoluteExpiresAt,
+			},
+		};
+	}
+
+	/**
+	 * What the activation page shows: the sign-up form filled in and disabled (consent brief, owner 23 Dec 2026). Opening
+	 * a link changes nothing and does not use it up. A used, expired or unknown link is refused with its reason.
+	 */
+	@Post('activate/read')
+	@Public()
+	@HttpCode(HttpStatus.OK)
+	@ApiOperation({ operationId: 'readCustomerActivation', summary: 'What an activation link shows (changes nothing)' })
+	async readActivation(
+		@Body(new ZodValidationPipe(ActivationReadRequest)) body: ActivationReadRequest,
+		@Req() request: FastifyRequest,
+		@Res({ passthrough: true }) reply: FastifyReply,
+	): Promise<ActivationReadResponse> {
+		await this.limitAccountLinks(request, reply);
+		return (this.activation as ActivationService).read(body.token);
+	}
+
+	/**
+	 * Activate Account: the terms box (needed), the offers box (optional) and an optional password. The account turns
+	 * active and the customer is signed in. A used, expired or unknown link changes nothing.
+	 */
 	@Post('activate')
 	@Public()
-	@HttpCode(HttpStatus.NO_CONTENT)
+	@HttpCode(HttpStatus.OK)
 	@ApiOperation({
 		operationId: 'activateCustomer',
-		summary: 'Set the first password from an admin-minted activation token',
+		summary: 'Activate an account staff created: terms, offers, optional password; signs in',
 	})
 	async activate(
 		@Body(new ZodValidationPipe(ActivateCustomerRequest)) body: ActivateCustomerRequest,
+		@Req() request: FastifyRequest,
 		@Res({ passthrough: true }) reply: FastifyReply,
-	): Promise<void> {
-		const result = await this.auth.activateCustomer(body.token, body.newPassword);
-		if (!result) throw new UnauthorizedException('Invalid or expired activation token');
-
-		await this.sessions.revokeAllForUser(result.userId, 'password_changed');
-		this.sessions.clearCookies(reply);
+	): Promise<AuthSessionResponse> {
+		await this.limitAccountLinks(request, reply);
+		const { userId } = await (this.activation as ActivationService).activate(body, consentMeta(request, body));
+		return this.signInFromLink(userId, request, reply);
 	}
 
 	@Get('me')
@@ -1198,16 +1284,26 @@ export class StorefrontAuthController {
 		return { revoked: await this.sessions.revokeOtherSessions(principal) };
 	}
 
+	/**
+	 * The "verify your email" link (consent brief, under the owner's link rules): the shop's /auth/verify-email page
+	 * posts the token after it opens. The email is marked proven and, for an account that may sign in, the customer is
+	 * signed in (the link proved the address, as a one-time code would). A used, expired or unknown link changes nothing
+	 * and is refused with its reason for the toast; the reasons say nothing about whose account it is.
+	 */
 	@Post('email/verify')
 	@Public()
-	@HttpCode(HttpStatus.NO_CONTENT)
+	@HttpCode(HttpStatus.OK)
 	@ApiOperation({ operationId: 'verifyCustomerEmail', summary: 'Complete email verification with a token' })
 	async verifyEmail(
 		@Body(new ZodValidationPipe(EmailVerificationRequest)) body: EmailVerificationRequest,
-	): Promise<void> {
-		const verified = await this.auth.completeEmailVerification(body.token);
-		// Expired, already-used and unknown tokens are indistinguishable.
-		if (!verified) throw new UnauthorizedException('Invalid or expired verification token');
+		@Req() request: FastifyRequest,
+		@Res({ passthrough: true }) reply: FastifyReply,
+	): Promise<EmailVerificationResult> {
+		await this.limitAccountLinks(request, reply);
+		const { userId } = await (this.activation as ActivationService).verifyEmail(body.token);
+		const state = await this.auth.customerAuthRepository.findAuthStateById(userId);
+		if (state?.status !== 'active') return { user: null, session: null };
+		return this.signInFromLink(userId, request, reply);
 	}
 
 	/**

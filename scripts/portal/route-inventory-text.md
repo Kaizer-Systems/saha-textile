@@ -480,6 +480,14 @@ file ^privacy/
 
 Consent changes are append-only: each change adds a `consentEvents` row. Export and erasure requests return an acknowledgement.
 
+## Marketing consent routes
+
+<!-- routes
+file ^consent/offers
+-->
+
+The stop page and the newsletter (consent brief, approved 23 Dec 2026). These routes are public: a personal link, signed by the server and naming no address, proves it came to its person. Opening a link changes nothing; Confirm, Undo and Turn back on each add one `marketingConsentEvents` row, and a request key makes a repeat write once. A guest's subscription always answers `check_email`, whatever the address. Every call is counted in the shared rate limit store. The signed-in switches are under `/storefront/account/offers`, and the admin's Offers tab under `/admin/customers/:customerId/offers`.
+
 ## Global request controls
 
 `apps/api/src/bootstrap.ts` applies these to every request:

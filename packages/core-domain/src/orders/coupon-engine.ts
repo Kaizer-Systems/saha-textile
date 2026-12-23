@@ -43,16 +43,57 @@ export interface CouponContext {
 	channel: 'shop' | 'admin';
 	now: string;
 	buyer:
-		{ kind: 'person'; customerId: string | null; isFirstOrder: boolean } | { kind: 'business'; businessId: string };
+		| {
+				kind: 'person';
+				customerId: string | null;
+				isFirstOrder: boolean;
+				/**
+				 * The customer's own offer switches, read live from the consent record when the code is applied and again
+				 * at Pay (consent brief, approved 23 Dec 2026). Absent only in the builder's "Try it", which has no
+				 * customer and so skips the "only for customers who get our offers" check.
+				 */
+				offers?: { email: boolean; sms: boolean };
+		  }
+		| { kind: 'business'; businessId: string };
 	/** Uses so far, from the coupon's records. */
 	usesByThisBuyer: number;
 	usesInAll: number;
 	deliveryINR: number;
 }
 
-export interface CouponDefinition extends CouponFields {
+export interface CouponDefinition extends Omit<CouponFields, 'newsletterWelcome' | 'onlyForOffersBy'> {
 	id: string;
 	enabled: boolean;
+	/** Absent on a coupon saved before 23 Dec 2026: not the welcome coupon. */
+	newsletterWelcome?: boolean;
+	/** Absent on a coupon saved before 23 Dec 2026: no limit. */
+	onlyForOffersBy?: CouponFields['onlyForOffersBy'];
+}
+
+/**
+ * "Only for customers who get our offers by" (the owner's idea, 23 Dec 2026): with a tick, the buyer must be a person
+ * whose switch for a ticked channel is on; both ticked, either one is enough (a code sent by email and by SMS reached
+ * people on either list). A business has no switches. The builder's "Try it" (no customer) skips the check.
+ */
+function offersRefusal(coupon: CouponDefinition, ctx: CouponContext): CouponRefusal | null {
+	const limit = coupon.onlyForOffersBy;
+	if (!limit || (!limit.email && !limit.sms)) return null;
+	if (ctx.buyer.kind !== 'person') return 'needsOffers';
+	const offers = ctx.buyer.offers;
+	if (!offers) return null;
+	return (limit.email && offers.email) || (limit.sms && offers.sms) ? null : 'needsOffers';
+}
+
+/**
+ * The welcome coupon on offer now (consent brief, approved 23 Dec 2026): "Offered" means all four: the coupon has the
+ * welcome mark, it is switched on, `now` is inside its dates, and it is not used up. One check serves the confirmation
+ * email (its coupon line) and the confirmed page (its coupon card).
+ */
+export function welcomeCouponOnOffer(coupon: (CouponDefinition & { usedCount?: number }) | null, now: string): boolean {
+	if (!coupon?.newsletterWelcome || !coupon.enabled) return false;
+	if (coupon.validFrom && now < coupon.validFrom) return false;
+	if (coupon.validUntil && now > coupon.validUntil) return false;
+	return coupon.totalUses === null || (coupon.usedCount ?? 0) < coupon.totalUses;
 }
 
 /** Whether a coupon can be used at all on this order, before any line is looked at. */
@@ -76,6 +117,9 @@ export function couponRefusal(coupon: CouponDefinition, ctx: CouponContext): Cou
 		if (ctx.buyer.kind !== 'business' || !audience.businessIds.includes(ctx.buyer.businessId))
 			return 'notForThisBuyer';
 	}
+	// After the coupon's other "who" rules and before its use limits (the brief's order of refusals).
+	const offers = offersRefusal(coupon, ctx);
+	if (offers) return offers;
 	if (coupon.usesPerCustomer !== null && ctx.usesByThisBuyer >= coupon.usesPerCustomer) return 'usedUpForCustomer';
 	if (coupon.totalUses !== null && ctx.usesInAll >= coupon.totalUses) return 'usedUp';
 	return null;

@@ -24,6 +24,7 @@ import {
 	DuplicateCouponCodeError,
 	DuplicateOrderKeyError,
 	StaleRevisionError,
+	WelcomeCouponTakenError,
 	normalizeForSearch,
 	type AdminOrderRepository,
 	type BusinessRepository,
@@ -1191,6 +1192,7 @@ export class MongoCouponRepository implements CouponRepository {
 					totalUses: coupon.totalUses,
 					validFrom: coupon.validFrom,
 					validUntil: coupon.validUntil,
+					newsletterWelcome: coupon.newsletterWelcome,
 					appliesTo: coupon.scope.kind,
 					expired: !!coupon.validUntil && coupon.validUntil < nowIso,
 				};
@@ -1234,21 +1236,57 @@ export class MongoCouponRepository implements CouponRepository {
 		const parsed = Coupon.parse(coupon);
 		const next = { ...parsed, revision: (expectedRevision ?? -1) + 1 };
 		const { _id, ...rest } = toDoc(next);
+		const session = sessionFrom();
 		try {
 			if (expectedRevision === null) {
-				await CouponModel.create([{ _id, ...rest, deletedAt: null }]);
+				await CouponModel.create([{ _id, ...rest, deletedAt: null }], { session });
 				return next;
 			}
 			const result = await CouponModel.updateOne(
 				{ _id, revision: expectedRevision, deletedAt: null },
 				{ $set: rest },
+				{ session },
 			).exec();
 			if (result.matchedCount === 0) throw new StaleRevisionError('coupon', parsed.id);
 			return next;
 		} catch (error) {
-			if ((error as { code?: number })?.code === 11000) throw new DuplicateCouponCodeError(parsed.code);
+			const duplicate = error as { code?: number; keyPattern?: Record<string, unknown> };
+			if (duplicate?.code === 11000) {
+				if (duplicate.keyPattern && 'newsletterWelcome' in duplicate.keyPattern)
+					throw new WelcomeCouponTakenError();
+				throw new DuplicateCouponCodeError(parsed.code);
+			}
 			throw error;
 		}
+	}
+
+	async findWelcome(): Promise<Coupon | null> {
+		const doc = await CouponModel.findOne({ newsletterWelcome: true, deletedAt: null }, null, { session: joined() })
+			.lean<OrdersBuildDoc>()
+			.exec();
+		return doc ? couponFromDoc(doc) : null;
+	}
+
+	async clearWelcome(exceptId: string, by: string): Promise<string[]> {
+		const session = sessionFrom();
+		const docs = await CouponModel.find(
+			{ newsletterWelcome: true, deletedAt: null, _id: { $ne: exceptId } },
+			{ _id: 1, code: 1 },
+			{ session },
+		)
+			.lean<OrdersBuildDoc[]>()
+			.exec();
+		if (docs.length) {
+			await CouponModel.updateMany(
+				{ _id: { $in: docs.map((doc) => doc._id) } },
+				{
+					$set: { newsletterWelcome: false, updatedBy: by, updatedAt: new Date().toISOString() },
+					$inc: { revision: 1 },
+				},
+				{ session },
+			).exec();
+		}
+		return docs.map((doc) => String(doc.code));
 	}
 
 	async setEnabled(ids: readonly string[], enabled: boolean, by: string): Promise<string[]> {

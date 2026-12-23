@@ -111,6 +111,23 @@ describe('CustomerLifecycleService', () => {
 			]);
 		});
 
+		it('stops a closed account’s offers by email and SMS (consent brief, 23 Dec 2026)', async () => {
+			const consents = { accountClosed: vi.fn(async () => {}) };
+			await new CustomerLifecycleService(
+				transactions as never,
+				customers as never,
+				identities as never,
+				sessions as never,
+				resets as never,
+				verifications as never,
+				otps as never,
+				contactChanges as never,
+				audit as never,
+				consents as never,
+			).softDelete('cus_life_1', ACTOR);
+			expect(consents.accountClosed).toHaveBeenCalledWith('cus_life_1');
+		});
+
 		it('releases only the OAuth providers (DEC-SOFT-DELETED-IDENTITY-REUSE)', async () => {
 			await service().softDelete('cus_life_1', ACTOR);
 			expect(identities.releaseForSubject).toHaveBeenCalledWith('customer', 'cus_life_1', ['google', 'facebook']);

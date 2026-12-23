@@ -397,53 +397,122 @@ export class MongoOAuthStateRepository implements OAuthStateRepository {
 	}
 }
 
+type ResetTokenLean = {
+	_id: string;
+	userId: string;
+	tokenHash: string;
+	audience: string;
+	ipHash: string | null;
+	userAgentHash: string | null;
+	createdAt: Date;
+	expiresAt: Date;
+	consumedAt: Date | null;
+	purpose?: string | null;
+	channel?: string | null;
+	usableUntil?: Date | null;
+};
+
+const toResetToken = (doc: ResetTokenLean): PasswordResetToken => ({
+	id: doc._id,
+	userId: doc.userId,
+	tokenHash: doc.tokenHash,
+	audience: doc.audience as PasswordResetToken['audience'],
+	ipHash: doc.ipHash ?? null,
+	userAgentHash: doc.userAgentHash ?? null,
+	createdAt: isoRequired(doc.createdAt),
+	expiresAt: isoRequired(doc.expiresAt),
+	consumedAt: iso(doc.consumedAt),
+	// Rows written before 23 Dec 2026 have neither: they are reset links usable until their TTL.
+	purpose: (doc.purpose ?? 'password_reset') as PasswordResetToken['purpose'],
+	channel: (doc.channel ?? null) as PasswordResetToken['channel'],
+	usableUntil: iso(doc.usableUntil ?? null),
+});
+
+/**
+ * Still usable at `at`: before its own usable time, or (a row with none) before its TTL. `usableUntil: null` also
+ * matches rows written before the field existed.
+ */
+const usableAt = (at: Date) => ({
+	$or: [{ usableUntil: { $gt: at } }, { usableUntil: null, expiresAt: { $gt: at } }],
+});
+
 export class MongoPasswordResetTokenRepository implements PasswordResetTokenRepository {
 	async create(token: PasswordResetToken): Promise<PasswordResetToken> {
-		const { id, createdAt, expiresAt, consumedAt, ...rest } = token;
-		await PasswordResetTokenModel.create([
-			{
-				_id: id,
-				...rest,
-				createdAt: new Date(createdAt),
-				expiresAt: new Date(expiresAt),
-				consumedAt: consumedAt ? new Date(consumedAt) : null,
-			},
-		]);
+		const { id, createdAt, expiresAt, consumedAt, usableUntil, ...rest } = token;
+		await PasswordResetTokenModel.create(
+			[
+				{
+					_id: id,
+					...rest,
+					createdAt: new Date(createdAt),
+					expiresAt: new Date(expiresAt),
+					consumedAt: consumedAt ? new Date(consumedAt) : null,
+					usableUntil: usableUntil ? new Date(usableUntil) : null,
+				},
+			],
+			{ session: sessionFrom() },
+		);
 		return token;
 	}
 
+	/** Spends a password-reset link once; an activation link never resets a password. */
 	async consume(tokenHash: string, at: string): Promise<PasswordResetToken | null> {
+		const when = new Date(at);
 		const doc = await PasswordResetTokenModel.findOneAndUpdate(
-			{ tokenHash, consumedAt: null, expiresAt: { $gt: new Date(at) } },
-			{ $set: { consumedAt: new Date(at) } },
+			{ tokenHash, consumedAt: null, purpose: { $ne: 'activation' }, ...usableAt(when) },
+			{ $set: { consumedAt: when } },
 			{ returnDocument: 'after' },
 		)
 			.select('+tokenHash')
-			.lean<{
-				_id: string;
-				userId: string;
-				tokenHash: string;
-				audience: string;
-				ipHash: string | null;
-				userAgentHash: string | null;
-				createdAt: Date;
-				expiresAt: Date;
-				consumedAt: Date | null;
-			}>()
+			.lean<ResetTokenLean>()
 			.exec();
+		return doc ? toResetToken(doc) : null;
+	}
 
-		if (!doc) return null;
-		return {
-			id: doc._id,
-			userId: doc.userId,
-			tokenHash: doc.tokenHash,
-			audience: doc.audience as PasswordResetToken['audience'],
-			ipHash: doc.ipHash ?? null,
-			userAgentHash: doc.userAgentHash ?? null,
-			createdAt: isoRequired(doc.createdAt),
-			expiresAt: isoRequired(doc.expiresAt),
-			consumedAt: iso(doc.consumedAt),
-		};
+	async findByHash(tokenHash: string): Promise<PasswordResetToken | null> {
+		const doc = await PasswordResetTokenModel.findOne({ tokenHash }, null, { session: sessionFrom() })
+			.select('+tokenHash')
+			.lean<ResetTokenLean>()
+			.exec();
+		return doc ? toResetToken(doc) : null;
+	}
+
+	/**
+	 * Claims an activation link in one conditional write (inside the caller's transaction): only while unused and
+	 * usable, so two presses, two devices or two servers end with one claim.
+	 */
+	async claimActivation(tokenHash: string, at: string): Promise<PasswordResetToken | null> {
+		const when = new Date(at);
+		const doc = await PasswordResetTokenModel.findOneAndUpdate(
+			{ tokenHash, purpose: 'activation', consumedAt: null, ...usableAt(when) },
+			{ $set: { consumedAt: when } },
+			{ returnDocument: 'after', session: sessionFrom() },
+		)
+			.select('+tokenHash')
+			.lean<ResetTokenLean>()
+			.exec();
+		return doc ? toResetToken(doc) : null;
+	}
+
+	/**
+	 * Ends a customer's other activation links still usable: `used` spends them (activating ends the copy sent by the
+	 * other channel, which then reads "already used"), `expired` ends their usable time (a newer link was sent, so the
+	 * older one reads "expired"). The rows stay until their TTL.
+	 */
+	async endActivations(userId: string, at: string, how: 'used' | 'expired', exceptId?: string): Promise<number> {
+		const when = new Date(at);
+		const result = await PasswordResetTokenModel.updateMany(
+			{
+				userId,
+				purpose: 'activation',
+				consumedAt: null,
+				...usableAt(when),
+				...(exceptId ? { _id: { $ne: exceptId } } : {}),
+			},
+			{ $set: how === 'used' ? { consumedAt: when } : { usableUntil: when } },
+			{ session: sessionFrom() },
+		).exec();
+		return result.modifiedCount;
 	}
 
 	/** Spent rather than deleted, so the row still shows what existed until its TTL removes it. */
@@ -461,9 +530,31 @@ export class MongoPasswordResetTokenRepository implements PasswordResetTokenRepo
 	}
 }
 
+type VerificationTokenLean = {
+	_id: string;
+	userId: string;
+	emailNormalized: string;
+	tokenHash: string;
+	createdAt: Date;
+	expiresAt: Date;
+	consumedAt: Date | null;
+	usableUntil?: Date | null;
+};
+
+const toVerificationToken = (doc: VerificationTokenLean): EmailVerificationToken => ({
+	id: doc._id,
+	userId: doc.userId,
+	emailNormalized: doc.emailNormalized,
+	tokenHash: doc.tokenHash,
+	createdAt: isoRequired(doc.createdAt),
+	expiresAt: isoRequired(doc.expiresAt),
+	consumedAt: iso(doc.consumedAt),
+	usableUntil: iso(doc.usableUntil ?? null),
+});
+
 export class MongoEmailVerificationTokenRepository implements EmailVerificationTokenRepository {
 	async create(token: EmailVerificationToken): Promise<EmailVerificationToken> {
-		const { id, createdAt, expiresAt, consumedAt, ...rest } = token;
+		const { id, createdAt, expiresAt, consumedAt, usableUntil, ...rest } = token;
 		await EmailVerificationTokenModel.create([
 			{
 				_id: id,
@@ -471,39 +562,31 @@ export class MongoEmailVerificationTokenRepository implements EmailVerificationT
 				createdAt: new Date(createdAt),
 				expiresAt: new Date(expiresAt),
 				consumedAt: consumedAt ? new Date(consumedAt) : null,
+				usableUntil: usableUntil ? new Date(usableUntil) : null,
 			},
 		]);
 		return token;
 	}
 
 	async consume(tokenHash: string, at: string): Promise<EmailVerificationToken | null> {
+		const when = new Date(at);
 		const doc = await EmailVerificationTokenModel.findOneAndUpdate(
-			{ tokenHash, consumedAt: null, expiresAt: { $gt: new Date(at) } },
-			{ $set: { consumedAt: new Date(at) } },
+			{ tokenHash, consumedAt: null, ...usableAt(when) },
+			{ $set: { consumedAt: when } },
 			{ returnDocument: 'after' },
 		)
 			.select('+tokenHash')
-			.lean<{
-				_id: string;
-				userId: string;
-				emailNormalized: string;
-				tokenHash: string;
-				createdAt: Date;
-				expiresAt: Date;
-				consumedAt: Date | null;
-			}>()
+			.lean<VerificationTokenLean>()
 			.exec();
+		return doc ? toVerificationToken(doc) : null;
+	}
 
-		if (!doc) return null;
-		return {
-			id: doc._id,
-			userId: doc.userId,
-			emailNormalized: doc.emailNormalized,
-			tokenHash: doc.tokenHash,
-			createdAt: isoRequired(doc.createdAt),
-			expiresAt: isoRequired(doc.expiresAt),
-			consumedAt: iso(doc.consumedAt),
-		};
+	async findByHash(tokenHash: string): Promise<EmailVerificationToken | null> {
+		const doc = await EmailVerificationTokenModel.findOne({ tokenHash })
+			.select('+tokenHash')
+			.lean<VerificationTokenLean>()
+			.exec();
+		return doc ? toVerificationToken(doc) : null;
 	}
 
 	/** Spent rather than deleted, so the row still shows what existed until its TTL removes it. */
@@ -836,6 +919,15 @@ export class MongoCustomerAuthRepository implements CustomerAuthRepository {
 
 	async setStatus(customerId: string, status: CustomerStatus): Promise<void> {
 		await CustomerModel.updateOne({ _id: customerId }, { $set: { status } }).exec();
+	}
+
+	async activatePending(customerId: string): Promise<boolean> {
+		const result = await CustomerModel.updateOne(
+			{ _id: customerId, status: 'pending' },
+			{ $set: { status: 'active' } },
+			{ session: sessionFrom() },
+		).exec();
+		return result.modifiedCount === 1;
 	}
 
 	async bumpTokenVersion(customerId: string): Promise<number> {

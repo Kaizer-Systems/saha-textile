@@ -6,6 +6,7 @@ import { fillEmailTemplateIds } from '../migrations/email-template-ids';
 import { writeLaunchCurrencySymbols } from '../migrations/fx-launch-symbols';
 import { seedLegalPages } from '../migrations/legal-pages';
 import { splitMessageTemplatesByChannel } from '../migrations/message-templates-per-channel';
+import { addNewsletterConfirmTemplate } from '../migrations/newsletter-confirm-template';
 import { setOwnerOrderNumberFormat } from '../migrations/order-number-format';
 import { prepareOrdersBusinessesAndZones } from '../migrations/orders-businesses-zones';
 import { giveMailboxAccessRights } from '../migrations/mailbox-rights';
@@ -273,5 +274,12 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Back in stock (owner, 23 Dec 2026: "once that check is met and reminder is sent, the entry is removed from that list"): each back-in-stock request already emailed moves from the waiting list to the sent list, which keeps only its product, variant and dates for the Insights demand count, so its customer can ask for the item again; the empty "notified" date leaves the waiting requests. Safe to run twice: a request already moved keeps its sent row, and nothing is left to move or tidy',
 		half: 'expand',
 		up: () => keepOnlyWaitingStockAlerts(),
+	},
+	{
+		id: '0033-newsletter-confirm-template',
+		description:
+			'Marketing consent (consent brief, approved 23 Dec 2026): the email row of the newsletter’s "confirm your email" message for guests, as a draft with no MSG91 template ID until that template is registered. Safe to run twice: a row already there keeps everything set',
+		half: 'expand',
+		up: () => addNewsletterConfirmTemplate(),
 	},
 ];

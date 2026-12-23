@@ -6,7 +6,7 @@ import {
 	CommunicationSendGate,
 	communicationGroupForTemplate,
 	type CommunicationSwitchRepository,
-	type ConsentRepository,
+	type MarketingConsentRepository,
 	type MessageOutboxRepository,
 	type NotificationPort,
 	type NotificationSendCheck,
@@ -24,7 +24,8 @@ export interface NotificationStores {
 	settings: NotificationSettingsRepository;
 	templates: NotificationTemplateRepository;
 	outbox: MessageOutboxRepository;
-	consent: ConsentRepository;
+	/** The marketing consent records every offer is checked against (consent brief, 23 Dec 2026). */
+	offers: MarketingConsentRepository;
 	/** Settings › Communications switches; every sender obeys them. */
 	switches: CommunicationSwitchRepository;
 }
@@ -60,7 +61,7 @@ export function buildNotificationPort(
 			settings: stores.settings,
 			templates: stores.templates,
 			outbox: stores.outbox,
-			consent: stores.consent,
+			offers: stores.offers,
 			gate,
 		});
 	}

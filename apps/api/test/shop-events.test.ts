@@ -479,23 +479,29 @@ describe('the event message', () => {
 			linkHref: '/collections/sarees',
 			...patch,
 		});
-	const customer = (id: string, email: string | null, preferredLocale: string | null = null) => ({
-		id,
-		email,
-		preferredLocale,
+	const person = (id: string, destination: string, preferredLocale: string | null = null, guest = false) => ({
+		record: { id: `mc_${id}` },
+		destination,
+		customer: guest ? null : { id, preferredLocale },
 	});
 
-	function messenger(withConsents = true, withNotifications = true) {
-		const pages = [
-			[customer('c1', 'a@example.com', 'bn'), customer('c2', null), customer('c3', 'c@example.com', 'fr')],
-			[customer('c4', 'd@example.com')],
-		];
-		const customers = {
-			list: vi.fn(async ({ page }: { page: number }) => ({ items: pages[page - 1] ?? [], meta: { total: 201 } })),
+	/** The consent store's recipients by channel; the cookie box is never read for messages. */
+	function messenger(withConsents = true, withNotifications = true, sms: unknown[] = []) {
+		const lists: Record<string, unknown[]> = {
+			email: [
+				person('c1', 'a@example.com', 'bn'),
+				person('c3', 'c@example.com', 'fr'),
+				person('g1', 'guest@example.com', null, true),
+			],
+			sms,
 		};
 		const consents = {
-			findLatestForUser: vi.fn(async (id: string) =>
-				id === 'c4' ? null : { categories: { marketing: id !== 'c3' || true } },
+			recipients: vi.fn(async function* (channel: string) {
+				yield* lists[channel] ?? [];
+			}),
+			stopLink: vi.fn(
+				(record: { id: string }, channel: string, _to: string, locale: string) =>
+					`https://shop.example/${locale}/offers?stop=${record.id}-${channel}`,
 			),
 		};
 		const notifications = {
@@ -505,57 +511,94 @@ describe('the event message', () => {
 			}),
 		};
 		const sender = new EventMessenger(
-			customers as never,
 			config,
 			withConsents ? (consents as never) : null,
 			withNotifications ? (notifications as never) : null,
 			{ media: { shopOrigin: 'https://shop.example/' } } as never,
 		);
-		return { sender, customers, consents, notifications };
+		return { sender, consents, notifications };
 	}
 
-	it('counts customers with an email and marketing consent, page by page', async () => {
-		const { sender, customers } = messenger();
-		expect(await sender.count()).toBe(2);
-		expect(customers.list).toHaveBeenCalledTimes(2);
+	it('counts each person the message reaches by email or SMS once', async () => {
+		const { sender } = messenger(true, true, [person('c1', '+919876543210'), person('c9', '+919800000000')]);
+		expect(await sender.count()).toBe(4);
 		expect(await messenger(false).sender.count()).toBe(0);
 	});
 
-	it('sends each customer the message in their language and keeps going past a failure', async () => {
-		const { sender, notifications } = messenger();
-		expect(await sender.announce(event())).toBe(1);
-		expect(notifications.send).toHaveBeenCalledTimes(2);
-		expect(notifications.send).toHaveBeenNthCalledWith(
-			1,
-			expect.objectContaining({
-				// A sale goes out as the sale announcement (its own SMS row; the shared event email).
-				templateKey: 'sale_announcement',
-				category: 'marketing',
-				destination: 'a@example.com',
-				idempotencyKey: 'event:evt_1:c1',
-				// What the registered template reads: plain words, the days in the customer's language, a whole address.
-				variables: {
-					title: 'পুজোর সেল',
-					message: 'Up to 30% off',
-					when_line: '20–27 সেপ্টেম্বর 2027',
-					link: 'https://shop.example/bn/collections/sarees',
-				},
-			}),
-		);
-		// A language the shop doesn't have falls back to English.
-		expect(notifications.send).toHaveBeenNthCalledWith(
-			2,
-			expect.objectContaining({
-				destination: 'c@example.com',
-				variables: {
-					title: 'Puja Sale',
-					message: 'Up to 30% off',
-					when_line: '20–27 Sep 2027',
-					link: 'https://shop.example/en/collections/sarees',
-				},
-			}),
-		);
-		expect(await messenger(true, false).sender.announce(event())).toBe(0);
+	it('sends each person the email in their language with their own Unsubscribe link, past a failure', async () => {
+		vi.useFakeTimers({ now: new Date('2026-12-23T17:00:00.000Z'), toFake: ['Date'] }); // 22:30 India time
+		try {
+			const { sender, notifications } = messenger(true, true, [person('c1', '+919876543210')]);
+			expect(await sender.announce(event())).toBe(2);
+			expect(notifications.send).toHaveBeenCalledTimes(3);
+			expect(notifications.send).toHaveBeenNthCalledWith(
+				1,
+				expect.objectContaining({
+					channel: 'email',
+					// A sale goes out as the sale announcement (its own SMS row; the shared event email).
+					templateKey: 'sale_announcement',
+					category: 'marketing',
+					destination: 'a@example.com',
+					userId: 'c1',
+					idempotencyKey: 'event:evt_1:email:mc_c1',
+					// What the registered template reads: plain words, the days in the person's language, whole addresses.
+					variables: {
+						title: 'পুজোর সেল',
+						message: 'Up to 30% off',
+						when_line: '20–27 সেপ্টেম্বর 2027',
+						link: 'https://shop.example/bn/collections/sarees',
+						unsubscribe_url: 'https://shop.example/bn/offers?stop=mc_c1-email',
+					},
+				}),
+			);
+			// A language the shop doesn't have falls back to English; a guest has no account and reads English.
+			expect(notifications.send).toHaveBeenNthCalledWith(
+				2,
+				expect.objectContaining({
+					destination: 'c@example.com',
+					variables: expect.objectContaining({ title: 'Puja Sale' }),
+				}),
+			);
+			expect(notifications.send).toHaveBeenNthCalledWith(
+				3,
+				expect.objectContaining({ destination: 'guest@example.com', userId: undefined }),
+			);
+			expect(await messenger(true, false).sender.announce(event())).toBe(0);
+			expect(await messenger(false).sender.announce(event())).toBe(0);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it('sends the offer SMS only in promotional hours, with the event link and the person’s stop link', async () => {
+		vi.useFakeTimers({ now: new Date('2026-12-23T06:00:00.000Z'), toFake: ['Date'] }); // 11:30 India time
+		try {
+			const { sender, notifications } = messenger(true, true, [
+				person('c1', '+919876543210', 'bn'),
+				person('c3', '+919800000000', 'fr'),
+			]);
+			notifications.send.mockImplementation(async ({ destination }: { destination: string }) => {
+				if (destination === '+919800000000') throw 'down';
+				return undefined;
+			});
+			expect(await sender.announce(event({ type: 'launch' }))).toBe(4);
+			expect(notifications.send).toHaveBeenCalledWith(
+				expect.objectContaining({
+					channel: 'sms',
+					category: 'marketing',
+					templateKey: 'new_launch_announcement',
+					destination: '+919876543210',
+					userId: 'c1',
+					idempotencyKey: 'event:evt_1:sms:mc_c1',
+					variables: {
+						link: 'https://shop.example/bn/collections/sarees',
+						stop_url: 'https://shop.example/bn/offers?stop=mc_c1-sms',
+					},
+				}),
+			);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it('sends the test in every language, with empty times and the home page when unset', async () => {
@@ -570,7 +613,13 @@ describe('the event message', () => {
 				// A launch (a new collection) goes out as the new-collection announcement.
 				templateKey: 'new_launch_announcement',
 				category: 'transactional',
-				variables: { title: '', message: '', when_line: '', link: 'https://shop.example/bn/' },
+				variables: {
+					title: '',
+					message: '',
+					when_line: '',
+					link: 'https://shop.example/bn/',
+					unsubscribe_url: 'https://shop.example/bn/offers',
+				},
 			}),
 		);
 		await messenger(true, false).sender.test(event(), 'owner@sahatextile.com');
@@ -1153,19 +1202,6 @@ describe('the remaining event branches', () => {
 			const review = await h.admin.review(later.id);
 			expect(review.problems).toEqual([]);
 		}
-	});
-
-	it('logs a send that fails with something other than an error', async () => {
-		const customers = {
-			list: vi.fn(async () => ({
-				items: [{ id: 'c1', email: 'a@example.com', preferredLocale: null }],
-				meta: { total: 1 },
-			})),
-		};
-		const consents = { findLatestForUser: vi.fn(async () => ({ categories: { marketing: true } })) };
-		const notifications = { send: vi.fn(async () => Promise.reject('down')) };
-		const sender = new EventMessenger(customers as never, config, consents as never, notifications as never);
-		expect(await sender.announce(ShopEvent.parse({ id: 'evt_1', type: 'sale', name: 'Sale' }))).toBe(0);
 	});
 
 	it('leaves out a published sale already past its end, and resolves a picture through storage', async () => {

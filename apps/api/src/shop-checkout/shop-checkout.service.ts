@@ -55,6 +55,7 @@ import {
 	spreadDiscount,
 } from '@saha-textile/core-domain';
 
+import { MarketingConsentService } from '../consent/marketing-consent.service';
 import { AddressBookService, type CheckedPostalAddress } from '../addresses/address-book.service';
 import { historyEntry, metaOf } from '../admin-orders/admin-orders.service';
 import { OrderStock } from '../admin-orders/order-stock';
@@ -156,6 +157,13 @@ export class ShopCheckoutService {
 		@Optional()
 		@Inject(GiftCardCatalogueService)
 		private readonly giftCardCatalogue: Pick<GiftCardCatalogueService, 'orderCard'> | null = null,
+		/**
+		 * The customer's own offer switches, read live for coupons "only for customers who get our offers" (consent brief,
+		 * 23 Dec 2026), when a code is applied and again at Pay, which rebuilds this quote.
+		 */
+		@Optional()
+		@Inject(MarketingConsentService)
+		private readonly consents: Pick<MarketingConsentService, 'offersOf'> | null = null,
 	) {}
 
 	async quote(
@@ -659,6 +667,8 @@ export class ShopCheckoutService {
 		const contexts = new Map<string, CouponContext>();
 		const unknown: CheckoutQuote['couponRefusals'] = [];
 		const firstOrder = (await this.orders.countPlacedByCustomer(customer.id)) === 0;
+		// No copy: the switches as they are now (absent only without the consent store, which skips the check).
+		const offers = this.consents ? await this.consents.offersOf(customer.id) : undefined;
 		for (const typed of [...new Set(input.couponCodes.map((value) => value.toUpperCase()))]) {
 			const coupon = await this.coupons.findByCode(typed);
 			if (!coupon) {
@@ -669,7 +679,7 @@ export class ShopCheckoutService {
 			contexts.set(coupon.id, {
 				channel: 'shop',
 				now: now.toISOString(),
-				buyer: { kind: 'person', customerId: customer.id, isFirstOrder: firstOrder },
+				buyer: { kind: 'person', customerId: customer.id, isFirstOrder: firstOrder, offers },
 				usesByThisBuyer: await this.coupons.usesBy(coupon.id, `customer:${customer.id}`),
 				// The coupon schema defaults the count to 0, so it is always a number.
 				usesInAll: coupon.usedCount,

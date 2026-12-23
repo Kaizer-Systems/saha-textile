@@ -21,12 +21,13 @@ describe('verified-before-creation signup contracts', () => {
 	it('finalisation accepts no identifiers at all', () => {
 		const parsed = FinaliseSignupRequest.parse({
 			password: 'a-sufficiently-long-password',
+			termsAccepted: true,
 			email: 'attacker-supplied@example.test',
 			phone: '+919000000000',
 			providerSubject: 'sub_injected',
 		});
 
-		expect(parsed).toEqual({ password: 'a-sufficiently-long-password' });
+		expect(parsed).toEqual({ password: 'a-sufficiently-long-password', termsAccepted: true, offers: false });
 		expect(parsed).not.toHaveProperty('email');
 		expect(parsed).not.toHaveProperty('phone');
 		expect(parsed).not.toHaveProperty('providerSubject');
@@ -34,7 +35,7 @@ describe('verified-before-creation signup contracts', () => {
 
 	/** Social signups finalise with no password; one is set later, deliberately. */
 	it('permits finalisation with no password for the social paths', () => {
-		expect(FinaliseSignupRequest.parse({})).toEqual({});
+		expect(FinaliseSignupRequest.parse({ termsAccepted: true })).toEqual({ termsAccepted: true, offers: false });
 	});
 
 	it('holds the 12-character password floor when one is supplied', () => {

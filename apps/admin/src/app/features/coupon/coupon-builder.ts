@@ -42,6 +42,9 @@ export function blankCoupon(): CouponWrite {
 		validUntil: null,
 		combines: false,
 		usableOnZonePrices: false,
+		// Consent brief (23 Dec 2026): not the welcome coupon, and no "only for customers who get our offers" limit.
+		newsletterWelcome: false,
+		onlyForOffersBy: { email: false, sms: false },
 		enabled: false,
 	};
 }
@@ -65,6 +68,8 @@ const FIELD_KEYS = [
 	'validUntil',
 	'combines',
 	'usableOnZonePrices',
+	'newsletterWelcome',
+	'onlyForOffersBy',
 ] as const satisfies ReadonlyArray<keyof CouponFields>;
 
 /** Only the coupon's own fields: no id, counts, switch or revision. */

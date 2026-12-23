@@ -6152,6 +6152,7 @@
 	"ord_coupon_refusal_expired": "it has ended",
 	"ord_coupon_refusal_wrongChannel": "not for admin orders",
 	"ord_coupon_refusal_notForThisBuyer": "not for this buyer",
+	"ord_coupon_refusal_needsOffers": "only for customers who get our offers",
 	"ord_coupon_refusal_firstOrderOnly": "for a first order only",
 	"ord_coupon_refusal_usedUpForCustomer": "this buyer has used it already",
 	"ord_coupon_refusal_usedUp": "all its uses are taken",

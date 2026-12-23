@@ -67,6 +67,17 @@ export class DuplicateCouponCodeError extends Error {
 	}
 }
 
+/**
+ * Two staff saved a welcome coupon at the same moment: the unique index let one win (consent brief, 23 Dec 2026), and
+ * the other is told to reload.
+ */
+export class WelcomeCouponTakenError extends Error {
+	constructor() {
+		super('Another coupon became the welcome coupon at the same moment');
+		this.name = 'WelcomeCouponTakenError';
+	}
+}
+
 /** Extra search words and staff attention reasons kept beside an order (never part of the record). */
 export interface OrderWriteMeta {
 	/** References found elsewhere (tracking numbers, payment references) the order is found by. */
@@ -249,7 +260,18 @@ export interface CouponRepository {
 	findByCode(code: string): Promise<Coupon | null>;
 	/** Coupons this channel can offer now (the admin checkout's popup). */
 	listUsable(channel: 'shop' | 'admin', now: Date): Promise<Coupon[]>;
+	/**
+	 * Saves with a revision check, joining the caller's transaction. A taken code throws `DuplicateCouponCodeError`; a
+	 * second welcome coupon throws `WelcomeCouponTakenError`.
+	 */
 	save(coupon: Coupon, expectedRevision: number | null): Promise<Coupon>;
+	/** The coupon holding the welcome mark, if any (consent brief, 23 Dec 2026). */
+	findWelcome(): Promise<Coupon | null>;
+	/**
+	 * Takes the welcome mark off every coupon but `exceptId`, in the caller's transaction (saving another coupon with the
+	 * mark moves it: the old one stays on as an ordinary coupon). Answers the codes it was taken from.
+	 */
+	clearWelcome(exceptId: string, by: string): Promise<string[]>;
 	setEnabled(ids: readonly string[], enabled: boolean, by: string): Promise<string[]>;
 	delete(ids: readonly string[]): Promise<string[]>;
 	/**

@@ -1,6 +1,7 @@
 import { Global, Module } from '@nestjs/common';
 
 import { CartModule } from '../cart/cart.module';
+import { ActivationService } from './activation.service';
 import { AdminAuthController } from './admin-auth.controller';
 import { AdminInviteService } from './admin-invite.service';
 import { AdminSecurityService } from './admin-security.service';
@@ -22,6 +23,7 @@ import { StorefrontAuthController } from './storefront-auth.controller';
 	controllers: [StorefrontAuthController, AdminAuthController],
 	providers: [
 		AuthService,
+		ActivationService,
 		SessionService,
 		SignupService,
 		OAuthService,

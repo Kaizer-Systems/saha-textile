@@ -63,6 +63,7 @@ import { PersistenceModule } from './infra/persistence.module';
 import { ClusterModule } from './infra/cluster/cluster.module';
 import { OrdersModule } from './orders/orders.module';
 import { PrivacyModule } from './privacy/privacy.module';
+import { ConsentModule } from './consent/consent.module';
 import { PromotionsModule } from './promotions/promotions.module';
 import { SecurityModule } from './security/security.module';
 import { StorefrontModule } from './storefront/storefront.module';
@@ -111,6 +112,7 @@ export class AppModule {
 				SecurityModule,
 				StorefrontModule,
 				PrivacyModule,
+				ConsentModule,
 				MediaModule,
 				BlogModule,
 				LegalPagesModule,

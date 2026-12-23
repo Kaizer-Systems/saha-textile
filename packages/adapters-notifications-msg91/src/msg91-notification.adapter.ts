@@ -7,18 +7,20 @@ import type {
 	NotificationChannelSettings,
 	NotificationTemplate,
 } from '@saha-textile/contracts';
-import type {
-	CommunicationSendGate,
-	ConsentRepository,
-	MessageOutboxRepository,
-	NotificationKind,
-	NotificationMessage,
-	NotificationPort,
-	NotificationResult,
-	NotificationSendCheck,
-	NotificationStop,
-	NotificationSettingsRepository,
-	NotificationTemplateRepository,
+import {
+	offerAllowedTo,
+	withinPromotionalHours,
+	type CommunicationSendGate,
+	type MarketingConsentRepository,
+	type MessageOutboxRepository,
+	type NotificationKind,
+	type NotificationMessage,
+	type NotificationPort,
+	type NotificationResult,
+	type NotificationSendCheck,
+	type NotificationStop,
+	type NotificationSettingsRepository,
+	type NotificationTemplateRepository,
 } from '@saha-textile/core-domain';
 
 import { attachmentProblem } from './attachments.js';
@@ -37,7 +39,11 @@ export interface Msg91NotificationAdapterDeps {
 	settings: NotificationSettingsRepository;
 	templates: NotificationTemplateRepository;
 	outbox: MessageOutboxRepository;
-	consent: ConsentRepository;
+	/**
+	 * The marketing consent records (consent brief, approved 23 Dec 2026): an offer goes only when the person's own switch
+	 * for its channel is on for exactly this address. The cookie box is never read for messages.
+	 */
+	offers: Pick<MarketingConsentRepository, 'findByCustomer' | 'findByGuestEmail'>;
 	/** Settings › Communications: a message switched off on a channel is not sent. */
 	gate?: Pick<CommunicationSendGate, 'allows'>;
 	fetchImpl?: Msg91Fetch;
@@ -57,7 +63,7 @@ export class Msg91NotificationAdapter implements NotificationPort, NotificationS
 	private readonly settings: NotificationSettingsRepository;
 	private readonly templates: NotificationTemplateRepository;
 	private readonly outbox: MessageOutboxRepository;
-	private readonly consent: ConsentRepository;
+	private readonly offers: Pick<MarketingConsentRepository, 'findByCustomer' | 'findByGuestEmail'>;
 	private readonly gate: Pick<CommunicationSendGate, 'allows'> | null;
 	private readonly now: () => Date;
 	private readonly idFactory: () => string;
@@ -67,7 +73,7 @@ export class Msg91NotificationAdapter implements NotificationPort, NotificationS
 		this.settings = deps.settings;
 		this.templates = deps.templates;
 		this.outbox = deps.outbox;
-		this.consent = deps.consent;
+		this.offers = deps.offers;
 		this.gate = deps.gate ?? null;
 		this.now = deps.now ?? (() => new Date());
 		this.idFactory = deps.idFactory ?? (() => `outbox_${randomUUID()}`);
@@ -173,9 +179,13 @@ export class Msg91NotificationAdapter implements NotificationPort, NotificationS
 		nowIso: string,
 	): Promise<NotificationResult> {
 		if (message.category === 'marketing') {
-			const allowed = await this.hasMarketingConsent(message.userId);
+			const allowed = await this.hasMarketingConsent(message);
 			if (!allowed) {
 				return this.finish(outboxEntryId, 'suppressed_no_consent', null, null);
+			}
+			// Promotional SMS only in the hours operators allow (dated rule data, read at the moment of sending).
+			if (message.channel === 'sms' && !withinPromotionalHours(this.now())) {
+				return this.finish(outboxEntryId, 'suppressed_no_consent', null, 'Outside promotional SMS hours');
 			}
 		}
 
@@ -218,10 +228,16 @@ export class Msg91NotificationAdapter implements NotificationPort, NotificationS
 		return this.finish(outboxEntryId, 'sent', toolResult.providerMessageId, null, nowIso);
 	}
 
-	private async hasMarketingConsent(userId: string | undefined): Promise<boolean> {
-		if (!userId) return false;
-		const latest = await this.consent.findLatestForUser(userId);
-		return latest?.categories.marketing === true;
+	/**
+	 * The person's own switch for this channel, on for exactly this address: a customer's record by their id, a guest's
+	 * by the email. WhatsApp has no offer switch, so a marketing WhatsApp message never goes.
+	 */
+	private async hasMarketingConsent(message: NotificationMessage): Promise<boolean> {
+		if (message.channel === 'whatsapp') return false;
+		const record = message.userId
+			? await this.offers.findByCustomer(message.userId)
+			: await this.offers.findByGuestEmail(message.destination);
+		return offerAllowedTo(record, message.channel, message.destination);
 	}
 
 	private async finish(

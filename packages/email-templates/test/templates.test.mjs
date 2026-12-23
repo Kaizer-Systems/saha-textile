@@ -37,11 +37,11 @@ const PROD = {
 	preview_assets: 'https://sahatextile.com/media',
 };
 
-describe('the 28 MSG91 email templates', () => {
+describe('the 29 MSG91 email templates', () => {
 	it('has every template once, including order_payment_link, payment_receipt and order_extra_delivery', () => {
 		const names = TEMPLATES.map((template) => template.name);
-		expect(names).toHaveLength(28);
-		expect(new Set(names).size).toBe(28);
+		expect(names).toHaveLength(29);
+		expect(new Set(names).size).toBe(29);
 		expect(names).toEqual(
 			expect.arrayContaining([
 				'order_payment_link',
@@ -52,6 +52,7 @@ describe('the 28 MSG91 email templates', () => {
 				'gift_card_received',
 				'gift_card_to_give',
 				'gift_card_reminder',
+				'newsletter_confirm',
 			]),
 		);
 	});
@@ -278,18 +279,18 @@ describe('registering with MSG91', () => {
 		expect(registeredName('otp_login')).toBe('saha_textile_email_otp_login');
 	});
 
-	it('lists the templates in the brief’s order, C1 to C28', () => {
-		expect(TEMPLATES.map((t) => t.c).sort((a, b) => a - b)).toEqual(Array.from({ length: 28 }, (_, n) => n + 1));
+	it('lists the templates in the brief’s order, C1 to C29', () => {
+		expect(TEMPLATES.map((t) => t.c).sort((a, b) => a - b)).toEqual(Array.from({ length: 29 }, (_, n) => n + 1));
 		const { index } = registrable();
-		expect(index.map((entry) => entry.c)).toEqual(Array.from({ length: 28 }, (_, n) => `C${n + 1}`));
+		expect(index.map((entry) => entry.c)).toEqual(Array.from({ length: 29 }, (_, n) => `C${n + 1}`));
 		expect(index.slice(0, 2).map((entry) => entry.key)).toEqual(['otp_register', 'otp_login']);
-		expect(index.at(-1).key).toBe('gift_card_reminder');
+		expect(index.at(-1).key).toBe('newsletter_confirm');
 	});
 
 	it('keeps the environment marks without values, and lists each file once with index.json last', () => {
 		const { files, problems } = registrable();
 		expect(problems).toEqual([]);
-		expect(files).toHaveLength(29);
+		expect(files).toHaveLength(30);
 		expect(files.at(-1)[0]).toBe('index.json');
 		expect(files[0]).toEqual(['saha_textile_email_otp_register.html', render(TEMPLATES[0])]);
 		expect(files[0][1]).toContain('[[logo_url]]');
@@ -369,5 +370,26 @@ describe('registering with MSG91', () => {
 		if (typeof expected === 'number') expect(problems).toHaveLength(expected);
 		else expect(problems).toEqual(expected.map((problem) => `values: ${problem}`));
 		expect(registrable(values)).toEqual({ files: [], index: [], problems });
+	});
+});
+
+describe('the newsletter confirmation email (consent brief, 23 Dec 2026)', () => {
+	const confirm = TEMPLATES.find((template) => template.name === 'newsletter_confirm');
+
+	it('is transactional, says why it came, and carries no Unsubscribe', () => {
+		const html = render(confirm);
+		expect(confirm.kind).toBeUndefined();
+		expect(html).toContain('this address was entered in the newsletter box on sahatextile.com');
+		expect(html).not.toContain('unsubscribe_url');
+		expect(Object.keys(confirm.variables)).toEqual(['confirm_url', 'has_welcome_coupon']);
+	});
+
+	it('shows the coupon line only while a welcome coupon is offered, naming no code or amount', () => {
+		const html = render(confirm);
+		const withCoupon = renderSample(html, { confirm_url: '#', has_welcome_coupon: true });
+		const without = renderSample(html, { confirm_url: '#', has_welcome_coupon: false });
+		expect(withCoupon).toContain('we’ll show you your welcome coupon');
+		expect(without).not.toContain('welcome coupon');
+		expect(without).toContain('Confirm my email');
 	});
 });

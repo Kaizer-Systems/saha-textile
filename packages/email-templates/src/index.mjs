@@ -1,5 +1,5 @@
 /**
- * The 28 email templates registered with MSG91 (22 from the message-templates document, plus order_payment_link,
+ * The 29 email templates registered with MSG91 (22 from the message-templates document, plus order_payment_link,
  * payment_receipt, order_extra_delivery and the gift card's three). Each is registered as `saha_textile_email_<name>`
  * (`registeredName`); the `[[tokens]]` are filled per environment from `values/<env>.json` (`tokenValues`, `registrable`)
  * just before registering.

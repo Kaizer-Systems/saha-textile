@@ -56,6 +56,10 @@ export const NOTIFICATION_SETTINGS_REPOSITORY = Symbol('NotificationSettingsRepo
 export const NOTIFICATION_TEMPLATE_REPOSITORY = Symbol('NotificationTemplateRepository');
 export const MESSAGE_OUTBOX_REPOSITORY = Symbol('MessageOutboxRepository');
 export const CONSENT_REPOSITORY = Symbol('ConsentRepository');
+/** Offers by email and SMS: one record per person and its add-only history (consent brief, 23 Dec 2026). */
+export const MARKETING_CONSENT_REPOSITORY = Symbol('MarketingConsentRepository');
+/** Every tick of the terms box, add-only. */
+export const TERMS_ACCEPTANCE_REPOSITORY = Symbol('TermsAcceptanceRepository');
 export const AUDIT_LOG_REPOSITORY = Symbol('AuditLogRepository');
 export const ROLE_REPOSITORY = Symbol('RoleRepository');
 export const ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY = Symbol('AdminUserRoleAssignmentRepository');

@@ -30,6 +30,7 @@ source_of_truth:
     - apps/api/src/catalog
     - apps/api/src/communications
     - apps/api/src/company
+    - apps/api/src/consent
     - apps/api/src/counter
     - apps/api/src/critical-css
     - apps/api/src/currency
@@ -82,7 +83,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1243 routes in 52 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1255 routes in 53 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -159,39 +160,40 @@ The response is `no-store`. It returns a 32-byte token in the body and sets the 
 
 These routes use the storefront cookie audience. A customer account exists only after both email and phone are verified through the signup routes. `GET /auth/storefront/me` returns 200 with `{ user: null }` for a guest with no session cookies. An expired access cookie with a live refresh cookie returns 401 `session_expired`, so the browser can rotate the session.
 
-| Method   | Route                                      | Access                  | Purpose                                                                      |
-| -------- | ------------------------------------------ | ----------------------- | ---------------------------------------------------------------------------- |
-| `GET`    | `/auth/storefront/session-notice`          | Public                  | Whether this browser was signed out when everyone was, after a key leak      |
-| `GET`    | `/auth/storefront/signup`                  | Public                  | The signup in flight for this browser, or null                               |
-| `DELETE` | `/auth/storefront/signup`                  | Public                  | Abandon the signup in flight for this browser                                |
-| `POST`   | `/auth/storefront/signup/start`            | Public                  | Begin a signup; no account exists until email and phone are verified         |
-| `POST`   | `/auth/storefront/signup/field`            | Public                  | Set an email or phone, clearing its proof                                    |
-| `POST`   | `/auth/storefront/signup/otp/request`      | Public                  | Send a code to a pending email or phone                                      |
-| `POST`   | `/auth/storefront/signup/otp/verify`       | Public                  | Verify a code; discloses an existing account only once control is proven     |
-| `POST`   | `/auth/storefront/signup/sign-in-existing` | Public                  | Sign in to the existing account a signup code just proved                    |
-| `POST`   | `/auth/storefront/signup/finalise`         | Public                  | Create the account from the proven values                                    |
-| `POST`   | `/auth/storefront/oauth/state`             | Public                  | Mint the single-use state a provider round-trip is bound to                  |
-| `POST`   | `/auth/storefront/oauth/google`            | Public                  | Verify a Google ID token; sign in or begin a signup                          |
-| `POST`   | `/auth/storefront/oauth/facebook`          | Public                  | Verify a Meta access token; sign in or begin a signup                        |
-| `GET`    | `/auth/storefront/login-methods`           | Storefront session      | Every way this customer can sign in                                          |
-| `POST`   | `/auth/storefront/step-up/request`         | Storefront session      | Send a step-up code to a chosen channel                                      |
-| `POST`   | `/auth/storefront/oauth/connect`           | Storefront session      | Link a social account after fresh proof                                      |
-| `POST`   | `/auth/storefront/oauth/disconnect`        | Storefront session      | Unlink a social account, never the last way in                               |
-| `POST`   | `/auth/storefront/login/password`          | Public                  | Password login (sets httpOnly session cookies)                               |
-| `POST`   | `/auth/storefront/login/email-otp/request` | Public                  | Request an email OTP (always answers generically)                            |
-| `POST`   | `/auth/storefront/login/email-otp/verify`  | Public                  | Verify an email OTP and start a session                                      |
-| `POST`   | `/auth/storefront/refresh`                 | Public                  | Rotate the session (reuse of an old token revokes the family)                |
-| `POST`   | `/auth/storefront/logout`                  | Public                  | Revoke the current session and clear cookies                                 |
-| `POST`   | `/auth/storefront/password/forgot`         | Public                  | Start a password reset (always answers generically)                          |
-| `POST`   | `/auth/storefront/password/reset`          | Public                  | Complete a password reset; revokes every existing session                    |
-| `POST`   | `/auth/storefront/password/set`            | Storefront session      | Set or change the password for the current account; signs other devices out  |
-| `POST`   | `/auth/storefront/activate`                | Public                  | Set the first password from an admin-minted activation token                 |
-| `GET`    | `/auth/storefront/me`                      | Public (identity probe) | Current storefront identity (200 with user null when the visitor is a guest) |
-| `GET`    | `/auth/storefront/sessions`                | Storefront session      | List the caller’s own live sessions                                          |
-| `DELETE` | `/auth/storefront/sessions/:id`            | Storefront session      | Revoke one of the caller’s own sessions                                      |
-| `POST`   | `/auth/storefront/sessions/revoke-others`  | Storefront session      | Revoke every session except this one                                         |
-| `POST`   | `/auth/storefront/email/verify`            | Public                  | Complete email verification with a token                                     |
-| `POST`   | `/auth/storefront/email/verify/resend`     | Storefront session      | Re-send the verification email for the current account                       |
+| Method   | Route                                      | Access                  | Purpose                                                                       |
+| -------- | ------------------------------------------ | ----------------------- | ----------------------------------------------------------------------------- |
+| `GET`    | `/auth/storefront/session-notice`          | Public                  | Whether this browser was signed out when everyone was, after a key leak       |
+| `GET`    | `/auth/storefront/signup`                  | Public                  | The signup in flight for this browser, or null                                |
+| `DELETE` | `/auth/storefront/signup`                  | Public                  | Abandon the signup in flight for this browser                                 |
+| `POST`   | `/auth/storefront/signup/start`            | Public                  | Begin a signup; no account exists until email and phone are verified          |
+| `POST`   | `/auth/storefront/signup/field`            | Public                  | Set an email or phone, clearing its proof                                     |
+| `POST`   | `/auth/storefront/signup/otp/request`      | Public                  | Send a code to a pending email or phone                                       |
+| `POST`   | `/auth/storefront/signup/otp/verify`       | Public                  | Verify a code; discloses an existing account only once control is proven      |
+| `POST`   | `/auth/storefront/signup/sign-in-existing` | Public                  | Sign in to the existing account a signup code just proved                     |
+| `POST`   | `/auth/storefront/signup/finalise`         | Public                  | Create the account from the proven values                                     |
+| `POST`   | `/auth/storefront/oauth/state`             | Public                  | Mint the single-use state a provider round-trip is bound to                   |
+| `POST`   | `/auth/storefront/oauth/google`            | Public                  | Verify a Google ID token; sign in or begin a signup                           |
+| `POST`   | `/auth/storefront/oauth/facebook`          | Public                  | Verify a Meta access token; sign in or begin a signup                         |
+| `GET`    | `/auth/storefront/login-methods`           | Storefront session      | Every way this customer can sign in                                           |
+| `POST`   | `/auth/storefront/step-up/request`         | Storefront session      | Send a step-up code to a chosen channel                                       |
+| `POST`   | `/auth/storefront/oauth/connect`           | Storefront session      | Link a social account after fresh proof                                       |
+| `POST`   | `/auth/storefront/oauth/disconnect`        | Storefront session      | Unlink a social account, never the last way in                                |
+| `POST`   | `/auth/storefront/login/password`          | Public                  | Password login (sets httpOnly session cookies)                                |
+| `POST`   | `/auth/storefront/login/email-otp/request` | Public                  | Request an email OTP (always answers generically)                             |
+| `POST`   | `/auth/storefront/login/email-otp/verify`  | Public                  | Verify an email OTP and start a session                                       |
+| `POST`   | `/auth/storefront/refresh`                 | Public                  | Rotate the session (reuse of an old token revokes the family)                 |
+| `POST`   | `/auth/storefront/logout`                  | Public                  | Revoke the current session and clear cookies                                  |
+| `POST`   | `/auth/storefront/password/forgot`         | Public                  | Start a password reset (always answers generically)                           |
+| `POST`   | `/auth/storefront/password/reset`          | Public                  | Complete a password reset; revokes every existing session                     |
+| `POST`   | `/auth/storefront/password/set`            | Storefront session      | Set or change the password for the current account; signs other devices out   |
+| `POST`   | `/auth/storefront/activate/read`           | Public                  | What an activation link shows (changes nothing)                               |
+| `POST`   | `/auth/storefront/activate`                | Public                  | Activate an account staff created: terms, offers, optional password; signs in |
+| `GET`    | `/auth/storefront/me`                      | Public (identity probe) | Current storefront identity (200 with user null when the visitor is a guest)  |
+| `GET`    | `/auth/storefront/sessions`                | Storefront session      | List the caller’s own live sessions                                           |
+| `DELETE` | `/auth/storefront/sessions/:id`            | Storefront session      | Revoke one of the caller’s own sessions                                       |
+| `POST`   | `/auth/storefront/sessions/revoke-others`  | Storefront session      | Revoke every session except this one                                          |
+| `POST`   | `/auth/storefront/email/verify`            | Public                  | Complete email verification with a token                                      |
+| `POST`   | `/auth/storefront/email/verify/resend`     | Storefront session      | Re-send the verification email for the current account                        |
 
 ## Storefront account routes
 
@@ -201,6 +203,8 @@ These routes take the customer id from the session. A caller cannot name another
 | -------- | --------------------------------------------- | ------------------ | ------------------------------------------------------------------ |
 | `POST`   | `/storefront/account/address-book`            | Storefront session | Save a named address, checked against the country rules            |
 | `PUT`    | `/storefront/account/address-book/:addressId` | Storefront session | Replace one saved address, checked again                           |
+| `GET`    | `/storefront/account/offers`                  | Storefront session | The account’s offer switches, email and SMS                        |
+| `PUT`    | `/storefront/account/offers`                  | Storefront session | Turn one offer switch on or off, saved at once                     |
 | `GET`    | `/storefront/account/addresses`               | Storefront session | The signed-in customer's saved addresses                           |
 | `POST`   | `/storefront/account/addresses`               | Storefront session | Save a new address on the current account                          |
 | `PATCH`  | `/storefront/account/addresses/:addressId`    | Storefront session | Patch one of the current account’s addresses                       |
@@ -355,6 +359,8 @@ A restore returns the customer to the previous status. It does not re-attach pro
 | `PATCH`  | `/admin/customers/:customerId/addresses/:addressId`    | `customer.update`               | Patch a saved address                                                                                 |
 | `DELETE` | `/admin/customers/:customerId/addresses/:addressId`    | `customer.update`               | Remove a saved address                                                                                |
 | `GET`    | `/admin/customers/:id/money-held`                      | `customer.index`, `order.index` | A customer’s orders holding money for them                                                            |
+| `GET`    | `/admin/customers/:customerId/offers`                  | `customer.index`                | A customer’s offer switches and their history                                                         |
+| `POST`   | `/admin/customers/:customerId/offers/stop`             | `customer.update`               | Stop offers at the customer’s request                                                                 |
 
 ## Admin catalogue routes
 
@@ -1707,6 +1713,20 @@ Consent changes are append-only: each change adds a `consentEvents` row. Export 
 | `POST` | `/privacy/consent` | Public      | Record a consent decision (append-only)                  |
 | `POST` | `/privacy/export`  | Any session | Request a personal-data export; acknowledged with 202    |
 | `POST` | `/privacy/erase`   | Any session | Request account erasure; acknowledged with 202           |
+
+## Marketing consent routes
+
+The stop page and the newsletter (consent brief, approved 23 Dec 2026). These routes are public: a personal link, signed by the server and naming no address, proves it came to its person. Opening a link changes nothing; Confirm, Undo and Turn back on each add one `marketingConsentEvents` row, and a request key makes a repeat write once. A guest's subscription always answers `check_email`, whatever the address. Every call is counted in the shared rate limit store. The signed-in switches are under `/storefront/account/offers`, and the admin's Offers tab under `/admin/customers/:customerId/offers`.
+
+| Method | Route                   | Access | Purpose                                                |
+| ------ | ----------------------- | ------ | ------------------------------------------------------ |
+| `POST` | `/offers/link`          | Public | What a personal stop link would stop (changes nothing) |
+| `POST` | `/offers/stop`          | Public | Stop offers by this channel, or all offers             |
+| `POST` | `/offers/undo`          | Public | Turn back on exactly what a stop turned off            |
+| `POST` | `/offers/resume`        | Public | Turn offers by this channel back on                    |
+| `POST` | `/offers/one-click`     | Public | A mail app’s one-click Unsubscribe (RFC 8058)          |
+| `POST` | `/newsletter/subscribe` | Public | Join the newsletter (a guest gets a confirm link)      |
+| `POST` | `/newsletter/confirm`   | Public | A guest’s confirm link: email offers on                |
 
 ## Global request controls
 

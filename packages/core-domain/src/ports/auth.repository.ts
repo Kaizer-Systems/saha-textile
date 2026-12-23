@@ -122,8 +122,19 @@ export interface OAuthStateRepository {
  * successful password reset revokes every session for that user.
  */
 export interface PasswordResetTokenRepository {
+	/** Joins the caller's transaction when there is one. */
 	create(token: PasswordResetToken): Promise<PasswordResetToken>;
+	/** Spends a password-reset link once (never an activation link). */
 	consume(tokenHash: string, at: string): Promise<PasswordResetToken | null>;
+	/** Reads a link by its hash without spending it: what the activation page shows, and why a link did nothing. */
+	findByHash(tokenHash: string): Promise<PasswordResetToken | null>;
+	/** Claims an activation link once, while unused and usable; inside the caller's transaction. */
+	claimActivation(tokenHash: string, at: string): Promise<PasswordResetToken | null>;
+	/**
+	 * Ends a customer's other usable activation links (consent brief, 23 Dec 2026): `used` after activating (the copy
+	 * sent by the other channel then reads "already used"), `expired` when staff send a newer link.
+	 */
+	endActivations(userId: string, at: string, how: 'used' | 'expired', exceptId?: string): Promise<number>;
 	/**
 	 * Spends every unused token for a user — password-reset and customer-activation links alike,
 	 * since activation reuses this store. Returns how many were spent.
@@ -135,6 +146,8 @@ export interface PasswordResetTokenRepository {
 export interface EmailVerificationTokenRepository {
 	create(token: EmailVerificationToken): Promise<EmailVerificationToken>;
 	consume(tokenHash: string, at: string): Promise<EmailVerificationToken | null>;
+	/** Reads a link by its hash without spending it, to tell the toast why it did nothing. */
+	findByHash(tokenHash: string): Promise<EmailVerificationToken | null>;
 	/** Spends every unused verification link for a user. Returns how many were spent. */
 	revokeAllForUser(userId: string, at: string): Promise<number>;
 	deleteExpired(now: string): Promise<number>;
@@ -207,6 +220,11 @@ export interface CustomerAuthRepository {
 	 * re-registration by somebody else.
 	 */
 	setStatus(customerId: string, status: CustomerStatus): Promise<void>;
+	/**
+	 * Activation (consent brief, 23 Dec 2026): `pending` → `active` in one conditional write, joining the caller's
+	 * transaction. False when the account is not waiting for activation: an account staff blocked stays blocked.
+	 */
+	activatePending(customerId: string): Promise<boolean>;
 	/** Invalidates every existing access token for this customer. */
 	bumpTokenVersion(customerId: string): Promise<number>;
 	recordSuccessfulLogin(customerId: string, at: string): Promise<void>;

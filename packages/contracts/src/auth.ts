@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { Id, isCalendarDate } from './common';
 import { Customer } from './customer';
+import { ConsentLocale, RequestKey, ShownWording, TermsVersions } from './marketing-consent';
 import { SessionInfo } from './session';
 
 /**
@@ -134,12 +135,61 @@ export const SetPasswordRequest = z.object({
 export type SetPasswordRequest = z.infer<typeof SetPasswordRequest>;
 
 /**
- * `POST /auth/storefront/activate` — admin-minted activation token → first password.
- *
- * Same transport shape as password reset; the handler also promotes `pending` → `active`
- * and marks email verified when an email is present.
+ * Why an account link (activation, "verify your email") did nothing, told apart only for the shop's toast ("This link
+ * has already been used." / "This link has expired." / "This link isn't valid."): none of them says whose account it
+ * is. A link staff ended by sending a newer one reads as expired; an account staff have blocked reads as not valid.
  */
-export const ActivateCustomerRequest = PasswordResetRequest;
+export const AccountLinkErrorCode = z.enum(['link_used', 'link_expired', 'link_invalid']);
+export type AccountLinkErrorCode = z.infer<typeof AccountLinkErrorCode>;
+
+/** `POST /auth/storefront/activate/read` — the activation page asks what to show. Opening a link changes nothing. */
+export const ActivationReadRequest = z.object({ token: z.string().min(1).max(200) });
+export type ActivationReadRequest = z.infer<typeof ActivationReadRequest>;
+
+/**
+ * The sign-up form, filled in and disabled (consent brief, owner 23 Dec 2026). `proves` is the address this link came
+ * to: opening it proves that one (shown Verified); the other keeps its Verify button. `terms` are the versions of the
+ * Terms and Privacy pages now, to send back with Activate Account.
+ */
+export const ActivationReadResponse = z.object({
+	displayName: z.string().nullable(),
+	email: z.string().nullable(),
+	phone: z.string().nullable(),
+	proves: z.enum(['email', 'sms']),
+	emailVerified: z.boolean(),
+	phoneVerified: z.boolean(),
+	terms: TermsVersions,
+});
+export type ActivationReadResponse = z.infer<typeof ActivationReadResponse>;
+
+/**
+ * `POST /auth/storefront/activate` — Activate Account, for a customer staff created (consent brief, owner 23 Dec 2026,
+ * question 6 A with an OPTIONAL password): the terms box (needed), the offers box (optional) and, if the customer wants
+ * one, a password typed twice. In one transaction the link is claimed, the account's other activation links end, the
+ * account turns active, the address the link came to is marked proven, the terms row is written and, when ticked, both
+ * offer switches turn on. The answer signs the customer in. A used, expired or unknown link changes nothing and is
+ * refused with an `AccountLinkErrorCode`.
+ */
+export const ActivateCustomerRequest = z
+	.object({
+		token: z.string().min(1).max(200),
+		termsAccepted: z.literal(true),
+		offers: z.boolean().default(false),
+		/** Which version of the offers box's words the page showed (newest when left out). */
+		offersWording: ShownWording.optional(),
+		/** The page versions shown (from `ActivationReadResponse.terms`); the current ones when left out. */
+		termsVersions: TermsVersions.optional(),
+		/** Optional: an account without one signs in later with a one-time code, Google or Facebook. */
+		password: Password.optional(),
+		passwordConfirm: z.string().max(256).optional(),
+		locale: ConsentLocale.optional(),
+		requestKey: RequestKey.optional(),
+	})
+	.superRefine((value, ctx) => {
+		if ((value.password ?? '') !== (value.passwordConfirm ?? '')) {
+			ctx.addIssue({ code: 'custom', path: ['passwordConfirm'], message: 'password_confirm_mismatch' });
+		}
+	});
 export type ActivateCustomerRequest = z.infer<typeof ActivateCustomerRequest>;
 
 /**
@@ -191,3 +241,14 @@ export const EmailVerificationRequest = z.object({
 	token: z.string().min(1),
 });
 export type EmailVerificationRequest = z.infer<typeof EmailVerificationRequest>;
+
+/**
+ * `POST /auth/storefront/email/verify` answer: the email is marked proven and, for an account that may sign in, the
+ * customer is signed in (the link proved the address, as a one-time code would). A used, expired or unknown link
+ * changes nothing and is refused with an `AccountLinkErrorCode`.
+ */
+export const EmailVerificationResult = z.object({
+	user: Customer.nullable(),
+	session: SessionInfo.nullable(),
+});
+export type EmailVerificationResult = z.infer<typeof EmailVerificationResult>;

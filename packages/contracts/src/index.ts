@@ -46,6 +46,7 @@ export * from './admin-auth';
 export * from './admin-user';
 export * from './admin-customer';
 export * from './consent';
+export * from './marketing-consent';
 export * from './audit';
 export * from './notification';
 export * from './stock-alert';

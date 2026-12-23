@@ -24,7 +24,11 @@ const { app, registered, hooks, connect, disconnect } = vi.hoisted(() => {
 	const hooks: Array<(...args: unknown[]) => void> = [];
 	const app = {
 		getHttpAdapter: () => ({
-			getInstance: () => ({ addHook: (_name: string, hook: (...args: unknown[]) => void) => hooks.push(hook) }),
+			getInstance: () => ({
+				addHook: (_name: string, hook: (...args: unknown[]) => void) => hooks.push(hook),
+				// The form-body reader for a mail app's one-click Unsubscribe (consent brief).
+				addContentTypeParser: () => {},
+			}),
 		}),
 		register: async (plugin: unknown, options: Record<string, (...args: never[]) => unknown>) => {
 			registered.push([plugin, options]);

@@ -37,7 +37,7 @@ const customersHarness = (config: Record<string, unknown> = { csrfSecret: 'peppe
 		updateAddress: vi.fn(async () => customer() as unknown),
 		deleteAddress: vi.fn(async () => customer() as unknown),
 	};
-	const resets = { create: vi.fn(async () => {}) };
+	const resets = { create: vi.fn(async () => {}), endActivations: vi.fn(async () => 0) };
 	const notifications = { send: vi.fn(async () => ({})) };
 	const orders = { listByUser: vi.fn(async () => ({ items: [order()] as unknown[], total: 1 })) };
 	const service = new AdminCustomersService(
@@ -113,7 +113,7 @@ describe('AdminCustomersService', () => {
 		const body = (overrides: Record<string, unknown> = {}) =>
 			({
 				email: ' A@Example.test ',
-				phone: ' +91 ',
+				phone: ' +919876543210 ',
 				displayName: ' A ',
 				activationChannels: ['email', 'sms'],
 				...overrides,
@@ -123,7 +123,7 @@ describe('AdminCustomersService', () => {
 			const created = await h.service.create(body());
 			expect(created).toMatchObject({
 				email: 'a@example.test',
-				phone: '+91',
+				phone: '+919876543210',
 				displayName: 'A',
 				status: 'pending',
 			});
@@ -132,15 +132,15 @@ describe('AdminCustomersService', () => {
 				'a@example.test',
 			);
 			expect((h.notifications.send.mock.calls[1] as unknown as [{ destination: string }])[0].destination).toBe(
-				'+91',
+				'+919876543210',
 			);
 		});
 
-		it('keeps a chosen status and stores an empty phone as none', async () => {
+		it('always starts waiting for activation, and stores an empty phone as none', async () => {
 			const created = await h.service.create(
 				body({ phone: '', status: 'active', activationChannels: ['email'] }),
 			);
-			expect(created).toMatchObject({ phone: null, status: 'active' });
+			expect(created).toMatchObject({ phone: null, status: 'pending' });
 		});
 
 		it('sends a blank name when there is none', async () => {
@@ -182,6 +182,7 @@ describe('AdminCustomersService', () => {
 
 	describe('updating', () => {
 		it('sends only what changed', async () => {
+			h.customers.findById.mockResolvedValue(customer({ status: 'disabled' }));
 			await h.service.update('cus_1', {} as never);
 			expect(h.customers.update).toHaveBeenLastCalledWith('cus_1', {});
 			await h.service.update('cus_1', {

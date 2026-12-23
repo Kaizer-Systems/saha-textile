@@ -176,10 +176,21 @@ const CouponSchema = new Schema<OrdersBuildDoc>(
 		validFrom: { type: String, default: null },
 		validUntil: { type: String, default: null },
 		deletedAt: { type: String, default: null },
+		/** The welcome coupon for newsletter guests: at most one live coupon holds it (consent brief, 23 Dec 2026). */
+		newsletterWelcome: { type: Boolean, default: false },
 	},
 	{ ...loose, collection: COLLECTION_NAMES.Coupon },
 );
 CouponSchema.index({ code: 1 }, { unique: true, partialFilterExpression: { deletedAt: null } });
+/** Once per: at most one welcome coupon among the coupons not deleted (`once-per.ts`). */
+export const WELCOME_COUPON_KEY = {
+	key: { newsletterWelcome: 1 },
+	partialFilterExpression: { newsletterWelcome: true, deletedAt: null },
+} as const;
+CouponSchema.index(WELCOME_COUPON_KEY.key, {
+	unique: true,
+	partialFilterExpression: WELCOME_COUPON_KEY.partialFilterExpression,
+});
 CouponSchema.index({ deletedAt: 1, enabled: 1, validUntil: 1 });
 
 export const CouponModel: Model<OrdersBuildDoc> =

@@ -41,7 +41,7 @@ describe('AdminCustomersService', () => {
 		updateAddress: vi.fn(),
 		deleteAddress: vi.fn(),
 	};
-	const resets = { create: vi.fn(async (token: unknown) => token) };
+	const resets = { create: vi.fn(async (token: unknown) => token), endActivations: vi.fn(async () => 0) };
 	const notifications = {
 		send: vi.fn(async () => ({ status: 'sent', providerMessageId: null, outboxEntryId: 'o1' })),
 	};
@@ -116,14 +116,27 @@ describe('AdminCustomersService', () => {
 					phone: '+919876543210',
 				}),
 			);
-			expect(resets.create).toHaveBeenCalledTimes(1);
+			// One link per channel (consent brief, 23 Dec 2026): the link used proves only its own address. Older links end.
+			expect(resets.endActivations).toHaveBeenCalledWith(created.id, expect.any(String), 'expired');
+			expect(resets.create).toHaveBeenCalledTimes(2);
 			expect(resets.create).toHaveBeenCalledWith(
 				expect.objectContaining({
 					userId: created.id,
 					audience: 'storefront',
 					consumedAt: null,
+					purpose: 'activation',
+					channel: 'email',
 				}),
 			);
+			expect(resets.create).toHaveBeenCalledWith(
+				expect.objectContaining({ purpose: 'activation', channel: 'sms' }),
+			);
+			const [[row]] = resets.create.mock.calls as unknown as [
+				[{ usableUntil: string; expiresAt: string; createdAt: string }],
+			];
+			// Usable for 48 hours; the row stays 30 days more, so a late tap reads "expired".
+			expect(Date.parse(row.usableUntil) - Date.parse(row.createdAt)).toBe(48 * 3_600_000);
+			expect(Date.parse(row.expiresAt) - Date.parse(row.usableUntil)).toBe(30 * 86_400_000);
 			expect(notifications.send).toHaveBeenCalledTimes(2);
 			expect(notifications.send).toHaveBeenCalledWith(
 				expect.objectContaining({
@@ -139,7 +152,7 @@ describe('AdminCustomersService', () => {
 					destination: '+919876543210',
 				}),
 			);
-			// Every channel gets the shop's activation page on this deployment (owner, 23 Dec 2026) and the token alone.
+			// Every channel gets the shop's activation page on this deployment (owner, 23 Dec 2026) and its own token.
 			type Sent = [{ variables: Record<string, string> }];
 			const [[first], [second]] = notifications.send.mock.calls as unknown as [Sent, Sent];
 			expect(first.variables.activate_url).toBe(
@@ -148,7 +161,38 @@ describe('AdminCustomersService', () => {
 			// The email's greeting reads {{name}} ("Welcome, {{name}}"): the first name, as the template's note asks.
 			expect(first.variables.name).toBe('New');
 			expect(first.variables).not.toHaveProperty('displayName');
-			expect(second.variables).toEqual(first.variables);
+			expect(second.variables.token).not.toBe(first.variables.token);
+			expect(second.variables.name).toBe('New');
+		});
+
+		it('always starts waiting for activation, whatever status staff send', async () => {
+			const created = await service().create({
+				displayName: 'Active Already',
+				email: 'a@example.test',
+				phone: '+919876543210',
+				status: 'active',
+				activationChannels: ['email'],
+			});
+			expect(created.status).toBe('pending');
+		});
+
+		it('sends the activation SMS to Indian mobiles only, and refuses when nothing could go', async () => {
+			await service().create({
+				displayName: 'Abroad',
+				email: 'abroad@example.test',
+				phone: '+447700900123',
+				activationChannels: ['email', 'sms'],
+			});
+			expect(notifications.send).toHaveBeenCalledTimes(1);
+			expect(notifications.send).toHaveBeenCalledWith(expect.objectContaining({ channel: 'email' }));
+			await expect(
+				service().create({
+					displayName: 'Abroad',
+					email: 'abroad2@example.test',
+					phone: '+447700900123',
+					activationChannels: ['sms'],
+				}),
+			).rejects.toBeInstanceOf(BadRequestException);
 		});
 
 		it('refuses a duplicate live email', async () => {
@@ -174,6 +218,50 @@ describe('AdminCustomersService', () => {
 				}),
 			).rejects.toBeInstanceOf(BadRequestException);
 			expect(customers.create).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('update follows offers and activation (consent brief)', () => {
+		const consents = { contactChanged: vi.fn(async () => {}), accountClosed: vi.fn(async () => {}) };
+		const withConsents = () =>
+			new AdminCustomersService(
+				config as never,
+				customers as never,
+				resets as never,
+				notifications as never,
+				orders as never,
+				null,
+				consents as never,
+			);
+
+		it('ends a channel’s offers when staff change its address, and both when they block the account', async () => {
+			customers.findById.mockResolvedValue(customerFixture({ status: 'active' }));
+			customers.update.mockImplementation(async (_id: string, patch: Partial<Customer>) =>
+				customerFixture(patch),
+			);
+			await withConsents().update('cus_test_1', { email: 'new@example.test', phone: '+919800000000' });
+			expect(consents.contactChanged).toHaveBeenCalledWith('cus_test_1', 'email', 'new@example.test');
+			expect(consents.contactChanged).toHaveBeenCalledWith('cus_test_1', 'sms', '+919800000000');
+			await withConsents().update('cus_test_1', { email: 'shopper@example.test', phone: '+919876543210' });
+			expect(consents.contactChanged).toHaveBeenCalledTimes(2);
+			await withConsents().update('cus_test_1', { status: 'disabled' });
+			await withConsents().update('cus_test_1', { status: 'locked' });
+			await withConsents().update('cus_test_1', { status: 'active', displayName: 'Shopper' });
+			expect(consents.accountClosed).toHaveBeenCalledTimes(2);
+			await service().update('cus_test_1', { email: 'other@example.test' });
+			expect(consents.contactChanged).toHaveBeenCalledTimes(2);
+		});
+
+		it('never turns a waiting account on: only the customer’s own link does', async () => {
+			customers.findById.mockResolvedValue(customerFixture({ status: 'pending' }));
+			await expect(withConsents().update('cus_test_1', { status: 'active' })).rejects.toMatchObject({
+				response: { issues: [expect.objectContaining({ code: 'customer_activation_needed' })] },
+			});
+			customers.update.mockImplementation(async (_id: string, patch: Partial<Customer>) =>
+				customerFixture(patch),
+			);
+			await withConsents().update('cus_test_1', { status: 'disabled' });
+			expect(customers.update).toHaveBeenCalledWith('cus_test_1', { status: 'disabled' });
 		});
 	});
 

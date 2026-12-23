@@ -152,7 +152,7 @@ vi.mock('@saha-textile/adapters-db-mongo', () => {
 			}
 		},
 		MongoAuditLogRepository: plain,
-		MongoConsentRepository: plain,
+		MongoMarketingConsentRepository: plain,
 		MongoCommunicationSwitchRepository: plain,
 		MongoCustomerRepository: plain,
 		MongoMessageOutboxRepository: plain,

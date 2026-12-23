@@ -1,6 +1,8 @@
 import { COLLECTION_NAMES } from './collection-names';
 import { MESSAGE_CHANNEL_KEY } from './models/governance.model';
 import { SOLD_CARD_LINE_KEY } from './models/guarded-indexes';
+import { CONSENT_CUSTOMER_KEY, CONSENT_GUEST_KEY, CONSENT_REQUEST_KEY } from './models/marketing-consent.model';
+import { WELCOME_COUPON_KEY } from './models/orders-build.model';
 import { OPEN_NOTE_KEY } from './models/stock-out-note.model';
 
 /**
@@ -79,6 +81,31 @@ export const ONCE_PER: readonly OncePerRule[] = [
 		rule: 'one message template per message and channel (templates brief question f, 23 Dec 2026)',
 		collection: COLLECTION_NAMES.NotificationTemplate,
 		key: MESSAGE_CHANNEL_KEY,
+	},
+	{
+		rule: 'one marketing consent record per customer (consent brief, 23 Dec 2026)',
+		collection: COLLECTION_NAMES.MarketingConsent,
+		key: CONSENT_CUSTOMER_KEY.key,
+		partialFilterExpression: CONSENT_CUSTOMER_KEY.partialFilterExpression,
+	},
+	{
+		rule: 'one marketing consent record per guest email',
+		collection: COLLECTION_NAMES.MarketingConsent,
+		key: CONSENT_GUEST_KEY.key,
+		partialFilterExpression: CONSENT_GUEST_KEY.partialFilterExpression,
+	},
+	{
+		rule: 'one consent history row per request (a double tap or a retry writes one)',
+		collection: COLLECTION_NAMES.MarketingConsentEvent,
+		key: CONSENT_REQUEST_KEY.key,
+		partialFilterExpression: CONSENT_REQUEST_KEY.partialFilterExpression,
+	},
+	{ rule: 'one terms row per request', collection: COLLECTION_NAMES.TermsAcceptance, key: { requestKey: 1 } },
+	{
+		rule: 'at most one welcome coupon among coupons not deleted',
+		collection: COLLECTION_NAMES.Coupon,
+		key: WELCOME_COUPON_KEY.key,
+		partialFilterExpression: WELCOME_COUPON_KEY.partialFilterExpression,
 	},
 	{
 		rule: 'one message per idempotency key (MSG91 outbox)',

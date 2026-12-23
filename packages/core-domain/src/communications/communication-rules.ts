@@ -35,6 +35,10 @@ const TEMPLATE_USE: Readonly<Record<string, string>> = {
 	// The sale and the new-collection announcements are one row on Settings › Communications.
 	sale_announcement: 'sale_launch_announcement',
 	new_launch_announcement: 'sale_launch_announcement',
+	// The newsletter row (consent brief, 23 Dec 2026): the issues and a guest's "confirm your email" message, both sent
+	// from the newsletter sender; the newsletter switched off on email sends neither.
+	newsletter_issue: 'newsletter',
+	newsletter_confirm: 'newsletter',
 	// Orders (brief 2026-11-20): these send from the orders@ sender and obey their Communications row.
 	order_confirmed: 'order_confirmed',
 	order_payment_link: 'payment_request',

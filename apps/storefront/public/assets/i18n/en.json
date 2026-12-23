@@ -1152,6 +1152,7 @@
 	"chk_coupon_refusal_notStarted": "{{code}} hasn’t started yet.",
 	"chk_coupon_refusal_wrongChannel": "{{code}} can’t be used in the shop.",
 	"chk_coupon_refusal_notForThisBuyer": "{{code}} isn’t for this account.",
+	"chk_coupon_refusal_needsOffers": "{{code}} isn’t valid for your account.",
 	"chk_coupon_refusal_firstOrderOnly": "{{code}} is for a first order only.",
 	"chk_coupon_refusal_usedUpForCustomer": "You’ve already used {{code}} as many times as it allows.",
 	"chk_coupon_refusal_alreadyApplied": "{{code}} is already on this order.",

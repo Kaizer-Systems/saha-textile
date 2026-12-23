@@ -1,6 +1,6 @@
-// The 28 Saha Textile email templates (22 from the message-templates document + 6 new: order_payment_link,
-// payment_receipt, order_extra_delivery and the gift card's three). Each has: name (registered in MSG91 as
-// saha_textile_email_<name>, see register.mjs), c (its row in the MSG91 templates brief, C1–C28, the order it is registered in),
+// The 29 Saha Textile email templates (22 from the message-templates document + 7 new: order_payment_link,
+// payment_receipt, order_extra_delivery, the gift card's three and the newsletter's confirmation). Each has: name (registered in MSG91 as
+// saha_textile_email_<name>, see register.mjs), c (its row in the MSG91 templates brief, C1–C29, the order it is registered in),
 // subject, preheader, group, the variables our server sends, the body, and sample values used only for previews.
 import { layout, h1, p, small, code, panel, rows, items, totals, button, C, TAP_TO_SELECT } from './layout.mjs';
 
@@ -849,6 +849,34 @@ export const TEMPLATES = [
 			unsubscribe_url: '#',
 		},
 	},
+	{
+		// The newsletter's "confirm your email" for guests (consent brief, approved 23 Dec 2026). Transactional: no offers
+		// and no Unsubscribe in it. Sent from the newsletter sender. The coupon line shows only while a welcome coupon is
+		// on and inside its dates, and names no code or amount (the coupon shows only after the tap).
+		name: 'newsletter_confirm',
+		c: 29,
+		group: 'Marketing',
+		subject: 'Confirm your email for Saha Textile offers',
+		preheader: 'One tap and you’re on the list.',
+		variables: {
+			confirm_url: 'the person’s own one-click confirm link (sent by our server), good for 7 days',
+			has_welcome_coupon: 'true while a welcome coupon is on, inside its dates and not used up',
+		},
+		body:
+			h1('Confirm your email') +
+			p(
+				'Tap the button to start getting new arrivals, festive collections and offers from Saha Textile at this address.',
+			) +
+			'{{#if has_welcome_coupon}}' +
+			p('Once you confirm, we’ll show you your welcome coupon.') +
+			'{{/if}}' +
+			button('{{confirm_url}}', 'Confirm my email') +
+			small(
+				'The link works for 7 days. If you didn’t ask for this, ignore this email: you won’t get anything else from us.',
+			),
+		why: 'You’re getting this one email because this address was entered in the newsletter box on sahatextile.com.',
+		sample: { confirm_url: '#', has_welcome_coupon: true },
+	},
 ];
 
 export const render = (t) =>
@@ -857,4 +885,5 @@ export const render = (t) =>
 		preheader: t.preheader,
 		body: t.body,
 		kind: t.kind ?? 'transactional',
+		why: t.why,
 	});

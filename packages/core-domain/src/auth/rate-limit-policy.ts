@@ -74,7 +74,10 @@ export type AuthRateLimitAction =
 	| 'consent_write'
 	| 'contact_message'
 	| 'share_open'
-	| 'share_password';
+	| 'share_password'
+	| 'offers_link'
+	| 'newsletter_subscribe'
+	| 'account_link';
 
 const MINUTES = 60;
 const HOURS = 60 * MINUTES;
@@ -188,6 +191,25 @@ export const AUTH_RATE_LIMIT_POLICY: Readonly<Record<AuthRateLimitAction, RateLi
 		counting: 'failures',
 		identifier: { max: 10, windowSeconds: 15 * MINUTES },
 		ip: { max: 50, windowSeconds: 15 * MINUTES },
+	},
+	/**
+	 * The stop page's personal links (consent brief, 23 Dec 2026): signed and long, so this only stops one address trying
+	 * many ("Please try again in a few minutes").
+	 */
+	offers_link: {
+		counting: 'attempts',
+		ip: { max: 30, windowSeconds: 1 * MINUTES },
+	},
+	/** Each guest subscription emails the address, so one address gets three a day and one network twenty an hour. */
+	newsletter_subscribe: {
+		counting: 'attempts',
+		identifier: { max: 3, windowSeconds: 24 * HOURS },
+		ip: { max: 20, windowSeconds: 1 * HOURS },
+	},
+	/** Activation and "verify your email" links: long and random, so this only stops one address trying many. */
+	account_link: {
+		counting: 'attempts',
+		ip: { max: 30, windowSeconds: 15 * MINUTES },
 	},
 };
 

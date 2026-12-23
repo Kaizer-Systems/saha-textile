@@ -46,6 +46,10 @@ export const CouponCode = z
 	.pipe(z.string().regex(/^[A-Z0-9][A-Z0-9-]{2,23}$/, { message: 'coupon_code_shape' }));
 export type CouponCode = z.infer<typeof CouponCode>;
 
+/** The two ticks of "Only for customers who get our offers by": Email, SMS. */
+export const OnlyForOffersBy = z.object({ email: z.boolean().default(false), sms: z.boolean().default(false) });
+export type OnlyForOffersBy = z.infer<typeof OnlyForOffersBy>;
+
 export const CouponFields = z.object({
 	code: CouponCode,
 	/** Admin only: what the coupon is for. */
@@ -80,6 +84,18 @@ export const CouponFields = z.object({
 	combines: z.boolean().default(false),
 	/** "Usable on zone prices" (owner, 2026-11-20): off by default; OD4 applies on top. */
 	usableOnZonePrices: z.boolean().default(false),
+	/**
+	 * The welcome coupon for newsletter guests (consent brief, owner 23 Dec 2026: "yes customisable, built from the
+	 * coupon builder and also possible to enable and disable"). At most one coupon holds the mark (a unique index);
+	 * saving another with it on moves it in one transaction, and the old coupon stays on as an ordinary coupon.
+	 */
+	newsletterWelcome: z.boolean().default(false),
+	/**
+	 * "Only for customers who get our offers by" (the owner's idea, 23 Dec 2026): ticked, the code works only for a
+	 * customer whose own switch for that channel is on, read live when the code is applied and again at Pay; with both
+	 * ticked either one is enough. Both off (the default) is no limit. Never with the businesses audience.
+	 */
+	onlyForOffersBy: OnlyForOffersBy.default({ email: false, sms: false }),
 });
 export type CouponFields = z.infer<typeof CouponFields>;
 
@@ -111,6 +127,10 @@ export const CouponWrite = CouponFields.extend({
 	if (value.validFrom && value.validUntil && value.validUntil <= value.validFrom) {
 		ctx.addIssue({ code: 'custom', path: ['validUntil'], message: 'ends_before_start' });
 	}
+	// A business has no offer switches, so the builder hides the choice for "Chosen businesses".
+	if (value.audience.kind === 'businesses' && (value.onlyForOffersBy.email || value.onlyForOffersBy.sms)) {
+		ctx.addIssue({ code: 'custom', path: ['onlyForOffersBy'], message: 'offers_not_for_businesses' });
+	}
 });
 export type CouponWrite = z.infer<typeof CouponWrite>;
 
@@ -135,6 +155,7 @@ export const CouponListRow = Coupon.pick({
 	totalUses: true,
 	validFrom: true,
 	validUntil: true,
+	newsletterWelcome: true,
 }).extend({
 	/** What it applies to, in plain words, built by the server. */
 	appliesTo: z.string(),
@@ -192,6 +213,8 @@ export const CouponRefusal = z.enum([
 	'firstOrderOnly',
 	'usedUpForCustomer',
 	'usedUp',
+	/** Only for customers who get our offers by a channel whose switch is off for this buyer (q5 = A: plain words). */
+	'needsOffers',
 	'belowMinimum',
 	'doesNotCombine',
 	'alreadyApplied',

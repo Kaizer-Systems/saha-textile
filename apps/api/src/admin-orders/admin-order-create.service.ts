@@ -60,6 +60,7 @@ import {
 	warnIndiaBillingForeignCurrency,
 } from '@saha-textile/core-domain';
 
+import { MarketingConsentService } from '../consent/marketing-consent.service';
 import { AddressBookService, type CheckedPostalAddress } from '../addresses/address-book.service';
 import { codedRefusal } from '../common/coded-refusal';
 import { adminLineConfig } from './admin-line-snapshot';
@@ -160,6 +161,10 @@ export class AdminOrderCreateService {
 		@Optional()
 		@Inject(PaymentMethodsService)
 		private readonly paymentMethods: Pick<PaymentMethodsService, 'resolve' | 'markUsed' | 'placeOf'> | null = null,
+		/** The order customer's own offer switches, read live for coupons "only for customers who get our offers". */
+		@Optional()
+		@Inject(MarketingConsentService)
+		private readonly consents: Pick<MarketingConsentService, 'offersOf'> | null = null,
 	) {}
 
 	/** The shop-customer picker on Create order: name, phone or email, active customers only. */
@@ -931,6 +936,9 @@ export class AdminOrderCreateService {
 		const buyerKey = this.buyerKey({ buyer } as Built);
 		const firstOrder =
 			buyer.kind === 'person' ? (await this.orders.countPlacedByCustomer(buyer.customer.id)) === 0 : false;
+		// The same check as the shop's, on the order's customer, read live; a business has no switches.
+		const offers =
+			buyer.kind === 'person' && this.consents ? await this.consents.offersOf(buyer.customer.id) : undefined;
 		for (const code of codes) {
 			const coupon = await this.couponRepo.findByCode(code);
 			if (!coupon) {
@@ -943,7 +951,7 @@ export class AdminOrderCreateService {
 				now: now.toISOString(),
 				buyer:
 					buyer.kind === 'person'
-						? { kind: 'person', customerId: buyer.customer.id, isFirstOrder: firstOrder }
+						? { kind: 'person', customerId: buyer.customer.id, isFirstOrder: firstOrder, offers }
 						: { kind: 'business', businessId: buyer.business.id },
 				usesByThisBuyer: await this.couponRepo.usesBy(coupon.id, buyerKey),
 				usesInAll: coupon.usedCount ?? 0,

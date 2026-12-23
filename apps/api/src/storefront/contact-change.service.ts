@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import type { ContactField, Customer, PendingContactChangeState } from '@saha-textile/contracts';
 import {
 	DuplicateIdentifierError,
@@ -16,6 +16,7 @@ import {
 } from '@saha-textile/core-domain';
 
 import { AuthService } from '../auth/auth.service';
+import { MarketingConsentService } from '../consent/marketing-consent.service';
 import { domainRefusal } from '../auth/domain-refusal';
 import {
 	AUDIT_LOG_REPOSITORY,
@@ -58,6 +59,8 @@ export class ContactChangeService {
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: AuditLogRepository,
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
 		private readonly auth: AuthService,
+		/** A changed email or mobile ends that channel's offers: the yes named the old address (consent brief). */
+		@Optional() private readonly consents: MarketingConsentService | null = null,
 	) {}
 
 	/**
@@ -202,6 +205,12 @@ export class ContactChangeService {
 				} else {
 					await this.customerAuth.markPhoneVerified(customerId, consumed.newValue);
 				}
+				// Same transaction: the switch's address follows the account's, and that channel's offers stop.
+				await this.consents?.contactChanged(
+					customerId,
+					consumed.field === 'email' ? 'email' : 'sms',
+					consumed.newValue,
+				);
 
 				await this.recordAudit(previous, consumed);
 			});

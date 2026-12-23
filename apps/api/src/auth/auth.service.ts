@@ -47,6 +47,12 @@ import {
 import { domainRefusal } from './domain-refusal';
 import { assertPasswordAcceptable } from './password-policy';
 
+/**
+ * How long an account link's row is kept after it stops working (consent brief, 23 Dec 2026): long enough for a late tap
+ * to be told "This link has expired." rather than "This link isn't valid."
+ */
+export const LINK_ROW_KEPT_MS = 30 * 24 * 60 * 60 * 1000;
+
 /** Owner lock: five failed PIN attempts lock PIN use for fifteen minutes. */
 export const PIN_MAX_ATTEMPTS = 5;
 export const PIN_LOCK_MINUTES = 15;
@@ -320,6 +326,9 @@ export class AuthService {
 			createdAt: new Date(nowMs).toISOString(),
 			expiresAt: new Date(nowMs + 30 * 60 * 1000).toISOString(),
 			consumedAt: null,
+			purpose: 'password_reset',
+			channel: null,
+			usableUntil: null,
 		});
 
 		// The staff's reset page is the admin's; a customer's is the shop's. `token` alone is for the MSG91 version that
@@ -414,14 +423,17 @@ export class AuthService {
 		const token = `${randomUUID()}${randomUUID()}`.replace(/-/g, '');
 		const nowMs = Date.now();
 
+		// Works for a day; the row stays 30 days more, so a late tap is told "expired" rather than "not valid".
+		const usableUntil = nowMs + 24 * 60 * 60 * 1000;
 		await this.verifications.create({
 			id: `evt_${randomUUID()}`,
 			userId,
 			emailNormalized: normalized,
 			tokenHash: this.hash(token),
 			createdAt: new Date(nowMs).toISOString(),
-			expiresAt: new Date(nowMs + 24 * 60 * 60 * 1000).toISOString(),
+			expiresAt: new Date(usableUntil + LINK_ROW_KEPT_MS).toISOString(),
 			consumedAt: null,
+			usableUntil: new Date(usableUntil).toISOString(),
 		});
 
 		await this.notifications.send({

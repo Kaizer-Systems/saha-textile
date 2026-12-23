@@ -2,7 +2,6 @@ import { createHash } from 'node:crypto';
 
 import type { NotificationTemplate } from '@saha-textile/contracts';
 import type {
-	ConsentRepository,
 	MessageOutboxRepository,
 	NotificationMessage,
 	NotificationSettingsRepository,
@@ -13,6 +12,18 @@ import { describe, expect, it, vi } from 'vitest';
 import { Msg91HttpClient } from '../src/client.js';
 import { Msg91NotificationAdapter } from '../src/msg91-notification.adapter.js';
 import { claimsFrom, planFrom } from './plan-and-claims.js';
+
+/** A customer's consent record with email offers in a state, for the address the tests send to. */
+const offerRecord = (customerId: string, state: 'on' | 'off') => ({
+	id: `mc_${customerId}`,
+	customerId,
+	guestEmail: null,
+	email: { state, since: null, address: 'buyer@example.test', eventId: null },
+	sms: { state: 'off' as const, since: null, address: null, eventId: null },
+	expireAt: null,
+	createdAt: '2026-12-23T00:00:00.000Z',
+	updatedAt: '2026-12-23T00:00:00.000Z',
+});
 
 const template = (overrides: Record<string, unknown> = {}) =>
 	({
@@ -67,9 +78,14 @@ const build = (options: {
 	const templates = {
 		findByKey: vi.fn(async () => (options.found === undefined ? template() : options.found)),
 	} as unknown as NotificationTemplateRepository;
-	const consent = {
-		findLatestForUser: vi.fn(async () => options.consent ?? null),
-	} as unknown as ConsentRepository;
+	const offers = {
+		findByCustomer: vi.fn(async (customerId: string) =>
+			options.consent === undefined || options.consent === null
+				? null
+				: offerRecord(customerId, options.consent.categories.marketing ? 'on' : 'off'),
+		),
+		findByGuestEmail: vi.fn(async () => null),
+	};
 	const fetchImpl = vi.fn(options.reply ?? (async () => new Response('{"request_id":"r1"}', { status: 200 })));
 	const adapter = new Msg91NotificationAdapter({
 		config: {
@@ -80,7 +96,7 @@ const build = (options: {
 		settings,
 		templates,
 		outbox,
-		consent,
+		offers,
 		fetchImpl,
 		now: () => new Date('2026-12-19T00:00:00.000Z'),
 		idFactory: () => 'outbox_fixed',

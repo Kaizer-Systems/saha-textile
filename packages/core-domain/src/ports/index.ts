@@ -12,6 +12,7 @@ export * from './role.repository';
 export * from './media.repository';
 export * from './inventory.repository';
 export * from './governance.repository';
+export * from './marketing-consent.repository';
 export * from './storage.port';
 export * from './image-codec.port';
 export * from './image-analysis.port';

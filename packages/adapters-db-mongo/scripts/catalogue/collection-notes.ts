@@ -122,6 +122,10 @@ export const COLLECTION_NOTES: Readonly<Record<string, string>> = {
 	mailboxAccess: 'Which staff can read or send from each mailbox.',
 	mailboxes: 'Connected Gmail mailboxes the admin inbox reads and sends from.',
 	mailboxOutbox: 'One outgoing inbox message waiting to be sent, with its send time and status.',
+	marketingConsentEvents:
+		'Every yes and no to offers by email and SMS, add-only: channels, where, addresses, the words shown, hashes only.',
+	marketingConsents:
+		'Offers by email and SMS: one record per person, an email and an SMS switch; unconfirmed guests leave in 7 days.',
 	mediaAssets: 'Reference-counted media assets and soft-delete lifecycle.',
 	mediaFavourites: 'One file or folder a person marked as a favourite.',
 	mediaFolders: 'One folder in the media library, with its parent, path, file count and size.',
@@ -224,6 +228,8 @@ export const COLLECTION_NOTES: Readonly<Record<string, string>> = {
 	tdsDeductions: 'One tax deducted at source from a payment, linked to its source document.',
 	tdsReceivables: 'One tax deducted by a customer that is owed back to the business.',
 	templateInstalls: 'The record of an accounts template that was installed.',
+	termsAcceptances:
+		'Each tick of the terms box at sign-up or activation, with the Terms and Privacy versions agreed to.',
 	voucherDrafts: 'One voucher saved as a draft before posting.',
 	walletEntries: 'One credit or debit on the wallet of a customer.',
 	wishlistItems: 'Products a signed-in customer saved to their wishlist.',

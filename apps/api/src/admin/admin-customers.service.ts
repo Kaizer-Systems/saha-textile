@@ -27,12 +27,15 @@ import {
 	type CustomerRepository,
 	DuplicateIdentifierError,
 	greetingName,
+	isIndianMobile,
 	type NotificationPort,
 	type OrderRepository,
 	type PasswordResetTokenRepository,
 } from '@saha-textile/core-domain';
 
 import { accountLink } from '../auth/account-links';
+import { LINK_ROW_KEPT_MS } from '../auth/auth.service';
+import { MarketingConsentService } from '../consent/marketing-consent.service';
 import { domainRefusal } from '../auth/domain-refusal';
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
 import { TokenHasher } from '../auth/token-hasher';
@@ -61,6 +64,8 @@ export class AdminCustomersService {
 		@Optional()
 		@Inject(ADMIN_ORDER_REPOSITORY)
 		private readonly orderSearch: Pick<AdminOrderRepository, 'addBuyerSearchName'> | null = null,
+		/** A new email or mobile, or a closed or blocked account, turns offers off (consent brief, 23 Dec 2026). */
+		@Optional() private readonly consents: MarketingConsentService | null = null,
 	) {}
 
 	list(query: CustomerListQuery): Promise<CustomerListResponse> {
@@ -147,7 +152,9 @@ export class AdminCustomersService {
 				phone: phone || null,
 				phoneVerified: false,
 				displayName: body.displayName.trim(),
-				status: body.status ?? 'pending',
+				// Always waiting for activation (consent brief, 23 Dec 2026): the customer gives the terms and offers answers
+				// when they activate, so an account staff create can never skip the terms box.
+				status: 'pending',
 				identities: [{ provider: 'password', email }],
 				addresses: [],
 				contacts: [],
@@ -179,7 +186,7 @@ export class AdminCustomersService {
 	}
 
 	async update(customerId: string, body: UpdateCustomerRequest): Promise<Customer> {
-		await this.get(customerId);
+		const current = await this.get(customerId);
 
 		const patch: {
 			displayName?: string;
@@ -197,10 +204,28 @@ export class AdminCustomersService {
 			patch.email = email;
 		}
 		if (body.phone !== undefined) patch.phone = body.phone.trim();
-		if (body.status !== undefined) patch.status = body.status;
+		if (body.status !== undefined) {
+			// Only the customer's own activation link turns a waiting account on, so nobody skips the terms box.
+			if (body.status === 'active' && current.status === 'pending') {
+				throw domainRefusal(
+					'customer_activation_needed',
+					'The customer turns their account on with their link',
+				);
+			}
+			patch.status = body.status;
+		}
 
 		const updated = await this.withIdentifierGuard(() => this.customers.update(customerId, patch));
 		if (!updated) throw new NotFoundException('Customer not found');
+		// Offers follow the account: a changed address ends that channel's yes (it named the old one), and a closed or
+		// blocked account stops both. Each writes its own history row.
+		if (this.consents) {
+			if (patch.email && patch.email !== current.email)
+				await this.consents.contactChanged(customerId, 'email', patch.email);
+			if (patch.phone && patch.phone !== current.phone)
+				await this.consents.contactChanged(customerId, 'sms', patch.phone);
+			if (patch.status === 'disabled' || patch.status === 'locked') await this.consents.accountClosed(customerId);
+		}
 		// Copy check 9: the customer's orders keep the name they were placed under (as issued) and copy it into their
 		// search words; a name sent here joins those words right after the save. Adding is idempotent, so saving the same
 		// name again repairs a step that failed.
@@ -271,31 +296,39 @@ export class AdminCustomersService {
 	}
 
 	/**
-	 * Reuses the `passwordResetTokens` store (hash-only, single-use, TTL) with
-	 * `templateKey: customer_activation`. Plaintext never persists.
+	 * One activation link per channel (consent brief, 23 Dec 2026), in the `passwordResetTokens` store as `activation`
+	 * rows (hash only, single use), so the link used proves only its own address. A new send ends the older links (they
+	 * read "expired"). The SMS goes to Indian mobiles only for now; another country's mobile gets the email link only.
 	 */
 	private async mintAndSendActivation(customer: Customer, channels: NotificationChannel[]): Promise<void> {
-		const token = `${randomUUID()}${randomUUID()}`.replace(/-/g, '');
 		const nowMs = Date.now();
+		const usableUntil = nowMs + ACTIVATION_TTL_MS;
+		const sendable = channels.filter((channel) => channel !== 'sms' || isIndianMobile(customer.phone));
+		if (!sendable.length) {
+			throw new BadRequestException('An activation SMS goes to Indian mobile numbers only for now');
+		}
+		await this.resets.endActivations(customer.id, new Date(nowMs).toISOString(), 'expired');
 
-		await this.resets.create({
-			id: `prt_${randomUUID()}`,
-			userId: customer.id,
-			tokenHash: this.hash(token),
-			audience: 'storefront',
-			ipHash: null,
-			userAgentHash: null,
-			createdAt: new Date(nowMs).toISOString(),
-			expiresAt: new Date(nowMs + ACTIVATION_TTL_MS).toISOString(),
-			consumedAt: null,
-		});
-
-		// The shop's activation page on this deployment, with the token. `token` alone is for the MSG91 version that built
-		// the link itself, until the one with `activate_url` is approved. `name` is what the email's "Welcome, {{name}}"
-		// reads (it was sent as `displayName`, which no template reads, so the greeting came out empty): the first name, as
-		// the template's note asks. Copied value, kept as issued on purpose: a sent email keeps the name of its day.
-		const activateUrl = accountLink(this.config, 'storefront', '/auth/activate', token);
-		for (const channel of channels) {
+		for (const channel of sendable) {
+			const token = `${randomUUID()}${randomUUID()}`.replace(/-/g, '');
+			await this.resets.create({
+				id: `prt_${randomUUID()}`,
+				userId: customer.id,
+				tokenHash: this.hash(token),
+				audience: 'storefront',
+				ipHash: null,
+				userAgentHash: null,
+				createdAt: new Date(nowMs).toISOString(),
+				expiresAt: new Date(usableUntil + LINK_ROW_KEPT_MS).toISOString(),
+				consumedAt: null,
+				purpose: 'activation',
+				channel: channel === 'email' ? 'email' : 'sms',
+				usableUntil: new Date(usableUntil).toISOString(),
+			});
+			// The shop's activation page on this deployment, with this channel's own token. `token` alone is for the MSG91
+			// version that built the link itself, until the one with `activate_url` is approved. `name` is what the email's
+			// "Welcome, {{name}}" reads: the first name. Copied value, kept as issued on purpose: a sent message keeps the
+			// name of its day.
 			const destination = channel === 'email' ? (customer.email as string) : (customer.phone as string);
 			await this.notifications.send({
 				channel,
@@ -303,10 +336,14 @@ export class AdminCustomersService {
 				templateKey: ACTIVATION_TEMPLATE,
 				destination,
 				userId: customer.id,
-				variables: { activate_url: activateUrl, token, name: greetingName(customer.displayName) },
+				variables: {
+					activate_url: accountLink(this.config, 'storefront', '/auth/activate', token),
+					token,
+					name: greetingName(customer.displayName),
+				},
 			});
 		}
 
-		this.logger.log(`Activation token minted for ${customer.id} on ${channels.join(',')}`);
+		this.logger.log(`Activation links minted for ${customer.id} on ${sendable.join(',')}`);
 	}
 }

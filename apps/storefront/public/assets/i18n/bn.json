@@ -1152,6 +1152,7 @@
 	"chk_coupon_refusal_notStarted": "{{code}} এখনও শুরু হয়নি।",
 	"chk_coupon_refusal_wrongChannel": "{{code}} শপে ব্যবহার করা যায় না।",
 	"chk_coupon_refusal_notForThisBuyer": "{{code}} এই অ্যাকাউন্টের জন্য নয়।",
+	"chk_coupon_refusal_needsOffers": "{{code}} আপনার অ্যাকাউন্টে চলবে না।",
 	"chk_coupon_refusal_firstOrderOnly": "{{code}} শুধু প্রথম অর্ডারের জন্য।",
 	"chk_coupon_refusal_usedUpForCustomer": "আপনি {{code}} যতবার চলে ততবার ব্যবহার করে ফেলেছেন।",
 	"chk_coupon_refusal_alreadyApplied": "{{code}} আগেই এই অর্ডারে লাগানো আছে।",

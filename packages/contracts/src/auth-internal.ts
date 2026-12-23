@@ -60,6 +60,14 @@ export const OAuthState = z.object({
 export type OAuthState = z.infer<typeof OAuthState>;
 
 /** Password reset token entity (`passwordResetTokens`) — hash only; single-use; TTL. */
+/** What a `passwordResetTokens` link is for. */
+export const ResetTokenPurpose = z.enum(['password_reset', 'activation']);
+export type ResetTokenPurpose = z.infer<typeof ResetTokenPurpose>;
+
+/** The channels an activation link goes by; each gets its own link. */
+export const ActivationLinkChannel = z.enum(['email', 'sms']);
+export type ActivationLinkChannel = z.infer<typeof ActivationLinkChannel>;
+
 export const PasswordResetToken = z.object({
 	id: Id,
 	userId: Id,
@@ -68,8 +76,21 @@ export const PasswordResetToken = z.object({
 	ipHash: z.string().nullable().default(null),
 	userAgentHash: z.string().nullable().default(null),
 	createdAt: IsoDateTime,
+	/** When the row is removed (TTL). */
 	expiresAt: IsoDateTime,
 	consumedAt: IsoDateTime.nullable().default(null),
+	/**
+	 * What the link is for. An activation link (a customer staff created) only activates, and a reset link only resets
+	 * (consent brief, 23 Dec 2026).
+	 */
+	purpose: ResetTokenPurpose.default('password_reset'),
+	/** The channel an activation link was sent by, so the one used proves only its own address. */
+	channel: ActivationLinkChannel.nullable().default(null),
+	/**
+	 * The link works until then; the row stays until `expiresAt` so a late tap can be told "expired" rather than "not
+	 * valid". Null: usable until `expiresAt` (every row written before 23 Dec 2026).
+	 */
+	usableUntil: IsoDateTime.nullable().default(null),
 });
 export type PasswordResetToken = z.infer<typeof PasswordResetToken>;
 
@@ -80,8 +101,11 @@ export const EmailVerificationToken = z.object({
 	emailNormalized: z.string().min(1),
 	tokenHash: z.string().min(1),
 	createdAt: IsoDateTime,
+	/** When the row is removed (TTL). */
 	expiresAt: IsoDateTime,
 	consumedAt: IsoDateTime.nullable().default(null),
+	/** The link works until then (see `PasswordResetToken.usableUntil`); null: until `expiresAt`. */
+	usableUntil: IsoDateTime.nullable().default(null),
 });
 export type EmailVerificationToken = z.infer<typeof EmailVerificationToken>;
 

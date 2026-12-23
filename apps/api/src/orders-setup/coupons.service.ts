@@ -16,10 +16,16 @@ import {
 	type CouponListResponse,
 	type CouponWrite,
 } from '@saha-textile/contracts';
-import { DuplicateCouponCodeError, type AuditLogRepository, type CouponRepository } from '@saha-textile/core-domain';
+import {
+	DuplicateCouponCodeError,
+	WelcomeCouponTakenError,
+	type AuditLogRepository,
+	type CouponRepository,
+	type TransactionManagerPort,
+} from '@saha-textile/core-domain';
 
 import { codedRefusal } from '../common/coded-refusal';
-import { AUDIT_LOG_REPOSITORY, COUPON_REPOSITORY } from '../infra/tokens';
+import { AUDIT_LOG_REPOSITORY, COUPON_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
 import { auditOrdersChange, refuseStale } from './orders-audit';
 
 /**
@@ -32,6 +38,8 @@ export class CouponsService {
 	constructor(
 		@Inject(COUPON_REPOSITORY) private readonly coupons: CouponRepository,
 		@Optional() @Inject(AUDIT_LOG_REPOSITORY) private readonly audit: AuditLogRepository | null = null,
+		/** Moving the welcome mark clears the old coupon and saves the new one together (consent brief, 23 Dec 2026). */
+		@Optional() @Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
 	) {}
 
 	list(query: CouponListQuery): Promise<CouponListResponse> {
@@ -57,7 +65,7 @@ export class CouponsService {
 			updatedAt: now,
 			updatedBy: actor,
 		});
-		const saved = await this.saveCode(() => this.coupons.save(coupon, null), coupon.code);
+		const saved = await this.saveCode(() => this.saveMoving(coupon, null, actor), coupon.code);
 		await auditOrdersChange(this.audit, actor, 'coupon.create', 'coupon', saved.id, { code: saved.code });
 		return saved;
 	}
@@ -71,7 +79,7 @@ export class CouponsService {
 		const { revision, ...fields } = input;
 		const next = Coupon.parse({ ...current, ...fields, updatedAt: new Date().toISOString(), updatedBy: actor });
 		const saved = await refuseStale(
-			() => this.saveCode(() => this.coupons.save(next, revision), next.code),
+			() => this.saveCode(() => this.saveMoving(next, revision, actor), next.code),
 			'Someone else saved this coupon first',
 		);
 		await auditOrdersChange(this.audit, actor, 'coupon.update', 'coupon', id, { code: saved.code });
@@ -111,6 +119,19 @@ export class CouponsService {
 		return { done, refused };
 	}
 
+	/**
+	 * Saves a coupon; one saved with the welcome mark takes it from whichever coupon held it, in the same transaction
+	 * (the old coupon stays on as an ordinary coupon, so codes already shown keep working until their own end date). Two
+	 * staff saving at once: the unique index lets one win, and the other is told to reload.
+	 */
+	private saveMoving(coupon: Coupon, revision: number | null, actor: string | null): Promise<Coupon> {
+		if (!coupon.newsletterWelcome || !this.transactions) return this.coupons.save(coupon, revision);
+		return this.transactions.withTransaction(async () => {
+			await this.coupons.clearWelcome(coupon.id, actor ?? 'system');
+			return this.coupons.save(coupon, revision);
+		});
+	}
+
 	private async saveCode<T>(work: () => Promise<T>, code: string): Promise<T> {
 		try {
 			return await work();
@@ -118,6 +139,15 @@ export class CouponsService {
 			if (error instanceof DuplicateCouponCodeError) {
 				throw new ConflictException(
 					codedRefusal('coupon_code_taken', `The code ${code} is already used by another coupon`, 'code'),
+				);
+			}
+			if (error instanceof WelcomeCouponTakenError) {
+				throw new ConflictException(
+					codedRefusal(
+						'welcome_coupon_taken',
+						'Another coupon became the welcome coupon at the same moment; reload and save again',
+						'newsletterWelcome',
+					),
 				);
 			}
 			throw error;

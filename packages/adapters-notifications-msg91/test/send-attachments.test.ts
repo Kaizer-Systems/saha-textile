@@ -1,6 +1,5 @@
 import type { NotificationTemplate } from '@saha-textile/contracts';
 import type {
-	ConsentRepository,
 	MessageOutboxRepository,
 	NotificationAttachment,
 	NotificationMessage,
@@ -35,7 +34,7 @@ const build = (template: Partial<NotificationTemplate>) => {
 	const templates = {
 		findByKey: vi.fn(async () => ({ status: 'approved', ...template }) as NotificationTemplate),
 	} as unknown as NotificationTemplateRepository;
-	const consent = { findLatestForUser: vi.fn(async () => null) } as unknown as ConsentRepository;
+	const offers = { findByCustomer: async () => null, findByGuestEmail: async () => null };
 	const fetchImpl = vi.fn(
 		async (_url: string | URL, _init?: RequestInit) =>
 			new Response('{"data":{"unique_id":"u-1"},"status":"success","hasError":false,"errors":{}}', {
@@ -47,7 +46,7 @@ const build = (template: Partial<NotificationTemplate>) => {
 		settings,
 		templates,
 		outbox,
-		consent,
+		offers,
 		fetchImpl,
 	});
 	const sentBody = () => JSON.parse(String(fetchImpl.mock.calls[0]?.[1]?.body)) as Record<string, unknown>;

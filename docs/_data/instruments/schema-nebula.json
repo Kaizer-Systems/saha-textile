@@ -28,11 +28,12 @@
 		"pending": "docs/engineering-live-context/pending-decisions.mdx",
 		"knowledgeBase": "docs/engineering-live-context/saha-textile-technical-knowledgebase.mdx",
 		"notifications": "packages/contracts/src/notification.ts",
-		"stockAlerts": "packages/contracts/src/stock-alert.ts"
+		"stockAlerts": "packages/contracts/src/stock-alert.ts",
+		"marketingConsent": "packages/contracts/src/marketing-consent.ts"
 	},
 	"inventory": {
-		"nodeCount": 217,
-		"existingModelCount": 200,
+		"nodeCount": 220,
+		"existingModelCount": 203,
 		"targetOnlyCount": 17,
 		"countPolicy": "One node represents one distinct target MongoDB collection. Visual clusters never collapse several physical collections into one node.",
 		"statusPolicy": "A star is solid when an adapter model exists for that physical collection. authRateLimits, pendingSignups, pendingContactChanges, releaseMigrations, releaseMarkers, searchChecks, storageReservations, mailboxOutbox and giftCardWrongCodes are runtime collections outside the map. searchOutbox is a runtime collection that also stays on the map as a planned star."
@@ -1084,6 +1085,45 @@
 			"source": "auth §7.13",
 			"currentModel": "packages/adapters-db-mongo/src/models/consent.model.ts",
 			"references": ["customers"]
+		},
+		{
+			"id": "marketingConsents",
+			"label": "marketingConsents",
+			"cluster": "identity-access",
+			"currentState": "existing",
+			"targetAction": "refactor",
+			"owningChunks": ["D"],
+			"blockingDecisions": [],
+			"purpose": "Offers by email and SMS: one record per person (a customer, or a guest known by a confirmed or waiting email), with an email switch and an SMS switch, each with since when, the address and the history row that set it. An unconfirmed guest is removed after 7 days (TTL).",
+			"source": "marketingConsent MarketingConsent (consent brief, owner 23 Dec 2026)",
+			"currentModel": "packages/adapters-db-mongo/src/models/marketing-consent.model.ts",
+			"references": ["customers", "marketingConsentEvents"]
+		},
+		{
+			"id": "marketingConsentEvents",
+			"label": "marketingConsentEvents",
+			"cluster": "identity-access",
+			"currentState": "existing",
+			"targetAction": "refactor",
+			"owningChunks": ["D"],
+			"blockingDecisions": [],
+			"purpose": "Every yes and no to offers, add-only and never changed: the channels changed, where it happened, the addresses, the exact words shown with their date, hashes only, staff and how the customer asked; one row per request.",
+			"source": "marketingConsent MarketingConsentEvent (consent brief, owner 23 Dec 2026)",
+			"currentModel": "packages/adapters-db-mongo/src/models/marketing-consent.model.ts",
+			"references": ["marketingConsents", "adminUsers"]
+		},
+		{
+			"id": "termsAcceptances",
+			"label": "termsAcceptances",
+			"cluster": "identity-access",
+			"currentState": "existing",
+			"targetAction": "refactor",
+			"owningChunks": ["D"],
+			"blockingDecisions": [],
+			"purpose": "Every tick of the terms box at sign-up or activation, add-only: who, when, and the versions of the Terms and Privacy pages agreed to; one row per request.",
+			"source": "marketingConsent TermsAcceptance (consent brief, owner 23 Dec 2026)",
+			"currentModel": "packages/adapters-db-mongo/src/models/marketing-consent.model.ts",
+			"references": ["customers", "legalPages"]
 		},
 		{
 			"id": "auditLogs",

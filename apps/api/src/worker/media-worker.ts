@@ -6,9 +6,9 @@ import {
 	MongoAuditLogRepository,
 	MongoCommunicationSwitchRepository,
 	MongoCurrencyRepository,
-	MongoConsentRepository,
 	MongoCustomerRepository,
 	MongoLanguageRepository,
+	MongoMarketingConsentRepository,
 	MongoMediaAssetRepository,
 	MongoMediaFavouriteRepository,
 	MongoMediaFolderRepository,
@@ -156,7 +156,7 @@ export const composeMediaWorker = async (config: AppConfig) => {
 		settings: new MongoNotificationSettingsRepository(),
 		templates: new MongoNotificationTemplateRepository(),
 		outbox: new MongoMessageOutboxRepository(),
-		consent: new MongoConsentRepository(),
+		offers: new MongoMarketingConsentRepository(),
 		switches: new MongoCommunicationSwitchRepository(),
 	});
 

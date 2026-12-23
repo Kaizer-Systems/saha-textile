@@ -152,7 +152,7 @@ vi.mock('@saha-textile/adapters-db-mongo', () => {
 		MongoCommunicationSwitchRepository: plain,
 		MongoCurrencyRepository: plain,
 		MongoInsightsRepository: plain,
-		MongoConsentRepository: plain,
+		MongoMarketingConsentRepository: plain,
 		MongoCustomerRepository: plain,
 		MongoLanguageRepository: class {
 			seedIfEmpty = async () => false;

@@ -6152,6 +6152,7 @@
 	"ord_coupon_refusal_expired": "মেয়াদ শেষ",
 	"ord_coupon_refusal_wrongChannel": "অ্যাডমিন অর্ডারের জন্য নয়",
 	"ord_coupon_refusal_notForThisBuyer": "এই ক্রেতার জন্য নয়",
+	"ord_coupon_refusal_needsOffers": "শুধু যাঁরা আমাদের অফার পান",
 	"ord_coupon_refusal_firstOrderOnly": "শুধু প্রথম অর্ডারের জন্য",
 	"ord_coupon_refusal_usedUpForCustomer": "এই ক্রেতা আগেই ব্যবহার করেছেন",
 	"ord_coupon_refusal_usedUp": "সব ব্যবহার শেষ",

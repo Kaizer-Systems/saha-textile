@@ -60,7 +60,7 @@ export function tokenValues(values) {
 }
 
 /**
- * Every template, in the brief's order (C1–C28): `files` (`saha_textile_email_<key>.html` each, then `index.json`), `index` (what
+ * Every template, in the brief's order (C1–C29): `files` (`saha_textile_email_<key>.html` each, then `index.json`), `index` (what
  * MSG91 is given for each: key, name, brief row, subject, the variables it uses, file and size) and `problems` (empty
  * when all pass).
  * Pass an environment's values to fill the marks; a mark left without a value is a problem.

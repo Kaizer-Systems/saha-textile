@@ -1319,7 +1319,12 @@ export class ReturnsService {
 			this.refuseIfProblems(note, invoice, await this.credited(invoice.id, note.id, context), date);
 			const number = await this.numbers.issue(
 				'creditNote',
-				{ date: now, gstRegistrationId: note.gstRegistrationId },
+				{
+					date: now,
+					gstRegistrationId: note.gstRegistrationId,
+					holder: { kind: 'creditNote', id },
+					by: actorId,
+				},
 				context,
 			);
 			const order = await this.order(note.orderId);
@@ -1890,14 +1895,19 @@ export class ReturnsService {
 			const note = await this.notes.get(id, context);
 			if (!note || note.status !== 'issued' || note.debitNoteId || !note.number)
 				throw new ConflictException(accountsRefusal('credit_note_not_undoable'));
+			const debitId = `dn_${randomUUID()}`;
 			const number = await this.numbers.issue(
 				'debitNote',
-				{ date: now, gstRegistrationId: note.gstRegistrationId },
+				{
+					date: now,
+					gstRegistrationId: note.gstRegistrationId,
+					holder: { kind: 'debitNote', id: debitId },
+					by: actorId,
+				},
 				context,
 			);
 			const order = await this.order(note.orderId);
 			await this.takeOut(note, number, `${number} undoes ${note.number}`, order, actorId, at, date, context);
-			const debitId = `dn_${randomUUID()}`;
 			const voucher = await this.ledger.post(
 				{
 					date,

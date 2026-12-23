@@ -131,7 +131,8 @@ export const menu: IMenu[] = [
 			},
 			{
 				parent_id: 2,
-				title: 'role',
+				// "Roles": the page lists them all (Users and Roles brief, picture 6).
+				title: 'roles',
 				path: '/role',
 				type: 'link',
 				level: 2,
@@ -206,7 +207,7 @@ export const menu: IMenu[] = [
 		icon: 'ri-store-3-line',
 		type: 'sub',
 		level: 1,
-		acl_permission: ['product.index', 'product.create', 'attribute.index'],
+		acl_permission: ['product.index', 'product.create', 'attribute.index', 'question_and_answer.index'],
 		children: [
 			{
 				parent_id: 3,
@@ -328,6 +329,8 @@ export const menu: IMenu[] = [
 				path: '/qna',
 				type: 'link',
 				level: 2,
+				// Shown only to people who may see questions; its data and its route ask the same permission.
+				permission: ['question_and_answer.index'],
 			},
 		],
 	},

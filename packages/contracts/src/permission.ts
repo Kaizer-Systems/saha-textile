@@ -447,8 +447,6 @@ export const SERVER_ONLY_PERMISSION_CODES: Readonly<Partial<Record<PermissionCod
 		'Questions & Answers table row Delete action (questions-answers.ts). Corrected from store.destroy, which had let a Store grant carry Q&A authority.',
 	'question_and_answer.edit':
 		'Questions & Answers table row Edit action (questions-answers.ts). Corrected from store.edit, which had let a Store grant carry Q&A authority.',
-	'question_and_answer.index':
-		'Reserved for the kept Questions & Answers page. menu.ts has no Q&A entry and the page has no API yet; nothing gates on it today.',
 	'refund.action':
 		'Reserved for the kept Refund page, which has no API yet. The payout modal that page opens gates on withdraw_request.action instead; nothing gates on this code today.',
 	'refund.create': 'Reserved for the kept Refund page. Nothing gates on it until that page is wired.',

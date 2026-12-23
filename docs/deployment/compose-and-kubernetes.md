@@ -15,7 +15,7 @@ source_of_truth:
 
 # Compose and Kubernetes
 
-Saha Textile runs on Docker Compose, on one droplet per environment unless a layout file places the parts on several servers. This page explains how that compares with Kubernetes, and why the platform is built so that a later move changes the deploy layer only.
+Saha Textile runs on Docker Compose, on one droplet per environment unless a layout file places the parts on several servers. This page explains how that compares with Kubernetes, how a layout file places the parts on one server or several, and why a move to Kubernetes would change the deploy layer only.
 
 ## Two ways to run the same images
 
@@ -67,7 +67,7 @@ flowchart LR
 
 ## Layouts: one server or several
 
-`docker/production/layouts/<env>.yaml` places each part (shop, admin, api, worker, mongo, redis, search, portal, console) on a named server. Without a file every part runs on the environment's one server, exactly as before: the generated Compose file is then byte-identical to `docker/production/compose.yaml`.
+`docker/production/layouts/<env>.yaml` places each part (shop, admin, api, worker, mongo, redis, search, portal, console) on a named server. Without a file every part runs on the environment's one server, and the generated Compose file is byte-identical to `docker/production/compose.yaml`.
 
 - `node scripts/deploy/plan-layout.mjs plan <env>` prints where each part runs, the deploy order, what changes and the guideline checks. A check either stops or warns; a warning is accepted in writing in the file's `accepted:` list, and an accepted warning that has stopped firing must be removed.
 - `copies:` sets how many copies of each part run. Without it the shop and the API run two each and every other part one. The shop, admin, API and worker take 1 to 4; MongoDB takes 1, 3 or 5 members, each on a server of its own; Meilisearch takes 1 to 3 copies, each on a server of its own; Redis takes a main copy and up to three standbys on other servers, with three Sentinels on three servers. Each part's memory is fitted to its server's size, and a count that does not fit is refused: the plan stops when a server cannot hold its parts.
@@ -91,7 +91,7 @@ Lightweight distributions such as k3s, MicroK8s and k0s run a complete Kubernete
 
 k3s documents a 2-core, 2 GB floor for a server node and measured about 1.6 GB on a single node running a simple workload. The whole shop uses about 1 GB at rest, so on an 8 GB droplet the cluster's own machinery would take more memory than the shop.
 
-Compose already provides the main single-node benefits: the side-by-side swap gives deploys without a gap, and the API and storefront each run two copies behind Nginx, so one process crashing or hanging stops nothing.
+Compose provides the main single-node benefits: the side-by-side swap gives deploys without a gap, and the API and storefront each run two copies behind Nginx, so one process crashing or hanging stops nothing.
 
 ## Kubernetes across several servers
 
@@ -105,7 +105,7 @@ The platform follows the conventions Kubernetes relies on:
 - apps that keep no data inside the container;
 - all settings and secrets supplied from outside the image;
 - liveness and readiness endpoints;
-- a deploy that already requires old and new versions to run side by side.
+- a deploy that requires old and new versions to run side by side.
 
 Moving to Kubernetes would replace `docker/production/` and the deploy scripts with manifests. The applications and images stay as they are.
 

@@ -82,7 +82,7 @@ Every name is one level below the domain, because Cloudflare's free edge certifi
 | Storefront  | `storefront`                   | 640 MiB, heap 384 MiB   | about 120 MB     | Two copies, three at most. Calls the API through the edge         |
 | Admin       | `admin`                        | 64 MiB                  | about 13 MB      | Static files and a mounted `config.json`                          |
 | Nginx edge  | `nginx:1.30.7-alpine`          | 128 MiB                 | about 20 MB      | Reloads its config in place                                       |
-| Scaler      | `server-scaler`                | 96 MiB, 0.25 CPU        | 43 to 45 MB      | Runs where a part scales, once the release names its image        |
+| Scaler      | `server-scaler`                | 96 MiB, 0.25 CPU        | 43 to 45 MB      | Runs where a part scales, when the release names its image        |
 
 Caps and measurements are per copy. The caps are fitted to the server's size by the layout code
 (`scripts/deploy/layout/memory.mjs`): on each server they add up to its memory less what the system keeps, MongoDB's
@@ -115,18 +115,18 @@ The Release Console's create screen reads the sizes and prices live from Digital
 
 ## Cloudflare
 
-| Control                          | Setting                                                                                                                   |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| Encryption mode                  | Full (strict): Cloudflare checks the Origin Certificate on Nginx                                                          |
-| Origin Certificate               | One per environment, 15 years. Cloudflare sends no expiry warning                                                         |
-| Authenticated Origin Pulls       | Our own zone certificate. Nginx refuses any connection without it, so another Cloudflare account cannot reach the origin  |
-| Minimum TLS                      | 1.2, with Always Use HTTPS                                                                                                |
-| WAF                              | Free Managed Ruleset and up to 5 custom rules                                                                             |
-| Rate limiting                    | One rule, 10-second window, counted per IP, on sign-in and one-time-code paths                                            |
-| Bot Fight Mode                   | Off. No rule can skip it, and it can challenge API and webhook traffic                                                    |
-| Rocket Loader, email obfuscation | Off. Both rewrite HTML and can break server-rendered pages                                                                |
-| Staging                          | Cloudflare Access login on `staging.` and `admin-staging.`; `api-staging.` stays reachable                                |
-| Search engines                   | Only the production shop is indexable; staging and development answer `Disallow: /` and `X-Robots-Tag: noindex, nofollow` |
+| Control                          | Setting                                                                                                                    |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| Encryption mode                  | Full (strict): Cloudflare checks the Origin Certificate on Nginx                                                           |
+| Origin Certificate               | One per environment, 15 years. Cloudflare sends no expiry warning                                                          |
+| Authenticated Origin Pulls       | The zone's own certificate. Nginx refuses any connection without it, so another Cloudflare account cannot reach the origin |
+| Minimum TLS                      | 1.2, with Always Use HTTPS                                                                                                 |
+| WAF                              | Free Managed Ruleset and up to 5 custom rules                                                                              |
+| Rate limiting                    | One rule, 10-second window, counted per IP, on sign-in and one-time-code paths                                             |
+| Bot Fight Mode                   | Off. No rule can skip it, and it can challenge API and webhook traffic                                                     |
+| Rocket Loader, email obfuscation | Off. Both rewrite HTML and can break server-rendered pages                                                                 |
+| Staging                          | Cloudflare Access login on `staging.` and `admin-staging.`; `api-staging.` stays reachable                                 |
+| Search engines                   | Only the production shop is indexable; staging and development answer `Disallow: /` and `X-Robots-Tag: noindex, nofollow`  |
 
 ## Nginx edge
 
@@ -141,12 +141,12 @@ With several servers each edge also answers its parts' readiness on the server's
 (`/ready/shop`, `/ready/api`, `/ready/admin` through its own list of copies, its own first and the others' as backup;
 404 for anything else), for the other servers' watchers; the Cloud Firewall lets in only the layout's other servers.
 
-In `public` mode with several edges, the certificate is renewed once per environment (F-CERT-ONCE). The API keeps
+In `public` mode with several edges, the certificate is renewed once per environment. The API keeps
 the environment's current certificate (`GET` and `PUT /ops/certificates/public`, behind the operations key), and each
 edge takes that copy while it has more than 30 days left. When it has not, one edge renews it under the environment's
 `certificate` lock (the same `/ops/locks` route as the change lock) and hands the new one to the API; an edge that
 finds the lock held leaves it to that one and takes the copy at its next daily check. With no such address in the API,
-or no lock to take, each edge renews its own as before.
+or no lock to take, each edge renews its own.
 
 The list below describes the `cloudflare` mode.
 
@@ -183,7 +183,7 @@ asked again this way.
 
 **Page cache.** Shop pages for visitors who are not signed in are kept for 60 seconds (404s for 10), so a crowd on
 one page is drawn once a minute. The key is the address with its language path and query, the colour mode
-(`st_theme`, which the page is drawn in) and the currency cookie (`selectedCurrency`; today the shop keeps the currency
+(`st_theme`, which the page is drawn in) and the currency cookie (`selectedCurrency`; the shop keeps the currency
 in the browser's storage, so every page is drawn in the default currency and this part of the key stays empty). It is
 bypassed for the API's session cookies and a Page Builder preview, never used for anything but GET and HEAD, and never
 keeps an answer the app marks private or no-store or sends with a cookie. One copy draws a missing page while the others
@@ -194,25 +194,25 @@ it out of sight, outage or not. The `X-Edge-Cache` header says `HIT`, `MISS`, `B
 the log's `edge_cache` the same.
 
 **Compression.** gzip for text, JSON, scripts, styles, SVG and fonts above 1 KB. The official image has no Brotli
-module, which would need our own Nginx build; Cloudflare gives browsers Brotli itself. The shop's pages come to the edge
+module, which would need a custom Nginx build; Cloudflare gives browsers Brotli itself. The shop's pages come to the edge
 uncompressed, so the cache keeps one copy; the API compresses its own answers, which pass through as they are.
 
 ## Droplet hardening
 
-| Area             | Setting                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Operating system | Ubuntu 26.04 LTS, security patches installed automatically                                                                                                                                                                                                                                                                                                                                                                              |
-| Software sources | Docker and `cloudflared` from their makers' own apt repositories, each source written in deb822 form with its signing key named                                                                                                                                                                                                                                                                                                         |
-| MongoDB's host   | On every server that runs MongoDB: Transparent Huge Pages on at each boot before Docker starts, swappiness 1, zone reclaim off, readahead 16 KiB (MongoDB 8.0 and later); other servers keep swappiness 10                                                                                                                                                                                                                              |
-| Reboots          | Chosen by the operator, with an alert when one is pending; after 7 days the server reboots itself in its own slot: 4 am IST with one server, then 20 minutes apart in the layout's order (`REBOOT_SLOT`). A database member waits until the other members are healthy and steps down first when it is the primary; the app copies stop within their grace before the reboot (F-REBOOT, `bin/reboot-check.sh`, checked every 10 minutes) |
-| Clock            | chrony keeps UTC, stepping a clock that starts more than a second off; every minute `status/clock.json` holds its offset in milliseconds, stratum and leap status for the Release Console's agent, which alerts past 500 ms (F-TIME). A server made before it needs `apt-get install chrony` once                                                                                                                                       |
-| Users            | Root login and password SSH off; one admin user with sudo; `deploy` and `observer` users whose keys each run only one script                                                                                                                                                                                                                                                                                                            |
-| Firewall         | DigitalOcean Cloud Firewall as the gate, because Docker's published ports bypass UFW; UFW denies all incoming as a second layer                                                                                                                                                                                                                                                                                                         |
-| SSH              | Through Cloudflare Tunnel; no port open to the internet                                                                                                                                                                                                                                                                                                                                                                                 |
-| Emergency access | DigitalOcean Recovery Console, which works without a network and uses the admin user's password                                                                                                                                                                                                                                                                                                                                         |
-| fail2ban         | Not installed: no SSH port is open, and behind Cloudflare it would ban Cloudflare's own addresses                                                                                                                                                                                                                                                                                                                                       |
-| Files            | `/opt/saha-textile` owned by root; secrets readable only by the user inside the container that needs them                                                                                                                                                                                                                                                                                                                               |
-| Logs             | Docker's `local` driver, about 100 MB per container, rotated                                                                                                                                                                                                                                                                                                                                                                            |
+| Area             | Setting                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Operating system | Ubuntu 26.04 LTS, security patches installed automatically                                                                                                                                                                                                                                                                                                                                                                    |
+| Software sources | Docker and `cloudflared` from their makers' own apt repositories, each source written in deb822 form with its signing key named                                                                                                                                                                                                                                                                                               |
+| MongoDB's host   | On every server that runs MongoDB: Transparent Huge Pages on at each boot before Docker starts, swappiness 1, zone reclaim off, readahead 16 KiB (MongoDB 8.0 and later); other servers keep swappiness 10                                                                                                                                                                                                                    |
+| Reboots          | Chosen by the operator, with an alert when one is pending; after 7 days the server reboots itself in its own slot: 4 am IST with one server, then 20 minutes apart in the layout's order (`REBOOT_SLOT`). A database member waits until the other members are healthy and steps down first when it is the primary; the app copies stop within their grace before the reboot (`bin/reboot-check.sh`, checked every 10 minutes) |
+| Clock            | chrony keeps UTC, stepping a clock that starts more than a second off; every minute `status/clock.json` holds its offset in milliseconds, stratum and leap status for the Release Console's agent, which alerts past 500 ms. A server whose first boot did not install chrony needs `apt-get install chrony` once                                                                                                             |
+| Users            | Root login and password SSH off; one admin user with sudo; `deploy` and `observer` users whose keys each run only one script                                                                                                                                                                                                                                                                                                  |
+| Firewall         | DigitalOcean Cloud Firewall as the gate, because Docker's published ports bypass UFW; UFW denies all incoming as a second layer                                                                                                                                                                                                                                                                                               |
+| SSH              | Through Cloudflare Tunnel; no port open to the internet                                                                                                                                                                                                                                                                                                                                                                       |
+| Emergency access | DigitalOcean Recovery Console, which works without a network and uses the admin user's password                                                                                                                                                                                                                                                                                                                               |
+| fail2ban         | Not installed: no SSH port is open, and behind Cloudflare it would ban Cloudflare's own addresses                                                                                                                                                                                                                                                                                                                             |
+| Files            | `/opt/saha-textile` owned by root; secrets readable only by the user inside the container that needs them                                                                                                                                                                                                                                                                                                                     |
+| Logs             | Docker's `local` driver, about 100 MB per container, rotated                                                                                                                                                                                                                                                                                                                                                                  |
 
 ## Related pages
 

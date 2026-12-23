@@ -65,7 +65,7 @@ Compose mounts each secret file into its container as the file itself, so the co
 | `portal-tunnel-token`, `console-tunnel-token` | 65532, cloudflared's user   | the tunnels                                                                                              |
 | every other file                              | root                        | Redis, its Sentinels and search, which run as root; Docker itself, for the env files; the deploy scripts |
 
-No other account can read any of them. `pnpm production:proof` runs as the Mac's own user, which cannot give a file away, and Docker Desktop shows every shared file as readable. So the proof checks each secret a container mounts against the user that container runs as. `scripts/deploy/secret-owners.test.mjs` sets the owners as root on a Docker volume and reads every file as each service's user, as on a Linux server.
+No other account can read any of them. `pnpm production:proof` runs as the developer's own user, which cannot give a file away, and Docker Desktop shows every shared file as readable. So the proof checks each secret a container mounts against the user that container runs as. `scripts/deploy/secret-owners.test.mjs` sets the owners as root on a Docker volume and reads every file as each service's user, as on a Linux server.
 
 ## Deploy
 
@@ -144,9 +144,9 @@ and no time of its own, so each gets its part's `stop_grace_period` from the com
 | Redis       | 30 s  | Writes its append-only file                                                                                   |
 | Meilisearch | 30 s  | Finishes a write                                                                                              |
 
-The list then goes back to the service's name, so copies that start or stop later join or leave by themselves. A
-release whose edge does not read the lists yet (the first deploy of this change, or a rollback past it) swaps as before:
-the edge finds both by Docker's DNS and retries a refused connection on the other. A restart of one part from the
+The list then goes back to the service's name, so copies that start or stop later join or leave by themselves. When
+the live edge's settings do not include the lists, the swap leaves the edge alone, and the edge finds the old and the
+new copies by Docker's DNS and retries a refused connection on the other. A restart of one part from the
 Release Console takes each copy out of the edge's traffic the same way while it restarts, when another copy can take
 its requests. Nginx reloads its config in place and restarts only when a hostname or port changes.
 
@@ -218,7 +218,7 @@ request id; production waits for the environment's reviewer.
   `rotate-server.mjs`).
 
 The server's scaler can take another server out of the rotation by itself, when its watchers find that server's edge
-failing (B4's watchers ask each edge's private health listener, `PRIVATE_IP:8091/ready/shop|api|admin`, which answers
+failing (the watchers ask each edge's private health listener, `PRIVATE_IP:8091/ready/shop|api|admin`, which answers
 through that edge's own list of copies). The request goes through the host helper to `receive-release.sh rotation
 <server> out|in` with who, why, the server's public address and its public parts, under the server's lock and refused
 while a release is deployed there. It runs the scaler image's `rotate.js` with `env/rotation.env` (the zone's DNS
@@ -239,7 +239,7 @@ back when it ends; a run that dies lets it lapse within two minutes. The audit t
 - **Held elsewhere:** a restart, a scale and a traffic change are refused at once, with the holder's name, the kind of
   change and until when. A deploy step, an undo, a retire, a rollback and a move step ask again every 10 seconds for up
   to 10 minutes, then are refused the same way.
-- **No lock to take:** with no key in the release, an API from before the address, or an API that does not answer, the
+- **No lock to take:** with no key in the release, an API without the address, or an API that does not answer, the
   change goes ahead under the server's own lock, with one line that says so. A broken API never blocks the deploy or
   the restart that mends it.
 - Between the waves of a layout deploy the lock is free for a moment; every server of the layout keeps its
@@ -256,7 +256,7 @@ An API started with unsafe settings exits with code 1 and a list of the problems
 
 ## Back-in-a-moment pages
 
-A reboot or a crash can still stop an app for a moment. Nginx then answers with that app's own page as a 503 with `Retry-After: 15`, in English or Bengali, and the page refreshes itself every 15 seconds.
+A reboot or a crash can stop an app for a moment. Nginx then answers with that app's own page as a 503 with `Retry-After: 15`, in English or Bengali, and the page refreshes itself every 15 seconds.
 
 | Host                          | Shows                                                                                 |
 | ----------------------------- | ------------------------------------------------------------------------------------- |
@@ -269,7 +269,7 @@ A reboot or a crash can still stop an app for a moment. Nginx then answers with 
 
 ## First administrator
 
-The only manual step. It prints a credential, so it runs over SSH and never in a workflow:
+Creating the first administrator is the only manual step. It prints a credential, so it runs over SSH and never in a workflow:
 
 ```bash
 docker exec -it "$(docker compose --project-name saha-textile ps --quiet api | head -n 1)" \
@@ -278,7 +278,7 @@ docker exec -it "$(docker compose --project-name saha-textile ps --quiet api | h
 
 ## Rollback
 
-`bin/rollback.sh` swaps the previous release back in, with the same side-by-side method. It restores code and settings, not data. Its images are on disk, so it needs no registry login. A rotation made since then is undone with it, so the previous apps can reach their data. The server agent follows the release it returns to: that release's agent, or none. The server's scaler and the reboot check follow it too. After a leak, deploy a fix instead.
+`bin/rollback.sh` swaps the previous release back in, with the same side-by-side method. It restores code and settings, not data. Its images are on disk, so it needs no registry login. A rotation made since then is undone with it, so the previous apps can reach their data. The server agent follows the release it returns to: that release's agent, or none. The server's scaler and the reboot check follow it too. After a leak, deploy a fix instead, because a rollback brings back the values rotated since.
 
 From GitHub or the Release Console, run the deploy workflow with `action: rollback`: it sends the server the single line `rollback`, and the live release's `bin/rollback.sh` does the swap. Every live release is also tagged `<environment>-<release id>`, so an older version can be deployed again.
 
@@ -316,15 +316,15 @@ flowchart LR
 - **Nightly**, plus before every production deploy. The server's own timer (`saha-textile-backup.timer`, set up by the first boot) starts at 02:30 IST, up to 10 minutes later at random, before the first reboot slot at 04:00 IST; a night the server was off runs after it boots. It runs the live release's `bin/backup.sh` on that release, as the deploy does: in production only, and not before the first deploy.
 - **Where the result is written:** `/opt/saha-textile/status/last-backup` holds the time of the last backup. A failed nightly backup writes `status/last-backup-failed`, with its time and one line of why (the script's `FAILED:` line, or the step it stopped in); the next backup that works removes it. The run's own lines go to the server's journal (`journalctl -u saha-textile-backup`), step names only.
 - **Encrypted with `age` using a public key.** The server can write backups and never read one back.
-- **Each server backs up what it runs**: Redis where Redis runs, and the database once per database, however many of its members run (F-BACKUP-ONCE). With a layout, the nightly timer is on every server that runs MongoDB or Redis.
-    - **Nightly:** the database is saved under the environment's `backup` lock (`POST /ops/locks/backup/take`, the same address as the change lock), so of the members' servers whose timers start at the same hour one saves it and the others print who does. In a database of several members, a server that finds tonight's copy in the bucket (a `database-nightly` mark in a `daily/` folder of the last 20 hours) does not save it again. With one member, or no lock to take, the database is saved every night as before.
+- **Each server backs up what it runs**: Redis where Redis runs, and the database once per database, however many of its members run. With a layout, the nightly timer is on every server that runs MongoDB or Redis.
+    - **Nightly:** the database is saved under the environment's `backup` lock (`POST /ops/locks/backup/take`, the same address as the change lock), so of the members' servers whose timers start at the same hour one saves it and the others print who does. In a database of several members, a server that finds tonight's copy in the bucket (a `database-nightly` mark in a `daily/` folder of the last 20 hours) does not save it again. With one member, or no lock to take, the server saves the database every night.
     - **Before a production deploy or a move:** the safety copy of the database is taken by the layout's first member's server only (by the one member's, with one), in the data wave, before the release steps change anything; Redis is saved where it runs.
     - **A database of several members is read from a secondary** when there is one (`--readPreference=secondaryPreferred` on the set's members), so the primary keeps serving; the dump of one member reads it on its own port.
     - **Redis from its main only:** with standbys, a server whose Redis is a standby saves no Redis (`INFO replication`).
     - A server that saved nothing this time (another server saved the database, and it runs no Redis) prints so and leaves `status/last-backup` as it was.
 - **The shop database only**, not the database users, so a restore on another server keeps that server's passwords. A point-in-time dump is possible only for the whole server, so a write landing during the few seconds of the dump may be caught half-way; the next backup is whole again.
 - **Retention:** 30 daily and 12 monthly by lifecycle rule, with versioning on. A Spaces key is either read-only or read, write and delete, so the server's key could delete backups; versioning undoes accidental deletes.
-- **Search** is not backed up, because it rebuilds from MongoDB. **Media** already lives in Spaces.
+- **Search** is not backed up, because it rebuilds from MongoDB. **Media** lives in Spaces.
 - A total disk loss can lose up to a day of orders.
 
 ### Redis Sentinels: the two steps done by hand
@@ -366,7 +366,7 @@ server's own files.
 CONFIRM_REPLACE_DATA=yes bin/restore.sh <backup-stamp> <age-identity-file>
 ```
 
-It refuses without the confirmation, replaces the shop database, then rebuilds the search index. The private key belongs in the password manager: bring it for the restore and delete it afterwards. A restore drill runs on a throwaway droplet before launch and every quarter.
+It refuses without the confirmation, replaces the shop database, then rebuilds the search index. The private key belongs in the password manager: bring it for the restore and delete it afterwards. Run a restore drill on a throwaway droplet before a production environment first takes orders, and every quarter after that.
 
 ## Monitoring
 
@@ -381,7 +381,7 @@ The Release Console shows the servers (**Run › Servers**) and the logs and dat
 
 ## Copying data between environments
 
-- `pnpm db:copy -- --from <local|stack|development|staging> --to <stack|development|staging|production>` reports each side's collections and documents. `--apply --confirm <destination database>` copies the shop database. Production is never a source and this computer's own database is never a destination. Users are not copied, so the destination keeps its own logins.
+- `pnpm db:copy -- --from <local|stack|development|staging> --to <stack|development|staging|production>` reports each side's collections and documents. `--apply --confirm <destination database>` copies the shop database. Production is never a source and the local database is never a destination. Users are not copied, so the destination keeps its own logins.
 - `pnpm spaces:copy -- --from <bucket> --to <bucket>` reports what a copy would do; `--apply` does it, and a production bucket also needs `--confirm <its name>`. Nothing in the destination is deleted.
 
 ## Related pages

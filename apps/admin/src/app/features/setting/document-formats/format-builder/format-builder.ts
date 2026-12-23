@@ -12,6 +12,7 @@ import { firstValueFrom, map } from 'rxjs';
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
 import { DocumentFormatService } from '@data-access/services/document-format.service';
 import { NotificationService } from '@data-access/services/notification.service';
+import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 
 import { DOCUMENT_FORMATS_QUERY_KEY } from '../document-formats';
 import { SignaturePanel } from './signature-panel';
@@ -76,7 +77,16 @@ function nextTextId(blocks: readonly DocumentBlock[]): string {
 	selector: 'app-format-builder',
 	templateUrl: './format-builder.html',
 	styleUrls: ['./format-builder.scss'],
-	imports: [RouterLink, TranslocoModule, FormsModule, CdkDropList, CdkDrag, CdkDragHandle, SignaturePanel],
+	imports: [
+		RouterLink,
+		TranslocoModule,
+		FormsModule,
+		CdkDropList,
+		CdkDrag,
+		CdkDragHandle,
+		SignaturePanel,
+		HasPermissionDirective,
+	],
 })
 export class FormatBuilder {
 	private readonly route = inject(ActivatedRoute);

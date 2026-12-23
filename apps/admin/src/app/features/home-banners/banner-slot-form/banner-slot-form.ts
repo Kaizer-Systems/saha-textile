@@ -10,6 +10,7 @@ import { type ContentBlock, ContentBlocksGateway, type ContentBlockInput } from 
 import { MediaGateway } from '@core/media/media.gateway';
 import { IAttachment } from '@data-access/interfaces/attachment.interface';
 import { NotificationService } from '@data-access/services/notification.service';
+import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { Button } from '@shared/ui/button/button';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
 import { ImageUpload, type PickedAttachment, ImageUploadValue, onePicture } from '@shared/ui/image-upload/image-upload';
@@ -42,7 +43,7 @@ const clean = (map: Record<string, string>) =>
 @Component({
 	selector: 'app-banner-slot-form',
 	templateUrl: './banner-slot-form.html',
-	imports: [ReactiveFormsModule, TranslocoModule, FormFields, ImageUpload, Button, Select2],
+	imports: [ReactiveFormsModule, TranslocoModule, FormFields, ImageUpload, Button, Select2, HasPermissionDirective],
 })
 export class BannerSlotForm implements OnInit {
 	private readonly gateway = inject(ContentBlocksGateway);

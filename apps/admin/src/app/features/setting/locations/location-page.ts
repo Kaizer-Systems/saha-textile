@@ -11,6 +11,7 @@ import { REPORT_KEYS, ReportsGateway } from '@core/accounts/reports.gateway';
 import { CASH_KEYS, CashGateway } from '@core/cash/cash.gateway';
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
 import { shortDate } from '@core/purchasing/purchasing-format';
+import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { accountsRange } from '@features/accounts/accounts-period';
 import { rupees } from '@features/accounts/ledger-helpers';
@@ -44,7 +45,17 @@ export class LocationPageView {
 	private readonly transloco = inject(TranslocoService);
 	private readonly queryClient = inject(QueryClient);
 
-	readonly tabs = LOCATION_TABS;
+	private readonly auth = inject(AuthStore);
+	/**
+	 * The tabs this reader may open: Cash sheets reads the cash sheets (See cash) and Profit and loss reads the
+	 * books (See the books); the others are the page's own read. A tab whose read the server would refuse is not
+	 * offered.
+	 */
+	readonly tabs = computed(() => {
+		const held = this.auth.permissions();
+		const needs: Partial<Record<LocationTab, string>> = { cash: 'cash.index', pl: 'accounts.index' };
+		return LOCATION_TABS.filter((tab) => !needs[tab] || held.includes(needs[tab]));
+	});
 	readonly money = rupees;
 	readonly figure = statementFigure;
 	readonly indent = indent;

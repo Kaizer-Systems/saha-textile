@@ -28,7 +28,9 @@
 		>
 			{{ (output() === 'xlsx' ? 'docf_preview_excel' : 'docf_preview_pdf') | transloco }}
 		</button>
+		<!-- Saving a format asks the server for Edit settings. -->
 		<button
+			*hasPermission="'setting.edit'"
 			type="button"
 			class="btn btn-theme"
 			id="docf_save"

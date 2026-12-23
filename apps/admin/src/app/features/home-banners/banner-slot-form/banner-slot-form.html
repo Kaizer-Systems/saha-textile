@@ -156,7 +156,9 @@
 
 	<div class="d-flex justify-content-end gap-2">
 		@if (existing()) {
+		<!-- Saving and deleting a slot ask the server for Edit theme options. -->
 		<app-button
+			*hasPermission="'theme_option.edit'"
 			[class]="'btn btn-outline'"
 			[id]="slot() + '_remove'"
 			[type]="'button'"
@@ -167,6 +169,7 @@
 		</app-button>
 		}
 		<app-button
+			*hasPermission="'theme_option.edit'"
 			[class]="'btn btn-theme'"
 			[id]="slot() + '_save'"
 			[disabled]="saving()"

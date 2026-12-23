@@ -11,6 +11,7 @@ import { firstValueFrom, map } from 'rxjs';
 
 import { CASH_KEYS, CashGateway, cashProblemKey } from '@core/cash/cash.gateway';
 import { apiProblem } from '@core/purchasing/purchasing-format';
+import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
@@ -34,6 +35,7 @@ type How = CashSettleWrite['how'];
 	templateUrl: './cash-sheet-page.html',
 })
 export class CashSheetPage {
+	private readonly auth = inject(AuthStore);
 	private readonly gateway = inject(CashGateway);
 	private readonly modals = inject(NgbModal);
 	private readonly queryClient = inject(QueryClient);
@@ -75,6 +77,8 @@ export class CashSheetPage {
 	}));
 	readonly difference = computed(() => this.sheet.data()?.sheet.differencePaise ?? 0);
 	readonly waiting = computed(() => this.sheet.data()?.sheet.status === 'difference');
+	/** Settling a difference asks the server for Manage cash; without it the sheet is read and Resolve is not offered. */
+	readonly maySettle = computed(() => this.auth.permissions().includes('cash.manage'));
 	readonly applies = (how: How) => settlementApplies(how, this.difference());
 	/** Whether the chosen way has what it needs before Resolve. */
 	readonly ready = computed(() => {

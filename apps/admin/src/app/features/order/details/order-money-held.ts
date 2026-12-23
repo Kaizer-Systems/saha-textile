@@ -32,7 +32,7 @@ export async function openGiveBack(modals: NgbModal, detail: AdminOrderDetail, w
 /**
  * "Held: ₹2,100" (Order to Invoice brief, picture 3): money paid for pieces a stock-out note left out, still the buyer's,
  * waiting on the order page (and on their customer page and the Worklist) until someone gives it back the way they
- * chose, or uses it on another item. Giving back needs Order › Edit and Refund › Action, as Cancel and refund does.
+ * chose, or uses it on another item. Giving back needs See orders and Give money back, as the give-back route asks.
  */
 @Component({
 	selector: 'app-order-money-held',

@@ -24,7 +24,7 @@
 				{{ 'cash_closed_late' | transloco }} }
 			</small>
 		</div>
-		@if (waiting()) {
+		@if (waiting() && maySettle()) {
 		<button
 			type="button"
 			class="btn btn-theme"

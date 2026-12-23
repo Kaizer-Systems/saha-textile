@@ -10,6 +10,7 @@ import {
 	HERO_LAYOUT_SLOTS,
 	type HeroLayout,
 } from '@core/media/content-blocks.gateway';
+import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { MissingLanguageNotice } from '@shared/ui/missing-language-notice/missing-language-notice';
@@ -30,6 +31,9 @@ import { BannerSlotForm } from './banner-slot-form/banner-slot-form';
 })
 export class HomeBanners implements OnInit {
 	private readonly gateway = inject(ContentBlocksGateway);
+	private readonly auth = inject(AuthStore);
+	/** Choosing the layout saves at once, and saving asks the server for Edit theme options. */
+	readonly mayEdit = computed(() => this.auth.permissions().includes('theme_option.edit'));
 	private readonly notifications = inject(NotificationService);
 
 	readonly layouts: HeroLayout[] = ['hero_full', 'hero_main_side', 'hero_main_stack', 'hero_center_sides'];

@@ -99,7 +99,7 @@ From the repository's main folder, this writes the console's key file from Infis
 | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
 | [Releases, approvals and rollback](./release-console/releases.md)                | Live deploy, waves, blank values, approving, a failed release, rollback, the calendar |
 | [Code, pull requests and pipelines](./release-console/code-and-pull-requests.md) | The Code screen, pull requests, pipelines, job logs, dependencies, images             |
-| [Coverage](./release-console/coverage.md)                                        | The coverage tree and map, a file's gaps and tests, running a test file               |
+| [Coverage screen](./release-console/coverage.md)                                 | The coverage tree and map, a file's gaps and tests, running a test file               |
 
 ### Servers
 
@@ -147,7 +147,7 @@ A repository's menu holds the groups below. A screen's address is `/p/:project/r
 | Code     | **Pull requests**            | Open and closed pull requests, and each one's page                                     | [Code, pull requests and pipelines](./release-console/code-and-pull-requests.md#pull-requests)                          |
 | Code     | **Pipelines**                | Workflow runs; starting and re-running one                                             | [Code, pull requests and pipelines](./release-console/code-and-pull-requests.md#pipelines)                              |
 | Code     | **Job logs**                 | A finished job's log and its error lines                                               | [Code, pull requests and pipelines](./release-console/code-and-pull-requests.md#job-logs)                               |
-| Code     | **Coverage**                 | How much of the code the tests run                                                     | [Coverage](./release-console/coverage.md)                                                                               |
+| Code     | **Coverage**                 | How much of the code the tests run                                                     | [Coverage screen](./release-console/coverage.md)                                                                        |
 | Release  | **Approvals**                | Deploys waiting for the operator                                                       | [Releases](./release-console/releases.md#approving-a-deploy)                                                            |
 | Release  | **Live deploy**              | Starting and following a deploy                                                        | [Releases](./release-console/releases.md#live-deploy-on-a-server)                                                       |
 | Release  | **Release steps**            | Each step of the release                                                               | [Releases](./release-console/releases.md#when-a-release-fails)                                                          |

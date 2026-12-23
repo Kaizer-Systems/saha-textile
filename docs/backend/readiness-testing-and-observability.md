@@ -1,5 +1,5 @@
 ---
-title: Readiness, Observability, and Verification
+title: Readiness, observability, and verification
 wide: true
 description: Health endpoints, logging, metrics, test layers and the backend definition of done.
 status: implemented

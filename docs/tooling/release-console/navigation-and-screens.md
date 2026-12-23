@@ -1,5 +1,5 @@
 ---
-title: Levels, Menus and Screen Layout
+title: Levels, menus and screen layout
 description: The console's three levels and their addresses, the top bar, rail, search and environment switch, the phone and tablet layouts, environment tags and labels, Attention, loading, and the rules every screen follows.
 status: implemented
 audience: [operator, frontend]

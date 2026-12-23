@@ -1,5 +1,5 @@
 ---
-title: Security, Sessions, and Authorization
+title: Security, sessions, and authorization
 wide: true
 description: Authentication, cookie sessions, CSRF, authorization and identity flows.
 search_keywords: 'cookies csrf st_access st_refresh st_admin_access otp msg91 jwt session bola audiences pin'

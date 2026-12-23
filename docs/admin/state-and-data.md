@@ -1,5 +1,5 @@
 ---
-title: Admin State and Data
+title: Admin state and data
 wide: true
 description: State ownership, data sources, interceptors and runtime configuration in the admin application.
 status: implemented
@@ -40,7 +40,7 @@ The admin application combines server-state queries, application stores, two car
 
 Insights reads through `InsightsGateway` (`core/insights/insights.gateway.ts`), one method per chart family, with cache keys in `INSIGHT_KEYS`. The pages call it from `injectQuery`, so every chart caches by its full parameter object.
 
-`InsightsState` is provided by the Insights page and the chart builder, not at root. It holds the dates (`preset`, `from`, `to`, `season`, `compare`), the filters in `FILTER_KEYS`, the `exclude` list (at most ten `<dimension>:<value>` items) and the names shown on the filter chips. The page address holds all of it: `toQuery()` writes it, `fromQuery()` reads it and falls back to the start view (`last_30_days`, compared with last year) when a value is malformed, so a copied link opens the same view. "Make this my default" keeps a person's usual dates in this browser only (`saha-textile-insights-dates`). `echarts-loader.ts` loads Apache ECharts on first use and `chart-tokens.ts` reads the `--ins-*` colours (see [Styles and dark mode](./styles-and-dark-mode)). The chart frame, boards and builder are described in [Business Insights](./insights).
+`InsightsState` is provided by the Insights page and the chart builder, not at root. It holds the dates (`preset`, `from`, `to`, `season`, `compare`), the filters in `FILTER_KEYS`, the `exclude` list (at most ten `<dimension>:<value>` items) and the names shown on the filter chips. The page address holds all of it: `toQuery()` writes it, `fromQuery()` reads it and falls back to the start view (`last_30_days`, compared with last year) when a value is malformed, so a copied link opens the same view. "Make this my default" keeps a person's usual dates in this browser only (`saha-textile-insights-dates`). `echarts-loader.ts` loads Apache ECharts on first use and `chart-tokens.ts` reads the `--ins-*` colours (see [Styles and dark mode](./styles-and-dark-mode)). The chart frame, boards and builder are described in [Business insights](./insights).
 
 The order globe reads through `InsightsGlobeGateway` (`core/insights/insights-globe.gateway.ts`): the counts for a level, and a place's orders. Both reads carry `NO_PAGE_COVER`, so the loader interceptor leaves the page uncovered and the globe says it is loading in place. A covering overlay would take the pointer off a number and close its order panel.
 

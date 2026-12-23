@@ -1,5 +1,5 @@
 ---
-title: Languages and Currency
+title: Languages and currency
 wide: true
 description: How the shop serves each page in the language of its address, where its words come from, how Bengali pages are typeset, and how a shopper picks a currency and sees every price converted.
 status: implemented
@@ -31,7 +31,7 @@ source_of_truth:
 
 # Languages and currency
 
-The shop is in English and বাংলা, and prices show in rupees or in another currency the shop sells in. A shopper chooses both in the top bar. Language is part of the address, so each language is its own set of pages; currency is a choice kept in the browser, applied to every price on the page. This page describes how each works in the storefront. The platform-wide language rules are in [Languages](../maintenance/languages.md), and the admin's currency and rate settings in [Currencies and Payment method](../admin/currencies-and-payments.md).
+The shop is in English and বাংলা, and prices show in rupees or in another currency the shop sells in. A shopper chooses both in the top bar. Language is part of the address, so each language is its own set of pages; currency is a choice kept in the browser, applied to every price on the page. This page describes how each works in the storefront. The platform-wide language rules are in [Languages and Bengali text](../maintenance/languages.md), and the admin's currency and rate settings in [Currencies and Payment method](../admin/currencies-and-payments.md).
 
 ## Language in the address
 
@@ -144,7 +144,7 @@ The checkout asks the API for a quote in the selected currency, and the currency
 
 ## Adding a language or a currency
 
-- **A language** is added in Settings › Languages, not in code; see [Settings › Languages](../admin/languages.md). The shop then needs its dictionary file `public/assets/i18n/<code>.json`, which ships with a release, and, for a script the font stack does not cover, a font and an entry in `LOCALE_FONT_PRELOADS`.
+- **A language** is added in Settings › Languages, not in code; see [Language settings](../admin/languages.md). The shop then needs its dictionary file `public/assets/i18n/<code>.json`, which ships with a release, and, for a script the font stack does not cover, a font and an entry in `LOCALE_FONT_PRELOADS`.
 - **A currency** is enabled in the admin's Currencies page with its rate. The shop lists it on the next read of `GET /currency`; no storefront change is needed. A currency that should appear with its own name in the checkout's popups is added to `POPUP_CURRENCIES`.
 
 ## Limitations

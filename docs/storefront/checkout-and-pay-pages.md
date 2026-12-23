@@ -1,5 +1,5 @@
 ---
-title: Checkout and Pay Pages
+title: Checkout and pay pages
 wide: true
 description: The checkout as the shopper sees it, step by step, the page the payment gateways return to, the pay page behind a payment link, and the 15 minutes an order's pieces are held.
 status: implemented

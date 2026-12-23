@@ -1,5 +1,5 @@
 ---
-title: Settings › Image profiles
+title: Image profiles
 wide: true
 description: The profiles that tell the image worker what to make — shape, sizes per family, quality, smallest photo, fills, upload limit and types — how they are added, edited, switched off and deleted, and why an edit never changes a picture already made.
 status: implemented
@@ -17,9 +17,9 @@ source_of_truth:
     - apps/admin/src/app/features/setting/image-profiles
 ---
 
-# Settings › Image profiles
+# Image profiles
 
-An image profile tells the image worker what to make from a photo: its shape (or the photo's own), the sizes of each size family, the quality, the smallest photo it wants, the fills it offers when a photo's shape differs, the largest upload and the picture types it accepts. A photo holds one **version** per profile and fill, written once; see [Image profiles and versions](../backend/core-domain-and-ports.md#image-profiles-and-versions) for how versions are made.
+An image profile tells the image worker what to make from a photo: its shape (or the photo's own), the sizes of each size family, the quality, the smallest photo it wants, the fills it offers when a photo's shape differs, the largest upload and the picture types it accepts. A photo holds one **version** per profile and fill, written once; see [Image profiles and versions](../backend/core-domain-and-ports.md#image-profiles-and-versions) for how versions are made. Profiles are kept on **Settings › Image profiles** (`/setting/image-profiles`).
 
 ## The list (`/setting/image-profiles`)
 

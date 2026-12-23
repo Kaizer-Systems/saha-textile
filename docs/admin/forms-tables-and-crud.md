@@ -1,5 +1,5 @@
 ---
-title: Admin Forms, Tables, and CRUD
+title: Admin forms, tables, and CRUD
 wide: true
 description: Conventions for operator forms, data tables, validation and actions.
 status: implemented

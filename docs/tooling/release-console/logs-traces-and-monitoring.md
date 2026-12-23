@@ -1,5 +1,5 @@
 ---
-title: Logs, Traces and Monitoring
+title: Logs, traces and monitoring
 description: The Overview, Run and Watch screens that read a running environment in the Release Console; services, machine figures, live logs, the traffic map, APM, traces and how tracing is turned on, the database monitor, health, uptime and the console's own checks, on this Mac and on a server.
 status: implemented
 audience: [operator, backend]

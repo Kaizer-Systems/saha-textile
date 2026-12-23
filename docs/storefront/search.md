@@ -1,5 +1,5 @@
 ---
-title: Storefront Search
+title: Storefront search
 wide: true
 description: How the menu-bar search, the Search page and the suggestion box work, how the admin's search words and Storefront settings shape results, and what search records.
 status: implemented

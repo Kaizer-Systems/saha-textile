@@ -1,5 +1,5 @@
 ---
-title: The Server Agent
+title: The server agent
 description: The small read-only agent each server runs for the Release Console; what it reads and sends, how frames are signed and accepted, what it keeps while no console answers, how an agent is linked, re-keyed and revoked, its Access token, its settings and how deploys start it.
 status: implemented
 audience: [operator, backend]

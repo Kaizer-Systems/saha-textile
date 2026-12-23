@@ -1,5 +1,5 @@
 ---
-title: Queues and the Worker
+title: Queues and the worker
 description: The BullMQ queues, the one Redis connection builder, the worker's leased recurring jobs, the Redis safety net, start-up tasks, health answers and the drain on stop.
 status: implemented
 audience: [backend, operator]

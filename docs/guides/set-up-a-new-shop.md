@@ -1,5 +1,5 @@
 ---
-title: Set Up a New Shop
+title: Set up a new shop
 description: Take a fresh system to its first sale in order - the company and its books, GST registrations, shop details, locations, bank accounts, payment methods, document numbering, opening balances, opening stock and the people - and finish the software's own setup list.
 status: implemented
 audience: [beginner, operator]

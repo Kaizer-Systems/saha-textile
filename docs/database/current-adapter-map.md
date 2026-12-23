@@ -1,5 +1,5 @@
 ---
-title: Mongo Adapter Map
+title: Mongo adapter map
 description: Mongoose models, repositories, mappers, seed tools and local replica-set commands.
 search_keywords: 'mongo rs0 replica set connection uri directConnection seed list MONGODB_HOSTS models indexes repositories'
 status: implemented
@@ -198,7 +198,7 @@ The definition is in `docker/mongo/docker-compose.yml`. The default host port is
 | `split:admin-users`                            | Move operators out of `customers` and rewrite their ids                                                                                                      |
 | `extract:credentials`                          | Move embedded hashes into the credential collections                                                                                                         |
 | `rename:admin-user-permissions`                | Rewrite retired permission codes in stored grants                                                                                                            |
-| `migrate:french-to-bengali`                    | Count stored French text and addresses; with `-- --write`, fill Bengali and remove French. See [Languages](/maintenance/languages)                           |
+| `migrate:french-to-bengali`                    | Count stored French text and addresses; with `-- --write`, fill Bengali and remove French. See [Languages and Bengali text](/maintenance/languages)          |
 | `ratings:recompute`                            | Recompute every product's rating from its approved reviews. Safe to re-run; rebuild the search index afterwards                                              |
 | `align:filter-values`                          | Local only: make the showcase catalogue's filter values agree with product titles and attribute lists                                                        |
 

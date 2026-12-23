@@ -1,5 +1,5 @@
 ---
-title: System Overview
+title: System overview
 wide: true
 description: High-level architecture and dependency direction.
 status: implemented

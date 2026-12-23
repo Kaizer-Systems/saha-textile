@@ -1,5 +1,5 @@
 ---
-title: Cloud, Edge and Governance Screens
+title: Cloud, edge and governance screens
 description: The DigitalOcean, Cloudflare and Governance screens of the Release Console; the engine that draws them from live product reads, how a change is sent and followed, what the console refuses by design, Cloudflare rules and page rules, and the pieces each screen family shows.
 status: implemented
 audience: [operator, backend, frontend]

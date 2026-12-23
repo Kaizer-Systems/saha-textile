@@ -1,5 +1,5 @@
 ---
-title: Add a Product and Put It on Sale
+title: Add a product and put it on sale
 description: Create a product, describe it in English and Bengali, set its type, variants, prices, HSN code and photos, bring in its stock, pass the Go Live checks and take it off the shop again.
 status: implemented
 audience: [beginner, operator]

@@ -1,5 +1,5 @@
 ---
-title: Payroll and Attendance
+title: Payroll and attendance
 description: The payroll area end to end - who does what, the month's cycle from the first mark in to the paid payslip and the filed return, the menu, and where each part is built.
 status: implemented
 audience: [beginner, backend, frontend, operator]

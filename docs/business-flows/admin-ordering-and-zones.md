@@ -1,5 +1,5 @@
 ---
-title: Admin Ordering, Zones and Payments
+title: Admin ordering, zones and payments
 description: The overview of orders in the admin, covering what an order is and the path it takes from Create order or the shop's Pay to a delivered parcel, with the pages that own each part, the customer messages, the order settings and how a shop order is paid.
 status: scaffolded
 audience: [backend, frontend, operator]

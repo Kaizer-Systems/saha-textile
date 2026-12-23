@@ -1,5 +1,5 @@
 ---
-title: The Console on Its Own Server
+title: The console on its own server
 description: Running the Release Console on the tools server behind Cloudflare Access; its settings, what stays on the Mac, the two-step confirmation of cloud changes, moving the console between the server and the Mac, Deploy tools, the tools server's agent and the daily volume snapshot.
 status: implemented
 audience: [operator, backend]

@@ -1,5 +1,5 @@
 ---
-title: Products › Attributes
+title: Attributes
 wide: true
 description: Attributes and their values, the reusable lists that product options are picked from, with the attribute form, default role and style, hiding a value, how a renamed value reaches the products that use it, and the routes.
 status: implemented
@@ -14,7 +14,7 @@ source_of_truth:
     - packages/contracts/src/attribute.ts
 ---
 
-# Products › Attributes
+# Attributes
 
 An attribute is a reusable list of values: Colour with Red, Green and Blue; Size with S, M and L; Blouse design with its designs. Attributes are defined once under **Products › Attributes** (`/attribute`) and then picked on each product as option groups. This page describes the attribute screens and what a change to an attribute does to the products that use it. How a product uses its option groups is on [Products](./products.md#options-and-variants).
 

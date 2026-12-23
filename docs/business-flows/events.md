@@ -1,5 +1,5 @@
 ---
-title: Launch and Sale Events
+title: Launch and sale events
 description: How launches and sales are set up in the admin, armed by Publish, started and ended by the API clock, priced as an overlay and shown on the shop.
 status: implemented
 audience: [frontend, backend, operator]

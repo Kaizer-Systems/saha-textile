@@ -1,5 +1,5 @@
 ---
-title: Run a Sale Event
+title: Run a sale event
 description: Set up a sale with its dates, discounts, popup and customer message, check every sale price, publish it, watch it run, change or end it early, and read its results - with the differences for a launch.
 status: implemented
 audience: [beginner, operator]

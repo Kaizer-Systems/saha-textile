@@ -1,5 +1,5 @@
 ---
-title: Devices, Passkeys and the Device Check
+title: Devices, passkeys and the device check
 description: How each device proves it is the operator's, how a passkey is added, how another device joins by QR code, how the device check approves a change, and the routes behind them.
 status: implemented
 audience: [operator, backend, frontend]

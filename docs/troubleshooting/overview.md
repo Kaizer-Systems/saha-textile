@@ -1,5 +1,5 @@
 ---
-title: Troubleshooting Overview
+title: Troubleshooting overview
 description: Common local problems and how to fix them.
 status: implemented
 audience: [beginner, frontend, backend, operator]

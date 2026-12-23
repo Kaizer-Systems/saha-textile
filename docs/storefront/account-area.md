@@ -1,5 +1,5 @@
 ---
-title: Account Area
+title: Account area
 wide: true
 description: The shop's sign-up, sign-in and recovery pages, the pages under My account, the wishlist and the compare list, with their routes, labels, data and limits.
 status: scaffolded

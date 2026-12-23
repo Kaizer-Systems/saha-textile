@@ -1,5 +1,5 @@
 ---
-title: Maintenance Overview
+title: Maintenance overview
 description: Routine maintenance for dependencies, schemas, permissions and translations.
 status: implemented
 audience: [frontend, backend, operator]
@@ -51,7 +51,7 @@ Follow the [evolution rules](/backend/contracts-and-validation#evolution-rules).
 
 ## Translations
 
-Add every key to both `en.json` and `bn.json`. `pnpm check:i18n-parity` enforces this; see [Languages](/maintenance/languages).
+Add every key to both `en.json` and `bn.json`. `pnpm check:i18n-parity` enforces this; see [Languages and Bengali text](/maintenance/languages).
 
 An icon-only admin action takes its hover name from a translation key. `pnpm check:icon-titles` fails the lint when one is missing.
 

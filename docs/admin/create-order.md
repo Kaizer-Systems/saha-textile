@@ -1,5 +1,5 @@
 ---
-title: Create Order
+title: Create order
 description: Orders › Create order in the admin, covering the buyer, the product cards and their stock, the cart, the checkout with addresses, coupons, wallet, held money and the payment cards, what Place order checks and writes, open orders, and the routes, settings and refusals behind the screen.
 status: implemented
 audience: [backend, frontend, operator]

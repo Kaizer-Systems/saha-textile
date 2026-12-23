@@ -1,5 +1,5 @@
 ---
-title: Any Number of Copies
+title: Any number of copies
 description: The guard rails that keep code right with any number of copies of each part, on one server or many.
 status: implemented
 audience: [backend, frontend, operator]

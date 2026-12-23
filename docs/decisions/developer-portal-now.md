@@ -1,5 +1,5 @@
 ---
-title: Start Developer Portal Early
+title: Start developer portal early
 description: ADR for starting the portal before all generated artifacts exist.
 status: implemented
 audience: [beginner, frontend, backend, operator]

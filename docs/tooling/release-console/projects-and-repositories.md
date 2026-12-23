@@ -1,5 +1,5 @@
 ---
-title: Projects and Repositories
+title: Projects and repositories
 description: How the console models a project, its repositories, environments and vendor slots; the Add a project wizard, the GitHub Connect terminal, Project settings › Repositories, and the repository file `.release-console.json`.
 status: implemented
 audience: [operator, backend, frontend]

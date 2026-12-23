@@ -1,5 +1,5 @@
 ---
-title: Add a Person and Set What They May Do
+title: Add a person and set what they may do
 description: Invite someone to the admin, choose their role, give an extra permission, set the locations they work at and can only look at, make or change a role, switch a person off, and read what anyone changed.
 status: implemented
 audience: [beginner, operator]

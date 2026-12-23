@@ -1,5 +1,5 @@
 ---
-title: Order Routing
+title: Order routing
 description: Settings › Order routing and its three choices, how a courier order's ships-from location is worked out from free stock, the Ships from card and Assign location on the order page, and stock requests made from Create order.
 status: implemented
 audience: [backend, frontend, operator]

@@ -1,5 +1,5 @@
 ---
-title: Deployment Overview
+title: Deployment overview
 description: How the platform is packaged and configured for deployment.
 status: implemented
 audience: [operator, backend]

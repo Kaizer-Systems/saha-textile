@@ -1,5 +1,5 @@
 ---
-title: Admin › Blog
+title: Blog screens
 wide: true
 description: The Blog screens of the admin, with the post list and its actions, the post form field by field, blog categories and tags, the permissions each screen asks for and the routes behind them.
 status: implemented
@@ -12,7 +12,7 @@ source_of_truth:
     - packages/contracts/src/blog.ts
 ---
 
-# Admin › Blog
+# Blog screens
 
 The **Blog** group of the admin menu holds three screens: **All Blogs**, **Categories** and **Tags**. Staff write posts here, and the shop shows a post once it is live and its publish date has come. This page describes the screens, their fields and their routes. The rules a post passes before it goes live, how its article is cleaned, and what the shop shows are on [Blog](../business-flows/blog.md).
 

@@ -1,5 +1,5 @@
 ---
-title: GST Returns Step by Step
+title: GST returns step by step
 description: Prepare a month's GSTR-1, check input credit against GSTR-2B, prepare GSTR-3B, post the set-off and challan, and enter the ARN that locks the month - with what differs for quarterly, composition and annual returns.
 status: implemented
 audience: [beginner, operator]

@@ -1,5 +1,5 @@
 ---
-title: Many Copies of the API
+title: Many copies of the API
 description: The cluster helpers that keep the API correct with any number of copies on any number of servers - leased timed jobs, start-up tasks, change signals, shared limits, shared GST e-document sign-ins, the MongoDB seed list and the drain on stop.
 status: implemented
 audience: [backend, operator]
@@ -131,7 +131,7 @@ item.
 | `sandbox-nightly-reset` | 03:00 IST       | 30 min | every run                   |
 
 Other areas register their own jobs the same way (contact messages, recurring entries, payment requests, the event
-clock, the worker's schedules, see [Queues and the Worker](./queues-and-worker.md)).
+clock, the worker's schedules, see [Queues and the worker](./queues-and-worker.md)).
 
 `JOB_SPEED` (two-copies CI job only) divides every `every`, so rounds collide often enough to prove they run once.
 
@@ -237,7 +237,7 @@ One member is `MONGODB_HOST` and `MONGODB_PORT`, connected directly. When the la
 members in `MONGODB_HOSTS` (`host:port,host:port`, three members on three servers), the address names them all as seeds
 without `directConnection`, so every copy finds the primary and follows a new one after an election. Writes keep
 `w: majority` and retry once, reads stay on the primary and retry once, and server selection waits up to 30 seconds,
-longer than an election (about 10 to 12 seconds). See [Mongo Adapter Map](../database/current-adapter-map.md#connection-behaviour).
+longer than an election (about 10 to 12 seconds). See [Mongo adapter map](../database/current-adapter-map.md#connection-behaviour).
 
 ## Release steps under one lease
 

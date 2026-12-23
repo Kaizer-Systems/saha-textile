@@ -1,5 +1,5 @@
 ---
-title: Admin › Reviews, FAQ, questions and home banners
+title: Reviews, FAQ, questions and home banners
 wide: true
 description: How staff moderate product reviews and questions, write FAQ entries, and set the home page hero layout, promo banners and newsletter popup image.
 status: implemented
@@ -24,7 +24,7 @@ source_of_truth:
     - packages/contracts/src/catalog-write.ts
 ---
 
-# Admin › Reviews, FAQ, questions and home banners
+# Reviews, FAQ, questions and home banners
 
 Four sidebar pages shape what shoppers read on the storefront: **Reviews**, **FAQ's**, **Questions and answers** (under **Products**) and **Home banners** (under **Store Front**). This page is for staff who run them and for developers changing their screens or API.
 

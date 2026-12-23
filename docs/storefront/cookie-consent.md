@@ -1,5 +1,5 @@
 ---
-title: Cookie Consent
+title: Cookie consent
 wide: true
 description: The shop's cookie box and Cookie settings popup, the categories, the one list of everything the shop stores, what a refusal removes, what runs only after consent, the record kept on the server and the table in the Privacy Policy.
 status: implemented

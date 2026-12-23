@@ -1,5 +1,5 @@
 ---
-title: Environment Variables
+title: Environment variables
 description: Reference of every setting the API, worker, storefront server, browser apps, deploy scripts, Release Console and developer tools read, with what each is for, who reads it and whether a deploy may run without it.
 status: implemented
 audience: [operator, backend, frontend]

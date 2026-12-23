@@ -1,5 +1,5 @@
 ---
-title: Installable App and Offline
+title: Installable app and offline
 wide: true
 description: How the shop installs as an app, the web manifest built from the Brand Kit, what the service worker does and does not do, how open pages move to a new build, Get the App, and what the shop does without a connection.
 status: scaffolded

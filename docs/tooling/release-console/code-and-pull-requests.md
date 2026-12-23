@@ -1,5 +1,5 @@
 ---
-title: Code, Pull Requests and Pipelines
+title: Code, pull requests and pipelines
 description: The GitHub screens of the Release Console under Ship; the repository's Code screen, pull requests and each one's page, pipelines and job logs, dependencies and images, where their data comes from and how changes are made.
 status: implemented
 audience: [operator, frontend, backend]
@@ -253,6 +253,6 @@ A request body of up to 40 MB is accepted, so a file of up to 25 MB can be sent 
 
 ## Related pages
 
-- [Coverage](./coverage.md)
+- [Coverage screen](./coverage.md)
 - [Releases, approvals and rollback](./releases.md)
 - [Release pipeline](../../deployment/release-pipeline.md)

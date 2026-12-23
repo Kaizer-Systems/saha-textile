@@ -1,5 +1,5 @@
 ---
-title: SEO and Structured Data
+title: SEO and structured data
 wide: true
 description: What the shop tells search engines and link previews on each page, the titles, descriptions, canonical and language alternates, robots rules, the sitemap, structured data per page type, short addresses and old-address redirects.
 status: implemented

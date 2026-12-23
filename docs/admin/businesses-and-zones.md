@@ -1,5 +1,5 @@
 ---
-title: Admin › Businesses and zones
+title: Businesses and zones
 wide: true
 description: How businesses that buy from or sell to Saha Textile are kept (details, credit, standing, receipts, set-offs, addresses) and how price zones set what each business pays.
 status: implemented
@@ -21,7 +21,7 @@ source_of_truth:
     - packages/adapters-db-mongo/src/repositories/orders-build.repository.ts
 ---
 
-# Admin › Businesses and zones
+# Businesses and zones
 
 **Customers › Businesses** and **Customers › Zones** are the pages for business customers: companies and shops that buy from Saha Textile, often on credit and at their own prices, and suppliers that sell to it. Individual shoppers are covered in [Customers](./customers). How a zone prices a piece is under [How a zone prices a piece](#how-a-zone-prices-a-piece); how orders use zones is in [Create order](./create-order.md) and [Admin ordering, zones and payments](/business-flows/admin-ordering-and-zones). This page covers the screens and the API for staff and developers.
 

@@ -1,5 +1,5 @@
 ---
-title: Run the Release Console and Sign In
+title: Run the Release Console and sign in
 description: Start and stop the Release Console on the Mac, set its PIN, unlock it, and understand its sessions, the device check before every change, the reload banner and the installed app.
 status: implemented
 audience: [operator, frontend, backend]

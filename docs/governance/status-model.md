@@ -1,5 +1,5 @@
 ---
-title: Documentation Status Model
+title: Documentation status model
 description: The five page statuses used in the portal.
 status: implemented
 audience: [beginner, frontend, backend, operator]

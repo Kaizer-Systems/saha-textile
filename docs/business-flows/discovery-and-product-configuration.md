@@ -1,5 +1,5 @@
 ---
-title: Discovery and Product Configuration
+title: Discovery and product configuration
 wide: true
 description: Category, search, product-detail, semantic option, variant, add-on, bundle, pricing, and stock journey.
 status: scaffolded

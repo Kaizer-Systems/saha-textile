@@ -1,5 +1,5 @@
 ---
-title: Sell at the Counter
+title: Sell at the counter
 description: Bill a customer who is standing in the shop, take cash, UPI or card, print the tax invoice, and handle an exchange or a return at the same counter.
 status: implemented
 audience: [beginner, operator]

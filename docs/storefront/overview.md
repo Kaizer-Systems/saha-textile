@@ -1,5 +1,5 @@
 ---
-title: Storefront Orientation
+title: Storefront orientation
 wide: true
 description: What the storefront is, what a shopper can do in it, how its code is organised, and which page of this section describes each part.
 status: scaffolded

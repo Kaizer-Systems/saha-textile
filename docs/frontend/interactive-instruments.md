@@ -1,5 +1,5 @@
 ---
-title: Interactive Instruments
+title: Interactive instruments
 description: Interactive reference components in the portal, and how their data is maintained.
 status: scaffolded
 audience: [frontend]

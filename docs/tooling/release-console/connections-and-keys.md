@@ -1,5 +1,5 @@
 ---
-title: Connections and Keys
+title: Connections and keys
 description: How the console gets its vendor keys from Infisical without ever storing one, the Connections tab, linking and checking a key, the key file, every key name and the rights each key needs.
 status: implemented
 audience: [operator, backend]

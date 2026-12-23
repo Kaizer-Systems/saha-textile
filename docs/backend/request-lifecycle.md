@@ -1,5 +1,5 @@
 ---
-title: Request Lifecycle and Boundary Tracing
+title: Request lifecycle and boundary tracing
 description: How a request enters the API, crosses application and domain boundaries, reaches an adapter, and returns safely.
 status: implemented
 audience: [beginner, backend, frontend]

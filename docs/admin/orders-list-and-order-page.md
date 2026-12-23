@@ -1,5 +1,5 @@
 ---
-title: Orders List and Order Page
+title: Orders list and order page
 description: Orders › All orders with its tiles, filters and search, and the order page card by card, covering items, the status pop-up, payments typed by hand, payment requests and the pay link, shipments, documents, the summary, held money, the buyer and the invoice address, with the routes, permissions and refusals behind them.
 status: implemented
 audience: [backend, frontend, operator]

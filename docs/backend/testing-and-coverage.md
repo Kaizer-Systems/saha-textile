@@ -1,5 +1,5 @@
 ---
-title: Testing and Coverage
+title: Testing and coverage
 description: The test layers and where each lives, how pnpm coverage measures every workspace against the 100% floor, database tests and their test databases, the opt-in suites, race tests, browser tests on production builds, the speed gate and what CI runs.
 status: implemented
 audience: [beginner, frontend, backend, operator]

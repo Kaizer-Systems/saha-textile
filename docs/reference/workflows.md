@@ -1,5 +1,5 @@
 ---
-title: GitHub Workflows
+title: GitHub workflows
 description: Reference of every GitHub Actions workflow in the repository, with what starts it, the form it shows, where it waits for approval and what it runs.
 status: implemented
 audience: [operator, backend]

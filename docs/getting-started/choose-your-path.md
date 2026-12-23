@@ -1,5 +1,5 @@
 ---
-title: Choose Your Path
+title: Choose your path
 description: Select the reading path for your role.
 status: implemented
 audience: [beginner, frontend, backend, operator]

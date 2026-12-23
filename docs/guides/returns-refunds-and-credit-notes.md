@@ -1,5 +1,5 @@
 ---
-title: Returns, Refunds and Credit Notes
+title: Returns, refunds and credit notes
 description: Take goods back on a delivered order, issue the credit note, give the money back the way it was paid, lower a price after the sale, and cancel an order with its refund.
 status: implemented
 audience: [beginner, operator]

@@ -1,5 +1,5 @@
 ---
-title: Server Scaler
+title: Server scaler
 description: The on-server scaler's two halves, its health checks, its scaling decisions, the servers' health watchers and Cloudflare rotation, the files it reads and writes, and how it is installed and tested.
 status: implemented
 audience: [operator, backend]

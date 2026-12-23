@@ -1,5 +1,5 @@
 ---
-title: API Overview
+title: API overview
 description: What the API does, its modules, and where to find API documentation.
 status: implemented
 audience: [beginner, backend, frontend]

@@ -1,5 +1,5 @@
 ---
-title: Checkout, Pricing, Tax, Currency, and Shipping
+title: Checkout, pricing, tax, currency, and shipping
 wide: true
 description: The shop checkout's server quote, addresses, shipping line, coupons, currency and gateway choice, Pay, and the popups after a payment that didn't go through.
 status: scaffolded

@@ -1,5 +1,5 @@
 ---
-title: Console API and Settings
+title: Console API and settings
 description: Reference for the Release Console's own API; how it is served, who may call a route, the session and confirm headers, the three answers of a vendor read, an index of every route group with the page that documents it, the content security policy and every setting the API reads.
 status: implemented
 audience: [backend, frontend, operator]
@@ -81,7 +81,7 @@ No answer ever contains a key value.
 | `/api/local/logs`, `/requests`, `/traces*`, `/tracing`, `/db-report`, `…/server-state/:env*`, `…/families/overview`, `/checks`, `/releases`, `/database` | Logs, traces and monitoring        | [Logs, traces and monitoring](./logs-traces-and-monitoring.md#routes)          |
 | `…/ops/:env/:kind`, `/api/local/client-builds`, `/not-found`, `/seo/sitemap-check`, `…/families/backups`, `/switches`                                    | Shop screens                       | [Shop screens](./shop-screens.md#routes)                                       |
 | `…/github/code/*`, `…/github/pulls*`, `…/github/runs`, `…/security`, `…/families/outdated`, `/images`, `/job-log`, `/pipelines`                          | GitHub screens                     | [Code, pull requests and pipelines](./code-and-pull-requests.md#routes)        |
-| `…/coverage/*`                                                                                                                                           | Coverage                           | [Coverage](./coverage.md#routes)                                               |
+| `…/coverage/*`                                                                                                                                           | Coverage                           | [Coverage screen](./coverage.md#routes)                                        |
 | `/api/product-screens`, `…/products/:screen/*`, `…/cloud/:slot/droplets`, `/account`, `…/edge/:slot/*`, the other `…/families/*`                         | Cloud, edge and governance         | [Cloud, edge and governance screens](./cloud-and-edge-screens.md#routes)       |
 | `/api/local/helper`, `/api/local/shop-health`, `/api/local/services`, `/api/local/readiness`                                                             | This Mac                           | [This Mac and the Mac helper](./this-mac-and-the-helper.md#routes)             |
 | `/api/console/mode`, `/api/cloud-change`, `/api/console/move*`                                                                                           | Server mode and moving the console | [The console on its own server](./console-on-its-own-server.md#routes)         |

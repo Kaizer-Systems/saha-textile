@@ -1,5 +1,5 @@
 ---
-title: Admin Orientation
+title: Admin orientation
 wide: true
 description: The front door of the admin section, with what the admin application is, its menu group by group with the page that documents each screen, and where a developer starts before changing it.
 status: implemented
@@ -29,7 +29,7 @@ The sidebar is defined in one file, `shared/data/menu.ts`, and filtered by the p
 - The API checks every request again. Hiding a screen is a convenience, never the protection.
 - **Dashboard** and **Worklist** show to everyone signed in; what they list depends on the person's permissions.
 
-The header carries a search box that finds any screen by name ([Admin Search](./search.md)), the location pill, the language switch and the person's own account. A round "+" at the bottom right opens Add Product and Add Order from any page.
+The header carries a search box that finds any screen by name ([Admin search](./search.md)), the location pill, the language switch and the person's own account. A round "+" at the bottom right opens Add Product and Add Order from any page.
 
 ## The menu, group by group
 
@@ -40,8 +40,8 @@ The groups are listed in the order of the sidebar. The last column of each table
 | Menu entry    | What it is for                                                                                         | Page                                            |
 | ------------- | ------------------------------------------------------------------------------------------------------ | ----------------------------------------------- |
 | **Dashboard** | The home page: the day's figures in widgets, each shown to those allowed to see it                     | [Admin home page](./home-dashboard.md)          |
-| **Insights**  | Charts and reports: Overview, Sales, Products & stock, Customers, Money, Deep dive, My boards, Reports | [Business Insights](./insights.md)              |
-| **Inbox**     | The shop's Gmail mailboxes, read and answered inside the admin                                         | [Inbox and Mailboxes](./inbox-and-mailboxes.md) |
+| **Insights**  | Charts and reports: Overview, Sales, Products & stock, Customers, Money, Deep dive, My boards, Reports | [Business insights](./insights.md)              |
+| **Inbox**     | The shop's Gmail mailboxes, read and answered inside the admin                                         | [Inbox and mailboxes](./inbox-and-mailboxes.md) |
 | **Worklist**  | Everything waiting on the person signed in, across the admin                                           | [Worklist](./worklist.md)                       |
 
 ### Users
@@ -59,7 +59,7 @@ The groups are listed in the order of the sidebar. The last column of each table
 | **Add Customer**    | Create a customer account on the customer's behalf                         | [Customers](./customers.md)                       |
 | **All Customers**   | Customer accounts, with the recycle bin                                    | [Customers](./customers.md#all-customers)         |
 | **Customer Ledger** | One customer's orders                                                      | [Customers](./customers.md#customer-ledger)       |
-| **Gift cards**      | Gift cards sold and given                                                  | [Gift Cards](../business-flows/gift-cards.md)     |
+| **Gift cards**      | Gift cards sold and given                                                  | [Gift cards](../business-flows/gift-cards.md)     |
 | **Businesses**      | Businesses that buy from or sell to the shop: details, credit and standing | [Businesses and zones](./businesses-and-zones.md) |
 | **Zones**           | Price zones: what each business pays                                       | [Businesses and zones](./businesses-and-zones.md) |
 
@@ -71,12 +71,12 @@ The groups are listed in the order of the sidebar. The last column of each table
 | **All Products**                       | The product list, its bulk actions and Go Live                               | [Product list bulk actions and drafts](./product-bulk-actions-and-drafts.md)              |
 | **Bundles**                            | Sets built from other products                                               | [Bundles](./bundles.md)                                                                   |
 | **Bundle price methods**               | The ways a set's price is worked out                                         | [Bundles](./bundles.md)                                                                   |
-| **Gift card**                          | The gift card product: occasions, designs, amounts                           | [Gift Cards](../business-flows/gift-cards.md#the-admin)                                   |
+| **Gift card**                          | The gift card product: occasions, designs, amounts                           | [Gift cards](../business-flows/gift-cards.md#the-admin)                                   |
 | **Drafts**                             | Unfinished product work saved with Save as draft                             | [Product list bulk actions and drafts](./product-bulk-actions-and-drafts.md)              |
 | **Attributes**                         | Reusable lists of values (Colour, Size) that product options are picked from | [Attributes](./attributes.md)                                                             |
 | **Measurements**, **Add-on Templates** | Priced add-ons and the measurements they ask for                             | [Catalogue setup](./catalogue-setup.md#add-on-templates-and-measurements)                 |
 | **Redirects**                          | Where old shop addresses lead                                                | [Catalogue setup](./catalogue-setup.md#redirects)                                         |
-| **Search words**                       | Words and spellings that find products in the shop's search                  | [Storefront Search](../storefront/search.md)                                              |
+| **Search words**                       | Words and spellings that find products in the shop's search                  | [Storefront search](../storefront/search.md)                                              |
 | **Categories**                         | The category tree, with each category's HSN, returns and shipping defaults   | [Catalogue setup](./catalogue-setup.md#categories)                                        |
 | **Tags**                               | Product tags                                                                 | [Catalogue setup](./catalogue-setup.md#limitations)                                       |
 | **Questions and answers**              | Shoppers' questions on products, answered by staff                           | [Reviews, FAQ, questions and home banners](./storefront-content.md#questions-and-answers) |
@@ -156,7 +156,7 @@ How a paid order becomes a delivered parcel is on [Order fulfilment](../business
 | Menu entry                        | What it is for                                                       | Page                                                                        |
 | --------------------------------- | -------------------------------------------------------------------- | --------------------------------------------------------------------------- |
 | **Media**                         | The file manager: photos, versions, folders, Trash                   | [Media page](./media-page.md)                                               |
-| **Blog**                          | All Blogs, Categories and Tags                                       | [Admin › Blog](./blog.md)                                                   |
+| **Blog**                          | All Blogs, Categories and Tags                                       | [Blog screens](./blog.md)                                                   |
 | **Pages**                         | The four legal pages                                                 | [Pages](./pages.md)                                                         |
 | **Shipping**                      | Overview, Rule sets, Where rules apply, Couriers, Orders sent abroad | [Shipping](./shipping.md)                                                   |
 | **Coupons**                       | Coupon codes and their rules                                         | [Coupons](./coupons.md)                                                     |
@@ -182,11 +182,11 @@ How a paid order becomes a delivered parcel is on [Order fulfilment](../business
 | **General**                  | A scaffold form; its Payment method tab chooses the gateway for each currency | [Currencies and Payment method](./currencies-and-payments.md)                                          |
 | **Brand Kit**                | Logos, the shop's name, social profiles, loaders, the admin's theme colour    | [Brand Kit](./brand-kit.md)                                                                            |
 | **Stores**                   | The physical stores shown on Contact Us                                       | [Stores](./stores.md)                                                                                  |
-| **Mailboxes**                | The Gmail mailboxes the Inbox reads                                           | [Inbox and Mailboxes](./inbox-and-mailboxes.md)                                                        |
+| **Mailboxes**                | The Gmail mailboxes the Inbox reads                                           | [Inbox and mailboxes](./inbox-and-mailboxes.md)                                                        |
 | **Languages**                | The languages of the admin and the shop                                       | [Languages](./languages.md)                                                                            |
 | **Image profiles**           | The shapes and sizes the image worker makes                                   | [Image profiles](./image-profiles.md)                                                                  |
 | **Communications**           | Which channels carry each message                                             | [Communications](./communications.md)                                                                  |
-| **Gift cards**               | Gift card amounts and rules                                                   | [Gift Cards](../business-flows/gift-cards.md)                                                          |
+| **Gift cards**               | Gift card amounts and rules                                                   | [Gift cards](../business-flows/gift-cards.md)                                                          |
 | **Purchases and stock**      | Settings for buying and stock                                                 | [Purchases and stock](./purchases-and-stock.md)                                                        |
 | **Shop details**             | The shop's legal name, address and GSTIN as documents print them              | [Purchases and stock](./purchases-and-stock.md)                                                        |
 | **Company**                  | The kind of business, its numbers, owners, books start and turnover           | [Accounts templates](../accounts/accounts-templates.md#company-setup)                                  |
@@ -203,7 +203,7 @@ How a paid order becomes a delivered parcel is on [Order fulfilment](../business
 | **Features**                 | Switches for whole features, such as tax invoices                             | [Accounts templates](../accounts/accounts-templates.md#feature-switches)                               |
 | **Document Formats**         | The printed look of every document                                            | [Document formats](./document-formats.md)                                                              |
 | **Notification settings**    | Channel switches and the template of each message                             | [Notification settings](./notifications-settings.md)                                                   |
-| **Insights**                 | Settings of the Insights area                                                 | [Business Insights](./insights.md)                                                                     |
+| **Insights**                 | Settings of the Insights area                                                 | [Business insights](./insights.md)                                                                     |
 | **Commission rules**         | Rule sets for sales commission and where they apply                           | [Sales commission](../accounts/sales-commission.md#rule-sets)                                          |
 
 ## For developers
@@ -248,7 +248,7 @@ These parts of the application serve every screen.
 | Locations        | The location pill and the screens that follow the person's locations; see [Users, roles and audit](./users-roles-and-audit.md#locations)  |
 | Tables and forms | Shared search, pagination, selection that survives paging, actions and permission-aware UI                                                |
 | Languages        | Every screen in English and Bengali, and one Language switch on each form with language-bound fields; see [Languages](./languages.md)     |
-| Header search    | Finds admin pages, Storefront settings tabs and Brand Kit sections from the header box; see [Admin Search](./search.md)                   |
+| Header search    | Finds admin pages, Storefront settings tabs and Brand Kit sections from the header box; see [Admin search](./search.md)                   |
 | Exports          | CSV, Excel and PDF from lists; see [Exports](./exports.md)                                                                                |
 | Theme colour     | One colour for every admin screen, set in the Brand Kit and read by every style; see [Brand Kit](./brand-kit.md#admin-theme-colour)       |
 

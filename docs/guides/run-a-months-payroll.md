@@ -1,5 +1,5 @@
 ---
-title: Run a Month's Payroll
+title: Run a month's payroll
 description: Take a month from its attendance to paid salaries - answer every day, lock the attendance, prepare the run, edit a payslip, approve, post, pay, print the payslips and file the statutory returns.
 status: implemented
 audience: [beginner, operator]

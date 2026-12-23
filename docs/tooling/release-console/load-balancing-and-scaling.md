@@ -1,5 +1,5 @@
 ---
-title: Load Balancing and Scaling
+title: Load balancing and scaling
 description: Run › Load balancing, Edge › Cloudflare › Server rotation, the Copies panel and Run › Servers › Scaling in the Release Console; how visitors are spread over servers and copies, taking a server or a copy out of traffic, scaling a part, and the scaling settings and activity.
 status: implemented
 audience: [operator, backend]

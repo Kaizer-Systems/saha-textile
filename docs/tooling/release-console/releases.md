@@ -1,5 +1,5 @@
 ---
-title: Releases, Approvals and Rollback
+title: Releases, approvals and rollback
 description: How Ship › Release works in the Release Console; Live deploy on this computer and on a server, deploys in waves, deploying with blank values, approving a deploy, reading a failed release, the reachable check, rolling back and the release calendar.
 status: implemented
 audience: [operator, backend]

@@ -1,5 +1,5 @@
 ---
-title: Pack, Invoice and Ship an Order
+title: Pack, invoice and ship an order
 description: Take a paid order from Placed to Delivered, by checking each piece on the stock-out note, making the tax invoice, adding the e-way bill, sending the parcel and marking it delivered.
 status: implemented
 audience: [beginner, operator]

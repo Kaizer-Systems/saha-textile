@@ -1,5 +1,5 @@
 ---
-title: Change the Home Page with Page Builder
+title: Change the home page with Page Builder
 description: Make a new layout of the shop's home page, arrange its sections and pictures, preview it at every screen size, pass the Go Live checks, put it live at once or on a schedule, and put the earlier layout back.
 status: implemented
 audience: [beginner, operator]

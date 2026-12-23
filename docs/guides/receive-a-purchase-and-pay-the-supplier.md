@@ -1,5 +1,5 @@
 ---
-title: Receive a Purchase and Pay the Supplier
+title: Receive a purchase and pay the supplier
 description: Add a supplier, order goods, enter the supplier's bill, count what arrived, post it to stock, print labels, pay the bill with TDS where it applies, and send back what was damaged or short.
 status: implemented
 audience: [beginner, operator]

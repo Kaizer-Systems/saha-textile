@@ -1,5 +1,5 @@
 ---
-title: This Mac and the Mac Helper
+title: This Mac and the Mac helper
 description: How the Release Console reads and drives an environment that runs on the operator's Mac; the Mac helper's place, its fixed commands and inspection tools, the jobs it runs, the screens that read this Mac, and the figures the console keeps.
 status: implemented
 audience: [operator, backend]
@@ -101,7 +101,7 @@ Passwords are read inside their own container.
 | Watch › Problems › Alerts                | The rules for this computer                                                                                | [Alerts and push notifications](./alerts-and-push.md#rules-for-this-computer)            |
 | Watch › Performance › APM, Traces        | The stack edge's request log, and the local trace store                                                    | [Logs, traces and monitoring](./logs-traces-and-monitoring.md#apm)                       |
 | Run › Controls › Secrets                 | The environment's secret names                                                                             | [Secrets and rotation](./secrets-and-rotation.md)                                        |
-| Ship › Code › Coverage (This Mac)        | The latest `pnpm coverage` of this copy                                                                    | [Coverage](./coverage.md)                                                                |
+| Ship › Code › Coverage (This Mac)        | The latest `pnpm coverage` of this copy                                                                    | [Coverage screen](./coverage.md)                                                         |
 
 ### Screens drawn from the helper's tools
 

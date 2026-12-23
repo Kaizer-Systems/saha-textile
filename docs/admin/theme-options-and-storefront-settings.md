@@ -49,7 +49,7 @@ All four Store Front screens open with `theme_option.index` (See shop front page
 
 **Show first** is a list of product categories. When the typed words fit two products equally well, products in these categories come first. With Sarees chosen, "banarasi" lists Banarasi sarees before Banarasi suits, while "banarasi suit" still lists suits first.
 
-Saving stores the list, writes the audit line `storefront.settings.search`, and re-writes every product in the search index in the background, because the order of any product may change. A category that does not exist is refused. How the rule sits among the other ranking rules is on [Storefront Search](../storefront/search.md).
+Saving stores the list, writes the audit line `storefront.settings.search`, and re-writes every product in the search index in the background, because the order of any product may change. A category that does not exist is refused. How the rule sits among the other ranking rules is on [Storefront search](../storefront/search.md).
 
 ### YouTube
 
@@ -63,7 +63,7 @@ The **Channel** handle, **Videos on the home rail**, **Show the rail on the home
 | **Hashtags on X**          | On: up to three tags from the product's facts are added to X posts only.                                                                                                                                   |
 | **Apps in the share menu** | A tick for each of WhatsApp, Instagram (phones), Facebook, Telegram, Email, X, LinkedIn and Pinterest. The menu keeps its own order. **Link** and **More apps** are always there.                          |
 
-Saving writes the audit line `storefront.settings.share`. The share menu itself, its messages and its pictures are on [Sharing and Brand](../storefront/sharing-and-brand.md).
+Saving writes the audit line `storefront.settings.share`. The share menu itself, its messages and its pictures are on [Sharing and brand](../storefront/sharing-and-brand.md).
 
 ### What Save does
 
@@ -86,7 +86,7 @@ The shop reads the share settings through `GET /catalog/share-settings`. The sha
 1. Add the setting's key and its zod schema to `SITE_SETTING_SCHEMAS` in `packages/contracts/src/site-settings.ts`.
 2. Add a `GET` and a `PUT` route to `AdminStorefrontSettingsController`, guarded by `theme_option.index` and `theme_option.edit`, with an audit line on save.
 3. Add the tab to `storefront-setting.html`, its id to `TABS` in `storefront-setting.ts`, and its save to `submit()`, sent only after its values have loaded.
-4. Add the tab to `SECTIONS` in `core/admin-search/admin-search.ts` so the header search finds it; see [Admin Search](./search.md#adding-a-page).
+4. Add the tab to `SECTIONS` in `core/admin-search/admin-search.ts` so the header search finds it; see [Admin search](./search.md#adding-a-page).
 
 ## Theme Options
 
@@ -115,7 +115,7 @@ The shop uses these values from it:
 
 | Section      | Value                                                         | Effect on the shop                                                                                                      |
 | ------------ | ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `general`    | `mode`                                                        | Light or dark when the shopper has made no choice; see [Styles, Dark Mode and Fonts](../storefront/styles-and-fonts.md) |
+| `general`    | `mode`                                                        | Light or dark when the shopper has made no choice; see [Styles, dark mode and fonts](../storefront/styles-and-fonts.md) |
 | `general`    | `cart_style`                                                  | `cart_mini` draws the small cart; any other value opens the cart sidebar                                                |
 | `general`    | `back_to_top_enable`                                          | Shows the Back to Top button                                                                                            |
 | `general`    | `language_direction`                                          | `rtl` lays the page out right to left                                                                                   |

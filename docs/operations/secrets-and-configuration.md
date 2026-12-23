@@ -1,5 +1,5 @@
 ---
-title: Secrets and Configuration
+title: Secrets and configuration
 description: Where every setting comes from in each way the shop runs, how Infisical projects become the files each place reads, and how to check, generate, rotate and add a setting.
 status: implemented
 audience: [operator, backend]

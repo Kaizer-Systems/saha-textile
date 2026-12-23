@@ -1,5 +1,5 @@
 ---
-title: Release Pipeline
+title: Release pipeline
 description: How a change moves from a branch to production, and how production runs the exact images staging tested.
 status: implemented
 audience: [operator, backend]

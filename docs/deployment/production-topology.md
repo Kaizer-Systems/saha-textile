@@ -1,5 +1,5 @@
 ---
-title: Hosting Topology
+title: Hosting topology
 description: The droplet, its services, the traffic path through Cloudflare and Nginx, and the security controls at each layer.
 status: implemented
 audience: [operator, backend]

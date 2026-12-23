@@ -1,5 +1,5 @@
 ---
-title: Backups and Restore
+title: Backups and restore
 description: What each store holds, how it is backed up and how to get it back, with the nightly backup, the copy before a production deploy, the restore procedure and the restore drill.
 status: implemented
 audience: [operator, backend]

@@ -1,5 +1,5 @@
 ---
-title: Month End for the Accountant
+title: Month end for the accountant
 description: Bring a month of the books to a close in order - expense bills, cash sheets, bank reconciliation, gateway and courier payouts, depreciation and drafts - then close the month for staff and lock it.
 status: implemented
 audience: [beginner, operator]

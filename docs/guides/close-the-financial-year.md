@@ -1,5 +1,5 @@
 ---
-title: Close the Financial Year
+title: Close the financial year
 description: Work through the ten checks of a financial year, choose where the year's profit goes, post the closing entries and close and lock the year, with what the lock means for the years after.
 status: scaffolded
 audience: [beginner, operator]

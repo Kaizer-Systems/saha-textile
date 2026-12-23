@@ -1,5 +1,5 @@
 ---
-title: Operations Overview
+title: Operations overview
 description: Available operational tools, background jobs and the runbooks that cover them.
 status: implemented
 audience: [operator, backend]

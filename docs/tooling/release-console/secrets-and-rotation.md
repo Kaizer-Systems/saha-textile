@@ -1,5 +1,5 @@
 ---
-title: Secrets and Rotation
+title: Secrets and rotation
 description: The Run › Controls › Secrets screen; reading an environment's secret names without a value, saving drafts into Infisical, writing a GitHub environment secret, Actions variables, and rotating passwords and keys with or without a grace period.
 status: implemented
 audience: [operator, backend]

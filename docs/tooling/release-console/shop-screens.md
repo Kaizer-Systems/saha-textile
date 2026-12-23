@@ -1,5 +1,5 @@
 ---
-title: Shop Screens
+title: Shop screens
 description: The Release Console screens that read the shop itself; job queues, schedules, the message switches, messages, client versions and search engines, and the shop API's read-only operations address they use.
 status: implemented
 audience: [operator, backend]

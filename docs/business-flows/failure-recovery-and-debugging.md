@@ -1,5 +1,5 @@
 ---
-title: Failure Recovery and Debugging
+title: Failure recovery and debugging
 wide: true
 description: Cross-journey troubleshooting map for catalogue, cart, auth, checkout, payment, order, shipment, and admin failures.
 status: implemented

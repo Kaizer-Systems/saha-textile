@@ -1,5 +1,5 @@
 ---
-title: Engineering Standards
+title: Engineering standards
 description: The standing rules of the codebase, the reason for each, and the repository guards that enforce them, with what every failure means and how to put it right.
 status: implemented
 audience: [beginner, frontend, backend, operator]
@@ -136,7 +136,7 @@ Every part of the system runs as one copy, two or many, on one server or several
 
 ## Languages
 
-The shop and the admin run in English and Bengali, switched at run time through Transloco. Every interface string is a key present in both `en.json` and `bn.json` of its app, with the same placeholders. Bengali follows the glossary and spelling rules in [Languages](../maintenance/languages.md): standard spelling, English digits, and names and delivery details in English letters. A missing translation shows the English string instead of failing, so nothing on screen reveals the gap; `pnpm check:i18n-parity` does.
+The shop and the admin run in English and Bengali, switched at run time through Transloco. Every interface string is a key present in both `en.json` and `bn.json` of its app, with the same placeholders. Bengali follows the glossary and spelling rules in [Languages and Bengali text](../maintenance/languages.md): standard spelling, English digits, and names and delivery details in English letters. A missing translation shows the English string instead of failing, so nothing on screen reveals the gap; `pnpm check:i18n-parity` does.
 
 ## Screens: reuse first
 

@@ -1,5 +1,5 @@
 ---
-title: Coverage
+title: Coverage screen
 description: The Ship › Code › Coverage screen of the Release Console; where its numbers come from, the tree and the map, a file's lines, gaps and tests, running a test file on the Mac, comparing runs, and its routes.
 status: implemented
 audience: [frontend, backend, operator]
@@ -18,7 +18,7 @@ source_of_truth:
     - docker/release-console/compose.yaml
 ---
 
-# Coverage
+# Coverage screen
 
 **Ship › Code › Coverage** shows how much of the code the tests run, for a CI run of any commit or for this Mac's latest `pnpm coverage`. Everything on it is worked out from Istanbul's coverage data, Vitest's test results and git, so it holds for any JavaScript or TypeScript code. The screen gives the facts that point to a failure's cause; it does not write the cause itself.
 

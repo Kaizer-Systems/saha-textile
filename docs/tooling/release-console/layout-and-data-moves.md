@@ -1,5 +1,5 @@
 ---
-title: Layout and Data Moves
+title: Layout and data moves
 description: Run › Layout in the Release Console; which server runs which parts, the guideline checks, accepted warnings, saving a layout, moving the database, Redis or search to another server, the 30-minute watch after a move, and the notice the shop admin shows while jobs are paused.
 status: implemented
 audience: [operator, backend]

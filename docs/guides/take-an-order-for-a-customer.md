@@ -1,5 +1,5 @@
 ---
-title: Take an Order for a Customer
+title: Take an order for a customer
 description: Place an order on a customer's behalf in Create order, choose how it is paid, send a payment request, and record money that arrives by UPI, card, bank transfer or cash.
 status: implemented
 audience: [beginner, operator]

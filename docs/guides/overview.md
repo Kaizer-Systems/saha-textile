@@ -1,5 +1,5 @@
 ---
-title: Guides for People Who Use the Admin
+title: Guides for people who use the admin
 description: What the task guides cover, how to read one, the roles the admin starts with, and which guides each role needs.
 status: implemented
 audience: [beginner, operator]

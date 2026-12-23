@@ -1,5 +1,5 @@
 ---
-title: Database Overview
+title: Database overview
 description: How MongoDB is used, what the adapter holds, and where to find database documentation.
 status: implemented
 audience: [beginner, backend, operator]

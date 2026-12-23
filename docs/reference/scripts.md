@@ -1,5 +1,5 @@
 ---
-title: Repository Scripts
+title: Repository scripts
 description: A map of the scripts folder and the server's own scripts, with what each file does, how it is run and the page that explains its subject.
 status: implemented
 audience: [backend, operator]

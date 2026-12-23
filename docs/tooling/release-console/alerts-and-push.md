@@ -1,5 +1,5 @@
 ---
-title: Alerts and Push Notifications
+title: Alerts and push notifications
 description: The alert rules the Release Console judges on this Mac and on servers, the Watch › Problems › Alerts screen, acknowledging and snoozing, and push notifications; every kind that is pushed, its level, quiet hours, each device's choice and what lock screens show.
 status: implemented
 audience: [operator, backend]

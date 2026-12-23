@@ -1,5 +1,5 @@
 ---
-title: Settings › Stores
+title: Stores
 wide: true
 description: The shop's physical stores as shoppers see them on Contact Us, with the Stores list and form, what a store needs before it is shown, its opening hours and photos, the routes and the public read.
 status: implemented
@@ -15,7 +15,7 @@ source_of_truth:
     - apps/storefront/src/app/data-access/queries/store-location.queries.ts
 ---
 
-# Settings › Stores
+# Stores
 
 **Settings › Stores** (`/setting/stores`) holds the shop's physical stores as shoppers see them: one card each on the shop's Contact Us page, with the address, a map link, the phone number, the opening hours and photos. This page is for staff who keep those cards and for developers who work on the screen or its API.
 
@@ -70,7 +70,7 @@ A store is shown only while it is active, and it can be made active only with al
 | A phone number                   |                |
 | At least one open day            |                |
 
-"Every language" means every language the shop shows; see [Settings › Languages](./languages.md). A save that asks for Active while something is missing still stores everything else and leaves the store off, and answers with the gaps. So a store whose phone or hours are not known can be entered and wait.
+"Every language" means every language the shop shows; see [Language settings](./languages.md). A save that asks for Active while something is missing still stores everything else and leaves the store off, and answers with the gaps. So a store whose phone or hours are not known can be entered and wait.
 
 ## On the shop
 

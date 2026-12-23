@@ -144,8 +144,10 @@ A failed quote shows "We couldn't work out the total just now. Please try again.
 
 ## What Pay does
 
-1. The page sends `POST /storefront/checkout/place` with the same request, the buyer (a business only once its details pass), a fresh idempotency key and, with a balance in use or in a currency other than rupees, `expected`: the total and what the wallet and the gift cards take, as the screen showed them.
-2. The API saves the order from those figures, holds its pieces, and answers with a hand-off:
+1. The page sends `POST /storefront/checkout/place` with the same request, the buyer (a business only once its details pass), a fresh idempotency key and, on every Pay, what the screen showed: `seen`, the value the quote on screen carried, and `expected`, the total and what the wallet and the gift cards take.
+2. The API prices the live bag again. When it comes to the same `seen`, it saves the order from those figures, holds its pieces, and answers with a hand-off. One checkout makes one order: a second Pay for the same checkout, from another tab or after Back, is answered with the order already waiting for payment (see [One checkout, one order](/business-flows/checkout#one-checkout-one-order)).
+
+The hand-off:
 
 | `handoff.kind` | The browser                                                                                                      |
 | -------------- | ---------------------------------------------------------------------------------------------------------------- |
@@ -155,12 +157,13 @@ A failed quote shows "We couldn't work out the total just now. Please try again.
 
 3. A refusal keeps the shopper on the checkout with nothing charged:
 
-| Refusal code                | What the shopper sees                                                                                                                                                           |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `checkout_amount_changed`   | The **Our rate changed** popup: the rate before and after, what the wallet now takes off and the new amount, with **Check the totals**. The page already shows the new figures. |
-| `gift_card_balance_changed` | "Your gift card balance changed meanwhile. Nothing was charged; check the figures and press Pay again."                                                                         |
-| A `buyer_…` code            | "These business details don't match your billing address. Check the GSTIN, or choose Personal."                                                                                 |
-| Anything else               | "The payment couldn't start. Nothing was charged; please try again."                                                                                                            |
+| Refusal code                | What the shopper sees                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `checkout_amount_changed`   | A popup with **Check the totals**; the page already shows the new figures. When only our rate moved (the same rupees, another amount in the order's currency) it is **Our rate changed**: the rate before and after, what the wallet now takes off and the new amount. Otherwise it is **Your order changed**: "While this page was open, something in your order changed: a price, an offer, your cart or an address. You now pay …" |
+| `saved_address_incomplete`  | "This saved address needs a correction before we can use it. Correct it under My Addresses, or enter a new address here." The same words stand in place of the total when the quote meets such an address.                                                                                                                                                                                                                            |
+| `gift_card_balance_changed` | "Your gift card balance changed meanwhile. Nothing was charged; check the figures and press Pay again."                                                                                                                                                                                                                                                                                                                               |
+| A `buyer_…` code            | "These business details don't match your billing address. Check the GSTIN, or choose Personal."                                                                                                                                                                                                                                                                                                                                       |
+| Anything else               | "The payment couldn't start. Nothing was charged; please try again."                                                                                                                                                                                                                                                                                                                                                                  |
 
 ## The 15-minute hold
 
@@ -191,7 +194,7 @@ For a payment that did not go through, the return page hands the outcome to the 
 
 ## The pay page
 
-A payment request is a link staff send for an amount an order still owes, such as an order taken in the admin or the extra delivery on a later parcel of a split order. The link is `https://<shop>/pay/<token>`, with a long random token. An address without a language answers `302` to the visitor's remembered language, else English. The page needs no sign-in: the link is the key, and it shows nothing personal beyond the delivery city.
+A payment request is a link staff send for an amount an order still owes, such as an order taken in the admin or the extra delivery on a later parcel of a split order. The link is `https://<shop>/pay/<token>`, with a long token that cannot be guessed: the API works it out from the request with a server key and stores only its hash ([Orders list and order page](../admin/orders-list-and-order-page.md#payments)). An address without a language answers `302` to the visitor's remembered language, else English. The page needs no sign-in: the link is the key, and it shows nothing personal beyond the delivery city.
 
 The page (`features/shop/pay/pay-page.ts`) reads `GET /storefront/pay/:token` and draws one of four states:
 

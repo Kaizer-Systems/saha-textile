@@ -15,6 +15,7 @@ source_of_truth:
     - apps/api/src/admin-orders/admin-orders.controller.ts
     - apps/api/src/admin-orders/admin-orders.service.ts
     - apps/api/src/admin-orders/payment-requests.service.ts
+    - apps/api/src/admin-orders/pay-links.ts
     - apps/api/src/admin-orders/payment-request-sweep.ts
     - apps/api/src/admin-orders/money-held.controller.ts
     - apps/api/src/admin-orders/pay-page.controller.ts
@@ -168,14 +169,19 @@ The payment goes to **Void** and shows why and since when. The order's balance i
 
 The Payments card then shows the request with:
 
-| Control                            | What it does                                                                                                                                                                                               |
-| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Our link**, **Copy link**        | `/pay/<token>` on the shop, for chats. It always shows the order's live request, or the paid page, or the expired page with **Call us** and **Email us**. The token is random and only its hash is stored. |
-| **Check payment status**           | Asks the gateway and records each captured payment once (`order.payment`).                                                                                                                                 |
-| **Send as SMS**, **Send as email** | Sends the shop's own message about the request, only when pressed. SMS goes only to Indian mobile numbers. The exact message is previewed first.                                                           |
-| **Cancel request**                 | Cancels it at the gateway; the link stops working.                                                                                                                                                         |
+| Control                            | What it does                                                                                                                                                                                                                             |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Our link**, **Copy link**        | `/pay/<token>` on the shop, for chats. It always shows the order's live request, or the paid page, or the expired page with **Call us** and **Email us**. The link is worked out for the page each time and is never stored (see below). |
+| **Check payment status**           | Asks the gateway and records each captured payment once (`order.payment`).                                                                                                                                                               |
+| **Send as SMS**, **Send as email** | Sends the shop's own message about the request, only when pressed. SMS goes only to Indian mobile numbers. The exact message is previewed first.                                                                                         |
+| **Cancel request**                 | Cancels it at the gateway; the link stops working.                                                                                                                                                                                       |
 
 When a request runs out, the timed job `payment-request-round` marks it expired and the order shows "Link expired, unpaid". The job runs every minute on one API copy at a time, under a lease. A PayPal request is asked about once first: paid, the payment is recorded; open, PayPal's request is cancelled without an email; still processing or unreadable, it is left for the next pass. A payment that lands later is recorded, never refused.
+
+**Our link is never stored.** The token in `/pay/<token>` is a keyed hash of the request's own id, so the same request always gives the same link. Its key is drawn from the server's token key (`CSRF_SECRET`, or `JWT_REFRESH_SECRET` when that is unset) under a label of its own, in `apps/api/src/admin-orders/pay-links.ts`. The database keeps only the hash of the token (`tokenHash`), which opens nothing: reading the database, a backup or a stored request does not give a link. The order page, the shop's messages, the credit reminder and the **Pay** button on the buyer's own order page each build the link again from the request, and it is never written to the order's history, the audit trail or a log.
+
+- **A planned change of the token key.** A link is found by the hash of its token, which no key takes part in, so a link already sent opens until the request ends. To build a link again the current key and the previous one are tried, and the one whose token matches the stored hash is the request's.
+- **A request whose link cannot be built again.** This is a request made under a key the server does not hold, or one whose token was not worked out from its id (release step `0073-pay-links-not-stored` blanks the link such a request stored). The link already sent still opens, and the order page shows no **Our link** for it. **Send as SMS** or **Send as email** gives it a new token in one guarded write and sends that link; the link sent before stops opening. Two sends at the same moment change the request once and carry the same link. Nothing is asked of the gateway, and the request's amount, price and end stay as they were.
 
 **Cancel request** first claims the request with one conditional write, held for 60 seconds on the database's clock (`PAYMENT_REQUEST_CANCEL_CLAIM_MS`). The same cancel sent to two API copies at once asks the gateway once, and the other copy answers `request_not_active`. A cancel the gateway refuses gives the claim back.
 

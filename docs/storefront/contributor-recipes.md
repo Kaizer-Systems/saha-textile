@@ -3,13 +3,15 @@ title: Storefront Contributor Recipes
 description: Step-by-step recipes for routes, server queries, client state, translations and server-safe UI.
 status: scaffolded
 audience: [beginner, frontend]
-last_verified: '2026-12-05'
+last_verified: '2026-12-23'
 source_of_truth:
     - apps/storefront/src/app/pages
     - apps/storefront/src/app/features
     - apps/storefront/src/app/data-access
     - apps/storefront/src/app/core/state
     - apps/storefront/src/app/core/guards
+    - apps/storefront/src/app/core/navigation/quiet-pages.ts
+    - apps/storefront/src/app/core/i18n/locale.ts
     - apps/storefront/src/app/shared/pipes/fit-slides.pipe.ts
     - apps/storefront/src/app/shared/ui/menu/menu.ts
 ---
@@ -28,6 +30,7 @@ These recipes give step-by-step checklists for common storefront changes. Start 
 4. Reuse the shared layout rather than rebuilding header/footer composition.
 5. Verify direct SSR request, hydrated navigation, browser back/forward, and unknown parameters.
 6. Add metadata/SEO behaviour when the route is indexable. A customer-only page goes in `PRIVATE_PREFIXES` (`core/i18n/locale.ts`) so it gets `noindex` and no language alternates.
+7. A page where the shopper must not be interrupted (paying, signing in, answering a link) goes in `QUIET_PATHS` (`core/navigation/quiet-pages.ts`), which keeps the newsletter and event popups off it.
 
 **Done means:** the URL works on refresh, not only after navigating from the home page.
 

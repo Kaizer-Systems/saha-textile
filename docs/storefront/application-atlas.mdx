@@ -3,7 +3,7 @@ title: Storefront Application Atlas
 description: Interactive map of storefront capabilities.
 status: scaffolded
 audience: [beginner, frontend, operator]
-last_verified: '2026-12-05'
+last_verified: '2026-12-23'
 source_of_truth:
     - apps/storefront/src/app
     - apps/storefront/vite.config.ts
@@ -12,6 +12,8 @@ source_of_truth:
     - apps/storefront/src/app/features/account
     - apps/storefront/src/app/features/blog
     - apps/storefront/src/app/features/page/share-link
+    - apps/storefront/src/app/features/page/offers-links
+    - apps/storefront/src/app/pages
     - apps/storefront/src/app/features/page-builder/page-preview.ts
     - apps/developer-portal/src/components/ApplicationAtlas
 ---
@@ -35,16 +37,18 @@ Use the filters and search field to find a customer capability and see how much 
 
 Each folder under `apps/storefront/src/app/pages` is one customer area. The page entry stays thin and composes a feature from `src/app/features`.
 
-| Area (URL under `/<locale>/`)                | What it holds                                                                                                                                                   | Where it is described                                                                    |
-| -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `auth/*`                                     | Login, register, one-time code (`otp`), `forgot-password`, `update-password` and `activate`. Guest-only guards keep a signed-in customer out.                   | [Routing and rendering](./routing-and-rendering.md)                                      |
-| `account` and `account/*`                    | The account shell with Dashboard, Addresses, Bank details, Sign-in methods (`login-methods`), Notifications, Orders, Points, Refunds and Wallet. Needs sign-in. | [Overview](./overview.md#account) and [State and data](./state-and-data.md#data-sources) |
-| `account/order`, `account/order/details/:id` | The shopper's own orders, parcels and money still due.                                                                                                          | [Sets, My orders and quick view](./sets-orders-and-quick-view.md)                        |
-| `checkout`, `checkout/payment-return`        | The checkout and the page the payment gateways send the shopper back to. Needs sign-in.                                                                         | [Overview](./overview.md#checkout-and-payment)                                           |
-| `pay/:token`                                 | Our pay page for a payment request, opened from the link in an email or SMS.                                                                                    | [Routing and rendering](./routing-and-rendering.md#pay-links)                            |
-| `blogs`, `blog/:slug`                        | The blog list and a post, read from `/catalog/blog`.                                                                                                            | [Overview](./overview.md#capabilities)                                                   |
-| `s/:code`                                    | A Media share link from Admin › Media.                                                                                                                          | [Sharing and brand](./sharing-and-brand.md#media-share-links)                            |
-| `__preview/:type`                            | The Page Builder's preview of a page type. Only a one-time code from the builder opens it; without one the address answers 404.                                 | [Routing and rendering](./routing-and-rendering.md#preview-address)                      |
+| Area (URL under `/<locale>/`)                | What it holds                                                                                                                                                                                                                                                     | Where it is described                                                                    |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `auth/*`                                     | Login, register, one-time code (`otp`), `forgot-password`, `update-password`, `activate` (the sign-up page in its activation mode) and `verify-email` (no screen of its own). Guest-only guards keep a signed-in customer out of the sign-in and sign-up screens. | [Routing and rendering](./routing-and-rendering.md)                                      |
+| `account` and `account/*`                    | The account shell with Dashboard, Addresses, Bank details, Sign-in methods (`login-methods`), Notifications, Orders, Points, Refunds, Wallet and Gift cards and wallet (`gift-cards`). Needs sign-in.                                                             | [Overview](./overview.md#account) and [State and data](./state-and-data.md#data-sources) |
+| `account/order`, `account/order/details/:id` | The shopper's own orders, parcels and money still due.                                                                                                                                                                                                            | [Sets, My orders and quick view](./sets-orders-and-quick-view.md)                        |
+| `checkout`, `checkout/payment-return`        | The checkout and the page the payment gateways send the shopper back to. Needs sign-in.                                                                                                                                                                           | [Overview](./overview.md#checkout-and-payment)                                           |
+| `gift-cards`, `gift-cards/add/:link`         | The gift card page, and the page a card's own link opens to add it to an account.                                                                                                                                                                                 | [Gift cards](../business-flows/gift-cards.md#on-the-shop)                                |
+| `offers`                                     | The page a stop link (`?stop=`) or a guest's newsletter confirmation (`?confirm=`) opens. The coupons page is `offer`.                                                                                                                                            | [Marketing consent](../business-flows/marketing-consent.md)                              |
+| `pay/:token`                                 | Our pay page for a payment request, opened from the link in an email or SMS.                                                                                                                                                                                      | [Routing and rendering](./routing-and-rendering.md#pay-links)                            |
+| `blogs`, `blog/:slug`                        | The blog list and a post, read from `/catalog/blog`.                                                                                                                                                                                                              | [Overview](./overview.md#capabilities)                                                   |
+| `s/:code`                                    | A Media share link from Admin › Media.                                                                                                                                                                                                                            | [Sharing and brand](./sharing-and-brand.md#media-share-links)                            |
+| `__preview/:type`                            | The Page Builder's preview of a page type. Only a one-time code from the builder opens it; without one the address answers 404.                                                                                                                                   | [Routing and rendering](./routing-and-rendering.md#preview-address)                      |
 
 The rest of the pages (home, `collections/**`, `product/:slug`, `cart`, `wishlist`, `compare`, `search`, the legal and content pages, `maintenance`, `gone`, `404` and `500`) are covered by the other pages of this section.
 

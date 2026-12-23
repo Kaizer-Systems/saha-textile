@@ -4,10 +4,12 @@ wide: true
 description: How shipping is priced by rule sets built in the admin rule builder, which rule set applies to each line, and how the invoice address and payment gateway are chosen.
 status: scaffolded
 audience: [beginner, backend, frontend, operator]
-last_verified: '2026-12-02'
+last_verified: '2026-12-23'
 source_of_truth:
     - packages/contracts/src/shipping-rules.ts
     - packages/core-domain/src/shipping
+    - packages/contracts/src/rule-builder.ts
+    - packages/core-domain/src/rule-builder
     - packages/core-domain/test/shipping-engine.test.ts
     - apps/api/src/shipping/admin-shipping.controller.ts
     - apps/api/src/shipping/shipping-admin.service.ts
@@ -34,6 +36,8 @@ All amounts in a rule set are rupees. A shopper paying in another currency sees 
 Conditions read line facts (discounted, quantity, selling price, MRP, discount %, on a sale event, category, main category, product, sold by, made to order, chargeable weight, the product's three charges), cart facts (subtotal, units, lines, chargeable weight, has a made-to-order piece), delivery facts (country, state, PIN code, domestic or international) and shopper facts (signed in, customer group, first order). Line facts need a line or unit loop. Cart facts always describe the whole cart.
 
 **Discounted** means the selling price is below MRP, as set on the product or lowered by an active sale event. Coupons are applied after shipping and never change it. A length of fabric counts as one unit.
+
+The blocks around a rule set's own fields and results (a condition, an AND or OR group, If … otherwise, Choose by value with its bands, and the result a branch ends in) are one shared builder: their shapes are in `packages/contracts/src/rule-builder.ts`, and the walk, the condition tests and the structural checks in `packages/core-domain/src/rule-builder`. Shipping brings its own facts and results to it; the commission rules use the same blocks.
 
 ## Which rule set prices a line
 
@@ -75,7 +79,7 @@ The shop runs one named path, chosen in settings:
 | Path                                       | Invoice address                                                                                                                                                                                                                                            |
 | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Export off, invoice to an address in India | Billing address in India, else delivery address in India, else the optional address in India given at checkout or added by staff. Without a complete one (name, street, city, state, 6-digit PIN code), the order is marked for staff and can't be packed. |
-| Standard export                            | Reserved for businesses that export; it cannot be chosen.                                                                                                                                                                                                  |
+| Standard export                            | Reserved for businesses that export; it cannot be chosen. The parts that follow it (money from abroad, a parcel's shipping bill, the export invoice) show only while it is the path (`exportOn`).                                                          |
 | India only                                 | Delivery outside the home country is refused.                                                                                                                                                                                                              |
 
 The checkout step for the address in India asks only for an address; it does not explain how the address is used.

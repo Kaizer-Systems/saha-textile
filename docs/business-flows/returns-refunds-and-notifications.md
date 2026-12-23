@@ -24,6 +24,7 @@ source_of_truth:
     - apps/api/src/returns/returns.controller.ts
     - apps/api/src/returns/refund-vouchers.controller.ts
     - apps/api/src/returns/set-off.service.ts
+    - apps/api/src/disputes/refund-reask.ts
     - packages/contracts/src/returns.ts
     - packages/contracts/src/refund-vouchers.ts
     - packages/core-domain/src/invoicing/credit-note-rules.ts
@@ -89,6 +90,8 @@ Statuses are `draft`, `issued` and `cancelled`. Issuing (`POST /admin/accounts/c
 A refund before anything was invoiced is a refund voucher (`RF/26-27/000003`, numbered in the series of the GST registration that issues it), made with the refund and never by hand or edited. There is one voucher per payment and refund event. Reasons: `order_cancelled`, `line_cancelled`, `sold_out_before_payment`, `paid_after_cancel`, `gift_card_refunded` and `pieces_left_out`. `POST /admin/orders/:id/cancel-and-refund` (`order.cancel` and `refund.action`) cancels a paid order and refunds each received payment; `POST /admin/orders/:id/cancel-waiting-pieces` (the same two permissions) does the same for pieces still waiting for a parcel; `POST /admin/orders/:id/money-left/refund` (`order.index` and `refund.action`) gives back money held for pieces a stock-out note left out, the way the buyer chose. Pieces already on a tax invoice come back on a credit note instead.
 
 A voucher's `how` is `gateway`, `bank_transfer`, `wallet`, `set_off`, `gift_card`, `card_machine`, `upi` or `cash`. Its status starts as `to_send`: the refund's intent is saved with the order's change and the payment's refund cap before any gateway is asked or anything is posted. From there it becomes `refunded`, `kept` (set off against the buyer's unpaid invoices), `failed` (the gateway answered that it made no refund) or `waiting_for_gateway` (the gateway gave no answer). A voucher that stopped short of `refunded` is resumed from its own row, so a second voucher is never made for the same refund: it is sent or tried again (`POST /admin/accounts/refund-vouchers/:id/retry`) or paid by hand (`…/by-hand`, with the ledger and the bank reference). A payment is never refunded for more than it took, less what went back before. See [Refund vouchers](../accounts/refund-vouchers.md).
+
+The timed job `refund-reask-round` (`apps/api/src/disputes/refund-reask.ts`, one API copy at a time under a lease, every five minutes) takes each gateway refund that is waiting, or was saved and never sent, once `refundReaskAfterMinutes` (an order setting, default 60) have passed since it was last asked. It resumes the voucher through the same step as **retry**: the gateway's refund list is read for the voucher's reference, a refund the gateway made or refused is saved on that voucher, and the refund is asked for again, with the same reference, only when the gateway holds none. A refund with no answer after `refundWaitingWorklistAfterDays` (default 3) shows on the Worklist under Accounts for those who may refund.
 
 ## Refund now
 

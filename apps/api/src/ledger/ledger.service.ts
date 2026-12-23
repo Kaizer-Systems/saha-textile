@@ -83,6 +83,7 @@ import {
 	earlierUnfiledPeriod,
 	periodStateOf,
 	PROFIT_LEDGERS,
+	registrationOfLocation,
 	partnerRole,
 	postedByDocument,
 	resolveRole,
@@ -103,6 +104,7 @@ import { EditLogService } from './edit-log';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import { CompanyService } from '../company/company.service';
 import { hsnRates } from '../gst/gst-law-entries';
+import { GstLocations } from '../gst/gst-locations';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import {
 	ADJUSTMENT_REQUEST_REPOSITORY,
@@ -227,6 +229,13 @@ export class LedgerService {
 		@Optional()
 		@Inject(AccessService)
 		private readonly access: Pick<AccessService, 'isAdministrator'> | null = null,
+		/**
+		 * NB-16: the home GST registration, for the one rule that says which registration a location falls under.
+		 * Without it (a unit test built by hand) a location falls under its own link only.
+		 */
+		@Optional()
+		@Inject(GstLocations)
+		private readonly gstPlaces: Pick<GstLocations, 'home'> | null = null,
 	) {}
 
 	/** The name others see on a lock: display name, else e-mail, else username. */
@@ -470,7 +479,16 @@ export class LedgerService {
 		return next;
 	}
 
-	/** Stamps each line with its location's GST registration (never typed). */
+	/**
+	 * Stamps each line with the GST registration its location's business falls under (never typed), by the one rule
+	 * the returns use (core `registrationOfLocation`, audit V-02 and NB-16): the location's own link, else the home
+	 * registration for a location in the home registration's State, else none. A filed return locks by this stamp, so
+	 * a place with no link of its own is locked with the registration that reports it.
+	 *
+	 * Copied value: written here, in the posting's transaction, from the rule as it stands that day, and then kept as
+	 * issued on purpose (a filed return keeps the registration of its day; a location linked to another registration
+	 * later does not move its old lines).
+	 */
 	private async stampLines(
 		lines: readonly {
 			ledgerId: string;
@@ -481,10 +499,11 @@ export class LedgerService {
 		}[],
 	): Promise<JournalLine[]> {
 		const known = new Map((await this.locationRepo.list()).map((l) => [l.id, l]));
-		return lines.map((line) => ({
-			...line,
-			gstRegistrationId: known.get(line.locationId)?.gstRegistrationId ?? null,
-		}));
+		const home = (await this.gstPlaces?.home()) ?? null;
+		return lines.map((line) => {
+			const location = known.get(line.locationId);
+			return { ...line, gstRegistrationId: location ? registrationOfLocation(location, home) : null };
+		});
 	}
 
 	private async insert(

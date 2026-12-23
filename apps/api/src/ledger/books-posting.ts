@@ -32,6 +32,7 @@ import {
 	receiptLanding,
 	receiptPosting,
 	resolveRole,
+	registrationOfLocation,
 	remittanceFigures,
 	reversesInputTax,
 	stockAdjustmentPosting,
@@ -67,6 +68,7 @@ import {
 	TAX_INVOICE_REPOSITORY,
 } from '../infra/tokens';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
+import { GstLocations } from '../gst/gst-locations';
 import { accountsRefusal } from './accounts-refusal';
 import { LedgerService } from './ledger.service';
 import { PaymentMethodsService } from '../payment-methods/payment-methods.service';
@@ -129,6 +131,13 @@ export class BooksPostingService {
 		@Optional()
 		@Inject(ADMIN_ORDER_REPOSITORY)
 		private readonly orders: Pick<AdminOrderRepository, 'findById'> | null = null,
+		/**
+		 * NB-16: which GST registration a place falls under (the one rule the returns use). Without it (a unit test
+		 * built by hand) there is no home registration, and a place falls under its own link only.
+		 */
+		@Optional()
+		@Inject(GstLocations)
+		private readonly gstPlaces: Pick<GstLocations, 'home'> | null = null,
 	) {}
 
 	/**
@@ -201,7 +210,10 @@ export class BooksPostingService {
 	 */
 	async inputTaxDay(fromDay: string, toDay: string, locationId: string | null): Promise<string> {
 		const place = await this.placeOf(locationId);
-		const registration = (await this.locations.list()).find((l) => l.id === place)?.gstRegistrationId ?? null;
+		// NB-16: the registration the place falls under by the one rule, not the place's own link.
+		const location = (await this.locations.list()).find((l) => l.id === place);
+		const home = (await this.gstPlaces?.home()) ?? null;
+		const registration = location ? registrationOfLocation(location, home) : null;
 		const month = firstOpenGstMonth(
 			fromDay.slice(0, 7),
 			toDay.slice(0, 7),

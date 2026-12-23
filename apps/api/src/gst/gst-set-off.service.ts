@@ -8,19 +8,14 @@ import {
 	type GstPostingRow,
 	type BankRepository,
 	type GstReturnDraftRepository,
-	type LocationRepository,
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
-import {
-	BANK_REPOSITORY,
-	GST_RETURN_DRAFT_REPOSITORY,
-	LOCATION_REPOSITORY,
-	TRANSACTION_MANAGER,
-} from '../infra/tokens';
+import { BANK_REPOSITORY, GST_RETURN_DRAFT_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { LedgerService } from '../ledger/ledger.service';
+import { GstLocations } from './gst-locations';
 import { GstReturnsService } from './gst-returns.service';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
@@ -42,7 +37,7 @@ export class GstSetOffService {
 		@Inject(GstReturnsService) private readonly returns: Pick<GstReturnsService, 'get'>,
 		@Inject(GST_RETURN_DRAFT_REPOSITORY) private readonly drafts: Pick<GstReturnDraftRepository, 'save'>,
 		@Inject(BANK_REPOSITORY) private readonly banks: Pick<BankRepository, 'get'>,
-		@Inject(LOCATION_REPOSITORY) private readonly locations: Pick<LocationRepository, 'list'>,
+		@Inject(GstLocations) private readonly places: Pick<GstLocations, 'under'>,
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
 		@Inject(LedgerService) private readonly ledger: Pick<LedgerService, 'post' | 'ensureRoleLedger'>,
 	) {}
@@ -60,16 +55,18 @@ export class GstSetOffService {
 		return this.ledger.ensureRoleLedger(role, made[0] as string, made[1] as string, by);
 	}
 
-	/** The GSTIN's location the postings stand at: the stock location when it is this GSTIN's, else its first one. */
+	/**
+	 * The GSTIN's location the postings stand at: the stock location when it falls under this GSTIN, else the first
+	 * active location that does. Which locations fall under a GSTIN is the one rule the returns use (`GstLocations`,
+	 * audit V-02 and NB-16): a location's own link, else the home registration in its State; so a company whose one
+	 * warehouse has no link of its own still posts its set-off.
+	 */
 	private async locationOf(gstRegistrationId: string): Promise<string> {
-		const all = await this.locations.list();
-		const stock = all.find((l) => l.id === defaultStockLocation(all));
-		const here =
-			stock?.gstRegistrationId === gstRegistrationId
-				? stock
-				: all.find((l) => l.active && l.gstRegistrationId === gstRegistrationId);
-		if (!here) throw refuse('books_need_a_location');
-		return here.id;
+		const { all, here } = await this.places.under(gstRegistrationId);
+		const stock = defaultStockLocation(all);
+		const at = stock && here.has(stock) ? stock : all.find((l) => l.active && here.has(l.id))?.id;
+		if (!at) throw refuse('books_need_a_location');
+		return at;
 	}
 
 	/**

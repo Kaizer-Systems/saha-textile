@@ -49,6 +49,7 @@ import {
 	inrPerUnitOf,
 	istDay,
 	ledgerClass,
+	registrationOfLocation,
 	rolesOf,
 	roundMoney,
 	VOUCHER_TITLES,
@@ -58,6 +59,7 @@ import {
 	type CompanyRepository,
 	type CurrencyRepository,
 	type ExpenseBillRepository,
+	type HomeRegistration,
 	type LocationRepository,
 	type PaymentVoucherRepository,
 	type SelfInvoiceRepository,
@@ -75,6 +77,8 @@ import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../au
 import { codedRefusal } from '../common/coded-refusal';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { gstLaw } from '../gst/gst-law-entries';
+import { GstLocations } from '../gst/gst-locations';
+import { GstModule } from '../gst/gst.module';
 import {
 	COMPANY_REPOSITORY,
 	CURRENCY_REPOSITORY,
@@ -154,7 +158,16 @@ export class ExpenseBillsService {
 		@Optional()
 		@Inject(AccountsTemplatesService)
 		private readonly templates: Pick<AccountsTemplatesService, 'ruleSetEntries'> | null = null,
+		/** NB-16: the home GST registration, for the one rule that says which registration a location falls under. */
+		@Optional()
+		@Inject(GstLocations)
+		private readonly gstPlaces: Pick<GstLocations, 'home'> | null = null,
 	) {}
+
+	/** The home GST registration (none in a unit test built by hand: a location then falls under its own link). */
+	private async homeRegistration(): Promise<HomeRegistration | null> {
+		return (await this.gstPlaces?.home()) ?? null;
+	}
 
 	/** B2: a payment's TDS, worked out now and kept with its voucher. */
 	private async tdsFor(write: ExpenseBillPayWrite, supplierId: string) {
@@ -182,11 +195,14 @@ export class ExpenseBillsService {
 			this.currencies ? this.currencies.listAll() : [],
 		]);
 		const today = istDay(new Date());
+		const home = await this.homeRegistration();
 		return {
 			locations: locations
 				.filter((l) => l.active)
 				.map((l) => {
-					const registration = registrations.find((r) => r.id === l.gstRegistrationId) ?? null;
+					// NB-16: the GSTIN a location bills under is the one rule's (its own link, else the home one).
+					const under = registrationOfLocation(l, home);
+					const registration = registrations.find((r) => r.id === under) ?? null;
 					return {
 						id: l.id,
 						name: l.name,
@@ -245,9 +261,9 @@ export class ExpenseBillsService {
 			: undefined;
 		if (offRate) throw new BadRequestException(codedRefusal('gst_rate_not_in_force', rateNotInForceWords(offRate)));
 		if (lines.some((l) => l.credit === 'claim' && l.gstRatePct > 0)) {
-			const registration = (await this.company.listRegistrations()).find(
-				(r) => r.id === location.gstRegistrationId,
-			);
+			// NB-16: the registration that claims the credit is the one the location falls under by the one rule.
+			const under = registrationOfLocation(location, await this.homeRegistration());
+			const registration = (await this.company.listRegistrations()).find((r) => r.id === under);
 			if (!registration) throw refuse('expense_bill_no_gstin');
 			if (termsOn(registration, write.billDate)?.kind === 'composition')
 				throw refuse('expense_bill_composition_no_credit');
@@ -1021,7 +1037,7 @@ export class SupplierPrepaymentsController {
 
 @Module({
 	// The GST rates a bill line can carry come from RS-GST (owner lock 12 Dec 2026).
-	imports: [LedgerModule, OrdersSetupModule, AssetsModule, AccountsTemplatesModule],
+	imports: [LedgerModule, OrdersSetupModule, AssetsModule, AccountsTemplatesModule, GstModule],
 	controllers: [ExpenseBillsController, SupplierPrepaymentsController, FeeInvoicesController],
 	providers: [ExpenseBillsService, SupplierPrepaymentsService, FeeInvoicesService],
 })

@@ -38,6 +38,7 @@ import { addSalesmanToStarterTaxInvoices } from '../migrations/tax-invoice-sales
 import { fitStarterTemplateSources } from '../migrations/starter-template-sources';
 import { printDocumentsAtTheirLocation } from '../migrations/documents-own-location';
 import { moveStatementsIntoFormats } from '../migrations/statement-formats';
+import { stampLinesWithTheirRegistration } from '../migrations/line-registration-stamps';
 import { keepOnlyWaitingStockAlerts } from '../migrations/stock-alerts-waiting-only';
 import { seedTodaysHomePage } from '../migrations/todays-home-page';
 import { carryStepsMovedByThePlaceGuard } from '../migrations/users-and-roles-moves';
@@ -384,5 +385,12 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Document numbers (numbering review, 23 Dec 2026, N4; audit A-02): a receipt voucher, a refund voucher, a payment voucher under reverse charge and a self-invoice are counted by each GST registration for itself. Refund vouchers and payment vouchers made before keep the registration they were issued under (and a payment voucher its paper); one number per registration replaces the unique rule on the number alone on refund vouchers, payment vouchers and self-invoices (the new index first, the old one dropped by name after); each registration’s counter of each moved series is raised, year by year, to the company’s counter and to the highest number the register holds for the company, so no number of the year is printed again, with one registration as with several; and issued self-invoices under a registration other than their location’s are listed for a person, never changed. Must run before the release that counts vouchers by registration issues its first one (it is an expand step). Safe to run twice: a paper that has its registration, an index already there and a counter already raised are left alone',
 		half: 'expand',
 		up: () => countVouchersPerRegistration(),
+	},
+	{
+		id: '0055-line-registration-stamps',
+		description:
+			'The books’ locks (audit NB-16, 23 Dec 2026): every voucher line carries the GST registration its location falls under, and a filed return locks by that stamp. Lines saved before were stamped with the location’s own link only, so a location with no link of its own, which the returns count under the home registration of its State, had no stamp and a filed return did not lock its vouchers. Each such line, and its voucher’s own copy of it, takes the registration the one rule gives its location. No amount, date, ledger or number changes; a line that has a stamp keeps it; a line of a filed month gains only the missing stamp, and those months are named in the answer for the accountant. Safe to run twice: a second run finds no empty stamp to fill',
+		half: 'expand',
+		up: () => stampLinesWithTheirRegistration(),
 	},
 ];

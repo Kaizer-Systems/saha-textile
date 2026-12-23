@@ -61,26 +61,31 @@
 			}
 		</div>
 	</div>
+	<!-- B11-ED3T (owner, 23 Dec 2026, "entire page looks clumsy"): the kinds are the page's own tabs, under its header row
+	as on a bank account or stock item page, so they line up with everything below. They stay on one row; a phone
+	scrolls them sideways (B6-ED3: d-flex is needed, below 576 px the theme turns .nav into a block). -->
+	<ul class="nav nav-tabs d-flex mb-3 flex-nowrap overflow-auto">
+		@for (k of kinds; track k) {
+		<li class="nav-item">
+			<a
+				class="nav-link text-nowrap"
+				href="javascript:void(0)"
+				[id]="'voucher_kind_' + k"
+				[class.active]="kind() === k"
+				(click)="setKind(k)"
+			>
+				{{ 'accounts_kind_' + k | transloco }}
+			</a>
+		</li>
+		}
+	</ul>
 	<div class="row g-3">
 		<div class="col-xl-8">
 			<div class="card">
 				<div class="card-body">
-					<!-- B6-ED3: the four kinds stay on one row; a phone scrolls them sideways. d-flex is needed: below 576 px the theme turns .nav into a block, which would stack them. -->
-					<ul class="nav nav-tabs d-flex mb-3 flex-nowrap overflow-auto">
-						@for (k of kinds; track k) {
-						<li class="nav-item">
-							<a
-								class="nav-link text-nowrap"
-								href="javascript:void(0)"
-								[id]="'voucher_kind_' + k"
-								[class.active]="kind() === k"
-								(click)="setKind(k)"
-							>
-								{{ 'accounts_kind_' + k | transloco }}
-							</a>
-						</li>
-						}
-					</ul>
+					<div class="title-header option-title">
+						<h5>{{ 'details' | transloco }}</h5>
+					</div>
 					<div class="row g-3">
 						<!-- B6-ED3: both days on the admin's date picker (app-period-picker, one day), redrawn when the day changes. -->
 						<div class="col-md-3">
@@ -292,20 +297,123 @@
 					<div class="title-header option-title">
 						<h5>{{ 'accounts_lines' | transloco }}</h5>
 					</div>
-					<!-- B6-ED3: ledger and location wide enough for their names; each line's note on the full width under it. -->
-					<div class="row g-2 small text-muted d-none d-md-flex mb-1">
-						<div class="col-md-4">{{ 'accounts_ledger' | transloco }}</div>
-						<div class="col-md-4">{{ 'accounts_location' | transloco }}</div>
-						<div class="col-md-2 text-end">{{ 'accounts_debit' | transloco }}</div>
-						<div class="col-md-2 text-end">{{ 'accounts_credit' | transloco }}</div>
+					<!-- B11-ED3T (owner, 23 Dec 2026): each line one compact row (ledger, location, debit, credit) with its remove
+					icon in the row, in the danger colour, inside the Credit cell as the expense bill form keeps it so the row fits
+					beside the sidebar; its note tucked under it, small; the totals under the debit and credit columns (pe-4 keeps
+					them under the inputs, past the icon's place). Phones show each line as its own bordered card, as the bank
+					draft popup's lines are (picture c3). -->
+					<div class="d-none d-md-block">
+						<div class="row g-2 small text-muted mb-1">
+							<div class="col-md-4">{{ 'accounts_ledger' | transloco }}</div>
+							<div class="col-md-4">{{ 'accounts_location' | transloco }}</div>
+							<div class="col-md-2 text-end">{{ 'accounts_debit' | transloco }}</div>
+							<div class="col-md-2 pe-4 text-end">{{ 'accounts_credit' | transloco }}</div>
+						</div>
+						@for (row of shownRows(); track $index) { @let tax = taxRows().has($index); @let removable =
+						rows().length > 2 && !tax;
+						<div class="row g-2 align-items-center border-bottom mb-2 pb-2">
+							<div class="col-md-4">
+								@if (tax) {
+								<!-- B6-ED3: a tax line keeps its ledger, shown by name and never picked by hand. -->
+								<select
+									class="form-select"
+									disabled
+									[attr.aria-label]="'accounts_ledger' | transloco"
+								>
+									<option>{{ ledgerById().get(row.ledgerId)?.name }}</option>
+								</select>
+								} @else {
+								<select
+									class="form-select"
+									[attr.aria-label]="'accounts_ledger' | transloco"
+									[ngModel]="row.ledgerId"
+									(ngModelChange)="setRow($index, { ledgerId: $event })"
+								>
+									<option value="">—</option>
+									@for (l of ledgers(); track l.id) {
+									<option [value]="l.id">{{ l.name }}</option>
+									}
+								</select>
+								}
+							</div>
+							<div class="col-md-4">
+								<select
+									class="form-select"
+									[attr.aria-label]="'accounts_location' | transloco"
+									[disabled]="tax"
+									[ngModel]="row.locationId"
+									(ngModelChange)="setRow($index, { locationId: $event })"
+								>
+									<option value="">—</option>
+									@for (l of activeLocations(); track l.id) {
+									<option [value]="l.id">{{ l.name }}</option>
+									}
+								</select>
+							</div>
+							<div class="col-md-2">
+								<input
+									numbersOnly="2"
+									class="form-control text-end"
+									inputmode="decimal"
+									[attr.aria-label]="'accounts_debit' | transloco"
+									[readonly]="tax"
+									[ngModel]="row.debit"
+									(ngModelChange)="setRow($index, { debit: $event })"
+								/>
+							</div>
+							<div class="col-md-2 d-flex align-items-center gap-2">
+								<input
+									numbersOnly="2"
+									class="form-control text-end"
+									inputmode="decimal"
+									[attr.aria-label]="'accounts_credit' | transloco"
+									[readonly]="tax"
+									[ngModel]="row.credit"
+									(ngModelChange)="setRow($index, { credit: $event })"
+								/>
+								<!-- Kept in place (invisible) on a line that can't be removed, so every amount lines up. -->
+								<a
+									href="javascript:void(0)"
+									class="text-danger"
+									[class.invisible]="!removable"
+									[title]="'accounts_remove_line' | transloco"
+									(click)="removeRow($index)"
+								>
+									<i class="ri-delete-bin-line"></i>
+								</a>
+							</div>
+							<div class="col-md-8">
+								<input
+									class="form-control form-control-sm"
+									maxlength="200"
+									[attr.aria-label]="'accounts_line_note' | transloco"
+									[placeholder]="'accounts_line_note' | transloco"
+									[ngModel]="row.narration"
+									(ngModelChange)="setRow($index, { narration: $event })"
+								/>
+							</div>
+						</div>
+						}
+						<div class="row g-2 fw-semibold mb-3">
+							<div class="col-md-4">{{ 'accounts_total' | transloco }}</div>
+							<div
+								class="col-md-4"
+								[class.text-success]="checks().balanced"
+								[class.text-danger]="!checks().balanced"
+							>
+								{{ (checks().balanced ? 'accounts_balanced' : 'accounts_not_balanced') | transloco }}
+							</div>
+							<div class="col-md-2 text-end text-nowrap">{{ rupees(checks().debitPaise) }}</div>
+							<div class="col-md-2 pe-4 text-end text-nowrap">{{ rupees(checks().creditPaise) }}</div>
+						</div>
 					</div>
-					@for (row of shownRows(); track $index) { @let tax = taxRows().has($index);
-					<div class="row g-2 align-items-center border-bottom mb-2 pb-2">
-						<div class="col-md-4">
+					<div class="d-md-none">
+						@for (row of shownRows(); track $index) { @let tax = taxRows().has($index);
+						<div class="mb-2 rounded border p-2">
+							<label class="form-label mb-1">{{ 'accounts_ledger' | transloco }}</label>
 							@if (tax) {
-							<!-- B6-ED3: a tax line keeps its ledger, shown by name and never picked by hand. -->
 							<select
-								class="form-select"
+								class="form-select mb-2"
 								disabled
 								[attr.aria-label]="'accounts_ledger' | transloco"
 							>
@@ -313,7 +421,7 @@
 							</select>
 							} @else {
 							<select
-								class="form-select"
+								class="form-select mb-2"
 								[attr.aria-label]="'accounts_ledger' | transloco"
 								[ngModel]="row.ledgerId"
 								(ngModelChange)="setRow($index, { ledgerId: $event })"
@@ -324,10 +432,9 @@
 								}
 							</select>
 							}
-						</div>
-						<div class="col-md-4">
+							<label class="form-label mb-1">{{ 'accounts_location' | transloco }}</label>
 							<select
-								class="form-select"
+								class="form-select mb-2"
 								[attr.aria-label]="'accounts_location' | transloco"
 								[disabled]="tax"
 								[ngModel]="row.locationId"
@@ -338,45 +445,44 @@
 								<option [value]="l.id">{{ l.name }}</option>
 								}
 							</select>
-						</div>
-						<div class="col-md-2 col-6">
+							<div class="row g-2">
+								<div class="col-6">
+									<label class="form-label mb-1">{{ 'accounts_debit' | transloco }}</label>
+									<input
+										numbersOnly="2"
+										class="form-control text-end"
+										inputmode="decimal"
+										[attr.aria-label]="'accounts_debit' | transloco"
+										[readonly]="tax"
+										[ngModel]="row.debit"
+										(ngModelChange)="setRow($index, { debit: $event })"
+									/>
+								</div>
+								<div class="col-6">
+									<label class="form-label mb-1">{{ 'accounts_credit' | transloco }}</label>
+									<input
+										numbersOnly="2"
+										class="form-control text-end"
+										inputmode="decimal"
+										[attr.aria-label]="'accounts_credit' | transloco"
+										[readonly]="tax"
+										[ngModel]="row.credit"
+										(ngModelChange)="setRow($index, { credit: $event })"
+									/>
+								</div>
+							</div>
 							<input
-								numbersOnly="2"
-								class="form-control text-end"
-								inputmode="decimal"
-								[attr.aria-label]="'accounts_debit' | transloco"
-								[placeholder]="'accounts_debit' | transloco"
-								[readonly]="tax"
-								[ngModel]="row.debit"
-								(ngModelChange)="setRow($index, { debit: $event })"
-							/>
-						</div>
-						<div class="col-md-2 col-6">
-							<input
-								numbersOnly="2"
-								class="form-control text-end"
-								inputmode="decimal"
-								[attr.aria-label]="'accounts_credit' | transloco"
-								[placeholder]="'accounts_credit' | transloco"
-								[readonly]="tax"
-								[ngModel]="row.credit"
-								(ngModelChange)="setRow($index, { credit: $event })"
-							/>
-						</div>
-						<div class="col-md-11 col-10">
-							<input
-								class="form-control"
+								class="form-control form-control-sm mt-2"
 								maxlength="200"
 								[attr.aria-label]="'accounts_line_note' | transloco"
 								[placeholder]="'accounts_line_note' | transloco"
 								[ngModel]="row.narration"
 								(ngModelChange)="setRow($index, { narration: $event })"
 							/>
-						</div>
-						<div class="col-md-1 col-2 text-end">
 							@if (rows().length > 2 && !tax) {
 							<a
 								href="javascript:void(0)"
+								class="small d-inline-block text-danger mt-2"
 								[title]="'accounts_remove_line' | transloco"
 								(click)="removeRow($index)"
 							>
@@ -384,19 +490,19 @@
 							</a>
 							}
 						</div>
-					</div>
-					}
-					<div class="row g-2 fw-semibold mb-3">
-						<div class="col-md-4">{{ 'accounts_total' | transloco }}</div>
-						<div
-							class="col-md-4"
-							[class.text-success]="checks().balanced"
-							[class.text-danger]="!checks().balanced"
-						>
-							{{ (checks().balanced ? 'accounts_balanced' : 'accounts_not_balanced') | transloco }}
+						}
+						<div class="d-flex align-items-center fw-semibold mb-2 flex-wrap gap-3">
+							<span>{{ 'accounts_total' | transloco }}</span>
+							<span class="text-nowrap">
+								{{ rupees(checks().debitPaise) }} · {{ rupees(checks().creditPaise) }}
+							</span>
+							<span
+								[class.text-success]="checks().balanced"
+								[class.text-danger]="!checks().balanced"
+							>
+								{{ (checks().balanced ? 'accounts_balanced' : 'accounts_not_balanced') | transloco }}
+							</span>
 						</div>
-						<div class="col-md-2 col-6 text-end text-nowrap">{{ rupees(checks().debitPaise) }}</div>
-						<div class="col-md-2 col-6 text-end text-nowrap">{{ rupees(checks().creditPaise) }}</div>
 					</div>
 					@if (taxWork()?.plan; as plan) {
 					<small

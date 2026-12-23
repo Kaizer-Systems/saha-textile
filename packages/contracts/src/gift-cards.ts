@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { PhoneNumber, PhoneNumberInput } from './address-book';
 import { Id, IsoDateTime, LocalizedText } from './common';
 import { IsoDate } from './purchasing';
 
@@ -24,7 +25,7 @@ export const GIFT_CARD_CODE_LENGTH = 16;
 
 /**
  * Adding a card: the code as typed (up to 40 characters; the server strips dashes and spaces), or the card's own link
- * from its email or text message.
+ * from its email or its SMS.
  */
 export const GiftCardAddWrite = z
 	.object({ code: z.string().trim().max(40).optional(), link: z.string().trim().max(120).optional() })
@@ -264,8 +265,9 @@ export type ShopGiftCardPage = z.infer<typeof ShopGiftCardPage>;
 /* ------------------------------------------------------------------ buying: the bag line */
 
 /**
- * Send it to someone (by email, now or on a date), or give it yourself (a printable card to you). Gift cards go by email
- * only (owner, 22 Dec 2026, templates brief question c approved 23 Dec): never by text message.
+ * Send it to someone (by email, and by SMS to an Indian mobile, now or on a date), or give it yourself (a printable card
+ * to you). Owner, 23 Dec 2026 (templates brief question h): the card always goes by email; the SMS with its link goes too
+ * when the recipient's mobile is Indian, and a number from abroad gets the email only, for now.
  */
 export const GiftCardDelivery = z.enum(['send', 'self']);
 export type GiftCardDelivery = z.infer<typeof GiftCardDelivery>;
@@ -284,8 +286,14 @@ export const GiftCardChoice = z
 		currency: z.string().length(3).default('INR'),
 		delivery: GiftCardDelivery,
 		recipientName: PersonName.default(''),
-		/** Their email address (a mobile number is refused: gift cards go by email only). */
+		/** Their email address: the card itself always goes here. */
 		recipientContact: z.string().trim().max(120).default(''),
+		/**
+		 * Their mobile number, as the address book keeps one (calling code and number). Required to send it to someone
+		 * (owner, 23 Dec 2026, question h); the server checks it (10 digits starting 6–9 with +91, the country's lengths
+		 * abroad). A bag line kept from before it came back has none, and the card is chosen again.
+		 */
+		recipientMobile: PhoneNumberInput.nullable().default(null),
 		message: z.string().trim().max(200).default(''),
 		fromName: PersonName.default(''),
 		/** Send it at this moment (a day and time, India time, chosen in the shop); null sends it now. */
@@ -299,10 +307,14 @@ export const GiftCardChoice = z
 	.refine((choice) => choice.delivery === 'self' || EMAIL.test(choice.recipientContact), {
 		message: 'gift_card_recipient_contact_needed',
 		path: ['recipientContact'],
+	})
+	.refine((choice) => choice.delivery === 'self' || choice.recipientMobile !== null, {
+		message: 'gift_card_recipient_mobile_needed',
+		path: ['recipientMobile'],
 	});
 export type GiftCardChoice = z.infer<typeof GiftCardChoice>;
 
-/** Whether a typed contact is an email address (a bag line kept before 23 Dec 2026 may hold a mobile number). */
+/** Whether a typed contact is an email address (a bag line kept from 7 to 22 Dec 2026 may hold a mobile number). */
 export function isEmailContact(contact: string): boolean {
 	return EMAIL.test(contact.trim());
 }
@@ -320,8 +332,10 @@ export const CartGiftCard = z.object({
 	amountINR: z.number().nonnegative(),
 	delivery: GiftCardDelivery,
 	recipientName: z.string(),
-	/** The email address the buyer typed, shown back to them (a line kept before 23 Dec 2026 may hold a mobile number). */
+	/** The email address the buyer typed, shown back to them (a line kept from 7 to 22 Dec 2026 may hold a mobile number). */
 	recipientContact: z.string().default(''),
+	/** The mobile number the buyer typed; null for Give it yourself and on a line kept from before it came back. */
+	recipientMobile: PhoneNumber.nullable().default(null),
 	fromName: z.string(),
 	message: z.string(),
 	sendAt: IsoDateTime.nullable(),
@@ -350,8 +364,8 @@ export const OrderGiftCard = z.object({
 	recipientName: z.string(),
 	recipientEmail: z.string().nullable(),
 	/**
-	 * Read only: a card bought before 23 Dec 2026 may hold the mobile number typed then. Gift cards go by email only since,
-	 * so a new card writes null and nothing is ever sent to it; the field stays so older orders still read.
+	 * The recipient's mobile, E.164 (`+919830012345`), for the card's SMS when it is Indian (owner, 23 Dec 2026, question
+	 * h). Null for Give it yourself, and on cards bought on 23 Dec 2026 before it came back.
 	 */
 	recipientMobile: z.string().nullable(),
 	message: z.string(),
@@ -404,7 +418,7 @@ export const GiftCard = z.object({
 	delivery: GiftCardDelivery,
 	recipientName: z.string().default(''),
 	recipientEmail: z.string().nullable().default(null),
-	/** Read only, as on the order's card: null on every card bought since 23 Dec 2026; never sent to. */
+	/** As on the order's card: E.164, the SMS goes to it when it is Indian; null for Give it yourself. */
 	recipientMobile: z.string().nullable().default(null),
 	message: z.string().default(''),
 	fromName: z.string().default(''),

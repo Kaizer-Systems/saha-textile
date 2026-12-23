@@ -306,8 +306,8 @@ export class GiftCardsService {
 			delivery: line.delivery,
 			recipientName: line.recipientName,
 			recipientEmail: line.recipientEmail,
-			// Kept as issued on purpose: null on every order since 23 Dec 2026 (gift cards go by email only); an older
-			// order's mobile is copied so its card reads as bought, and nothing is ever sent to it.
+			// Kept as issued on purpose: the order's mobile, as the buyer typed it, is copied onto the card when it is
+			// issued and never refreshed. Its SMS goes only when it is an Indian mobile (owner, 23 Dec 2026, question h).
 			recipientMobile: line.recipientMobile,
 			message: line.message,
 			fromName: line.fromName,
@@ -473,6 +473,7 @@ export class GiftCardsService {
 			code,
 			link: this.codes.link(card.id),
 			email: to === 'holder' ? holderEmail : card.delivery === 'self' ? buyerEmail : card.recipientEmail,
+			mobile: to === 'holder' || card.delivery === 'self' ? null : card.recipientMobile,
 			self: card.delivery === 'self' && to === 'recipient',
 		});
 		if (sent && !card.sentAt) await this.cards.saveCard({ ...card, sentAt: now.toISOString() });
@@ -1444,7 +1445,7 @@ export class GiftCardsService {
 		return count;
 	}
 
-	/** The 30- and 7-day reminders due today, by email to the holder (gift cards go by email only). */
+	/** The 30- and 7-day reminders due today, by email to the holder, and by SMS when the holder's mobile is Indian. */
 	private async remind(today: string): Promise<number> {
 		let count = 0;
 		for (const lot of await this.cards.remindable(plusDays(today, 7), plusDays(today, 30), 500)) {

@@ -79,11 +79,10 @@ describe('issuing the cards a paid order bought', () => {
 		expect(order.giftCards?.[0]).toMatchObject({ cardId: card.id, issuedAt: NOW.toISOString() });
 		expect(made.notices.sendCard).toHaveBeenCalledWith(
 			expect.objectContaining({ id: card.id }),
-			expect.objectContaining({ code, email: 'riya@example.com', self: false }),
+			expect.objectContaining({ code, email: 'riya@example.com', mobile: '+919000000001', self: false }),
 		);
-		// The order's card was bought with a mobile too (before 23 Dec 2026): it still reads, and only the email is used.
+		// The order's mobile is copied onto the card as issued, and its SMS goes there (owner, 23 Dec 2026, question h).
 		expect(card.recipientMobile).toBe('+919000000001');
-		expect((made.notices.sendCard.mock.calls[0] as unknown[])[1]).not.toHaveProperty('mobile');
 		expect((await made.store.getCard(card.id))?.sentAt).toBe(NOW.toISOString());
 		// Again: nothing new.
 		expect(await made.service.issueForOrder('ord_1', NOW)).toEqual([]);
@@ -162,7 +161,7 @@ describe('issuing the cards a paid order bought', () => {
 		expect(made.queue.schedule).toHaveBeenCalledWith(later.id, new Date(sendAt));
 		expect(made.notices.sendCard).toHaveBeenCalledWith(
 			expect.objectContaining({ delivery: 'self' }),
-			expect.objectContaining({ email: 'ananya@example.com', self: true }),
+			expect.objectContaining({ email: 'ananya@example.com', mobile: null, self: true }),
 		);
 		// The job comes too early, then on time, then a second time: one send.
 		expect(await made.service.sendScheduled(later.id, NOW)).toBe(false);
@@ -905,13 +904,14 @@ describe('the admin', () => {
 		await made.service.resend(card.id, { id: 'adm_1', name: null }, NOW);
 		expect(made.notices.sendCard).toHaveBeenLastCalledWith(
 			expect.anything(),
-			expect.objectContaining({ email: 'riya@example.com' }),
+			expect.objectContaining({ email: 'riya@example.com', mobile: '+919000000001' }),
 		);
 		await made.service.add('cus_1', { code }, NOW);
 		await made.service.resend(card.id, { id: 'adm_1', name: null }, NOW);
+		// Once added, a resend goes to the holder's email only: the numbers the buyer typed are not theirs.
 		expect(made.notices.sendCard).toHaveBeenLastCalledWith(
 			expect.anything(),
-			expect.objectContaining({ email: 'priya@example.com', self: false }),
+			expect.objectContaining({ email: 'priya@example.com', mobile: null, self: false }),
 		);
 		expect(made.log.append).toHaveBeenCalledWith('adm_1', 'giftCard.resend', 'giftCard', card.id, [], {
 			last4: card.last4,

@@ -311,6 +311,44 @@
 							<p class="small text-danger mt-1 mb-0">{{ problem }}</p>
 							}
 						</div>
+						<!-- Question h (23 Dec 2026): the address form's country code picker with the page's own floating field. -->
+						<div class="mb-3">
+							<div class="input-group">
+								<select
+									class="form-select w-auto flex-grow-0"
+									[attr.aria-label]="'addr_calling_code' | transloco"
+									(change)="mobileCountry.set($any($event.target).value)"
+								>
+									@for (row of countryRows(); track row.code) {
+									<option
+										[value]="row.code"
+										[selected]="row.code === mobileCountry()"
+									>
+										{{ row.flag }} +{{ row.callingCode }}
+									</option>
+									}
+								</select>
+								<div class="form-floating theme-form-floating">
+									<input
+										class="form-control"
+										id="gc_mobile"
+										type="tel"
+										inputmode="tel"
+										maxlength="20"
+										autocomplete="off"
+										[placeholder]="'gc_their_mobile' | transloco"
+										[value]="mobile()"
+										[attr.aria-invalid]="!!shownProblems()['mobile']"
+										(input)="mobile.set($any($event.target).value)"
+									/>
+									<label for="gc_mobile">{{ 'gc_their_mobile' | transloco }}</label>
+								</div>
+							</div>
+							<p class="small text-muted mt-1 mb-0">{{ mobileHelp() | transloco }}</p>
+							@if (shownProblems()['mobile']; as problem) {
+							<p class="small text-danger mt-1 mb-0">{{ problem }}</p>
+							}
+						</div>
 						}
 						<div class="form-floating theme-form-floating mb-3">
 							<textarea

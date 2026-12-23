@@ -16,7 +16,9 @@ import {
 	isEmailContact,
 } from '@saha-textile/contracts';
 import {
+	type GeoDataPort,
 	type GiftCardDesignRepository,
+	INDIAN_MOBILE,
 	amountProblem,
 	designLabel,
 	hundredsAround,
@@ -28,7 +30,7 @@ import {
 
 import { codedRefusal } from '../common/coded-refusal';
 import { CurrencyService } from '../currency/currency.service';
-import { GIFT_CARD_DESIGN_REPOSITORY } from '../infra/tokens';
+import { GEO_DATA_PORT, GIFT_CARD_DESIGN_REPOSITORY } from '../infra/tokens';
 
 /** To the paisa, half away from zero (owner's money rule, 19 Dec 2026). */
 const round2 = (amount: number): number => roundMoney(amount);
@@ -55,6 +57,7 @@ export class GiftCardCatalogueService {
 	constructor(
 		@Inject(GIFT_CARD_DESIGN_REPOSITORY) private readonly store: GiftCardDesignRepository,
 		private readonly currency: CurrencyService,
+		@Inject(GEO_DATA_PORT) private readonly geo: Pick<GeoDataPort, 'mobileLengths'>,
 	) {}
 
 	/* ------------------------------------------------------------------ settings */
@@ -191,17 +194,19 @@ export class GiftCardCatalogueService {
 	}
 
 	/**
-	 * A gift card in the bag, checked and priced: sent to an email address, on sale, a live design with its art under a
-	 * live occasion, a multiple of 100 in its currency, and the rupees it holds within the settings' range. Refused with
-	 * the shop's own words' codes; `gift_card_hundreds` carries the hundreds either side.
+	 * A gift card in the bag, checked and priced: sent to an email address and a mobile number, on sale, a live design
+	 * with its art under a live occasion, a multiple of 100 in its currency, and the rupees it holds within the settings'
+	 * range. Refused with the shop's own words' codes; `gift_card_hundreds` carries the hundreds either side.
 	 */
 	async price(choice: GiftCardChoice, locale: string, now = new Date()): Promise<PricedGiftCard> {
-		// Gift cards go by email only (owner, 22 Dec 2026). The bag line's contract refuses a mobile number already; a bag
-		// line kept before then may still hold one, and is refused here so it can't be paid for and never arrive.
+		// The card always goes by email (owner, 22–23 Dec 2026). The bag line's contract refuses a mobile number in its
+		// place already; a bag line kept from 7 to 22 Dec 2026 may still hold one, and is refused here so it can't be paid
+		// for and never arrive.
 		if (choice.delivery === 'send' && !isEmailContact(choice.recipientContact))
 			throw new BadRequestException(
 				codedRefusal('gift_card_recipient_contact_needed', 'Type their email address', 'recipientContact'),
 			);
+		if (choice.delivery === 'send') await this.checkMobile(choice.recipientMobile);
 		const settings = await this.settings();
 		// "On a date": a day and time to come (India time, chosen in the shop); a moment gone is refused.
 		if (choice.delivery === 'send' && choice.sendAt && Date.parse(choice.sendAt) <= now.getTime())
@@ -246,6 +251,7 @@ export class GiftCardCatalogueService {
 				delivery: choice.delivery,
 				recipientName: choice.recipientName,
 				recipientContact: choice.recipientContact,
+				recipientMobile: choice.delivery === 'send' ? choice.recipientMobile : null,
 				fromName: choice.fromName,
 				message: choice.message,
 				sendAt: choice.sendAt,
@@ -254,13 +260,48 @@ export class GiftCardCatalogueService {
 	}
 
 	/**
+	 * Owner, 23 Dec 2026 (templates brief question h): a card sent to someone needs their mobile number too. With +91 it is
+	 * 10 digits starting 6–9 (the order SMS' test); another code takes the lengths its country's numbers have (the address
+	 * book's data), and a code the data doesn't know is let through, as the address book does. A bag line kept from before
+	 * has none, so its card is chosen again before payment.
+	 */
+	private async checkMobile(mobile: GiftCardChoice['recipientMobile'] | undefined): Promise<void> {
+		if (!mobile)
+			throw new BadRequestException(
+				codedRefusal('gift_card_recipient_mobile_needed', 'Type their mobile number', 'recipientMobile'),
+			);
+		if (mobile.countryCallingCode === '91') {
+			if (!INDIAN_MOBILE.test(mobile.number))
+				throw new BadRequestException(
+					codedRefusal(
+						'gift_card_recipient_mobile_india',
+						'Type a 10-digit Indian mobile number',
+						'recipientMobile',
+					),
+				);
+			return;
+		}
+		const lengths = await this.geo.mobileLengths(mobile.countryCallingCode);
+		if (lengths && !lengths.includes(mobile.number.length))
+			throw new BadRequestException(
+				codedRefusal(
+					'gift_card_recipient_mobile_abroad',
+					'That number doesn’t fit its country',
+					'recipientMobile',
+				),
+			);
+	}
+
+	/**
 	 * The card an order line becomes at checkout: what the buyer chose, frozen with the design's current art version and
-	 * its name in every language, the rupees it holds, and the recipient's email address (gift cards go by email only).
+	 * its name in every language, the rupees it holds, and the recipient's email address and mobile number.
 	 */
 	async orderCard(lineId: string, choice: GiftCardChoice): Promise<OrderGiftCard> {
-		// `price` refuses a card sent to anything but an email address.
+		// `price` refuses a card sent to anything but an email address, or without a mobile number that fits.
 		const priced = await this.price(choice, 'en');
-		const email = choice.delivery === 'send' ? choice.recipientContact.trim() : null;
+		const send = choice.delivery === 'send';
+		const email = send ? choice.recipientContact.trim() : null;
+		const mobile = send ? choice.recipientMobile : null;
 		const languages = new Set([...Object.keys(priced.occasion.name), ...Object.keys(priced.design.name)]);
 		return {
 			lineId,
@@ -281,11 +322,12 @@ export class GiftCardCatalogueService {
 			delivery: choice.delivery,
 			recipientName: choice.recipientName,
 			recipientEmail: email,
-			// Gift cards go by email only since 23 Dec 2026; the field stays (null) so cards bought before still read.
-			recipientMobile: null,
+			// E.164, as the SMS takes it. Kept as issued on purpose: what the buyer typed is frozen on the order and copied
+			// onto the card when it is issued, never refreshed.
+			recipientMobile: mobile ? `+${mobile.countryCallingCode}${mobile.number}` : null,
 			message: choice.message,
 			fromName: choice.fromName,
-			sendAt: choice.delivery === 'send' ? choice.sendAt : null,
+			sendAt: send ? choice.sendAt : null,
 			cardId: null,
 			issuedAt: null,
 			refundedAt: null,

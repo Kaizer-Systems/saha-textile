@@ -71,7 +71,8 @@ export interface GiftCardRepository {
 	cardsHeldBy(customerId: string, context?: TransactionContext): Promise<GiftCard[]>;
 	/**
 	 * Sold cards to send now: set for a moment at or before `now`, or sent now and not yet gone (the fallback round). Only
-	 * cards with a recipient email: gift cards go by email only, so a card without one is never due.
+	 * cards with a recipient email: the card always goes by email (its SMS, to an Indian mobile, only goes beside it), so
+	 * a card without one is never due.
 	 */
 	dueToSend(now: string, limit: number): Promise<GiftCard[]>;
 	/** Cards whose soonest open lot ended before `today` and whose chip still says it is open. */

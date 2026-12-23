@@ -6,6 +6,7 @@ import { addressCaseWords, titleCaseWords } from '@saha-textile/core-domain/titl
 import { firstValueFrom } from 'rxjs';
 
 import { GeoGateway, injectGeoCountryQuery } from '@core/geo/geo.gateway';
+import { countryRows } from '@shared/util/country-rows';
 
 import type { PinLookup, PostalAddressInput } from '@saha-textile/contracts';
 
@@ -29,10 +30,6 @@ const THE_COUNTRIES = new Set([
 	'CD',
 	'CG',
 ]);
-
-/** A country's flag from its two letters (regional indicator symbols). */
-export const flagOf = (code: string): string =>
-	/^[A-Z]{2}$/.test(code) ? String.fromCodePoint(...[...code].map((c) => 0x1f1e6 + c.charCodeAt(0) - 65)) : '';
 
 /** The form's fields as typed; `value()` turns them into the address the API checks. */
 export interface PostalAddressDraft {
@@ -104,23 +101,9 @@ export class ShopAddressForm {
 	readonly states = computed(() => this.country.data()?.subdivisions ?? []);
 	readonly subdivisionLabel = computed(() => this.country.data()?.subdivisionLabel ?? 'state');
 	readonly postalLabel = computed(() => this.country.data()?.postalCodeLabel ?? 'postal');
-	readonly countryRows = computed(() => {
-		const lang = this.transloco.getActiveLang() === 'bn' ? 'bn' : 'en';
-		let names: Intl.DisplayNames | null = null;
-		try {
-			names = new Intl.DisplayNames([lang], { type: 'region' });
-		} catch {
-			names = null;
-		}
-		return this.countries()
-			.map((row) => ({
-				code: row.code,
-				callingCode: row.callingCode,
-				flag: flagOf(row.code),
-				name: names?.of(row.code) ?? row.name,
-			}))
-			.sort((a, b) => (a.code === 'IN' ? -1 : b.code === 'IN' ? 1 : a.name.localeCompare(b.name)));
-	});
+	readonly countryRows = computed(() =>
+		countryRows(this.countries(), this.transloco.getActiveLang() === 'bn' ? 'bn' : 'en'),
+	);
 
 	/** Which flag each code picker shows: the chosen country when its code matches, else the first with that code. */
 	readonly mobilePick = computed(() => this.pickFor(this.draft().phoneCountry, this.draft().callingCode));

@@ -48,7 +48,7 @@ export class GiftCardCodes {
 	}
 
 	/**
-	 * The card's own link token (the email's button): its id and a keyed signature, so
+	 * The card's own link token (the email's button, the SMS's short link): its id and a keyed signature, so
 	 * the link needs nothing stored and can't be made up for another card.
 	 */
 	link(cardId: string): string {

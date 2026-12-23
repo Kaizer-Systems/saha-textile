@@ -57,6 +57,7 @@ const giftLine = (over: Record<string, unknown> = {}) => ({
 		delivery: 'send',
 		recipientName: 'Riya',
 		recipientContact: 'riya@example.com',
+		recipientMobile: { countryCallingCode: '91', number: '9830012345' },
 		fromName: 'Ananya',
 		message: '',
 		sendAt: null,
@@ -75,6 +76,12 @@ interface Options {
 }
 
 function harness(options: Options = {}) {
+	const orderCard = vi.fn(async (lineId: string, choice: { amount: number; currency: string }) => ({
+		lineId,
+		amountINR: choice.currency === 'INR' ? choice.amount : 8_000,
+		amount: choice.amount,
+		currency: choice.currency,
+	}));
 	const made: Order[] = [];
 	const updated: Order[] = [];
 	const planned: unknown[] = [];
@@ -179,16 +186,9 @@ function harness(options: Options = {}) {
 			: null) as never,
 		null as never,
 		giftCards as never,
-		{
-			orderCard: vi.fn(async (lineId: string, choice: { amount: number; currency: string }) => ({
-				lineId,
-				amountINR: choice.currency === 'INR' ? choice.amount : 8_000,
-				amount: choice.amount,
-				currency: choice.currency,
-			})),
-		} as never,
+		{ orderCard } as never,
 	);
-	return { svc, made, updated, giftCards, planned };
+	return { svc, made, updated, giftCards, planned, orderCard };
 }
 
 const principal = { userId: 'cus_1', sessionId: 's', audience: 'storefront', role: null, permissions: [] } as never;
@@ -246,6 +246,14 @@ describe('a gift card in the bag at checkout', () => {
 		const order = made.made[0] as Order;
 		expect(order.lines.map((l) => l.lineId)).toEqual(['l1']);
 		expect(order.giftCards).toEqual([{ lineId: 'lgc', amountINR: 5_000, amount: 5_000, currency: 'INR' }]);
+		// The bag line's mobile goes to the card with its email (owner, 23 Dec 2026, question h).
+		expect(made.orderCard).toHaveBeenCalledWith(
+			'lgc',
+			expect.objectContaining({
+				recipientContact: 'riya@example.com',
+				recipientMobile: { countryCallingCode: '91', number: '9830012345' },
+			}),
+		);
 		expect(order).toMatchObject({
 			subtotalINR: 5_900,
 			totalINR: 10_945,

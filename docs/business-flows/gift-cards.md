@@ -58,7 +58,7 @@ A gift card is money the shop owes until it is spent. Each customer has one gift
 - **Promotional cards** are issued only by people with **Issue promotional gift cards** (`gift_card.promo`), each with a reason in the edit log. When used they are a discount on the goods, never a payment, and they get no grace.
 - **A buyer may have the money back** on a card they bought within 7 days, only while nobody has added it. The gift card page says so before paying.
 - **Reminders** go to the holder by email 30 and 7 days before a lot lapses.
-- **Gift cards go by email only** (owner, 22 Dec 2026): never by text message. The card, the printable card and the reminders are emails; the gift card text messages were never registered with DLT, so the shop sends none.
+- **The card always goes by email, and by SMS to an Indian mobile** (owner, 23 Dec 2026, templates brief question h). The buyer types the recipient's email address and mobile number, both required. The email always goes. The SMS goes too when the number is an Indian mobile (+91 and 10 digits starting 6 to 9); a number from abroad gets the email only, for now. The reminders go by email, and by SMS when the holder's account mobile is Indian. The SMS carries the card's link, never its code. Until both SMS are approved on DLT and added to MSG91, every gift card goes by email only (see below).
 
 ## Codes
 
@@ -66,13 +66,15 @@ A code has 16 characters in four groups of four (`K9TM-4WQ2-HX7B-3PRS`), from `2
 
 A code works once: once added, the card and its lots belong to that account. After 5 wrong codes in an hour, adding waits 15 minutes for that account (`gift_card_adding_paused`, with the time).
 
-Each card also has its own link, `<card id>.<signature>`, signed with the token key. The email's button opens `/<lang>/gift-cards/add/<link>`, which shows the card and adds it after sign-in. The link never shows the code.
+Each card also has its own link, `<card id>.<signature>`, signed with the token key. The email's button and the SMS's link open `/<lang>/gift-cards/add/<link>`, which shows the card and adds it after sign-in. The link never shows the code.
 
 ## Buying a card
 
-The gift card page is `/<lang>/gift-cards`. The buyer chooses an **occasion**, then one of its **designs**, an amount, and either **Send it to someone** (a name, their email address, a message, From, now or on a date and time) or **Give it yourself** (a printable card emailed to the buyer). The page shows a live preview of the card: the design's art with the words laid over it in the page.
+The gift card page is `/<lang>/gift-cards`. The buyer chooses an **occasion**, then one of its **designs**, an amount, and either **Send it to someone** (a name, their email address, their mobile number, a message, From, now or on a date and time) or **Give it yourself** (a printable card emailed to the buyer). The page shows a live preview of the card: the design's art with the words laid over it in the page.
 
-**Their email address only.** The page asks for "Their email address" and the bag line's contract refuses anything else, a mobile number included (`gift_card_recipient_contact_needed`). Cards bought before 23 Dec 2026 may hold a mobile number (`recipientMobile` on the order's card and the card): those records still read as they were, and nothing is ever sent to the mobile. A bag line kept from before then with a mobile number shows as unavailable and blocks Pay until it is removed and chosen again, so no card is paid for that could never arrive.
+**Their email address and their mobile number, both required.** "Their email address" takes an email address only; a mobile number in its place is refused (`gift_card_recipient_contact_needed`). "Their mobile number" has the address form's country code picker (flag and code, India first, +91 chosen) and is kept as the address book keeps a mobile: calling code and number (`recipientMobile`, `PhoneNumberInput`). Under it, with +91: "10 digits. They also get an SMS with the link to their card."; with another code: "Numbers outside India get no SMS for now: the card goes by email." The page and the server check it: none typed (`gift_card_recipient_mobile_needed`), with +91 not 10 digits starting 6 to 9 (`gift_card_recipient_mobile_india`), with another code a length that country's numbers don't have, from the address book's country data (`gift_card_recipient_mobile_abroad`; a code the data doesn't know is let through, as the address book does). The number is used only for this card's SMS.
+
+At checkout the order's card keeps the mobile as E.164 (`+919830012345`), and the card copies it when it is issued. Both are kept as issued on purpose: nothing refreshes them. Records from before still read: a card bought from 7 to 22 Dec 2026 may hold only a mobile number, and one bought on 23 Dec 2026 before the mobile came back holds none (email only). A bag line kept from before without a mobile number, or with a mobile number in place of the email, shows as unavailable and blocks Pay until it is removed and chosen again, so no card is paid for that could never arrive.
 
 The amount is any multiple of 100 in the shop's currency. Its rupee value must lie within Settings › Gift cards' **Other amount** range (₹500 to ₹50,000 by default). In another currency the card holds the rupee value at the day's rate, as every price does: the smallest rupee figure that converts back to the typed amount exactly. A typed amount that isn't a multiple of 100 is refused with the hundreds on either side.
 
@@ -86,15 +88,25 @@ When the order is paid, each bought card is issued: its code, its loaded lot dat
 
 A card to send now goes at once. A card set for a moment goes by a delayed BullMQ job, one per card. The job is kept in Redis, so it survives restarts. Changing the moment replaces the job, and blocking or refunding the card cancels it. The round sends any card a job missed, and a card is never sent twice.
 
-The messages go through the `NotificationPort` as transactional emails, the only way a gift card goes:
+The messages go through the `NotificationPort` as transactional messages:
 
-| Template                     | To            | What it carries                                                      |
-| ---------------------------- | ------------- | -------------------------------------------------------------------- |
-| `gift_card_received` (email) | the recipient | the card's picture, Add to my account, the code as text, three facts |
-| `gift_card_to_give` (email)  | the buyer     | the card's picture, the printable A5 PDF, the code                   |
-| `gift_card_reminder` (email) | the holder    | the amount, the last four, the day it ends                           |
+| Template                     | To                                       | What it carries                                                      |
+| ---------------------------- | ---------------------------------------- | -------------------------------------------------------------------- |
+| `gift_card_received` (email) | the recipient                            | the card's picture, Add to my account, the code as text, three facts |
+| `gift_card_received` (SMS)   | the recipient's mobile, when Indian      | the sender's first name, the amount, the card's link                 |
+| `gift_card_to_give` (email)  | the buyer                                | the card's picture, the printable A5 PDF, the code                   |
+| `gift_card_reminder` (email) | the holder                               | the amount, the last four, the day it ends                           |
+| `gift_card_reminder` (SMS)   | the holder's account mobile, when Indian | the amount, the day it ends, the link to My account › Gift cards     |
 
-A card with no email address to go to (one bought with a mobile number before 22 Dec 2026) is not sent. The round leaves it out of the cards due (`dueToSend`), so it never takes another card's place, and Resend says it could not be sent. No status marks such a card yet.
+The SMS follow their DLT templates word for word (submitted 23 Dec 2026, Service Implicit, header SAHAT): `gift_card_received` (DLT 1777179797662897834) reads "Saha Textile: {#var#} has sent you a gift card of Rs {#var#}. Add it to your account here: {#var#} Thank you." and gets `from_name`, `amount`, `link`; `gift_card_reminder` (DLT 1777179797677112440) reads "Saha Textile: Rs {#var#} on your gift card can be used until {#var#}. See your gift cards here: {#var#} Thank you." and gets `amount`, `until`, `link`.
+
+- **The sender's name** (`smsName`) is the first word of the card's From name in English letters and digits only, up to 30 characters (DLT's letters-and-digits variable takes no spaces, and a Bengali name would make the SMS Unicode). With none left it is the buyer's name done the same way; with none left again no SMS goes, and the email still does.
+- **Amounts** are whole rupees (DLT's numeric variable). **The day** is written without spaces, `10Jan2027` (`smsDay`); the email keeps `10 Jan 2027`.
+- **The link** is the whole address; MSG91 shortens it (`short_url`, question d).
+- **The email decides.** A card counts as sent when its email went; the SMS goes beside it and a failed SMS changes nothing. A reminder counts when either went. Each SMS has its own key (`giftCard:<id>:sms:<sent>`, `giftCardLot:<id>:remind:<days>:sms`), so it is never sent twice.
+- **Not sent yet.** Settings › Notifications has both SMS rows, waiting with their DLT IDs and no MSG91 ID (migration 0031), so every SMS send fails as "Provider template id missing" until each is added to MSG91 and its MSG91 ID entered. Until then every gift card goes by email only.
+
+A card with no email address to go to (one bought with only a mobile number, 7–22 Dec 2026) is not sent. The round leaves it out of the cards due (`dueToSend`), so it never takes another card's place, and Resend says it could not be sent. No status marks such a card yet.
 
 ### The card face
 

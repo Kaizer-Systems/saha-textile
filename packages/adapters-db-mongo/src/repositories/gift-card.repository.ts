@@ -200,8 +200,9 @@ export class MongoGiftCardRepository implements GiftCardRepository {
 			sentAt: null,
 			refundedAt: null,
 			blocked: null,
-			// Gift cards go by email only (owner, 22 Dec 2026): a card with no email address to go to (one bought with a
-			// mobile number before then) can never be sent, so it is left out instead of taking a place in every round.
+			// The card always goes by email (owner, 22–23 Dec 2026): a card with no email address to go to (one bought with
+			// only a mobile number, 7–22 Dec 2026) can never be sent, so it is left out instead of taking a place in every
+			// round.
 			recipientEmail: { $nin: [null, ''] },
 			$or: [{ sendAt: null }, { sendAt: { $lte: now } }],
 		})

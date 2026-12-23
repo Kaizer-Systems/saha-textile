@@ -69,7 +69,9 @@ async function setup() {
 			throw new Error('Currency not found');
 		}),
 	};
-	const service = new GiftCardCatalogueService(store, currency as never);
+	// The address book's mobile lengths: the United Kingdom's numbers have 10 digits; +999 is unknown to the data.
+	const geo = { mobileLengths: vi.fn(async (code: string) => (code === '44' ? [10] : null)) };
+	const service = new GiftCardCatalogueService(store, currency as never, geo);
 	const puja = await service.addOccasion(
 		{
 			name: { en: 'Durga Puja', bn: 'দুর্গাপূজা' },
@@ -96,7 +98,16 @@ async function setup() {
 		NOW,
 	);
 	await service.saveDesign({ ...bare, art: { ...art, version: 1 } });
-	return { store, currency, service, puja, plain, dhunuchi: (await store.get(dhunuchi.id)) as GiftCardDesign, bare };
+	return {
+		store,
+		currency,
+		geo,
+		service,
+		puja,
+		plain,
+		dhunuchi: (await store.get(dhunuchi.id)) as GiftCardDesign,
+		bare,
+	};
 }
 
 const choice = (over: Partial<GiftCardChoice>): GiftCardChoice => ({
@@ -106,6 +117,7 @@ const choice = (over: Partial<GiftCardChoice>): GiftCardChoice => ({
 	delivery: 'send',
 	recipientName: 'Riya',
 	recipientContact: 'riya@example.com',
+	recipientMobile: { countryCallingCode: '91', number: '9830012345' },
 	message: 'Shubho Bijoya',
 	fromName: 'Ananya',
 	sendAt: null,
@@ -208,7 +220,13 @@ describe('a gift card in the bag', () => {
 			designName: 'দুর্গাপূজা · ধুনুচি',
 			amountINR: 5_000,
 			recipientContact: 'riya@example.com',
+			recipientMobile: { countryCallingCode: '91', number: '9830012345' },
 		});
+		// Give it yourself keeps no mobile on the bag line.
+		expect(
+			(await service.price(choice({ designId: bare.id, delivery: 'self', recipientContact: '' }), 'en', NOW)).view
+				.recipientMobile,
+		).toBeNull();
 		expect((await service.price(choice({ designId: bare.id }), 'en', NOW)).view.designName).toBe('Plain');
 	});
 
@@ -283,7 +301,7 @@ describe('a gift card in the bag', () => {
 		expect(await service.rupeesOf(700, 'INR')).toBe(700);
 	});
 
-	it('freezes the card an order line becomes: the art version, names in every language, the email', async () => {
+	it('freezes the card an order line becomes: the art version, names in every language, the email and mobile', async () => {
 		const { service, dhunuchi, bare } = await setup();
 		// A send time a month ahead of the real clock (orderCard reads it): a fixed date went stale on 20 Dec 2026.
 		const later = new Date(Date.now() + 30 * 86_400_000).toISOString();
@@ -293,17 +311,22 @@ describe('a gift card in the bag', () => {
 			designVersion: 3,
 			designName: { en: 'Durga Puja · Dhunuchi', bn: 'দুর্গাপূজা · ধুনুচি' },
 			recipientEmail: 'riya@example.com',
-			recipientMobile: null,
+			// E.164, as the SMS takes it (owner, 23 Dec 2026, question h).
+			recipientMobile: '+919830012345',
 			sendAt: later,
 			cardId: null,
 		});
 		const plain = await service.orderCard(
 			'line_2',
-			choice({ designId: bare.id, recipientContact: ' riya@example.com ' }),
+			choice({
+				designId: bare.id,
+				recipientContact: ' riya@example.com ',
+				recipientMobile: { countryCallingCode: '44', number: '7700900123' },
+			}),
 		);
 		expect(plain).toMatchObject({
 			recipientEmail: 'riya@example.com',
-			recipientMobile: null,
+			recipientMobile: '+447700900123',
 			designName: { en: 'Plain' },
 		});
 		const self = await service.orderCard(
@@ -313,7 +336,7 @@ describe('a gift card in the bag', () => {
 		expect(self).toMatchObject({ recipientEmail: null, recipientMobile: null, sendAt: null });
 	});
 
-	it('goes by email only: a bag line kept with a mobile number, or nothing, is refused and never becomes a card', async () => {
+	it('always goes by email: a bag line kept with a mobile number in its place, or nothing, never becomes a card', async () => {
 		const { service, bare } = await setup();
 		const needed = refusal('gift_card_recipient_contact_needed');
 		await expect(
@@ -322,6 +345,43 @@ describe('a gift card in the bag', () => {
 		await expect(service.price(choice({ designId: bare.id, recipientContact: ' ' }), 'en')).rejects.toMatchObject(
 			needed,
 		);
+	});
+
+	it('needs their mobile too: 10 digits from 6 to 9 in India, a length its country has abroad', async () => {
+		const { service, bare, geo } = await setup();
+		const mobile = (countryCallingCode: string, number: string) =>
+			choice({ designId: bare.id, recipientMobile: { countryCallingCode, number } });
+		// A bag line kept from before the mobile came back (23 Dec 2026) has none: it is chosen again before payment.
+		const kept = { ...choice({ designId: bare.id }), recipientMobile: undefined } as unknown as GiftCardChoice;
+		await expect(service.price(kept, 'en', NOW)).rejects.toMatchObject(
+			refusal('gift_card_recipient_mobile_needed'),
+		);
+		await expect(
+			service.orderCard('line_6', choice({ designId: bare.id, recipientMobile: null })),
+		).rejects.toMatchObject(refusal('gift_card_recipient_mobile_needed'));
+		for (const number of ['5830012345', '983001234', '98300123456'])
+			await expect(service.price(mobile('91', number), 'en', NOW)).rejects.toMatchObject(
+				refusal('gift_card_recipient_mobile_india'),
+			);
+		await expect(service.price(mobile('44', '770090012'), 'en', NOW)).rejects.toMatchObject(
+			refusal('gift_card_recipient_mobile_abroad'),
+		);
+		expect((await service.price(mobile('44', '7700900123'), 'en', NOW)).view.recipientMobile).toEqual({
+			countryCallingCode: '44',
+			number: '7700900123',
+		});
+		// A calling code the data doesn't know is let through, as the address book does.
+		expect((await service.price(mobile('999', '12345'), 'en', NOW)).amountINR).toBe(5_000);
+		expect(geo.mobileLengths).toHaveBeenCalledWith('999');
+		// An Indian number never asks the data; nor does a printable card.
+		geo.mobileLengths.mockClear();
+		await service.price(mobile('91', '6000000000'), 'en', NOW);
+		await service.price(
+			choice({ designId: bare.id, delivery: 'self', recipientContact: '', recipientMobile: null }),
+			'en',
+			NOW,
+		);
+		expect(geo.mobileLengths).not.toHaveBeenCalled();
 	});
 });
 

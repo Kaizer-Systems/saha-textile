@@ -21,6 +21,7 @@ const choice = (over: Partial<GiftCardChoice> = {}): GiftCardChoice => ({
 	delivery: 'send',
 	recipientName: 'Riya',
 	recipientContact: 'riya@example.com',
+	recipientMobile: { countryCallingCode: '91', number: '9830012345' },
 	message: '',
 	fromName: 'Ananya',
 	sendAt: null,

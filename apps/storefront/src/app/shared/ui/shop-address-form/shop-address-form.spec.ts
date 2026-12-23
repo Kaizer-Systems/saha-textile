@@ -6,8 +6,9 @@ import { BehaviorSubject, of, Subject, throwError, type Observable } from 'rxjs'
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { GeoGateway } from '@core/geo/geo.gateway';
+import { flagOf } from '@shared/util/country-rows';
 
-import { EMPTY_ADDRESS, flagOf, ShopAddressForm, type PostalAddressDraft } from './shop-address-form';
+import { EMPTY_ADDRESS, ShopAddressForm, type PostalAddressDraft } from './shop-address-form';
 
 import type { PinLookup } from '@saha-textile/contracts';
 

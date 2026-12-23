@@ -5,6 +5,7 @@ import { BullMqGiftCardSendQueue } from '@saha-textile/adapters-queue-bullmq';
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
 import { CurrencyModule } from '../currency/currency.module';
 import { DocumentsModule } from '../documents/documents.module';
+import { GeoModule } from '../geo/geo.module';
 import { LedgerModule } from '../ledger/ledger.module';
 import { OrdersSetupModule } from '../orders-setup/orders-setup.module';
 import { WalletModule } from '../wallet/wallet.module';
@@ -28,7 +29,8 @@ import { GiftCardsService } from './gift-cards.service';
  * Customers › Gift cards, the pictures, and the round that issues, sends, lapses and reminds.
  */
 @Module({
-	imports: [LedgerModule, OrdersSetupModule, CurrencyModule, DocumentsModule, WalletModule],
+	// GeoModule: a card sent abroad has its mobile number checked against its country's lengths (question h, 23 Dec 2026).
+	imports: [LedgerModule, OrdersSetupModule, CurrencyModule, DocumentsModule, WalletModule, GeoModule],
 	controllers: [
 		ShopGiftCardPageController,
 		ShopGiftCardsController,

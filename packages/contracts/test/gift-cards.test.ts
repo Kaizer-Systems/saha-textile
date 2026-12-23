@@ -94,15 +94,39 @@ describe('a gift card in the bag', () => {
 		delivery: 'send',
 		recipientName: 'Riya',
 		recipientContact: 'riya.sen@example.com',
+		recipientMobile: { countryCallingCode: '91', number: '98300 12345' },
 	};
 
-	it('sends to someone by email only, or is given by the buyer themselves', () => {
-		expect(GiftCardChoice.parse(send)).toMatchObject({ currency: 'INR', message: '', fromName: '', sendAt: null });
-		// Gift cards go by email only (owner, 22 Dec 2026): a mobile number is refused.
+	it('sends to someone by email and to their mobile, or is given by the buyer themselves', () => {
+		expect(GiftCardChoice.parse(send)).toMatchObject({
+			currency: 'INR',
+			message: '',
+			fromName: '',
+			sendAt: null,
+			// As the address book keeps a mobile: digits only, Bengali digits and a leading 0 read as typed.
+			recipientMobile: { countryCallingCode: '91', number: '9830012345' },
+		});
+		expect(
+			GiftCardChoice.parse({ ...send, recipientMobile: { countryCallingCode: '44', number: '০৭৭০০ ৯০০১২৩' } })
+				.recipientMobile,
+		).toEqual({ countryCallingCode: '44', number: '7700900123' });
+		// The email is the card's address: a mobile number in its place is refused (owner, 22–23 Dec 2026).
 		expect(issueOf(GiftCardChoice.safeParse({ ...send, recipientContact: '+91 90000 00001' }))).toBe(
 			'gift_card_recipient_contact_needed',
 		);
-		expect(GiftCardChoice.safeParse({ designId: 'gd', amount: 500, delivery: 'self' }).success).toBe(true);
+		// Both are required to send it to someone (owner, 23 Dec 2026, question h).
+		expect(issueOf(GiftCardChoice.safeParse({ ...send, recipientMobile: null }))).toBe(
+			'gift_card_recipient_mobile_needed',
+		);
+		expect(issueOf(GiftCardChoice.safeParse({ ...send, recipientMobile: undefined }))).toBe(
+			'gift_card_recipient_mobile_needed',
+		);
+		expect(
+			issueOf(GiftCardChoice.safeParse({ ...send, recipientMobile: { countryCallingCode: '91', number: '12' } })),
+		).toBe('phone_digits');
+		expect(
+			GiftCardChoice.safeParse({ designId: 'gd', amount: 500, delivery: 'self' }).data?.recipientMobile,
+		).toBeNull();
 		expect(issueOf(GiftCardChoice.safeParse({ ...send, amount: 2_550 }))).toBe('gift_card_hundreds');
 		expect(issueOf(GiftCardChoice.safeParse({ ...send, recipientName: '' }))).toBe(
 			'gift_card_recipient_name_needed',

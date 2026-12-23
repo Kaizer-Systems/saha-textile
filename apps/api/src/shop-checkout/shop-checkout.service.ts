@@ -300,6 +300,7 @@ export class ShopCheckoutService {
 					delivery: card.delivery,
 					recipientName: card.recipientName,
 					recipientContact: card.recipientContact,
+					recipientMobile: card.recipientMobile,
 					message: card.message,
 					fromName: card.fromName,
 					sendAt: card.sendAt,

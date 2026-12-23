@@ -3,9 +3,10 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 
 import { TranslocoService } from '@jsverse/transloco';
-import { of, throwError } from 'rxjs';
+import { type Observable, of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { GeoGateway } from '@core/geo/geo.gateway';
 import { GiftCardsGateway } from '@core/gift-cards/gift-cards.gateway';
 import { ACTIVE_LOCALE } from '@core/i18n/active-locale';
 import { CartFacade } from '@core/state/cart/cart.facade';
@@ -55,17 +56,31 @@ const PAGE: ShopGiftCardPage = {
 
 const currency = signal<{ code: string; symbol?: string; exchange_rate?: number } | null>(null);
 
-const render = (addToBag = vi.fn(() => of({}))) => {
+/** The shop's country list for the mobile's code picker; `XK` stands for a country with no lengths in the data. */
+const country = (code: string, name: string, callingCode: string, mobileLengths: number[]) => ({
+	code,
+	name,
+	callingCode,
+	mobileLengths,
+});
+const COUNTRIES = [
+	country('GB', 'United Kingdom', '44', [10]),
+	country('IN', 'India', '91', [10]),
+	country('XK', 'Kosovo', '383', []),
+];
+
+const render = (addToBag = vi.fn(() => of({})), countries: Observable<unknown> = of(COUNTRIES), locale = 'en') => {
 	const cart = { getCartItems: vi.fn(), toggleSidebarCart: vi.fn() };
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
 		providers: [
 			provideRouter([]),
 			{ provide: GiftCardsGateway, useValue: { addToBag } },
+			{ provide: GeoGateway, useValue: { countries: () => countries } },
 			{ provide: SettingStore, useValue: { selectedCurrency: currency } },
 			{ provide: CartFacade, useValue: cart },
 			{ provide: TranslocoService, useValue: { translate: t, selectTranslate: () => of('') } },
-			{ provide: ACTIVE_LOCALE, useValue: 'en' },
+			{ provide: ACTIVE_LOCALE, useValue: locale },
 		],
 	});
 	TestBed.overrideComponent(GiftCardPage, { set: { imports: [], template: '' } });
@@ -77,6 +92,7 @@ const render = (addToBag = vi.fn(() => of({}))) => {
 const fill = (page: GiftCardPage) => {
 	page.recipientName.set(' Riya ');
 	page.contact.set('riya.sen@example.com');
+	page.mobile.set('98300 12345');
 	page.fromName.set('Ananya');
 	page.message.set('Shubho Bijoya!');
 };
@@ -164,17 +180,22 @@ describe('the gift card page (brief S1)', () => {
 		expect(page.picked()).toBe('other');
 	});
 
-	it('asks for the name, their email address and a time to come before the card goes in the bag', () => {
+	it('asks for the name, their email address and mobile number, and a time to come before the card goes in the bag', () => {
 		vi.useFakeTimers({ toFake: ['Date'] });
 		vi.setSystemTime(new Date('2026-12-07T06:00:00Z'));
 		const { page } = render();
 		pageData.set(PAGE);
 		expect(page.shownProblems()).toEqual({});
 		page.tried.set(true);
-		expect(page.shownProblems()).toMatchObject({ name: 'gc_name_needed', contact: 'gc_contact_needed' });
+		expect(page.shownProblems()).toMatchObject({
+			name: 'gc_name_needed',
+			contact: 'gc_contact_needed',
+			mobile: 'gc_mobile_needed',
+		});
 		page.recipientName.set('Riya');
-		// Gift cards go by email only (owner, 22 Dec 2026): a mobile number is not enough.
+		// The card itself goes to their email address: a mobile number in its place is not enough.
 		page.contact.set('+91 98300 00000');
+		page.mobile.set('98300 12345');
 		expect(page.problems()).toEqual({ contact: 'gc_contact_needed' });
 		page.contact.set(' riya.sen@example.com ');
 		expect(page.problems()).toEqual({});
@@ -191,14 +212,72 @@ describe('the gift card page (brief S1)', () => {
 		expect(page.choice()).toMatchObject({
 			sendAt: '2026-12-20T02:30:00.000Z',
 			recipientContact: 'riya.sen@example.com',
+			recipientMobile: { countryCallingCode: '91', number: '9830012345' },
 		});
 		page.pickWhen('now');
 		expect(page.choice()?.sendAt).toBeNull();
 		page.delivery.set('self');
 		page.recipientName.set('');
 		page.contact.set('');
+		page.mobile.set('');
 		expect(page.problems()).toEqual({});
-		expect(page.choice()).toMatchObject({ delivery: 'self', recipientContact: '', sendAt: null });
+		expect(page.choice()).toMatchObject({
+			delivery: 'self',
+			recipientContact: '',
+			recipientMobile: null,
+			sendAt: null,
+		});
+	});
+
+	it('takes their mobile with the address form’s code picker: 10 digits in India, the country’s lengths abroad', () => {
+		const { page } = render();
+		pageData.set(PAGE);
+		// India first, +91 chosen; an Indian mobile also gets the card's SMS.
+		expect(page.countryRows().map((row) => `${row.flag} +${row.callingCode}`)).toEqual([
+			'🇮🇳 +91',
+			'🇽🇰 +383',
+			'🇬🇧 +44',
+		]);
+		expect(page.callingCode()).toBe('91');
+		expect(page.mobileHelp()).toBe('gc_mobile_help_in');
+		page.mobile.set('58300 12345');
+		expect(page.problems()['mobile']).toBe('gc_mobile_india');
+		page.mobile.set('98300 1234');
+		expect(page.problems()['mobile']).toBe('gc_mobile_india');
+		// Bengali digits and a leading 0 read as typed.
+		page.mobile.set('০৯৮৩০০-১২৩৪৫');
+		expect(page.problems()['mobile']).toBeUndefined();
+		page.recipientName.set('Riya');
+		page.contact.set('riya@example.com');
+		expect(page.choice()?.recipientMobile).toEqual({ countryCallingCode: '91', number: '9830012345' });
+		// Abroad: the email only, and the number must have a length its country's numbers have.
+		page.mobileCountry.set('GB');
+		expect(page.callingCode()).toBe('44');
+		expect(page.mobileHelp()).toBe('gc_mobile_help_intl');
+		page.mobile.set('07700 90012');
+		expect(page.problems()['mobile']).toBe('gc_mobile_abroad');
+		page.mobile.set('07700 900123');
+		expect(page.choice()?.recipientMobile).toEqual({ countryCallingCode: '44', number: '7700900123' });
+		// A country the data has no lengths for takes any number.
+		page.mobileCountry.set('XK');
+		page.mobile.set('4412');
+		expect(page.problems()['mobile']).toBeUndefined();
+		page.mobile.set(' - ');
+		expect(page.problems()['mobile']).toBe('gc_mobile_needed');
+	});
+
+	it('keeps India’s code when the country list can’t be read, and names countries in Bengali on the Bengali page', () => {
+		const { page } = render(
+			undefined,
+			throwError(() => new Error('offline')),
+		);
+		expect(page.countryRows()).toEqual([]);
+		expect(page.callingCode()).toBe('91');
+		page.mobile.set('9830012345');
+		expect(page.problems()['mobile']).toBeUndefined();
+		const bengali = render(undefined, of(COUNTRIES), 'bn').page;
+		expect(bengali.countryRows()[0]?.code).toBe('IN');
+		expect(bengali.countryRows()[0]?.name).toBe(new Intl.DisplayNames(['bn'], { type: 'region' }).of('IN'));
 	});
 
 	it('names the card for screen readers and writes the from line', () => {
@@ -224,6 +303,7 @@ describe('the gift card page (brief S1)', () => {
 			delivery: 'send',
 			recipientName: 'Riya',
 			recipientContact: 'riya.sen@example.com',
+			recipientMobile: { countryCallingCode: '91', number: '9830012345' },
 			message: 'Shubho Bijoya!',
 			fromName: 'Ananya',
 			sendAt: null,

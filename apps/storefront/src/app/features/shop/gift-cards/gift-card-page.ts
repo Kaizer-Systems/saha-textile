@@ -1,11 +1,13 @@
 import { Component, computed, inject, linkedSignal, signal } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { plusDays } from '@saha-textile/core-domain/gift-cards';
-import { firstValueFrom } from 'rxjs';
+import { catchError, firstValueFrom, of } from 'rxjs';
 
 import { refusalCode } from '@core/auth/refusal-code';
+import { GeoGateway } from '@core/geo/geo.gateway';
 import {
 	amountChips,
 	amountProblemOf,
@@ -23,6 +25,8 @@ import { ICurrency } from '@data-access/interfaces/currency.interface';
 import { Breadcrumb } from '@shared/ui/breadcrumb/breadcrumb';
 import { GiftCardPreview } from '@shared/ui/gift-card-preview/gift-card-preview';
 import { translatedBreadcrumb } from '@shared/util/breadcrumb-i18n';
+import { type CountryRow, countryRows } from '@shared/util/country-rows';
+import { toLatinDigits } from '@shared/validators/english-letters';
 
 import type {
 	GiftCardChoice,
@@ -33,6 +37,12 @@ import type {
 
 /** The message on the card: up to 200 characters. */
 export const MESSAGE_MAX = 200;
+
+/** Indian mobile numbers: 10 digits starting 6–9 (the server's rule, `INDIAN_MOBILE` in core's address rules). */
+const INDIAN_MOBILE = /^[6-9]\d{9}$/;
+
+/** A typed number as digits: Bengali digits read as English ones, spaces and dashes gone, a leading 0 dropped. */
+const digitsOf = (text: string): string => toLatinDigits(text).replace(/\D/g, '').replace(/^0+/, '');
 
 /**
  * Shop › Gift cards (brief S1, approved 7 Dec 2026; occasions then designs, the same day): the live card, the occasion
@@ -47,6 +57,7 @@ export const MESSAGE_MAX = 200;
 })
 export class GiftCardPage {
 	private readonly gateway = inject(GiftCardsGateway);
+	private readonly geo = inject(GeoGateway);
 	private readonly settings = inject(SettingStore);
 	private readonly cart = inject(CartFacade);
 	private readonly router = inject(Router);
@@ -99,6 +110,19 @@ export class GiftCardPage {
 	readonly delivery = signal<'send' | 'self'>('send');
 	readonly recipientName = signal('');
 	readonly contact = signal('');
+	/*
+	 * Their mobile number (owner, 23 Dec 2026, templates brief question h): the address form's country code picker, India
+	 * first, +91 chosen. An Indian mobile also gets the card's SMS; a number from abroad gets the email only, for now.
+	 */
+	readonly countries = toSignal(this.geo.countries().pipe(catchError(() => of([]))), { initialValue: [] });
+	readonly countryRows = computed(() => countryRows(this.countries(), this.locale === 'bn' ? 'bn' : 'en'));
+	readonly mobileCountry = signal('IN');
+	readonly mobile = signal('');
+	/** The picked country's row; India's code until the list has come. */
+	private readonly mobileRow = computed(() => this.countryRows().find((row) => row.code === this.mobileCountry()));
+	readonly callingCode = computed(() => this.mobileRow()?.callingCode ?? '91');
+	/** Under the field: an Indian mobile gets an SMS too; abroad, the email only. */
+	readonly mobileHelp = computed(() => (this.callingCode() === '91' ? 'gc_mobile_help_in' : 'gc_mobile_help_intl'));
 	readonly message = signal('');
 	readonly fromName = signal('');
 	readonly when = signal<'now' | 'date'>('now');
@@ -188,9 +212,11 @@ export class GiftCardPage {
 		if (this.amountProblem()) out['amount'] = this.amountWords();
 		if (this.delivery() === 'send') {
 			if (!this.recipientName().trim()) out['name'] = this.transloco.translate('gc_name_needed');
-			// Gift cards go by email only (owner, 22 Dec 2026): their email address, never a mobile number.
+			// The card itself always goes to their email address, never to a mobile number in its place.
 			if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(this.contact().trim()))
 				out['contact'] = this.transloco.translate('gc_contact_needed');
+			const mobileProblem = this.mobileProblem();
+			if (mobileProblem) out['mobile'] = this.transloco.translate(mobileProblem);
 			if (this.when() === 'date') {
 				const at = sendAtOf(this.day(), this.time());
 				if (!at) out['when'] = this.transloco.translate('gc_when_needed');
@@ -201,6 +227,19 @@ export class GiftCardPage {
 		return out;
 	});
 	readonly shownProblems = computed(() => (this.tried() ? this.problems() : {}));
+
+	/**
+	 * What is wrong with their mobile number, as a words key: none typed; with +91, not 10 digits starting 6–9; abroad, a
+	 * length the country's numbers don't have (the address form's country data). The server checks it again.
+	 */
+	private mobileProblem(): string | null {
+		const number = digitsOf(this.mobile());
+		if (!number) return 'gc_mobile_needed';
+		if (this.callingCode() === '91') return INDIAN_MOBILE.test(number) ? null : 'gc_mobile_india';
+		// A code other than +91 is only ever picked from a row of the list.
+		const lengths = (this.mobileRow() as CountryRow).mobileLengths;
+		return lengths.length && !lengths.includes(number.length) ? 'gc_mobile_abroad' : null;
+	}
 
 	/** The choice as the bag takes it; null while something is missing. */
 	readonly choice = computed<GiftCardChoice | null>(() => {
@@ -215,6 +254,7 @@ export class GiftCardPage {
 			delivery: this.delivery(),
 			recipientName: this.recipientName().trim(),
 			recipientContact: send ? this.contact().trim() : '',
+			recipientMobile: send ? { countryCallingCode: this.callingCode(), number: digitsOf(this.mobile()) } : null,
 			message: this.message().trim(),
 			fromName: this.fromName().trim(),
 			sendAt: send && this.when() === 'date' ? sendAtOf(this.day(), this.time()) : null,

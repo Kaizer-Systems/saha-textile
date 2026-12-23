@@ -1152,13 +1152,25 @@ async function writeSetting<T extends { revision: number }>(
 	expectedRevision: number,
 ): Promise<T> {
 	const next = { ...value, revision: expectedRevision + 1 };
-	const exists = await SiteSettingModel.exists({ _id: key }).exec();
-	if (!exists && expectedRevision === 0) {
-		await SiteSettingModel.updateOne({ _id: key }, { $set: { value: next } }, { upsert: true }).exec();
+	if (expectedRevision === 0) {
+		// The first save, when the record may not exist yet, is one guarded write: it matches a record still at revision 0
+		// (or one made without a revision) and inserts when there is none. A record someone saved a moment ago no longer
+		// matches, and the insert this then tries is refused by its `_id`, so two first saves at once save one (it used
+		// to look first and then write over whatever was there by then).
+		try {
+			await SiteSettingModel.updateOne(
+				{ _id: key, 'value.revision': { $in: [0, null] } },
+				{ $set: { value: next } },
+				{ upsert: true },
+			).exec();
+		} catch (error) {
+			if ((error as { code?: number }).code !== 11000) throw error;
+			throw new StaleRevisionError('setting', key);
+		}
 		return next;
 	}
 	const result = await SiteSettingModel.updateOne(
-		{ _id: key, 'value.revision': expectedRevision === 0 ? { $in: [0, null] } : expectedRevision },
+		{ _id: key, 'value.revision': expectedRevision },
 		{ $set: { value: next } },
 	).exec();
 	if (result.matchedCount === 0) throw new StaleRevisionError('setting', key);

@@ -94,6 +94,9 @@ export const ACCUMULATED_LEDGER_NAME = 'Accumulated depreciation';
  * posted once, as one journal: Depreciation Dr, Accumulated depreciation (under Fixed assets) Cr, per location; months
  * go in order.
  */
+/** How many tags a new asset tries when others are being added at the same moment. */
+const TAG_ATTEMPTS = 5;
+
 @Injectable()
 export class AssetsService {
 	constructor(
@@ -299,8 +302,32 @@ export class AssetsService {
 						by,
 					);
 		const id = `fa_${randomUUID()}`;
-		const tag = `FA-${String((await this.assets.count()) + 1).padStart(4, '0')}`;
 		const { acquisition, ...fields } = write;
+		// The tag is the count of assets plus one, and one asset per tag is a unique key (`once-per.ts`). Two assets saved
+		// at the same moment read the same count: the second's whole save is undone by the key and tried again with the
+		// next tag, so neither is refused and no tag is given twice. A tag is not a GST number, so it may skip one.
+		for (let attempt = 1; ; attempt++) {
+			try {
+				return await this.createTagged(id, write, fields, acquisition, opening, assetLedgerId, by, now);
+			} catch (error) {
+				if (!(error instanceof Error && error.message === 'fixed_asset_tag_taken')) throw error;
+				if (attempt === TAG_ATTEMPTS) throw new ConflictException(accountsRefusal('fixed_asset_changed'));
+			}
+		}
+	}
+
+	/** One try at saving a new asset under the next tag: its purchase posted and the asset written, all or nothing. */
+	private async createTagged(
+		id: string,
+		write: FixedAssetWrite,
+		fields: Omit<FixedAssetWrite, 'acquisition'>,
+		acquisition: FixedAssetWrite['acquisition'],
+		opening: ReturnType<AssetsService['earlier']>,
+		assetLedgerId: string,
+		by: string | null,
+		now: Date,
+	): Promise<FixedAsset> {
+		const tag = `FA-${String((await this.assets.count()) + 1).padStart(4, '0')}`;
 		return this.transactions.withTransaction(async (context) => {
 			const voucher =
 				acquisition.kind === 'post'
@@ -343,13 +370,8 @@ export class AssetsService {
 				updatedAt: now.toISOString(),
 				version: 0,
 			};
-			try {
-				await this.assets.insert(asset, context);
-			} catch (error) {
-				if (error instanceof Error && error.message === 'fixed_asset_tag_taken')
-					throw new ConflictException(accountsRefusal('fixed_asset_changed'));
-				throw error;
-			}
+			// Refused with `fixed_asset_tag_taken` when another asset took the tag meanwhile: `create` tries the next.
+			await this.assets.insert(asset, context);
 			return asset;
 		});
 	}

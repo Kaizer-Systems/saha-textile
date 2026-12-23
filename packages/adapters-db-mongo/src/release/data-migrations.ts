@@ -38,6 +38,7 @@ import { addSalesmanToStarterTaxInvoices } from '../migrations/tax-invoice-sales
 import { fitStarterTemplateSources } from '../migrations/starter-template-sources';
 import { printDocumentsAtTheirLocation } from '../migrations/documents-own-location';
 import { listNumberSeriesThatRepeat } from '../migrations/number-series-that-repeat';
+import { keepOrderChildNumbersOnce } from '../migrations/order-child-number-keys';
 import { moveStatementsIntoFormats } from '../migrations/statement-formats';
 import { stampLinesWithTheirRegistration } from '../migrations/line-registration-stamps';
 import { keepOnlyWaitingStockAlerts } from '../migrations/stock-alerts-waiting-only';
@@ -393,6 +394,13 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Document numbers (numbering review, 23 Dec 2026, N6; audit GL-3): lists every series saved to start again each year with no year in its number that has already issued a number. Such a series is locked on that format and its first number of the next year would repeat this year’s, which the register of issued numbers refuses, so the owner is told before the year turns. Nothing is changed: no format, lock, counter or paper. Safe to run twice: it only reads',
 		half: 'expand',
 		up: () => listNumberSeriesThatRepeat(),
+	},
+	{
+		id: '0054-order-child-number-keys',
+		description:
+			'Document numbers (numbering review, 23 Dec 2026, N8): a parcel number and a payment request number (the order number with /P1, /Q1) are given once within their order, by a unique key on the order and the number, on parcels and on payment requests. Each collection is read first: an order holding a number twice is named for a person and that key waits (nothing is renumbered); otherwise the key is built by name. Safe to run twice: a key in place is left alone, and a key that waited is tried again',
+		half: 'expand',
+		up: () => keepOrderChildNumbersOnce(),
 	},
 	{
 		id: '0055-line-registration-stamps',

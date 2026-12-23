@@ -4,7 +4,12 @@ import { COMMISSION_ENTRY_KEY } from './models/commission.model';
 import { MESSAGE_CHANNEL_KEY } from './models/governance.model';
 import { HELD_OFFER_SMS_KEY } from './models/held-offer-sms.model';
 import { ISSUED_NUMBER_KEY } from './models/issued-number.model';
-import { INVOICED_LINE_KEY, SOLD_CARD_LINE_KEY } from './models/guarded-indexes';
+import {
+	INVOICED_LINE_KEY,
+	ORDER_PARCEL_NUMBER_KEY,
+	ORDER_REQUEST_NUMBER_KEY,
+	SOLD_CARD_LINE_KEY,
+} from './models/guarded-indexes';
 import { CONSENT_CUSTOMER_KEY, CONSENT_GUEST_KEY, CONSENT_REQUEST_KEY } from './models/marketing-consent.model';
 import { WELCOME_COUPON_KEY } from './models/orders-build.model';
 import { LIVE_EXTRA_KEY } from './models/rbac.model';
@@ -65,6 +70,25 @@ export const ONCE_PER: readonly OncePerRule[] = [
 		rule: 'one issued document number per series, scope, year and count (numbering review, 23 Dec 2026)',
 		collection: COLLECTION_NAMES.IssuedNumber,
 		key: ISSUED_NUMBER_KEY.key,
+	},
+	{
+		rule: 'one parcel per order and parcel number (numbering review, 23 Dec 2026, N8)',
+		collection: ORDER_PARCEL_NUMBER_KEY.collection,
+		key: ORDER_PARCEL_NUMBER_KEY.key,
+		partialFilterExpression: ORDER_PARCEL_NUMBER_KEY.partialFilterExpression,
+		guarded: true,
+	},
+	{
+		rule: 'one payment request per order and request number (numbering review, 23 Dec 2026, N8)',
+		collection: ORDER_REQUEST_NUMBER_KEY.collection,
+		key: ORDER_REQUEST_NUMBER_KEY.key,
+		partialFilterExpression: ORDER_REQUEST_NUMBER_KEY.partialFilterExpression,
+		guarded: true,
+	},
+	{
+		rule: 'one fixed asset per tag (FA-0001; numbering review, 23 Dec 2026, N8: the key was there, unlisted)',
+		collection: COLLECTION_NAMES.FixedAsset,
+		key: { tag: 1 },
 	},
 	{
 		rule: 'one live extra permission per person and permission (Users and Roles, 23 Dec 2026)',

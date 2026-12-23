@@ -36,7 +36,32 @@ export const INVOICED_LINE_KEY: GuardedIndex = {
 	partialFilterExpression: { status: 'issued' },
 };
 
-export const GUARDED_INDEXES: readonly GuardedIndex[] = [SOLD_CARD_LINE_KEY, INVOICED_LINE_KEY];
+/**
+ * Numbering review (23 Dec 2026, N8): a parcel's number (`ST-2612-482190/P1`) and a payment request's (`/Q1`) are the
+ * order number and a count of the order's own. Each is given once within its order. The count is read before the save;
+ * the save itself sits in the order's own guarded update, and this key is the database's word for the same rule.
+ * Release step 0054 builds each once no order holds a number twice.
+ */
+export const ORDER_PARCEL_NUMBER_KEY: GuardedIndex = {
+	collection: COLLECTION_NAMES.Shipment,
+	name: 'order_parcel_number',
+	key: { orderId: 1, number: 1 },
+	partialFilterExpression: { number: { $type: 'string' } },
+};
+
+export const ORDER_REQUEST_NUMBER_KEY: GuardedIndex = {
+	collection: COLLECTION_NAMES.PaymentRequest,
+	name: 'order_request_number',
+	key: { orderId: 1, number: 1 },
+	partialFilterExpression: { number: { $type: 'string' } },
+};
+
+export const GUARDED_INDEXES: readonly GuardedIndex[] = [
+	SOLD_CARD_LINE_KEY,
+	INVOICED_LINE_KEY,
+	ORDER_PARCEL_NUMBER_KEY,
+	ORDER_REQUEST_NUMBER_KEY,
+];
 
 /** The guarded index names of one collection. */
 export function guardedIndexNames(collection: string, list: readonly GuardedIndex[] = GUARDED_INDEXES): Set<string> {

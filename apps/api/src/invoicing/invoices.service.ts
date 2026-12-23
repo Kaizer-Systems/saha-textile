@@ -6,6 +6,7 @@ import {
 	type InvoiceCheck,
 	type Order,
 	type OrderLine,
+	type OrderTaxInvoice,
 	TaxInvoice,
 	type TaxInvoiceAccounting,
 } from '@saha-textile/contracts';
@@ -187,6 +188,16 @@ export class InvoicesService {
 
 	listForOrder(orderId: string): Promise<TaxInvoice[]> {
 		return this.invoices.listForOrder(orderId);
+	}
+
+	/**
+	 * Picture 17: the order page's invoices, each with the name of the place it went from. The name is read from the
+	 * place now, never stored on the invoice; a place no longer listed leaves it empty.
+	 */
+	async listForOrderPage(orderId: string): Promise<OrderTaxInvoice[]> {
+		const [invoices, locations] = await Promise.all([this.invoices.listForOrder(orderId), this.locations.list()]);
+		const names = new Map(locations.map((location) => [location.id, location.name]));
+		return invoices.map((invoice) => ({ ...invoice, locationName: names.get(invoice.locationId) ?? '' }));
 	}
 
 	async get(id: string): Promise<TaxInvoice> {

@@ -1411,8 +1411,10 @@
 									<span>{{ o.shipping?.pending ? '—' : money(o.shipping?.value ?? 0) }}</span>
 								</li>
 								@for (extra of extraCharges(); track extra.parcel) {
+								<!-- Picture 17: "Extra delivery"; the parcel is named only when there are several. -->
 								<li>
-									{{ 'ord_sum_extra' | transloco: { parcel: extra.parcel } }}
+									{{ (extraCharges().length > 1 ? 'ord_sum_extra' : 'ord_extra_delivery') | transloco:
+									{ parcel: extra.parcel } }}
 									<span>{{ rupees(extra.amountINR) }}</span>
 								</li>
 								}
@@ -1433,6 +1435,8 @@
 								}
 							</ul>
 						</div>
+						<!-- Picture 17: each money paper with its amount, and what they come to, when there is more than one. -->
+						<app-order-papers [orderId]="o.id" />
 						@if (o.balance; as balance) {
 						<!-- B7-RF3 (picture r7-rf3-order): Paid so far is what was paid less what went back; Refunded, and what a
 							refused or unanswered refund still owes in red. -->

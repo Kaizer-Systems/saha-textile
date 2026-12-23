@@ -32,6 +32,10 @@ const invoice = (exported: TaxInvoice['export'] | undefined) =>
 		status: 'issued',
 		shipmentId: 'shp_1',
 		ratesPendingCa: true,
+		// Picture 17: the card's line counts the pieces and names the place.
+		lines: [{ quantity: 1, unit: 'PCS' }],
+		locationName: 'Barasat warehouse',
+		totalINR: 2100,
 		...(exported === undefined ? {} : { export: exported }),
 	}) as unknown as TaxInvoice;
 

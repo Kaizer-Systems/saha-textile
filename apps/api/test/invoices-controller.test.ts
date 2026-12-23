@@ -47,7 +47,7 @@ function setup(edocs: Record<string, unknown> = {}) {
 	const rendered: { doc: string; copies: { values: Record<string, string>; qrSvg?: string }[] }[] = [];
 	const sellerOf = vi.fn(async () => ({ name: 'K.R. Marketing', lines: [] }));
 	const service = {
-		listForOrder: async () => [invoice],
+		listForOrderPage: async () => [{ ...invoice, locationName: 'Barasat warehouse' }],
 		get: async () => invoice,
 		accounting: async () => ({ lines: [], checks: [] }),
 	};

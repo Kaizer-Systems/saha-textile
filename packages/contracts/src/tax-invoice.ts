@@ -104,6 +104,14 @@ export const TaxInvoice = z.object({
 });
 export type TaxInvoice = z.infer<typeof TaxInvoice>;
 
+/**
+ * Order to Invoice brief, picture 17: an invoice as the order page's Tax invoice card reads it, with the name of the
+ * place it went from ("Issued 22 Dec 2026 · Barasat warehouse · 2 pieces · ₹4,600"). Not a copy: the name is read
+ * from the place with each request and never stored, so a renamed place shows its new name.
+ */
+export const OrderTaxInvoice = TaxInvoice.extend({ locationName: z.string() });
+export type OrderTaxInvoice = z.infer<typeof OrderTaxInvoice>;
+
 /** Rule 48: the three copies of a tax invoice, in the order the rule gives them. */
 export const InvoiceCopy = z.enum(['original', 'duplicate', 'triplicate']);
 export type InvoiceCopy = z.infer<typeof InvoiceCopy>;

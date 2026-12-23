@@ -28,7 +28,7 @@ export class InvoicesController {
 	@RequirePermissions('order.index')
 	@ApiOperation({ operationId: 'orderInvoices', summary: 'The tax invoices issued for an order' })
 	list(@Param('id') id: string) {
-		return this.invoices.listForOrder(id);
+		return this.invoices.listForOrderPage(id);
 	}
 
 	@Get(':invoiceId/accounting')

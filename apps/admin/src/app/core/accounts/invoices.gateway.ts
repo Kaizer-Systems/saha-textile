@@ -4,7 +4,7 @@ import { inject, Injectable } from '@angular/core';
 import { runtimeConfig } from '@core/config/runtime-config';
 import { ORDERS_KEY } from '@core/orders/orders.gateway';
 
-import type { InvoiceCopy, TaxInvoice, TaxInvoiceAccounting } from '@saha-textile/contracts';
+import type { InvoiceCopy, OrderTaxInvoice, TaxInvoice, TaxInvoiceAccounting } from '@saha-textile/contracts';
 import type { Observable } from 'rxjs';
 
 /** A copy of an invoice to print, or all three one after another (EI10). */
@@ -34,8 +34,9 @@ export class InvoicesGateway {
 	private readonly accounts = (id: string) =>
 		`${runtimeConfig.apiUrl}/admin/accounts/invoices/${encodeURIComponent(id)}`;
 
-	forOrder(orderId: string): Observable<TaxInvoice[]> {
-		return this.http.get<TaxInvoice[]>(this.orders(orderId));
+	/** Picture 17: each invoice with the name of the place it went from. */
+	forOrder(orderId: string): Observable<OrderTaxInvoice[]> {
+		return this.http.get<OrderTaxInvoice[]>(this.orders(orderId));
 	}
 	pdf(orderId: string, invoiceId: string, copy: InvoicePrint): Observable<Blob> {
 		return this.http.get(`${this.orders(orderId)}/${encodeURIComponent(invoiceId)}/pdf`, {

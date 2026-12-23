@@ -8,22 +8,23 @@ import { firstValueFrom } from 'rxjs';
 
 import { INVOICE_KEYS, INVOICE_PRINTS, type InvoicePrint, InvoicesGateway } from '@core/accounts/invoices.gateway';
 import { dateWords } from '@core/i18n/date-language';
-import { apiProblem, openPdf, saveBlob } from '@core/purchasing/purchasing-format';
+import { RupeesPipe, apiProblem, openPdf, saveBlob } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { InvoiceExportPopup } from './invoice-export-popup';
 
-import type { TaxInvoice } from '@saha-textile/contracts';
+import type { OrderTaxInvoice, TaxInvoice } from '@saha-textile/contracts';
 
 /**
  * The order page's tax invoice card (accounts brief D1, EI5B as drawn): each invoice issued for the order with its
- * number and day, Print and Download with the three Rule 48 copies or all three, and the way to its books (Q5).
- * Email to buyer is drawn and shown, and waits for invoice emails.
+ * number, Print and Download with the three Rule 48 copies or all three, and the way to its books (Q5). Email to buyer
+ * is drawn and shown, and waits for invoice emails. Order to Invoice brief, picture 17: a line under the title says the
+ * day it was issued, the place it went from, the pieces on it and its total.
  */
 @Component({
 	selector: 'app-order-invoices',
-	imports: [TranslocoModule, NgbDropdownModule, RouterLink],
+	imports: [TranslocoModule, NgbDropdownModule, RouterLink, RupeesPipe],
 	templateUrl: './order-invoices.html',
 })
 export class OrderInvoicesCard {
@@ -52,6 +53,12 @@ export class OrderInvoicesCard {
 				year: 'numeric',
 			}),
 		);
+	}
+
+	/** "2 pieces": a cut of fabric counts as one piece, as the counter counts it. */
+	pieces(invoice: OrderTaxInvoice): string {
+		const count = invoice.lines.reduce((sum, line) => sum + (line.unit === 'MTR' ? 1 : line.quantity), 0);
+		return count === 1 ? this.transloco.translate('sn_piece') : this.transloco.translate('sn_pieces', { count });
 	}
 
 	/** Decision 7: an export invoice's details (under the LUT or paying IGST, the LUT, the currency and its rate). */

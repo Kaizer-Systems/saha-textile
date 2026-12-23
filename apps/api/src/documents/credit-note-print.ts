@@ -1,17 +1,19 @@
-import type {
-	CreditNote,
-	CreditNoteLine,
-	DebitNote,
-	OrderReturn,
-	ReturnOutcome,
-	ReturnReason,
-	TaxInvoice,
+import {
+	INVOICE_COPY_LABELS,
+	type CreditNote,
+	type CreditNoteLine,
+	type DebitNote,
+	type OrderReturn,
+	type ReturnOutcome,
+	type ReturnReason,
+	type TaxInvoice,
 } from '@saha-textile/contracts';
 import { documentQuantityText, documentUnitPrice, gstStateName, rupeesInWords } from '@saha-textile/core-domain';
 
 import { longDate } from '../purchasing/purchase-order-document';
 import type { DocumentData, DocumentRow } from './document-data';
 import { money } from './record-prints';
+import { INVOICE_DECLARATION } from './tax-invoice-print';
 
 /** Owner, 7 Dec 2026: a rupee refund put in the shop wallet because the buyer asked prints these words. */
 export const WALLET_AT_REQUEST_WORDS = 'Refunded to your shop wallet at your request';
@@ -133,7 +135,7 @@ export function creditNoteData(note: CreditNote, seller: { name: string; lines: 
 
 /** A debit note undoing a credit note (B5, B9): the same lines, quoting the invoice and the note it undoes. */
 export function debitNoteData(note: DebitNote, seller: { name: string; lines: string[] }): DocumentData {
-	if (note.kind === 'extra_charge') return supplementaryInvoiceData(note, seller);
+	if (debitNoteFormat(note) === 'supplementaryInvoice') return supplementaryInvoiceData(note, seller);
 	return {
 		doc: 'debitNote',
 		title: 'Debit note',
@@ -153,31 +155,85 @@ export function debitNoteData(note: DebitNote, seller: { name: string; lines: st
 }
 
 /**
- * An extra charge on an invoice already issued (a split's extra delivery, s.34(3)) prints as a supplementary invoice
- * (Order to Invoice brief, picture 24, approved 2026-12-22): the debit note's own format and DN number (the law counts
- * it as a debit note), titled "Supplementary invoice" and naming the tax invoice it is for, with its date. Its one
- * line reads as the charge it is: "Extra delivery for parcel ST-…/P2".
+ * The document format a debit note prints on: an extra charge on an invoice already issued prints as the supplementary
+ * invoice it is (Order to Invoice brief, picture 24; owner, 23 Dec 2026: its own format), every other one on the Debit
+ * note format. Both keep the debit note's DN number and books.
+ */
+export const debitNoteFormat = (note: Pick<DebitNote, 'kind'>): 'debitNote' | 'supplementaryInvoice' =>
+	note.kind === 'extra_charge' ? 'supplementaryInvoice' : 'debitNote';
+
+/**
+ * An extra charge on an invoice already issued (a split's extra delivery, s.34(3)) as its supplementary invoice prints
+ * it (picture 24): its DN number and date as the invoice's, the order, the tax invoice it adds to with that invoice's
+ * date (CGST rule 53(1A)), billed and shipped to the invoice's buyer, its one line read as the charge it is ("Extra
+ * delivery for parcel ST-…/P2"), the HSN summary with that line's SAC, the totals (a round off only when there is one)
+ * and the amount in words. Everything is read from the note, which keeps the invoice's buyer, place of supply, number
+ * and date as issued on purpose.
  */
 function supplementaryInvoiceData(note: DebitNote, seller: { name: string; lines: string[] }): DocumentData {
-	const body = noteBody(note, 'Total');
+	const tax = (line: CreditNoteLine) => line.cgstINR + line.sgstINR + line.igstINR;
+	const taxRows = note.interState
+		? [{ label: 'IGST', value: money(note.igstINR) }]
+		: [
+				{ label: 'CGST', value: money(note.cgstINR) },
+				{ label: 'SGST', value: money(note.sgstINR) },
+			];
 	return {
-		doc: 'debitNote',
+		doc: 'supplementaryInvoice',
 		title: 'Supplementary invoice',
 		number: note.number,
 		date: longDate(note.date),
 		seller,
 		values: {
-			noteNo: note.number,
-			noteDate: longDate(note.date),
-			originalInvoiceNo: note.invoiceDate
+			copyLabel: INVOICE_COPY_LABELS.original,
+			invoiceNo: note.number,
+			invoiceDate: longDate(note.date),
+			orderNo: note.orderNumber,
+			forTaxInvoice: note.invoiceDate
 				? `${note.invoiceNumber} of ${longDate(note.invoiceDate)}`
 				: note.invoiceNumber,
+			placeOfSupply: state(note.placeOfSupply),
+			reverseCharge: 'No',
 			amountInWords: rupeesInWords(note.totalINR),
 		},
-		labels: { noteNo: 'Invoice no.', noteDate: 'Invoice date', originalInvoiceNo: 'For tax invoice' },
-		parties: { party: { heading: 'Billed to', lines: buyerLines(note.buyer) } },
-		...body,
-		rows: body.rows.map((row) => ({ ...row, cells: { ...row.cells, item: note.reason, qty: '1' } })),
+		parties: {
+			billTo: { heading: 'Billed to', lines: buyerLines(note.buyer) },
+			shipTo: {
+				heading: 'Shipped to',
+				lines: [note.buyer.name, note.buyer.address, state(note.placeOfSupply)].filter(Boolean),
+			},
+		},
+		taxHeading: note.interState ? 'IGST' : 'CGST + SGST',
+		rows: note.lines.map((line, index) => ({
+			kind: 'line',
+			depth: 0,
+			cells: {
+				index: String(index + 1),
+				item: note.reason,
+				hsn: line.hsn,
+				qty: String(line.quantity),
+				rate: money(line.unitPriceINR),
+				taxable: money(line.taxableINR),
+				gstRate: `${line.ratePercent}%`,
+				tax: money(tax(line)),
+				amount: money(line.totalINR),
+			},
+		})),
+		hsnSummary: note.lines.map((line) => ({
+			hsn: line.hsn,
+			taxable: money(line.taxableINR),
+			rate: `${line.ratePercent}%`,
+			tax: money(tax(line)),
+		})),
+		totals: {
+			totals: [
+				{ label: 'Taxable value', value: money(note.taxableINR) },
+				...taxRows,
+				{ label: 'Total', value: money(note.totalINR) },
+			],
+			roundOff: note.roundOffINR ? [{ label: 'Round off', value: money(note.roundOffINR) }] : [],
+		},
+		signatures: { declaration: INVOICE_DECLARATION },
 	};
 }
 

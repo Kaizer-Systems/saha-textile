@@ -192,6 +192,30 @@ describe('previews and PDFs', () => {
 	});
 });
 
+describe('documents picked together, each on its own format (accounts picks bar; picture 24)', () => {
+	it('prints one kind as copies, and a mix each on its own document’s format and paper', async () => {
+		const formats = seedDocumentFormats().map((row) =>
+			row.id === 'dfm_supplementaryInvoice_standard' ? { ...row, paper: 'a5' as const } : row,
+		);
+		const { service, rendered } = setup({ formats });
+		const debit = previewDocument('debitNote');
+		const extra = previewDocument('supplementaryInvoice');
+		await service.renderEachActive([debit, debit]);
+		expect(rendered[0]?.html).toContain('<body class="dz-paper-a4">');
+		expect(rendered[0]?.html).not.toContain('@page dz-');
+		await service.renderEachActive([debit, extra, debit, extra]);
+		const html = rendered[1]?.html ?? '';
+		// The supplementary invoice's A5 pages get a named page of their own; every page carries its paper's class.
+		expect(html.match(/@page dz-a5\{size:A5/g)).toHaveLength(1);
+		expect(html.match(/class="dz-paper-a5" style="break-before:page;page:dz-a5;font-size:8pt"/g)).toHaveLength(2);
+		expect(html).toContain('<div class="dz-paper-a4">');
+		expect(html).toContain('<body>');
+		expect(html).toContain('Supplementary invoice');
+		expect(html).toContain('For tax invoice');
+		expect(html).toContain('Against invoice');
+	});
+});
+
 describe('a page drawn by its own code, printed the way documents print (statements brief v2)', () => {
 	it('renders it on A4 with the documents’ fonts and stylesheet, and its footer band on every page', async () => {
 		const { service, rendered } = setup();

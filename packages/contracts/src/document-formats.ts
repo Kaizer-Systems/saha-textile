@@ -13,6 +13,12 @@ export const DocumentKind = z.enum([
 	'taxInvoice',
 	'creditNote',
 	'debitNote',
+	/**
+	 * Order to Invoice brief, picture 24 (owner, 23 Dec 2026: "a separate supplemental invoice document format"): an extra
+	 * charge on a tax invoice already issued (a later parcel's extra delivery). It is a debit note in law and in the books
+	 * (its DN number, series and entries); only the paper is its own.
+	 */
+	'supplementaryInvoice',
 	'receipt',
 	'refundVoucher',
 	'deliveryChallan',

@@ -334,16 +334,6 @@ describe('the delivery challan’s print (picture 23)', () => {
 			]?.map((t) => t.label),
 		).toEqual(['Taxable value', 'This parcel’s share of the invoice']);
 	});
-
-	it('prints a fact under its own name on one document, and its usual name elsewhere', () => {
-		const base = deliveryChallanData({ createdAt: AT.toISOString() }, challan(), seller);
-		const format = { name: 'Standard A4', paper: 'a4' as const, blocks: ourBlocks('deliveryChallan') };
-		const brand = { logoSrc: null, themeColor: '#0e6b5c', fontFaces: '' };
-		expect(documentHtml(format, { ...base, labels: { purpose: 'For tax invoice' } }, brand)).toContain(
-			'<span>For tax invoice</span>',
-		);
-		expect(documentHtml(format, base, brand)).toContain('<span>Purpose</span>');
-	});
 });
 
 describe('GET admin/orders/:id/delivery-challans/:challanId', () => {

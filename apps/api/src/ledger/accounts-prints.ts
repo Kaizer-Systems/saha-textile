@@ -33,7 +33,11 @@ import { TdsService } from './tds.service';
 
 type Seller = DocumentData['seller'];
 
-/** The document format each tab prints on; journal and contra vouchers have no print of their own. */
+/**
+ * The document each tab prints; journal and contra vouchers have no print of their own. Each page prints on its own
+ * document's format: on the debit notes tab an extra charge is a supplementary invoice (Order to Invoice brief,
+ * picture 24), on that format.
+ */
 const KINDS: Partial<Record<AccountsListTab, DocumentKind>> = {
 	receipts: 'receipt',
 	paymentVouchers: 'paymentVoucher',
@@ -53,7 +57,7 @@ const KINDS: Partial<Record<AccountsListTab, DocumentKind>> = {
 export class AccountsPrints {
 	constructor(
 		@Inject(DocumentFormatsService)
-		private readonly formats: Pick<DocumentFormatsService, 'seller' | 'sellerOf' | 'renderActiveCopies'>,
+		private readonly formats: Pick<DocumentFormatsService, 'seller' | 'sellerOf' | 'renderEachActive'>,
 		@Inject(ORDER_PAYMENT_REPOSITORY) private readonly payments: Pick<OrderPaymentRepository, 'findById'>,
 		@Inject(ADMIN_ORDER_REPOSITORY) private readonly orders: Pick<AdminOrderRepository, 'findById'>,
 		@Inject(PAYMENT_VOUCHER_REPOSITORY) private readonly paymentVouchers: Pick<PaymentVoucherRepository, 'get'>,
@@ -67,8 +71,7 @@ export class AccountsPrints {
 	) {}
 
 	async picked(tab: AccountsListTab, ids: readonly string[]): Promise<{ fileName: string; data: Uint8Array }> {
-		const kind = KINDS[tab];
-		if (!kind) throw new BadRequestException(accountsRefusal('list_has_no_print'));
+		if (!KINDS[tab]) throw new BadRequestException(accountsRefusal('list_has_no_print'));
 		// Locations brief §9b: each document prints its own location's details, even printed together.
 		const pages = (await Promise.all(ids.map((id) => this.dataOf(tab, id)))).filter(
 			(page): page is DocumentData => page !== null,
@@ -77,7 +80,7 @@ export class AccountsPrints {
 		if (!first) throw new NotFoundException(accountsRefusal('nothing_to_print'));
 		return {
 			fileName: `${tab}-${pages.length}.pdf`,
-			data: await this.formats.renderActiveCopies(kind, [first, ...rest]),
+			data: await this.formats.renderEachActive([first, ...rest]),
 		};
 	}
 

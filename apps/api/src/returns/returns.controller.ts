@@ -22,7 +22,7 @@ import { z } from 'zod';
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
-import { creditNoteData, debitNoteData, returnNoteData } from '../documents/credit-note-print';
+import { creditNoteData, debitNoteData, debitNoteFormat, returnNoteData } from '../documents/credit-note-print';
 import { DocumentFormatsService } from '../documents/document-formats.service';
 import { EditLogService } from '../ledger/edit-log';
 import { API_TAGS } from '../openapi-tags';
@@ -237,7 +237,8 @@ export class CreditNotesController {
 			issuedAt: note.createdAt,
 		});
 		const data = debitNoteData(note, seller);
-		await this.sendPdf(reply, await this.formats.renderActive('debitNote', data), data.number);
+		// An extra charge prints on the Supplementary invoice format (picture 24), every other note on the Debit note one.
+		await this.sendPdf(reply, await this.formats.renderActive(debitNoteFormat(note), data), data.number);
 	}
 
 	@Get('credit-notes')

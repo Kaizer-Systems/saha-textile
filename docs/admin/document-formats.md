@@ -4,7 +4,7 @@ wide: true
 description: How every printable document is laid out — one active format per document, the format builder, the renderer that turns a format and a document into HTML and PDF, and which screens print on it.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-05'
+last_verified: '2026-12-23'
 source_of_truth:
     - packages/contracts/src/document-formats.ts
     - packages/core-domain/src/documents/specs.ts
@@ -25,12 +25,12 @@ A **document format** is the layout one kind of document prints with: its blocks
 
 ## Documents
 
-Twenty-three documents, in six groups:
+Twenty-five documents, in six groups:
 
 | Group               | Documents                                                                                                            |
 | ------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| Sales               | Tax invoice, Credit note, Debit note, Receipt voucher, Refund voucher, Delivery challan                              |
-| Orders and parcels  | Packing slip, Return note                                                                                            |
+| Sales               | Tax invoice, Credit note, Debit note, Supplementary invoice, Receipt voucher, Refund voucher, Delivery challan       |
+| Orders and parcels  | Stock-out note, Packing slip, Return note                                                                            |
 | Purchases           | Purchase order, Goods receipt (purchase entry), Purchase return note, Self-invoice (reverse charge), Payment voucher |
 | Stock and accounts  | Stock adjustment, Stock count sheet, Opening stock, Journal voucher                                                  |
 | Payroll             | Payslip, Salary revision letter, Form 16 Part B                                                                      |
@@ -58,19 +58,19 @@ On a GST document (tax invoice, credit and debit notes, receipt, refund voucher,
 
 Which location a document takes:
 
-| Document                                                          | Location                                                  |
-| ----------------------------------------------------------------- | --------------------------------------------------------- |
-| Tax invoice (and the counter's), credit and debit note            | the invoice's or note's own location and GST registration |
-| Receipt, packing slip, dispute receipt                            | the order's ship-from location; a counter sale's store    |
-| Return note                                                       | its invoice's location                                    |
-| Refund voucher, self-invoice, payment voucher                     | their own location (where the bill is booked)             |
-| Purchase order                                                    | the Deliver-to location                                   |
-| Goods receipt; purchase return and its challan                    | received at; sent from                                    |
-| Stock adjustment, count, opening stock                            | their own location                                        |
-| Transfer challan and branch invoice                               | the sender (the receiver prints in the address box)       |
-| Payslip, salary revision letter                                   | the person's work location                                |
-| Form 16 Part B                                                    | the company (under the TAN)                               |
-| Business receipts and journals, anything that records no location | the default stock location                                |
+| Document                                                                      | Location                                                  |
+| ----------------------------------------------------------------------------- | --------------------------------------------------------- |
+| Tax invoice (and the counter's), credit and debit note, supplementary invoice | the invoice's or note's own location and GST registration |
+| Receipt, packing slip, dispute receipt                                        | the order's ship-from location; a counter sale's store    |
+| Return note                                                                   | its invoice's location                                    |
+| Refund voucher, self-invoice, payment voucher                                 | their own location (where the bill is booked)             |
+| Purchase order                                                                | the Deliver-to location                                   |
+| Goods receipt; purchase return and its challan                                | received at; sent from                                    |
+| Stock adjustment, count, opening stock                                        | their own location                                        |
+| Transfer challan and branch invoice                                           | the sender (the receiver prints in the address box)       |
+| Payslip, salary revision letter                                               | the person's work location                                |
+| Form 16 Part B                                                                | the company (under the TAN)                               |
+| Business receipts and journals, anything that records no location             | the default stock location                                |
 
 **Kept as issued.** Each save of a location keeps a version (`locationVersions`). The first time a document prints, its details are taken as its location was when the document was issued and kept in `documentIssuers` (key `<document>:<id>`); later prints use that copy, so changing a location's address never changes a document already issued. A document never issued (a draft purchase order, a builder preview) prints today's details. The builder's **Preview as** picks the location whose details fill the preview (empty: the default stock location).
 
@@ -143,7 +143,7 @@ PDFs go through `DocumentRendererPort` (the Chromium adapter) with the Brand Kit
 
 ## What prints on it
 
-Each print asks `DocumentFormatsService.renderActive` (or `renderActiveCopies`) for the document's active format.
+Each print asks `DocumentFormatsService.renderActive` (or `renderActiveCopies`, or `renderEachActive` for documents of more than one kind in one file) for the document's active format.
 
 | Document                                            | Where                                                                        | Endpoint                                                                 |
 | --------------------------------------------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
@@ -157,6 +157,7 @@ Each print asks `DocumentFormatsService.renderActive` (or `renderActiveCopies`) 
 | Purchase order                                      | Purchases › Purchase order PDF                                               | `GET /admin/purchase-orders/:id/pdf`                                     |
 | Goods receipt                                       | Purchase entry PDF                                                           | purchasing prints                                                        |
 | Debit note, delivery challan                        | Purchase return PDFs, and a debit note on the Accounts lists                 | purchasing prints, `GET /admin/accounts/debit-notes/:id/pdf`             |
+| Supplementary invoice                               | An extra charge's debit note: the order's Documents card, the Accounts lists | `GET /admin/accounts/debit-notes/:id/pdf`                                |
 | Receipt voucher (order)                             | Orders › Order › Payments, the printer beside the receipt number             | `GET /admin/orders/:id/payments/:paymentId/receipt`                      |
 | Receipt voucher, journal voucher (business account) | Businesses › Business › Customer account, the printer beside an RC or JV row | `GET /admin/businesses/:id/documents/:documentId/pdf`                    |
 | Stock adjustment                                    | Stock adjustment page                                                        | `GET /admin/stock/adjustments/:id/pdf`                                   |
@@ -166,7 +167,9 @@ Each print asks `DocumentFormatsService.renderActive` (or `renderActiveCopies`) 
 | Salary revision letter                              | The employee's revisions                                                     | `GET /admin/payroll/employees/:id/revision/letter/:from`                 |
 | Form 16 Part B                                      | The employee's Form 16 for a year                                            | `GET /admin/payroll/employees/:id/form16/:year`                          |
 
-The accounts lists' picks bar prints the picked documents of one tab in one PDF, each from a new page, on that tab's format. A salary revision letter is kept as issued: it prints on the format it was issued with, which `activeFormat` and `renderWith` keep with the letter.
+The accounts lists' picks bar prints the picked documents of one tab in one PDF, each from a new page on its own document's format: on the debit notes tab an extra charge prints on the Supplementary invoice format and the other notes on the Debit note format. A page whose format is on other paper than the first page's gets a named CSS page of its own size and margins (`documentHtmlPages`). A salary revision letter is kept as issued: it prints on the format it was issued with, which `activeFormat` and `renderWith` keep with the letter.
+
+The supplementary invoice (Sales group; Order to Invoice brief, picture 24) is the paper of a debit note that bills an extra charge on a tax invoice already issued, such as a later parcel's extra delivery: it keeps the debit note's DN number (its "numbers like" example is the debit note's) and books. Its starter format holds the tax invoice's blocks that apply: seller lines, the title with the copy label, Invoice no., Invoice date, Order, **For tax invoice** (that invoice's number and date, locked, CGST rule 53(1A)), Place of supply and Reverse charge, Billed to and Shipped to, the lines, the HSN summary, the totals, the amount in words, payment, the declaration (offered, off in ours) and the signature, and the footer. See [Returns and credit notes](../accounts/returns-and-credit-notes.md#an-extra-charge-on-an-earlier-invoice).
 
 The stock-out note (Parcels group) prints a place's pieces one per row, with a Good box, a Can't go box and a line to write what is wrong; its header prints that place's name, address and GSTIN, and "Take from" names it. A note printed after pieces were marked on screen shows those marks.
 

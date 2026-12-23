@@ -29,6 +29,8 @@ export const FIELD_LABELS: Record<string, string> = {
 	noteDate: 'Note date',
 	originalInvoiceNo: 'Against invoice',
 	originalInvoiceDate: 'Invoice date',
+	// Order to Invoice brief, picture 24: the tax invoice a supplementary invoice adds to, with its date.
+	forTaxInvoice: 'For tax invoice',
 	receiptNo: 'Receipt no.',
 	voucherNo: 'Voucher no.',
 	date: 'Date',
@@ -301,8 +303,7 @@ function factsGrid(fields: readonly string[], data: DocumentData, cls = 'dz-fact
 	const cells = fields
 		.filter((field) => data.values[field])
 		.map(
-			(field) =>
-				`<div class="dz-fact"><span>${e(data.labels?.[field] ?? fieldLabel(field))}</span><b>${e(data.values[field])}</b></div>`,
+			(field) => `<div class="dz-fact"><span>${e(fieldLabel(field))}</span><b>${e(data.values[field])}</b></div>`,
 		)
 		.join('');
 	return cells ? `<section class="${cls}">${cells}</section>` : '';
@@ -698,25 +699,62 @@ body{margin:0;font-family:${FONT};font-size:${page.base};color:#1f2933;line-heig
 </style></head><body class="dz-paper-${format.paper}">${parts.join('\n')}</body></html>`;
 }
 
+/** A format as the renderer reads it. */
+export type PrintFormat = { name: string; paper: DocumentPaper; blocks: readonly DocumentBlock[] };
+
 /**
  * Several copies of one document in one file, each from a new page (accounts brief EI10, "All three, one after
  * another"). A page counter would run across the copies ("Page 2 of 3" on the duplicate), so the copies print
  * without it; the copy label under the title tells them apart.
  */
 export function documentHtmlCopies(
-	format: { name: string; paper: DocumentPaper; blocks: readonly DocumentBlock[] },
+	format: PrintFormat,
 	copies: readonly DocumentData[],
 	brand: RenderBrand,
 	options: { band?: boolean } = {},
 ): string {
-	const pages = copies.map((data) => documentHtml(format, data, brand, { ...options, pageNumbers: false }));
-	const first = pages[0] ?? '';
-	const head = first.slice(0, first.indexOf('<body'));
-	const bodies = pages.map((html) =>
-		html.slice(html.indexOf('>', html.indexOf('<body')) + 1, html.lastIndexOf('</body>')),
+	return documentHtmlPages(
+		copies.map((data) => ({ format, data })),
+		brand,
+		format.paper,
+		options,
 	);
-	const joined = bodies
-		.map((body, index) => (index ? `<div style="break-before:page">${body}</div>` : body))
+}
+
+/**
+ * Documents in one file, each from a new page on its own format (the copies of one document, or the accounts picks
+ * bar's documents, where a supplementary invoice prints on its format beside debit notes on theirs). `paper` is the
+ * file's (the first page's); a page on other paper gets a named page of its own size and margins and its own type
+ * size, and then every page carries its own paper's class (the roll's narrow rules apply to the roll's pages only).
+ */
+export function documentHtmlPages(
+	pages: ReadonlyArray<{ format: PrintFormat; data: DocumentData }>,
+	brand: RenderBrand,
+	paper: DocumentPaper,
+	options: { band?: boolean } = {},
+): string {
+	const rendered = pages.map(({ format, data }) => ({
+		own: format.paper,
+		html: documentHtml(format, data, brand, { ...options, pageNumbers: false }),
+	}));
+	const first = rendered[0]?.html ?? '';
+	const others = [...new Set(rendered.map(({ own }) => own).filter((own) => own !== paper))];
+	const mixed = others.length > 0;
+	const named = others.map((own) => `@page dz-${own}{size:${PAGE[own].size};margin:${PAGE[own].margin}}\n`).join('');
+	const styleEnd = first.indexOf('</style>');
+	const head = mixed
+		? `${first.slice(0, styleEnd)}${named}${first.slice(styleEnd, first.indexOf('<body'))}`
+		: first.slice(0, first.indexOf('<body'));
+	const joined = rendered
+		.map(({ own, html }, index) => {
+			const body = html.slice(html.indexOf('>', html.indexOf('<body')) + 1, html.lastIndexOf('</body>'));
+			const style = [
+				index ? 'break-before:page' : '',
+				own === paper ? '' : `page:dz-${own};font-size:${PAGE[own].base}`,
+			].filter(Boolean);
+			const attrs = `${mixed ? ` class="dz-paper-${own}"` : ''}${style.length ? ` style="${style.join(';')}"` : ''}`;
+			return attrs ? `<div${attrs}>${body}</div>` : body;
+		})
 		.join('\n');
-	return `${head}<body class="dz-paper-${format.paper}">${joined}</body></html>`;
+	return `${head}<body${mixed ? '' : ` class="dz-paper-${paper}"`}>${joined}</body></html>`;
 }

@@ -13,7 +13,7 @@ const store = <T>(rows: Record<string, T>) => ({
 function setup() {
 	const formats = {
 		sellerOf: vi.fn(async () => seller),
-		renderActiveCopies: vi.fn(async (_kind: string, pages: unknown[]) => new Uint8Array(pages.length)),
+		renderEachActive: vi.fn(async (pages: unknown[]) => new Uint8Array(pages.length)),
 	};
 	const order = {
 		id: 'ord_1',
@@ -51,7 +51,7 @@ function setup() {
 			},
 		}) as never,
 		store({ cn_1: { id: 'cn_1', number: 'CN/1' }, cn_2: { id: 'cn_2', number: null } }) as never,
-		store({ dn_1: { id: 'dn_1' } }) as never,
+		store({ dn_1: { id: 'dn_1' }, dn_2: { id: 'dn_2', kind: 'extra_charge' } }) as never,
 		store({ rf_1: { id: 'rf_1' } }) as never,
 		store({ si_1: { id: 'si_1', number: 'SI/1' }, si_2: { id: 'si_2', number: null } }) as never,
 		store({
@@ -78,7 +78,10 @@ function setup() {
 
 vi.mock('../src/documents/credit-note-print', () => ({
 	creditNoteData: (note: { id: string }) => ({ doc: 'creditNote', id: note.id }),
-	debitNoteData: (note: { id: string }) => ({ doc: 'debitNote', id: note.id }),
+	debitNoteData: (note: { id: string; kind?: string }) => ({
+		doc: note.kind === 'extra_charge' ? 'supplementaryInvoice' : 'debitNote',
+		id: note.id,
+	}),
 }));
 vi.mock('../src/documents/refund-voucher-print', () => ({
 	refundVoucherData: (voucher: { id: string }) => ({ doc: 'refundVoucher', id: voucher.id }),
@@ -100,11 +103,10 @@ describe('printing the picked documents', () => {
 		const { prints, formats } = setup();
 		const pages = async (tab: Parameters<AccountsPrints['picked']>[0], ids: string[]) => {
 			const file = await prints.picked(tab, ids);
-			const [kind, sent] = formats.renderActiveCopies.mock.lastCall as [
-				string,
-				Array<{ id?: string; number?: string }>,
+			const [sent] = formats.renderEachActive.mock.lastCall as [
+				Array<{ doc: string; id?: string; number?: string }>,
 			];
-			return { file, kind, ids: sent.map((page) => page.id ?? page.number) };
+			return { file, kind: sent[0]?.doc, ids: sent.map((page) => page.id ?? page.number) };
 		};
 		expect(await pages('receipts', ['pay_3', 'pay_1', 'pay_2', 'le_1'])).toEqual({
 			file: { fileName: 'receipts-1.pdf', data: new Uint8Array(1) },
@@ -113,11 +115,16 @@ describe('printing the picked documents', () => {
 		});
 		expect((await pages('paymentVouchers', ['pv_1', 'jv_p'])).ids).toEqual(['pv_1']);
 		// Revision 6, C4: each voucher prints with the TDS deducted from it.
-		expect((formats.renderActiveCopies.mock.lastCall as [string, { tds: unknown }[]])[1][0]!.tds).toEqual({
+		expect((formats.renderEachActive.mock.lastCall as [{ tds: unknown }[]])[0][0]!.tds).toEqual({
 			code: '393',
 		});
 		expect((await pages('creditNotes', ['cn_2', 'cn_1'])).ids).toEqual(['cn_1']);
 		expect((await pages('debitNotes', ['dn_1', 'dn_x'])).ids).toEqual(['dn_1']);
+		// Picture 24: an extra charge picked with a debit note goes as a supplementary invoice, on that format.
+		await prints.picked('debitNotes', ['dn_1', 'dn_2']);
+		expect((formats.renderEachActive.mock.lastCall as [Array<{ doc: string }>])[0].map((page) => page.doc)).toEqual(
+			['debitNote', 'supplementaryInvoice'],
+		);
 		expect((await pages('refundVouchers', ['rf_1', 'rf_x'])).ids).toEqual(['rf_1']);
 		expect((await pages('selfInvoices', ['si_1', 'si_2', 'si_x'])).ids).toEqual(['si_1']);
 		const stock = await pages('stockAdjustments', ['sa_1', 'sa_2', 'cnt_1', 'sa_x']);

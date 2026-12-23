@@ -140,8 +140,13 @@ describe('document formats (bundle builder brief F)', () => {
 		]);
 		// Payroll holds the payslip, the revision letter and Form 16 Part B (revision 6, C6); the statements group the
 		// profit and loss, the balance sheet and P&L by location (locations brief §9). Parcels holds the stock-out note
-		// (Order to Invoice brief), the packing slip and the return note.
-		expect(view.groups.map((g) => g.documents.length)).toEqual([6, 3, 5, 4, 3, 3]);
+		// (Order to Invoice brief), the packing slip and the return note. Sales holds the supplementary invoice (picture 24),
+		// numbered like the debit note it is.
+		expect(view.groups.map((g) => g.documents.length)).toEqual([7, 3, 5, 4, 3, 3]);
+		const sales = view.groups[0]?.documents ?? [];
+		expect(sales.find((d) => d.doc === 'supplementaryInvoice')?.numberExample).toBe(
+			sales.find((d) => d.doc === 'debitNote')?.numberExample,
+		);
 	});
 
 	it('previews unsaved blocks as HTML, refusing blocks the document can’t have', async () => {

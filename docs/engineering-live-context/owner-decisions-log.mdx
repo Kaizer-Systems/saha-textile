@@ -3527,3 +3527,30 @@ Templates brief https://claude.ai/artifact/QqUTEVPhKg7Uzvmxj7Vqiz round 9, quest
 - **i. The staff invitation names the role.** The invitation email's `role` is the role's name as the admin shows it, in
   English: today the tier's ("Staff", "Admin"); once the Users and Roles build makes Add user pick a named role, that
   role's name ("Store manager"). Sender change only; the registered template already reads `{{role}}` as the role's name.
+
+## Owner decision (2026-12-23) — Supplementary invoice format, one delivery challan series, Add business pop-up
+
+Owner's pop-up answers on the Order to Invoice build's chunks F and G (23 Dec 2026, word for word in
+`.claude/audit-findings-brief/REQUEST.md`).
+
+- **Supplementary invoice parts.** Owner: "yes add them. if you want to add it as a separate debit note supplemental
+  invoice document format that's also okay with me.or as a separate supplemental invoice document format that's also
+  okay with me. whatever you think is the best to do. not shortcuts or makeshift fixes." Built as its own document,
+  **Supplementary invoice** (`supplementaryInvoice`, Settings › Document formats › Sales), with its own starter format:
+  the tax invoice's blocks that apply to one extra charge (seller lines, title with copy label, Invoice no., Invoice
+  date, Order, For tax invoice with that invoice's date, Place of supply, Reverse charge, Billed to and Shipped to, the
+  lines, the HSN summary, totals, amount in words, payment, declaration and signature, footer), as picture 24 draws.
+  The extra-charge debit note prints on it; every other debit note keeps the Debit note format. It keeps the debit
+  note's DN number, series and books: only the paper changed. Chunk F's interim title and label override on the Debit
+  note format is gone.
+- **Delivery charge on the challans.** Owner: "First parcel (Recommended)" (built in chunk F).
+- **Duplicate DC numbers.** Owner: "One DC series (Recommended)". A purchase return's delivery challan now takes its
+  number from Settings › Document numbering's Delivery challan series of the GST registration the pieces leave under
+  (counter `DC@<registration>`), the counter order parcels and stock transfers take, so no DC number repeats under one
+  GSTIN in a financial year. Numbers already issued stay. The purchase settings' own challan format
+  (`numberFormats.deliveryChallan`) is no longer read and stays until the end-of-project clean-up (OI4).
+- **Counter business not on file.** Owner: "save it first. add a business is allowed as a popup by clicking on that
+  button in the same screen without leaving the order screen, right?" A business must be saved before it can be billed.
+  "+ Add business" on Create order and at the counter opens the business form (the same form as Customers › Businesses ›
+  Add business) in a pop-up on the order screen; the business saved becomes the buyer with its legal name, GSTIN and
+  address, and the cart stays. Cancel leaves the bill as it was.

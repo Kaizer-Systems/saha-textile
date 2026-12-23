@@ -298,6 +298,56 @@ export function previewDocument(doc: DocumentKind): DocumentData {
 					],
 				},
 			};
+		case 'supplementaryInvoice': {
+			// Order to Invoice brief, picture 24: a later parcel's extra delivery, on the tax invoice its pieces went on.
+			const kab = ['Kaberi Dutta', '9 Salt Lake Sector I, Kolkata, 700064', 'West Bengal (19)'];
+			return {
+				...base,
+				title: 'Supplementary invoice',
+				number: 'DN/26-27/000001',
+				values: {
+					copyLabel: 'Original for recipient',
+					invoiceNo: 'DN/26-27/000001',
+					invoiceDate: TODAY,
+					orderNo: 'ST-2612-531483',
+					forTaxInvoice: 'TI/26-27/000005 of 21 Nov 2026',
+					placeOfSupply: 'West Bengal (19)',
+					reverseCharge: 'No',
+					payment: 'Paid · UPI · ref 425519904417',
+					amountInWords: 'Rupees Eighty Only',
+				},
+				parties: {
+					billTo: { heading: 'Billed to', lines: kab },
+					shipTo: { heading: 'Shipped to', lines: kab },
+				},
+				taxHeading: 'CGST + SGST',
+				rows: simpleRows([
+					{
+						item: 'Extra delivery for parcel ST-2612-531483/P2',
+						hsn: '996812',
+						qty: '1',
+						rate: '₹80.00',
+						taxable: '₹76.20',
+						gstRate: '5%',
+						tax: '₹3.80',
+						amount: '₹80.00',
+					},
+				]),
+				hsnSummary: [{ hsn: '996812', taxable: '₹76.20', rate: '5%', tax: '₹3.80' }],
+				totals: {
+					totals: [
+						{ label: 'Taxable value', value: '₹76.20' },
+						{ label: 'CGST', value: '₹1.90' },
+						{ label: 'SGST', value: '₹1.90' },
+						{ label: 'Total', value: '₹80.00' },
+					],
+				},
+				signatures: {
+					declaration:
+						'We declare that this document shows the actual price of the goods described and that all particulars are true and correct.',
+				},
+			};
+		}
 		case 'receipt':
 			return {
 				...base,

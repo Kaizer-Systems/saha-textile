@@ -11,6 +11,10 @@ import { longDate } from '../purchasing/purchase-order-document';
 import type { DocumentData, DocumentRow } from './document-data';
 import { money } from './record-prints';
 
+/** The declaration our invoices print above the signature (a supplementary invoice offers the same words). */
+export const INVOICE_DECLARATION =
+	'We declare that this document shows the actual price of the goods described and that all particulars are true and correct.';
+
 /** The e-invoice facts printed in the band when the invoice has an IRN (addendum 2, EI8). */
 export interface InvoiceEDocs {
 	irn: string | null;
@@ -133,7 +137,7 @@ export function taxInvoiceData(
 			declaration: `${invoice.export ? `${exportEndorsement(invoice.export)} ` : ''}${
 				invoice.billOfSupply
 					? 'Composition taxable person, not eligible to collect tax on supplies. We declare that this document shows the actual price of the goods described and that all particulars are true and correct.'
-					: 'We declare that this document shows the actual price of the goods described and that all particulars are true and correct.'
+					: INVOICE_DECLARATION
 			}`,
 		},
 	};

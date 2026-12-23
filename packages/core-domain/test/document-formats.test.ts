@@ -26,11 +26,11 @@ describe('document formats (bundle builder brief F)', () => {
 		}
 	});
 
-	it('seeds ours for all 24 documents switched on (the three statements a PDF and an Excel each, §9), plus Compact and Counter receipt for the tax invoice and Compact for the payslip switched off', () => {
+	it('seeds ours for all 25 documents switched on (the three statements a PDF and an Excel each, §9), plus Compact and Counter receipt for the tax invoice and Compact for the payslip switched off', () => {
 		const seeds = seedDocumentFormats();
-		expect(seeds).toHaveLength(30);
+		expect(seeds).toHaveLength(31);
 		// Each seed is checked against the contract in apps/api/test/document-formats.test.ts.
-		expect(KINDS).toHaveLength(24);
+		expect(KINDS).toHaveLength(25);
 		expect(checkFormatBlocks('revisionLetter', ourBlocks('revisionLetter'))).toEqual([]);
 		expect(checkFormatBlocks('form16', ourBlocks('form16'))).toEqual([]);
 		for (const doc of KINDS) {
@@ -54,6 +54,41 @@ describe('document formats (bundle builder brief F)', () => {
 		]);
 		for (const row of payslip) expect(checkFormatBlocks('payslip', row.blocks)).toEqual([]);
 		expect(payslip[0]?.blocks.find((b) => b.type === 'leaveBalance')?.hidden).toBe(true);
+	});
+
+	it('gives the supplementary invoice the tax invoice’s blocks that apply to one extra charge (picture 24)', () => {
+		const blocks = ourBlocks('supplementaryInvoice');
+		expect(blocks.map((row) => row.type)).toEqual([
+			'brand',
+			'title',
+			'facts',
+			'parties',
+			'table',
+			'hsnSummary',
+			'totals',
+			'words',
+			'payment',
+			'signature',
+			'footer',
+		]);
+		const fields = (type: string) => blocks.find((row) => row.type === type)?.fields;
+		expect(fields('title')).toEqual(['copyLabel']);
+		expect(fields('facts')).toEqual([
+			'invoiceNo',
+			'invoiceDate',
+			'orderNo',
+			'forTaxInvoice',
+			'placeOfSupply',
+			'reverseCharge',
+		]);
+		expect(fields('parties')).toEqual(['billTo', 'shipTo', 'buyerGstin']);
+		expect(fields('table')).not.toContain('discount');
+		// The declaration is offered but off in ours, as drawn.
+		expect(fields('signature')).toEqual(['signature', 'computerMade']);
+		expect(DOCUMENT_SPECS.supplementaryInvoice).toMatchObject({ group: 'sales', gst: true });
+		const facts = DOCUMENT_SPECS.supplementaryInvoice.blocks.find((row) => row.type === 'facts');
+		expect(facts?.lockedFields).toContain('forTaxInvoice');
+		expect(seedDocumentFormats().find((row) => row.id === 'dfm_supplementaryInvoice_standard')?.active).toBe(true);
 	});
 
 	it('refuses fields the document doesn’t have, a legal field left off, a needed block hidden or missing', () => {

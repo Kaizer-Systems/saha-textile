@@ -228,6 +228,9 @@ describe('Settings › Document formats list (F01–F04)', () => {
 			'revisionLetter',
 			'form16',
 		]);
+		// Order to Invoice brief, picture 24: the supplementary invoice is a sales document, after the debit note.
+		const sales = popup.columns.flat().find((part) => part.group === 'sales')?.docs ?? [];
+		expect(sales.indexOf('supplementaryInvoice')).toBe(sales.indexOf('debitNote') + 1);
 		// A name inside "Continue to the … builder" keeps its capitals past the first letter, and an initialism whole.
 		expect(popup.sentenceName('Form 16, Part B (salary TDS)')).toBe('form 16, Part B (salary TDS)');
 		expect(popup.sentenceName('Tax invoice')).toBe('tax invoice');

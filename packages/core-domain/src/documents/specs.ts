@@ -318,6 +318,41 @@ export const DOCUMENT_SPECS: Record<DocumentKind, CoreDocumentSpec> = {
 			footer,
 		],
 	},
+	/**
+	 * Order to Invoice brief, picture 24 (approved 22 Dec 2026; owner, 23 Dec: its own format): the tax invoice's blocks
+	 * where they apply to an extra charge on an invoice already issued (CGST rule 53(1A): the tax invoice it adds to,
+	 * with its date). Its one line is the charge, so there are no sets and no e-documents; the declaration is offered but
+	 * off in ours, as drawn.
+	 */
+	supplementaryInvoice: {
+		doc: 'supplementaryInvoice',
+		group: 'sales',
+		gst: true,
+		blocks: [
+			sellerBlock('gst'),
+			block('title', ['copyLabel']),
+			block('facts', ['invoiceNo', 'invoiceDate', 'orderNo', 'forTaxInvoice', 'placeOfSupply', 'reverseCharge'], {
+				locked: ['invoiceNo', 'invoiceDate', 'forTaxInvoice', 'placeOfSupply', 'reverseCharge'],
+				required: true,
+			}),
+			block('parties', ['billTo', 'shipTo', 'buyerGstin'], { locked: ['billTo', 'buyerGstin'], required: true }),
+			block('table', ['index', 'item', 'hsn', 'qty', 'rate', 'taxable', 'gstRate', 'tax', 'amount'], {
+				locked: ['item', 'hsn', 'qty', 'taxable', 'gstRate', 'tax', 'amount'],
+				required: true,
+			}),
+			block('hsnSummary', []),
+			block('totals', ['totals', 'roundOff'], { locked: ['totals'], required: true }),
+			block('words', ['amountInWords']),
+			block('payment', ['payment']),
+			text,
+			block('signature', ['declaration', 'signature'], {
+				locked: ['signature'],
+				required: true,
+				ours: ['signature', 'computerMade'],
+			}),
+			footer,
+		],
+	},
 	receipt: {
 		doc: 'receipt',
 		group: 'sales',

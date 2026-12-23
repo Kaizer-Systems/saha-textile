@@ -66,7 +66,7 @@ import {
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import { PurchaseOrderDocument } from '../purchasing/purchase-order-document';
 import type { DocumentData } from './document-data';
-import { documentHtml, documentHtmlCopies, eInvoiceBand, type RenderBrand } from './document-html';
+import { documentHtml, documentHtmlPages, eInvoiceBand, type PrintFormat, type RenderBrand } from './document-html';
 import { buildIssuer, issuerSeller } from './document-issuers';
 import { previewDocument } from './document-previews';
 import { DocumentSignaturesService } from './document-signatures.service';
@@ -106,8 +106,16 @@ const FONT_FACES = `@font-face{font-family:'Public Sans';src:url('fonts/public-s
 @font-face{font-family:'Public Sans';src:url('fonts/public-sans-normal-100-900-latin-ext.woff2') format('woff2');font-weight:100 900}
 @font-face{font-family:'Noto Sans Bengali';src:url('fonts/noto-sans-bengali-normal-400-600-bengali.woff2') format('woff2');font-weight:400 600}`;
 
+/** One page of a file: a document's data on the format it prints with. */
+type PrintPage = { format: PrintFormat; data: DocumentData };
+
 /** Where each document's "numbers like" example comes from in Settings › Document numbers. */
-const NUMBER_KEY: Partial<Record<DocumentKind, string>> = { packingSlip: 'parcel', returnNote: 'return' };
+const NUMBER_KEY: Partial<Record<DocumentKind, string>> = {
+	packingSlip: 'parcel',
+	returnNote: 'return',
+	// A supplementary invoice is a debit note in law: it takes the debit note's DN number (picture 24).
+	supplementaryInvoice: 'debitNote',
+};
 
 /**
  * Settings › Document formats (bundle builder brief F01–F05, approved 2026-11-22; owner: builders in this build).
@@ -485,16 +493,46 @@ export class DocumentFormatsService {
 		return this.pdf({ name: format.name, paper: paper ?? format.paper, blocks: format.blocks }, copies);
 	}
 
-	private async pdf(
-		format: { name: string; paper: DocumentPaper; blocks: readonly DocumentBlock[] },
-		copies: readonly [DocumentData, ...DocumentData[]],
-	): Promise<Uint8Array> {
+	/**
+	 * Several real documents in one PDF, each from a new page on its own document's active format (the accounts picks
+	 * bar: a supplementary invoice picked with debit notes prints on the Supplementary invoice format, they on theirs).
+	 */
+	async renderEachActive(pages: readonly [DocumentData, ...DocumentData[]]): Promise<Uint8Array> {
+		const [first, ...rest] = pages;
+		if (rest.every((page) => page.doc === first.doc)) return this.renderActiveCopies(first.doc, pages);
+		const active = new Map<DocumentKind, Promise<DocumentFormat>>();
+		const formatOf = (doc: DocumentKind): Promise<DocumentFormat> => {
+			const known = active.get(doc);
+			if (known) return known;
+			const asked = this.activeOf(doc);
+			active.set(doc, asked);
+			return asked;
+		};
+		const on = async (data: DocumentData): Promise<PrintPage> => ({ format: await formatOf(data.doc), data });
+		return this.pdfPages([await on(first), ...(await Promise.all(rest.map(on)))]);
+	}
+
+	private pdf(format: PrintFormat, copies: readonly [DocumentData, ...DocumentData[]]): Promise<Uint8Array> {
+		const [first, ...rest] = copies;
+		return this.pdfPages([{ format, data: first }, ...rest.map((data) => ({ format, data }))]);
+	}
+
+	private async pdfPages(pages: readonly [PrintPage, ...PrintPage[]]): Promise<Uint8Array> {
 		if (!this.renderer) throw new ServiceUnavailableException({ code: 'documents_unavailable' });
-		const [data] = copies;
+		const [lead, ...others] = pages;
+		const { data } = lead;
 		// Owner lock (12 Dec 2026): the seller lines the law locks on the document's own date print, whatever the format
 		// was saved with (a document never issued prints by today's rules).
 		const rules = await this.lineRules(istDay(data.issuedAt ?? new Date()));
-		format = rules ? { ...format, blocks: printedBlocks(data.doc, format.blocks, rules) } : format;
+		const printed = (page: PrintPage): PrintPage =>
+			rules
+				? {
+						...page,
+						format: { ...page.format, blocks: printedBlocks(page.data.doc, page.format.blocks, rules) },
+					}
+				: page;
+		const head = printed(lead);
+		const { format } = head;
 		const [assets, logo] = await Promise.all([this.paperwork.loadStatic(), this.paperwork.logo()]);
 		const band = eInvoiceBand(format, data);
 		const brand = {
@@ -508,10 +546,9 @@ export class DocumentFormatsService {
 			),
 		};
 		const request: DocumentRenderRequest = {
-			html:
-				copies.length > 1
-					? documentHtmlCopies(format, copies, brand, { band: !!band })
-					: documentHtml(format, data, brand, { band: !!band }),
+			html: others.length
+				? documentHtmlPages([head, ...others.map(printed)], brand, format.paper, { band: !!band })
+				: documentHtml(format, data, brand, { band: !!band }),
 			...(band ? { footerHtml: band } : {}),
 			assets: logo.asset ? [...assets, logo.asset] : assets,
 			title: `${data.title} ${data.number}`,

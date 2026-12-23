@@ -1,7 +1,7 @@
 import { CreditNote, DebitNote, OrderReturn } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
-import { creditNoteData, debitNoteData, returnNoteData } from '../src/documents/credit-note-print';
+import { creditNoteData, debitNoteData, debitNoteFormat, returnNoteData } from '../src/documents/credit-note-print';
 import { CreditNotesController, ReturnsController } from '../src/returns/returns.controller';
 
 /** The returns routes, the credit note routes and the note prints (accounts brief B1–B11). */
@@ -142,29 +142,103 @@ describe('note prints (Rule 53)', () => {
 		).toContain('00 (00)');
 	});
 
-	it('prints an extra charge as a supplementary invoice for its tax invoice (orders Q1 case B; picture 24)', () => {
-		const charge = {
-			...debit,
-			kind: 'extra_charge' as const,
+	it('prints an extra charge as a supplementary invoice on its own format (orders Q1 case B; picture 24)', () => {
+		const delivery = line({
+			lineId: 'delivery',
+			sku: '',
+			title: 'Extra delivery',
+			hsn: '996812',
+			unitPriceINR: 80,
+			taxableINR: 76.2,
+			cgstINR: 1.9,
+			sgstINR: 1.9,
+			totalINR: 80,
+			delivery: true,
+		});
+		const charge = DebitNote.parse({
+			...base,
+			id: 'dn_2',
+			number: 'DN/26-27/000002',
+			kind: 'extra_charge',
 			creditNoteId: null,
 			creditNoteNumber: null,
-			reason: 'Extra delivery for parcel ST-2612-531483/P2',
+			orderNumber: 'ST-2612-531483',
+			invoiceNumber: 'TI/26-27/000005',
 			invoiceDate: '2026-12-22',
-		};
-		const extra = debitNoteData(charge, seller);
-		expect(extra).toMatchObject({ doc: 'debitNote', title: 'Supplementary invoice', number: debit.number });
-		expect(extra.values['originalInvoiceNo']).toBe(`${debit.invoiceNumber} of 22 Dec 2026`);
-		expect(extra.values).not.toHaveProperty('reason');
-		expect(extra.labels).toEqual({
-			noteNo: 'Invoice no.',
-			noteDate: 'Invoice date',
-			originalInvoiceNo: 'For tax invoice',
+			date: '2026-12-23',
+			buyer: {
+				name: 'Kaberi Dutta',
+				gstin: null,
+				address: '9 Salt Lake Sector I, Kolkata, 700064',
+				stateCode: '19',
+			},
+			reason: 'Extra delivery for parcel ST-2612-531483/P2',
+			lines: [delivery],
+			taxableINR: 76.2,
+			cgstINR: 1.9,
+			sgstINR: 1.9,
+			totalINR: 80,
 		});
-		expect(extra.parties['party']?.heading).toBe('Billed to');
-		expect([extra.rows?.[0]?.cells['item'], extra.rows?.[0]?.cells['qty']]).toEqual([charge.reason, '1']);
-		// A note made before the invoice's date was kept names the invoice by its number alone.
-		const older = debitNoteData({ ...charge, invoiceDate: undefined }, seller);
-		expect(older.values['originalInvoiceNo']).toBe(debit.invoiceNumber);
+		expect(debitNoteFormat(charge)).toBe('supplementaryInvoice');
+		expect(debitNoteFormat(debit)).toBe('debitNote');
+		const extra = debitNoteData(charge, seller);
+		expect(extra).toMatchObject({
+			doc: 'supplementaryInvoice',
+			title: 'Supplementary invoice',
+			number: charge.number,
+		});
+		expect(extra.values).toEqual({
+			copyLabel: 'Original for recipient',
+			invoiceNo: 'DN/26-27/000002',
+			invoiceDate: '23 Dec 2026',
+			orderNo: 'ST-2612-531483',
+			forTaxInvoice: 'TI/26-27/000005 of 22 Dec 2026',
+			placeOfSupply: 'West Bengal (19)',
+			reverseCharge: 'No',
+			amountInWords: 'Rupees Eighty Only',
+		});
+		expect(extra.parties['billTo']).toEqual({
+			heading: 'Billed to',
+			lines: ['Kaberi Dutta', '9 Salt Lake Sector I, Kolkata, 700064', 'West Bengal (19)'],
+		});
+		expect(extra.parties['shipTo']?.heading).toBe('Shipped to');
+		expect(extra.taxHeading).toBe('CGST + SGST');
+		expect(extra.rows?.[0]?.cells).toEqual({
+			index: '1',
+			item: 'Extra delivery for parcel ST-2612-531483/P2',
+			hsn: '996812',
+			qty: '1',
+			rate: '₹80.00',
+			taxable: '₹76.20',
+			gstRate: '5%',
+			tax: '₹3.80',
+			amount: '₹80.00',
+		});
+		// The delivery line's SAC is the supplementary invoice's HSN summary.
+		expect(extra.hsnSummary).toEqual([{ hsn: '996812', taxable: '₹76.20', rate: '5%', tax: '₹3.80' }]);
+		expect(extra.totals?.['totals']?.map((row) => row.label)).toEqual(['Taxable value', 'CGST', 'SGST', 'Total']);
+		expect(extra.totals?.['roundOff']).toEqual([]);
+		expect(extra.signatures?.['declaration']).toContain('We declare');
+		// To another State in IGST, with a round off; a note made before the invoice's date was kept names it alone.
+		const igst = debitNoteData(
+			{
+				...charge,
+				interState: true,
+				placeOfSupply: '27',
+				cgstINR: 0,
+				sgstINR: 0,
+				igstINR: 3.8,
+				roundOffINR: 0.01,
+				invoiceDate: undefined,
+				lines: charge.lines.map((row) => ({ ...row, cgstINR: 0, sgstINR: 0, igstINR: 3.8 })),
+			},
+			seller,
+		);
+		expect(igst.values['forTaxInvoice']).toBe('TI/26-27/000005');
+		expect(igst.taxHeading).toBe('IGST');
+		expect(igst.totals?.['totals']?.map((row) => row.label)).toEqual(['Taxable value', 'IGST', 'Total']);
+		expect(igst.totals?.['roundOff']).toEqual([{ label: 'Round off', value: '₹0.01' }]);
+		expect(igst.parties['shipTo']?.lines.at(-1)).toBe('Maharashtra (27)');
 	});
 });
 
@@ -308,8 +382,13 @@ describe('returns routes', () => {
 
 describe('credit note routes', () => {
 	const calls: unknown[][] = [];
+	let extraCharge = false;
 	const service = new Proxy(
-		{ creditNote: async () => note, debitNoteById: async () => debit },
+		{
+			creditNote: async () => note,
+			debitNoteById: async () =>
+				extraCharge ? { ...debit, kind: 'extra_charge', creditNoteId: null, creditNoteNumber: null } : debit,
+		},
 		{
 			get: (target, name) =>
 				(target as Record<string | symbol, unknown>)[name] ??
@@ -389,7 +468,11 @@ describe('credit note routes', () => {
 		const second = reply();
 		await routes.debitNotePdf('dn_1', second as never);
 		expect(second.headers['Content-Type']).toBe('application/pdf');
-		expect(rendered).toEqual(['creditNote', 'creditNote', 'debitNote']);
+		// Picture 24: an extra charge prints on the Supplementary invoice format; its seller is the debit note's own.
+		extraCharge = true;
+		await routes.debitNotePdf('dn_2', reply() as never);
+		extraCharge = false;
+		expect(rendered).toEqual(['creditNote', 'creditNote', 'debitNote', 'supplementaryInvoice']);
 		// Locations brief §9b: each note's own location and registration, as on the day it was made.
 		expect(formats.sellerOf.mock.calls.map(([ref]) => ref)).toEqual([
 			...[1, 2].map(() => ({
@@ -399,13 +482,13 @@ describe('credit note routes', () => {
 				registrationId: 'reg_wb',
 				issuedAt: '2026-11-25T05:00:00.000Z',
 			})),
-			{
+			...[1, 2].map(() => ({
 				doc: 'debitNote',
 				id: debit.id,
 				locationId: 'loc_bar',
 				registrationId: 'reg_wb',
 				issuedAt: '2026-11-25T05:00:00.000Z',
-			},
+			})),
 		]);
 		expect(await routes.creditNoteLog('cn_1')).toEqual(['creditNote', 'cn_1']);
 	});

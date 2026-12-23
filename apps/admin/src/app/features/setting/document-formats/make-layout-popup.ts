@@ -11,7 +11,16 @@ const COLUMNS: ReadonlyArray<ReadonlyArray<{ group: string; docs: readonly Docum
 	[
 		{
 			group: 'sales',
-			docs: ['taxInvoice', 'creditNote', 'debitNote', 'receipt', 'refundVoucher', 'deliveryChallan'],
+			docs: [
+				'taxInvoice',
+				'creditNote',
+				'debitNote',
+				// Order to Invoice brief, picture 24: an extra charge's debit note prints as a supplementary invoice.
+				'supplementaryInvoice',
+				'receipt',
+				'refundVoucher',
+				'deliveryChallan',
+			],
 		},
 		{
 			group: 'purchases',

@@ -3,7 +3,7 @@ title: Government e-invoice and e-way bill APIs
 description: NIC's e-invoice API (auth v1.04, core v1.03), IRIS IRP 6, and NIC's e-way bill API v1.03 as the direct adapters use them.
 status: implemented
 audience: [backend]
-last_verified: '2026-12-16'
+last_verified: '2026-12-23'
 search_keywords: NIC IRP auth v1.04 generate IRN cancel SEK AppKey RSA AES ECB GENEWAYBILL VEHEWB CANEWB EXTENDVALIDITY IRIS IRP 6 einv-apisandbox
 source_of_truth:
     - packages/adapters-gst-edocs/src/nic-crypto.ts

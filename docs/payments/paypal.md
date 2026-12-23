@@ -3,7 +3,7 @@ title: PayPal
 description: The gateway for every currency except rupees, its settings, and the PayPal calls the API makes.
 status: implemented
 audience: [backend, operator]
-last_verified: '2026-12-19'
+last_verified: '2026-12-23'
 search_keywords: PayPal non-INR international markup invoicing webhook
 source_of_truth:
     - packages/core-domain/src/ports/payment-gateway.port.ts
@@ -34,15 +34,16 @@ No PayPal documentation is included. The adapter follows PayPal's Orders v2, Inv
 
 `PayPalGateway` in `packages/adapters-payments/src/paypal` implements `PaymentGatewayPort` and `PaymentRequestPort`. Orders go through `@paypal/paypal-server-sdk` 2.5.0; invoicing, webhook checks and the access token go over REST, because the SDK doesn't cover them.
 
-| Purpose                   | PayPal call                                                  | Used by                                                     |
-| ------------------------- | ------------------------------------------------------------ | ----------------------------------------------------------- |
-| Start a shop payment      | `createOrder` (intent CAPTURE, our attempt id as request id) | Pay at the shop checkout; the browser goes to PayPal's page |
-| Read and finish a payment | `getOrder`, then `captureOrder` once the buyer approved      | The return page, **Check payment status**, the sweep        |
-| Refund                    | `refundCapturedPayment` with our own refund reference        | Available on the adapter; see the refund rule below         |
-| Payment request           | `POST /v2/invoicing/invoices`, then `…/{id}/send`            | **Request online payment** in another currency (admin)      |
-| Read or cancel a request  | `GET /v2/invoicing/invoices/{id}`, `POST …/{id}/cancel`      | **Check payment status**, a request replaced or cancelled   |
-| Check a webhook           | `POST /v1/notifications/verify-webhook-signature`            | `POST /payments/paypal/webhook`                             |
-| Access token              | `POST /v1/oauth2/token`                                      | Every call                                                  |
+| Purpose                   | PayPal call                                                                                                  | Used by                                                     |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------- |
+| Start a shop payment      | `createOrder` (intent CAPTURE, our attempt id as request id)                                                 | Pay at the shop checkout; the browser goes to PayPal's page |
+| Read and finish a payment | `getOrder`, then `captureOrder` once the buyer approved                                                      | The return page, **Check payment status**, the sweep        |
+| Refund                    | `refundCapturedPayment` with our own refund reference, sent as the request id and as the refund's `customId` | Available on the adapter; see the refund rule below         |
+| List a payment's refunds  | `getCapturedPayment` (the capture names its order), then `getOrder`                                          | `fetchRefunds`; see below                                   |
+| Payment request           | `POST /v2/invoicing/invoices`, then `…/{id}/send`                                                            | **Request online payment** in another currency (admin)      |
+| Read or cancel a request  | `GET /v2/invoicing/invoices/{id}`, `POST …/{id}/cancel`                                                      | **Check payment status**, a request replaced or cancelled   |
+| Check a webhook           | `POST /v1/notifications/verify-webhook-signature`                                                            | `POST /payments/paypal/webhook`                             |
+| Access token              | `POST /v1/oauth2/token`                                                                                      | Every call                                                  |
 
 - **Capture is idempotent** by our attempt id, so the return page, **Check payment status** and the sweep can all finish an approved payment without capturing twice.
 - **PayPal's own figures** (gross, fee, net, rupees received and its exchange rate) come from the capture's `seller_receivable_breakdown` and are kept on the payment for the books only. Prices never learn from them.
@@ -50,7 +51,8 @@ No PayPal documentation is included. The adapter follows PayPal's Orders v2, Inv
 - **A webhook only names an attempt.** It is checked over PayPal's own bytes against `PAYPAL_WEBHOOK_ID` and refused when the id is missing; the status enquiry then decides.
 - **The shop sends the buyer to PayPal's approval page** and takes the payment back on the return page; the storefront loads no PayPal script.
 - **Refunds of PayPal payments go to the customer's wallet,** not back through PayPal. The refund voucher or credit note puts the rupee value in the wallet, and gives the 6% mark-up back only when the customer did not choose the return. A cancel before shipping keeps `paypalCancelChargePercent` (6 by default) as "PayPal charges". The rules and routes are in [Customer wallet, refund rules and payment disputes](/business-flows/wallet-and-disputes). When staff refund a customer inside PayPal itself, they record it with `POST /admin/orders/:id/paypal-refunds`.
-- **Disputes and reversals.** PayPal's `CUSTOMER.DISPUTE.*` and `PAYMENT.CAPTURE.REVERSED` notices reach the webhook and make a draft dispute for staff to confirm. `DisputeCheck` asks PayPal for the last seven days of disputes every hour and drafts any case a notice missed. Staff record, confirm and close disputes under `apps/api/src/disputes` (`POST /admin/orders/:id/disputes`, `POST /admin/disputes/:id/confirm`, `POST /admin/disputes/:id/close`; `accounts.post`); see the same business-flow page.
+- **A payment's refunds are really asked of PayPal.** PayPal lists refunds on the order, not the capture, so `fetchRefunds` reads the capture for its order and then the order's refunds, each with our reference as its `customId` (null for a refund made inside PayPal itself). `COMPLETED` reads as completed, `PENDING` as pending, `FAILED` as failed, `CANCELLED` as declined and anything else as under review. An empty list means PayPal holds none; when PayPal can't be asked, or names no order, the call fails instead of answering empty. A reference kept from before captures had ids is taken as the order's own id.
+- **Disputes and reversals.** PayPal's `CUSTOMER.DISPUTE.*` and `PAYMENT.CAPTURE.REVERSED` notices reach the webhook and make a draft dispute for staff to confirm. `DisputeCheck` asks PayPal for the last seven days of disputes every hour and drafts any case a notice missed. Staff record, confirm and close disputes under `apps/api/src/disputes` (`POST /admin/orders/:id/disputes`, `POST /admin/disputes/:id/confirm`, `POST /admin/disputes/:id/close`; `accounts.post`); see the same business-flow page. Recording a dispute needs the person to work at the order's location, and confirming or closing one at the dispute's ([the place guard](../backend/security-and-identity.md)).
 
 ## Settings
 
@@ -65,7 +67,7 @@ PayPal is on only when the client id, the secret and `PAYPAL_ENV` are all set an
 
 ## Bank and clearing
 
-PayPal needs a bank to pay into. **Settings › Payment methods** has a **Pays into** setting for each gateway, and PayPal takes new payments only when its keys are set and a bank is chosen (`gatewayReady`). The choice keeps its start day: payouts from that day go to the new account and earlier payouts keep theirs.
+PayPal needs a bank to pay into. **Settings › Online payment gateways** has a **Pays into** setting for each gateway, and PayPal takes new payments only when its keys are set and a bank is chosen (`gatewayReady`). The choice keeps its start day: payouts from that day go to the new account and earlier payouts keep theirs.
 
 Each gateway's money waits in its own clearing ledger, made when its bank is first chosen: **PayPal clearing** (role `gateway_clearing_paypal`), **CCAvenue clearing** (`gateway_clearing_ccavenue`) and **Razorpay clearing** (`gateway_clearing_razorpay`). PayPal's are never mixed with CCAvenue's. Each PayPal payment records what it should bring into a payout, from PayPal's own figures (`seller_receivable_breakdown`), so a payout and its bank line can be checked against it: the rupees PayPal credits, and as charges the rupees paid less those credited. When PayPal's conversion credits more rupees than the order's value (the 6% markup, or a better rate on the day), PayPal kept nothing: the charges are ₹0 and the order page names the extra as an exchange gain. The order page shows this as the expected payout, the charges and the net, and the worklist lists gateway payments that are in no payout after 7 days. PayPal refunds and disputes post through PayPal's own clearing ledger once it has a bank.
 

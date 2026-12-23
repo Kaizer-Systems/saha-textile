@@ -3,7 +3,7 @@ title: E-invoice and e-way bill
 description: The five paths for e-invoices (IRN and signed QR) and e-way bills, the settings that choose them, and how the order page uses them.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-05'
+last_verified: '2026-12-23'
 search_keywords: e-invoice IRN signed QR e-way bill EWB IRP IRIS NIC GSP Masters India by hand portal Part B update vehicle extend validity cancel
 source_of_truth:
     - packages/contracts/src/edocs.ts
@@ -30,11 +30,11 @@ An e-way bill (EWB) is a separate document for goods on the move: Part A describ
 | E-invoice  | Buyers with a GSTIN (B2B), exports and SEZ, from a GSTIN that the portal shows as enabled (aggregate turnover above ₹5 crore in any year since 2017-18)                                              | Shoppers without a GSTIN |
 | E-way bill | Goods of Rule 138's limit or more on the move (₹50,000; inter-State, and in West Bengal intra-State as well): shop parcels, business sales, stock transfers, goods sent to a tailor or an exhibition | Services-only documents  |
 
-**Rule 138's limit** is law data, never a setting (owner lock, 12 Dec 2026): RS-GST's `ewaybill_value_limit` in force on the movement's day (₹50,000 from 1 April 2018), or, for goods moving within one State, that State's own `ewaybill_value_limit_state` entry when the CA has entered one (read first). Core `eWayBillLimitOn` works it out and `EDocsService.eWayBillLimit(day, fromState, toState)` reads it for the order page (the ships-from location's State to the delivery State; Shipped waits for the number at the limit or more), Dispatch on a transfer and the Send stock pop-up. With no limit in force nothing waits for an e-way bill. Settings › E-invoice and e-way bill shows today's general limit; a figure typed there is kept but decides nothing, and Order settings' old `eWayBillThresholdINR` is no longer read.
+**Rule 138's limit** is law data, never a setting: RS-GST's `ewaybill_value_limit` in force on the movement's day (₹50,000 from 1 April 2018), or, for goods moving within one State, that State's own `ewaybill_value_limit_state` entry when the CA has entered one (read first). Core `eWayBillLimitOn` works it out and `EDocsService.eWayBillLimit(day, fromState, toState)` reads it for the order page (the ships-from location's State to the delivery State; Shipped waits for the number at the limit or more), Dispatch on a transfer and the Send stock pop-up. With no limit in force nothing waits for an e-way bill. Settings › E-invoice and e-way bill shows today's general limit; a figure typed there is kept but decides nothing, and nothing reads Order settings' `eWayBillThresholdINR`.
 
 An e-invoice-enabled supplier's B2B or export tax invoice gets its e-way bill only through the e-invoice system (with the IRN or later by IRN); the e-way bill API refuses it.
 
-**When e-invoicing applies** comes from the law, never a fixed date or a free setting (owner lock, 12 Dec 2026): on a document's day it applies when the company's confirmed PAN turnover (Settings › Company › Turnover, `GET`/`PUT /admin/company/turnover`) of any GST financial year before that day's is above RS-LIMITS' `einvoice_turnover` in force on the day (₹500 crore from October 2020 down to ₹5 crore from August 2023, each by its dates). When the date the portal enabled the GSTIN is recorded (`eInvoiceEnabledFrom`), e-invoices start on the later of the two; empty, the law alone decides. A document must reach the IRP within RS-GST's `einvoice_report_days` (30) when the turnover meets `einvoice_30_days_turnover` on its day (₹100 crore to March 2025, ₹10 crore from April 2025); an older one is refused `doc_date_too_old`. Core `eInvoiceDuty` works it out; `EDocsService.eInvoiceDuty` and `eInvoiceEnabled` (an IRN is needed before Shipped) read it.
+**When e-invoicing applies** comes from the law, never a fixed date or a free setting: on a document's day it applies when the company's confirmed PAN turnover (Settings › Company › Turnover, `GET`/`PUT /admin/company/turnover`) of any GST financial year before that day's is above RS-LIMITS' `einvoice_turnover` in force on the day (₹500 crore from October 2020 down to ₹5 crore from August 2023, each by its dates). When the date the portal enabled the GSTIN is recorded (`eInvoiceEnabledFrom`), e-invoices start on the later of the two; empty, the law alone decides. A document must reach the IRP within RS-GST's `einvoice_report_days` (30) when the turnover meets `einvoice_30_days_turnover` on its day (₹100 crore to March 2025, ₹10 crore from April 2025); an older one is refused `doc_date_too_old`. Core `eInvoiceDuty` works it out; `EDocsService.eInvoiceDuty` and `eInvoiceEnabled` (an IRN is needed before Shipped) read it.
 
 ## Five paths, one set of buttons
 
@@ -52,7 +52,7 @@ An automatic path can be chosen only after its keys pass **Test**. When it doesn
 
 ## Keys
 
-Keys are entered in Settings and sealed with AES-256-GCM under the server key `EDOC_KEYS_KEY` in the `edocKeys` collection; they are never returned, shown again or logged. Without `EDOC_KEYS_KEY` only the by-hand path is offered.
+Keys are entered in Settings and sealed with AES-256-GCM under the server key `EDOC_KEYS_KEY` in the `edocKeys` collection; they are never returned, shown again or logged. Without `EDOC_KEYS_KEY` only the by-hand path is offered. Every API copy uses one sign-in per path and GSTIN, kept sealed under the same key in `edocSessions` and made by one copy at a time under a lease; a token the system refused is never used again ([Government APIs](./government-apis.md)).
 
 | Path              | Needs                                                                                                                                                                                                     |
 | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -68,6 +68,7 @@ Keys are entered in Settings and sealed with AES-256-GCM under the server key `E
 | `eDocuments`   | One per IRN or e-way bill: document, buyer, value, IRN, acknowledgement, signed QR, e-way bill number, validity, Part B, how made, cancellation. One active record of a kind per document     |
 | `edocCalls`    | The activity log: time, GSTIN, path, action, document, result, code and message                                                                                                               |
 | `edocKeys`     | The sealed secrets of each automatic path                                                                                                                                                     |
+| `edocSessions` | The sealed sign-in every API copy shares, one per path and account                                                                                                                            |
 
 ## API
 
@@ -86,9 +87,13 @@ Keys are entered in Settings and sealed with AES-256-GCM under the server key `E
 | POST   | `/admin/edocs/:id/e-way-bill/extend`                     | `edocs.generate` |
 | POST   | `/admin/edocs/:id/e-way-bill/cancel`                     | `edocs.cancel`   |
 
+The two lists (`documents` and `e-way-bills/ending`) cover every location and open only for people who have every location. The actions of one order's or transfer's bill open when the person may see that order or transfer, and Update vehicle, Extend and Cancel need the person to work at the e-document's location (`403 location_out_of_scope`; [the place guard](../backend/security-and-identity.md)). The settings, keys and activity log belong to the whole company.
+
 The order page uses its own endpoints: `POST /admin/orders/:id/e-invoice/raise` and `/e-way-bill/raise` go through `EDocsOrderBridge`, and `PUT /admin/orders/:id/e-invoice` and `/e-way-bill` record what was entered by hand.
 
 The order page's **Connected** label for each document comes from `EDocsOrderBridge`. Each API copy loads it at start (the `edocs-status` start-up task). A change in Settings › E-invoice (paths, keys, a test) loads it again in that copy and raises the change record `edocs-status`, so every other copy loads it again within moments. A copy that missed every signal loads the label again on the first read after 60 seconds (`EDOCS_STATUS_MAX_AGE_MS`). Raise always checks the path itself, so the document is right whatever the label said.
+
+An order that goes from two locations has a tax invoice for each, and each needs its own IRN. An IRN raised or typed by hand is recorded against the order's first issued invoice with no active IRN, so Generate is pressed once for each invoice; when every invoice has one, an IRN entered again replaces the one of the invoice waiting for its parcel. While an issued invoice of a business order that needs e-invoices has no active IRN, the order does not move to Shipped. An e-way bill is recorded against the invoice waiting for its parcel, else the latest.
 
 With tax invoices switched on, Generate on a packed order issues the order's tax invoice first, and the e-document is recorded against it. An automatic e-invoice sends that invoice as it is; see [Tax invoices](../accounts/tax-invoices.md).
 
@@ -120,7 +125,7 @@ Cancelling an e-invoice isn't offered: it would cancel its tax invoice too.
 
 ## Printing
 
-An invoice with an IRN prints the e-invoice band at the foot of every page: the signed QR (about 31 mm), the IRN, the acknowledgement number and date, and the e-way bill number. The renderer's `footerHtml` carries it (Chromium's footer template). The band says the invoice is signed by the IRP, which only the signed QR shows (rule 48(4)), so it prints only when the signed QR prints with it: an IRN typed without the signed file, or a format that leaves the QR out, prints no band, and the IRN and acknowledgement stay facts in the e-invoice block of the page. The to-do ("QR pending") shows only on the admin's e-invoice card, never on the copy the buyer gets (audit V-08, review P8). Invoices without an IRN keep their usual foot.
+An invoice with an IRN prints the e-invoice band at the foot of every page: the signed QR (about 31 mm), the IRN, the acknowledgement number and date, and the e-way bill number. The renderer's `footerHtml` carries it (Chromium's footer template). The band says the invoice is signed by the IRP, which only the signed QR shows (rule 48(4)), so it prints only when the signed QR prints with it: an IRN typed without the signed file, or a format that leaves the QR out, prints no band, and the IRN and acknowledgement stay facts in the e-invoice block of the page. The to-do ("QR pending") shows only on the admin's e-invoice card, never on the copy the buyer gets. Invoices without an IRN keep their usual foot.
 
 Copies follow CGST Rule 48: Original for recipient, Duplicate for transporter, Triplicate for supplier.
 

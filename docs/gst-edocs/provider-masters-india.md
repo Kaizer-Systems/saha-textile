@@ -3,7 +3,7 @@ title: Masters India provider
 description: The provider path for e-invoices and e-way bills through Masters India's plain-JSON API.
 status: implemented
 audience: [backend, operator]
-last_verified: '2026-12-05'
+last_verified: '2026-12-23'
 search_keywords: Masters India GSP generateEinvoice cancelEinvoice ewayBillsGenerate updateVehicleNumber ewayBillCancel ewayBillValidityExtend access_token
 source_of_truth:
     - packages/adapters-gst-edocs/src/masters-india.ts
@@ -17,6 +17,8 @@ Source: docs.mastersindia.co (the plain-JSON "vanila" pages). The provider path 
 ## Sign-in
 
 POST `{base}/oauth/access_token` with `{username, password, client_id, client_secret, grant_type: "password"}` returns `{access_token, expires_in}`. The token travels in the request body (`access_token`) or the query, not in a header. Payloads are plain JSON over TLS.
+
+The account's token is shared by every API copy (one stored session per base address and user, see [Government APIs](./government-apis.md)) and is signed in again when under a minute of it is left; a sign-in answer with no `expires_in` is taken as lasting an hour. An answer that names the token is retried once with a fresh one, and the refused token is never used again. Settings › Test always signs in afresh, so the keys themselves are checked.
 
 ## Answers
 

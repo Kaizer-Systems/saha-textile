@@ -3,7 +3,7 @@ title: Razorpay
 description: The Razorpay slot in the payment settings, and the fact that no Razorpay adapter exists.
 status: planned
 audience: [backend, operator]
-last_verified: '2026-12-05'
+last_verified: '2026-12-23'
 search_keywords: Razorpay INR gateway adapter payment port
 source_of_truth:
     - packages/core-domain/src/ports/payment-gateway.port.ts
@@ -29,16 +29,16 @@ None. `packages/adapters-payments` holds the CCAvenue and PayPal adapters only. 
 
 ## What the code already names
 
-| Place                                   | What it holds for Razorpay                                                                                         |
-| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `PaymentGatewayId` and `InrGatewayId`   | The `razorpay` id, so the settings can name it.                                                                    |
-| `GET /admin/payments/routing`           | `built.razorpay` is `false` and `keysOnServer.razorpay` is `false`; the response also carries its clearing ledger. |
-| `GATEWAY_CLEARING`                      | The ledger **Razorpay clearing** (role `gateway_clearing_razorpay`), made when a bank is first chosen for it.      |
-| `paysInto` and `charges` in the routing | A **Pays into** bank list and agreed charges for the `razorpay` id.                                                |
+| Place                                   | What it holds for Razorpay                                                                                                                                              |
+| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PaymentGatewayId` and `InrGatewayId`   | The `razorpay` id, so the settings can name it.                                                                                                                         |
+| `GET /admin/payments/routing`           | `built.razorpay` is `false` and `keysOnServer.razorpay` is `false`; the response also carries its clearing ledger.                                                      |
+| `GATEWAY_CLEARING`                      | The ledger **Razorpay clearing** (role `gateway_clearing_razorpay`), made when a bank is first chosen for it.                                                           |
+| `paysInto` and `charges` in the routing | A **Pays into** bank list and agreed charges for the `razorpay` id; a charge's GST rate left empty is the rate `RS-HSN-RATES` gives a payment fee on the payment's day. |
 
 ## Limitations
 
-- No Razorpay adapter exists, so the gateway cannot take or refund a payment.
+- No Razorpay adapter exists, so the gateway cannot take or refund a payment, and choosing it as the active INR gateway is refused (`gateway_not_built`).
 - Razorpay is not a value of the shared contract enum `PaymentGateway`, which the stored payment records use.
 
 Return to [Payments](/payments).

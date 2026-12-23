@@ -57,7 +57,7 @@ PAYPAL_ENV=sandbox
 PAYPAL_WEBHOOK_ID=LOCAL-GATEWAY-SIMULATOR-WEBHOOK
 ```
 
-Checkout also needs a bank chosen for each gateway to pay into (Settings › Payment methods), as it does with the real gateways.
+Checkout also needs a bank chosen for each gateway to pay into (Settings › Online payment gateways), as it does with the real gateways.
 
 From code (a Playwright global set-up, a script):
 
@@ -111,7 +111,7 @@ await routeGatewaysToSimulator(context, { simulator: 'http://127.0.0.1:4736' });
 
 ## How a payment ends
 
-Without a plan, the browser lands on the simulator's page (at CCAvenue's billing address or PayPal's payer address, routed to the simulator) with one button per ending (stable labels for Playwright: **Pay**, **Fail (declined)**, **Cancel**, **Pending (Awaited)**, **Paid, status not yet known**, **Time out**, **Paid, high fraud risk**, **Close without returning**; for PayPal **Approve**, **Approve (payment held for review)**, **Approve (card declined at capture)**, **Cancel and return**, **Close without returning**).
+Without a plan, the browser lands on the simulator's page (at CCAvenue's billing address or PayPal's payer address, routed to the simulator) with one button per ending (stable labels for Playwright, written here exactly as the buttons read: `Pay`, `Fail (declined)`, `Cancel`, `Pending (Awaited)`, `Paid, status not yet known`, `Time out`, `Paid, high fraud risk`, `Close without returning`; for PayPal `Approve`, `Approve (payment held for review)`, `Approve (card declined at capture)`, `Cancel and return`, `Close without returning`).
 
 A plan decides it beforehand, so the page finishes on its own:
 

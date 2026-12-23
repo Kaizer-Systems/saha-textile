@@ -59,10 +59,10 @@ Before you begin, have these ready:
 
 1. Open **Events › New Sale**.
 2. On the **General** tab, type the **Name**. Only the admin sees it, for example "Durga Puja Sale 2027".
-3. Type the **Shop title**: the line the shop's top bar, the phone strip and the popup show. Use the Language switch at the top of the form to write it in each language. While you write another language, the English text shows beside the field as a guide.
+3. Type the **Shop title**: the line the shop's top bar, the phone strip and the popup show. Use the Language switch at the top of the form to write it in each language. While you write another language, the English text shows under the field as a guide.
 4. Set **Starts at (IST)** and **Ends at (IST)**. Both are India time, whatever the computer's clock is set to. The form repeats each time in words under the field.
 5. Under **Link to**, choose where the top bar line, the popup button and the message lead: **A category**, **A product**, **A shop page**, or **Type a shop address**.
-6. Leave **Show countdown in top bar** on to show the time left in the shop's top bar.
+6. Switch **Show countdown in top bar** on to show the time left in the shop's top bar.
 7. Press **Save event**. The event is saved as a **Draft**.
 
 ## Step 2: set the discounts

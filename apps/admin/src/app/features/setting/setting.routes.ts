@@ -1,7 +1,13 @@
 import { Routes } from '@angular/router';
 
+import { asks } from '@core/guards/permission.guard';
+
 import { Setting } from './setting';
 
+/**
+ * Settings. A page asks for See Settings pages (the section's default in `routes/content.routes.ts`) unless it says
+ * otherwise here: the pages with a permission of their own in the menu, and the add and edit forms.
+ */
 export default [
 	{
 		path: '',
@@ -17,20 +23,24 @@ export default [
 	},
 	{
 		path: 'stores/create',
+		data: asks('setting.edit'),
 		loadComponent: () =>
 			import('./stores/form-store-location/form-store-location').then((m) => m.FormStoreLocation),
 	},
 	{
 		path: 'stores/edit/:id',
+		data: asks('setting.edit'),
 		loadComponent: () =>
 			import('./stores/form-store-location/form-store-location').then((m) => m.FormStoreLocation),
 	},
 	{
 		path: 'mailboxes',
+		data: asks('mailbox.manage'),
 		loadComponent: () => import('./mailboxes/mailboxes').then((m) => m.MailboxesSettings),
 	},
 	{
 		path: 'languages',
+		data: asks('language.manage'),
 		loadComponent: () => import('./languages/languages').then((m) => m.LanguagesSettings),
 	},
 	{
@@ -39,11 +49,13 @@ export default [
 	},
 	{
 		path: 'image-profiles/create',
+		data: asks('setting.edit'),
 		loadComponent: () =>
 			import('./image-profiles/image-profile-form/image-profile-form').then((m) => m.ImageProfileForm),
 	},
 	{
 		path: 'image-profiles/edit/:key',
+		data: asks('setting.edit'),
 		loadComponent: () =>
 			import('./image-profiles/image-profile-form/image-profile-form').then((m) => m.ImageProfileForm),
 	},
@@ -71,6 +83,7 @@ export default [
 	{
 		// Postings and Convert brief AC2 (owner-approved 2026-11-24).
 		path: 'company/convert',
+		data: asks('accounts_template.edit'),
 		loadComponent: () => import('./company/convert-page').then((m) => m.ConvertPage),
 	},
 	{
@@ -81,6 +94,7 @@ export default [
 	{
 		// Cash boxes, notes and coins, and rules (accounts brief O1, owner-approved 2026-11-23).
 		path: 'cash-boxes',
+		data: asks('cash.settings'),
 		loadComponent: () => import('./cash-boxes/cash-boxes').then((m) => m.CashBoxesSettings),
 	},
 	{
@@ -91,37 +105,44 @@ export default [
 	{
 		// Brief 26 AU1: the whole admin's audit trail.
 		path: 'audit-trail',
+		data: asks('audit.index'),
 		loadComponent: () => import('@features/audit/audit-trail-page').then((m) => m.AuditTrailPage),
 	},
 	{
 		// Payroll rules as dated versions (accounts brief S1).
 		path: 'payroll-rules',
+		data: asks('accounts.index'),
 		loadComponent: () => import('@features/payroll/payroll-rules-page').then((m) => m.PayrollRulesPage),
 	},
 	{
 		// Accounts templates AT2 (owner-approved 2026-11-24).
 		path: 'accounts-templates',
+		data: asks('accounts.index'),
 		loadComponent: () =>
 			import('./accounts-templates/accounts-templates-page').then((m) => m.AccountsTemplatesPage),
 	},
 	{
 		// Accounts templates AT4: roles in this company's books (owner-approved 2026-11-24).
 		path: 'accounts-templates/roles',
+		data: asks('accounts.index'),
 		loadComponent: () => import('./accounts-templates/roles-page').then((m) => m.RolesPage),
 	},
 	{
 		// Accounts templates AT5: a tax rule set, the rule set builder (owner-approved 2026-11-24).
 		path: 'accounts-templates/rules/:code',
+		data: asks('accounts.index'),
 		loadComponent: () => import('./accounts-templates/rule-set-builder').then((m) => m.RuleSetBuilderPage),
 	},
 	{
 		// Accounts templates AT6: a report template, the report builder (owner-approved 2026-11-24).
 		path: 'accounts-templates/reports/:code',
+		data: asks('accounts.index'),
 		loadComponent: () => import('./accounts-templates/report-builder').then((m) => m.ReportBuilderPage),
 	},
 	{
 		// Accounts templates AT3: one template, the chart builder (owner-approved 2026-11-24).
 		path: 'accounts-templates/:code',
+		data: asks('accounts.index'),
 		loadComponent: () => import('./accounts-templates/template-builder').then((m) => m.TemplateBuilderPage),
 	},
 	{
@@ -152,6 +173,7 @@ export default [
 	{
 		// Addendum 2, EI14.
 		path: 'edocs/activity',
+		data: asks('edocs.settings'),
 		loadComponent: () => import('./edocs/edoc-activity').then((m) => m.EDocActivityPage),
 	},
 	{
@@ -174,11 +196,14 @@ export default [
 	},
 	{
 		path: 'insights',
+		data: asks('insights.manage'),
 		loadComponent: () => import('./insights-settings/insights-settings').then((m) => m.InsightsSettingsPage),
 	},
 	{
 		// Salesman and commission brief (S2, owner 23 Dec 2026): the rule sets, the builder, Where commission rules apply.
 		path: 'commission-rules',
+		// Any one of the payroll codes reads them, as the menu and the server say.
+		data: asks(['payroll.index', 'payroll.edit', 'payroll.post']),
 		loadChildren: () => import('@features/commission/commission.routes'),
 	},
 ] as Routes;

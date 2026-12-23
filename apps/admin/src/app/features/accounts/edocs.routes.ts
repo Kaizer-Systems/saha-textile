@@ -1,5 +1,7 @@
 import type { Routes } from '@angular/router';
 
+import { asks } from '@core/guards/permission.guard';
+
 /** The tabs of Accounts › Vouchers (A1), each a route of the one list page. */
 const VOUCHER_LISTS = [
 	'receipts',
@@ -16,16 +18,19 @@ const VOUCHER_LISTS = [
 /**
  * Accounts › E-invoices and E-way bills (addendum 2, EI12–EI13), Vouchers (Q3, Q4), Ledgers (Q1, Q2) and Periods and
  * locks (T1, T2), a tax invoice's page (D1, Q5). The Accounts menu grows with D6.
+ *
+ * A page asks for See the books (the section's default in `routes/content.routes.ts`) unless it says otherwise here:
+ * the two e-document lists and a return's page are See orders, and a form asks what the server asks to save it.
  */
 export default [
 	{
 		path: 'e-invoices',
-		data: { kind: 'eInvoice' },
+		data: { kind: 'eInvoice', ...asks('order.index') },
 		loadComponent: () => import('./edoc-list').then((m) => m.EDocListPage),
 	},
 	{
 		path: 'e-way-bills',
-		data: { kind: 'eWayBill' },
+		data: { kind: 'eWayBill', ...asks('order.index') },
 		loadComponent: () => import('./edoc-list').then((m) => m.EDocListPage),
 	},
 	// Accounts › Vouchers (A1–A9): one tab per kind of voucher, ahead of a voucher's own page.
@@ -48,16 +53,28 @@ export default [
 		data: { list: 'dayBook' },
 		loadComponent: () => import('./accounts-list-page').then((m) => m.AccountsListPage),
 	},
-	{ path: 'vouchers/new', loadComponent: () => import('./voucher-form').then((m) => m.VoucherFormPage) },
+	{
+		path: 'vouchers/new',
+		data: asks('accounts.post'),
+		loadComponent: () => import('./voucher-form').then((m) => m.VoucherFormPage),
+	},
 	// Q3: journal vouchers saved as drafts, listed on the vouchers page's own Drafts tab (before `vouchers/:id`).
 	{
 		path: 'vouchers/drafts',
-		data: { tab: 'drafts' },
+		data: { tab: 'drafts', ...asks('accounts.post') },
 		loadComponent: () => import('./vouchers-list').then((m) => m.VouchersListPage),
 	},
-	{ path: 'vouchers/drafts/:draftId', loadComponent: () => import('./voucher-form').then((m) => m.VoucherFormPage) },
+	{
+		path: 'vouchers/drafts/:draftId',
+		data: asks('accounts.post'),
+		loadComponent: () => import('./voucher-form').then((m) => m.VoucherFormPage),
+	},
 	// E1: a posted voucher edited into its next version, in the same form.
-	{ path: 'vouchers/:id/edit', loadComponent: () => import('./voucher-form').then((m) => m.VoucherFormPage) },
+	{
+		path: 'vouchers/:id/edit',
+		data: asks('accounts.post'),
+		loadComponent: () => import('./voucher-form').then((m) => m.VoucherFormPage),
+	},
 	{ path: 'vouchers/:id', loadComponent: () => import('./voucher-view').then((m) => m.VoucherViewPage) },
 	{ path: 'ledgers', loadComponent: () => import('./chart-of-accounts').then((m) => m.ChartOfAccountsPage) },
 	{
@@ -70,8 +87,16 @@ export default [
 		loadComponent: () => import('./delivery-bills/shipping-month-page').then((m) => m.ShippingMonthPage),
 	},
 	{ path: 'banks', loadComponent: () => import('./banks/banks-list').then((m) => m.BanksListPage) },
-	{ path: 'banks/new', loadComponent: () => import('./banks/bank-form').then((m) => m.BankFormPage) },
-	{ path: 'banks/:id/edit', loadComponent: () => import('./banks/bank-form').then((m) => m.BankFormPage) },
+	{
+		path: 'banks/new',
+		data: asks('accounts.edit'),
+		loadComponent: () => import('./banks/bank-form').then((m) => m.BankFormPage),
+	},
+	{
+		path: 'banks/:id/edit',
+		data: asks('accounts.edit'),
+		loadComponent: () => import('./banks/bank-form').then((m) => m.BankFormPage),
+	},
 	{
 		path: 'banks/matching-rules',
 		loadComponent: () => import('./banks/matching-rules').then((m) => m.MatchingRulesPage),
@@ -86,6 +111,7 @@ export default [
 	},
 	{
 		path: 'banks/:id/import',
+		data: asks('accounts.edit'),
 		loadComponent: () => import('./banks/statement-import').then((m) => m.StatementImportPage),
 	},
 	{ path: 'banks/:id', loadComponent: () => import('./banks/bank-page').then((m) => m.BankPage) },
@@ -113,7 +139,11 @@ export default [
 		loadComponent: () => import('./assets/depreciation-page').then((m) => m.DepreciationPage),
 	},
 	{ path: 'recurring', loadComponent: () => import('./assets/recurring-page').then((m) => m.RecurringPage) },
-	{ path: 'assets/new', loadComponent: () => import('./assets/asset-form').then((m) => m.AssetFormPage) },
+	{
+		path: 'assets/new',
+		data: asks('accounts.post'),
+		loadComponent: () => import('./assets/asset-form').then((m) => m.AssetFormPage),
+	},
 	{ path: 'assets/:id', loadComponent: () => import('./assets/asset-form').then((m) => m.AssetFormPage) },
 	// Brief 26 B3: TDS payable, challans and the 26Q working.
 	{ path: 'tds', loadComponent: () => import('./tds-payable-page').then((m) => m.TdsPayablePage) },
@@ -135,7 +165,11 @@ export default [
 		path: 'reports/customer-money',
 		loadComponent: () => import('./reports/customer-money-page').then((m) => m.CustomerMoneyPage),
 	},
-	{ path: 'reports/audit', loadComponent: () => import('./reports/audit-page').then((m) => m.AuditPage) },
+	{
+		path: 'reports/audit',
+		data: asks('accounts.lock'),
+		loadComponent: () => import('./reports/audit-page').then((m) => m.AuditPage),
+	},
 	{ path: 'reports/cash-flow', loadComponent: () => import('./reports/cash-flow-page').then((m) => m.CashFlowPage) },
 	{ path: 'reports/ratios', loadComponent: () => import('./reports/cash-flow-page').then((m) => m.RatiosPage) },
 	{
@@ -151,7 +185,11 @@ export default [
 		loadComponent: () => import('./reports/report-builder-page').then((m) => m.ReportBuilderPage),
 	},
 	{ path: 'invoices/:id', loadComponent: () => import('./invoice-view').then((m) => m.InvoiceViewPage) },
-	{ path: 'returns/:id', loadComponent: () => import('./return-page').then((m) => m.ReturnPage) },
+	{
+		path: 'returns/:id',
+		data: asks('order.index'),
+		loadComponent: () => import('./return-page').then((m) => m.ReturnPage),
+	},
 	{ path: 'credit-notes/:id', loadComponent: () => import('./credit-note-page').then((m) => m.CreditNotePage) },
 	{
 		path: 'refund-vouchers/:id',
@@ -162,10 +200,12 @@ export default [
 	{ path: 'payment-vouchers', pathMatch: 'full', redirectTo: 'vouchers/paymentVouchers' },
 	{
 		path: 'self-invoices/new',
+		data: asks('accounts.post'),
 		loadComponent: () => import('./self-invoice-form').then((m) => m.SelfInvoiceFormPage),
 	},
 	{
 		path: 'self-invoices/:id/edit',
+		data: asks('accounts.post'),
 		loadComponent: () => import('./self-invoice-form').then((m) => m.SelfInvoiceFormPage),
 	},
 	{ path: 'self-invoices/:id', loadComponent: () => import('./self-invoice-page').then((m) => m.SelfInvoicePage) },

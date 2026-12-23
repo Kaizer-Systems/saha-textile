@@ -71,6 +71,8 @@ const GST_PROBLEMS = new Set([
 	'gst_registration_not_in_force',
 	'gst_year_not_in_rules',
 	'composition_rate_missing',
+	// A GST route asks for someone who works at every location; the guard refuses anyone else in these words.
+	'location_out_of_scope',
 ]);
 
 /** Copy check 6: Approve refused because the books changed after Prepare (the return pages show it as a warning). */

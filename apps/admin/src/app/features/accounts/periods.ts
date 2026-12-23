@@ -41,6 +41,7 @@ export const LOCK_REFUSALS: Readonly<Record<string, string>> = {
 	year_closed_reopen_year_first: 'accounts_reopen_year_closed',
 	year_finalised: 'accounts_reopen_year_finalised',
 	period_lock_changed: 'accounts_period_lock_changed',
+	location_out_of_scope: 'accounts_period_out_of_scope',
 };
 
 /** A column's state in a month: the strictest of its parts (locked > closed for staff > open). */

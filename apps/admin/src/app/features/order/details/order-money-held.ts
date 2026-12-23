@@ -6,6 +6,7 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 
 import { RupeesPipe } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
+import { ActsAtDirective } from '@shared/directives/acts-at.directive';
 
 import { type GiveBackWay, OrderGiveBack } from './order-give-back';
 import { heldMoneyRights } from './order-money-rights';
@@ -35,7 +36,7 @@ export async function openGiveBack(modals: NgbModal, detail: AdminOrderDetail, w
  */
 @Component({
 	selector: 'app-order-money-held',
-	imports: [TranslocoModule, RupeesPipe],
+	imports: [ActsAtDirective, TranslocoModule, RupeesPipe],
 	templateUrl: './order-money-held.html',
 })
 export class OrderMoneyHeld {

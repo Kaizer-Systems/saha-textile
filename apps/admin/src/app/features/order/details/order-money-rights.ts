@@ -14,12 +14,14 @@ export interface HeldMoneyRights {
 
 /**
  * The one rule for the choices offered for held money, on the invoice pop-up and on the Held card (OA-07, OA-08):
- * giving money back needs Order › Edit and Refund › Action, exactly what the server's give-back route asks; the wallet
+ * giving money back needs See orders and Give money back, exactly what the server's give-back route asks since 23 Dec
+ * 2026 (`POST /admin/orders/:id/money-left/refund`; it asked Edit orders before, so a cashier the server allows was
+ * not offered it); the wallet
  * and another order also need the buyer to have an account (a guest's money can only be refunded); another order also
  * needs Order › Create. Someone without these still sees the money and "Hold it", never a button the server refuses.
  */
 export function heldMoneyRights(permissions: readonly string[], order: Pick<Order, 'buyer'> | null): HeldMoneyRights {
-	const giveBack = permissions.includes('order.edit') && permissions.includes('refund.action');
+	const giveBack = permissions.includes('order.index') && permissions.includes('refund.action');
 	const buyer = order?.buyer;
 	const account = !!(buyer?.kind === 'business' ? buyer.businessId : buyer?.customerId);
 	return {

@@ -21,6 +21,7 @@
 	<div class="d-flex mt-3 flex-wrap gap-2">
 		<button
 			*hasPermission="'accounts.post'"
+			appActsAt
 			type="button"
 			class="btn btn-theme btn-sm"
 			(click)="act.emit({ kind: 'confirm', dispute })"
@@ -34,6 +35,7 @@
 	<div class="d-flex mt-3 flex-wrap gap-2">
 		<button
 			*hasPermission="'accounts.post'"
+			appActsAt
 			type="button"
 			class="btn btn-theme btn-sm"
 			(click)="act.emit({ kind: 'close', dispute })"
@@ -71,6 +73,7 @@
 		<div class="d-flex mt-3 flex-wrap gap-2">
 			<button
 				*hasPermission="'accounts.post'"
+				appActsAt
 				type="button"
 				class="btn btn-outline btn-sm"
 				(click)="act.emit({ kind: 'recovery', dispute })"
@@ -80,6 +83,7 @@
 			</button>
 			@if (owing.asked && canApprove()) {
 			<button
+				appActsAt
 				type="button"
 				class="btn btn-theme btn-sm"
 				(click)="act.emit({ kind: 'approve', dispute })"
@@ -90,6 +94,7 @@
 			} @else if (!owing.asked) {
 			<button
 				*hasPermission="'accounts.post'"
+				appActsAt
 				type="button"
 				class="btn btn-outline btn-sm"
 				(click)="act.emit({ kind: 'writeOff', dispute })"

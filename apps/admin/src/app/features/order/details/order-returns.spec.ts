@@ -76,7 +76,7 @@ describe('the order’s returns card (B1, B2, B10, B11)', () => {
 		await vi.waitFor(() => expect(card.view.data()).toBeTruthy());
 		expect(card.openParcels().map((p) => p.shipmentId)).toEqual(['shp_1']);
 		expect(card.empty()).toBe(false);
-		expect(card.canEdit()).toBe(true);
+		expect(card.canReturn()).toBe(true);
 		expect(card.day(null)).toBe('');
 		expect(card.day('2026-11-28')).toBe('28 Nov 2026');
 		expect(card.rupees(4680)).toBe('₹4,680.00');

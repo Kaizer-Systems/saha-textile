@@ -5,6 +5,7 @@
 			<h5>{{ 'ord_salesman' | transloco }}</h5>
 			@if (canChange() && o.shipsFromLocationId) {
 			<button
+				appActsAt
 				type="button"
 				class="btn btn-outline btn-sm"
 				id="order_salesman_change"

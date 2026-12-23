@@ -3,9 +3,11 @@
 	<div class="card-body">
 		<div class="title-header d-flex align-items-center justify-content-between flex-wrap gap-2">
 			<h5>{{ 'ret_card_title' | transloco }}</h5>
-			@if (canEdit() && v.invoiceId) {
+			@if ((canReturn() || canAdjust()) && v.invoiceId) {
 			<div class="d-flex flex-wrap gap-2">
+				@if (canReturn()) {
 				<button
+					appActsAt
 					type="button"
 					class="btn btn-theme btn-sm"
 					id="ret_start_open"
@@ -16,7 +18,9 @@
 					<i class="ri-arrow-go-back-line"></i>
 					{{ 'ret_start' | transloco }}
 				</button>
+				} @if (canAdjust()) {
 				<button
+					appActsAt
 					type="button"
 					class="btn btn-outline btn-sm"
 					id="ret_adjust_open"
@@ -25,6 +29,7 @@
 					<i class="ri-price-tag-3-line"></i>
 					{{ 'ret_price_adjustment' | transloco }}
 				</button>
+				}
 			</div>
 			}
 		</div>
@@ -50,8 +55,9 @@
 					'ret_parcel_delivered' : 'ret_parcel_shipped') | transloco }}
 				</small>
 			</span>
-			@if (canEdit() && v.invoiceId) { @if (parcel.delivered) {
+			@if (v.invoiceId) { @if (parcel.delivered) { @if (canReturn()) {
 			<button
+				appActsAt
 				type="button"
 				class="btn btn-outline btn-sm"
 				[disabled]="!parcel.windowOpen"
@@ -59,8 +65,9 @@
 			>
 				{{ 'ret_start' | transloco }}
 			</button>
-			} @else if (back) {
+			} } @else if (back && canShip()) {
 			<button
+				appActsAt
 				type="button"
 				class="btn btn-outline btn-sm"
 				[disabled]="busy()"
@@ -76,8 +83,11 @@
 				<b>{{ 'ret_still_at_shop' | transloco }}</b>
 				<small class="text-muted ms-1">{{ 'ret_not_in_parcel' | transloco: { pieces: waiting } }}</small>
 			</span>
-			@if (canEdit()) {
+			@if (canCancelPieces()) {
+			<!-- Cancelling touches every location's part of the order, so it needs Works here at all of them. -->
 			<button
+				appActsAt
+				actsAtNeed="actEvery"
 				type="button"
 				class="btn btn-outline btn-sm text-danger"
 				(click)="cancelWaiting.emit()"
@@ -92,8 +102,9 @@
 				<b>{{ parcel.number }}</b>
 				<small class="text-muted ms-1">{{ parcel.courier }}</small>
 			</span>
-			@if (canEdit()) {
+			@if (canShip()) {
 			<button
+				appActsAt
 				type="button"
 				class="btn btn-outline btn-sm"
 				[disabled]="busy()"

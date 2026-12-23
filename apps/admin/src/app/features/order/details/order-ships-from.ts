@@ -12,6 +12,7 @@ import { orderRefusal } from '@core/orders/order-refusal';
 import { ORDERS_KEY } from '@core/orders/orders.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { ActsAtDirective } from '@shared/directives/acts-at.directive';
 
 import type { RoutingPlan, ShipsFromView, ShipsFromWrite } from '@saha-textile/contracts';
 
@@ -51,7 +52,7 @@ const TRANSFER = 'transfer';
  */
 @Component({
 	selector: 'app-order-ships-from',
-	imports: [TranslocoModule, NgTemplateOutlet],
+	imports: [ActsAtDirective, TranslocoModule, NgTemplateOutlet],
 	templateUrl: './order-ships-from.html',
 })
 export class OrderShipsFromCard {

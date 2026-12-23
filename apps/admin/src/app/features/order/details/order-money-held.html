@@ -16,6 +16,7 @@
 		}
 		<div class="d-grid gap-2">
 			<button
+				appActsAt
 				type="button"
 				class="btn btn-outline"
 				(click)="giveBack('own')"
@@ -25,6 +26,7 @@
 			</button>
 			@if (rights().wallet) {
 			<button
+				appActsAt
 				type="button"
 				class="btn btn-outline"
 				(click)="giveBack('wallet')"
@@ -34,6 +36,7 @@
 			</button>
 			}
 			<button
+				appActsAt
 				type="button"
 				class="btn btn-outline"
 				(click)="giveBack('bank_transfer')"
@@ -43,6 +46,7 @@
 			</button>
 			@if (rights().another) {
 			<button
+				appActsAt
 				type="button"
 				class="btn btn-outline"
 				(click)="useForAnother()"

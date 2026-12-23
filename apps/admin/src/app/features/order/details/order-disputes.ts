@@ -4,6 +4,7 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 
 import { money } from '@core/orders/order-format';
 import { rupees, shortDate, shortDateTime } from '@core/purchasing/purchasing-format';
+import { ActsAtDirective } from '@shared/directives/acts-at.directive';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 
 import type { ChargebackRecovery, OrderPayment, PaymentDispute } from '@saha-textile/contracts';
@@ -30,7 +31,7 @@ export interface DisputeFact {
 @Component({
 	selector: 'app-order-disputes',
 	templateUrl: './order-disputes.html',
-	imports: [TranslocoModule, HasPermissionDirective],
+	imports: [ActsAtDirective, TranslocoModule, HasPermissionDirective],
 })
 export class OrderDisputes {
 	private readonly transloco = inject(TranslocoService);

@@ -31,6 +31,24 @@ export interface ReachLocation {
 /** The location, or the locations, a record belongs to (a split order or a transfer has several). */
 export type RecordLocations = string | null | undefined | readonly (string | null | undefined)[];
 
+/**
+ * An order's own locations, for `appRecordAt` and `lookOnly`: where it ships from, and each line's own when the
+ * order is split between locations. The same list the server's place guard judges an order by (core `placesOf`,
+ * which no browser entry of core carries); the server decides, this only keeps a refusal from being offered.
+ */
+export function orderLocations(
+	order:
+		| { shipsFromLocationId?: string | null; lines: readonly { fromLocationId?: string | null }[] }
+		| null
+		| undefined,
+): string[] {
+	if (!order) return [];
+	const places = order.shipsFromLocationId ? [order.shipsFromLocationId] : [];
+	for (const line of order.lines)
+		if (line.fromLocationId && !places.includes(line.fromLocationId)) places.push(line.fromLocationId);
+	return places;
+}
+
 /** `act`: Works here at one of the record's locations. `actEvery`: at every one of them (cancelling a whole order). */
 export type ReachNeed = 'act' | 'actEvery';
 

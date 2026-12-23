@@ -8,6 +8,19 @@ import { injectLocationReach, type ReachNeed, type RecordLocations } from '@shar
 export const LOOK_ONLY_WORDS = 'location_problem_location_out_of_scope';
 
 /**
+ * Says once, for a whole page or card, which location or locations its record belongs to, so every `appActsAt`
+ * inside it (in this template or in a component it holds) can be written without a value:
+ *
+ *   <div [appRecordAt]="places()"> … <button appActsAt (click)="save()">Save</button> … </div>
+ *
+ * A pop-up opens outside the page, so an action inside one names its record itself.
+ */
+@Directive({ selector: '[appRecordAt]' })
+export class RecordAtDirective {
+	readonly at = input<RecordLocations>(undefined, { alias: 'appRecordAt' });
+}
+
+/**
  * Greys an action on a record of a location the signed-in person can only look at, with the reason on hover
  * (Users and Roles round 3: the server answers 403 `location_out_of_scope` there). The one shared way for every
  * screen: put it on the button or link, or on the element that holds a row of them, with the record's location or
@@ -15,6 +28,7 @@ export const LOOK_ONLY_WORDS = 'location_problem_location_out_of_scope';
  *
  *   <button type="button" [appActsAt]="entry.locationId" (click)="post()">Post</button>
  *   <div class="d-flex gap-2" [appActsAt]="order.locationIds" actsAtNeed="actEvery">…</div>
+ *   <button type="button" appActsAt (click)="post()">Post</button>   (inside an element with `appRecordAt`)
  *
  * While the person can only look: the element is dimmed with Bootstrap's own `opacity-50`, says `aria-disabled`,
  * shows the reason as its hover name, and a press does nothing: the press is stopped on its way down to the
@@ -33,13 +47,19 @@ export class ActsAtDirective implements DoCheck {
 	private readonly element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
 	private readonly transloco = inject(TranslocoService);
 	private readonly reach = injectLocationReach();
+	private readonly record = inject(RecordAtDirective, { optional: true });
 
-	/** The record's location, or every location it belongs to. */
+	/** The record's location, or every location it belongs to; left out, the nearest `appRecordAt` says it. */
 	readonly at = input<RecordLocations>(undefined, { alias: 'appActsAt' });
 	/** `actEvery` for a change to every location's part at once (cancelling a whole order). */
 	readonly need = input<ReachNeed>('act', { alias: 'actsAtNeed' });
 
-	readonly refused = computed(() => this.reach.lookOnly(this.at(), this.need()));
+	readonly refused = computed(() => {
+		const own = this.at();
+		// Written with no value, the attribute arrives as an empty text: the record's locations come from above.
+		const at = own === undefined || own === '' ? this.record?.at() : own;
+		return this.reach.lookOnly(at, this.need());
+	});
 
 	/** The element's own hover name, kept while the reason stands in its place. */
 	private own: string | null = null;

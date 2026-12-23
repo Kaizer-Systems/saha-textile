@@ -24,8 +24,10 @@ import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { GATEWAY_NAMES } from '@features/accounts/banks/gateway-names';
 import { askConfirmComment, askReason } from '@features/purchasing/shared/popups';
+import { ActsAtDirective, RecordAtDirective } from '@shared/directives/acts-at.directive';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { EWayBillActionsView } from '@shared/ui/ewb-actions/ewb-actions';
+import { orderLocations } from '@shared/util/location-reach';
 
 import { OrderClosePopup, type CloseOutcome } from './order-close-popup';
 import { OrderDisputePopup, type DisputePopupMode } from './order-dispute-popup';
@@ -36,13 +38,13 @@ import { INVOICE_CONFIRMED_HOW, OrderInvoiceAddressPopup } from './order-invoice
 import { OrderInvoicesCard } from './order-invoices';
 import { OrderMakeInvoice } from './order-make-invoice';
 import { OrderMoneyHeld, openGiveBack } from './order-money-held';
-import { OrderSalesmanCard } from './order-salesman';
 import { OrderPapers } from './order-papers';
 import { OrderParcelChallans } from './order-parcel-challans';
 import { OrderPaymentPopup } from './order-payment-popup';
 import { OrderPaypalRefundPopup } from './order-paypal-refund-popup';
 import { OrderRequestPopup } from './order-request-popup';
 import { OrderReturnsCard } from './order-returns';
+import { OrderSalesmanCard } from './order-salesman';
 import { OrderSendPopup, type SendChannel, type SendOutcome } from './order-send-popup';
 import { OrderShipsFromCard } from './order-ships-from';
 import { OrderStatusPopup, indiaToday, parcelShort, parcelStatusOf } from './order-status-popup';
@@ -102,6 +104,8 @@ function firstName(name: string): string {
 	templateUrl: './details.html',
 	styleUrls: ['./details.scss'],
 	imports: [
+		ActsAtDirective,
+		RecordAtDirective,
 		EWayBillActionsView,
 		HasPermissionDirective,
 		NgTemplateOutlet,
@@ -180,8 +184,14 @@ export class Details {
 	 */
 	readonly canUpdateStatus = computed(() => {
 		const held = this.auth.permissions();
-		return held.includes('order.update') || held.includes('order.ship');
+		// Cancel orders alone also opens it: the status route takes any of the three and checks the step chosen.
+		return held.includes('order.update') || held.includes('order.ship') || held.includes('order.cancel');
 	});
+	/**
+	 * The order's own locations (Users and Roles round 3): every action on the page is greyed, with the reason on
+	 * hover, for someone who can only look at them (`appRecordAt` on the page, `appActsAt` on each action).
+	 */
+	readonly places = computed(() => orderLocations(this.order()));
 	readonly busy = signal<string | null>(null);
 	/** OA-14: the order's own picture of each line, by line id, for the Ships from card's phone cards. */
 	readonly lineImages = computed<Readonly<Record<string, string | null>>>(() =>

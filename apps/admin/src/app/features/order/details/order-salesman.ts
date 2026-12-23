@@ -11,6 +11,7 @@ import { ORDERS_KEY } from '@core/orders/orders.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { CounterSoldBy } from '@features/order/create-order/counter-sold-by';
+import { ActsAtDirective } from '@shared/directives/acts-at.directive';
 
 import type { CounterSalesman, Order } from '@saha-textile/contracts';
 
@@ -26,7 +27,7 @@ const REASON_MIN = 3;
  */
 @Component({
 	selector: 'app-order-salesman',
-	imports: [CounterSoldBy, FormsModule, TranslocoModule],
+	imports: [ActsAtDirective, CounterSoldBy, FormsModule, TranslocoModule],
 	templateUrl: './order-salesman.html',
 })
 export class OrderSalesmanCard {

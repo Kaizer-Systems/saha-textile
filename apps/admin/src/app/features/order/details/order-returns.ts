@@ -21,6 +21,7 @@ import { dateWords } from '@core/i18n/date-language';
 import { apiProblem, StockQuantityPipe } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { ActsAtDirective } from '@shared/directives/acts-at.directive';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
 import { OrderDocuments } from './order-documents';
@@ -64,6 +65,7 @@ export const ADJUSTMENT_REASONS = [
 @Component({
 	selector: 'app-order-returns',
 	imports: [
+		ActsAtDirective,
 		NumberDirective,
 		TranslocoModule,
 		FormsModule,
@@ -105,7 +107,18 @@ export class OrderReturnsCard {
 	readonly fromParcel = signal<OrderReturnsView['parcels'][number] | null>(null);
 	readonly reasons = RETURN_REASONS;
 	readonly adjustmentReasons = ADJUSTMENT_REASONS;
-	readonly canEdit = computed(() => this.auth.permissions().includes('order.edit'));
+	/**
+	 * Each action asks what its route asks since 23 Dec 2026 (they all asked Edit orders before): a return, Returns
+	 * and exchanges; a price adjustment, its own permission; a parcel come back, Send orders; cancelling the pieces
+	 * still at the shop, Cancel orders with Give money back.
+	 */
+	readonly canReturn = computed(() => this.auth.permissions().includes('order.return'));
+	readonly canAdjust = computed(() => this.auth.permissions().includes('order.adjust'));
+	readonly canShip = computed(() => this.auth.permissions().includes('order.ship'));
+	readonly canCancelPieces = computed(() => {
+		const held = this.auth.permissions();
+		return held.includes('order.cancel') && held.includes('refund.action');
+	});
 	readonly view = injectQuery(() => ({
 		queryKey: RETURN_KEYS.view(this.orderId()),
 		queryFn: () => firstValueFrom(this.gateway.view(this.orderId())),

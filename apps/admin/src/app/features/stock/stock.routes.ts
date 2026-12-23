@@ -1,5 +1,7 @@
 import { Routes } from '@angular/router';
 
+import { asks } from '@core/guards/permission.guard';
+
 import { AdjustmentPage } from './adjustment-page';
 import { Approvals } from './approvals';
 import { Held } from './held';
@@ -13,9 +15,9 @@ export default [
 	{ path: '', component: StockList },
 	{ path: 'items/:id', component: StockItem },
 	{ path: 'held', component: Held },
-	{ path: 'approvals', component: Approvals },
+	{ path: 'approvals', data: asks('stock.approve'), component: Approvals },
 	{ path: 'adjustments/:id', component: AdjustmentPage },
-	{ path: 'reorder', component: Reorder },
-	{ path: 'reports', component: Reports },
-	{ path: 'movements', component: Reports, data: { tab: 'movements' } },
+	{ path: 'reorder', data: asks('stock_report.index'), component: Reorder },
+	{ path: 'reports', data: asks('stock_report.index'), component: Reports },
+	{ path: 'movements', component: Reports, data: { tab: 'movements', ...asks('stock_report.index') } },
 ] as Routes;

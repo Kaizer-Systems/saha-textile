@@ -133,10 +133,10 @@ borrowings line (Loans) and other current assets (Current assets); the company p
 other expenses (Indirect expenses). A ledger made later straight under a heading, such as Gift cards outstanding or
 one an accountant adds, is therefore on a line, named in that line's note with its own figure, and the balance sheet
 balances whatever ledgers the books hold. A line that only adds up the year's profit does not count as showing a
-ledger. The new versions arrive in Settings › Accounts templates as an update a person installs; earlier versions stay
-as installed.
+ledger. These versions arrive in Settings › Accounts templates as an update a person installs; books on an earlier
+version keep it until then.
 
-A statement that still has a problem (a ledger on no line, the two sides apart, a source the books lack) prints
+A statement with a problem (a ledger on no line, the two sides apart, a source the books lack) prints
 **Draft: does not balance**, or **Draft: not final** for a profit and loss account, above its figures in the PDF and in
 the workbook's unit line, naming the ledgers.
 
@@ -144,7 +144,7 @@ the workbook's unit line, naming the ledgers.
 
 Both come from the API with the screen's choices; with **Show notes** off, they have no Note column and no notes. Each
 is drawn with the statement's active format of its kind in Settings › Document formats (Accounts statements): one PDF
-format and one Excel format per statement, both switched on. What follows is the look of our starter formats; a format
+format and one Excel format per statement, both switched on. What follows is the look of the starter formats; a format
 made in the builder changes the look (header lines, alignment, columns, number style, conditions), never the figures,
 notes or checks. A location's statement prints that location's address, and with "Only the chosen location's GSTIN"
 its own GSTIN.
@@ -182,7 +182,7 @@ Every route here gives figures of the whole company, a single location's stateme
 who have every location, and anyone else gets `403 location_out_of_scope`
 ([the place guard](../backend/security-and-identity.md)).
 
-The statement carries the layout's `rows` as before and, for the screens and files, `kind`, `from`, `to`, `compare`
+The statement carries the layout's `rows` and, for the screens and files, `kind`, `from`, `to`, `compare`
 (`{ from, to, blank }` or null), `booksStartOn`, `financialYear` (`{ from, to, label }`, the company's financial year
 its last day falls in), `location`, `company` (the header), `lines`, `notes` and `checks`. Profit and loss by location
 carries `financialYear` too. A period that ends before it starts is refused with `report_period_backwards`.
@@ -190,7 +190,7 @@ carries `financialYear` too. A period that ends before it starts is refused with
 ### Outstanding with ageing as at a day
 
 The ageing report (`customers` or `suppliers`) takes `asAt`, so the 31 March debtors and creditors schedule can be
-printed after April's entries exist; a day after today is refused with `ageing_as_at_future` (audit V-12).
+printed after April's entries exist; a day after today is refused with `ageing_as_at_future`.
 
 - **Customers** are business accounts. Each account's rows up to the end of `asAt` are aged the oldest due first:
   every amount owed (an order on account, an opening balance, a refund paid out) is due on its own due day (or its

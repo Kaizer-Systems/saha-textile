@@ -14,9 +14,9 @@ source_of_truth:
 
 # Fixed assets
 
-Accounts › Fixed assets (accounts brief R1–R4). Each asset sits in a ledger under Fixed assets. Its book depreciation
-is posted once a month, months in order, as one journal per month: Depreciation Dr, Accumulated depreciation Cr, per
-location.
+Accounts › Fixed assets keeps the register of the business's assets. Each asset sits in a ledger under Fixed assets.
+Its book depreciation is posted once a month, months in order, as one journal per month: Depreciation Dr, Accumulated
+depreciation Cr, per location.
 
 ## Adding an asset
 
@@ -38,7 +38,7 @@ proceeds take at most two decimals.
 ## Assets the books start with
 
 An asset put to use before the books start (Settings › Company) keeps its original cost and date and carries the
-depreciation the earlier books charged up to the books' eve (`depreciationBeforeBooksINR`, CA round 4 K1.1 a). That
+depreciation the earlier books charged up to the books' eve (`depreciationBeforeBooksINR`). That
 amount is the depreciation taken so far, and these books depreciate it from their own first month. The register
 refuses:
 
@@ -76,12 +76,12 @@ A change in law is a new entry. `GET /admin/accounts/assets/categories` gives th
 
 ## The register against the books
 
-`GET /admin/accounts/assets/ledger-tie?on=` (left out: today) ties the register to the ledgers on a day (V-14, F-06):
+`GET /admin/accounts/assets/ledger-tie?on=` (left out: today) ties the register to the ledgers on a day:
 
 - every ledger under Fixed assets other than the accumulated depreciation ledger, with the cost of the assets filed in
   it (put to use by that day) beside its balance and the difference; a ledger with no asset, such as an opening import
-  in another ledger, shows its whole balance as the difference. A sold asset stays in the register's figure while a
-  sale posts nothing (audit 2 A-18).
+  in another ledger, shows its whole balance as the difference. A disposed asset stays in the register's figure:
+  disposing an asset posts nothing, and its sale is entered as a voucher.
 - the depreciation taken against the accumulated depreciation ledger: on the books' eve the earlier books' figures
   (the opening check), and from the last month posted onwards everything taken. On a day between, the register keeps
   no month-by-month figure, so this part is left out.

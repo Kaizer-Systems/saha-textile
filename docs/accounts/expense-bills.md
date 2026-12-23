@@ -22,12 +22,12 @@ journal typed by hand can't touch the input GST ledgers, so these bills are a do
 
 ## The bill
 
-| Field                | What it holds                                                                                                                                                                                      |
-| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Supplier             | Any supplier. One without a GSTIN can't charge GST: a line with a rate is refused (`use_self_invoice`) and the form sends you to a self-invoice when the tax is yours to pay under reverse charge. |
-| Bill number and date | The supplier's own; the date can't be after today.                                                                                                                                                 |
-| Billed to            | A location, and through it the GSTIN whose credit this is (`GET /admin/expense-bills/form` lists active locations with their GSTIN and whether it is on composition).                              |
-| Lines (1 to 50)      | Expense ledger (an active expense ledger open to postings), what, SAC (4, 6 or 8 digits or empty), taxable value, GST rate, and credit: Claim or Blocked under s.17(5) with its clause.            |
+| Field                | What it holds                                                                                                                                                                                 |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Supplier             | Any supplier. One without a GSTIN can't charge GST: a line with a rate is refused (`use_self_invoice`), and the form points to a self-invoice for tax the business pays under reverse charge. |
+| Bill number and date | The supplier's own; the date can't be after today.                                                                                                                                            |
+| Billed to            | A location, and through it the GSTIN whose credit this is (`GET /admin/expense-bills/form` lists active locations with their GSTIN and whether it is on composition).                         |
+| Lines (1 to 50)      | Expense ledger (an active expense ledger open to postings), what, SAC (4, 6 or 8 digits or empty), taxable value, GST rate, and credit: Claim or Blocked under s.17(5) with its clause.       |
 
 A new line starts with no GST rate. Once its SAC and taxable value are typed, the form fills the rate `RS-HSN-RATES`
 gives that SAC on the bill's date (`GET /admin/accounts/gst/hsn-rates?on=`); a SAC the rule set does not list stays
@@ -52,9 +52,10 @@ form marks every line Blocked. The bill keeps the supplier's name and GSTIN as t
   creditors) credited the total. The number's year is the books year of the bill's date. A bill whose month is shut is
   refused with the first open day, and posts there when that day is sent back as `bookOn`
   ([A late document](./general-ledger.md#a-late-document)).
-- **Cancel** (`POST /admin/expense-bills/:id/cancel` with a reason, `accounts.post`): a draft simply; a posted bill by
-  posting the opposite of its voucher on the day it is cancelled, as a voided purchase entry is. The number is kept and
-  never reused. A bill with payments can't be cancelled (`expense_bill_paid`): cancel its payment vouchers first.
+- **Cancel** (`POST /admin/expense-bills/:id/cancel` with a reason, `accounts.post`): a draft is cancelled as it
+  stands; a posted bill by posting the opposite of its voucher on the day it is cancelled, as a voided purchase entry
+  is. The number is kept and never reused. A bill with payments can't be cancelled (`expense_bill_paid`): cancel its
+  payment vouchers first.
 
 The list's filters (supplier, status, from and to), a draft's edit with its version, and the reason for a cancel (3 to 300
 characters) are the shared contracts `ExpenseBillListQuery`, `ExpenseBillEditRequest` and `ExpenseBillCancelRequest`.
@@ -82,9 +83,9 @@ ours to pay under reverse charge, always IGST:
   supplier is settled at the bill's rate, the card or bank credited what it charged, and the difference posted to
   Exchange gain or loss; the voucher keeps the currency, amount and rate charged (`foreign`), the gain or loss
   (`exchangeINR`) and Form 15CA's acknowledgement or the 15CB certificate, or that neither was needed (`remittance`).
-  Every payment of a bill in another currency carries one of the three, whichever the CA's answer to D12.8 makes it
-  (`remittanceAnswered`); with none it is refused (`expense_bill_remittance_needed`). TDS under s.195 on a payment
-  abroad waits for that answer too (`expense_bill_tds_abroad_waits`).
+  Every payment to a supplier abroad records one of the three (`remittanceAnswered`); with none it is refused
+  (`expense_bill_remittance_needed`). TDS under s.195 is not deducted: a payment in the bill's currency that carries
+  TDS is refused (`expense_bill_tds_abroad_waits`).
 
 ## Paying
 
@@ -112,7 +113,7 @@ the set-offs, what is still prepaid (the supplier's posted lines on Prepaid expe
 `POST /admin/suppliers/:id/prepaid-use` post them (`accounts.edit`), each refused in a locked month and written to the
 edit log. An advance's payment voucher can be cancelled only while nothing of it was set against a bill
 (`payment_voucher_advance_used`). Advances to suppliers, Prepaid expenses and TDS receivable come with the shared chart's
-version 10 (Loans and advances), and are made at first use on books set up before it.
+version 10 (Loans and advances); books on an earlier version make them at first use.
 
 ## Their credit and debit notes
 
@@ -162,8 +163,8 @@ company and need every location.
 - **Unpaid bills** (Stock › Reports) lists them beside purchase entries, each row saying which (`kind`).
 - **Rule 37.** GSTR-3B takes back the claimable credit on the part unpaid on day 180, in the month after, and returns
   it when paid, as for a purchase bill. Bills count at the GSTIN they are billed to. A bill is paid by what reached
-  the supplier and the TDS deducted from it (the TDS is paid to the Government on the supplier's behalf; CA round 4
-  J1.1, recommended reading), by an advance set against it, and lowered by the supplier's credit notes.
+  the supplier and the TDS deducted from it (the TDS is paid to the Government on the supplier's behalf), by an
+  advance set against it, and lowered by the supplier's credit notes.
 - **GSTR-9.** The books' input credit for table 6 counts each bill's claimable tax in the month of its date, less its
   credit notes' tax in the month of theirs; a bill from abroad counts through its self-invoice.
 - **GSTR-2B.** Posted bills billed to the GSTIN's locations are matched with 2B on their claimable tax only, so

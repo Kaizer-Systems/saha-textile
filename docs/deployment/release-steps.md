@@ -3,7 +3,7 @@ title: Release steps
 description: The checks and refreshes every release runs before the apps switch, their JSON events, and how to run them locally.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 source_of_truth:
     - apps/api/src/release-steps.ts
     - apps/api/src/infra/cluster/release-lease.ts
@@ -65,6 +65,7 @@ The file holds every migration. The ones below bring stored data to rules that o
 | `0053-number-series-that-repeat`                                                                                                    | Changes nothing: lists each series that starts again every year with no year in its number.                                                                                                                                                                                                                                                                                                       |
 | `0054-order-child-number-keys`                                                                                                      | Builds the guarded keys `order_parcel_number` and `order_request_number`, which keep a parcel number and a payment request number to once within their order. An order that holds a number twice is named for a person and that key waits.                                                                                                                                                        |
 | `0055-line-registration-stamps`                                                                                                     | Stamps voucher lines with the GST registration their location falls under.                                                                                                                                                                                                                                                                                                                        |
+| `0058-invoice-credit-due-days`                                                                                                      | Gives each issued tax invoice of an order on account that has none its credit days and due day, from its own row in the business's account, else from the invoice's date plus the business's credit days ([Tax invoices](../accounts/tax-invoices.md#an-invoice-on-credit-and-its-reminders)). Nothing else on an invoice changes.                                                                |
 
 ### Gift cards and coupon counts
 

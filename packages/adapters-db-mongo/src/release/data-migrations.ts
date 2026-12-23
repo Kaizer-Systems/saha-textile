@@ -6,6 +6,7 @@ import { seedDocumentFormatsStep } from '../migrations/document-formats';
 import { listEmailPicturesAtFirstHome } from '../migrations/email-pictures-first-home';
 import { fillEmailTemplateIds } from '../migrations/email-template-ids';
 import { writeLaunchCurrencySymbols } from '../migrations/fx-launch-symbols';
+import { fillInvoiceCreditDueDays } from '../migrations/invoice-credit-due-days';
 import { seedLegalPages } from '../migrations/legal-pages';
 import { splitMessageTemplatesByChannel } from '../migrations/message-templates-per-channel';
 import { addNewsletterConfirmTemplate } from '../migrations/newsletter-confirm-template';
@@ -409,6 +410,13 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'The books’ locks (audit NB-16, 23 Dec 2026): every voucher line carries the GST registration its location falls under, and a filed return locks by that stamp. Lines saved before were stamped with the location’s own link only, so a location with no link of its own, which the returns count under the home registration of its State, had no stamp and a filed return did not lock its vouchers. Each such line, and its voucher’s own copy of it, takes the registration the one rule gives its location. No amount, date, ledger or number changes; a line that has a stamp keeps it; a line of a filed month gains only the missing stamp, and those months are named in the answer for the accountant. Safe to run twice: a second run finds no empty stamp to fill',
 		half: 'expand',
 		up: () => stampLinesWithTheirRegistration(),
+	},
+	{
+		id: '0058-invoice-credit-due-days',
+		description:
+			'Order to Invoice (picture 18, 24 Dec 2026): a tax invoice of an order on account keeps its credit days and the day its money is due. Each issued invoice of an order on account that has none gets it: the due day its own row in the business’s account already states (and the days from the invoice’s date to it), else the invoice’s date plus the business’s credit days of today. The due day is kept as issued from then on. Only the missing due day is added: no amount, tax, number, date or status of an invoice changes, in a filed month or any other. Safe to run twice: an invoice that has its due day is never written again',
+		half: 'expand',
+		up: () => fillInvoiceCreditDueDays(),
 	},
 	{
 		id: '0061-email-pictures-first-home',

@@ -3,7 +3,7 @@ title: Any Number of Copies
 description: The guard rails that keep code right with any number of copies of each part, on one server or many.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-19'
+last_verified: '2026-12-23'
 source_of_truth:
     - scripts/check-single-copy.mjs
     - scripts/single-copy-allowlist.json
@@ -26,7 +26,7 @@ source_of_truth:
 # Any number of copies
 
 Every part of the platform must stay correct with 1, 2 or N copies, on one server or several. Redis runs as one main
-with up to three standbys and three Sentinels on three servers (owner pick R3-D a; `docker/production/layouts/README.md`,
+with up to three standbys and three Sentinels on three servers (`docker/production/layouts/README.md`,
 "Redis standbys and Sentinels"): code reaches it only through `createRedisClient`, which follows the Sentinels. Staging
 and production already run two copies of the API and of the shop. Code that is right only while one copy runs is
 caught in four places:
@@ -160,7 +160,7 @@ The races live in `e2e/two-copies/*.race.spec.ts` and run only in Playwright's `
 `E2E_API_COPIES` names each API copy's address. Every other project ignores them. A race signs the test administrator in
 through the API once (sessions live in MongoDB, so the cookies open every copy) and sends its requests to the copies
 directly, at the same moment where the race needs it. `docker/two-copies/race-specs.json` lists each race with what it
-must leave and the commit whose fix it checks; a race whose fix or stand-in is missing is marked `fixme` with what it
+must leave and the commit whose fix it checks; a race whose fix is missing is marked `fixme` with what it
 waits for, so it still shows in every run.
 
 | Race                           | Checks                                                                                                                                                             |
@@ -196,8 +196,7 @@ duplicate checks run as usual, with `--after-drill`: no photo may still be waiti
 
 ### The split-server run
 
-The same workflow's `split-server` job runs the production images on three stand-in servers on one machine (droplet
-brief R3-F a), nightly and on every pull request or push that changes a layout (`docker/production/layouts/**`,
+The same workflow's `split-server` job runs the production images on three stand-in servers on one machine, nightly and on every pull request or push that changes a layout (`docker/production/layouts/**`,
 `scripts/deploy/layout/**`):
 
 ```sh

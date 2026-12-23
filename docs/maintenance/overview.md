@@ -3,7 +3,7 @@ title: Maintenance Overview
 description: Routine maintenance for dependencies, schemas, permissions and translations.
 status: implemented
 audience: [frontend, backend, operator]
-last_verified: '2026-12-16'
+last_verified: '2026-12-23'
 source_of_truth:
     - package.json
     - apps/api/package.json
@@ -11,6 +11,8 @@ source_of_truth:
     - scripts/check-i18n-parity.mjs
     - scripts/check-icon-titles.mjs
     - scripts/check-single-copy.mjs
+    - scripts/check-permission-registry.mjs
+    - apps/api/src/locations/place.decorator.ts
 ---
 
 # Maintenance overview
@@ -40,7 +42,8 @@ Follow [Migration discipline](/database/transactions-and-generation#migration-di
 
 1. Add the code to `packages/contracts/src/permission.ts`.
 2. Declare it on the route with `@RequirePermissions`.
-3. Run `pnpm local:refresh` locally. Every deploy runs the system-roles release step, which gives the Administrator role every permission code the release knows. `pnpm check:permission-registry` fails when a code is outside the registry, and `pnpm check:route-authorization` fails when an admin route declares no permission.
+3. Give the route its place mark from `apps/api/src/locations/place.decorator.ts`: `@AtPlace`, `@PlaceNamed`, `@WithinReach` or `@EveryPlaceOnly` for a route that reads or changes a location's records, or `@NotPlaceBound('<why>')` for one that belongs to the whole company. `apps/api/test/place-marks.test.ts` fails on an admin route with no mark.
+4. Run `pnpm local:refresh` locally. Every deploy runs the system-roles release step, which gives the Administrator role every permission code the release knows. `pnpm check:permission-registry` fails when the registry and the admin menu's codes differ, and `pnpm check:route-authorization` fails when an admin route declares no permission.
 
 ## API compatibility
 
@@ -67,7 +70,7 @@ Tests, the dated rule data itself (`packages/core-domain/src/templates`, the tur
 
 ## Any number of copies
 
-Code must stay right with any number of copies of each part. `pnpm check:single-copy` (part of `pnpm lint`) refuses timers
+Code must stay right with any number of copies of each part. `pnpm check:single-copy` (part of `pnpm lint` and CI) refuses timers
 outside the lease registry, start-up work, state held in one copy, local disk, fixed hosts, per-copy limits and
 unclaimed effects in timed jobs; see [Any number of copies](/maintenance/any-number-of-copies) for its rules, the "once
 per" index list, the race helper and the two-copy CI job.

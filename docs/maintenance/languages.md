@@ -3,7 +3,7 @@ title: Languages
 description: How the shop and the admin get one list of languages from the API, how languages are named, listed and counted, and the rules for Bengali text, names and numbers.
 status: implemented
 audience: [frontend, backend, operator]
-last_verified: '2026-12-05'
+last_verified: '2026-12-23'
 source_of_truth:
     - packages/core-domain/src/catalog/languages.ts
     - packages/core-domain/src/catalog/language-rules.ts
@@ -45,6 +45,8 @@ Settings › Languages decides which languages exist, separately for the admin a
 - `GET /admin/languages` gives every signed-in admin the working list, drafts included.
 
 English is always in every list and always first. `ACTIVE_LOCALES` only seeds an empty list once.
+
+Every API copy keeps the list in memory (`LanguageStore`). A change saved through one copy raises the `languages` change record, and every other copy reads the list again at once. A copy that missed the signal, and the worker, which follows no signals, read it again within 30 seconds (`LANGUAGES_MAX_AGE_MS`). A failed read keeps the last list. See [Many copies of the API](../backend/many-copies.md).
 
 | Reader | How it gets the list                                                                                                                                                                                                                                                                                                                                                                            |
 | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -92,7 +94,7 @@ Interface text balances Bengali words with the English words shoppers and staff 
 - **Product names.** Gmail, WhatsApp, Google and similar names stay in English letters.
 - **Legal pages.** The privacy, shipping and other policy pages keep a formal register, so a word such as হালনাগাদ may stay there. Interface text describing the same thing uses the everyday word.
 
-Catalogue words come from `packages/adapters-db-mongo/src/seed/demo-bengali.ts` and `scripts/showcase-catalogue-motifs-bn.ts`. The catalogue builder stops when a word has no Bengali, so English never lands in a Bengali field.
+Catalogue words come from `packages/adapters-db-mongo/src/seed/demo-bengali.ts` and `packages/adapters-db-mongo/scripts/showcase-catalogue-motifs-bn.ts`. The catalogue builder stops when a word has no Bengali, so English never lands in a Bengali field.
 
 ## Numbers
 

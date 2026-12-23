@@ -346,6 +346,8 @@ export const OrderHistoryEntry = z.object({
 		'invoice',
 		/** Money held for left-out pieces was given back or used on another order. */
 		'moneyLeft',
+		/** A counter bill's salesman was changed (from → to names), with the reason (Salesman and commission brief). */
+		'salesman',
 	]),
 	from: z.string().nullable().default(null),
 	to: z.string().nullable().default(null),
@@ -400,6 +402,21 @@ export const EWayBillRecord = z.object({
 });
 export type EWayBillRecord = z.infer<typeof EWayBillRecord>;
 
+/**
+ * The salesman of a counter bill (Salesman and commission brief, owner 23 Dec 2026): required on every counter sale,
+ * whether Sales commission is on or off, so reports always know who sold what. The name and employee code, and whether
+ * Sales commission was on for the business and the shop when the bill was made, are copies kept as issued on purpose:
+ * a later rename or switch never changes the bill (changing the salesman is order.edit with a reason). Bills not made at
+ * a counter have none and their print leaves the Salesman line out (R3-4).
+ */
+export const OrderSalesman = z.object({
+	employeeId: Id,
+	name: z.string(),
+	code: z.string().default(''),
+	commissionOn: z.boolean().default(false),
+});
+export type OrderSalesman = z.infer<typeof OrderSalesman>;
+
 export const Order = z.object({
 	id: Id,
 	orderNumber: z.string().min(1),
@@ -424,6 +441,8 @@ export const Order = z.object({
 	/* Orders and checkout build (2026-11-20). Optional or defaulted so older rows still read. */
 	channel: OrderChannel.default('shop'),
 	createdBy: z.string().nullable().default(null),
+	/** A counter bill's salesman (kept as issued on purpose; see `OrderSalesman`). */
+	salesman: OrderSalesman.nullable().optional(),
 	buyer: OrderBuyer.optional(),
 	addresses: OrderAddresses.optional(),
 	currencyRecord: OrderCurrencyRecord.optional(),

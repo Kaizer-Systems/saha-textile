@@ -632,6 +632,53 @@ export const PayslipByRules = z.object({
 });
 export type PayslipByRules = z.infer<typeof PayslipByRules>;
 
+/**
+ * Which parts of payroll the Sales commission earning counts in (Salesman and commission brief; CA round 4 X1.2), kept
+ * as dated payroll rule data in each payroll-rules version, never in the program. X1.2's recommended reading: left out
+ * of wages for PF, ESI, bonus and gratuity, except through the rule that adds back anything left out above half of a
+ * person's total pay; salary for TDS; inside the gross for professional tax.
+ */
+export const CommissionEarningCounts = z.object({
+	pfWages: z.boolean(),
+	esi: z.boolean(),
+	bonusWages: z.boolean(),
+	gratuityWages: z.boolean(),
+	/** The Codes' half-of-pay add-back: wages are never under half the total pay, commission included. */
+	halfPayAddBack: z.boolean(),
+	tds: z.boolean(),
+	pt: z.boolean(),
+	/** Where the reading comes from (the law, the CA's answer). */
+	source: z.string().trim().max(300).default(''),
+});
+export type CommissionEarningCounts = z.infer<typeof CommissionEarningCounts>;
+
+/**
+ * The month's Sales commission on a payslip (Salesman and commission brief, d3), kept so a reprint never changes: what
+ * fell due, the take-backs netted from it, the earning in the gross, a take-back deducted from salary within the limit
+ * on deductions when no commission covered it (S7), the entries behind it, and what is still on hold by month.
+ */
+export const PayrollRowCommission = z.object({
+	/** The earning line inside the gross: what fell due less what was taken back from it. */
+	earnedPaise: z.number().int().nonnegative(),
+	duePaise: z.number().int().nonnegative(),
+	/** Taken back from this month's commission. */
+	takenBackPaise: z.number().int().nonnegative(),
+	/** Taken back as a payslip deduction (no commission to take it from), within the limit on deductions. */
+	deductionPaise: z.number().int().nonnegative(),
+	/** Left to take back next month (it didn't fit the limit). */
+	carriedPaise: z.number().int().nonnegative().default(0),
+	/** Taken back but written off: the person has left and the full and final settlement couldn't recover it (S8). */
+	writtenOffPaise: z.number().int().nonnegative().default(0),
+	entries: z.array(z.object({ entryId: Id, paise: z.number().int() })),
+	takeBacks: z.array(z.object({ entryId: Id, paise: z.number().int(), deducted: z.boolean() })),
+	/** On hold for later months, by the month each falls due (the payslip's note). */
+	onHold: z.array(z.object({ month: YearMonth, paise: z.number().int() })),
+	/** The full and final settlement: everything on hold paid now (S8). */
+	finalSettlement: z.boolean().default(false),
+	counts: CommissionEarningCounts,
+});
+export type PayrollRowCommission = z.infer<typeof PayrollRowCommission>;
+
 /** S5: one person's pay for the month (paise). */
 export const PayrollRow = z.object({
 	employeeId: Id,
@@ -684,6 +731,8 @@ export const PayrollRow = z.object({
 	reimbursementsPaise: z.number().int().nonnegative().optional(),
 	/** PS-D2: the payslip's number, given when the run is paid; a reprint carries the same one. */
 	payslipNo: z.string().optional(),
+	/** Sales commission (Salesman and commission brief, d3): an earning inside the gross, and any take-back deducted. */
+	commission: PayrollRowCommission.optional(),
 	/** BN1: the month's bonus wages and the bonus provided on them (when the Act applies and it is provided monthly). */
 	bonusWagesPaise: z.number().int().optional(),
 	bonusPaise: z.number().int().optional(),
@@ -1176,6 +1225,11 @@ export const PayrollRulesWrite = z.object({
 	pfUsesCodeWages: z.boolean().optional(),
 	/** BN1: bonus; versions saved before it use the built-in figures. */
 	bonus: BonusRules.optional(),
+	/**
+	 * Salesman and commission brief (CA X1.2): which parts of payroll each earning that isn't a salary head counts in;
+	 * versions saved before it use the built-in reading.
+	 */
+	earnings: z.object({ salesCommission: CommissionEarningCounts }).optional(),
 	/** Brief 26 AT1: each store's shift; a store without one works 10:00-19:00, 8 hours a full day, Sundays off. */
 	shifts: z
 		.array(StoreShift)
@@ -1303,7 +1357,7 @@ export const Payslip = z.object({
 	otherEarnings: z
 		.array(
 			z.object({
-				key: z.enum(['arrears', 'arrears_extra', 'extra_day', 'added']),
+				key: z.enum(['arrears', 'arrears_extra', 'extra_day', 'added', 'sales_commission']),
 				name: z.string(),
 				paise: z.number().int(),
 			}),
@@ -1315,7 +1369,7 @@ export const Payslip = z.object({
 	grossPaise: z.number().int(),
 	deductions: z.array(
 		z.object({
-			key: z.enum(['pf', 'esi', 'pt', 'tds', 'lwf', 'advance']),
+			key: z.enum(['pf', 'esi', 'pt', 'tds', 'lwf', 'advance', 'commission_taken_back']),
 			paise: z.number().int(),
 			/** PF: the wages it was worked out on. Advance: which recovery of how many. */
 			wagesPaise: z.number().int().nullable().default(null),
@@ -1332,6 +1386,8 @@ export const Payslip = z.object({
 	status: PayrollRunStatus,
 	/** PS/26-27/000124, given when the run is paid (PS4); null before. */
 	payslipNo: z.string().nullable().default(null),
+	/** Sales commission still on hold for later months, by month (d3's note). */
+	commissionOnHold: z.array(z.object({ month: YearMonth, paise: z.number().int() })).optional(),
 });
 export type Payslip = z.infer<typeof Payslip>;
 

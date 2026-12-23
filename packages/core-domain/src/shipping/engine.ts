@@ -12,6 +12,7 @@ import type {
 } from '@saha-textile/contracts';
 
 import { roundMoney } from '../pricing/money';
+import { walkRuleTree, type RuleWalk } from '../rule-builder/walk';
 import { groupHolds } from './conditions';
 import { cartFacts, chargeFor, factValue, type ShippingCartFacts, type ShippingEvalScope } from './facts';
 
@@ -64,35 +65,16 @@ export interface EvaluateShippingInput {
 	cart?: ShippingCartFacts;
 }
 
-interface Walk {
-	result: ShippingResult | null;
-	path: string[];
-	/** The block that had no result, when `result` is null. */
-	emptyAt: string;
-}
+type Walk = RuleWalk<ShippingResult>;
 
-/** Follow the decision tree for one scope. */
+/** Follow the decision tree for one scope (the shared builder's walk, decision S1). */
 function walk(node: ShippingNode | null, scope: ShippingEvalScope, path: string[], parentId: string): Walk {
-	if (node === null) return { result: null, path, emptyAt: parentId };
-	const here = [...path, node.id];
-	switch (node.kind) {
-		case 'result':
-			return { result: node.result, path: here, emptyAt: node.id };
-		case 'if':
-			return groupHolds(node.when, scope)
-				? walk(node.then, scope, [...here, 'then'], `${node.id}:then`)
-				: walk(node.otherwise, scope, [...here, 'otherwise'], `${node.id}:otherwise`);
-		case 'bands': {
-			const value = node.field === null ? null : factValue(node.field, scope);
-			if (typeof value === 'number') {
-				const band = node.bands.find(
-					(b) => (b.from === null || value >= b.from) && (b.to === null || value < b.to),
-				);
-				if (band) return walk(band.then, scope, [...here, band.id], band.id);
-			}
-			return walk(node.otherwise, scope, [...here, 'otherwise'], `${node.id}:otherwise`);
-		}
-	}
+	return walkRuleTree(
+		node,
+		{ holds: (group) => groupHolds(group, scope), bandValue: (field) => factValue(field, scope) },
+		path,
+		parentId,
+	);
 }
 
 /** An amount source's value for a line; null when a fixed amount was left blank. */

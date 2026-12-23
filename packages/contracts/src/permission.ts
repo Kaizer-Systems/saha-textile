@@ -144,6 +144,9 @@ export const PermissionCode = z.enum([
 	'page.destroy',
 	'page.edit',
 	'page.index',
+	'payroll.edit',
+	'payroll.index',
+	'payroll.post',
 	'permission.index',
 	'point.credit',
 	'point.debit',
@@ -247,6 +250,12 @@ export const PERMISSION_CODES: readonly PermissionCode[] = PermissionCode.option
  * real answer. A template is not.
  */
 export const SERVER_ONLY_PERMISSION_CODES: Readonly<Partial<Record<PermissionCode, string>>> = {
+	'payroll.index':
+		"See payroll (Users and Roles round 2, approved 22 Dec 2026). First used by Payroll › Sales commission and each person's commission statement (GET /admin/payroll/commission, /admin/payroll/commission/:employeeId); the rest of the Payroll pages still ask for accounts.index until the roles build moves them.",
+	'payroll.edit':
+		'Prepare payroll (Users and Roles round 2). First used to save a commission rule set as a draft on Settings › Commission rules (POST/PUT /admin/commission/rule-sets; Salesman and commission brief S13).',
+	'payroll.post':
+		"Pay payroll, the Payroll module's needs-care permission (Users and Roles round 2). First used to make a commission rule set's version active, delete one, and set Where commission rules apply: the business switch, each shop, exceptions (Salesman and commission brief S13).",
 	'insights.create':
 		'Save buttons of the Insights chart builder, My boards and day notes (insights-builder.html, insights-boards.html; POST/PUT/DELETE /admin/insights/charts, /boards, /notes). Reading Insights stays insights.index.',
 	'insights.export':
@@ -500,6 +509,7 @@ export const PermissionResource = z.enum([
 	'order',
 	'page',
 	'page_builder',
+	'payroll',
 	'permission',
 	'point',
 	'price_zone',

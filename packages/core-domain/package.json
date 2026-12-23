@@ -64,6 +64,11 @@
       "import": "./dist/esm/shipping/shipping/index.js",
       "default": "./dist/shipping/index.js"
     },
+    "./commission": {
+      "types": "./dist/commission/index.d.ts",
+      "import": "./dist/esm/commission/commission/index.js",
+      "default": "./dist/commission/index.js"
+    },
     "./company": {
       "types": "./dist/company/index.d.ts",
       "import": "./dist/esm/company/company/index.js",
@@ -109,7 +114,7 @@
     "dist"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.json && tsc -p tsconfig.legacy-esm.json && tsc -p tsconfig.purchasing-esm.json && tsc -p tsconfig.shipping-esm.json && tsc -p tsconfig.bundle-esm.json && tsc -p tsconfig.company-esm.json && tsc -p tsconfig.self-invoice-esm.json && tsc -p tsconfig.bank-statement-esm.json && tsc -p tsconfig.expense-bills-esm.json && tsc -p tsconfig.payroll-rules-esm.json && tsc -p tsconfig.gift-cards-esm.json && tsc -p tsconfig.edit-tax-lines-esm.json",
+    "build": "tsc -p tsconfig.json && tsc -p tsconfig.legacy-esm.json && tsc -p tsconfig.purchasing-esm.json && tsc -p tsconfig.shipping-esm.json && tsc -p tsconfig.commission-esm.json && tsc -p tsconfig.bundle-esm.json && tsc -p tsconfig.company-esm.json && tsc -p tsconfig.self-invoice-esm.json && tsc -p tsconfig.bank-statement-esm.json && tsc -p tsconfig.expense-bills-esm.json && tsc -p tsconfig.payroll-rules-esm.json && tsc -p tsconfig.gift-cards-esm.json && tsc -p tsconfig.edit-tax-lines-esm.json",
     "typecheck": "tsc --noEmit -p tsconfig.typecheck.json",
     "lint": "eslint .",
     "test": "vitest run"

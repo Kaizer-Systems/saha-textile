@@ -5,6 +5,7 @@ import { EnteredINR, PriceINR } from './common';
 import { AdminCartLine } from './order-admin';
 import { BundleChoice } from './product-bundle';
 import { IsoDate } from './purchasing';
+import { OrderSalesman } from './order';
 import { OrderReturnsView, ReturnReason } from './returns';
 
 /**
@@ -64,6 +65,13 @@ export const CounterSaleWrite = z.object({
 	print: z.enum(['a4', 'roll80']).default('roll80'),
 	/** The total the screen showed, so a price that changed meanwhile is refused instead of charged. */
 	expectedTotalINR: PriceINR.nonnegative(),
+	/**
+	 * Sold by (Salesman and commission brief, a1, a2): one of the counter shop's own staff on the payroll, required on
+	 * every counter sale, whether Sales commission is on or off (the owner's note on R3-2). Optional in the shape only
+	 * while the server and the counter screen are built (checkpoint, 23 Dec 2026): the server build refuses a sale
+	 * without it, and then this becomes required.
+	 */
+	salesmanEmployeeId: Id.optional(),
 });
 export type CounterSaleWrite = z.infer<typeof CounterSaleWrite>;
 
@@ -152,6 +160,8 @@ export const CounterExchangeWrite = z.object({
 	/** What the screen showed coming back and going out, so a price that changed meanwhile is refused. */
 	expectedBackINR: PriceINR.nonnegative(),
 	expectedOutINR: PriceINR.nonnegative(),
+	/** The new bill's salesman: the old bill's when not given, and it can be changed (Salesman and commission brief). */
+	salesmanEmployeeId: Id.nullable().optional(),
 });
 export type CounterExchangeWrite = z.infer<typeof CounterExchangeWrite>;
 
@@ -178,6 +188,8 @@ export const CounterBill = z.object({
 	deliveredOn: IsoDate.nullable(),
 	windowOpen: z.boolean(),
 	lines: OrderReturnsView.shape.returnable,
+	/** The bill's salesman, which the exchange's new bill starts with; null on bills made before salesmen were kept. */
+	salesman: OrderSalesman.nullable().optional(),
 });
 export type CounterBill = z.infer<typeof CounterBill>;
 

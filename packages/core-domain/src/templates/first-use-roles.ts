@@ -13,6 +13,16 @@ export const PAYROLL_EXPENSE_ROLES = {
 } as const;
 
 /**
+ * Sales commission (Salesman and commission brief, S9; CA round 4 X1.1): an expense on the sale day, under employee
+ * benefits, and a "Commission on hold" liability (Provisions) until payroll pays it. Both are made the first time
+ * something posts to them, as the payroll ledgers are.
+ */
+export const COMMISSION_LEDGERS = {
+	expense: { role: 'sales_commission', name: 'Sales commission', group: 'indirect_expenses' },
+	onHold: { role: 'commission_on_hold', name: 'Commission payable — on hold', group: 'provisions' },
+} as const;
+
+/**
  * Roles a ledger may not play yet in a company's books: payroll's expense heads, composition tax and bad debts are made
  * the first time something posts there, and the petty expense heads, theft and counterfeit losses and transit loss came
  * with later versions of the shared chart. A report may name them before any ledger plays them; until one does, the
@@ -20,6 +30,9 @@ export const PAYROLL_EXPENSE_ROLES = {
  */
 export const FIRST_USE_ROLES: ReadonlySet<string> = new Set([
 	...Object.values(PAYROLL_EXPENSE_ROLES),
+	// Sales commission's expense and its on-hold liability, made at the first commission (S9).
+	COMMISSION_LEDGERS.expense.role,
+	COMMISSION_LEDGERS.onHold.role,
 	'composition_tax',
 	'bad_debts',
 	// Made at the first wallet refund or dispute (orders, 29–30 Nov 2026).

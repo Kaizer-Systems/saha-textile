@@ -246,10 +246,16 @@ export const DOCUMENT_SPECS: Record<DocumentKind, CoreDocumentSpec> = {
 		blocks: [
 			sellerBlock('gst'),
 			block('title', ['copyLabel']),
-			block('facts', ['invoiceNo', 'invoiceDate', 'orderNo', 'orderDate', 'placeOfSupply', 'reverseCharge'], {
-				locked: ['invoiceNo', 'invoiceDate', 'placeOfSupply', 'reverseCharge'],
-				required: true,
-			}),
+			// Salesman and commission brief (S15, R3-3, R3-4): the counter bill's salesman, ticked on our three
+			// formats; it prints who sold a counter bill and is left out on bills not made at a counter.
+			block(
+				'facts',
+				['invoiceNo', 'invoiceDate', 'orderNo', 'orderDate', 'salesman', 'placeOfSupply', 'reverseCharge'],
+				{
+					locked: ['invoiceNo', 'invoiceDate', 'placeOfSupply', 'reverseCharge'],
+					required: true,
+				},
+			),
 			block('parties', ['billTo', 'shipTo', 'buyerGstin'], { locked: ['billTo', 'buyerGstin'], required: true }),
 			block('einvoice', ['irn', 'ackNo', 'ackDate', 'signedQr']),
 			block('eway', ['ewayBill']),

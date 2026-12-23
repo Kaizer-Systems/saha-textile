@@ -1,6 +1,7 @@
 import type {
-	ShippingCondition,
-	ShippingConditionGroup,
+	ShippingConditionField,
+	ShippingConditionValue,
+	ShippingBandField,
 	ShippingNode,
 	ShippingResult,
 	ShippingRuleSetBody,
@@ -8,7 +9,7 @@ import type {
 	ShippingStep,
 } from '@saha-textile/contracts';
 
-import { valueMatchesShape, valueShape } from './conditions';
+import { checkRuleNode, idCounter, impossibleRuleCondition, type RuleTreeChecks } from '../rule-builder/validate';
 import { SHIPPING_FIELD_TYPES, isLineField } from './facts';
 
 /**
@@ -71,10 +72,7 @@ export function validateShippingRuleSet(
 	options: ShippingValidationOptions = {},
 ): ShippingValidation {
 	const issues: ShippingIssue[] = [];
-	const ids = new Map<string, number>();
-	const seeId = (id: string): void => {
-		ids.set(id, (ids.get(id) ?? 0) + 1);
-	};
+	const { seeId, duplicateIds } = idCounter();
 
 	if (body.steps.length === 0) issues.push({ code: 'no_steps', severity: 'error', blockId: 'body', stepId: null });
 
@@ -84,7 +82,7 @@ export function validateShippingRuleSet(
 			issues.push({ code: 'step_empty', severity: 'error', blockId: step.id, stepId: step.id });
 			continue;
 		}
-		checkNode(step.node, step, issues, seeId, use);
+		checkRuleNode(step.node, stepChecks(step, issues, seeId, use));
 		for (const { id, message } of cantShipMessages(step.node)) {
 			const missing = (options.languages ?? ['en']).filter((code) => !(message[code] ?? '').trim());
 			for (const language of missing) {
@@ -127,214 +125,30 @@ export function validateShippingRuleSet(
 		});
 	}
 
-	for (const [id, count] of ids)
-		if (count > 1) issues.push({ code: 'duplicate_block_id', severity: 'error', blockId: id, stepId: null });
+	issues.push(...duplicateIds());
 
 	return { issues, canActivate: !issues.some((i) => i.severity === 'error') };
 }
 
-function checkNode(
-	node: ShippingNode,
+/** The fields that count things: a count can't be less than 1 and still be there. */
+const COUNT_FIELDS: ReadonlySet<string> = new Set(['line.quantity', 'cart.units', 'cart.lines']);
+
+/** One step's checks on the shared builder (decision S1): a line's fact needs a line or unit loop. */
+function stepChecks(
 	step: ShippingStep,
 	issues: ShippingIssue[],
 	seeId: (id: string) => void,
 	use: ShippingRuleSetUse,
-): void {
-	seeId(node.id);
-	const stepId = step.id;
-	const child = (next: ShippingNode | null, branchId: string, which: string): void => {
-		if (next === null)
-			issues.push({
-				code: 'branch_no_result',
-				severity: 'error',
-				blockId: branchId,
-				stepId,
-				params: { branch: which },
-			});
-		else checkNode(next, step, issues, seeId, use);
+): RuleTreeChecks<ShippingConditionField, ShippingConditionValue, ShippingBandField, ShippingResult> {
+	return {
+		stepId: step.id,
+		types: SHIPPING_FIELD_TYPES,
+		outOfScope: (field) => isLineField(field) && step.scope === 'wholeCart',
+		impossible: (type, op, value, field) => impossibleRuleCondition(type, op, value, field, COUNT_FIELDS),
+		checkResult: (result, blockId) => checkResult(result, blockId, step, issues, use),
+		seeId,
+		issues,
 	};
-	switch (node.kind) {
-		case 'result':
-			checkResult(node.result, node.id, step, issues, use);
-			return;
-		case 'if':
-			checkGroup(node.when, step, issues, seeId, true);
-			child(node.then, node.id, 'then');
-			child(node.otherwise, node.id, 'otherwise');
-			return;
-		case 'bands': {
-			if (node.field === null)
-				issues.push({ code: 'bands_field_missing', severity: 'error', blockId: node.id, stepId });
-			else if (isLineField(node.field) && step.scope === 'wholeCart') {
-				issues.push({
-					code: 'line_fact_needs_loop',
-					severity: 'error',
-					blockId: node.id,
-					stepId,
-					params: { field: node.field },
-				});
-			}
-			if (node.bands.length === 0)
-				issues.push({ code: 'bands_empty', severity: 'error', blockId: node.id, stepId });
-			for (const band of node.bands) {
-				seeId(band.id);
-				if (band.from !== null && band.to !== null && band.from >= band.to) {
-					issues.push({
-						code: 'band_range',
-						severity: 'error',
-						blockId: band.id,
-						stepId,
-						params: { from: band.from, to: band.to },
-					});
-				}
-				child(band.then, band.id, 'band');
-			}
-			const sorted = [...node.bands].sort((a, b) => (a.from ?? -Infinity) - (b.from ?? -Infinity));
-			// Each band against the one before it (reduce hands both over as bands, never undefined).
-			if (sorted.length > 0)
-				sorted.reduce((prev, cur) => {
-					const prevTo = prev.to ?? Infinity;
-					const curFrom = cur.from ?? -Infinity;
-					if (curFrom > prevTo)
-						issues.push({
-							code: 'bands_gap',
-							severity: 'error',
-							blockId: cur.id,
-							stepId,
-							params: { from: prevTo, to: curFrom },
-						});
-					if (curFrom < prevTo)
-						issues.push({
-							code: 'bands_overlap',
-							severity: 'error',
-							blockId: cur.id,
-							stepId,
-							params: { from: curFrom, to: prevTo },
-						});
-					return cur;
-				});
-			const first = sorted[0];
-			const last = sorted[sorted.length - 1];
-			// Where the bands stop short: below the first band's start (above 0), above the last band's end.
-			const below = first !== undefined && first.from !== null && first.from > 0 ? first.from : null;
-			const above = last !== undefined && last.to !== null ? last.to : null;
-			if ((below !== null || above !== null) && node.otherwise === null) {
-				issues.push({
-					code: 'bands_uncovered',
-					severity: 'error',
-					blockId: node.id,
-					stepId,
-					params: { below: below ?? -1, above: above ?? -1 },
-				});
-			}
-			if (node.otherwise !== null) checkNode(node.otherwise, step, issues, seeId, use);
-			return;
-		}
-	}
-}
-
-function checkGroup(
-	group: ShippingConditionGroup,
-	step: ShippingStep,
-	issues: ShippingIssue[],
-	seeId: (id: string) => void,
-	top: boolean,
-): void {
-	seeId(group.id);
-	if (group.items.length === 0)
-		issues.push({
-			code: 'group_empty',
-			severity: 'error',
-			blockId: group.id,
-			stepId: step.id,
-			params: { top: top ? 1 : 0 },
-		});
-	for (const item of group.items) {
-		if (item.kind === 'group') checkGroup(item, step, issues, seeId, false);
-		else checkCondition(item, step, issues, seeId);
-	}
-}
-
-function checkCondition(
-	condition: ShippingCondition,
-	step: ShippingStep,
-	issues: ShippingIssue[],
-	seeId: (id: string) => void,
-): void {
-	seeId(condition.id);
-	const stepId = step.id;
-	const { field, op, value } = condition;
-	if (field === null || op === null || value === null) {
-		issues.push({ code: 'condition_incomplete', severity: 'error', blockId: condition.id, stepId });
-		return;
-	}
-	if (isLineField(field) && step.scope === 'wholeCart') {
-		issues.push({
-			code: 'line_fact_needs_loop',
-			severity: 'error',
-			blockId: condition.id,
-			stepId,
-			params: { field },
-		});
-	}
-	const type = SHIPPING_FIELD_TYPES[field];
-	const shape = valueShape(type, op);
-	if (shape === null) {
-		issues.push({
-			code: 'condition_operator',
-			severity: 'error',
-			blockId: condition.id,
-			stepId,
-			params: { field, op },
-		});
-		return;
-	}
-	if (!valueMatchesShape(value, shape)) {
-		issues.push({
-			code: 'condition_value',
-			severity: 'error',
-			blockId: condition.id,
-			stepId,
-			params: { field, op },
-		});
-		return;
-	}
-	if (impossible(type, op, value, field)) {
-		issues.push({
-			code: 'condition_impossible',
-			severity: 'error',
-			blockId: condition.id,
-			stepId,
-			params: { field, op },
-		});
-	}
-}
-
-/** Conditions that can never hold: a discount above 100 %, a negative count, a backwards range. */
-function impossible(type: string, op: string, value: unknown, field: string): boolean {
-	if (op === 'between') {
-		const [lo, hi] = value as [number, number];
-		if (lo > hi) return true;
-		if (type === 'percent' && lo > 100) return true;
-		return hi < 0 && type !== 'pincode';
-	}
-	if (typeof value !== 'number') return false;
-	if (type === 'percent') {
-		if ((op === 'moreThan' && value >= 100) || (op === 'atLeast' && value > 100) || (op === 'is' && value > 100))
-			return true;
-		if ((op === 'lessThan' && value <= 0) || (op === 'atMost' && value < 0)) return true;
-	}
-	if (type === 'number' || type === 'money' || type === 'grams') {
-		if ((op === 'lessThan' && value <= 0) || (op === 'atMost' && value < 0) || (op === 'is' && value < 0))
-			return true;
-		if (
-			(field === 'line.quantity' || field === 'cart.units' || field === 'cart.lines') &&
-			op === 'lessThan' &&
-			value <= 1
-		)
-			return true;
-	}
-	return false;
 }
 
 function checkResult(

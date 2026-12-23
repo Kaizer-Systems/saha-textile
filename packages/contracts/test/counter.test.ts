@@ -26,18 +26,21 @@ describe('counter contracts', () => {
 			buyer: {},
 			payments: [{ method: 'cash', amountINR: 100 }],
 			expectedTotalINR: 100,
+			salesmanEmployeeId: 'emp_sohini',
 		});
 		expect(sale).toMatchObject({ print: 'roll80', cashHandedINR: 0, buyer: { gstin: '', address: '' } });
 		expect(CounterBuyerWrite.parse({ gstin: '19aaaaa0000a1z5' }).gstin).toBe('19AAAAA0000A1Z5');
 		expect(CounterBuyerWrite.safeParse({ gstin: 'nope' }).success).toBe(false);
 		expect(CounterSaleWrite.safeParse({ ...sale, print: 'a5' }).success).toBe(false);
+		// Sold by: the server refuses a sale without it (Salesman and commission brief, R3-2); the shape takes it.
+		expect(sale.salesmanEmployeeId).toBe('emp_sohini');
 		const exchange = CounterExchangeWrite.parse({
 			back: [{ lineId: 'l1', quantity: 1, goes: 'stock' }],
 			settle: 'cash',
 			expectedBackINR: 1250,
 			expectedOutINR: 650,
 		});
-		expect([exchange.out, exchange.reason]).toEqual([[], 'changed_mind']);
+		expect([exchange.out, exchange.reason, exchange.salesmanEmployeeId]).toEqual([[], 'changed_mind', undefined]);
 		expect(CounterExchangeWrite.safeParse({ ...exchange, settle: 'store_credit' }).success).toBe(false);
 		expect(
 			CounterExchange.parse({

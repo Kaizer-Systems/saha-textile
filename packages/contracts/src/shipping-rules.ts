@@ -1,6 +1,19 @@
 import { z } from 'zod';
 
 import { Id, IsoDateTime, LocalizedText } from './common';
+import {
+	RuleBlockId,
+	RuleIssueView,
+	RuleOperator,
+	ruleBuilderSchemas,
+	type RuleBand,
+	type RuleBandsNode,
+	type RuleCondition,
+	type RuleConditionGroup,
+	type RuleIfNode,
+	type RuleNode,
+	type RuleResultNode,
+} from './rule-builder';
 
 /**
  * Shipping rule sets (owner, 2026-11-19; brief https://claude.ai/artifact/FzAxc1XfEyMr8dsWvVsmdE).
@@ -39,8 +52,8 @@ export type ShippingAmountINR = z.infer<typeof ShippingAmountINR>;
 /** A rupee amount a draft may leave empty. */
 const DraftAmount = ShippingAmountINR.nullable();
 
-/** Short id for a block, unique inside its rule set; errors and the builder point at it. */
-export const ShippingBlockId = z.string().regex(/^[a-z0-9-]{1,40}$/);
+/** Short id for a block, unique inside its rule set (the shared builder's block id, decision S1). */
+export const ShippingBlockId = RuleBlockId;
 
 /**
  * What a condition can look at. The prefix is the scope: `line.*` needs a line or unit loop,
@@ -90,19 +103,9 @@ export const ShippingBandField = z.enum([
 ]);
 export type ShippingBandField = z.infer<typeof ShippingBandField>;
 
-export const ShippingOperator = z.enum([
-	'is',
-	'isNot',
-	'isOneOf',
-	'isNotOneOf',
-	'moreThan',
-	'atLeast',
-	'lessThan',
-	'atMost',
-	'between',
-	'startsWith',
-]);
-export type ShippingOperator = z.infer<typeof ShippingOperator>;
+/** The shared builder's operators (decision S1). */
+export const ShippingOperator = RuleOperator;
+export type ShippingOperator = RuleOperator;
 
 /** A condition's value: a yes/no, a number, a text or id, a list, or a `between` range. */
 export const ShippingConditionValue = z.union([
@@ -113,29 +116,6 @@ export const ShippingConditionValue = z.union([
 	z.tuple([z.number().finite(), z.number().finite()]),
 ]);
 export type ShippingConditionValue = z.infer<typeof ShippingConditionValue>;
-
-export const ShippingCondition = z.object({
-	kind: z.literal('condition'),
-	id: ShippingBlockId,
-	field: ShippingConditionField.nullable(),
-	op: ShippingOperator.nullable(),
-	value: ShippingConditionValue.nullable(),
-});
-export type ShippingCondition = z.infer<typeof ShippingCondition>;
-
-export interface ShippingConditionGroup {
-	kind: 'group';
-	id: string;
-	/** `all`: every item must hold (AND). `any`: one is enough (OR). */
-	join: 'all' | 'any';
-	items: Array<ShippingCondition | ShippingConditionGroup>;
-}
-export const ShippingConditionGroup: z.ZodType<ShippingConditionGroup> = z.object({
-	kind: z.literal('group'),
-	id: ShippingBlockId,
-	join: z.enum(['all', 'any']),
-	items: z.array(z.union([ShippingCondition, z.lazy(() => ShippingConditionGroup)])).max(30),
-});
 
 /** Where an amount comes from: typed into the rule, or the product's own charge. */
 export const ShippingAmountSource = z.discriminatedUnion('from', [
@@ -176,65 +156,34 @@ export const ShippingResult = z.discriminatedUnion('kind', [
 export type ShippingResult = z.infer<typeof ShippingResult>;
 export type ShippingResultKind = ShippingResult['kind'];
 
-export interface ShippingResultNode {
-	kind: 'result';
-	id: string;
-	result: ShippingResult;
-}
-export interface ShippingIfNode {
-	kind: 'if';
-	id: string;
-	when: ShippingConditionGroup;
-	then: ShippingNode | null;
-	/** Empty: whatever the conditions don't match gets no result (a draft may stay so; going live can't). */
-	otherwise: ShippingNode | null;
-}
-export interface ShippingBand {
-	id: string;
-	/** Inclusive lower bound; null = no lower bound. */
-	from: number | null;
-	/** Exclusive upper bound; null = no upper bound. */
-	to: number | null;
-	then: ShippingNode | null;
-}
-export interface ShippingBandsNode {
-	kind: 'bands';
-	id: string;
-	field: ShippingBandField | null;
-	bands: ShippingBand[];
-	otherwise: ShippingNode | null;
-}
-export type ShippingNode = ShippingResultNode | ShippingIfNode | ShippingBandsNode;
+/** The shared builder's blocks (decision S1) with shipping's fields, values, band fields and results. */
+const ShippingTree = ruleBuilderSchemas({
+	field: ShippingConditionField,
+	value: ShippingConditionValue,
+	bandField: ShippingBandField,
+	result: ShippingResult,
+});
 
-const ResultNode = z.object({ kind: z.literal('result'), id: ShippingBlockId, result: ShippingResult });
-export const ShippingNode: z.ZodType<ShippingNode> = z.lazy(() =>
-	z.union([
-		ResultNode,
-		z.object({
-			kind: z.literal('if'),
-			id: ShippingBlockId,
-			when: ShippingConditionGroup,
-			then: ShippingNode.nullable(),
-			otherwise: ShippingNode.nullable(),
-		}),
-		z.object({
-			kind: z.literal('bands'),
-			id: ShippingBlockId,
-			field: ShippingBandField.nullable(),
-			bands: z
-				.array(
-					z.object({
-						id: ShippingBlockId,
-						from: z.number().finite().nonnegative().nullable(),
-						to: z.number().finite().nonnegative().nullable(),
-						then: ShippingNode.nullable(),
-					}),
-				)
-				.max(30),
-			otherwise: ShippingNode.nullable(),
-		}),
-	]),
-);
+export type ShippingCondition = RuleCondition<ShippingConditionField, ShippingConditionValue>;
+export const ShippingCondition = ShippingTree.Condition;
+export type ShippingConditionGroup = RuleConditionGroup<ShippingConditionField, ShippingConditionValue>;
+export const ShippingConditionGroup = ShippingTree.ConditionGroup;
+export type ShippingResultNode = RuleResultNode<ShippingResult>;
+export type ShippingIfNode = RuleIfNode<
+	ShippingConditionField,
+	ShippingConditionValue,
+	ShippingBandField,
+	ShippingResult
+>;
+export type ShippingBand = RuleBand<ShippingConditionField, ShippingConditionValue, ShippingBandField, ShippingResult>;
+export type ShippingBandsNode = RuleBandsNode<
+	ShippingConditionField,
+	ShippingConditionValue,
+	ShippingBandField,
+	ShippingResult
+>;
+export type ShippingNode = RuleNode<ShippingConditionField, ShippingConditionValue, ShippingBandField, ShippingResult>;
+export const ShippingNode = ShippingTree.Node;
 
 /** A loop: what the decision tree is worked out for, and how a loop's results add up. */
 export const ShippingStep = z.object({
@@ -585,14 +534,8 @@ export const ShippingTryRequest = z.object({
 export type ShippingTryRequest = z.infer<typeof ShippingTryRequest>;
 
 /** A problem the checks found in a rule set, for the builder to point at. */
-export const ShippingIssueView = z.object({
-	code: z.string(),
-	severity: z.enum(['error', 'warning']),
-	blockId: z.string(),
-	stepId: z.string().nullable(),
-	params: z.record(z.string(), z.union([z.string(), z.number()])).optional(),
-});
-export type ShippingIssueView = z.infer<typeof ShippingIssueView>;
+export const ShippingIssueView = RuleIssueView;
+export type ShippingIssueView = RuleIssueView;
 
 /** Where one charge came from: the product itself, a category (by name), or the shop-wide default. */
 export const ShippingChargeSourceView = z.object({

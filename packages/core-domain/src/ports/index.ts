@@ -44,6 +44,7 @@ export * from './blog.repository';
 export * from './legal-page.repository';
 export * from './product-draft.repository';
 export * from './shipping-rule.repository';
+export * from './commission.repository';
 export * from './store-location.repository';
 export * from './search-analytics.repository';
 export * from './mailbox.port';

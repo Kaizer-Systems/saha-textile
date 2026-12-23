@@ -1,3 +1,7 @@
+import type { CommissionEarningCounts } from '@saha-textile/contracts';
+
+import { wagesWithCommission } from './commission-earning';
+
 /**
  * Payroll (accounts brief S). Pure: a month's pay for one person from their salary structure, paid days and the payroll
  * rules in force (each a dated version, so a law change never alters a past payslip). Money is paise; payroll amounts
@@ -110,6 +114,12 @@ export interface PayInput {
 	arrears?: { grossPaise: number; pfWagesPaise: number };
 	/** Brief 26 N6: pay for extra working days: added to the gross (so ESI is worked on it), not to PF wages. */
 	extraPaise?: number;
+	/**
+	 * Salesman and commission brief: the month's Sales commission earning, added to the gross, and which parts of
+	 * payroll it counts in (dated rule data, CA X1.2): PF wages, ESI and professional tax by the rules' flags, with the
+	 * Codes' half-of-pay add-back when it isn't wages itself. It never takes a person out of ESI.
+	 */
+	commission?: { paise: number; counts: CommissionEarningCounts };
 }
 
 export interface PayResult {
@@ -129,23 +139,42 @@ export interface PayResult {
 /** A month's pay: each head paid for the days worked, then PF, ESI, professional tax, TDS and the advance. */
 export function monthPay(input: PayInput): PayResult {
 	const share = input.daysInMonth > 0 ? Math.min(input.paidDays, input.daysInMonth) / input.daysInMonth : 0;
-	const grossPaise =
-		rupee(structureTotal(input.structure) * share) + (input.arrears?.grossPaise ?? 0) + (input.extraPaise ?? 0);
+	const commission = input.commission?.paise ?? 0;
+	const counts = input.commission?.counts;
+	const earnedPaise = rupee(structureTotal(input.structure) * share);
+	const grossPaise = earnedPaise + (input.arrears?.grossPaise ?? 0) + (input.extraPaise ?? 0) + commission;
 	const r = input.rules;
 	const pfHeads = r.pfUsesCodeWages ? (r.wageHeads ?? CODE_WAGE_HEADS) : BASIC_DA_HEADS;
-	const pfWagesPaise = rupee(codeWages(input.structure, pfHeads) * share) + (input.arrears?.pfWagesPaise ?? 0);
+	const pfWagesPaise =
+		wagesWithCommission(
+			rupee(codeWages(input.structure, pfHeads) * share),
+			earnedPaise,
+			commission,
+			!!counts?.pfWages,
+			!!counts?.halfPayAddBack,
+		) + (input.arrears?.pfWagesPaise ?? 0);
 	const pfBase = Math.min(pfWagesPaise, r.pfWageCapPaise);
 	const pfEmployeePaise = input.pfOn ? rupee((pfBase * r.pfRatePct) / 100) : 0;
 	const epsPaise = input.pfOn ? Math.min(rupee((pfBase * r.epsRatePct) / 100), r.epsCapPaise) : 0;
 	const pfEmployerPaise = input.pfOn ? rupee((pfBase * r.pfRatePct) / 100) : 0;
 	// Brief 26 N6: coverage is judged on the month's own pay; extra-day pay and arrears are wages for the
 	// contribution but don't take a person out of ESI.
-	const coveredOn = grossPaise - (input.extraPaise ?? 0) - (input.arrears?.grossPaise ?? 0);
+	const coveredOn = grossPaise - (input.extraPaise ?? 0) - (input.arrears?.grossPaise ?? 0) - commission;
 	const esiDue = input.esiOn && grossPaise > 0 && coveredOn <= r.esiGrossLimitPaise;
-	const esiEmployeePaise = esiDue ? rupeeUp((grossPaise * r.esiEmployeePct) / 100) : 0;
-	const esiEmployerPaise = esiDue ? rupeeUp((grossPaise * r.esiEmployerPct) / 100) : 0;
-	const ptPaise =
-		grossPaise <= 0 ? 0 : input.ptFor ? input.ptFor(grossPaise) : professionalTax(grossPaise, r.ptSlabs);
+	// Commission is in the ESI wages only when the rules say so (else through the half-of-pay add-back).
+	const esiBase = counts?.esi
+		? grossPaise
+		: wagesWithCommission(
+				grossPaise - commission,
+				grossPaise - commission,
+				commission,
+				false,
+				!!counts?.halfPayAddBack,
+			);
+	const esiEmployeePaise = esiDue ? rupeeUp((esiBase * r.esiEmployeePct) / 100) : 0;
+	const esiEmployerPaise = esiDue ? rupeeUp((esiBase * r.esiEmployerPct) / 100) : 0;
+	const ptGross = counts && !counts.pt ? grossPaise - commission : grossPaise;
+	const ptPaise = ptGross <= 0 ? 0 : input.ptFor ? input.ptFor(ptGross) : professionalTax(ptGross, r.ptSlabs);
 	const tdsPaise = Math.min(input.tdsPaise, grossPaise);
 	const statutory = pfEmployeePaise + esiEmployeePaise + ptPaise + tdsPaise;
 	const room = Math.max(0, Math.floor((grossPaise * r.maxDeductionPct) / 100) - statutory);

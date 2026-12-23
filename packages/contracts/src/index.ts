@@ -34,7 +34,9 @@ export * from './admin-role';
 export * from './permission';
 export * from './role';
 export * from './shipping';
+export * from './rule-builder';
 export * from './shipping-rules';
+export * from './commission';
 export * from './session';
 export * from './auth';
 // After './auth': the contact-change bodies build on `OtpCode`.

@@ -11,6 +11,7 @@ import { type InvoiceEDocs, taxInvoiceData } from '../documents/tax-invoice-prin
 import { ADMIN_ORDER_REPOSITORY, EDOC_REPOSITORY } from '../infra/tokens';
 import { API_TAGS } from '../openapi-tags';
 import { InvoicesService } from './invoices.service';
+import { AtPlace } from '../locations/place.decorator';
 
 /** An order's tax invoices and their prints (accounts brief D1; copies per Rule 48, AE5). */
 @ApiTags(API_TAGS.accounts)
@@ -27,6 +28,7 @@ export class InvoicesController {
 		private readonly orders: Pick<AdminOrderRepository, 'findById'> | null = null,
 	) {}
 
+	@AtPlace('order', 'see')
 	@Get()
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('order.index')
@@ -35,6 +37,7 @@ export class InvoicesController {
 		return this.invoices.listForOrderPage(id);
 	}
 
+	@AtPlace('order', 'see')
 	@Get(':invoiceId/accounting')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
@@ -45,6 +48,7 @@ export class InvoicesController {
 		return this.invoices.accounting(invoiceId);
 	}
 
+	@AtPlace('order', 'see')
 	@Get(':invoiceId/pdf')
 	@RequirePermissions('order.index')
 	@ApiOperation({
@@ -109,6 +113,7 @@ export class InvoicesController {
 export class AccountsInvoicesController {
 	constructor(private readonly invoices: InvoicesService) {}
 
+	@AtPlace('taxInvoice', 'see')
 	@Get(':id')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
@@ -117,6 +122,7 @@ export class AccountsInvoicesController {
 		return this.invoices.get(id);
 	}
 
+	@AtPlace('taxInvoice', 'see')
 	@Get(':id/accounting')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')

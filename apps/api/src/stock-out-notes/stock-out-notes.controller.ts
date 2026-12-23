@@ -9,6 +9,7 @@ import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { NoteInvoiceService } from './note-invoice.service';
 import { StockOutNotesService } from './stock-out-notes.service';
+import { AtPlace } from '../locations/place.decorator';
 
 /**
  * The order page's stock-out notes (Order to Invoice brief, pictures 1, 7 and 21). OS-27 (Users and Roles round 2):
@@ -24,6 +25,7 @@ export class StockOutNotesController {
 		private readonly invoicing: NoteInvoiceService,
 	) {}
 
+	@AtPlace('order', 'see')
 	@Get()
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('order.index')
@@ -35,6 +37,7 @@ export class StockOutNotesController {
 		return this.notes.list(id, principal);
 	}
 
+	@AtPlace('stockOutNote', 'act', 'noteId')
 	@Put(':noteId/rows/:rowId')
 	@HttpCode(200)
 	@RequirePermissions('order.check')
@@ -49,6 +52,7 @@ export class StockOutNotesController {
 		return this.notes.check(id, noteId, rowId, body, principal);
 	}
 
+	@AtPlace('stockOutNote', 'act', 'noteId')
 	@Post(':noteId/invoice')
 	@HttpCode(200)
 	@RequirePermissions('order.invoice')
@@ -65,6 +69,7 @@ export class StockOutNotesController {
 		return this.invoicing.invoice(id, noteId, body, principal);
 	}
 
+	@AtPlace('stockOutNote', 'act', 'noteId')
 	@Post(':noteId/close')
 	@HttpCode(200)
 	@RequirePermissions('order.invoice')
@@ -82,6 +87,7 @@ export class StockOutNotesController {
 		return this.invoicing.close(id, noteId, body, principal);
 	}
 
+	@AtPlace('stockOutNote', 'act', 'noteId')
 	@Get(':noteId/pdf')
 	@RequirePermissions('order.check')
 	@ApiOperation({

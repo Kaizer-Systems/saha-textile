@@ -23,6 +23,7 @@ import { deliveryChallanData } from './delivery-challan-print';
 import { DocumentFormatsService } from './document-formats.service';
 import { packingSlipData } from './packing-slip';
 import { orderReceiptData } from './record-prints';
+import { AtPlace } from '../locations/place.decorator';
 
 /** An order's printed documents on their active formats (bundle builder brief E08 / F-PARCEL, approved 2026-11-22). */
 @ApiTags(API_TAGS.orders)
@@ -37,6 +38,7 @@ export class OrderDocumentsController {
 		@Inject(SHIPMENT_REPOSITORY) private readonly shipments: Pick<ShipmentRepository, 'listByOrder'>,
 	) {}
 
+	@AtPlace('order', 'see')
 	@Get(':id/delivery-challans/:challanId')
 	@RequirePermissions('order.index')
 	@ApiOperation({
@@ -70,6 +72,7 @@ export class OrderDocumentsController {
 			.send(Buffer.from(pdf));
 	}
 
+	@AtPlace('order', 'see')
 	@Get(':id/payments/:paymentId/receipt')
 	@RequirePermissions('order.index')
 	@ApiOperation({
@@ -99,6 +102,7 @@ export class OrderDocumentsController {
 			.send(Buffer.from(pdf));
 	}
 
+	@AtPlace('order', 'see')
 	@Get(':id/packing-slip')
 	@RequirePermissions('order.index')
 	@ApiOperation({

@@ -19,10 +19,14 @@ import { Returns } from '../common/returns.decorator';
 import { API_TAGS } from '../openapi-tags';
 import { actorOf } from './purchasing-support';
 import { SuppliersService } from './suppliers.service';
+import { NotPlaceBound } from '../locations/place.decorator';
 
 /** Suppliers (s01–s03). */
 @ApiTags(API_TAGS.purchases)
 @Audience('admin')
+@NotPlaceBound(
+	'suppliers belong to the company; their bills, returns and payments are each judged by their own location',
+)
 @Controller('admin/suppliers')
 export class SuppliersController {
 	constructor(private readonly suppliers: SuppliersService) {}

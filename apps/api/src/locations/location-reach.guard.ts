@@ -1,144 +1,176 @@
-import { type CanActivate, type ExecutionContext, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import type {
-	AdjustmentRequestRepository,
-	AdminOrderRepository,
-	LocationScope,
-	PurchaseEntryRepository,
-	PurchaseOrderRepository,
-	PurchaseReturnRepository,
-	StockCountRepository,
+import {
+	BadRequestException,
+	type CanActivate,
+	type ExecutionContext,
+	ForbiddenException,
+	Injectable,
+	NotFoundException,
+} from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
+import {
+	EVERY_PLACE,
+	type LocationScope,
+	placeIds,
+	placeIn,
+	type PlaceReach,
+	type PlaceSet,
+	placeVerdict,
 } from '@saha-textile/core-domain';
 
+import { AccessService } from '../access/access.service';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { codedRefusal } from '../common/coded-refusal';
-import {
-	ADJUSTMENT_REQUEST_REPOSITORY,
-	ADMIN_ORDER_REPOSITORY,
-	PURCHASE_ENTRY_REPOSITORY,
-	PURCHASE_ORDER_REPOSITORY,
-	PURCHASE_RETURN_REPOSITORY,
-	STOCK_COUNT_REPOSITORY,
-} from '../infra/tokens';
-import { LocationsService } from './locations.service';
+import { PLACE_KEY, type PlaceMark } from './place.decorator';
+import { PlaceResolvers } from './place-resolvers';
 
 /**
- * Store access (V-19; owner, 2026-12-06): "Whichever stores or locations it has access to, those orders he or she
- * will be able to see." A user whose reach is some stores sees and acts on records of those stores only; the owner,
- * the super admin and anyone who may see all reach every store. Records with no store yet stay open to all.
- * Purchases, stock counts and adjustments follow the same rule (brief "Locations, refunds and money from abroad" §1
- * and §3, approved 2026-12-07: a location's documents only in your reach).
+ * Store access (V-19; owner, 2026-12-06; Users and Roles round 3 as decided 2026-12-23). What a person may see and
+ * change comes only from the mark each location has on their card: Works here (see and act), Can only look (see),
+ * anything else no access. The header pill and the old "May switch" switch decide nothing here.
  */
 
-/** The stores a list shows for this reach: null for every store. */
+/** The stores a list shows for this scope: null for every store. Kept for the callers written before `PlaceSet`. */
 export const listReach = (scope: Pick<LocationScope, 'all' | 'ids'>): string[] | null =>
 	scope.all ? null : [...scope.ids];
 
-interface ReachRule {
-	/** The route as Fastify names it; the first `:param` is the record's id. */
-	readonly route: RegExp;
-	/** The record's store, null for none yet, undefined when there is no such record (the handler answers that). */
-	locate(id: string): Promise<string | null | undefined>;
-	/**
-	 * The same answer the route gives a missing record (its body, or the purchases' "… not found"), so a record out of
-	 * reach is never shown to exist.
-	 */
-	readonly missing: () => ReturnType<typeof codedRefusal> | string;
-}
-
-interface ReachRequest {
-	principal?: AuthenticatedPrincipal;
-	routeOptions?: { url?: string };
-	params?: Record<string, string | undefined>;
-}
-
-/** How the purchases and stock routes answer a missing record (`missing()` in purchasing-support). */
-const notFound = (what: string) => `${what} not found`;
-
-/** A record's location, null when it has none, undefined when there is no such record. */
-const placeOf = <T>(record: T | null, location: (found: T) => string | null | undefined) =>
-	record ? (location(record) ?? null) : undefined;
+/**
+ * The locations a list shows this person, as the list filters take it: null for every location, else exactly
+ * these, and an empty list is nothing (audit IB-1). Read from the reach the place guard left on the principal, so a
+ * caller with no reach (a route with no place mark, a call outside a request) is shown nothing rather than all.
+ */
+export const seeList = (principal: Pick<AuthenticatedPrincipal, 'reach'> | undefined): string[] | null =>
+	principal?.reach ? placeIds(principal.reach.see) : [];
 
 /**
- * One check for every admin route under a record's id (registered globally after the session guard), so a route
- * added later under the same path is covered without remembering to opt in.
+ * The same for a service that is also called outside a request (a job, a unit test with a bare principal): with no
+ * reach on the principal it keeps `fallback`, the list it showed before (the locations the person works at).
+ */
+export const seeListOr = (
+	principal: Pick<AuthenticatedPrincipal, 'reach'> | undefined,
+	fallback: string[] | null,
+): string[] | null => (principal?.reach ? placeIds(principal.reach.see) : fallback);
+
+/** Whether a person may see a location, by the reach on the principal; false with none. */
+export const seesPlace = (principal: Pick<AuthenticatedPrincipal, 'reach'> | undefined, locationId: string): boolean =>
+	!!principal?.reach && placeIn(principal.reach.see, locationId);
+
+/** The same for the locations a person may change something at. */
+export const actList = (principal: Pick<AuthenticatedPrincipal, 'reach'> | undefined): string[] | null =>
+	principal?.reach ? placeIds(principal.reach.act) : [];
+
+/** The one coded reason of a place refusal; the admin words it in English and Bengali (`place_refused`). */
+export const PLACE_REFUSED = 'location_out_of_scope';
+/** A new record, or a step, whose request names no location. */
+export const PLACE_NEEDED = 'location_needed';
+
+/**
+ * A person who may look and may not change: the record opens for them, so the answer may say so in words. `every`
+ * marks a figure of the whole company, which opens only for people whose reach is every location.
+ */
+export const placeRefused = (every = false): ForbiddenException =>
+	new ForbiddenException(
+		codedRefusal(
+			PLACE_REFUSED,
+			every
+				? 'This covers every location, so it opens only for people who have every location.'
+				: 'You do not work at this location, so you can look and cannot change anything here.',
+			'location',
+			every ? { every: 1 } : undefined,
+		),
+	);
+
+/** A write that names no location is refused, never given one silently (audit A-02). */
+export const placeNeeded = (field: string): BadRequestException =>
+	new BadRequestException(codedRefusal(PLACE_NEEDED, 'Choose the location this is for.', field));
+
+interface PlaceRequest {
+	principal?: AuthenticatedPrincipal;
+	params?: Record<string, unknown>;
+	query?: Record<string, unknown>;
+	body?: unknown;
+}
+
+/** The ids a request names in one field: a single id, or a list of them. Anything else names none. */
+function namedIds(holder: unknown, field: string): string[] {
+	const value = holder && typeof holder === 'object' ? (holder as Record<string, unknown>)[field] : undefined;
+	const all = Array.isArray(value) ? value : [value];
+	return all.filter((id): id is string => typeof id === 'string' && id.length > 0);
+}
+
+/**
+ * The one place check (registered globally, after the session guard). It reads the route's marks
+ * (`place.decorator.ts`), asks the record kind's resolver for the record's locations, and applies core's
+ * `placeVerdict`. It also leaves the person's reach on the principal for the handlers and services that limit a list
+ * themselves (`@Reach()`, `seeList`).
+ *
+ * How it answers:
+ * - a record outside the person's reach, and a record that does not exist, get the SAME not-found body, made here
+ *   for both, so the answer never tells whether another location holds such a record (audit D-05);
+ * - a record the person may look at and not change gets 403 with the coded reason `location_out_of_scope`;
+ * - a write that names no location gets 400 `location_needed`.
  */
 @Injectable()
 export class LocationReachGuard implements CanActivate {
-	private readonly rules: readonly ReachRule[];
-
 	constructor(
-		@Inject(LocationsService) private readonly locations: Pick<LocationsService, 'scope'>,
-		@Inject(ADMIN_ORDER_REPOSITORY) orders: Pick<AdminOrderRepository, 'findById'>,
-		@Inject(PURCHASE_ORDER_REPOSITORY) purchaseOrders: Pick<PurchaseOrderRepository, 'findById'>,
-		@Inject(PURCHASE_ENTRY_REPOSITORY) entries: Pick<PurchaseEntryRepository, 'findById'>,
-		@Inject(PURCHASE_RETURN_REPOSITORY) returns: Pick<PurchaseReturnRepository, 'findById'>,
-		@Inject(STOCK_COUNT_REPOSITORY) counts: Pick<StockCountRepository, 'findById'>,
-		@Inject(ADJUSTMENT_REQUEST_REPOSITORY) adjustments: Pick<AdjustmentRequestRepository, 'findById'>,
-	) {
-		const entryAt = async (id: string) => placeOf(await entries.findById(id), (entry) => entry.locationId);
-		const adjustmentAt = async (id: string) =>
-			placeOf(await adjustments.findById(id), (request) => request.locationId);
-		this.rules = [
-			{
-				route: /^\/admin\/orders\/:(\w+)(\/|$)/,
-				locate: async (id) => placeOf(await orders.findById(id), (order) => order.shipsFromLocationId),
-				missing: () => codedRefusal('order_missing', 'That order does not exist', 'id'),
-			},
-			{
-				route: /^\/admin\/purchase-orders\/:(\w+)(\/|$)/,
-				locate: async (id) => placeOf(await purchaseOrders.findById(id), (order) => order.deliverToLocationId),
-				missing: () => notFound('Purchase order'),
-			},
-			{
-				// The entry's page and everything under it, its receipt print included (/admin/purchases/entries/:id/…).
-				route: /^\/admin\/purchases\/entries\/:(\w+)(\/|$)/,
-				locate: entryAt,
-				missing: () => notFound('Purchase entry'),
-			},
-			{
-				// An entry's Returns tab belongs to the entry.
-				route: /^\/admin\/purchase-returns\/for-entry\/:(\w+)(\/|$)/,
-				locate: entryAt,
-				missing: () => notFound('Purchase entry'),
-			},
-			{
-				route: /^\/admin\/purchase-returns\/:(\w+)(\/|$)/,
-				locate: async (id) => placeOf(await returns.findById(id), (doc) => doc.locationId),
-				missing: () => notFound('Purchase return'),
-			},
-			{
-				route: /^\/admin\/stock-counts\/:(\w+)(\/|$)/,
-				locate: async (id) => placeOf(await counts.findById(id), (count) => count.locationId),
-				missing: () => notFound('Stock count'),
-			},
-			{
-				route: /^\/admin\/stock\/adjustments\/:(\w+)(\/|$)/,
-				locate: adjustmentAt,
-				missing: () => notFound('Adjustment'),
-			},
-			{
-				// Approving or rejecting a write-off, an addition or a count's differences.
-				route: /^\/admin\/stock\/approvals\/:(\w+)(\/|$)/,
-				locate: adjustmentAt,
-				missing: () => notFound('Request'),
-			},
-		];
-	}
+		private readonly reflector: Reflector,
+		private readonly access: AccessService,
+		private readonly resolvers: PlaceResolvers,
+	) {}
 
 	async canActivate(context: ExecutionContext): Promise<boolean> {
-		const request = context.switchToHttp().getRequest<ReachRequest>();
-		const route = request.routeOptions?.url ?? '';
-		for (const rule of this.rules) {
-			const match = rule.route.exec(route);
-			if (!match) continue;
-			const id = request.params?.[match[1] as string];
-			if (!id || !request.principal) return true;
-			const scope = await this.locations.scope(request.principal);
-			if (scope.all) return true;
-			const locationId = await rule.locate(id);
-			if (locationId === undefined || locationId === null || scope.ids.includes(locationId)) return true;
-			throw new NotFoundException(rule.missing());
-		}
+		const marks = this.reflector.getAllAndOverride<PlaceMark[] | undefined>(PLACE_KEY, [
+			context.getHandler(),
+			context.getClass(),
+		]);
+		const request = context.switchToHttp().getRequest<PlaceRequest>();
+		const principal = request.principal;
+		// A shopper's routes and public routes carry no marks; a mark is about staff.
+		if (!marks?.length || !principal || principal.audience !== 'admin') return true;
+		// A route that is not bound to a location needs no reach worked out.
+		if (marks.every((mark) => mark.how === 'free')) return true;
+		const reach = await this.reachOf(principal);
+		principal.reach = reach;
+		for (const mark of marks) await this.check(mark, reach, request);
 		return true;
+	}
+
+	/** An Administrator reaches every location without a read; anyone else by the marks on their card. */
+	private async reachOf(principal: AuthenticatedPrincipal): Promise<PlaceReach> {
+		if (principal.administrator) return { see: EVERY_PLACE, act: EVERY_PLACE };
+		return (await this.access.reach({ userId: principal.userId, administrator: false })).reach;
+	}
+
+	private async check(mark: PlaceMark, reach: PlaceReach, request: PlaceRequest): Promise<void> {
+		if (mark.how === 'free') return;
+		if (mark.how === 'reach') {
+			// Looking alone never acts: a step limited to where the person works needs them to work somewhere.
+			if (mark.need === 'act' && !reach.act.every && !reach.act.ids.length) throw placeRefused();
+			return;
+		}
+		if (mark.how === 'every') {
+			if (!reach[mark.need].every) throw placeRefused(true);
+			return;
+		}
+		if (mark.how === 'named') {
+			const ids = namedIds(request[mark.from], mark.field);
+			if (!ids.length) {
+				if (mark.required) throw placeNeeded(mark.field);
+				return;
+			}
+			const within: PlaceSet = reach[mark.need];
+			if (ids.some((id) => !placeIn(within, id))) throw placeRefused();
+			return;
+		}
+		// Someone whose reach is every location is refused nothing here: the handler answers a missing record itself.
+		if (reach[mark.need === 'see' ? 'see' : 'act'].every) return;
+		const resolver = this.resolvers.of(mark.kind);
+		const id = namedIds(request[mark.from], mark.param)[0];
+		// A query or a body that names no record: nothing to judge here, the handler answers it.
+		if (!id && mark.from !== 'params') return;
+		const places = id ? await resolver.locate(id, request.params ?? {}) : undefined;
+		if (places === undefined) throw new NotFoundException(resolver.missing());
+		const verdict = placeVerdict(reach, places, mark.need);
+		if (verdict === 'none') throw new NotFoundException(resolver.missing());
+		if (verdict === 'look_only') throw placeRefused();
 	}
 }

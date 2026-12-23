@@ -43,6 +43,7 @@ import { API_TAGS } from '../openapi-tags';
 import { CommissionEntriesService } from './commission-entries.service';
 import { CommissionRulesService } from './commission-rules.service';
 import { CommissionStatementsService } from './commission-statements.service';
+import { AtPlace } from '../locations/place.decorator';
 
 const actor = (principal: AuthenticatedPrincipal | undefined) => principal?.userId ?? null;
 
@@ -287,6 +288,7 @@ export class CounterCommissionController {
 export class OrderSalesmanController {
 	constructor(private readonly entries: CommissionEntriesService) {}
 
+	@AtPlace('order', 'act', 'orderId')
 	@Patch(':orderId/salesman')
 	@RequirePermissions('order.edit')
 	@ApiOperation({

@@ -214,13 +214,31 @@ function withListFilter(base: FilterQuery<OrderDoc>, listFilter: string): Filter
 	return { ...base, status: { $in: [...(STATUS_BY_FILTER[listFilter] ?? [])] } };
 }
 
-/** V-19: only orders shipping from the user's stores, and those with no ship-from store yet; null reach is every store. */
+/**
+ * V-19, and Users and Roles round 3: only orders that go from one of the person's locations, and those with no
+ * location yet; null reach is every location. An order split between locations is every one of its locations'
+ * order (OS-10), so a line's own location counts beside the order's main one. An EMPTY reach is nothing at all
+ * (audit IB-1): an order with no location yet is seen only by someone who has at least one location.
+ */
 function withinReach(
 	filter: FilterQuery<OrderDoc>,
 	reach: readonly string[] | null | undefined,
 ): FilterQuery<OrderDoc> {
 	if (!reach) return filter;
-	return { $and: [filter, { $or: [{ shipsFromLocationId: { $in: [...reach] } }, { shipsFromLocationId: null }] }] };
+	if (!reach.length) return { $and: [filter, { _id: { $in: [] } }] };
+	const ids = [...reach];
+	return {
+		$and: [
+			filter,
+			{
+				$or: [
+					{ shipsFromLocationId: { $in: ids } },
+					{ 'lines.fromLocationId': { $in: ids } },
+					{ shipsFromLocationId: null },
+				],
+			},
+		],
+	};
 }
 
 /**

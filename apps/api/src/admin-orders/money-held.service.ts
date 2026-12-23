@@ -1,10 +1,15 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import type { MoneyHeldRow, Order, OrderPayment, WorklistRow } from '@saha-textile/contracts';
-import { type AdminOrderRepository, type OrderPaymentRepository, walletOwner } from '@saha-textile/core-domain';
+import {
+	type AdminOrderRepository,
+	type OrderPaymentRepository,
+	placesOf,
+	walletOwner,
+} from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { ADMIN_ORDER_REPOSITORY, ORDER_PAYMENT_REPOSITORY } from '../infra/tokens';
-import { listReach } from '../locations/location-reach.guard';
+import { listReach, seeListOr } from '../locations/location-reach.guard';
 import { LocationsService } from '../locations/locations.service';
 import { OrderRoutingService } from '../routing/order-routing.service';
 
@@ -18,9 +23,16 @@ const amountWords = (rupees: number) =>
 		maximumFractionDigits: 2,
 	});
 
-/** V-19: an order is in a person's reach when it goes from one of their places, or has no place yet. */
-const inReach = (order: Pick<Order, 'shipsFromLocationId'>, reach: readonly string[] | null) =>
-	!reach || !order.shipsFromLocationId || reach.includes(order.shipsFromLocationId);
+/**
+ * An order is in a person's reach when it goes from one of their locations (any of them, for an order split between
+ * locations), or has no location yet and they have at least one. Null reach is every location; an empty one is none.
+ */
+const inReach = (order: Pick<Order, 'shipsFromLocationId' | 'lines'>, reach: readonly string[] | null) => {
+	if (!reach) return true;
+	if (!reach.length) return false;
+	const places = placesOf(order);
+	return !places.length || places.some((id) => reach.includes(id));
+};
 
 /** Held money as the order page's Held card tests it: above ₹0, not settled, the order not cancelled. */
 export function heldOf(order: Order): NonNullable<Order['moneyLeft']> | null {
@@ -70,7 +82,8 @@ export class MoneyHeldService {
 	/** One customer's or business account's orders holding money, in the signed-in person's reach, oldest first. */
 	async forOwner(ownerId: string, principal: AuthenticatedPrincipal | undefined): Promise<MoneyHeldRow[]> {
 		if (!this.orders.listMoneyHeld) return [];
-		const reach = listReach(await this.locations.scope(principal));
+		// A read: the orders of every location the person may see, look-only ones included.
+		const reach = seeListOr(principal, listReach(await this.locations.scope(principal)));
 		const rows: MoneyHeldRow[] = [];
 		for (const order of await this.orders.listMoneyHeld({ ownerId })) {
 			const left = heldOf(order);

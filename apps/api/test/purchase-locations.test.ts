@@ -55,19 +55,10 @@ describe('PurchaseLocations', () => {
 				response: { message: 'location_unknown' },
 			});
 		await expect(places.place('loc_aga', person, 'locationId')).rejects.toMatchObject({
-			response: { message: 'location_out_of_reach' },
+			response: { message: 'location_out_of_scope' },
 		});
 		// A step the system takes (a copy, the reorder list) has no person to check.
 		expect((await places.place('loc_aga', null, 'locationId')).id).toBe('loc_aga');
-	});
-
-	it('puts a person’s change at the header’s location, else their first that holds stock, else the default', async () => {
-		const at = (scope: NonNullable<Parameters<typeof purchasePlaces>[0]>['scope']) =>
-			purchasePlaces({ locations: [MAIN, AGARTALA, office], scope }).forPerson(person);
-		expect(await at({ current: 'loc_aga' })).toBe('loc_aga');
-		expect(await at({ all: false, ids: ['loc_office', 'loc_aga'], current: 'loc_office' })).toBe('loc_aga');
-		expect(await at({ all: true, current: null })).toBe('loc_main');
-		expect(await at({ all: false, ids: ['loc_office'], current: null })).toBe('loc_main');
 	});
 
 	it('reads the State of a location’s own GST registration, and composition on it or on the company’s', async () => {

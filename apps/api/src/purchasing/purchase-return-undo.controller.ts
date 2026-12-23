@@ -13,6 +13,7 @@ import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { Returns } from '../common/returns.decorator';
 import { API_TAGS } from '../openapi-tags';
 import { PurchaseReturnUndoService } from './purchase-return-undo.service';
+import { AtPlace } from '../locations/place.decorator';
 
 /**
  * B7-ED5: cancel a sent purchase return with nothing settled (the goods never left, or the supplier sent them back).
@@ -24,6 +25,7 @@ import { PurchaseReturnUndoService } from './purchase-return-undo.service';
 export class PurchaseReturnUndoController {
 	constructor(private readonly undos: PurchaseReturnUndoService) {}
 
+	@AtPlace('purchaseReturn', 'see')
 	@Get(':id/undo')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('purchase_return.send')
@@ -39,6 +41,7 @@ export class PurchaseReturnUndoController {
 		return this.undos.checks(id, query.on);
 	}
 
+	@AtPlace('purchaseReturn', 'act')
 	@Post(':id/undo')
 	@HttpCode(200)
 	@RequirePermissions('purchase_return.send')

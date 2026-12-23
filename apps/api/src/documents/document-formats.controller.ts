@@ -15,10 +15,12 @@ import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { DocumentFormatsService } from './document-formats.service';
 import { DocumentSignaturesService } from './document-signatures.service';
+import { NotPlaceBound } from '../locations/place.decorator';
 
 /** Settings › Document formats and the format builder (bundle builder brief F01–F05, approved 2026-11-22). */
 @ApiTags(API_TAGS.settings)
 @Audience('admin')
+@NotPlaceBound('document formats and signatures are settings of the whole company')
 @Controller('admin/document-formats')
 export class DocumentFormatsController {
 	constructor(

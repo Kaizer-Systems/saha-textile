@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import {
 	BadRequestException,
 	ConflictException,
+	ForbiddenException,
 	Inject,
 	Injectable,
 	NotFoundException,
@@ -54,6 +55,7 @@ import {
 	invoicedPieces,
 	invoicesAfterShippedOn,
 	leftOutOf,
+	lineFrom,
 	noteMoney,
 	noteOutcomes,
 	type OrderMoney,
@@ -88,6 +90,9 @@ import {
 	type PaymentRequestRepository,
 	type PaypalRefundRepository,
 	piecesOf,
+	placeIn,
+	type PlaceSet,
+	placesOf,
 	promoLeftPaise,
 	refundablePayments,
 	refundLeft,
@@ -163,6 +168,12 @@ import { auditOrdersChange, refuseStale } from '../orders-setup/orders-audit';
 export interface Actor {
 	id: string | null;
 	name: string | null;
+	/**
+	 * Where the person may change something, from the place guard (Users and Roles round 3). Absent for the system,
+	 * the courier's news and a job: then no location is checked. With it, a step that touches one location's part of
+	 * an order (the pieces a parcel takes) or every location's part (a cancel) is refused outside these locations.
+	 */
+	act?: PlaceSet;
 }
 
 /** What the status machine reads beside the order: its issued tax invoices, and whether tax invoices are on. */
@@ -382,10 +393,22 @@ export function dispatchedAt(shippedOn: string | null | undefined, now: string):
 	return new Date(`${shippedOn}T12:00:00+05:30`).toISOString();
 }
 
-/** OS-27 (Users and Roles round 2): the permission the status step needs for its target: parcels need Order › Ship. */
-export function statusStepPermission(to: Order['status']): 'order.ship' | 'order.update' {
+/**
+ * OS-27 (Users and Roles round 2): the permission the status step needs for its target: parcels need Order › Ship,
+ * a cancel needs Order › Cancel (ROLES-A change 5: the status menu was a way to cancel on "Change order status").
+ */
+export function statusStepPermission(to: Order['status']): 'order.ship' | 'order.cancel' | 'order.update' {
+	if (to === 'cancelled') return 'order.cancel';
 	return to === 'shipped' || to === 'out_for_delivery' || to === 'delivered' ? 'order.ship' : 'order.update';
 }
+
+/** A step outside the locations the person works at is refused with the one place reason. */
+const refuseOutside = (actor: Actor, locations: readonly (string | null)[]): void => {
+	const act = actor.act;
+	if (!act || act.every) return;
+	if (locations.some((id) => (id ? !placeIn(act, id) : !act.ids.length)))
+		throw new ForbiddenException(accountsRefusal('location_out_of_scope'));
+};
 
 @Injectable()
 export class AdminOrdersService implements OnModuleInit {
@@ -1023,6 +1046,8 @@ export class AdminOrdersService implements OnModuleInit {
 	 */
 	async changeStatusFromMenu(id: string, input: StatusChangeWrite, actor: Actor, now = new Date()) {
 		if (input.to === 'cancelled') {
+			// A cancel changes every location's part of the order, so it needs Works here at each of them (OS-10).
+			if (actor.act) refuseOutside(actor, placesOf(await this.get(id)));
 			const refusal = await this.cancelRefusal(id);
 			if (refusal) throw new ConflictException(accountsRefusal(refusal));
 		}
@@ -1896,6 +1921,11 @@ export class AdminOrdersService implements OnModuleInit {
 		const whole = [...left].every(([lineId, count]) => count === taking.get(lineId) || count === 0);
 		const going = (line: Order['lines'][number]): number =>
 			line.lineId && left.has(line.lineId) ? (taking.get(line.lineId) ?? 0) : whole ? line.quantity : 0;
+		// OS-10: a parcel takes pieces only from locations the person works at (each line goes from one location).
+		refuseOutside(
+			actor,
+			lines.filter((line) => going(line) > 0).map((line) => lineFrom(order, line)),
+		);
 		// OS-05: how each line of the parcel leaves, read inside this transaction.
 		const issued = ((await this.taxInvoices?.listForOrder(order.id)) ?? []).filter((i) => i.status === 'issued');
 		const invoiced = invoicedPieces(issued);

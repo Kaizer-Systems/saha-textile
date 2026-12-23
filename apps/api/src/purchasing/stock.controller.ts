@@ -53,6 +53,7 @@ import { StockApprovalsService } from './stock-approvals.service';
 import { StockCountsService } from './stock-counts.service';
 import { StockReportsService } from './stock-reports.service';
 import { StockService } from './stock.service';
+import { AtPlace, EveryPlaceOnly, NotPlaceBound, PlaceNamed, WithinReach } from '../locations/place.decorator';
 
 /** Stock (i01–i06): All stock, history, cost layers, Adjust, held stock, the bell. */
 @ApiTags(API_TAGS.stock)
@@ -66,6 +67,9 @@ export class StockController {
 		@Inject(PurchaseLocations) private readonly places: Pick<PurchaseLocations, 'listReach'>,
 	) {}
 
+	@NotPlaceBound(
+		'quantities at every location are open to anyone who may see stock (owner, 7 Dec 2026); cost and changes follow where the person works, inside the service',
+	)
 	@Get()
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('stock.index')
@@ -78,6 +82,7 @@ export class StockController {
 		return this.stock.list(query, principal);
 	}
 
+	@NotPlaceBound('lists the locations that hold stock, each marked with whether the reader works there')
 	@Get('places')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions([
@@ -98,6 +103,7 @@ export class StockController {
 		return this.stock.placesForStock(principal);
 	}
 
+	@NotPlaceBound('the low-stock bell counts items across the company; an item is the same at every location')
 	@Get('alerts')
 	@Header('Cache-Control', 'no-store')
 	@ApiOperation({
@@ -108,6 +114,7 @@ export class StockController {
 		return this.stock.alerts(principal);
 	}
 
+	@NotPlaceBound('marks the reader’s own bell rows as seen')
 	@Post('alerts/seen')
 	@HttpCode(204)
 	@ApiOperation({ operationId: 'stockAlertsSeen', summary: 'Mark decisions on my own requests as seen' })
@@ -118,6 +125,7 @@ export class StockController {
 		return this.stock.markSeen(body.ids, principal);
 	}
 
+	@NotPlaceBound('held quantities at every location are open to anyone who may see stock (owner, 7 Dec 2026)')
 	@Get('held')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('stock.index')
@@ -129,6 +137,9 @@ export class StockController {
 		return this.stock.heldList(query, principal);
 	}
 
+	@NotPlaceBound(
+		'one item’s quantities at every location are open to anyone who may see stock (owner, 7 Dec 2026); cost follows where the person works, inside the service',
+	)
 	@Get('items/:variantId')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('stock.index')
@@ -142,6 +153,7 @@ export class StockController {
 		return this.stock.detail(variantId, query, principal);
 	}
 
+	@NotPlaceBound('one item’s holds at every location are open to anyone who may see stock (owner, 7 Dec 2026)')
 	@Get('items/:variantId/holds')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('stock.index')
@@ -153,6 +165,7 @@ export class StockController {
 		return this.stock.holdsOf(variantId, query.locationId ?? null);
 	}
 
+	@PlaceNamed('act', 'body', 'locationId', { required: false })
 	@Post('adjustments/preview')
 	@HttpCode(200)
 	@RequirePermissions('stock.index')
@@ -168,6 +181,7 @@ export class StockController {
 		return this.stock.preview(body, principal);
 	}
 
+	@PlaceNamed('act', 'body', 'locationId', { required: false })
 	@Post('adjustments')
 	@HttpCode(200)
 	@RequirePermissions('stock.adjust')
@@ -183,6 +197,7 @@ export class StockController {
 		return this.stock.adjust(body, principal);
 	}
 
+	@PlaceNamed('act', 'body', 'locationId', { required: false })
 	@Post('holds')
 	@HttpCode(200)
 	@RequirePermissions('stock.hold')
@@ -198,6 +213,7 @@ export class StockController {
 		return this.stock.adjust(body, principal);
 	}
 
+	@WithinReach('see')
 	@Get('approvals')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('stock.approve')
@@ -212,6 +228,7 @@ export class StockController {
 		return this.approvals.list(query, principal, await this.places.listReach(principal));
 	}
 
+	@AtPlace('adjustmentRequest', 'act')
 	@Post('approvals/:id/approve')
 	@HttpCode(200)
 	@RequirePermissions('stock.approve')
@@ -221,6 +238,7 @@ export class StockController {
 		return this.approvals.approve(id, principal);
 	}
 
+	@AtPlace('adjustmentRequest', 'act')
 	@Post('approvals/:id/reject')
 	@HttpCode(200)
 	@RequirePermissions('stock.approve')
@@ -248,6 +266,7 @@ export class StockCountsController {
 		private readonly places: Pick<PurchaseLocations, 'listReach' | 'place' | 'stockView'>,
 	) {}
 
+	@WithinReach('see')
 	@Get()
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('stock_count.count')
@@ -259,6 +278,7 @@ export class StockCountsController {
 		return this.counts.list(query, await this.places.listReach(principal));
 	}
 
+	@AtPlace('stockCount', 'see')
 	@Get(':id')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('stock_count.count')
@@ -271,6 +291,7 @@ export class StockCountsController {
 		return this.counts.get(id, principal);
 	}
 
+	@PlaceNamed('act', 'body', 'locationId', { required: false })
 	@Post()
 	@HttpCode(200)
 	@RequirePermissions('stock_count.create')
@@ -288,6 +309,7 @@ export class StockCountsController {
 		return this.counts.start(body, actorOf(principal));
 	}
 
+	@AtPlace('stockCount', 'actEvery')
 	@Post(':id/entries')
 	@HttpCode(200)
 	@RequirePermissions('stock_count.count')
@@ -301,6 +323,7 @@ export class StockCountsController {
 		return this.counts.enter(id, body, principal);
 	}
 
+	@AtPlace('stockCount', 'actEvery')
 	@Post(':id/finish')
 	@HttpCode(200)
 	@RequirePermissions('stock_count.post')
@@ -314,6 +337,7 @@ export class StockCountsController {
 		return this.counts.finish(id, actorOf(principal), principal, body);
 	}
 
+	@AtPlace('stockCount', 'actEvery')
 	@Post(':id/zero-lines')
 	@HttpCode(200)
 	@RequirePermissions('stock_count.count')
@@ -327,6 +351,7 @@ export class StockCountsController {
 		return this.counts.confirmZeroLines(id, principal);
 	}
 
+	@AtPlace('stockCount', 'actEvery')
 	@Post(':id/recount')
 	@HttpCode(200)
 	@RequirePermissions('stock_count.post')
@@ -340,6 +365,7 @@ export class StockCountsController {
 		return this.counts.recount(id, body.variantIds, actorOf(principal));
 	}
 
+	@AtPlace('stockCount', 'actEvery')
 	@Post(':id/post')
 	@HttpCode(200)
 	@RequirePermissions('stock_count.post')
@@ -364,6 +390,7 @@ export class OpeningStockController {
 		private readonly books: OpeningStockBooks,
 	) {}
 
+	@EveryPlaceOnly('see')
 	@Get()
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('stock.opening')
@@ -372,6 +399,7 @@ export class OpeningStockController {
 		return this.opening.list(canSeeCost(principal));
 	}
 
+	@EveryPlaceOnly('see')
 	@Get('books')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('stock.opening', 'stock.cost')
@@ -384,6 +412,7 @@ export class OpeningStockController {
 		return this.books.check();
 	}
 
+	@EveryPlaceOnly('act')
 	@Post('check')
 	@HttpCode(200)
 	@RequirePermissions('stock.opening')
@@ -393,6 +422,7 @@ export class OpeningStockController {
 		return this.opening.check(body.rows);
 	}
 
+	@EveryPlaceOnly('act')
 	@Post()
 	@HttpCode(200)
 	@RequirePermissions('stock.opening')
@@ -408,6 +438,7 @@ export class OpeningStockController {
 /** Reorder list and reports (i07–i10). */
 @ApiTags(API_TAGS.stock)
 @Audience('admin')
+@EveryPlaceOnly('see')
 @Controller('admin/stock-reports')
 export class StockReportsController {
 	constructor(private readonly reports: StockReportsService) {}
@@ -420,6 +451,7 @@ export class StockReportsController {
 		return this.reports.reorder(principal);
 	}
 
+	@EveryPlaceOnly('act')
 	@Post('reorder/orders')
 	@HttpCode(200)
 	@RequirePermissions('stock_report.index', 'purchase_order.create')
@@ -478,6 +510,7 @@ export class StockReportsController {
 /** Settings › Purchases and stock (x02). */
 @ApiTags(API_TAGS.stock)
 @Audience('admin')
+@NotPlaceBound('Purchases and stock settings are one setting for the whole company')
 @Controller('admin/settings/inventory')
 export class InventorySettingsController {
 	constructor(private readonly settings: InventorySettingsService) {}
@@ -488,7 +521,7 @@ export class InventorySettingsController {
 	@Returns(InventorySettingsView)
 	@ApiOperation({ operationId: 'getInventorySettings', summary: 'Purchases and stock settings' })
 	get(@Principal() principal: AuthenticatedPrincipal | undefined) {
-		return this.settings.view(principal?.role === 'admin');
+		return this.settings.view(principal?.administrator === true);
 	}
 
 	@Post()
@@ -500,14 +533,15 @@ export class InventorySettingsController {
 		@Body(new ZodValidationPipe(InventorySettingsWrite)) body: InventorySettingsWrite,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	) {
-		await this.settings.update(body, actorOf(principal), { superAdmin: principal?.role === 'admin' });
-		return this.settings.view(principal?.role === 'admin');
+		await this.settings.update(body, actorOf(principal), { superAdmin: principal?.administrator === true });
+		return this.settings.view(principal?.administrator === true);
 	}
 }
 
 /** Settings › Shop details (X04–X04D, R3-1): read with Settings access, changed with Edit shop details. */
 @ApiTags(API_TAGS.settings)
 @Audience('admin')
+@NotPlaceBound('Shop details are the company’s own')
 @Controller('admin/settings/shop-details')
 export class ShopDetailsController {
 	constructor(private readonly shop: ShopDetailsService) {}

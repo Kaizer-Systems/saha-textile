@@ -10,6 +10,7 @@ import { API_TAGS } from '../openapi-tags';
 import { PurchasingPrints } from './purchasing-prints';
 import { actorOf } from './purchasing-support';
 import { StockPrints } from './stock-prints';
+import { AtPlace, EveryPlaceOnly, NotPlaceBound } from '../locations/place.decorator';
 
 const sendPdf = (reply: FastifyReply, file: { fileName: string; data: Uint8Array }) =>
 	void reply
@@ -34,6 +35,7 @@ export class PurchasingPrintsController {
 		return this.stockPrints;
 	}
 
+	@AtPlace('stockCount', 'see')
 	@Get('stock-counts/:id/sheet-pdf')
 	@RequirePermissions('stock_count.count')
 	@ApiOperation({
@@ -48,6 +50,7 @@ export class PurchasingPrintsController {
 		sendPdf(reply, await this.stockDocs.countSheet(id, principal));
 	}
 
+	@EveryPlaceOnly('see')
 	@Get('opening-stock/:id/pdf')
 	@RequirePermissions('stock.opening')
 	@ApiOperation({ operationId: 'openingStockPdf', summary: 'One opening-stock load; cost only with stock.cost' })
@@ -59,6 +62,7 @@ export class PurchasingPrintsController {
 		sendPdf(reply, await this.stockDocs.openingStock(id, principal));
 	}
 
+	@AtPlace('purchaseEntry', 'see')
 	@Get('purchases/entries/:id/receipt-pdf')
 	@RequirePermissions('purchase.index')
 	@ApiOperation({
@@ -69,6 +73,7 @@ export class PurchasingPrintsController {
 		sendPdf(reply, await this.prints.receiptPdf(id));
 	}
 
+	@AtPlace('purchaseReturn', 'see')
 	@Get('purchase-returns/:id/debit-note-pdf')
 	@RequirePermissions('purchase_return.index')
 	@ApiOperation({ operationId: 'purchaseReturnDebitNotePdf', summary: 'The debit note of a sent return' })
@@ -76,6 +81,7 @@ export class PurchasingPrintsController {
 		sendPdf(reply, await this.prints.returnPdf(id, 'debit-note'));
 	}
 
+	@AtPlace('purchaseReturn', 'see')
 	@Get('purchase-returns/:id/challan-pdf')
 	@RequirePermissions('purchase_return.index')
 	@ApiOperation({ operationId: 'purchaseReturnChallanPdf', summary: 'The delivery challan of goods sent back' })
@@ -83,6 +89,7 @@ export class PurchasingPrintsController {
 		sendPdf(reply, await this.prints.returnPdf(id, 'challan'));
 	}
 
+	@NotPlaceBound('prints labels for the items the form sends; nothing is read from or written to a location')
 	@Post('purchases/labels/pdf')
 	@HttpCode(200)
 	@RequirePermissions('purchase.index')

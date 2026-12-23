@@ -37,6 +37,7 @@ import {
 	termsOn,
 } from '@saha-textile/core-domain';
 
+import { AccessService } from '../access/access.service';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { STAFF_NAMES_TOPIC } from '../common/change-topics';
 import { ChangeSignals, type SignalledCache, SignalledValue } from '../infra/cluster/change-signals';
@@ -163,6 +164,7 @@ export class PurchasingSupport {
 		@Inject(COMPANY_REPOSITORY)
 		private readonly company: Pick<CompanyRepository, 'getRegistration'> | null = null,
 		@Optional() @Inject(ChangeSignals) signals: ChangeSignals | null = null,
+		@Optional() @Inject(AccessService) private readonly access: Pick<AccessService, 'of'> | null = null,
 	) {
 		const fresh = async () => new Map<string, string>();
 		this.nameCache = signals
@@ -192,12 +194,12 @@ export class PurchasingSupport {
 		const settings = await this.settings();
 		const roleId = settings.stepRules[`${step}RoleId`];
 		if (!roleId) return null;
-		if (actor) {
-			const user = await this.admins.findById(actor).catch(() => null);
-			if (user?.role === 'admin') return null;
-			const held = await this.assignments.listActiveForUser(actor);
-			if (held.some((assignment) => assignment.roleId === roleId)) return null;
-		}
+		// Who the person is comes from the one place that works it out (`AccessService`): an Administrator is the
+		// Administrator ROLE on an active account, never the Admin level (a Store manager has that level too), and the
+		// roles that count are the live ones. The step stays a rule about a role the owner picked by name, so an extra
+		// permission does not stand in for it. Without the service (a unit test built by hand) nobody passes.
+		const access = actor && this.access ? await this.access.of(actor) : null;
+		if (access?.administrator || access?.roles.some((held) => held.id === roleId)) return null;
 		const role = await this.roles.findById(roleId);
 		return {
 			code: 'step_role',

@@ -88,6 +88,7 @@ import {
 	TRANSFER_REPOSITORY,
 } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
+import { seeListOr, seesPlace } from '../locations/location-reach.guard';
 import { LedgerService } from '../ledger/ledger.service';
 import { LocationsService } from '../locations/locations.service';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
@@ -176,6 +177,14 @@ export class TransfersService implements OnModuleInit {
 
 	private inReach(scope: Scope, locationId: string): boolean {
 		return scope.all || scope.ids.includes(locationId);
+	}
+
+	/** Whether the person may look at one end of a transfer (Works here or Can only look, from the place guard). */
+	private sees(
+		principal: AuthenticatedPrincipal | undefined,
+		transfer: Pick<StockTransfer, 'fromLocationId' | 'toLocationId'>,
+	): boolean {
+		return seesPlace(principal, transfer.fromLocationId) || seesPlace(principal, transfer.toLocationId);
 	}
 
 	/**
@@ -1198,7 +1207,8 @@ export class TransfersService implements OnModuleInit {
 	async list(query: TransferListQuery, principal: AuthenticatedPrincipal | undefined): Promise<TransferList> {
 		const scope = await this.scope(principal);
 		const [page, all] = await Promise.all([
-			this.repo.list({ ...query, locationIds: scope.all ? null : scope.ids }),
+			// A read: transfers to or from every location the person may see, look-only ones included.
+			this.repo.list({ ...query, locationIds: seeListOr(principal, scope.all ? null : [...scope.ids]) }),
 			this.locations.list(),
 		]);
 		return { items: page.items.map((t) => this.rowOf(t, all)), total: page.total, counts: page.counts };
@@ -1210,7 +1220,9 @@ export class TransfersService implements OnModuleInit {
 		const transfer = await this.get(id);
 		const sender = this.inReach(scope, transfer.fromLocationId);
 		const receiver = this.inReach(scope, transfer.toLocationId);
-		if (!sender && !receiver) throw new ForbiddenException(accountsRefusal('location_out_of_scope'));
+		// Someone who may only look at one of its ends opens it and is offered no step (sender and receiver are false).
+		if (!sender && !receiver && !this.sees(principal, transfer))
+			throw new ForbiddenException(accountsRefusal('location_out_of_scope'));
 		const manage = !!principal?.permissions.includes('transfer.manage');
 		const open = transfer.status === 'requested' || transfer.status === 'packing';
 		const back = manage && receiver && (transfer.status === 'received' || transfer.status === 'received_short');
@@ -1302,7 +1314,11 @@ export class TransfersService implements OnModuleInit {
 	): Promise<{ bytes: Uint8Array; fileName: string }> {
 		const scope = await this.scope(principal);
 		const transfer = await this.get(id);
-		if (!this.inReach(scope, transfer.fromLocationId) && !this.inReach(scope, transfer.toLocationId))
+		if (
+			!this.inReach(scope, transfer.fromLocationId) &&
+			!this.inReach(scope, transfer.toLocationId) &&
+			!this.sees(principal, transfer)
+		)
 			throw new ForbiddenException(accountsRefusal('location_out_of_scope'));
 		if (!transfer.challanNumber && !transfer.branchInvoice) throw conflict('transfer_not_dispatched');
 		const all = await this.locations.list();

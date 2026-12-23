@@ -138,6 +138,52 @@ export function mayActAt(reach: PlaceReach, locationId: string | null | undefine
 	return placeIn(reach.act, locationId);
 }
 
+/**
+ * What a route asks of a record's locations (the place guard, Users and Roles round 3):
+ * `see` to read it; `act` to change it or one part of it; `actEvery` to change every location's part at once.
+ */
+export type PlaceNeed = 'see' | 'act' | 'actEvery';
+
+/**
+ * How a place check ends: `ok`; `look_only` when the person may see the record and may not make this change (the
+ * record opens, the action is refused in words); `none` when the record is outside their reach altogether, which
+ * every caller answers exactly as it answers a record that does not exist.
+ */
+export type PlaceVerdict = 'ok' | 'look_only' | 'none';
+
+/**
+ * The one rule for a record and the locations it belongs to. A record is judged by ITS OWN locations, never by the
+ * header pill. Most records have one location; an order split between two (one stock-out note and one invoice
+ * each) or a transfer (the sender and the receiver) has several:
+ *
+ * - it is read by anyone who may see any one of its locations;
+ * - a change to the record they share (`act`) needs Works here at one of them, and whoever makes it checks the
+ *   part's own location where the change touches one location's part (a note, its invoice, a parcel);
+ * - a change to every location's part at once (`actEvery`: cancelling the whole order) needs Works here at all.
+ *
+ * A record with no location yet (`null`, or an empty list) is seen by anyone with at least one location and acted
+ * on only by someone who works somewhere (`maySeeAt`, `mayActAt`).
+ */
+export function placeVerdict(
+	reach: PlaceReach,
+	locations: readonly (string | null | undefined)[],
+	need: PlaceNeed,
+): PlaceVerdict {
+	const places = locations.length ? locations : [null];
+	const sees = places.some((id) => maySeeAt(reach, id));
+	if (need === 'see') return sees ? 'ok' : 'none';
+	const acts =
+		need === 'actEvery' ? places.every((id) => mayActAt(reach, id)) : places.some((id) => mayActAt(reach, id));
+	if (acts) return 'ok';
+	return sees ? 'look_only' : 'none';
+}
+
+/**
+ * A set of locations as the list filters written before `PlaceSet` take it: null for every location, else exactly
+ * these (an empty list is nothing).
+ */
+export const placeIds = (set: PlaceSet): string[] | null => (set.every ? null : [...set.ids]);
+
 /** Why a change to a person's places is refused; null when it may be saved. */
 export type PlacesRefusal =
 	/** A location that does not exist, or is switched off, among the ones newly given. */

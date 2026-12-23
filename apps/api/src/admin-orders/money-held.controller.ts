@@ -5,6 +5,7 @@ import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { API_TAGS } from '../openapi-tags';
 import { MoneyHeldService } from './money-held.service';
+import { WithinReach } from '../locations/place.decorator';
 
 /**
  * Where held money waits (Order to Invoice brief, round 4, pictures 29 and 31): a customer's or business account's orders
@@ -17,6 +18,7 @@ import { MoneyHeldService } from './money-held.service';
 export class MoneyHeldController {
 	constructor(private readonly held: MoneyHeldService) {}
 
+	@WithinReach('see')
 	@Get('customers/:id/money-held')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('customer.index', 'order.index')
@@ -25,6 +27,7 @@ export class MoneyHeldController {
 		return this.held.forOwner(id, principal);
 	}
 
+	@WithinReach('see')
 	@Get('businesses/:id/money-held')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('business.index', 'order.index')

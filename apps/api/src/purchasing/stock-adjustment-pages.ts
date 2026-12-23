@@ -38,6 +38,7 @@ import { PurchasingSupport, actorOf, canSeeCost, missing, refuse } from './purch
 import { StockAdjustmentBooks } from './stock-adjustment-books';
 import { StockWriter } from './stock-writer';
 import { REASON_WORDS } from './stock.service';
+import { AtPlace } from '../locations/place.decorator';
 
 /** A posted adjustment as the print shows it (Settings › Document formats › Stock adjustment). */
 export function stockAdjustmentData(adjustment: AdjustmentRequest, seller: DocumentData['seller']): DocumentData {
@@ -277,6 +278,7 @@ export class StockAdjustmentPages {
 export class StockAdjustmentPagesController {
 	constructor(private readonly pages: StockAdjustmentPages) {}
 
+	@AtPlace('adjustmentRequest', 'see')
 	@Get(':id')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('stock.index')
@@ -289,6 +291,7 @@ export class StockAdjustmentPagesController {
 		return this.pages.detail(id, principal);
 	}
 
+	@AtPlace('adjustmentRequest', 'act')
 	@Post(':id/reverse')
 	@HttpCode(200)
 	@RequirePermissions('stock.approve')
@@ -305,6 +308,7 @@ export class StockAdjustmentPagesController {
 		return this.pages.reverse(id, body, principal);
 	}
 
+	@AtPlace('adjustmentRequest', 'see')
 	@Get(':id/pdf')
 	@RequirePermissions('stock.index')
 	@ApiOperation({ operationId: 'stockAdjustmentPdf', summary: 'A stock adjustment on its document format' })

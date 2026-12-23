@@ -18,6 +18,7 @@ import { API_TAGS } from '../openapi-tags';
 import { PurchaseLocations } from './purchase-locations';
 import { PurchaseReturnsService } from './purchase-returns.service';
 import { actorOf } from './purchasing-support';
+import { AtPlace, PlaceNamed, WithinReach } from '../locations/place.decorator';
 
 /** Purchase returns and debit notes (r01–r04). */
 @ApiTags(API_TAGS.purchases)
@@ -30,6 +31,7 @@ export class PurchaseReturnsController {
 		@Inject(PurchaseLocations) private readonly places: Pick<PurchaseLocations, 'listReach'>,
 	) {}
 
+	@WithinReach('see')
 	@Get()
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('purchase_return.index')
@@ -45,6 +47,7 @@ export class PurchaseReturnsController {
 		return this.returns.list(query, await this.places.listReach(principal));
 	}
 
+	@AtPlace('purchaseEntry', 'see', 'entryId', 'query')
 	@Get('returnable')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('purchase_return.index')
@@ -62,6 +65,7 @@ export class PurchaseReturnsController {
 		);
 	}
 
+	@AtPlace('purchaseEntry', 'see', 'entryId')
 	@Get('for-entry/:entryId')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('purchase_return.index')
@@ -70,6 +74,7 @@ export class PurchaseReturnsController {
 		return this.returns.forEntry(entryId);
 	}
 
+	@AtPlace('purchaseReturn', 'see')
 	@Get(':id')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('purchase_return.index')
@@ -79,6 +84,7 @@ export class PurchaseReturnsController {
 		return this.returns.get(id);
 	}
 
+	@AtPlace('purchaseReturn', 'see')
 	@Get(':id/activity')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('purchase_return.index')
@@ -87,6 +93,8 @@ export class PurchaseReturnsController {
 		return this.returns.activity(id);
 	}
 
+	@AtPlace('purchaseEntry', 'act', 'purchaseEntryId', 'body')
+	@PlaceNamed('act', 'body', 'locationId', { required: false })
 	@Post()
 	@HttpCode(200)
 	@RequirePermissions('purchase_return.create')
@@ -102,6 +110,8 @@ export class PurchaseReturnsController {
 		return this.returns.create(body, actorOf(principal), principal ?? null);
 	}
 
+	@AtPlace('purchaseReturn', 'act')
+	@PlaceNamed('act', 'body', 'locationId', { required: false })
 	@Put(':id')
 	@RequirePermissions('purchase_return.create')
 	@Returns(PurchaseReturn)
@@ -114,6 +124,7 @@ export class PurchaseReturnsController {
 		return this.returns.update(id, body, actorOf(principal), principal ?? null);
 	}
 
+	@AtPlace('purchaseReturn', 'act')
 	@Delete(':id')
 	@HttpCode(204)
 	@RequirePermissions('purchase_return.create')
@@ -122,6 +133,7 @@ export class PurchaseReturnsController {
 		return this.returns.remove(id, actorOf(principal));
 	}
 
+	@AtPlace('purchaseReturn', 'act')
 	@Post(':id/send')
 	@HttpCode(200)
 	@RequirePermissions('purchase_return.send')
@@ -138,6 +150,7 @@ export class PurchaseReturnsController {
 		return this.returns.send(id, body, actorOf(principal), principal ?? null);
 	}
 
+	@AtPlace('purchaseReturn', 'act')
 	@Post(':id/settle')
 	@HttpCode(200)
 	@RequirePermissions('purchase_return.settle')

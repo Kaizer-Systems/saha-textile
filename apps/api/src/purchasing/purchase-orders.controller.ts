@@ -21,6 +21,7 @@ import { PurchaseItemsService } from './purchase-items.service';
 import { PurchaseLocations } from './purchase-locations';
 import { PurchaseOrdersService } from './purchase-orders.service';
 import { actorOf } from './purchasing-support';
+import { AtPlace, NotPlaceBound, PlaceNamed, WithinReach } from '../locations/place.decorator';
 
 /** Purchase orders (po01–po05). */
 @ApiTags(API_TAGS.purchases)
@@ -34,6 +35,7 @@ export class PurchaseOrdersController {
 		@Inject(PurchaseLocations) private readonly places: Pick<PurchaseLocations, 'listReach'>,
 	) {}
 
+	@WithinReach('see')
 	@Get()
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('purchase_order.index')
@@ -46,6 +48,7 @@ export class PurchaseOrdersController {
 		return this.orders.list(query, await this.places.listReach(principal));
 	}
 
+	@NotPlaceBound('searches the catalogue for a purchase order: products are the same at every location')
 	@Get('items/search')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('purchase_order.create')
@@ -57,6 +60,7 @@ export class PurchaseOrdersController {
 		return this.items.search(query);
 	}
 
+	@AtPlace('purchaseOrder', 'see')
 	@Get(':id')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('purchase_order.index')
@@ -66,6 +70,7 @@ export class PurchaseOrdersController {
 		return this.orders.get(id);
 	}
 
+	@AtPlace('purchaseOrder', 'see')
 	@Get(':id/activity')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('purchase_order.index')
@@ -74,6 +79,7 @@ export class PurchaseOrdersController {
 		return this.orders.activity(id);
 	}
 
+	@AtPlace('purchaseOrder', 'see')
 	@Get(':id/receive-draft')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('purchase.create')
@@ -86,6 +92,7 @@ export class PurchaseOrdersController {
 		return this.orders.receiveDraft(id);
 	}
 
+	@AtPlace('purchaseOrder', 'see')
 	@Get(':id/pdf')
 	@RequirePermissions('purchase_order.index')
 	@ApiOperation({ operationId: 'purchaseOrderPdf', summary: 'The order as a PDF (vendor invoice template)' })
@@ -98,6 +105,7 @@ export class PurchaseOrdersController {
 			.send(Buffer.from(file.data));
 	}
 
+	@PlaceNamed('act', 'body', 'deliverToLocationId')
 	@Post()
 	@HttpCode(200)
 	@RequirePermissions('purchase_order.create')
@@ -110,6 +118,8 @@ export class PurchaseOrdersController {
 		return this.orders.create(body, actorOf(principal), principal ?? null);
 	}
 
+	@AtPlace('purchaseOrder', 'act')
+	@PlaceNamed('act', 'body', 'deliverToLocationId')
 	@Put(':id')
 	@RequirePermissions('purchase_order.create')
 	@Returns(PurchaseOrder)
@@ -122,6 +132,7 @@ export class PurchaseOrdersController {
 		return this.orders.update(id, body, actorOf(principal), principal ?? null);
 	}
 
+	@AtPlace('purchaseOrder', 'act')
 	@Delete(':id')
 	@HttpCode(204)
 	@RequirePermissions('purchase_order.create')
@@ -130,6 +141,7 @@ export class PurchaseOrdersController {
 		return this.orders.remove(id, actorOf(principal));
 	}
 
+	@AtPlace('purchaseOrder', 'act')
 	@Post(':id/copy')
 	@HttpCode(200)
 	@RequirePermissions('purchase_order.create')
@@ -139,6 +151,7 @@ export class PurchaseOrdersController {
 		return this.orders.copy(id, actorOf(principal));
 	}
 
+	@AtPlace('purchaseOrder', 'act')
 	@Post(':id/send')
 	@HttpCode(200)
 	@RequirePermissions('purchase_order.send')
@@ -152,6 +165,7 @@ export class PurchaseOrdersController {
 		return this.orders.send(id, body, actorOf(principal));
 	}
 
+	@AtPlace('purchaseOrder', 'act')
 	@Post(':id/close')
 	@HttpCode(200)
 	@RequirePermissions('purchase_order.cancel')
@@ -165,6 +179,7 @@ export class PurchaseOrdersController {
 		return this.orders.closeShort(id, body.reason, actorOf(principal));
 	}
 
+	@AtPlace('purchaseOrder', 'act')
 	@Post(':id/cancel')
 	@HttpCode(200)
 	@RequirePermissions('purchase_order.cancel')

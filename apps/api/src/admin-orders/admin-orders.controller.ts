@@ -6,7 +6,6 @@ import {
 	Get,
 	Header,
 	HttpCode,
-	Inject,
 	Param,
 	Post,
 	Put,
@@ -46,8 +45,7 @@ import {
 
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
-import { listReach } from '../locations/location-reach.guard';
-import { LocationsService } from '../locations/locations.service';
+import { seeList } from '../locations/location-reach.guard';
 import { codedRefusal } from '../common/coded-refusal';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { Returns } from '../common/returns.decorator';
@@ -59,10 +57,16 @@ import { BusinessAddressesService } from './business-addresses.service';
 import { BusinessReceiptsService } from './business-receipts.service';
 import { OpenOrdersService } from './open-orders.service';
 import { PaymentRequestsService } from './payment-requests.service';
+import { AtPlace, NotPlaceBound, PlaceNamed, WithinReach } from '../locations/place.decorator';
 
+/**
+ * Who acts, and where they may act: the service checks each location's own part against it (the pieces a parcel
+ * takes, a cancel of every location's part), which the route's place mark cannot know from the path alone.
+ */
 const actorOf = (principal: AuthenticatedPrincipal | undefined): Actor => ({
 	id: principal?.userId ?? null,
 	name: null,
+	...(principal?.reach ? { act: principal.reach.act } : {}),
 });
 const rightsOf = (principal: AuthenticatedPrincipal | undefined): CheckoutRights => ({
 	belowCost: principal?.permissions.includes('stock.cost') ?? false,
@@ -84,10 +88,9 @@ export class AdminOrdersController {
 		private readonly checkout: AdminOrderCreateService,
 		private readonly paymentRequests: PaymentRequestsService,
 		private readonly openOrders: OpenOrdersService,
-		// V-19: the list shows the orders of the stores in the user's reach.
-		@Inject(LocationsService) private readonly locations: Pick<LocationsService, 'scope'>,
 	) {}
 
+	@WithinReach('see')
 	@Get()
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('order.index')
@@ -95,13 +98,15 @@ export class AdminOrdersController {
 		operationId: 'listAdminOrders',
 		summary: 'Orders with search, filters, date range and the four tiles',
 	})
-	async list(
+	list(
 		@Query(new ZodValidationPipe(OrderListQuery)) query: OrderListQuery,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
-		return this.orders.list(query, new Date(), listReach(await this.locations.scope(principal)));
+		// V-19 and Users and Roles round 3: the orders of the locations the person may see, look-only ones included.
+		return this.orders.list(query, new Date(), seeList(principal));
 	}
 
+	@NotPlaceBound('prices a cart for Create order: products, buyers and prices are the same at every location')
 	@Post('cart')
 	@HttpCode(200)
 	@RequirePermissions('order.create')
@@ -113,6 +118,7 @@ export class AdminOrdersController {
 		return this.cart.price(body);
 	}
 
+	@PlaceNamed('act', 'query', 'at', { required: false })
 	@Get('cards')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('order.create')
@@ -127,6 +133,7 @@ export class AdminOrdersController {
 		return this.cart.cards(query, new Date(), principal);
 	}
 
+	@PlaceNamed('act', 'query', 'at', { required: false })
 	@Get('cards/:productId/stock')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('order.create')
@@ -143,6 +150,7 @@ export class AdminOrdersController {
 		return this.cart.cardStock(productId, query.at ?? null, principal);
 	}
 
+	@PlaceNamed('act', 'query', 'at', { required: false })
 	@Get('cards/:productId/variants')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('order.create')
@@ -158,6 +166,9 @@ export class AdminOrdersController {
 		return this.cart.variantChoices(productId, query, new Date(), principal);
 	}
 
+	@NotPlaceBound(
+		'searches buyers for Create order: customers and businesses belong to the company, not to a location',
+	)
 	@Get('customers')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('order.create')
@@ -169,6 +180,7 @@ export class AdminOrdersController {
 		return this.checkout.searchCustomers(query.q, query.limit);
 	}
 
+	@NotPlaceBound('a buyer’s saved addresses: buyers belong to the company, not to a location')
 	@Get('buyer-addresses')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('order.create')
@@ -184,6 +196,7 @@ export class AdminOrdersController {
 		);
 	}
 
+	@NotPlaceBound('lists the coupons a cart may use: coupons are the same at every location')
 	@Post('checkout/coupons')
 	@HttpCode(200)
 	@RequirePermissions('order.create')
@@ -198,6 +211,9 @@ export class AdminOrdersController {
 		return this.checkout.couponOptions(body, rightsOf(principal));
 	}
 
+	@NotPlaceBound(
+		'prices a cart and writes nothing: the order’s location is decided by the routing rules when it is made',
+	)
 	@Post('checkout/quote')
 	@HttpCode(200)
 	@RequirePermissions('order.create')
@@ -212,6 +228,7 @@ export class AdminOrdersController {
 		return this.checkout.quote(body, rightsOf(principal));
 	}
 
+	@WithinReach('act')
 	@Post()
 	@RequirePermissions('order.create')
 	@ApiOperation({
@@ -226,6 +243,7 @@ export class AdminOrdersController {
 		return this.orders.detail(order.id);
 	}
 
+	@AtPlace('order', 'see')
 	@Get(':id')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('order.index')
@@ -234,11 +252,13 @@ export class AdminOrdersController {
 		return this.orders.detail(id);
 	}
 
+	@AtPlace('order', 'act')
 	@Post(':id/status')
 	@HttpCode(200)
 	// OS-27 (Users and Roles round 2): one route serves every step, so the step's own permission is checked by its
-	// target below: Shipped, Out for delivery and Delivered need Order › Ship; the other steps Order › Update.
-	@RequirePermissions(['order.update', 'order.ship'])
+	// target below: Shipped, Out for delivery and Delivered need Order › Ship; Cancelled needs Order › Cancel; the
+	// other steps Order › Update. Cancelling changes every location's part, so the service asks for all of them.
+	@RequirePermissions(['order.update', 'order.ship', 'order.cancel'])
 	@ApiOperation({ operationId: 'changeAdminOrderStatus', summary: 'Move the order one step on the status machine' })
 	changeStatus(
 		@Param('id') id: string,
@@ -254,6 +274,7 @@ export class AdminOrdersController {
 		return this.orders.changeStatusFromMenu(id, body, actorOf(principal));
 	}
 
+	@AtPlace('order', 'act')
 	@Post(':id/parcels')
 	@HttpCode(200)
 	@RequirePermissions('order.ship')
@@ -269,6 +290,7 @@ export class AdminOrdersController {
 		return this.orders.addParcel(id, body, actorOf(principal));
 	}
 
+	@AtPlace('order', 'act')
 	@Post(':id/parcels/:shipmentId/status')
 	@HttpCode(200)
 	@RequirePermissions('order.ship')
@@ -285,6 +307,7 @@ export class AdminOrdersController {
 		return this.orders.moveParcel(id, shipmentId, body, actorOf(principal));
 	}
 
+	@AtPlace('order', 'act')
 	@Post(':id/comments')
 	@HttpCode(200)
 	@RequirePermissions('order.edit')
@@ -297,14 +320,17 @@ export class AdminOrdersController {
 		return this.orders.comment(id, body.comment, body.revision, actorOf(principal));
 	}
 
+	@AtPlace('order', 'act')
 	@Put(':id/pack-ticks')
 	@HttpCode(200)
-	@RequirePermissions('order.update')
+	// Users and Roles round 2: the older pack ticks are checking pieces, like the stock-out note's marks.
+	@RequirePermissions('order.check')
 	@ApiOperation({ operationId: 'tickAdminOrderPackList', summary: 'Tick or untick one piece on the Pack list' })
 	packTick(@Param('id') id: string, @Body(new ZodValidationPipe(PackTickWrite)) body: PackTickWrite) {
 		return this.orders.packTick(id, body);
 	}
 
+	@AtPlace('order', 'act')
 	@Put(':id/invoice-address')
 	@RequirePermissions('order.address')
 	@ApiOperation({
@@ -319,6 +345,7 @@ export class AdminOrdersController {
 		return this.orders.setInvoiceAddress(id, body, actorOf(principal));
 	}
 
+	@AtPlace('order', 'see')
 	@Get(':id/payments/prefill')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('order.payment')
@@ -330,6 +357,7 @@ export class AdminOrdersController {
 		return this.orders.paymentPrefill(id);
 	}
 
+	@AtPlace('order', 'act')
 	@Post(':id/payments')
 	@HttpCode(200)
 	@RequirePermissions('order.payment')
@@ -345,6 +373,7 @@ export class AdminOrdersController {
 		return this.orders.recordPayment(id, body, actorOf(principal));
 	}
 
+	@AtPlace('order', 'act')
 	@Post(':id/payments/:paymentId/received')
 	@HttpCode(200)
 	@RequirePermissions('order.payment')
@@ -361,6 +390,7 @@ export class AdminOrdersController {
 		return this.orders.markReceived(id, paymentId, body, actorOf(principal));
 	}
 
+	@AtPlace('order', 'see')
 	@Get(':id/requests/preview')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('order.send')
@@ -375,6 +405,7 @@ export class AdminOrdersController {
 		return this.paymentRequests.preview(id, query);
 	}
 
+	@AtPlace('order', 'act')
 	@Post(':id/requests')
 	@RequirePermissions('order.send')
 	@ApiOperation({
@@ -389,6 +420,7 @@ export class AdminOrdersController {
 		return this.paymentRequests.create(id, body, actorOf(principal));
 	}
 
+	@AtPlace('order', 'act')
 	@Post(':id/requests/:requestId/check')
 	@HttpCode(200)
 	@RequirePermissions('order.payment')
@@ -401,6 +433,7 @@ export class AdminOrdersController {
 		return this.paymentRequests.check(id, requestId, actorOf(principal));
 	}
 
+	@AtPlace('order', 'act')
 	@Post(':id/requests/:requestId/cancel')
 	@HttpCode(200)
 	@RequirePermissions('order.send')
@@ -416,6 +449,7 @@ export class AdminOrdersController {
 		return this.paymentRequests.cancel(id, requestId, actorOf(principal));
 	}
 
+	@AtPlace('order', 'see')
 	@Get(':id/requests/:requestId/message')
 	@RequirePermissions('order.send')
 	@ApiOperation({
@@ -430,6 +464,7 @@ export class AdminOrdersController {
 		return this.paymentRequests.messagePreview(id, requestId, query.channel);
 	}
 
+	@AtPlace('order', 'act')
 	@Post(':id/requests/:requestId/send')
 	@HttpCode(200)
 	@RequirePermissions('order.send')
@@ -446,6 +481,7 @@ export class AdminOrdersController {
 		return this.paymentRequests.sendMessage(id, requestId, body.channel, actorOf(principal));
 	}
 
+	@AtPlace('order', 'act')
 	@Post(':id/open/lines')
 	@HttpCode(200)
 	@RequirePermissions('order.open')
@@ -458,6 +494,7 @@ export class AdminOrdersController {
 		return this.openOrders.addLines(id, body, actorOf(principal), rightsOf(principal));
 	}
 
+	@AtPlace('order', 'act')
 	@Post(':id/open/remove-line')
 	@HttpCode(200)
 	@RequirePermissions('order.open')
@@ -473,6 +510,7 @@ export class AdminOrdersController {
 		return this.openOrders.removeLine(id, body, actorOf(principal));
 	}
 
+	@AtPlace('order', 'see')
 	@Get(':id/open/close-preview')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('order.open')
@@ -484,6 +522,7 @@ export class AdminOrdersController {
 		return this.openOrders.closePreview(id);
 	}
 
+	@AtPlace('order', 'act')
 	@Post(':id/open/close')
 	@HttpCode(200)
 	@RequirePermissions('order.open')
@@ -499,9 +538,11 @@ export class AdminOrdersController {
 		return this.openOrders.close(id, body, actorOf(principal));
 	}
 
+	@AtPlace('order', 'act')
 	@Post(':id/e-invoice/raise')
 	@HttpCode(200)
-	@RequirePermissions('order.edit')
+	// Users and Roles round 2: an order's e-invoice and e-way bill need Make e-invoices and e-way bills.
+	@RequirePermissions('edocs.generate')
 	@ApiOperation({
 		operationId: 'raiseOrderEInvoice',
 		summary: 'Raise the e-invoice (not connected: type it by hand)',
@@ -510,8 +551,10 @@ export class AdminOrdersController {
 		return this.orders.raise(id, 'eInvoice', actorOf(principal));
 	}
 
+	@AtPlace('order', 'act')
 	@Put(':id/e-invoice')
-	@RequirePermissions('order.edit')
+	// Users and Roles round 2: an order's e-invoice and e-way bill need Make e-invoices and e-way bills.
+	@RequirePermissions('edocs.generate')
 	@ApiOperation({ operationId: 'setOrderEInvoice', summary: 'Type the e-invoice IRN, Ack No and date by hand' })
 	setEInvoice(
 		@Param('id') id: string,
@@ -521,9 +564,11 @@ export class AdminOrdersController {
 		return this.orders.setEInvoice(id, body, actorOf(principal));
 	}
 
+	@AtPlace('order', 'act')
 	@Post(':id/e-way-bill/raise')
 	@HttpCode(200)
-	@RequirePermissions('order.edit')
+	// Users and Roles round 2: an order's e-invoice and e-way bill need Make e-invoices and e-way bills.
+	@RequirePermissions('edocs.generate')
 	@ApiOperation({
 		operationId: 'raiseOrderEWayBill',
 		summary: 'Raise the e-way bill (not connected: type it by hand)',
@@ -532,8 +577,10 @@ export class AdminOrdersController {
 		return this.orders.raise(id, 'eWayBill', actorOf(principal));
 	}
 
+	@AtPlace('order', 'act')
 	@Put(':id/e-way-bill')
-	@RequirePermissions('order.edit')
+	// Users and Roles round 2: an order's e-invoice and e-way bill need Make e-invoices and e-way bills.
+	@RequirePermissions('edocs.generate')
 	@ApiOperation({ operationId: 'setOrderEWayBill', summary: 'Type the e-way bill details by hand' })
 	setEWayBill(
 		@Param('id') id: string,
@@ -547,6 +594,7 @@ export class AdminOrdersController {
 /** Try it on the coupon builder (cp02): an unsaved coupon on a real cart at shop prices. */
 @ApiTags(API_TAGS.promotions)
 @Audience('admin')
+@NotPlaceBound('tries an unsaved coupon on a cart at shop prices: coupons are the same at every location')
 @Controller('admin/coupons')
 export class AdminCouponTryController {
 	constructor(private readonly checkout: AdminOrderCreateService) {}
@@ -569,6 +617,9 @@ export class AdminCouponTryController {
  */
 @ApiTags(API_TAGS.customers)
 @Audience('admin')
+@NotPlaceBound(
+	'a business’s account is with the company: a receipt on account settles its oldest open orders, whichever location they went from',
+)
 @Controller('admin/businesses')
 export class AdminBusinessReceiptsController {
 	constructor(private readonly receipts: BusinessReceiptsService) {}
@@ -601,6 +652,7 @@ export class AdminBusinessReceiptsController {
 /** A business's delivery addresses (bz02), checked against the country rules like a customer's. */
 @ApiTags(API_TAGS.customers)
 @Audience('admin')
+@NotPlaceBound('a business’s delivery addresses: businesses belong to the company, not to a location')
 @Controller('admin/businesses')
 export class AdminBusinessAddressesController {
 	constructor(private readonly addresses: BusinessAddressesService) {}

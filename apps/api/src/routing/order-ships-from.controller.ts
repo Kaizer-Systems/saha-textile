@@ -7,6 +7,7 @@ import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../au
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { OrderShipsFromService } from './order-ships-from.service';
+import { AtPlace } from '../locations/place.decorator';
 
 /** The order page's Ships from card and Assign location (accounts brief M1). */
 @ApiTags(API_TAGS.orders)
@@ -15,6 +16,7 @@ import { OrderShipsFromService } from './order-ships-from.service';
 export class OrderShipsFromController {
 	constructor(private readonly shipsFrom: OrderShipsFromService) {}
 
+	@AtPlace('order', 'see')
 	@Get()
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('order.index')
@@ -23,6 +25,7 @@ export class OrderShipsFromController {
 		return this.shipsFrom.view(id, principal);
 	}
 
+	@AtPlace('order', 'act')
 	@Post()
 	@HttpCode(200)
 	@RequirePermissions('order.edit')

@@ -12,7 +12,7 @@ import {
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { GstLocations } from '../gst/gst-locations';
 import { COMPANY_REPOSITORY, LOCATION_REPOSITORY, SHOP_DETAILS_REPOSITORY } from '../infra/tokens';
-import { listReach } from '../locations/location-reach.guard';
+import { listReach, seeListOr } from '../locations/location-reach.guard';
 import { LocationsService } from '../locations/locations.service';
 import { refuse } from './purchasing-support';
 
@@ -121,9 +121,12 @@ export class PurchaseLocations {
 		};
 	}
 
-	/** V-19: the location ids a list shows this person, or null for every location. */
+	/**
+	 * V-19 and Users and Roles round 3: the location ids a list shows this person, or null for every location: the
+	 * locations they may see (look-only ones included) from the place guard, else the ones they work at.
+	 */
 	async listReach(principal: AuthenticatedPrincipal | undefined): Promise<string[] | null> {
-		return listReach(await this.reach.scope(principal));
+		return seeListOr(principal, listReach(await this.reach.scope(principal)));
 	}
 
 	/**
@@ -136,20 +139,9 @@ export class PurchaseLocations {
 		if (principal) {
 			const scope = await this.reach.scope(principal);
 			if (!scope.all && !scope.ids.includes(id))
-				throw refuse('location_out_of_reach', 'You do not work at that location.', field);
+				throw refuse('location_out_of_scope', 'You do not work at that location.', field);
 		}
 		return location;
-	}
-
-	/**
-	 * Where a person's stock change happens when the screen names no place: the location picked in the header, else
-	 * their first location that holds stock, else (for someone who sees every location) the default stock location.
-	 */
-	async forPerson(principal: AuthenticatedPrincipal | undefined): Promise<string | null> {
-		const [scope, places] = await Promise.all([this.reach.scope(principal), this.stockPlaces()]);
-		const held = (id: string | null) => places.find((place) => place.id === id)?.id;
-		const first = scope.all ? undefined : places.find((place) => scope.ids.includes(place.id))?.id;
-		return held(scope.current) ?? first ?? defaultStockLocation(places);
 	}
 
 	/**

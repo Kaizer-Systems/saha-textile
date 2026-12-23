@@ -117,10 +117,11 @@ export class StockService {
 	) {}
 
 	/**
-	 * §1: where an adjustment happens: the place the screen names (one of the person's locations that hold stock), else
-	 * the location picked in the header, else their first location, else the default stock location. A release, or a
-	 * write-off of held pieces, happens where the hold is (§2; a hold made before locations is the default location's).
-	 * Without the locations kept, as written (the writer then uses the default stock location).
+	 * §1: where an adjustment happens: the location the change names (one the person works at that holds stock). A
+	 * release, or a write-off of held pieces, happens where the hold is (§2; a hold made before locations is the default
+	 * location's). A change that names neither is refused (`location_needed`; Users and Roles round 3: a new record
+	 * needs one explicit location, never the header pill's). Without the locations kept, as written (the writer then
+	 * uses the default stock location).
 	 */
 	private async placeFor(
 		write: StockAdjustmentWrite,
@@ -130,7 +131,8 @@ export class StockService {
 		if (!this.places) return write.locationId;
 		const named = hold ? (hold.locationId ?? (await this.places.defaultId())) : write.locationId;
 		if (named) return (await this.places.place(named, principal, hold ? 'holdId' : 'locationId')).id;
-		return this.places.forPerson(principal);
+		// Never a location nobody chose (the header pill, the person's first location): the change says where.
+		throw refuse('location_needed', 'Choose the location this stock change is for.', 'locationId');
 	}
 
 	/**

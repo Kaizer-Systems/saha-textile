@@ -30,6 +30,7 @@ import { PurchaseEntriesService } from './purchase-entries.service';
 import { PurchaseItemsService } from './purchase-items.service';
 import { PurchaseLocations } from './purchase-locations';
 import { actorOf } from './purchasing-support';
+import { AtPlace, NotPlaceBound, PlaceNamed, WithinReach } from '../locations/place.decorator';
 
 /** Items for purchase lines: search, variant grid, spreadsheet import, draft products (p03–p05, p13). */
 @ApiTags(API_TAGS.purchases)
@@ -38,6 +39,7 @@ import { actorOf } from './purchasing-support';
 export class PurchaseItemsController {
 	constructor(private readonly items: PurchaseItemsService) {}
 
+	@NotPlaceBound('searches the catalogue for a purchase form: products are the same at every location')
 	@Get('search')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('purchase.index')
@@ -49,6 +51,7 @@ export class PurchaseItemsController {
 		return this.items.search(query);
 	}
 
+	@NotPlaceBound('reads catalogue items for a purchase form: products are the same at every location')
 	@Get('by-variants')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('purchase.index')
@@ -60,6 +63,7 @@ export class PurchaseItemsController {
 		return this.items.byVariants(query.ids, query.supplierId ?? null);
 	}
 
+	@NotPlaceBound('reads a product’s variants for a purchase form: products are the same at every location')
 	@Get('products/:productId/variants')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('purchase.index')
@@ -74,6 +78,7 @@ export class PurchaseItemsController {
 		return this.items.variantGrid(productId, query.supplierId ?? null);
 	}
 
+	@NotPlaceBound('matches the rows of an uploaded file to catalogue items; nothing is saved and no location is read')
 	@Post('import')
 	@HttpCode(200)
 	@RequirePermissions('purchase.create')
@@ -86,6 +91,7 @@ export class PurchaseItemsController {
 		return this.items.importRows(body);
 	}
 
+	@NotPlaceBound('the starting values of a draft product: products belong to the company')
 	@Get('draft-product-defaults')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('purchase.create', 'product.create')
@@ -97,6 +103,7 @@ export class PurchaseItemsController {
 		return this.items.draftProductDefaults(query.categoryId);
 	}
 
+	@NotPlaceBound('makes a draft product: products belong to the company, not to a location')
 	@Post('draft-product')
 	@HttpCode(200)
 	@RequirePermissions('purchase.create', 'product.create')
@@ -122,6 +129,7 @@ export class PurchaseItemsController {
 export class PurchasePlacesController {
 	constructor(@Inject(PurchaseLocations) private readonly places: Pick<PurchaseLocations, 'forReader'>) {}
 
+	@WithinReach('act')
 	@Get()
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions([
@@ -154,6 +162,7 @@ export class PurchaseEntriesController {
 		@Inject(PurchaseLocations) private readonly places: Pick<PurchaseLocations, 'listReach'>,
 	) {}
 
+	@WithinReach('see')
 	@Get()
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('purchase.index')
@@ -169,6 +178,7 @@ export class PurchaseEntriesController {
 		return this.entries.list(query, await this.places.listReach(principal));
 	}
 
+	@WithinReach('see')
 	@Get('differences')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('purchase.index')
@@ -180,6 +190,7 @@ export class PurchaseEntriesController {
 		return this.entries.differences(query);
 	}
 
+	@AtPlace('purchaseEntry', 'see')
 	@Get(':id')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('purchase.index')
@@ -189,6 +200,8 @@ export class PurchaseEntriesController {
 		return this.entries.get(id, principal);
 	}
 
+	@PlaceNamed('act', 'body', 'locationId', { required: false })
+	@AtPlace('purchaseOrder', 'see', 'purchaseOrderId', 'body')
 	@Post()
 	@HttpCode(200)
 	@RequirePermissions('purchase.create')
@@ -201,6 +214,8 @@ export class PurchaseEntriesController {
 		return this.entries.create(body, principal);
 	}
 
+	@AtPlace('purchaseEntry', 'act')
+	@PlaceNamed('act', 'body', 'locationId', { required: false })
 	@Put(':id')
 	@RequirePermissions('purchase.create')
 	@Returns(PurchaseEntry)
@@ -216,6 +231,7 @@ export class PurchaseEntriesController {
 		return this.entries.update(id, body, principal);
 	}
 
+	@AtPlace('purchaseEntry', 'act')
 	@Delete(':id')
 	@HttpCode(204)
 	@RequirePermissions('purchase.create')
@@ -224,6 +240,7 @@ export class PurchaseEntriesController {
 		return this.entries.remove(id, actorOf(principal));
 	}
 
+	@AtPlace('purchaseEntry', 'act')
 	@Post(':id/goods-check')
 	@HttpCode(200)
 	@RequirePermissions('purchase.check')
@@ -236,6 +253,7 @@ export class PurchaseEntriesController {
 		return this.entries.checkGoods(id, body, principal);
 	}
 
+	@AtPlace('purchaseEntry', 'see')
 	@Get(':id/post-preview')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('purchase.post')
@@ -247,6 +265,7 @@ export class PurchaseEntriesController {
 		return this.entries.postPreview(id, principal);
 	}
 
+	@AtPlace('purchaseEntry', 'act')
 	@Post(':id/post')
 	@HttpCode(200)
 	@RequirePermissions('purchase.post')
@@ -262,6 +281,7 @@ export class PurchaseEntriesController {
 		return this.entries.post(id, body, principal);
 	}
 
+	@AtPlace('purchaseEntry', 'act')
 	@Post(':id/void')
 	@HttpCode(200)
 	@RequirePermissions('purchase.void')
@@ -274,6 +294,7 @@ export class PurchaseEntriesController {
 		return this.entries.void(id, body, actorOf(principal));
 	}
 
+	@AtPlace('purchaseEntry', 'see')
 	@Get(':id/payments')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('purchase.index')
@@ -282,6 +303,7 @@ export class PurchaseEntriesController {
 		return this.entries.paymentsFor(id);
 	}
 
+	@AtPlace('purchaseEntry', 'act')
 	@Post(':id/payments')
 	@HttpCode(200)
 	@RequirePermissions('purchase.payment')
@@ -295,6 +317,7 @@ export class PurchaseEntriesController {
 		return this.entries.recordPayment(id, body, actorOf(principal));
 	}
 
+	@AtPlace('purchaseEntry', 'act')
 	@Post(':id/payments/:paymentId/reverse')
 	@HttpCode(200)
 	@RequirePermissions('purchase.payment')
@@ -309,6 +332,7 @@ export class PurchaseEntriesController {
 		return this.entries.reversePayment(id, paymentId, body.reason, actorOf(principal));
 	}
 
+	@AtPlace('purchaseEntry', 'see')
 	@Get(':id/activity')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('purchase.index')

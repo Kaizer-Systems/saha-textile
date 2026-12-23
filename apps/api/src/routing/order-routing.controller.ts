@@ -7,10 +7,12 @@ import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../au
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { OrderRoutingService } from './order-routing.service';
+import { NotPlaceBound } from '../locations/place.decorator';
 
 /** Settings › Order routing (accounts brief M2). */
 @ApiTags(API_TAGS.settings)
 @Audience('admin')
+@NotPlaceBound('the routing rules are one setting for the whole company')
 @Controller('admin/settings/order-routing')
 export class OrderRoutingController {
 	constructor(private readonly routing: OrderRoutingService) {}

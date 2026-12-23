@@ -223,9 +223,17 @@ export class StockOutNotesService {
 
 	/** The order page's notes: each with its item details, free spare pieces for a swap, and its counts. */
 	async list(orderId: string, principal: AuthenticatedPrincipal | undefined): Promise<StockOutNoteView[]> {
-		const notes = (await this.sync(orderId, principal?.userId ?? null)).filter((n) => n.status !== 'cancelled');
-		if (!notes.length) return [];
 		const order = await this.order(orderId);
+		// OS-23 and Users and Roles round 3: this is a read, and it stays one for a person who may only look. The
+		// notes are made and brought in step (numbers are given, rows written) only when someone who works at one of
+		// the order's locations opens it; anyone else reads the notes as they stand and makes nothing.
+		const scope = await this.locations.scope(principal);
+		const worksHere = scope.all || placesOf(order).some((id) => scope.ids.includes(id));
+		const stored = worksHere
+			? await this.sync(orderId, principal?.userId ?? null)
+			: await this.repo.forOrder(orderId);
+		const notes = stored.filter((n) => n.status !== 'cancelled');
+		if (!notes.length) return [];
 		const all = await this.locationRepo.list();
 		const variants = [...new Set(notes.flatMap((n) => n.rows.map((r) => r.variantId)))];
 		const split = await this.stock.locationStock(variants);

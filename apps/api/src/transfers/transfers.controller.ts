@@ -26,6 +26,7 @@ import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { Returns } from '../common/returns.decorator';
 import { API_TAGS } from '../openapi-tags';
 import { TransfersService } from './transfers.service';
+import { AtPlace, NotPlaceBound, PlaceNamed, WithinReach } from '../locations/place.decorator';
 
 /** Stock transfers between locations (accounts brief N1–N8). */
 @ApiTags(API_TAGS.stock)
@@ -34,6 +35,9 @@ import { TransfersService } from './transfers.service';
 export class TransfersController {
 	constructor(private readonly transfers: TransfersService) {}
 
+	@NotPlaceBound(
+		'quantities at every location are open to anyone who may see stock (owner, 7 Dec 2026), so that a transfer can be asked for',
+	)
 	@Get('stock')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('transfer.index')
@@ -49,6 +53,7 @@ export class TransfersController {
 		return this.transfers.stockByLocation(query, principal);
 	}
 
+	@WithinReach('see')
 	@Get()
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('transfer.index')
@@ -61,6 +66,7 @@ export class TransfersController {
 		return this.transfers.list(query, principal);
 	}
 
+	@AtPlace('transfer', 'see')
 	@Get(':id')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('transfer.index')
@@ -70,6 +76,7 @@ export class TransfersController {
 		return this.transfers.view(id, principal);
 	}
 
+	@PlaceNamed('act', 'body', 'toLocationId')
 	@Post()
 	@RequirePermissions('transfer.create')
 	@Returns(StockTransfer, 201)
@@ -81,6 +88,7 @@ export class TransfersController {
 		return this.transfers.request(body, principal);
 	}
 
+	@PlaceNamed('act', 'body', 'fromLocationId')
 	@Post('send')
 	@RequirePermissions('transfer.manage')
 	@Returns(StockTransfer, 201)
@@ -95,6 +103,7 @@ export class TransfersController {
 		return this.transfers.send(body, principal);
 	}
 
+	@AtPlace('transfer', 'act')
 	@Post(':id/decide')
 	@RequirePermissions('transfer.manage')
 	@Returns(StockTransfer, 201)
@@ -107,6 +116,7 @@ export class TransfersController {
 		return this.transfers.decide(id, body, principal);
 	}
 
+	@AtPlace('transfer', 'act')
 	@Post(':id/pack')
 	@RequirePermissions('transfer.manage')
 	@Returns(StockTransfer, 201)
@@ -119,6 +129,7 @@ export class TransfersController {
 		return this.transfers.pack(id, body, principal);
 	}
 
+	@AtPlace('transfer', 'act')
 	@Post(':id/e-way-bill')
 	@RequirePermissions('transfer.manage')
 	@Returns(StockTransfer, 201)
@@ -134,6 +145,7 @@ export class TransfersController {
 		return this.transfers.enterEWayBill(id, body, principal);
 	}
 
+	@AtPlace('transfer', 'act')
 	@Post(':id/receive')
 	@RequirePermissions('transfer.manage')
 	@Returns(StockTransfer, 201)
@@ -146,6 +158,7 @@ export class TransfersController {
 		return this.transfers.receive(id, body, principal);
 	}
 
+	@AtPlace('transfer', 'act')
 	@Post(':id/cancel')
 	@RequirePermissions('transfer.manage')
 	@Returns(StockTransfer, 201)
@@ -158,6 +171,7 @@ export class TransfersController {
 		return this.transfers.cancel(id, body, principal);
 	}
 
+	@AtPlace('transfer', 'see')
 	@Get(':id/undo')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('transfer.manage')
@@ -174,6 +188,7 @@ export class TransfersController {
 		return this.transfers.undoChecks(id, query.on, principal);
 	}
 
+	@AtPlace('transfer', 'act')
 	@Post(':id/undo')
 	@RequirePermissions('transfer.manage')
 	@Returns(StockTransfer, 201)
@@ -189,6 +204,7 @@ export class TransfersController {
 		return this.transfers.undo(id, body, principal);
 	}
 
+	@AtPlace('transfer', 'act')
 	@Post(':id/back')
 	@RequirePermissions('transfer.manage')
 	@Returns(StockTransfer, 201)
@@ -204,6 +220,7 @@ export class TransfersController {
 		return this.transfers.sendBack(id, body, principal);
 	}
 
+	@AtPlace('transfer', 'see')
 	@Get(':id/print')
 	@RequirePermissions('transfer.index')
 	@ApiOperation({

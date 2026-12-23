@@ -1,153 +1,225 @@
-import { NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { EVERY_PLACE, type PlaceReach } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AdminOrdersController } from '../src/admin-orders/admin-orders.controller';
-import { LocationReachGuard, listReach } from '../src/locations/location-reach.guard';
+import {
+	actList,
+	listReach,
+	LocationReachGuard,
+	seeList,
+	seeListOr,
+	seesPlace,
+} from '../src/locations/location-reach.guard';
+import type { PlaceMark } from '../src/locations/place.decorator';
 
-/** V-19 (owner, 2026-12-06): records and lists follow the reader's store access. */
-const principal = { userId: 'adm_manager', permissions: [] } as never;
-const reachOf = (scope: { all: boolean; ids: string[] }) => ({
-	scope: vi.fn(async () => ({ ...scope, current: null })),
-});
-const ordersAt = (locations: Record<string, string | null | undefined>) => ({
-	findById: vi.fn(async (id: string) =>
-		id in locations ? ({ id, shipsFromLocationId: locations[id] } as never) : null,
-	),
-});
-/** No purchases, counts or adjustments: only the orders rule finds anything. */
-const none = { findById: vi.fn(async () => null) };
-const guardOf = (locations: ReturnType<typeof reachOf>, orders: { findById: (id: string) => Promise<unknown> }) =>
-	new LocationReachGuard(locations, orders as never, none, none, none, none, none);
-const context = (request: Record<string, unknown>) =>
-	({ switchToHttp: () => ({ getRequest: () => request }) }) as never;
-const orderRoute = (id: string, url = '/admin/orders/:id/comments') => ({
-	principal,
-	routeOptions: { url },
-	params: { id },
-});
+/**
+ * The place guard (V-19, owner 2026-12-06; Users and Roles round 3 as decided 2026-12-23): a route's marks, the
+ * record's own locations and the person's Works here / Can only look marks decide; nothing else does.
+ */
 
-describe('LocationReachGuard', () => {
-	it('lets through routes that are not under a record and requests without a route, id or person', async () => {
-		const locations = reachOf({ all: false, ids: [] });
-		const guard = guardOf(locations, ordersAt({}));
-		expect(await guard.canActivate(context({ principal, routeOptions: { url: '/admin/orders' } }))).toBe(true);
-		expect(await guard.canActivate(context({ principal }))).toBe(true);
-		expect(await guard.canActivate(context({ principal, routeOptions: { url: '/admin/orders/:id' } }))).toBe(true);
-		expect(
-			await guard.canActivate(context({ routeOptions: { url: '/admin/orders/:id' }, params: { id: 'ord_1' } })),
-		).toBe(true);
-		expect(locations.scope).not.toHaveBeenCalled();
-	});
+const MAD = 'loc_mad';
+const BAR = 'loc_bar';
+const HPK = 'loc_hpk';
+/** Works at Madhyamgram, may only look at Barasat, has no access to Hindustan Park. */
+const manager: PlaceReach = { see: { every: false, ids: [MAD, BAR] }, act: { every: false, ids: [MAD] } };
+const nowhere: PlaceReach = { see: { every: false, ids: [] }, act: { every: false, ids: [] } };
+const auditor: PlaceReach = { see: EVERY_PLACE, act: { every: false, ids: [] } };
 
-	it('lets every store through for a reach of all, without reading the record', async () => {
-		const orders = ordersAt({ ord_1: 'loc_bar' });
-		const guard = guardOf(reachOf({ all: true, ids: [] }), orders);
-		expect(await guard.canActivate(context(orderRoute('ord_1')))).toBe(true);
-		expect(orders.findById).not.toHaveBeenCalled();
-	});
+const principalOf = (patch: Record<string, unknown> = {}) =>
+	({ userId: 'adm_manager', audience: 'admin', permissions: [], ...patch }) as never;
 
-	it('lets a missing order, an unrouted order and an order of a reached store through', async () => {
-		const guard = guardOf(
-			reachOf({ all: false, ids: ['loc_mad'] }),
-			ordersAt({ ord_none: null, ord_unset: undefined, ord_mad: 'loc_mad' }),
-		);
-		for (const id of ['ord_gone', 'ord_none', 'ord_unset', 'ord_mad'])
-			expect(await guard.canActivate(context(orderRoute(id)))).toBe(true);
-	});
-
-	it('answers an order of another store exactly like a missing one, on every route under it', async () => {
-		const guard = guardOf(reachOf({ all: false, ids: ['loc_mad'] }), ordersAt({ ord_bar: 'loc_bar' }));
-		for (const url of [
-			'/admin/orders/:id',
-			'/admin/orders/:id/invoices/:invoiceId',
-			'/admin/orders/:id/ships-from',
-		]) {
-			const refused = await guard
-				.canActivate(context(orderRoute('ord_bar', url)))
-				.catch((error: unknown) => error);
-			expect(refused).toBeInstanceOf(NotFoundException);
-			expect((refused as NotFoundException).getResponse()).toMatchObject({
-				issues: [expect.objectContaining({ code: 'order_missing' })],
-			});
-		}
-	});
-});
-
-describe('LocationReachGuard: purchases, counts and adjustments (§1 and §3, 7 Dec 2026)', () => {
-	/** One record per store for each kind; `_none` has no location, `_old` lacks the field. */
-	const recordsAt = (field: string) =>
-		({
-			findById: vi.fn(async (id: string) => {
-				if (id.endsWith('_gone')) return null;
-				if (id.endsWith('_old')) return { id };
-				return { id, [field]: id.endsWith('_none') ? null : id.endsWith('_bar') ? 'loc_bar' : 'loc_mad' };
-			}),
-		}) as never;
+/** Records by id: the locations each belongs to; an id not listed does not exist. */
+const guardOf = (
+	marks: PlaceMark[] | undefined,
+	reach: PlaceReach,
+	records: Record<string, (string | null)[]> = {},
+) => {
+	const locate = vi.fn(async (id: string) => records[id]);
+	const access = { reach: vi.fn(async () => ({ reach, places: null, activeIds: [] })) };
 	const guard = new LocationReachGuard(
-		reachOf({ all: false, ids: ['loc_mad'] }),
-		ordersAt({}) as never,
-		recordsAt('deliverToLocationId'),
-		recordsAt('locationId'),
-		recordsAt('locationId'),
-		recordsAt('locationId'),
-		recordsAt('locationId'),
+		{ getAllAndOverride: () => marks } as never,
+		access as never,
+		{
+			of: () => ({ locate, missing: () => ({ message: 'order_missing', issues: [{ code: 'order_missing' }] }) }),
+		} as never,
 	);
-	const routes: Array<[url: string, prefix: string, missing: string]> = [
-		['/admin/purchase-orders/:id', 'po', 'Purchase order not found'],
-		['/admin/purchase-orders/:id/receive-draft', 'po', 'Purchase order not found'],
-		['/admin/purchases/entries/:id', 'pe', 'Purchase entry not found'],
-		['/admin/purchases/entries/:id/receipt-pdf', 'pe', 'Purchase entry not found'],
-		['/admin/purchase-returns/for-entry/:entryId', 'pe', 'Purchase entry not found'],
-		['/admin/purchase-returns/:id', 'pr', 'Purchase return not found'],
-		['/admin/purchase-returns/:id/challan-pdf', 'pr', 'Purchase return not found'],
-		['/admin/stock-counts/:id', 'sc', 'Stock count not found'],
-		['/admin/stock-counts/:id/sheet-pdf', 'sc', 'Stock count not found'],
-		['/admin/stock/adjustments/:id/reverse', 'adj', 'Adjustment not found'],
-		['/admin/stock/approvals/:id/approve', 'adj', 'Request not found'],
-	];
-	const ask = (url: string, id: string) =>
-		guard.canActivate(
-			context({
-				principal,
-				routeOptions: { url },
-				params: url.includes(':entryId') ? { entryId: id } : { id },
-			}),
-		);
+	return { guard, locate, access };
+};
+const context = (request: Record<string, unknown>) =>
+	({ switchToHttp: () => ({ getRequest: () => request }), getHandler: () => null, getClass: () => null }) as never;
+const ask = (guard: LocationReachGuard, request: Record<string, unknown>) =>
+	guard.canActivate(context({ principal: principalOf(), ...request })).catch((error: unknown) => error);
+const record = (need: 'see' | 'act' | 'actEvery'): PlaceMark[] => [
+	{ how: 'record', kind: 'order', need, param: 'id', from: 'params' },
+];
+const codeOf = (refusal: unknown) =>
+	((refusal as ForbiddenException).getResponse() as { issues: { code: string }[] }).issues[0]?.code;
 
-	it('lets through a record at a reached location, with none, made before locations, or missing', async () => {
-		for (const [url, prefix] of routes)
-			for (const end of ['mad', 'none', 'old', 'gone']) expect(await ask(url, `${prefix}_${end}`)).toBe(true);
+describe('LocationReachGuard: who it is for', () => {
+	it('lets through a route with no mark, a request with no person, and a shopper', async () => {
+		const { guard, access } = guardOf(undefined, manager);
+		expect(await ask(guard, {})).toBe(true);
+		const marked = guardOf(record('see'), manager);
+		expect(await marked.guard.canActivate(context({ params: { id: 'ord_1' } }))).toBe(true);
+		expect(
+			await marked.guard.canActivate(
+				context({ principal: principalOf({ audience: 'storefront' }), params: { id: 'ord_1' } }),
+			),
+		).toBe(true);
+		expect(access.reach).not.toHaveBeenCalled();
+		expect(marked.access.reach).not.toHaveBeenCalled();
 	});
 
-	it('answers a record at another location exactly as its route answers a missing one', async () => {
-		for (const [url, prefix, missing] of routes) {
-			const refused = await ask(url, `${prefix}_bar`).catch((error: unknown) => error);
-			expect(refused).toBeInstanceOf(NotFoundException);
-			expect((refused as NotFoundException).message).toBe(missing);
-		}
+	it('reads nothing for an Administrator, or for a route that is not bound to a location', async () => {
+		const admin = guardOf(record('actEvery'), nowhere, { ord_1: [BAR] });
+		const principal = principalOf({ administrator: true });
+		expect(await admin.guard.canActivate(context({ principal, params: { id: 'ord_1' } }))).toBe(true);
+		expect(admin.access.reach).not.toHaveBeenCalled();
+		expect(admin.locate).not.toHaveBeenCalled();
+		const free = guardOf([{ how: 'free', reason: 'products are the same at every location' }], nowhere);
+		expect(await ask(free.guard, {})).toBe(true);
+		expect(free.access.reach).not.toHaveBeenCalled();
 	});
 
-	it('leaves the lists and the routes without a record id alone', async () => {
-		for (const url of [
-			'/admin/purchase-orders',
-			'/admin/purchase-orders/items/search',
-			'/admin/purchase-returns/returnable',
-			'/admin/stock/approvals',
-			'/admin/stock/adjustments/preview',
-		])
-			expect(await guard.canActivate(context({ principal, routeOptions: { url }, params: {} }))).toBe(true);
+	it('leaves the reach on the principal for the handler and the services', async () => {
+		const { guard } = guardOf([{ how: 'reach', need: 'see' }], manager);
+		const principal = principalOf();
+		await guard.canActivate(context({ principal }));
+		expect((principal as { reach?: PlaceReach }).reach).toEqual(manager);
 	});
 });
 
-describe('listReach', () => {
-	it('is null for every store and the store ids otherwise', () => {
+describe('LocationReachGuard: a record under an id', () => {
+	const records = { ord_mad: [MAD], ord_bar: [BAR], ord_hpk: [HPK], ord_split: [HPK, MAD], ord_none: [] };
+
+	it('opens a record at a Works here or Can only look location, a split order at any one of its locations, and one not placed yet', async () => {
+		const { guard } = guardOf(record('see'), manager, records);
+		for (const id of ['ord_mad', 'ord_bar', 'ord_split', 'ord_none'])
+			expect(await ask(guard, { params: { id } })).toBe(true);
+	});
+
+	it('answers a record of a location with no access exactly as one that does not exist', async () => {
+		for (const need of ['see', 'act', 'actEvery'] as const) {
+			const { guard } = guardOf(record(need), manager, records);
+			const outside = await ask(guard, { params: { id: 'ord_hpk' } });
+			const gone = await ask(guard, { params: { id: 'ord_gone' } });
+			expect(outside).toBeInstanceOf(NotFoundException);
+			expect(gone).toBeInstanceOf(NotFoundException);
+			expect((outside as NotFoundException).getResponse()).toEqual((gone as NotFoundException).getResponse());
+		}
+	});
+
+	it('refuses a change in a Can only look location in words, with the one place reason', async () => {
+		const { guard } = guardOf(record('act'), manager, records);
+		expect(await ask(guard, { params: { id: 'ord_mad' } })).toBe(true);
+		const refused = await ask(guard, { params: { id: 'ord_bar' } });
+		expect(refused).toBeInstanceOf(ForbiddenException);
+		expect(codeOf(refused)).toBe('location_out_of_scope');
+	});
+
+	it('lets one location change the record a split order shares, and asks for every location to change all of it', async () => {
+		expect(await ask(guardOf(record('act'), manager, records).guard, { params: { id: 'ord_split' } })).toBe(true);
+		const refused = await ask(guardOf(record('actEvery'), manager, records).guard, { params: { id: 'ord_split' } });
+		expect(refused).toBeInstanceOf(ForbiddenException);
+		expect(await ask(guardOf(record('actEvery'), manager, records).guard, { params: { id: 'ord_mad' } })).toBe(
+			true,
+		);
+	});
+
+	it('lets a record with no location yet be changed only by someone who works somewhere', async () => {
+		expect(await ask(guardOf(record('act'), manager, records).guard, { params: { id: 'ord_none' } })).toBe(true);
+		expect(
+			await ask(guardOf(record('act'), auditor, records).guard, { params: { id: 'ord_none' } }),
+		).toBeInstanceOf(ForbiddenException);
+		expect(
+			await ask(guardOf(record('see'), nowhere, records).guard, { params: { id: 'ord_none' } }),
+		).toBeInstanceOf(NotFoundException);
+	});
+
+	it('reads the id from the query or the body when the mark says so, and passes a request that names none', async () => {
+		const marks: PlaceMark[] = [
+			{ how: 'record', kind: 'purchaseEntry', need: 'act', param: 'entryId', from: 'body' },
+		];
+		const { guard, locate } = guardOf(marks, manager, records);
+		expect(await ask(guard, { body: {} })).toBe(true);
+		expect(locate).not.toHaveBeenCalled();
+		expect(await ask(guard, { body: { entryId: 'ord_bar' } })).toBeInstanceOf(ForbiddenException);
+		expect(await ask(guard, { body: { entryId: 'ord_mad' } })).toBe(true);
+	});
+});
+
+describe('LocationReachGuard: a location the request names', () => {
+	const named = (need: 'see' | 'act', required: boolean): PlaceMark[] => [
+		{ how: 'named', need, from: 'body', field: 'locationId', required },
+	];
+
+	it('refuses a new record with no location, and one at a location the person does not work at', async () => {
+		const { guard } = guardOf(named('act', true), manager);
+		const none = await ask(guard, { body: {} });
+		expect(none).toBeInstanceOf(BadRequestException);
+		expect(codeOf(none)).toBe('location_needed');
+		expect(await ask(guard, { body: { locationId: null } })).toBeInstanceOf(BadRequestException);
+		for (const locationId of [BAR, HPK]) {
+			const refused = await ask(guard, { body: { locationId } });
+			expect(refused).toBeInstanceOf(ForbiddenException);
+			expect(codeOf(refused)).toBe('location_out_of_scope');
+		}
+		expect(await ask(guard, { body: { locationId: MAD } })).toBe(true);
+	});
+
+	it('checks every id of a list, and lets an optional location be left out', async () => {
+		const { guard } = guardOf(named('see', false), manager);
+		expect(await ask(guard, { body: {} })).toBe(true);
+		expect(await ask(guard, { body: { locationId: [MAD, BAR] } })).toBe(true);
+		expect(await ask(guard, { body: { locationId: [MAD, HPK] } })).toBeInstanceOf(ForbiddenException);
+	});
+});
+
+describe('LocationReachGuard: whole-company figures and lists', () => {
+	it('opens a whole-company figure only for someone whose reach is every location', async () => {
+		const see: PlaceMark[] = [{ how: 'every', need: 'see' }];
+		const act: PlaceMark[] = [{ how: 'every', need: 'act' }];
+		expect(await ask(guardOf(see, auditor).guard, {})).toBe(true);
+		const refused = await ask(guardOf(see, manager).guard, {});
+		expect(refused).toBeInstanceOf(ForbiddenException);
+		expect(codeOf(refused)).toBe('location_out_of_scope');
+		expect(await ask(guardOf(act, auditor).guard, {})).toBeInstanceOf(ForbiddenException);
+		expect(await ask(guardOf(act, { see: EVERY_PLACE, act: EVERY_PLACE }).guard, {})).toBe(true);
+	});
+
+	it('lets a list through for anyone, and a step limited to the reach only for someone who works somewhere', async () => {
+		expect(await ask(guardOf([{ how: 'reach', need: 'see' }], nowhere).guard, {})).toBe(true);
+		expect(await ask(guardOf([{ how: 'reach', need: 'act' }], manager).guard, {})).toBe(true);
+		expect(await ask(guardOf([{ how: 'reach', need: 'act' }], auditor).guard, {})).toBeInstanceOf(
+			ForbiddenException,
+		);
+	});
+});
+
+describe('the lists a reach gives', () => {
+	it('listReach is null for every store and the store ids otherwise', () => {
 		expect(listReach({ all: true, ids: ['loc_a'] })).toBeNull();
 		expect(listReach({ all: false, ids: ['loc_a'] })).toEqual(['loc_a']);
+	});
+
+	it('seeList and actList read the reach on the principal; with none they are nothing, never everything', () => {
+		expect(seeList({ reach: manager })).toEqual([MAD, BAR]);
+		expect(actList({ reach: manager })).toEqual([MAD]);
+		expect(seeList({ reach: auditor })).toBeNull();
+		expect(seeList({})).toEqual([]);
+		expect(seeList(undefined)).toEqual([]);
+		expect(actList(undefined)).toEqual([]);
+		expect(seeListOr({ reach: manager }, ['loc_x'])).toEqual([MAD, BAR]);
+		expect(seeListOr(undefined, ['loc_x'])).toEqual(['loc_x']);
+		expect(seesPlace({ reach: manager }, BAR)).toBe(true);
+		expect(seesPlace({ reach: manager }, HPK)).toBe(false);
+		expect(seesPlace(undefined, MAD)).toBe(false);
 	});
 });
 
 describe('AdminOrdersController.list', () => {
-	it('hands the stores in the reader’s reach to the order list', async () => {
+	it('hands the locations the reader may see to the order list', async () => {
 		const list = vi.fn(async () => ({ items: [] }));
 		const controller = new AdminOrdersController(
 			{} as never,
@@ -155,10 +227,9 @@ describe('AdminOrdersController.list', () => {
 			{} as never,
 			{} as never,
 			{} as never,
-			reachOf({ all: false, ids: ['loc_mad'] }),
 		);
-		await controller.list({ filter: 'all', page: 1, pageSize: 20 } as never, principal);
-		expect(list).toHaveBeenCalledWith(expect.objectContaining({ filter: 'all' }), expect.any(Date), ['loc_mad']);
+		await controller.list({ filter: 'all', page: 1, pageSize: 20 } as never, principalOf({ reach: manager }));
+		expect(list).toHaveBeenCalledWith(expect.objectContaining({ filter: 'all' }), expect.any(Date), [MAD, BAR]);
 	});
 });
 
@@ -171,8 +242,8 @@ describe('AdminOrdersController.cardStock (part 7, §8)', () => {
 			{} as never,
 			{} as never,
 			{} as never,
-			reachOf({ all: true, ids: [] }),
 		);
+		const principal = principalOf();
 		await controller.cardStock('p_1', { at: 'loc_mad' }, principal);
 		expect(cardStock).toHaveBeenLastCalledWith('p_1', 'loc_mad', principal);
 		await controller.cardStock('p_1', {});

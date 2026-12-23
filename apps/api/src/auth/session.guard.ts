@@ -14,7 +14,7 @@ import type {
 	PermissionCode,
 	SessionAudience,
 } from '@saha-textile/contracts';
-import type { AdminUserAuthRepository, AuthPort, CustomerAuthRepository } from '@saha-textile/core-domain';
+import type { AdminUserAuthRepository, AuthPort, CustomerAuthRepository, PlaceReach } from '@saha-textile/core-domain';
 import type { FastifyRequest } from 'fastify';
 
 import { AccessService } from '../access/access.service';
@@ -99,6 +99,12 @@ export interface AuthenticatedPrincipal {
 	 * "is this person an Administrator": the level (`role`) is not authority, a store manager has Admin level too.
 	 */
 	administrator?: boolean;
+	/**
+	 * Where the person may look and where they may act, as the place guard worked it out for this request
+	 * (`LocationReachGuard`; set on every admin route that carries a place mark other than "not place-bound"). A
+	 * service that limits a list reads it from here (`seeList`), so the handler and the guard cannot disagree.
+	 */
+	reach?: PlaceReach;
 }
 
 /** `@fastify/cookie` adds `cookies`; the session guard adds `principal`. */

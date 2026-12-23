@@ -36,6 +36,7 @@ import {
 	MongoBlogTagRepository,
 	MongoStoreLocationRepository,
 	MongoShippingRuleRepository,
+	MongoCommissionRepository,
 	MongoCommunicationSwitchRepository,
 	MongoLanguageCoverageRepository,
 	MongoMediaFavouriteRepository,
@@ -349,6 +350,7 @@ import {
 	BLOG_TAG_REPOSITORY,
 	STORE_LOCATION_REPOSITORY,
 	SHIPPING_RULE_REPOSITORY,
+	COMMISSION_REPOSITORY,
 	COMMUNICATION_SWITCH_REPOSITORY,
 	LANGUAGE_COVERAGE_REPOSITORY,
 	LANGUAGE_REPOSITORY,
@@ -593,6 +595,7 @@ import { LanguageStore } from '../languages/language-store';
 		{ provide: BLOG_TAG_REPOSITORY, useClass: MongoBlogTagRepository },
 		{ provide: STORE_LOCATION_REPOSITORY, useClass: MongoStoreLocationRepository },
 		{ provide: SHIPPING_RULE_REPOSITORY, useClass: MongoShippingRuleRepository },
+		{ provide: COMMISSION_REPOSITORY, useClass: MongoCommissionRepository },
 		// Settings › Communications (owner decision round 2026-11-13).
 		{ provide: COMMUNICATION_SWITCH_REPOSITORY, useClass: MongoCommunicationSwitchRepository },
 		// Settings › Languages (step 0d, 2026-11-15): the stored list, read once and kept in memory.
@@ -853,6 +856,7 @@ import { LanguageStore } from '../languages/language-store';
 		BLOG_TAG_REPOSITORY,
 		STORE_LOCATION_REPOSITORY,
 		SHIPPING_RULE_REPOSITORY,
+		COMMISSION_REPOSITORY,
 		COMMUNICATION_SWITCH_REPOSITORY,
 		LANGUAGE_REPOSITORY,
 		LANGUAGE_COVERAGE_REPOSITORY,

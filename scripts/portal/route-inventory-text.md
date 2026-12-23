@@ -394,6 +394,14 @@ file ^payroll/
 
 Payroll runs, employees, pay revisions, attendance and the worklist.
 
+## Admin sales commission routes
+
+<!-- routes
+file ^commission/
+-->
+
+Commission rule sets and where they apply (Settings › Commission rules), the counter's Sold by list, a counter bill's salesman, and the commission statements (Payroll › Sales commission, My commission). Every write to a rule set or to Where commission rules apply names the revision it started from; a stale write answers `409` with who changed it and when. Pre-made rule sets answer `403` to a save, an activation or a delete.
+
 ## Admin Insights routes
 
 <!-- routes

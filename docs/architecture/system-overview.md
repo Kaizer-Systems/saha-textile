@@ -23,6 +23,18 @@ Saha Textile is an e-commerce platform for a Kolkata saree and textile retailer.
 
 The platform follows a hexagonal architecture. Domain rules live in `packages/core-domain`. Infrastructure lives in adapters. Each deployable application connects ports to adapters at startup.
 
+This section is for every developer and operator new to the project: it gives the shape of the whole system before any one part is opened.
+
+## Pages in this section
+
+| Page                                                                                | What it answers                                                                                     |
+| ----------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| [Monorepo map](./monorepo-map)                                                      | Which workspace package owns which responsibility                                                   |
+| [Frontend engineering system](/frontend/engineering-system)                         | Which rules the storefront and the admin share for state, contracts, layers and reusable components |
+| [Frontend quality and definition of done](/frontend/quality-and-definition-of-done) | How storefront and admin changes are tested, and when one is complete                               |
+
+## Parts and connections
+
 ```mermaid
 flowchart LR
     Storefront --> API
@@ -63,9 +75,10 @@ Configuration is injected at runtime and is not compiled into builds.
 - The **Angular applications** read a public `config.json` at startup. It holds non-secret values such as API and site URLs, locales and public client IDs.
 - The **local developer portal** reads one username and password from its gitignored `.env.local`. Only the portal server reads them, and child builds receive an environment without them.
 
-## Related pages
+## Where to go next
 
-- [Monorepo map](./monorepo-map)
-- [Backend platform atlas](/backend/overview)
-- [Many copies](/backend/many-copies)
-- [Deployment overview](/deployment/overview)
+- [Backend platform atlas](/backend/overview): the API and the worker, layer by layer.
+- [Storefront orientation](/storefront/overview) and [Admin orientation](/admin/overview): the two Angular applications.
+- [Many copies of the API](/backend/many-copies): the helpers that keep every part right with any number of copies.
+- [Deployment overview](/deployment/overview): how the parts are packaged and hosted.
+- [Engineering standards](/governance/engineering-standards): the rules of the codebase and the guards that enforce them.

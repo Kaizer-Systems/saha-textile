@@ -24,16 +24,17 @@ source_of_truth:
 
 Payroll keeps the company's employees, their attendance and leave, and each month's pay. Every person marks their own day; the people in charge of a location answer requests and lock the month; the accounts people prepare the month's payroll from the locked days, approve it, post it to the books, pay it and file the returns that follow. Pay rules, tax rules, leave rules and shifts are dated rule data, so a past month keeps the rules of its day.
 
-This page is the map of the area. Each part has its own page:
+This section is for the people who run attendance and payroll and for developers who change them. This page is the map of the area: who does what, the menu, the month's cycle and where each part is built.
 
-| Page                                                        | What it covers                                                                                                          |
+## Pages in this section
+
+| Page                                                        | What it answers                                                                                                         |
 | ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
 | [Employees and pay](./employees-and-pay.md)                 | The employee record, sealed personal numbers, salary structures, revising pay, increment cycles, arrears, advances      |
 | [Attendance and leave](./attendance-and-leave.md)           | Marking days, shifts, the location's calendar, leave, penalties, the biometric report, the month lock, the calendars    |
 | [Payroll runs and payslips](./payroll-runs-and-payslips.md) | Preparing a run, editing payslips, the checks, Approve, Post, Mark paid, the journal, Sales commission, payslips        |
 | [Statutory returns and tax](./statutory-returns-and-tax.md) | PF, ESI, professional tax, welfare fund, bonus, gratuity, income tax and salary TDS, Form 16 Part B, returns, due dates |
 | [Payroll rules](../accounts/payroll-rules.md)               | Settings › Payroll rules: what a dated version holds, per State and for everyone                                        |
-| [Sales commission](../accounts/sales-commission.md)         | Commission rules, what a bill earns, and how commission reaches a payslip                                               |
 
 ## Who does what
 
@@ -197,8 +198,10 @@ The [worklist](../admin/worklist.md) carries payroll and attendance rows: `atten
 - Paying a statutory return, the list of employees' contributions paid late, the statutory dues list, recording money paid over and saving the month's payroll sheet by hand are API routes with no admin screen.
 - Leave rules hold year-end encashment and each credit's own validity; the balance applies carry-forward at the year's end, and nothing pays an encashment.
 
-## Related pages
+## Where to go next
 
+- [Run a month's payroll](../guides/run-a-months-payroll.md): the month's work as a step-by-step guide
+- [Sales commission](../accounts/sales-commission.md): commission rules, what a bill earns, and how commission reaches a payslip
 - [Users, roles and the audit trail](../admin/users-roles-and-audit.md)
 - [Worklist](../admin/worklist.md)
 - [General ledger](../accounts/general-ledger.md#periods-and-locks): the Payroll part of the books and month locks

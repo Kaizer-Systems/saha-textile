@@ -23,7 +23,61 @@ source_of_truth:
 
 The Release Console is a single-operator dashboard behind one PIN for projects, their repositories, releases, servers and cloud accounts. From it the operator deploys and rolls back each environment, creates and watches servers, reads logs and traces, changes DNS and firewalls, and manages secret names. It runs as one Docker container on the operator's Mac, and the same image can run on a server behind Cloudflare Access. It is in English only.
 
-This page is the front door of the section: what the console is made of, the rules it keeps, where every screen is, and which page documents each part.
+This section is for the operator who releases and watches the platform from the console, and for developers who change the console itself. This page is its front door: which page documents each part, what the console is made of, the rules it keeps and where every screen is.
+
+## Pages in this section
+
+### Getting in
+
+| Page                                                                                | What it answers                                                                                        |
+| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| [Run the Release Console and sign in](./release-console/running-and-signing-in.md)  | Start, stop, the first run, the PIN and password, sessions, the reload banner, the installed app       |
+| [Devices, passkeys and the device check](./release-console/devices-and-passkeys.md) | The device list, adding a device, joining by QR code, the check before a change                        |
+| [Levels, menus and screen layout](./release-console/navigation-and-screens.md)      | The three levels, the top bar and rail, phone and tablet layouts, environment tags, Attention, loading |
+
+### Setting up
+
+| Page                                                                        | What it answers                                                                            |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| [Projects and repositories](./release-console/projects-and-repositories.md) | The model, the Add a project wizard, Connect, repository settings, `.release-console.json` |
+| [Connections and keys](./release-console/connections-and-keys.md)           | Keys in Infisical, the key file, linking and checking a key, what each key needs           |
+| [Secrets and rotation](./release-console/secrets-and-rotation.md)           | Secret names, saving values, GitHub secrets and variables, rotating passwords and keys     |
+
+### Releasing
+
+| Page                                                                             | What it answers                                                                       |
+| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| [Releases, approvals and rollback](./release-console/releases.md)                | Live deploy, waves, blank values, approving, a failed release, rollback, the calendar |
+| [Code, pull requests and pipelines](./release-console/code-and-pull-requests.md) | The Code screen, pull requests, pipelines, job logs, dependencies, images             |
+| [Coverage screen](./release-console/coverage.md)                                 | The coverage tree and map, a file's gaps and tests, running a test file               |
+
+### Servers
+
+| Page                                                                          | What it answers                                                                             |
+| ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| [Servers](./release-console/servers.md)                                       | Creating a server step by step, first boot, the observer, reaching a server, destroying one |
+| [Layout and data moves](./release-console/layout-and-data-moves.md)           | Which server runs which parts, guideline checks, moving the database, Redis or search       |
+| [Load balancing and scaling](./release-console/load-balancing-and-scaling.md) | Cloudflare's rotation, copies in traffic, scaling a part, scaling settings                  |
+| [Fleet](./release-console/fleet.md)                                           | The live machine pages, the Live map, restarting a container                                |
+| [The server agent](./release-console/server-agent.md)                         | What the agent reads and sends, frames, linking an agent, its settings                      |
+
+### Watching
+
+| Page                                                                              | What it answers                                                                    |
+| --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| [Alerts and push notifications](./release-console/alerts-and-push.md)             | The rules, the Alerts screen, every push kind, quiet hours                         |
+| [Logs, traces and monitoring](./release-console/logs-traces-and-monitoring.md)    | Overview, services, live logs, APM, traces, the database monitor, health, uptime   |
+| [Shop screens](./release-console/shop-screens.md)                                 | Job queues, schedules, switches, messages, client versions, search engines         |
+| [Cloud, edge and governance screens](./release-console/cloud-and-edge-screens.md) | The DigitalOcean, Cloudflare and Governance screens and the engine that draws them |
+
+### Running and changing the console
+
+| Page                                                                            | What it answers                                                                        |
+| ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| [This Mac and the Mac helper](./release-console/this-mac-and-the-helper.md)     | The helper, its jobs and inspection tools, the screens that read this Mac              |
+| [The console on its own server](./release-console/console-on-its-own-server.md) | Server mode, On the Mac only, two-step cloud changes, moving the console, Deploy tools |
+| [Console API and settings](./release-console/api-and-settings.md)               | Who may call a route, the route index, the content security policy, every setting      |
+| [Developing the console](./release-console/developing-the-console.md)           | The packages, how a screen is built, where a change goes, checks and tests             |
 
 ## What it is made of
 
@@ -74,60 +128,6 @@ From the repository's main folder, this writes the console's key file from Infis
 | Two steps on the server                   | On the console's own server, a change to servers, DNS, Cloudflare or a secret shows what it changes and waits 5 seconds before the device check, and every other device is told                   |
 | Refused by design                         | Removing the project's live domain, revoking the token the console uses, emptying a bucket, opening SSH or the database ports to the internet, load-testing production, and making a key or token |
 | Figures are never invented                | A figure nothing measured is "—", never 0                                                                                                                                                         |
-
-## The pages of this section
-
-### Getting in
-
-| Page                                                                                | Covers                                                                                                 |
-| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| [Run the Release Console and sign in](./release-console/running-and-signing-in.md)  | Start, stop, the first run, the PIN and password, sessions, the reload banner, the installed app       |
-| [Devices, passkeys and the device check](./release-console/devices-and-passkeys.md) | The device list, adding a device, joining by QR code, the check before a change                        |
-| [Levels, menus and screen layout](./release-console/navigation-and-screens.md)      | The three levels, the top bar and rail, phone and tablet layouts, environment tags, Attention, loading |
-
-### Setting up
-
-| Page                                                                        | Covers                                                                                     |
-| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| [Projects and repositories](./release-console/projects-and-repositories.md) | The model, the Add a project wizard, Connect, repository settings, `.release-console.json` |
-| [Connections and keys](./release-console/connections-and-keys.md)           | Keys in Infisical, the key file, linking and checking a key, what each key needs           |
-| [Secrets and rotation](./release-console/secrets-and-rotation.md)           | Secret names, saving values, GitHub secrets and variables, rotating passwords and keys     |
-
-### Releasing
-
-| Page                                                                             | Covers                                                                                |
-| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| [Releases, approvals and rollback](./release-console/releases.md)                | Live deploy, waves, blank values, approving, a failed release, rollback, the calendar |
-| [Code, pull requests and pipelines](./release-console/code-and-pull-requests.md) | The Code screen, pull requests, pipelines, job logs, dependencies, images             |
-| [Coverage screen](./release-console/coverage.md)                                 | The coverage tree and map, a file's gaps and tests, running a test file               |
-
-### Servers
-
-| Page                                                                          | Covers                                                                                      |
-| ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| [Servers](./release-console/servers.md)                                       | Creating a server step by step, first boot, the observer, reaching a server, destroying one |
-| [Layout and data moves](./release-console/layout-and-data-moves.md)           | Which server runs which parts, guideline checks, moving the database, Redis or search       |
-| [Load balancing and scaling](./release-console/load-balancing-and-scaling.md) | Cloudflare's rotation, copies in traffic, scaling a part, scaling settings                  |
-| [Fleet](./release-console/fleet.md)                                           | The live machine pages, the Live map, restarting a container                                |
-| [The server agent](./release-console/server-agent.md)                         | What the agent reads and sends, frames, linking an agent, its settings                      |
-
-### Watching
-
-| Page                                                                              | Covers                                                                             |
-| --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| [Alerts and push notifications](./release-console/alerts-and-push.md)             | The rules, the Alerts screen, every push kind, quiet hours                         |
-| [Logs, traces and monitoring](./release-console/logs-traces-and-monitoring.md)    | Overview, services, live logs, APM, traces, the database monitor, health, uptime   |
-| [Shop screens](./release-console/shop-screens.md)                                 | Job queues, schedules, switches, messages, client versions, search engines         |
-| [Cloud, edge and governance screens](./release-console/cloud-and-edge-screens.md) | The DigitalOcean, Cloudflare and Governance screens and the engine that draws them |
-
-### Running and changing the console
-
-| Page                                                                            | Covers                                                                                 |
-| ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| [This Mac and the Mac helper](./release-console/this-mac-and-the-helper.md)     | The helper, its jobs and inspection tools, the screens that read this Mac              |
-| [The console on its own server](./release-console/console-on-its-own-server.md) | Server mode, On the Mac only, two-step cloud changes, moving the console, Deploy tools |
-| [Console API and settings](./release-console/api-and-settings.md)               | Who may call a route, the route index, the content security policy, every setting      |
-| [Developing the console](./release-console/developing-the-console.md)           | The packages, how a screen is built, where a change goes, checks and tests             |
 
 ## Map of the screens
 
@@ -256,10 +256,10 @@ The shop's CI skips the console. A separate `console` job runs `pnpm check:conso
 - Traces, the helper's inspection tools and Live deploy's Local tab read the Mac only.
 - Eight screens carry the "appears when built" chip: Rehearsal, Load test, Shopper experience, Service goals, Cache and CDN, Drift, Payments and Privacy requests.
 
-## Related pages
+## Where to go next
 
-- [Deployment overview](../deployment/overview.md)
-- [Release pipeline](../deployment/release-pipeline.md)
-- [Deploy and recovery](../deployment/deploy-and-recovery.md)
-- [Server scaler](../deployment/server-scaler.md)
-- [Operations overview](../operations/overview.md)
+- [Deployment overview](../deployment/overview.md): the images and stacks the console releases.
+- [Release pipeline](../deployment/release-pipeline.md): how a change reaches the point where the console deploys it.
+- [Deploy and recovery](../deployment/deploy-and-recovery.md): what a deploy and a rollback do on the server.
+- [Server scaler](../deployment/server-scaler.md): the program on each server behind the console's scaling screens.
+- [Operations overview](../operations/overview.md): the runbooks for secrets, settings and backups.

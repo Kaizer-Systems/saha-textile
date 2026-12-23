@@ -24,49 +24,42 @@ source_of_truth:
 
 The storefront is the public Saha Textile shop: the site where a shopper browses sarees and fabric, signs in, pays and follows an order. It is an Angular 22 application hosted by AnalogJS and drawn on the server by Nitro, in English and বাংলা. Every page arrives complete in its first response, then wakes in the browser. The shop holds no business rules of its own: the API prices, checks and stores everything, and the shop shows the answer.
 
-This page is the front door of the section. It says what the shop does, shows how the code is laid out, and points to the page that describes each part.
+This section is for developers who change the shop and for anyone who needs to know what a shopper can do in it. This page is its front door: it lists the pages, shows how the code is laid out, and says what the shop does with the page that owns each part.
 
 ## Pages in this section
 
-### Start here
+### Shopper pages
 
-| Page                                                | Read it for                                                                                     |
-| --------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| [Application atlas](./application-atlas)            | Every route of the shop with its status and where it is documented                              |
-| [Routing and rendering](./routing-and-rendering.md) | How an address becomes a drawn page: file routes, guards, the language prefix, server rendering |
-| [State and data ownership](./state-and-data.md)     | Which tool holds which state, and which services read the API                                   |
-| [Contributor recipes](./contributor-recipes.md)     | Step-by-step checklists for common changes                                                      |
+| Page                                                              | What it answers                                                                                                    |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| [Storefront search](./search.md)                                  | How the search box, the Search page and the suggestions work, and what search records                              |
+| [Product page](./product-page.md)                                 | How the first screen, the gallery, options, measurements, the buy bar and set pages are laid out                   |
+| [Sets, My orders and quick view](./sets-orders-and-quick-view.md) | How sets show on cards, in the cart and in orders, how a shopper's own orders read, and what the quick view reuses |
+| [Account area](./account-area.md)                                 | How sign-up, sign-in and recovery work, and what each page under My account, the wishlist and compare shows        |
+| [Checkout and pay pages](./checkout-and-pay-pages.md)             | What each checkout step shows, where the gateways return, how a payment link is paid, and how long pieces are held |
 
-### What a shopper does
+### Languages, search engines and sharing
 
-| Page                                                              | Read it for                                                                               |
-| ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| [Search](./search.md)                                             | The search box, the Search page and what search records                                   |
-| [Product page](./product-page.md)                                 | The first screen, the gallery, options, measurements, the buy bar and set pages           |
-| [Sets, My orders and quick view](./sets-orders-and-quick-view.md) | Sets on cards, in the cart and in orders; a shopper's own orders; the quick view          |
-| [Account area](./account-area.md)                                 | Sign-up, sign-in, recovery, the pages under My account, the wishlist and compare          |
-| [Checkout and pay pages](./checkout-and-pay-pages.md)             | The checkout step by step, the return from the gateway, payment links, the 15-minute hold |
+| Page                                                            | What it answers                                                                                                            |
+| --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| [Languages and currency](./languages-and-currency.md)           | How a page is served in the language of its address, where its words come from, and how prices are converted               |
+| [SEO and structured data](./seo-and-structured-data.md)         | What each page tells search engines: titles, canonical and alternates, robots, the sitemap, structured data, old addresses |
+| [Sharing and brand](./sharing-and-brand.md)                     | How the share button, link previews and Media share links work, and how the shop reads the Brand Kit                       |
+| [Installable app and offline](./installable-app-and-offline.md) | How the shop installs as an app, what the service worker does, and what happens without a connection                       |
+| [Cookie consent](./cookie-consent.md)                           | What the cookie box asks, what the shop stores, and what a refusal removes                                                 |
 
-### How the shop reaches people
+### Building the storefront
 
-| Page                                                            | Read it for                                                                            |
-| --------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| [Languages and currency](./languages-and-currency.md)           | Language in the address, where words come from, Bengali type, the currency menu        |
-| [SEO and structured data](./seo-and-structured-data.md)         | Titles, canonical and alternates, robots, the sitemap, structured data, old addresses  |
-| [Sharing and brand](./sharing-and-brand.md)                     | The share button, link previews, Media share links, the Brand Kit, loading animations  |
-| [Installable app and offline](./installable-app-and-offline.md) | The manifest, the service worker, updates, Get the App, behaviour without a connection |
-| [Cookie consent](./cookie-consent.md)                           | The cookie box, the categories, the cookie list and what a refusal removes             |
+| Page                                                           | What it answers                                                                                   |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| [Storefront routing and rendering](./routing-and-rendering.md) | How an address becomes a drawn page: file routes, guards, the language prefix, server rendering   |
+| [Storefront state and data ownership](./state-and-data.md)     | Which tool holds which state, and which services read the API                                     |
+| [Styles, dark mode and fonts](./styles-and-fonts.md)           | How the stylesheet is built and ordered, how dark mode loads, and how fonts are served            |
+| [Page server under load](./page-server-under-load.md)          | How the page server queues pages, reports readiness, stops cleanly and stays steady under a crowd |
+| [Storefront contributor recipes](./contributor-recipes.md)     | Which steps a common change takes: a route, a server query, client state, a translation           |
+| [Storefront application atlas](./application-atlas)            | Which routes the shop has, with the status of each and where it is documented                     |
 
-### How it is built and run
-
-| Page                                                  | Read it for                                                                 |
-| ----------------------------------------------------- | --------------------------------------------------------------------------- |
-| [Styles, dark mode and fonts](./styles-and-fonts.md)  | The stylesheet, critical CSS, the icon font, dark mode and the fonts        |
-| [Page server under load](./page-server-under-load.md) | The page queue, health checks, what a page carries, behaviour under a crowd |
-
-The rules behind what the shop shows live with the business flows: [Discovery and product configuration](../business-flows/discovery-and-product-configuration.md), [Cart](../business-flows/cart-and-intent.md), [Checkout](../business-flows/checkout.md), [Payment and order lifecycle](../business-flows/payment-and-order-lifecycle.md), [Gift cards](../business-flows/gift-cards.md), [Wallet](../business-flows/wallet-and-disputes.md), [Marketing consent](../business-flows/marketing-consent.md), [Events](../business-flows/events.md) and [Blog](../business-flows/blog.md).
-
-## How a page is put together
+## Mental model
 
 ```mermaid
 flowchart LR
@@ -209,3 +202,10 @@ Other limits of the shop:
 :::warning A finished-looking screen may not be connected
 A polished screen can read a JSON file or have no write path. Check the table above and the [state and data page](./state-and-data#data-sources) before you depend on it.
 :::
+
+## Where to go next
+
+- The rules behind what the shop shows are with the business journeys: [Discovery and product configuration](../business-flows/discovery-and-product-configuration.md), [Cart](../business-flows/cart-and-intent.md), [Checkout](../business-flows/checkout.md), [Payment and order lifecycle](../business-flows/payment-and-order-lifecycle.md), [Gift cards](../business-flows/gift-cards.md), [Wallet](../business-flows/wallet-and-disputes.md), [Marketing consent](../business-flows/marketing-consent.md), [Events](../business-flows/events.md) and [Blog](../business-flows/blog.md).
+- [Frontend engineering system](../frontend/engineering-system) and [Frontend quality and definition of done](../frontend/quality-and-definition-of-done): the rules both Angular applications share.
+- [Admin orientation](../admin/overview.md): the application that fills what the shop shows.
+- [Backend platform atlas](../backend/overview): the API every page reads.

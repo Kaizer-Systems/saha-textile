@@ -18,7 +18,98 @@ source_of_truth:
 
 The admin application is the private workspace of the people who run the shop. It covers the catalogue, orders, stock, purchases, the books, cash, payroll, people, content and settings. It is an Angular single-page application with lazy-loaded feature routes, and it reads and writes through the API.
 
-This page is the map of the section. People who use the admin find every screen of the menu below, with the page that describes it. Developers find where to start under [For developers](#for-developers). Step-by-step instructions for everyday tasks are in the Guides section, and the project's words are defined in the [Glossary](../reference/glossary.md).
+This section is for the people who use the admin and for the developers who change it. This page is its map: the pages of the section, then every screen of the menu with the page that describes it, then where a developer starts under [For developers](#for-developers). Step-by-step instructions for everyday tasks are in the [Guides](../guides/overview.md), and the project's words are defined in the [Glossary](../reference/glossary.md).
+
+## Pages in this section
+
+### Home, worklist and search
+
+| Page                                   | What it answers                                                                                               |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| [Admin home page](./home-dashboard.md) | How the home page reads its figures, who may see each widget, and which rules periods and stock states follow |
+| [Worklist](./worklist.md)              | How the Worklist gathers what waits on the person signed in, and which permission puts each row there         |
+| [Admin search](./search.md)            | How the header search finds pages, tabs and Brand Kit sections, and how a page is added to it                 |
+| [Exports](./exports.md)                | How the Export menu on lists and reports makes CSV, Excel and PDF files                                       |
+
+### Orders and customers
+
+| Page                                                          | What it answers                                                                                            |
+| ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| [Orders list and order page](./orders-list-and-order-page.md) | What the orders list filters and shows, and what each card of the order page does                          |
+| [Create order](./create-order.md)                             | How staff place an order: the buyer, the cart, the checkout, the payment cards and what Place order checks |
+| [Order routing](./order-routing.md)                           | How an order's ships-from location is chosen, and how a location is assigned by hand                       |
+| [Customers](./customers.md)                                   | How staff look after shop customers: the list, the customer page, the ledger and gift cards                |
+| [Businesses and zones](./businesses-and-zones.md)             | How business customers and suppliers are kept, and how a price zone sets what a business pays              |
+
+### Catalogue
+
+| Page                                                                         | What it answers                                                                                           |
+| ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| [Products](./products.md)                                                    | What each tab of the product form holds, how options make variants, and what Go Live checks               |
+| [Attributes](./attributes.md)                                                | How the reusable lists behind product options are kept, and what a change does to the products using them |
+| [Catalogue setup](./catalogue-setup.md)                                      | How categories, add-on templates and redirects organise the catalogue                                     |
+| [Product list bulk actions and drafts](./product-bulk-actions-and-drafts.md) | How ticks, the six bulk actions, the Status switch and drafts of changes work                             |
+| [Bundles and orders with sets](./bundles.md)                                 | How a set is built, priced, stocked from its pieces, sold and packed                                      |
+| [Swatch cuts and look previews](./swatch-cuts.md)                            | How an option's look is shown while it is chosen, and how a swatch cut becomes a picture of its own       |
+
+### Stock and purchases
+
+| Page                                            | What it answers                                                                                                              |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| [Purchases and stock](./purchases-and-stock.md) | How suppliers, purchase orders, purchase entries, returns, counts, held pieces and opening stock work                        |
+| [Locations](./locations.md)                     | How warehouses, stores and offices are kept, who works at or only looks at one, and how every route is marked with its place |
+
+### Content and shop front
+
+| Page                                                                                | What it answers                                                                                   |
+| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| [Page Builder](./page-builder.md)                                                   | How the shop's pages are arranged from layouts stored as data, reviewed, scheduled and put live   |
+| [Reviews, FAQ, questions and home banners](./storefront-content.md)                 | How staff moderate reviews and questions, write FAQ entries and set the home banners              |
+| [Coupons](./coupons.md)                                                             | How a coupon is built and checked, who may use it, and how coupons combine                        |
+| [Blog screens](./blog.md)                                                           | What the post list, the post form, and the blog categories and tags hold                          |
+| [Videos](./videos.md)                                                               | How the YouTube feed and a product's videos are refreshed, checked and shown                      |
+| [Legal pages](./pages.md)                                                           | How the four legal pages are written per language, versioned and read by the shop                 |
+| [Media page](./media-page.md)                                                       | How the file manager works: views, moving, renaming, Trash, uploading, sharing and storage        |
+| [Theme options and Storefront settings](./theme-options-and-storefront-settings.md) | Which shop-wide choices the Store Front screens control, and what the shop reads from them        |
+| [Brand Kit](./brand-kit.md)                                                         | What each Brand Kit field stores, and how logos and colours reach the admin, the API and the shop |
+
+### Messages
+
+| Page                                                 | What it answers                                                                                    |
+| ---------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| [Inbox and mailboxes](./inbox-and-mailboxes.md)      | How staff read and answer the shop's Gmail mailboxes, and how Contact Us messages reach them       |
+| [Communications](./communications.md)                | Which messages and channels can be switched, and which rules the API applies to each switch        |
+| [Notification settings](./notifications-settings.md) | What decides whether one message goes: templates per channel, the levels of switch, the plan limit |
+
+### Insights
+
+| Page                               | What it answers                                                                                     |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------- |
+| [Business insights](./insights.md) | How sales are summarised into daily rows, how every chart reads them, and who may see which figures |
+
+### Settings
+
+| Page                                                           | What it answers                                                                                     |
+| -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| [Users, roles and the audit trail](./users-roles-and-audit.md) | How staff are invited and given roles, how permissions resolve, and how the audit trail is read     |
+| [Stores](./stores.md)                                          | How the stores on the shop's Contact Us page are kept, and what a store needs before it shows       |
+| [Shipping screens](./shipping.md)                              | How staff set up shipping charges: rule sets, where rules apply, couriers and orders sent abroad    |
+| [Currencies and payment method](./currencies-and-payments.md)  | How exchange rates and the PayPal markup are set, and which gateway takes each currency             |
+| [Language settings](./languages.md)                            | How a language is added, switched or removed for the admin and the shop                             |
+| [Document formats](./document-formats.md)                      | How every printable document is laid out, built and drawn as HTML and PDF                           |
+| [Document numbering](./document-numbering.md)                  | How each number series counts, what its format is, and how opening numbers are set                  |
+| [Image profiles](./image-profiles.md)                          | What a profile tells the image worker to make, and why an edit never changes a picture already made |
+
+### Building the admin
+
+| Page                                                        | What it answers                                                                                     |
+| ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| [Admin routing and shell](./routing-and-shell.md)           | How guards, layouts, lazy routes and feature families make up the workspace                         |
+| [Admin forms, tables, and CRUD](./forms-tables-and-crud.md) | Which conventions forms, data tables, validation and actions follow                                 |
+| [Admin state and data](./state-and-data.md)                 | Who owns which state, where data comes from, and what the interceptors and runtime configuration do |
+| [Admin styles and dark mode](./styles-and-dark-mode.md)     | How the stylesheet is built, which named colours keep text readable, and how dark mode loads        |
+| [Admin contributor recipes](./contributor-recipes.md)       | Which steps a route, a list, a form, an API action and a permission take                            |
+| [Admin application atlas](./application-atlas)              | Which capabilities the admin has, as an interactive map filtered by status                          |
 
 ## How the menu works
 
@@ -287,3 +378,11 @@ Hiding an action improves usability but does not secure it. The API authenticate
 
 - **Taxes**, **Points** and **Refund** in the menu, the Order statuses screen, **Theme Options**, **Settings › General** (apart from its Payment method tab), product **Tags**, the country and state lists and the customer ledger's wallet figures read static JSON files shipped with the admin. Actions on those screens that have no endpoint change nothing on the server.
 - The route guards and the menu shape what a person sees; the API enforces every permission again on each request.
+
+## Where to go next
+
+- [Guides](../guides/overview.md): everyday tasks in these screens, step by step.
+- [Accounts and tax](../accounts/overview.md) and [Payroll and attendance](../payroll/overview.md): the Accounts, Cash and Payroll menu groups in full.
+- [Business and commerce journey atlas](../business-flows/overview.mdx): the journeys the screens take part in.
+- [Frontend engineering system](../frontend/engineering-system.mdx): the rules the admin shares with the storefront.
+- [Backend platform atlas](../backend/overview.mdx): the API behind every screen.

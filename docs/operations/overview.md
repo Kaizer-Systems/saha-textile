@@ -22,7 +22,15 @@ source_of_truth:
 
 # Operations overview
 
-This page lists the operational tools, the background jobs and where each runbook lives.
+This section is for the people who keep the platform running: it covers the settings and secrets every part reads, backups and restores, and the day-to-day tools. This page lists the operational tools and the background jobs, and says where each runbook lives.
+
+## Pages in this section
+
+| Page                                                               | What it answers                                                                                                      |
+| ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
+| [Secrets and configuration](/operations/secrets-and-configuration) | Where every setting comes from in each way the shop runs, and how a setting is checked, generated, rotated and added |
+| [Environment variables](/operations/environment-variables)         | What each setting is for, who reads it, and whether a deploy may run without it                                      |
+| [Backups and restore](/operations/backups-and-restore)             | What each store holds, how it is backed up, and how it is brought back                                               |
 
 ## Available operations
 
@@ -109,3 +117,11 @@ Monitoring uses DigitalOcean's metrics agent with emailed alert policies, one Di
 
 - Logs go to Docker's `local` driver on the servers, about 100 MB per container, rotated.
 - A written incident-response runbook and written third-party service checks do not exist.
+
+## Where to go next
+
+- [Deployment overview](/deployment/overview): how the platform is packaged, released and hosted.
+- [Maintenance overview](/maintenance/overview): the routine work on dependencies, schemas, permissions and translations.
+- [Release Console](/tooling/release-console): the dashboard for releases, servers and alerts.
+- [Troubleshooting overview](/troubleshooting/overview): symptoms and fixes.
+- [Reference overview](/reference/overview): commands, scripts, workflows and settings by name.

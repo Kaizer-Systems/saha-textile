@@ -21,24 +21,34 @@ import { BackendRequestAtlas } from '@site/src/components/BackendRequestAtlas';
 
 # Backend platform atlas
 
-The backend is a NestJS application on Fastify, built around a hexagonal core. This section explains how a request moves through the system and which layer owns each concern.
+The backend is a NestJS application on Fastify with a background worker, built around a hexagonal core: domain rules in the middle, port interfaces around them and adapters at the edge. This section is for developers who add or change a route, a domain rule, an adapter or a timed job. It explains how a request moves through the system, which layer owns each concern, and how the platform's own parts (queues, search, pictures, messages) run.
 
-Use the atlas below to explore each capability and its request path.
+## Pages in this section
+
+The pages are in reading order.
+
+| Page                                                                                | What it answers                                                                                                                      |
+| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| [Request lifecycle and boundary tracing](./request-lifecycle)                       | How a request enters the API, crosses the application and domain boundaries, reaches an adapter and returns safely                   |
+| [Contracts, validation, and serialization](./contracts-and-validation)              | Who owns each zod contract, where input is parsed, how stored shapes map to domain shapes, and how a contract may change             |
+| [Core domain, pricing, and ports](./core-domain-and-ports)                          | What lives in the core, which ports it defines, and what makes an edge concern swappable                                             |
+| [Composition root and adapters](./composition-and-adapters)                         | How NestJS modules bind ports to adapters, which injection tokens exist, and what a server checks before it starts                   |
+| [Security, sessions, and authorization](./security-and-identity)                    | How people sign in, how cookie sessions and CSRF work, and where permission and ownership are checked                                |
+| [Queues and the worker](./queues-and-worker)                                        | Which queues exist, how the worker runs its recurring jobs under a lease, and what happens when a copy stops                         |
+| [Many copies of the API](./many-copies)                                             | What keeps the API correct with any number of copies: leased jobs, start-up tasks, change signals and shared limits                  |
+| [Search index](./search-index)                                                      | How the Meilisearch index is versioned, kept in step through the search change queue, rebuilt at release time and checked each night |
+| [Media pipeline](./media-pipeline)                                                  | How a picture travels from a browser to the CDN: sizes, versions, Replace, Trash and the nightly checks                              |
+| [Notifications](./notifications)                                                    | How email and SMS are sent through `NotificationPort`, and what the switches, templates, consent rules and send-once keys decide     |
+| [Readiness, observability, and verification](./readiness-testing-and-observability) | What the health endpoints report, what is logged and measured, and when backend work is done                                         |
+| [Testing and coverage](./testing-and-coverage)                                      | Where each test layer lives, how `pnpm coverage` holds every workspace at 100%, and what CI runs                                     |
+
+The routes, the OpenAPI document and the collections are reference material: see the [API overview](../api/overview) and the [Database overview](../database/overview).
+
+## Request atlas
+
+Use the atlas to explore each capability and its request path.
 
 <BackendRequestAtlas />
-
-## Recommended reading sequence
-
-1. [Request lifecycle and boundary tracing](./request-lifecycle)
-2. [Contracts, validation, and serialization](./contracts-and-validation)
-3. [Core domain, pricing, and ports](./core-domain-and-ports)
-4. [Composition root and adapters](./composition-and-adapters)
-5. [Security, sessions, and authorization](./security-and-identity)
-6. [Readiness, observability, and verification](./readiness-testing-and-observability)
-7. [API route inventory](../api/route-inventory)
-8. [OpenAPI and Scalar](../api/openapi-and-scalar)
-9. [Mongo adapter map](../database/current-adapter-map)
-10. [Transactions and generated catalogue](../database/transactions-and-generation)
 
 ## The six boundaries
 
@@ -91,3 +101,11 @@ For any backend change, answer these questions in order:
 - No shipping carrier adapter is bound. `ShippingPort` has no implementation; the shipping module holds rule sets only.
 - Readiness fails only on MongoDB or Redis, and while a copy drains. Search is reported but does not fail it.
 - Launch and sale events start and end from the API's timed job `event-clock`, not from the worker. One API copy runs it at a time under a lease, and each start or end is one conditional write.
+
+## Where to go next
+
+- [Architecture](../architecture/system-overview): the dependency rule and the swap test this section applies.
+- [Business journeys](../business-flows/overview): what the routes do for a shopper or a member of staff, journey by journey.
+- [API overview](../api/overview) and [Database overview](../database/overview): routes, contracts and collections to look up.
+- [Engineering standards](../governance/engineering-standards): the standing rules of the codebase and the guards that enforce them.
+- [Deployment overview](../deployment/overview): how the API and the worker are packaged and released.

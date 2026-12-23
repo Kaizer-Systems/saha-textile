@@ -21,6 +21,53 @@ The guides are task pages for the people who run the shop from the admin: the ti
 
 No guide asks you to know how the software is built. The reference pages a guide rests on are linked at its end, under **Behind this guide**, for a reader who wants the rules in full.
 
+## The guides
+
+### Selling and orders
+
+| Guide                                                                      | What it answers                                                                                      |
+| -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| [Sell at the counter](./sell-at-the-counter.md)                            | How to bill a customer in the shop, take cash, UPI or card, print the invoice and handle an exchange |
+| [Take an order for a customer](./take-an-order-for-a-customer.md)          | How to place an order on a customer's behalf, send a payment request and record money that arrives   |
+| [Pack, invoice and ship an order](./pack-invoice-and-ship-an-order.md)     | How to take a paid order to Delivered: check the pieces, make the tax invoice, send the parcel       |
+| [Returns, refunds and credit notes](./returns-refunds-and-credit-notes.md) | How to take goods back, issue the credit note, give the money back and cancel an order               |
+
+### Stock and purchases
+
+| Guide                                                                                   | What it answers                                                                             |
+| --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| [Receive a purchase and pay the supplier](./receive-a-purchase-and-pay-the-supplier.md) | How to order goods, enter the supplier's bill, post it to stock, pay it and send goods back |
+| [Count and move stock](./count-and-move-stock.md)                                       | How to count the shelves, adjust or hold pieces, and move stock between locations           |
+
+### Catalogue and shop front
+
+| Guide                                                                                 | What it answers                                                                                |
+| ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| [Add a product and put it on sale](./add-a-product-and-put-it-on-sale.md)             | How to create a product, pass the Go Live checks and take it off the shop again                |
+| [Run a sale event](./run-a-sale-event.md)                                             | How to set up a sale or a launch, publish it, change or end it early and read its results      |
+| [Change the home page with Page Builder](./change-the-home-page-with-page-builder.md) | How to make a layout of the home page, preview it, put it live or schedule it, and put it back |
+
+### Accounts and tax
+
+| Guide                                                             | What it answers                                                                              |
+| ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| [Month end for the accountant](./month-end-for-the-accountant.md) | How to bring a month of the books to a close, in order, then close it for staff and lock it  |
+| [GST returns step by step](./gst-returns-step-by-step.md)         | How to prepare GSTR-1 and GSTR-3B, check input credit and enter the ARN that locks the month |
+| [Close the financial year](./close-the-financial-year.md)         | How to work through the year's checks, post the closing entries and close and lock the year  |
+
+### People, access and payroll
+
+| Guide                                                                               | What it answers                                                                                 |
+| ----------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| [Add a person and set what they may do](./add-a-person-and-set-what-they-may-do.md) | How to invite someone, choose their role and locations, change a role and read what was changed |
+| [Run a month's payroll](./run-a-months-payroll.md)                                  | How to take a month from its attendance to paid salaries and filed returns                      |
+
+### Setting up
+
+| Guide                                       | What it answers                                                                                  |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| [Set up a new shop](./set-up-a-new-shop.md) | How to take a fresh system to its first sale, in order, and finish the software's own setup list |
+
 ## How to read a guide
 
 Every guide has the same parts, in the same order:
@@ -78,13 +125,13 @@ Eight more roles are created when the system is set up. They are ordinary roles:
 | [Receive a purchase and pay the supplier](./receive-a-purchase-and-pay-the-supplier.md) | Yes           | Yes           | Part       |               | Part               | Part      |                       |                  |
 | [Count and move stock](./count-and-move-stock.md)                                       | Yes           | Yes           |            | Part          | Part               |           |                       |                  |
 | [Add a product and put it on sale](./add-a-product-and-put-it-on-sale.md)               | Yes           | Yes           |            |               |                    |           | Part                  |                  |
-| [Month end for the accountant](./month-end-for-the-accountant.md)                       | Yes           |               | Part       |               |                    |           |                       |                  |
-| [GST returns step by step](./gst-returns-step-by-step.md)                               | Yes           |               | Part       |               |                    |           |                       |                  |
-| [Run a month's payroll](./run-a-months-payroll.md)                                      | Yes           | Part          | Part       |               |                    |           |                       |                  |
-| [Close the financial year](./close-the-financial-year.md)                               | Yes           |               | Part       |               |                    |           |                       |                  |
-| [Add a person and set what they may do](./add-a-person-and-set-what-they-may-do.md)     | Yes           |               |            |               |                    |           |                       |                  |
 | [Run a sale event](./run-a-sale-event.md)                                               | Yes           | Part          |            |               |                    |           | Part                  |                  |
 | [Change the home page with Page Builder](./change-the-home-page-with-page-builder.md)   | Yes           | Part          |            |               |                    |           | Part                  |                  |
+| [Month end for the accountant](./month-end-for-the-accountant.md)                       | Yes           |               | Part       |               |                    |           |                       |                  |
+| [GST returns step by step](./gst-returns-step-by-step.md)                               | Yes           |               | Part       |               |                    |           |                       |                  |
+| [Close the financial year](./close-the-financial-year.md)                               | Yes           |               | Part       |               |                    |           |                       |                  |
+| [Add a person and set what they may do](./add-a-person-and-set-what-they-may-do.md)     | Yes           |               |            |               |                    |           |                       |                  |
+| [Run a month's payroll](./run-a-months-payroll.md)                                      | Yes           | Part          | Part       |               |                    |           |                       |                  |
 | [Set up a new shop](./set-up-a-new-shop.md)                                             | Yes           |               |            |               |                    |           |                       |                  |
 
 "Part" means the role holds some of the guide's steps and hands the others on. Each guide's first table says which step needs which permission:
@@ -111,7 +158,7 @@ The Auditor role reads the screens of the books, payroll, cash, stock, purchases
 | **What this changes**                      | The list a pop-up shows before a step that cannot be taken back: the documents, the stock and the books it will touch. Read it first. |
 | **History**, **Activity** and the edit log | Who did what and when, on an order, a purchase entry, a credit note or a transfer. Nothing in the admin can change these.             |
 
-## Behind the guides
+## Where to go next
 
 - [Admin overview](../admin/overview.md): the admin's menu and the page that owns each area.
 - [Users, roles and audit](../admin/users-roles-and-audit.md): roles, permissions, extra permissions, locations and the audit trail.

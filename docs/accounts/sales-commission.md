@@ -60,7 +60,7 @@ Entries are written for every line while commission is on, amounts of nothing to
 
 A credit note issued on a counter bill takes back the commission of the pieces that came back, in the note's own transaction. The bill is worked out again with the pieces that are left, on the version and the facts kept on its entries, so a slab on the bill's value or a cap per bill gives what the smaller bill earns. Each line's difference is taken back, never more than the line still earns:
 
-- an entry **not yet paid** is cut down, or cancelled at nothing; no money moves;
+- an entry **still unpaid** is cut down, or cancelled at nothing; no money moves;
 - an entry **already paid** gets a minus line. Payroll takes it from the next commission due; when there is none, from the payslip within the limit on deductions; what doesn't fit waits a month.
 
 A credit note that takes no pieces back changes nothing. A credit note cancelled, or undone by a debit note, gives back what it took.

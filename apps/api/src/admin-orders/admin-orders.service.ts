@@ -15,7 +15,6 @@ import {
 	type EInvoiceWrite,
 	type EWayBillWrite,
 	type InvoiceAddressWrite,
-	type LedgerEntry,
 	type ManualPaymentWrite,
 	type MarkPaymentReceivedWrite,
 	type Order,
@@ -36,6 +35,7 @@ import {
 	type ParcelPiece,
 	type ShippedWrite,
 	type StatusChangeWrite,
+	type StockOutNote,
 } from '@saha-textile/contracts';
 import {
 	type AdminOrderRepository,
@@ -45,12 +45,17 @@ import {
 	type BankRepository,
 	type BankStatementRepository,
 	type BusinessRepository,
-	buyerRefundAllowed,
 	canMoveTo,
 	type CreditNoteRepository,
 	derivePaymentStatus,
+	dispatchWay,
 	disputeMoney,
+	giftCardUndoneOnCancel,
+	invoicedPieces,
+	invoicesAfterShippedOn,
+	leftOutOf,
 	noteMoney,
+	noteOutcomes,
 	type OrderMoney,
 	orderMoney,
 	orderSummary,
@@ -94,6 +99,7 @@ import {
 	shipmentProgress,
 	type ShipmentRepository,
 	shipmentStatusOf,
+	shippedOnProblem,
 	type ShippingRuleRepository,
 	shrinkLine,
 	STATUS_MESSAGES,
@@ -101,6 +107,7 @@ import {
 	type StatusMachineSettings,
 	type TaxInvoiceRepository,
 	type TransactionContext,
+	undecidedLines,
 	type TransactionManagerPort,
 	StaleRevisionError,
 	type StockOutNoteRepository,
@@ -112,6 +119,7 @@ import {
 import { EDocsService, type EWayBillChange } from '../edocs/edocs.service';
 import { BooksDocumentsService } from '../invoicing/books-documents.service';
 import { PaymentMethodsService } from '../payment-methods/payment-methods.service';
+import { AccountHoldService } from '../invoicing/account-hold.service';
 import { InvoicesService } from '../invoicing/invoices.service';
 import { BooksPostingService } from '../ledger/books-posting';
 import { AddressBookService } from '../addresses/address-book.service';
@@ -148,6 +156,7 @@ import { DEFAULT_SHIPPING_SETTINGS } from '../shipping/shipping-admin.service';
 import { OrderNoticesService, type OrderNoticeFacts } from './order-notices.service';
 import { OrderStock } from './order-stock';
 import { ParcelChallansService } from './parcel-challans.service';
+import { PieceHolds } from './piece-holds';
 import { GiftCardsService } from '../gift-cards/gift-cards.service';
 import { auditOrdersChange, refuseStale } from '../orders-setup/orders-audit';
 
@@ -156,17 +165,33 @@ export interface Actor {
 	name: string | null;
 }
 
-/** A business account read a page at a time when an order's on-account entries are looked for (copy check 5). */
-const ACCOUNT_PAGE = 500;
+/** What the status machine reads beside the order: its issued tax invoices, and whether tax invoices are on. */
+export interface MachineFacts {
+	/** The pieces of each line on the order's issued tax invoices (`invoicedPieces`). */
+	invoiced?: ReadonlyMap<string, number>;
+	taxInvoicesOn?: boolean;
+}
 
 /** The status machine's view of an order. */
-export function machineOrder(order: Order, shipments: readonly Shipment[] = []): StatusMachineOrder {
+export function machineOrder(
+	order: Order,
+	shipments: readonly Shipment[] = [],
+	facts: MachineFacts = {},
+): StatusMachineOrder {
 	const progress = shipmentProgress(order.lines, shipments);
+	const invoiced = facts.invoiced ?? new Map<string, number>();
 	return {
 		status: order.status,
 		buyerKind: order.buyer?.kind ?? 'person',
 		invoiceAddressNeeded: order.addresses?.invoice.needed ?? false,
-		lines: order.lines.map((line) => ({ madeToOrder: line.madeToOrder ?? false })),
+		// A line left out whole on its stock-out note has no piece that may still go.
+		lines: order.lines
+			.filter((line) => leftOutOf(line) < line.quantity)
+			.map((line) => ({ madeToOrder: line.madeToOrder ?? false })),
+		// OS-05: while tax invoices are on, Packed comes only from the stock-out notes' invoices.
+		invoiceFirst: !!facts.taxInvoicesOn && undecidedLines(order, invoiced).length > 0,
+		// OS-04: with a tax invoice standing, a cancel goes with its credit note.
+		invoiced: invoiced.size > 0,
 		placeable: isPlaceable(order.paymentStatus),
 		hasEInvoice: !!order.eInvoice,
 		hasEWayBill: !!order.eWayBill,
@@ -352,6 +377,11 @@ export function dispatchedAt(shippedOn: string | null | undefined, now: string):
 	return new Date(`${shippedOn}T12:00:00+05:30`).toISOString();
 }
 
+/** OS-27 (Users and Roles round 2): the permission the status step needs for its target: parcels need Order › Ship. */
+export function statusStepPermission(to: Order['status']): 'order.ship' | 'order.update' {
+	return to === 'shipped' || to === 'out_for_delivery' || to === 'delivered' ? 'order.ship' : 'order.update';
+}
+
 @Injectable()
 export class AdminOrdersService implements OnModuleInit {
 	constructor(
@@ -434,18 +464,56 @@ export class AdminOrdersService implements OnModuleInit {
 		@Optional()
 		@Inject(CREDIT_NOTE_REPOSITORY)
 		private readonly creditNotes: Pick<CreditNoteRepository, 'listForOrder'> | null = null,
+		/** OS-14: a cancelled order's pieces already marked "Can't go" are held as marked, never put back on sale. */
+		@Optional()
+		@Inject(PieceHolds)
+		private readonly pieceHolds: Pick<PieceHolds, 'leaveOut' | 'holdSwapped'> | null = null,
+		/** OS-09: an order on account stops holding the business's credit once it is cancelled or nothing more is invoiced. */
+		@Optional()
+		@Inject(AccountHoldService)
+		private readonly accountHold: Pick<AccountHoldService, 'letGo'> | null = null,
 	) {}
+
+	/** What the status machine reads beside the order: its issued invoices, and whether tax invoices are on. */
+	private async machineFacts(orderId: string): Promise<MachineFacts> {
+		return {
+			invoiced: invoicedPieces((await this.taxInvoices?.listForOrder(orderId)) ?? []),
+			taxInvoicesOn: (await this.invoicesSvc?.enabled()) ?? false,
+		};
+	}
 
 	/**
 	 * A cancelled order's open stock-out notes are cancelled in the same transaction as the order, so no open note is
 	 * left on it and its pieces stop counting as "Being checked". An invoiced note keeps its status. A piece marked at
-	 * the same moment refuses the cancel, as a change to the order would.
+	 * the same moment refuses the cancel, as a change to the order would. OS-14 (audit verdict, 23 Dec 2026): the pieces
+	 * the notes already marked "Can't go" are held as marked first; the count of each line's pieces so held comes back,
+	 * so the cancel puts only the others back on sale.
 	 */
-	private async cancelNotes(orderId: string, at: string, context: TransactionContext): Promise<void> {
+	private async cancelNotes(
+		order: Order,
+		actorId: string | null,
+		at: string,
+		context: TransactionContext,
+	): Promise<{ heldAsMarked: Map<string, number>; open: StockOutNote[] }> {
 		const repo = this.stockOutNotes;
-		if (!repo) return;
-		for (const note of await repo.forOrder(orderId, context)) {
+		// Pieces of each line this step let go of and held as marked; the caller releases only the rest.
+		const heldAsMarked = new Map<string, number>();
+		const open: StockOutNote[] = [];
+		if (!repo) return { heldAsMarked, open };
+		for (const note of await repo.forOrder(order.id, context)) {
 			if (note.status !== 'open') continue;
+			open.push(note);
+			// OS-14: a piece already marked "Can't go" and left out is held with its reason, by the same step the
+			// invoice uses, before the order's other pieces go back on sale. (A swap's bad twin is held by the caller
+			// once those are free again.)
+			await this.pieceHolds?.leaveOut(order, note, actorId, at, context);
+			if (this.pieceHolds)
+				for (const outcome of noteOutcomes(note.rows))
+					heldAsMarked.set(
+						outcome.lineId,
+						(heldAsMarked.get(outcome.lineId) ?? 0) +
+							outcome.leftOut.reduce((sum, piece) => sum + piece.quantity, 0),
+					);
 			await repo.save({ ...note, status: 'cancelled', updatedAt: at }, note.revision, context).catch((error) => {
 				if ((error as Error).message !== 'stock_out_note_changed') throw error;
 				throw new ConflictException(
@@ -453,6 +521,7 @@ export class AdminOrdersService implements OnModuleInit {
 				);
 			});
 		}
+		return { heldAsMarked, open };
 	}
 
 	/**
@@ -733,7 +802,7 @@ export class AdminOrdersService implements OnModuleInit {
 			this.shipments.courierNames(20),
 			this.moneyStaff(id),
 		]);
-		const machine = machineOrder(order, shipments);
+		const machine = machineOrder(order, shipments, await this.machineFacts(id));
 		const rules = machineSettings(
 			settings,
 			await this.eInvoiceEnabled(),
@@ -966,28 +1035,6 @@ export class AdminOrdersService implements OnModuleInit {
 		return issued ? { invoiceIssued: { id: issued.id, number: issued.number } } : null;
 	}
 
-	/**
-	 * Copy check 5: the order's on-account entries in its business account not reversed yet, read from the order's own day
-	 * (each is written when it is placed on account, or closed to the account later). Only an order placed on account for
-	 * a business has any.
-	 */
-	private async onAccountLeft(order: Order): Promise<LedgerEntry[]> {
-		const businessId = order.buyer?.kind === 'business' ? order.buyer.businessId : null;
-		if (!businessId || order.placedWith !== 'onAccount') return [];
-		const rows: LedgerEntry[] = [];
-		// An order saved before it carried its own day is looked for in the whole account.
-		const from = order.createdAt ? { from: istDay(new Date(order.createdAt)) } : {};
-		for (let page = 1; ; page += 1) {
-			const found = await this.ledgers.list(businessId, 'receivable', { ...from, page, pageSize: ACCOUNT_PAGE });
-			rows.push(...found.rows);
-			if (found.rows.length < ACCOUNT_PAGE) break;
-		}
-		const reversed = new Set(rows.flatMap((row) => (row.reversalOf ? [row.reversalOf] : [])));
-		return rows.filter(
-			(row) => row.kind === 'orderOnAccount' && row.documentId === order.id && !reversed.has(row.id),
-		);
-	}
-
 	/** One step on the status machine; the server decides, the menu only shows its answer (K4). */
 	async changeStatus(
 		id: string,
@@ -1001,14 +1048,20 @@ export class AdminOrdersService implements OnModuleInit {
 		 * so the order's change, the vouchers and the caps stand or fall together (RR-02, A-76).
 		 */
 		within?: (context: TransactionContext, cancelled: Order) => Promise<void>,
+		/**
+		 * OS-04: Cancel and refund on an order whose tax invoice stands makes the credit note for every invoiced piece
+		 * in `within` (the goods back in stock), so the cancel may go ahead; the menu's own step never passes this.
+		 */
+		how: { withCreditNote?: boolean } = {},
 	): Promise<AdminOrderDetail> {
 		const order = await this.get(id);
 		const settings = await this.settings.get();
 		const parcelsBefore = await this.shipments.listByOrder(id);
 		const verdict = canMoveTo(
-			machineOrder(order, parcelsBefore),
+			machineOrder(order, parcelsBefore, await this.machineFacts(id)),
 			input.to,
 			machineSettings(settings, await this.eInvoiceEnabled(), await this.eWayBillLimit(order, istDay(now))),
+			how,
 		);
 		if (!verdict.allowed) {
 			throw new ConflictException(
@@ -1020,6 +1073,7 @@ export class AdminOrdersService implements OnModuleInit {
 				codedRefusal('courier_needed', 'Type the courier and tracking number', 'shipped'),
 			);
 		}
+		if (input.shipped) this.refuseShippedOn(order, input.shipped.shippedOn, now);
 		if (input.to === 'delivered' && !input.delivered) {
 			throw new BadRequestException(codedRefusal('delivered_on_needed', 'Give the delivery date', 'delivered'));
 		}
@@ -1048,7 +1102,6 @@ export class AdminOrdersService implements OnModuleInit {
 		const told = this.notices?.plan(order, tells, splitting) ?? [];
 		// The parcel that left with this step, if any (set inside the transaction).
 		const leaving: { parcel: { shipment: Shipment; lines: Order['lines'] } | null } = { parcel: null };
-		const onAccount = input.to === 'cancelled' ? await this.onAccountLeft(order) : [];
 		const saved = await this.transactions.withTransaction(async (context) => {
 			let lines = order.lines;
 			let parcelsAfter: readonly Shipment[] = parcelsBefore;
@@ -1056,34 +1109,35 @@ export class AdminOrdersService implements OnModuleInit {
 			// A-74: what undoing the order's bought gift cards changed on it (the cards, and the order's revision).
 			let cards: Pick<Order, 'giftCards' | 'revision'> = { revision: input.revision };
 			if (input.to === 'cancelled') {
+				// The order as read before this transaction is the one the caller's revision names, and nobody has saved
+				// it since: checked here, inside the transaction, because the cancel may save over a later revision of
+				// its own making (gift cards undone, a credit note issued).
+				if (order.revision !== input.revision || (await this.get(id)).revision !== order.revision)
+					throw new ConflictException(
+						codedRefusal('stale_revision', 'Someone else changed this order first', 'revision'),
+					);
 				cards = await this.undoGiftCards(order, input.revision, actor, now, context);
 				promo = await this.promoBackOnCancel(order, actor, now, context);
-				// Cancelled: the kept pieces go back on sale at once.
-				await this.stock.release(order, lines, actor.id, context, at);
+				// OS-14: pieces the open notes marked "Can't go" are held as marked; the notes are cancelled.
+				const { heldAsMarked, open } = await this.cancelNotes(order, actor.id, at, context);
+				// Cancelled: the other kept pieces go back on sale at once.
+				await this.stock.release(
+					order,
+					lines.flatMap((line) => {
+						const rest = line.quantity - (line.lineId ? (heldAsMarked.get(line.lineId) ?? 0) : 0);
+						return rest > 0 ? [{ ...line, quantity: rest }] : [];
+					}),
+					actor.id,
+					context,
+					at,
+				);
+				// OS-14: a piece marked bad with "Send another one of the same" is held too, now that the order's own
+				// pieces are free again.
+				for (const note of open) await this.pieceHolds?.holdSwapped(order, note, actor.id, at, context);
 				lines = lines.map((line) => ({ ...line, held: false }));
-				await this.cancelNotes(order.id, at, context);
-				// Copy check 5: the business account's copy of what the order owes follows the cancel in this same
-				// transaction, as a reversing entry for each on-account entry (entries are never edited or deleted).
-				for (const original of onAccount)
-					await this.ledgers.append(
-						{
-							id: `led_${randomUUID()}`,
-							businessId: original.businessId,
-							side: original.side,
-							kind: 'reversal',
-							amountINR: -original.amountINR,
-							documentType: 'order',
-							documentId: order.id,
-							documentNumber: order.orderNumber,
-							dueOn: null,
-							note: 'Order cancelled',
-							reversalOf: original.id,
-							agreement: null,
-							at,
-							by: actor.id ?? 'unknown',
-						},
-						context,
-					);
+				// OS-09 (copy check 5 before it): the business account stops holding credit for the order in this same
+				// transaction, with a row that lets go of what is still held (entries are never edited).
+				await this.accountHold?.letGo(order, 'order_cancelled', actor.id, at, context);
 			}
 			if (input.shipped) {
 				leaving.parcel = await this.shipParcel(
@@ -1114,6 +1168,9 @@ export class AdminOrdersService implements OnModuleInit {
 			if (input.to === 'cancelled') {
 				const cancelled: Order = { ...order, ...promo, ...cards, lines, status: 'cancelled' };
 				await within?.(context, cancelled);
+				// A credit note issued in `within` works the order's money out and may save it: the cancel saves over the
+				// revision that left (read in this transaction; the caller's own revision is checked before).
+				if (within) cards = { ...cards, revision: (await this.get(id)).revision };
 				const worked = await this.moneyOf(cancelled);
 				money = this.summaryOf(cancelled, worked.money, { activeRequest: false, pendingAtBank: false });
 			}
@@ -1185,9 +1242,9 @@ export class AdminOrdersService implements OnModuleInit {
 	}
 
 	/**
-	 * A-74 (audit verdict, 23 Dec 2026): cancelling an order that holds bought gift cards undoes each card the rules
-	 * still allow to be undone (sold, nobody has added it, within the buyer's refund days: `buyerRefundAllowed`), inside
-	 * the cancel's own transaction: its lot is emptied, its sale leaves the books, a scheduled send is stopped, and the
+	 * A-74 (audit verdict, 23 Dec 2026; lead's decision): cancelling an order that holds bought gift cards undoes each
+	 * card nobody has added or spent, whatever its age (core `giftCardUndoneOnCancel`), inside the cancel's own
+	 * transaction: its lot is emptied, its sale leaves the books, a scheduled send is stopped, and the
 	 * order stops counting it, so its money goes back with the rest. A card someone has added or spent is kept: the
 	 * order stays worth that card and its money is not refunded. Each undo saves the order (the card's line), so the
 	 * cancel then saves over the revision the undos left; the caller's own revision is checked first, as a version
@@ -1210,8 +1267,8 @@ export class AdminOrdersService implements OnModuleInit {
 		let undone = 0;
 		for (const line of bought) {
 			const card = await giftCards.card(line.cardId as string, context);
-			if (!buyerRefundAllowed(card, now)) continue;
-			await giftCards.undoSale(card.id, actor, context, now);
+			if (!giftCardUndoneOnCancel(card)) continue;
+			await giftCards.undoSale(card.id, actor, context, now, 'order_cancelled');
 			undone += 1;
 		}
 		if (!undone) return { revision };
@@ -1324,7 +1381,9 @@ export class AdminOrdersService implements OnModuleInit {
 	 */
 	async packTick(id: string, input: { lineId: string; ticked: boolean; revision: number }, now = new Date()) {
 		const order = await this.get(id);
-		if (!['placed', 'processing'].includes(order.status)) {
+		// OS-05: while tax invoices are on, pieces are checked on the stock-out note and the order is Packed by its
+		// invoice; the older Pack list is kept only while tax invoices are off.
+		if (!['placed', 'processing'].includes(order.status) || (await this.invoicesSvc?.enabled())) {
 			throw new ConflictException(codedRefusal('pack_closed', 'This order is not being packed', 'status'));
 		}
 		if (!packLines(order.lines).some((line) => line.lineId === input.lineId)) {
@@ -1760,9 +1819,38 @@ export class AdminOrdersService implements OnModuleInit {
 	}
 
 	/**
-	 * One parcel leaves (the Shipped step, or another parcel later): its pieces leave on-hand costed from the oldest
-	 * layers, its number hangs off the order (/P1, /P2), and its tax invoice is made when that is on. One parcel with
-	 * every piece is the default; a split sells only the pieces in it.
+	 * OS-16 (audit verdict, 23 Dec 2026; lead's decision): the day a parcel is said to have left is never before the
+	 * day the order was made and never after today in India (core `shippedOnProblem`).
+	 */
+	private refuseShippedOn(order: Order, shippedOn: string, now: Date): void {
+		const problem = shippedOnProblem({
+			shippedOn,
+			orderDay: order.createdAt ? istDay(new Date(order.createdAt)) : null,
+			today: istDay(now),
+		});
+		if (problem)
+			throw new BadRequestException(
+				codedRefusal(
+					`shipped_on_${problem}`,
+					problem === 'after_today'
+						? 'The shipped day can’t be after today'
+						: 'The shipped day can’t be before the order was made',
+					'shipped.shippedOn',
+				),
+			);
+	}
+
+	/**
+	 * One parcel leaves (the Shipped step, or another parcel later): its number hangs off the order (/P1, /P2) and it
+	 * travels with its delivery challans. One parcel with every piece is the default.
+	 *
+	 * OS-05 (audit verdict, 23 Dec 2026): a piece already on its stock-out note's tax invoice was sold there, so
+	 * dispatch neither sells nor invoices it; the parcel is only tied to that invoice. The older way (sold from the
+	 * oldest layers and invoiced as the parcel leaves) is kept ONLY for a line that was never listed on any stock-out
+	 * note: an order packed before the Order to Invoice flow, or a made-to-order line of an order whose note was
+	 * invoiced before such lines joined notes; with tax invoices off, every line. A line on a note that has not become
+	 * an invoice yet cannot leave. OS-16: an invoice or supplementary invoice made here carries today's date and the
+	 * stock leaves on that day; the shipped day typed is only the parcel's own fact (and its challan's day).
 	 */
 	private async shipParcel(
 		order: Order,
@@ -1788,18 +1876,31 @@ export class AdminOrdersService implements OnModuleInit {
 		// Every piece left in one parcel: the whole order goes, as it always did; a split sells only its own pieces, by
 		// quantity (1 of 2 sarees now, the other later).
 		const whole = [...left].every(([lineId, count]) => count === taking.get(lineId) || count === 0);
-		const sold = (line: Order['lines'][number]): number =>
+		const going = (line: Order['lines'][number]): number =>
 			line.lineId && left.has(line.lineId) ? (taking.get(line.lineId) ?? 0) : whole ? line.quantity : 0;
-		const leaving = lines.flatMap((line) => (sold(line) ? [{ ...line, quantity: sold(line) }] : []));
-		// Audit V-11: the pieces leave stock on the day the parcel's invoice is dated, so stock value ties to the books.
-		const costs = await this.stock.sell(
-			order,
-			leaving,
-			actor.id,
-			context,
-			at,
-			istDay(new Date(dispatchedAt(shipped.shippedOn, at))),
+		// OS-05: how each line of the parcel leaves, read inside this transaction.
+		const issued = ((await this.taxInvoices?.listForOrder(order.id)) ?? []).filter((i) => i.status === 'issued');
+		const invoiced = invoicedPieces(issued);
+		const notes = ((await this.stockOutNotes?.forOrder(order.id, context)) ?? []).filter(
+			(note) => note.status !== 'cancelled',
 		);
+		const way = (line: Order['lines'][number]) => dispatchWay(line, invoiced, notes);
+		const blocked = lines.find((line) => going(line) > 0 && line.role !== 'bundle' && way(line) === 'refused');
+		if (blocked)
+			throw new ConflictException(
+				codedRefusal(
+					'parcel_needs_invoice',
+					`${blocked.sku} is on a stock-out note with no tax invoice yet`,
+					'pieces',
+					{ sku: blocked.sku },
+				),
+			);
+		// Sold now: only the lines that go the older way. The rest were sold on their tax invoice.
+		const sold = (line: Order['lines'][number]): number => (way(line) === 'at_dispatch' ? going(line) : 0);
+		const leaving = lines.flatMap((line) => (sold(line) ? [{ ...line, quantity: sold(line) }] : []));
+		// Audit V-11: the pieces leave stock on the day the parcel's invoice is dated (today: OS-16), so stock value
+		// ties to the books.
+		const costs = await this.stock.sell(order, leaving, actor.id, context, at, istDay(new Date(at)));
 		const next = lines.map((line) => {
 			const count = sold(line);
 			if (!count) return line;
@@ -1837,8 +1938,8 @@ export class AdminOrdersService implements OnModuleInit {
 			createdAt: at,
 		};
 		await this.shipments.save(shipment, context);
-		// The parcel's tax invoice, when Tax invoices at dispatch is on (accounts brief D1, D3), dated the day the goods
-		// left (CGST s.31): a shipment recorded late still belongs to that day's month and return.
+		// The parcel's tax invoice: the one its pieces are already on is tied to it; lines going the older way are
+		// invoiced now, dated today (OS-16: the shipped day typed never back-dates an invoice).
 		// Q1 (developer, 30 Nov): a split's extra delivery charge, kept on the parcel it was set on, is billed on the
 		// invoice of the parcel sent separately: the next one to leave.
 		const unbilled = existing.filter((parcel) => parcel.extraDeliveryINR > 0 && !parcel.extraBilledBy);
@@ -1850,11 +1951,27 @@ export class AdminOrdersService implements OnModuleInit {
 				// goods leave, never after: CGST s.31).
 				lineIds: shipment.lineIds,
 				actorId: actor.id,
-				at: dispatchedAt(shipped.shippedOn, at),
+				at,
 				extraDeliveryINR: unbilled.reduce((sum, parcel) => sum + parcel.extraDeliveryINR, 0),
+				sellNow: leaving.flatMap((line) => (line.lineId ? [line.lineId] : [])),
 			},
 			context,
 		);
+		// OS-16: a shipped day earlier than the day of an invoice the parcel's pieces are on is accepted (the invoice
+		// was made after the courier took the parcel) and listed for the accountant in Governance › Audit.
+		const late = invoicesAfterShippedOn(
+			shipped.shippedOn,
+			[...issued, ...(invoice && !issued.some((i) => i.id === invoice.id) ? [invoice] : [])].filter((i) =>
+				i.lines.some((line) => shipment.lineIds.includes(line.lineId)),
+			),
+		);
+		if (late.length)
+			await auditOrdersChange(this.audit, actor.id, 'order.shipped_before_invoice', 'order', order.id, {
+				orderNumber: order.orderNumber,
+				parcel: shipment.number,
+				shippedOn: shipped.shippedOn,
+				invoices: late.map((i) => `${i.number} (${i.date})`).join(', '),
+			});
 		// Billed once: the parcels whose charge that invoice carries say so.
 		const extraINR = unbilled.reduce((sum, parcel) => sum + parcel.extraDeliveryINR, 0);
 		let billedBy: Shipment['extraBilledBy'] = invoice?.extraDeliveryINR
@@ -1917,7 +2034,8 @@ export class AdminOrdersService implements OnModuleInit {
 			},
 			actor.id,
 			context,
-			new Date(dispatchedAt(shipped.shippedOn, at)),
+			// OS-16: a supplementary invoice is dated the day it is made, never the shipped day typed.
+			new Date(at),
 		);
 		// Picture 17: "Billed on supplementary invoice DN/…, for tax invoice TI/…" (numbers kept as issued on purpose).
 		return { kind: 'debitNote', id: note.id, number: note.number, invoiceNumber: holding.number };
@@ -1990,6 +2108,7 @@ export class AdminOrdersService implements OnModuleInit {
 		}
 		const pieces = parcelPieces(order.lines, existing, input.shipped);
 		this.refuseParcel(order, existing, pieces);
+		this.refuseShippedOn(order, input.shipped.shippedOn, now);
 		const at = now.toISOString();
 		const sent: { shipment: Shipment | null } = { shipment: null };
 		const saved = await this.transactions.withTransaction(async (context) => {
@@ -2166,10 +2285,15 @@ export class AdminOrdersService implements OnModuleInit {
 	}
 
 	/**
-	 * OD11 Q2 (brief approved 28 Nov): once a parcel has left, pieces still waiting for one can be cancelled. They go
-	 * back on sale at once; the line keeps its other pieces (its money and tax shrink by the same share) or goes when
-	 * none are left; the balance is worked out again, so money paid for them shows as paid ahead for the refund.
-	 * A piece of a set, or a line with pieces beneath it, is not cancelled this way.
+	 * OD11 Q2 (brief approved 28 Nov): once a parcel has left, pieces still waiting for one can be cancelled. The line
+	 * keeps its other pieces (its money and tax shrink by the same share) or goes when none are left; the balance is
+	 * worked out again, so money paid for them shows as paid ahead for the refund. A piece of a set, or a line with
+	 * pieces beneath it, is not cancelled this way.
+	 *
+	 * OS-03 (audit verdict, 23 Dec 2026): a piece still kept for the order goes back on sale here at once. A piece its
+	 * stock-out note's tax invoice already sold is no longer kept: it comes back into stock, at its recorded cost, on
+	 * the "not sent" credit note that `within` issues in this same transaction. That note works the order's money out
+	 * and may save the order, so the order is read again inside the transaction and saved over the revision it has then.
 	 */
 	async cancelWaiting(
 		id: string,
@@ -2219,6 +2343,13 @@ export class AdminOrdersService implements OnModuleInit {
 			return count ? [{ line, count }] : [];
 		});
 		const saved = await this.transactions.withTransaction(async (context) => {
+			// The order as read before this transaction is the one the caller's revision names, and nobody has saved it
+			// since (checked inside the transaction: the save below goes over a later revision of this step's own making).
+			if (order.revision !== input.revision || (await this.get(id)).revision !== order.revision)
+				throw new ConflictException(
+					codedRefusal('stale_revision', 'Someone else changed this order first', 'revision'),
+				);
+			// Only pieces the order still keeps are let go of (`release` skips a line nothing is kept for).
 			await this.stock.release(
 				order,
 				cancelled.map(({ line, count }) => ({ ...line, quantity: count })),
@@ -2255,7 +2386,12 @@ export class AdminOrdersService implements OnModuleInit {
 				...(balance ? { balance } : {}),
 			};
 			const promo = (await within?.(context, shrunk)) ?? {};
-			const settled = await this.settle({ ...shrunk, ...promo }, input.revision, actor, at, context, {
+			// OS-09: with nothing more to invoice, an order on account holds no more of the business's credit.
+			const facts = await this.machineFacts(id);
+			if (!undecidedLines(shrunk, facts.invoiced ?? new Map()).length)
+				await this.accountHold?.letGo(shrunk, 'pieces_cancelled', actor.id, at, context);
+			const revision = within ? (await this.get(id)).revision : input.revision;
+			const settled = await this.settle({ ...shrunk, ...promo }, revision, actor, at, context, {
 				kind: 'lineRemoved',
 				comment: input.comment ?? input.cancel.note,
 				detail: {

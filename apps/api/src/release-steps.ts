@@ -7,6 +7,8 @@ import {
 	databaseIndexesStep,
 	disconnectMongo,
 	giftCardLineKeyStep,
+	invoicedLineKeyStep,
+	orderToInvoiceCheckStep,
 	refundMoneyCheckStep,
 	MongoChangeSignalRepository,
 	MongoJobLeaseRepository,
@@ -60,6 +62,11 @@ function releaseSteps(guard: ReleaseGuard): ReleaseStep[] {
 		// Audit verdict, 23 Dec 2026 (A-38, A-76, RR-01): orders whose refunds do not tie with their payments are listed
 		// for the accountant at every release; nothing is changed and the release never stops for them.
 		refundMoneyCheckStep(),
+		// Audit verdict, 23 Dec 2026 (OS-05, OS-26): the one-tax-invoice-per-order-line key, built once no line is on two
+		// (lines that are get listed for the accountant, never a stop), and the orders under way that have no place to go
+		// from or still go the way they did before stock-out notes, listed at every release.
+		invoicedLineKeyStep(),
+		orderToInvoiceCheckStep(),
 		// RI (owner-approved 12 Dec 2026): new law rule sets, and newer law versions that change no recorded document.
 		templateInstallsReleaseStep(releaseIdOf(process.argv)),
 	];

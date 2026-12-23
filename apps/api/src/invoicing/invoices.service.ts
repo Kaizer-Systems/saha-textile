@@ -1,6 +1,13 @@
 import { randomUUID } from 'node:crypto';
 
-import { BadRequestException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import {
+	BadRequestException,
+	ConflictException,
+	Inject,
+	Injectable,
+	NotFoundException,
+	Optional,
+} from '@nestjs/common';
 import {
 	type GstRegistration,
 	type InvoiceCheck,
@@ -12,6 +19,7 @@ import {
 } from '@saha-textile/contracts';
 import {
 	invoiceBuyerName,
+	invoicedPieces,
 	buildInvoiceLines,
 	type CompanyRepository,
 	decideInvoiceAddress,
@@ -33,6 +41,7 @@ import {
 	type TransactionContext,
 	type TransactionManagerPort,
 	rolesOf,
+	undecidedLines,
 } from '@saha-textile/core-domain';
 
 import {
@@ -52,6 +61,7 @@ import { accountsRefusal } from '../ledger/accounts-refusal';
 import { BooksPostingService } from '../ledger/books-posting';
 import { LedgerService } from '../ledger/ledger.service';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
+import { AccountHoldService } from './account-hold.service';
 
 export interface DispatchInput {
 	order: Order;
@@ -62,6 +72,11 @@ export interface DispatchInput {
 	at: string;
 	/** Q1 (developer, 30 Nov): a split's extra delivery charge, billed with the parcel sent separately. */
 	extraDeliveryINR?: number;
+	/**
+	 * OS-05: the lines this parcel sells and invoices as it leaves (the older way, for lines never listed on a stock-out
+	 * note). Left out: every line of the parcel not on an invoice yet, as before stock-out notes.
+	 */
+	sellNow?: readonly string[];
 }
 
 /**
@@ -111,6 +126,10 @@ export class InvoicesService {
 		@Optional()
 		@Inject(SHIPPING_RULE_REPOSITORY)
 		private readonly shippingRules: Pick<ShippingRuleRepository, 'getSettings'> | null = null,
+		/** OS-09: an invoice of an order on account charges the business's account and lets go of the order's hold. */
+		@Optional()
+		@Inject(AccountHoldService)
+		private readonly accountHold: Pick<AccountHoldService, 'invoiced'> | null = null,
 	) {
 		this.gst = new GstLocations(locations, shop, company);
 	}
@@ -278,8 +297,9 @@ export class InvoicesService {
 
 	/**
 	 * The parcel's invoice, in the Shipped transaction; null while the switch is off. A repeat returns the first.
-	 * An invoice issued before dispatch for the order's e-way bill or e-invoice is tied to the parcel instead of a
-	 * second one, and a line is never invoiced twice.
+	 * An invoice already made for the parcel's pieces (a stock-out note's, or one issued before dispatch for an e-way
+	 * bill) is tied to the parcel instead of a second one. OS-05: only the lines the caller names in `sellNow` (lines
+	 * never listed on a stock-out note: the older way) are invoiced here; a line is never invoiced twice.
 	 */
 	async issueAtDispatch(input: DispatchInput, context: TransactionContext): Promise<TaxInvoice | null> {
 		if (!(await this.enabled())) return null;
@@ -287,13 +307,15 @@ export class InvoicesService {
 		if (existing) return existing;
 		const issued = (await this.invoices.listForOrder(input.order.id)).filter((i) => i.status === 'issued');
 		// A stock-out note's invoice waits for its own place's parcel (Order to Invoice brief): the one holding its lines.
+		// Only an invoice that bills this parcel's own pieces: on an order from two places, the other place's invoice
+		// waits for its own parcel.
 		const pending =
-			issued.find((i) => !i.shipmentId && i.lines.some((l) => input.lineIds.includes(l.lineId))) ??
-			issued.find((i) => !i.shipmentId) ??
-			null;
+			issued.find((i) => !i.shipmentId && i.lines.some((l) => input.lineIds.includes(l.lineId))) ?? null;
 		if (pending) await this.invoices.linkShipment(pending.id, input.shipmentId, context);
 		const invoiced = new Set(issued.flatMap((i) => i.lines.map((l) => l.lineId)));
-		const lineIds = input.lineIds.filter((lineId) => !invoiced.has(lineId));
+		const lineIds = input.lineIds.filter(
+			(lineId) => !invoiced.has(lineId) && (!input.sellNow || input.sellNow.includes(lineId)),
+		);
 		if (!lineIds.length) return pending;
 		return this.issue(
 			input.order,
@@ -439,11 +461,16 @@ export class InvoicesService {
 				? [partOf({ ...line, lineId: line.lineId }, place.quantities?.get(line.lineId) ?? line.quantity)]
 				: [],
 		);
-		const [allLocations, earlier, shop] = await Promise.all([
-			this.locations.list(),
-			this.invoices.listForOrder(order.id).then((all) => all.filter((i) => i.status === 'issued')),
-			this.shop.get(),
-		]);
+		// One read after the other: the invoices are read inside the caller's transaction, whose session takes one
+		// operation at a time.
+		const allLocations = await this.locations.list();
+		const earlier = (await this.invoices.listForOrder(order.id)).filter((i) => i.status === 'issued');
+		const shop = await this.shop.get();
+		// OS-05: a line is invoiced once. Read inside this transaction; the unique key on issued invoices (order, line)
+		// refuses the insert below when a second copy got there first.
+		const before = invoicedPieces(earlier);
+		const twice = shipped.find((line) => before.has(line.lineId));
+		if (twice) throw new ConflictException(accountsRefusal(`invoice_problem:line_already_invoiced:${twice.sku}`));
 		const locationId = place.locationId ?? order.shipsFromLocationId ?? defaultStockLocation(allLocations);
 		const location = allLocations.find((l) => l.id === locationId);
 		if (!location) throw new BadRequestException(accountsRefusal('invoice_problem:no_location'));
@@ -549,7 +576,15 @@ export class InvoicesService {
 			createdBy: actorId,
 			createdAt: at,
 		});
-		await this.invoices.insert(invoice, context);
+		await this.invoices.insert(invoice, context).catch((error: Error) => {
+			if (error.message === 'tax_invoice_line_taken')
+				throw new ConflictException(accountsRefusal('invoice_problem:line_already_invoiced'));
+			throw error;
+		});
+		// OS-09: an order on account is charged from this invoice; its hold is let go of by as much, and wholly once
+		// every piece of the order is on an invoice or left out.
+		const allDecided = undecidedLines(order, invoicedPieces([...earlier, invoice])).length === 0;
+		await this.accountHold?.invoiced(order, invoice, allDecided, actorId, at, context);
 		return invoice;
 	}
 }

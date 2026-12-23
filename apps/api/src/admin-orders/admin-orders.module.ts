@@ -39,6 +39,7 @@ import { FxModule } from '../fx/fx.module';
 import { GiftCardsModule } from '../gift-cards/gift-cards.module';
 import { LocationsModule } from '../locations/locations.module';
 import { OrderStock } from './order-stock';
+import { PieceHolds } from './piece-holds';
 import { ParcelChallansService } from './parcel-challans.service';
 import { OpenOrdersService } from './open-orders.service';
 import { PayPageController } from './pay-page.controller';
@@ -82,6 +83,8 @@ import { PaymentRequestsService } from './payment-requests.service';
 		BusinessAddressesService,
 		AdminOrderCreateService,
 		OrderStock,
+		// OS-12, OS-14: what the stock does with pieces a stock-out note marked "Can't go".
+		PieceHolds,
 		// Order to Invoice brief, picture 17: a parcel's delivery challans.
 		ParcelChallansService,
 		PaymentRequestsService,
@@ -98,6 +101,7 @@ import { PaymentRequestsService } from './payment-requests.service';
 		AdminCartService,
 		AdminOrdersService,
 		OrderStock,
+		PieceHolds,
 		OrderNoticesService,
 		PaymentRequestsService,
 		PAYMENT_REQUEST_PORTS,

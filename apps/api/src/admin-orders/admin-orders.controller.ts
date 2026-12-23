@@ -1,4 +1,17 @@
-import { Body, Controller, Delete, Get, Header, HttpCode, Inject, Param, Post, Put, Query } from '@nestjs/common';
+import {
+	Body,
+	Controller,
+	Delete,
+	ForbiddenException,
+	Get,
+	Header,
+	HttpCode,
+	Inject,
+	Param,
+	Post,
+	Put,
+	Query,
+} from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
 	BusinessAddressWrite,
@@ -35,12 +48,13 @@ import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { listReach } from '../locations/location-reach.guard';
 import { LocationsService } from '../locations/locations.service';
+import { codedRefusal } from '../common/coded-refusal';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { Returns } from '../common/returns.decorator';
 import { API_TAGS } from '../openapi-tags';
 import { AdminCartService } from './admin-cart.service';
 import { AdminOrderCreateService, type CheckoutRights } from './admin-order-create.service';
-import { AdminOrdersService, type Actor } from './admin-orders.service';
+import { AdminOrdersService, statusStepPermission, type Actor } from './admin-orders.service';
 import { BusinessAddressesService } from './business-addresses.service';
 import { BusinessReceiptsService } from './business-receipts.service';
 import { OpenOrdersService } from './open-orders.service';
@@ -222,20 +236,27 @@ export class AdminOrdersController {
 
 	@Post(':id/status')
 	@HttpCode(200)
-	@RequirePermissions('order.update')
+	// OS-27 (Users and Roles round 2): one route serves every step, so the step's own permission is checked by its
+	// target below: Shipped, Out for delivery and Delivered need Order › Ship; the other steps Order › Update.
+	@RequirePermissions(['order.update', 'order.ship'])
 	@ApiOperation({ operationId: 'changeAdminOrderStatus', summary: 'Move the order one step on the status machine' })
 	changeStatus(
 		@Param('id') id: string,
 		@Body(new ZodValidationPipe(StatusChangeWrite)) body: StatusChangeWrite,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
+		const needed = statusStepPermission(body.to);
+		if (!principal?.permissions.includes(needed))
+			throw new ForbiddenException(
+				codedRefusal('status_step_not_allowed', 'You may not make this step', 'to', { permission: needed }),
+			);
 		// Copy check 5: the menu's step refuses a cancel whose money or tax invoice still stands.
 		return this.orders.changeStatusFromMenu(id, body, actorOf(principal));
 	}
 
 	@Post(':id/parcels')
 	@HttpCode(200)
-	@RequirePermissions('order.update')
+	@RequirePermissions('order.ship')
 	@ApiOperation({
 		operationId: 'addAdminOrderParcel',
 		summary: 'Send another parcel with pieces still at the shop (OD11)',
@@ -250,7 +271,7 @@ export class AdminOrdersController {
 
 	@Post(':id/parcels/:shipmentId/status')
 	@HttpCode(200)
-	@RequirePermissions('order.update')
+	@RequirePermissions('order.ship')
 	@ApiOperation({
 		operationId: 'moveAdminOrderParcel',
 		summary: 'Mark one parcel out for delivery or delivered (OD11)',

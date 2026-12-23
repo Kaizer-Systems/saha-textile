@@ -3,6 +3,7 @@ import { Order, type StockOutNote } from '@saha-textile/contracts';
 import { orderMoney, StaleRevisionError } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
+import { PieceHolds } from '../src/admin-orders/piece-holds';
 import { NoteInvoiceService } from '../src/stock-out-notes/note-invoice.service';
 
 /** Order to Invoice brief (approved 22 Dec 2026), picture 2: the note becomes its place's one tax invoice. */
@@ -103,6 +104,24 @@ function setup(options: Setup = {}) {
 	let saved: Order | null = null;
 	let savedNote: StockOutNote | null = null;
 	const update = vi.fn(async (next: Order) => ((saved = next), next));
+	// The place's stock: holds made, and (for a swap) what is free there.
+	const stock = {
+		move: async (m: { variantId: string; heldDelta: number }) =>
+			void calls.push(`hold ${m.variantId} ${m.heldDelta}`),
+		locationStock: async (ids: string[]) =>
+			ids.map((variantId) => ({ variantId, locationId: 'loc_bar', onHand: 9, held: 0, reserved: 0 })),
+	};
+	const orderStock = {
+		release: async (_o: Order, lines: Order['lines']) =>
+			void calls.push(`release ${lines.map((l) => `${l.lineId}×${l.quantity}`)}`),
+		sell: async (_o: Order, lines: Order['lines']) => (
+			calls.push(`sell ${lines.map((l) => `${l.lineId}×${l.quantity}`).join(',')}`),
+			new Map([
+				['a', 900],
+				['c', 1100],
+			])
+		),
+	};
 	const service = new NoteInvoiceService(
 		{
 			get: async () => current,
@@ -112,23 +131,14 @@ function setup(options: Setup = {}) {
 			openPieces: async () => [],
 		},
 		{ findById: async () => order, update } as never,
-		{
-			move: async (m: { variantId: string; heldDelta: number }) =>
-				void calls.push(`hold ${m.variantId} ${m.heldDelta}`),
-		} as never,
-		{ save: async (h: Record<string, unknown>) => void holds.push(h) } as never,
+		stock as never,
 		{ withTransaction: (work: (c: object) => Promise<unknown>) => work({}) } as never,
-		{
-			release: async (_o: Order, lines: Order['lines']) =>
-				void calls.push(`release ${lines.map((l) => `${l.lineId}×${l.quantity}`)}`),
-			sell: async (_o: Order, lines: Order['lines']) => (
-				calls.push(`sell ${lines.map((l) => `${l.lineId}×${l.quantity}`).join(',')}`),
-				new Map([
-					['a', 900],
-					['c', 1100],
-				])
-			),
-		} as never,
+		orderStock as never,
+		new PieceHolds(
+			stock as never,
+			{ save: async (h: Record<string, unknown>) => void holds.push(h) } as never,
+			orderStock as never,
+		),
 		{
 			issueFromNote: vi.fn(async (_o: Order, place: { locationId: string; quantities: Map<string, number> }) => ({
 				id: 'ti_7',
@@ -152,6 +162,7 @@ function setup(options: Setup = {}) {
 			}),
 			summary: async () => ({}),
 		} as never,
+		{ letGo: async () => undefined, invoiced: async () => undefined } as never,
 	);
 	return { service, calls, holds, update, saved: () => saved, savedNote: () => savedNote };
 }

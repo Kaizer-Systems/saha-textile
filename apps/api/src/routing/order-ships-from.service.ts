@@ -14,6 +14,8 @@ import {
 	type AdminOrderRepository,
 	type AuditLogRepository,
 	defaultStockLocation,
+	invoicedPieces,
+	lineDecided,
 	lineFrom,
 	type LocationRepository,
 	orderLineKey,
@@ -21,6 +23,7 @@ import {
 	routeOrder,
 	StaleRevisionError,
 	type StockMovementPort,
+	type TaxInvoiceRepository,
 	type TransactionManagerPort,
 	withPlan,
 } from '@saha-textile/core-domain';
@@ -33,8 +36,11 @@ import {
 	AUDIT_LOG_REPOSITORY,
 	LOCATION_REPOSITORY,
 	STOCK_MOVEMENT,
+	TAX_INVOICE_REPOSITORY,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
+import { codedRefusal } from '../common/coded-refusal';
+import { accountsRefusal } from '../ledger/accounts-refusal';
 import { LocationsService } from '../locations/locations.service';
 import { TransfersService } from '../transfers/transfers.service';
 import { OrderRoutingService } from './order-routing.service';
@@ -85,6 +91,10 @@ export function afterTransferPlan(
  * the missing pieces. Held pieces move with it in one transaction: released where they were kept, kept again where each
  * line now goes from. Every change is written to the order's history (who, from where to where) and the audit log.
  * Changing it needs Order › Edit (round 3), among the places the person works at.
+ *
+ * OS-05 (audit verdict, 23 Dec 2026): a line whose pieces are decided (on a tax invoice, or left out whole on its
+ * stock-out note) never changes place again; an Assign that would move one is refused, so it can reach no second note
+ * or invoice. Every refusal carries its code (OS-24).
  */
 @Injectable()
 export class OrderShipsFromService {
@@ -100,11 +110,15 @@ export class OrderShipsFromService {
 		@Optional()
 		@Inject(TransfersService)
 		private readonly transfers: Pick<TransfersService, 'request'> | null = null,
+		/** OS-05: the order's issued tax invoices close their lines for Assign; last, as optional. */
+		@Optional()
+		@Inject(TAX_INVOICE_REPOSITORY)
+		private readonly invoices: Pick<TaxInvoiceRepository, 'listForOrder'> | null = null,
 	) {}
 
 	private async order(id: string): Promise<Order> {
 		const order = await this.orders.findById(id);
-		if (!order) throw new NotFoundException('order_not_found');
+		if (!order) throw new NotFoundException(accountsRefusal('order_not_found'));
 		return order;
 	}
 
@@ -187,7 +201,8 @@ export class OrderShipsFromService {
 	private planOf(order: Order, write: ShipsFromWrite): RoutingPlan | null {
 		if (!write.lines) return write.locationId ? { places: [write.locationId], lines: {} } : null;
 		const stocked = order.lines.filter((l) => !l.madeToOrder && l.role !== 'bundle').map(orderLineKey);
-		if (stocked.some((key) => !write.lines?.[key])) throw new BadRequestException('ships_from_line_missing');
+		if (stocked.some((key) => !write.lines?.[key]))
+			throw new BadRequestException(accountsRefusal('ships_from_line_missing'));
 		const lines = Object.fromEntries(stocked.map((key) => [key, write.lines?.[key] as string]));
 		const counts = new Map<string, number>();
 		for (const place of Object.values(lines)) counts.set(place, (counts.get(place) ?? 0) + 1);
@@ -203,17 +218,33 @@ export class OrderShipsFromService {
 		principal: AuthenticatedPrincipal | undefined,
 	): Promise<Order> {
 		const order = await this.order(orderId);
-		if (CLOSED.includes(order.status)) throw new BadRequestException('ships_from_closed');
+		if (CLOSED.includes(order.status)) throw new BadRequestException(accountsRefusal('ships_from_closed'));
 		const plan = this.planOf(order, write);
 		const scope = await this.locations.scope(principal);
 		const reachable = (id: string) => scope.all || scope.ids.includes(id);
 		if (![...placesOf(order), ...(plan?.places ?? [])].every(reachable))
-			throw new ForbiddenException('location_out_of_scope');
+			throw new ForbiddenException(accountsRefusal('location_out_of_scope'));
 		const all = await this.locationRepo.list();
 		const named = (id: string) => all.find((l) => l.id === id);
 		if (plan?.places.some((id) => !named(id)?.active || !named(id)?.warehouse))
-			throw new BadRequestException('location_cannot_ship');
+			throw new BadRequestException(accountsRefusal('location_cannot_ship'));
 		const next = withPlan(order, plan);
+		// OS-05: a decided line stays where it was invoiced or left out. The order's revision guards this read: the
+		// invoice step saves the order too, so an invoice made meanwhile refuses the save below.
+		const invoiced = invoicedPieces((await this.invoices?.listForOrder(order.id)) ?? []);
+		const moved = order.lines.find((line, index) => {
+			const after = next.lines[index] as Order['lines'][number];
+			return lineDecided(line, invoiced) && lineFrom(order, line) !== lineFrom(next, after);
+		});
+		if (moved)
+			throw new ConflictException(
+				codedRefusal(
+					'ships_from_line_invoiced',
+					`${moved.sku} is already on a tax invoice or left out, so it stays where it is`,
+					'lines',
+					{ sku: moved.sku },
+				),
+			);
 		const asks = write.afterTransfer ? await this.asksFor(order, write, principal) : [];
 		const route = (o: Order) =>
 			JSON.stringify([o.shipsFromLocationId ?? null, o.lines.map((l) => l.fromLocationId ?? null)]);
@@ -276,7 +307,7 @@ export class OrderShipsFromService {
 			for (const ask of asks) await (this.transfers as Pick<TransfersService, 'request'>).request(ask, principal);
 			return done;
 		} catch (error) {
-			if (error instanceof StaleRevisionError) throw new ConflictException('order_changed');
+			if (error instanceof StaleRevisionError) throw new ConflictException(accountsRefusal('order_changed'));
 			throw error;
 		}
 	}
@@ -284,9 +315,10 @@ export class OrderShipsFromService {
 	/** The transfer requests "after a transfer" makes: one per place that sends, its pieces for this order. */
 	private async asksFor(order: Order, write: ShipsFromWrite, principal: AuthenticatedPrincipal | undefined) {
 		if (!this.transfers || !principal?.permissions?.includes('transfer.create'))
-			throw new ForbiddenException('transfer_not_allowed');
+			throw new ForbiddenException(accountsRefusal('transfer_not_allowed'));
 		const plan = (await this.view(order.id, principal)).afterTransfer;
-		if (!plan || plan.locationId !== write.locationId) throw new BadRequestException('after_transfer_not_possible');
+		if (!plan || plan.locationId !== write.locationId)
+			throw new BadRequestException(accountsRefusal('after_transfer_not_possible'));
 		const variants = new Map<string, string>();
 		for (const line of order.lines) variants.set(orderLineKey(line), await this.stock.variantIdOf(line));
 		const byPlace = new Map<string, { variantId: string; quantity: number }[]>();

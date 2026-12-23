@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Header, HttpCode, Param, Post, Put, Res } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import { StockOutInvoiceWrite, StockOutRowWrite } from '@saha-textile/contracts';
+import { StockOutCloseWrite, StockOutInvoiceWrite, StockOutRowWrite } from '@saha-textile/contracts';
 import type { FastifyReply } from 'fastify';
 
 import { Principal } from '../auth/ownership';
@@ -10,7 +10,11 @@ import { API_TAGS } from '../openapi-tags';
 import { NoteInvoiceService } from './note-invoice.service';
 import { StockOutNotesService } from './stock-out-notes.service';
 
-/** The order page's stock-out notes (Order to Invoice brief, pictures 1, 7 and 21). */
+/**
+ * The order page's stock-out notes (Order to Invoice brief, pictures 1, 7 and 21). OS-27 (Users and Roles round 2):
+ * printing and marking a piece need Order › Check pieces; making the tax invoice, or closing a note with nothing to
+ * invoice, needs Order › Make the tax invoice. Each step is also checked against the note's own place in its service.
+ */
 @ApiTags(API_TAGS.orders)
 @Audience('admin')
 @Controller('admin/orders/:id/stock-out-notes')
@@ -33,7 +37,7 @@ export class StockOutNotesController {
 
 	@Put(':noteId/rows/:rowId')
 	@HttpCode(200)
-	@RequirePermissions('order.update')
+	@RequirePermissions('order.check')
 	@ApiOperation({ operationId: 'checkStockOutPiece', summary: 'Mark one piece Good or Can’t go, with its reason' })
 	check(
 		@Param('id') id: string,
@@ -47,7 +51,7 @@ export class StockOutNotesController {
 
 	@Post(':noteId/invoice')
 	@HttpCode(200)
-	@RequirePermissions('order.update')
+	@RequirePermissions('order.invoice')
 	@ApiOperation({
 		operationId: 'stockOutNoteInvoice',
 		summary: 'Make the tax invoice from a checked stock-out note, for its good pieces only (picture 2)',
@@ -61,8 +65,25 @@ export class StockOutNotesController {
 		return this.invoicing.invoice(id, noteId, body, principal);
 	}
 
+	@Post(':noteId/close')
+	@HttpCode(200)
+	@RequirePermissions('order.invoice')
+	@ApiOperation({
+		operationId: 'stockOutNoteClose',
+		summary:
+			'Close a checked stock-out note none of whose pieces can go: no invoice, the pieces left out and held (OS-06)',
+	})
+	close(
+		@Param('id') id: string,
+		@Param('noteId') noteId: string,
+		@Body(new ZodValidationPipe(StockOutCloseWrite)) body: StockOutCloseWrite,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.invoicing.close(id, noteId, body, principal);
+	}
+
 	@Get(':noteId/pdf')
-	@RequirePermissions('order.update')
+	@RequirePermissions('order.check')
 	@ApiOperation({
 		operationId: 'stockOutNotePdf',
 		summary: 'Print the stock-out note (PDF); the first print starts it',

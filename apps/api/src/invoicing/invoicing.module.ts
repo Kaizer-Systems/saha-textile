@@ -5,6 +5,7 @@ import { DocumentsModule } from '../documents/documents.module';
 import { EDocsModule } from '../edocs/edocs.module';
 import { LedgerModule } from '../ledger/ledger.module';
 import { OrdersSetupModule } from '../orders-setup/orders-setup.module';
+import { AccountHoldService } from './account-hold.service';
 import { BooksDocumentsService } from './books-documents.service';
 import { AccountsInvoicesController, InvoicesController } from './invoices.controller';
 import { InvoicesService } from './invoices.service';
@@ -14,7 +15,7 @@ import { InvoicesService } from './invoices.service';
 	// AccountsTemplatesModule: each line's GST rate from RS-HSN-RATES (owner lock 12 Dec 2026).
 	imports: [LedgerModule, OrdersSetupModule, DocumentsModule, EDocsModule, AccountsTemplatesModule],
 	controllers: [InvoicesController, AccountsInvoicesController],
-	providers: [InvoicesService, BooksDocumentsService],
-	exports: [InvoicesService, BooksDocumentsService],
+	providers: [InvoicesService, BooksDocumentsService, AccountHoldService],
+	exports: [InvoicesService, BooksDocumentsService, AccountHoldService],
 })
 export class InvoicingModule {}

@@ -12,6 +12,8 @@ source_of_truth:
     - apps/api/src/reports/books-export.ts
     - apps/api/src/reports/books-reports.service.ts
     - apps/api/src/common/route-body-limit.ts
+    - docker/production/nginx/edge.conf.template
+    - docker/stack/nginx/edge.conf
     - packages/adapters-db-mongo/src/models/bank.model.ts
     - packages/adapters-db-mongo/src/repositories/books-import.repository.ts
     - apps/admin/src/app/features/accounts/books-import-page.ts
@@ -153,13 +155,18 @@ The file is read in the browser and sent as text (`ImportInput.text`). Bring in 
 
 ### How large a file may be
 
-| Limit                                       | Where                                                          | What a person sees                                                                                 |
-| ------------------------------------------- | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| 5,000,000 characters of text                | `IMPORT_TEXT_MAX_CHARS`, checked in the browser and by the API | "This file is too large to bring in", before anything is sent                                      |
-| 16 MiB for a request of the two POST routes | `IMPORT_BODY_MAX_BYTES`, set on those routes alone             | The same words, when the server answers `413`                                                      |
-| The proxy in front of the API               | `client_max_body_size` in the edge configuration               | The same words, when the proxy answers `413`. A file above the proxy's limit never reaches the API |
+One import takes a file of up to 5 MB. That is the one ceiling; the other limits follow from it and are stated together in `packages/contracts/src/books-import.ts`.
 
-The import routes name their own request limit with `@RouteConfig({ bodyLimit })`, and `bodyLimitFromRouteConfig` (`apps/api/src/common/route-body-limit.ts`) copies it onto the route when the API starts. Every other route keeps the server's ordinary limit ([Request lifecycle](../backend/request-lifecycle.md)).
+| Where it is checked                         | Limit                                                                                                                                     | Why                                                                                                                                  |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| The screen, before the file is read         | The file's size: 5 MB (`IMPORT_FILE_MAX_BYTES`). A larger file is refused with "This file is larger than 5 MB, the most one import takes" | The figure a person is told                                                                                                          |
+| The contract                                | As many characters of text as the file has bytes (`IMPORT_TEXT_MAX_CHARS`)                                                                | The text of a file is never longer than its bytes                                                                                    |
+| The API's two import routes                 | A request of 12 MB (`IMPORT_BODY_MAX_BYTES`)                                                                                              | Sent as JSON, a quote or a line break is written as two bytes, so the text can double; the request also carries the person's choices |
+| The edge, for `/admin/accounts/import` only | `client_max_body_size 12m` in a location of its own                                                                                       | The same request has to pass the proxy in front of the API                                                                           |
+
+The import routes name their own request limit with `@RouteConfig({ bodyLimit })`, and `bodyLimitFromRouteConfig` (`apps/api/src/common/route-body-limit.ts`) copies it onto the route when the API starts. The edge has a location for the import's address that is `location /` of the API with the larger limit (`docker/production/nginx/edge.conf.template`, and `docker/stack/nginx/edge.conf` for the local stack). Every other route and address keeps the ordinary limits ([Request lifecycle](../backend/request-lifecycle.md)). `scripts/deploy/edge-config.test.mjs` fails when the contract, the two edge files and the location drift apart.
+
+A request that is still too large (a file full of characters that JSON writes at length) is answered `413`, and the page says the same words.
 
 ### Refusals
 
@@ -190,5 +197,4 @@ The import routes name their own request limit with `@RouteConfig({ bodyLimit })
 - Zoho, Busy and Marg files are read as the template's four columns; a file in the program's own layout is rearranged first.
 - A second import with other balances can be brought in after the first. Only the same balances for the same start day and location are held back; an import saved before imports were named is not compared.
 - The Tally export writes every voucher as a journal, whatever its kind here.
-- The proxy in front of the API takes a smaller request than the import routes do, so on a server behind it the proxy's limit is the largest file that can be brought in.
 - The ledgers an import makes are made before its journal is posted. An import refused at that last step leaves those ledgers in the chart, with no balance.

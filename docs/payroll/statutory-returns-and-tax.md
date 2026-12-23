@@ -321,7 +321,7 @@ Records: `statutoryFilings` (one per return marked filed, with the State for pro
 
 ## Limitations
 
-- The statutory dues list (`GET /admin/accounts/statutory-dues`) is an API route with no admin screen.
+- The statutory dues list (`GET /admin/accounts/statutory-dues`) is shown on Accounts › Reports › Statutory dues, not on a payroll page.
 - The salary TDS file is the return's data as CSV, for the person who prepares the 24Q in the tax department's utility. It is not the utility's own file.
 - Gratuity is provided, not paid: no route pays a leaver's gratuity or uses up the provision.
 - The form number printed on Form 16 Part B under the Income-tax Rules 2026 is not confirmed with the company's chartered accountant.

@@ -189,4 +189,4 @@ A rules version is data. The pages below describe what reads it.
 - There is no final-settlement (supplementary) run: a leaver's overpayment is received back or written off by hand,
   and is never netted against the leaver's dues.
 - The form number printed on Form 16 Part B under the Income-tax Rules 2026 is not confirmed with the CA.
-- No admin screen reads the statutory dues list, and the worklist has no statutory rows.
+- The statutory dues list is shown on Accounts › Reports › Statutory dues ([Reports](./reports-and-report-builder.md#statutory-dues)); the worklist has no statutory rows.

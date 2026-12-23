@@ -74,8 +74,18 @@ Ticking the box shows two fields:
 
 The pop-up then asks the API what the payment's TDS is and shows one of two lines:
 
-- "TDS at 2% on ₹40,000.00: ₹800.00", with a second line when the payment crosses the section's yearly or monthly limit, and "No PAN on the supplier" when the higher rate applies.
+- "TDS at 2% on ₹40,000.00: ₹800.00", with a second line when the payment crosses the section's yearly or monthly limit, and "No PAN on the supplier" with the rate used when the higher rate applies.
 - "Under the section's limits (paid ₹… so far this year): no TDS on this payment." Nothing is deducted.
+
+Under the first line the block adds what the quote says about the company:
+
+| Line                                   | Shown when                                                                                                                                                                                                                         |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| "Not required this year…"              | The company has no duty under the section this year (`duty.required` is false): its confirmed turnover for the year before is within the section's limits, or it deducts under the main sections instead. Deducting stays allowed. |
+| "The turnover for … is not confirmed…" | The year's turnover is not confirmed on Settings › Company, so deducting is taken as required.                                                                                                                                     |
+| "The company has no TAN yet…"          | `tanMissing`: TDS can be deducted, and its challan waits for the TAN.                                                                                                                                                              |
+
+A section deducted once a year shows a tick box, **This is the tenancy's last payment**. Until the year's last month or that tick, the block says that nothing is deducted now (`deferred`). The tick is sent with the quote and with the payment as `tenancyEnds`.
 
 Only a TDS that applies is sent with the payment.
 
@@ -164,11 +174,16 @@ Salary TDS joins the same table. Each payroll run that is posted or paid adds on
 
 The day is `due.day` of the month `due.monthsAfter` months later, moved back to the month's last day when the month is shorter. With no rule for a month in the table, the page is refused with `tds_due_dates_not_installed`.
 
+### When the list cannot be shown
+
+The list needs three rule sets installed: the due-date rules (`tds_due_dates_not_installed`), the TDS sections with their `salary` entry (`tds_salary_section_not_installed`) and the law years (`income_tax_year_not_installed`). When one is missing, the table says so in words in place of its rows and shows **Open Accounts templates**, which leads to Settings › Accounts templates, where the rule set or a waiting newer version of it is installed. A company that has law updates wait for a person meets this after a release that brings a newer `RS-TDS`; the same waiting version is a row on the Worklist for people who may install templates ([How rule sets and templates install](./accounts-templates.md#how-rule-sets-and-templates-install)).
+
 ### Recording a challan
 
 1. Open Accounts › **TDS payable** and press **Record the challan** on the month and section.
 2. Check **Amount** (filled with what is still unpaid), **Paid on**, the **CIN** from the bank's challan receipt, and **Paid from** (a bank account).
-3. Press **Record the challan**.
+3. When the tax was paid late, type the interest the challan shows in **Interest paid on this challan**. The line under it gives the rates in force on the day paid, read from `RS-TDS` (`GET /admin/accounts/tds/interest-rates?day=`).
+4. Press **Record the challan**.
 
 The API then:
 
@@ -209,7 +224,7 @@ It is refused when an accepted bank line is matched to the payment (`undo_bank_m
 
 ### Deducting before the company has a TAN
 
-TDS may be deducted while the company has no TAN. The quote says so with `tanMissing`, and `GET /admin/accounts/statutory-dues` names the month of the first deduction under a TAN and the last day to apply, from the `TAN-APPLY` entry in force for that month ([Statutory dues](./payroll-rules.md#statutory-dues)). Entries paid by PAN never count towards it.
+TDS may be deducted while the company has no TAN. The quote says so with `tanMissing`, and Accounts › Reports › Statutory dues (`GET /admin/accounts/statutory-dues`) names the month of the first deduction under a TAN and the last day to apply, from the `TAN-APPLY` entry in force for that month ([Statutory dues](./payroll-rules.md#statutory-dues)). Entries paid by PAN never count towards it.
 
 ## The 26Q working
 
@@ -294,12 +309,13 @@ All routes are under `/admin/accounts/tds`.
 | POST   | `/challans`             | `accounts.edit`  | Record a challan and post it, once                                             |
 | POST   | `/challans/:id/undo`    | `accounts.edit`  | Undo a challan recorded wrongly                                                |
 | GET    | `/quarters`             | `accounts.index` | The return periods of this income-tax year and the one before, with their days |
+| GET    | `/interest-rates?day=`  | `accounts.index` | The interest rates on TDS deducted or paid late in force on a day              |
 | GET    | `/26q?quarter=`         | `accounts.index` | A return period's deductions                                                   |
 | GET    | `/receivable?from=&to=` | `accounts.index` | TDS customers deducted in a period                                             |
 | POST   | `/receivable/import`    | `accounts.edit`  | Tick **In 26AS** from a 26AS or AIS file                                       |
 | POST   | `/receivable/:id/26as`  | `accounts.edit`  | Tick or untick one deduction                                                   |
 
-`/choices`, `/quote` and `/quarters` read only rule data and open with the permission alone. Every other route covers the whole company and needs every location; anyone else gets `403 location_out_of_scope` ([the place guard](../backend/security-and-identity.md)).
+`/choices`, `/quote`, `/quarters` and `/interest-rates` read only rule data and open with the permission alone. Every other route covers the whole company and needs every location; anyone else gets `403 location_out_of_scope` ([the place guard](../backend/security-and-identity.md)).
 
 ### The quote
 
@@ -359,10 +375,8 @@ A newer version of `RS-TDS` is weighed against the deductions that stand before 
 
 ## Limitations
 
-- The **Record the challan** pop-up has no field for interest. `interestINR` is taken by the API only, and no screen shows the interest rates kept in `RS-TDS`.
+- The interest on a late challan is typed from the challan. The app shows the rates and works no interest out.
 - A challan's amount is never above what its month and section owe, so tax paid in excess by mistake is entered by hand as a journal.
-- The **Deduct TDS** block shows the tax, the limit crossed and the no-PAN note. It does not show the quote's `duty`, `tanMissing` or `deferred`, and it does not send `tenancyEnds`.
-- No admin screen reads `GET /admin/accounts/statutory-dues`.
 - The entries that raise the rate for a payee who filed no returns, and the entry that collects tax on a sale of goods, are data only: no payment or sale reads them.
 - A deduction by a customer that never reaches the statement stays unticked. Nothing writes it off.
 - The 26Q return file and Form 16A are prepared outside the app from the working.

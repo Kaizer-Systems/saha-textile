@@ -45,6 +45,7 @@ Accounts › **Reports** (`/accounts/reports`) opens for anyone with `accounts.i
 |                          | Sales register, Purchase register                                 | `/accounts/sales-and-purchases/…`                   | [Accounts lists](./accounts-lists.md#sales-and-purchases) |
 |                          | Journal register                                                  | `/accounts/vouchers/journal`                        | [Accounts lists](./accounts-lists.md#vouchers-tabs)       |
 |                          | Audit report                                                      | `/accounts/reports/audit`                           | [The audit report](#the-audit-report)                     |
+|                          | Statutory dues                                                    | `/accounts/reports/statutory-dues`                  | [Statutory dues](#statutory-dues)                         |
 | Receivables and payables | Customer outstanding with ageing                                  | `/accounts/reports/ageing/customers`                | [Outstanding with ageing](#outstanding-with-ageing)       |
 |                          | Customer money we hold                                            | `/accounts/reports/customer-money`                  | [Customer money we hold](#customer-money-we-hold)         |
 |                          | Supplier outstanding with ageing                                  | `/accounts/reports/ageing/suppliers`                | [Outstanding with ageing](#outstanding-with-ageing)       |
@@ -55,6 +56,7 @@ Accounts › **Reports** (`/accounts/reports`) opens for anyone with `accounts.i
 |                          | E-invoices, E-way bills                                           | `/accounts/e-invoices`, `/accounts/e-way-bills`     | [Tax invoices](./tax-invoices.md)                         |
 | Stock                    | Stock ageing, valuation, register, movements, In transit, Reorder | `/stock/…`, `/transfers/stock`                      | [Purchases and stock](../admin/purchases-and-stock.md)    |
 |                          | Stock verification (CARO 3(ii)(a))                                | `/accounts/reports/caro-stock`                      | [Stock verification](#stock-verification)                 |
+|                          | Form 3CD quantities (clause 35)                                   | `/accounts/reports/form-3cd-quantities`             | [Form 3CD quantities](#form-3cd-quantities)               |
 | Sales                    | Sales by anything (builder)                                       | `/accounts/reports/new?data=invoices`               | [The report builder](#the-report-builder)                 |
 | Fixed assets and payroll | Asset register, Depreciation                                      | `/accounts/assets`, `/accounts/assets/depreciation` | [Fixed assets](./fixed-assets.md)                         |
 | Cash                     | Cash sheets, Differences, Petty expenses, Counter summary         | `/cash/…`                                           | [Cash](./cash.md), [Counter](./counter.md)                |
@@ -271,6 +273,14 @@ Whether the order applies to the company's year, and the line itself, are read f
 
 Accounts › Reports › **Customer money we hold** lists, as at today, each customer's money that is still theirs: paid for orders with no issued tax invoice, held after a stock-out note and not decided, and in their wallet. Under the table the two ledgers the money sits in are shown, with whether they agree with the table. See [Financial statements](./financial-statements.md#customer-money-we-hold).
 
+## Statutory dues
+
+Accounts › Reports › **Statutory dues** (`/accounts/reports/statutory-dues`) lists every GST, TDS and payroll payment or return that is overdue, due soon or due later: what it is and for whom (a GSTIN, a TDS section, a State), the period, the due day, the money still owed where there is any, and its state. **Due soon** looks 7, 15, 30, 60 or 90 days ahead. Two notes show above the list when they apply: TDS has been deducted and the company has no TAN (with the last day to apply), and GSTINs whose due dates could not be read, with a link to Settings › Accounts templates. The figures come from `GET /admin/accounts/statutory-dues` ([Payroll rules](./payroll-rules.md#statutory-dues)). Below desktop width each due is a card.
+
+## Form 3CD quantities
+
+Accounts › Reports › **Form 3CD quantities (clause 35)** (`/accounts/reports/form-3cd-quantities`) shows the quantities of goods traded in a books year, item by item: opening, opening stock loaded, purchases, purchase returns, sales, sales returns, shortage, excess, other and closing, in pieces or metres. The line above the table says whether a tax audit applies on the year's turnover, with the turnover and the limits in force from `RS-LIMITS`, and whether the turnover is the one confirmed on Settings › Company or the books' sales. The year is one of the books years Close the year offers. Below desktop width each item is a card.
+
 ## Exports
 
 | What                                    | Where                                    | Formats                                                         |
@@ -361,6 +371,5 @@ Saved reports are kept in `reportDefinitions`, one document per report with its 
 
 ## Limitations
 
-- No admin screen shows the quantities of goods traded in a year; `form-3cd-quantities` is read through the API.
-- The audit report reads at most 10,000 audit records of a period. For a longer period its answer carries `complete: false` and holds the newest records only; the page shows no note for it. The edit log export refuses such a period instead ([Books import and export](./books-import-and-export.md#exporting-the-books)). The audit trail source reads 5,000 and is cut off at the newest records.
+- The audit report reads at most 10,000 audit records of a period. For a longer period its answer carries `complete: false` and holds the newest records only; the page says so above the table and asks for a shorter period. The edit log export refuses such a period instead ([Books import and export](./books-import-and-export.md#exporting-the-books)). The audit trail source reads 5,000 and is cut off at the newest records.
 - A pivot spreads at most 24 values; the rest are left out in their sorted order.

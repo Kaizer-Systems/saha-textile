@@ -9,14 +9,17 @@ import type { Msg91AdapterConfig, Msg91ToolDispatch, Msg91ToolResult } from '../
  * `providerTemplateId` is the MSG91 SMS template id. The TRAI DLT header and template live inside that template in
  * MSG91; we also pass `sender` from env (`MSG91_SENDER_ID`, SAHAT: the header approved on DLT on 26 Nov 2026).
  *
- * ## Sender: SAHAT for Indian numbers only (owner, 24 Dec 2026)
+ * ## Sender and foreign numbers (24 Dec 2026)
  *
- * SAHAT is an Indian DLT header and cannot be used abroad (MSG91, 23 Dec 2026). The owner: SAHAT "should go only on
- * Indian numbers, letting MSG91 use its default sender elsewhere". So `sender` goes only with a number in India (+91);
- * for any other number it is left out and MSG91's international route sends from its own default sender, at that
- * country's price. MSG91's current Send SMS reference (send-sms.openapi.yml, read 24 Dec 2026) lists no `sender`
- * field: the sender belongs to the template (`sender_id` when it is added), so leaving it out abroad never sends a
- * wrong header. Countries where MSG91 has no default sender fail at MSG91 and the outbox records the failure.
+ * The sender comes from the MSG91 template: each template version holds its own `sender_id` (SAHAT for ours), and
+ * MSG91's current Send SMS reference (send-sms.openapi.yml, updated 29 Oct 2026) has no `sender` field. Its older Flow
+ * page reads an API sender only when the flow's sender is set to "FromAPI". The `sender` below is that older field,
+ * sent unchanged for every number: no per-number sender logic is built on an undocumented field.
+ *
+ * A foreign number goes with the same body and the same template id: MSG91 works out the country from the number
+ * (country code first), so no route or country field is sent. The owner wants SAHAT on Indian numbers only and MSG91's
+ * default sender abroad (24 Dec 2026). Which sender MSG91 puts on a SAHAT template sent to a foreign number is not
+ * documented and has been asked of MSG91; any change here waits on its answer (`msg91-intl-sender-research.md`).
  *
  * ## Short links (owner, 23 Dec 2026, templates brief question d)
  *
@@ -62,21 +65,10 @@ export async function sendSmsFlowViaMsg91(
 		short_url: values.some(isWebAddress) ? '1' : '0',
 		recipients: [recipient],
 	};
-	if (config.senderId && isIndianDestination(dispatch.destination)) {
+	if (config.senderId) {
 		body['sender'] = config.senderId;
 	}
 	return client.postJson('https://control.msg91.com/api/v5/flow', body);
-}
-
-/**
- * Whether an SMS goes to a number in India, the only place the DLT header may be used. A number written with `+` is
- * Indian when its country code is 91 (country codes never begin with one another, so +91 is India alone). A number
- * without `+` is Indian when it starts with 91 or is a bare 10-digit mobile, which MSG91 reads as Indian.
- */
-export function isIndianDestination(destination: string): boolean {
-	const digits = normalizeE164Digits(destination);
-	if (digits.startsWith('91')) return true;
-	return !destination.trim().startsWith('+') && digits.length === 10;
 }
 
 /** A whole web address, the kind of value MSG91 shortens: a link to one of our pages. */

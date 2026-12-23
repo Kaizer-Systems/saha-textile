@@ -3,12 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Msg91HttpClient } from '../src/client.js';
 import { sendEmailViaMsg91 } from '../src/tools/email.tool.js';
 import { dispatchMsg91Tool } from '../src/tools/registry.js';
-import {
-	isIndianDestination,
-	isWebAddress,
-	normalizeE164Digits,
-	sendSmsFlowViaMsg91,
-} from '../src/tools/sms-flow.tool.js';
+import { isWebAddress, normalizeE164Digits, sendSmsFlowViaMsg91 } from '../src/tools/sms-flow.tool.js';
 import { sendWhatsappViaMsg91 } from '../src/tools/whatsapp.tool.js';
 import type { Msg91AdapterConfig, Msg91ToolDispatch } from '../src/types.js';
 
@@ -199,40 +194,10 @@ describe('SMS flow tool', () => {
 		]);
 	});
 
-	it('passes the DLT sender with an Indian number when configured', async () => {
+	it('passes the DLT sender when configured', async () => {
 		const { client, postJson } = recorder();
-		await sendSmsFlowViaMsg91(
-			client,
-			{ ...config, senderId: 'SAHAT' },
-			dispatch({ tool: 'sms.flow', destination: '+919830012345' }),
-		);
+		await sendSmsFlowViaMsg91(client, { ...config, senderId: 'SAHAT' }, dispatch({ tool: 'sms.flow' }));
 		expect(bodyOf(postJson)['sender']).toBe('SAHAT');
-	});
-
-	it.each(['+447700900123', '+12025550143', '+9715012345678', '+61412345678'])(
-		'leaves the sender out for %s, so MSG91 sends from its default sender abroad',
-		async (destination) => {
-			const { client, postJson } = recorder();
-			await sendSmsFlowViaMsg91(
-				client,
-				{ ...config, senderId: 'SAHAT' },
-				dispatch({ tool: 'sms.flow', destination }),
-			);
-			expect(bodyOf(postJson)).not.toHaveProperty('sender');
-			expect(bodyOf(postJson)['recipients']).toEqual([
-				expect.objectContaining({ mobiles: destination.slice(1) }),
-			]);
-		},
-	);
-
-	it('tells an Indian number from a foreign one', () => {
-		expect(isIndianDestination('+91 98300 12345')).toBe(true);
-		expect(isIndianDestination('919830012345')).toBe(true);
-		expect(isIndianDestination('9830012345')).toBe(true);
-		expect(isIndianDestination('+447700900123')).toBe(false);
-		expect(isIndianDestination('447700900123')).toBe(false);
-		// A 10-digit number written with + carries its own country code (+297 Aruba), so it is not a bare Indian mobile.
-		expect(isIndianDestination('+2975601234')).toBe(false);
 	});
 });
 

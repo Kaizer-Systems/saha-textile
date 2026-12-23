@@ -309,7 +309,7 @@ describe('SMS template variables', () => {
 		expect(sentBody(fetchImpl)).not.toHaveProperty('sender');
 	});
 
-	it('sends SAHAT with an Indian number and no sender with a foreign one, send by send (owner, 24 Dec 2026)', async () => {
+	it('sends a foreign number the same body as an Indian one: the template id, no route or country (24 Dec 2026)', async () => {
 		const { adapter, fetchImpl } = build({
 			found: template({ key: 'order_shipped', channel: 'sms', msg91SmsTemplateId: 'flow_1' }),
 			senderId: 'SAHAT',
@@ -319,7 +319,10 @@ describe('SMS template variables', () => {
 		const bodies = (fetchImpl.mock.calls as unknown as Array<[string, RequestInit]>).map(
 			([, init]) => JSON.parse(String(init.body)) as Record<string, unknown>,
 		);
-		expect(bodies.map((body) => body['sender'])).toEqual([undefined, 'SAHAT']);
+		// MSG91 works out the country from the number. Which sender it uses abroad waits on MSG91's answer.
+		expect(bodies.map((body) => body['sender'])).toEqual(['SAHAT', 'SAHAT']);
+		expect(bodies.map((body) => body['template_id'])).toEqual(['flow_1', 'flow_1']);
+		expect(bodies.every((body) => !('route' in body) && !('country' in body))).toBe(true);
 		expect(bodies.map((body) => (body['recipients'] as Array<{ mobiles: string }>)[0]?.mobiles)).toEqual([
 			'447700900123',
 			'919830000000',

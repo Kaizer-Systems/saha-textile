@@ -12,7 +12,12 @@ import { debounceTime, distinctUntilChanged } from 'rxjs/operators';
 
 import { type DraftBuyer, OrderDraftStore } from '@core/orders/order-draft.store';
 import { money } from '@core/orders/order-format';
-import { injectAdminCardsQuery, injectAdminCartQuery, OrdersGateway } from '@core/orders/orders.gateway';
+import {
+	injectAdminCardsQuery,
+	injectAdminCartPlacesQuery,
+	injectAdminCartQuery,
+	OrdersGateway,
+} from '@core/orders/orders.gateway';
 import { apiProblem } from '@core/purchasing/purchasing-format';
 import { LoaderStore } from '@core/state/loader.store';
 import { ICategory, ICategoryModel } from '@data-access/interfaces/category.interface';
@@ -56,6 +61,8 @@ export interface ShownRow {
 	/** Found by scanning its SKU (counter only). */
 	scanned: boolean;
 	problem: string | null;
+	/** Picture 11: the place the line would go from if the order were placed now (online only); null: not known. */
+	goesFrom: string | null;
 }
 
 /**
@@ -128,6 +135,21 @@ export class CreateOrder {
 		...(this.desk.on() ? this.counterStock() : this.businessPrices()),
 	}));
 	readonly cart = injectAdminCartQuery(() => this.draft.cartWrite());
+	/**
+	 * Order to Invoice brief, picture 11: where each line would go from if the order were placed now, by Settings ›
+	 * Order routing (never asked at the counter, which sells from its own shop). Shown only while it answers the cart
+	 * as it is now; a cart being priced again, or a failed read, shows no places.
+	 */
+	readonly places = injectAdminCartPlacesQuery(() => (this.desk.on() ? null : this.draft.cartWrite()));
+	private readonly placesNow = computed(() => {
+		const places = this.places.data();
+		const sent = this.draft.lines();
+		return !this.desk.on() && places && !this.places.isPlaceholderData() && places.lines.length === sent.length
+			? places
+			: null;
+	});
+	/** "Goes from two places": two parcels and two tax invoices, said before checkout. */
+	readonly goesFromTwo = computed(() => this.placesNow()?.places.length === 2);
 
 	/** The server answers line for line, in the order the lines were sent. */
 	readonly rows = computed<CartRow[]>(() => {
@@ -156,14 +178,17 @@ export class CreateOrder {
 					scanned: line.scanned,
 					// The counter sells what the store holds; "limited" says only that, so it is not shown.
 					problem: priced?.problem && priced.problem !== 'limited' ? priced.problem : null,
+					goesFrom: null,
 				}))
-			: this.rows().map((row) => ({
+			: this.rows().map((row, index) => ({
 					key: row.key,
 					priced: row.priced,
 					amount: row.priced ? this.money(row.priced.lineTotal) : '—',
 					quantity: this.quantityWords(row),
 					scanned: false,
 					problem: row.priced?.problem ?? null,
+					// The server answers line for line, in the order sent, as the cart does.
+					goesFrom: this.placesNow()?.lines[index]?.locationName ?? null,
 				})),
 	);
 	/** Checkout needs a buyer and every line sellable. */

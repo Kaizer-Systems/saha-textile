@@ -102,8 +102,13 @@ export interface StockPlaceRow {
 											{{ row.name }}
 										</a>
 										@if (row.here) {
+											<!-- Online (picture 11) requests come to a place that ships online orders, which
+												 need not be the header's location, so the row says that instead. -->
 											<span class="badge bg-light text-dark border">
-												{{ 'ord_stock_you_are_here' | transloco }}
+												{{
+													(s.at ? 'ord_stock_you_are_here' : 'ord_stock_requests_here')
+														| transloco
+												}}
 											</span>
 										}
 										<small class="d-block text-muted">{{ row.kind }}</small>
@@ -248,7 +253,7 @@ export class OrderStockPopup {
 			const kind = [
 				t(l.store ? 'location_store' : 'location_warehouse'),
 				...(here && s.at ? [t('ord_stock_this_counter')] : []),
-				...(!here && l.shipsOnline ? [t('ord_stock_ships_online')] : []),
+				...((!here || !s.at) && l.shipsOnline ? [t('ord_stock_ships_online')] : []),
 				...(l.otherState ? [t('ord_stock_branch_invoice', { state: l.otherState })] : []),
 			].join(' · ');
 			const free = Math.max(0, row?.free ?? 0);

@@ -32,8 +32,11 @@ export function stockWords(
 
 /**
  * Part 7 (locations brief §8, approved 7 Dec 2026): what a card says of its stock. At a counter: "0 here · 36
- * elsewhere", with what is on its way; on an online order: "31 online · ships from Barasat warehouse" (none online keeps
- * the plain words).
+ * elsewhere", with what is on its way; on an online order: "31 online · ships from Barasat warehouse".
+ *
+ * Order to Invoice brief, picture 11 (approved 22 Dec 2026): an online card with no free piece at a place that ships
+ * online orders, while a shop that doesn't ship holds some, says "None in places that ship"; with none anywhere it
+ * keeps the plain words ("0 in stock").
  */
 export function placeWords(
 	card: Pick<AdminProductCard, 'stock' | 'soldBy' | 'elsewhere' | 'onTheWay' | 'shipsFrom'>,
@@ -48,7 +51,7 @@ export function placeWords(
 			...(card.elsewhere > 0 ? [translate('ord_card_elsewhere', { qty: qty(card.elsewhere) })] : []),
 			...(card.onTheWay > 0 ? [translate('ord_card_on_the_way', { qty: qty(card.onTheWay) })] : []),
 		].join(' · ');
-	if (stock <= 0) return stockWords(card, translate);
+	if (stock <= 0) return card.elsewhere > 0 ? translate('ord_card_none_ship') : stockWords(card, translate);
 	return [
 		translate('ord_card_online', { qty: qty(stock) }),
 		...(card.shipsFrom ? [translate('ord_card_ships_from', { place: card.shipsFrom })] : []),
@@ -60,6 +63,8 @@ const OPEN_MS = 110;
 const HIDE_MS = 220;
 /** A press this long on a touch screen opens the menu, as a right-click does. */
 const LONG_PRESS_MS = 550;
+/** A finger held still on glass trembles: a press is given up only once it has moved this many pixels (a scroll). */
+const PRESS_SLOP_PX = 10;
 /** The panel's fixed width (its styles say the same). */
 const TIP_WIDTH = 300;
 
@@ -81,6 +86,11 @@ interface TipRow {
  * other stores (fixed size, own scroll, links, as the order globe's); right-click, or a long press on a tablet, opens
  * Stock in every location…, Request stock…, Open the item. On an online order it counts the website's stock and the
  * panel lists stock sitting in stores, not counted.
+ *
+ * Order to Invoice brief, picture 11: on an online order a shop that doesn't ship online orders has a link under its
+ * row, "Request it for Barasat warehouse" (the shipping place the server names in `requestFor`), which opens
+ * Transfers › Request stock on this item, from that shop, for that place. A tablet or phone has no hover, so the long
+ * press and its menu are the way there: the press holds through a finger's small movements.
  */
 @Component({
 	selector: 'app-order-product-card',
@@ -190,10 +200,27 @@ interface TipRow {
 							} @else {
 								<span>
 									<span class="q">{{ qty(row.free) }}</span>
-									<span class="text-muted">· {{ 'ord_tip_move_first' | transloco }}</span>
+									<span class="text-muted">
+										· {{ (requestPlace() ? 'ord_tip_no_ship' : 'ord_tip_move_first') | transloco }}
+									</span>
 								</span>
 							}
 						</li>
+						<!-- Picture 11: a shop that doesn't ship online can be asked to send its piece to a place that does. -->
+						@if (!atCounter() && !row.shipsOnline) {
+							@if (requestPlace(); as place) {
+								<li class="ord-stock-tip-row">
+									<a
+										class="txt-primary"
+										href="javascript:void(0)"
+										(click)="requestFrom(row.id)"
+									>
+										<i class="ri-truck-line me-1"></i>
+										{{ 'ord_tip_request_for' | transloco: { place } }}
+									</a>
+								</li>
+							}
+						}
 					}
 					<!-- co-hover (19 Dec 2026): when no store has a piece, say so, and what is still to come from suppliers. -->
 					@if (noneAnywhere()) {
@@ -268,6 +295,14 @@ interface TipRow {
 		:host {
 			display: block;
 			position: relative;
+		}
+		/* On a touch screen a long press opens the card's menu: the browser's own press menu and text selection stay out of it. */
+		@media (pointer: coarse) {
+			:host {
+				-webkit-touch-callout: none;
+				-webkit-user-select: none;
+				user-select: none;
+			}
 		}
 		/*
 		 * Part 7 (§8): the price and the button share a row only when both fit; otherwise the button goes on its own row
@@ -426,6 +461,7 @@ export class OrderProductCard implements OnDestroy {
 	private openTimer: ReturnType<typeof setTimeout> | undefined;
 	private hideTimer: ReturnType<typeof setTimeout> | undefined;
 	private pressTimer: ReturnType<typeof setTimeout> | undefined;
+	private pressAt: { x: number; y: number } | null = null;
 	private menuOpenedAt = 0;
 
 	readonly tipSub = computed(() => {
@@ -467,6 +503,15 @@ export class OrderProductCard implements OnDestroy {
 	readonly onOrder = computed(
 		() => this.cardStock()?.onOrder.find((row) => row.variantId === this.card().variantId)?.quantity ?? 0,
 	);
+	/**
+	 * Picture 11, online: the shipping place a request asks stock for (the server's `requestFor`), by name; null at a
+	 * counter, without Transfers › Request stock, or when the reader works at no place that ships online orders.
+	 */
+	readonly requestPlace = computed(() => {
+		const stock = this.cardStock();
+		if (this.atCounter() || !this.mayRequest() || !stock?.requestFor) return null;
+		return stock.locations.find((l) => l.id === stock.requestFor)?.name ?? null;
+	});
 	/** A new purchase order needs Purchases › New purchase order. */
 	readonly mayOrderMore = computed(() => this.auth.permissions().includes('purchase_order.create'));
 
@@ -529,14 +574,26 @@ export class OrderProductCard implements OnDestroy {
 	press(event: PointerEvent): void {
 		if (event.pointerType !== 'touch') return;
 		clearTimeout(this.pressTimer);
+		this.pressAt = { x: event.clientX, y: event.clientY };
 		this.pressTimer = setTimeout(() => this.openMenu(event.clientX, event.clientY), LONG_PRESS_MS);
 	}
 
+	/** The finger lifted, or the browser took the touch for a scroll: no menu. */
 	@HostListener('pointerup')
 	@HostListener('pointercancel')
-	@HostListener('pointermove')
 	release(): void {
 		clearTimeout(this.pressTimer);
+		this.pressAt = null;
+	}
+
+	/**
+	 * A finger held on glass never stays on one pixel, so a press is given up only once it has really moved (picture
+	 * 11: "on a tablet or phone a long press opens the card's menu"). Before, the first tremble ended it.
+	 */
+	@HostListener('pointermove', ['$event'])
+	moved(event: PointerEvent): void {
+		const from = this.pressAt;
+		if (from && Math.hypot(event.clientX - from.x, event.clientY - from.y) > PRESS_SLOP_PX) this.release();
 	}
 
 	private openMenu(x: number, y: number): void {
@@ -591,12 +648,19 @@ export class OrderProductCard implements OnDestroy {
 		await this.refresh();
 	}
 
+	/** Picture 11: the panel's "Request it for …" under a shop that doesn't ship online: asked from that shop. */
+	requestFrom(locationId: string): void {
+		void this.requestHere(locationId);
+	}
+
 	/**
 	 * Request stock for this store: the Transfers › Request stock popup itself, on this item, for the counter's store
-	 * (or, online, the header's location).
+	 * (or, online, a place that ships online orders: the server's `requestFor`). `from` names the shop to ask when the
+	 * panel's own link was pressed; without it the popup picks the place with the most free, as before.
 	 */
-	async requestHere(): Promise<void> {
+	async requestHere(from?: string): Promise<void> {
 		this.menuAt.set(null);
+		this.tipOpen.set(false);
 		const card = this.card();
 		const stock = await this.readStock();
 		const sku = stock?.variants.find((v) => v.variantId === card.variantId)?.sku;
@@ -614,6 +678,7 @@ export class OrderProductCard implements OnDestroy {
 		request.start({ view, item: view.items.find((i) => i.variantId === card.variantId) ?? null });
 		const to = stock?.requestFor;
 		if (to && view.reach.includes(to)) request.to.set(to);
+		if (from && from !== request.to() && view.locations.some((l) => l.id === from)) request.from.set(from);
 		if (await popup.result.catch(() => null)) await this.refresh();
 	}
 

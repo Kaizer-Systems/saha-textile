@@ -10,6 +10,7 @@ import { PAGE_EXPLAINS_ERRORS } from '@core/shipping/shipping.gateway';
 
 import type {
 	AdminCardStock,
+	AdminCartPlaces,
 	AdminCartView,
 	AdminCartWrite,
 	AdminCheckoutQuote,
@@ -102,6 +103,11 @@ export class OrdersGateway {
 
 	cart(body: AdminCartWrite): Observable<AdminCartView> {
 		return this.http.post<AdminCartView>(this.api('/cart'), body, PAGE_EXPLAINS_ERRORS);
+	}
+
+	/** Picture 11: where each line of the cart would go from if the order were placed now; nothing is saved. */
+	cartPlaces(body: AdminCartWrite): Observable<AdminCartPlaces> {
+		return this.http.post<AdminCartPlaces>(this.api('/cart/places'), body, PAGE_EXPLAINS_ERRORS);
 	}
 
 	cards(query: Partial<AdminProductCardQuery>): Observable<{ items: AdminProductCard[]; total: number }> {
@@ -518,6 +524,21 @@ export function injectAdminCartQuery(body: () => AdminCartWrite | null) {
 		queryFn: () => firstValueFrom(gateway.cart(body() as AdminCartWrite)),
 		enabled: !!body()?.lines.length,
 		placeholderData: (previous: AdminCartView | undefined) => previous,
+	}));
+}
+
+/**
+ * Picture 11: the place each cart line would go from, read with the cart (the same body) and again whenever a card's
+ * stock is read again. A failed read shows nothing: the places are a note for staff, never a condition of checkout.
+ */
+export function injectAdminCartPlacesQuery(body: () => AdminCartWrite | null) {
+	const gateway = inject(OrdersGateway);
+	return injectQuery(() => ({
+		queryKey: [...ORDERS_KEY, 'cart', 'places', body()],
+		queryFn: () => firstValueFrom(gateway.cartPlaces(body() as AdminCartWrite)),
+		enabled: !!body()?.lines.length,
+		placeholderData: (previous: AdminCartPlaces | undefined) => previous,
+		retry: false,
 	}));
 }
 

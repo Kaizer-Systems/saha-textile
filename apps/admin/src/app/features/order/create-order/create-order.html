@@ -177,7 +177,16 @@
 								/>
 								<div class="cart-content">
 									<h4>{{ row.priced?.title ?? '…' }}</h4>
-									@if (row.scanned) {
+									@if (row.goesFrom) {
+									<!-- Picture 11: the place this line would go from if the order were placed now. -->
+									<small
+										class="text-muted d-block mb-1"
+										[title]="'ord_cart_goes_from' | transloco: { place: row.goesFrom }"
+									>
+										<i class="ri-map-pin-2-line"></i>
+										{{ row.goesFrom }}
+									</small>
+									} @if (row.scanned) {
 									<small class="text-muted d-block">{{ 'counter_scanned' | transloco }}</small>
 									} @if (row.priced; as line) { @if (line.setHeading) {
 									<span class="badge ord-chip-set">{{ 'bundle' | transloco }}</span>
@@ -322,7 +331,19 @@
 					</ng-container>
 					} @else {
 					<ng-container *hasPermission="'order.create'">
-						@if (draft.count()) {
+						@if (draft.count()) { @if (goesFromTwo()) {
+						<!-- Picture 11: said before checkout, so two parcels and two invoices are no surprise. -->
+						<div
+							class="alert alert-info d-flex align-items-center mt-3 mb-0 gap-2"
+							role="status"
+						>
+							<i class="ri-information-line"></i>
+							<div>
+								<b>{{ 'ord_two_places_lead' | transloco }}</b>
+								{{ 'ord_two_places_rest' | transloco }}
+							</div>
+						</div>
+						}
 						<a
 							class="btn btn-animation payment-btn mt-4"
 							[class.disabled]="!canCheckout()"

@@ -445,14 +445,17 @@ jobs:
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
       # The layout scripts are plain Node with no package: no install needed. pnpm is still put on the PATH first,
-      # because setup-node caches through the package manager package.json names (pnpm), as in the other jobs.
+      # because setup-node reads the package manager package.json names (pnpm), as in the other jobs.
       - name: Setup pnpm
         uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
 
+      # Nothing is installed here, so there is no pnpm store to keep: with the cache left on, setup-node's closing
+      # step fails the job on the missing store folder after both checks have passed.
       - name: Setup Node
         uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version-file: .nvmrc
+          package-manager-cache: false
 
       # Every docker/production/layouts/<environment>.yaml planned as the deploy plans it: a file that is not valid,
       # a stop, or a warning not accepted in the file fails here instead of stopping a deploy later.

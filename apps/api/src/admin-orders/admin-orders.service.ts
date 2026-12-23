@@ -1707,8 +1707,9 @@ export class AdminOrdersService implements OnModuleInit {
 		// places the order is in its Order confirmed message instead.
 		const receipt = input.received && order.status !== 'awaiting_payment' ? ['payment_receipt'] : [];
 		const { saved, payment } = await this.transactions.withTransaction(async (context) => {
+			const paymentId = `pay_${randomUUID()}`;
 			const payment: OrderPayment = {
-				id: `pay_${randomUUID()}`,
+				id: paymentId,
 				orderId: id,
 				method: input.method,
 				state: input.received ? 'received' : 'pending',
@@ -1723,7 +1724,20 @@ export class AdminOrdersService implements OnModuleInit {
 				collector: input.method === 'cashOnDelivery' ? (input.collector ?? 'staff') : null,
 				collectedBy: input.method === 'cashOnDelivery' ? (input.collectedBy ?? null) : null,
 				receivedOn: input.received ? input.receivedOn : null,
-				receiptNumber: input.received ? await this.numbers.issue('receipt', { date: now }, context) : null,
+				// N4: a receipt voucher while the order has no tax invoice (an advance), a money receipt after; a voucher is
+				// counted by the GST registration of the place the order ships from, else of the place the money was taken.
+				receiptNumber: input.received
+					? await this.numbers.issue(
+							{ money: 'order', orderId: id },
+							{
+								date: now,
+								locationId: order.shipsFromLocationId ?? place?.locationId ?? null,
+								holder: { kind: 'payment', id: paymentId },
+								by: actor.id,
+							},
+							context,
+						)
+					: null,
 				note: input.note,
 				proofMediaId: input.proofMediaId,
 				...(picked
@@ -1807,7 +1821,17 @@ export class AdminOrdersService implements OnModuleInit {
 				state: 'received',
 				reference: input.reference,
 				receivedOn: input.receivedOn,
-				receiptNumber: await this.numbers.issue('receipt', { date: now }, context),
+				// N4: as Record payment numbers it (a receipt voucher before the order's tax invoice, a money receipt after).
+				receiptNumber: await this.numbers.issue(
+					{ money: 'order', orderId: id },
+					{
+						date: now,
+						locationId: order.shipsFromLocationId ?? payment.placeLocationId ?? null,
+						holder: { kind: 'payment', id: payment.id },
+						by: actor.id,
+					},
+					context,
+				),
 			};
 			await this.payments.save(received, context);
 			await this.books?.paymentReceived(received, order, context, actor.id);

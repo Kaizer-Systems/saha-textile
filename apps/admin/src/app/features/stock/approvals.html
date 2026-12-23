@@ -107,6 +107,7 @@
 								type="button"
 								class="btn btn-theme btn-sm"
 								[disabled]="busy() === request.id"
+								[appActsAt]="request.locationId"
 								(click)="approve(request)"
 							>
 								{{ 'approve' | transloco }}
@@ -115,6 +116,7 @@
 								type="button"
 								class="btn btn-outline btn-sm"
 								[disabled]="busy() === request.id"
+								[appActsAt]="request.locationId"
 								(click)="reject(request)"
 							>
 								{{ 'reject' | transloco }}

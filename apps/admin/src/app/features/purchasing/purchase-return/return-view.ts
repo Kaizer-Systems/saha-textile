@@ -19,6 +19,7 @@ import { PURCHASING_KEYS, PurchasingGateway } from '@core/purchasing/purchasing.
 import { NotificationService } from '@data-access/services/notification.service';
 import { inSentence } from '@features/accounts/voucher-view';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { ActsAtDirective } from '@shared/directives/acts-at.directive';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 
 import { ReturnSend } from './return-send';
@@ -45,6 +46,7 @@ export const returnStep = (doc: Pick<PurchaseReturn, 'status'>): number =>
 	selector: 'app-return-view',
 	templateUrl: './return-view.html',
 	imports: [
+		ActsAtDirective,
 		HasPermissionDirective,
 		PageWrapper,
 		RouterModule,

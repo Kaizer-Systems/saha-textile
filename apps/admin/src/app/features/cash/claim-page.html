@@ -25,6 +25,7 @@
 				class="btn btn-outline text-danger"
 				id="claim_reject_open"
 				[disabled]="busy()"
+				[appActsAt]="c.locationId"
 				(click)="toggleReject()"
 			>
 				{{ 'cash_reject' | transloco }}
@@ -34,6 +35,7 @@
 				class="btn btn-theme"
 				id="claim_approve"
 				[disabled]="busy() || !ready()"
+				[appActsAt]="c.locationId"
 				(click)="approve()"
 			>
 				{{ 'cash_approve' | transloco }}
@@ -92,6 +94,7 @@
 						class="btn btn-outline text-danger mt-2"
 						id="claim_reject"
 						[disabled]="busy() || !reason().trim()"
+						[appActsAt]="c.locationId"
 						(click)="reject()"
 					>
 						{{ 'cash_reject' | transloco }}

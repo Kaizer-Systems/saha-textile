@@ -53,6 +53,7 @@
 				@if (current.status === 'draft') {
 				<button
 					*hasPermission="'purchase_order.create'"
+					[appActsAt]="current.deliverToLocationId"
 					type="button"
 					class="btn btn-outline btn-sm"
 					(click)="edit()"
@@ -63,6 +64,7 @@
 				} @if (current.status === 'draft' || current.status === 'sent') {
 				<button
 					*hasPermission="'purchase_order.send'"
+					[appActsAt]="current.deliverToLocationId"
 					type="button"
 					class="btn btn-outline btn-sm"
 					(click)="send()"
@@ -73,6 +75,7 @@
 				} @if (canReceive()) {
 				<button
 					*hasPermission="'purchase.create'"
+					[appActsAt]="current.deliverToLocationId"
 					type="button"
 					class="btn btn-theme btn-sm"
 					id="po_receive"
@@ -84,6 +87,7 @@
 				} @if (canClose()) {
 				<button
 					*hasPermission="'purchase_order.cancel'"
+					[appActsAt]="current.deliverToLocationId"
 					type="button"
 					class="btn btn-outline btn-sm"
 					(click)="closeShort()"
@@ -102,6 +106,7 @@
 				</button>
 				<button
 					*hasPermission="'purchase_order.create'"
+					[appActsAt]="current.deliverToLocationId"
 					type="button"
 					class="btn btn-outline btn-sm"
 					(click)="copy()"
@@ -112,6 +117,7 @@
 				@if (canCancel()) {
 				<button
 					*hasPermission="'purchase_order.cancel'"
+					[appActsAt]="current.deliverToLocationId"
 					type="button"
 					class="btn btn-outline btn-sm"
 					(click)="cancelOrder()"

@@ -23,6 +23,7 @@ import { HistoryList } from '@features/accounts/history-list';
 import { historyWhen, type HistoryStep } from '@features/accounts/voucher-history';
 import { ReasonPopup } from '@features/purchasing/shared/reason-popup';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { ActsAtDirective } from '@shared/directives/acts-at.directive';
 
 import type { AdjustmentDetail, AdjustmentLayer, AdjustmentRequest } from '@saha-textile/contracts';
 
@@ -215,7 +216,16 @@ export function adjustmentHistory(
  */
 @Component({
 	selector: 'app-adjustment-page',
-	imports: [PageWrapper, TranslocoModule, RouterLink, RupeesPipe, ShortDatePipe, StockQuantityPipe, HistoryList],
+	imports: [
+		ActsAtDirective,
+		PageWrapper,
+		TranslocoModule,
+		RouterLink,
+		RupeesPipe,
+		ShortDatePipe,
+		StockQuantityPipe,
+		HistoryList,
+	],
 	templateUrl: './adjustment-page.html',
 })
 export class AdjustmentPage {

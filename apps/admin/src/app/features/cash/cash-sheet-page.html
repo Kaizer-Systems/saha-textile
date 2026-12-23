@@ -30,6 +30,7 @@
 			class="btn btn-theme"
 			id="cash_resolve"
 			[disabled]="!ready() || busy()"
+			[appActsAt]="v.sheet.locationId"
 			(click)="resolve()"
 		>
 			{{ 'cash_resolve' | transloco }}
@@ -109,6 +110,7 @@
 						type="button"
 						class="btn btn-outline mt-2"
 						id="cash_recount"
+						[appActsAt]="v.sheet.locationId"
 						(click)="countAgain()"
 					>
 						{{ 'cash_manager_recount' | transloco }}

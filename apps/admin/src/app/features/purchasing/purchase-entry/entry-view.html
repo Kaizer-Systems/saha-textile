@@ -53,6 +53,7 @@
 				@if (current.status === 'draft' || current.status === 'checked') {
 				<button
 					*hasPermission="'purchase.create'"
+					[appActsAt]="current.locationId"
 					type="button"
 					class="btn btn-outline btn-sm"
 					(click)="edit()"
@@ -62,6 +63,7 @@
 				</button>
 				<button
 					*hasPermission="'purchase.check'"
+					[appActsAt]="current.locationId"
 					type="button"
 					class="btn btn-theme btn-sm"
 					(click)="check()"
@@ -72,6 +74,7 @@
 				} @if (current.status === 'posted') {
 				<button
 					*hasPermission="'purchase_return.create'"
+					[appActsAt]="current.locationId"
 					type="button"
 					class="btn btn-outline btn-sm"
 					(click)="returnToSupplier()"
@@ -89,6 +92,7 @@
 				</button>
 				<button
 					*hasPermission="'purchase.void'"
+					[appActsAt]="current.locationId"
 					type="button"
 					class="btn btn-outline btn-sm"
 					(click)="voidEntry()"
@@ -335,6 +339,7 @@
 				<a
 					button
 					*hasPermission="'purchase.payment'"
+					[appActsAt]="current.locationId"
 					href="javascript:void(0)"
 					class="btn btn-animation btn-sm ms-auto"
 					(click)="recordPayment()"

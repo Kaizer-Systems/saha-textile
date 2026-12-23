@@ -41,6 +41,7 @@
 				@if (current.status === 'draft') {
 				<button
 					*hasPermission="'purchase_return.create'"
+					[appActsAt]="current.locationId"
 					type="button"
 					class="btn btn-outline btn-sm"
 					(click)="edit()"
@@ -50,6 +51,7 @@
 				</button>
 				<button
 					*hasPermission="'purchase_return.create'"
+					[appActsAt]="current.locationId"
 					type="button"
 					class="btn btn-outline btn-sm"
 					(click)="remove()"
@@ -59,6 +61,7 @@
 				</button>
 				<button
 					*hasPermission="'purchase_return.send'"
+					[appActsAt]="current.locationId"
 					type="button"
 					class="btn btn-theme btn-sm"
 					(click)="send()"
@@ -88,6 +91,7 @@
 				<!-- B7-ED5: a sent return with nothing settled can be cancelled. -->
 				<button
 					*hasPermission="'purchase_return.send'"
+					[appActsAt]="current.locationId"
 					type="button"
 					class="btn btn-outline btn-sm text-danger"
 					id="pr_undo_open"
@@ -225,6 +229,7 @@
 				<a
 					button
 					*hasPermission="'purchase_return.settle'"
+					[appActsAt]="current.locationId"
 					href="javascript:void(0)"
 					class="btn btn-animation btn-sm ms-auto"
 					(click)="settle()"

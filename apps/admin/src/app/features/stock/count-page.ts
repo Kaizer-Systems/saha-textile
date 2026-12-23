@@ -15,6 +15,7 @@ import { NotificationService } from '@data-access/services/notification.service'
 import { ScanPopup } from '@features/purchasing/shared/scan-popup';
 import { parseQuantity } from '@features/purchasing/shared/variant-grid';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { ActsAtDirective } from '@shared/directives/acts-at.directive';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { PluralPipe } from '@shared/pipes/language.pipes';
 
@@ -57,6 +58,7 @@ export function changedEntries(
 	selector: 'app-count-page',
 	templateUrl: './count-page.html',
 	imports: [
+		ActsAtDirective,
 		NumberDirective,
 		FormsModule,
 		PageWrapper,

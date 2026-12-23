@@ -12,6 +12,7 @@ import { apiProblem } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { ActsAtDirective } from '@shared/directives/acts-at.directive';
 import { revealOpened } from '@shared/utils/reveal-opened';
 
 import { CLAIM_PILL } from './claims-list';
@@ -25,7 +26,7 @@ import type { ClaimPayBack } from '@saha-textile/contracts';
  */
 @Component({
 	selector: 'app-cash-claim-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule],
+	imports: [ActsAtDirective, PageWrapper, TranslocoModule, FormsModule],
 	templateUrl: './claim-page.html',
 })
 export class CashClaimPage {

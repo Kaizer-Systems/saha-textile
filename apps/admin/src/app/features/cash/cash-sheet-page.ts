@@ -14,6 +14,7 @@ import { apiProblem } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { ActsAtDirective } from '@shared/directives/acts-at.directive';
 
 import { ALL_SETTLEMENTS, SHEET_PILL, istTime, signedRupees, settlementApplies } from './cash-format';
 import { CashCountPopup } from './count-popup';
@@ -29,7 +30,7 @@ type How = CashSettleWrite['how'];
  */
 @Component({
 	selector: 'app-cash-sheet-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, NgTemplateOutlet],
+	imports: [ActsAtDirective, PageWrapper, TranslocoModule, FormsModule, NgTemplateOutlet],
 	templateUrl: './cash-sheet-page.html',
 })
 export class CashSheetPage {

@@ -21,6 +21,7 @@ import { PURCHASING_KEYS, PurchasingGateway } from '@core/purchasing/purchasing.
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { ActsAtDirective } from '@shared/directives/acts-at.directive';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 
 import { ENTRY_STEPS, entryStep } from './entry-steps';
@@ -43,6 +44,7 @@ export type EntryTab = 'lines' | 'payments' | 'returns' | 'activity';
 	selector: 'app-entry-view',
 	templateUrl: './entry-view.html',
 	imports: [
+		ActsAtDirective,
 		HasPermissionDirective,
 		PageWrapper,
 		RouterModule,

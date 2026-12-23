@@ -39,6 +39,7 @@
 		<button
 			type="button"
 			class="btn btn-theme"
+			[appActsAt]="current.locationId"
 			(click)="scan()"
 		>
 			<i class="ri-barcode-line me-1"></i>
@@ -136,6 +137,7 @@
 			class="btn btn-outline"
 			id="count_save"
 			[disabled]="busy() || !pending().length"
+			[appActsAt]="current.locationId"
 			(click)="saveCounts()"
 		>
 			{{ 'save_counts' | plural: pending().length }}
@@ -145,6 +147,7 @@
 			class="btn btn-theme"
 			id="count_finish"
 			[disabled]="busy()"
+			[appActsAt]="current.locationId"
 			(click)="finish()"
 		>
 			{{ 'done_counting' | transloco }}
@@ -266,6 +269,7 @@
 			type="button"
 			class="btn btn-outline"
 			[disabled]="busy() || !differing().length"
+			[appActsAt]="current.locationId"
 			(click)="sendBack()"
 		>
 			{{ 'send_back_to_recount' | plural: (recount().size || differing().length) }}
@@ -276,6 +280,7 @@
 			class="btn btn-theme"
 			id="count_post"
 			[disabled]="busy()"
+			[appActsAt]="current.locationId"
 			(click)="post()"
 		>
 			{{ (canApprove() ? 'approve_and_post' : 'post_for_approval') | transloco }}

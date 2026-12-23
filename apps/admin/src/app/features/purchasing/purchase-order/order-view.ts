@@ -18,6 +18,7 @@ import {
 import { PURCHASING_KEYS, PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { ActsAtDirective } from '@shared/directives/acts-at.directive';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { PluralPipe } from '@shared/pipes/language.pipes';
 
@@ -53,6 +54,7 @@ export const stillToCome = (line: PurchaseOrderLine) => Math.max(0, line.quantit
 	selector: 'app-order-view',
 	templateUrl: './order-view.html',
 	imports: [
+		ActsAtDirective,
 		HasPermissionDirective,
 		PageWrapper,
 		PluralPipe,

@@ -12,6 +12,7 @@ import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { askReason } from '@features/purchasing/shared/popups';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { ActsAtDirective } from '@shared/directives/acts-at.directive';
 import { Pagination } from '@shared/ui/pagination/pagination';
 
 import { countQuantity } from './count-quantity';
@@ -31,7 +32,16 @@ export const isOwnRequest = (request: Pick<AdjustmentRequest, 'requestedBy'>, me
 @Component({
 	selector: 'app-approvals',
 	templateUrl: './approvals.html',
-	imports: [PageWrapper, Pagination, RouterModule, RupeesPipe, ShortDateTimePipe, StockQuantityPipe, TranslocoModule],
+	imports: [
+		ActsAtDirective,
+		PageWrapper,
+		Pagination,
+		RouterModule,
+		RupeesPipe,
+		ShortDateTimePipe,
+		StockQuantityPipe,
+		TranslocoModule,
+	],
 })
 export class Approvals {
 	private readonly router = inject(Router);

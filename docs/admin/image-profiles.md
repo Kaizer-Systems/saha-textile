@@ -23,7 +23,7 @@ An image profile tells the image worker what to make from a photo: its shape (or
 
 ## The list (`/setting/image-profiles`)
 
-Built-in profiles come first, then the rest by name. Each row shows the name (a built-in one carries the **Built in** chip), the shape with a small box drawn at that shape, the sizes made across every family (`80 – 2000 px` for Product 3:4, whose image swatches start at 80 px), the smallest photo (`1600 px short side`, `2560 px wide` or —), the fills joined the reader's way, the upload limit, how many photos hold a version of it, a **Status** switch and the actions.
+Built-in profiles come first, then the rest by name. Each row shows the name (a built-in one carries the **Built in** chip), the shape with a small box drawn at that shape, the sizes made across every family (`80 – 2000 px` for Product 3:4, whose image swatches start at 80 px), the smallest photo (`1600 px short side`, `2560 px wide` or —), the fills as a list in the reader's language, the upload limit, how many photos hold a version of it, a **Status** switch and the actions.
 
 - **Status** switches a profile on or off at once (`PUT /admin/media/profiles/:key` with `{ enabled }`). Off hides it from uploads and pickers; versions already made keep working.
 - **Edit** opens the form.
@@ -41,11 +41,11 @@ Changing anything needs `setting.edit`; seeing the list needs `attachment.index`
 | Formats and quality  | The website's format is shown (WebP; PNG for icons). Emails and link previews get JPEG by themselves. The worker does not produce AVIF. Quality empty keeps each family's own (80–86).             |
 | Smallest photo       | px wide or on the short side, and **Warn only** or **Refuse**; empty for no limit.                                                                                                                 |
 | Fills offered        | White padding, Blurred fill, Colour bars, Crop (focal point); icon profiles offer White background and Brand colour. Each card shows the fill at the profile's shape. Stretching is never offered. |
-| Max upload           | 1–100 MB. Release step `0021-media-upload-100-mb` raised the starting profiles still on the earlier 25 MB; a limit an admin chose, and profiles an admin made, stay.                               |
+| Max upload           | 1–100 MB. Release step `0021-media-upload-100-mb` sets seeded profiles stored with a 25 MB limit to 100 MB; a limit an admin chose, and profiles an admin made, stay.                              |
 | Accepted image types | Every type the worker reads (JPEG, PNG, WebP, AVIF, GIF, TIFF, SVG, JPEG XL, JPEG 2000, BMP, ICO, PSD); HEIC is turned into a JPEG in the browser. Changing the list keeps the profile's version.  |
 | Status               | On or off.                                                                                                                                                                                         |
 
-A new profile's key is made from its name (`Saree 2:3` → `saree_2x3`, a number added when taken) and never changes. A change to its shape, sizes or quality raises the profile's `version`; versions record the version they were made under, so such an edit applies to versions made afterwards and no live picture moves. Other changes (name, fills offered, smallest photo, largest upload, accepted types, on or off) are saved without raising it, so **Bring older versions up to date** does not count photos for them. Reprocess remakes older versions on purpose.
+A new profile's key is made from its name (`Saree 2:3` → `saree_2x3`, a number added when taken) and never changes. A change to its shape, sizes or quality raises the profile's `version`; versions record the version they were made under, so such an edit applies to versions made afterwards and no live picture changes. Other changes (name, fills offered, smallest photo, largest upload, accepted types, on or off) are saved without raising it, so **Bring older versions up to date** does not count photos for them. Reprocess remakes older versions on purpose.
 
 ## Rules the API keeps
 
@@ -65,9 +65,9 @@ Each add, edit and delete is audited (`media.profile.create`, `.update`, `.delet
 
 ## The product-card sizes
 
-The card family (shop cards and the product page's thumbnail strip) has 200, 400, 600, 700 and 960 px. The 600 px size serves phones: a two-up card is shown 126–185 px wide, so at 2.6–3× a phone needs about 500–560 px and would otherwise take the 700 px file. Release step `0006-media-card-600` gives built-in profiles still on the seeded 200, 400, 700 and 960 px the 600 px size and a new version, so **Bring older versions up to date** adds 600 px files to photos made before; card sizes an admin changed, and profiles an admin made, are left as they are. The step matches the old list exactly with `$eq`: on a free-form field Mongoose turns a bare array into `$in`, which would also match an admin's own sizes. The shop's card `sizes` attribute is set to match (`product-box-horizontal.ts`).
+The card family (shop cards and the product page's thumbnail strip) has 200, 400, 600, 700 and 960 px. The 600 px size serves phones: a two-up card is shown 126–185 px wide, so at 2.6–3× a phone needs about 500–560 px and would otherwise take the 700 px file. Release step `0006-media-card-600` gives built-in profiles stored with exactly 200, 400, 700 and 960 px the 600 px size and a higher version, so **Bring older versions up to date** adds 600 px files to photos that lack them; card sizes an admin changed, and profiles an admin made, are left as they are. The step matches the stored list exactly with `$eq`: on a free-form field Mongoose turns a bare array into `$in`, which would also match an admin's own sizes. The shop's card `sizes` attribute is set to match (`product-box-horizontal.ts`).
 
-The Image V2 swatch family (`swatch_image_v2`) has 120, 240 and 360 px, so the tile stays sharp on 3× phones. Release step `0012-media-swatch-v2-360` gives built-in profiles still on the seeded 120 and 240 px the 360 px size and a new version, the same way. The built-in **Swatch cut 1:1** profile (`swatch_1x1`) holds only the two square swatch families: it is the version every swatch cut is made under (see [Swatch cuts](./swatch-cuts.md)).
+The Image V2 swatch family (`swatch_image_v2`) has 120, 240 and 360 px, so the tile stays sharp on 3× phones. Release step `0012-media-swatch-v2-360` gives built-in profiles stored with exactly 120 and 240 px the 360 px size and a higher version, the same way. The built-in **Swatch cut 1:1** profile (`swatch_1x1`) holds only the two square swatch families: it is the version every swatch cut is made under (see [Swatch cuts](./swatch-cuts.md)).
 
 ## Tests
 

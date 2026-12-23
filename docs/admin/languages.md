@@ -33,11 +33,11 @@ The page and every change need `language.manage`, which the Administrator role h
 
 ## Writing a language's text (the Admin switch)
 
-The Admin switch is only about the admin's own words. Writing a language's text for the shop never waits on it: once a language is added, every form's Language switch shows its button with a yellow **Draft** badge and red to-do counts. Text missing in a draft language never stops Go Live: the Go Live checks ask only for the languages the shop shows.
+The Admin switch covers only the admin's own words. Writing a language's text for the shop never waits on it: once a language is added, every form's Language switch shows its button with a yellow **Draft** badge and red to-do counts. Text missing in a draft language never stops Go Live: the Go Live checks ask only for the languages the shop shows.
 
 ## Menu and button text comes with a release
 
-Every word the apps show that is not stored in the database ships as one file per language per app: `apps/admin/public/assets/i18n/xx.json` and `apps/storefront/public/assets/i18n/xx.json`, checked by `pnpm check:i18n-parity`. The API's build records which languages both apps ship (`dist/shipped-languages.json`, written by `write-language-manifest.ts` from the same commit; on a developer's Mac the API reads the files directly). The legal pages are counted from the database (Admin › Pages), with every other area.
+Every word the apps show that is not stored in the database ships as one file per language per app: `apps/admin/public/assets/i18n/xx.json` and `apps/storefront/public/assets/i18n/xx.json`, checked by `pnpm check:i18n-parity`. The API's build records which languages both apps ship (`dist/shipped-languages.json`, written by `write-language-manifest.ts` from the same commit; an API run from the repository in local development reads the files directly). The legal pages are counted from the database (Admin › Pages), with every other area.
 
 Adding a language takes two steps:
 

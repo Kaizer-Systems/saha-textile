@@ -15,7 +15,7 @@ source_of_truth:
 
 # Admin orientation
 
-The admin application is the private workspace for operators. It covers the catalogue, orders, accounts, stock, people, content, configuration and reporting. It is an Angular 22 single-page application with lazy-loaded feature routes. Nearly every screen reads and writes through the API; a small set of older screens still reads static JSON (see [State and data](./state-and-data#data-sources)).
+The admin application is the private workspace for operators. It covers the catalogue, orders, accounts, stock, people, content, configuration and reporting. It is an Angular 22 single-page application with lazy-loaded feature routes. Nearly every screen reads and writes through the API; a small set of screens reads static JSON files (see [State and data](./state-and-data#data-sources)).
 
 ## Recommended reading sequence
 
@@ -80,7 +80,7 @@ The sidebar comes from `shared/data/menu.ts` and is filtered by the permissions 
 | Authority        | One role and extra permissions for each person, against the permission registry; see [Users, roles and audit](./users-roles-and-audit)                                      |
 | Customers        | List, create, edit, soft delete, recycle bin, restore, customer ledger, gift cards, businesses and price zones                                                              |
 | Catalogue        | Product form with Save and next, bulk actions and drafts, bundles, categories, attributes with swatch pictures, redirects, add-on templates, FAQ, and questions and answers |
-| Orders           | Order list and page, create order and checkout on the real API, refunds                                                                                                     |
+| Orders           | Order list and page, create order and checkout through the API, refunds                                                                                                     |
 | Money            | Accounts (books, GST, TDS, banks, assets), cash, payroll, sales commission, expense bills and e-documents                                                                   |
 | Stock            | Purchases, stock with held pieces and approvals, counts, opening stock, reports, transfers between locations                                                                |
 | Media            | Media library, image profiles, home banners, review moderation and the YouTube field                                                                                        |
@@ -122,7 +122,7 @@ Hiding an action improves usability but does not secure it. The API authenticate
 
 See [Brand Kit](./brand-kit.md) for the screen that sets it.
 
-`app.ts` sets `--theme-color` (and `--theme-deep`, its darker shade for white words) on the page root from the Brand Kit's `adminThemeColor` (the last colour is kept in this browser so the next start paints in it), and Brand Kit previews a picked colour at once and restores the saved one if the page closes unsaved. Styles never type the theme's hex. They use the helpers in `public/assets/scss/utils/_theme-color.scss`:
+`app.ts` sets `--theme-color` (and `--theme-deep`, its darker shade for white words) on the page root from the Brand Kit's `adminThemeColor`. The last colour is kept in the browser, so the next start paints in it. Brand Kit previews a picked colour at once and restores the saved one if the page closes unsaved. Styles never type the theme's hex. They use the helpers in `public/assets/scss/utils/_theme-color.scss`:
 
 | Helper            | Gives                                                          |
 | ----------------- | -------------------------------------------------------------- |
@@ -130,7 +130,7 @@ See [Brand Kit](./brand-kit.md) for the screen that sets it.
 | `tc-alpha($c, n)` | The theme colour at `n` percent, through `color-mix()`         |
 | `tc-shade($c, n)` | The theme colour `n` points lighter or darker, keeping its hue |
 
-Charts read the colour at run time through `themeColor()` in `core/brand/theme-color.ts`. The SCSS `$primary-color` variable is kept only so old rules still compile.
+Charts read the colour at run time through `themeColor()` in `core/brand/theme-color.ts`. The SCSS `$primary-color` variable is the marker the helpers recognise as the theme colour: a helper given `$primary-color` answers from `--theme-color`, and any other colour is worked out in Sass.
 
 ## Before making an admin change
 

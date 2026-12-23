@@ -961,6 +961,17 @@ export class OrderStatusPopup {
 		return !this.pieceRows().length || this.parcelItems() > 0;
 	}
 
+	/** The parcel's pop-up has something to save: a step picked, or a courier detail that differs from the parcel's. */
+	private parcelChanged(): boolean {
+		const parcel = this.parcel();
+		return (
+			this.parcelTo() !== null ||
+			this.courierName().trim() !== parcel?.courierName ||
+			this.trackingNumber().trim() !== parcel?.trackingNumber ||
+			(this.trackingUrl().trim() || null) !== (parcel?.trackingUrl ?? null)
+		);
+	}
+
 	private courierReady(): boolean {
 		return !!this.courierName().trim() && !!this.trackingNumber().trim();
 	}
@@ -988,7 +999,9 @@ export class OrderStatusPopup {
 				this.courierReady() &&
 				(this.parcelTo() !== 'delivered' || !!this.deliveredOn()) &&
 				// A parcel found delivered when it was read again takes no step and no correction.
-				this.parcelOptions().length > 0
+				this.parcelOptions().length > 0 &&
+				// Nothing is picked when it opens, so Save waits for a step or a changed courier detail.
+				this.parcelChanged()
 			);
 		if (this.mode() === 'cancelPieces') return this.parcelItems() > 0 && this.refundReady();
 		const chosen = this.chosen();

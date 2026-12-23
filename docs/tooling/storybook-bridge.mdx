@@ -28,6 +28,6 @@ import { ChildToolGateway } from '@site/src/components/ChildToolGateway';
 
 This page opens Storybook, the component reference. One Angular renderer serves storefront, admin and shared stories, with the portal's visual theme.
 
-The catalogue includes the Admin PIN Pad, idle-lock modal, the YouTube video and videos fields, the Videos page cards and players, and the Contact Us sent popup. `shared/ui/social-sign-in` has a specimen covering provider states. Route and page orchestration belongs to integration and Playwright tests. The storefront full-page loader is a deliberately permanent specimen.
+Stories sit under three top-level contexts, **Storefront**, **Admin** and **Shared**, and inside each by kind, such as Foundation, Layout, Navigation, Forms, Commerce, Media, Popups, Feedback and Skeletons. A component with several states, such as the social sign-in buttons with their provider states, has one story per state. Loading stories, under Feedback and Skeletons, are permanent: they show the loading UI itself. Route and page orchestration belongs to integration and Playwright tests.
 
 Every reusable shop and admin component needs a story: the build runs `scripts/check-component-coverage.mjs` first and fails when one has none. See [Generated surfaces](/tooling/generated-surfaces-and-runtime) for the rule and the commands.

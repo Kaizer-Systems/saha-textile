@@ -32,7 +32,7 @@ import { ChildToolGateway } from '@site/src/components/ChildToolGateway';
 	symbol="schema-observatory"
 />
 
-This page opens the database catalogue, generated from the Mongoose models in `packages/adapters-db-mongo/src/models`. It describes every collection a model writes to. Generation never connects to a database; its sample documents were exported from the API sandbox's demo data beforehand.
+This page opens the database catalogue, generated from the Mongoose models in `packages/adapters-db-mongo/src/models`. It describes every collection a model writes to. Generation never connects to a database; its sample documents come from a file exported from the API sandbox's demo data.
 
 ## What the catalogue shows
 
@@ -98,11 +98,11 @@ So adding a model means adding its line, and its star if it has none; adding an 
 
 ### What "the last release" is
 
-The changes are counted from the newest release tag `production-<yyyymmdd>-<hhmmss>-<sha8>`, which `deploy.yml` pushes after each healthy production deploy (see [Release Console](/tooling/release-console)). The date and time in the name order the tags, so a newer release is picked up by itself on the next build. Until the first production release, the catalogue compares with dev as it was on 7 Nov 2026: commit `fc5454dc`, the merge of pull request #6. The page says which one it used, with the commit and the date.
+The changes are counted from the newest release tag `production-<yyyymmdd>-<hhmmss>-<sha8>`, which `deploy.yml` pushes after each healthy production deploy (see [Release Console](/tooling/release-console)). The date and time in the name order the tags, so a newer release is picked up by itself on the next build. While no release tag exists, the catalogue compares with a fixed commit of `dev`, `BEFORE_FIRST_RELEASE` in `changes.ts` (commit `fc5454dc`). The page says which one it used, with the commit and the date.
 
 The comparison is worked out when the catalogue is built, from the code alone:
 
-1. `git tag --list production-*` finds the newest release tag; without one, the 7 Nov commit is used.
+1. `git tag --list production-*` finds the newest release tag; without one, the `BEFORE_FIRST_RELEASE` commit is used.
 2. `git archive` copies that commit's `packages` folder into a temporary folder. Each workspace package there is pointed at its own source (`src/`) instead of a build it never had, and the outside libraries it needs, such as Mongoose and zod, are linked to the ones installed today.
 3. `read-fields-at.ts` loads that copy's models in a process of its own, so they never meet today's models in Mongoose's model registry, and reads their fields with the same `compileFields` the catalogue uses.
 4. Each collection is compared with today's, field by field: its type and list element, whether it is required, whether it is hidden unless asked for, its default and its allowed values. The temporary folder is removed.
@@ -113,7 +113,7 @@ The same commit and tags always give the same result. The release tags live on G
 
 The API reference is Scalar `@scalar/api-reference` 1.76.0. It names an operation `#tag/<tag slug>/<METHOD><path>`, for example `/api/reference/#tag/orders/GET/orders/mine`, or `#<METHOD><path>` when the operation has no tag. The catalogue matches each route in the code to its operation in the OpenAPI document by method and path, keeps that operation's `operationId`, and builds the link from the operation's first tag in the same document Scalar draws. Moving operations between tags or groups changes the links on the next build, so they keep landing.
 
-If the Scalar entry (`apps/developer-portal-scalar/src/main.ts`) ever sets `generateOperationSlug`, `generateTagSlug` or `pathRouting`, the links would follow another pattern, so the build stops and points at `scalar-anchors.ts`. Without `--openapi`, routes are listed without links.
+If the Scalar entry (`apps/developer-portal-scalar/src/main.ts`) sets `generateOperationSlug`, `generateTagSlug` or `pathRouting`, the links follow another pattern, so the build stops and points at `scalar-anchors.ts`. Without `--openapi`, routes are listed without links.
 
 ### How "Used by" is worked out
 

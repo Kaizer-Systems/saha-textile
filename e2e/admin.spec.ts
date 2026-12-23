@@ -97,11 +97,14 @@ test.describe('Saved through the API', () => {
 		const saved = await withDatabase((db) => db.collection('seoRedirects').findOne({ sourcePath: path }));
 		expect(saved?.['targetPath']).toBe('/en/about-us');
 
-		// The shop refreshes its copy of the rows on a short timer, so a save shows up on the next one.
-		const status = async () => (await request.get(`${SHOP}${path}`, { maxRedirects: 0 })).status();
-		await expect.poll(status, { timeout: 70_000, intervals: [1_000] }).toBe(301);
-		const answer = await request.get(`${SHOP}${path}`, { maxRedirects: 0 });
-		expect(answer.headers()['location']).toContain('/en/about-us');
+		// The shop refreshes its copy of the rows on a short timer, so a save shows up on the next one. Each shop copy
+		// has its own timer: with two copies, a second request after a 301 reached the copy that had not refreshed yet
+		// and was answered without a redirect (24 Dec 2026). So the answer that says 301 is the one whose address is read.
+		const moved = async () => {
+			const answer = await request.get(`${SHOP}${path}`, { maxRedirects: 0 });
+			return answer.status() === 301 ? `301 to ${answer.headers()['location']}` : `${answer.status()}`;
+		};
+		await expect.poll(moved, { timeout: 70_000, intervals: [1_000] }).toMatch(/^301 to .*\/en\/about-us/);
 	});
 
 	test('an answer to a product question reaches the product page', async ({ page }) => {

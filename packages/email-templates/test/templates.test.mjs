@@ -509,16 +509,16 @@ describe('the payment reminder email (templates brief round 11, l, schedule set 
 	const BOX =
 		'Invoice number TI/26-27/000006 Invoice date 22 Dec 2026 Order ST-2612-632974 Amount due ₹11,548 Due date 21 Jan 2027';
 
-	it.each(['21 days', '14 days', '7 days', '3 days', '1 day'])(
+	it.each(['23 days', '21 days', '14 days', '7 days', '3 days', '1 day'])(
 		'reads right %s before the due day (weekly, then 7 and 3 days before)',
 		(days) => {
 			expect(renderSample(reminder.subject, before(days))).toBe(
 				'Reminder: ₹11,548 due on 21 Jan 2027 for Saha Textile invoice TI/26-27/000006',
 			);
 			expect(read(before(days))).toContain(
-				`A payment is due soon Hello Nandini Boutique, payment for invoice TI/26-27/000006 is due in ${days}, on 21 Jan 2027. ${BOX} A copy of the invoice is attached to this email as a PDF.`,
+				`Payment reminder Hello Nandini Boutique, payment for invoice TI/26-27/000006 is due in ${days}, on 21 Jan 2027. ${BOX} A copy of the invoice is attached to this email as a PDF.`,
 			);
-			expect(read(before(days))).not.toContain('Overdue by');
+			expect(read(before(days))).not.toMatch(/Overdue by|soon/);
 		},
 	);
 

@@ -657,6 +657,8 @@ export const TEMPLATES = [
 		// email for every reminder of a tax invoice on credit, worded by two flags. Before the due day (weekly from the
 		// first send, then 7 and 3 days before) it reads "is due in {{days}}"; on the day, is_due_today; once past it
 		// (every other day), is_overdue: "was due on …, {{days}} ago". `days` is the whole phrase, "1 day" or "3 days".
+		// The heading before the due day is a plain "Payment reminder", not the drawn "A payment is due soon", because
+		// the first weekly reminders go weeks ahead of the due day, where "soon" reads wrong.
 		name: 'payment_reminder',
 		c: 30,
 		group: 'Orders',
@@ -688,7 +690,7 @@ export const TEMPLATES = [
 			h1('A payment is due today') +
 			p('Hello {{name}}, payment for invoice <b>{{invoice_number}}</b> is due today, <b>{{due_date}}</b>.') +
 			'{{else}}' +
-			h1('A payment is due soon') +
+			h1('Payment reminder') +
 			p(
 				'Hello {{name}}, payment for invoice <b>{{invoice_number}}</b> is due in {{days}}, on <b>{{due_date}}</b>.',
 			) +

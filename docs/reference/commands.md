@@ -289,6 +289,7 @@ A pull request runs these jobs (`.github/workflows/ci.yml`). `pnpm pipeline:loca
 ## Related pages
 
 - [Repository scripts](./scripts.md)
+- [GitHub workflows](./workflows.md)
 - [Local development](../getting-started/local-development.md)
 - [Operations overview](../operations/overview.md)
 - [Environment variables](../operations/environment-variables.md)

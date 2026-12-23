@@ -218,6 +218,25 @@ describe('a country with several zones: only while every zone is inside its hour
 		expect(promotionalWindowOpen(US, at('2027-07-01T23:00:00Z'), RULES)).toBe(false);
 	});
 
+	it('in Russia, from Kaliningrad (UTC+2) to Kamchatka (UTC+12), about two hours a day: 07:00 to 09:00 UTC', () => {
+		const RU: SmsPlace = {
+			country: 'RU',
+			timeZones: [
+				'Europe/Kaliningrad',
+				'Europe/Moscow',
+				'Asia/Yekaterinburg',
+				'Asia/Vladivostok',
+				'Asia/Kamchatka',
+			],
+		};
+		// 09:00 in Kaliningrad opens it; 21:00 in Kamchatka (10:00–12:00 Moscow time) closes it.
+		expect(promotionalWindowOpen(RU, at('2026-12-24T06:59:00Z'), RULES)).toBe(false);
+		expect(promotionalWindowOpen(RU, at('2026-12-24T07:00:00Z'), RULES)).toBe(true);
+		expect(promotionalWindowOpen(RU, at('2026-12-24T08:59:00Z'), RULES)).toBe(true);
+		expect(promotionalWindowOpen(RU, at('2026-12-24T09:00:00Z'), RULES)).toBe(false);
+		expect(iso(nextPromotionalWindow(RU, at('2026-12-24T10:00:00Z'), RULES).at)).toBe('2026-12-25T07:00:00.000Z');
+	});
+
 	it('skips every day when the zones never share an hour, and says it found none', () => {
 		// Twelve hours apart: one zone's 09:00 is the other's 21:00.
 		const apart: SmsPlace = { country: 'ZZ', timeZones: ['Etc/GMT', 'Etc/GMT-12'] };

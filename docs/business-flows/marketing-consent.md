@@ -103,7 +103,9 @@ SMS for those numbers should be triggered respectively in that particular window
 - **A country with several zones** gets an SMS only while every one of its zones is inside its hours (owner, 24 Dec
   2026: "send only while it's daytime in all of the countries' zones"). For the USA, with Alaska and Hawaii, the window
   is 14:00–19:00 New York time in winter and 15:00–19:00 in summer (Hawaii keeps no daylight saving), Monday to
-  Saturday. A day with no hours common to all zones is skipped and named in the log; a window that opens on no day of
+  Saturday; every zone the tz data lists for a country counts, so customers in Alaska and Hawaii are never left out.
+  Russia, with zones from Kaliningrad (UTC+2) to Kamchatka (UTC+12), gets about two hours a day: 07:00–09:00 UTC
+  (10:00–12:00 Moscow time). That is expected under the rule. A day with no hours common to all zones is skipped and named in the log; a window that opens on no day of
   the next 14 (and the first days of any later entry) drops the SMS as `no_promotional_hours`.
 - **A screen** to edit the hours by country is being briefed separately; until then they are changed as data in the
   collection.

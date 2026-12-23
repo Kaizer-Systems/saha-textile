@@ -1325,6 +1325,12 @@ export const StructurePreviewInput = z.object({
 	payINR: Rupees,
 	/** Brief 26 SR1: `payINR` is the yearly CTC, split with the employer's share inside it. */
 	ctc: z.boolean().default(false),
+	/**
+	 * For a CTC: whether the person the split is for is on PF and on ESI (the ticks of the employee form), so the
+	 * employer's share inside the CTC is theirs; on when not said (a structure's own example).
+	 */
+	pfOn: z.boolean().optional(),
+	esiOn: z.boolean().optional(),
 });
 export type StructurePreviewInput = z.infer<typeof StructurePreviewInput>;
 export type StructurePreviewInputValue = z.input<typeof StructurePreviewInput>;

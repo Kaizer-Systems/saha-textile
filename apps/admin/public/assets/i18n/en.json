@@ -14254,6 +14254,7 @@
 	"payroll_wages_over_half": "Over the 50% line",
 	"payroll_apply_structure": "Apply a structure",
 	"payroll_monthly_pay": "Monthly pay (₹)",
+	"payroll_ctc_year": "Yearly CTC (₹)",
 	"payroll_apply": "Apply",
 	"payroll_schemes_title": "Which schemes apply",
 	"payroll_schemes_sub": "Worked out every month from headcount and pay; you confirm when one starts.",

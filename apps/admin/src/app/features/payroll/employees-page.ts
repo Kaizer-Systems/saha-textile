@@ -596,15 +596,38 @@ export class EmployeesPage {
 		this.form.update((f) => ({ ...f, structure: { ...f.structure, [head]: value } }));
 	}
 
-	/** S4: fill the structure from a template on the pay typed. */
+	/** The structure picked in Apply a structure, and whether it is built from the yearly CTC. */
+	readonly template = computed(() => this.templates.data()?.find((t) => t.id === this.templateId()) ?? null);
+	readonly templateFromCtc = computed(() => this.template()?.basis === 'ctc');
+
+	/**
+	 * S4, SR1: fill the structure from a template on the amount typed. A structure built from the month's gross splits
+	 * the monthly pay typed. One built from the yearly CTC splits the CTC typed with the employer's PF, ESI and gratuity
+	 * inside it, for the person's own PF and ESI ticks, as Salary structures shows it and a revision works it; the
+	 * person then keeps the structure and the CTC, and a CTC the heads do not fit in is refused.
+	 */
 	async applyTemplate(): Promise<void> {
-		const template = this.templates.data()?.find((t) => t.id === this.templateId());
+		const template = this.template();
 		if (!template) return;
+		const ctc = this.templateFromCtc();
+		const { pfOn, esiOn } = this.form();
 		try {
 			const preview = await firstValueFrom(
-				this.gateway.previewStructure({ components: template.components, payINR: this.templatePay() }),
+				this.gateway.previewStructure({
+					components: template.components,
+					payINR: this.templatePay(),
+					...(ctc ? { ctc, pfOn, esiOn } : {}),
+				}),
 			);
-			this.form.update((f) => ({ ...f, structure: { ...f.structure, ...preview.structure } }));
+			if (preview.fits === false) {
+				this.notifier.showError(this.transloco.translate('rev_check_rest_below_zero'));
+				return;
+			}
+			this.form.update((f) => ({
+				...f,
+				structure: { ...f.structure, ...preview.structure },
+				...(ctc ? { templateId: template.id, ctcYearINR: this.templatePay() } : {}),
+			}));
 		} catch (error) {
 			this.notifier.showError(this.transloco.translate(`payroll_problem_${apiProblem(error, 'failed')}`));
 		}

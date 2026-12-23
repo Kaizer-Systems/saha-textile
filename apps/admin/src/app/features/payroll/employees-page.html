@@ -483,8 +483,8 @@
 					id="emp_template_pay"
 					type="number"
 					min="0"
-					[attr.aria-label]="'payroll_monthly_pay' | transloco"
-					[placeholder]="'payroll_monthly_pay' | transloco"
+					[attr.aria-label]="(templateFromCtc() ? 'payroll_ctc_year' : 'payroll_monthly_pay') | transloco"
+					[placeholder]="(templateFromCtc() ? 'payroll_ctc_year' : 'payroll_monthly_pay') | transloco"
 					[ngModel]="templatePay()"
 					(ngModelChange)="templatePay.set(+$event)"
 				/>

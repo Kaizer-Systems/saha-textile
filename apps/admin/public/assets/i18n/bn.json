@@ -14254,6 +14254,7 @@
 	"payroll_wages_over_half": "50% সীমার উপরে",
 	"payroll_apply_structure": "একটি কাঠামো বসান",
 	"payroll_monthly_pay": "মাসিক বেতন (₹)",
+	"payroll_ctc_year": "বার্ষিক CTC (₹)",
 	"payroll_apply": "বসান",
 	"payroll_schemes_title": "কোন প্রকল্প প্রযোজ্য",
 	"payroll_schemes_sub": "প্রতি মাসে কর্মী সংখ্যা ও বেতন থেকে হিসাব; কোনোটা শুরু হলে আপনি নিশ্চিত করবেন।",

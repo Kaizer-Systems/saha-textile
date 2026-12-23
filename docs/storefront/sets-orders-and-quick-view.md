@@ -20,6 +20,8 @@ source_of_truth:
 
 # Sets, My orders and quick view
 
+A set is a product made of several pieces sold together. This page describes how the shop shows a set on a card, in the cart and in an order, how the quick view opens a product from its card, and how a shopper reads their own orders under `/account/order`. The set's own page is described in [Product page](./product-page.md#set-pages).
+
 ## Set cards
 
 A set's card (`CatalogCard.set = { pieces, choose }`, filled by `setCard()` in the API from the set's page model) shows:
@@ -46,14 +48,14 @@ A set is one cart line with its children (`CartViewLine.children`): pieces at th
 
 `GET /orders/mine` answers with the shopper's own orders only (`ShopOrderSummary`: number, date, status and when it began, total, counts of sets, products, pieces and free items, up to four pictures).
 
-- **Phones and tablets:** each order is a card (`OrderCard`) — number and date, the pictures fanned out beside the first item's name and "+ N more", chips for sets, pieces and free items, the status pill with "since" or "on" its date, a five-step progress bar (`OrderProgress`) and the total. The whole card opens the order. Tablets show two per row.
+- **Phones and tablets:** each order is a card (`OrderCard`): number and date, the pictures fanned out beside the first item's name and "+ N more", chips for sets, pieces and free items, the status pill with "since" or "on" its date, a five-step progress bar (`OrderProgress`) and the total. The whole card opens the order. Tablets show two per row.
 - **Laptops:** the table, with the picture stack (`ThumbStack`) in the Items column and the progress bar under the status.
 
 ## One order (`/account/order/details/:number`)
 
 `GET /orders/mine/:number` (`ShopOrderView`) answers only for the shopper's own order, else 404. The page keeps the status steps across the top, then:
 
-- a row of facts — when placed, how many items, the pieces in the parcel, free items;
+- a row of facts: when placed, how many items, the pieces in the parcel, free items;
 - on phones and tablets, each item as a card (`OrderLines`): picture, name, choices as chips, unit price × quantity and line total; a set's pieces (numbered on their pictures), their free items and its extras hang beneath on a rail; on phones a child's price sits under its name; on laptops the table with the same tree;
 - the summary with free items at ₹0, the coupon, shipping, the total, and "You saved ₹X on this order" (sets against their pieces bought separately, free items' printed prices and the coupon). An order in rupees whose total was rounded to the rupee shows a **Round off** row after Shipping (`roundOff` on the read, the order money rule's figure); without paise there is no row, and an order paid in another currency never has one;
 - delivery with icons and a phone number to tap;
@@ -82,11 +84,11 @@ The Summary lists what the gift card balance paid and from which cards (`giftCar
 
 ### Pieces that couldn't be sent, and the tax invoices
 
-The page also shows what became of every piece and every rupee:
+The page accounts for every piece and every rupee of the order:
 
 - A line with pieces that couldn't be sent is drawn as two rows (two cards on phones and tablets): the pieces being sent, and the pieces that couldn't be, with the total crossed out, "1 of 3 couldn't be sent: damaged" and, when the shopper chose another item with the money, "Replaced by order ST-… at your choice" linking to that order. The rows come from the server (`lines[].trail`); `order-trail.ts` only lays them out.
 - The facts line says "2 items · 4 pieces" and the parcel chip counts only the pieces being sent.
-- The Summary gains "Couldn't be sent" and, once the invoice is made, ends on "On your invoice" (in rupees, as a tax invoice always is).
+- The Summary adds a "Couldn't be sent" row and, once the invoice is made, ends on "On your invoice" (in rupees, as a tax invoice always is).
 - A card under Delivery lists every tax invoice in force with a Download link (`GET /orders/mine/:number/invoices/:invoiceId/pdf`, read with the session and saved as a file). It is headed "Tax invoices"; an order from two shops says why it has two. When pieces couldn't be sent it is headed "Your money" and first says what was paid, what the invoice is, and where the rest went (`notSent`): to another of the shopper's orders, to their wallet, refunded, or still held for them.
 
 ## Limitations

@@ -93,7 +93,7 @@ modifiers.
 - **Summary line**: the chosen option's photo, the name, then the price with MRP and % off, or the chosen options as
   chips ("Lavender ▾", "34 ▾"). A chip opens a short list above it with each value's stock; a sold-out value is
   greyed. Choosing there chooses through the page's own buttons, so page, bar and cart always agree.
-- **Add-ons**: the chosen design with a pencil and the measurement state. The pencil opens a sheet with just the
+- **Add-ons**: the chosen design with a pencil and the measurement state. The pencil opens a sheet with only the
   designs and the measurement row; Edit add-on opens the whole add-on block. Both write back to the page.
 - **Sets**: "Complete set · N pieces", its state and Configure set, which opens the set's part in a sheet whose footer
   shows "Set price · N pieces" and Add set to cart. Closing the sheet keeps the choices.
@@ -101,8 +101,8 @@ modifiers.
 - **Touch targets**: every version passes WCAG 2.5.8 (AA, 24 × 24 px or enough space around): − and + are 26 px,
   the action buttons 40 px tall, the rows in a chip's list 32–34 px. The chips are 24.8 px tall in English and 22.8 px
   in বাংলা, which passes by its spacing (nothing else within a 24 px circle around each). The 2 px between an option
-  chip row and an add-on chip row is the closest such space, so any change to the chips' padding or gaps needs the
-  check again.
+  chip row and an add-on chip row is the closest such space, so a change to the chips' padding or gaps must be
+  checked against the rule.
 
 The sheets (`AddonSheet`) host the page's own parts in the shop's pop-up, so a choice made in a sheet is the same
 choice on the page.
@@ -121,8 +121,9 @@ open row shows the piece's facts and a link to its own page.
 - **Set summary** (`SetSummary`): in the right column on laptops, in place of Trending Products: the set with its
   photo and quantity, each piece the set holds with its own price, "Bought separately", "You save", the set price and
   the delivery note.
-- **Buying a set**: sets cannot be bought until checkout prices them; the page says so below the piece rows, Add to
-  cart is absent and Buy now is disabled.
+- **Buying a set**: Add to cart and Buy now are disabled until every choice, size and measurement the set needs is
+  in and each chosen piece is in stock (`BundleConfigurator.valid`); the server prices the set. A set that is sold
+  out, or that is not on sale, says so below the piece rows and stays disabled.
 
 ### Set price
 
@@ -154,10 +155,9 @@ picks with the same rule (`setPricing` maps the page's set into it).
 
 A value's swatch is the square `swatch_image` file of its picture. A picture can be a swatch cut: a square of a
 product photo made into a picture of its own in Admin (see [Swatch cuts](../admin/swatch-cuts.md)). While a cut is
-still being made, the API draws the photo's own square instead, so a swatch never goes blank.
+being made, the API draws the photo's own square instead, so a swatch never goes blank.
 
 ## Limitations
 
-- Sets cannot be added to the cart until checkout prices them; the page and its sheets say so.
 - A choice group that takes more than one piece is priced by swapping the last included piece, which is exact for the
   sum settings and for single picks.

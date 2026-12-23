@@ -29,6 +29,8 @@ source_of_truth:
 
 # Sharing and brand
 
+The shop shares two kinds of thing: a product, through the product page's share button, its link preview and its short address, and a file from Admin › Media, through a Media share link. Its logos, icons, colours, profiles and loading animations come from the Brand Kit, which staff edit under Admin › Settings › Brand Kit.
+
 ## The share button
 
 The product page's share button opens the theme's "Share it" block in a popover beside the wishlist and compare buttons. Nothing is stored per product: the message is built when the menu opens, from the product on the page and the wording in the language files.
@@ -52,7 +54,7 @@ The image pipeline makes three sizes for sharing. They are part of `SEEDED_MEDIA
 | `story`      | 1080 × 1920 | Status and Story cards. The photo sits above an empty band; the phone writes the product's name and facts into the band when it shares.                                       |
 | `site_share` | 1200 × 630  | The link preview of the home page, a category, a blog post or any page without its own picture. The picture keeps a 12% white margin (`inset`), because chat apps crop edges. |
 
-A product's first photo is marked as its lead photo when the product is saved, which queues a reprocess for the extra sizes. A new Brand Kit logo redraws the logo strip on existing link previews in the background.
+A product's first photo is marked as its lead photo when the product is saved, which queues a reprocess for the extra sizes. Saving another Brand Kit logo redraws the logo strip on existing link previews in the background.
 
 ## Link previews
 
@@ -100,7 +102,7 @@ Admin › Settings › Brand Kit › Loading animations holds the shop's loaders
 - **Screens.** A loader can play on Currency change and Page change (over the page), Account pages and the Cart page (in their boxes). Several loaders may be active, but a screen belongs to one active loader at a time: choosing it on one takes it off the others. One active loader may be the default, for every screen no loader has chosen.
 - **The shop.** `GET /storefront/brand` lists the active loaders with their files' addresses. `shared/ui/loader` shows the file for its screen (`core/brand/loader-art.ts`), the dark one in dark mode, at 180 px; with none it shows its small spinner, and the cart box shows nothing. A picture's animation starts from its beginning each time the loader appears.
 - **Page change.** A tap on a link inside the shop that has not brought the next page within 0.5 s is covered by the Page change loader on the see-through veil (`core/navigation/page-change-cover.ts`). The cover fades in and out with Bootstrap's own `.fade`/`.show` (0.15 s; none with reduced motion), stays at least 0.4 s once shown, and leaves as soon as the new page is there, wherever its loader is in its round; the page's grey shapes take over. The timing lives in `core/navigation/delayed-cover.ts` and the currency change uses it too. The page the server drew is never covered, nor a redirect while it settles.
-- **Ready before the first slow tap.** `core/navigation/loader-warm-up.ts` fetches the Page change and Currency change files into the browser's cache at low priority after the shopper's first touch, key or wheel (not a scroll), so the first slow tap shows its loader at once; a first load, and every page test, downloads none of them. It is a plain fetch, never a picture: Chrome runs one animation clock per loaded picture, so a picture loaded early would make the cover join its round part-way.
+- **Ready before the first slow tap.** `core/navigation/loader-warm-up.ts` fetches the Page change and Currency change files into the browser's cache at low priority after the shopper's first touch, key or wheel (not a scroll), so the first slow tap shows its loader at once; a first load, and so any test that only loads a page, downloads none of them. It is a plain fetch, never a picture: Chrome runs one animation clock per loaded picture, so a picture loaded early would make the cover join its round part-way.
 - **Reduce motion.** For a shopper whose device is set to reduce motion (iPhone Reduce Motion, Android Remove animations, the same switch on Mac and Windows), the loader shows the Brand Kit's still seal instead of the animated file, the dark seal in dark mode where there is one. The loader's `<picture>` offers the seal under `(prefers-reduced-motion: reduce)` (`REDUCED_MOTION` in `core/brand/loader-art.ts`), so the browser chooses, as the header chooses its seal, and a loader drawn by the server is right before the page wakes. The warm-up then fetches the seal at the loader's size instead of the animated file. Without a seal in the Brand Kit, the animated file plays for everyone.
 - **First page loads** never show a loader: the server sends the page's content in its first response, the same for shoppers, Google and other crawlers. There is no progress bar at the top of the page on a page change.
 
@@ -108,4 +110,4 @@ Admin › Settings › Brand Kit › Loading animations holds the shop's loaders
 
 - Chrome does not pass the reduce-motion setting into a picture, so an animated loader file cannot calm itself; the still seal stands in for it (see Reduce motion), and with no seal in the Brand Kit the file keeps moving.
 - Whether Instagram offers Stories for a shared picture depends on the phone and app version.
-- Pictures uploaded before a sharing size existed get it only when reprocessed.
+- A picture processed without a sharing size gets it only when it is reprocessed.

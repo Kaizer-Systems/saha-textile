@@ -61,9 +61,9 @@ Staff manage search words under Products › Search words. A search word has a n
 - Every live search word's names and spellings, in all languages, are synonyms of each other in the index, so "pujo" also finds a title that says "puja".
 - They are also written onto every product the word tags, in the `searchTerms` field, so a search for any of them, or a near-miss typo, finds those products even when no title says the word ("puja" finds Laal Paar and Red & White sarees).
 - Go Live needs the name in every language and at least one category or product; the list has bulk Go Live and Take off shop.
-- A save re-indexes only the products the word tags or used to tag, in the background, and replaces the synonyms at once. Whenever the index's settings are applied, the synonyms are read from MongoDB, never from an API copy's memory, so one copy cannot undo another's search words. A category change refreshes the vocabulary too. Every save is in the audit log.
-- Permissions: `search_term.index`, `.create`, `.edit`, `.destroy`. Opened by its address, the Add page asks for `search_term.create` and the Edit page for `search_term.edit`. Run `seed:system-roles` after deploying so the Administrator role holds them.
-- A spelling makes two words mean the same thing everywhere. Keep a distinct style out of a broader word's spellings: "dhakai" as a spelling of Jamdani made every Jamdani match a Dhakai search equally.
+- A save re-indexes only the products the word tags, or tagged before the save, in the background, and replaces the synonyms at once. Whenever the index's settings are applied, the synonyms are read from MongoDB, never from an API copy's memory, so one copy cannot undo another's search words. A category change refreshes the vocabulary too. Every save is in the audit log.
+- Permissions: `search_term.index`, `.create`, `.edit`, `.destroy`. Opened by its address, the Add page asks for `search_term.create` and the Edit page for `search_term.edit`. The Administrator role holds them once `seed:system-roles` has run on the deployment.
+- A spelling makes two words mean the same thing everywhere, so a distinct style stays out of a broader word's spellings: "dhakai" as a spelling of Jamdani makes every Jamdani match a Dhakai search equally.
 
 ## Storefront settings (admin)
 
@@ -80,7 +80,7 @@ Search keeps totals only. Nothing about the shopper is stored: no account, addre
 
 Words are normalised (NFKC, lower case, single spaces, at most 100 characters) by `normalizeSearchQuery` in core-domain. Search rows expire 180 days after they were last seen and click rows 180 days after their day. A failed count never fails the shopper's request.
 
-`GET /catalog/search/trending` ranks products by search clicks over the last 14 days, each day's clicks counting half as much a week later (`rankTrending`). Only products that can be bought are listed. With fewer than 4 ranked products it returns the shop's bestsellers as `kind: "popular"`. Each API copy keeps the ranked lists (per language, and per language and product page) for at most five minutes (`TRENDING_MAX_AGE_MS`); the lists start afresh in every copy when the change record `trending-searches` is raised: when a product comes onto the shop or leaves it (saved as live or not, or discontinued), and when the worker's weekly insight works out the week's bestsellers, which fill the list until clicks do.
+`GET /catalog/search/trending` ranks products by search clicks over the last 14 days, each day's clicks counting half as much a week later (`rankTrending`). Only products that can be bought are listed. With fewer than 4 ranked products it returns the shop's bestsellers as `kind: "popular"`. Each API copy keeps the ranked lists (per language, and per language and product page) for at most five minutes (`TRENDING_MAX_AGE_MS`); the lists start afresh in every copy when the change record `trending-searches` is raised. That happens when a product comes onto the shop or leaves it (saved as live or not, or discontinued), and when the worker's weekly insight works out the week's bestsellers, which fill the list while clicks are too few.
 
 Rate limits: `catalog_search` (120 a minute per address) covers search and trending; `search_click` (30 a minute per address) covers clicks.
 
@@ -96,6 +96,6 @@ Rate limits: `catalog_search` (120 a minute per address) covers search and trend
 
 ## Limitations
 
-- A word the catalogue never uses finds nothing until staff add it as a search word.
+- A word the catalogue never uses finds nothing unless staff add it as a search word.
 - Fabric and colour words that live only in a product's facts rank below title matches, so "black georgette" can list black sarees in another fabric first.
 - A click on a stale row while a newer answer is loading counts that product against the newer words.

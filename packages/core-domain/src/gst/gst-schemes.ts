@@ -492,6 +492,11 @@ function shareOut(amount: number, weights: readonly number[]): number[] {
  * Rule 39: the month's eligible credit (invoices less credit notes) shared among the recipients in the ratio of their
  * turnover; IGST stays IGST; CGST and SGST stay so for a recipient in the ISD's State and become IGST for one in
  * another State. One ISD invoice per recipient, numbered `ISD<yymm>-<n>`.
+ *
+ * A recipient's ISD invoice number is given once (numbering review, 23 Dec 2026, F9): `kept` holds the number each
+ * recipient already has on the month's saved return, by registration, and working the month out again keeps it; a
+ * recipient new to the month takes the lowest count no kept number uses. So a number never moves from one recipient to
+ * another because the list of registrations came back in another order, or a registration was added in between.
  */
 export function isdDistribution(input: {
 	isdGstin: string;
@@ -499,6 +504,7 @@ export function isdDistribution(input: {
 	month: string;
 	lines: readonly Gstr6aLine[];
 	recipients: readonly IsdRecipient[];
+	kept?: ReadonlyMap<string, string>;
 }): { credit: TaxHeads; shares: IsdShare[]; problems: { table: string; problem: string; document: string }[] } {
 	const credit = input.lines.reduce<TaxHeads>((s, l) => {
 		const sign = l.kind === 'credit' ? -1 : 1;
@@ -517,6 +523,17 @@ export function isdDistribution(input: {
 	const cgst = shareOut(credit.cgst, weights);
 	const sgst = shareOut(credit.sgst, weights);
 	const yymm = `${input.month.slice(2, 4)}${input.month.slice(5, 7)}`;
+	const taken = new Set(input.kept?.values() ?? []);
+	let count = 0;
+	const numberOf = (registrationId: string): string => {
+		const kept = input.kept?.get(registrationId);
+		if (kept) return kept;
+		let number: string;
+		do number = `ISD${yymm}-${++count}`;
+		while (taken.has(number));
+		taken.add(number);
+		return number;
+	};
 	const shares = recipients.map((r, i) => {
 		const from = { igst: igst[i] as number, cgst: cgst[i] as number, sgst: sgst[i] as number };
 		const same = r.stateCode === input.isdState;
@@ -526,7 +543,7 @@ export function isdDistribution(input: {
 			ratioPercent: Math.round((r.turnoverPaise / whole) * 10_000) / 100,
 			credit: same ? from : { igst: from.igst + from.cgst + from.sgst, cgst: 0, sgst: 0 },
 			from,
-			invoiceNumber: `ISD${yymm}-${i + 1}`,
+			invoiceNumber: numberOf(r.registrationId),
 		};
 	});
 	return { credit, shares, problems };

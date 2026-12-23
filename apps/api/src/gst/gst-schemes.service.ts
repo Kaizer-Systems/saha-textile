@@ -414,6 +414,8 @@ export class GstSchemesService {
 			isdState: registration.stateCode,
 			month: write.month,
 			lines: parsed.lines,
+			// F9: a recipient's ISD invoice number is the one its saved return already holds; it is given once.
+			kept: new Map((existing?.isdShares ?? []).map((share) => [share.registrationId, share.invoiceNumber])),
 			recipients: others.map((r, i) => ({
 				registrationId: r.id,
 				gstin: r.gstin,

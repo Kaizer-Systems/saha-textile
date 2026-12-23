@@ -1,6 +1,6 @@
 ---
 title: Gateway simulator
-description: A test-only stand-in for CCAvenue, PayPal and the Contact Us mailbox's Gmail on this computer. The API keeps its real gateway settings; a test-only redirect and browser routing bring the gateways' hosts to the simulator.
+description: A test-only stand-in for CCAvenue, PayPal and the Contact Us mailbox's Gmail on the local machine. The API keeps its real gateway settings; a test-only redirect and browser routing bring the gateways' hosts to the simulator.
 status: implemented
 audience: [backend, qa]
 last_verified: '2026-12-22'
@@ -15,7 +15,7 @@ source_of_truth:
 
 # Gateway simulator
 
-`packages/gateway-simulator` plays CCAvenue and PayPal (Orders v2, Invoicing v2) on this computer, so a local stack, a throwaway audit stack or a Playwright run can take payments, refunds, late answers and payouts without either gateway. It is a test tool only: no app or package depends on it, no Dockerfile, compose file or deploy script names it, and nothing in the API's build refers to it (`test/never-ships.test.ts` checks all three). It listens only on `127.0.0.1`, `::1` or `localhost`.
+`packages/gateway-simulator` plays CCAvenue and PayPal (Orders v2, Invoicing v2) on the local machine, so a local stack or a Playwright run can take payments, refunds, late answers and payouts without either gateway. It is a test tool only: no app or package depends on it, no Dockerfile, compose file or deploy script names it, and nothing in the API's build refers to it (`test/never-ships.test.ts` checks all three). It listens only on `127.0.0.1`, `::1` or `localhost`.
 
 The API and the payment adapters know nothing about it. The API runs with the gateways' own test settings (CCAvenue's `test.` and `apitest.ccavenue.com`, PayPal's sandbox), so the code a test runs is the code a server runs, PayPal's server SDK included. Two test-only pieces of the simulator package bring those hosts here:
 
@@ -34,7 +34,7 @@ pnpm --filter @saha-textile/gateway-simulator start -- --port 4736 --api http://
 
 | Flag           | Meaning                                                                                                                                     |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--port`       | Where it listens (4734 by default; local audit stacks often hold 4734, so pick another).                                                    |
+| `--port`       | Where it listens (4734 by default; pick another when a local stack already holds it).                                                       |
 | `--host`       | `127.0.0.1` (default), `::1` or `localhost`; anything else is refused.                                                                      |
 | `--api`        | The API's own address. CCAvenue's status notice (`/payments/ccavenue/notify`) and PayPal's webhook (`/payments/paypal/webhook`) go there.   |
 | `--return-url` | The CCAvenue return address the API registers (https). Default: the API's host on https, `https://localhost:4815/payments/ccavenue/return`. |
@@ -82,10 +82,10 @@ Only a local or test start script loads the redirect, with Node's `--import` (or
 node --import "file:///…/packages/gateway-simulator/src/preload.ts?to=http://127.0.0.1:4736" dist/main.js
 ```
 
-- The address after `to=` is the simulator's; without it the default `http://127.0.0.1:4734` is used. It must be plain http on this computer.
+- The address after `to=` is the simulator's; without it the default `http://127.0.0.1:4734` is used. It must be plain http on the local machine.
 - The first line the API prints is `Gateway redirect (test only): PayPal and CCAvenue hosts go to the simulator at …`.
 - It refuses to start on a deployment (`DEPLOY_ENV` other than `local`), as a second guard: no image holds the package, and the API's production start is `node dist/main.js` with no preload.
-- Other preloads (the audit stacks' clock and storage stand-ins, `--require`) load beside it.
+- Other preloads (a test stack's clock and storage stand-ins, `--require`) load beside it.
 
 What it changes inside that process, and nothing else:
 
@@ -139,12 +139,12 @@ PayPal outcomes: `approve` (captured, with PayPal's fee, rupees received and rat
 
 ## Payment requests after the shop is done with them
 
-Two states the audit cards A-41 and A-42 need:
+The simulator plays two states of a payment request that only the gateway's side can produce:
 
 - **A CCAvenue Quick Invoice paid after the shop cancelled or ended its request.** CCAvenue has no call to cancel a Quick Invoice, so the adapter's cancel tells CCAvenue nothing and the link stays payable until CCAvenue's own validity ends (`valid_for` / `valid_type` when it was made, kept as `validUntil`). `POST /simulator/ccavenue/invoices/:id/pay` with `at` (a date and time) pays it at that moment: accepted until its validity ends, then refused (410), as the payer's page says too.
 - **A PayPal invoice paid by e-cheque.** `POST /simulator/paypal/invoices/:id/pay` with `pending: {days, then?, listed?}` records a payment that stays PENDING for `days` (counted from `at`, or now), then turns COMPLETED (`then` default) or FAILED. While it is pending the invoice's status is `PAYMENT_PENDING`; once it clears the invoice is `PAID` (or `PARTIALLY_PAID`), and a bounced e-cheque leaves it `SENT`, payable again. It clears when the invoice is read after its day (a test moves the simulator's clock, or uses `at`), or at once with `POST /simulator/paypal/invoices/:id/clear` (`status` to override how).
 
-PayPal's Invoicing v2 reference gives a payment on an invoice no status of its own (`payment_detail`: type, payment id, date, method, note, amount) and does not say whether a pending payment is listed among the invoice's payments; the invoice's status `PAYMENT_PENDING` ("the invoicer is yet to receive the payment") is the documented sign. So `listed` (default `true`) plays the harder case: the pending payment is listed, and only the status says the money has not arrived. `listed: false` plays the other. Which one PayPal does is to be checked in PayPal's sandbox.
+PayPal's Invoicing v2 reference gives a payment on an invoice no status of its own (`payment_detail`: type, payment id, date, method, note, amount) and does not say whether a pending payment is listed among the invoice's payments; the invoice's status `PAYMENT_PENDING` ("the invoicer is yet to receive the payment") is the documented sign. So `listed` (default `true`) plays the harder case: the pending payment is listed, and only the status says the money has not arrived. `listed: false` plays the other. The reference leaves open which of the two PayPal does; only PayPal's sandbox can show it.
 
 ## Control routes
 
@@ -178,11 +178,11 @@ Refunds follow the gateways' rules: never more than is left to refund, CCAvenue 
 
 `keptBack: {reference, paise}` holds money back on one row (a reserve), `short: {reference, paise}` pays one row short, and `again: true` pays out payments already paid (a gateway paying twice). Refunds are not netted from a payout file: the import has no refund line.
 
-## PayPal's server SDK, and audit 2 L-12
+## PayPal's server SDK
 
-PayPal's orders, captures and refunds go through `@paypal/paypal-server-sdk`, which signs in on its own; webhooks checks, disputes and invoices use the adapter's own sign-in. Both reach the simulator, and its log names which (`client`). A fault with `client: 'sdk'` on `token` fails or hangs the SDK's own sign-in only.
+PayPal's orders, captures and refunds go through `@paypal/paypal-server-sdk`, which signs in on its own; webhook checks, disputes and invoices use the adapter's own sign-in. Both reach the simulator, and its log names which (`client`). A fault with `client: 'sdk'` on `token` fails or hangs the SDK's own sign-in only.
 
-`test/paypal-sdk.test.ts` shows L-12 as it stands: after one refused SDK sign-in, the next payment fails at once without PayPal being asked, and only a new SDK client (a restarted server) signs in again. Its `it.fails` case states what must hold once L-12 is fixed (the next payment signs in again and works); the fix turns it into a plain test.
+The SDK client keeps a refused sign-in: after one, the next payment fails at once without PayPal being asked, and only a new SDK client (a restarted server) signs in again. `test/paypal-sdk.test.ts` pins that behaviour, and its `it.fails` case states the behaviour wanted instead: the next payment signs in again and works without a restart.
 
 ## The Contact Us mailbox (Gmail)
 
@@ -199,10 +199,8 @@ For the race between two API copies' Contact Us rounds (`e2e/two-copies/contact-
 - **TLS to the gateways**: the redirect leaves it out, so certificate and TLS problems are not exercised.
 - **Real response quirks** beyond those the adapters' tests and HDFC's answers record (the 5–10 minute Status delay is played by `noRecord`; other timings are whatever a test sets), and PayPal's undocumented listing of a pending e-cheque (above).
 
-## In the audit runner and end-to-end tests
+## In end-to-end tests and local stacks
 
 - **`pnpm e2e:stack`** (`e2e/stack/run.mjs`): after the whole suite, a gateway round restarts the API on the gateways' test settings with the redirect to a simulator on 4736 and runs the specs that pay at a gateway (`GATEWAY_SPECS`: `e2e/gift-cards.admin.spec.ts`) with `E2E_GATEWAY_SIMULATOR_URL`. Every other spec keeps a stack with no gateway keys. A named run has the round when it names one of those specs.
 - **A spec that pays**: route the shopper's browser context with `routeGatewaysToSimulator` before Pay (the gift card spec does it in `shopperBrowser`), then press the simulator's button or plan the ending first. `POST /simulator/reset` between specs keeps them apart.
-- **An audit stack**: start the simulator on a free port with `--api` naming the stack's API (and, when payment requests run over days, the stack's clock preload too, so the simulator's days match the API's: `node --require <clock-preload> packages/gateway-simulator/src/cli.ts …`); start the API with the printed settings and `--import` of the preload beside its other preloads; route each browser context in Playwright, with `origins` when the API is plain http. Payout files come from the payout route.
-
-The throwaway audit stacks used `.claude/fy2526-audit/work/audit2/gateway-sim.mjs` with a preload that rewrote every `ccavenue.com` and `paypal.com` call and dropped the adapters' time-out signal. The simulator's redirect keeps the time-outs, and PayPal's calls go through PayPal's SDK as on a server.
+- **A stack started by hand**: start the simulator on a free port with `--api` naming the stack's API. When the stack runs under a clock preload and payment requests run over days, load the same preload into the simulator, so its days match the API's: `node --require <clock-preload> packages/gateway-simulator/src/cli.ts …`. Start the API with the printed settings and `--import` of the preload beside its other preloads, and route each browser context in Playwright, with `origins` when the API is plain http. Payout files come from the payout route.

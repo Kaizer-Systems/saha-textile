@@ -27,7 +27,7 @@ No Razorpay documentation is included.
 
 None. `packages/adapters-payments` holds the CCAvenue and PayPal adapters only. A Razorpay adapter would implement the same `PaymentGatewayPort` calls that the CCAvenue adapter implements, and `decidePaymentResult` would judge its answers unchanged.
 
-## What the code already names
+## What the code names
 
 | Place                                   | What it holds for Razorpay                                                                                                                                              |
 | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

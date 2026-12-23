@@ -36,7 +36,7 @@ This page describes the API's health endpoints, logging, metrics and test layers
 | `/health/ready` | Can this instance receive traffic? | MongoDB, Redis; search reported only | Remove from traffic, block promotion |
 | `/health`       | Alias of `/health/live`            | None                                 | Prefer `/health/live`                |
 
-A MongoDB or Redis outage does not stop the process. `/health/ready` returns `503` while it lasts, so an orchestrator does not restart healthy containers. A search outage shows in the reply but does not return `503`, because the shop lists from MongoDB without it. A deploy still waits for search to be up. A copy that is told to stop answers `503` with `{ "status": "draining" }` from the first moment of the stop ([Many copies of the API](./many-copies.md#ready-then-drain)).
+A MongoDB or Redis outage does not stop the process. `/health/ready` returns `503` while it lasts, so an orchestrator does not restart healthy containers. A search outage shows in the reply but does not return `503`, because the shop lists from MongoDB without it. A deploy, however, waits for search to be up. A copy that is told to stop answers `503` with `{ "status": "draining" }` from the first moment of the stop ([Many copies of the API](./many-copies.md#ready-then-drain)).
 
 Health output never contains credentials, connection strings, network details, provider responses or stack traces.
 
@@ -61,13 +61,13 @@ Redact tokens, cookies, OTPs, passwords, raw IPs, provider secrets, payment payl
 
 The Release Console and the on-server scaler read routes that answer with counts and times only, with no personal data. They use the `OPS_TOKEN` bearer key instead of a session and answer 404 when the key is not set. They answer at most 60 reads a minute per client address across every API copy: `OpsTokenGuard` counts in Redis through `SharedLimit` (key `ops:<address>`), and a Redis outage lets the read through.
 
-| Route                      | Answer                                                                                                                                                                               |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `GET /ops/jobs`            | Waiting, active, delayed, failed and completed counts for the media queue and the document queue                                                                                     |
-| `GET /ops/messages`        | Message counts per channel (SMS, email, WhatsApp) and status for the last `hours` hours, from the outbox                                                                             |
-| `GET /ops/timed-jobs`      | Every timed job of the API and the worker: how its last run ended, when, for how long, on which copy, what it said (masked), and when it is next due                                 |
-| `GET /ops/timed-jobs/:job` | One job's totals over the 14 days kept, the newest 50 runs that failed or were cut short, and its newest 50 runs; 404 for an unknown name                                            |
-| `GET /ops/sale-events`     | Sale events coming up and running, soonest start first: each one's id, start and end, nothing else. The on-server scaler raises the shop's minimum copies before a sale starts (SC7) |
+| Route                      | Answer                                                                                                                                                                         |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /ops/jobs`            | Waiting, active, delayed, failed and completed counts for the media queue and the document queue                                                                               |
+| `GET /ops/messages`        | Message counts per channel (SMS, email, WhatsApp) and status for the last `hours` hours, from the outbox                                                                       |
+| `GET /ops/timed-jobs`      | Every timed job of the API and the worker: how its last run ended, when, for how long, on which copy, what it said (masked), and when it is next due                           |
+| `GET /ops/timed-jobs/:job` | One job's totals over the 14 days kept, the newest 50 runs that failed or were cut short, and its newest 50 runs; 404 for an unknown name                                      |
+| `GET /ops/sale-events`     | Sale events coming up and running, soonest start first: each one's id, start and end, nothing else. The on-server scaler raises the shop's minimum copies before a sale starts |
 
 The same key and limit guard the rest of the operations address: the shop's switches (`GET /ops/switches`), the background-jobs-paused notice (`/ops/jobs-paused`), the servers' health watchers (`/ops/watch`), and the locks and the certificate below. The [route inventory](../api/route-inventory) lists each one.
 

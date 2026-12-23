@@ -50,7 +50,7 @@ A request passes through several checkpoints before and after the controller. Th
 
 <FlightSimulator />
 
-The simulator traces the shop's `POST /storefront/checkout/place` request. Each stage shows what the code does and, under it, what remains open.
+The simulator traces the shop's `POST /storefront/checkout/place` request. Each stage shows what the code does and, under it, the target design for that stage.
 
 ## Request path
 

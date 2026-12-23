@@ -35,7 +35,7 @@ The index name carries a version: `products_v<SEARCH_INDEX_VERSION>`, for exampl
 
 Meilisearch can run as one server or as one full copy per server. Each copy holds the whole index; there is no sharding.
 
-- **Settings.** `MEILISEARCH_HOSTS` lists every copy, comma-separated, this server's own copy first. Without it, `MEILISEARCH_HOST` is the one copy, exactly as before. Each address is checked at start (`apps/api/src/config/app-config.ts`); a wrong one stops the start. Every copy must accept the same API key. A layout with several servers creates it from a fixed id (`searchKeyUid` in `scripts/deploy/layout/parts.mjs`), so its value follows from the master key and is the same on every copy.
+- **Settings.** `MEILISEARCH_HOSTS` lists every copy, comma-separated, this server's own copy first. Without it, `MEILISEARCH_HOST` names the one copy. Each address is checked at start (`apps/api/src/config/app-config.ts`); a wrong one stops the start. Every copy must accept the same API key. A layout with several servers creates it from a fixed id (`searchKeyUid` in `scripts/deploy/layout/parts.mjs`), so its value follows from the master key and is the same on every copy.
 - **Writes go to every copy.** Each product change, settings change and search-word change is sent to every copy, and each copy's tasks are followed on their own. A copy that does not answer never holds the others back.
 - **Progress per copy.** Each queue row records the copies that took it (`copiesDone`). A row is done once every copy has it; until then the worker keeps offering it to the copies that are missing it, with the usual backoff. A copy that comes back takes its waiting changes in order.
 - **Searches go to the copy in step.** The API ranks the copies every 15 seconds and again as soon as one fails: copies with this version built and no change waiting longer than 60 seconds come first, then copies that are behind (least behind first), then a copy without this version's index, then one that does not answer. Equal copies keep the configured order, so each server reads its own copy. A copy that fails a search is skipped for that search and the next one is asked. A copy that is behind is asked only when no copy in step answers.
@@ -43,7 +43,7 @@ Meilisearch can run as one server or as one full copy per server. Each copy hold
 - **Rebuilt from MongoDB.** MongoDB stays the source. On each drain, the worker rebuilds a copy that has lost this version's index (a new or wiped server), or one with a change waiting longer than 30 minutes (`SEARCH_COPY_REBUILD_AFTER_MS`). The rebuild indexes every live product with the current settings and search words, replays the changes saved meanwhile, and records the copy as having every earlier change.
 - **Readiness.** With several copies, `GET /health/ready` names how many are ready, for example `2 of 3 search copies ready`, and reports search as up while at least one copy answers with this version's index.
 
-With one copy, none of this changes anything: the queue keeps its single done mark, searches go to the one server, and every message reads as before.
+With one copy, the queue keeps a single done mark, searches go to the one server, and readiness reports search without a copy count.
 
 ## Change queue
 

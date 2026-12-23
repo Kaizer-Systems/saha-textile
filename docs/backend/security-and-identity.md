@@ -190,7 +190,7 @@ Effective permissions are the codes of the person's role plus their extra permis
 - System roles cannot be edited or deleted.
 - `GET /admin/users/:userId/authority` returns roles and resolved permissions.
 - An actor cannot grant a role above their own level, a permission they do not hold, or a permission nothing uses (`grant_above_own_level`, `grant_beyond_own`, `permission_not_in_use`). Only an Administrator gives the Administrator role, and nobody changes a person who holds more than they do (`person_above_you`). `GET /admin/users/givable` lists what the signed-in person may give.
-- Revoking or disabling the last administrator is refused (`last_administrator`), and so is disabling yourself.
+- Revoking or disabling the last administrator is refused (`last_administrator`), and so is disabling one's own account.
 - Disabling an account increases its token version and revokes every session.
 - Role changes write audit records and invalidate the permission version of each holder.
 - `bootstrap:first-admin` creates the first administrator from the command line. It refuses to run once administrative authority exists.
@@ -247,7 +247,7 @@ Operators delete and restore customers from the CRM (`CustomerLifecycleService`,
 A soft delete commits three writes in one transaction:
 
 1. The row is set to `deleted`. Its previous status goes into `statusBeforeDelete`, the time into `deletedAt`, and `tokenVersion` increases, so every access token already issued fails on its next request.
-2. Every `authIdentities` row the customer holds for `google` or `facebook` is removed (`AuthIdentityRepository.releaseForSubject`). The pair (provider, subject) is unique, so the same provider account can now sign up again. Password identities are not affected.
+2. Every `authIdentities` row the customer holds for `google` or `facebook` is removed (`AuthIdentityRepository.releaseForSubject`). The pair (provider, subject) is unique, so removing the row lets the same provider account sign up again. Password identities are not affected.
 3. A `customer.delete` audit record is written with a `status` diff, an `identities` diff, and `metadata.releasedIdentities` listing each removed link's provider, subject and link time. The provider email is not copied into the record.
 
 After the commit, the service revokes what could still reach the account. Each step is idempotent, and the status and token version already block the account if one fails:
@@ -257,13 +257,13 @@ After the commit, the service revokes what could still reach the account. Each s
 - Open one-time codes for the customer's id, email and phone, plus the new value of a contact change in flight. Codes are marked consumed and blocked, which also frees the one-active-code slot for that address.
 - The pending contact change itself.
 
-A restore puts back the status recorded at delete time. A customer deleted before that status was recorded comes back `disabled`. Released Google and Facebook links do not come back: the customer reconnects them from the account page. Email, phone and password stay on the row and return with it.
+A restore puts back the status recorded at delete time. A deleted customer with no recorded status comes back `disabled`. Released Google and Facebook links do not come back: the customer reconnects them from the account page. Email, phone and password stay on the row and return with it.
 
 A restore is refused with `customer_identifier_taken` when another live customer holds the email or phone. The message names which one. The service checks first for a clear answer, and the unique index decides a race between the check and the write. The restore and its `customer.restore` audit record commit together. Both audit actions use the `financial_security` tier.
 
 ## Admin identity
 
-- Operators sign in with a password or a six-digit PIN, using their email, their staff ID or an older username. A staff ID with a PIN works only in a browser that has signed in as that person before (the `st_admin_known` cookie, a keyed hash set at each successful sign-in); in any other browser the password is asked for. There is no self-registration and no social sign-in.
+- Operators sign in with a password or a six-digit PIN, using their email, their staff ID or, on an account that has one, a username. A staff ID with a PIN works only in a browser that has signed in as that person before (the `st_admin_known` cookie, a keyed hash set at each successful sign-in); in any other browser the password is asked for. There is no self-registration and no social sign-in.
 - An operator account comes from an invite, valid for seven days, or from the first-administrator command.
 - Account Security at `/account` manages the PIN, password and sessions.
 - Five failed PIN attempts lock PIN use for 15 minutes. Password sign-in stays available. Each attempt is counted by one atomic write before the PIN is checked, so guesses sent together are checked five times between them.
@@ -284,13 +284,13 @@ Administrator has every location.
 Every admin route says how it stands to locations, in a decorator on the route or on its controller
 (`apps/api/src/locations/place.decorator.ts`):
 
-| Mark                                           | Meaning                                                                                                                                                                                                               |
-| ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@AtPlace(kind, 'see' \| 'act' \| 'actEvery')` | The route works on one record, judged by the record's own location. `see` reads it; `act` changes it; `actEvery` changes every location's part of it (cancelling an order split between two locations).               |
-| `@PlaceNamed('see' \| 'act', where, field)`    | The request names the location: a new record's location must be one the person works at. A write that names none is refused with `location_needed`; the server never picks one.                                       |
-| `@WithinReach('see' \| 'act')`                 | The handler limits a list, or a step over several records, to the person's reach.                                                                                                                                     |
-| `@EveryPlaceOnly('see' \| 'act')`              | A figure of the whole company (the trial balance, a GST return, Insights). It opens only for people who have every location: said on their card, or simply true because they have each location the company has open. |
-| `@NotPlaceBound(reason)`                       | The route has nothing to do with a location, and says why.                                                                                                                                                            |
+| Mark                                           | Meaning                                                                                                                                                                                                        |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@AtPlace(kind, 'see' \| 'act' \| 'actEvery')` | The route works on one record, judged by the record's own location. `see` reads it; `act` changes it; `actEvery` changes every location's part of it (cancelling an order split between two locations).        |
+| `@PlaceNamed('see' \| 'act', where, field)`    | The request names the location: a new record's location must be one the person works at. A write that names none is refused with `location_needed`; the server never picks one.                                |
+| `@WithinReach('see' \| 'act')`                 | The handler limits a list, or a step over several records, to the person's reach.                                                                                                                              |
+| `@EveryPlaceOnly('see' \| 'act')`              | A figure of the whole company (the trial balance, a GST return, Insights). It opens only for people who have every location: said on their card, or true because they have each location the company has open. |
+| `@NotPlaceBound(reason)`                       | The route has nothing to do with a location, and says why.                                                                                                                                                     |
 
 One guard reads the marks (`LocationReachGuard`), one resolver per record kind answers the record's locations
 (`PlaceResolvers`; it is the only place that knows which field holds a record's location), and one core rule decides

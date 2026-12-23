@@ -151,7 +151,12 @@ describe('the adjustment page (E3)', () => {
 			adj_2: posted({ id: 'adj_2', action: 'add', number: 'SA/26-27/0005', reverses: 'adj_1' }),
 		};
 		const reversed = await setup({ rows }).pages.detail('adj_1', owner);
-		expect(reversed.reversedBy).toEqual({ id: 'adj_2', number: 'SA/26-27/0005', byName: 'Store manager' });
+		expect(reversed.reversedBy).toEqual({
+			id: 'adj_2',
+			number: 'SA/26-27/0005',
+			byName: 'Store manager',
+			note: 'Two stained.',
+		});
 		expect(reversed.canReverse).toBe(false);
 		const reversal = await setup({ rows }).pages.detail('adj_2', owner);
 		expect(reversal.reverses).toEqual({ id: 'adj_1', number: 'SA/26-27/0004' });

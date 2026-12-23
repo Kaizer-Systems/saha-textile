@@ -134,10 +134,12 @@ export class StockAdjustmentPages {
 					: null,
 			},
 			reverses: reverses && { id: reverses.id, number: reverses.number ?? null },
+			// B9-HIST: the reversal's why is its own note, read from it here each time (not copied anywhere).
 			reversedBy: reversedBy && {
 				id: reversedBy.id,
 				number: reversedBy.number ?? null,
 				byName: reversedBy.requestedByName,
+				note: reversedBy.note,
 			},
 			canReverse,
 			reverseNumber: canReverse ? await this.books.nextNumber() : null,

@@ -539,7 +539,15 @@ export const AdjustmentDetail = z.object({
 	}),
 	/** The adjustment this one reverses, and the one that reversed it (the edit log names both). */
 	reverses: z.object({ id: Id, number: z.string().nullable() }).nullable(),
-	reversedBy: z.object({ id: Id, number: z.string().nullable(), byName: z.string().nullable() }).nullable(),
+	reversedBy: z
+		.object({
+			id: Id,
+			number: z.string().nullable(),
+			byName: z.string().nullable(),
+			/** B9-HIST: why it was reversed, the reversing adjustment's own note, for this page's History. */
+			note: z.string().optional(),
+		})
+		.nullable(),
 	/** Reverse shows for a super admin on a posted adjustment nobody has reversed (and that reverses nothing). */
 	canReverse: z.boolean(),
 	/** The SA number Reverse would take (not taken), when it may be reversed. */

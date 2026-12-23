@@ -3798,6 +3798,7 @@
 	"adjust_photos_pick": "প্রমাণ হিসেবে ছবি বাছুন",
 	"adjust_pick_hold": "কোন সরিয়ে রাখা মাল, বাছুন।",
 	"adjust_pick_location": "আগে লোকেশন বাছুন।",
+	"adjust_no_location": "স্টক রাখা হয় এমন কোনো লোকেশনে আপনি কাজ করেন না, তাই এখান থেকে স্টক বদলাতে পারবেন না।",
 	"adjust_pick_hold_reason": "কেন সরিয়ে রাখা, বলুন।",
 	"adjust_pick_reason": "কারণ বাছুন।",
 	"all_categories": "সব ক্যাটাগরি",

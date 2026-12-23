@@ -3798,6 +3798,7 @@
 	"adjust_photos_pick": "Choose photos as proof",
 	"adjust_pick_hold": "Pick which held pieces.",
 	"adjust_pick_location": "Pick the location first.",
+	"adjust_no_location": "You don't work at a location that holds stock, so you can't change stock here.",
 	"adjust_pick_hold_reason": "Say why they are held.",
 	"adjust_pick_reason": "Pick a reason.",
 	"all_categories": "All categories",

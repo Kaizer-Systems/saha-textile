@@ -89,11 +89,15 @@ export class AdjustPopup {
 	private base: StockListRow | null = null;
 	/**
 	 * Where the change happens (brief "Locations, refunds and money from abroad" §2, 2026-12-07): the location chosen on
-	 * All Stock, or the one picked here; null leaves it to the server (the header's location, a hold's own location).
+	 * All Stock, or the one picked here. Since Users and Roles round 3 the server takes a stock change only with its
+	 * location (`location_needed`) and never falls back on the header pill; null is sent only with a hold, whose own
+	 * location it is.
 	 */
 	readonly where = signal<string | null>(null);
 	/** §2: on All locations the popup asks first, among the reader's own locations. */
 	readonly choices = signal<StockPlace[]>([]);
+	/** The reader works at no location that holds stock, so there is nowhere for them to change it. */
+	readonly noPlace = signal(false);
 	readonly action = signal<AdjustAction>('remove');
 	readonly quantity = signal('');
 	readonly reason = signal<InventoryReasonCode | null>('damage');
@@ -139,7 +143,7 @@ export class AdjustPopup {
 	);
 	readonly needsApproval = computed(() => adjustmentNeedsApproval(this.effectiveAction(), this.canApprove()));
 	readonly problem = computed(() =>
-		this.choices().length && !this.where()
+		!this.where() && !this.holdId()
 			? 'adjust_pick_location'
 			: adjustProblem({
 					action: this.action(),
@@ -164,7 +168,8 @@ export class AdjustPopup {
 	/**
 	 * Opens on one item. §2: `locationId` is where it happens (All Stock on one location, the row's figures are that
 	 * location's); `ask` lists the reader's locations to pick from first (All Stock on All locations; with one, it is
-	 * filled in).
+	 * filled in). A screen that names neither, nor a hold (an item's page, a report's row, the product form), is asked
+	 * here among the locations the reader works at, read without Settings rights.
 	 */
 	async start(
 		row: StockListRow,
@@ -173,11 +178,19 @@ export class AdjustPopup {
 		this.row.set(row);
 		this.base = row;
 		this.where.set(preset.locationId ?? null);
-		this.choices.set([...(preset.ask ?? [])]);
+		const ask =
+			preset.ask ??
+			(preset.locationId || preset.holdId
+				? []
+				: (await firstValueFrom(this.gateway.places()).catch(() => [] as StockPlace[])).filter(
+						(place) => place.inReach,
+					));
+		this.choices.set([...ask]);
+		this.noPlace.set(!preset.locationId && !preset.holdId && ask.length === 0);
 		const first = this.actions()[0];
 		this.setAction(preset.action ?? first ?? 'remove');
 		if (preset.holdId) this.holdId.set(preset.holdId);
-		const only = preset.ask?.length === 1 ? preset.ask[0] : undefined;
+		const only = ask.length === 1 ? ask[0] : undefined;
 		if (only) await this.located(only.id);
 		await this.loadHolds();
 		if (preset.holdId) {
@@ -246,7 +259,7 @@ export class AdjustPopup {
 			note: this.note().trim(),
 			photoAssetIds: this.photos().map((photo) => photo.assetId),
 			requestKey: this.key,
-			// Where it happens (§2): the location chosen; null, the API takes the header's (§1) or the hold's.
+			// Where it happens (§2): the location chosen; null only with a hold, whose own location the API takes.
 			locationId: this.where(),
 		};
 	}

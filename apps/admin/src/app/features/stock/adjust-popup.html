@@ -21,7 +21,15 @@
 			stockQty: item.soldBy), free: (item.freeToSell | stockQty: item.soldBy) } }}
 		</span>
 	</div>
-	@if (choices().length) {
+	@if (noPlace()) {
+	<div
+		class="alert alert-warning mb-4"
+		id="adjust_no_location"
+		role="alert"
+	>
+		{{ 'adjust_no_location' | transloco }}
+	</div>
+	} @if (choices().length) {
 	<div class="row align-items-center g-2 mb-4">
 		<label
 			class="form-label-title col-sm-3 mb-0"

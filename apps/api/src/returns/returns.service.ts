@@ -1217,7 +1217,11 @@ export class ReturnsService {
 			if (note.version !== version) throw new ConflictException(accountsRefusal('credit_note_changed'));
 			const invoice = await this.invoice(note.invoiceId);
 			this.refuseIfProblems(note, invoice, await this.credited(invoice.id, note.id, context), date);
-			const number = await this.numbers.issue('creditNote', context, now, note.gstRegistrationId);
+			const number = await this.numbers.issue(
+				'creditNote',
+				{ date: now, gstRegistrationId: note.gstRegistrationId },
+				context,
+			);
 			const order = await this.order(note.orderId);
 			const lines: CreditNoteLine[] = [];
 			for (const line of note.lines)
@@ -1776,7 +1780,11 @@ export class ReturnsService {
 			const note = await this.notes.get(id, context);
 			if (!note || note.status !== 'issued' || note.debitNoteId || !note.number)
 				throw new ConflictException(accountsRefusal('credit_note_not_undoable'));
-			const number = await this.numbers.issue('debitNote', context, now, note.gstRegistrationId);
+			const number = await this.numbers.issue(
+				'debitNote',
+				{ date: now, gstRegistrationId: note.gstRegistrationId },
+				context,
+			);
 			const order = await this.order(note.orderId);
 			await this.takeOut(note, number, `${number} undoes ${note.number}`, order, actorId, at, date, context);
 			const debitId = `dn_${randomUUID()}`;

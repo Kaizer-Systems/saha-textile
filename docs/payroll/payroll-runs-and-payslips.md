@@ -132,7 +132,7 @@ What can be changed (`PUT /admin/payroll/runs/:month/rows/:employeeId/edits`, bo
 
 What follows from an edit:
 
-- **The lines the run worked out stay.** Arrears, extra-day pay, the welfare fund and the Sales commission are never typed over. The page lists arrears, extra-day pay and the welfare fund read-only, with a lock named "Worked out by the run"; they change only through the pay revision or the attendance. The Sales commission is counted in the page's gross and net without a row of its own.
+- **The lines the run worked out stay.** Arrears, extra-day pay, the welfare fund and the Sales commission are never typed over. The page lists each of them read-only, with a lock named "Worked out by the run": arrears, extra-day pay and the month's Sales commission under the earnings, the welfare fund and a Sales commission taken back from the salary under the deductions. The earnings listed therefore add up to the gross shown, and the deductions to their total. They change only through the pay revision, the attendance or the sales commission.
 - **PF wages** stay the run's while no head is typed over; with a head typed they follow the heads. PF follows the PF wages.
 - **ESI** follows the edited gross, under the same coverage rule as the run.
 - **PF and ESI follow the run's switches.** They are worked only for a person whose **PF** or **ESI** tick is on, and never for a scheme in the run's `switchedOff` list. Every payslip of a draft therefore follows the switches as Prepare read them: a switch changed since reaches the draft, edited payslips included, when it is prepared again. A scheme that is switched off raises no `pf_below_law` or `esi_below_law` check.

@@ -280,6 +280,28 @@
 							</td>
 							<td></td>
 						</tr>
+						} @if (keptCommissionBack()) {
+						<tr id="pe_kept_commission_back">
+							<td>{{ 'payroll_deduct_commission_taken_back' | transloco }}</td>
+							<td class="text-end">{{ money(keptCommissionBack()) }}</td>
+							<td class="text-end">
+								<div class="d-flex justify-content-end align-items-center gap-1">
+									<input
+										class="form-control form-control-sm w-auto text-end"
+										type="text"
+										size="10"
+										disabled
+										[value]="keptCommissionBack() / 100"
+										[attr.aria-label]="'payroll_deduct_commission_taken_back' | transloco"
+									/>
+									<i
+										class="ri-lock-line"
+										[title]="'pe_kept_lock' | transloco"
+									></i>
+								</div>
+							</td>
+							<td></td>
+						</tr>
 						} @for (a of deductionLines(); track a.id) {
 						<tr>
 							<td>

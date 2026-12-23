@@ -104,8 +104,8 @@ const oneLine = (words: string) => words.replaceAll(' ', '\u00a0');
 const dayOfMonth = (day: string) => oneLine(weekdayDate(day).slice(0, -5));
 
 /**
- * K1: the run's arrears and extra working days, one row each (a day paid by two rules is one row), as read-only
- * earnings. The amounts are the lines the edit keeps (`keptLinesOf`), so the rows always add up to what Worked out
+ * K1: the run's arrears, extra working days and Sales commission, one row each (a day paid by two rules is one row),
+ * as read-only earnings. The amounts are the lines the edit keeps (`keptLinesOf`), so the rows always add up to what Worked out
  * live counts. Arrears name the day the pay was revised from when the history says it; extra-day pay kept without
  * its days is one row in the head's own word.
  */
@@ -141,6 +141,10 @@ export function keptEarnings(row: PayrollRow, history: readonly Pick<SalaryVersi
 		for (const [day, paise] of [...days].sort(([a], [b]) => a.localeCompare(b)))
 			out.push({ id: `extra_${day}`, word: 'pe_kept_extra_day', params: { day: dayOfMonth(day) }, paise });
 	}
+	// The month's Sales commission is inside the gross as the run worked it out: its own row, so the earnings listed
+	// add up to the gross shown.
+	if (kept.commission?.paise)
+		out.push({ id: 'commission', word: 'payroll_head_sales_commission', params: {}, paise: kept.commission.paise });
 	return out;
 }
 
@@ -229,6 +233,14 @@ export class PayslipEditPage {
 	readonly keptLwf = computed(() => {
 		const row = this.row();
 		return row ? keptLinesOf(row, undefined).lwfEmployeePaise : 0;
+	});
+	/**
+	 * The Sales commission taken back from the salary (a return no commission covered), read-only under the
+	 * deductions: it is off the net as the run worked it out, so the deductions listed add up to the total shown.
+	 */
+	readonly keptCommissionBack = computed(() => {
+		const row = this.row();
+		return row ? (keptLinesOf(row, undefined).commission?.deductionPaise ?? 0) : 0;
 	});
 
 	/**

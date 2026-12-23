@@ -13777,7 +13777,7 @@
 	"pe_kept_arrears_extra": "Extra-day arrears ({{days}})",
 	"pe_kept_extra_day": "Extra working day ({{day}})",
 	"pe_kept_lock": "Worked out by the run",
-	"pe_kept_note": "Worked out by the run. Change the pay revision or the attendance to change it.",
+	"pe_kept_note": "Worked out by the run. Change the pay revision, the attendance or the sales commission to change it.",
 	"pe_saved": "Payslip saved to the draft.",
 	"pe_check_net_below_zero": "Net pay is below nothing.",
 	"pe_check_deductions_over_half": "Deductions are above half the wages (Code on Wages s.18).",

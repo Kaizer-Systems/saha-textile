@@ -93,7 +93,7 @@ export class PaymentDisputesController {
 	@RequirePermissions('accounts.post')
 	@ApiOperation({
 		operationId: 'previewLostDispute',
-		summary: 'What recording a lost dispute would settle, before it is saved (wallet brief W16)',
+		summary: 'What recording a lost dispute would settle, before it is saved',
 	})
 	lostPreview(
 		@Param('id') id: string,
@@ -146,7 +146,7 @@ export class PaymentDisputesController {
 	@RequirePermissions('order.index')
 	@ApiOperation({
 		operationId: 'disputeRecoveryReceipt',
-		summary: 'The receipt voucher (RC) of a payment back after a lost dispute (PDF; wallet brief v5)',
+		summary: 'The receipt of a payment back after a lost dispute (PDF)',
 	})
 	async receipt(@Param('id') id: string, @Param('index') index: string, @Res() reply: FastifyReply) {
 		const at = Number(index);

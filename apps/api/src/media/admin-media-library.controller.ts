@@ -422,7 +422,7 @@ export class AdminMediaLibraryController {
 	@RequirePermissions('attachment.index')
 	@ApiOperation({
 		operationId: 'listCleanUp',
-		summary: 'Clean up: files not used for 90 days, the largest, the same file twice; never used or backups (A44)',
+		summary: 'Clean up: files not used for 90 days, the largest, the same file twice; never used or backups',
 	})
 	cleanUp(
 		@Query(new ZodValidationPipe(MediaCleanUpQuery)) query: MediaCleanUpQuery,
@@ -435,7 +435,7 @@ export class AdminMediaLibraryController {
 	@RequirePermissions('attachment.index')
 	@ApiOperation({
 		operationId: 'listEmailPictures',
-		summary: 'Clean up › Email pictures: email pictures whose photo was deleted or replaced, kept for good (A50)',
+		summary: 'Clean up › Email pictures: email pictures whose photo was deleted or replaced, kept for good',
 	})
 	emailPictures(
 		@Query(new ZodValidationPipe(EmailPictureQuery)) query: EmailPictureQuery,
@@ -448,7 +448,7 @@ export class AdminMediaLibraryController {
 	@RequirePermissions('attachment.destroy')
 	@ApiOperation({
 		operationId: 'deleteEmailPictures',
-		summary: 'Delete chosen email pictures for good, after the warning that old order emails lose them (A51)',
+		summary: 'Delete chosen email pictures for good, after the warning that old order emails lose them',
 	})
 	deleteEmailPictures(
 		@Principal() principal: AuthenticatedPrincipal,
@@ -548,7 +548,7 @@ export class AdminMediaLibraryController {
 	@Post('files/:id/multipart')
 	@HttpCode(200)
 	@RequirePermissions('attachment.create')
-	@ApiOperation({ operationId: 'startMediaMultipart', summary: 'Start a big upload in parts (S11)' })
+	@ApiOperation({ operationId: 'startMediaMultipart', summary: 'Start a big upload in parts' })
 	startMultipart(
 		@Param('id') id: string,
 		@Principal() principal: AuthenticatedPrincipal | undefined,

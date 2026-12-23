@@ -43,7 +43,7 @@ export class EWayBillActionsController {
 	@RequirePermissions('order.index')
 	@ApiOperation({
 		operationId: 'eWayBillsEnding',
-		summary: 'E-way bills ending within a day, or ended within 8 hours, whose goods are still on their way (EW5)',
+		summary: 'E-way bills ending within a day, or ended within 8 hours, whose goods are still on their way',
 	})
 	ending() {
 		return this.actions.ending();
@@ -55,7 +55,7 @@ export class EWayBillActionsController {
 	@RequirePermissions('edocs.generate')
 	@ApiOperation({
 		operationId: 'eWayBillPartB',
-		summary: 'A new vehicle or transport document for an e-way bill (EW2)',
+		summary: 'A new vehicle or transport document for an e-way bill',
 	})
 	partB(
 		@Param('id') id: string,
@@ -69,7 +69,7 @@ export class EWayBillActionsController {
 	@Post(':id/e-way-bill/extend')
 	@HttpCode(200)
 	@RequirePermissions('edocs.generate')
-	@ApiOperation({ operationId: 'eWayBillExtend', summary: "Extend an e-way bill's validity (EW3)" })
+	@ApiOperation({ operationId: 'eWayBillExtend', summary: "Extend an e-way bill's validity" })
 	extend(
 		@Param('id') id: string,
 		@Body(new ZodValidationPipe(EWayBillExtendWrite)) body: EWayBillExtendWrite,
@@ -82,7 +82,7 @@ export class EWayBillActionsController {
 	@Post(':id/e-way-bill/cancel')
 	@HttpCode(200)
 	@RequirePermissions('edocs.cancel')
-	@ApiOperation({ operationId: 'eWayBillCancel', summary: 'Cancel an e-way bill within 24 hours (EW4)' })
+	@ApiOperation({ operationId: 'eWayBillCancel', summary: 'Cancel an e-way bill within 24 hours' })
 	cancel(
 		@Param('id') id: string,
 		@Body(new ZodValidationPipe(EWayBillCancelWrite)) body: EWayBillCancelWrite,

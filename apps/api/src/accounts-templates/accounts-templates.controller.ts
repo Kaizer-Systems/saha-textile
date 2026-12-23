@@ -48,7 +48,7 @@ export class AccountsTemplatesController {
 	@Get('opens')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
-	@ApiOperation({ operationId: 'accountsTemplatesOpen', summary: 'What a kind of company unlocks (AT1)' })
+	@ApiOperation({ operationId: 'accountsTemplatesOpen', summary: 'What a kind of company unlocks' })
 	opens(@Query(new ZodValidationPipe(TemplatesOpenQuery)) query: TemplatesOpenQuery) {
 		return this.templates.opens(query.kind);
 	}
@@ -98,7 +98,7 @@ export class AccountsTemplatesController {
 
 	@Post()
 	@RequirePermissions('accounts_template.edit')
-	@ApiOperation({ operationId: 'newAccountsTemplate', summary: 'Start a new template as a draft (AT2)' })
+	@ApiOperation({ operationId: 'newAccountsTemplate', summary: 'Start a new template as a draft' })
 	create(
 		@Body(new ZodValidationPipe(TemplateNew)) body: TemplateNew,
 		@Principal() principal?: AuthenticatedPrincipal,
@@ -110,7 +110,7 @@ export class AccountsTemplatesController {
 	@RequirePermissions('accounts_template.edit')
 	@ApiOperation({
 		operationId: 'importAccountsTemplate',
-		summary: 'Import a template saved from another deployment (AT2)',
+		summary: 'Import a template saved from another deployment',
 	})
 	importTemplate(@Body(new ZodValidationPipe(AccountsTemplate)) body: AccountsTemplate) {
 		return this.templates.importTemplate(body);
@@ -118,7 +118,7 @@ export class AccountsTemplatesController {
 
 	@Put(':code/draft')
 	@RequirePermissions('accounts_template.edit')
-	@ApiOperation({ operationId: 'saveAccountsTemplateDraft', summary: 'Save the builder draft (AT3)' })
+	@ApiOperation({ operationId: 'saveAccountsTemplateDraft', summary: 'Save the builder draft' })
 	saveDraft(
 		@Param('code') code: string,
 		@Body(new ZodValidationPipe(TemplateDraftWrite)) body: TemplateDraftWrite,
@@ -132,7 +132,7 @@ export class AccountsTemplatesController {
 	@RequirePermissions('accounts.index')
 	@ApiOperation({
 		operationId: 'accountsTemplateChanges',
-		summary: 'What the draft changes from the newest version (AT3)',
+		summary: 'What the draft changes from the newest version',
 	})
 	changes(@Param('code') code: string) {
 		return this.templates.changes(code);
@@ -143,7 +143,7 @@ export class AccountsTemplatesController {
 	@RequirePermissions('accounts.index')
 	@ApiOperation({
 		operationId: 'accountsTemplateImpact',
-		summary: 'Documents of open periods a rule set version would change (F-01)',
+		summary: 'Documents of open periods a rule set version would change',
 	})
 	impact(@Param('code') code: string, @Query(new ZodValidationPipe(RuleImpactQuery)) query: RuleImpactQuery) {
 		return this.templates.ruleImpact(code, query.version);
@@ -166,7 +166,7 @@ export class AccountsTemplatesController {
 
 	@Post(':code/publish')
 	@RequirePermissions('accounts_template.edit')
-	@ApiOperation({ operationId: 'publishAccountsTemplate', summary: 'Publish the draft as the next version (AT3)' })
+	@ApiOperation({ operationId: 'publishAccountsTemplate', summary: 'Publish the draft as the next version' })
 	publish(
 		@Param('code') code: string,
 		@Body(new ZodValidationPipe(TemplatePublish)) body: TemplatePublish,

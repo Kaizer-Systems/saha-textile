@@ -73,7 +73,7 @@ export class AdminMediaProfilesController {
 	@RequirePermissions('setting.edit')
 	@ApiOperation({
 		operationId: 'previewMediaProfileRefresh',
-		summary: 'Photos whose versions of this profile were made with earlier settings, and runs under way (F02)',
+		summary: 'Photos whose versions of this profile were made with earlier settings, and runs under way',
 	})
 	refreshPreview(@Param('key') key: string): Promise<MediaProfileRefresh> {
 		return this.replace.refreshPreview(key);
@@ -84,7 +84,7 @@ export class AdminMediaProfilesController {
 	@RequirePermissions('setting.edit')
 	@ApiOperation({
 		operationId: 'refreshMediaProfile',
-		summary: 'Bring older versions up to date: remake them with today’s settings, old files kept 7 days (F02)',
+		summary: 'Bring older versions up to date: remake them with today’s settings, old files kept 7 days',
 	})
 	refresh(
 		@Principal() principal: AuthenticatedPrincipal,

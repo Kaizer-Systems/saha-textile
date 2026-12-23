@@ -44,7 +44,7 @@ export class BanksController {
 	@Get('matching-rules')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
-	@ApiOperation({ operationId: 'bankMatchRules', summary: 'How statement lines are matched (BA10)' })
+	@ApiOperation({ operationId: 'bankMatchRules', summary: 'How statement lines are matched' })
 	matchRules() {
 		return this.reconcile.rulesShown();
 	}
@@ -52,7 +52,7 @@ export class BanksController {
 	@NotPlaceBound('the matching rules of bank statements are one setting for the whole company')
 	@Put('matching-rules')
 	@RequirePermissions('accounts.edit')
-	@ApiOperation({ operationId: 'bankMatchRuleSave', summary: 'Add or change a matching rule (BA10)' })
+	@ApiOperation({ operationId: 'bankMatchRuleSave', summary: 'Add or change a matching rule' })
 	saveMatchRule(
 		@Body(new ZodValidationPipe(MatchRuleWrite)) body: MatchRuleWrite,
 		@Principal() principal?: AuthenticatedPrincipal,
@@ -64,7 +64,7 @@ export class BanksController {
 	@Get(':id/reconcile')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
-	@ApiOperation({ operationId: 'bankReconcile', summary: 'Statement lines with their suggested matches (BA7)' })
+	@ApiOperation({ operationId: 'bankReconcile', summary: 'Statement lines with their suggested matches' })
 	reconcileView(@Param('id') id: string, @Query(new ZodValidationPipe(ReconcileQuery)) query: ReconcileQuery) {
 		return this.reconcile.view(id, query);
 	}
@@ -75,7 +75,7 @@ export class BanksController {
 	@RequirePermissions('accounts.index')
 	@ApiOperation({
 		operationId: 'bankReconcileEntries',
-		summary: 'Entries of the books a line can be linked to (BA8)',
+		summary: 'Entries of the books a line can be linked to',
 	})
 	reconcileEntries(@Param('id') id: string, @Query(new ZodValidationPipe(BookEntryQuery)) query: BookEntryQuery) {
 		return this.reconcile.findEntries(id, query.q);
@@ -87,7 +87,7 @@ export class BanksController {
 	@RequirePermissions('accounts.index')
 	@ApiOperation({
 		operationId: 'bankReconciliationStatement',
-		summary: 'Bank reconciliation statement as at a day (BA9)',
+		summary: 'Bank reconciliation statement as at a day',
 	})
 	brs(@Param('id') id: string, @Query(new ZodValidationPipe(BrsQuery)) query: BrsQuery) {
 		return this.reconcile.brs(id, query.asAt);
@@ -96,7 +96,7 @@ export class BanksController {
 	@AtPlace('bankAccount', 'act')
 	@Post(':id/reconcile/accept-sure')
 	@RequirePermissions('accounts.edit')
-	@ApiOperation({ operationId: 'bankAcceptSure', summary: 'Accept every sure match in the period (BA7)' })
+	@ApiOperation({ operationId: 'bankAcceptSure', summary: 'Accept every sure match in the period' })
 	acceptSure(
 		@Param('id') id: string,
 		@Body(new ZodValidationPipe(ReconcilePeriod)) body: ReconcilePeriod,
@@ -108,7 +108,7 @@ export class BanksController {
 	@AtPlace('bankAccount', 'act')
 	@Post(':id/lines/:lineId/accept')
 	@RequirePermissions('accounts.edit')
-	@ApiOperation({ operationId: 'bankLineAccept', summary: 'Accept a line’s suggested match (BA7)' })
+	@ApiOperation({ operationId: 'bankLineAccept', summary: 'Accept a line’s suggested match' })
 	acceptLine(
 		@Param('id') id: string,
 		@Param('lineId') lineId: string,
@@ -123,7 +123,7 @@ export class BanksController {
 	@RequirePermissions('accounts.post')
 	@ApiOperation({
 		operationId: 'bankLineConfirmDraft',
-		summary: 'Post a line’s draft entry, as drafted or edited, and match the line (refunds brief D1, D3)',
+		summary: 'Post a line’s draft entry, as drafted or edited, and match the line',
 	})
 	confirmDraft(
 		@Param('id') id: string,
@@ -139,7 +139,7 @@ export class BanksController {
 	@RequirePermissions('accounts.post')
 	@ApiOperation({
 		operationId: 'bankConfirmDrafts',
-		summary: 'Post the draft entries ticked in the list, each as drafted (refunds brief D2)',
+		summary: 'Post the draft entries ticked in the list, each as drafted',
 	})
 	confirmDrafts(
 		@Param('id') id: string,
@@ -152,7 +152,7 @@ export class BanksController {
 	@AtPlace('bankAccount', 'act')
 	@Post(':id/lines/:lineId/reject')
 	@RequirePermissions('accounts.edit')
-	@ApiOperation({ operationId: 'bankLineReject', summary: 'Turn down a line’s suggested match (BA7)' })
+	@ApiOperation({ operationId: 'bankLineReject', summary: 'Turn down a line’s suggested match' })
 	rejectLine(
 		@Param('id') id: string,
 		@Param('lineId') lineId: string,
@@ -165,7 +165,7 @@ export class BanksController {
 	@AtPlace('bankAccount', 'act')
 	@Post(':id/lines/:lineId/link')
 	@RequirePermissions('accounts.edit')
-	@ApiOperation({ operationId: 'bankLineLink', summary: 'Link a line to entries that come to its amount (BA8)' })
+	@ApiOperation({ operationId: 'bankLineLink', summary: 'Link a line to entries that come to its amount' })
 	linkLine(
 		@Param('id') id: string,
 		@Param('lineId') lineId: string,
@@ -178,7 +178,7 @@ export class BanksController {
 	@AtPlace('bankAccount', 'act')
 	@Post(':id/lines/:lineId/unmatch')
 	@RequirePermissions('accounts.edit')
-	@ApiOperation({ operationId: 'bankLineUnmatch', summary: 'Break a line’s match (BA8)' })
+	@ApiOperation({ operationId: 'bankLineUnmatch', summary: 'Break a line’s match' })
 	unmatchLine(
 		@Param('id') id: string,
 		@Param('lineId') lineId: string,
@@ -191,7 +191,7 @@ export class BanksController {
 	@Get('layouts')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
-	@ApiOperation({ operationId: 'bankLayouts', summary: 'Saved statement layouts (BA5)' })
+	@ApiOperation({ operationId: 'bankLayouts', summary: 'Saved statement layouts' })
 	layouts() {
 		return this.statements.layouts();
 	}
@@ -199,7 +199,7 @@ export class BanksController {
 	@NotPlaceBound('the saved layouts of bank statement files are one setting for the whole company')
 	@Put('layouts')
 	@RequirePermissions('accounts.edit')
-	@ApiOperation({ operationId: 'bankLayoutSave', summary: 'Save a statement layout, once per bank (BA5)' })
+	@ApiOperation({ operationId: 'bankLayoutSave', summary: 'Save a statement layout, once per bank' })
 	saveLayout(@Body(new ZodValidationPipe(BankLayoutWrite)) body: BankLayoutWrite) {
 		return this.statements.saveLayout(body);
 	}
@@ -207,7 +207,7 @@ export class BanksController {
 	@AtPlace('bankAccount', 'see')
 	@Post(':id/lines/preview')
 	@RequirePermissions('accounts.edit')
-	@ApiOperation({ operationId: 'bankStatementPreview', summary: 'Read a statement file’s rows by a layout (BA6)' })
+	@ApiOperation({ operationId: 'bankStatementPreview', summary: 'Read a statement file’s rows by a layout' })
 	preview(@Param('id') id: string, @Body(new ZodValidationPipe(StatementPreviewWrite)) body: StatementPreviewWrite) {
 		return this.statements.preview(id, body);
 	}
@@ -215,7 +215,7 @@ export class BanksController {
 	@AtPlace('bankAccount', 'act')
 	@Post(':id/lines')
 	@RequirePermissions('accounts.edit')
-	@ApiOperation({ operationId: 'bankStatementSave', summary: 'Save a statement’s lines, each once (BA6)' })
+	@ApiOperation({ operationId: 'bankStatementSave', summary: 'Save a statement’s lines, each once' })
 	saveLines(
 		@Param('id') id: string,
 		@Body(new ZodValidationPipe(StatementSaveWrite)) body: StatementSaveWrite,
@@ -228,7 +228,7 @@ export class BanksController {
 	@Get(':id/lines')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
-	@ApiOperation({ operationId: 'bankLines', summary: 'An account’s imported statement lines (BA3)' })
+	@ApiOperation({ operationId: 'bankLines', summary: 'An account’s imported statement lines' })
 	lines(@Param('id') id: string, @Query(new ZodValidationPipe(BankLineQuery)) query: BankLineQuery) {
 		return this.statements.lines(id, query);
 	}
@@ -237,7 +237,7 @@ export class BanksController {
 	@Get()
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
-	@ApiOperation({ operationId: 'bankAccounts', summary: 'Bank accounts with their balance in the books (BA1)' })
+	@ApiOperation({ operationId: 'bankAccounts', summary: 'Bank accounts with their balance in the books' })
 	list(@Principal() principal?: AuthenticatedPrincipal) {
 		return this.banks.list(principal);
 	}
@@ -245,7 +245,7 @@ export class BanksController {
 	@NotPlaceBound('looks a branch up by its IFSC; nothing of ours is read')
 	@Get('ifsc')
 	@RequirePermissions('accounts.index')
-	@ApiOperation({ operationId: 'bankIfsc', summary: 'The bank an IFSC names, from the app’s own list (BA2)' })
+	@ApiOperation({ operationId: 'bankIfsc', summary: 'The bank an IFSC names, from the app’s own list' })
 	ifsc(@Query(new ZodValidationPipe(IfscQuery)) query: IfscQuery) {
 		return this.banks.ifsc(query.code);
 	}
@@ -265,7 +265,7 @@ export class BanksController {
 	@RequirePermissions('accounts.edit')
 	@ApiOperation({
 		operationId: 'bankAccountAdd',
-		summary: 'Add a bank account: its ledger and opening balance (BA2)',
+		summary: 'Add a bank account: its ledger and opening balance',
 	})
 	add(
 		@Body(new ZodValidationPipe(BankAccountWrite)) body: BankAccountWrite,
@@ -279,7 +279,7 @@ export class BanksController {
 	@PlaceNamed('act', 'body', 'locationId', { required: false })
 	@Put(':id')
 	@RequirePermissions('accounts.edit')
-	@ApiOperation({ operationId: 'bankAccountEdit', summary: 'Change a bank account’s details (BA2)' })
+	@ApiOperation({ operationId: 'bankAccountEdit', summary: 'Change a bank account’s details' })
 	edit(
 		@Param('id') id: string,
 		@Body(new ZodValidationPipe(BankAccountEdit)) body: BankAccountEdit,
@@ -294,7 +294,7 @@ export class BanksController {
 	@RequirePermissions('accounts.edit')
 	@ApiOperation({
 		operationId: 'bankTransfer',
-		summary: 'Move money between two bank accounts: one contra (brief 26 B6)',
+		summary: 'Move money between two bank accounts: one contra',
 	})
 	transfer(
 		@Body(new ZodValidationPipe(BankTransferWrite)) body: BankTransferWrite,
@@ -308,7 +308,7 @@ export class BanksController {
 	@RequirePermissions('accounts.edit')
 	@ApiOperation({
 		operationId: 'bankLocationLinks',
-		summary: 'The bank accounts used at a location, from its form (brief 26 B7)',
+		summary: 'The bank accounts used at a location, from its form',
 	})
 	linkLocation(
 		@Param('locationId') locationId: string,

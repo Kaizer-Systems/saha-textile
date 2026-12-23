@@ -77,7 +77,7 @@ export class AdminUsersController {
 	@RequirePermissions('admin_user.index')
 	@ApiOperation({
 		operationId: 'listRolesAboveTier',
-		summary: 'Roles held above the person’s own tier, which grant nothing (F-02, read-only)',
+		summary: 'Roles held above the person’s own tier, which grant nothing (read-only)',
 	})
 	rolesAboveTier(): Promise<AdminUserRolesAboveTierResponse> {
 		return this.users.rolesAboveTier();

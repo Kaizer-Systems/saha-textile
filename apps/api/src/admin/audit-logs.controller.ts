@@ -50,7 +50,7 @@ export class AuditLogsController {
 
 	@Get('people')
 	@RequirePermissions('audit.index')
-	@ApiOperation({ operationId: 'auditLogPeople', summary: 'Everyone who can appear in the trail, by name (AU1)' })
+	@ApiOperation({ operationId: 'auditLogPeople', summary: 'Everyone who can appear in the trail, by name' })
 	people() {
 		return this.auditLogs.people();
 	}

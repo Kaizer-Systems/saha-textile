@@ -406,7 +406,7 @@ export class OpeningStockController {
 	@Returns(OpeningStockBooksCheck)
 	@ApiOperation({
 		operationId: 'openingStockInBooks',
-		summary: 'Opening stock at cost against Stock in hand in the books the day before they start (audit F-05)',
+		summary: 'Opening stock at cost against Stock in hand in the books the day before they start',
 	})
 	booksCheck() {
 		return this.books.check();

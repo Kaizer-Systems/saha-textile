@@ -69,7 +69,7 @@ export class ReturnsController {
 	@Post('orders/:id/price-adjustment')
 	// Users and Roles round 2: money off after the sale has its own permission.
 	@RequirePermissions('order.adjust')
-	@ApiOperation({ operationId: 'priceAdjustment', summary: 'A credit note draft for a price agreed lower (B10)' })
+	@ApiOperation({ operationId: 'priceAdjustment', summary: 'A credit note draft for a price agreed lower' })
 	priceAdjustment(
 		@Param('id') id: string,
 		@Body(new ZodValidationPipe(PriceAdjustmentWrite)) body: PriceAdjustmentWrite,
@@ -83,7 +83,7 @@ export class ReturnsController {
 	@HttpCode(200)
 	// Users and Roles round 2: what happened to a parcel is Order, Parcels; it starts a credit note draft.
 	@RequirePermissions('order.ship')
-	@ApiOperation({ operationId: 'parcelUndelivered', summary: 'A credit note draft for a parcel brought back (B11)' })
+	@ApiOperation({ operationId: 'parcelUndelivered', summary: 'A credit note draft for a parcel brought back' })
 	undelivered(
 		@Param('id') id: string,
 		@Param('shipmentId') shipmentId: string,
@@ -163,7 +163,7 @@ export class ReturnsController {
 	@Post('returns/:id/check')
 	@HttpCode(200)
 	@RequirePermissions('order.return')
-	@ApiOperation({ operationId: 'returnCheck', summary: 'What happens to each returned piece (B3)' })
+	@ApiOperation({ operationId: 'returnCheck', summary: 'What happens to each returned piece' })
 	check(
 		@Param('id') id: string,
 		@Body(new ZodValidationPipe(ReturnCheck)) body: ReturnCheck,
@@ -281,7 +281,7 @@ export class CreditNotesController {
 	@RequirePermissions('accounts.index')
 	@ApiOperation({
 		operationId: 'listPersonsKeptCreditNotes',
-		summary: 'Notes still kept on account for buyers with no business account (F-17, read-only)',
+		summary: 'Notes still kept on account for buyers with no business account (read-only)',
 	})
 	keptForPersons(@Principal() principal?: AuthenticatedPrincipal) {
 		return this.returns.personsKeptNotes(seeList(principal));
@@ -362,7 +362,7 @@ export class CreditNotesController {
 	@RequirePermissions('refund.action')
 	@ApiOperation({
 		operationId: 'creditNoteRefundSplit',
-		summary: 'How a credit note’s refund splits between the customer’s wallet and the rest (wallet brief W10)',
+		summary: 'How a credit note’s refund splits between the customer’s wallet and the rest',
 	})
 	refundSplit(@Param('id') id: string) {
 		return this.returns.refundSplit(id);
@@ -387,7 +387,7 @@ export class CreditNotesController {
 	@RequirePermissions('refund.action')
 	@ApiOperation({
 		operationId: 'creditNoteRefundUndoChecks',
-		summary: 'What reversing a credit note’s paid refund checks, for a day (B7-ED5)',
+		summary: 'What reversing a credit note’s paid refund checks, for a day',
 	})
 	refundUndoChecks(
 		@Param('id') id: string,
@@ -402,7 +402,7 @@ export class CreditNotesController {
 	@RequirePermissions('refund.action')
 	@ApiOperation({
 		operationId: 'creditNoteRefundUndo',
-		summary: 'Reverse a credit note’s paid refund: it never went out, or the buyer returned the money (B7-ED5)',
+		summary: 'Reverse a credit note’s paid refund: it never went out, or the buyer returned the money',
 	})
 	undoRefund(
 		@Param('id') id: string,

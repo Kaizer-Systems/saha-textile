@@ -20,7 +20,7 @@ export class Gstr2bController {
 	@Get()
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
-	@ApiOperation({ operationId: 'gstr2bView', summary: 'A month’s GSTR-2B against our purchases (G5)' })
+	@ApiOperation({ operationId: 'gstr2bView', summary: 'A month’s GSTR-2B against our purchases' })
 	view(@Query(new ZodValidationPipe(Gstr2bQuery)) query: Gstr2bQuery) {
 		return this.gstr2b.view(query);
 	}
@@ -28,7 +28,7 @@ export class Gstr2bController {
 	@EveryPlaceOnly('act')
 	@Post()
 	@RequirePermissions('accounts.edit')
-	@ApiOperation({ operationId: 'gstr2bImport', summary: 'Import the GSTR-2B file from the portal (G5)' })
+	@ApiOperation({ operationId: 'gstr2bImport', summary: 'Import the GSTR-2B file from the portal' })
 	import(
 		@Body(new ZodValidationPipe(Gstr2bImportWrite)) body: Gstr2bImportWrite,
 		@Principal() principal?: AuthenticatedPrincipal,
@@ -39,7 +39,7 @@ export class Gstr2bController {
 	@EveryPlaceOnly('act')
 	@Post('decisions')
 	@RequirePermissions('accounts.edit')
-	@ApiOperation({ operationId: 'gstr2bDecide', summary: 'Record what was done on the portal for a 2B line (G5)' })
+	@ApiOperation({ operationId: 'gstr2bDecide', summary: 'Record what was done on the portal for a 2B line' })
 	decide(@Body(new ZodValidationPipe(Gstr2bDecision)) body: Gstr2bDecision) {
 		return this.gstr2b.decide(body);
 	}

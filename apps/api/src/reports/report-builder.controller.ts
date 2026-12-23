@@ -20,7 +20,7 @@ export class ReportBuilderController {
 	@Get('catalogue')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
-	@ApiOperation({ operationId: 'reportCatalogue', summary: 'The kinds of data and their fields (V1)' })
+	@ApiOperation({ operationId: 'reportCatalogue', summary: 'The kinds of data and their fields' })
 	catalogue() {
 		return this.builder.catalogue();
 	}
@@ -28,7 +28,7 @@ export class ReportBuilderController {
 	@Post('run')
 	@HttpCode(200)
 	@RequirePermissions('accounts.index')
-	@ApiOperation({ operationId: 'reportRun', summary: 'A report’s table for a period (V1)' })
+	@ApiOperation({ operationId: 'reportRun', summary: 'A report’s table for a period' })
 	run(@Body(new ZodValidationPipe(ReportRun)) body: ReportRun, @Principal() principal?: AuthenticatedPrincipal) {
 		return this.builder.run(body, principal);
 	}
@@ -36,7 +36,7 @@ export class ReportBuilderController {
 	@Get('saved')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
-	@ApiOperation({ operationId: 'reportSavedList', summary: 'Saved reports this person may open (U1)' })
+	@ApiOperation({ operationId: 'reportSavedList', summary: 'Saved reports this person may open' })
 	list(@Principal() principal?: AuthenticatedPrincipal) {
 		return this.builder.list(principal);
 	}
@@ -44,14 +44,14 @@ export class ReportBuilderController {
 	@Get('saved/:id')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
-	@ApiOperation({ operationId: 'reportSavedGet', summary: 'A saved report (V2)' })
+	@ApiOperation({ operationId: 'reportSavedGet', summary: 'A saved report' })
 	get(@Param('id') id: string, @Principal() principal?: AuthenticatedPrincipal) {
 		return this.builder.get(id, principal);
 	}
 
 	@Post('saved')
 	@RequirePermissions('accounts.index')
-	@ApiOperation({ operationId: 'reportSavedCreate', summary: 'Save a report as a template (V2)' })
+	@ApiOperation({ operationId: 'reportSavedCreate', summary: 'Save a report as a template' })
 	create(
 		@Body(new ZodValidationPipe(ReportDefinitionWrite)) body: ReportDefinitionWrite,
 		@Principal() principal?: AuthenticatedPrincipal,

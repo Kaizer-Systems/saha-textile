@@ -83,7 +83,7 @@ export class AdminMediaSharingController {
 	@RequirePermissions('attachment.index')
 	@ApiOperation({
 		operationId: 'mediaNightlyCheck',
-		summary: 'The nightly Spaces check: used photos with files gone, and files no record knows (R5-5)',
+		summary: 'The nightly Spaces check: used photos with files gone, and files no record knows',
 	})
 	nightlyCheck(): Promise<MediaNightlyCheck | null> {
 		return this.storage.nightlyCheck();

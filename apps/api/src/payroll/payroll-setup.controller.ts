@@ -44,14 +44,14 @@ export class PayrollSetupController {
 	@Get('rules')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('payroll.index')
-	@ApiOperation({ operationId: 'payrollRules', summary: 'Payroll rule versions, oldest first (S1)' })
+	@ApiOperation({ operationId: 'payrollRules', summary: 'Payroll rule versions, oldest first' })
 	listRules() {
 		return this.rules.list();
 	}
 
 	@Post('rules')
 	@RequirePermissions('accounts.lock')
-	@ApiOperation({ operationId: 'payrollRulesAdd', summary: 'Add a dated payroll rule version (S1)' })
+	@ApiOperation({ operationId: 'payrollRulesAdd', summary: 'Add a dated payroll rule version' })
 	addRules(
 		@Body(new ZodValidationPipe(PayrollRulesWrite)) body: PayrollRulesWrite,
 		@Principal() principal?: AuthenticatedPrincipal,
@@ -62,7 +62,7 @@ export class PayrollSetupController {
 	@Get('schemes/:month')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('payroll.index')
-	@ApiOperation({ operationId: 'payrollSchemes', summary: 'Which schemes apply in a month (S2)' })
+	@ApiOperation({ operationId: 'payrollSchemes', summary: 'Which schemes apply in a month' })
 	schemes(@Param('month', new ZodValidationPipe(YearMonth)) month: string) {
 		return this.returns.schemes(month);
 	}
@@ -70,14 +70,14 @@ export class PayrollSetupController {
 	@Get('structures')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('payroll.index')
-	@ApiOperation({ operationId: 'payrollStructures', summary: 'Salary structure templates (S4)' })
+	@ApiOperation({ operationId: 'payrollStructures', summary: 'Salary structure templates' })
 	structures() {
 		return this.templates.list();
 	}
 
 	@Post('structures/preview')
 	@RequirePermissions('payroll.index')
-	@ApiOperation({ operationId: 'payrollStructurePreview', summary: 'What a structure gives on a monthly pay (S4)' })
+	@ApiOperation({ operationId: 'payrollStructurePreview', summary: 'What a structure gives on a monthly pay' })
 	preview(@Body(new ZodValidationPipe(StructurePreviewInput)) body: StructurePreviewInput) {
 		return body.ctc
 			? this.templates.previewCtc(body.components, body.payINR)
@@ -86,14 +86,14 @@ export class PayrollSetupController {
 
 	@Post('structures')
 	@RequirePermissions('payroll.edit')
-	@ApiOperation({ operationId: 'payrollStructureCreate', summary: 'Add a salary structure template (S4)' })
+	@ApiOperation({ operationId: 'payrollStructureCreate', summary: 'Add a salary structure template' })
 	createStructure(@Body(new ZodValidationPipe(SalaryTemplateWrite)) body: SalaryTemplateWrite) {
 		return this.templates.create(body);
 	}
 
 	@Put('structures/:id')
 	@RequirePermissions('payroll.edit')
-	@ApiOperation({ operationId: 'payrollStructureUpdate', summary: 'Change a salary structure template (S4)' })
+	@ApiOperation({ operationId: 'payrollStructureUpdate', summary: 'Change a salary structure template' })
 	updateStructure(
 		@Param('id') id: string,
 		@Body(new ZodValidationPipe(SalaryTemplateEdit)) body: SalaryTemplateEdit,
@@ -104,14 +104,14 @@ export class PayrollSetupController {
 	@Get('runs/:month/payslips/:employeeId')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('payroll.index')
-	@ApiOperation({ operationId: 'payrollPayslip', summary: 'One person’s payslip for a month (S6)' })
+	@ApiOperation({ operationId: 'payrollPayslip', summary: 'One person’s payslip for a month' })
 	payslip(@Param('month', new ZodValidationPipe(YearMonth)) month: string, @Param('employeeId') employeeId: string) {
 		return this.returns.payslip(month, employeeId);
 	}
 
 	@Get('runs/:month/payslips.pdf')
 	@RequirePermissions('payroll.index')
-	@ApiOperation({ operationId: 'payrollPayslipsPdf', summary: 'A run’s payslips, or one person’s, as a PDF (PS4)' })
+	@ApiOperation({ operationId: 'payrollPayslipsPdf', summary: 'A run’s payslips, or one person’s, as a PDF' })
 	async payslipsPdf(
 		@Param('month', new ZodValidationPipe(YearMonth)) month: string,
 		@Query('employeeId') employeeId: string | undefined,
@@ -128,7 +128,7 @@ export class PayrollSetupController {
 	@Get('statutory')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('payroll.index')
-	@ApiOperation({ operationId: 'payrollStatutory', summary: 'Statutory returns due and filed (S7)' })
+	@ApiOperation({ operationId: 'payrollStatutory', summary: 'Statutory returns due and filed' })
 	statutory() {
 		return this.returns.returns();
 	}
@@ -136,7 +136,7 @@ export class PayrollSetupController {
 	@Get('statutory/:kind/:period/file')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('payroll.index')
-	@ApiOperation({ operationId: 'payrollStatutoryFile', summary: 'The file a portal takes for a return (S7)' })
+	@ApiOperation({ operationId: 'payrollStatutoryFile', summary: 'The file a portal takes for a return' })
 	statutoryFile(
 		@Param('kind', new ZodValidationPipe(StatutoryKind)) kind: StatutoryKind,
 		@Param('period', new ZodValidationPipe(YearMonth)) period: string,
@@ -147,7 +147,7 @@ export class PayrollSetupController {
 
 	@Post('statutory/:kind/:period/filed')
 	@RequirePermissions('payroll.post')
-	@ApiOperation({ operationId: 'payrollStatutoryFiled', summary: 'Mark a statutory return filed (S7)' })
+	@ApiOperation({ operationId: 'payrollStatutoryFiled', summary: 'Mark a statutory return filed' })
 	markFiled(
 		@Param('kind', new ZodValidationPipe(StatutoryKind)) kind: StatutoryKind,
 		@Param('period', new ZodValidationPipe(YearMonth)) period: string,
@@ -160,7 +160,7 @@ export class PayrollSetupController {
 	@Get('advances')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('payroll.index')
-	@ApiOperation({ operationId: 'payrollAdvances', summary: 'Advances given, with their schedules (S9)' })
+	@ApiOperation({ operationId: 'payrollAdvances', summary: 'Advances given, with their schedules' })
 	listAdvances() {
 		return this.advances.list();
 	}
@@ -168,7 +168,7 @@ export class PayrollSetupController {
 	@Get('advances/:employeeId')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('payroll.index')
-	@ApiOperation({ operationId: 'payrollAdvance', summary: 'One person’s advance schedule (S9)' })
+	@ApiOperation({ operationId: 'payrollAdvance', summary: 'One person’s advance schedule' })
 	advance(@Param('employeeId') employeeId: string) {
 		return this.advances.schedule(employeeId);
 	}
@@ -178,7 +178,7 @@ export class PayrollSetupController {
 	@RequirePermissions('payroll.index')
 	@ApiOperation({
 		operationId: 'payrollOverpayments',
-		summary: 'People paid in a month already run for more days than they were employed (F-20)',
+		summary: 'People paid in a month already run for more days than they were employed',
 	})
 	overpayments() {
 		return this.advances.overpayments();
@@ -188,7 +188,7 @@ export class PayrollSetupController {
 	@RequirePermissions('payroll.post')
 	@ApiOperation({
 		operationId: 'payrollOverpaymentRecord',
-		summary: 'Record money paid over for a month already run, recovered like an advance (F-20)',
+		summary: 'Record money paid over for a month already run, recovered like an advance',
 	})
 	recordOverpayment(
 		@Param('month', new ZodValidationPipe(YearMonth)) month: string,
@@ -203,7 +203,7 @@ export class PayrollSetupController {
 	@RequirePermissions('payroll.post')
 	@ApiOperation({
 		operationId: 'payrollOverpaymentSettle',
-		summary: 'Money paid over to someone who has left: received back, or written off with the reason (F-20)',
+		summary: 'Money paid over to someone who has left: received back, or written off with the reason',
 	})
 	settleOverpayment(
 		@Param('employeeId') employeeId: string,
@@ -215,7 +215,7 @@ export class PayrollSetupController {
 
 	@Post('advances/:employeeId')
 	@RequirePermissions('payroll.post')
-	@ApiOperation({ operationId: 'payrollAdvanceGive', summary: 'Give an advance, paid from cash or bank (S9)' })
+	@ApiOperation({ operationId: 'payrollAdvanceGive', summary: 'Give an advance, paid from cash or bank' })
 	giveAdvance(
 		@Param('employeeId') employeeId: string,
 		@Body(new ZodValidationPipe(AdvanceGive)) body: AdvanceGive,

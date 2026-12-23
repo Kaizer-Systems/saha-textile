@@ -99,7 +99,7 @@ export class InsightsController {
 	@RequirePermissions('insights.index')
 	@ApiOperation({
 		operationId: 'insightsRestock',
-		summary: 'Sarees running out soon, with when and how many to order (E6)',
+		summary: 'Sarees running out soon, with when and how many to order',
 	})
 	restock(@Principal() principal: AuthenticatedPrincipal | undefined) {
 		return this.stock.restock(principal);
@@ -108,7 +108,7 @@ export class InsightsController {
 	@Get('stock/stock-outs')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('insights.index')
-	@ApiOperation({ operationId: 'insightsStockOuts', summary: 'Sarees sold out more than once in 90 days (E7)' })
+	@ApiOperation({ operationId: 'insightsStockOuts', summary: 'Sarees sold out more than once in 90 days' })
 	stockOuts(@Principal() principal: AuthenticatedPrincipal | undefined) {
 		return this.stock.stockOuts(principal);
 	}
@@ -116,7 +116,7 @@ export class InsightsController {
 	@Get('stock/ageing')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('insights.index')
-	@ApiOperation({ operationId: 'insightsAgeing', summary: 'Stock by kind and time since a piece last sold (E8)' })
+	@ApiOperation({ operationId: 'insightsAgeing', summary: 'Stock by kind and time since a piece last sold' })
 	ageing(@Principal() principal: AuthenticatedPrincipal | undefined) {
 		return this.stock.ageing(principal);
 	}
@@ -124,7 +124,7 @@ export class InsightsController {
 	@Get('stock/cover')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('insights.index')
-	@ApiOperation({ operationId: 'insightsCover', summary: 'Weeks of stock by kind (D17)' })
+	@ApiOperation({ operationId: 'insightsCover', summary: 'Weeks of stock by kind' })
 	cover(@Principal() principal: AuthenticatedPrincipal | undefined) {
 		return this.stock.cover(principal);
 	}
@@ -134,7 +134,7 @@ export class InsightsController {
 	@RequirePermissions('insights.index')
 	@ApiOperation({
 		operationId: 'insightsSellThrough',
-		summary: 'Share of stock sold, this season against the last (D10)',
+		summary: 'Share of stock sold, this season against the last',
 	})
 	sellThrough(@Principal() principal: AuthenticatedPrincipal | undefined) {
 		return this.stock.sellThrough(principal);
@@ -143,7 +143,7 @@ export class InsightsController {
 	@Get('stock/fabric-colour')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('insights.index')
-	@ApiOperation({ operationId: 'insightsFabricColour', summary: 'Sell-through for each fabric and colour (D12)' })
+	@ApiOperation({ operationId: 'insightsFabricColour', summary: 'Sell-through for each fabric and colour' })
 	fabricColour(@Principal() principal: AuthenticatedPrincipal | undefined, @Query(range) query: InsightQuery) {
 		return this.stock.fabricColour(principal, query);
 	}
@@ -151,7 +151,7 @@ export class InsightsController {
 	@Get('stock/gmroi')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('insights.index')
-	@ApiOperation({ operationId: 'insightsGmroi', summary: 'Margin earned per rupee of stock, by kind (D11)' })
+	@ApiOperation({ operationId: 'insightsGmroi', summary: 'Margin earned per rupee of stock, by kind' })
 	gmroi(@Principal() principal: AuthenticatedPrincipal | undefined, @Query(range) query: InsightQuery) {
 		return this.stock.gmroi(principal, query);
 	}
@@ -159,7 +159,7 @@ export class InsightsController {
 	@Get('stock/missed')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('insights.index')
-	@ApiOperation({ operationId: 'insightsMissed', summary: 'Sales missed while sold out, by kind (D19)' })
+	@ApiOperation({ operationId: 'insightsMissed', summary: 'Sales missed while sold out, by kind' })
 	missed(@Principal() principal: AuthenticatedPrincipal | undefined, @Query(range) query: InsightQuery) {
 		return this.stock.missed(principal, query);
 	}
@@ -169,7 +169,7 @@ export class InsightsController {
 	@RequirePermissions('insights.index')
 	@ApiOperation({
 		operationId: 'insightsReorder',
-		summary: "One saree's stock over four months with its reorder point (D16)",
+		summary: "One saree's stock over four months with its reorder point",
 	})
 	reorder(
 		@Principal() principal: AuthenticatedPrincipal | undefined,
@@ -181,7 +181,7 @@ export class InsightsController {
 	@Get('stock/suppliers')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('insights.index')
-	@ApiOperation({ operationId: 'insightsSuppliers', summary: 'Supplier scorecard (D18)' })
+	@ApiOperation({ operationId: 'insightsSuppliers', summary: 'Supplier scorecard' })
 	suppliers(@Principal() principal: AuthenticatedPrincipal | undefined, @Query(range) query: InsightQuery) {
 		return this.stock.suppliers(principal, query);
 	}
@@ -197,7 +197,7 @@ export class InsightsController {
 	@Get('products/rising')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('insights.index')
-	@ApiOperation({ operationId: 'insightsRising', summary: 'Sarees selling faster in the last two weeks (E4)' })
+	@ApiOperation({ operationId: 'insightsRising', summary: 'Sarees selling faster in the last two weeks' })
 	rising(@Principal() principal: AuthenticatedPrincipal | undefined) {
 		return this.stock.rising(principal);
 	}
@@ -205,7 +205,7 @@ export class InsightsController {
 	@Get('products/portfolio')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('insights.index')
-	@ApiOperation({ operationId: 'insightsPortfolio', summary: 'Kinds by growth and margin (D9)' })
+	@ApiOperation({ operationId: 'insightsPortfolio', summary: 'Kinds by growth and margin' })
 	portfolio(@Principal() principal: AuthenticatedPrincipal | undefined, @Query(range) query: InsightQuery) {
 		return this.stock.portfolio(principal, query);
 	}
@@ -213,7 +213,7 @@ export class InsightsController {
 	@Get('products/basket')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('insights.index')
-	@ApiOperation({ operationId: 'insightsBasket', summary: 'Kinds bought together (D14)' })
+	@ApiOperation({ operationId: 'insightsBasket', summary: 'Kinds bought together' })
 	basket(@Principal() principal: AuthenticatedPrincipal | undefined, @Query(range) query: InsightQuery) {
 		return this.sales.basket(principal, query);
 	}
@@ -221,7 +221,7 @@ export class InsightsController {
 	@Get('products/order-values')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('insights.index')
-	@ApiOperation({ operationId: 'insightsOrderValues', summary: 'Order bills by kind, as dots (D13)' })
+	@ApiOperation({ operationId: 'insightsOrderValues', summary: 'Order bills by kind, as dots' })
 	orderValues(@Principal() principal: AuthenticatedPrincipal | undefined, @Query(range) query: InsightQuery) {
 		return this.sales.orderValues(principal, query);
 	}
@@ -229,7 +229,7 @@ export class InsightsController {
 	@Get('products/return-reasons')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('insights.index')
-	@ApiOperation({ operationId: 'insightsReturnReasons', summary: 'Why things come back (D15)' })
+	@ApiOperation({ operationId: 'insightsReturnReasons', summary: 'Why things come back' })
 	returnReasons(@Principal() principal: AuthenticatedPrincipal | undefined, @Query(range) query: InsightQuery) {
 		return this.sales.returnReasons(principal, query);
 	}
@@ -239,7 +239,7 @@ export class InsightsController {
 	@Get('sales/bridge')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('insights.index')
-	@ApiOperation({ operationId: 'insightsBridge', summary: 'Sales change split into volume, price and mix (D1)' })
+	@ApiOperation({ operationId: 'insightsBridge', summary: 'Sales change split into volume, price and mix' })
 	bridge(@Principal() principal: AuthenticatedPrincipal | undefined, @Query(range) query: InsightQuery) {
 		return this.sales.bridge(principal, query);
 	}
@@ -247,7 +247,7 @@ export class InsightsController {
 	@Get('sales/calendar')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('insights.index')
-	@ApiOperation({ operationId: 'insightsCalendar', summary: 'Sales of every day of the last year (D2)' })
+	@ApiOperation({ operationId: 'insightsCalendar', summary: 'Sales of every day of the last year' })
 	calendar(@Principal() principal: AuthenticatedPrincipal | undefined) {
 		return this.sales.calendar(principal);
 	}
@@ -255,7 +255,7 @@ export class InsightsController {
 	@Get('sales/season-wheel')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('insights.index')
-	@ApiOperation({ operationId: 'insightsSeasonWheel', summary: 'Monthly sales of three financial years (D3)' })
+	@ApiOperation({ operationId: 'insightsSeasonWheel', summary: 'Monthly sales of three financial years' })
 	seasonWheel(@Principal() principal: AuthenticatedPrincipal | undefined) {
 		return this.sales.seasonWheel(principal);
 	}
@@ -265,7 +265,7 @@ export class InsightsController {
 	@RequirePermissions('insights.index')
 	@ApiOperation({
 		operationId: 'insightsFestivalLift',
-		summary: 'How much busier each season is, in India and abroad (D4)',
+		summary: 'How much busier each season is, in India and abroad',
 	})
 	festivalLift(@Principal() principal: AuthenticatedPrincipal | undefined) {
 		return this.sales.festivalLift(principal);
@@ -274,7 +274,7 @@ export class InsightsController {
 	@Get('sales/forecast')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('insights.index')
-	@ApiOperation({ operationId: 'insightsForecast', summary: 'The next eight weeks, estimated (D5)' })
+	@ApiOperation({ operationId: 'insightsForecast', summary: 'The next eight weeks, estimated' })
 	forecast(@Principal() principal: AuthenticatedPrincipal | undefined) {
 		return this.sales.forecast(principal);
 	}
@@ -282,7 +282,7 @@ export class InsightsController {
 	@Get('sales/events')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('insights.index')
-	@ApiOperation({ operationId: 'insightsEvents', summary: 'A sale event against what was expected without it (D6)' })
+	@ApiOperation({ operationId: 'insightsEvents', summary: 'A sale event against what was expected without it' })
 	events(
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 		@Query(new ZodValidationPipe(InsightEventsQuery)) query: InsightEventsQuery,
@@ -295,7 +295,7 @@ export class InsightsController {
 	@Get('customers/rfm')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('insights.index')
-	@ApiOperation({ operationId: 'insightsRfm', summary: 'Customer groups by recency, frequency and money (D20)' })
+	@ApiOperation({ operationId: 'insightsRfm', summary: 'Customer groups by recency, frequency and money' })
 	rfm(@Principal() principal: AuthenticatedPrincipal | undefined) {
 		return this.sales.rfm(principal);
 	}
@@ -303,7 +303,7 @@ export class InsightsController {
 	@Get('customers/cohorts')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('insights.index')
-	@ApiOperation({ operationId: 'insightsCohorts', summary: 'Do new customers come back (D21)' })
+	@ApiOperation({ operationId: 'insightsCohorts', summary: 'Do new customers come back' })
 	cohorts(@Principal() principal: AuthenticatedPrincipal | undefined) {
 		return this.sales.cohorts(principal);
 	}
@@ -311,7 +311,7 @@ export class InsightsController {
 	@Get('customers/repeat-gap')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('insights.index')
-	@ApiOperation({ operationId: 'insightsRepeatGap', summary: 'Days between first and second orders (D22)' })
+	@ApiOperation({ operationId: 'insightsRepeatGap', summary: 'Days between first and second orders' })
 	repeatGap(@Principal() principal: AuthenticatedPrincipal | undefined) {
 		return this.sales.repeatGap(principal);
 	}
@@ -321,7 +321,7 @@ export class InsightsController {
 	@RequirePermissions('insights.index')
 	@ApiOperation({
 		operationId: 'insightsAbroad',
-		summary: 'Sales abroad by country with PayPal fees and markup (D24)',
+		summary: 'Sales abroad by country with PayPal fees and markup',
 	})
 	abroad(@Principal() principal: AuthenticatedPrincipal | undefined, @Query(range) query: InsightQuery) {
 		return this.sales.abroad(principal, query);
@@ -332,7 +332,7 @@ export class InsightsController {
 	@Get('money/unit-economics')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('insights.index')
-	@ApiOperation({ operationId: 'insightsUnitEconomics', summary: 'What one average order leaves behind (D25)' })
+	@ApiOperation({ operationId: 'insightsUnitEconomics', summary: 'What one average order leaves behind' })
 	unitEconomics(
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 		@Query(new ZodValidationPipe(InsightUnitEconomicsQuery)) query: InsightUnitEconomicsQuery,
@@ -343,7 +343,7 @@ export class InsightsController {
 	@Get('money/profit')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('insights.index')
-	@ApiOperation({ operationId: 'insightsProfit', summary: 'From what customers paid down to profit (E14)' })
+	@ApiOperation({ operationId: 'insightsProfit', summary: 'From what customers paid down to profit' })
 	profit(@Principal() principal: AuthenticatedPrincipal | undefined, @Query(range) query: InsightQuery) {
 		return this.sales.profit(principal, query);
 	}
@@ -351,7 +351,7 @@ export class InsightsController {
 	@Get('money/costs')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('insights.index')
-	@ApiOperation({ operationId: 'insightsCosts', summary: 'Running costs by head (D27)' })
+	@ApiOperation({ operationId: 'insightsCosts', summary: 'Running costs by head' })
 	costs(@Principal() principal: AuthenticatedPrincipal | undefined, @Query(range) query: InsightQuery) {
 		return this.sales.costs(principal, query);
 	}
@@ -361,7 +361,7 @@ export class InsightsController {
 	@Get('orders/flow')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('insights.index')
-	@ApiOperation({ operationId: 'insightsFlow', summary: 'Orders from placing to doorstep (D28)' })
+	@ApiOperation({ operationId: 'insightsFlow', summary: 'Orders from placing to doorstep' })
 	flow(@Principal() principal: AuthenticatedPrincipal | undefined, @Query(range) query: InsightQuery) {
 		return this.sales.flow(principal, query);
 	}
@@ -369,7 +369,7 @@ export class InsightsController {
 	@Get('orders/delivery')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('insights.index')
-	@ApiOperation({ operationId: 'insightsDelivery', summary: 'Delivery days by zone (D29)' })
+	@ApiOperation({ operationId: 'insightsDelivery', summary: 'Delivery days by zone' })
 	delivery(@Principal() principal: AuthenticatedPrincipal | undefined, @Query(range) query: InsightQuery) {
 		return this.sales.delivery(principal, query);
 	}
@@ -377,7 +377,7 @@ export class InsightsController {
 	@Get('orders/returns-by-state')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('insights.index')
-	@ApiOperation({ operationId: 'insightsReturnsByState', summary: 'Returns and undelivered parcels by State (D30)' })
+	@ApiOperation({ operationId: 'insightsReturnsByState', summary: 'Returns and undelivered parcels by State' })
 	returnsByState(@Principal() principal: AuthenticatedPrincipal | undefined, @Query(range) query: InsightQuery) {
 		return this.sales.returnsByState(principal, query);
 	}
@@ -385,7 +385,7 @@ export class InsightsController {
 	@Get('demand/board')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('insights.index')
-	@ApiOperation({ operationId: 'insightsDemand', summary: 'Demand score per saree (D31)' })
+	@ApiOperation({ operationId: 'insightsDemand', summary: 'Demand score per saree' })
 	demand(@Principal() principal: AuthenticatedPrincipal | undefined, @Query(range) query: InsightQuery) {
 		return this.sales.demand(principal, query);
 	}
@@ -393,7 +393,7 @@ export class InsightsController {
 	@Get('demand/search-misses')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('insights.index')
-	@ApiOperation({ operationId: 'insightsSearchMisses', summary: 'Searches that found nothing (D32)' })
+	@ApiOperation({ operationId: 'insightsSearchMisses', summary: 'Searches that found nothing' })
 	searchMisses(@Principal() principal: AuthenticatedPrincipal | undefined, @Query(range) query: InsightQuery) {
 		return this.sales.searchMisses(principal, query);
 	}

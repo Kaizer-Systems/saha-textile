@@ -69,7 +69,7 @@ export class CompanyController {
 	@RequirePermissions('setting.index')
 	@ApiOperation({
 		operationId: 'getBooksStart',
-		summary: 'The books start day, or the one proposed from the books (DT-03)',
+		summary: 'The books start day, or the one proposed from the books',
 	})
 	booksStart() {
 		return this.company.booksStart();
@@ -79,7 +79,7 @@ export class CompanyController {
 	@RequirePermissions('setting.index')
 	@ApiOperation({
 		operationId: 'confirmBooksStart',
-		summary: 'Confirm or change the books start day; earlier needs the super admin (DT-03)',
+		summary: 'Confirm or change the books start day; earlier needs the super admin',
 	})
 	confirmBooksStart(
 		@Body(new ZodValidationPipe(BooksStartConfirm)) body: BooksStartConfirm,
@@ -98,7 +98,7 @@ export class CompanyController {
 	@RequirePermissions('setting.index')
 	@ApiOperation({
 		operationId: 'getYearTurnover',
-		summary: "The preceding year's confirmed turnover a day's TDS duty reads, and every year confirmed (MC-01)",
+		summary: "The preceding year's confirmed turnover a day's TDS duty reads, and every year confirmed",
 	})
 	turnover(@Query(new ZodValidationPipe(TurnoverQuery)) query: TurnoverQuery) {
 		return this.company.turnoverStatus(query.day ?? istDay(new Date()));
@@ -108,7 +108,7 @@ export class CompanyController {
 	@RequirePermissions('setting.index')
 	@ApiOperation({
 		operationId: 'confirmYearTurnover',
-		summary: "Confirm a year's turnover for the whole PAN, business and profession (MC-01)",
+		summary: "Confirm a year's turnover for the whole PAN, business and profession",
 	})
 	confirmTurnover(
 		@Body(new ZodValidationPipe(YearTurnoverWrite)) body: YearTurnoverWrite,

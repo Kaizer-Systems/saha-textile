@@ -34,7 +34,7 @@ export class AssetsController {
 	@Get('recurring')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
-	@ApiOperation({ operationId: 'recurringList', summary: 'Rent and recurring entries (R5)' })
+	@ApiOperation({ operationId: 'recurringList', summary: 'Rent and recurring entries' })
 	recurringList() {
 		return this.recurring.list();
 	}
@@ -42,7 +42,7 @@ export class AssetsController {
 	@EveryPlaceOnly('act')
 	@Post('recurring')
 	@RequirePermissions('accounts.edit')
-	@ApiOperation({ operationId: 'recurringCreate', summary: 'Add a recurring entry (R5)' })
+	@ApiOperation({ operationId: 'recurringCreate', summary: 'Add a recurring entry' })
 	recurringCreate(
 		@Body(new ZodValidationPipe(RecurringEntryWrite)) body: RecurringEntryWrite,
 		@Principal() principal?: AuthenticatedPrincipal,
@@ -53,7 +53,7 @@ export class AssetsController {
 	@EveryPlaceOnly('act')
 	@Put('recurring/:id')
 	@RequirePermissions('accounts.edit')
-	@ApiOperation({ operationId: 'recurringUpdate', summary: 'Change a recurring entry (R5)' })
+	@ApiOperation({ operationId: 'recurringUpdate', summary: 'Change a recurring entry' })
 	recurringUpdate(
 		@Param('id') id: string,
 		@Body(new ZodValidationPipe(RecurringEntryEdit)) body: RecurringEntryEdit,
@@ -65,7 +65,7 @@ export class AssetsController {
 	@Delete('recurring/:id')
 	@HttpCode(204)
 	@RequirePermissions('accounts.edit')
-	@ApiOperation({ operationId: 'recurringDelete', summary: 'Remove a recurring entry (R5)' })
+	@ApiOperation({ operationId: 'recurringDelete', summary: 'Remove a recurring entry' })
 	async recurringDelete(@Param('id') id: string) {
 		await this.recurring.remove(id);
 	}
@@ -74,7 +74,7 @@ export class AssetsController {
 	@Get()
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
-	@ApiOperation({ operationId: 'assetsList', summary: 'The fixed asset register (R1)' })
+	@ApiOperation({ operationId: 'assetsList', summary: 'The fixed asset register' })
 	async list(@Principal() principal?: AuthenticatedPrincipal) {
 		// The register at the locations the person may see.
 		return seenRows(principal, await this.assets.list(), (asset) => [asset.locationId]);
@@ -84,7 +84,7 @@ export class AssetsController {
 	@Get('categories')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
-	@ApiOperation({ operationId: 'assetsCategories', summary: 'Kinds of asset with their presets (R2)' })
+	@ApiOperation({ operationId: 'assetsCategories', summary: 'Kinds of asset with their presets' })
 	categories() {
 		// Dated rule data: the presets in force today.
 		const rules = assetRulesOn(istDay(new Date()));
@@ -110,7 +110,7 @@ export class AssetsController {
 	@Get('depreciation/:month')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
-	@ApiOperation({ operationId: 'assetsDepreciationPreview', summary: 'A month’s depreciation (R3)' })
+	@ApiOperation({ operationId: 'assetsDepreciationPreview', summary: 'A month’s depreciation' })
 	preview(@Param('month', new ZodValidationPipe(YearMonth)) month: string) {
 		return this.assets.preview(month);
 	}
@@ -119,7 +119,7 @@ export class AssetsController {
 	@Post('depreciation/:month')
 	@HttpCode(200)
 	@RequirePermissions('accounts.post')
-	@ApiOperation({ operationId: 'assetsDepreciationPost', summary: 'Post a month’s depreciation once (R3)' })
+	@ApiOperation({ operationId: 'assetsDepreciationPost', summary: 'Post a month’s depreciation once' })
 	post(
 		@Param('month', new ZodValidationPipe(YearMonth)) month: string,
 		@Principal() principal?: AuthenticatedPrincipal,
@@ -131,7 +131,7 @@ export class AssetsController {
 	@Get(':id')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
-	@ApiOperation({ operationId: 'assetsGet', summary: 'A fixed asset (R4)' })
+	@ApiOperation({ operationId: 'assetsGet', summary: 'A fixed asset' })
 	get(@Param('id') id: string) {
 		return this.assets.get(id);
 	}
@@ -139,7 +139,7 @@ export class AssetsController {
 	@PlaceNamed('act', 'body', 'locationId')
 	@Post()
 	@RequirePermissions('accounts.post')
-	@ApiOperation({ operationId: 'assetsCreate', summary: 'Add a fixed asset (R2)' })
+	@ApiOperation({ operationId: 'assetsCreate', summary: 'Add a fixed asset' })
 	create(
 		@Body(new ZodValidationPipe(FixedAssetWrite)) body: FixedAssetWrite,
 		@Principal() principal?: AuthenticatedPrincipal,
@@ -151,7 +151,7 @@ export class AssetsController {
 	@PlaceNamed('act', 'body', 'locationId', { required: false })
 	@Put(':id')
 	@RequirePermissions('accounts.edit')
-	@ApiOperation({ operationId: 'assetsUpdate', summary: 'Change a fixed asset (R4)' })
+	@ApiOperation({ operationId: 'assetsUpdate', summary: 'Change a fixed asset' })
 	update(@Param('id') id: string, @Body(new ZodValidationPipe(FixedAssetEdit)) body: FixedAssetEdit) {
 		return this.assets.update(id, body);
 	}
@@ -160,7 +160,7 @@ export class AssetsController {
 	@Post(':id/dispose')
 	@HttpCode(200)
 	@RequirePermissions('accounts.post')
-	@ApiOperation({ operationId: 'assetsDispose', summary: 'Dispose of a fixed asset (R4)' })
+	@ApiOperation({ operationId: 'assetsDispose', summary: 'Dispose of a fixed asset' })
 	dispose(@Param('id') id: string, @Body(new ZodValidationPipe(AssetDisposal)) body: AssetDisposal) {
 		return this.assets.dispose(id, body);
 	}

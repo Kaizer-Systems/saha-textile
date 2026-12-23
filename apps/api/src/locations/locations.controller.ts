@@ -67,7 +67,7 @@ export class LocationsController {
 	@Returns(LocationPage)
 	@ApiOperation({
 		operationId: 'locationPage',
-		summary: "A location's page: its figures, people, open orders and transfers (K3)",
+		summary: "A location's page: its figures, people, open orders and transfers",
 	})
 	page(@Param('id') id: string, @Principal() principal?: AuthenticatedPrincipal) {
 		return this.locations.page(id, principal);
@@ -78,7 +78,7 @@ export class LocationsController {
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('setting.index')
 	@Returns(LocationStockHere)
-	@ApiOperation({ operationId: 'locationStockHere', summary: 'The items held at a location, with their cost (K3)' })
+	@ApiOperation({ operationId: 'locationStockHere', summary: 'The items held at a location, with their cost' })
 	stock(
 		@Param('id') id: string,
 		@Query(new ZodValidationPipe(LocationStockHereQuery)) query: LocationStockHereQuery,
@@ -134,7 +134,7 @@ export class LocationsController {
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('setting.index')
 	@Returns(AdminUserLocations)
-	@ApiOperation({ operationId: 'userLocations', summary: 'Where an admin user works (L1)' })
+	@ApiOperation({ operationId: 'userLocations', summary: 'Where an admin user works' })
 	adminUserLocations(@Param('userId') userId: string) {
 		return this.locations.adminUserLocations(userId);
 	}

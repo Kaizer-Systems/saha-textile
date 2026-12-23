@@ -32,7 +32,7 @@ export class PurchaseReturnUndoController {
 	@Returns(PurchaseReturnUndoChecks)
 	@ApiOperation({
 		operationId: 'purchaseReturnUndoChecks',
-		summary: 'What cancelling a sent return checks, for a day (B7-ED5)',
+		summary: 'What cancelling a sent return checks, for a day',
 	})
 	checks(
 		@Param('id') id: string,
@@ -48,7 +48,7 @@ export class PurchaseReturnUndoController {
 	@Returns(PurchaseReturn)
 	@ApiOperation({
 		operationId: 'purchaseReturnUndo',
-		summary: 'Cancel a sent return with nothing settled: the goods never left, or came back (B7-ED5)',
+		summary: 'Cancel a sent return with nothing settled: the goods never left, or came back',
 	})
 	undo(
 		@Param('id') id: string,

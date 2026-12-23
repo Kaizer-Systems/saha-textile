@@ -140,7 +140,7 @@ export class SelfInvoicesController {
 	@Get(':id/attachments')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
-	@ApiOperation({ operationId: 'selfInvoiceAttachments', summary: "The self-invoice's files with links (H6)" })
+	@ApiOperation({ operationId: 'selfInvoiceAttachments', summary: "The self-invoice's files with links" })
 	attachments(@Param('id') id: string) {
 		return this.selfInvoices.attachmentLinks(id);
 	}
@@ -149,7 +149,7 @@ export class SelfInvoicesController {
 	@Post(':id/attachments')
 	@HttpCode(200)
 	@RequirePermissions('accounts.edit')
-	@ApiOperation({ operationId: 'selfInvoiceAttach', summary: 'Keep files with a self-invoice (H6)' })
+	@ApiOperation({ operationId: 'selfInvoiceAttach', summary: 'Keep files with a self-invoice' })
 	attach(
 		@Param('id') id: string,
 		@Body(new ZodValidationPipe(DocumentAttachmentsWrite)) body: DocumentAttachmentsWrite,

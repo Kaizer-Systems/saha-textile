@@ -20,7 +20,7 @@ export class GstReturnsController {
 	@Get('calendar')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
-	@ApiOperation({ operationId: 'gstCalendar', summary: 'A GSTIN’s returns with due dates and status (G3)' })
+	@ApiOperation({ operationId: 'gstCalendar', summary: 'A GSTIN’s returns with due dates and status' })
 	calendar(@Query(new ZodValidationPipe(GstCalendarQuery)) query: GstCalendarQuery) {
 		return this.returns.calendar(query);
 	}
@@ -28,7 +28,7 @@ export class GstReturnsController {
 	@EveryPlaceOnly('act')
 	@Post()
 	@RequirePermissions('accounts.edit')
-	@ApiOperation({ operationId: 'gstReturnPrepare', summary: 'Prepare a return from the books (G4)' })
+	@ApiOperation({ operationId: 'gstReturnPrepare', summary: 'Prepare a return from the books' })
 	prepare(
 		@Body(new ZodValidationPipe(GstReturnPrepare)) body: GstReturnPrepare,
 		@Principal() principal?: AuthenticatedPrincipal,
@@ -39,7 +39,7 @@ export class GstReturnsController {
 	@Get(':id')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
-	@ApiOperation({ operationId: 'gstReturn', summary: 'A prepared return with its tables and checks (G4)' })
+	@ApiOperation({ operationId: 'gstReturn', summary: 'A prepared return with its tables and checks' })
 	get(@Param('id') id: string) {
 		return this.returns.get(id);
 	}
@@ -47,7 +47,7 @@ export class GstReturnsController {
 	@Get(':id/changes')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
-	@ApiOperation({ operationId: 'gstReturnChanges', summary: 'What changed in the books since a draft (G4a)' })
+	@ApiOperation({ operationId: 'gstReturnChanges', summary: 'What changed in the books since a draft' })
 	changes(@Param('id') id: string) {
 		return this.returns.changes(id);
 	}
@@ -55,7 +55,7 @@ export class GstReturnsController {
 	@EveryPlaceOnly('act')
 	@Post(':id/step')
 	@RequirePermissions('accounts.post')
-	@ApiOperation({ operationId: 'gstReturnStep', summary: 'Accountant checked, or approved by the CA (G4)' })
+	@ApiOperation({ operationId: 'gstReturnStep', summary: 'Accountant checked, or approved by the CA' })
 	step(
 		@Param('id') id: string,
 		@Body(new ZodValidationPipe(GstReturnStep)) body: GstReturnStep,

@@ -58,7 +58,7 @@ export class StockOutNotesController {
 	@RequirePermissions('order.invoice')
 	@ApiOperation({
 		operationId: 'stockOutNoteInvoice',
-		summary: 'Make the tax invoice from a checked stock-out note, for its good pieces only (picture 2)',
+		summary: 'Make the tax invoice from a checked stock-out note, for its good pieces only',
 	})
 	invoice(
 		@Param('id') id: string,

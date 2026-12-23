@@ -40,7 +40,7 @@ export class AdminTaxonomyController {
 	@RequirePermissions('category.edit')
 	@ApiOperation({
 		operationId: 'categoryHsnImpact',
-		summary: 'Products that follow the category HSN, and those with their own (F03)',
+		summary: 'Products that follow the category HSN, and those with their own',
 	})
 	hsnImpact(@Param('id') id: string) {
 		return this.taxonomy.hsnImpact(id);

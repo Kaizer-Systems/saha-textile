@@ -165,7 +165,7 @@ export class CashController {
 	@RequirePermissions('cash.count')
 	@ApiOperation({
 		operationId: 'receiveCashMove',
-		summary: 'The receiving location confirms what arrived of a cash move (brief 26 B5)',
+		summary: 'The receiving location confirms what arrived of a cash move',
 	})
 	receive(
 		@Param('id') id: string,

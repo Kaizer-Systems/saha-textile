@@ -32,7 +32,7 @@ export class PayrollController {
 	@RequirePermissions('payroll.index')
 	@ApiOperation({
 		operationId: 'payrollEmployees',
-		summary: 'Employees, numbers masked unless the person may see them (S3)',
+		summary: 'Employees, numbers masked unless the person may see them',
 	})
 	employees(@Principal() principal?: AuthenticatedPrincipal) {
 		return this.payroll.listEmployees(principal);
@@ -40,7 +40,7 @@ export class PayrollController {
 
 	@Post('employees')
 	@RequirePermissions('payroll.edit')
-	@ApiOperation({ operationId: 'payrollEmployeeCreate', summary: 'Add an employee (S3)' })
+	@ApiOperation({ operationId: 'payrollEmployeeCreate', summary: 'Add an employee' })
 	createEmployee(@Body(new ZodValidationPipe(EmployeeWrite)) body: EmployeeWrite) {
 		return this.payroll.createEmployee(body);
 	}
@@ -57,7 +57,7 @@ export class PayrollController {
 	@RequirePermissions('payroll.index')
 	@ApiOperation({
 		operationId: 'payrollIncomeTax',
-		summary: 'An employee’s year of income tax worked both ways (TX1)',
+		summary: 'An employee’s year of income tax worked both ways',
 	})
 	incomeTax(@Param('id') id: string, @Param('month', new ZodValidationPipe(YearMonth)) month: string) {
 		return this.payroll.incomeTax(id, month);
@@ -66,14 +66,14 @@ export class PayrollController {
 	@Get('bonus/:year')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('payroll.index')
-	@ApiOperation({ operationId: 'payrollBonusYear', summary: 'The year’s statutory bonus per person (BN1)' })
+	@ApiOperation({ operationId: 'payrollBonusYear', summary: 'The year’s statutory bonus per person' })
 	bonusYear(@Param('year', new ZodValidationPipe(FinancialYear)) year: string) {
 		return this.payroll.bonusYear(year);
 	}
 
 	@Post('bonus/:year/pay')
 	@RequirePermissions('payroll.post')
-	@ApiOperation({ operationId: 'payrollBonusPay', summary: 'Pay the year’s statutory bonus (BN1)' })
+	@ApiOperation({ operationId: 'payrollBonusPay', summary: 'Pay the year’s statutory bonus' })
 	payBonus(
 		@Param('year', new ZodValidationPipe(FinancialYear)) year: string,
 		@Body(new ZodValidationPipe(BonusPay)) body: BonusPay,
@@ -85,14 +85,14 @@ export class PayrollController {
 	@Get('attendance/:month')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('payroll.index')
-	@ApiOperation({ operationId: 'payrollAttendance', summary: 'A month’s attendance (S8)' })
+	@ApiOperation({ operationId: 'payrollAttendance', summary: 'A month’s attendance' })
 	attendance(@Param('month', new ZodValidationPipe(YearMonth)) month: string) {
 		return this.payroll.getAttendance(month);
 	}
 
 	@Put('attendance/:month')
 	@RequirePermissions('payroll.edit')
-	@ApiOperation({ operationId: 'payrollAttendanceSave', summary: 'Save or lock a month’s attendance (S8)' })
+	@ApiOperation({ operationId: 'payrollAttendanceSave', summary: 'Save or lock a month’s attendance' })
 	saveAttendance(
 		@Param('month', new ZodValidationPipe(YearMonth)) month: string,
 		@Body(new ZodValidationPipe(AttendanceWrite)) body: AttendanceWrite,
@@ -104,7 +104,7 @@ export class PayrollController {
 	@Get('runs')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('payroll.index')
-	@ApiOperation({ operationId: 'payrollRuns', summary: 'Payroll runs (S5)' })
+	@ApiOperation({ operationId: 'payrollRuns', summary: 'Payroll runs' })
 	runs() {
 		return this.payroll.listRuns();
 	}
@@ -112,21 +112,21 @@ export class PayrollController {
 	@Get('runs/:month')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('payroll.index')
-	@ApiOperation({ operationId: 'payrollRun', summary: 'A month’s payroll run, or null (S5)' })
+	@ApiOperation({ operationId: 'payrollRun', summary: 'A month’s payroll run, or null' })
 	run(@Param('month', new ZodValidationPipe(YearMonth)) month: string) {
 		return this.payroll.getRun(month);
 	}
 
 	@Post('runs/:month')
 	@RequirePermissions('payroll.edit')
-	@ApiOperation({ operationId: 'payrollPrepare', summary: 'Prepare a month’s payroll from its attendance (S5)' })
+	@ApiOperation({ operationId: 'payrollPrepare', summary: 'Prepare a month’s payroll from its attendance' })
 	prepare(@Param('month', new ZodValidationPipe(YearMonth)) month: string) {
 		return this.payroll.prepare(month);
 	}
 
 	@Post('runs/:month/step')
 	@RequirePermissions('payroll.post')
-	@ApiOperation({ operationId: 'payrollStep', summary: 'Approve, post or pay a month’s payroll (S5)' })
+	@ApiOperation({ operationId: 'payrollStep', summary: 'Approve, post or pay a month’s payroll' })
 	step(
 		@Param('month', new ZodValidationPipe(YearMonth)) month: string,
 		@Body(new ZodValidationPipe(PayrollStep)) body: PayrollStep,

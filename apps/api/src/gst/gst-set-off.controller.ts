@@ -19,7 +19,7 @@ export class GstSetOffController {
 
 	@Post(':id/set-off')
 	@RequirePermissions('accounts.post')
-	@ApiOperation({ operationId: 'gstSetOffPost', summary: 'Post a GSTR-3B’s set-off and challan payment (Q7)' })
+	@ApiOperation({ operationId: 'gstSetOffPost', summary: 'Post a GSTR-3B’s set-off and challan payment' })
 	post(
 		@Param('id') id: string,
 		@Body(new ZodValidationPipe(GstSetOffPost)) body: GstSetOffPost,

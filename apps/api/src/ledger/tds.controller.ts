@@ -29,7 +29,7 @@ export class TdsController {
 	@Get('choices')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
-	@ApiOperation({ operationId: 'tdsChoices', summary: 'The TDS sections a payment on a day can deduct under (B2)' })
+	@ApiOperation({ operationId: 'tdsChoices', summary: 'The TDS sections a payment on a day can deduct under' })
 	choices(@Query(new ZodValidationPipe(TdsDayQuery)) query: TdsDayQuery) {
 		return this.tds.choices(query.day);
 	}
@@ -38,7 +38,7 @@ export class TdsController {
 	@Get('quote')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
-	@ApiOperation({ operationId: 'tdsQuote', summary: 'Whether TDS applies to a payment, its rate and amount (B2)' })
+	@ApiOperation({ operationId: 'tdsQuote', summary: 'Whether TDS applies to a payment, its rate and amount' })
 	quote(@Query(new ZodValidationPipe(TdsQuoteQuery)) query: TdsQuoteQuery) {
 		return this.tds.quote(query);
 	}
@@ -47,7 +47,7 @@ export class TdsController {
 	@Get('payable')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
-	@ApiOperation({ operationId: 'tdsPayable', summary: 'TDS payable by month and section, with challans (B3)' })
+	@ApiOperation({ operationId: 'tdsPayable', summary: 'TDS payable by month and section, with challans' })
 	payable() {
 		return this.tds.payable();
 	}
@@ -55,7 +55,7 @@ export class TdsController {
 	@EveryPlaceOnly('act')
 	@Post('challans')
 	@RequirePermissions('accounts.edit')
-	@ApiOperation({ operationId: 'tdsChallan', summary: 'Record a challan paying a month’s TDS (B3)' })
+	@ApiOperation({ operationId: 'tdsChallan', summary: 'Record a challan paying a month’s TDS' })
 	challan(
 		@Body(new ZodValidationPipe(TdsChallanWrite)) body: TdsChallanWrite,
 		@Principal() principal?: AuthenticatedPrincipal,
@@ -67,7 +67,7 @@ export class TdsController {
 	@Get('26q')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
-	@ApiOperation({ operationId: 'tds26q', summary: 'A quarter’s deductions for the 26Q (B3)' })
+	@ApiOperation({ operationId: 'tds26q', summary: 'A quarter’s deductions for the 26Q' })
 	quarter(@Query(new ZodValidationPipe(Tds26qQuery)) query: Tds26qQuery) {
 		return this.tds.quarter(query.quarter);
 	}
@@ -84,7 +84,7 @@ export class TdsController {
 	@EveryPlaceOnly('act')
 	@Post('receivable/import')
 	@RequirePermissions('accounts.edit')
-	@ApiOperation({ operationId: 'tdsStatementImport', summary: 'Tick "In 26AS" from a 26AS or AIS file (H7)' })
+	@ApiOperation({ operationId: 'tdsStatementImport', summary: 'Tick "In 26AS" from a 26AS or AIS file' })
 	importStatement(
 		@Body(new ZodValidationPipe(TdsStatementImport)) body: TdsStatementImport,
 		@Principal() principal?: AuthenticatedPrincipal,
@@ -95,7 +95,7 @@ export class TdsController {
 	@EveryPlaceOnly('act')
 	@Post('receivable/:id/26as')
 	@RequirePermissions('accounts.edit')
-	@ApiOperation({ operationId: 'tdsReceivableIn26as', summary: 'Tick that a deduction shows in our 26AS (H7)' })
+	@ApiOperation({ operationId: 'tdsReceivableIn26as', summary: 'Tick that a deduction shows in our 26AS' })
 	in26as(
 		@Param('id') id: string,
 		@Body(new ZodValidationPipe(TdsReceivableMark)) body: TdsReceivableMark,

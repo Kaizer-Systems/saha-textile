@@ -62,7 +62,7 @@ export class AdminPageBuilderController {
 	@RequirePermissions('theme_option.index')
 	@ApiOperation({
 		operationId: 'listBuilderPages',
-		summary: 'The pages the builder arranges, with what shows now (P1)',
+		summary: 'The pages the builder arranges, with what shows now',
 	})
 	pages(): Promise<AdminBuilderPageRow[]> {
 		return this.builder.pages();
@@ -73,7 +73,7 @@ export class AdminPageBuilderController {
 	@RequirePermissions('theme_option.index')
 	@ApiOperation({
 		operationId: 'getBuilderPage',
-		summary: 'One page: its schedule and layouts with their status (A1)',
+		summary: 'One page: its schedule and layouts with their status',
 	})
 	page(@Param('type') type: string): Promise<AdminBuilderPage> {
 		return this.builder.page(type);
@@ -83,7 +83,7 @@ export class AdminPageBuilderController {
 	@RequirePermissions('theme_option.index')
 	@ApiOperation({
 		operationId: 'saveBuilderPageSettings',
-		summary: "A page's own settings: search title, description, main heading, share picture (P3)",
+		summary: "A page's own settings: search title, description, main heading, share picture",
 	})
 	async saveSettings(
 		@Param('type') type: string,
@@ -99,7 +99,7 @@ export class AdminPageBuilderController {
 	@RequirePermissions('theme_option.index')
 	@ApiOperation({
 		operationId: 'builderComingUp',
-		summary: 'Every scheduled switch still ahead, on every page (SG-17)',
+		summary: 'Every scheduled switch still ahead, on every page',
 	})
 	comingUp(): Promise<ComingUpResponse> {
 		return this.builder.comingUp();
@@ -107,7 +107,7 @@ export class AdminPageBuilderController {
 
 	@Post('pages/:type/layouts')
 	@RequirePermissions('theme_option.index')
-	@ApiOperation({ operationId: 'createBuilderLayout', summary: 'New layout: blank or a copy of another (A2)' })
+	@ApiOperation({ operationId: 'createBuilderLayout', summary: 'New layout: blank or a copy of another' })
 	async create(
 		@Param('type') type: string,
 		@Body(new ZodValidationPipe(CreateLayoutRequest)) body: CreateLayoutRequest,
@@ -174,7 +174,7 @@ export class AdminPageBuilderController {
 	@RequirePermissions('theme_option.index')
 	@ApiOperation({
 		operationId: 'builderWordsMap',
-		summary: "How words read over each spot of a picture's computer and phone versions, per colour choice (P5)",
+		summary: "How words read over each spot of a picture's computer and phone versions, per colour choice",
 	})
 	wordsMap(@Query(new ZodValidationPipe(WordsMapQuery)) query: WordsMapQuery): Promise<WordsMap> {
 		return this.builder.wordsMap(query);
@@ -242,7 +242,7 @@ export class AdminPageGoLiveController {
 	@Post('layouts/:id/bring-back')
 	@HttpCode(200)
 	@RequirePermissions('theme_option.index')
-	@ApiOperation({ operationId: 'builderBringBack', summary: 'A saved revision becomes the draft again (E3)' })
+	@ApiOperation({ operationId: 'builderBringBack', summary: 'A saved revision becomes the draft again' })
 	async bringBack(
 		@Param('id') id: string,
 		@Body(new ZodValidationPipe(BringBackRequest)) body: BringBackRequest,
@@ -255,7 +255,7 @@ export class AdminPageGoLiveController {
 	@Post('layouts/:id/review-request')
 	@HttpCode(204)
 	@RequirePermissions('theme_option.index')
-	@ApiOperation({ operationId: 'builderAskReview', summary: 'Ask the owner and super admins to review (SG-18)' })
+	@ApiOperation({ operationId: 'builderAskReview', summary: 'Ask the owner and super admins to review' })
 	async askReview(
 		@Param('id') id: string,
 		@Body(new ZodValidationPipe(ReviewRequest)) body: ReviewRequest,
@@ -268,7 +268,7 @@ export class AdminPageGoLiveController {
 	@Delete('layouts/:id/review-request')
 	@HttpCode(204)
 	@RequirePermissions('theme_option.index')
-	@ApiOperation({ operationId: 'builderCloseReview', summary: 'Close a review without going live (SG-18)' })
+	@ApiOperation({ operationId: 'builderCloseReview', summary: 'Close a review without going live' })
 	async closeReview(
 		@Param('id') id: string,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
@@ -279,7 +279,7 @@ export class AdminPageGoLiveController {
 	@Post('pages/:type/cancel-switch')
 	@HttpCode(200)
 	@RequirePermissions('theme_option.index')
-	@ApiOperation({ operationId: 'builderCancelSwitch', summary: 'Take a switch still to come off the schedule (A1)' })
+	@ApiOperation({ operationId: 'builderCancelSwitch', summary: 'Take a switch still to come off the schedule' })
 	async cancelSwitch(
 		@Param('type') type: string,
 		@Body(new ZodValidationPipe(CancelSwitchRequest)) body: CancelSwitchRequest,
@@ -291,7 +291,7 @@ export class AdminPageGoLiveController {
 
 	@Delete('pages/:type/waiting/:layoutId')
 	@RequirePermissions('theme_option.index')
-	@ApiOperation({ operationId: 'builderCancelWaiting', summary: 'Take off a Go Live waiting for pictures (E5)' })
+	@ApiOperation({ operationId: 'builderCancelWaiting', summary: 'Take off a Go Live waiting for pictures' })
 	async cancelWaiting(
 		@Param('type') type: string,
 		@Param('layoutId') layoutId: string,
@@ -304,7 +304,7 @@ export class AdminPageGoLiveController {
 	@Post('pages/:type/put-back')
 	@HttpCode(200)
 	@RequirePermissions('theme_option.index')
-	@ApiOperation({ operationId: 'builderPutBack', summary: 'Bring back the layout that showed before (SG-15)' })
+	@ApiOperation({ operationId: 'builderPutBack', summary: 'Bring back the layout that showed before' })
 	async putBack(
 		@Param('type') type: string,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
@@ -317,7 +317,7 @@ export class AdminPageGoLiveController {
 	@RequirePermissions('page_builder.go_live')
 	@ApiOperation({
 		operationId: 'builderSafeMode',
-		summary: "Put a page on the shop's fixed code, or back on its layouts; super admins only (SG-15)",
+		summary: "Put a page on the shop's fixed code, or back on its layouts; super admins only",
 	})
 	safeMode(
 		@Param('type') type: string,
@@ -330,7 +330,7 @@ export class AdminPageGoLiveController {
 	@Get('layouts/:id/export')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('theme_option.index')
-	@ApiOperation({ operationId: 'builderExport', summary: 'A layout as a file for another environment (SG-22)' })
+	@ApiOperation({ operationId: 'builderExport', summary: 'A layout as a file for another environment' })
 	async exportLayout(
 		@Param('id') id: string,
 		@Res({ passthrough: true }) reply: FastifyReply,
@@ -349,7 +349,7 @@ export class AdminPageGoLiveController {
 	@RequirePermissions('theme_option.index')
 	@ApiOperation({
 		operationId: 'builderImport',
-		summary: 'A layout file from another environment becomes a new layout of this page (SG-22)',
+		summary: 'A layout file from another environment becomes a new layout of this page',
 	})
 	async importLayout(
 		@Param('type') type: string,
@@ -363,7 +363,7 @@ export class AdminPageGoLiveController {
 	@Get('pages/:type/sales')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('theme_option.index', 'dashboard.revenue')
-	@ApiOperation({ operationId: 'builderSales', summary: 'Paid orders while each layout showed (SG-23)' })
+	@ApiOperation({ operationId: 'builderSales', summary: 'Paid orders while each layout showed' })
 	sales(@Param('type') type: string): Promise<PageSalesResponse> {
 		return this.goLive.sales(type);
 	}
@@ -391,14 +391,14 @@ export class AdminPageBlocksController {
 	@Get()
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('theme_option.index')
-	@ApiOperation({ operationId: 'listBuilderBlocks', summary: 'Saved blocks, with how many layouts link each (P7)' })
+	@ApiOperation({ operationId: 'listBuilderBlocks', summary: 'Saved blocks, with how many layouts link each' })
 	list(): Promise<AdminSavedBlockRow[]> {
 		return this.blocks.list();
 	}
 
 	@Post()
 	@RequirePermissions('theme_option.edit')
-	@ApiOperation({ operationId: 'createBuilderBlock', summary: 'Save a section as a block (P7)' })
+	@ApiOperation({ operationId: 'createBuilderBlock', summary: 'Save a section as a block' })
 	create(
 		@Body(new ZodValidationPipe(SaveBlockRequest)) body: SaveBlockRequest,
 		@Principal() principal: AuthenticatedPrincipal | undefined,

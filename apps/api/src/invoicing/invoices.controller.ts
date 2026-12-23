@@ -34,7 +34,7 @@ export class InvoicesController {
 	@Get(':invoiceId/accounting')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
-	@ApiOperation({ operationId: 'orderInvoiceAccounting', summary: "A tax invoice's posted lines and checks (Q5)" })
+	@ApiOperation({ operationId: 'orderInvoiceAccounting', summary: "A tax invoice's posted lines and checks" })
 	async accounting(@Param('id') id: string, @Param('invoiceId') invoiceId: string) {
 		const invoice = await this.invoices.get(invoiceId);
 		if (invoice.orderId !== id) throw new NotFoundException('invoice_not_found');
@@ -129,7 +129,7 @@ export class AccountsInvoicesController {
 	@Get(':id/accounting')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
-	@ApiOperation({ operationId: 'accountsInvoiceAccounting', summary: "A tax invoice's posted lines and checks (Q5)" })
+	@ApiOperation({ operationId: 'accountsInvoiceAccounting', summary: "A tax invoice's posted lines and checks" })
 	accounting(@Param('id') id: string) {
 		return this.invoices.accounting(id);
 	}

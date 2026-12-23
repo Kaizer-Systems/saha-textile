@@ -44,7 +44,7 @@ export class TransfersController {
 	@Returns(LocationStockView)
 	@ApiOperation({
 		operationId: 'stockByLocation',
-		summary: "Each item's stock at each location, and in transit (N1)",
+		summary: "Each item's stock at each location, and in transit",
 	})
 	stock(
 		@Query(new ZodValidationPipe(LocationStockQuery)) query: LocationStockQuery,
@@ -58,7 +58,7 @@ export class TransfersController {
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('transfer.index')
 	@Returns(TransferList)
-	@ApiOperation({ operationId: 'transfers', summary: 'Transfers to and from the locations in reach (N3)' })
+	@ApiOperation({ operationId: 'transfers', summary: 'Transfers to and from the locations in reach' })
 	list(
 		@Query(new ZodValidationPipe(TransferListQuery)) query: TransferListQuery,
 		@Principal() principal?: AuthenticatedPrincipal,
@@ -71,7 +71,7 @@ export class TransfersController {
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('transfer.index')
 	@Returns(TransferView)
-	@ApiOperation({ operationId: 'transfer', summary: 'A transfer and what this person may do with it now (N4)' })
+	@ApiOperation({ operationId: 'transfer', summary: 'A transfer and what this person may do with it now' })
 	view(@Param('id') id: string, @Principal() principal?: AuthenticatedPrincipal) {
 		return this.transfers.view(id, principal);
 	}
@@ -80,7 +80,7 @@ export class TransfersController {
 	@Post()
 	@RequirePermissions('transfer.create')
 	@Returns(StockTransfer, 201)
-	@ApiOperation({ operationId: 'transferRequest', summary: 'Ask another location for stock (N2)' })
+	@ApiOperation({ operationId: 'transferRequest', summary: 'Ask another location for stock' })
 	request(
 		@Body(new ZodValidationPipe(TransferRequestWrite)) body: TransferRequestWrite,
 		@Principal() principal?: AuthenticatedPrincipal,
@@ -120,7 +120,7 @@ export class TransfersController {
 	@Post(':id/pack')
 	@RequirePermissions('transfer.manage')
 	@Returns(StockTransfer, 201)
-	@ApiOperation({ operationId: 'transferPack', summary: 'Save the stock-out checklist, or dispatch it (N5)' })
+	@ApiOperation({ operationId: 'transferPack', summary: 'Save the stock-out checklist, or dispatch it' })
 	pack(
 		@Param('id') id: string,
 		@Body(new ZodValidationPipe(TransferPackWrite)) body: TransferPackWrite,
@@ -149,7 +149,7 @@ export class TransfersController {
 	@Post(':id/receive')
 	@RequirePermissions('transfer.manage')
 	@Returns(StockTransfer, 201)
-	@ApiOperation({ operationId: 'transferReceive', summary: 'Receive what arrived on the stock-in checklist (N6)' })
+	@ApiOperation({ operationId: 'transferReceive', summary: 'Receive what arrived on the stock-in checklist' })
 	receive(
 		@Param('id') id: string,
 		@Body(new ZodValidationPipe(TransferReceiveWrite)) body: TransferReceiveWrite,
@@ -178,7 +178,7 @@ export class TransfersController {
 	@Returns(TransferUndoChecks)
 	@ApiOperation({
 		operationId: 'transferUndoChecks',
-		summary: 'What cancelling a transfer in transit checks, for a day (B7-ED5)',
+		summary: 'What cancelling a transfer in transit checks, for a day',
 	})
 	undoChecks(
 		@Param('id') id: string,
@@ -194,7 +194,7 @@ export class TransfersController {
 	@Returns(StockTransfer, 201)
 	@ApiOperation({
 		operationId: 'transferUndo',
-		summary: 'Cancel a transfer in transit: the goods never left, or came back to the sender (B7-ED5)',
+		summary: 'Cancel a transfer in transit: the goods never left, or came back to the sender',
 	})
 	undo(
 		@Param('id') id: string,
@@ -210,7 +210,7 @@ export class TransfersController {
 	@Returns(StockTransfer, 201)
 	@ApiOperation({
 		operationId: 'transferBack',
-		summary: "Send a received transfer's pieces back as a new transfer the other way (B7-ED5)",
+		summary: "Send a received transfer's pieces back as a new transfer the other way",
 	})
 	back(
 		@Param('id') id: string,

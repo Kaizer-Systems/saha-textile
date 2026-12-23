@@ -47,7 +47,7 @@ export class StatementsController {
 	@Get('ageing/:side')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
-	@ApiOperation({ operationId: 'reportAgeing', summary: 'Customer or supplier outstanding with ageing (U5)' })
+	@ApiOperation({ operationId: 'reportAgeing', summary: 'Customer or supplier outstanding with ageing' })
 	ageing(
 		@Param('side', new ZodValidationPipe(AgeingSide)) side: AgeingSide,
 		@Query(new ZodValidationPipe(OutstandingAgeingQuery)) query: OutstandingAgeingQuery,
@@ -58,7 +58,7 @@ export class StatementsController {
 	@Get('audit')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.lock')
-	@ApiOperation({ operationId: 'reportAudit', summary: 'Every change across the books in a period (U8)' })
+	@ApiOperation({ operationId: 'reportAudit', summary: 'Every change across the books in a period' })
 	audit(@Query(new ZodValidationPipe(AuditReportQuery)) query: AuditReportQuery) {
 		return this.books.auditReport(query);
 	}
@@ -88,7 +88,7 @@ export class StatementsController {
 	@Get('pl-by-location')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
-	@ApiOperation({ operationId: 'reportPlByLocation', summary: 'Profit and loss for a period by location (U3)' })
+	@ApiOperation({ operationId: 'reportPlByLocation', summary: 'Profit and loss for a period by location' })
 	plByLocation(
 		@Query(new ZodValidationPipe(PlByLocationQuery)) query: PlByLocationQuery,
 		@Principal() principal?: AuthenticatedPrincipal,
@@ -100,7 +100,7 @@ export class StatementsController {
 	@RequirePermissions('accounts.index')
 	@ApiOperation({
 		operationId: 'reportPlByLocationFile',
-		summary: 'Profit and loss by location as a PDF or an Excel file (statements brief v2)',
+		summary: 'Profit and loss by location as a PDF or an Excel file',
 	})
 	async plByLocationFile(
 		@Param('format', new ZodValidationPipe(StatementFileFormat)) format: StatementFileFormat,
@@ -115,7 +115,7 @@ export class StatementsController {
 	@RequirePermissions('accounts.index')
 	@ApiOperation({
 		operationId: 'reportStatementFile',
-		summary: 'A balance sheet or profit and loss as a PDF or an Excel file (statements brief v2)',
+		summary: 'A balance sheet or profit and loss as a PDF or an Excel file',
 	})
 	async statementFile(
 		@Param('kind', new ZodValidationPipe(StatementKind)) kind: StatementKind,
@@ -132,7 +132,7 @@ export class StatementsController {
 	@RequirePermissions('accounts.index')
 	@ApiOperation({
 		operationId: 'reportStatement',
-		summary: 'Balance sheet as at a day or profit and loss for a period (U2, statements brief v2)',
+		summary: 'Balance sheet as at a day or profit and loss for a period',
 	})
 	statement(
 		@Param('kind', new ZodValidationPipe(StatementKind)) kind: StatementKind,

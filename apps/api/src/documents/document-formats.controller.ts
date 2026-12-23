@@ -33,7 +33,7 @@ export class DocumentFormatsController {
 	@RequirePermissions('setting.index')
 	@ApiOperation({
 		operationId: 'listDocumentSignatures',
-		summary: 'Signatures saved for formats, with the formats using each (payroll documents brief PD6)',
+		summary: 'Signatures saved for formats, with the formats using each',
 	})
 	signatureList(@Principal() principal: AuthenticatedPrincipal | undefined) {
 		return this.signatures.list(principal);
@@ -89,7 +89,7 @@ export class DocumentFormatsController {
 	@Post()
 	@HttpCode(200)
 	@RequirePermissions('setting.edit')
-	@ApiOperation({ operationId: 'createDocumentFormat', summary: 'Make new layout: from our format or blank (F04)' })
+	@ApiOperation({ operationId: 'createDocumentFormat', summary: 'Make new layout: from our format or blank' })
 	create(
 		@Body(new ZodValidationPipe(DocumentFormatCreate)) body: DocumentFormatCreate,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
@@ -99,7 +99,7 @@ export class DocumentFormatsController {
 
 	@Put(':id')
 	@RequirePermissions('setting.edit')
-	@ApiOperation({ operationId: 'saveDocumentFormat', summary: 'Save a format after its document’s checks (F05)' })
+	@ApiOperation({ operationId: 'saveDocumentFormat', summary: 'Save a format after its document’s checks' })
 	save(
 		@Param('id') id: string,
 		@Body(new ZodValidationPipe(DocumentFormatWrite)) body: DocumentFormatWrite,
@@ -121,7 +121,7 @@ export class DocumentFormatsController {
 	@RequirePermissions('setting.edit')
 	@ApiOperation({
 		operationId: 'switchDocumentFormatOn',
-		summary: 'Use this format; the document’s other one goes off (F02)',
+		summary: 'Use this format; the document’s other one goes off',
 	})
 	switchOn(@Param('id') id: string, @Principal() principal: AuthenticatedPrincipal) {
 		return this.formats.switchOn(id, principal?.userId ?? 'admin');
@@ -132,7 +132,7 @@ export class DocumentFormatsController {
 	@RequirePermissions('setting.edit')
 	@ApiOperation({
 		operationId: 'switchDocumentFormatOff',
-		summary: 'Always refused with the reason: one active format per document (F03)',
+		summary: 'Always refused with the reason: one active format per document',
 	})
 	switchOff(@Param('id') id: string) {
 		return this.formats.switchOff(id);
@@ -142,7 +142,7 @@ export class DocumentFormatsController {
 	@RequirePermissions('setting.edit')
 	@ApiOperation({
 		operationId: 'deleteDocumentFormat',
-		summary: 'Delete a format not in use, when the document keeps another (brief 26 N12)',
+		summary: 'Delete a format not in use, when the document keeps another',
 	})
 	remove(@Param('id') id: string) {
 		return this.formats.remove(id);

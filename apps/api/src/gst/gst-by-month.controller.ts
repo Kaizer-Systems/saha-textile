@@ -19,7 +19,7 @@ export class GstByMonthController {
 	@Get()
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
-	@ApiOperation({ operationId: 'gstByMonth', summary: 'Input and output tax by month for a GSTIN (brief 26 B11)' })
+	@ApiOperation({ operationId: 'gstByMonth', summary: 'Input and output tax by month for a GSTIN' })
 	months(@Query(new ZodValidationPipe(GstMonthQuery)) query: GstMonthQuery) {
 		return this.gst.months(query);
 	}

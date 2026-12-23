@@ -35,7 +35,7 @@ export class AdminPaymentMethodsController {
 	@Get()
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('setting.index')
-	@ApiOperation({ operationId: 'listPaymentMethods', summary: 'Payment methods and what is inside each (F1)' })
+	@ApiOperation({ operationId: 'listPaymentMethods', summary: 'Payment methods and what is inside each' })
 	async view(@Principal() principal?: AuthenticatedPrincipal) {
 		return this.methods.view(new Date(), await this.methods.who(principal));
 	}
@@ -56,7 +56,7 @@ export class AdminPaymentMethodsController {
 	@Header('Cache-Control', 'no-store')
 	@ApiOperation({
 		operationId: 'paymentProviders',
-		summary: 'Card machine providers or couriers whose payouts are imported (F5)',
+		summary: 'Card machine providers or couriers whose payouts are imported',
 	})
 	providers(@Query(new ZodValidationPipe(PaymentProvidersQuery)) query: PaymentProvidersQuery) {
 		return this.methods.providers(query.kind);
@@ -65,7 +65,7 @@ export class AdminPaymentMethodsController {
 	@Post()
 	@HttpCode(200)
 	@RequirePermissions('setting.edit')
-	@ApiOperation({ operationId: 'addPaymentMethod', summary: 'Add a method, or a row inside one (F2)' })
+	@ApiOperation({ operationId: 'addPaymentMethod', summary: 'Add a method, or a row inside one' })
 	async add(
 		@Body(new ZodValidationPipe(PaymentMethodWrite)) body: PaymentMethodWrite,
 		@Principal() principal?: AuthenticatedPrincipal,
@@ -76,7 +76,7 @@ export class AdminPaymentMethodsController {
 	@Post(':id')
 	@HttpCode(200)
 	@RequirePermissions('setting.edit')
-	@ApiOperation({ operationId: 'editPaymentMethod', summary: 'Save a row, or move it (F2)' })
+	@ApiOperation({ operationId: 'editPaymentMethod', summary: 'Save a row, or move it' })
 	async edit(
 		@Param('id') id: string,
 		@Body(new ZodValidationPipe(PaymentMethodEdit)) body: PaymentMethodEdit,
@@ -88,7 +88,7 @@ export class AdminPaymentMethodsController {
 	@Post(':id/fees')
 	@HttpCode(200)
 	@RequirePermissions('setting.edit')
-	@ApiOperation({ operationId: 'setPaymentMethodFees', summary: 'Who sends its fee invoices, where charges go (H9)' })
+	@ApiOperation({ operationId: 'setPaymentMethodFees', summary: 'Who sends its fee invoices, where charges go' })
 	async fees(
 		@Param('id') id: string,
 		@Body(new ZodValidationPipe(PaymentMethodFeesWrite)) body: PaymentMethodFeesWrite,
@@ -100,7 +100,7 @@ export class AdminPaymentMethodsController {
 	@Post(':id/bank')
 	@HttpCode(200)
 	@RequirePermissions('setting.edit')
-	@ApiOperation({ operationId: 'setPaymentMethodBank', summary: 'The bank a row pays into, from a day (F2)' })
+	@ApiOperation({ operationId: 'setPaymentMethodBank', summary: 'The bank a row pays into, from a day' })
 	setBank(
 		@Param('id') id: string,
 		@Body(new ZodValidationPipe(PaymentMethodBankWrite)) body: PaymentMethodBankWrite,
@@ -112,7 +112,7 @@ export class AdminPaymentMethodsController {
 	@Post(':id/bank/clear')
 	@HttpCode(200)
 	@RequirePermissions('setting.edit')
-	@ApiOperation({ operationId: 'clearPaymentMethodBank', summary: 'Take the bank from the level above again (F2)' })
+	@ApiOperation({ operationId: 'clearPaymentMethodBank', summary: 'Take the bank from the level above again' })
 	clearBank(
 		@Param('id') id: string,
 		@Body(new ZodValidationPipe(PaymentMethodBankClear)) body: PaymentMethodBankClear,
@@ -124,7 +124,7 @@ export class AdminPaymentMethodsController {
 	@Post(':id/remove')
 	@HttpCode(200)
 	@RequirePermissions('setting.edit')
-	@ApiOperation({ operationId: 'removePaymentMethod', summary: 'Remove a row no payment used (F1)' })
+	@ApiOperation({ operationId: 'removePaymentMethod', summary: 'Remove a row no payment used' })
 	remove(@Param('id') id: string, @Principal() principal?: AuthenticatedPrincipal) {
 		return this.methods.remove(id, actor(principal));
 	}

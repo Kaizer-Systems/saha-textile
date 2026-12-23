@@ -157,7 +157,7 @@ export class AdminOrdersController {
 	@Returns(AdminCardStock)
 	@ApiOperation({
 		operationId: 'adminCardStock',
-		summary: 'A card’s stock in every location, read-only: free, held and in orders (locations brief §8)',
+		summary: 'A card’s stock in every location, read-only: free, held and in orders',
 	})
 	cardStock(
 		@Param('productId') productId: string,
@@ -297,7 +297,7 @@ export class AdminOrdersController {
 	@RequirePermissions('order.ship')
 	@ApiOperation({
 		operationId: 'addAdminOrderParcel',
-		summary: 'Send another parcel with pieces still at the shop (OD11)',
+		summary: 'Send another parcel with pieces still at the shop',
 	})
 	addParcel(
 		@Param('id') id: string,
@@ -313,7 +313,7 @@ export class AdminOrdersController {
 	@RequirePermissions('order.ship')
 	@ApiOperation({
 		operationId: 'moveAdminOrderParcel',
-		summary: 'Mark one parcel out for delivery or delivered (OD11)',
+		summary: 'Mark one parcel out for delivery or delivered',
 	})
 	moveParcel(
 		@Param('id') id: string,

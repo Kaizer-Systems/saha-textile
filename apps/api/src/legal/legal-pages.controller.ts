@@ -27,7 +27,7 @@ export class AdminLegalPagesController {
 	@RequirePermissions('page.index')
 	@ApiOperation({
 		operationId: 'listLegalPages',
-		summary: 'The four legal pages with what each language still misses (P1)',
+		summary: 'The four legal pages with what each language still misses',
 	})
 	list(): Promise<AdminLegalPage[]> {
 		return this.pages.list();
@@ -36,7 +36,7 @@ export class AdminLegalPagesController {
 	@Get(':slug')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('page.index')
-	@ApiOperation({ operationId: 'getLegalPage', summary: 'One legal page for its form (P3)' })
+	@ApiOperation({ operationId: 'getLegalPage', summary: 'One legal page for its form' })
 	get(@Param('slug') slug: string): Promise<AdminLegalPage> {
 		return this.pages.get(slug);
 	}

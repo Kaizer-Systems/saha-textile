@@ -185,7 +185,7 @@ export class PurchaseEntriesController {
 	@RequirePermissions('purchase.index')
 	@ApiOperation({
 		operationId: 'purchaseDifferences',
-		summary: 'Posted bill lines whose HSN or GST rate differs from our product, with the reason (brief 26 B12)',
+		summary: 'Posted bill lines whose HSN or GST rate differs from our product, with the reason',
 	})
 	differences(@Query(new ZodValidationPipe(PurchaseDifferenceQuery)) query: PurchaseDifferenceQuery) {
 		return this.entries.differences(query);

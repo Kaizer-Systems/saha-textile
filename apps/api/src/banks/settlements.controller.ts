@@ -20,7 +20,7 @@ export class SettlementsController {
 	@Get()
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
-	@ApiOperation({ operationId: 'settlements', summary: 'Payouts and COD remittances in a period (Q10)' })
+	@ApiOperation({ operationId: 'settlements', summary: 'Payouts and COD remittances in a period' })
 	list(@Query(new ZodValidationPipe(SettlementListQuery)) query: SettlementListQuery) {
 		return this.settlements.list(query);
 	}
@@ -31,7 +31,7 @@ export class SettlementsController {
 	@RequirePermissions('accounts.edit')
 	@ApiOperation({
 		operationId: 'settlementPreview',
-		summary: 'A payout file’s payouts, matched, before saving (Q10)',
+		summary: 'A payout file’s payouts, matched, before saving',
 	})
 	preview(@Body(new ZodValidationPipe(SettlementImportWrite)) body: SettlementImportWrite) {
 		return this.settlements.preview(body);
@@ -41,7 +41,7 @@ export class SettlementsController {
 	@AtPlace('bankAccount', 'act', 'bankAccountId', 'body')
 	@Post()
 	@RequirePermissions('accounts.edit')
-	@ApiOperation({ operationId: 'settlementImport', summary: 'Import a payout file and post each payout (Q10)' })
+	@ApiOperation({ operationId: 'settlementImport', summary: 'Import a payout file and post each payout' })
 	import(
 		@Body(new ZodValidationPipe(SettlementImportWrite)) body: SettlementImportWrite,
 		@Principal() principal?: AuthenticatedPrincipal,
@@ -53,7 +53,7 @@ export class SettlementsController {
 	@Get(':id')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
-	@ApiOperation({ operationId: 'settlement', summary: 'One payout with its rows (Q10)' })
+	@ApiOperation({ operationId: 'settlement', summary: 'One payout with its rows' })
 	get(@Param('id') id: string) {
 		return this.settlements.get(id);
 	}

@@ -27,7 +27,7 @@ export class GstAnnualController {
 	@EveryPlaceOnly('act')
 	@Post('notes')
 	@RequirePermissions('accounts.edit')
-	@ApiOperation({ operationId: 'gstAnnualNote', summary: 'Why a GSTR-9 table differs from the books (G9)' })
+	@ApiOperation({ operationId: 'gstAnnualNote', summary: 'Why a GSTR-9 table differs from the books' })
 	note(@Body(new ZodValidationPipe(GstAnnualNoteWrite)) body: GstAnnualNoteWrite) {
 		return this.annual.note(body);
 	}

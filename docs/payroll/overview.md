@@ -202,7 +202,7 @@ The [worklist](../admin/worklist.md) carries payroll and attendance rows: `atten
 
 - [Run a month's payroll](../guides/run-a-months-payroll.md): the month's work as a step-by-step guide
 - [Sales commission](../accounts/sales-commission.md): commission rules, what a bill earns, and how commission reaches a payslip
-- [Users, roles and the audit trail](../admin/users-roles-and-audit.md)
-- [Worklist](../admin/worklist.md)
+- [Users, roles and the audit trail](../admin/users-roles-and-audit.md): roles, and how a permission is given to a person
+- [Worklist](../admin/worklist.md): where the payroll rows that wait on a person are listed
 - [General ledger](../accounts/general-ledger.md#periods-and-locks): the Payroll part of the books and month locks
 - [Secrets and configuration](../operations/secrets-and-configuration.md): where `PAYROLL_PII_KEY` comes from

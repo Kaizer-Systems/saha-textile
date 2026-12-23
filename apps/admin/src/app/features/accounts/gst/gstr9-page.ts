@@ -19,19 +19,19 @@ import { ExportMenu, captured, type CsvWriter, type ExportSource } from '@shared
 
 import { gstProblem } from './gst-returns-page';
 
-import type { GstAnnual, GstAnnualRow, GstMonthCheck } from '@saha-textile/contracts';
+import type { GstAnnual, GstAnnualRow, GstMonthCheck, GstYears } from '@saha-textile/contracts';
 
-/** The financial year a day falls in, `2026-11-24` → `2026-27`. */
-export function yearOf(day: string): string {
-	const y = Number(day.slice(0, 4));
-	const start = Number(day.slice(5, 7)) >= 4 ? y : y - 1;
-	return `${start}-${String(start + 1).slice(2)}`;
+/** GST's financial year today falls in, by its name (`2026-27`), as the API read it from rule data; empty until known. */
+export function yearOf(years: GstYears | undefined): string {
+	return years?.current.label ?? '';
 }
 
-/** The annual return is for a year gone by: the last year and the two before it. */
-export function pastYears(today: string): string[] {
-	const start = Number(yearOf(today).slice(0, 4));
-	return [1, 2, 3].map((back) => `${start - back}-${String(start - back + 1).slice(2)}`);
+/**
+ * The annual return is for a year gone by: the last year and the two before it, as the API read them from the law
+ * years rule set. No year is worked out here.
+ */
+export function pastYears(years: GstYears | undefined): string[] {
+	return (years?.past ?? []).map((year) => year.label);
 }
 
 /** A figure as G9 shows it: rupees with a minus sign when below zero (a difference can be), or a count of codes. */
@@ -44,8 +44,6 @@ export function monthAgrees(m: GstMonthCheck): boolean {
 	const near = (a: number | null, b: number) => a === null || Math.abs(a - b) <= 100;
 	return near(m.gstr1Tax, m.booksTax) && near(m.gstr3bTax, m.booksTax) && near(m.gstr3bCredit, m.booksCredit);
 }
-
-const istToday = (): string => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 
 /**
  * GSTR-9 against the books (accounts brief G9): the year's filed returns beside the books, table by table, with the
@@ -65,7 +63,12 @@ export class Gstr9Page {
 	private readonly notifier = inject(NotificationService);
 	private readonly queries = inject(QueryClient);
 
-	readonly years = pastYears(istToday());
+	/** GST's financial years, read from rule data by the API. */
+	readonly gstYears = injectQuery(() => ({
+		queryKey: GST_KEYS.years,
+		queryFn: () => firstValueFrom(this.gateway.years()),
+	}));
+	readonly years = computed(() => pastYears(this.gstYears.data()));
 	readonly figure = figure;
 	readonly agrees = monthAgrees;
 	readonly money = (value: number | null) => (value === null ? '—' : rupees(value));
@@ -96,7 +99,8 @@ export class Gstr9Page {
 	constructor() {
 		// The year asked for in the address (from the calendar's GSTR-9 row), else last year; the first active GSTIN.
 		effect(() => {
-			if (!this.year()) this.year.set(this.asked() ?? (this.years[0] as string));
+			const year = this.asked() ?? this.years()[0];
+			if (!this.year() && year) this.year.set(year);
 			const first = this.active()[0];
 			if (first && !this.registrationId()) this.registrationId.set(first.id);
 		});

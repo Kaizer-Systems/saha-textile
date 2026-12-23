@@ -54,6 +54,7 @@ import {
 } from '@saha-textile/core-domain';
 
 import { AccessService } from '../access/access.service';
+import { yearStartMonthOf } from '../common/company-year';
 import { StartupTasks } from '../infra/cluster/startup-tasks';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import {
@@ -242,7 +243,7 @@ export class CompanyService implements OnModuleInit {
 	/** MC-01: the year a day's TDS duty reads (the one before the day's year) and every year confirmed so far. */
 	async turnoverStatus(day: string): Promise<TurnoverStatus> {
 		const profile = await this.repository.getProfile();
-		const financialYear = precedingFinancialYear(day, profile?.financialYearStartMonth ?? 4);
+		const financialYear = precedingFinancialYear(day, yearStartMonthOf(profile));
 		return {
 			financialYear,
 			record: profile ? turnoverOf(profile, financialYear) : null,

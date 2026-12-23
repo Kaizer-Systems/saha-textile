@@ -13,12 +13,13 @@ const lastDayOf = (year: number, monthIndex: number) => new Date(Date.UTC(year, 
 /**
  * A `due` counted from the end of the document's financial year (s.16(4), s.34(2)): the entry's `day` (or the month's
  * last day, if shorter) of the month `monthsAfter` months after the year's last month. The year starts in
- * `yearStartMonth` (4: April). Null when the entry has no `due`.
+ * `yearStartMonth`, which the caller reads from the law years rule set (RS-YEARS); none is assumed here. Null when the
+ * entry has no `due`.
  */
 export function yearEndLimitDay(
 	entry: Pick<TaxRuleEntry, 'due'>,
 	documentDay: string,
-	yearStartMonth = 4,
+	yearStartMonth: number,
 ): string | null {
 	if (!entry.due) return null;
 	const [year, month] = documentDay.split('-').map(Number) as [number, number];

@@ -84,7 +84,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1300 routes in 54 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1301 routes in 54 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -1361,6 +1361,7 @@ The books: accounts, journals, periods, imports, year close, account templates a
 | `POST` | `/admin/accounts/gov-corrections/:id/payments`  | `accounts.post`                      | Add a payment, a payment under protest or a refund                                           |
 | `POST` | `/admin/accounts/gov-corrections/:id/decision`  | `accounts.lock`                      | Record the decision on an appeal                                                             |
 | `GET`  | `/admin/accounts/gst/annual`                    | `accounts.index`                     | GSTR-9 and the monthly returns against the books                                             |
+| `GET`  | `/admin/accounts/gst/annual/years`              | `accounts.index`                     | GST’s financial year today falls in and the three before it, each with its days              |
 | `POST` | `/admin/accounts/gst/annual/notes`              | `accounts.edit`                      | Why a GSTR-9 table differs from the books                                                    |
 | `GET`  | `/admin/accounts/gst/by-month`                  | `accounts.index`                     | Input and output tax by month for a GSTIN                                                    |
 | `GET`  | `/admin/accounts/gst/lapsed-credit`             | `accounts.index`                     | Credit lost under s.16(4) by GSTIN and GST year                                              |

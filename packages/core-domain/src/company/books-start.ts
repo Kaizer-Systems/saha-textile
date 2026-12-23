@@ -22,8 +22,11 @@ export function yearStartOf(day: string, yearStartMonth = 4): string {
 	return `${start}-${String(yearStartMonth).padStart(2, '0')}-01`;
 }
 
-/** MC-01: the financial year before the one a day falls in (the year a TDS duty's turnover test reads), as `2025-26`. */
-export function precedingFinancialYear(day: string, yearStartMonth = 4): string {
+/**
+ * MC-01: the financial year before the one a day falls in (the year a TDS duty's turnover test reads), as `2025-26`,
+ * for a year starting in `yearStartMonth`: the company's own setting, which the caller passes; none is assumed here.
+ */
+export function precedingFinancialYear(day: string, yearStartMonth: number): string {
 	const start = Number(yearStartOf(day, yearStartMonth).slice(0, 4)) - 1;
 	return yearStartMonth === 1 ? String(start) : `${start}-${String((start + 1) % 100).padStart(2, '0')}`;
 }

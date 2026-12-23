@@ -442,6 +442,17 @@ export const FinancialYear = z
 	.regex(/^\d{4}-\d{2}$/, { message: 'year_shape' })
 	.refine((year) => (Number(year.slice(0, 4)) + 1) % 100 === Number(year.slice(5)), { message: 'year_shape' });
 
+/** A GST financial year: its name (`2026-27`) and its first and last day. */
+export const GstYear = z.object({ label: z.string(), from: IsoDate, to: IsoDate });
+export type GstYear = z.infer<typeof GstYear>;
+
+/**
+ * GST's financial years as the screens offer them: the one today falls in and the three before it, newest first.
+ * The API reads them from the law years rule set (RS-YEARS `gst_financial_year_start`); no screen works a year out.
+ */
+export const GstYears = z.object({ current: GstYear, past: z.array(GstYear) });
+export type GstYears = z.infer<typeof GstYears>;
+
 export const GstAnnualQuery = z.object({ gstRegistrationId: Id, year: FinancialYear });
 export type GstAnnualQuery = z.infer<typeof GstAnnualQuery>;
 

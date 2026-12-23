@@ -259,12 +259,16 @@ async function payable(options: Options = {}) {
 	};
 }
 
-/** The return periods as the API offers them on 28 November 2026 (this income-tax year's, newest first). */
+/** The return periods as the API offers them on 28 November 2026: this income-tax year's and last year's, newest first. */
 const QUARTERS: TdsQuarter[] = [
 	{ quarter: '2026-Q4', from: '2027-01-01', to: '2027-03-31', current: false },
 	{ quarter: '2026-Q3', from: '2026-10-01', to: '2026-12-31', current: true },
 	{ quarter: '2026-Q2', from: '2026-07-01', to: '2026-09-30', current: false },
 	{ quarter: '2026-Q1', from: '2026-04-01', to: '2026-06-30', current: false },
+	{ quarter: '2025-Q4', from: '2026-01-01', to: '2026-03-31', current: false },
+	{ quarter: '2025-Q3', from: '2025-10-01', to: '2025-12-31', current: false },
+	{ quarter: '2025-Q2', from: '2025-07-01', to: '2025-09-30', current: false },
+	{ quarter: '2025-Q1', from: '2025-04-01', to: '2025-06-30', current: false },
 ];
 
 describe('the quarter the page opens on (B3)', () => {
@@ -309,6 +313,7 @@ describe('TDS payable (B3)', () => {
 		expect(page.challan()).toEqual({
 			row: ROWS[1],
 			amount: '1500.4',
+			interest: '',
 			paidOn: '2026-11-28',
 			cin: '',
 			bank: 'led_hdfc',
@@ -509,7 +514,7 @@ describe('TDS customers deducted from us (brief 26 revision 10, H7)', () => {
 			['2026-10-01', '2026-12-31'],
 			['2027-01-01', '2027-03-31'],
 		]);
-		expect(quarterDays('2025-Q1', QUARTERS)).toBeNull();
+		expect(quarterDays('2024-Q1', QUARTERS)).toBeNull();
 	});
 
 	it('lists the quarter’s deductions, ticks one in 26AS today and unticks it', async () => {

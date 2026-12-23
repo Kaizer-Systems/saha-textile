@@ -15,6 +15,7 @@ import type {
 	GstReturnPrepareInput,
 	GstReturnStep,
 	GstSetOffPostInput,
+	GstYears,
 	Gstr2bDecision,
 	Gstr2bImportWrite,
 	Gstr2bQuery,
@@ -29,6 +30,7 @@ const QUIET = { context: new HttpContext().set(QUIET_ERRORS, true) };
 
 export const GST_KEYS = {
 	all: ['gst-returns'] as const,
+	years: ['gst-returns', 'years'] as const,
 	calendar: (query: GstCalendarQuery) => ['gst-returns', 'calendar', query] as const,
 	one: (id: string) => ['gst-returns', 'one', id] as const,
 	/** Round 4 G4a: whether the books still give the draft's figures. */
@@ -78,6 +80,11 @@ export class GstReturnsGateway {
 
 	distribute(id: string, write: { version: number }): Observable<GstReturnDraft> {
 		return this.http.post<GstReturnDraft>(this.api(`/${encodeURIComponent(id)}/distribute`), write);
+	}
+
+	/** GST's financial years as the API reads them from rule data: today's and the three before it. */
+	years(): Observable<GstYears> {
+		return this.http.get<GstYears>(`${runtimeConfig.apiUrl}/admin/accounts/gst/annual/years`);
 	}
 
 	/** G9 and the monthly books-to-returns check. */

@@ -1,10 +1,14 @@
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import type { GstAnnual, GstAnnualNoteWrite, GstAnnualQuery, GstReturnDraft } from '@saha-textile/contracts';
+import type { GstAnnual, GstAnnualNoteWrite, GstAnnualQuery, GstReturnDraft, GstYears } from '@saha-textile/contracts';
 import {
 	GSTR1_EXPORT_TABLES,
 	GSTR1_SUPPLY_TABLES,
+	GST_YEAR_SET,
+	addDays,
 	annualRows,
 	fyMonths,
+	gstYearOf,
+	istDay,
 	tablesTotal,
 	type CompanyRepository,
 	type GstAnnualNoteRepository,
@@ -32,6 +36,9 @@ const monthEnd = (month: string) => {
 	return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
 };
 const heads = (t: { igst: number; cgst: number; sgst: number }) => t.igst + t.cgst + t.sgst;
+
+/** How many years gone by the screens offer. */
+const PAST_YEARS = 3;
 
 /**
  * GSTR-9 against the books (accounts brief G9) and each month's returns against the books (G7 "Books to returns"):
@@ -62,6 +69,23 @@ export class GstAnnualService {
 		for (const s of await this.selfInvoices.issuedForGstin(gstRegistrationId, from, to))
 			if (s.date) byMonth.set(s.date.slice(0, 7), (byMonth.get(s.date.slice(0, 7)) ?? 0) + paise(s.taxINR));
 		return byMonth;
+	}
+
+	/**
+	 * GST's financial year today falls in and the three before it, newest first, from the law years rule set (RS-YEARS
+	 * `gst_financial_year_start`, each read by a day of its own): what the annual return and the by-month page offer.
+	 * Refused when no year is in force today; a year the rules do not reach back to is left out.
+	 */
+	async years(now = new Date()): Promise<GstYears> {
+		const law = await this.templates.ruleSetEntries(GST_YEAR_SET);
+		const current = gstYearOf(law, istDay(now));
+		if (!current) throw new BadRequestException(accountsRefusal('gst_year_not_in_rules'));
+		const past: GstYears['past'] = [];
+		for (let year = gstYearOf(law, addDays(current.from, -1)); year && past.length < PAST_YEARS;) {
+			past.push(year);
+			year = gstYearOf(law, addDays(year.from, -1));
+		}
+		return { current, past };
 	}
 
 	async view(query: GstAnnualQuery): Promise<GstAnnual> {

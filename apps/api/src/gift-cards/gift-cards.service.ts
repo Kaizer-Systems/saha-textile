@@ -41,7 +41,9 @@ import {
 } from '@saha-textile/contracts';
 import {
 	type AdminOrderRepository,
+	type CompanyRepository,
 	type CustomerRepository,
+	financialYearOfDay,
 	type GeneralLedgerRepository,
 	GiftCardLineIssuedError,
 	type GiftCardRepository,
@@ -77,8 +79,10 @@ import {
 } from '@saha-textile/core-domain';
 
 import { codedRefusal } from '../common/coded-refusal';
+import { yearStartMonthOf } from '../common/company-year';
 import {
 	ADMIN_ORDER_REPOSITORY,
+	COMPANY_REPOSITORY,
 	CUSTOMER_REPOSITORY,
 	GENERAL_LEDGER_REPOSITORY,
 	GIFT_CARD_REPOSITORY,
@@ -152,6 +156,10 @@ export class GiftCardsService {
 		@Optional() @Inject(GiftCardNotices) private readonly notices: GiftCardNotices | null = null,
 		/** Cards set for a moment go by a delayed job (owner, 7 Dec 2026); the round catches any it missed. */
 		@Optional() @Inject(GIFT_CARD_SEND_QUEUE) private readonly queue: GiftCardSendQueuePort | null = null,
+		/** The month the company's books year starts in (Settings › Company); without it, that setting's default. */
+		@Optional()
+		@Inject(COMPANY_REPOSITORY)
+		private readonly company: Pick<CompanyRepository, 'getProfile'> | null = null,
 	) {}
 
 	/* ------------------------------------------------------------------ the ledger */
@@ -1294,7 +1302,8 @@ export class GiftCardsService {
 		const today = indianDay(now);
 		const soonUntil = plusDays(today, 30);
 		const monthStart = `${today.slice(0, 8)}01`;
-		const fyStart = `${Number(today.slice(0, 4)) - (today.slice(5) < '04-01' ? 1 : 0)}-04-01`;
+		// "Lapsed this year" counts from the first day of the books year, which starts in the company's own month.
+		const fyStart = financialYearOfDay(today, yearStartMonthOf((await this.company?.getProfile()) ?? null)).from;
 		const [page, counts, sums, expiring, outstandingPaise, ledgerINR] = await Promise.all([
 			this.cards.listCards({ ...query, today, soonUntil }),
 			this.cards.countCards({ today, soonUntil }),

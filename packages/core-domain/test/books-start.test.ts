@@ -83,9 +83,9 @@ describe('last year’s turnover (MC-01)', () => {
 	});
 
 	it('reads the year before the payment’s year', () => {
-		expect(precedingFinancialYear('2026-04-01')).toBe('2025-26');
-		expect(precedingFinancialYear('2026-03-31')).toBe('2024-25');
-		expect(precedingFinancialYear('2000-01-15')).toBe('1998-99');
+		expect(precedingFinancialYear('2026-04-01', 4)).toBe('2025-26');
+		expect(precedingFinancialYear('2026-03-31', 4)).toBe('2024-25');
+		expect(precedingFinancialYear('2000-01-15', 4)).toBe('1998-99');
 		expect(precedingFinancialYear('2026-07-01', 1)).toBe('2025');
 	});
 

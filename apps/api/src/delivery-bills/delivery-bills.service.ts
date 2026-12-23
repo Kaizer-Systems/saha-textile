@@ -20,6 +20,7 @@ import {
 } from '@saha-textile/contracts';
 import {
 	addPicked,
+	financialYearOfDay,
 	type AuditLogRepository,
 	type BillParcelsRepository,
 	billNet,
@@ -44,6 +45,7 @@ import {
 } from '@saha-textile/core-domain';
 
 import { accountsRefusal } from '../ledger/accounts-refusal';
+import { yearStartMonthOf } from '../common/company-year';
 import {
 	AUDIT_LOG_REPOSITORY,
 	BILL_PARCELS_REPOSITORY,
@@ -82,7 +84,8 @@ export class DeliveryBillsService {
 		@Inject(TAX_INVOICE_REPOSITORY)
 		private readonly invoices: Pick<TaxInvoiceRepository, 'findByShipment' | 'list'>,
 		@Inject(DEBIT_NOTE_REPOSITORY) private readonly debitNotes: Pick<DebitNoteRepository, 'listForGstin'>,
-		@Inject(COMPANY_REPOSITORY) private readonly company: Pick<CompanyRepository, 'listRegistrations'>,
+		@Inject(COMPANY_REPOSITORY)
+		private readonly company: Pick<CompanyRepository, 'listRegistrations' | 'getProfile'>,
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: Pick<AuditLogRepository, 'append'>,
 		@Inject(CREDIT_NOTE_REPOSITORY) private readonly creditNotes: Pick<CreditNoteRepository, 'listForGstin'>,
 		@Inject(GENERAL_LEDGER_REPOSITORY)
@@ -319,7 +322,10 @@ export class DeliveryBillsService {
 			await Promise.all(ledgers.map((ledger) => this.books.statementLines(ledger.id, from, to, EVERY_PLACE)))
 		).flat();
 		const closing = new Set<string>();
-		for (const id of new Set(lines.filter((line) => line.date.endsWith('-03-31')).map((line) => line.voucherId))) {
+		// A year's closing entries sit on the books year's last day, which follows the company's own year start.
+		const startMonth = yearStartMonthOf(await this.company.getProfile());
+		const yearEnd = (day: string) => financialYearOfDay(day, startMonth).to === day;
+		for (const id of new Set(lines.filter((line) => yearEnd(line.date)).map((line) => line.voucherId))) {
 			const voucher = await this.books.getVoucher(id);
 			if (voucher?.source?.type === 'yearClose') closing.add(id);
 		}

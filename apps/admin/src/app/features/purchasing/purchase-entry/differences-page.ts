@@ -2,18 +2,22 @@ import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { financialYearOfDay } from '@saha-textile/core-domain/purchasing';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
-import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
+import { yearStartMonth } from '@core/accounts/company-year';
 import { downloadCsv } from '@core/purchasing/purchasing-format';
+import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 
-/** India's date today, and the financial year's first day. */
+/**
+ * India's date today, and the first day of the books year a day falls in: the year starts in the company's own month
+ * (Settings › Company, as `/me` sent it); no month is written here.
+ */
 const today = (now = new Date()) => new Date(now.getTime() + 330 * 60_000).toISOString().slice(0, 10);
-export function yearStart(day: string): string {
-	const year = Number(day.slice(0, 4));
-	return `${Number(day.slice(5, 7)) >= 4 ? year : year - 1}-04-01`;
+export function yearStart(day: string, startMonth = yearStartMonth()): string {
+	return financialYearOfDay(day, startMonth).from;
 }
 
 /**

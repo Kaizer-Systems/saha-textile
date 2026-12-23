@@ -96,17 +96,13 @@ export class CustomerMoneyService {
 			.filter((row) => row.total > 0)
 			.sort((a, b) => a.name.localeCompare(b.name));
 		const sum = (pick: (row: CustomerMoneyRow) => number) => list.reduce((total, row) => total + pick(row), 0);
-		return {
-			asAt,
-			rows: list,
-			totals: {
-				paidNotInvoiced: sum((row) => row.paidNotInvoiced),
-				held: sum((row) => row.held),
-				wallet: sum((row) => row.wallet),
-				total: sum((row) => row.total),
-			},
-			books: await this.books(asAt, principal),
+		const totals = {
+			paidNotInvoiced: sum((row) => row.paidNotInvoiced),
+			held: sum((row) => row.held),
+			wallet: sum((row) => row.wallet),
+			total: sum((row) => row.total),
 		};
+		return { asAt, rows: list, totals, books: await this.books(asAt, principal, totals) };
 	}
 
 	/** What was paid on the order and not given back. */
@@ -136,6 +132,7 @@ export class CustomerMoneyService {
 	private async books(
 		day: string,
 		principal: AuthenticatedPrincipal | undefined,
+		totals: CustomerMoneyReport['totals'],
 	): Promise<CustomerMoneyReport['books']> {
 		const chart = await this.ledger.chart();
 		const role = (key: string) => safe(() => resolveRole(chart.ledgers, key));
@@ -145,7 +142,18 @@ export class CustomerMoneyService {
 		// Debit minus credit in the books; these two are liabilities, so their credit is shown.
 		const credit = (id: string) => 0 - (balances[id] ?? 0);
 		const wallet = role('customer_wallet');
-		return { advances: credit(advances.id), wallet: wallet ? credit(wallet.id) : 0 };
+		const held = { advances: credit(advances.id), wallet: wallet ? credit(wallet.id) : 0 };
+		// The ledger's own name and its group's, as the chart has them today (nothing kept: a rename shows at once).
+		const named = (ledger: { name: string; groupId: string }) => ({
+			name: ledger.name,
+			group: chart.groups.find((group) => group.id === ledger.groupId)?.name ?? '',
+		});
+		return {
+			...held,
+			// Customer advances holds what was paid and not invoiced yet and what is held; the wallet ledger, the wallets.
+			tied: held.advances === totals.paidNotInvoiced + totals.held && held.wallet === totals.wallet,
+			ledgers: { advances: named(advances), wallet: wallet ? named(wallet) : null },
+		};
 	}
 }
 

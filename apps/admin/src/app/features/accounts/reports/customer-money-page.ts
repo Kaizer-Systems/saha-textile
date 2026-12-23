@@ -49,15 +49,23 @@ export class CustomerMoneyPage {
 		const r = this.report.data();
 		if (!r) return null;
 		if (!r.books) return { key: 'cm_books_none', params: {} };
+		// The ledgers by the company's own names for them, and whether they tie, as the server sends both.
+		const ledgers = r.books.ledgers;
 		const params = {
+			advancesName: ledgers?.advances.name ?? '',
+			advancesGroup: ledgers?.advances.group ?? '',
 			advances: rupees(r.books.advances),
 			paid: rupees(r.totals.paidNotInvoiced),
 			held: rupees(r.totals.held),
-			wallet: rupees(r.books.wallet),
+			walletPart: ledgers?.wallet
+				? this.transloco.translate('cm_books_wallet', {
+						name: ledgers.wallet.name,
+						group: ledgers.wallet.group,
+						amount: rupees(r.books.wallet),
+					})
+				: this.transloco.translate('cm_books_wallet_none'),
 		};
-		const tied =
-			r.books.advances === r.totals.paidNotInvoiced + r.totals.held && r.books.wallet === r.totals.wallet;
-		return { key: tied ? 'cm_books_tied' : 'cm_books_differ', params };
+		return { key: r.books.tied ? 'cm_books_tied' : 'cm_books_differ', params };
 	});
 
 	day(date: string): string {

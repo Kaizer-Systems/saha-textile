@@ -502,7 +502,29 @@ export const CustomerMoneyReport = z.object({
 		wallet: z.number().int(),
 		total: z.number().int(),
 	}),
-	books: z.object({ advances: z.number().int(), wallet: z.number().int() }).nullable(),
+	books: z
+		.object({
+			advances: z.number().int(),
+			wallet: z.number().int(),
+			/**
+			 * The two ledgers hold exactly what the table adds up to: Customer advances is paid, not invoiced yet plus
+			 * held, and the wallet ledger is the wallets. Worked out by the API with the figures it sends; a screen
+			 * never compares them itself.
+			 */
+			tied: z.boolean().optional(),
+			/**
+			 * The two ledgers as the company's own chart names them, each with the group it sits under, for the line
+			 * under the table. Read from the chart at each request (a renamed ledger reads by its new name); no
+			 * wallet ledger until a wallet is first used.
+			 */
+			ledgers: z
+				.object({
+					advances: z.object({ name: z.string(), group: z.string() }),
+					wallet: z.object({ name: z.string(), group: z.string() }).nullable(),
+				})
+				.optional(),
+		})
+		.nullable(),
 });
 export type CustomerMoneyReport = z.infer<typeof CustomerMoneyReport>;
 

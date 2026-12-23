@@ -301,6 +301,31 @@ The owner chose to remove this with the page-change loader instead of keeping it
 
 - The shop's top progress bar on page changes: `<ngx-loading-bar>` in `layout.html`, `LoadingBarModule` (`layout.ts`), `LoadingBarRouterModule` (`app.config.ts`), its `.loader-bg` styles and the shop's two `@ngx-loading-bar` packages. The admin keeps its own bar.
 
+## Statements redone (2026-12-07)
+
+Words the statement pages no longer read, kept in `apps/admin/public/assets/i18n/en.json` and `bn.json` until the
+end-of-project pass (the pages now read `stmt_*`): `statement_bs_as_at`, `statement_pl_to`, `statement_compared`,
+`statement_every_location` and `cap_row_opening` (a proprietor's capital account is now the owner's funds note,
+"As on …"). Removing them touches only the two language files.
+
+## The company's books year (2026-12-12)
+
+Owner lock (no year written in code): Insights groups quarters and financial years from each summary row's month and
+Settings › Company's year start when it reads them. The April years the rows still store are no longer read; kept
+until the end-of-project pass (removing them is a stored-data change: the summaries are rebuilt without the fields).
+
+| #   | Piece                                                                                                                   | Files                                                                                                | Replaced by                                      |
+| --- | ----------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| CY1 | The stored `dims.fy` and `dims.quarter` of every Insights sales summary row, and `fyOf` / `fyQuarterOf` that write them | `packages/core-domain/src/insights/periods.ts`, `sales-rows.ts`; the `analyticsDailyAggregates` rows | `yearFields` in the Mongo adapter's group stages |
+
+## Droplet scaling build (2026-12-19)
+
+Replaced, still in place until the end-of-project pass:
+
+| #   | Piece                                                          | Files                          | Replaced by                                             |
+| --- | -------------------------------------------------------------- | ------------------------------ | ------------------------------------------------------- |
+| DS1 | The prepared copy of the two-copies CI job, kept for reference | `docker/two-copies/ci-job.yml` | The live `two-copies` job in `.github/workflows/ci.yml` |
+
 ## Dropdowns, alerts and screen polish build (Insights part, 19 Dec 2026)
 
 | #   | Piece                                 | Files                                                                                                                      | Replaced by                                                                                    | The removal also touches                                  |

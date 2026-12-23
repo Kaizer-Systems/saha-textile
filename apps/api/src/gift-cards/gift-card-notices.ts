@@ -101,8 +101,10 @@ export class GiftCardNotices {
 			],
 			card.last4,
 		);
-		// The SMS: "Saha Textile: {sender} has sent you a gift card of Rs {amount}. Add it to your account here: {link}
-		// Thank you." The sender is the From name, else the buyer's name; with neither in letters and digits, no SMS.
+		// The SMS (DLT 1777179800789709626, re-submitted 23 Dec 2026): "Saha Textile: {sender} has bought you a gift card of
+		// Rs {amount}. See your card: {link} It is also in your email." It goes after the card's email, and only to a
+		// recipient with an email address. The sender is the From name, else the buyer's name; with neither in letters
+		// and digits, no SMS.
 		const fromName = smsName(card.fromName) || smsName(card.boughtBy?.name);
 		if (!to.self && isIndianMobile(to.mobile) && fromName)
 			await this.deliver(
@@ -150,8 +152,9 @@ export class GiftCardNotices {
 				userId: holder.id,
 				idempotencyKey: `giftCardLot:${lot.id}:remind:${days}:email`,
 			});
-		// "Saha Textile: Rs {amount} on your gift card can be used until {until}. See your gift cards here: {link} Thank
-		// you." The account's own mobile, not the numbers typed by the buyer.
+		// DLT 1777179800802148133, re-submitted 23 Dec 2026: "Saha Textile: Rs {amount} of your gift card balance expires
+		// on {until}. See your balance: {link} You added this card to your account." The account's own mobile, not the
+		// numbers typed by the buyer.
 		if (isIndianMobile(holder.phone))
 			messages.push({
 				channel: 'sms',

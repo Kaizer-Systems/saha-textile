@@ -40,7 +40,9 @@ const email = (registered: string, status: NotificationTemplateStatus = approved
  * their version 1.1 after a rejection), the sale and the new-collection announcements sharing the shop event email,
  * the two earlier-parcel SMS sharing the shipped and delivered emails, and the SMS submitted on the DLT portal. An SMS
  * is approved here only once it is in MSG91 (mobile_change_alert, the contact change warning); "otp login" is
- * DLT-approved but not yet in MSG91, so it waits like the ones still under DLT review.
+ * DLT-approved but not yet in MSG91, so it waits like the ones still under DLT review. The five SMS rejected on 23 Dec
+ * and re-submitted the same day (gift card received and reminder, question answered, back in stock, account activation)
+ * carry their re-submitted IDs; migration 0041 gives those to rows written here with the rejected ones.
  */
 export const REGISTERED_MESSAGES: readonly RegisteredMessage[] = [
 	{
@@ -82,7 +84,7 @@ export const REGISTERED_MESSAGES: readonly RegisteredMessage[] = [
 		key: 'customer_activation',
 		name: 'Account made by staff',
 		category: 'transactional',
-		sms: smsWaiting('1777179795499047975'),
+		sms: smsWaiting('1777179800828788389'),
 		email: email('customer_activation'),
 	},
 	{
@@ -202,21 +204,21 @@ export const REGISTERED_MESSAGES: readonly RegisteredMessage[] = [
 		key: 'product_question_answered',
 		name: 'Question answered',
 		category: 'transactional',
-		sms: smsWaiting('1777179795524258161'),
+		sms: smsWaiting('1777179800811003947'),
 		email: email('product_question_answered'),
 	},
 	{
 		key: 'back_in_stock',
 		name: 'Back in stock',
 		category: 'transactional',
-		sms: smsWaiting('1777179795529958055'),
+		sms: smsWaiting('1777179800818703844'),
 		email: email('back_in_stock'),
 	},
 	{
 		key: 'gift_card_received',
 		name: 'Gift card received',
 		category: 'transactional',
-		sms: smsWaiting('1777179797662897834'),
+		sms: smsWaiting('1777179800789709626'),
 		email: email('gift_card_received'),
 	},
 	{
@@ -230,7 +232,7 @@ export const REGISTERED_MESSAGES: readonly RegisteredMessage[] = [
 		key: 'gift_card_reminder',
 		name: 'Gift card reminder',
 		category: 'transactional',
-		sms: smsWaiting('1777179797677112440'),
+		sms: smsWaiting('1777179800802148133'),
 		email: email('gift_card_reminder'),
 	},
 	{

@@ -81,6 +81,16 @@ vi.mock('../src/migrations/purchase-number-series', () => ({
 vi.mock('../src/migrations/issued-numbers-fill', () => ({
 	fillRegisterOfIssuedNumbers: step('fillRegisterOfIssuedNumbers'),
 }));
+vi.mock('../src/migrations/resubmitted-sms-template-ids', () => ({
+	replaceResubmittedSmsTemplateIds: step('replaceResubmittedSmsTemplateIds'),
+}));
+vi.mock('../src/migrations/account-hold-catch-up', () => ({
+	chargeOnAccountOrdersFromInvoices: step('chargeOnAccountOrdersFromInvoices'),
+}));
+vi.mock('../src/migrations/users-and-roles', () => ({
+	prepareRolesForUsersAndRoles: step('prepareRolesForUsersAndRoles'),
+	preparePeopleForUsersAndRoles: step('preparePeopleForUsersAndRoles'),
+}));
 vi.mock('../src/migrations/todays-home-page', () => ({ seedTodaysHomePage: step('seedTodaysHomePage') }));
 vi.mock('../src/migrations/document-formats-signatures', () => ({
 	upgradeDocumentFormatsForSignatures: step('upgradeDocumentFormatsForSignatures'),
@@ -141,6 +151,10 @@ describe('the release data migrations list', () => {
 			'refundVouchersPerEvent',
 			'keepPurchaseNumberSeries',
 			'fillRegisterOfIssuedNumbers',
+			'replaceResubmittedSmsTemplateIds',
+			'prepareRolesForUsersAndRoles',
+			'preparePeopleForUsersAndRoles',
+			'chargeOnAccountOrdersFromInvoices',
 		]);
 		expect(new Set(DATA_MIGRATIONS.map((row) => row.id)).size).toBe(DATA_MIGRATIONS.length);
 	});

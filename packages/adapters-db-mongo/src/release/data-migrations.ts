@@ -27,6 +27,7 @@ import { keyPurchaseBillsByYear } from '../migrations/purchase-bill-years';
 import { placePurchasesAtDefaultLocation } from '../migrations/purchases-at-location';
 import { addReceiptTdsRows } from '../migrations/receipt-tds-rows';
 import { refundVouchersPerEvent } from '../migrations/refund-voucher-per-event';
+import { replaceResubmittedSmsTemplateIds } from '../migrations/resubmitted-sms-template-ids';
 import { fillRegisterOfIssuedNumbers } from '../migrations/issued-numbers-fill';
 import { keepPurchaseNumberSeries } from '../migrations/purchase-number-series';
 import { seedPremadeShippingRuleSets } from '../migrations/shipping-premade';
@@ -331,6 +332,13 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Document numbers (numbering review, 23 Dec 2026, N1): the register of issued numbers is filled from every paper numbered before it existed (invoices, notes, vouchers, receipts, challans on parcels, transfers and purchase returns, purchase papers, journals, payslips and the rest), one line per number, so a series carries on above its papers. Changes no paper, no counter and no line already there, and lists every number found on two papers for a person to look at. Safe to run twice: a line already there is left as it is',
 		half: 'expand',
 		up: () => fillRegisterOfIssuedNumbers(),
+	},
+	{
+		id: '0041-resubmitted-sms-template-ids',
+		description:
+			'MSG91 templates (owner, 23 Dec 2026): the five SMS the DLT portal rejected as promotional and that were re-submitted the same day with new words (gift card received, gift card reminder, question answered, back in stock, account activation) take their new DLT template IDs. Only an SMS row still holding its own rejected ID changes; status and the MSG91 SMS template ID stay. Safe to run twice: a row with the new ID, or with an ID staff set, is left alone',
+		half: 'expand',
+		up: () => replaceResubmittedSmsTemplateIds(),
 	},
 	{
 		id: '0043-users-and-roles-roles',

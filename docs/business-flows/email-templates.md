@@ -288,6 +288,11 @@ email row.
   emails), and an SMS row for the 26 with a DLT template. Only `contact_change_requested` (`mobile_change_alert`) is in
   MSG91, so its SMS row is the only approved one; the others wait, with no MSG91 ID, and send nothing until staff
   enter it. A stored status or value is never changed; only empty IDs are filled.
+- **Data migration `0041-resubmitted-sms-template-ids`** gives the five SMS the DLT portal rejected as promotional on
+  23 Dec 2026, and that were re-submitted the same day with new words (`gift_card_received`, `gift_card_reminder`,
+  `product_question_answered`, `back_in_stock`, `customer_activation`), their new DLT template IDs. Only an SMS row
+  still holding its own rejected ID changes; its status and MSG91 SMS template ID stay, and an ID staff set is kept.
+  The variables are the same in number, kind and order, so the senders are unchanged.
 - **Sale and launch.** The event sender sends the key of its event's kind, `sale_announcement` or
   `new_launch_announcement` (see What each sender fills). The earlier-parcel emails still go under the shipped and
   delivered keys.

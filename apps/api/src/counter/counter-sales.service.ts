@@ -274,13 +274,21 @@ export class CounterSalesService {
 		const paidINR = round2(write.payments.reduce((sum, p) => sum + p.amountINR, 0));
 		if (Math.abs(paidINR - totalINR) > 0.005) throw refuse('counter_payments_dont_add_up');
 		const addressLimit = await this.buyerAddressLimit(istDay(now));
+		// The refusal carries the limit in force (rule data), so the screen's words never spell a figure of their own;
+		// none is sent when no limit is in force and only the GSTIN asks for the address.
 		if (buyerAddressNeeded(write.buyer.gstin, totalINR, addressLimit) && !write.buyer.address)
-			throw refuse('counter_address_needed');
+			throw new BadRequestException(
+				accountsRefusal(
+					'counter_address_needed',
+					addressLimit === null ? undefined : { limitINR: addressLimit },
+				),
+			);
 		const cashINR = round2(
 			write.payments.filter((p) => p.method === 'cash').reduce((sum, p) => sum + p.amountINR, 0),
 		);
 		const cashLimit = await this.templates.limitOn('cash_receipt_one_person', istDay(now));
-		if (cashLimit !== null && cashINR >= cashLimit) throw refuse('cash_receipt_over_limit');
+		if (cashLimit !== null && cashINR >= cashLimit)
+			throw new BadRequestException(accountsRefusal('cash_receipt_over_limit', { limitINR: cashLimit }));
 		if (cashINR > 0 && write.cashHandedINR < cashINR) throw refuse('cash_handed_short');
 		const tillLedger = cashINR > 0 ? await this.openTill(write.locationId) : null;
 		const picks = await this.picks(write, access.userId);

@@ -17,7 +17,7 @@ import { menu } from '@shared/data/menu';
 import routes from './edocs.routes';
 import { TdsPayablePage, quarterDays, quarterOf } from './tds-payable-page';
 
-import type { TdsDeduction, TdsPayableRow } from '@saha-textile/contracts';
+import type { TdsDeduction, TdsPayableRow, TdsQuarter } from '@saha-textile/contracts';
 
 /**
  * Accounts › TDS payable (brief 26 B3): each month and section's TDS with its due date, paid by a challan from the
@@ -151,6 +151,7 @@ async function payable(options: Options = {}) {
 	};
 	const gateway = {
 		payable: vi.fn(() => of(options.rows ?? ROWS)),
+		quarters: vi.fn(() => of(QUARTERS)),
 		quarter: vi.fn(options.deductions ?? ((_quarter: string) => of(DEDUCTIONS))),
 		challan: vi.fn(options.challan ?? (() => of({ id: 'ch_1' }))),
 		// Revision 10, H7: TDS customers deducted from us.
@@ -258,13 +259,19 @@ async function payable(options: Options = {}) {
 	};
 }
 
-describe('the quarter a day falls in (B3)', () => {
-	it('counts quarters of the financial year from April, January to March closing the year before', () => {
-		expect(
-			['2026-04-01', '2026-06-30', '2026-07-01', '2026-11-28', '2026-12-31', '2027-01-01', '2027-03-31'].map(
-				quarterOf,
-			),
-		).toEqual(['2026-Q1', '2026-Q1', '2026-Q2', '2026-Q3', '2026-Q3', '2026-Q4', '2026-Q4']);
+/** The return periods as the API offers them on 28 November 2026 (this income-tax year's, newest first). */
+const QUARTERS: TdsQuarter[] = [
+	{ quarter: '2026-Q4', from: '2027-01-01', to: '2027-03-31', current: false },
+	{ quarter: '2026-Q3', from: '2026-10-01', to: '2026-12-31', current: true },
+	{ quarter: '2026-Q2', from: '2026-07-01', to: '2026-09-30', current: false },
+	{ quarter: '2026-Q1', from: '2026-04-01', to: '2026-06-30', current: false },
+];
+
+describe('the quarter the page opens on (B3)', () => {
+	it('is the one the API marks as today’s, else the newest offered, and none while none is offered', () => {
+		expect(quarterOf(QUARTERS)).toBe('2026-Q3');
+		expect(quarterOf(QUARTERS.map((quarter) => ({ ...quarter, current: false })))).toBe('2026-Q4');
+		expect(quarterOf([])).toBe('');
 	});
 });
 
@@ -495,13 +502,14 @@ describe('the 26Q working (B3)', () => {
 });
 
 describe('TDS customers deducted from us (brief 26 revision 10, H7)', () => {
-	it('turns a quarter into its first and last days', () => {
-		expect(['2026-Q1', '2026-Q2', '2026-Q3', '2026-Q4'].map(quarterDays)).toEqual([
+	it('reads a quarter’s first and last days from what the API offered, and none for one it did not', () => {
+		expect(['2026-Q1', '2026-Q2', '2026-Q3', '2026-Q4'].map((quarter) => quarterDays(quarter, QUARTERS))).toEqual([
 			['2026-04-01', '2026-06-30'],
 			['2026-07-01', '2026-09-30'],
 			['2026-10-01', '2026-12-31'],
 			['2027-01-01', '2027-03-31'],
 		]);
+		expect(quarterDays('2025-Q1', QUARTERS)).toBeNull();
 	});
 
 	it('lists the quarter’s deductions, ticks one in 26AS today and unticks it', async () => {

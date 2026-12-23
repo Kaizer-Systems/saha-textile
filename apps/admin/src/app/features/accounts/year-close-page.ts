@@ -5,10 +5,12 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { addDays, financialYearOfDay, istDay } from '@saha-textile/core-domain/purchasing';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2Data, type Select2UpdateEvent } from 'ng-select2-component';
 import { firstValueFrom, map } from 'rxjs';
 
+import { yearStartMonth } from '@core/accounts/company-year';
 import { YEAR_CLOSE_KEYS, YearCloseGateway } from '@core/accounts/year-close.gateway';
 import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';
 import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
@@ -31,33 +33,40 @@ import type {
 	YearFinalBasis,
 } from '@saha-textile/contracts';
 
-/** A year's label, `2025-26`, for the year starting in April of `start`. */
+/** The label of a year that runs across two calendar years from `start`: `2025-26`. */
 export function yearLabel(start: number): string {
 	return `${start}-${String((start + 1) % 100).padStart(2, '0')}`;
 }
 
-/** The last financial year that has ended on a day (India): in November 2026, 2025-26. */
-export function lastEndedYear(now = new Date()): string {
-	const day = new Date(now.getTime() + 5.5 * 3_600_000).toISOString().slice(0, 10);
-	const y = Number(day.slice(0, 4));
-	return yearLabel(day.slice(5) >= '04-01' ? y - 1 : y - 2);
+/** The books year before the one a day falls in, for a year starting in the company's month. */
+const yearBefore = (year: { from: string }, startMonth: number) =>
+	financialYearOfDay(addDays(year.from, -1), startMonth);
+
+/**
+ * The last books year that has ended on a day (India): in November 2026, 2025-26 for a year that starts in April.
+ * The year starts in the company's own month (Settings › Company, as `/me` sent it); no month is written here.
+ */
+export function lastEndedYear(now = new Date(), startMonth = yearStartMonth()): string {
+	return yearBefore(financialYearOfDay(istDay(now), startMonth), startMonth).label;
 }
 
 /**
  * The years offered: the one running now and the three before it, leaving out any that ended before the books began
  * (browser check, 2 Dec: a business whose books start in April 2026 was asked to close 2025-26).
  */
-export function yearChoices(now = new Date(), booksStartOn: string | null = null): string[] {
-	const start = Number(lastEndedYear(now).slice(0, 4)) + 1;
-	return [0, 1, 2, 3]
-		.map((back) => start - back)
-		.filter((year, at) => !at || !booksStartOn || `${year + 1}-03-31` >= booksStartOn)
-		.map(yearLabel);
+export function yearChoices(
+	now = new Date(),
+	booksStartOn: string | null = null,
+	startMonth = yearStartMonth(),
+): string[] {
+	const years = [financialYearOfDay(istDay(now), startMonth)];
+	while (years.length < 4) years.push(yearBefore(years.at(-1) as (typeof years)[number], startMonth));
+	return years.filter((year, at) => !at || !booksStartOn || year.to >= booksStartOn).map((year) => year.label);
 }
 
 /** The year the page opens on: the last one ended, or the running one when the books began after it ended. */
-export function openingYear(choices: readonly string[], now = new Date()): string {
-	const ended = lastEndedYear(now);
+export function openingYear(choices: readonly string[], now = new Date(), startMonth = yearStartMonth()): string {
+	const ended = lastEndedYear(now, startMonth);
 	return choices.includes(ended) ? ended : (choices[0] as string);
 }
 

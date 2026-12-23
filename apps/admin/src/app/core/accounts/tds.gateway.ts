@@ -10,6 +10,7 @@ import type {
 	TdsChoice,
 	TdsDeduction,
 	TdsPayableRow,
+	TdsQuarter,
 	TdsQuote,
 	TdsQuoteQuery,
 	TdsReceivable,
@@ -26,6 +27,7 @@ export const TDS_KEYS = {
 	all: ['tds'] as const,
 	choices: (day: string) => ['tds', 'choices', day] as const,
 	payable: ['tds', 'payable'] as const,
+	quarters: ['tds', 'quarters'] as const,
 	quarter: (quarter: string) => ['tds', '26q', quarter] as const,
 	receivable: (quarter: string) => ['tds', 'receivable', quarter] as const,
 };
@@ -55,6 +57,14 @@ export class TdsGateway {
 	/** NB-01: undo a challan recorded wrongly. */
 	undoChallan(id: string, reason: string): Observable<TdsChallan> {
 		return this.http.post<TdsChallan>(this.api(`challans/${encodeURIComponent(id)}/undo`), { reason }, QUIET);
+	}
+
+	/**
+	 * The TDS return periods the page offers (this income-tax year's and the one before's), each with its days: the
+	 * API reads the year and the periods from rule data, so no quarter is worked out in the browser.
+	 */
+	quarters(): Observable<TdsQuarter[]> {
+		return this.http.get<TdsQuarter[]>(this.api('quarters'));
 	}
 
 	quarter(quarter: string): Observable<TdsDeduction[]> {

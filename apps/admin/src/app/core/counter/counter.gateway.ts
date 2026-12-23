@@ -115,9 +115,26 @@ const COUNTER_CODES = new Set([
 ]);
 const CASH_WORDED = new Set(['location_out_of_scope', 'cash_sheet_not_open']);
 
-/** The words for a counter refusal: a line that can't be sold names its SKU, a missing ledger its role. */
-export function counterProblemKey(message: string): { key: string; params: Record<string, string> } {
-	if (COUNTER_CODES.has(message)) return { key: `counter_problem_${message}`, params: {} };
+/** A whole-rupee figure as the counter's words show it: `₹50,000`. */
+const rupeeWords = (amount: number) => `₹${amount.toLocaleString('en-IN')}`;
+
+/**
+ * The words for a counter refusal: a line that can't be sold names its SKU, a missing ledger its role. A refusal about
+ * a limit takes the figure the API sent with it (`values.limitINR`, the rule data's limit in force), so no limit is
+ * spelt in the words; the address refusal with no limit in force is the GSTIN's own sentence.
+ */
+export function counterProblemKey(
+	message: string,
+	values: Readonly<Record<string, string | number>> = {},
+): { key: string; params: Record<string, string> } {
+	const limit = values['limitINR'];
+	if (message === 'counter_address_needed' && typeof limit !== 'number')
+		return { key: 'counter_problem_counter_address_needed_gstin', params: {} };
+	if (COUNTER_CODES.has(message))
+		return {
+			key: `counter_problem_${message}`,
+			params: typeof limit === 'number' ? { limit: rupeeWords(limit) } : {},
+		};
 	if (CASH_WORDED.has(message)) return { key: `cash_problem_${message}`, params: {} };
 	const [code, what = '', sku = ''] = message.split(':');
 	if (code === 'counter_line_problem') return { key: `counter_problem_line_${what}`, params: { sku } };

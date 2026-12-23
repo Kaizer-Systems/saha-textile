@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal, type TemplateRef } from '@angular/core';
+import { Component, computed, effect, inject, signal, type TemplateRef } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
@@ -8,7 +8,7 @@ import { firstValueFrom } from 'rxjs';
 
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { TDS_KEYS, TdsGateway } from '@core/accounts/tds.gateway';
-import { apiProblem, downloadCsv, shortDate } from '@core/purchasing/purchasing-format';
+import { apiIssueParams, apiProblem, downloadCsv, shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { bankLedgers } from '@features/accounts/cash-bank-ledgers';
 import { askUndo } from '@features/accounts/document-undo';
@@ -18,27 +18,23 @@ import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
-import type { TdsPayableRow, TdsStatementImportResult } from '@saha-textile/contracts';
+import type { TdsPayableRow, TdsQuarter, TdsStatementImportResult } from '@saha-textile/contracts';
 
 /** India's date today. */
 const indiaToday = (now = new Date()) => new Date(now.getTime() + 330 * 60_000).toISOString().slice(0, 10);
 
-/** The financial year's quarter a day falls in: `2026-Q3` is October to December 2026. */
-export function quarterOf(day: string): string {
-	const year = Number(day.slice(0, 4));
-	const month = Number(day.slice(5, 7));
-	return month >= 4 ? `${year}-Q${Math.floor((month - 4) / 3) + 1}` : `${year - 1}-Q4`;
+/**
+ * The TDS return period today falls in (`2026-Q3`), among the periods the API offers: it reads income tax's year and
+ * the return periods from rule data, so no quarter or month is worked out here. Empty until the periods are known.
+ */
+export function quarterOf(quarters: readonly TdsQuarter[]): string {
+	return (quarters.find((quarter) => quarter.current) ?? quarters[0])?.quarter ?? '';
 }
 
-/** H7: a financial-year quarter ("2026-Q3") as its first and last days. */
-export function quarterDays(quarter: string): [string, string] {
-	const year = Number(quarter.slice(0, 4));
-	const q = Number(quarter.slice(-1));
-	const pad = (n: number) => String(n).padStart(2, '0');
-	if (q === 4) return [`${year + 1}-01-01`, `${year + 1}-03-31`];
-	const first = 4 + (q - 1) * 3;
-	const last = [30, 30, 31][q - 1];
-	return [`${year}-${pad(first)}-01`, `${year}-${pad(first + 2)}-${last}`];
+/** H7: a return period's first and last days, as the API gave them; null for a period it did not offer. */
+export function quarterDays(quarter: string, quarters: readonly TdsQuarter[]): [string, string] | null {
+	const found = quarters.find((each) => each.quarter === quarter);
+	return found ? [found.from, found.to] : null;
 }
 
 /**
@@ -74,17 +70,31 @@ export class TdsPayablePage {
 	}));
 	readonly banks = computed(() => bankLedgers(this.chart.data()));
 
-	/** The 26Q working: a quarter's deductions. */
-	readonly quarter = signal(quarterOf(this.today));
+	/** The return periods to choose from, as the API reads them from rule data (newest first). */
+	readonly periods = injectQuery(() => ({
+		queryKey: TDS_KEYS.quarters,
+		queryFn: () => firstValueFrom(this.gateway.quarters()),
+	}));
+	/** The 26Q working: a quarter's deductions. The quarter opens on the one today falls in, once they are known. */
+	readonly quarter = signal('');
+	private readonly openOnToday = effect(() => {
+		const offered = this.periods.data();
+		if (offered?.length && !this.quarter()) this.quarter.set(quarterOf(offered));
+	});
 	readonly deductions = injectQuery(() => ({
 		queryKey: TDS_KEYS.quarter(this.quarter()),
 		queryFn: () => firstValueFrom(this.gateway.quarter(this.quarter())),
+		enabled: !!this.quarter(),
 	}));
 	/** Revision 10, H7: what customers deducted from us in the quarter, and whether our 26AS shows it. */
-	readonly receivables = injectQuery(() => ({
-		queryKey: TDS_KEYS.receivable(this.quarter()),
-		queryFn: () => firstValueFrom(this.gateway.receivables(...quarterDays(this.quarter()))),
-	}));
+	readonly receivables = injectQuery(() => {
+		const days = quarterDays(this.quarter(), this.periods.data() ?? []);
+		return {
+			queryKey: TDS_KEYS.receivable(this.quarter()),
+			queryFn: () => firstValueFrom(this.gateway.receivables(...(days as [string, string]))),
+			enabled: !!days,
+		};
+	});
 
 	/** H7: what the last 26AS or AIS file ticked, and what it showed that ticked nothing. */
 	readonly imported = signal<{ fileName: string; result: TdsStatementImportResult } | null>(null);
@@ -123,10 +133,7 @@ export class TdsPayablePage {
 		}
 	}
 
-	readonly quarters = computed(() => {
-		const fy = Number(quarterOf(this.today).slice(0, 4));
-		return [fy, fy - 1].flatMap((year) => [4, 3, 2, 1].map((q) => `${year}-Q${q}`));
-	});
+	readonly quarters = computed(() => (this.periods.data() ?? []).map((each) => each.quarter));
 
 	/** NB-01: a challan recorded wrongly is undone here: its entry is turned round and its deductions are free again. */
 	async undoChallan(challan: { id?: string | null; cin: string }): Promise<void> {
@@ -188,7 +195,13 @@ export class TdsPayablePage {
 			this.notifier.showSuccess(this.transloco.translate('tds_challan_recorded'));
 			await this.queries.invalidateQueries({ queryKey: TDS_KEYS.all });
 		} catch (error) {
-			this.notifier.showError(this.transloco.translate(`tds_problem_${apiProblem(error, 'failed')}`));
+			// A refusal's own figure (what the month and section still owe) goes into its words.
+			const owed = apiIssueParams(error)['owedINR'];
+			this.notifier.showError(
+				this.transloco.translate(`tds_problem_${apiProblem(error, 'failed')}`, {
+					owed: typeof owed === 'number' ? this.inr(owed) : '',
+				}),
+			);
 		} finally {
 			this.busy.set(false);
 		}

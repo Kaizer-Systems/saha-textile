@@ -3,13 +3,16 @@ import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { IMPORT_TEXT_MAX_CHARS } from '@saha-textile/contracts';
+import { addDays, financialYearOfDay, istDay } from '@saha-textile/core-domain/purchasing';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { BOOKS_IMPORT_KEYS, BooksImportGateway } from '@core/accounts/books-import.gateway';
+import { yearStartMonth } from '@core/accounts/company-year';
 import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
-import { apiProblem, shortDate } from '@core/purchasing/purchasing-format';
+import { apiProblem, apiStatus, shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { drCr, rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
@@ -20,11 +23,14 @@ import type { BooksImport, ImportPreview, ImportRow, ImportSource, ImportStart }
 export const IMPORT_STEPS = ['source', 'match', 'check', 'done'] as const;
 export type ImportStep = (typeof IMPORT_STEPS)[number];
 
-/** The next 1 April on or after a day, where a year's books usually start. */
-export function nextYearStart(now = new Date()): string {
-	const day = new Date(now.getTime() + 5.5 * 3_600_000).toISOString().slice(0, 10);
-	const y = Number(day.slice(0, 4));
-	return day.slice(5) <= '04-01' ? `${y}-04-01` : `${y + 1}-04-01`;
+/**
+ * The next first day of a books year on or after a day, where a year's books usually start. The year starts in the
+ * company's own month (Settings › Company, as `/me` sent it); no month is written here.
+ */
+export function nextYearStart(now = new Date(), startMonth = yearStartMonth()): string {
+	const day = istDay(now);
+	const year = financialYearOfDay(day, startMonth);
+	return day === year.from ? day : addDays(year.to, 1);
 }
 
 /** A choice key: an existing ledger (`l:<id>`) or a new ledger in a group (`g:<key>`). */
@@ -108,10 +114,28 @@ export class BooksImportPage {
 	}
 
 	async read(event: Event): Promise<void> {
-		const file = (event.target as HTMLInputElement).files?.[0];
+		const input = event.target as HTMLInputElement;
+		const file = input.files?.[0];
 		if (!file) return;
+		const text = await file.text();
+		// A file longer than one import reads is refused here in words, before anything is sent.
+		if (text.length > IMPORT_TEXT_MAX_CHARS) {
+			input.value = '';
+			this.fileName.set('');
+			this.text.set('');
+			this.tooLarge();
+			return;
+		}
 		this.fileName.set(file.name);
-		this.text.set(await file.text());
+		this.text.set(text);
+	}
+
+	private tooLarge(): void {
+		this.notifier.showError(
+			this.transloco.translate('import_problem_file_too_large', {
+				limit: IMPORT_TEXT_MAX_CHARS.toLocaleString('en-IN'),
+			}),
+		);
 	}
 
 	private input() {
@@ -125,6 +149,8 @@ export class BooksImportPage {
 	}
 
 	private problem(error: unknown): void {
+		// A request the server or the proxy in front of it found too large carries no refusal of ours.
+		if (apiStatus(error) === 413) return this.tooLarge();
 		this.notifier.showError(this.transloco.translate(`import_problem_${apiProblem(error, 'failed')}`));
 	}
 

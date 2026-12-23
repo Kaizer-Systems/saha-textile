@@ -3,10 +3,12 @@ import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { financialYearOfDay, istDay } from '@saha-textile/core-domain/purchasing';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { BooksImportGateway } from '@core/accounts/books-import.gateway';
+import { yearStartMonth } from '@core/accounts/company-year';
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
 import { apiProblem, saveBlob } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -21,11 +23,13 @@ export const EXPORT_FORMATS: readonly BooksExportFormat[] = [
 	'edit_log_csv',
 ];
 
-/** This financial year so far: 1 April to today (India). */
-export function yearToDate(now = new Date()): { from: string; to: string } {
-	const to = new Date(now.getTime() + 5.5 * 3_600_000).toISOString().slice(0, 10);
-	const y = Number(to.slice(0, 4));
-	return { from: to.slice(5) >= '04-01' ? `${y}-04-01` : `${y - 1}-04-01`, to };
+/**
+ * This books year so far: its first day to today (India). The year starts in the company's own month (Settings ›
+ * Company, as `/me` sent it); no month is written here.
+ */
+export function yearToDate(now = new Date(), startMonth = yearStartMonth()): { from: string; to: string } {
+	const to = istDay(now);
+	return { from: financialYearOfDay(to, startMonth).from, to };
 }
 
 /**

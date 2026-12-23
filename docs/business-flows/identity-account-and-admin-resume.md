@@ -124,7 +124,7 @@ Recovery uses a single-use emailed token, never an OTP. The route `/auth/otp` is
 
 ## Sign-in records and session notices
 
-Sign-ins are recorded for the audit reports (`sign-in-audit.ts`). The sign-in, CSRF and mailbox keys can be replaced; the previous key is accepted for 30 days (grace keys). When everyone was signed out after a key leak, the sign-in pages say so (`GET /auth/admin/session-notice`).
+Sign-ins are recorded for the audit reports (`sign-in-audit.ts`). The sign-in, CSRF and mailbox keys can be replaced; the previous key is accepted for 30 days (grace keys). When a key leak signs everyone out, the sign-in pages say so to each browser that held a session (`GET /auth/admin/session-notice`).
 
 ## Admin deep-link and soft-lock flow
 

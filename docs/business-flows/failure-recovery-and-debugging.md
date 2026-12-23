@@ -88,7 +88,7 @@ Never capture passwords, OTPs, access/refresh tokens, guest-token plaintext, car
 ## Diagnostic checklist
 
 - [ ] Reproduce using the direct route, not only client navigation.
-- [ ] Check whether the behaviour exists or is planned. Do not debug an integration that is not built.
+- [ ] Confirm the behaviour is built; a page's Limitations section lists what is not. Do not debug an integration that does not exist.
 - [ ] Find the route/page, feature, query/store, service, contract, controller, use case, and port involved.
 - [ ] Inspect structured validation or business errors before logs.
 - [ ] Check ownership and state versions.

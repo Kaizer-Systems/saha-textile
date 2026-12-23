@@ -92,7 +92,7 @@ The mark-up given back is the order's percent applied to the PayPal share of the
 
 ## Refunds recorded from PayPal
 
-When staff refund a customer inside PayPal itself, they record it here: `POST /admin/orders/:id/paypal-refunds` (`accounts.post`) takes the PayPal transaction id, the date, the amount in the payment's currency, the rupees PayPal debited, its fee and the GST on it, whether the money came from PayPal's balance or the bank, a reason and the credit note, refund voucher or order it settles. The rupees debited less what the customer was owed go to Exchange gain or loss. If the refund would also have gone to the wallet, the wallet gives up the same credit (`paid_in_paypal`). `GET /admin/orders/:id/paypal-refunds` lists them. A repeated PayPal transaction id is refused (`paypal_refund_recorded`).
+Staff record a refund they made inside PayPal itself with `POST /admin/orders/:id/paypal-refunds` (`accounts.post`), which takes the PayPal transaction id, the date, the amount in the payment's currency, the rupees PayPal debited, its fee and the GST on it, whether the money came from PayPal's balance or the bank, a reason and the credit note, refund voucher or order it settles. The rupees debited less what the customer was owed go to Exchange gain or loss. If the refund would also have gone to the wallet, the wallet gives up the same credit (`paid_in_paypal`). `GET /admin/orders/:id/paypal-refunds` lists them. A repeated PayPal transaction id is refused (`paypal_refund_recorded`).
 
 ## Set-off against a business customer's unpaid invoices
 

@@ -3,7 +3,7 @@ title: Exports
 description: The Export menu on admin lists and reports, which downloads what the screen shows as CSV, Excel or PDF, made on the server.
 status: implemented
 audience: [backend, frontend]
-last_verified: '2026-12-05'
+last_verified: '2026-12-23'
 search_keywords: export menu download csv excel xlsx pdf report list exceljs byte order mark bengali audit log accounts filters
 source_of_truth:
     - packages/contracts/src/exports.ts

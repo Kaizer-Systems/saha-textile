@@ -4,7 +4,7 @@ wide: true
 description: The four legal pages — Privacy Policy, Terms & Conditions, Refund & Returns Policy, Shipping Policy — written per language in Admin › Pages, saved with every earlier version kept, and read by the shop from the API with a Last updated date.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-05'
+last_verified: '2026-12-23'
 source_of_truth:
     - packages/contracts/src/legal-page.ts
     - packages/core-domain/src/legal/legal-pages.ts
@@ -37,7 +37,7 @@ Every save keeps the version it replaces (`legalPageRevisions`, no screen), writ
 
 ## On the shop
 
-The shop reads a page from `GET /catalog/pages/:slug?locale=` on the server, at `/privacy-policy`, `/bn/privacy-policy` …), and shows “Last updated” with the date of the last save under the title (`সর্বশেষ আপডেট` in বাংলা, English digits). An address the API does not know shows the shop's not-found page.
+The shop reads a page from `GET /catalog/pages/:slug?locale=` on the server (at `/privacy-policy`, `/bn/privacy-policy` and so on), and shows “Last updated” with the date of the last save under the title (`সর্বশেষ আপডেট` in বাংলা, English digits). An address the API does not know shows the shop's not-found page.
 
 ### Cookie table
 

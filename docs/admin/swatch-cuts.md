@@ -4,7 +4,7 @@ wide: true
 description: How admin shows each option look while it is chosen, and how a swatch cut turns a square of a product photo into a picture of its own, made by the image worker from the original and listed under its photo in the Media Library.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-02'
+last_verified: '2026-12-23'
 source_of_truth:
     - packages/contracts/src/media.ts
     - packages/contracts/src/media-library.ts

@@ -4,7 +4,7 @@ wide: true
 description: The Settings › Communications screen, the list of messages and channels, the rules the API applies to each switch, and how every sender obeys them.
 status: implemented
 audience: [beginner, frontend, backend]
-last_verified: '2026-12-19'
+last_verified: '2026-12-23'
 source_of_truth:
     - packages/contracts/src/communication-use.ts
     - packages/core-domain/src/communications/communication-rules.ts
@@ -64,6 +64,7 @@ A refusal is a domain refusal: `400` with one issue whose `path` is `request` an
 | `admin_invite`                                 | `staff_invitation`                     |
 | `product_question_answered`, `back_in_stock`   | `question_answered`, `back_in_stock`   |
 | `sale_announcement`, `new_launch_announcement` | `sale_launch_announcement`             |
+| `newsletter_issue`, `newsletter_confirm`       | `newsletter`                           |
 | `order_confirmed`, `order_payment_link`        | `order_confirmed`, `payment_request`   |
 | `payment_receipt`, `payment_not_completed`     | `payment_receipt`, `payment_failed`    |
 | `order_on_backorder`                           | `order_on_backorder`                   |
@@ -72,7 +73,9 @@ A refusal is a domain refusal: `400` with one issue whose `path` is `request` an
 | `order_cancelled`, `refund_processed`          | `order_cancelled`, `refund_processed`  |
 | `tax_invoice`                                  | `tax_invoice`                          |
 
-`buildNotificationPort` gives the gate to both senders, in the API and in the worker. The MSG91 sender checks the channel kill switch from Notification settings first, which still wins, then the gate; a message switched off is recorded in the outbox as `suppressed_use_disabled` and MSG91 is never called. The console sender used in development logs the same decision and returns the same status. A template not in the table is never gated.
+`buildNotificationPort` gives the gate to both senders, in the API and in the worker. The MSG91 sender checks the channel kill switch from Notification settings first, which still wins, then the gate; a message switched off is recorded in the outbox as `suppressed_use_disabled` and MSG91 is never called. The console sender used in development logs the same decision and returns the same status. A template not in the table is never gated. A job that sends many messages of one kind (the back-in-stock run) asks `stoppedNow` first, which reads the same two switches, the plan's remaining room and a disabled template without sending anything.
+
+A message whose files cannot go (a file on a channel other than email, too many files or too large) is recorded as `failed` before any switch is read. The template is looked up by message and channel (`findByKey(templateKey, channel)`), so a message with an email row and an SMS row sends on each from its own row. A marketing message goes only when the person's own offer switch for that channel is on for exactly that address (a customer's consent record by their id, a guest's by the email); without it the send is recorded as `suppressed_no_consent`. WhatsApp has no offer switch, so a marketing WhatsApp message never goes, and a promotional SMS outside the allowed hours is stopped the same way.
 
 With any number of API copies, a message reaches MSG91 once and the plan limit holds:
 

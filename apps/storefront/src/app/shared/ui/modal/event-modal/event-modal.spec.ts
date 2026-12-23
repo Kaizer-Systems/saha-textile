@@ -1,10 +1,19 @@
-import { DOCUMENT } from '@angular/common';
+import {
+	APP_BASE_HREF,
+	DOCUMENT,
+	Location,
+	LocationStrategy,
+	PathLocationStrategy,
+	PlatformLocation,
+} from '@angular/common';
+import { MOCK_PLATFORM_LOCATION_CONFIG, MockPlatformLocation } from '@angular/common/testing';
 import { PLATFORM_ID, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { Router } from '@angular/router';
+import { NavigationEnd, NavigationStart, Router } from '@angular/router';
 
 import { TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { Subject } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ConsentStore } from '@core/consent/consent.store';
@@ -65,7 +74,11 @@ const fakeWindow = (search: string, fineHover: boolean) => {
 const render = (
 	options: {
 		platform?: string;
+		/** The page as the app sees it, without its language. */
 		url?: string;
+		locale?: string;
+		/** False on a first load until the router's first navigation ends. */
+		navigated?: boolean;
 		cookie?: string;
 		functional?: boolean;
 		decided?: boolean;
@@ -104,12 +117,23 @@ const render = (
 		asked: signal<ShopEvent | null>(null),
 	};
 	const hasOpenModals = vi.fn(() => false);
+	// On a first load the router's url is still `/`, whatever page the address shows.
+	const router = { events: new Subject<unknown>(), navigated: options.navigated ?? true, url: '/' };
+	const locale = options.locale ?? 'en';
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
 		providers: [
 			{ provide: NgbModal, useValue: { open, hasOpenModals } },
 			{ provide: PLATFORM_ID, useValue: options.platform ?? 'browser' },
-			{ provide: Router, useValue: { url: options.url ?? '/collections/sarees?page=2' } },
+			{ provide: Router, useValue: router },
+			// The real `Location` over the address bar, under the language's base (`/en`, `/bn`) as in the shop.
+			{ provide: APP_BASE_HREF, useValue: `/${locale}` },
+			{
+				provide: MOCK_PLATFORM_LOCATION_CONFIG,
+				useValue: { startUrl: `https://shop.test/${locale}${options.url ?? '/collections/sarees?page=2'}` },
+			},
+			{ provide: PlatformLocation, useClass: MockPlatformLocation },
+			{ provide: LocationStrategy, useClass: PathLocationStrategy },
 			{
 				provide: TranslocoService,
 				useValue: {
@@ -142,6 +166,7 @@ const render = (
 		open,
 		events,
 		hasOpenModals,
+		router,
 		close: (value?: unknown) => close(value),
 		dismiss: (reason?: unknown) => dismiss(reason),
 	};
@@ -153,6 +178,14 @@ const flush = async () => {
 const scrolledHalf = (parts: ReturnType<typeof render>) => {
 	parts.win.scrollY = 600;
 	parts.win.listeners.get('scroll')?.(undefined as never);
+};
+const dwellPassed = (parts: ReturnType<typeof render>) =>
+	((parts.win.setTimeout.mock.calls[0] as unknown[])[0] as () => void)();
+/** The router lands on `url`: the address changes, then `NavigationEnd`. */
+const landOn = (parts: ReturnType<typeof render>, url: string) => {
+	TestBed.inject(Location).go(url);
+	parts.router.navigated = true;
+	parts.router.events.next(new NavigationEnd(1, url, url));
 };
 
 beforeEach(() => vi.useRealTimers());
@@ -241,13 +274,6 @@ describe('EventModal opening', () => {
 		expect(parts.doc.cookie).toContain('st_events=');
 	});
 
-	it.each(['/cart', '/checkout/pay', '/account/orders', '/auth/login?next=1'])('stays quiet on %s', async (url) => {
-		const parts = render({ url });
-		scrolledHalf(parts);
-		await flush();
-		expect(parts.open).not.toHaveBeenCalled();
-	});
-
 	it('waits for the cookie answer, and stores nothing without functional consent', async () => {
 		const undecided = render({ decided: false });
 		scrolledHalf(undecided);
@@ -259,6 +285,107 @@ describe('EventModal opening', () => {
 		refused.close();
 		await flush();
 		expect(refused.doc.cookie).toBe('');
+	});
+});
+
+describe('EventModal quiet pages (owner, 23 Dec 2026: "Yes, keep it off"; the newsletter popup\'s list)', () => {
+	const quiet = [
+		'/auth/login?next=1',
+		'/auth/register',
+		'/auth/activate?token=a1',
+		'/auth/verify-email?token=b2',
+		'/auth/otp',
+		'/offers?stop=c3',
+		'/offers?confirm=d4',
+		'/cart',
+		'/checkout',
+		'/checkout/payment-return?order=e5',
+		'/pay/aB3_x-9QwErTyUiOp',
+		'/account/orders',
+	];
+
+	it.each(['en', 'bn'].flatMap((locale) => quiet.map((url) => [locale, url])))(
+		'stays quiet on /%s%s, even with the 30 seconds spent',
+		async (locale, url) => {
+			const parts = render({ locale, url });
+			dwellPassed(parts);
+			scrolledHalf(parts);
+			await flush();
+			expect(parts.open).not.toHaveBeenCalled();
+			expect(parts.win.store.has('st_events_shown')).toBe(false);
+			expect(parts.events.popupWaiting()).toBe(true);
+		},
+	);
+
+	it.each([
+		['en', '/'],
+		['bn', '/'],
+		['en', '/collections/sarees?page=2'],
+		['bn', '/product/tant-saree'],
+		['en', '/offer'],
+		['bn', '/cartoons'],
+		['en', '/authors'],
+	])('opens on the ordinary page /%s%s', async (locale, url) => {
+		const parts = render({ locale, url });
+		dwellPassed(parts);
+		await flush();
+		expect(parts.open).toHaveBeenCalledOnce();
+	});
+
+	it('waits on a quiet page, then opens on the next ordinary page', async () => {
+		const parts = render({ locale: 'bn', url: '/auth/login' });
+		dwellPassed(parts);
+		await flush();
+		parts.router.events.next(new NavigationStart(1, '/collections'));
+		landOn(parts, '/offers?stop=c3');
+		await flush();
+		expect(parts.open).not.toHaveBeenCalled();
+		landOn(parts, '/collections');
+		await flush();
+		expect(parts.open).toHaveBeenCalledOnce();
+		expect(parts.win.store.get('st_events_shown')).toBe('1');
+		landOn(parts, '/product/tant-saree');
+		await flush();
+		expect(parts.open).toHaveBeenCalledOnce();
+	});
+
+	it('ignores navigation while nothing waits', async () => {
+		const parts = render();
+		landOn(parts, '/collections');
+		await flush();
+		expect(parts.open).not.toHaveBeenCalled();
+	});
+
+	it("on a first load waits for the router's first navigation, then judges the page it landed on", async () => {
+		const quietLoad = render({ url: '/auth/login', navigated: false });
+		dwellPassed(quietLoad);
+		await flush();
+		landOn(quietLoad, '/auth/login');
+		await flush();
+		expect(quietLoad.open).not.toHaveBeenCalled();
+
+		const redirected = render({ url: '/wishlist', navigated: false });
+		dwellPassed(redirected);
+		await flush();
+		expect(redirected.open).not.toHaveBeenCalled();
+		landOn(redirected, '/auth/login?next=%2Fwishlist');
+		await flush();
+		expect(redirected.open).not.toHaveBeenCalled();
+
+		const ordinary = render({ url: '/', navigated: false });
+		dwellPassed(ordinary);
+		await flush();
+		expect(ordinary.open).not.toHaveBeenCalled();
+		landOn(ordinary, '/');
+		await flush();
+		expect(ordinary.open).toHaveBeenCalledOnce();
+	});
+
+	it('stops listening for pages when destroyed', () => {
+		const parts = render();
+		expect(parts.router.events.observed).toBe(true);
+		parts.fixture.destroy();
+		expect(parts.router.events.observed).toBe(false);
 	});
 });
 

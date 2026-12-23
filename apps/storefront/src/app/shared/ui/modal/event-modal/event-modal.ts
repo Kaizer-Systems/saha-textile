@@ -10,11 +10,12 @@ import {
 	signal,
 	viewChild,
 } from '@angular/core';
-import { Router, RouterLink } from '@angular/router';
+import { NavigationEnd, Router, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbCarousel, NgbModal, NgbSlide } from '@ng-bootstrap/ng-bootstrap';
 import { formatIst } from '@saha-textile/core-domain/ist-time';
+import { filter } from 'rxjs';
 
 import { ThemeModeStore } from '@core/brand/theme-mode';
 import { ConsentStore } from '@core/consent/consent.store';
@@ -28,6 +29,7 @@ import {
 	writeEventsCookie,
 } from '@core/events/event-popup-rules';
 import { ShopEvents } from '@core/events/shop-events';
+import { injectPopupMustWait } from '@core/navigation/quiet-pages';
 import { injectBrandQuery } from '@data-access/queries/brand.queries';
 
 import { Button } from '../../button/button';
@@ -40,8 +42,6 @@ const NEWSLETTER_SESSION_FLAG = 'st_newsletter_shown';
 const SESSION_START = 'st_session_start';
 const DWELL_MS = 30_000;
 const SCROLL_DEPTH = 0.5;
-/** Never interrupt someone mid-purchase, signing in, or managing their account. */
-const QUIET_PATHS = ['/cart', '/checkout', '/account', '/auth'];
 /** The admin's Preview link opens the popup at once with this search parameter. */
 const PREVIEW_PARAM = 'event_preview';
 
@@ -71,10 +71,11 @@ const IMAGE_ROLES = ['banner', 'blog', 'gallery', 'card'];
  * IST moment and a live countdown from the server's clock.
  *
  * It opens on the newsletter popup's engagement moments — half the page scrolled, 30 seconds on
- * the site, or the pointer heading for the browser bar — never on arrival and never on cart,
- * checkout, account or sign-in pages. It goes before the newsletter popup, which then waits for
- * a later visit. ✕ rests that event's popup for 3 days; "Don't show this again" stops it until
- * the popup would end anyway. Both answers live in the Functional `st_events` cookie.
+ * the site, or the pointer heading for the browser bar — never on arrival and never on the quiet
+ * pages (`QUIET_PATHS`, the newsletter popup's list): there it waits for the next ordinary page.
+ * It goes before the newsletter popup, which then waits for a later visit. ✕ rests that event's
+ * popup for 3 days; "Don't show this again" stops it until the popup would end anyway. Both
+ * answers live in the Functional `st_events` cookie.
  */
 @Component({
 	selector: 'app-event-modal',
@@ -86,6 +87,8 @@ export class EventModal {
 	private readonly platformId = inject(PLATFORM_ID);
 	private readonly document = inject(DOCUMENT);
 	private readonly router = inject(Router);
+	/** Before the first navigation ends and on a quiet page, a moment waits for the next ordinary page. */
+	private readonly mustWait = injectPopupMustWait();
 	private readonly transloco = inject(TranslocoService);
 	private readonly destroyRef = inject(DestroyRef);
 	private readonly consent = inject(ConsentStore);
@@ -112,6 +115,11 @@ export class EventModal {
 	private previewing = false;
 	/** Opened by a tap on the phone strip: only a "Don't show this again" tick is remembered. */
 	private tapped = false;
+	/**
+	 * A moment came on a quiet page, or before the router's first navigation ended (a first load with the 30 seconds
+	 * already spent): the popup opens when the router lands on an ordinary page instead.
+	 */
+	private held = false;
 
 	constructor() {
 		// After the first render, so the popup's template exists whenever the answer comes back.
@@ -205,17 +213,23 @@ export class EventModal {
 		win.addEventListener('scroll', onScroll, { passive: true });
 		const fineHover = win.matchMedia('(hover: hover) and (pointer: fine)').matches;
 		if (fineHover) this.document.addEventListener('mouseout', onLeave);
+		const navigation = this.router.events.pipe(filter((event) => event instanceof NavigationEnd)).subscribe(() => {
+			if (this.held) fire();
+		});
 		this.disarm = () => {
 			win.clearTimeout(timer);
 			win.removeEventListener('scroll', onScroll);
 			this.document.removeEventListener('mouseout', onLeave);
+			navigation.unsubscribe();
 			this.disarm = null;
 		};
 	}
 
 	private open(): void {
 		const event = this.candidate();
-		if (!event || this.shownThisVisit() || this.quietPage() || !this.consent.decided()) return;
+		if (!event || this.shownThisVisit() || !this.consent.decided()) return;
+		this.held = this.mustWait();
+		if (this.held) return;
 		this.disarm?.();
 		const session = this.document.defaultView?.sessionStorage;
 		session?.setItem(SESSION_FLAG, '1');
@@ -270,10 +284,5 @@ export class EventModal {
 		answered.set(event.id, answerUntil(event, this.neverAgain(), now));
 		const { value, maxAge } = writeEventsCookie(answered, now);
 		this.document.cookie = `${EVENTS_COOKIE}=${encodeURIComponent(value)}; Max-Age=${maxAge}; Path=/; SameSite=Lax; Secure`;
-	}
-
-	private quietPage(): boolean {
-		const path = this.router.url.split(/[?#]/)[0] as string;
-		return QUIET_PATHS.some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
 	}
 }

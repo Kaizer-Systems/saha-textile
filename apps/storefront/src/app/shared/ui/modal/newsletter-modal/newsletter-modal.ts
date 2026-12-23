@@ -1,4 +1,4 @@
-import { DOCUMENT, Location, isPlatformBrowser } from '@angular/common';
+import { DOCUMENT, isPlatformBrowser } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import { Component, DestroyRef, PLATFORM_ID, TemplateRef, inject, signal, viewChild } from '@angular/core';
 import { NavigationEnd, Router } from '@angular/router';
@@ -12,6 +12,7 @@ import { runtimeConfig, runtimeConfigReady } from '@core/config/runtime-config';
 import { ConsentStore } from '@core/consent/consent.store';
 import { NewsletterSignup, type NewsletterNotice } from '@core/consent/newsletter-signup';
 import { ShopEvents } from '@core/events/shop-events';
+import { injectPopupMustWait } from '@core/navigation/quiet-pages';
 import { injectBrandQuery } from '@data-access/queries/brand.queries';
 
 import { Button } from '../../button/button';
@@ -27,14 +28,6 @@ const SESSION_FLAG = 'st_newsletter_shown';
 const SESSION_START = 'st_session_start';
 const DWELL_MS = 30_000;
 const SCROLL_DEPTH = 0.5;
-/**
- * The pages the popup never opens on, this one list (owner, 23 Dec 2026: "Keep it off those pages"). Never interrupt
- * someone mid-purchase (the cart, checkout and its payment return, a payment link's page), signing in or up, activating
- * an account or confirming an email (all of `/auth`), managing their account, or on the page their stop or
- * newsletter-confirm link opened (`/offers`). Matched without the language, so `/en/…` and `/bn/…` both count. A
- * moment that comes on one of them waits for the next ordinary page.
- */
-const QUIET_PATHS = ['/cart', '/checkout', '/pay', '/account', '/auth', '/offers'];
 
 interface PopupImage {
 	src: string;
@@ -62,9 +55,9 @@ interface BannersResponse {
  *
  * Engagement-only, so it never costs SEO or Core Web Vitals: nothing opens on arrival. It
  * opens on the first of — half the page scrolled, 30 seconds on the site, or (desktop only)
- * the pointer heading for the browser chrome — and never on the `QUIET_PATHS` pages: there it waits for the next
- * ordinary page. At most once per session; closing it rests it for 7 days, "don't show again"
- * for a year, subscribing for good.
+ * the pointer heading for the browser chrome — and never on the quiet pages (`QUIET_PATHS`, shared with the event
+ * popup): there it waits for the next ordinary page. At most once per session; closing it rests it for 7 days,
+ * "don't show again" for a year, subscribing for good.
  */
 @Component({
 	selector: 'app-newsletter-modal',
@@ -76,7 +69,8 @@ export class NewsletterModal {
 	private readonly platformId = inject(PLATFORM_ID);
 	private readonly document = inject(DOCUMENT);
 	private readonly router = inject(Router);
-	private readonly location = inject(Location);
+	/** Before the first navigation ends and on a quiet page, a moment waits for the next ordinary page. */
+	private readonly mustWait = injectPopupMustWait();
 	private readonly http = inject(HttpClient);
 	private readonly transloco = inject(TranslocoService);
 	private readonly destroyRef = inject(DestroyRef);
@@ -158,7 +152,7 @@ export class NewsletterModal {
 
 	private async open(): Promise<void> {
 		if (this.suppressed() || !this.consent.decided() || this.events.popupWaiting()) return;
-		this.held = !this.router.navigated || this.quietPage();
+		this.held = this.mustWait();
 		if (this.held) return;
 		this.disarm?.();
 		this.document.defaultView?.sessionStorage.setItem(SESSION_FLAG, '1');
@@ -205,15 +199,6 @@ export class NewsletterModal {
 		} catch {
 			// The popup still works without a picture.
 		}
-	}
-
-	/**
-	 * Read from the address shown, without its language (`Location.path()`: `/bn/auth/login` is `/auth/login`), never
-	 * from `Router.url`, which says `/` until the first navigation ends (consent build B, 23 Dec 2026).
-	 */
-	private quietPage(): boolean {
-		const path = this.location.path().split(/[?#]/)[0] as string;
-		return QUIET_PATHS.some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
 	}
 
 	private suppressed(): boolean {

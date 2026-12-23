@@ -63,7 +63,7 @@ The page layer stays thin. A route identifies the customer journey and composes 
 | Wallet          | **Wallet** in the account lists the shopper's balance and statements; checkout and the pay page can spend it                                                                     |
 | Gift cards      | `/gift-cards` sells cards, `/gift-cards/add/<link>` adds one, and checkout spends the balance; see [Gift cards](/business-flows/gift-cards#on-the-shop)                          |
 | Saved lists     | Wishlist hearts saved to the account (a session cookie for guests), and a compare page                                                                                           |
-| Content         | Blog, launch and sale countdowns with the event popup, and Contact Us with store cards and a message form                                                                        |
+| Content         | Blog, launch and sale countdowns with the event popup, which keeps off the newsletter popup's quiet pages (one list), and Contact Us with store cards and a message form         |
 | Authentication  | Verified signup, email or phone sign-in, social sign-in, recovery and guarded account routes                                                                                     |
 | Account         | Profile, addresses, sign-in methods, orders, wallet and contact changes use the API; see [Account](#account)                                                                     |
 | Stock alerts    | **Notify me** on a sold-out variant, with replay after sign-in                                                                                                                   |

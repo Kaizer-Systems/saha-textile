@@ -70,10 +70,19 @@ is paid and cancelled instead, and the supplier's statement leaves it out.
 
 ## Payment vouchers
 
-Every payment to a supplier gets a payment voucher (`PV/26-27/000007`), made with the payment and never edited:
+Every payment to a supplier gets a paper, made with the payment and never edited. Which paper follows what the payment is (numbering review, 23 Dec 2026; core `MONEY_PAPERS`):
+
+- A payment under reverse charge (of a self-invoice, or of an expense bill on which we pay the GST ourselves) gets a **payment voucher** (`PV/26-27/000007`), the GST paper of s.31(3)(g) and Rule 52. It is numbered in the series of the GST registration the self-invoice is made under.
+- Every other payment to a supplier (a stock bill, an ordinary expense bill, an advance) gets a **supplier payment** (`SP/26-27/000007`), which is not a GST paper and is counted for the company.
+
+Each record keeps the paper it was issued on (`paper`) and the registration that counted its number (`gstRegistrationId`). A paper issued before the split keeps its `PV/…` number. Accounts › Payment vouchers lists both.
+
+A self-invoice is numbered in the Self-invoice series of the GST registration it is made under: the one its **Received at** location falls under by the one location rule (its own, else the home registration). Received at is the location that received the service; for rent, the location of the building. A new self-invoice must name it (`location_needed` otherwise), the person must work there, and its State decides CGST and SGST or IGST (audit A-02). A self-invoice made by posting a bill from abroad follows the bill's location the same way.
+
+The papers:
 
 - **Against a self-invoice**: issued by Pay, with the reverse-charge tax shown on it, and posted as above.
-- **Against a purchase entry**: Record payment saves through `POST /admin/purchases/entries/:id/pay-with-voucher`, which records the payment with the purchases step unchanged and then issues the voucher. Purchase bills don't post to the books, so neither does this voucher. The entry's Payments table shows each payment's voucher.
+- **Against a purchase entry**: Record payment saves through `POST /admin/purchases/entries/:id/pay-with-voucher`, which records the payment with the purchases step unchanged and then issues its supplier payment, at the entry's own location. Purchase bills don't post to the books, so neither does this paper. The entry's Payments table shows each payment's voucher.
 
 ### TDS on the voucher's print
 

@@ -60,7 +60,7 @@ export class ContactChangeService {
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
 		private readonly auth: AuthService,
 		/** A changed email or mobile ends that channel's offers: the yes named the old address (consent brief). */
-		@Optional() private readonly consents: MarketingConsentService | null = null,
+		@Optional() @Inject(MarketingConsentService) private readonly consents: MarketingConsentService | null = null,
 	) {}
 
 	/**

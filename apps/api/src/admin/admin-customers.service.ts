@@ -65,7 +65,7 @@ export class AdminCustomersService {
 		@Inject(ADMIN_ORDER_REPOSITORY)
 		private readonly orderSearch: Pick<AdminOrderRepository, 'addBuyerSearchName'> | null = null,
 		/** A new email or mobile, or a closed or blocked account, turns offers off (consent brief, 23 Dec 2026). */
-		@Optional() private readonly consents: MarketingConsentService | null = null,
+		@Optional() @Inject(MarketingConsentService) private readonly consents: MarketingConsentService | null = null,
 	) {}
 
 	list(query: CustomerListQuery): Promise<CustomerListResponse> {

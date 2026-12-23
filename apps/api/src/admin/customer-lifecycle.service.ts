@@ -71,7 +71,7 @@ export class CustomerLifecycleService {
 		@Inject(PENDING_CONTACT_CHANGE_REPOSITORY) private readonly contactChanges: PendingContactChangeRepository,
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: AuditLogRepository,
 		/** A closed account's offers stop, by email and SMS (consent brief, 23 Dec 2026). */
-		@Optional() private readonly consents: MarketingConsentService | null = null,
+		@Optional() @Inject(MarketingConsentService) private readonly consents: MarketingConsentService | null = null,
 	) {}
 
 	async softDelete(customerId: string, actor: LifecycleActor): Promise<Customer> {

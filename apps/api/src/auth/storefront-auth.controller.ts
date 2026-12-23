@@ -112,9 +112,9 @@ export class StorefrontAuthController {
 		@Inject(APP_CONFIG) private readonly config: AppConfig,
 		private readonly languages: LanguageStore,
 		/** The terms row and the offers box at sign-up (consent brief, 23 Dec 2026). */
-		@Optional() private readonly consents: MarketingConsentService | null = null,
+		@Optional() @Inject(MarketingConsentService) private readonly consents: MarketingConsentService | null = null,
 		/** Activation and the "verify your email" link, under the owner's link rules. */
-		@Optional() private readonly activation: ActivationService | null = null,
+		@Optional() @Inject(ActivationService) private readonly activation: ActivationService | null = null,
 	) {}
 
 	/**

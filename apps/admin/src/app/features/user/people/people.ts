@@ -86,6 +86,12 @@ export class People {
 	readonly canInvite = this.has('admin_user.create');
 	readonly canGive = this.has('admin_user_role.assign');
 	readonly canEdit = this.has('admin_user.update');
+	/** Edit user opens for anyone who may change something about a person; its route asks the same. */
+	readonly canOpenEdit = computed(() =>
+		['admin_user.update', 'admin_user_role.assign', 'admin_user_role.revoke', 'location.edit'].some((code) =>
+			this.auth.permissions().includes(code),
+		),
+	);
 	readonly canSeeRoles = this.has('role.index');
 	readonly canSeeLocations = this.has('setting.index');
 	readonly ownId = computed(() => this.auth.user()?.id ?? '');

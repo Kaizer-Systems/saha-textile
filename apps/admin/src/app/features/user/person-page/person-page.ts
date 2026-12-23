@@ -19,7 +19,11 @@ import {
 	permissionCoversKey,
 	permissionNameKey,
 } from '@core/admin-roles/permission-modules';
-import { AdminUsersGateway, type RoleWithPermissions } from '@core/admin-users/admin-users.gateway';
+import {
+	AdminUsersGateway,
+	type PersonAuthority,
+	type RoleWithPermissions,
+} from '@core/admin-users/admin-users.gateway';
 import { injectGiver } from '@core/admin-users/giver';
 import { refusalKey } from '@core/admin-users/refusals';
 import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
@@ -220,15 +224,17 @@ export class PersonPage {
 		// Edit user: the boxes follow what the server holds, once it answers and again after each save.
 		effect(() => {
 			const person = this.person();
-			if (!person) return;
-			untracked(() => {
-				this.email.set(person.email ?? '');
-				this.firstName.set(person.firstName ?? '');
-				this.surname.set(person.surname ?? '');
-				this.roleId.set(person.roles[0]?.roleId ?? null);
-				this.active.set(person.status === 'active');
-			});
+			if (person) untracked(() => this.fill(person));
 		});
+	}
+
+	/** Puts what the server holds into the boxes. */
+	private fill(person: PersonAuthority): void {
+		this.email.set(person.email ?? '');
+		this.firstName.set(person.firstName ?? '');
+		this.surname.set(person.surname ?? '');
+		this.roleId.set(person.roles[0]?.roleId ?? null);
+		this.active.set(person.status === 'active');
 	}
 
 	pickRole(event: Select2UpdateEvent): void {
@@ -348,6 +354,9 @@ export class PersonPage {
 		const last = this.surname().trim();
 		const nameChanged = first !== (person.firstName ?? '') || last !== (person.surname ?? '');
 		if (nameChanged && (!first || !last)) return;
+		// What was asked for, read before the first step: each answer from the server refills the boxes.
+		const roleId = this.roleId();
+		const status = this.active() ? 'active' : 'disabled';
 		this.busy.set(true);
 		let saved = false;
 		try {
@@ -357,13 +366,11 @@ export class PersonPage {
 				);
 				saved = true;
 			}
-			const roleId = this.roleId();
 			if (roleId && roleId !== this.heldRoleId() && this.canGive()) {
 				this.took(await firstValueFrom(this.gateway.setRole(person.userId, roleId)));
 				saved = true;
 			}
 			if (await this.places()?.save()) saved = true;
-			const status = this.active() ? 'active' : 'disabled';
 			if (
 				status !== person.status &&
 				(person.status === 'active' || person.status === 'disabled') &&
@@ -376,15 +383,16 @@ export class PersonPage {
 		} catch (error) {
 			this.refused(error);
 			// What the server holds now, so a refused part reads as it is and not as it was typed.
-			await this.personQuery.refetch();
+			const now = (await this.personQuery.refetch()).data;
+			if (now) this.fill(now);
 		} finally {
 			await this.queryClient.invalidateQueries({ queryKey: ['admin-users'] });
 			this.busy.set(false);
 		}
 	}
 
-	private took(person: Awaited<ReturnType<typeof this.personQuery.refetch>>['data']): void {
-		if (person) this.queryClient.setQueryData(['admin-user-authority', this.userId()], person);
+	private took(person: PersonAuthority): void {
+		this.queryClient.setQueryData(['admin-user-authority', this.userId()], person);
 	}
 
 	/** A refusal in the reader's language where it has words of its own; otherwise as the server said it. */

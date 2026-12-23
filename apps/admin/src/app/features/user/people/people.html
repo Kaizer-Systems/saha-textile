@@ -387,7 +387,7 @@
 				<i class="ri-close-circle-line"></i>
 			</a>
 		</li>
-		} } @else {
+		} } @else { @if (canOpenEdit()) {
 		<li>
 			<a
 				[routerLink]="['/admin-user/edit', line.id]"
@@ -397,6 +397,7 @@
 				<i class="ri-pencil-line"></i>
 			</a>
 		</li>
+		}
 		<li>
 			<a
 				[routerLink]="['/admin-user/access', line.id]"

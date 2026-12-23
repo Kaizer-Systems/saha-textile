@@ -31,6 +31,7 @@
 			</button>
 			@if (actions().includes('send') || actions().includes('ask_gateway')) {
 			<button
+				[appActsAt]="v.locationId"
 				type="button"
 				class="btn btn-theme"
 				id="rf_retry"
@@ -42,6 +43,7 @@
 			</button>
 			} @if (actions().includes('pay_by_bank')) {
 			<button
+				[appActsAt]="v.locationId"
 				type="button"
 				class="btn btn-outline"
 				id="rf_by_hand_open"

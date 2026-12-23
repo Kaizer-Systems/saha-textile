@@ -12,6 +12,7 @@ import { dateWords } from '@core/i18n/date-language';
 import { apiProblem, openPdf, StockQuantityPipe } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 
 import type { OrderReturn, ReturnOutcome, ReturnStatus } from '@saha-textile/contracts';
 
@@ -28,7 +29,7 @@ export const OUTCOMES: readonly ReturnOutcome[] = ['restock', 'damaged', 'write_
 /** A return (accounts brief B3, as drawn): where it is, each piece checked, then the credit note. */
 @Component({
 	selector: 'app-return-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink, StockQuantityPipe],
+	imports: [HasPermissionDirective, PageWrapper, TranslocoModule, FormsModule, RouterLink, StockQuantityPipe],
 	templateUrl: './return-page.html',
 })
 export class ReturnPage {

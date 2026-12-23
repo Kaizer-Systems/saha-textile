@@ -15,6 +15,7 @@ import { apiProblem, openPdf, rupees as wholeRupees } from '@core/purchasing/pur
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { ActsAtDirective } from '@shared/directives/acts-at.directive';
 
 import { editLogHistory } from './edit-log-rows';
 import { HistoryList } from './history-list';
@@ -37,7 +38,7 @@ const PROMO_REASON: Partial<Record<RefundVoucher['reason'], GiftCardPromoBack['r
  */
 @Component({
 	selector: 'app-refund-voucher-page',
-	imports: [PageWrapper, TranslocoModule, RouterLink, HistoryList],
+	imports: [ActsAtDirective, PageWrapper, TranslocoModule, RouterLink, HistoryList],
 	templateUrl: './refund-voucher-page.html',
 })
 export class RefundVoucherPage {

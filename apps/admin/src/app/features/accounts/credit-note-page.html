@@ -32,6 +32,7 @@
 		<div class="d-flex flex-wrap gap-2">
 			@if (draft()) { @if (canEdit()) {
 			<button
+				[appActsAt]="n.locationId"
 				type="button"
 				class="btn btn-outline text-danger"
 				id="cn_delete"
@@ -43,6 +44,7 @@
 			</button>
 			}
 			<button
+				[appActsAt]="n.locationId"
 				type="button"
 				class="btn btn-outline"
 				id="cn_save"
@@ -52,6 +54,7 @@
 				{{ 'cn_save_draft' | transloco }}
 			</button>
 			<button
+				[appActsAt]="n.locationId"
 				type="button"
 				class="btn btn-theme"
 				id="cn_issue"
@@ -74,6 +77,7 @@
 			</button>
 			@if (canRefund()) {
 			<button
+				[appActsAt]="n.locationId"
 				type="button"
 				class="btn btn-theme"
 				id="cn_refund_open"
@@ -86,6 +90,7 @@
 			} @if (canReverse()) {
 			<!-- B7-ED5: a paid refund can be reversed, in Refund now's place. -->
 			<button
+				[appActsAt]="n.locationId"
 				type="button"
 				class="btn btn-outline"
 				id="cn_refund_reverse"
@@ -97,6 +102,8 @@
 			</button>
 			} @if (!n.debitNoteId) {
 			<button
+				*hasPermission="'accounts.post'"
+				[appActsAt]="n.locationId"
 				type="button"
 				class="btn btn-outline"
 				id="cn_undo"
@@ -107,6 +114,8 @@
 				{{ 'cn_undo_debit' | transloco }}
 			</button>
 			<button
+				*hasPermission="'accounts.post'"
+				[appActsAt]="n.locationId"
 				type="button"
 				class="btn btn-outline text-danger"
 				id="cn_cancel_open"

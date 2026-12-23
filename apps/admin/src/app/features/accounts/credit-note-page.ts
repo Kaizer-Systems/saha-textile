@@ -23,6 +23,8 @@ import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { DocumentLockBanner } from '@shared/components/document-lock/document-lock';
+import { ActsAtDirective } from '@shared/directives/acts-at.directive';
+import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
 import { bankLedgers, cashAndBankLedgers } from './cash-bank-ledgers';
@@ -57,6 +59,8 @@ const NOTE_KINDS: ReadonlySet<string> = new Set([
 @Component({
 	selector: 'app-credit-note-page',
 	imports: [
+		ActsAtDirective,
+		HasPermissionDirective,
 		NumberDirective,
 		PageWrapper,
 		TranslocoModule,
@@ -266,7 +270,13 @@ export class CreditNotePage {
 	readonly goodsKind = computed(() => this.note.data()?.kind !== 'price_adjustment');
 	/** B7: this person holds the draft (the lock banner says so); others only read it. */
 	readonly editable = signal(false);
-	readonly canEdit = computed(() => this.draft() && this.editable());
+	/**
+	 * A draft is changed, issued or deleted by someone who may post to the books (what those routes ask). The page
+	 * also opens for See orders since 23 Dec 2026, so the right to open it no longer says the person may edit.
+	 */
+	readonly canEdit = computed(
+		() => this.draft() && this.editable() && this.auth.permissions().includes('accounts.post'),
+	);
 	private readonly lang = toSignal(this.transloco.langChanges$, { initialValue: this.transloco.getActiveLang() });
 
 	/** The tax columns as drawn: CGST and SGST at half the rate each, or IGST; no rate when the lines differ. */

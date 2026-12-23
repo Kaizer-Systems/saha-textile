@@ -190,9 +190,16 @@ export default [
 		data: asks('order.index'),
 		loadComponent: () => import('./return-page').then((m) => m.ReturnPage),
 	},
-	{ path: 'credit-notes/:id', loadComponent: () => import('./credit-note-page').then((m) => m.CreditNotePage) },
+	// A credit note and a refund voucher open with See the books or See orders, as their reads on the server do
+	// (23 Dec 2026): the person who took the return follows its money without the books.
+	{
+		path: 'credit-notes/:id',
+		data: asks(['accounts.index', 'order.index']),
+		loadComponent: () => import('./credit-note-page').then((m) => m.CreditNotePage),
+	},
 	{
 		path: 'refund-vouchers/:id',
+		data: asks(['accounts.index', 'order.index']),
 		loadComponent: () => import('./refund-voucher-page').then((m) => m.RefundVoucherPage),
 	},
 	// The lists are tabs of Accounts › Vouchers now (A6, A7).

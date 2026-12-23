@@ -49,7 +49,7 @@ Preparing, approving and paying are three separate permissions, so the person wh
 
 Before the first run:
 
-- Every employee is on **Payroll › Employees** with a salary structure, a location and a State.
+- Every employee is on **Payroll › Employees** with a **Location** and a salary structure. The State's rules follow the location the employee works at.
 - **Settings › Payroll rules** covers every State someone works in.
 - The books are set up (**Settings › Company**), because posting writes to them.
 
@@ -160,7 +160,12 @@ When a statutory bonus applies, the run page shows a **Bonus** card for the year
 
 ## Behind this guide
 
-- [Payroll rules](../accounts/payroll-rules.md): the rule versions, the State rules, leave, attendance, statutory returns and payslips.
+- [Payroll and attendance](../payroll/overview.md): the area end to end, who does what and the month's cycle.
+- [Attendance and leave](../payroll/attendance-and-leave.md): marking a day, closures and extra days, leave, penalties, the biometric report and [locking the month](../payroll/attendance-and-leave.md#locking-the-month).
+- [Payroll runs and payslips](../payroll/payroll-runs-and-payslips.md): how pay is worked out, editing payslips and their checks, Approve, Post, Mark paid and what posts to the books.
+- [Statutory returns and tax](../payroll/statutory-returns-and-tax.md): PF, ESI, professional tax, the welfare fund, bonus, income tax, the returns and Form 16 Part B.
+- [Employees and pay](../payroll/employees-and-pay.md): the employee record, salary structures, revising pay and advances.
+- [Payroll rules](../accounts/payroll-rules.md): the rule versions and the State rules.
 - [Sales commission](../accounts/sales-commission.md): how commission reaches a run.
 - [Worklist](../admin/worklist.md): where attendance changes and leave wait for an approver.
 - [General ledger](../accounts/general-ledger.md): the vouchers a run posts and the month locks they obey.

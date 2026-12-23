@@ -188,7 +188,7 @@ The value of the opening stock reaches the books through the trial balance of st
 
 ## Step 10: the people
 
-Invite each person with their role and their locations ([Add a person and set what they may do](./add-a-person-and-set-what-they-may-do.md)). If payroll is used, add each employee on **Payroll › Employees** and check **Settings › Payroll rules** for every State someone works in.
+Invite each person with their role and their locations ([Add a person and set what they may do](./add-a-person-and-set-what-they-may-do.md)). If payroll is used, add each employee on **Payroll › Employees** and check **Settings › Payroll rules** for every State someone works in ([Employees and pay](../payroll/employees-and-pay.md)).
 
 ## Step 11: finish the setup list and go live
 

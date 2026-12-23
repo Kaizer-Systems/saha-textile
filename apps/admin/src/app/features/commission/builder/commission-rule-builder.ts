@@ -261,7 +261,10 @@ export class CommissionRuleBuilder {
 		// Reload or close with unsaved blocks: the browser asks first (the builder is not a form).
 		inject(DestroyRef).onDestroy(inject(UnsavedChanges).register(() => this.dirty()));
 		// The products and sale events the blocks name stay in their dropdowns, each under its own name.
-		effect(() => this.picks.follow(this.body()));
+		effect(() => {
+			const body = this.body();
+			untracked(() => this.picks.follow(body));
+		});
 		const sub = this.recheck
 			.pipe(
 				debounceTime(500),

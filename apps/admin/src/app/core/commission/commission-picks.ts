@@ -182,7 +182,9 @@ export class CommissionPicks {
 	/** What the rule set's blocks name now: kept in the lists, and each one's name read once. */
 	follow(body: CommissionRuleSetBody): void {
 		const chosen = commissionPicksIn(body);
-		this.chosen.set(chosen);
+		// The same picks as before keep the same lists, so an edit elsewhere in the blocks redraws no dropdown.
+		const before = this.chosen();
+		if (KINDS.some((kind) => chosen[kind].join('\n') !== before[kind].join('\n'))) this.chosen.set(chosen);
 		for (const kind of KINDS) {
 			if (!this.may[kind]()) continue;
 			for (const id of chosen[kind]) {

@@ -272,6 +272,20 @@ export const AdminCartView = z.object({
 });
 export type AdminCartView = z.infer<typeof AdminCartView>;
 
+/**
+ * Order to Invoice brief, picture 11: where the pieces of a Create order cart would go from if the order were made
+ * now, by Settings › Order routing over the free stock of every place that ships online orders. Read-only and never
+ * stored: the order's own plan is made again when it is placed, with its delivery address (which this read doesn't
+ * have yet) and the stock of that moment.
+ */
+export const AdminCartPlaces = z.object({
+	/** One row per cart line, in the order sent; `locationId` null when routing leaves the order to a manager. */
+	lines: z.array(z.object({ lineId: Id, locationId: Id.nullable(), locationName: z.string().nullable() })),
+	/** The places the order would go from, the first parcel's first: none (it waits), one, or two. */
+	places: z.array(z.object({ id: Id, name: z.string() })),
+});
+export type AdminCartPlaces = z.infer<typeof AdminCartPlaces>;
+
 /** One product card on the create-order screen, priced for the chosen buyer (zone cards). */
 export const AdminProductCard = z.object({
 	productId: Id,
@@ -374,7 +388,10 @@ export const AdminCardStock = z.object({
 	soldBy: z.enum(['piece', 'metre']),
 	/** The counter's store; null on an online order. */
 	at: Id.nullable(),
-	/** Where a request from here asks stock for: the counter's store, else the header's location in reach; null: none. */
+	/**
+	 * Where a request from here asks stock for: the counter's store; on an online order (Order to Invoice brief, picture
+	 * 11) a location that ships online orders and that the reader works at, the default stock location first; null: none.
+	 */
 	requestFor: Id.nullable(),
 	variants: z.array(z.object({ variantId: Id, sku: z.string(), label: z.string() })),
 	locations: z.array(

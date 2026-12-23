@@ -15,6 +15,7 @@ import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
 	BusinessAddressWrite,
 	BusinessReceiptWrite,
+	AdminCartPlaces,
 	AdminCartWrite,
 	AdminOrderCreate,
 	AdminOrderBuyerQuery,
@@ -116,6 +117,22 @@ export class AdminOrdersController {
 	})
 	priceCart(@Body(new ZodValidationPipe(AdminCartWrite)) body: AdminCartWrite) {
 		return this.cart.price(body);
+	}
+
+	@NotPlaceBound(
+		'says where a Create order cart would go from and writes nothing: routing reads the free stock of every location that ships online orders, whichever location the reader works at, and the order’s own plan is made when it is placed',
+	)
+	@Post('cart/places')
+	@HttpCode(200)
+	@RequirePermissions('order.create')
+	@Returns(AdminCartPlaces)
+	@ApiOperation({
+		operationId: 'adminCartPlaces',
+		summary:
+			'Where each line of the create-order cart would go from now, by Settings › Order routing (Order to Invoice brief, picture 11)',
+	})
+	cartPlaces(@Body(new ZodValidationPipe(AdminCartWrite)) body: AdminCartWrite) {
+		return this.checkout.cartPlaces(body);
 	}
 
 	@PlaceNamed('act', 'query', 'at', { required: false })

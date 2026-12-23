@@ -552,8 +552,10 @@ export class AdminCartService {
 
 	/**
 	 * §8 "Stock in every location" (read-only): each active location that holds stock, with each variant's free, held
-	 * and in-order pieces there. `at` is the counter's store; a request from it asks stock for that store, else for the
-	 * header's location when the reader works there.
+	 * and in-order pieces there. `at` is the counter's store, and a request from it asks stock for that store. On an
+	 * online order (Order to Invoice brief, picture 11) a request asks stock for a place that ships online orders, since
+	 * only those can send the order: the main warehouse first, then the others by name, among the places the reader
+	 * works at; none when the reader works at no shipping place. The header's location does not change it.
 	 */
 	async cardStock(
 		productId: string,
@@ -576,11 +578,13 @@ export class AdminCartService {
 			this.purchaseOrders ? this.purchaseOrders.stillToCome(ids) : Promise.resolve(new Map<string, number>()),
 		]);
 		const inReach = (id: string) => !scope || scope.all || scope.ids.includes(id);
+		const home = defaultStockLocation(places);
 		const requestFor =
 			at ??
-			(scope?.current && places.some((l) => l.id === scope.current) && inReach(scope.current)
-				? scope.current
-				: (places.find((l) => inReach(l.id))?.id ?? null));
+			places
+				.filter((l) => stockShowsOnWebsite(l) && inReach(l.id))
+				.sort((a, b) => Number(b.id === home) - Number(a.id === home) || a.name.localeCompare(b.name))[0]?.id ??
+			null;
 		const forState = places.find((l) => l.id === requestFor)?.stateCode ?? null;
 		return {
 			productId,

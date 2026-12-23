@@ -1,5 +1,5 @@
 import { ConflictException, Inject, Injectable, Optional } from '@nestjs/common';
-import type { Location, Order, OrderLine, OrderRoutingSettings } from '@saha-textile/contracts';
+import type { Location, Order, OrderLine, OrderRoutingSettings, RoutingPlan } from '@saha-textile/contracts';
 import {
 	compositionRefuses,
 	defaultStockLocation,
@@ -145,8 +145,23 @@ export class OrderStock {
 		return withPlan(order, assign);
 	}
 
+	/**
+	 * Order to Invoice brief, picture 11: the plan `route` would apply to these lines if the order were made now, with
+	 * each of its places' names. It reads only: nothing is kept and no order is changed, and the plan an order really
+	 * gets is still made by `route` inside the transaction that places it. Composition tax is checked there too (it
+	 * needs the delivery address, which a cart doesn't have yet).
+	 */
+	async planNow(
+		order: Pick<Order, 'lines' | 'addresses'>,
+	): Promise<{ plan: RoutingPlan | null; names: Map<string, string> }> {
+		if (!this.locations || !this.routing) return { plan: null, names: new Map() };
+		const locations = await this.locations.list();
+		const { assign } = await this.plan(order, locations, await this.routing.get());
+		return { plan: assign, names: new Map(locations.map((place) => [place.id, place.name])) };
+	}
+
 	/** The order's stocked lines as routing reads them: a key, the variant, and the group it travels with. */
-	async routingLines(order: Order): Promise<RoutingLine[]> {
+	async routingLines(order: Pick<Order, 'lines'>): Promise<RoutingLine[]> {
 		const lines: RoutingLine[] = [];
 		for (const line of order.lines) {
 			if (line.madeToOrder || line.role === 'bundle') continue;
@@ -165,7 +180,7 @@ export class OrderStock {
 	 * Shipping places near the buyer, nearest first: the same city, then the same district (by PIN), then the same State.
 	 * After the main warehouse, these go first when several places have every piece.
 	 */
-	async nearOf(order: Order, locations: readonly Location[]): Promise<string[]> {
+	async nearOf(order: Pick<Order, 'addresses'>, locations: readonly Location[]): Promise<string[]> {
 		const to = order.addresses?.delivery;
 		if (!to) return [];
 		const districtOf = async (pin: string | undefined) =>
@@ -189,7 +204,7 @@ export class OrderStock {
 
 	/** M2: what routing makes of the order's stocked pieces, from free stock at every place that ships online. */
 	private async plan(
-		order: Order,
+		order: Pick<Order, 'lines' | 'addresses'>,
 		locations: Awaited<ReturnType<Pick<LocationRepository, 'list'>['list']>>,
 		settings: Pick<OrderRoutingSettings, 'mode'>,
 	): Promise<RoutingResult> {

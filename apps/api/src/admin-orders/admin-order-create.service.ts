@@ -10,6 +10,8 @@ import {
 } from '@nestjs/common';
 import {
 	type AdminCartLine,
+	type AdminCartPlaces,
+	type AdminCartWrite,
 	type AdminCheckoutQuote,
 	type AdminOrderAddressChoice,
 	type AdminOrderBuyerRef,
@@ -45,6 +47,7 @@ import {
 	DuplicateOrderKeyError,
 	isPlaceable,
 	type LedgerRepository,
+	lineFrom,
 	onAccountDueDate,
 	orderBalance,
 	type OrderPaymentRepository,
@@ -58,6 +61,7 @@ import {
 	heldMoneyPayment,
 	walletTake,
 	warnIndiaBillingForeignCurrency,
+	withPlan,
 	sameParcelPossible,
 	shipmentProgress,
 	type ShipmentRepository,
@@ -123,6 +127,15 @@ interface Built {
 	/** Picture 4: the order whose held money this one uses first, and how much of it. */
 	held: { order: Order; takesINR: number; sameParcel: boolean } | null;
 }
+
+/**
+ * What an order's lines are built from: the priced cart lines, the currency they were paid in, each line's coupon
+ * share and the shipping engine's "discounted" marks. A checkout has all four; a cart that is only asked where it
+ * would go from (picture 11) has the lines alone.
+ */
+type LineSource = Pick<Built, 'lines' | 'rate' | 'couponByLine'> & {
+	quote: { shipping: { pieces: readonly { discounted: boolean }[] } };
+};
 
 /**
  * Create order and its checkout (brief oc01–oc03, ck01–ck08; owner 2026-11-16 to 2026-11-20). The
@@ -374,6 +387,37 @@ export class AdminOrderCreateService {
 
 	async quote(input: AdminOrderCreate, rights: CheckoutRights, now = new Date()): Promise<AdminCheckoutQuote> {
 		return (await this.build(input, rights, now)).quote;
+	}
+
+	/**
+	 * Order to Invoice brief, picture 11: the place each line of a Create order cart would go from if the order were
+	 * placed now, and the places together (two: "Goes from two places"). The lines are built by the same step Place
+	 * order saves them with (a set with its pieces, free items and extras), and planned by the same routing read, so
+	 * the answer is the plan the order would get. It writes nothing; without a delivery address yet, "a place near the
+	 * buyer" can't count, so Place order may still pick another of several places that each hold every piece.
+	 */
+	async cartPlaces(cart: AdminCartWrite, now = new Date()): Promise<AdminCartPlaces> {
+		const view = await this.cart.price(cart, now);
+		const lines = this.orderLines(
+			{
+				lines: view.lines,
+				rate: { currency: 'INR', rateFromINR: 1, markupPercent: 0 },
+				couponByLine: new Map(),
+				quote: { shipping: { pieces: [] } },
+			},
+			now.toISOString(),
+			null,
+		);
+		const { plan, names } = await this.stock.planNow({ lines });
+		const planned = withPlan({ shipsFromLocationId: null, lines }, plan);
+		return {
+			lines: view.lines.map((line) => {
+				const own = planned.lines.find((row) => row.lineId === line.lineId);
+				const at = own ? lineFrom(planned, own) : null;
+				return { lineId: line.lineId, locationId: at, locationName: at ? (names.get(at) ?? null) : null };
+			}),
+			places: (plan?.places ?? []).map((id) => ({ id, name: names.get(id) ?? id })),
+		};
 	}
 
 	async create(input: AdminOrderCreate, actor: Actor, rights: CheckoutRights, now = new Date()): Promise<Order> {
@@ -1203,7 +1247,7 @@ export class AdminOrderCreateService {
 		};
 	}
 
-	private orderLines(built: Built, at: string, actorId: string | null): OrderLine[] {
+	private orderLines(built: LineSource, at: string, actorId: string | null): OrderLine[] {
 		const convert = (amountINR: number) =>
 			built.rate.currency === 'INR'
 				? amountINR
@@ -1369,7 +1413,7 @@ function treeLine(line: AdminCartLine): TreeLine {
 }
 
 /** Whether a cart line counts as discounted for shipping: any of its parcel units does. */
-function discountedOf(built: Built, cartIndex: number): boolean {
+function discountedOf(built: LineSource, cartIndex: number): boolean {
 	const units = parcelUnits(built.lines.map(treeLine));
 	return units.some((unit, index) => unit.cartIndex === cartIndex && built.quote.shipping.pieces[index]?.discounted);
 }

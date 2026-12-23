@@ -84,7 +84,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1279 routes in 54 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1280 routes in 54 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -849,6 +849,7 @@ invoices and order documents.
 | ------ | ------------------------------------------------------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
 | `GET`  | `/admin/orders`                                         | `order.index`                                    | Orders with search, filters, date range and the four tiles                                                    |
 | `POST` | `/admin/orders/cart`                                    | `order.create`                                   | Price the create-order cart for the chosen buyer and currency (zone prices for businesses)                    |
+| `POST` | `/admin/orders/cart/places`                             | `order.create`                                   | Where each line of the create-order cart would go from now, by Settings › Order routing                       |
 | `GET`  | `/admin/orders/cards`                                   | `order.create`                                   | Product cards priced for the buyer; a product the zone does not price is greyed                               |
 | `GET`  | `/admin/orders/cards/:productId/stock`                  | `order.create`                                   | A card’s stock in every location, read-only: free, held and in orders                                         |
 | `GET`  | `/admin/orders/cards/:productId/variants`               | `order.create`                                   | A product’s variants priced for the buyer, for the variant picker on Create order                             |

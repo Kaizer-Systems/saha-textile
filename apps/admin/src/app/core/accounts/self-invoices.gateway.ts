@@ -26,7 +26,7 @@ export const SELF_INVOICE_KEYS = {
 	one: (id: string) => ['self-invoices', id] as const,
 	log: (id: string) => ['self-invoices', id, 'log'] as const,
 	vouchers: (id: string) => ['self-invoices', id, 'payment-vouchers'] as const,
-	form: (receivedOn: string) => ['self-invoices', 'form', receivedOn] as const,
+	form: (receivedOn: string, locationId = '') => ['self-invoices', 'form', receivedOn, locationId] as const,
 	voucher: (id: string) => ['payment-vouchers', id] as const,
 	voucherLog: (id: string) => ['payment-vouchers', id, 'log'] as const,
 	entryVouchers: (entryId: string) => ['payment-vouchers', 'purchase-entry', entryId] as const,
@@ -55,8 +55,11 @@ export class SelfInvoicesGateway {
 			params: { ...query },
 		});
 	}
-	form(receivedOn: string): Observable<SelfInvoiceForm> {
-		return this.http.get<SelfInvoiceForm>(`${this.base()}/form`, { params: { receivedOn } });
+	/** `locationId`: the location the self-invoice is made at; its GST registration's State is the place of supply. */
+	form(receivedOn: string, locationId = ''): Observable<SelfInvoiceForm> {
+		return this.http.get<SelfInvoiceForm>(`${this.base()}/form`, {
+			params: locationId ? { receivedOn, locationId } : { receivedOn },
+		});
 	}
 	create(write: SelfInvoiceWrite): Observable<SelfInvoice> {
 		return this.http.post<SelfInvoice>(this.base(), write);

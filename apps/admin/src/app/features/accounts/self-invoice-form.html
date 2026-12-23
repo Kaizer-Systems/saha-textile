@@ -12,7 +12,10 @@
 			</h5>
 			<small class="text-muted">{{ 'si_supply_line' | transloco }}</small>
 		</div>
-		<div class="d-flex flex-wrap gap-2">
+		<div
+			class="d-flex flex-wrap gap-2"
+			[appActsAt]="locationId() || null"
+		>
 			<button
 				type="button"
 				class="btn btn-outline"
@@ -88,6 +91,23 @@
 						</div>
 					</div>
 					<div class="row g-3">
+						<div class="col-12">
+							<label
+								class="form-label-title"
+								for="si_location"
+							>
+								{{ 'si_received_at' | transloco }}
+							</label>
+							<select2
+								class="custom-select keep-case"
+								id="si_location"
+								[data]="locationOptions()"
+								[value]="locationId()"
+								[placeholder]="'si_received_at_pick' | transloco"
+								(update)="pickLocation($event)"
+							/>
+							<p class="help-text">{{ 'si_received_at_help' | transloco }}</p>
+						</div>
 						<div class="col-md-6">
 							<label
 								class="form-label-title"

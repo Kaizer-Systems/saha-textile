@@ -8,6 +8,7 @@ import { gstStateName } from '@saha-textile/core-domain/company';
 import { istDay } from '@saha-textile/core-domain/purchasing';
 import { selfInvoiceTax } from '@saha-textile/core-domain/self-invoice';
 import { injectQuery } from '@tanstack/angular-query-experimental';
+import { Select2, type Select2Data, type Select2UpdateEvent } from 'ng-select2-component';
 import { firstValueFrom, map } from 'rxjs';
 
 import { SELF_INVOICE_KEYS, SelfInvoicesGateway, selfInvoiceProblemKey } from '@core/accounts/self-invoices.gateway';
@@ -17,7 +18,9 @@ import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { parseRupees } from '@features/purchasing/shared/payment-popup';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { ActsAtDirective } from '@shared/directives/acts-at.directive';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
+import { injectLocationReach, placeRefusalKey } from '@shared/util/location-reach';
 
 import { rupees } from './ledger-helpers';
 
@@ -29,10 +32,15 @@ const daysFrom = (from: string, to: string) =>
 /**
  * D2 "Record a reverse-charge supply", as drawn: the 30-day banner (Rule 47A), only suppliers without a GSTIN, "What"
  * from the reverse-charge list for the day received, the tax we pay worked out as typed, and what Issue changes.
+ *
+ * "Received at" (Users and Roles round 3; audit A-02): the location that received the service, one the person works
+ * at. Its GST registration is the one the self-invoice is made under, so the place of supply and the tax shown follow
+ * it. The server never picks one (`location_needed`), so the form asks whenever the person works at two or more
+ * locations and the header pill is not on one of them; someone who works at one location is simply there.
  */
 @Component({
 	selector: 'app-self-invoice-form',
-	imports: [NumberDirective, PageWrapper, TranslocoModule, FormsModule],
+	imports: [ActsAtDirective, NumberDirective, PageWrapper, Select2, TranslocoModule, FormsModule],
 	templateUrl: './self-invoice-form.html',
 })
 export class SelfInvoiceFormPage {
@@ -44,6 +52,18 @@ export class SelfInvoiceFormPage {
 
 	readonly id = toSignal(inject(ActivatedRoute).paramMap.pipe(map((p) => p.get('id') ?? '')), { initialValue: '' });
 	readonly today = istDay(new Date());
+	readonly reach = injectLocationReach();
+	/** What staff picked, or a draft's own location; null until then, when the form starts where the person is. */
+	private readonly pickedLocation = signal<string | null>(null);
+	/** Received at: the location picked, else the pill's when the person works there, else their only location. */
+	readonly locationId = computed(() => this.pickedLocation() ?? this.reach.startAt() ?? '');
+	/** The locations the person works at, and a draft's own location when it is one they can only look at. */
+	readonly locationOptions = computed<Select2Data>(() => {
+		const rows = this.reach.worksAt().map((l) => ({ value: l.id, label: `${l.name} (${l.shortCode})` }));
+		const at = this.locationId();
+		if (at && !rows.some((row) => row.value === at)) rows.push({ value: at, label: this.reach.nameOf(at) || at });
+		return rows;
+	});
 	readonly supplierId = signal('');
 	readonly ruleKey = signal('');
 	readonly forMonth = signal(this.today.slice(0, 7));
@@ -59,9 +79,10 @@ export class SelfInvoiceFormPage {
 		enabled: !!this.id(),
 	}));
 	readonly options = injectQuery(() => ({
-		queryKey: SELF_INVOICE_KEYS.form(this.receivedOn()),
-		queryFn: () => firstValueFrom(this.gateway.form(this.receivedOn())),
-		enabled: !!this.receivedOn(),
+		queryKey: SELF_INVOICE_KEYS.form(this.receivedOn(), this.locationId()),
+		queryFn: () => firstValueFrom(this.gateway.form(this.receivedOn(), this.locationId())),
+		// Without a location the server has no State to work the tax in, and answers `location_needed`.
+		enabled: !!this.receivedOn() && !!this.locationId(),
 	}));
 
 	constructor() {
@@ -73,6 +94,7 @@ export class SelfInvoiceFormPage {
 
 	/** A draft opened again: its own values on the form. */
 	fill(draft: SelfInvoice): void {
+		this.pickedLocation.set(draft.locationId);
 		this.supplierId.set(draft.supplierId);
 		this.ruleKey.set(draft.rule.key);
 		this.forMonth.set(draft.forMonth);
@@ -107,12 +129,17 @@ export class SelfInvoiceFormPage {
 		() =>
 			this.canPost() &&
 			!this.busy() &&
+			!!this.locationId() &&
 			!!this.supplier() &&
 			!!this.choice() &&
 			(this.taxableValue() ?? 0) > 0 &&
 			!!this.forMonth() &&
 			this.receivedOn() <= this.today,
 	);
+
+	pickLocation(event: Select2UpdateEvent): void {
+		this.pickedLocation.set(typeof event.value === 'string' && event.value ? event.value : null);
+	}
 
 	day(iso: string): string {
 		return dateWords(
@@ -131,6 +158,7 @@ export class SelfInvoiceFormPage {
 			forMonth: this.forMonth(),
 			receivedOn: this.receivedOn(),
 			taxableINR: this.taxableValue() ?? 0,
+			locationId: this.locationId(),
 			version: this.version(),
 		};
 	}
@@ -151,7 +179,14 @@ export class SelfInvoiceFormPage {
 		} catch (error) {
 			const message = apiProblem(error, this.transloco.translate('ord_action_failed'));
 			const known = selfInvoiceProblemKey(message);
-			this.notifier.showError(known ? this.transloco.translate(known.key, known.params) : message);
+			const place = placeRefusalKey(error);
+			this.notifier.showError(
+				place
+					? this.transloco.translate(place)
+					: known
+						? this.transloco.translate(known.key, known.params)
+						: message,
+			);
 		} finally {
 			this.busy.set(false);
 		}

@@ -24,8 +24,8 @@ const VALID_SCHEMA_COLLECTION_STATES = new Set(['existing', 'planned']);
 const VALID_SCHEMA_TARGET_ACTIONS = new Set(['refactor', 'add']);
 const VALID_COMMAND_TARGET_SOURCES = new Set(['journey-pages', 'decision-gates', 'document-status']);
 const SCHEMA_NEBULA_ROUTE = '/database/schema-nebula';
-const SCHEMA_NEBULA_NODE_COUNT = 227;
-const SCHEMA_NEBULA_EXISTING_MODEL_COUNT = 210;
+const SCHEMA_NEBULA_NODE_COUNT = 229;
+const SCHEMA_NEBULA_EXISTING_MODEL_COUNT = 212;
 const SCHEMA_NEBULA_GROUPED_MODEL_FILES = new Map([
 	['govCorrections', 'gov-corrections.model.ts'],
 	['categoryPlacements', 'catalog-structure.model.ts'],
@@ -101,6 +101,7 @@ const SCHEMA_NEBULA_GROUPED_MODEL_FILES = new Map([
 	['inventoryLedger', 'inventory.model.ts'],
 	['inventoryCostLayers', 'inventory.model.ts'],
 	['adminUsers', 'admin-user.model.ts'],
+	['staffIdReservations', 'admin-user.model.ts'],
 	['authSessions', 'auth-session.model.ts'],
 	['otpChallenges', 'auth-challenge.model.ts'],
 	['oauthStates', 'auth-challenge.model.ts'],
@@ -112,6 +113,7 @@ const SCHEMA_NEBULA_GROUPED_MODEL_FILES = new Map([
 	['pinCredentials', 'credential.model.ts'],
 	['roles', 'rbac.model.ts'],
 	['adminUserRoleAssignments', 'rbac.model.ts'],
+	['adminUserExtraPermissions', 'rbac.model.ts'],
 	['consentEvents', 'consent.model.ts'],
 	['marketingConsents', 'marketing-consent.model.ts'],
 	['marketingConsentEvents', 'marketing-consent.model.ts'],
@@ -216,10 +218,16 @@ const SCHEMA_NEBULA_GROUPED_MODEL_FILES = new Map([
 	['statutoryFilings', 'bank.model.ts'],
 	['statutoryPayments', 'bank.model.ts'],
 	['payrollAdvances', 'bank.model.ts'],
+	['commissionRuleSets', 'commission.model.ts'],
+	['commissionRuleSetVersions', 'commission.model.ts'],
+	['commissionSettings', 'commission.model.ts'],
+	['commissionExceptions', 'commission.model.ts'],
+	['commissionEntries', 'commission.model.ts'],
 	['jobLeases', 'cluster.model.ts'],
 	['jobRuns', 'cluster.model.ts'],
 	['changeSignals', 'cluster.model.ts'],
 	['stockOutNotes', 'stock-out-note.model.ts'],
+	['issuedNumbers', 'issued-number.model.ts'],
 	['serverWatches', 'server-watch.model.ts'],
 	['sharedCertificates', 'shared-certificate.model.ts'],
 ]);

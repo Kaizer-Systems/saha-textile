@@ -1,6 +1,7 @@
 import { Order } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
+import { hashPayToken, PayLinks } from '../src/admin-orders/pay-links';
 import { OrdersService } from '../src/orders/orders.service';
 import { shopOrderSummary, shopOrderView } from '../src/orders/shop-order-view';
 
@@ -239,7 +240,16 @@ describe('the shopper’s order page: extra delivery, what is paid and still to 
 		dueINR,
 		paidAheadINR: 0,
 	});
+	/** The deployment's keys and shop address, as the service reads them to build a request's link from its id. */
+	const linkConfig = {
+		media: { shopOrigin: 'https://sahatextile.com' },
+		cookies: { csrfSecret: 'unit-test-token-key' },
+		jwt: { refreshSecret: 'unit-test-refresh-key' },
+	} as ConstructorParameters<typeof PayLinks>[0];
+	const links = new PayLinks(linkConfig);
+	/** A request whose link can be built again: its stored hash is the hash of its id's token. No link is stored. */
 	const request = (over: Record<string, unknown>) => ({
+		tokenHash: hashPayToken(links.token(String(over.id ?? 'prq_1'))),
 		id: 'prq_1',
 		orderId: order.id,
 		number: 'ST-2611-482190/Q1',
@@ -251,8 +261,7 @@ describe('the shopper’s order page: extra delivery, what is paid and still to 
 		markupPercent: 0,
 		gatewayRequestId: null,
 		gatewayUrl: null,
-		tokenHash: 'h',
-		ourUrl: 'https://sahatextile.com/pay/abc12',
+		ourUrl: null,
 		sentTo: { email: null, mobile: null },
 		expiresAt: '2999-01-01T00:00:00.000Z',
 		status: 'active',
@@ -271,6 +280,7 @@ describe('the shopper’s order page: extra delivery, what is paid and still to 
 			orders: { findByOrderNumber: async () => saved },
 			shipments: { listByOrder: async () => [parcel('1', 150), parcel('2', 0)] },
 			paymentRequests: requests ? { listByOrder } : null,
+			payLinkConfig: linkConfig,
 		});
 		return { svc, listByOrder };
 	};
@@ -330,14 +340,24 @@ describe('the shopper’s order page: extra delivery, what is paid and still to 
 	it('offers the newest open request’s pay page while something is due, and none that ran out or has no link', async () => {
 		const due = Order.parse({ ...order, balance: balance(50000, 150) });
 		const { svc } = service(due, [
-			request({ id: 'old', createdAt: '2026-11-29T10:00:00.000Z', ourUrl: 'https://sahatextile.com/pay/old' }),
+			request({ id: 'old', createdAt: '2026-11-29T10:00:00.000Z' }),
 			request({ id: 'new', amount: 120 }),
 			request({ id: 'paid', status: 'paid', createdAt: '2026-12-01T00:00:00.000Z' }),
 			request({ id: 'gone', expiresAt: '2026-11-30T11:00:00.000Z', createdAt: '2026-12-01T00:00:00.000Z' }),
-			request({ id: 'unlinked', ourUrl: null, createdAt: '2026-12-01T00:00:00.000Z' }),
+			// Its token was a random one: the link cannot be built from its id, so the page offers none for it.
+			request({
+				id: 'unlinked',
+				tokenHash: hashPayToken('a-random-token'),
+				createdAt: '2026-12-01T00:00:00.000Z',
+			}),
 		]);
 		const view = await svc.shopView('cus_1', 'ST-2611-482190');
-		expect(view.payRequest).toEqual({ url: 'https://sahatextile.com/pay/abc12', amount: 120, currency: 'INR' });
+		expect(view.payRequest).toEqual({
+			url: `https://sahatextile.com/pay/${links.token('new')}`,
+			amount: 120,
+			currency: 'INR',
+		});
+		expect(links.token('new')).toMatch(/^[A-Za-z0-9_-]{32}$/);
 		expect(view.extraDelivery).toEqual([{ parcel: 2, amount: 150 }]);
 		// The newest asks for all ₹150 due, so it is what is still to pay.
 		expect(view.stillToPay).toBe(120);

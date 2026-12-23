@@ -48,6 +48,7 @@ import { countVouchersPerRegistration } from '../migrations/vouchers-per-registr
 import { seedPremadeShippingRuleSets } from '../migrations/shipping-premade';
 import { seedPremadeCommissionRuleSets } from '../migrations/commission-premade';
 import { fillCounterBillLineCategories } from '../migrations/counter-bill-line-categories';
+import { blankStoredPayLinks } from '../migrations/pay-links-not-stored';
 import { addSalesmanToStarterTaxInvoices } from '../migrations/tax-invoice-salesman-line';
 import { fitStarterTemplateSources } from '../migrations/starter-template-sources';
 import { printDocumentsAtTheirLocation } from '../migrations/documents-own-location';
@@ -506,5 +507,12 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Counter bills (24 Dec 2026): a bill’s lines carry the categories of their products, which reports by kind of product and a commission rule on a category read. The counter first wrote every line with an empty list. This step gives each such line the categories its product has today (the sale day’s were never kept) and the first of them as its main category, and from then on they stay as written, as on every other order. Only those two fields of those lines are written: no price, quantity, tax, total, status, invoice, voucher or month changes. A line whose product is gone or has no category stays empty and is counted. Safe to run twice: only a line whose list is still empty is written',
 		half: 'expand',
 		up: () => fillCounterBillLineCategories(),
+	},
+	{
+		id: '0073-pay-links-not-stored',
+		description:
+			'Payment links (24 Dec 2026): a payment request stored its whole link, sahatextile.com/pay/ and a token, beside the hash of that token, so whoever could read the database or a backup could open an order’s pay page. The link is no longer stored: the app works its token out from the request’s id with a server key and keeps only the hash. This step blanks the link on every request that still holds one and says how many, and how many of them are on a request still open. Only that field is written: the hash, amount, status and history of a request stay, so a link a customer already holds opens until it ends. A request written before cannot have its link built again; it gets a new one the first time staff send it again, and the stored one stops opening then. A release rolled back after this step shows no link of ours on those requests and sends none until payment is requested again. Safe to run twice: only a request that still holds a link is written',
+		half: 'contract',
+		up: () => blankStoredPayLinks(),
 	},
 ];

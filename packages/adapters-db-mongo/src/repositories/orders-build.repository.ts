@@ -781,6 +781,16 @@ export class MongoPaymentAttemptRepository implements PaymentAttemptRepository {
 	}
 }
 
+/**
+ * A stored payment request as the port hands it out. The link is never read from the database: a row written before
+ * links were worked out may still hold one until release step 0073 has blanked it, and it must not leave with the
+ * request.
+ */
+function requestOf(doc: OrdersBuildDoc | null): PaymentRequest | null {
+	const plain = fromDoc(doc);
+	return plain ? PaymentRequest.parse({ ...plain, ourUrl: null }) : null;
+}
+
 export class MongoPaymentRequestRepository implements PaymentRequestRepository {
 	async listByOrder(orderId: string): Promise<PaymentRequest[]> {
 		const docs = await PaymentRequestModel.find({ orderId })
@@ -788,38 +798,46 @@ export class MongoPaymentRequestRepository implements PaymentRequestRepository {
 			.session(joined())
 			.lean<OrdersBuildDoc[]>()
 			.exec();
-		return docs.map((doc) => PaymentRequest.parse(fromDoc(doc)));
+		return docs.map((doc) => requestOf(doc) as PaymentRequest);
 	}
 
 	async findById(id: string): Promise<PaymentRequest | null> {
-		const doc = fromDoc(await PaymentRequestModel.findById(id).session(joined()).lean<OrdersBuildDoc>().exec());
-		return doc ? PaymentRequest.parse(doc) : null;
+		return requestOf(await PaymentRequestModel.findById(id).session(joined()).lean<OrdersBuildDoc>().exec());
 	}
 
 	async findByTokenHash(tokenHash: string): Promise<PaymentRequest | null> {
-		const doc = fromDoc(
+		return requestOf(
 			await PaymentRequestModel.findOne({ tokenHash }).session(joined()).lean<OrdersBuildDoc>().exec(),
 		);
-		return doc ? PaymentRequest.parse(doc) : null;
+	}
+
+	async rekeyToken(id: string, from: string, to: string): Promise<boolean> {
+		const result = await PaymentRequestModel.updateOne(
+			{ _id: id, tokenHash: from },
+			{ $set: { tokenHash: to, ourUrl: null } },
+		).exec();
+		return result.modifiedCount === 1;
 	}
 
 	async findByGatewayRequestId(gateway: string, gatewayRequestId: string): Promise<PaymentRequest | null> {
-		const doc = fromDoc(
+		return requestOf(
 			await PaymentRequestModel.findOne({ gatewayKey: `${gateway}:${gatewayRequestId}` })
 				.session(joined())
 				.lean<OrdersBuildDoc>()
 				.exec(),
 		);
-		return doc ? PaymentRequest.parse(doc) : null;
 	}
 
 	async save(request: PaymentRequest, context?: TransactionContext): Promise<PaymentRequest> {
-		const parsed = PaymentRequest.parse(request);
-		const { _id, ...rest } = toDoc(parsed);
+		// The link is never stored, whatever the caller holds: it is worked out from the id when an answer needs it.
+		const parsed = PaymentRequest.parse({ ...request, ourUrl: null });
+		const { _id, tokenHash, ...rest } = toDoc(parsed);
 		const gatewayKey = parsed.gatewayRequestId ? `${parsed.gateway}:${parsed.gatewayRequestId}` : null;
 		await PaymentRequestModel.updateOne(
 			{ _id },
-			{ $set: { ...rest, gatewayKey } },
+			// The token's hash is written with the request's first save only (`rekeyToken` is the one later write), so a
+			// save from a copy read before a new token was given cannot put the old hash back.
+			{ $set: { ...rest, gatewayKey }, $setOnInsert: { tokenHash } },
 			{ upsert: true, session: sessionFrom(context) },
 		).exec();
 		return parsed;
@@ -832,7 +850,7 @@ export class MongoPaymentRequestRepository implements PaymentRequestRepository {
 			.limit(limit)
 			.lean<OrdersBuildDoc[]>()
 			.exec();
-		return docs.map((doc) => PaymentRequest.parse(fromDoc(doc)));
+		return docs.map((doc) => requestOf(doc) as PaymentRequest);
 	}
 
 	async claimCancel(id: string, holder: string, forMs: number): Promise<PaymentRequest | null> {
@@ -848,7 +866,7 @@ export class MongoPaymentRequestRepository implements PaymentRequestRepository {
 		)
 			.lean<OrdersBuildDoc>()
 			.exec();
-		return doc ? PaymentRequest.parse(fromDoc(doc)) : null;
+		return requestOf(doc);
 	}
 
 	async releaseCancel(id: string, holder: string): Promise<void> {

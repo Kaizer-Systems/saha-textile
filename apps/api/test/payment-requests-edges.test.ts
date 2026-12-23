@@ -77,6 +77,8 @@ function harness(options: Options = {}) {
 		{ withTransaction: async (work: (context: unknown) => Promise<unknown>) => work({}) } as never,
 		{
 			media: { shopOrigin: options.shopOrigin === undefined ? 'https://shop.example/' : options.shopOrigin },
+			cookies: { csrfSecret: 'unit-test-token-key' },
+			jwt: { refreshSecret: 'unit-test-refresh-key' },
 		} as never,
 		null as never,
 	);

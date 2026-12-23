@@ -143,7 +143,11 @@ function harness(options: { status?: Status | Error; cancelFails?: boolean; hour
 		{ get: async () => ({}) } as never,
 		new Map(options.noPort ? [] : [['paypal', paypal]]) as never,
 		{ withTransaction: async (work: (context: unknown) => Promise<unknown>) => work({}) } as never,
-		{ media: { shopOrigin: 'https://localhost:4200' } } as never,
+		{
+			media: { shopOrigin: 'https://localhost:4200' },
+			cookies: { csrfSecret: 'unit-test-token-key' },
+			jwt: { refreshSecret: 'unit-test-refresh-key' },
+		} as never,
 		{} as never,
 	);
 	return { svc, requests, payments, created, cancelled, told };

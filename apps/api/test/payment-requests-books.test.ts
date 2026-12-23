@@ -148,7 +148,11 @@ function setup(o: Options = {}) {
 		{ get: async () => (o.noShop ? null : { phone: '', email: 'wecare@example.test' }) } as never,
 		new Map((o.ports ?? ['ccavenue', 'paypal']).map((g) => [g, port(g)])) as never,
 		{ withTransaction: async (work: (context: unknown) => Promise<unknown>) => work({}) } as never,
-		{ media: { shopOrigin: o.noOrigin ? null : 'https://shop.example' } } as never,
+		{
+			media: { shopOrigin: o.noOrigin ? null : 'https://shop.example' },
+			cookies: { csrfSecret: 'unit-test-token-key' },
+			jwt: { refreshSecret: 'unit-test-refresh-key' },
+		} as never,
 		{
 			isChannelEnabled: async () => !o.channelOff,
 			send: async () => ({ status: 'sent', providerMessageId: 'm', outboxEntryId: 'x' }),

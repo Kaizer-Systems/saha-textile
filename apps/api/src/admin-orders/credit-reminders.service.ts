@@ -16,6 +16,7 @@ import {
 	type TaxInvoiceRepository,
 } from '@saha-textile/core-domain';
 
+import { APP_CONFIG } from '../config/app-config';
 import {
 	BUSINESS_REPOSITORY,
 	NOTIFICATION_PORT,
@@ -25,6 +26,7 @@ import {
 } from '../infra/tokens';
 import { InvoicePdfService } from '../invoicing/invoice-pdf.service';
 import { noticeMoney } from './order-notices.service';
+import { payLinkToSend, PayLinks } from './pay-links';
 
 /** The reminder's message: its template, and the row that switches it in Settings › Communications. */
 export const PAYMENT_REMINDER_TEMPLATE = 'payment_reminder';
@@ -68,8 +70,11 @@ export class CreditRemindersService {
 		private readonly invoices: Pick<TaxInvoiceRepository, 'claimReminder' | 'releaseReminder'>,
 		@Inject(ORDER_SETTINGS_REPOSITORY) private readonly settings: Pick<OrderSettingsRepository, 'get'>,
 		@Inject(BUSINESS_REPOSITORY) private readonly businesses: Pick<BusinessRepository, 'findById'>,
-		@Inject(PAYMENT_REQUEST_REPOSITORY) private readonly requests: Pick<PaymentRequestRepository, 'listByOrder'>,
+		@Inject(PAYMENT_REQUEST_REPOSITORY)
+		private readonly requests: Pick<PaymentRequestRepository, 'listByOrder' | 'findById' | 'rekeyToken'>,
 		@Inject(NOTIFICATION_PORT) private readonly notifications: NotificationPort & Partial<NotificationSendCheck>,
+		/** Our pay links are worked out, never stored (`PayLinks`). */
+		@Inject(APP_CONFIG) private readonly payLinkConfig: ConstructorParameters<typeof PayLinks>[0],
 		@Optional() @Inject(InvoicePdfService) private readonly pdf: Pick<InvoicePdfService, 'render'> | null = null,
 	) {}
 
@@ -126,12 +131,16 @@ export class CreditRemindersService {
 		return business?.tradeName || business?.legalName || order.buyer?.name || '';
 	}
 
-	/** The order's payment link that can still be paid, when staff made one; else none. */
+	/**
+	 * The order's payment link that can still be paid, when staff made one; else none. The link is built again from
+	 * the request's id, as every message about a request does (`payLinkToSend`).
+	 */
 	private async payUrl(orderId: string, now: Date): Promise<string> {
 		const live = (await this.requests.listByOrder(orderId)).find(
-			(request) => request.status === 'active' && request.ourUrl && Date.parse(request.expiresAt) > now.getTime(),
+			(request) => request.status === 'active' && Date.parse(request.expiresAt) > now.getTime(),
 		);
-		return live?.ourUrl ?? '';
+		if (!live) return '';
+		return (await payLinkToSend(new PayLinks(this.payLinkConfig), this.requests, live)).link ?? '';
 	}
 
 	/**

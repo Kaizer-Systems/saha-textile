@@ -10,6 +10,8 @@ import {
 	type TaxInvoiceRepository,
 } from '@saha-textile/core-domain';
 
+import { PayLinks } from '../admin-orders/pay-links';
+import { APP_CONFIG } from '../config/app-config';
 import { type OpenPayRequest, type OrderGiftCardMoney, shopOrderSummary, shopOrderView } from './shop-order-view';
 import {
 	GIFT_CARD_REPOSITORY,
@@ -48,6 +50,10 @@ export class OrdersService {
 		@Optional()
 		@Inject(TAX_INVOICE_REPOSITORY)
 		private readonly taxInvoices: Pick<TaxInvoiceRepository, 'listForOrder'> | null = null,
+		/** Our pay links are worked out, never stored (`PayLinks`): the open request's Pay button needs one; last. */
+		@Optional()
+		@Inject(APP_CONFIG)
+		private readonly payLinkConfig: ConstructorParameters<typeof PayLinks>[0] | null = null,
 	) {}
 
 	/** A shopper's own orders, newest first, in the shape the shop shows (brief E06). */
@@ -127,25 +133,29 @@ export class OrdersService {
 
 	/**
 	 * Q2: the payment request open now on the shopper's own order, newest first: its pay page (the link its email and SMS
-	 * carry) and what it asks for. None when nothing is due, or the request has no link of ours.
+	 * carry) and what it asks for. None when nothing is due, or the request has no link of ours. The link is built
+	 * again from the request's id for the order's own buyer, who is signed in here; it is never stored.
 	 */
 	private async openRequest(order: Order): Promise<OpenPayRequest | null> {
 		if (!order.balance?.dueINR) return null;
 		const now = Date.now();
-		const open = ((await this.paymentRequests?.listByOrder(order.id)) ?? [])
-			.flatMap((request) =>
-				request.status === 'active' && request.ourUrl && Date.parse(request.expiresAt) > now
+		const requests = (await this.paymentRequests?.listByOrder(order.id)) ?? [];
+		const links = requests.length && this.payLinkConfig ? new PayLinks(this.payLinkConfig) : null;
+		const open = requests
+			.flatMap((request) => {
+				const url = links?.linkOf(request) ?? null;
+				return request.status === 'active' && url && Date.parse(request.expiresAt) > now
 					? [
 							{
-								url: request.ourUrl,
+								url,
 								amount: request.amount,
 								amountINR: request.amountINR,
 								currency: request.currency,
 								at: request.createdAt,
 							},
 						]
-					: [],
-			)
+					: [];
+			})
 			.sort((a, b) => b.at.localeCompare(a.at))[0];
 		return open ? { url: open.url, amount: open.amount, amountINR: open.amountINR, currency: open.currency } : null;
 	}

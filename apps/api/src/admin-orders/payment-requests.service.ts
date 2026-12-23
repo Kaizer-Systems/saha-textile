@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 
 import { ConflictException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import {
@@ -55,8 +55,9 @@ import { AdminOrdersService, type Actor } from './admin-orders.service';
 import { BooksPostingService } from '../ledger/books-posting';
 import { PaymentRoutingService } from '../fx/payment-routing.service';
 import { noticeItems, noticeMoney, OrderNoticesService } from './order-notices.service';
+import { hashPayToken, payLinkToSend, PayLinks } from './pay-links';
 
-export const hashPayToken = (token: string): string => createHash('sha256').update(token).digest('hex');
+export { hashPayToken };
 const minor = (amount: number): number => Math.round(amount * 100);
 /** How the link's gateway takes the money, in the shop checkout's own words, for the email's "Pay with …". */
 const PAYS_BY: Readonly<Record<PaymentRequest['gateway'], string>> = {
@@ -84,6 +85,10 @@ export type LinkEnd = 'paid' | 'cancelled' | 'expired' | 'waiting';
  * that day's rate with the markup (K10). Beside it, our forwarding link sahatextile.com/pay/<token>
  * (K1) always points at the order's current request. Check payment status asks the gateway and
  * records each captured payment once; a new request replaces and cancels the old one.
+ *
+ * Our link is never stored. Its token is worked out from the request's id with a server key (`PayLinks`), the
+ * database holds only the token's hash, and every answer to staff here carries the link built again (`ourUrl`).
+ * The link and its token are never written to the order's history, the audit trail or a log.
  */
 @Injectable()
 export class PaymentRequestsService {
@@ -107,6 +112,14 @@ export class PaymentRequestsService {
 		@Inject(PaymentRoutingService)
 		private readonly routing: Pick<PaymentRoutingService, 'current' | 'feeGstRate'> | null = null,
 	) {}
+
+	/**
+	 * Our links, worked out from each request's id (see `PayLinks`). Made from the configuration each time it is
+	 * asked for: nothing is kept between calls.
+	 */
+	private get links(): PayLinks {
+		return new PayLinks(this.config);
+	}
 
 	/**
 	 * What a request would be if sent now (oo07, pl05): the gateway the currency picks, today's rate
@@ -161,7 +174,7 @@ export class PaymentRequestsService {
 	}
 
 	/**
-	 * Creates the gateway's request; the token of our link is returned once, inside `ourUrl`. A £ or $ request is one
+	 * Creates the gateway's request; the answer carries our link (`ourUrl`), which is not stored. A £ or $ request is one
 	 * price for the store's `foreignLinkHours` (owner, 1 Dec), whatever `validDays` says; a rupee one lasts its days.
 	 * `from`: the link a wallet part-pay leaves a rest of (Q2 A): the rest keeps that link's price, with its own hours.
 	 */
@@ -237,11 +250,10 @@ export class PaymentRequestsService {
 			smsText: null,
 			items: [{ name: `Order ${order.orderNumber}`, quantity: 1, unitAmountMinor: minor(conversion.amount) }],
 		});
-		const token = randomBytes(24).toString('base64url');
-		const shopOrigin = this.config.media.shopOrigin?.replace(/\/$/, '') ?? null;
 		const at = now.toISOString();
+		const id = `req_${randomUUID()}`;
 		const request: PaymentRequest = {
-			id: `req_${randomUUID()}`,
+			id,
 			orderId,
 			number,
 			gateway,
@@ -252,8 +264,9 @@ export class PaymentRequestsService {
 			markupPercent: conversion.markupPercent,
 			gatewayRequestId: created.gatewayRequestId,
 			gatewayUrl: created.url,
-			tokenHash: hashPayToken(token),
-			ourUrl: shopOrigin ? `${shopOrigin}/pay/${token}` : null,
+			// Only the hash of the link's token is kept; the token is worked out from the id whenever the link is needed.
+			tokenHash: hashPayToken(this.links.token(id)),
+			ourUrl: null,
 			sentTo: {
 				email: contact.email,
 				mobile: contact.mobile ? `+${contact.mobile.countryCallingCode} ${contact.mobile.number}` : null,
@@ -286,7 +299,7 @@ export class PaymentRequestsService {
 				?.cancelPaymentRequest(old.gatewayRequestId as string)
 				.catch(() => undefined);
 		}
-		return request;
+		return this.links.withLink(request);
 	}
 
 	/** Check payment status (pl02, pl03): records each captured payment once, then the order is settled again. */
@@ -300,7 +313,11 @@ export class PaymentRequestsService {
 		}
 		const report = await port.fetchPaymentRequestStatus(request.gatewayRequestId);
 		const recorded = await this.apply(orderId, request, report, actor, now);
-		return { request: await this.requestOf(orderId, requestId), recorded: recorded !== null, payment: recorded };
+		return {
+			request: this.links.withLink(await this.requestOf(orderId, requestId)),
+			recorded: recorded !== null,
+			payment: recorded,
+		};
 	}
 
 	/**
@@ -490,7 +507,7 @@ export class PaymentRequestsService {
 		} finally {
 			await this.requests.releaseCancel(request.id, holder);
 		}
-		return this.requestOf(orderId, requestId);
+		return this.links.withLink(await this.requestOf(orderId, requestId));
 	}
 
 	/**
@@ -542,8 +559,18 @@ export class PaymentRequestsService {
 	}
 
 	/**
+	 * The requests of an order as its own staff read them: each with our link built again. A request whose link can
+	 * no longer be built shows none until it is sent again (see `payLinkToSend`).
+	 */
+	withLinks(requests: readonly PaymentRequest[]): PaymentRequest[] {
+		const links = this.links;
+		return requests.map((request) => links.withLink(request));
+	}
+
+	/**
 	 * pr01, pr02: the exact message before Send as SMS / Send as email. Our SMS goes only to Indian
-	 * mobile numbers (DLT); either channel can be switched off on Settings › Communications.
+	 * mobile numbers (DLT); either channel can be switched off on Settings › Communications. The link shown is the one
+	 * the send will carry: a request whose link cannot be built again shows the new one it is given when sent.
 	 */
 	async messagePreview(
 		orderId: string,
@@ -560,7 +587,8 @@ export class PaymentRequestsService {
 		else if (!(await this.notifications.isChannelEnabled(channel, 'transactional'))) {
 			unavailable = channel === 'sms' ? 'sms_off' : 'email_off';
 		}
-		const link = request.ourUrl ?? '';
+		const links = this.links;
+		const link = links.linkOf(request) ?? links.fresh(request.id) ?? '';
 		const text =
 			channel === 'sms'
 				? `Saha Textile: please pay for your order ${messageForm(order.orderNumber)} here: ${link} Thank you for shopping with us.`
@@ -576,12 +604,12 @@ export class PaymentRequestsService {
 		actor: Actor,
 		now = new Date(),
 	): Promise<{ request: PaymentRequest; status: NotificationResult['status'] }> {
-		const request = await this.requestOf(orderId, requestId);
-		if (!isRequestActive(request, now)) {
-			throw new ConflictException(
+		const found = await this.requestOf(orderId, requestId);
+		const ended = () =>
+			new ConflictException(
 				codedRefusal('request_not_active', 'This request has ended; request payment again first', 'requestId'),
 			);
-		}
+		if (!isRequestActive(found, now)) throw ended();
 		const preview = await this.messagePreview(orderId, requestId, channel);
 		if (preview.unavailable) {
 			throw new ConflictException(
@@ -592,6 +620,11 @@ export class PaymentRequestsService {
 		}
 		// messagePreview names a reason whenever there is nowhere to send to, so `to` is set from here.
 		const destination = String(preview.to);
+		// The link the message carries. A request whose link cannot be built again is given its new token here, before
+		// anything is sent, and is read again as stored, so what is saved below never brings the old hash back.
+		const links = this.links;
+		const { request, link } = await payLinkToSend(links, this.requests, found);
+		if (!isRequestActive(request, now)) throw ended();
 		const order = await this.orders.get(orderId);
 		const result = await this.notifications.send({
 			channel,
@@ -604,7 +637,7 @@ export class PaymentRequestsService {
 				order_number: channel === 'sms' ? messageForm(order.orderNumber) : order.orderNumber,
 				// What the link asks, in its own currency, and its end in India time, named (as the pay page writes it).
 				total: noticeMoney(request.amount, request.currency),
-				pay_url: request.ourUrl ?? '',
+				pay_url: link ?? '',
 				valid_until: `${indiaDateTime(request.expiresAt)} India time`,
 				// The email also lists the order (template order_payment_link): its items, subtotal and shipping as the
 				// order holds them, in the order's currency, and how the link's gateway takes the money. The SMS has no
@@ -638,7 +671,7 @@ export class PaymentRequestsService {
 				detail: { number: request.number, status: result.status },
 			});
 		});
-		return { request: sent, status: result.status };
+		return { request: links.withLink(sent), status: result.status };
 	}
 
 	private async requestOf(orderId: string, requestId: string): Promise<PaymentRequest> {

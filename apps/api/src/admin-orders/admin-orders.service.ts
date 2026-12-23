@@ -132,6 +132,7 @@ import { BooksDocumentsService } from '../invoicing/books-documents.service';
 import { PaymentMethodsService } from '../payment-methods/payment-methods.service';
 import { AccountHoldService } from '../invoicing/account-hold.service';
 import { CreditRemindersService } from './credit-reminders.service';
+import { PayLinks } from './pay-links';
 import { InvoicesService } from '../invoicing/invoices.service';
 import { BooksPostingService } from '../ledger/books-posting';
 import { AddressBookService } from '../addresses/address-book.service';
@@ -163,6 +164,7 @@ import {
 	TRANSACTION_MANAGER,
 	WALLET_REPOSITORY,
 } from '../infra/tokens';
+import { APP_CONFIG } from '../config/app-config';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 import { DEFAULT_SHIPPING_SETTINGS } from '../shipping/shipping-admin.service';
 import { orderMoved, parcelMoved, refuseIfMoved } from './order-moved';
@@ -532,6 +534,10 @@ export class AdminOrdersService implements OnModuleInit {
 		@Optional()
 		@Inject(CreditRemindersService)
 		private readonly creditReminders: Pick<CreditRemindersService, 'picture'> | null = null,
+		/** Our pay links are worked out, never stored (`PayLinks`): the order page's requests carry them; last. */
+		@Optional()
+		@Inject(APP_CONFIG)
+		private readonly payLinkConfig: ConstructorParameters<typeof PayLinks>[0] | null = null,
 	) {}
 
 	/** What the status machine reads beside the order: its issued invoices, and whether tax invoices are on. */
@@ -902,6 +908,7 @@ export class AdminOrdersService implements OnModuleInit {
 			pendingAtBank: payments.some((payment) => payment.state === 'pending'),
 		});
 		const invoicedINR = await this.invoicedTotal(id);
+		const payLinks = this.payLinkConfig ? new PayLinks(this.payLinkConfig) : null;
 		return {
 			// "On the invoice" is what the issued tax invoices state, added here so no screen adds invoices up itself.
 			order: {
@@ -910,7 +917,8 @@ export class AdminOrdersService implements OnModuleInit {
 				balance: live.balance && invoicedINR !== null ? { ...live.balance, invoicedINR } : live.balance,
 			},
 			payments,
-			requests,
+			// Each request with our link built again for the page's copy box; the stored request holds none.
+			requests: requests.map((request) => payLinks?.withLink(request) ?? request),
 			shipments,
 			parcels: parcelProgressOf(order, shipments),
 			payouts: await this.payoutsOf(payments),

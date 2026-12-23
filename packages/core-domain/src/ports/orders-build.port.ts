@@ -228,7 +228,18 @@ export interface PaymentRequestRepository {
 	findById(id: string): Promise<PaymentRequest | null>;
 	/** Our forwarding link: looked up by the token's hash, never the token. */
 	findByTokenHash(tokenHash: string): Promise<PaymentRequest | null>;
+	/**
+	 * Gives the request the hash of a new link token, in one guarded write: only while it still has the hash the
+	 * caller read (`from`). False when it no longer has: another caller changed it first, and the caller reads the
+	 * request again. This and the first save are the only writes of the hash; `save` never changes it, so a save made
+	 * from a copy read earlier cannot bring an old link back.
+	 */
+	rekeyToken(id: string, from: string, to: string): Promise<boolean>;
 	findByGatewayRequestId(gateway: string, gatewayRequestId: string): Promise<PaymentRequest | null>;
+	/**
+	 * Saves the request. The link (`ourUrl`) is never stored: it is worked out from the request's id with a server key
+	 * when an answer needs it. The token's hash is written when the request is first saved and by `rekeyToken` only.
+	 */
 	save(request: PaymentRequest, context?: TransactionContext): Promise<PaymentRequest>;
 	/** Active requests whose expiry has passed, for the sweep: never asked first, then the longest since last asked. */
 	listExpired(now: Date, limit: number): Promise<PaymentRequest[]>;

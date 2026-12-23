@@ -135,7 +135,11 @@ function harness(gatewayPayments: Array<{ gatewayReference: string; amountMinor:
 		{ get: async () => ({ phone: '+91 33 4000 1234', email: 'wecare@sahatextile.com' }) } as never,
 		new Map([['ccavenue', ccavenue]]) as never,
 		{ withTransaction: async (work: (context: unknown) => Promise<unknown>) => work({}) } as never,
-		{ media: { shopOrigin: 'https://localhost:4200/' } } as never,
+		{
+			media: { shopOrigin: 'https://localhost:4200/' },
+			cookies: { csrfSecret: 'unit-test-token-key' },
+			jwt: { refreshSecret: 'unit-test-refresh-key' },
+		} as never,
 		{
 			isChannelEnabled: async (channel: string) => channel !== 'whatsapp',
 			send: async (message: { channel: string; destination: string; templateKey: string }) => {

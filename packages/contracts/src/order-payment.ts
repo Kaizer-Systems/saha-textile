@@ -429,9 +429,13 @@ export const PaymentRequest = z.object({
 	/** The gateway's own request id and link (payit.cc/…, paypal.com/invoice/…). */
 	gatewayRequestId: z.string().nullable(),
 	gatewayUrl: z.string().nullable(),
-	/** Hash of the opaque token in our forwarding link; the token itself is shown once to staff. */
+	/** Hash of the opaque token in our forwarding link. The token is never stored: the server works it out from `id`. */
 	tokenHash: z.string(),
-	/** Our forwarding link (sahatextile.com/pay/<token>), for copy and for our own messages. */
+	/**
+	 * Our forwarding link (sahatextile.com/pay/<token>), for copy and for our own messages. Never stored: the server
+	 * works it out for an answer to the request's own staff or buyer, and it is blank in the stored record and when
+	 * the link can no longer be built (it is then given a new token the first time the request is sent again).
+	 */
 	ourUrl: z.string().nullable().default(null),
 	sentTo: z.object({ email: z.string().nullable(), mobile: z.string().nullable() }),
 	expiresAt: IsoDateTime,

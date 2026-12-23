@@ -58,7 +58,13 @@ const PaymentRequestSchema = new Schema<OrdersBuildDoc>(
 		orderId: { type: String, required: true },
 		status: { type: String, required: true },
 		expiresAt: { type: String, required: true },
+		/** The hash of our link's token: looked up by, and the guard of `rekeyToken`. The token is never stored. */
 		tokenHash: { type: String, required: true },
+		/**
+		 * Always blank: our link is worked out from the request's id with a server key, never stored. Declared so release
+		 * step 0073 can find the rows written before that, which still hold a link.
+		 */
+		ourUrl: { type: String, default: null },
 		gatewayKey: { type: String, default: null },
 		/** The expiry job's queue order (£/$ links, owner 1 Dec): declared, as every field a read sorts or filters by. */
 		lastCheckedAt: { type: String, default: null },

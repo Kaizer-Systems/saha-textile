@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 import {
 	BadRequestException,
@@ -8,33 +8,36 @@ import {
 	Optional,
 	UnauthorizedException,
 } from '@nestjs/common';
-import type {
-	CartGiftCard,
-	CheckoutGiftCards,
-	CartView,
-	CartViewLine,
-	CheckoutAddressChoice,
-	CheckoutHandoff,
-	CheckoutPlace,
-	CheckoutQuote,
-	CheckoutRequest,
-	Customer,
-	Order,
-	OrderGiftCard,
-	OrderLine,
-	OrderPayment,
-	PayBlockedReason,
-	ShippingCartTryResult,
+import {
+	PostalAddressInput,
+	type CartGiftCard,
+	type CheckoutGiftCards,
+	type CartView,
+	type CartViewLine,
+	type CheckoutAddressChoice,
+	type CheckoutHandoff,
+	type CheckoutPlace,
+	type CheckoutQuote,
+	type CheckoutRequest,
+	type Customer,
+	type Order,
+	type OrderGiftCard,
+	type OrderLine,
+	type OrderPayment,
+	type PayBlockedReason,
+	type PaymentGateway,
+	type ShippingCartTryResult,
 } from '@saha-textile/contracts';
 import {
 	DuplicateOrderKeyError,
 	applyCoupons,
 	asksForAddressInHomeCountry,
+	checkoutOrderKeyText,
+	checkoutSeenText,
 	decideInvoiceAddress,
 	firstCurrencyFor,
 	holdIsLive,
 	businessBuyer,
-	gstStateCodeOf,
 	holdUntilFrom,
 	isCompleteIndianAddress,
 	derivePaymentStatus,
@@ -83,10 +86,13 @@ import { childLines, keepsStock, parcelUnits, setLine } from '../orders/order-tr
 import { PaymentRoutingService } from '../fx/payment-routing.service';
 import { GiftCardCatalogueService } from '../gift-cards/gift-card-catalogue.service';
 import { type GiftCardPlan, GiftCardsService } from '../gift-cards/gift-cards.service';
-import { ShopPaymentsService } from './shop-payments.service';
+import { ShopPaymentsService, gatewayForNewPayment } from './shop-payments.service';
 
 /** To the paisa, half away from zero (owner's money rule, 19 Dec 2026). */
 const round2 = (amount: number): number => roundMoney(amount);
+
+/** A comparable value of a text: short, the same on every server, and it says nothing of what it was made from. */
+const valueOf = (text: string): string => createHash('sha256').update(text).digest('base64url');
 
 /** Everything the quote worked out, kept for placing the order from the same figures. */
 interface Built {
@@ -109,6 +115,8 @@ interface Built {
 	cards: CartViewLine[];
 	/** What the gift card balance takes, lot by lot. */
 	giftPlan: GiftCardPlan;
+	/** The gateway a new payment in this currency goes to (Settings › Payment method); null when none takes it. */
+	gateway: PaymentGateway | null;
 }
 
 /**
@@ -150,7 +158,7 @@ export class ShopCheckoutService {
 		/** Brief 26 revision 8 (E2): a gateway takes payments only once it has a bank to pay into; last, like the above. */
 		@Optional()
 		@Inject(PaymentRoutingService)
-		private readonly routing: Pick<PaymentRoutingService, 'gatewayReady'> | null = null,
+		private readonly routing: Pick<PaymentRoutingService, 'gatewayReady' | 'current'> | null = null,
 		/** Gift cards (7 Dec 2026): the gift card balance spent first, and gift cards bought; last, like the above. */
 		@Optional()
 		@Inject(GiftCardsService)
@@ -176,8 +184,22 @@ export class ShopCheckoutService {
 	}
 
 	/**
-	 * Pay. A repeated key (a double press, or Pay again after an unfinished payment) reuses the order:
-	 * its pieces are held again when the hold has ended, and a new attempt starts.
+	 * Pay. One checkout makes one order (audit B-09, A-43):
+	 *
+	 * - the same request sent again (its `idempotencyKey`) answers with its order;
+	 * - another request for the same checkout (Pay in a second tab, Back and Pay again, a second API copy) finds the
+	 *   order that already waits for payment by the checkout's key, which is what the shopper saw plus the business
+	 *   details typed at Pay. The database allows one such order at a time (`once-per.ts`), so two requests arriving
+	 *   together still end with one order and one hold on the pieces;
+	 * - only when neither exists is an order made, and then only if the live bag still gives what the shopper saw.
+	 *
+	 * A reused order has its pieces held again when the hold has ended, and a new attempt starts. Each press is its
+	 * own attempt at the gateway; when two gateway pages of the one order are both paid, the second payment is kept
+	 * on the order as money paid ahead and the order is flagged `paidTwice` for staff to refund
+	 * (`ShopPaymentsService.record`).
+	 *
+	 * A checkout changed in any way (an address corrected, a line added, another currency) has another key and makes
+	 * its own order; the earlier one stays open until it is paid or the unpaid sweep cancels it.
 	 */
 	async place(
 		input: CheckoutPlace,
@@ -187,10 +209,20 @@ export class ShopCheckoutService {
 	): Promise<CheckoutHandoff> {
 		if (!principal || principal.audience !== 'storefront') throw new UnauthorizedException('Sign in to check out');
 		const key = `shop:${principal.userId}:${input.idempotencyKey}`;
-		const existing = await this.orders.findByIdempotencyKey(key);
+		const checkoutKey = valueOf(
+			checkoutOrderKeyText(
+				principal.userId,
+				input.seen,
+				input.buyer.kind === 'business'
+					? { businessName: input.buyer.businessName, gstin: input.buyer.gstin, taxId: input.buyer.taxId }
+					: { businessName: null, gstin: null, taxId: null },
+			),
+		);
+		const existing =
+			(await this.orders.findByIdempotencyKey(key)) ?? (await this.orders.findOpenByCheckoutKey(checkoutKey));
 		const order = existing
 			? await this.reuse(existing, now)
-			: await this.create(input, principal, key, locale, now);
+			: await this.create(input, principal, { request: key, checkout: checkoutKey }, locale, now);
 		// The customer wallet paid it all: placed now, nothing to pay at a gateway.
 		if (order.status === 'awaiting_payment' && (await this.walletCovers(order))) {
 			const placed = await this.payments.placedByWallet(order, now);
@@ -241,7 +273,7 @@ export class ShopCheckoutService {
 	private async create(
 		input: CheckoutPlace,
 		principal: AuthenticatedPrincipal,
-		key: string,
+		keys: { request: string; checkout: string },
 		locale: string,
 		now: Date,
 	): Promise<Order> {
@@ -252,36 +284,28 @@ export class ShopCheckoutService {
 				codedRefusal('pay_blocked', 'Pay is off for this checkout', 'checkout', { reason: quote.payBlocked }),
 			);
 		}
-		// Wallet brief W5 / Q7: what the screen showed must still hold; our rate may have moved since it loaded. The
-		// refusal is the page's own (path `request`): its rate popup explains it, so the shop's error toast stays out.
-		const walletTakes = quote.wallet?.takes ?? 0;
-		const giftCardTakes = quote.giftCards?.takes ?? 0;
-		const moved = (a: number, b: number) => Math.round(a * 100) !== Math.round(b * 100);
-		if (
-			input.expected &&
-			(moved(input.expected.total, quote.totals.total) ||
-				moved(input.expected.walletTakes, walletTakes) ||
-				moved(input.expected.giftCardTakes ?? 0, giftCardTakes))
-		)
+		// What the shopper saw must still hold (audit A-43, L-11; wallet brief W5 / Q7), for every order: the bag's
+		// lines, the addresses, the coupons, the delivery charge, what the wallet and the gift card balance take, the
+		// total and, through it, our rate. The live bag priced again gives another value when any of them changed
+		// while the page was open. The refusal is the page's own (path `request`): its popup shows the new figures,
+		// so the shop's error toast stays out.
+		if (input.seen !== quote.seen) {
+			const walletTakes = quote.wallet?.takes ?? 0;
 			throw new ConflictException(
-				codedRefusal('checkout_amount_changed', 'The total changed; please check it and pay again', 'request', {
-					totalBefore: input.expected.total,
-					totalAfter: quote.totals.total,
-					walletTakesBefore: input.expected.walletTakes,
-					walletTakesAfter: walletTakes,
-					// The popup's "from X to Y": our rate now (₹ per unit); 0 for a rupee order.
-					inrPerUnitAfter: quote.wallet?.inrPerUnit ?? 0,
-				}),
+				codedRefusal(
+					'checkout_amount_changed',
+					'Your order changed; please check it and pay again',
+					'request',
+					{
+						totalBefore: input.expected?.total ?? 0,
+						totalAfter: quote.totals.total,
+						walletTakesBefore: input.expected?.walletTakes ?? 0,
+						walletTakesAfter: walletTakes,
+						// The popup's "from X to Y": our rate now (₹ per unit); 0 for a rupee order.
+						inrPerUnitAfter: quote.wallet?.inrPerUnit ?? 0,
+					},
+				),
 			);
-		// "Save to my addresses" with "Name this address" (shop17): saved when Pay is pressed.
-		for (const choice of [input.delivery, input.billing]) {
-			if (choice?.kind === 'new' && choice.saveAs) {
-				await this.addressBook.add(built.customer.id, {
-					...choice.address,
-					label: choice.saveAs,
-					isDefault: false,
-				});
-			}
 		}
 		const at = now.toISOString();
 		const actor = { id: built.customer.id, name: built.customer.displayName ?? built.billing.fullName };
@@ -363,7 +387,8 @@ export class ShopCheckoutService {
 			promotionsApplied: [],
 			totalINR: round2(quote.totals.totalINR - promoINR),
 			totalPaid: round2(quote.totals.total - convertINR(promoINR)),
-			gateway: quote.currency === 'INR' ? 'ccavenue' : 'paypal',
+			// Recorded for the order's own reading; each payment attempt names the gateway that takes it.
+			...(built.gateway ? { gateway: built.gateway } : {}),
 			status: 'awaiting_payment',
 			statusTimeline: [{ status: 'awaiting_payment', at }],
 			channel: 'shop',
@@ -415,7 +440,7 @@ export class ShopCheckoutService {
 		};
 		for (let retry = 0; ; retry += 1) {
 			try {
-				return await this.transactions.withTransaction(async (context) => {
+				const made = await this.transactions.withTransaction(async (context) => {
 					const orderNumber = await this.numbers.orderNumber(context, now);
 					// Where it goes from (accounts brief M2; Order to Invoice brief: one place, or two by itself), before its
 					// pieces are kept there.
@@ -426,7 +451,14 @@ export class ShopCheckoutService {
 						lines: base.lines.map((line) => ({ ...line, held: keepsStock(line) })),
 					});
 					await this.stock.reserve(order, order.lines, built.customer.id, context, at);
-					const created = await this.orders.create(order, key, context, metaOf(order));
+					// The checkout's key goes on the order with it, in this one write: a copy of what the order was made
+					// from, kept as issued on purpose (it names the checkout and never follows the bag afterwards). A
+					// second order for the same checkout meets the database's rule here and this whole step is undone:
+					// its number, its hold on the pieces and anything the wallet or a gift card paid.
+					const created = await this.orders.create(order, keys.request, context, {
+						...metaOf(order),
+						checkoutKey: keys.checkout,
+					});
 					// The gift card balance first (soonest expiry first), then the wallet: each paid with the order, in the
 					// same step (tenders, never discounts; promotional money is the discount above), so the order's money
 					// reads them at once: lists, payment links and Pay all see what is still due.
@@ -464,14 +496,31 @@ export class ShopCheckoutService {
 					};
 					return this.orders.update(withShare, created.revision, context, metaOf(withShare));
 				});
+				// "Save to my addresses" with "Name this address" (shop17): saved when Pay made the order, so a press
+				// that found the order already made saves nothing a second time.
+				for (const choice of [input.delivery, input.billing]) {
+					if (choice?.kind === 'new' && choice.saveAs) {
+						await this.addressBook.add(built.customer.id, {
+							...choice.address,
+							label: choice.saveAs,
+							isDefault: false,
+						});
+					}
+				}
+				return made;
 			} catch (error) {
 				if (isOrderNumberClash(error) && retry < 4) {
 					// B-24: the next try takes another number (a counting format's counter is moved past this one).
 					await this.numbers.skipOrderNumber(now);
 					continue;
 				}
-				if (error instanceof DuplicateOrderKeyError && error.key === 'idempotencyKey') {
-					const first = await this.orders.findByIdempotencyKey(key);
+				// Another request made the order first (the same request again, or the same checkout from another tab
+				// or API copy): this one's work was undone with its transaction, and it carries on with that order.
+				if (error instanceof DuplicateOrderKeyError && error.key !== 'orderNumber') {
+					const first =
+						error.key === 'idempotencyKey'
+							? await this.orders.findByIdempotencyKey(keys.request)
+							: await this.orders.findOpenByCheckoutKey(keys.checkout);
 					if (first) return this.reuse(first, now);
 				}
 				throw error;
@@ -561,8 +610,9 @@ export class ShopCheckoutService {
 		const deliveryCountry = delivery.countryCode ?? delivery.country;
 		const business = businessBuyer(
 			input.buyer,
-			// An older saved address may hold only the State's name: its code is worked out from it (review A7).
-			{ countryCode: billingCountry, gstStateCode: billing.gstStateCode ?? gstStateCodeOf(billing.state) },
+			// The State's GST code as the address check gave it from the country data (saved addresses are checked
+			// again on use), never worked out from a typed State name.
+			{ countryCode: billingCountry, gstStateCode: billing.gstStateCode ?? null },
 			shippingSettings.homeCountry,
 		);
 		if ('problem' in business) {
@@ -650,11 +700,15 @@ export class ShopCheckoutService {
 		const conversion = await this.currency.convert(0, code).catch(() => {
 			throw new BadRequestException(codedRefusal('currency_unknown', 'That currency is not on sale', 'currency'));
 		});
-		const gatewayId = code === 'INR' ? 'ccavenue' : 'paypal';
+		// Settings › Payment method decides which gateway takes a new payment in this currency (owner OD20; audit
+		// IB-4); a gateway switched off there takes none, whatever keys the server holds.
+		const gatewayId = await gatewayForNewPayment(code, this.routing);
 		// Revision 8 (E2): keys set, and a bank chosen for the gateway to pay into. Decided once the wallet is known
 		// (below): a wallet that pays the whole order needs no gateway (wallet brief W2).
 		const gatewayMissing =
-			!this.gateways.get(gatewayId) || (!!this.routing && !(await this.routing.gatewayReady(gatewayId)));
+			!gatewayId ||
+			!this.gateways.get(gatewayId) ||
+			(!!this.routing && !(await this.routing.gatewayReady(gatewayId)));
 		const convert = (amountINR: number) =>
 			code === 'INR'
 				? round2(amountINR)
@@ -788,7 +842,53 @@ export class ShopCheckoutService {
 		// A gift card bought in the shop's currency costs exactly what was typed (its rupees were chosen to convert back).
 		const cardPrice = (line: CartViewLine) =>
 			line.giftCard?.currency === code ? line.giftCard.amount : convert(line.lineTotalINR);
+		// What the shopper saw (core `checkoutSeenText`): everything this quote was priced from and the order will be
+		// made from, as one value the page sends back with Pay. Worked out from the live bag each time, never stored.
+		const seenLine = (line: CartViewLine) => ({
+			lineId: line.id,
+			productId: line.productId,
+			variationId: line.variationId,
+			quantity: line.quantity,
+			unitPriceINR: line.unitPriceINR,
+			lineTotalINR: line.lineTotalINR,
+			lineTotal: line.giftCard ? cardPrice(line) : convert(line.lineTotalINR),
+			couponINR: couponByLine.get(line.id) ?? 0,
+			options: line.options,
+			measurements: line.measurements,
+			parts: line.children.map((child) => ({
+				productId: child.productId,
+				variationId: child.variantId,
+				quantity: child.quantity,
+			})),
+			madeToOrder: line.madeToOrder === true,
+			giftCard: line.giftCard ?? null,
+		});
+		const seen = valueOf(
+			checkoutSeenText({
+				customerId: customer.id,
+				currency: code,
+				lines: [...goods, ...cards].map(seenLine),
+				coupons: run.applied,
+				shipping: {
+					chargeINR: shippingINR,
+					charge: convert(shippingINR),
+					zone:
+						shippingResult?.zone ??
+						(deliveryCountry === shippingSettings.homeCountry ? 'domestic' : 'international'),
+				},
+				totalINR,
+				total: convert(totalINR),
+				wallet: { takesINR, takes: convert(takesINR) },
+				giftCards: { takesINR: giftINR, takes: giftPlan.view?.takes ?? 0 },
+				delivery: { ...delivery, country: deliveryCountry },
+				billing: { ...billing, country: billingCountry },
+				billingSameAsDelivery: input.billing === null,
+				addressInIndia: india,
+				invoiceSource: invoice.source,
+			}),
+		);
 		const quote: CheckoutQuote = {
+			seen,
 			wallet,
 			giftCards: giftPlan.view,
 			currency: code,
@@ -854,6 +954,7 @@ export class ShopCheckoutService {
 			goods,
 			cards,
 			giftPlan,
+			gateway: gatewayMissing ? null : gatewayId,
 		};
 	}
 
@@ -868,7 +969,37 @@ export class ShopCheckoutService {
 				throw new BadRequestException(
 					codedRefusal('address_missing', 'That saved address does not exist', path),
 				);
-			return row as CheckedPostalAddress;
+			// A saved address is checked again each time it is used (audit A-57), by the same check a typed address
+			// gets: a row may have been saved before the country rules, or its country data may have changed since.
+			// The order then keeps the State's name and, in India, its GST State code from the country data, never
+			// from what was once typed. A row the check cannot take (no country code, no mobile, a PIN code that is
+			// not in its State) is refused here, in the shopper's reach: they correct it or type a new one.
+			const typed = PostalAddressInput.safeParse({
+				fullName: row.fullName,
+				line1: row.line1,
+				line2: row.line2,
+				landmark: row.landmark,
+				city: row.city,
+				state: row.state,
+				subdivisionCode: row.subdivisionCode,
+				postalCode: row.postalCode,
+				countryCode: row.countryCode,
+				mobile: row.mobile,
+				altMobile: row.altMobile,
+			});
+			const refusal = () =>
+				new BadRequestException(
+					codedRefusal(
+						'saved_address_incomplete',
+						'That saved address needs correcting before it can be used',
+						path,
+					),
+				);
+			if (!typed.success) throw refusal();
+			return this.addressBook.check(typed.data).catch((error: unknown) => {
+				if (error instanceof BadRequestException) throw refusal();
+				throw error;
+			});
 		}
 		const checked = await this.addressBook.check(choice.address);
 		return checked;

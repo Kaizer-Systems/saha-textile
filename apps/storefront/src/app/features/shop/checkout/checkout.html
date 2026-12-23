@@ -793,7 +793,7 @@
 							{{ payWords() }}
 						</button>
 						} @else if (quote.isError()) {
-						<p class="small text-danger mb-0">{{ 'chk_quote_failed' | transloco }}</p>
+						<p class="small text-danger mb-0">{{ quoteProblem() | transloco }}</p>
 						} @else {
 						<app-no-data
 							[class]="'no-data-added'"
@@ -815,7 +815,10 @@
 		</div>
 	</div>
 </section>
-<!-- Wallet brief W5: the shop's own confirmation popup (icon, title, text, one button) when Pay found our rate moved. -->
+<!--
+	The shop's own confirmation popup (icon, title, text, one button) when Pay found the checkout changed while the page
+	was open. Wallet brief W5: our rate moved. Otherwise the order itself changed (a price, an offer, the cart, an address).
+-->
 <ng-template
 	#rateChanged
 	let-modal
@@ -827,9 +830,11 @@
 			class="modal-title"
 			id="rate-changed-title"
 		>
-			{{ 'chk_rate_changed_title' | transloco }}
+			{{ (change.rateOnly ? 'chk_rate_changed_title' : 'chk_order_changed_title') | transloco }}
 		</h5>
-		@if (change.takesINR > 0) {
+		@if (!change.rateOnly) {
+		<p>{{ 'chk_order_changed_text' | transloco: { toPay: money(change.toPay) } }}</p>
+		} @else if (change.takesINR > 0) {
 		<p>
 			{{ 'chk_rate_changed_text' | transloco: { one: oneUnit(), before: rateWords(change.rateBefore), after:
 			rateWords(change.rateAfter), rupees: rupees(change.takesINR), takesAfter: money(change.takesAfter),

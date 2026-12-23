@@ -43,9 +43,12 @@ export class StaleRevisionError extends Error {
 	}
 }
 
-/** Thrown when an order number (or its stripped form) or an idempotency key already exists. */
+/**
+ * Thrown when an order number (or its stripped form) or an idempotency key already exists, or when an order made from
+ * the same checkout (`checkoutKey`) is already waiting for payment.
+ */
 export class DuplicateOrderKeyError extends Error {
-	constructor(readonly key: 'orderNumber' | 'idempotencyKey') {
+	constructor(readonly key: 'orderNumber' | 'idempotencyKey' | 'checkoutKey') {
 		super(`Duplicate order ${key}`);
 		this.name = 'DuplicateOrderKeyError';
 	}
@@ -83,6 +86,13 @@ export interface OrderWriteMeta {
 	/** References found elsewhere (tracking numbers, payment references) the order is found by. */
 	searchExtras?: readonly string[];
 	attention?: readonly string[];
+	/**
+	 * Shop checkout only, read when the order is created: the key of what the order was made from (core
+	 * `checkoutOrderKeyText`, hashed). One order per key waits for payment at a time, so Pay pressed in two tabs or
+	 * taken by two servers makes one order. Kept as issued on purpose: it names the checkout the order came from and
+	 * never follows the bag afterwards.
+	 */
+	checkoutKey?: string;
 }
 
 /** Orders as the admin works with them (the shop's reads stay on `OrderRepository`). */
@@ -91,6 +101,8 @@ export interface AdminOrderRepository {
 	/** Exact or message form (`ST-48213-90761` or `ST4821390761`). */
 	findByNumber(number: string): Promise<Order | null>;
 	findByIdempotencyKey(key: string): Promise<Order | null>;
+	/** The shop order made from this checkout that still waits for payment, if there is one (`OrderWriteMeta.checkoutKey`). */
+	findOpenByCheckoutKey(key: string): Promise<Order | null>;
 	/** Saves a new order; refuses a number that already exists (stripped form included). */
 	create(
 		order: Order,

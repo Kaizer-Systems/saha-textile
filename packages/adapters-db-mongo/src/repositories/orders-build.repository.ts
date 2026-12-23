@@ -119,6 +119,8 @@ export function orderSearchKeys(order: Order, extra: readonly string[] = []): st
 export interface OrderWriteMeta {
 	searchExtras?: readonly string[];
 	attention?: readonly string[];
+	/** Shop checkout: the key of what the order was made from, written when the order is created (see the port). */
+	checkoutKey?: string;
 }
 
 function orderSetFields(
@@ -294,6 +296,15 @@ export class MongoAdminOrderRepository implements AdminOrderRepository {
 		return doc ? toOrder(doc) : null;
 	}
 
+	/** Only an order still awaiting payment: once it is paid or cancelled the same checkout may make a new one. */
+	async findOpenByCheckoutKey(key: string): Promise<Order | null> {
+		const doc = await OrderModel.findOne({ checkoutKey: key, status: 'awaiting_payment' })
+			.session(joined())
+			.lean<OrderDoc>()
+			.exec();
+		return doc ? toOrder(doc) : null;
+	}
+
 	async create(
 		order: Order,
 		idempotencyKey: string | null,
@@ -302,14 +313,25 @@ export class MongoAdminOrderRepository implements AdminOrderRepository {
 	): Promise<Order> {
 		const fields = orderSetFields(order, meta, []);
 		try {
-			await OrderModel.create([{ _id: order.id, ...fields, ...(idempotencyKey ? { idempotencyKey } : {}) }], {
-				session: sessionFrom(context),
-			});
+			await OrderModel.create(
+				[
+					{
+						_id: order.id,
+						...fields,
+						...(idempotencyKey ? { idempotencyKey } : {}),
+						// The checkout's key: written here only, kept as issued (it never follows the bag afterwards).
+						...(meta.checkoutKey ? { checkoutKey: meta.checkoutKey } : {}),
+					},
+				],
+				{ session: sessionFrom(context) },
+			);
 		} catch (error) {
 			const duplicate = error as { code?: number; keyPattern?: Record<string, unknown> };
 			if (duplicate?.code === 11000) {
 				const key = Object.keys(duplicate.keyPattern ?? {})[0];
-				throw new DuplicateOrderKeyError(key === 'idempotencyKey' ? 'idempotencyKey' : 'orderNumber');
+				throw new DuplicateOrderKeyError(
+					key === 'idempotencyKey' || key === 'checkoutKey' ? key : 'orderNumber',
+				);
 			}
 			throw error;
 		}

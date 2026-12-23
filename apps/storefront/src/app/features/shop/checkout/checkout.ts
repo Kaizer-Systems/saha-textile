@@ -61,6 +61,19 @@ export interface RateChange {
 	toPay: number;
 }
 
+/**
+ * What the checkout's popup says when Pay finds the checkout changed while the page was open: the rate popup's figures
+ * when only our rate moved; when the order itself changed (a price, an offer, the cart, an address), that it changed and
+ * the new amount to pay.
+ */
+export interface CheckoutChange extends RateChange {
+	/**
+	 * Only our rate moved: the order comes to the same rupees and to another amount in its own currency. False when
+	 * the order itself changed, and always for an order in rupees.
+	 */
+	rateOnly: boolean;
+}
+
 /** Wallet brief W2: an order the wallet paid in full, handed to the return page in the history state. */
 export interface WalletPaidOrder {
 	orderId: string;
@@ -267,8 +280,8 @@ export class Checkout {
 		const key = `chk_wallet_held_${all ? 'all' : 'part'}${order ? '' : '_no_order'}`;
 		return { all, key, params: { amount: this.rupees(wallet.heldINR), order } };
 	});
-	/** W5: set when Pay finds our rate moved; the popup reads it. */
-	readonly rateChange = signal<RateChange | null>(null);
+	/** Set when Pay finds the checkout changed while the page was open (W5: our rate; or the order itself); the popup reads it. */
+	readonly rateChange = signal<CheckoutChange | null>(null);
 	private readonly rateChangedPopup = viewChild<TemplateRef<unknown>>('rateChanged');
 
 	readonly restTail = payRestTail;
@@ -352,6 +365,15 @@ export class Checkout {
 	}));
 
 	readonly q = computed<CheckoutQuote | null>(() => this.quote.data() ?? null);
+	/**
+	 * Why there is no total: a saved address the server will not take as it is (saved before the country rules, or its
+	 * PIN code no longer fits its State) says so, with the way out; anything else is "try again".
+	 */
+	readonly quoteProblem = computed(() =>
+		refusalCode(this.quote.error(), '') === 'saved_address_incomplete'
+			? 'chk_saved_address_incomplete'
+			: 'chk_quote_failed',
+	);
 	readonly freeDelivery = computed(() => this.q()?.coupons.find((row) => row.kind === 'freeDelivery') ?? null);
 	readonly goodsCoupons = computed(() => (this.q()?.coupons ?? []).filter((row) => row.kind !== 'freeDelivery'));
 	/**
@@ -556,8 +578,10 @@ export class Checkout {
 	}
 
 	/**
-	 * W5: our rate moved while the page was open. Nothing was charged; the page takes the new figures and the popup says
-	 * what changed: the rate, what the wallet takes off now, and the new amount to pay.
+	 * Pay found the checkout changed while the page was open (the server priced the live bag again and it is no longer
+	 * what this page showed). Nothing was charged; the page takes the new figures and the popup says what changed. W5:
+	 * when only our rate moved, the rate, what the wallet takes off now, and the new amount to pay. Otherwise (a price,
+	 * an offer, the bag or an address changed) that the order changed, and the new amount to pay.
 	 */
 	async showRateChange(params: Record<string, number>, before: CheckoutQuote): Promise<void> {
 		// The re-read's own answer: the page's figures take it a moment after this promise settles, so reading them
@@ -567,7 +591,12 @@ export class Checkout {
 		const walletUsed = this.useWallet() && !!wallet && wallet.takesINR > 0;
 		const freshGift = fresh.giftCards;
 		const gift = this.useGiftCards() && freshGift && !freshGift.blocked ? freshGift.takes : 0;
+		const paise = (amount: number) => Math.round(amount * 100);
 		this.rateChange.set({
+			// The same rupees and another amount in the order's currency: nothing but our rate moved.
+			rateOnly:
+				paise(fresh.totals.totalINR) === paise(before.totals.totalINR) &&
+				paise(fresh.totals.total) !== paise(before.totals.total),
 			rateBefore: before.wallet?.inrPerUnit ?? 0,
 			rateAfter: params['inrPerUnitAfter'] ?? 0,
 			takesBefore: params['walletTakesBefore'] ?? 0,
@@ -595,20 +624,18 @@ export class Checkout {
 		if (!request || !q || q.payBlocked || this.businessProblem() !== null || this.busy()) return;
 		this.busy.set(true);
 		this.error.set(null);
-		// W5 / Q7: with the wallet, or in a currency other than ₹, Pay sends what the screen showed; the server charges
-		// nothing when our rate has moved since.
+		// Every Pay sends what the screen showed (W5 / Q7, and for every order): the quote's own `seen` value and its
+		// figures. The server prices the live bag again and charges nothing when a price, an offer, the bag, an address
+		// or our rate has changed since this quote.
 		const withWallet = this.useWallet() && !!q.wallet;
 		// The gift cards too: the screen's figure goes with Pay, and a balance spent elsewhere meanwhile stops it.
 		const withGift = this.giftUsed();
 		const giftCardTakes = withGift ? (q.giftCards as CheckoutGiftCardsView).takes : null;
-		const expected =
-			withWallet || withGift || (q.currency ?? 'INR') !== 'INR'
-				? {
-						total: q.totals.total,
-						walletTakes: q.wallet?.takes ?? 0,
-						...(giftCardTakes !== null ? { giftCardTakes } : {}),
-					}
-				: null;
+		const expected = {
+			total: q.totals.total,
+			walletTakes: q.wallet?.takes ?? 0,
+			...(giftCardTakes !== null ? { giftCardTakes } : {}),
+		};
 		try {
 			const handoff = await firstValueFrom(
 				this.gateway.place({
@@ -616,7 +643,10 @@ export class Checkout {
 					useWallet: withWallet,
 					useGiftCards: withGift,
 					expected,
+					seen: q.seen,
 					buyer: this.buyer(),
+					// Names this one request. One checkout still makes one order however often Pay is pressed: the
+					// server knows the order by what the shopper saw.
 					idempotencyKey: `shop-${crypto.randomUUID()}`,
 				}),
 			);
@@ -641,6 +671,11 @@ export class Checkout {
 				// Spent elsewhere meanwhile: nothing was charged; the step shows the balance as it is now.
 				this.error.set(this.transloco.translate('chk_gc_balance_changed'));
 				await this.quote.refetch();
+				return;
+			}
+			if (code === 'saved_address_incomplete') {
+				// The saved address was changed after this page priced the order: nothing was charged.
+				this.error.set(this.transloco.translate('chk_saved_address_incomplete'));
 				return;
 			}
 			this.error.set(

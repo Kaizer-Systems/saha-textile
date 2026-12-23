@@ -11,6 +11,8 @@ import {
 } from '@nestjs/common';
 import {
 	OrderSettings,
+	PaymentGateway,
+	PaymentRoutingSettings,
 	type CheckoutConfirm,
 	type CheckoutPaymentOutcome,
 	type Order,
@@ -37,6 +39,7 @@ import {
 	type PaymentRequestRepository,
 	refundEvent,
 	refundsToWallet,
+	routePaymentGateway,
 	type ShippingRuleRepository,
 	type TransactionContext,
 	type TransactionManagerPort,
@@ -75,7 +78,7 @@ import {
 } from '../infra/tokens';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 import { DEFAULT_SHIPPING_SETTINGS } from '../shipping/shipping-admin.service';
-import { PaymentRoutingService } from '../fx/payment-routing.service';
+import { PaymentRoutingService, gatewayRoutingOf } from '../fx/payment-routing.service';
 
 const SYSTEM: Actor = { id: null, name: 'System' };
 const PAID = new Set<PaymentAttempt['state']>(['authorized', 'captured']);
@@ -125,8 +128,28 @@ export function cancelledAsUnpaid(order: Order): boolean {
 	return last?.detail['reason'] === 'notPaid' && last.detail['auto'] === true;
 }
 
-/** Brief 26 revision 8 (E2): the gateway behind each way of paying, as Settings › Payment method names it. */
-const SETTINGS_ID = { inr: 'ccavenue', paypal: 'paypal' } as const;
+/**
+ * The gateway that takes a NEW payment in a currency, as Settings › Payment method has it now (owner OD20; audit
+ * IB-4): the shop's own currency goes to the INR gateway that is switched on, every other currency to the gateway for
+ * foreign currencies while it takes new payments. Null when the one for this currency is switched off, or is a
+ * gateway no adapter is built for: Pay then stays off, it never falls through to another gateway.
+ *
+ * Only new payments are routed. A payment already started is settled, refunded and answered by the gateway its own
+ * attempt names (`gatewayNamed(attempt.gateway)`), whatever the switches say afterwards.
+ *
+ * Read from the saved settings each time: nothing is kept in this process, so every API copy routes alike. With no
+ * routing service wired (unit tests), the settings are the ones a new shop starts with.
+ */
+export async function gatewayForNewPayment(
+	currency: string,
+	routing: Pick<PaymentRoutingService, 'current'> | null,
+): Promise<PaymentGateway | null> {
+	const settings = routing ? await routing.current() : PaymentRoutingSettings.parse({});
+	const route = routePaymentGateway(currency, gatewayRoutingOf(settings));
+	if ('problem' in route) return null;
+	const built = PaymentGateway.safeParse(route.gateway);
+	return built.success ? built.data : null;
+}
 
 @Injectable()
 export class ShopPaymentsService {
@@ -284,12 +307,15 @@ export class ShopPaymentsService {
 	 * A new attempt for an order waiting for payment, and the hand-off to the gateway. A press within a
 	 * minute of the last one answers with the same hand-off, so a double click can't start two payments.
 	 */
-	/** The gateway that takes this currency, once its keys are set and (revision 8, E2) it has a bank to pay into. */
+	/**
+	 * The gateway that takes a new payment in this currency: the one Settings › Payment method routes it to
+	 * (`gatewayForNewPayment`), once its keys are set and (revision 8, E2) it has a bank to pay into.
+	 */
 	private async readyGateway(currency: string) {
-		const gatewayId = currency === 'INR' ? 'inr' : 'paypal';
-		const port = gatewayId === 'inr' ? this.gateways.inr : this.gateways.paypal;
-		if (!port || !this.routing) return port;
-		return (await this.routing.gatewayReady(SETTINGS_ID[gatewayId])) ? port : null;
+		const gatewayId = await gatewayForNewPayment(currency, this.routing);
+		const port = gatewayId ? gatewayNamed(this.gateways, gatewayId) : null;
+		if (!gatewayId || !port || !this.routing) return port;
+		return (await this.routing.gatewayReady(gatewayId)) ? port : null;
 	}
 
 	async start(order: Order, locale: string, now = new Date()): Promise<PaymentAttempt> {

@@ -253,7 +253,12 @@ describe('shop checkout Pay (place)', () => {
 			{ withTransaction: async <T>(work: (context: object) => Promise<T>) => work({}) } as never,
 		);
 		const handoff = await svc.place(
-			{ ...request('IN', null, 'INR'), idempotencyKey: 'key-0123456789abcdef' },
+			{
+				...request('IN', null, 'INR'),
+				idempotencyKey: 'key-0123456789abcdef',
+				// The value the quote on screen carried (a SHA-256 in URL-safe base64).
+				seen: 'Nf3oGQ0qVbM1pXk8s2yZc7uHh4tLr9wE6aJdBnCiKxA',
+			},
 			principal,
 			'en',
 			new Date('2026-11-20T10:00:00.000Z'),

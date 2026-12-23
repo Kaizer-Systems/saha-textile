@@ -14,6 +14,7 @@ import {
 	TDS_CHALLAN_KEY,
 } from './models/guarded-indexes';
 import { CONSENT_CUSTOMER_KEY, CONSENT_GUEST_KEY, CONSENT_REQUEST_KEY } from './models/marketing-consent.model';
+import { OPEN_CHECKOUT_KEY } from './models/order.model';
 import { WELCOME_COUPON_KEY } from './models/orders-build.model';
 import { LIVE_EXTRA_KEY } from './models/rbac.model';
 import { REFUND_VOUCHER_EVENT_KEY, REFUND_VOUCHER_NUMBER_KEY } from './models/returns.model';
@@ -257,6 +258,12 @@ export const ONCE_PER: readonly OncePerRule[] = [
 		partialFilterExpression: { status: 'active' },
 	},
 	{ rule: 'one order per order number', collection: COLLECTION_NAMES.Order, key: { orderNumber: 1 } },
+	{
+		rule: 'one shop order awaiting payment per checkout (audit B-09)',
+		collection: COLLECTION_NAMES.Order,
+		key: OPEN_CHECKOUT_KEY.key,
+		partialFilterExpression: OPEN_CHECKOUT_KEY.partialFilterExpression,
+	},
 	{ rule: 'one opening stock sheet per request', collection: COLLECTION_NAMES.OpeningStock, key: { requestKey: 1 } },
 	{
 		rule: 'one bank statement line per account and line key',

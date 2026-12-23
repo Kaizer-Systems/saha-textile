@@ -3,7 +3,7 @@ title: GST returns
 description: How each GSTIN's returns are prepared from the books, approved, filed and locked, for monthly, quarterly (QRMP), composition and input service distributor registrations.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-12'
+last_verified: '2026-12-23'
 search_keywords: gst returns gstr-1 gstr-3b gstr-2b gstr-9 iff pmt-06 qrmp quarterly composition cmp-08 gstr-4 bill of supply isd input service distributor gstr-6 gstr-6a due dates set-off challan cash ledger lock arn rule 37 tds table 5 exempt nil non-gst negative liability branch invoice location gstin
 source_of_truth:
     - packages/contracts/src/gst-returns.ts
@@ -15,8 +15,8 @@ source_of_truth:
 # GST returns
 
 Every return belongs to one GSTIN and one period. It is worked out from the books, prepared by the accountant,
-marked checked, approved by someone with `accounts.lock` (the CA login or the Administrator role; the preparer needs `accounts.post`), filed on the GST portal, and then
-entered here with its ARN. Entering the ARN locks the period's books for that GSTIN in the parts the return covers.
+marked checked (`accounts.post`), approved by someone who holds `gst_return.approve` as well as `accounts.post` (`gst_return_approver_only` otherwise), filed on the GST portal, and then
+entered here with its ARN (`accounts.lock`). Entering the ARN locks the period's books for that GSTIN in the parts the return covers.
 The software makes the portal's JSON file; filing itself happens on the portal.
 
 ## Which GSTIN a location belongs to
@@ -253,7 +253,8 @@ An ISD registration's **GSTR-6** is prepared from its GSTR-6A file (downloaded f
 return). The month's credit (invoices less credit notes) goes to the company's other regular GSTINs in the ratio of
 their turnover in the last financial year, or the last quarter when one of them had none (rule 39). IGST stays IGST;
 CGST and SGST stay so for a GSTIN in the ISD's State and become IGST for one in another State. Each recipient gets an
-ISD invoice numbered `ISD<yymm>-<n>`.
+ISD invoice numbered `ISD<yymm>-<n>`. A recipient keeps the number its saved return already holds when the month is
+prepared again; a recipient new to the month takes the lowest count no kept number uses.
 
 Post the distribution (after approval) posts one journal: each recipient's input tax debited at its location, the
 ISD's credited at its own. Recipients' GSTR-3B take the credit in 4A(4).
@@ -300,3 +301,8 @@ A filing stores the months it covers (`months`), so a quarterly return locks all
 | GET    | `/admin/accounts/gst/lapsed-credit`          | Credit lost under s.16(4) by GSTIN and GST year (`year` optional)                |
 | POST   | `/admin/accounts/gst/lapsed-credit`          | Write one bill's lost credit off (once)                                          |
 | POST   | `/admin/accounts/gst-filings`                | Enter a filed return's ARN (locks its months)                                    |
+
+A GST return is a figure of the whole company: the calendar, preparing, the steps, the set-off and distribution, the
+annual return, GST by month, the input credit check and the lost-credit list open only for people who have every
+location (`403 location_out_of_scope`; [the place guard](../backend/security-and-identity.md)). The two rate reads are
+rule data and open with `purchase.index` or `accounts.index`.

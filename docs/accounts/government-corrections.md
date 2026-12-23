@@ -3,7 +3,7 @@ title: Government corrections
 description: Corrections filed with, or demanded by, the government for a period already filed or a year already closed; the demand split into tax, interest, late fee and penalty; payments with challans, payments under protest, the appeal's decision and refunds, each posted in the open year naming the year it belongs to; the contingent liabilities note and the prior-period line in the statements.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-19'
+last_verified: '2026-12-23'
 search_keywords: government corrections GC register demand order assessment order DRC-03 GSTR-1 amendment revised income-tax return TDS correction statement challan CIN CPIN BSR tax paid under protest appeal pre-deposit contingent liability prior-period items tax for earlier years interest on taxes late fee penalty not allowed refund interest drawings finalised year
 source_of_truth:
     - packages/contracts/src/gov-corrections.ts
@@ -62,7 +62,7 @@ tax stay (`gc_location_posted`, `gc_tax_posted`), no part of the demand may fall
 ## Its page
 
 One correction shows its number and where it stands; "Belongs to FY 2023-24 (finalised) · found by the income-tax
-department" (finalised when the period ends before these books start, closed when its year is closed here); the order,
+department" (finalised when the period ends before these books start, closed when the books year its period ends in, by Settings › Company's year start, is closed here); the order,
 what was wrong and the appeal; the demand part by part, with what was paid under protest and what is left waiting for
 the appeal (before the decision), what the decision kept (after it), or what was paid and what is left (no appeal); the
 entries in the open year, each voucher with its day and narration and its lines; while the appeal runs, the sentence
@@ -158,6 +158,11 @@ happened, the day it happened (the challan's, the appeal's, the decision's), who
 | `POST` | `/admin/accounts/gov-corrections/:id/decision` | `accounts.lock`  | Record the decision on an appeal                   |
 
 Every change takes the version read and is refused with `gov_correction_changed` when someone saved first.
+
+The register follows the person's locations through [the place guard](../backend/security-and-identity.md): the list
+shows the corrections at the locations they may see, a correction opens at such a location, and adding one (at the
+location it names), changing it, a payment and the decision need them to work at its location
+(`403 location_out_of_scope`).
 
 ## Collection
 

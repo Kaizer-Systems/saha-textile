@@ -18,7 +18,7 @@ source_of_truth:
 
 # Admin › Coupons
 
-**Coupons** (`/coupon`) in the sidebar is where staff make the discount codes shoppers type at checkout and staff apply on admin orders. How the coupon engine prices a cart is described in [Checkout](/business-flows/checkout); how zones treat coupons is in [Admin ordering, zones and payments](/business-flows/admin-ordering-and-zones). This page covers the screens and the API.
+**Coupons** (`/coupon`) in the sidebar is where staff make the discount codes shoppers type at checkout and staff apply on admin orders. How the coupon engine prices a cart is described in [Checkout](/business-flows/checkout); how zones treat coupons is in [Admin ordering, zones and payments](/business-flows/admin-ordering-and-zones). This page covers the screens and the API, for staff who make coupons and for developers who change them.
 
 ## What a coupon does
 
@@ -47,7 +47,7 @@ The list needs `coupon.index`. It has filter buttons with counts (**All**, **On*
 - **Add Coupon** (`coupon.create`) opens the builder.
 - The status switch (`coupon.edit`) turns one coupon on or off.
 - The row actions are **Edit the coupon** (`coupon.edit`) and **Make a copy to edit** (`coupon.create`), which opens the builder with every field copied, the code empty and the coupon off.
-- Ticking rows offers **Turn on** and **Turn off** (`coupon.edit`) and the table's delete (`coupon.destroy`) for every ticked coupon, across pages. A coupon already used on an order is never deleted: it is switched off instead, and a note names the refused codes (**Not changed: … A coupon used on orders is switched off, never deleted.**).
+- Ticking rows offers **Turn on** and **Turn off** (`coupon.edit`) and the table's delete (`coupon.destroy`) for every ticked coupon, across pages. A coupon used on an order is never deleted: it is switched off instead, and a note names the refused codes (**Not changed: … A coupon used on orders is switched off, never deleted.**).
 
 ## The builder
 
@@ -62,11 +62,11 @@ The list needs `coupon.index`. It has filter buttons with counts (**All**, **On*
 | **Dates and limits** | **From** and **Until** (the end must be after the start), **Uses per customer** (default 1; empty is unlimited) and **Uses in all** (empty is unlimited).                                                                                                                                  |
 | **Combining**        | **Combines with other coupons**, **Usable on zone prices**, and a read-only note on **Order of use**: percentage coupons first, then ₹ off, then free delivery.                                                                                                                            |
 
-A new coupon starts as a 10% off, whole-order coupon with sale pieces and zone prices left out, for everyone, on both channels, once per customer, not combining and switched off.
+A coupon made with **Add Coupon** starts as a 10% off, whole-order coupon with sale pieces and zone prices left out, for everyone, on both channels, once per customer, not combining and switched off.
 
 **Check it** reads the coupon back in plain words (what it gives, what is eligible, who and where, how often, and which switched-on coupons it can and can't be used with). It also tries the unsaved coupon on a cart of up to 20 real products with quantities and delivery, and says line by line what it takes off and why: **Gets the discount**, **On sale: sale pieces are left out**, **Not in what the coupon covers**, **Left out on purpose**, **Nothing left to take off**, **Zone price: the coupon isn't usable on zone prices** or **A set: this coupon leaves sets out**. The trial calls `POST /admin/coupons/try`.
 
-**Welcome coupon for newsletter guests** (consent brief, 23 Dec 2026) marks the coupon a guest sees after confirming the newsletter, while it is on and inside its dates. One coupon holds the mark at a time: with the switch on, when another coupon holds it, an info note names that coupon and says this one takes its place on save; the other keeps its own on/off switch, so codes already shown keep working. The save then says **Saved. WELCOME5 is now the welcome coupon.** Two staff saving the mark at the same moment: one is told to reload (`welcome_coupon_taken`). **Check it** adds **Welcome coupon: shown to newsletter guests after they confirm**.
+**Welcome coupon for newsletter guests** marks the coupon a guest sees after confirming the newsletter, while it is on and inside its dates. One coupon holds the mark at a time. When the switch is turned on while another coupon holds the mark, an info note names that coupon and says this one takes its place on save. The other coupon keeps its own on/off switch, so codes already shown keep working. The save then says **Saved. WELCOME5 is now the welcome coupon.** When two staff save the mark at the same moment, one save is refused with `welcome_coupon_taken` and asks for a reload. **Check it** adds **Welcome coupon: shown to newsletter guests after they confirm**.
 
 **Only for customers who get our offers by** **Email** / **SMS**: both empty (the default) is no limit. Ticked, the code works only for a signed-in customer whose offers switch for that channel is on, read when the code is applied and again when the order is placed; with both ticked, either one is enough. The choice is hidden and cleared for **Chosen businesses** (a business has no offer switches; the API refuses the pair with `offers_not_for_businesses`). **Check it** reads it as **Only for customers who get our offers by email** (or **by SMS**, or **by email or SMS**). The welcome coupon has **Email** ticked.
 
@@ -95,4 +95,4 @@ Coupons live in `coupons` and each use in `couponUses`. The write contract is `C
 
 ## Limitations
 
-- The theme's earlier demo coupon screens remain in `apps/admin/src/app/features/coupon` (`coupon.ts`, `create-coupon`, `edit-coupon`, `form-coupon`) and read `coupon.json`. No route reaches them.
+- The theme's demo coupon screens (`coupon.ts`, `create-coupon`, `edit-coupon`, `form-coupon`) sit in `apps/admin/src/app/features/coupon` and read `coupon.json`. No route reaches them.

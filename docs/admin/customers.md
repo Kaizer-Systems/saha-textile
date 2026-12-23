@@ -19,7 +19,7 @@ source_of_truth:
 
 # Admin › Customers
 
-Customers are the people who shop on the storefront. **Customers** in the sidebar holds the customer list (**All Customers**), **Add Customer**, the **Customer Ledger** and **Gift cards**. Back-office staff are a separate population, managed under [Users, roles and the audit trail](./users-roles-and-audit); businesses that buy on account are under [Businesses and zones](./businesses-and-zones). This page is for staff who look after customers and for developers changing the screens or their API.
+Customers are the people who shop on the storefront. **Customers** in the sidebar holds the customer list (**All Customers**), **Add Customer**, the **Customer Ledger** and **Gift cards**. Back-office staff are a separate population, managed under [Users, roles and the audit trail](./users-roles-and-audit); businesses that buy on account are under [Businesses and zones](./businesses-and-zones). This page is for staff who look after customers and for developers who change the screens or their API.
 
 ## Screens and routes
 
@@ -42,7 +42,7 @@ Row actions:
 
 - **Edit** (`customer.update`) opens the customer page. A deleted customer has no edit page; restore comes first.
 - **Delete** (`customer.destroy`) moves the customer to **Deleted**. The customer is signed out everywhere, their sign-in links and codes are revoked, and their Google and Facebook links are released. The row is kept with status `deleted`, which frees the email and phone for reuse.
-- **Restore** (`customer.restore`, with a confirmation) returns a deleted customer to the status they had before. The API refuses when the email or phone is now used by another customer; the error toast carries the server's reason.
+- **Restore** (`customer.restore`, with a confirmation) returns a deleted customer to the status they had before. The API refuses when another customer uses the email or phone; the error toast carries the server's reason.
 
 A customer has one of five statuses: `active`, `pending`, `disabled`, `locked` or `deleted`. The edit form offers the first four.
 
@@ -62,15 +62,17 @@ The form is one page for a new customer. A saved customer's page has tabs: **Det
 
 A customer made here has no password. The API creates the account and sends a one-time activation link on the chosen channels through the notification port (`customer_activation` template). The customer activates the account from that link.
 
-**Addresses** lists each saved address as a card with its name, one-line address, postal code, phone and a **Default** badge. **Add address** and each card's pencil open the address popup: a name for the address, the shop's address form (the country sets the state list, the phone code and what the postal code is called) and **Use as the default delivery address**. Saves go to `POST` and `PUT /admin/customers/:customerId/address-book[/:addressId]`, which check the address against the country data. Deleting an address calls `DELETE /admin/customers/:customerId/addresses/:addressId`. On a customer who is not saved yet, addresses wait on the page and are saved once the customer exists.
+**Addresses** lists each saved address as a card with its name, one-line address, postal code, phone and a **Default** badge. **Add address** and each card's pencil open the address popup: a name for the address, the shop's address form (the country sets the state list, the phone code and what the postal code is called) and **Use as the default delivery address**. Saves go to `POST` and `PUT /admin/customers/:customerId/address-book[/:addressId]`, which check the address against the country data. Deleting an address calls `DELETE /admin/customers/:customerId/addresses/:addressId`. On an unsaved customer, addresses wait on the page and are saved once the customer exists.
 
 **Orders** lists the customer's orders (**Order**, **Date**, **Status**, **Total**), newest first, with search and paging.
 
 Orders keep the customer's name as it was when they were placed. Renaming the customer, here or in the shop account, adds the new name and each of its words to their orders' search words right after the save, so the admin orders list finds them by the old name or the new one; adding is idempotent, so saving the same name again repairs a step that failed.
 
-**Offers** (consent brief, 23 Dec 2026) shows the customer's offers by email and by SMS: each channel with **On** or **Off**, the address, since when and how (for example "since 23 Dec 2026, at sign-up"), then the shared history, newest first: **When**, **Channel**, **Change**, **Where**, **Wording shown** (the exact words with their date) and **By**. Nobody can edit or delete it. It reads `GET /admin/customers/:customerId/offers` (`customer.index`). Staff with `customer.update` see **Stop at the customer's request** on a channel that is on: the dialog ticks which offers to stop (one already off can't be ticked), asks how the customer asked (**Phone call**, **Email**, **In a store**, **Letter**) and takes an optional note; **Stop offers** saves one history row with the staff member's name (`POST /admin/customers/:customerId/offers/stop`). Staff never turn offers on: only the customer can. The rules are in [Marketing consent](/business-flows/marketing-consent).
+**Offers** shows the customer's offers by email and by SMS. Each channel shows **On** or **Off**, the address, and since when and how (for example "since 23 Dec 2026, at sign-up"). The shared history follows, newest first: **When**, **Channel**, **Change**, **Where**, **Wording shown** (the exact words with their date) and **By**. The history can't be edited or deleted. The tab reads `GET /admin/customers/:customerId/offers` (`customer.index`).
 
-**Login and security** lets staff send the activation again, choosing the channels. It calls `POST /admin/customers/:customerId/activation/resend`, which mints a fresh token. The previous channel choice is not remembered, so the form asks again.
+Staff with `customer.update` see **Stop at the customer's request** on a channel that is on. The dialog ticks which offers to stop (one that is off can't be ticked), asks how the customer asked (**Phone call**, **Email**, **In a store**, **Letter**) and takes an optional note. **Stop offers** saves one history row with the staff member's name (`POST /admin/customers/:customerId/offers/stop`). Staff never turn offers on: only the customer can. The rules are in [Marketing consent](/business-flows/marketing-consent).
+
+**Login and security** lets staff send the activation again, choosing the channels. It calls `POST /admin/customers/:customerId/activation/resend`, which mints a fresh token. The form does not carry over the channels of an earlier send, so it asks each time.
 
 Under the customer's page, two cards show the wallet and what the customer still owes after a lost PayPal dispute. Both are read only. Their rules are in [Customer wallet, refund rules and payment disputes](/business-flows/wallet-and-disputes).
 

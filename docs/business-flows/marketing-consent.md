@@ -16,13 +16,16 @@ source_of_truth:
     - apps/api/src/events/held-offer-sms.job.ts
     - packages/adapters-db-mongo/src/models/held-offer-sms.model.ts
     - packages/adapters-db-mongo/src/repositories/held-offer-sms.repository.ts
+    - apps/storefront/src/app/core/consent
+    - apps/storefront/src/app/features/page/offers-links
+    - apps/storefront/src/app/features/auth/verify-email
 ---
 
 # Marketing consent
 
 The owner approved the consent brief on 23 Dec 2026. The shop keeps its own record of each person's yes and no to
 offers, because DLT has no consent template for promotional SMS: our records are the consent. This page describes the
-server side (build A); the shop screens (build B) and the admin screens (build C: the customer's Offers tab with
+server side (build A) and the shop screens (build B, [below](#the-shop-screens)); the admin screens (build C: the customer's Offers tab with
 "Stop at the customer's request", and the coupon builder's welcome switch and offers ticks, in
 [Customers](/admin/customers) and [Coupons](/admin/coupons)) use the routes below.
 
@@ -121,6 +124,36 @@ terms row and, when ticked, both offer switches. Staff-created accounts always s
 - `onlyForOffersBy`: Email and SMS ticks; the code works only for a person whose ticked switch is on, read live when the
   code is applied and again at Pay (both checkouts rebuild the quote); both ticked, either is enough; never for a
   business. The refusal is `needsOffers` ("{{code}} isn't valid for your account.").
+
+## The shop screens
+
+- **Sign-up** shows a plain line (account and order messages need no consent) and one optional, unticked box, "Send
+  me offers by email and SMS.". Sign Up sends the terms box (needed), the offers box as it is at that moment, the page's
+  language and a request key; never an address.
+- **Activation** (`/auth/activate?token=`) is the sign-up page in an activation mode (its page file sets
+  `data.activation`). After it opens in the browser it reads the link (`activate/read`, which changes nothing), fills
+  every field and disables it, shows the address the link came to as Verified, and asks for the terms box, the offers
+  box and, if the customer wants, a password typed twice (optional; the same 12-character rule as sign-up). Activate
+  Account signs the customer in and lands on the home page with "Your account is ready. Welcome to Saha Textile.". The
+  other address's Verify button shows but cannot be pressed: no code can be sent for an account still waiting.
+- **The "verify your email" link** (`/auth/verify-email?token=`) has no screen: the page sends the token after it opens
+  and lands on the home page with "Your email address is confirmed." (signed in when the account is active).
+- **Any account link that did nothing** lands on the home page with the shop's error toast: "This link has already been
+  used.", "This link has expired." or "This link isn't valid.".
+- **Account › Notifications** shows both switches with where they go and since when; each saves at once and says
+  "Saved. …". The switch rows are the cookie settings' rows (`cookie-group`, `cookie-switch`), shared since this build.
+- **`/offers?stop=`** (no sign-in) reads the link after it opens, names the part-hidden address, offers "this channel
+  only" (picked) or "all offers" when both are on, and stops nothing until Confirm; the done card has Undo, which turns
+  back on exactly what that stop turned off. A link whose channel is off offers Turn back on; a link for a changed
+  address, or a broken one, is refused (`offers_link_invalid`) and the page offers the account's Notifications instead.
+- **`/offers?confirm=`** shows "You're on the list", the welcome coupon read from the coupon itself (or the line that the
+  promised one has ended) and "Create your account to shop"; a run-out link shows the newsletter box again. `/offers` is
+  a private path (never indexed) and the newsletter popup stays off it.
+- **The newsletter box and popup** send the typed address for a guest ("Check your email…", the same line for every
+  address) or, signed in, turn email offers on at once ("Done. You'll get offers by email at …").
+- **The footer** has "Stop or manage offers", which opens Account › Notifications (sign in first).
+- The consent texts are shown from the shop's `ofr_*` words, which a test keeps equal to the newest `CONSENT_WORDINGS`
+  version; requests leave the wording date out, so the server stores that same newest text.
 
 ## Contact changes and closed accounts
 

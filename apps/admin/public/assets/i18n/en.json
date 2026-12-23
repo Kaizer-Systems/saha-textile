@@ -4107,6 +4107,8 @@
 	"perm_stock_cost": "See cost and stock value",
 	"perm_stock_adjust": "Ask for write-offs and adjustments",
 	"perm_stock_approve": "Approve write-offs",
+	"perm_payroll_approve": "Approve payroll",
+	"perm_gst_return_approve": "Approve GST returns",
 	"perm_stock_hold": "Hold and release",
 	"perm_stock_opening": "Opening stock",
 	"perm_stock_count_create": "Start",

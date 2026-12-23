@@ -53,7 +53,11 @@ describe('permission registry', () => {
 		// 178 → 182 on 2026-11-29 with `insights.{create,export,index,manage}` (Business Insights brief).
 		// 182 → 183 on 2026-12-05 with `attendance.export` (AC A: attendance read only and exported, for payroll).
 		// 183 → 184 on 2026-12-07 with `gift_card.promo` (gift cards decision 5: Issue promotional gift cards).
-		expect(PERMISSION_CODES).toHaveLength(187);
+		// 184 → 187 on 2026-12-23 with `payroll.{edit,index,post}` (Users and Roles round 2, added by the commission build).
+		// 187 → 199 on 2026-12-23 with the other ten codes of Users and Roles round 2 (`order.{check,invoice,ship,cancel,
+		// return,adjust}`, `product.{price,publish}`, `expense_bill.create`, `attachment.share`) and the two the owner
+		// approved the same day: `payroll.approve` (Approve payroll) and `gst_return.approve` (Approve GST returns).
+		expect(PERMISSION_CODES).toHaveLength(199);
 		expect([...PERMISSION_CODES]).toEqual([...PERMISSION_CODES].sort((a, b) => a.localeCompare(b)));
 	});
 

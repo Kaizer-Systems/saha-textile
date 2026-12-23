@@ -4107,6 +4107,8 @@
 	"perm_stock_cost": "কেনা দাম আর স্টকের মূল্য দেখা",
 	"perm_stock_adjust": "খরচের খাতায় তোলা ও অ্যাডজাস্টমেন্টের আবেদন",
 	"perm_stock_approve": "খরচের খাতায় তোলা অনুমোদন",
+	"perm_payroll_approve": "বেতন অনুমোদন",
+	"perm_gst_return_approve": "GST রিটার্ন অনুমোদন",
 	"perm_stock_hold": "সরিয়ে রাখা ও ফিরিয়ে আনা",
 	"perm_stock_opening": "ওপেনিং স্টক",
 	"perm_stock_count_create": "শুরু করা",

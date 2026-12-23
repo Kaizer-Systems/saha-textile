@@ -18,6 +18,17 @@
 				</div>
 			</h5>
 			<small class="text-muted">{{ 'eb_form_line' | transloco }}</small>
+			@if (bill.data()?.booked; as booked) {
+			<!-- A-21: a bill booked late says where it sits in the books; its own dates stay as they are. -->
+			<small
+				class="d-block text-muted"
+				id="eb_booked"
+			>
+				@if (booked.on !== bill.data()?.billDate) { {{ 'eb_booked_on' | transloco: { day: (booked.on |
+				shortDate) } }} } @if (booked.inputTaxClaimedOn) { {{ 'eb_input_claimed_in' | transloco: { month:
+				monthWords(booked.inputTaxClaimedOn) } }} }
+			</small>
+			}
 		</div>
 		<div
 			class="d-flex flex-wrap gap-2"

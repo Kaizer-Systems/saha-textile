@@ -176,6 +176,18 @@ export const ExpenseBill = ExpenseBillWrite.extend({
 });
 export type ExpenseBill = z.infer<typeof ExpenseBill>;
 
+/**
+ * A-21: where a bill booked late sits in the books, worked out when the bill is read and never stored: the day its
+ * entry is dated when that is not the bill's own date, and the day its input tax was claimed when the tax waited on
+ * "GST input awaiting claim". Null on a bill booked on its own date with its tax.
+ */
+export const ExpenseBillBooked = z.object({ on: IsoDate, inputTaxClaimedOn: IsoDate.nullable() });
+export type ExpenseBillBooked = z.infer<typeof ExpenseBillBooked>;
+
+/** One bill as its page reads it: the bill, and where a late one was booked. */
+export const ExpenseBillRead = ExpenseBill.extend({ booked: ExpenseBillBooked.nullable().default(null) });
+export type ExpenseBillRead = z.infer<typeof ExpenseBillRead>;
+
 /** What the expense bill form offers: where a bill can be billed to (with its GSTIN), and the expense ledgers. */
 export const ExpenseBillForm = z.object({
 	locations: z.array(

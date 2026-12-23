@@ -23,6 +23,7 @@ import {
 	DocumentAttachmentsWrite,
 	ExpenseBillCreditNoteUndo,
 	ExpenseBillCreditNoteWrite,
+	type ExpenseBillRead,
 	ExpenseBillPayWrite,
 	ExpenseBillSetOffWrite,
 	ExpenseBillWrite,
@@ -817,6 +818,25 @@ export class ExpenseBillsService {
 	}
 
 	/**
+	 * A-21: a bill as its page reads it. A posted bill booked late says where it sits in the books: the day its entry
+	 * is dated when that is not the bill's own date, and the day its input tax was claimed when the tax waited for the
+	 * first unfiled return. Read from the vouchers each time, never kept on the bill.
+	 */
+	async read(id: string): Promise<ExpenseBillRead> {
+		const bill = await this.get(id);
+		if (bill.status !== 'posted') return { ...bill, booked: null };
+		const key = `expenseBill:${bill.id}`;
+		const voucher = await this.ledger.voucherByKey(key);
+		const claim = await this.ledger.voucherByKey(`${key}:claim`);
+		const moved = !!voucher && voucher.date !== bill.billDate;
+		const claimed = claim && !claim.reversedById ? claim.date : null;
+		return {
+			...bill,
+			booked: voucher && (moved || claimed) ? { on: voucher.date, inputTaxClaimedOn: claimed } : null,
+		};
+	}
+
+	/**
 	 * NB-01 (owner, 23 Dec 2026): a supplier's credit note recorded wrongly is undone here, never on its voucher's
 	 * page. In one transaction its entry is turned round (`reverseByKey`, keyed, so a second run posts nothing) and the
 	 * bill is saved over the version read with the note moved from `creditNotes` to `creditNotesUndone` and its total
@@ -947,7 +967,7 @@ export class ExpenseBillsController {
 	@RequirePermissions(['accounts.index', 'expense_bill.create'])
 	@ApiOperation({ operationId: 'expenseBill', summary: 'One expense bill' })
 	get(@Param('id') id: string) {
-		return this.bills.get(id);
+		return this.bills.read(id);
 	}
 
 	@PlaceNamed('act', 'body', 'locationId')

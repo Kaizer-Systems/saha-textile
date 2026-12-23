@@ -21,6 +21,7 @@ import type {
 	PrepaidUseWrite,
 	SupplierAdvanceWrite,
 	SupplierPrepayments,
+	ExpenseBillRead,
 } from '@saha-textile/contracts';
 import type { Observable } from 'rxjs';
 
@@ -72,8 +73,9 @@ export class ExpenseBillsGateway {
 			},
 		});
 	}
-	get(id: string): Observable<ExpenseBill> {
-		return this.http.get<ExpenseBill>(this.one(id));
+	/** The bill with where a late one was booked (A-21). */
+	get(id: string): Observable<ExpenseBillRead> {
+		return this.http.get<ExpenseBillRead>(this.one(id));
 	}
 	form(): Observable<ExpenseBillForm> {
 		return this.http.get<ExpenseBillForm>(`${this.base()}/form`);

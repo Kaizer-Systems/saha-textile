@@ -24,6 +24,7 @@ import { BillParcels } from '@features/accounts/delivery-bills/bill-parcels';
 import { askUndo } from '@features/accounts/document-undo';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { TdsDeduct, tdsWriteOf, type TdsPicked } from '@features/accounts/tds-deduct';
+import { monthLabel } from '@features/payroll/payroll-format';
 import { defaultRate, rateChoices } from '@features/purchasing/purchase-entry/entry-lines';
 import { PAYMENT_MODES, parseRupees } from '@features/purchasing/shared/payment-popup';
 import { askReason } from '@features/purchasing/shared/popups';
@@ -535,6 +536,11 @@ export class ExpenseBillFormPage {
 		const message = apiProblem(error, this.transloco.translate('purchasing_action_failed'));
 		const known = expenseBillProblemKey(message);
 		return known ? this.transloco.translate(known.key, known.params) : message;
+	}
+
+	/** A-21: the month a late bill's input tax was claimed in, in words ("January 2027"). */
+	monthWords(day: string): string {
+		return monthLabel(day.slice(0, 7), this.transloco.getActiveLang());
 	}
 
 	/** NB-01: a supplier's credit note recorded wrongly is undone here: its entry is turned round. */

@@ -114,12 +114,12 @@ The problems travel as field issues, which the API's error filter passes to the 
 
 ## The clock
 
-`EventClock` runs in the API, not in the worker, as the timed job `event-clock`: one API copy at a time runs it every minute (`EVENT_SWEEP_MS`) under a lease. Each run looks for events whose moment has come, then waits for each start or end that falls before the next run, so the shop changes on time. A copy that stops lets the lease lapse and another copy takes the job within two minutes. Each start and end is one conditional write, so a pass that overlaps another (an admin change in another copy) runs it once.
+`EventClock` runs in the API, not in the worker, as the timed job `event-clock`: one API copy at a time runs it every minute (`EVENT_SWEEP_MS`) under a lease. Each run looks for events whose moment has come, then waits for each start or end that falls before the next run, so the shop changes on time. A copy that stops lets the lease lapse and another copy takes the job within two minutes.
 
-Each step is one conditional write (`scheduled → live`, `live → ended`). When two API copies wake for the same moment, only the one whose write succeeds runs the step.
+Each start and end is one conditional write (`scheduled → live`, `live → ended`). When two passes meet at the same moment (two API copies, or the clock and an admin change in another copy), only the one whose write succeeds runs the step.
 
 - **Launch start.** The launch's draft categories go live in their canonical place on the shop menu. Every draft product in them, except the held ones, and every product picked alone is checked against Go Live again. A product edited since Publish so that it fails Go Live stays draft. A product someone put live by hand is left alone. `launchReport` lists what went live, what was skipped and what failed, with gaps.
-- **Sale end.** `saleRecord` keeps each SKU's normal price, sale price, units sold, revenue and discount from paid orders in the sale's window, with totals and the product's English title. The working rules are not needed again.
+- **Sale end.** `saleRecord` keeps each SKU's normal price, sale price, units sold, revenue and discount from paid orders in the sale's window, with totals and the product's English title. The record holds the prices themselves, so it does not depend on the sale's rules.
 
 Every clock step and every admin write leaves an audit record.
 

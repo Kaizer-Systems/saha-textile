@@ -89,22 +89,22 @@ The quote runs again whenever the address, currency or coupons change.
 | Coupons                   | Coupon engine in `core-domain`              | Each coupon, its lines and its INR amount  |
 | Shipping                  | The zone's shipping rule set                | Charge, reason, rule set and version       |
 | Exchange rate             | The active rate source                      | Rate, source and the markup                |
-| Tax                       | GST is included in the price                | Tax lines wait on the HSN codes and rates  |
+| Tax                       | GST is included in the price                | None at checkout                           |
 | Round off                 | The whole-rupee rule in `core-domain`       | `wholeRupees`, and `balance.roundOffINR`   |
 
 ## Whole rupees
 
 What a buyer is asked to pay is a whole rupee. The rule is written once, in `core-domain` (`orders/whole-rupees.ts`), and every checkout calls it: the shop's, Create order's and the counter's.
 
-| Step                  | Rule                                                                                                                                                                                                                                                                         |
-| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The exact total       | Goods less coupons plus delivery, in paise, as before. Gift cards bought in the same bag are added after the rounding, as they are                                                                                                                                           |
-| Rounding              | Under 50 paise goes down, 50 paise and over goes up. ₹1,784.25 is asked as ₹1,784; ₹11,547.90 as ₹11,548                                                                                                                                                                     |
-| The Round off row     | The quote carries the paise added or taken off (`totals.roundOffINR`). The summary shows them as **Round off**, above the total, only when there are any                                                                                                                     |
-| The order             | It is saved with `wholeRupees: true`. From then on the order money rule keeps its total whole through every change: a line added to an open order, a piece left out or cancelled, an extra delivery charge. Orders placed before the rule carry no flag and keep their paise |
-| Wallet and gift cards | A balance pays whole rupees unless it covers everything that is due, so what is left for the gateway is a whole rupee. A wallet of ₹120.37 takes ₹120; the 37 paise stay in the wallet. Promotional gift card money is a discount in whole rupees                            |
-| Another currency      | The rupee total is rounded; the PayPal amount is converted from it and charged to the cent. Those checkouts show no Round off row                                                                                                                                            |
-| The books             | The receipt credits what was paid, a whole rupee. The tax invoice posts the paise to the Rounding off ledger ([Tax invoices](../accounts/tax-invoices.md#round-off-and-the-last-invoice-of-an-order))                                                                        |
+| Step                  | Rule                                                                                                                                                                                                                                                  |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The exact total       | Goods less coupons plus delivery, in paise. Gift cards bought in the same bag are added after the rounding, as they are                                                                                                                               |
+| Rounding              | Under 50 paise goes down, 50 paise and over goes up. ₹1,784.25 is asked as ₹1,784; ₹11,547.90 as ₹11,548                                                                                                                                              |
+| The Round off row     | The quote carries the paise added or taken off (`totals.roundOffINR`). The summary shows them as **Round off**, above the total, only when there are any                                                                                              |
+| The order             | It is saved with `wholeRupees: true`. From then on the order money rule keeps its total whole through every change: a line added to an open order, a piece left out or cancelled, an extra delivery charge. An order without the flag keeps its paise |
+| Wallet and gift cards | A balance pays whole rupees unless it covers everything that is due, so what is left for the gateway is a whole rupee. A wallet of ₹120.37 takes ₹120; the 37 paise stay in the wallet. Promotional gift card money is a discount in whole rupees     |
+| Another currency      | The rupee total is rounded; the PayPal amount is converted from it and charged to the cent. Those checkouts show no Round off row                                                                                                                     |
+| The books             | The receipt credits what was paid, a whole rupee. The tax invoice posts the paise to the Rounding off ledger ([Tax invoices](../accounts/tax-invoices.md#round-off-and-the-last-invoice-of-an-order))                                                 |
 
 ## Currency and gateway
 
@@ -144,7 +144,7 @@ A coupon marked "only for customers who get our offers by" email or SMS is check
 | `deliveryAbroadNotOffered` | We deliver only within India        |                                                                                                                                                                                  |
 | `noGateway`                | Pay and the amount, off             | In the Payment box, in place of the payment help: "Online payment isn't open yet. Your bag is saved: please come back soon, or write to us at the address below and we'll help." |
 
-**Without the gateway keys.** `noGateway` means the gateway for the order's currency has no keys in this environment: CCAvenue for rupees, PayPal for every other currency. While PayPal's keys are missing, `GET /currency` lists rupees only, so the header's currency chooser leaves out the foreign currencies and a choice saved earlier falls back to rupees; a shopper abroad meets the notice before paying, not a refusal after. There is no cash on delivery, so no order can be paid until the keys are in. For staff, Accounts › Worklist › Setup to finish lists "Online payment: the CCAvenue keys are not set for this environment" and the PayPal row.
+**Without the gateway keys.** `noGateway` means the gateway for the order's currency has no keys in this environment: CCAvenue for rupees, PayPal for every other currency. While PayPal's keys are missing, `GET /currency` lists rupees only, so the header's currency chooser leaves out the foreign currencies and a choice saved earlier falls back to rupees; a shopper abroad meets the notice before paying, not a refusal after. There is no cash on delivery, so no order can be paid without the keys. For staff, Accounts › Worklist › Setup to finish lists "Online payment: the CCAvenue keys are not set for this environment" and the PayPal row.
 
 **Without a bank to pay into.** Keys alone don't open a gateway: Settings › Payment method needs **Pays into**, the bank account the gateway settles into (`PaymentRoutingSettings.paysInto`, one list per gateway, each change from its own day). Until one is chosen the gateway shows as not taking new payments, **Takes new payments** can't be switched on (`pay_bank_needed`), the quote says `noGateway` and Pay is refused (`pay_blocked`, reason `noGateway`) exactly as without keys, and Setup to finish lists "Online payment: choose the bank account CCAvenue pays into" (check `gateway_bank_missing`). Its **Open**, like the rows for missing keys, lands on Settings › Payment method at that gateway's tab (`/setting?tab=payment_method&gateway=ccavenue`). The API asks `PaymentRoutingService.gatewayReady(id)`: keys set and a bank chosen.
 
@@ -197,10 +197,10 @@ The popups list ₹, £, US$ and € where the shop offers them; **More currenci
 
 ## Limitations
 
-- Tax lines are not shown: GST is included in the price, and the amounts wait on the HSN codes and rates.
+- The checkout shows no tax lines: GST is included in the price.
 - The business details typed at checkout are not remembered for the next order.
 - There is no live GSTIN name lookup; the contract checks only the GSTIN's shape, State code and check digit.
-- `GET /promotions/active` and `POST /promotions/validate` exist for an earlier coupon entry; the checkout uses the quote's coupons.
+- The checkout does not call `GET /promotions/active` or `POST /promotions/validate`; its coupons come from the quote.
 
 ## Debugging checkpoints
 

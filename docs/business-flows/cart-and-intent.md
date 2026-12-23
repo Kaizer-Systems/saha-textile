@@ -1,7 +1,7 @@
 ---
 title: Cart, Pending Intent, and Offline Reconciliation
 wide: true
-description: Guest cart, authenticated cart, pending-action replay, merge, expiry, and reconnect behavior.
+description: Guest and customer carts, the merge at sign-in, the return to the page a guard stopped, cart lifetimes, and the cart page without a connection.
 status: scaffolded
 audience: [beginner, frontend, backend, operator]
 last_verified: '2026-12-23'
@@ -17,7 +17,7 @@ source_of_truth:
 
 # Cart, pending intent, and offline reconciliation
 
-This page describes how carts work for guests and signed-in customers, how a guest cart joins an account at sign-in, and how a visitor who must sign in returns to the page they were on. The pending-intent store and offline behaviour are in [Planned](#planned).
+A cart belongs to a guest or to a signed-in customer. This page covers how each is held and priced, how a guest cart joins an account at sign-in, how a visitor who must sign in returns to the page they were on, and what the cart page does without a connection.
 
 The server cart is authoritative. The API holds it with guest or user ownership and prices every line from the live catalogue on each read. The storefront writes it through `/cart/current`. Classic NgRx keeps a browser copy (`ngrx_cart` in `localStorage`: the lines and the total) for drawing the page before the API answers.
 
@@ -42,7 +42,7 @@ The cart is found from the session or the httpOnly `st_guest` cookie, never from
 | Sign-in return address | The browser session      | Until sign-in completes                             | Return to the page the guard stopped |
 | Guest wishlist         | `st_wishlist` cookie     | Browser session; at most 50 product ids             | Hearts before sign-in                |
 
-The guest cart stores only a hash of the cookie value (`guestToken`). After a planned key change, the previous key is also accepted for 30 days.
+The guest cart stores only a hash of the cookie value (`guestToken`). After the token key is changed, the previous key is also accepted for 30 days; a cart found under it is stored again under the current key.
 
 ## Add-to-cart journey
 
@@ -94,27 +94,15 @@ The same cart is read again at checkout, where the API prices and validates ever
 | Wishlist            | Saved in the `st_wishlist` session cookie | The guest list merges into the account and the cookie is cleared |
 | Proceed to checkout | The guard asks for sign-in                | The shopper returns to checkout with the merged cart             |
 
-## Planned
+## Without a connection
 
-Neither of these is built.
-
-**Pending intent.** One account-bound action (a review, a Notify me request, save for later) recorded in a guest session for at most 30 minutes, the latest replacing the earlier, and replayed once after authentication: authenticate, merge the cart, revalidate the intent, replay once, clear it.
-
-**Offline reconciliation.** Offline catalogue and cart support with a browser queue. The reconnect flow is:
-
-1. Determine whether the session is valid.
-2. Sync queued changes to the guest or user cart.
-3. Check product and variant lifecycle.
-4. If active, check stock.
-5. Recalculate pricing and other authoritative facts.
-6. Replace local state with server values and show line-level notices.
-
-Auth tokens, payment data, account or order personal data, admin responses and secrets are never cached in the offline queue.
+The cart page follows the browser's connection (`OnlineStatus`). Offline, it draws the browser copy under a notice ("You are offline. This is your saved cart. You can change it when you are back online.") and takes no changes: the lines are inert. When the connection returns, the page reads the cart from the API again, so the server's lines, prices and notices replace the copy.
 
 ## Limitations
 
 - Save-for-later does not exist.
-- Offline support is not in the build.
+- A guest's account-bound action is not recorded and replayed after sign-in. The guard returns the shopper to the address they were on, and the action is taken again there.
+- Cart changes are not queued offline; a change needs a connection.
 - Merged quantities are not capped at available stock; a line over stock reads `limited`.
 
 ## Debugging checkpoints

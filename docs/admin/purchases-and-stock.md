@@ -211,7 +211,7 @@ Below desktop width (1200 pixels) each row is a small card and nothing scrolls s
 
 A hold's reason is one of `HoldReason`: Waiting for supplier, Photoshoot, Store display, Quality check, At an exhibition, With a tailor (all six offered in the Adjust window), Damaged (from a checked return) and Missing from the shelf (from a stock-out note).
 
-A stock count shows the same two figures on its lines while it is open: pieces being checked are still ours and are counted with the shelf, and pieces sold and waiting to ship are left out, because they are no longer in the expected figure.
+A stock count shows the same two figures on its lines while it is open: pieces being checked are still ours and are counted with the shelf, and pieces sold and waiting to ship are left out, because the expected figure does not include them.
 
 ## All Stock by location
 

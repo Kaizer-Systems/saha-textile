@@ -16,7 +16,7 @@ source_of_truth:
 
 # Count and move stock
 
-The software keeps three figures for every item at every location: **On hand** (what is ours there), **Held** (there, and not for sale) and **Free to sell** (on hand less held pieces and pieces kept for orders). Stock › All stock also shows **Sold, to ship**: pieces already sold on a tax invoice that wait for their parcel. They are no longer in On hand. This guide covers the three ways staff change those figures outside buying and selling: a stock count, an adjustment, and a transfer between locations.
+The software keeps three figures for every item at every location: **On hand** (what is ours there), **Held** (there, and not for sale) and **Free to sell** (on hand less held pieces and pieces kept for orders). Stock › All stock also shows **Sold, to ship**: pieces already sold on a tax invoice that wait for their parcel. On hand does not include them. This guide covers the three ways staff change those figures outside buying and selling: a stock count, an adjustment, and a transfer between locations.
 
 Nothing here is ever edited or deleted afterwards. A mistake is put right by a new movement that says why.
 
@@ -62,7 +62,7 @@ The shop keeps selling during a count. The count remembers the stock at its star
 
 1. Open the count from **Stock › Stock counts**. The line on top shows progress, "34 of 120 counted".
 2. Print the count sheet with the printer icon if you count on paper first.
-3. For each item, press **Scan a label**, or find it by SKU or name, and type **How many on the shelf?** Fabric is typed in metres. Add a note where something needs explaining. An item may carry two lines under its SKU: "1 being checked for an order: count them too" (the piece is off its shelf at the checking table, and still ours) and "2 sold and waiting to ship: leave them out" (the pieces are packed for a buyer and are no longer stock).
+3. For each item, press **Scan a label**, or find it by SKU or name, and type **How many on the shelf?** Fabric is typed in metres. Add a note where something needs explaining. An item may carry two lines under its SKU: "1 being checked for an order: count them too" (the piece is off its shelf at the checking table, and still ours) and "2 sold and waiting to ship: leave them out" (the pieces are packed for a buyer and belong to the buyer).
 4. Press **Save … counts** as you go. Items you have not reached are listed under **Not counted yet**.
 5. When every item is counted, press **Done counting**. The count moves to **To review**.
 

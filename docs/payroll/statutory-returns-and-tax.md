@@ -50,7 +50,7 @@ Payroll › Employees shows **Which schemes apply**, worked out for the month fr
 
 A scheme below its start reads `Not yet`. A scheme whose Feature switch is off reads **Switched off**.
 
-Two things decide what a run takes, and the headcount is only one of them:
+What a run takes is decided by two things, and for PF and ESI the headcount is not one of them:
 
 - **The person's ticks.** PF and ESI are taken from a person whose **PF** or **ESI** tick is on, whatever the headcount. The headcount decides the status shown, and whether gratuity and bonus are provided.
 - **The Feature switches.** Settings › Features has a switch for Provident fund, ESI, Bonus, Gratuity and Labour welfare fund. A scheme whose switch is off is neither deducted, provided nor posted: no PF or ESI from anyone, no administration charges or EDLI, no welfare fund, no gratuity or bonus provision. The income tax worked both ways then counts no PF, and a revision's breakup and a CTC split count no employer PF, ESI or gratuity. Until the switches are saved, every scheme counts as off. Professional tax has no switch.
@@ -158,7 +158,21 @@ For each person the run projects the financial year (`taxWorkingFor`):
 3. **Already deducted**: the TDS of the earlier runs, plus an earlier employer's.
 4. **This month's TDS**: the year's tax less what was deducted, over the months left with this one, to the whole rupee and never below nothing.
 
-A month with fewer paid days, a revision or a declaration changed mid-year therefore spreads over the months that remain. Sales commission is salary for the year only when the rules version counts it for TDS.
+A month with fewer paid days, a revision or a declaration changed mid-year therefore spreads over the months that remain.
+
+For a person on the new regime paid ₹1,20,000 a month, in April with no earlier employer, by the built-in rule figures:
+
+| Step                                                                                   | Working                                                                     | Amount     |
+| -------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- | ---------- |
+| Salary for the year                                                                    | April, and eleven full months to March                                      | ₹14,40,000 |
+| Less standard deduction                                                                |                                                                             | ₹75,000    |
+| Taxable income                                                                         |                                                                             | ₹13,65,000 |
+| Tax by slabs                                                                           | ₹20,000 + ₹40,000 + 15% of ₹1,65,000                                        | ₹84,750    |
+| Rebate                                                                                 | None: the income is above the limit and the tax is under the income over it |            |
+| Cess                                                                                   | 4% of ₹84,750                                                               | ₹3,390     |
+| Tax for the year                                                                       |                                                                             | ₹88,140    |
+| **April's TDS**                                                                        | ₹88,140 over 12 months                                                      | **₹7,345** |
+| Sales commission is salary for the year only when the rules version counts it for TDS. |
 
 | Step                       | New regime                                                                      | Old regime                                                                                                          |
 | -------------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |

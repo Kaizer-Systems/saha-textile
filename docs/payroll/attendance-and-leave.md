@@ -170,6 +170,8 @@ How a person's month is counted (`monthFromDays`):
 | Leave of an unpaid type                 | 0    | 1           |
 | Absent, or closed by the company unpaid | 0    | 1           |
 
+A person in a 30-day month with 22 days present, one half day, one day of casual leave paid in full, one day absent, four Sundays off and one holiday is paid 28.5 days (22 + 0.5 + 1 + 4 + 1), with 1.5 days without pay.
+
 A day with no record is settled by the calendar, in this order: a holiday; a closure (a holiday when paid, without pay when not); a weekly off or an extra working day not worked; otherwise not marked, which counts as absent and is listed so the lock can name it.
 
 ### Reports and exports

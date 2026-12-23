@@ -130,7 +130,7 @@ What can be changed (`PUT /admin/payroll/runs/:month/rows/:employeeId/edits`, bo
 
 What follows from an edit:
 
-- **The lines the run worked out stay.** Arrears, extra-day pay, the welfare fund and the Sales commission are never typed over. The page lists them read-only, with a lock named "Worked out by the run"; they change only through the pay revision or the attendance.
+- **The lines the run worked out stay.** Arrears, extra-day pay, the welfare fund and the Sales commission are never typed over. The page lists arrears, extra-day pay and the welfare fund read-only, with a lock named "Worked out by the run"; they change only through the pay revision or the attendance. The Sales commission is counted in the page's gross and net without a row of its own.
 - **PF wages** stay the run's while no head is typed over; with a head typed they follow the heads. PF follows the PF wages.
 - **ESI** follows the edited gross, under the same coverage rule as the run.
 - **Professional tax** follows the State's slab for the edited gross.

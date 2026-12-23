@@ -414,10 +414,22 @@ export class CounterSalesService {
 			const receiptNumbers: string[] = [];
 			for (const [i, pay] of write.payments.entries()) {
 				const picked = picks[i];
-				const receiptNumber = await this.numbers.issue('receipt', { date: now }, context);
+				const paymentId = `pay_${randomUUID()}`;
+				// N4: money taken at the counter as its bill is made is received against that bill, so a money receipt
+				// (core `MONEY_PAPERS`), not the GST receipt voucher an advance takes.
+				const receiptNumber = await this.numbers.issue(
+					{ money: 'counterSale' },
+					{
+						date: now,
+						locationId: write.locationId,
+						holder: { kind: 'payment', id: paymentId },
+						by: actorId,
+					},
+					context,
+				);
 				receiptNumbers.push(receiptNumber);
 				const payment = {
-					id: `pay_${randomUUID()}`,
+					id: paymentId,
 					orderId: saved.id,
 					method: pay.method,
 					state: 'received',

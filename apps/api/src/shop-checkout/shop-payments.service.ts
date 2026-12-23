@@ -198,11 +198,23 @@ export class ShopPaymentsService {
 			'current_liabilities',
 			null,
 		);
+		const paymentId = `pay_${randomUUID()}`;
 		const payment = walletPayment({
-			id: `pay_${randomUUID()}`,
+			id: paymentId,
 			order,
 			share,
-			receiptNumber: await this.numbers.issue('receipt', { date: now }, context),
+			// N4: which paper wallet money takes is one entry of core `MONEY_PAPERS`; a voucher is counted by the GST
+			// registration of the place the order ships from, else the home registration.
+			receiptNumber: await this.numbers.issue(
+				{ money: 'walletSpend' },
+				{
+					date: now,
+					locationId: order.shipsFromLocationId ?? null,
+					holder: { kind: 'payment', id: paymentId },
+					by: null,
+				},
+				context,
+			),
 			ledgerId,
 			receivedOn: istDay(now),
 			recordedBy: null,
@@ -673,8 +685,9 @@ export class ShopPaymentsService {
 		context: TransactionContext,
 	): Promise<OrderPayment> {
 		const receivable = status.receivable;
+		const paymentId = `pay_${randomUUID()}`;
 		const payment: OrderPayment = {
-			id: `pay_${randomUUID()}`,
+			id: paymentId,
 			orderId: attempt.orderId,
 			method: 'gateway',
 			state: 'received',
@@ -697,7 +710,18 @@ export class ShopPaymentsService {
 			collector: null,
 			collectedBy: null,
 			receivedOn: istDay(now),
-			receiptNumber: await this.numbers.issue('receipt', { date: now }, context),
+			// N4: a receipt voucher while the order has no tax invoice (an advance, as money paid at checkout is), a money
+			// receipt after; a voucher is counted by the GST registration of the place the order ships from, else home's.
+			receiptNumber: await this.numbers.issue(
+				{ money: 'order', orderId: attempt.orderId },
+				{
+					date: now,
+					locationId: (await this.orders.get(attempt.orderId)).shipsFromLocationId ?? null,
+					holder: { kind: 'payment', id: paymentId },
+					by: null,
+				},
+				context,
+			),
 			note: null,
 			proofMediaId: null,
 			recordedBy: null,

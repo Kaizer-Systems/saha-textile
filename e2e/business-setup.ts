@@ -185,8 +185,8 @@ export async function ensureShopTakesUpi(api: AdminApi): Promise<void> {
  * A shop that moves an order along as the Order to Invoice flow does: each piece is checked on its stock-out note, the
  * note's tax invoice makes the order Packed, and the parcel leaves after. For that the shop has what `ensureShopTakesUpi`
  * gives, a GST registration (the shop's own GSTIN) that the warehouse online orders go from is linked to, and Tax
- * invoices on in Settings › Features. With that switch on, Packed comes only from a note's tax invoice, so the specs
- * that need it run in their own project after the admin specs that pack through the API with it off.
+ * invoices on in Settings › Features. Packed comes only from a note's tax invoice: with that switch off an order
+ * cannot be invoiced or packed at all.
  */
 export async function ensureShopMakesTaxInvoices(api: AdminApi): Promise<void> {
 	await ensureShopTakesUpi(api);
@@ -236,15 +236,24 @@ export async function ensureShopMakesTaxInvoices(api: AdminApi): Promise<void> {
 }
 
 /**
- * Test data in this database only, for the products of one order: an HSN code where a product has none (the demo
- * catalogue is seeded without; a tax invoice is refused for a piece with no HSN code), and for each variant a cost as
- * if bought, since demo stock is seeded with no cost and a piece with no recorded cost is never sold at ₹0.
+ * Test data in this database only: an HSN code where a product has none (the demo catalogue is seeded without; a tax
+ * invoice is refused for a piece with no HSN code).
+ */
+export async function giveHsn(productIds: readonly string[]): Promise<void> {
+	await withDatabase((db) =>
+		db
+			.collection('products')
+			.updateMany({ _id: { $in: productIds as never[] }, hsnCode: null }, { $set: { hsnCode: '5007' } }),
+	);
+}
+
+/**
+ * Test data in this database only, for the products of one order: an HSN code (`giveHsn`), and for each variant a
+ * cost as if bought, since demo stock is seeded with no cost and a piece with no recorded cost is never sold at ₹0.
  */
 export async function giveHsnAndCost(productIds: readonly string[], tag: string): Promise<void> {
+	await giveHsn(productIds);
 	await withDatabase(async (db) => {
-		await db
-			.collection('products')
-			.updateMany({ _id: { $in: productIds as never[] }, hsnCode: null }, { $set: { hsnCode: '5007' } });
 		const variants = await db
 			.collection('productVariants')
 			.find({ productId: { $in: productIds } })

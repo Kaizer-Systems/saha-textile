@@ -71,10 +71,10 @@ export default defineConfig({
 			},
 		},
 		// Create order to Delivered on the real screens, as the Order to Invoice flow goes: each piece checked on its
-		// stock-out note, the note's tax invoice making the order Packed. That needs Tax invoices on in Settings ›
-		// Features, and with it on Packed comes only from a note's tax invoice. So these specs switch it on after the
-		// admin specs that pack through the API with it off (business-flows), and after Shop details, whose record the
-		// invoice reads; one file at a time, as both set the shop up first.
+		// stock-out note, the note's tax invoice making the order Packed. As test data these specs give the pieces they
+		// sell an older cost, which the business flows must not meet (they check that their saree leaves stock at the
+		// cost of their own purchase), and the invoice reads Shop details, which the shop-details spec empties. So they
+		// run after both; one file at a time, as both set the shop up first.
 		{
 			name: 'admin-tax-invoices',
 			testMatch: TAX_INVOICES,

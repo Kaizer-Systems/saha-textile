@@ -4,7 +4,8 @@ import {
 	AdminApi as Api,
 	ensurePounds,
 	ensureSahaTextileShipping,
-	ensureShopDetails,
+	ensureShopMakesTaxInvoices,
+	giveHsn,
 	gstinFor,
 	type Json,
 } from './business-setup';
@@ -119,23 +120,38 @@ async function detail(api: Api, id: string): Promise<OrderDetail> {
 	return api.ok<OrderDetail>('GET', `/admin/orders/${id}`);
 }
 
-/** Every order is packed against its Pack list (owner, 23 Nov 2026): tick each piece before Packed. */
-async function tickPackList(api: Api, id: string): Promise<void> {
-	let current = await detail(api, id);
-	const lines = (current.order as unknown as { lines: { lineId?: string; role?: string }[] }).lines;
-	const ticked = new Set((current.order as unknown as { packTicks?: string[] }).packTicks ?? []);
-	for (const line of lines) {
-		if (!line.lineId || line.role === 'bundle' || ticked.has(line.lineId)) continue;
-		current = await api.ok<OrderDetail>('PUT', `/admin/orders/${id}/pack-ticks`, {
-			lineId: line.lineId,
-			ticked: true,
-			revision: current.order.revision,
-		});
+/** A stock-out note as the order page reads it: its pieces and the revision a write is made over. */
+interface StockOutNote {
+	id: string;
+	status: string;
+	revision: number;
+	rows: Array<{ rowId: string; check: string }>;
+}
+
+/**
+ * Packed comes from the order's stock-out notes (Order to Invoice): each piece is marked Good on the note of the place
+ * it goes from, and the note's tax invoice, made for the good pieces with any money left held, makes the order Packed
+ * once every note is invoiced. Nothing else packs an order.
+ */
+async function packFromNotes(api: Api, id: string): Promise<OrderDetail> {
+	const notes = `/admin/orders/${id}/stock-out-notes`;
+	for (const listed of await api.ok<StockOutNote[]>('GET', notes)) {
+		if (listed.status !== 'open') continue;
+		let note = listed;
+		for (const row of listed.rows) {
+			if (row.check !== 'unchecked') continue;
+			note = await api.ok<StockOutNote>('PUT', `${notes}/${note.id}/rows/${row.rowId}`, {
+				check: 'good',
+				revision: note.revision,
+			});
+		}
+		await api.ok('POST', `${notes}/${note.id}/invoice`, { revision: note.revision, moneyLeft: 'hold' });
 	}
+	return detail(api, id);
 }
 
 async function move(api: Api, id: string, to: string, extra: Record<string, unknown> = {}): Promise<OrderDetail> {
-	if (to === 'packed') await tickPackList(api, id);
+	if (to === 'packed') return packFromNotes(api, id);
 	const current = await detail(api, id);
 	return api.ok<OrderDetail>('POST', `/admin/orders/${id}/status`, {
 		to,
@@ -212,8 +228,11 @@ test.describe('The whole business, end to end', () => {
 		// Shared with the shop checkout rules spec: whichever runs first sets them up.
 		await ensurePounds();
 		await ensureSahaTextileShipping(api, run);
-		// Purchases wait for the shop's GSTIN (MC-05): a warehouse first, then Shop details, when they are missing.
-		await ensureShopDetails(api, gstinFor('19', 'AAPFS'));
+		// Purchases wait for the shop's GSTIN (MC-05): a warehouse first, then Shop details, when they are missing. An
+		// order is packed by its tax invoice: the shop's GST registration, Tax invoices on, and an HSN code on the saree
+		// (the demo catalogue has none). Its cost stays the one its purchase below records.
+		await ensureShopMakesTaxInvoices(api);
+		await giveHsn([PRODUCT]);
 	});
 
 	test('buying: a purchase order, goods received and checked, posted with its cost, paid, and a damaged piece returned', async ({

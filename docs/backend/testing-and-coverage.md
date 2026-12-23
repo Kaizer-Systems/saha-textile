@@ -3,7 +3,7 @@ title: Testing and coverage
 description: The test layers and where each lives, how pnpm coverage measures every workspace against the 100% floor, database tests and their test databases, the opt-in suites, race tests, browser tests on production builds, the speed gate and what CI runs.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 search_keywords: tests vitest unit coverage 100 floor COVERAGE_FLOOR pnpm coverage denominator database tests RUN_DB_IT test database saha_textile_it test login race tests two copies playwright e2e stack speed gate lighthouse pagespeed CI jobs pipeline local
 source_of_truth:
     - package.json
@@ -162,7 +162,7 @@ pnpm e2e                                               # the suite alone, agains
 | `admin-setup`        | Signs the test administrator in once and saves the session                                           |
 | `admin`              | Files named `*admin.spec.ts`, with that session                                                      |
 | `admin-shop-details` | The shop-details spec, after the other admin specs, because it empties the shop's details            |
-| `admin-tax-invoices` | The order specs that switch Tax invoices on, one file at a time, after `admin-shop-details`          |
+| `admin-tax-invoices` | The order specs that pack on the screens, one file at a time, after `admin` and `admin-shop-details` |
 | `admin-visual`       | The light and dark comparison, after everything else, when no test is changing data                  |
 | `races`              | `e2e/two-copies/*.race.spec.ts`, only with two copies                                                |
 

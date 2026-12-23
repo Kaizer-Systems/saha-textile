@@ -203,7 +203,7 @@ Open Graph and Twitter card tags are set on every page, so WhatsApp, Facebook, T
 | `og:site_name`                     | The shop's name from the Brand Kit                                                                                           |
 | `og:title`, `og:description`       | The page's title and description                                                                                             |
 | `og:url`                           | The canonical address (public pages only)                                                                                    |
-| `og:image`                         | The page's own picture; else the Brand Kit's link preview picture; else the shop's built-in 512 px app icon                  |
+| `og:image`                         | The page's own picture; else the share picture the Brand Kit answers with; else the shop's built-in 512 px app icon          |
 | `og:locale`, `og:locale:alternate` | `en_IN` or `bn_IN` for the page's language; the other languages on public pages                                              |
 | `og:type`                          | `website`; `product` on a product page; `article` on a blog post                                                             |
 | `twitter:card`                     | `summary_large_image`                                                                                                        |
@@ -230,7 +230,7 @@ An address from the previous website is resolved in one hop, before the language
 6. An address without a language answers `301` to its `/en/` address when it is a live page, and `410` when it is not. A live page is a fixed page on the `LIVE_EXACT` list, anything under `/blog/`, `/account/` or `/auth/`, a product slug the catalogue has, or a category path it has. The home page is never the fallback.
 7. An address under a language is served as it is; an untidy form of a live page answers `301` to its clean address.
 
-The middleware keeps two lists in memory, refreshed from the API every 15 seconds with an ETag: the redirect rows (`GET /catalog/products/legacy-redirects`) and the live product and category paths (`GET /catalog/live-paths`). Staff manage redirect rows through `GET`, `POST` and `DELETE /admin/catalog/redirects` (`product.index` to read, `product.edit` to change); saving one collapses any chain, and renaming a category or a blog post's address writes its row. How the rows are seeded and approved is in [Storefront data and search](../database/storefront-cutover.md#old-addresses); how the lists are shared between copies is in [Page server under load](./page-server-under-load.md#the-old-address-lists).
+The middleware keeps two lists in memory, refreshed from the API every 15 seconds with an ETag: the redirect rows (`GET /catalog/products/legacy-redirects`) and the live product and category paths (`GET /catalog/live-paths`). Staff manage redirect rows through `GET`, `POST` and `DELETE /admin/catalog/redirects` (`product.index` to read, `product.edit` to change); saving one collapses any chain. The API also writes rows by itself: for a product whose slug changes, a category whose path moves, and a published blog post that is removed. How the rows are seeded and approved is in [Storefront data and search](../database/storefront-cutover.md#old-addresses); how the lists are shared between copies is in [Page server under load](./page-server-under-load.md#the-old-address-lists).
 
 ## Adding a page that search engines can find
 

@@ -8,7 +8,8 @@ import { INVOICED_LINE_KEY, SOLD_CARD_LINE_KEY } from './models/guarded-indexes'
 import { CONSENT_CUSTOMER_KEY, CONSENT_GUEST_KEY, CONSENT_REQUEST_KEY } from './models/marketing-consent.model';
 import { WELCOME_COUPON_KEY } from './models/orders-build.model';
 import { LIVE_EXTRA_KEY } from './models/rbac.model';
-import { REFUND_VOUCHER_EVENT_KEY } from './models/returns.model';
+import { REFUND_VOUCHER_EVENT_KEY, REFUND_VOUCHER_NUMBER_KEY } from './models/returns.model';
+import { HAS_NUMBER, REGISTRATION_NUMBER_KEY } from './models/self-invoices.model';
 import { OPEN_NOTE_KEY } from './models/stock-out-note.model';
 
 /**
@@ -160,6 +161,22 @@ export const ONCE_PER: readonly OncePerRule[] = [
 		rule: 'one refund voucher per payment and refund event (this cancel, this press of Cancel pieces, this held-money give-back, this gift card given back, this automatic refund); how much may be refunded on a payment is its own guarded cap (claimRefund)',
 		collection: COLLECTION_NAMES.RefundVoucher,
 		key: REFUND_VOUCHER_EVENT_KEY,
+	},
+	{
+		rule: 'one refund voucher number per GST registration (numbering review N4; the register of issued numbers guards the series itself)',
+		collection: COLLECTION_NAMES.RefundVoucher,
+		key: REFUND_VOUCHER_NUMBER_KEY,
+	},
+	{
+		rule: 'one payment voucher number per GST registration, and one supplier payment number in the company (numbering review N4)',
+		collection: COLLECTION_NAMES.PaymentVoucher,
+		key: REGISTRATION_NUMBER_KEY,
+	},
+	{
+		rule: 'one self-invoice number per GST registration, once issued (numbering review N4)',
+		collection: COLLECTION_NAMES.SelfInvoice,
+		key: REGISTRATION_NUMBER_KEY,
+		partialFilterExpression: HAS_NUMBER,
 	},
 	{
 		rule: 'one PayPal refund per PayPal transaction',

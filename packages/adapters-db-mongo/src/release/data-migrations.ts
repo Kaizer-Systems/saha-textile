@@ -30,6 +30,8 @@ import { refundVouchersPerEvent } from '../migrations/refund-voucher-per-event';
 import { replaceResubmittedSmsTemplateIds } from '../migrations/resubmitted-sms-template-ids';
 import { fillRegisterOfIssuedNumbers } from '../migrations/issued-numbers-fill';
 import { keepPurchaseNumberSeries } from '../migrations/purchase-number-series';
+import { givePurchaseReturnsTheirOwnSeries } from '../migrations/purchase-return-note-series';
+import { countVouchersPerRegistration } from '../migrations/vouchers-per-registration';
 import { seedPremadeShippingRuleSets } from '../migrations/shipping-premade';
 import { seedPremadeCommissionRuleSets } from '../migrations/commission-premade';
 import { addSalesmanToStarterTaxInvoices } from '../migrations/tax-invoice-salesman-line';
@@ -368,5 +370,19 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Users and Roles on the server, the place guard and the new permissions (23 Dec 2026): steps that moved onto another permission are carried to the roles made before, once, marked on the role, by the same step as migration 0043: a role holding "Edit orders" gains "Make e-invoices and e-way bills" (an order\'s e-invoice and e-way bill), one holding the cash sheet gains "Create order" and "Returns and exchanges" (a counter sale and a counter exchange), one holding "Add products" gains "Change prices" (a new product\'s price). It then lists the roles that hold "Edit customers" or the cash sheet without "Give money back", which a gift card\'s money back and a counter exchange that hands money back now also ask for: that permission is never given by a release step. Nobody else loses a step. Safe to run twice: a marked role gains nothing more, and the list only reads',
 		half: 'expand',
 		up: () => carryStepsMovedByThePlaceGuard(),
+	},
+	{
+		id: '0048-purchase-return-note-series',
+		description:
+			'Document numbers (numbering review, 23 Dec 2026, N3; owner: "Their own series"): a purchase return is sent on its own paper, the Purchase return note, in its own PR series which the company counts. Every return already sent is marked as issued on the Debit note paper, so it keeps its DN number and its Debit note print; every saved Purchase return note format gains the supplier’s bill and each line’s HSN, taxable value, GST rate and tax (no return ever printed on it before); the PR series takes six digits while it still holds the first table’s four and has issued nothing. No number, date or amount of a sent return changes. Safe to run twice: a return that says its paper, a format that has the fields and a series on six digits are left alone',
+		half: 'expand',
+		up: () => givePurchaseReturnsTheirOwnSeries(),
+	},
+	{
+		id: '0049-vouchers-per-registration',
+		description:
+			'Document numbers (numbering review, 23 Dec 2026, N4; audit A-02): a receipt voucher, a refund voucher, a payment voucher under reverse charge and a self-invoice are counted by each GST registration for itself. Refund vouchers and payment vouchers made before keep the registration they were issued under (and a payment voucher its paper); one number per registration replaces the unique rule on the number alone on refund vouchers, payment vouchers and self-invoices (the new index first, the old one dropped by name after); each registration’s counter of each moved series is raised, year by year, to the company’s counter and to the highest number the register holds for the company, so no number of the year is printed again, with one registration as with several; and issued self-invoices under a registration other than their location’s are listed for a person, never changed. Must run before the release that counts vouchers by registration issues its first one (it is an expand step). Safe to run twice: a paper that has its registration, an index already there and a counter already raised are left alone',
+		half: 'expand',
+		up: () => countVouchersPerRegistration(),
 	},
 ];

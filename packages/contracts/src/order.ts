@@ -411,6 +411,12 @@ export const OrderBalance = z.object({
 	onItsWayINR: PriceINR.optional(),
 	heldINR: PriceINR.optional(),
 	/**
+	 * The whole-rupee rule (owner, 19 Dec 2026; Order to Invoice brief, pictures 25 to 28): the paise the rule added
+	 * (+) or took off (−) to bring what the order comes to now to a whole rupee: the Summary's "Round off" row. Left
+	 * out when nothing was rounded, and always on an order from before the rule. A copied value like the figures above.
+	 */
+	roundOffINR: z.number().optional(),
+	/**
 	 * What the order's issued tax invoices come to, each total as its invoice states it (whole rupees with its round
 	 * off): the order page's "On the invoice". Sent by the admin's order page read only, added from the invoices at
 	 * that request and never stored on the order; absent until one is issued.
@@ -508,6 +514,13 @@ export const Order = z.object({
 	 */
 	promoBacks: z.array(GiftCardPromoBack).optional(),
 	balance: OrderBalance.optional(),
+	/**
+	 * The order was placed under the whole-rupee rule (owner, 19 Dec 2026): what the buyer is asked to pay is a whole
+	 * rupee, half up, the paise shown as "Round off" (`balance.roundOffINR`) and posted to Rounding off by its tax
+	 * invoice. Set once when the order is placed and never changed; an order from before the rule has none and keeps
+	 * its paise, so nothing about it changes.
+	 */
+	wholeRupees: z.boolean().optional(),
 	paymentStatus: OrderPaymentStatus.default('unpaid'),
 	/** How the admin checkout chose to take the money (ck01–ck08); null for shop orders and older rows. */
 	placedWith: z.enum(['paymentLink', 'manual', 'cashOnDelivery', 'onAccount', 'keepOpen']).nullable().optional(),

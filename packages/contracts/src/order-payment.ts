@@ -400,6 +400,8 @@ export const PaymentRequestPreviewProblem = z.enum([
 	'method_off',
 	'nothing_due',
 	'more_than_due',
+	/** The whole-rupee rule: a part amount typed by staff is whole rupees (all that is due may be asked as it is). */
+	'whole_rupees',
 	'gateway_not_configured',
 	'no_contact',
 	'currency_unknown',

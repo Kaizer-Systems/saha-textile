@@ -11,6 +11,8 @@ import type {
 	WalletEntryKind,
 } from '@saha-textile/contracts';
 
+import { balanceTake } from '../orders/whole-rupees';
+
 /**
  * Customer wallet rules (owner, 29 Nov 2026; "the customer account's wallet", developer, 30 Nov). Pure: the API asks
  * them what a refund or an order does to a customer's wallet, and posts what they say. A customer is a person or a
@@ -69,9 +71,13 @@ export function walletOwner(
 	return (buyer.kind === 'business' ? buyer.businessId : buyer.customerId) ?? null;
 }
 
-/** What the wallet takes off an order: the smaller of the balance and what is left to pay, never below nothing. */
+/**
+ * What the wallet takes off an order: all that is left to pay when the balance covers it, else the balance's whole
+ * rupees (the whole-rupee rule, owner 19 Dec 2026: a balance pays whole rupees, so what is left for the gateway is a
+ * whole rupee too; the wallet's paise stay in the wallet). Never below nothing.
+ */
 export function walletTake(balanceINR: number, dueINR: number): number {
-	return rupees(Math.max(0, Math.min(paise(balanceINR), paise(dueINR))));
+	return balanceTake(balanceINR, dueINR);
 }
 
 /**

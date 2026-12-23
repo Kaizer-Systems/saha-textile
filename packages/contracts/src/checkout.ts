@@ -142,6 +142,12 @@ export const CheckoutQuote = z.object({
 		shipping: z.number(),
 		total: z.number(),
 		totalINR: PriceINR,
+		/**
+		 * The whole-rupee rule (picture 25): the paise added (+) or taken off (−) to make the rupee total whole. A
+		 * rupee checkout shows it as its "Round off" row when it is not 0; a buyer paying in another currency sees no
+		 * such row (their amount is converted from the whole-rupee total, to the cent).
+		 */
+		roundOffINR: z.number().optional(),
 	}),
 	/** The optional "Address in India" step shows (both addresses abroad, export-off path). */
 	showAddressInIndia: z.boolean(),

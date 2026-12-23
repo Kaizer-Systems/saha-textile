@@ -114,6 +114,8 @@ export const CounterQuote = z.object({
 	cgstINR: z.number(),
 	sgstINR: z.number(),
 	totalINR: z.number(),
+	/** The whole-rupee rule: the paise added (+) or taken off (−) to make the bill a whole rupee; 0 for most bills. */
+	roundOffINR: z.number().optional(),
 	/** A line the invoice can't take yet (no HSN, or no rate for it), by SKU. */
 	problems: z.array(z.object({ sku: z.string(), problem: z.string() })),
 	/**

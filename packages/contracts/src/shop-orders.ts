@@ -170,6 +170,12 @@ export const ShopOrderView = ShopOrderSummary.extend({
 	/** What those invoices come to together, each total as its invoice states it ("On your invoice"), in rupees. */
 	invoicedINR: z.number().nonnegative().optional(),
 	/**
+	 * The whole-rupee rule (picture 26): the paise added (+) or taken off (−) to make a rupee order's total whole,
+	 * for the Summary's "Round off" row. The order money rule's figure, kept on the order; absent when nothing was
+	 * rounded, on an order from before the rule, and on an order paid in another currency.
+	 */
+	roundOff: z.number().optional(),
+	/**
 	 * Picture 6, when pieces couldn't be sent: what they came to, in the currency paid (the order money rule's figure),
 	 * and where the money for them went, so every rupee the buyer paid is accounted for: used on another of their
 	 * orders (its number, how much, when), given back (to their wallet, or refunded), or still held for them. The

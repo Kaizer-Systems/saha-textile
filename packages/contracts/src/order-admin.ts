@@ -529,6 +529,8 @@ export const AdminCheckoutQuote = z.object({
 		shippingINR: PriceINR,
 		totalINR: PriceINR,
 		total: z.number(),
+		/** The whole-rupee rule (picture 28): the paise added (+) or taken off (−); the "Round off" row when not 0. */
+		roundOffINR: z.number().optional(),
 	}),
 	/** ₹ → INR gateway; anything else → PayPal. Null when the routing setting has no gateway for it. */
 	gateway: z.enum(['ccavenue', 'razorpay', 'paypal']).nullable(),
@@ -793,6 +795,8 @@ export const OpenOrderClosePreview = z.object({
 		.array(z.object({ lineId: z.string(), units: z.number().int().nonnegative(), discounted: z.boolean() }))
 		.default([]),
 	totalINR: z.number().nonnegative(),
+	/** The whole-rupee rule: the paise added (+) or taken off (−) to make the total whole; absent when none. */
+	roundOffINR: z.number().optional(),
 	paidINR: z.number().nonnegative(),
 	dueINR: z.number().nonnegative(),
 	paidAheadINR: z.number().nonnegative(),

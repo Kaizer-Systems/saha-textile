@@ -1,4 +1,5 @@
 import type {
+	CreditNote,
 	CreditNoteKind,
 	CreditNoteLine,
 	ReturnOutcome,
@@ -6,6 +7,7 @@ import type {
 	TaxInvoiceLine,
 } from '@saha-textile/contracts';
 
+import { closingTotalPaise, wholeRupeePaise } from '../orders/whole-rupees';
 import { addDays } from '../purchasing/fiscal-year';
 import { toPaise } from '../purchasing/money';
 import { splitTax } from './tax-invoice-rules';
@@ -350,9 +352,36 @@ export interface NoteTotals {
 	totalINR: number;
 }
 
-/** A note's totals from its lines, rounded to the rupee as its invoice was. */
+/**
+ * What a tax invoice still has to give back: as its papers state it (its total less the totals of the credit notes
+ * in force on it) and exactly (the same before any round off). The two differ by the paise the round offs moved.
+ */
+export interface InvoiceLeft {
+	leftINR: number;
+	leftExactINR: number;
+}
+
+export function invoiceLeft(
+	invoice: Pick<TaxInvoice, 'totalINR' | 'roundOffINR'>,
+	notes: readonly Pick<CreditNote, 'totalINR' | 'roundOffINR'>[],
+): InvoiceLeft {
+	const stated = notes.reduce((sum, note) => sum + paise(note.totalINR), 0);
+	const exact = notes.reduce((sum, note) => sum + paise(note.totalINR) - paise(note.roundOffINR), 0);
+	return {
+		leftINR: rupees(paise(invoice.totalINR) - stated),
+		leftExactINR: rupees(paise(invoice.totalINR) - paise(invoice.roundOffINR) - exact),
+	};
+}
+
+/**
+ * A note's totals from its lines, rounded to the rupee as its invoice was. OS-15 (audit verdict, 23 Dec 2026), with
+ * `left` (what its invoice still has to give back): a note whose lines take everything the invoice has left takes
+ * exactly what its papers have left, the note's Round off row taking the difference, so an invoice and its credit
+ * notes always end at nothing; any other note rounds its own total, and never states more than is left.
+ */
 export function noteTotals(
 	lines: readonly Pick<CreditNoteLine, 'taxableINR' | 'cgstINR' | 'sgstINR' | 'igstINR'>[],
+	left: InvoiceLeft | null = null,
 ): NoteTotals {
 	const sum = (pick: (l: (typeof lines)[number]) => number) => lines.reduce((s, l) => s + paise(pick(l)), 0);
 	const taxable = sum((l) => l.taxableINR);
@@ -360,7 +389,11 @@ export function noteTotals(
 	const sgst = sum((l) => l.sgstINR);
 	const igst = sum((l) => l.igstINR);
 	const exact = taxable + cgst + sgst + igst;
-	const rounded = Math.round(exact / 100) * 100;
+	const own = wholeRupeePaise(exact);
+	const stated = left ? paise(left.leftINR) : null;
+	const takesAll = left !== null && exact > 0 && exact >= paise(left.leftExactINR);
+	const rounded =
+		stated === null || stated <= 0 ? own : takesAll ? closingTotalPaise(exact, stated) : Math.min(own, stated);
 	return {
 		taxableINR: rupees(taxable),
 		cgstINR: rupees(cgst),
@@ -379,8 +412,14 @@ export type NoteProblem = 'nothing_to_credit' | 'more_than_invoiced' | 'past_dea
  */
 export function creditNoteProblems(input: {
 	lines: readonly Pick<CreditNoteLine, 'lineId' | 'quantity' | 'totalINR' | 'delivery'>[];
-	invoice: Pick<TaxInvoice, 'totalINR' | 'lines'>;
+	invoice: Pick<TaxInvoice, 'totalINR' | 'lines'> & { roundOffINR?: number };
 	creditedINR: number;
+	/**
+	 * What the earlier notes' lines came to before their round offs. Given with the invoice's own round off, the
+	 * "never more than was invoiced" check compares the lines with the invoice's lines, paisa for paisa: an invoice
+	 * rounded down to the rupee can then be credited in full (its lines add up to a few paise more than its total).
+	 */
+	creditedExactINR?: number;
 	creditedPieces: ReadonlyMap<string, number>;
 	kind: CreditNoteKind;
 	deadline: string;
@@ -390,7 +429,10 @@ export function creditNoteProblems(input: {
 	const goods = input.lines.filter((l) => !l.delivery);
 	const total = input.lines.reduce((s, l) => s + paise(l.totalINR), 0);
 	if (!goods.length || total <= 0) problems.add('nothing_to_credit');
-	if (paise(input.creditedINR) + total > paise(input.invoice.totalINR)) problems.add('more_than_invoiced');
+	const exactly = input.creditedExactINR !== undefined && input.invoice.roundOffINR !== undefined;
+	const before = exactly ? paise(input.creditedExactINR as number) : paise(input.creditedINR);
+	const invoiced = paise(input.invoice.totalINR) - (exactly ? paise(input.invoice.roundOffINR as number) : 0);
+	if (before + total > invoiced) problems.add('more_than_invoiced');
 	if (input.today > input.deadline) problems.add('past_deadline');
 	if (input.kind !== 'price_adjustment')
 		for (const line of goods) {

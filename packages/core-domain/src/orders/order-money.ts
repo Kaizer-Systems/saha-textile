@@ -10,6 +10,7 @@ import type {
 
 import { takesPiecesOffOrder } from '../invoicing/credit-note-rules';
 import { fromPaise, toPaise } from '../purchasing/money';
+import { wholeRupeePaise } from './whole-rupees';
 
 /**
  * The one "order money" rule (audit verdict, 23 Dec 2026: A-38, A-58, A-39, L-06, NA-31, OS-01, OS-08, RR-05, RR-11).
@@ -60,6 +61,11 @@ export interface MoneyNote {
 	 */
 	piecesCancelled: boolean;
 	totalINR: number;
+	/**
+	 * What the note's lines add up to before its own round off (`noteMoney` gives it). A whole-rupee order reads it for
+	 * a note that cancelled invoiced pieces, to know what those pieces had added to the order before they left its lines.
+	 */
+	exactINR?: number;
 	/** `due`: issued, not refunded yet. `paid` or `kept`: settled (paid out, set off, or kept on the account). */
 	refund: 'due' | 'paid' | 'kept' | null;
 }
@@ -67,6 +73,12 @@ export interface MoneyNote {
 export interface OrderMoneyInput {
 	/** A cancelled order is worth only what it can no longer give back: gift cards bought on it and already spent. */
 	cancelled: boolean;
+	/**
+	 * The order was placed under the whole-rupee rule (owner, 19 Dec 2026; `Order.wholeRupees`): its goods less coupons
+	 * plus delivery come to a whole rupee, half up, and so does what it is worth once pieces are left out. An order from
+	 * before the rule keeps its paise and is worked out exactly as before.
+	 */
+	wholeRupees?: boolean;
 	lines: readonly MoneyLine[];
 	/** The order's own coupon and delivery, as the order keeps them. */
 	couponINR: number;
@@ -100,8 +112,22 @@ export interface OrderMoney {
 	couponINR: number;
 	shippingINR: number;
 	giftCardsINR: number;
-	/** Goods less coupons, plus delivery and gift cards: the order as placed (and as its lines stand). */
+	/**
+	 * Goods less coupons, plus delivery and gift cards: the order as placed (and as its lines stand). For a
+	 * whole-rupee order the goods, coupons and delivery together are rounded to the rupee first.
+	 */
 	totalINR: number;
+	/**
+	 * The paise the whole-rupee rule added (+) or took off (−): what the order comes to now (after left-out pieces)
+	 * less its exact goods, coupons and delivery. The Summary's "Round off" row; 0 for an order from before the rule.
+	 */
+	roundOffINR: number;
+	/**
+	 * What the order's tax invoices come to together once every piece is decided: its goods less coupons and left-out
+	 * pieces, plus delivery (and the pieces a credit note cancelled after their invoice), in whole rupees for a
+	 * whole-rupee order. The last invoice of such an order takes what the earlier ones leave of it.
+	 */
+	invoicesINR: number;
 	/** Pieces left out by stock-out notes, at what was paid for them. */
 	leftOutINR: number;
 	/** Credit notes in force that left the lines untouched (returns, price cuts, parcels back or lost). */
@@ -147,6 +173,7 @@ const settled = (voucher: MoneyVoucher): boolean => voucher.status === 'refunded
 export function noteMoney(
 	note: Pick<CreditNote, 'status' | 'kind' | 'reason' | 'debitNoteId' | 'totalINR' | 'refund'> & {
 		lines: readonly { piecesCancelled?: number }[];
+		roundOffINR?: number;
 	},
 	buyerHasAccount = true,
 ): MoneyNote {
@@ -156,6 +183,9 @@ export function noteMoney(
 		undone: !!note.debitNoteId,
 		piecesCancelled: takesPiecesOffOrder(note),
 		totalINR: note.totalINR,
+		...(note.roundOffINR === undefined
+			? {}
+			: { exactINR: fromPaise(toPaise(note.totalINR) - toPaise(note.roundOffINR)) }),
 		refund: refund === 'kept' && !note.refund?.method && !buyerHasAccount ? 'due' : refund,
 	};
 }
@@ -178,7 +208,9 @@ export function orderMoney(input: OrderMoneyInput): OrderMoney {
 	const coupon = Math.min(toPaise(input.couponINR), goods);
 	const shipping = Math.max(0, toPaise(input.shippingINR) - toPaise(input.deliveryCouponINR ?? 0));
 	const giftCards = Math.max(0, toPaise(input.giftCardsINR ?? 0));
-	const total = goods - coupon + shipping + giftCards;
+	// What is supplied: the goods less their coupons, plus delivery. Gift cards bought are money for a card, added as
+	// they are, never rounded with the goods.
+	const sale = goods - coupon + shipping;
 	const leftOut = input.cancelled
 		? 0
 		: input.lines.reduce(
@@ -194,7 +226,23 @@ export function orderMoney(input: OrderMoneyInput): OrderMoney {
 	const credited = input.cancelled
 		? 0
 		: issued.filter((note) => !note.piecesCancelled).reduce((sum, note) => sum + toPaise(note.totalINR), 0);
-	const worth = input.cancelled ? giftCards : Math.max(0, total - leftOut - credited);
+	// The whole-rupee rule. Pieces invoiced and then cancelled left the lines, but their invoice still bills them and
+	// their credit note gives back a whole-rupee figure of its own: so the rounding is done on the sale as its invoices
+	// bill it (the lines as they stand plus what those notes' lines came to), and the notes' own totals come off after.
+	// That keeps the order's worth equal to its papers to the rupee: invoices less credit notes.
+	const whole = input.wholeRupees === true;
+	const cancelledNotes = whole && !input.cancelled ? notes.filter((note) => note.piecesCancelled) : [];
+	const cancelledExact = cancelledNotes.reduce((sum, note) => sum + toPaise(note.exactINR ?? note.totalINR), 0);
+	const cancelledStated = cancelledNotes.reduce((sum, note) => sum + toPaise(note.totalINR), 0);
+	const round = (paise: number) => (whole ? wholeRupeePaise(paise) : paise);
+	// The order as placed (all its pieces), and what it comes to now, with its left-out pieces off.
+	const placed = round(sale + cancelledExact) - cancelledStated;
+	const bill = round(sale + cancelledExact - leftOut) - cancelledStated;
+	const total = placed + giftCards;
+	const worth = input.cancelled ? giftCards : Math.max(0, bill + giftCards - credited);
+	// What the left-out pieces took off the order's worth: their exact share, or for a whole-rupee order the drop
+	// between the two whole-rupee figures (so held money is a whole rupee too, never a paisa more or less).
+	const leftOutWorth = placed - bill;
 
 	const payments: PaymentMoney[] = [];
 	let received = 0;
@@ -255,7 +303,7 @@ export function orderMoney(input: OrderMoneyInput): OrderMoney {
 	const heldGivenBack = vouchers
 		.filter((voucher) => voucher.reason === 'pieces_left_out')
 		.reduce((sum, voucher) => sum + voucherPaise(voucher), 0);
-	const held = Math.max(0, Math.min(owedBack - onItsWay, leftOut - usedElsewhere - heldGivenBack));
+	const held = Math.max(0, Math.min(owedBack - onItsWay, leftOutWorth - usedElsewhere - heldGivenBack));
 
 	return {
 		goodsINR: fromPaise(goods),
@@ -263,6 +311,8 @@ export function orderMoney(input: OrderMoneyInput): OrderMoney {
 		shippingINR: fromPaise(shipping),
 		giftCardsINR: fromPaise(giftCards),
 		totalINR: fromPaise(total),
+		roundOffINR: fromPaise(bill - (sale - leftOut)),
+		invoicesINR: fromPaise(bill + cancelledStated),
 		leftOutINR: fromPaise(leftOut),
 		creditedINR: fromPaise(credited),
 		worthINR: fromPaise(worth),
@@ -296,6 +346,7 @@ export function orderSummary(money: OrderMoney, cancelled: boolean): OrderBalanc
 		paidAheadINR: cancelled ? 0 : money.toRefundINR,
 		refundedINR: money.goneBackINR,
 		giftCardsINR: money.giftCardsINR,
+		...(money.roundOffINR !== 0 ? { roundOffINR: money.roundOffINR } : {}),
 		...(money.creditedINR > 0 ? { creditedINR: money.creditedINR } : {}),
 		...(money.leftOutINR > 0 ? { leftOutINR: money.leftOutINR } : {}),
 		...(money.usedElsewhereINR > 0 ? { usedElsewhereINR: money.usedElsewhereINR } : {}),

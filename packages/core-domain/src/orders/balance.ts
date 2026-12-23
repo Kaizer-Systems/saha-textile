@@ -17,6 +17,8 @@ export interface BalanceInput {
 	/** Gift cards bought on the order (brief "Gift cards", 7 Dec 2026): in the total, never goods or coupons. */
 	giftCardsINR?: number;
 	payments: ReadonlyArray<{ id?: string; amountINR: number; state: PaymentRecordState; refundedINR?: number }>;
+	/** The order is placed under the whole-rupee rule (`Order.wholeRupees`): its total is rounded to the rupee. */
+	wholeRupees?: boolean;
 }
 
 /**
@@ -29,6 +31,7 @@ export function orderBalance(input: BalanceInput): OrderBalance {
 	return orderSummary(
 		orderMoney({
 			cancelled: false,
+			...(input.wholeRupees ? { wholeRupees: true } : {}),
 			lines: input.lineTotalsINR.map((lineTotalINR) => ({ lineTotalINR, quantity: 1 })),
 			couponINR: input.couponINR,
 			shippingINR: input.shippingINR,

@@ -16,6 +16,7 @@ import type {
 } from '@saha-textile/contracts';
 
 import { rolesOf } from '../ledger/roles';
+import { wholeRupeesDown } from '../orders/whole-rupees';
 import type { ReportBooks } from '../templates/report-rules';
 import { daysApart, plusDays } from './gift-card-basics';
 
@@ -63,16 +64,8 @@ export interface LotDraw {
 	paise: number;
 }
 
-/**
- * The lots a payment of up to `duePaise` draws, soonest expiry first, then the oldest. Promotional lots are a discount
- * on the goods (never on delivery or a gift card), so together they draw no more than `promoCapPaise`.
- */
-export function drawLots(
-	lots: readonly GiftCardLot[],
-	duePaise: number,
-	today: string,
-	promoCapPaise = duePaise,
-): LotDraw[] {
+/** The lots in the order they are drawn, each taking what it can of what is still due. */
+function drawInOrder(lots: readonly GiftCardLot[], duePaise: number, today: string, promoCapPaise: number): LotDraw[] {
 	const draws: LotDraw[] = [];
 	let due = Math.max(0, duePaise);
 	let promo = Math.max(0, promoCapPaise);
@@ -86,6 +79,43 @@ export function drawLots(
 		if (lot.kind === 'promotional') promo -= take;
 	}
 	return draws;
+}
+
+const drawn = (draws: readonly LotDraw[], promotional: boolean): number =>
+	draws
+		.filter((draw) => (draw.lot.kind === 'promotional') === promotional)
+		.reduce((sum, draw) => sum + draw.paise, 0);
+
+/**
+ * The lots a payment of up to `duePaise` draws, soonest expiry first, then the oldest. Promotional lots are a discount
+ * on the goods (never on delivery or a gift card), so together they draw no more than `promoCapPaise`.
+ *
+ * The whole-rupee rule (owner, 19 Dec 2026: a balance pays whole rupees, so what is left for the gateway is a whole
+ * rupee). Promotional money is a discount, so it is taken in whole rupees: the order's total after it stays whole.
+ * Sold money that cannot cover what is left is taken in whole rupees too; when it covers it, it takes exactly that.
+ * The paise not taken stay on their lots.
+ */
+export function drawLots(
+	lots: readonly GiftCardLot[],
+	duePaise: number,
+	today: string,
+	promoCapPaise = duePaise,
+): LotDraw[] {
+	const first = drawInOrder(lots, duePaise, today, promoCapPaise);
+	// The promotional share in whole rupees: drawn again under that cap, so sold lots take up what it leaves.
+	const draws = drawInOrder(lots, duePaise, today, wholeRupeesDown(drawn(first, true)));
+	const sold = drawn(draws, false);
+	const covers = drawn(draws, true) + sold >= Math.max(0, duePaise);
+	let over = covers ? 0 : sold - wholeRupeesDown(sold);
+	// The paise come off the last sold lots drawn (the latest to expire), which keep them.
+	for (let index = draws.length - 1; index >= 0 && over > 0; index -= 1) {
+		const draw = draws[index] as LotDraw;
+		if (draw.lot.kind === 'promotional') continue;
+		const off = Math.min(over, draw.paise);
+		draws[index] = { ...draw, paise: draw.paise - off };
+		over -= off;
+	}
+	return draws.filter((draw) => draw.paise > 0);
 }
 
 /** The draws as a payment keeps them. */

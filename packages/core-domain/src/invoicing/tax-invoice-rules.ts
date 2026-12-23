@@ -1,5 +1,6 @@
 import type { TaxInvoiceLine, TaxRuleEntry } from '@saha-textile/contracts';
 
+import { closingTotalPaise } from '../orders/whole-rupees';
 import { hsnRateOn } from '../templates/law-values';
 
 /**
@@ -165,6 +166,19 @@ function invoiceTotals(lines: readonly TaxInvoiceLine[], shipping: ReturnType<ty
 		roundOffINR: rupees(rounded - exact),
 		totalINR: rupees(rounded),
 	};
+}
+
+/**
+ * The last tax invoice of a whole-rupee order closes the order to the rupee (Order to Invoice brief, approved
+ * 22 Dec 2026: "When the pieces have paise, the second invoice’s Round off takes the difference, always under ₹1"):
+ * its total is what the order's invoices must come to together (the order money rule's `invoicesINR`) less the
+ * invoices issued before it, and its Round off row takes the difference. `closeToINR` null: any other invoice, which
+ * rounds its own total. A figure more than a rupee from the invoice's own rounding is never taken.
+ */
+export function closingInvoiceTotals(totals: InvoiceTotals, closeToINR: number | null): InvoiceTotals {
+	const exact = paise(totals.taxableINR) + paise(totals.cgstINR) + paise(totals.sgstINR) + paise(totals.igstINR);
+	const total = closingTotalPaise(exact, closeToINR === null ? null : paise(closeToINR));
+	return { ...totals, roundOffINR: rupees(total - exact), totalINR: rupees(total) };
 }
 
 /**

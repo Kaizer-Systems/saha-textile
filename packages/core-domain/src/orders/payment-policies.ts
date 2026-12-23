@@ -33,12 +33,18 @@ export function manualPaymentEffect(
 /* Payment requests (K1, K2, K10)                                                                  */
 /* ---------------------------------------------------------------------------------------------- */
 
-export type RequestRefusal = 'nothingDue' | 'moreThanDue' | 'noGateway' | 'noContact';
+export type RequestRefusal = 'nothingDue' | 'moreThanDue' | 'wholeRupees' | 'noGateway' | 'noContact';
 
-/** An online request is never for more than is due (oo07). */
-export function checkRequestAmount(balance: OrderBalance, amountINR: number): RequestRefusal | null {
+/**
+ * An online request is never for more than is due (oo07). The whole-rupee rule (owner, 19 Dec 2026): a link for all
+ * that is due asks for exactly that; a part amount typed by staff is whole rupees. `typed`: false for a request the
+ * system makes for the rest of another (a wallet part-payment), which keeps that link's own figures.
+ */
+export function checkRequestAmount(balance: OrderBalance, amountINR: number, typed = true): RequestRefusal | null {
 	if (balance.dueINR <= 0) return 'nothingDue';
 	if (amountINR > balance.dueINR + 0.005) return 'moreThanDue';
+	const paise = Math.round(amountINR * 100);
+	if (typed && paise % 100 !== 0 && paise !== Math.round(balance.dueINR * 100)) return 'wholeRupees';
 	return null;
 }
 

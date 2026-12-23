@@ -24,6 +24,7 @@ import {
 	matchesFilter,
 	orderGiftCardsINR,
 	paymentDraws,
+	leftOutPieces,
 	promoBackShares,
 	promoCarryingPaise,
 	promoLeftPaise,
@@ -380,6 +381,19 @@ describe('B10-PROMO: an order’s promotional money back on a cancel', () => {
 			}),
 		).toBe(162_500);
 		expect(promoCarryingPaise({ lines, promoBacks: [back({ valueINR: 9_000 })] as never })).toBe(0);
+		// Pieces left out stay on the lines too.
+		expect(promoCarryingPaise({ lines, promoBacks: [back({ reason: 'pieces_left_out' })] as never })).toBe(162_500);
+	});
+
+	it('lists the pieces stock-out notes left out, line by line', () => {
+		const piece = (quantity: number) => ({ quantity }) as never;
+		expect(
+			leftOutPieces([{ lineId: 'l1', leftOut: [piece(1), piece(2)] }, { lineId: 'l2' }, { leftOut: [piece(1)] }]),
+		).toEqual([
+			{ lineId: 'l1', quantity: 1 },
+			{ lineId: 'l1', quantity: 2 },
+			{ lineId: '', quantity: 1 },
+		]);
 	});
 });
 

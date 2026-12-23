@@ -93,6 +93,10 @@ function setup(options: { order?: Order; giftCards?: boolean; payments?: OrderPa
 			changeStatus: async () => undefined,
 			refundSettled: async () => undefined,
 			// The pieces go and the order's revision moves on, as the order's own step does.
+			settleMoneyLeft: async () => {
+				current = { ...current, revision: current.revision + 1 };
+				return current;
+			},
 			cancelWaiting: async () => {
 				current = { ...current, revision: current.revision + 1, balance: { paidAheadINR: 1_625 } as never };
 				return current;
@@ -230,6 +234,43 @@ describe('B10-PROMO: Cancel pieces gives back the promotional share of the piece
 		const noService = setup({ giftCards: false });
 		await noService.service.cancelWaitingPieces('ord_1', pieces('a'), actor, NOW);
 		expect(noService.updates).toEqual([]);
+	});
+});
+
+describe('B10-PROMO: money held for pieces left out goes back with their promotional share', () => {
+	const held = { amountINR: 1_300, since: '2026-12-22T05:00:00.000Z', choice: 'hold', settledAt: null };
+	const leftOut = { quantity: 1, reason: 'damaged', noteNumber: 'SO/26-27/000004', at: NOW.toISOString(), by: null };
+	const give = { revision: 3, refund: { how: 'gateway' } } as never;
+
+	it('gives back the left-out piece’s share as on a cancel, keeping its value with it', async () => {
+		const made = setup({
+			order: order({
+				moneyLeft: held as never,
+				lines: [
+					{ lineId: 'a', quantity: 2, lineTotalINR: 4_000, couponINR: 1_400, leftOut: [leftOut] },
+					{ lineId: 'b', quantity: 1, lineTotalINR: 1_000, couponINR: 350 },
+				] as never,
+			}),
+		});
+		const vouchers = await made.service.giveBackLeft('ord_1', give, actor, NOW);
+		expect(vouchers.map((v) => [v.how, v.amountINR, v.reason])).toEqual([['gateway', 1_300, 'pieces_left_out']]);
+		// One piece of line a cost ₹1,300 of the ₹3,250 the lines cost: 40% of the ₹1,750 out is ₹700.
+		expect(made.giftCards.givePromoBack).toHaveBeenCalledWith(
+			expect.objectContaining({ revision: 4 }),
+			70_000,
+			{ key: 'order:ord_1:promo:left', reason: 'pieces_left_out', valuePaise: 130_000, by: 'adm_1' },
+			{},
+			NOW,
+		);
+		expect(made.current().promoBacks).toEqual([expect.objectContaining({ reason: 'pieces_left_out' })]);
+		// No money entry for it: the only posting is the money's refund.
+		expect(made.posted).toHaveLength(1);
+	});
+
+	it('gives nothing back when no piece was left out', async () => {
+		const made = setup({ order: order({ moneyLeft: held as never }) });
+		await made.service.giveBackLeft('ord_1', give, actor, NOW);
+		expect(made.giftCards.givePromoBack).not.toHaveBeenCalled();
 	});
 });
 

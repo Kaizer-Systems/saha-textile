@@ -802,7 +802,8 @@ export const GiftCardPromoBack = z.object({
 	ended: z.boolean(),
 	/** The new promotional lot; null when the promotion had ended. */
 	lotId: Id.nullable(),
-	reason: z.enum(['order_cancelled', 'pieces_cancelled', 'credit_note']),
+	/** `pieces_left_out`: pieces a stock-out note left out, never supplied, whose held money went back. */
+	reason: z.enum(['order_cancelled', 'pieces_cancelled', 'credit_note', 'pieces_left_out']),
 	/** The document it went back for: the order, or the credit note whose refund gave it back. */
 	document: z
 		.object({ type: z.enum(['order', 'creditNote']), id: Id, number: z.string().nullable() })
@@ -810,7 +811,7 @@ export const GiftCardPromoBack = z.object({
 		.default(null),
 	/** A credit note's refund round (B7-ED5: the undos before it); 0 for every other give-back. */
 	round: z.number().int().nonnegative().default(0),
-	/** What the buyer paid for the pieces it was the share of, in rupees: a credit note's pieces stay on the order. */
+	/** What the buyer paid for the pieces it was the share of, in rupees: credited and left-out pieces stay on the order. */
 	valueINR: z.number().nonnegative().default(0),
 	on: IsoDate,
 	at: IsoDateTime,

@@ -267,16 +267,28 @@ export function promoMeasure(
 	return { valuePaise: value, carryingPaise: lines.reduce((sum, line) => sum + measure(line), 0) };
 }
 
+/** Give-backs whose pieces stay on the order's lines: credited on a note, or left out by a stock-out note. */
+const STAYING: ReadonlySet<string> = new Set(['credit_note', 'pieces_left_out']);
+
 /**
  * What the order's lines still cost that carries promotional money, for `promoShareOf`: what they cost now
- * (`promoMeasure`), less the pieces a refunded credit note already gave the promotional share back for (returned pieces
- * stay on the order's lines; cancelled ones leave them).
+ * (`promoMeasure`), less the pieces whose promotional share already came back while they stay on the lines (returned on
+ * a refunded credit note, or left out by a stock-out note); cancelled pieces leave the lines.
  */
 export function promoCarryingPaise(order: Pick<Order, 'lines' | 'promoBacks'>): number {
 	const credited = (order.promoBacks ?? [])
-		.filter((back) => back.reason === 'credit_note' && !back.undoneAt)
+		.filter((back) => STAYING.has(back.reason) && !back.undoneAt)
 		.reduce((sum, back) => sum + paise(back.valueINR), 0);
 	return Math.max(0, promoMeasure(order.lines, []).carryingPaise - credited);
+}
+
+/** B10-PROMO: the pieces stock-out notes left out of an order's lines (never supplied), for `promoMeasure`. */
+export function leftOutPieces(
+	lines: readonly Pick<OrderLine, 'lineId' | 'leftOut'>[],
+): { lineId: string; quantity: number }[] {
+	return lines.flatMap((line) =>
+		(line.leftOut ?? []).map((piece) => ({ lineId: line.lineId ?? '', quantity: piece.quantity })),
+	);
 }
 
 /**

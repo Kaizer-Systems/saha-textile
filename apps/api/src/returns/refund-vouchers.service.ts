@@ -31,6 +31,7 @@ import {
 	istDay,
 	ledgerClass,
 	type LocationRepository,
+	leftOutPieces,
 	type OrderPaymentRepository,
 	PIECES_CANCELLED_REASON,
 	promoCarryingPaise,
@@ -304,14 +305,14 @@ export class RefundVouchersService {
 	/**
 	 * B10-PROMO (owner, 22 Dec 2026: "Give it back to the card as promotional balance, usable until the promotion's own
 	 * date; no money entry"): `sharePaise` of the order's promotional money back to its cards (or ended) for pieces
-	 * cancelled, in one transaction with the order's record of it. Copied values: the draws' `refundedINR` and `promoBacks` on the order
+	 * cancelled or left out, in one transaction with the order's record of it. Copied values: the draws' `refundedINR` and `promoBacks` on the order
 	 * follow the lots made in that same transaction; the order's revision stops a second copy, the entries' keys a retry.
 	 * Nothing is posted: promotional money was a discount on the goods, never money in the books.
 	 */
 	private async promoBack(
 		orderId: string,
 		sharePaise: number,
-		input: { key: string; reason: 'pieces_cancelled' },
+		input: { key: string; reason: 'pieces_cancelled' | 'pieces_left_out'; valuePaise?: number },
 		actor: Actor,
 		now: Date,
 	): Promise<void> {
@@ -516,6 +517,20 @@ export class RefundVouchersService {
 			);
 		}
 		await this.adminOrders.settleMoneyLeft(orderId, write.refund.how, actor, now);
+		// B10-PROMO: pieces left out were never supplied, so, as on a cancel, their promotional share goes back to its
+		// cards. The pieces stay on the order's lines, so their value is kept with it.
+		const { valuePaise } = promoMeasure(order.lines, leftOutPieces(order.lines));
+		await this.promoBack(
+			orderId,
+			promoShareOf({
+				leftPaise: promoLeftPaise(order.giftCardDiscounts),
+				carryingPaise: promoCarryingPaise(order),
+				valuePaise,
+			}),
+			{ key: `order:${orderId}:promo:left`, reason: 'pieces_left_out', valuePaise },
+			actor,
+			now,
+		);
 		return vouchers;
 	}
 

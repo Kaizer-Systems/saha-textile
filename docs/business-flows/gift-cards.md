@@ -145,6 +145,7 @@ A refund spreads over the payment's draws, the latest expiry first, never more t
 | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
 | The whole order cancelled (the status menu, or Cancel and refund) | all of the promotional money still out, in the cancel's own transaction                                                              |
 | Cancel pieces still waiting                                       | the share of the pieces not invoiced yet; pieces on a tax invoice come back with their credit note                                   |
+| Money held for pieces a stock-out note left out, given back       | the share of those pieces (never supplied, so as on a cancel); they stay on the order's lines with their value                       |
 | A credit note's refund                                            | the share of its pieces (returned, never delivered, lost or damaged, or cancelled before they left); a price agreed lower gives none |
 | Reverse this refund (B7-ED5)                                      | its promotional lots taken back while unspent; refused with `gift_card_spent` once any of it is spent                                |
 

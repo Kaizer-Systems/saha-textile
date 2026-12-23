@@ -179,6 +179,9 @@ const PRIVATE_PREFIXES = [
 	'/auth',
 	'/cart',
 	'/checkout',
+	// Our pay page (`/pay/{token}`): the address carries the payment request's own token, so it is for the person
+	// it was sent to and never a page to find.
+	'/pay',
 	'/wishlist',
 	'/compare',
 	'/search',

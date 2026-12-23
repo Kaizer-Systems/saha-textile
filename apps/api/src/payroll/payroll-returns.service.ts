@@ -26,6 +26,7 @@ import {
 	financialYearOf,
 	esicFile,
 	grossFor,
+	incomeTaxDeducted,
 	ifscBank,
 	payslipHeads,
 	rupeesInWords,
@@ -416,9 +417,10 @@ export class PayrollReturnsService {
 				q.from,
 				q.to,
 				due,
+				// The TDS lines and the tax adjustments added to payslips: both were credited to TDS payable.
 				sum(
 					inQuarter.flatMap((r) => r.rows),
-					(r) => r.tdsPaise,
+					incomeTaxDeducted,
 				),
 				q.to < current,
 			);
@@ -441,7 +443,7 @@ export class PayrollReturnsService {
 				.sort((a, b) => a.month.localeCompare(b.month))
 				.flatMap((run) =>
 					run.rows
-						.filter((r) => r.tdsPaise > 0)
+						.filter((r) => incomeTaxDeducted(r) > 0)
 						.map((r) => [
 							who(r)?.pan ?? '',
 							r.name,
@@ -449,7 +451,7 @@ export class PayrollReturnsService {
 							run.paidOn ?? '',
 							// Salary as the month's rules count it (Sales commission only when they say so).
 							whole(grossFor('tds', r)),
-							whole(r.tdsPaise),
+							whole(incomeTaxDeducted(r)),
 						]),
 				);
 			return {

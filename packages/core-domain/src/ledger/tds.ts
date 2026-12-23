@@ -9,6 +9,7 @@ import type {
 	TdsQuote,
 } from '@saha-textile/contracts';
 
+import { incomeTaxDeducted } from '../payroll/payslip-edits';
 import { incomeTaxYearOf } from '../templates/law-values';
 import { entriesInForce } from '../templates/rule-lookup';
 
@@ -168,7 +169,8 @@ export function salaryTdsDeductions(
 		.filter((run) => run.status === 'posted' || run.status === 'paid')
 		.map((run) => ({
 			date: `${run.month}-01`,
-			amountINR: run.rows.reduce((sum, row) => sum + row.tdsPaise, 0) / 100,
+			// The tax the run took: each TDS line and each tax adjustment added to a payslip (both are on TDS payable).
+			amountINR: run.rows.reduce((sum, row) => sum + incomeTaxDeducted(row), 0) / 100,
 			reversed: false,
 		}))
 		.filter((deduction) => deduction.amountINR > 0)

@@ -23,6 +23,7 @@ import { givePayrollExpenseRoles } from '../migrations/payroll-expense-roles';
 import {
 	listPenaltyMonthsOnNamedShifts,
 	listSalaryPaymentsBookedAtOneLocation,
+	listTaxAdjustmentsHeldAsOtherDeductions,
 } from '../migrations/payroll-records-to-check';
 import { listReceiptsReversedApartFromTheirOrders } from '../migrations/receipts-reversed-apart';
 import {
@@ -474,5 +475,12 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Payroll (24 Dec 2026): one login is linked to at most one employee, by a unique key on the employees’ login, so two saves at the same moment end with one link. The employees are read first: a login already linked to more than one employee is named for a person, who takes it off all but the right one on Payroll › Employees, and the key waits (nothing is unlinked); otherwise the key is built by name. Safe to run twice: a key in place is left alone, and a key that waited is tried again',
 		half: 'expand',
 		up: () => keepOneLoginPerEmployee(),
+	},
+	{
+		id: '0070-tax-adjustments-held-as-other-deductions',
+		description:
+			'Payroll (24 Dec 2026): a "Tax adjustment" added to a payslip is income tax, credited to TDS payable when the run is posted and counted in the salary TDS, the TDS return and Form 16. A run posted before credited it to Other salary deductions payable. This step lists each posted or paid month whose payroll voucher holds a tax adjustment there, with the amount, for the accountant to move with a journal before that month’s TDS is deposited. Nothing is changed: no voucher, run, ledger or month, filed or not. Safe to run twice: it only reads',
+		half: 'expand',
+		up: () => listTaxAdjustmentsHeldAsOtherDeductions(),
 	},
 ];

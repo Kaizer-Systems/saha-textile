@@ -16,6 +16,7 @@ import {
 	financialYearMonths,
 	financialYearOf,
 	grossFor,
+	incomeTaxDeducted,
 	tdsReturnPeriods,
 	type CompanyRepository,
 	type EmployeeRepository,
@@ -127,7 +128,9 @@ export class Form16Service {
 		const quarters = periods.map((q) => ({
 			from: q.from,
 			to: q.to,
-			paise: runs.filter((r) => q.months.includes(r.month)).reduce((sum, r) => sum + rowOf(r).tdsPaise, 0),
+			paise: runs
+				.filter((r) => q.months.includes(r.month))
+				.reduce((sum, r) => sum + incomeTaxDeducted(rowOf(r)), 0),
 		}));
 		const declared = e.taxDeclarations.find((d) => d.year === year);
 		const data = form16Data({

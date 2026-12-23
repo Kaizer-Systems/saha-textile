@@ -102,6 +102,26 @@ export function headsPaid(row: {
 	};
 }
 
+/**
+ * A line added to a payslip as a "Tax adjustment" is income tax taken from the person beside the TDS line, so it is
+ * tax deducted in every sense: it is credited to TDS payable (never to the other salary deductions), it is in the tax
+ * the year's working counts as deducted so far, in the month's salary TDS to deposit, in the TDS return and in Form 16.
+ * On the payslip it stays a line of its own under the deductions, as it was added.
+ */
+export function taxAdjustmentPaise(row: {
+	edits?: { added: readonly { kind: AddedLineKind; paise: number }[] };
+}): number {
+	return (row.edits?.added ?? []).filter((l) => l.kind === 'tax_adjustment').reduce((sum, l) => sum + l.paise, 0);
+}
+
+/** The income tax a payroll row took from the person: its TDS line and its tax adjustments. */
+export function incomeTaxDeducted(row: {
+	tdsPaise: number;
+	edits?: { added: readonly { kind: AddedLineKind; paise: number }[] };
+}): number {
+	return row.tdsPaise + taxAdjustmentPaise(row);
+}
+
 export const NO_KEPT_LINES: KeptLines = {
 	arrearsPaise: 0,
 	arrearsPfWagesPaise: 0,

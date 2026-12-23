@@ -192,7 +192,7 @@ The row keeps the working the month used (`tax`): the regime, the year's salary,
 
 ### TDS payable and the salary TDS return
 
-Posting a run credits the month's TDS to TDS payable. The money is paid by challan on Accounts › TDS payable, which lists the posted runs' salary TDS beside the other deductions ([TDS payable and challans](../accounts/tds.md#tds-payable-and-challans)).
+Posting a run credits the month's TDS to TDS payable: each payslip's TDS line and any **Tax adjustment** added to it ([a tax adjustment is income tax](./payroll-runs-and-payslips.md#editing-payslips)). The money is paid by challan on Accounts › TDS payable, which lists the posted runs' salary TDS beside the other deductions ([TDS payable and challans](../accounts/tds.md#tds-payable-and-challans)).
 
 The return of TDS on salary (24Q) is one per return period. The periods and the return's due day come from the TDS due-date rules (`RS-TDS-DUE`, its `TDS-RETURN` entries; see [Tax rule sets](../accounts/tax-rule-sets.md#rs-tds-due-tds-and-tan-due-dates)), read for the period's last month; with the rule set not installed, the returns list is refused with `tds_due_dates_not_installed`. A period's return is **Ready** once its last month is over. Its file (`24Q-<from>-to-<to>.csv`) lists, per person and month with TDS: PAN, Employee, Month, Paid on, Salary paid and TDS deducted.
 

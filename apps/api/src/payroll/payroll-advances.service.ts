@@ -13,6 +13,7 @@ import type {
 import {
 	advanceSchedule,
 	daysOnRoll,
+	incomeTaxDeducted,
 	istDay,
 	resolveRole,
 	type EmployeeRepository,
@@ -152,7 +153,7 @@ export class PayrollAdvancesService {
 									daysEmployed: days,
 									netPaise: row.netPaise,
 									grossPaise: row.grossPaise,
-									tdsPaise: row.tdsPaise,
+									tdsPaise: incomeTaxDeducted(row),
 									recordedPaise: recorded.get(overpaymentId(run.month, e.id)) ?? null,
 									hasLeft: !!e.leftOn && e.leftOn.slice(0, 7) <= run.month,
 									locationId: row.locationId,

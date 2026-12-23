@@ -1,5 +1,7 @@
+import { taxAdjustmentPaise } from '@saha-textile/core-domain';
+
 import { PenaltyMonthModel } from '../models/bank.model';
-import { JournalLineModel } from '../models/ledger.model';
+import { JournalLineModel, LedgerModel } from '../models/ledger.model';
 import type { AggregateDoc } from '../models/purchasing.model';
 import { MongoLocationRepository } from '../repositories/location.repository';
 import { MongoEmployeeRepository, MongoPayrollRunRepository } from '../repositories/payroll.repository';
@@ -78,4 +80,42 @@ export async function listPenaltyMonthsOnNamedShifts(): Promise<string> {
 		.sort()
 		.join('; ');
 	return `FOR A PERSON: these locked months measured early outs and short hours against the store shift of the payroll rules, not the location's named shift the person works; where the two differ, look at the month on Payroll › Attendance › Penalties and correct it there: ${list}. Nothing was changed`;
+}
+
+/**
+ * Migration 0070. A "Tax adjustment" added to a payslip is income tax taken from the person: posting a run credits it
+ * to TDS payable, and the year's tax deducted, the month's salary TDS, the TDS return and Form 16 count it. A run
+ * posted before credited it to "Other salary deductions payable" with the other added deductions, so for such a run
+ * the books hold the tax in the wrong payable while the returns now count it. This step lists every posted or paid
+ * run whose payslips hold a tax adjustment and whose payroll voucher credited the whole of the added deductions to
+ * that ledger, with the amount, for the accountant to move with a journal (Other salary deductions payable Dr, TDS
+ * payable Cr) before the month's TDS is deposited.
+ *
+ * It changes nothing: no voucher, run, ledger or month, filed or not.
+ *
+ * Safe to run twice: it only reads.
+ */
+export async function listTaxAdjustmentsHeldAsOtherDeductions(): Promise<string> {
+	const runs = (await new MongoPayrollRunRepository().list()).filter(
+		(r) => (r.status === 'posted' || r.status === 'paid') && r.voucherId,
+	);
+	const held = runs.filter((run) => run.rows.some((row) => taxAdjustmentPaise(row) > 0));
+	if (!held.length) return 'no posted payroll run holds a tax adjustment added to a payslip';
+	// The ledger the added deductions are held in, by the name the run makes it under.
+	const other = await LedgerModel.find({ name: 'Other salary deductions payable' }).lean<AggregateDoc[]>().exec();
+	const otherIds = new Set(other.map((ledger) => String(ledger._id)));
+	const found: string[] = [];
+	for (const run of held) {
+		const adjustment = run.rows.reduce((sum, row) => sum + taxAdjustmentPaise(row), 0);
+		const added = run.rows.reduce((sum, row) => sum + (row.otherDeductionsPaise ?? 0), 0);
+		const lines = await JournalLineModel.find({ voucherId: run.voucherId }).lean<AggregateDoc[]>().exec();
+		const credited = lines
+			.filter((line) => otherIds.has(String(line.ledgerId)))
+			.reduce((sum, line) => sum + Number(line.creditPaise ?? 0), 0);
+		// Posted with the tax adjustment on TDS payable: the other deductions were credited without it.
+		if (credited <= added - adjustment) continue;
+		found.push(`${run.month} ${rupees(adjustment)}`);
+	}
+	if (!found.length) return 'every posted payroll run with a tax adjustment has it on TDS payable';
+	return `FOR THE ACCOUNTANT: these payroll months were posted with a payslip's tax adjustment held in Other salary deductions payable, while the salary TDS, the TDS return and Form 16 now count it as tax deducted: ${found.sort().join('; ')}. A journal (Other salary deductions payable Dr, TDS payable Cr) for each amount puts the books right before that month's TDS is deposited. Nothing was changed`;
 }

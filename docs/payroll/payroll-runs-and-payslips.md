@@ -123,12 +123,13 @@ What can be changed (`PUT /admin/payroll/runs/:month/rows/:employeeId/edits`, bo
 - **A line added** (`added`, at most 20): a name, an amount, a kind, and **one-off** or **Every month**.
 - **Why** (`reasons`), per line typed over.
 
-| Kind of added line                                                 | Where it goes                                         | Posts to                        |
-| ------------------------------------------------------------------ | ----------------------------------------------------- | ------------------------------- |
-| Taxable earning, Exempt allowance                                  | Inside the gross                                      | Salaries and wages              |
-| Arrears                                                            | Inside the gross and the PF wages                     | Salaries and wages              |
-| Reimbursement                                                      | Beside the wages: added to the net, outside the gross | Staff reimbursements            |
-| Deduction after tax, Deduction before tax (a loan), Tax adjustment | Off the net, listed with the deductions               | Other salary deductions payable |
+| Kind of added line                                 | Where it goes                                                                 | Posts to                        |
+| -------------------------------------------------- | ----------------------------------------------------------------------------- | ------------------------------- |
+| Taxable earning, Exempt allowance                  | Inside the gross                                                              | Salaries and wages              |
+| Arrears                                            | Inside the gross and the PF wages                                             | Salaries and wages              |
+| Reimbursement                                      | Beside the wages: added to the net, outside the gross                         | Staff reimbursements            |
+| Deduction after tax, Deduction before tax (a loan) | Off the net, listed with the deductions                                       | Other salary deductions payable |
+| Tax adjustment                                     | Off the net, listed with the deductions; income tax taken beside the TDS line | TDS payable                     |
 
 What follows from an edit:
 
@@ -141,6 +142,8 @@ What follows from an edit:
 - **The payslip by the rules is kept** on the row (`byRules`) the first time it is edited. Undoing every edit gives the run's figures back, and **Back to the rules** restores a line.
 - **The employer's EPF charges** are worked out again for the run.
 - Each save writes `payroll.payslip.edit` to the audit trail: who, the lines changed, the reasons, the net before and after.
+
+**A tax adjustment is income tax.** A line added as **Tax adjustment** is tax taken from the person beside the TDS line (`incomeTaxDeducted` in `packages/core-domain/src/payroll/payslip-edits.ts`). It stays a line of its own on the payslip, and everywhere else it counts with the TDS: Post credits it to TDS payable, the year's working counts it as tax already deducted (so later months deduct less), and it is in the month's salary TDS on Accounts › TDS payable, in the salary TDS return and in Form 16.
 
 A draft prepared again applies each payslip's edits to the fresh figures.
 
@@ -211,26 +214,26 @@ It is refused once the run is paid (`payroll_undo_paid`): salaries that have lef
 
 One journal, dated the month's last day, narration "Payroll for" and the month, key `payroll:<month>`. Its lines are grouped by each person's location, so every location's books carry its own people.
 
-| Line                                  | Debit                                                                                   | Credit                                              |
-| ------------------------------------- | --------------------------------------------------------------------------------------- | --------------------------------------------------- |
-| Salaries and wages                    | The gross, less the Sales commission in it                                              |                                                     |
-| Employer PF contribution              | The employer's PF, plus the location's share of the EPF administration charges and EDLI |                                                     |
-| Employer ESI contribution             | The employer's ESI                                                                      |                                                     |
-| Employer labour welfare fund          | The employer's welfare fund share                                                       |                                                     |
-| Gratuity                              | The month's provision                                                                   |                                                     |
-| Bonus                                 | The month's provision                                                                   |                                                     |
-| Staff reimbursements                  | Reimbursements added on payslips                                                        |                                                     |
-| Salary payable                        |                                                                                         | The net pay                                         |
-| PF payable                            |                                                                                         | Both PF shares, the administration charges and EDLI |
-| ESI payable                           |                                                                                         | Both ESI shares                                     |
-| Professional tax payable              |                                                                                         | Professional tax                                    |
-| Labour welfare fund payable           |                                                                                         | Both welfare fund shares                            |
-| TDS payable                           |                                                                                         | Income tax deducted                                 |
-| Staff advance                         |                                                                                         | Advances recovered                                  |
-| Provision for gratuity, Bonus payable |                                                                                         | The month's provisions                              |
-| Other salary deductions payable       |                                                                                         | Deductions added on payslips                        |
-| Commission payable — on hold          | Commission paid, less take-backs recovered and written off                              | (when the take-backs are the larger)                |
-| Sales commission                      | A take-back written off in a full and final settlement                                  |                                                     |
+| Line                                  | Debit                                                                                   | Credit                                                                       |
+| ------------------------------------- | --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Salaries and wages                    | The gross, less the Sales commission in it                                              |                                                                              |
+| Employer PF contribution              | The employer's PF, plus the location's share of the EPF administration charges and EDLI |                                                                              |
+| Employer ESI contribution             | The employer's ESI                                                                      |                                                                              |
+| Employer labour welfare fund          | The employer's welfare fund share                                                       |                                                                              |
+| Gratuity                              | The month's provision                                                                   |                                                                              |
+| Bonus                                 | The month's provision                                                                   |                                                                              |
+| Staff reimbursements                  | Reimbursements added on payslips                                                        |                                                                              |
+| Salary payable                        |                                                                                         | The net pay                                                                  |
+| PF payable                            |                                                                                         | Both PF shares, the administration charges and EDLI                          |
+| ESI payable                           |                                                                                         | Both ESI shares                                                              |
+| Professional tax payable              |                                                                                         | Professional tax                                                             |
+| Labour welfare fund payable           |                                                                                         | Both welfare fund shares                                                     |
+| TDS payable                           |                                                                                         | Income tax deducted: the TDS lines and the tax adjustments added on payslips |
+| Staff advance                         |                                                                                         | Advances recovered                                                           |
+| Provision for gratuity, Bonus payable |                                                                                         | The month's provisions                                                       |
+| Other salary deductions payable       |                                                                                         | Deductions added on payslips, other than tax adjustments                     |
+| Commission payable — on hold          | Commission paid, less take-backs recovered and written off                              | (when the take-backs are the larger)                                         |
+| Sales commission                      | A take-back written off in a full and final settlement                                  |                                                                              |
 
 A line of nothing is left out. The administration charges and EDLI are shared between locations by each location's capped PF wages, in whole rupees.
 
@@ -349,7 +352,7 @@ Every route is under `/admin/payroll`, admin audience, not tied to a location.
 
 - A run covers the whole company for the month. There is no run for one location, no second run in a month and no final-settlement run.
 - A run that has left `draft` is never reversed or worked out again. A mistake found later is put right in a later month, as arrears, as an advance, or as money paid over.
-- The kind of an added line decides where it is listed and which ledger it posts to. It does not change the month's tax: to change the tax, type the Income tax (TDS) line with a reason.
+- An added **Exempt allowance** is salary for the year's tax like any other earning, and a **Deduction before tax** does not lower it: the two kinds decide only where the line is listed and which ledger it posts to.
 
 ## Related pages
 

@@ -1,10 +1,11 @@
 import type { Attendance, Employee, PayrollAdvance, PayrollRow, PayrollRun } from '@saha-textile/contracts';
 import { PayslipEditsInput } from '@saha-textile/contracts';
+import { incomeTaxDeducted, salaryTdsDeductions } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PayrollAdvancesService } from '../src/payroll/payroll-advances.service';
 import { BUILT_IN_PAYROLL_RULES, rulesOf } from '../src/payroll/payroll-rules.service';
-import { PayrollService } from '../src/payroll/payroll.service';
+import { PayrollService, yearToDate } from '../src/payroll/payroll.service';
 import { PayslipEditsService } from '../src/payroll/payslip-edits';
 
 /**
@@ -531,5 +532,141 @@ describe('an advance is given from cash or bank, on a day that has come, once', 
 			response: { message: 'employee_changed' },
 		});
 		expect([posted.length, given.length, person().advanceDueINR]).toEqual([1, 1, 5_000]);
+	});
+});
+
+describe('a "Tax adjustment" added to a payslip is income tax: it posts to TDS payable and counts as tax deducted', () => {
+	function books() {
+		const rules = rulesOf({ ...BUILT_IN_PAYROLL_RULES, states: [MONTHLY] } as never);
+		const store = new Map<string, PayrollRun>();
+		const runs = {
+			list: async () => [...store.values()],
+			get: async (m: string) => store.get(m) ?? null,
+			save: async (r: PayrollRun, expected: number | null) => {
+				const saved = { ...r, version: expected === null ? 0 : expected + 1 };
+				store.set(r.month, saved);
+				return saved;
+			},
+		};
+		const chart = chartWithMoney();
+		const posted: Posted[] = [];
+		const ledger = {
+			chart: async () => chart,
+			addLedger: async (write: { name: string; groupId: string }) => {
+				const made = {
+					id: `led_${write.name.toLowerCase().replace(/\W+/g, '_')}`,
+					groupId: write.groupId,
+					name: write.name,
+					roles: [],
+					active: true,
+				};
+				chart.ledgers.push(made);
+				return made;
+			},
+			post: async (request: Posted) => {
+				posted.push(request);
+				return { id: `jv_${posted.length}` };
+			},
+		};
+		// PF and ESI off for the person, so the only deductions are the State's tax and the lines added.
+		const person: Employee = { ...PRIYA, pfOn: false, esiOn: false };
+		const people = { list: async () => [person], get: async () => person, save: async (e: Employee) => e };
+		const attendance: Attendance = {
+			month: '2026-11',
+			daysInMonth: 30,
+			rows: [{ employeeId: person.id, paidDays: 30, leaveTaken: 0, note: '' }],
+			lockedAt: at,
+			lockedBy: 'adm_clerk',
+			version: 1,
+		};
+		const payroll = new PayrollService(
+			people as never,
+			{ get: async () => attendance } as never,
+			runs as never,
+			ledger as never,
+			{ withTransaction: async <T>(work: (context: unknown) => Promise<T>) => work({}) } as never,
+			{ append: async () => undefined } as never,
+			{ forMonth: async () => rules } as never,
+			{ list: async () => [{ id: 'loc_kolkata', stateCode: '19' }] } as never,
+			{ issue: async () => 'PS/26-27/000001' } as never,
+		);
+		const editor = new PayslipEditsService(
+			runs as never,
+			people as never,
+			{ forMonth: async () => rules } as never,
+			{ append: async () => undefined } as never,
+			{ accept: async () => ({}) } as never,
+		);
+		return { payroll, editor, posted, store };
+	}
+	const boss = { userId: 'adm_ca', permissions: ['payroll.approve', 'payroll.post'] } as never;
+	const credit = (voucher: Posted, ledgerId: string) =>
+		voucher.lines.filter((l) => l.ledger.id === ledgerId).reduce((sum, l) => sum + (l.creditPaise ?? 0), 0);
+	// ₹500 of tax taken beside the TDS line, and ₹200 held back for a uniform.
+	const LINES = edits({
+		added: [
+			{ id: 't1', kind: 'tax_adjustment', name: 'Tax short deducted in October', paise: 50_000 },
+			{ id: 'u1', kind: 'after_tax', name: 'Uniform', paise: 20_000 },
+		],
+	});
+
+	const table = [
+		{
+			name: 'a tax adjustment and another deduction',
+			lines: LINES,
+			tdsPayable: 50_000,
+			otherPayable: 20_000,
+			net: 1_740_000 - 15_000 - 70_000,
+		},
+		{
+			name: 'a tax adjustment alone',
+			lines: edits({ added: [{ id: 't1', kind: 'tax_adjustment', name: 'Tax short', paise: 50_000 }] }),
+			tdsPayable: 50_000,
+			otherPayable: 0,
+			net: 1_740_000 - 15_000 - 50_000,
+		},
+		{
+			name: 'another deduction alone',
+			lines: edits({ added: [{ id: 'u1', kind: 'after_tax', name: 'Uniform', paise: 20_000 }] }),
+			tdsPayable: 0,
+			otherPayable: 20_000,
+			net: 1_740_000 - 15_000 - 20_000,
+		},
+	];
+	for (const c of table)
+		it(`${c.name}: TDS payable ₹${c.tdsPayable / 100}, other deductions ₹${c.otherPayable / 100}, and the journal balances`, async () => {
+			const { payroll, editor, posted } = books();
+			await payroll.prepare('2026-11', now);
+			const edited = await editor.edit('2026-11', PRIYA.id, c.lines, undefined, now);
+			expect(rowOf(edited)).toMatchObject({ grossPaise: 1_740_000, tdsPaise: 0, netPaise: c.net });
+			const approved = await payroll.step(
+				'2026-11',
+				{ to: 'approved', version: edited.version } as never,
+				boss,
+				now,
+			);
+			await payroll.step('2026-11', { to: 'posted', version: approved.version } as never, boss, now);
+			const journal = posted[0] as Posted;
+			expect(credit(journal, 'led_tds')).toBe(c.tdsPayable);
+			expect(credit(journal, 'led_other_salary_deductions_payable')).toBe(c.otherPayable);
+			expect(credit(journal, 'led_payable')).toBe(c.net);
+			const debits = journal.lines.reduce((sum, l) => sum + (l.debitPaise ?? 0), 0);
+			const credits = journal.lines.reduce((sum, l) => sum + (l.creditPaise ?? 0), 0);
+			expect([debits, credits]).toEqual([1_740_000, 1_740_000]);
+		});
+
+	it('is tax deducted so far for the year, and the month’s salary TDS to deposit', async () => {
+		const { payroll, editor, store } = books();
+		await payroll.prepare('2026-11', now);
+		const edited = await editor.edit('2026-11', PRIYA.id, LINES, undefined, now);
+		const approved = await payroll.step('2026-11', { to: 'approved', version: edited.version } as never, boss, now);
+		await payroll.step('2026-11', { to: 'posted', version: approved.version } as never, boss, now);
+		const run = store.get('2026-11') as PayrollRun;
+		// ₹500, never the ₹200 held for the uniform.
+		expect(yearToDate([run], PRIYA.id).tdsPaise).toBe(50_000);
+		expect(incomeTaxDeducted(rowOf(run))).toBe(50_000);
+		expect(salaryTdsDeductions([run], () => '392')).toEqual([
+			{ date: '2026-11-01', amountINR: 500, reversed: false, code: '392' },
+		]);
 	});
 });

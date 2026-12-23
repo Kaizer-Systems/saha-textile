@@ -31,7 +31,9 @@ import {
 	extraDayPaise,
 	extraDayTopUps,
 	headsPaid,
+	incomeTaxDeducted,
 	structureTotal,
+	taxAdjustmentPaise,
 	BASIC_DA_HEADS,
 	bonusDue,
 	bonusOn,
@@ -202,7 +204,8 @@ export function yearToDate(runs: readonly PayrollRun[], employeeId: string): Yea
 	for (const row of runs.flatMap((r) => r.rows).filter((r) => r.employeeId === employeeId)) {
 		// Sales commission is salary for TDS only when the payroll rules of its month count it (CA X1.2).
 		out.grossPaise += grossFor('tds', row);
-		out.tdsPaise += row.tdsPaise;
+		// Tax taken beside the TDS line (a tax adjustment added to a payslip) is tax deducted so far as well.
+		out.tdsPaise += incomeTaxDeducted(row);
 		out.pfPaise += row.pfEmployeePaise;
 		out.ptPaise += row.ptPaise;
 		out.hraPaise += row.headsPaise?.['hra'] ?? 0;
@@ -1261,7 +1264,9 @@ export class PayrollService {
 			const hasGratuity = sum(run.rows, (r) => r.gratuityPaise ?? 0) > 0;
 			const hasBonus = sum(run.rows, (r) => r.bonusPaise ?? 0) > 0;
 			const hasReimbursements = sum(run.rows, (r) => r.reimbursementsPaise ?? 0) > 0;
-			const hasOther = sum(run.rows, (r) => r.otherDeductionsPaise ?? 0) > 0;
+			// A tax adjustment added to a payslip is income tax: it goes to TDS payable, not to the other deductions.
+			const otherOf = (r: PayrollRow) => (r.otherDeductionsPaise ?? 0) - taxAdjustmentPaise(r);
+			const hasOther = sum(run.rows, otherOf) > 0;
 			const more = {
 				bonus: hasBonus ? await this.ledgerFor('bonus', by) : '',
 				bonusPayable: hasBonus ? await this.ledgerFor('bonusPayable', by) : '',
@@ -1300,10 +1305,7 @@ export class PayrollService {
 					{ ledger: { id: more.gratuity }, debitPaise: sum(rows, (r) => r.gratuityPaise ?? 0) },
 					{ ledger: { id: more.bonus }, debitPaise: sum(rows, (r) => r.bonusPaise ?? 0) },
 					{ ledger: { id: more.reimbursements }, debitPaise: sum(rows, (r) => r.reimbursementsPaise ?? 0) },
-					{
-						ledger: { id: more.otherDeductions },
-						creditPaise: sum(rows, (r) => r.otherDeductionsPaise ?? 0),
-					},
+					{ ledger: { id: more.otherDeductions }, creditPaise: sum(rows, otherOf) },
 					{ ledger: { id: ids.salaryPayable }, creditPaise: sum(rows, (r) => r.netPaise) },
 					{
 						ledger: { id: ids.pfPayable },
@@ -1318,7 +1320,7 @@ export class PayrollService {
 						creditPaise: sum(rows, (r) => r.esiEmployeePaise + r.esiEmployerPaise),
 					},
 					{ ledger: { id: ids.ptPayable }, creditPaise: sum(rows, (r) => r.ptPaise) },
-					{ ledger: { id: tds }, creditPaise: sum(rows, (r) => r.tdsPaise) },
+					{ ledger: { id: tds }, creditPaise: sum(rows, incomeTaxDeducted) },
 					{ ledger: { id: advance }, creditPaise: sum(rows, (r) => r.advancePaise) },
 				]
 					// Each line is a debit or a credit: a line of nothing is left out.

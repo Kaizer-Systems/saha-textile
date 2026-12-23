@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto';
 
 import { BadRequestException, Inject, Injectable, Logger, UnauthorizedException } from '@nestjs/common';
-import type {
-	AdminInvite,
-	AdminInviteAcceptRequest,
-	AdminInviteRequest,
-	AdminUser,
-	AuditLog,
+import {
+	ADMIN_ROLE_LABEL,
+	type AdminInvite,
+	type AdminInviteAcceptRequest,
+	type AdminInviteRequest,
+	type AdminUser,
+	type AuditLog,
 } from '@saha-textile/contracts';
 import type {
 	AdminInviteRepository,
@@ -112,10 +113,12 @@ export class AdminInviteService {
 			templateKey: 'admin_invite',
 			destination: emailNormalized,
 			// `token` alone is for the MSG91 version that built the link itself, until the one with `invite_url` is approved.
+			// `role` is the role's name as the admin shows it, in English like the email (templates brief question i, 23 Dec
+			// 2026): today the tier's ("Staff"); once Add user picks a named role, that role's ("Store manager").
 			variables: {
 				invite_url: this.auth.accountLink('admin', '/auth/accept-invite', token),
 				token,
-				role: invite.role,
+				role: ADMIN_ROLE_LABEL[invite.role],
 			},
 		});
 

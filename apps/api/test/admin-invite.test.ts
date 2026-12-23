@@ -102,7 +102,14 @@ describe('AdminInviteService.create', () => {
 		expect(captured.notifications[0]?.variables?.invite_url).toBe(
 			`https://admin.example/auth/accept-invite?token=${captured.notifications[0]?.variables?.token}`,
 		);
-		expect(captured.notifications[0]?.variables?.role).toBe('staff');
+		// The role's name as the admin shows it, never its code (templates brief question i, 23 Dec 2026).
+		expect(captured.notifications[0]?.variables?.role).toBe('Staff');
+	});
+
+	it('names an Admin invitation’s role as the admin shows it', async () => {
+		const service = buildService();
+		await service.create({ request: { email: 'boss@example.com', role: 'admin' }, invitedByUserId: 'user_admin' });
+		expect(captured.notifications.at(-1)?.variables?.role).toBe('Admin');
 	});
 
 	it('audits the grant under the seven-year tier', async () => {

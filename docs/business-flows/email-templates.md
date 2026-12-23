@@ -92,6 +92,11 @@ with MSG91). Four did not until 23 Dec 2026, so their emails came out with empty
 - **First names.** `customer_activation` and `order_payment_link` greet by the first word of the stored name
   (`greetingName`, core `communications/greeting-name.ts`), as their notes ask; `payment_receipt` keeps the whole name
   or business name, and `gift_card_reminder` the holder's name.
+- **The staff invitation's role.** `admin_invite` sends `role` as the role's name the admin shows, in English like the
+  email: the tier's (`ADMIN_ROLE_LABEL` in contracts `admin-role.ts`: "Staff" or "Admin"), so it reads "join the team as
+  Staff" (templates brief question i, approved 23 Dec 2026); until then it sent the code (`staff`). Once the Users and
+  Roles build makes Add user pick a named role, it sends that role's name ("Store manager"). The registered template
+  already reads `{{role}}` as the role's name, so no new MSG91 version is needed.
 - **A product deleted since the question** gets no answer email: there is no page to read the answer on.
 - **Kept as issued.** Each email keeps the names, words, amounts and links of its send; renaming a product or editing
   an event later never changes an email already sent.

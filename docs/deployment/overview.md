@@ -3,7 +3,7 @@ title: Deployment Overview
 description: How the platform is packaged and configured for deployment.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-07'
+last_verified: '2026-12-23'
 source_of_truth:
     - apps/api/.env.example
     - docker/mongo/docker-compose.yml
@@ -14,6 +14,7 @@ source_of_truth:
     - docker/production/compose.yaml
     - docker/infisical/README.md
     - scripts/production-proof.sh
+    - scripts/split-server/run.mjs
     - docs/engineering-live-context/production-deployment-plan.mdx
     - .github/workflows
 ---
@@ -29,6 +30,7 @@ This page describes how Saha Textile is packaged and configured for deployment: 
 | [Deploy and recovery](/deployment/deploy-and-recovery)       | Side-by-side deploys, rollback, secrets, backups, restore, monitoring |
 | [Compose and Kubernetes](/deployment/compose-and-kubernetes) | How the Compose deployment compares with Kubernetes, and when to move |
 | [Release steps](/deployment/release-steps)                   | The refreshes every release runs before the apps switch               |
+| [Server scaler](/deployment/server-scaler)                   | The small program on each server that adds and removes app copies     |
 | [Release Console](/tooling/release-console)                  | The dashboard that deploys, rolls back and watches each environment   |
 
 ## Applications and images
@@ -42,7 +44,7 @@ This page describes how Saha Textile is packaged and configured for deployment: 
 | `admin`      | The static Angular build behind Nginx                                     |
 | `ops`        | Backup and check tools, and the back-in-a-moment pages, run on demand     |
 
-Three more images have Dockerfiles of their own: the Release Console (`docker/release-console`), its server agent (`docker/release-console-agent`) and the developer portal (`docker/developer-portal`).
+Four more images have Dockerfiles of their own: the Release Console (`docker/release-console`), its server agent (`docker/release-console-agent`), the server scaler (`docker/server-scaler`) and the developer portal (`docker/developer-portal`).
 
 Use `pnpm build:product-apps` for product builds. It targets only the storefront, admin application and API. An unfiltered `pnpm build` also includes the developer portal workspaces.
 
@@ -72,11 +74,11 @@ The stack reads secrets the way a droplet does. The API and worker read `api.env
 
 `docker/production/` holds the staging and production stack: Compose, layouts and their parts, Nginx and the deploy, rollback, backup and restore scripts. An environment runs on one server unless its layout file (`docker/production/layouts/<env>.yaml`) places its parts on several; see [Layouts](./compose-and-kubernetes.md#layouts-one-server-or-several). See `docker/production/README.md`.
 
-`pnpm production:proof` builds the images and runs the whole stack on one machine with throwaway secrets. `pnpm pipeline:local` goes further and walks a change through the same stages as GitHub (see [Local development](/getting-started/local-development#the-local-pipeline)). It uses a local registry for GHCR, SeaweedFS for Spaces and a local CA for Cloudflare's certificates. `pnpm production:proof clean` removes it.
+`pnpm production:proof` builds the images and runs the whole stack on one machine with throwaway secrets. `pnpm pipeline:local` goes further and walks a change through the same stages as GitHub (see [Local development](/getting-started/local-development#the-local-pipeline)). It uses a local registry for GHCR, SeaweedFS for Spaces and a local CA for Cloudflare's certificates. `pnpm production:proof clean` removes it. `pnpm split-server:proof` runs the same images as three stand-in servers, for a layout with several servers.
 
 A deploy swaps each app side by side: the new container starts next to the old one, takes traffic once healthy, and the old one then stops gently, so visitors see no gap. Nginx reloads its config in place. The API and storefront run two copies each, so one copy crashing or hanging stops nothing. When an app is down anyway, Nginx answers with that app's own back-in-a-moment page. See [Deploy and recovery](./deploy-and-recovery).
 
-`.github/workflows/publish-images.yml` runs on a merge into `staging`: CI, then the proof, then it pushes the four product images to GHCR, tagged by commit and by Git tree hash, with the server agent, the developer portal and the Release Console images beside them. Those three are optional: a failed one never holds back the product images. `.github/workflows/deploy.yml` deploys or rolls back one environment on request, and `.github/workflows/deploy-tools.yml` starts or stops the Release Console on its own server. Other workflows run the nightly and release speed gates (`speed-nightly.yml`, `speed-release.yml`) and refresh geographic data (`geo-refresh.yml`). See [Release pipeline](/deployment/release-pipeline).
+`.github/workflows/publish-images.yml` runs on a merge into `staging`: CI, then the proof, then it pushes the four product images to GHCR, tagged by commit and by Git tree hash, with the server agent, the server scaler, the developer portal and the Release Console images beside them. Those four are optional: a failed one never holds back the product images. A merge into `dev` publishes the developer portal's image alone. `.github/workflows/deploy.yml` deploys or rolls back one environment on request, and `.github/workflows/deploy-tools.yml` starts or stops the Release Console on its own server. Three more workflows change a running environment without a deploy, each waiting for the environment's approval: `scale.yml` changes how many copies of a part run, `traffic.yml` takes one copy out of traffic or puts it back, and `rotation.yml` takes one server's address out of the public DNS names or puts it back. Other workflows run the nightly and release speed gates (`speed-nightly.yml`, `speed-release.yml`), the nightly run with two of every part (`two-copies-nightly.yml`) and the refresh of geographic data (`geo-refresh.yml`). See [Release pipeline](/deployment/release-pipeline).
 
 ## Runtime configuration and secrets model
 
@@ -86,7 +88,7 @@ A deploy swaps each app side by side: the new container starts next to the old o
 - **Nginx serves the storefront's `config.json`.** Do not mount it into the storefront container: the server sends public files at their build-time size, so a longer file is cut off and the browser falls back to `localhost`. The admin application is plain Nginx and can keep its mount. A deployment must check that `/config.json` parses.
 - **`/sw.js` is never held by a cache.** The storefront sends it with `Cache-Control: no-cache`. Keep that through Nginx and Cloudflare, or shoppers stay on an old build until the cached copy expires. The edge policy in `edge.conf.template` covers the worker and the manifest through `default-src 'self'`; a policy that sets `worker-src` or `manifest-src` must keep `'self'` in them. `img-src` must keep the media host, because the manifest's icons live there, and `cdnjs.cloudflare.com`, which serves the flag sprite for phone-number fields; `style-src` and `font-src` already allow that host.
 - **The apps refuse a broken config when deployed.** The storefront server stops when `DEPLOY_ENV` is `staging` or `production` and its config is missing or points at localhost. In the browser, both apps refuse to start on a non-local host for the same reason, unless the device is offline.
-- **Same MongoDB profile everywhere.** Deployments run the Docker MongoDB single-node replica set on a private Docker network, with credentials supplied at deployment time.
+- **Same MongoDB profile everywhere.** Deployments run the Docker MongoDB replica set on a private Docker network, with credentials supplied at deployment time: one member on one server, or 3 or 5 members on servers of their own when the layout says so.
 
 ## Hosting design
 
@@ -117,6 +119,8 @@ The developer portal is not part of the product images. It runs locally behind i
 - the link-check service token reads every probe, with `noindex`, and opens no other host;
 - the server's own address refuses direct connections.
 
+The Deploy tools workflow with `part: portal` ships the image to the tools server and then runs the gate. A release counts only when every check passes; when one fails, the workflow stops the portal and the job fails.
+
 `noindex` and robots directives are not access control. The local sign-in screen is not a hosted access design.
 
 The repository is public. Private deployment does not make committed source private, so never commit credentials or confidential values.
@@ -124,5 +128,4 @@ The repository is public. Private deployment does not make committed source priv
 ## Limitations
 
 - `pnpm production:proof` runs the stack on one machine with stand-ins for GHCR, Spaces and Cloudflare's certificates. The repository does not record a run against a real droplet.
-- The developer portal image is not deployed. It goes live after the Cloudflare Access setup and a passing `pnpm portal:gate`.
 - The API image has no pnpm or tsx, so package scripts cannot run inside it. Use the compiled `dist` entry points.

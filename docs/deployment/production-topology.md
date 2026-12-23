@@ -3,7 +3,7 @@ title: Hosting Topology
 description: The droplet, its services, the traffic path through Cloudflare and Nginx, and the security controls at each layer.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-19'
+last_verified: '2026-12-23'
 source_of_truth:
     - docker/production/compose.yaml
     - scripts/deploy/layout/scaling.mjs
@@ -188,8 +188,8 @@ in the browser's storage, so every page is drawn in the default currency and thi
 bypassed for the API's session cookies and a Page Builder preview, never used for anything but GET and HEAD, and never
 keeps an answer the app marks private or no-store or sends with a cookie. One copy draws a missing page while the others
 wait, and a page that has just run out is served to others while one request draws it again. It is never served while
-no copy can answer: a page past its minute may hold old prices and stock, so an outage shows the back-in-a-moment page
-(owner, 19 Dec 2026). There is no background update either, since that would hand every visitor the old page and redraw
+no copy can answer: a page past its minute may hold old prices and stock, so an outage shows the back-in-a-moment page.
+There is no background update either, since that would hand every visitor the old page and redraw
 it out of sight, outage or not. The `X-Edge-Cache` header says `HIT`, `MISS`, `BYPASS`, `EXPIRED` or `UPDATING`, and
 the log's `edge_cache` the same.
 

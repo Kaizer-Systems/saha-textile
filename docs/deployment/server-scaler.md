@@ -3,7 +3,7 @@ title: Server Scaler
 description: The on-server scaler's two halves, its health checks, its scaling decisions, the servers' health watchers and Cloudflare rotation, the files it reads and writes, and how it is installed and tested.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-19'
+last_verified: '2026-12-23'
 source_of_truth:
     - apps/server-scaler/src/scaler.ts
     - apps/server-scaler/src/rules.ts
@@ -100,7 +100,7 @@ Under `/opt/saha-textile/` on the server (shapes in `@saha-textile/release-conso
 | `status/traffic.json`             | `bin/traffic.sh`                                      | decider, every list of copies   |
 | `status/scale.json`               | `bin/scale.sh`                                        | decider (cool-down), the deploy |
 
-The server agent mounts `scaler/out` read-only and adds three fields to each frame: the scaler's state in short, the upstream p95 per part, and the CPU pressure. The fields are null where no scaler runs, or where its state is older than a minute.
+The server agent mounts `scaler/out` read-only and adds three fields to each frame: the scaler's state in short, the upstream p95 per part, and the CPU pressure. The fields are null where no scaler runs, or where its state is older than a minute. The state lists each copy with its last check, whether it is in traffic, and what the edge measured of it over the last 5 minutes: its share of the part's requests, its p95, its share of answers that were server errors, and its open requests (the last minute's average and the most in the 5 minutes). These figures are null for a copy without requests.
 
 ## Installing and running
 

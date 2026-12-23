@@ -3,7 +3,7 @@ title: Release Pipeline
 description: How a change moves from a branch to production, and how production runs the exact images staging tested.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-12'
+last_verified: '2026-12-23'
 source_of_truth:
     - .github/workflows/ci.yml
     - .github/workflows/publish-images.yml
@@ -15,6 +15,9 @@ source_of_truth:
     - scripts/deploy/find-images.sh
     - scripts/deploy/deploy-layout.sh
     - scripts/deploy/move-part.sh
+    - .github/workflows/scale.yml
+    - .github/workflows/traffic.yml
+    - .github/workflows/rotation.yml
     - scripts/coverage.mjs
     - docker/infisical/README.md
     - docs/engineering-live-context/production-deployment-plan.mdx
@@ -72,13 +75,14 @@ flowchart TB
     - **Tests at 100% coverage**: unit tests for every workspace, failing any workspace below `COVERAGE_FLOOR` in `scripts/coverage.mjs` (100: one missed statement, branch, function or line fails it) or with a failing test.
     - **Production builds**: the apps built as they ship.
     - **Browser tests on production builds**: the Playwright suite against those builds.
+    - **Business flows with two of every part**: the Playwright suite again with two copies of the API, the storefront and the worker and every timed job run 60 times as often, then the races between the API copies and the duplicate checks (see [Any number of copies](/maintenance/any-number-of-copies)).
     - **Speed gate**: Lighthouse on the shop's home page, split into parallel parts.
     - **Release Console**: its lint, types, tests and build, run only when a change touches the console or shared setup.
     - **Layouts**: every `docker/production/layouts/<environment>.yaml` planned as the deploy plans it (a file that is not valid, a stop, or a warning not accepted in the file fails), then each linked server's Nginx link settings, for those files and the examples, checked with `nginx -t` in the link's pinned image, with stand-in private addresses and throwaway certificates from `scripts/deploy/internal-tls.sh` (`scripts/deploy/layout-check.mjs`; on a Mac, `pnpm layout:check -- plans`, then `links`).
-2. **Publishing** (`publish-images.yml`) runs when code merges into `staging`, and when `deploy.yml` finds that a commit has no images. It calls CI, runs `pnpm production:proof` on freshly built images, then pushes four images to GHCR: `api` (which also runs the worker), `storefront`, `admin` and `ops`. Three optional images are built beside them from their own Dockerfiles: the Release Console's server agent, the developer portal and the Release Console. A failed optional image never holds back the four. Publish images also runs on every merge into `dev`, for the portal image alone, in its own concurrency group, so it never cancels or holds back a staging publish.
+2. **Publishing** (`publish-images.yml`) runs when code merges into `staging`, and when `deploy.yml` finds that a commit has no images. It calls CI, runs `pnpm production:proof` on freshly built images, then pushes four images to GHCR: `api` (which also runs the worker), `storefront`, `admin` and `ops`. Four optional images are built beside them from their own Dockerfiles: the Release Console's server agent, the server scaler, the developer portal and the Release Console. A failed optional image never holds back the four. Publish images also runs on every merge into `dev`, for the portal image alone, in its own concurrency group, so it never cancels or holds back a staging publish.
 3. **Tags.** Each image is tagged `sha-<commit>` and `tree-<tree hash>`. A merge commit on `main` has a new commit ID but the same Git tree as the tested `staging` commit, so the tree tag finds the tested images. The image's build number, the first 12 characters of the tree hash, is stamped into the shop and the admin.
 4. **Deploying** is a separate, manual run of `deploy.yml` for one environment, started from the Release Console (**Ship › Release › Live deploy**) or with **Run workflow** on GitHub. Each environment accepts one branch: `staging` for staging, `main` for production, and any branch for a development server. The workflow:
-    1. looks for the commit's images in GHCR by tree tag and reads their four digests, and the server agent's when it was published; when staging or development finds none, it publishes them first;
+    1. looks for the commit's images in GHCR by tree tag and reads their four digests, and the server agent's and the server scaler's when they were published; when staging or development finds none, it publishes them first;
     2. for production, stops when the images were never published, because production runs only images that staging published;
     3. waits for approval in the environment's GitHub Environment (`staging`, `production` or `development`);
     4. signs in to Infisical as that environment's deploy identity, writes the release folder and runs `deploy.sh --check-only` on it;
@@ -88,10 +92,12 @@ flowchart TB
 6. **Other runs of the same workflow.** `plan_only` prints the layout's plan (where each part runs, what changes and the checks) and deploys nothing. `action: move` moves the database, Redis or search to the server the commit's layout names, before the deploy of that layout (`scripts/deploy/move-part.sh`); `undo-move` and `remove-old-copy` act on the copy a move kept. Each run waits for its own approval. See [Layouts](./compose-and-kubernetes.md#layouts-one-server-or-several).
     - **A move runs as live steps**, one per stage (`move-part.sh --step`), so GitHub and the Release Console follow it stage by stage: **Move · Check** (both servers answer, room for 1.5 × the data, the same version), **Move · Back up**, **Move · Copy**, **Move · Verify**, **Move · Switch**, **Move · Watch** (30 minutes) and **Move · Keep** (the old copy stopped and kept for 7 days). Each step's own requests keep their time limits; the step's limit is only the last guard.
     - **Move · Put back** runs only after a failed step or a cancel (the console's **Stop and put back** before the switch, its **Undo move** during the watch, or a watch line it found worse). Before the switch it removes the new copy, and the old copy goes on serving. From the switch on it puts the part back on the old server, stopping the new copy only once the old server has taken the part over and the part's name points there; otherwise the new copy keeps running and the step fails, saying why. A put back that was stopped resumes where it left off. Once Keep has begun, nothing puts the move back: Put back finishes Keep instead, or names what is left to do over SSH, and `undo-move` then starts the kept old copy.
+    - `action: restart` restarts one service of a server's live release, or one copy of it, on the server named in the run. It has its own concurrency group, so a restart waiting for approval never holds a deploy back, and the server refuses it while a release is being received or switched there.
     - The Release Console starts one move at a time, whatever its part, and a Redis move waiting for its quiet hour does not start while another runs.
-7. **The Release Console's own server** has its own workflow, `deploy-tools.yml`, which starts or stops the console there, in the `tools` GitHub Environment.
+7. **The Release Console's own server** has its own workflow, `deploy-tools.yml`, which starts or stops the console there, in the `tools` GitHub Environment. With `part: portal` it ships the developer portal's image instead and runs `pnpm portal:gate`; a failed check stops the portal.
+8. **Changes without a deploy** have their own workflows, each approved in the environment's GitHub Environment: `scale.yml` changes how many copies of the shop, the API, the admin or the worker run, `traffic.yml` takes one copy out of traffic or puts it back, and `rotation.yml` takes one server's address out of the public DNS names or puts it back. See [Deploy and recovery](/deployment/deploy-and-recovery).
 
-Deploys for one environment never run at the same time (the workflow's concurrency group).
+Deploys, rollbacks and moves for one environment never run at the same time (the workflow's concurrency group).
 
 ## Images
 
@@ -102,7 +108,7 @@ Deploys for one environment never run at the same time (the workflow's concurren
 | `admin`      | The static Angular build behind Nginx               |
 | `ops`        | Backup and check tools (`age`, `aws`, `curl`, `jq`) |
 
-The optional images are `saha-textile-release-console-agent` (`docker/release-console-agent`), started on a server only when its environment holds an agent key, `saha-textile-developer-portal` (`docker/developer-portal`) and `saha-textile-release-console` (`docker/release-console`). A deploy without an agent image runs without the agent.
+The optional images are `saha-textile-release-console-agent` (`docker/release-console-agent`), started on a server only when its environment holds an agent key, `saha-textile-server-scaler` (`docker/server-scaler`), `saha-textile-developer-portal` (`docker/developer-portal`) and `saha-textile-release-console` (`docker/release-console`). A deploy without an agent image runs without the agent, and one without a scaler image runs no [server scaler](/deployment/server-scaler).
 
 GHCR packages are private, and a package published from a workflow is linked to the repository, which lets the workflow token read it. A tag can move; a digest cannot, so every deploy names images by digest.
 

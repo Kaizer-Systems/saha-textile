@@ -9,7 +9,6 @@ import type {
 } from '@saha-textile/contracts';
 import {
 	offerAllowedTo,
-	withinPromotionalHours,
 	type CommunicationSendGate,
 	type MarketingConsentRepository,
 	type MessageOutboxRepository,
@@ -21,6 +20,7 @@ import {
 	type NotificationStop,
 	type NotificationSettingsRepository,
 	type NotificationTemplateRepository,
+	type SmsSendWindow,
 } from '@saha-textile/core-domain';
 
 import { attachmentProblem } from './attachments.js';
@@ -46,6 +46,11 @@ export interface Msg91NotificationAdapterDeps {
 	offers: Pick<MarketingConsentRepository, 'findByCustomer' | 'findByGuestEmail'>;
 	/** Settings › Communications: a message switched off on a channel is not sent. */
 	gate?: Pick<CommunicationSendGate, 'allows'>;
+	/**
+	 * Each number's offer SMS sending window (owner, 24 Dec 2026): the hours of its country, in all its zones. Without
+	 * it no marketing SMS goes (fail closed).
+	 */
+	smsWindow?: Pick<SmsSendWindow, 'openFor'>;
 	fetchImpl?: Msg91Fetch;
 	now?: () => Date;
 	idFactory?: () => string;
@@ -65,6 +70,7 @@ export class Msg91NotificationAdapter implements NotificationPort, NotificationS
 	private readonly outbox: MessageOutboxRepository;
 	private readonly offers: Pick<MarketingConsentRepository, 'findByCustomer' | 'findByGuestEmail'>;
 	private readonly gate: Pick<CommunicationSendGate, 'allows'> | null;
+	private readonly smsWindow: Pick<SmsSendWindow, 'openFor'> | null;
 	private readonly now: () => Date;
 	private readonly idFactory: () => string;
 
@@ -75,6 +81,7 @@ export class Msg91NotificationAdapter implements NotificationPort, NotificationS
 		this.outbox = deps.outbox;
 		this.offers = deps.offers;
 		this.gate = deps.gate ?? null;
+		this.smsWindow = deps.smsWindow ?? null;
 		this.now = deps.now ?? (() => new Date());
 		this.idFactory = deps.idFactory ?? (() => `outbox_${randomUUID()}`);
 		this.client = new Msg91HttpClient({
@@ -183,8 +190,9 @@ export class Msg91NotificationAdapter implements NotificationPort, NotificationS
 			if (!allowed) {
 				return this.finish(outboxEntryId, 'suppressed_no_consent', null, null);
 			}
-			// Promotional SMS only in the hours operators allow (dated rule data, read at the moment of sending).
-			if (message.channel === 'sms' && !withinPromotionalHours(this.now())) {
+			// Promotional SMS only inside the window of the number's country (dated rule data, all its zones, read at the
+			// moment of sending); no window to read: none goes.
+			if (message.channel === 'sms' && !(await this.smsWindow?.openFor(message.destination, this.now()))) {
 				return this.finish(outboxEntryId, 'suppressed_no_consent', null, 'Outside promotional SMS hours');
 			}
 		}

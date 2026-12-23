@@ -48,8 +48,8 @@ export const TIMED_JOB_WORDS: Readonly<Record<string, TimedJobWords>> = {
 		about: 'Starts and ends launches and sales on time',
 	},
 	'held-offer-sms': {
-		title: 'Offer SMS held for the morning',
-		about: 'Sends the sale and launch SMS published outside the hours offer SMS may go, once those hours open, unless the person turned SMS offers off or the event ended',
+		title: 'Offer SMS by each country’s hours',
+		about: 'Sends each sale and launch SMS when the sending hours of its number’s country open (09:00–21:00 India time for India, 09:00–21:00 local elsewhere, in all of a country’s zones), unless the person turned SMS offers off or the event ended',
 	},
 	'payroll-drafts': {
 		title: 'Payroll drafts',

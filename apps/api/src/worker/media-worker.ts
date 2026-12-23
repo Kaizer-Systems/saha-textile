@@ -5,11 +5,14 @@ import { CloudflareCdnPurge } from '@saha-textile/adapters-cdn-cloudflare';
 import {
 	MongoAuditLogRepository,
 	MongoCommunicationSwitchRepository,
+	MongoCountryHolidaysRepository,
+	MongoCountryTimeZonesRepository,
 	MongoCurrencyRepository,
 	MongoCustomerRepository,
 	MongoLanguageRepository,
 	MongoMarketingConsentRepository,
 	MongoMediaAssetRepository,
+	MongoPromotionalSmsHoursRepository,
 	MongoMediaFavouriteRepository,
 	MongoMediaFolderRepository,
 	MongoMediaProfileRepository,
@@ -48,6 +51,7 @@ import {
 import { SpacesStorageAdapter } from '@saha-textile/adapters-storage-spaces';
 import { YouTubeDataApi } from '@saha-textile/adapters-youtube';
 import { ExchangeRateApiFxAdapter } from '@saha-textile/adapters-fx';
+import { LibphonenumberPhoneCountry } from '@saha-textile/adapters-geo';
 import {
 	type CdnPurgePort,
 	brandStripLogo,
@@ -72,6 +76,7 @@ import {
 	sweepZips,
 	measureWordSpots,
 	reconcileMediaJobs,
+	SmsSendWindow,
 } from '@saha-textile/core-domain';
 
 import { TRENDING_TOPIC } from '../common/change-topics';
@@ -160,6 +165,15 @@ export const composeMediaWorker = async (config: AppConfig) => {
 		outbox: new MongoMessageOutboxRepository(),
 		offers: new MongoMarketingConsentRepository(),
 		switches: new MongoCommunicationSwitchRepository(),
+		// The same offer SMS window as the API's, so a marketing SMS sent from here keeps each country's hours.
+		smsWindow: new SmsSendWindow(
+			{
+				phones: new LibphonenumberPhoneCountry(),
+				zones: new MongoCountryTimeZonesRepository(),
+				holidays: new MongoCountryHolidaysRepository(),
+			},
+			new MongoPromotionalSmsHoursRepository(),
+		),
 	});
 
 	// One schedule, any copy (droplet brief R3-A): leases and run records in MongoDB, on the database's clock.

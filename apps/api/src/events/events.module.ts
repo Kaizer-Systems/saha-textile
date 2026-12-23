@@ -11,6 +11,7 @@ import { EventsAdminService } from './events-admin.service';
 import { EventsPublicController } from './events-public.controller';
 import { EventsPublicService } from './events-public.service';
 import { HeldOfferSmsJob } from './held-offer-sms.job';
+import { SmsSendWindowSetup } from './sms-send-window.setup';
 
 /** Launch and sale events (owner log § launch and sale events, 2026-11-09). */
 @Module({
@@ -24,6 +25,7 @@ import { HeldOfferSmsJob } from './held-offer-sms.job';
 		EventsAdminService,
 		EventsPublicService,
 		HeldOfferSmsJob,
+		SmsSendWindowSetup,
 	],
 })
 export class EventsModule {}

@@ -570,35 +570,22 @@ describe('the event message', () => {
 		}
 	});
 
-	it('sends the offer SMS only in promotional hours, with the event link and the person’s stop link', async () => {
-		vi.useFakeTimers({ now: new Date('2026-12-23T06:00:00.000Z'), toFake: ['Date'] }); // 11:30 India time
-		try {
-			const { sender, notifications } = messenger(true, true, [
-				person('c1', '+919876543210', 'bn'),
-				person('c3', '+919800000000', 'fr'),
-			]);
-			notifications.send.mockImplementation(async ({ destination }: { destination: string }) => {
-				if (destination === '+919800000000') throw 'down';
-				return undefined;
-			});
-			expect(await sender.announce(event({ type: 'launch' }))).toBe(4);
-			expect(notifications.send).toHaveBeenCalledWith(
-				expect.objectContaining({
-					channel: 'sms',
-					category: 'marketing',
-					templateKey: 'new_launch_announcement',
-					destination: '+919876543210',
-					userId: 'c1',
-					idempotencyKey: 'event:evt_1:sms:mc_c1',
-					variables: {
-						link: 'https://shop.example/bn/collections/sarees',
-						stop_url: 'https://shop.example/bn/offers?stop=mc_c1-sms',
-					},
-				}),
-			);
-		} finally {
-			vi.useRealTimers();
-		}
+	it('sends one person’s offer SMS (when its window opens) with the event link and the person’s stop link', async () => {
+		// Publish only batches the SMS (held-offer-sms.test.ts); the job sends each through this when it is due.
+		const { sender, notifications } = messenger(true, true);
+		await sender.sendSms(event({ type: 'launch' }), person('c1', '+12125550123', 'bn') as never);
+		expect(notifications.send).toHaveBeenCalledWith({
+			channel: 'sms',
+			category: 'marketing',
+			templateKey: 'new_launch_announcement',
+			destination: '+12125550123',
+			userId: 'c1',
+			idempotencyKey: 'event:evt_1:sms:mc_c1',
+			variables: {
+				link: 'https://shop.example/bn/collections/sarees',
+				stop_url: 'https://shop.example/bn/offers?stop=mc_c1-sms',
+			},
+		});
 	});
 
 	it('sends the test in every language, with empty times and the home page when unset', async () => {

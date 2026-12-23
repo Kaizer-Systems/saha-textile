@@ -9,6 +9,9 @@ import {
 	MongoConsentRepository,
 	MongoMarketingConsentRepository,
 	MongoHeldOfferSmsRepository,
+	MongoCountryHolidaysRepository,
+	MongoCountryTimeZonesRepository,
+	MongoPromotionalSmsHoursRepository,
 	MongoTermsAcceptanceRepository,
 	MongoCustomerAuthRepository,
 	MongoCustomerRepository,
@@ -168,16 +171,21 @@ import { CloudflareCdnPurge } from '@saha-textile/adapters-cdn-cloudflare';
 import { BullMqDocumentRenderer, BullMqMediaJobQueue, BullMqQueueStats } from '@saha-textile/adapters-queue-bullmq';
 import { SpacesStorageAdapter } from '@saha-textile/adapters-storage-spaces';
 import { YouTubeDataApi } from '@saha-textile/adapters-youtube';
-import type {
-	CommunicationSwitchRepository,
-	MarketingConsentRepository,
-	LanguageRepository,
-	LocationRepository,
-	MessageOutboxRepository,
-	NotificationSettingsRepository,
-	NotificationTemplateRepository,
-	ProductRepository,
-	ProductVariantRepository,
+import { IntlTimeZoneData, LibphonenumberPhoneCountry } from '@saha-textile/adapters-geo';
+import {
+	type CommunicationSwitchRepository,
+	type CountryHolidaysRepository,
+	type CountryTimeZonesRepository,
+	type MarketingConsentRepository,
+	type LanguageRepository,
+	type LocationRepository,
+	type MessageOutboxRepository,
+	type NotificationSettingsRepository,
+	type NotificationTemplateRepository,
+	type ProductRepository,
+	type ProductVariantRepository,
+	type PromotionalSmsHoursRepository,
+	SmsSendWindow,
 } from '@saha-textile/core-domain';
 
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
@@ -316,6 +324,11 @@ import {
 	HELD_OFFER_SMS_REPOSITORY,
 	TERMS_ACCEPTANCE_REPOSITORY,
 	AUTH_RATE_LIMIT_REPOSITORY,
+	COUNTRY_HOLIDAYS_REPOSITORY,
+	COUNTRY_TIME_ZONES_REPOSITORY,
+	PROMOTIONAL_SMS_HOURS_REPOSITORY,
+	TIME_ZONE_DATA_PORT,
+	SMS_SEND_WINDOW,
 	AUTH_SESSION_REPOSITORY,
 	CUSTOMER_AUTH_REPOSITORY,
 	CUSTOMER_REPOSITORY,
@@ -530,6 +543,20 @@ import { LanguageStore } from '../languages/language-store';
 		{ provide: HELD_OFFER_SMS_REPOSITORY, useClass: MongoHeldOfferSmsRepository },
 		// Owner lock: every admin mutation writes an audit record.
 		{ provide: AUDIT_LOG_REPOSITORY, useClass: MongoAuditLogRepository },
+		// The offer SMS sending window (owner, 24 Dec 2026): each country's zones and the dated sending hours, both data.
+		{ provide: COUNTRY_TIME_ZONES_REPOSITORY, useClass: MongoCountryTimeZonesRepository },
+		{ provide: PROMOTIONAL_SMS_HOURS_REPOSITORY, useClass: MongoPromotionalSmsHoursRepository },
+		{ provide: COUNTRY_HOLIDAYS_REPOSITORY, useClass: MongoCountryHolidaysRepository },
+		{ provide: TIME_ZONE_DATA_PORT, useFactory: () => new IntlTimeZoneData() },
+		{
+			provide: SMS_SEND_WINDOW,
+			useFactory: (
+				zones: CountryTimeZonesRepository,
+				hours: PromotionalSmsHoursRepository,
+				holidays: CountryHolidaysRepository,
+			) => new SmsSendWindow({ phones: new LibphonenumberPhoneCountry(), zones, holidays }, hours),
+			inject: [COUNTRY_TIME_ZONES_REPOSITORY, PROMOTIONAL_SMS_HOURS_REPOSITORY, COUNTRY_HOLIDAYS_REPOSITORY],
+		},
 		{ provide: NOTIFICATION_SETTINGS_REPOSITORY, useClass: MongoNotificationSettingsRepository },
 		{ provide: NOTIFICATION_TEMPLATE_REPOSITORY, useClass: MongoNotificationTemplateRepository },
 		{ provide: MESSAGE_OUTBOX_REPOSITORY, useClass: MongoMessageOutboxRepository },
@@ -559,7 +586,8 @@ import { LanguageStore } from '../languages/language-store';
 				outbox: MessageOutboxRepository,
 				offers: MarketingConsentRepository,
 				switches: CommunicationSwitchRepository,
-			) => buildNotificationPort(config, { settings, templates, outbox, offers, switches }),
+				smsWindow: SmsSendWindow,
+			) => buildNotificationPort(config, { settings, templates, outbox, offers, switches, smsWindow }),
 			inject: [
 				APP_CONFIG,
 				NOTIFICATION_SETTINGS_REPOSITORY,
@@ -569,6 +597,7 @@ import { LanguageStore } from '../languages/language-store';
 				COMMUNICATION_SWITCH_REPOSITORY,
 			],
 		},
+				SMS_SEND_WINDOW,
 		// Media pipeline (owner log § Media).
 		{ provide: MEDIA_ASSET_REPOSITORY, useClass: MongoMediaAssetRepository },
 		{ provide: MEDIA_ROLE_REPOSITORY, useClass: MongoMediaRoleRepository },
@@ -842,6 +871,11 @@ import { LanguageStore } from '../languages/language-store';
 		TERMS_ACCEPTANCE_REPOSITORY,
 		AUTH_RATE_LIMIT_REPOSITORY,
 		AUTH_PORT,
+		COUNTRY_HOLIDAYS_REPOSITORY,
+		COUNTRY_TIME_ZONES_REPOSITORY,
+		PROMOTIONAL_SMS_HOURS_REPOSITORY,
+		TIME_ZONE_DATA_PORT,
+		SMS_SEND_WINDOW,
 		STORAGE_PORT,
 		MEDIA_ASSET_REPOSITORY,
 		MEDIA_ROLE_REPOSITORY,

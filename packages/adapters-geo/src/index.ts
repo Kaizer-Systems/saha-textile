@@ -12,3 +12,4 @@ export {
 	type GeoManifest,
 	type GeoManifestEntry,
 } from './geo-data.adapter';
+export { IntlTimeZoneData, LibphonenumberPhoneCountry, type TimeZoneVersions } from './phone-and-zones.adapter';

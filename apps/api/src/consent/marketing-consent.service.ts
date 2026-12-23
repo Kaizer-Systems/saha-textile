@@ -556,8 +556,9 @@ export class MarketingConsentService {
 
 	/**
 	 * Everyone an offer by this channel may go to now, read from the records at send time (no copy): customers whose
-	 * account is active and whose switch is on for their own proven address (an SMS only to an Indian mobile), and
-	 * confirmed newsletter guests, unless an account now holds that email (its own record decides).
+	 * account is active and whose switch is on for their own proven address (an SMS to a mobile of any country, sent in
+	 * its own country's window), and confirmed newsletter guests, unless an account now holds that email (its own record
+	 * decides).
 	 */
 	async *recipients(channel: OfferChannel): AsyncGenerator<OfferRecipient> {
 		let after: string | null = null;

@@ -1,11 +1,22 @@
+import { Logger } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { HeldOfferSms, type MarketingConsent, ShopEvent } from '@saha-textile/contracts';
+import { IntlTimeZoneData, LibphonenumberPhoneCountry } from '@saha-textile/adapters-geo';
 import {
+	type CountryTimeZones,
+	HeldOfferSms,
+	type MarketingConsent,
+	ShopEvent,
+	type SmsPlace,
+} from '@saha-textile/contracts';
+import {
+	COUNTRY_TIME_ZONE_ADDITIONS,
 	type HeldOfferSmsEnd,
 	type HeldOfferSmsRepository,
 	type NewHeldOfferSms,
 	type NotificationMessage,
 	type NotificationResult,
+	PROMOTIONAL_SMS_HOURS,
+	SmsSendWindow,
 	emptyOfferRecord,
 } from '@saha-textile/core-domain';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -24,10 +35,36 @@ import { LanguageStore } from '../src/languages/language-store';
 import { clusterHarness } from './cluster-harness';
 import { consentHarness, customerFixture } from './consent-memory';
 
-/** India time, as the shop sees it: 22:00 on 23 Dec 2026 is 16:30 UTC. */
+/** India time, as the shop sees it: 22:00 on 24 Dec 2026 is 16:30 UTC. */
 const IST = (day: string, time: string) => new Date(`${day}T${time}:00.000+05:30`);
-const PUBLISHED_LATE = IST('2026-12-23', '22:00');
-const NEXT_MORNING = IST('2026-12-24', '09:00');
+const PUBLISHED_LATE = IST('2026-12-24', '22:00');
+const NEXT_MORNING = IST('2026-12-25', '09:00');
+const INDIA = ['Asia/Calcutta'];
+
+/** The zone table as start-up loads it: the tz data Node ships, and the rows added by hand. */
+const ZONE_TABLE = new Map<string, string[]>([
+	...new IntlTimeZoneData().countryZones().countries.map((row): [string, string[]] => [row.country, row.zones]),
+	...COUNTRY_TIME_ZONE_ADDITIONS.map((row): [string, string[]] => [row.country, row.zones]),
+]);
+const zoneTable = {
+	zonesOf: async (countries: readonly string[]) =>
+		countries
+			.filter((country) => ZONE_TABLE.has(country))
+			.map((country): CountryTimeZones => ({
+				country,
+				zones: ZONE_TABLE.get(country) as string[],
+				origin: 'tz',
+				tzVersion: '2026b',
+				source: 'test',
+				refreshedAt: '2026-12-24T00:00:00.000Z',
+			})),
+};
+/** The sending window as the API composes it, with the starting hours (or others a test gives). */
+const windowWith = (hours = [...PROMOTIONAL_SMS_HOURS]) =>
+	new SmsSendWindow(
+		{ phones: new LibphonenumberPhoneCountry(), zones: zoneTable, holidays: { holidaysOf: async () => [] } },
+		{ list: async () => hours },
+	);
 
 /** Held rows in memory: one per key, each taken by one caller at a time, a stale `sending` row taken over. */
 class MemoryHeld implements HeldOfferSmsRepository {
@@ -38,12 +75,19 @@ class MemoryHeld implements HeldOfferSmsRepository {
 	async hold(rows: readonly NewHeldOfferSms[]): Promise<number> {
 		this.holds.push(rows.length);
 		let added = 0;
-		for (const row of rows) {
+		for (const { dropped, ...row } of rows) {
 			if ([...this.rows.values()].some((one) => one.idempotencyKey === row.idempotencyKey)) continue;
-			this.rows.set(row.id, { ...HeldOfferSms.parse({ ...row, status: 'held' }), claimedAt: null });
+			const status = dropped ? 'dropped' : 'held';
+			const ended = { outcome: dropped ?? null, doneAt: dropped ? row.createdAt : null };
+			this.rows.set(row.id, { ...HeldOfferSms.parse({ ...row, status, ...ended }), claimedAt: null });
 			added += 1;
 		}
 		return added;
+	}
+
+	async defer(id: string, next: { dueAt: string } & SmsPlace): Promise<void> {
+		const row = this.rows.get(id);
+		if (row?.status === 'sending') Object.assign(row, next, { status: 'held', claimedAt: null });
 	}
 
 	async claimDue(now: Date, staleMs: number): Promise<HeldOfferSms | null> {
@@ -109,10 +153,14 @@ const sale = (patch: Partial<ShopEvent> = {}) =>
 		...patch,
 	});
 
-/** One customer with SMS offers on for a proven Indian mobile (and email offers on). */
-function customerWithOffers(h: ReturnType<typeof consentHarness>, n: number, locale: string | null = null) {
+/** One customer with SMS offers on for a proven mobile, Indian unless given (and email offers on). */
+function customerWithOffers(
+	h: ReturnType<typeof consentHarness>,
+	n: number,
+	locale: string | null = null,
+	phone = `+9198765${String(43210 + n).padStart(5, '0')}`,
+) {
 	const id = `cus_${n}`;
-	const phone = `+9198765${String(43210 + n).padStart(5, '0')}`;
 	h.customers.add(customerFixture({ id, email: `${id}@example.com`, phone, preferredLocale: locale } as never));
 	const record = emptyOfferRecord({ customerId: id }, `mc_${n}`, '2026-12-01T00:00:00.000Z');
 	record.email = { state: 'on', since: record.createdAt, address: `${id}@example.com`, eventId: 'e' };
@@ -121,24 +169,27 @@ function customerWithOffers(h: ReturnType<typeof consentHarness>, n: number, loc
 	return { id, phone, record };
 }
 
-function harness(people = 1) {
+function harness(people: number | string[] = 1) {
 	const consents = consentHarness();
-	const persons = Array.from({ length: people }, (_, n) => customerWithOffers(consents, n + 1, n ? null : 'bn'));
+	const phones = typeof people === 'number' ? Array.from({ length: people }, () => undefined) : people;
+	const persons = phones.map((phone, n) => customerWithOffers(consents, n + 1, n ? null : 'bn', phone));
 	const notifications = sender();
 	const held = new MemoryHeld();
 	const events = new Map<string, ShopEvent>([['evt_1', sale()]]);
 	const eventRepo = { findById: vi.fn(async (id: string) => events.get(id) ?? null) };
 	const config = { media: { shopOrigin: 'https://shop.example/' } };
+	const window = windowWith();
 	const messenger = new EventMessenger(
 		LanguageStore.fixed(['en', 'bn']),
 		consents.service,
 		notifications as never,
 		config as never,
 		held,
+		window,
 	);
-	const job = new HeldOfferSmsJob(held, eventRepo as never, consents.service, messenger);
+	const job = new HeldOfferSmsJob(held, eventRepo as never, consents.service, messenger, window);
 	const run = (at: Date, signal = new AbortController().signal) => job.release(signal, () => at);
-	return { consents, persons, notifications, held, events, eventRepo, messenger, job, run };
+	return { consents, persons, notifications, held, events, eventRepo, messenger, window, job, run };
 }
 
 /** Publish's message at a given moment (the clock the messenger reads). */
@@ -151,7 +202,7 @@ async function announceAt(h: ReturnType<typeof harness>, at: Date, event = sale(
 	}
 }
 
-describe('offer SMS published outside the promotional hours', () => {
+describe('offer SMS of an Indian mobile, by India’s hours', () => {
 	let h: ReturnType<typeof harness>;
 	beforeEach(() => {
 		h = harness();
@@ -160,8 +211,8 @@ describe('offer SMS published outside the promotional hours', () => {
 		vi.useRealTimers();
 	});
 
-	it('published at 22:00: the email goes, the SMS is held and sent once at 09:00 the next morning', async () => {
-		// One email now and one SMS held: both count as reaching the person.
+	it('published at 22:00: the email goes, the SMS is batched and sent once at 09:00 the next morning', async () => {
+		// One email now and one SMS batched: both count as reaching the person.
 		expect(await announceAt(h, PUBLISHED_LATE)).toBe(2);
 		expect(h.notifications.delivered.map((one) => one.channel)).toEqual(['email']);
 		expect(h.held.list()).toEqual([
@@ -171,6 +222,8 @@ describe('offer SMS published outside the promotional hours', () => {
 				eventId: 'evt_1',
 				consentRecordId: 'mc_1',
 				dueAt: NEXT_MORNING.toISOString(),
+				country: 'IN',
+				timeZones: INDIA,
 				status: 'held',
 				outcome: null,
 				outboxEntryId: null,
@@ -180,8 +233,8 @@ describe('offer SMS published outside the promotional hours', () => {
 		]);
 
 		// Through the night, and at 08:59, nothing goes.
-		expect(await h.run(IST('2026-12-23', '23:30'))).toBeUndefined();
-		expect(await h.run(IST('2026-12-24', '08:59'))).toBeUndefined();
+		expect(await h.run(IST('2026-12-24', '23:30'))).toBeUndefined();
+		expect(await h.run(IST('2026-12-25', '08:59'))).toBeUndefined();
 		expect(h.notifications.sms()).toEqual([]);
 
 		// 09:00: the SMS goes under the key it would have carried at Publish, with the links read now.
@@ -207,9 +260,9 @@ describe('offer SMS published outside the promotional hours', () => {
 			doneAt: NEXT_MORNING.toISOString(),
 		});
 
-		// Later runs find nothing; Publish again (or a second copy holding it) holds nothing new.
-		expect(await h.run(IST('2026-12-24', '09:01'))).toBeUndefined();
-		expect(await announceAt(h, IST('2026-12-24', '21:30'))).toBe(1);
+		// Later runs find nothing; Publish again (or a second copy batching it) batches nothing new.
+		expect(await h.run(IST('2026-12-25', '09:01'))).toBeUndefined();
+		expect(await announceAt(h, IST('2026-12-25', '21:30'))).toBe(1);
 		expect(h.held.list()).toHaveLength(1);
 		expect(h.notifications.sms()).toHaveLength(1);
 	});
@@ -220,6 +273,13 @@ describe('offer SMS published outside the promotional hours', () => {
 		expect(await h.run(IST('2026-12-23', '08:30'))).toBeUndefined();
 		expect(await h.run(IST('2026-12-23', '09:00'))).toBe('Held offer SMS: sent 1');
 		expect(h.notifications.sms()).toHaveLength(1);
+	});
+
+	it('published at noon: the SMS is due at once and goes at the next run, within the minute', async () => {
+		const noon = IST('2026-12-24', '12:00');
+		await announceAt(h, noon);
+		expect(h.held.list()[0]).toMatchObject({ dueAt: noon.toISOString(), status: 'held', country: 'IN' });
+		expect(await h.run(new Date(noon.getTime() + 30_000))).toBe('Held offer SMS: sent 1');
 	});
 
 	it('is dropped, never sent, when the person turns SMS offers off before 09:00', async () => {
@@ -253,7 +313,7 @@ describe('offer SMS published outside the promotional hours', () => {
 			return h.run(NEXT_MORNING);
 		};
 		// An overnight flash sale that ended at 08:00, before the clock marked it.
-		expect(await again(sale({ status: 'live', endsAt: IST('2026-12-24', '08:00').toISOString() }))).toBe(
+		expect(await again(sale({ status: 'live', endsAt: IST('2026-12-25', '08:00').toISOString() }))).toBe(
 			'Held offer SMS: dropped event_ended 1',
 		);
 		expect(await again(sale({ status: 'ended' }))).toBe('Held offer SMS: dropped event_ended 1');
@@ -268,7 +328,7 @@ describe('offer SMS published outside the promotional hours', () => {
 	it('two copies of the job send each held SMS once', async () => {
 		h = harness(3);
 		await announceAt(h, PUBLISHED_LATE);
-		const second = new HeldOfferSmsJob(h.held, h.eventRepo as never, h.consents.service, h.messenger);
+		const second = new HeldOfferSmsJob(h.held, h.eventRepo as never, h.consents.service, h.messenger, h.window);
 		const at = () => NEXT_MORNING;
 		const said = await Promise.all([
 			h.job.release(new AbortController().signal, at),
@@ -288,17 +348,43 @@ describe('offer SMS published outside the promotional hours', () => {
 		// As if the copy stopped after the send but before it ended the row.
 		const row = h.held.rows.get(h.held.list()[0]?.id as string);
 		Object.assign(row as object, { status: 'sending', claimedAt: Date.now() - HELD_OFFER_SMS_CLAIM_MS - 1 });
-		expect(await h.run(IST('2026-12-24', '09:06'))).toBe('Held offer SMS: sent 1');
+		expect(await h.run(IST('2026-12-25', '09:06'))).toBe('Held offer SMS: sent 1');
 		expect(h.notifications.send.mock.calls.filter(([one]) => one.channel === 'sms')).toHaveLength(2);
 		expect(h.notifications.sms()).toHaveLength(1);
 	});
 
-	it('waits for the next opening when the job could not run before 21:00', async () => {
+	it('waits for the next opening when the job could not run before 21:00, never trying it outside', async () => {
 		await announceAt(h, PUBLISHED_LATE);
-		// Due at 09:00, but the first run is at 21:00: outside the hours nothing goes, the next morning it does.
-		expect(await h.run(IST('2026-12-24', '21:00'))).toBeUndefined();
-		expect(h.held.list()[0]?.status).toBe('held');
-		expect(await h.run(IST('2026-12-25', '09:00'))).toBe('Held offer SMS: sent 1');
+		// Due at 09:00, but the first run is at 21:00: the window is shut, so the row waits for the next morning.
+		expect(await h.run(IST('2026-12-25', '21:00'))).toBe('Held offer SMS: waiting for its window 1');
+		expect(h.notifications.sms()).toEqual([]);
+		expect(h.held.list()[0]).toMatchObject({
+			status: 'held',
+			dueAt: IST('2026-12-26', '09:00').toISOString(),
+			country: 'IN',
+			timeZones: INDIA,
+		});
+		expect(await h.run(IST('2026-12-26', '09:00'))).toBe('Held offer SMS: sent 1');
+	});
+
+	it('drops a row whose sale ends before the next opening, and one no hours open for any more', async () => {
+		h = harness(2);
+		await announceAt(h, PUBLISHED_LATE);
+		h.events.set('evt_1', sale({ status: 'live', endsAt: IST('2026-12-26', '08:00').toISOString() }));
+		// A run at 21:00 on the 25th: the next opening (09:00 on the 26th) is after the sale ends.
+		expect(await h.run(IST('2026-12-25', '21:00'))).toBe('Held offer SMS: dropped event_ended 2');
+		const noHours = new HeldOfferSmsJob(
+			h.held,
+			h.eventRepo as never,
+			h.consents.service,
+			h.messenger,
+			windowWith([]),
+		);
+		h.events.set('evt_1', sale({ status: 'live' }));
+		for (const row of h.held.rows.values()) Object.assign(row, { status: 'held', outcome: null, doneAt: null });
+		expect(await noHours.release(new AbortController().signal, () => NEXT_MORNING)).toBe(
+			'Held offer SMS: dropped no_promotional_hours 2',
+		);
 	});
 
 	it('leaves a row whose send failed to be taken over, and stops when told to', async () => {
@@ -312,14 +398,22 @@ describe('offer SMS published outside the promotional hours', () => {
 		expect(await h.run(NEXT_MORNING, stop.signal)).toBeUndefined();
 	});
 
-	it('holds in rounds, and holds nothing without a place to hold them', async () => {
+	it('batches in rounds, and batches nothing without a place to keep them or a window to read', async () => {
 		h = harness(201);
 		expect(await announceAt(h, PUBLISHED_LATE)).toBe(402);
-		expect(h.held.holds).toEqual([200, 1]);
-		// No store for held SMS (a script): the SMS is not sent and not held.
+		expect(h.held.holds).toEqual([200, 1, 0]);
+		// No store for batched SMS, or no window (a script): the SMS is not sent and not batched.
 		const bare = new EventMessenger(LanguageStore.fixed(['en']), h.consents.service, sender() as never, null);
+		const noWindow = new EventMessenger(
+			LanguageStore.fixed(['en']),
+			h.consents.service,
+			sender() as never,
+			null,
+			h.held,
+		);
 		vi.useFakeTimers({ now: PUBLISHED_LATE, toFake: ['Date'] });
 		expect(await bare.announce(sale())).toBe(201);
+		expect(await noWindow.announce(sale())).toBe(201);
 	});
 
 	it('cannot send without a sender or the consent records', async () => {
@@ -332,6 +426,91 @@ describe('offer SMS published outside the promotional hours', () => {
 		await expect(noSender.sendSms(sale(), person)).rejects.toThrow('no sender');
 		const noRecords = new EventMessenger(LanguageStore.fixed(['en']), null, sender() as never, null, h.held);
 		await expect(noRecords.sendSms(sale(), person)).rejects.toThrow('no sender');
+	});
+});
+
+describe('offer SMS abroad, each by its own country’s hours', () => {
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+	const NEW_YORK = '+12125550123';
+	const LONDON = '+447400123456';
+	const KOLKATA = '+919876543210';
+
+	it('a sale published at 22:00 India time on Thursday goes to the UK at once, the USA at 14:00 New York time, India at 09:00', async () => {
+		const h = harness([KOLKATA, LONDON, NEW_YORK]);
+		// Three emails now and three SMS batched.
+		expect(await announceAt(h, PUBLISHED_LATE)).toBe(6);
+		const due = Object.fromEntries(h.held.list().map((row) => [row.country, row.dueAt]));
+		expect(due).toEqual({
+			// 16:30 in London: inside 09:00–21:00 there, so at once.
+			GB: PUBLISHED_LATE.toISOString(),
+			// 09:00 in Hawaii, the last of the USA's zones to reach 09:00, is 14:00 in New York (19:00 UTC); the USA's own
+			// hours (Monday to Saturday, 09:00–19:00) close at 19:00 New York time.
+			US: '2026-12-24T19:00:00.000Z',
+			// 09:00 India time the next morning.
+			IN: NEXT_MORNING.toISOString(),
+		});
+		expect(h.held.list().find((row) => row.country === 'US')?.timeZones).toEqual(
+			expect.arrayContaining(['America/New_York', 'America/Los_Angeles', 'Pacific/Honolulu']),
+		);
+		// Each batch goes when its own window opens, and nobody is tried before.
+		expect(await h.run(PUBLISHED_LATE)).toBe('Held offer SMS: sent 1');
+		expect(await h.run(new Date('2026-12-24T18:59:00.000Z'))).toBeUndefined();
+		expect(await h.run(new Date('2026-12-24T19:00:00.000Z'))).toBe('Held offer SMS: sent 1');
+		expect(await h.run(NEXT_MORNING)).toBe('Held offer SMS: sent 1');
+		expect(h.notifications.sms().map((one) => one.destination)).toEqual([LONDON, NEW_YORK, KOLKATA]);
+	});
+
+	it('drops at once a number with no known zone, and a person whose window opens after the sale ends', async () => {
+		const h = harness([KOLKATA, LONDON, '+80012345678']);
+		const ending = sale({ endsAt: IST('2026-12-25', '08:00').toISOString() });
+		h.events.set('evt_1', ending);
+		// Only London's window opens before the sale ends: one email each and one SMS.
+		expect(await announceAt(h, PUBLISHED_LATE, ending)).toBe(4);
+		// The rows waiting are written first, then the rows dropped.
+		expect(h.held.list().map((row) => [row.country, row.status, row.outcome])).toEqual([
+			['GB', 'held', null],
+			['IN', 'dropped', 'event_ended'],
+			[null, 'dropped', 'no_time_zone'],
+		]);
+		expect(await h.run(PUBLISHED_LATE)).toBe('Held offer SMS: sent 1');
+		expect(await h.run(NEXT_MORNING)).toBeUndefined();
+	});
+
+	it('skips the days a country’s own hours allow nothing, says so, and keeps going past a failed email', async () => {
+		const h = harness([KOLKATA]);
+		// India's hours limited to Monday–Thursday (a country's own rule, as data): Thursday 22:00 waits for Monday.
+		const weekdays = PROMOTIONAL_SMS_HOURS.map((rule) =>
+			rule.country === 'IN'
+				? { ...rule, windows: [{ days: [1, 2, 3, 4], startMinute: 540, endMinute: 1260 }] }
+				: rule,
+		);
+		const messenger = new EventMessenger(
+			LanguageStore.fixed(['en']),
+			h.consents.service,
+			h.notifications as never,
+			null,
+			h.held,
+			windowWith(weekdays),
+		);
+		const log = vi.spyOn(Logger.prototype, 'log');
+		h.notifications.send.mockRejectedValueOnce('provider down');
+		vi.useFakeTimers({ now: PUBLISHED_LATE, toFake: ['Date'] });
+		// The email failed (not counted); the SMS is batched for Monday, inside a sale that runs to 10 Jan.
+		expect(await messenger.announce(sale({ endsAt: IST('2027-01-10', '23:59').toISOString() }))).toBe(1);
+		expect(h.held.list()[0]?.dueAt).toBe(IST('2026-12-28', '09:00').toISOString());
+		expect(log).toHaveBeenCalledWith(
+			`Event evt_1: 1 offer SMS for IN due ${IST('2026-12-28', '09:00').toISOString()}; no hours in all its zones on 2026-12-25, 2026-12-26, 2026-12-27`,
+		);
+		log.mockRestore();
+	});
+
+	it('writes the dropped rows in rounds too', async () => {
+		const h = harness(Array.from({ length: 200 }, (_, n) => `+800${String(10_000_000 + n)}`));
+		expect(await announceAt(h, PUBLISHED_LATE)).toBe(200);
+		expect(h.held.holds).toEqual([200, 0, 0]);
+		expect(h.held.list().every((row) => row.outcome === 'no_time_zone')).toBe(true);
 	});
 });
 
@@ -354,8 +533,22 @@ describe('the held-offer-sms timed job', () => {
 		const h = harness();
 		const a = clusterHarness('copy-a');
 		const b = clusterHarness('copy-b', Date.now, a.shared);
-		const jobA = new HeldOfferSmsJob(h.held, h.eventRepo as never, h.consents.service, h.messenger, a.jobs);
-		const jobB = new HeldOfferSmsJob(h.held, h.eventRepo as never, h.consents.service, h.messenger, b.jobs);
+		const jobA = new HeldOfferSmsJob(
+			h.held,
+			h.eventRepo as never,
+			h.consents.service,
+			h.messenger,
+			h.window,
+			a.jobs,
+		);
+		const jobB = new HeldOfferSmsJob(
+			h.held,
+			h.eventRepo as never,
+			h.consents.service,
+			h.messenger,
+			h.window,
+			b.jobs,
+		);
 		jobA.onModuleInit();
 		jobB.onModuleInit();
 		// Without the registry (a script) there is nothing to register with.
@@ -375,7 +568,7 @@ describe('the held-offer-sms timed job', () => {
 		expect(lease?.nextRunAt?.getTime()).toBe((lease?.acquiredAt?.getTime() ?? 0) + HELD_OFFER_SMS_SWEEP_MS);
 		expect(HELD_OFFER_SMS_LEASE_MS).toBe(2 * HELD_OFFER_SMS_SWEEP_MS);
 		release.mockRestore();
-		// A run that found nothing (here: outside the hours, on the real clock or not) writes no row.
+		// A run that found nothing due writes no row.
 		a.due('held-offer-sms');
 		vi.spyOn(jobA, 'release').mockResolvedValueOnce(undefined);
 		await a.jobs.poll('held-offer-sms');
@@ -384,7 +577,7 @@ describe('the held-offer-sms timed job', () => {
 
 	it('runs on the real clock when not given one', async () => {
 		const h = harness();
-		// Nothing is held, so whatever the hour, the run finds nothing.
+		// Nothing is batched, so whatever the hour, the run finds nothing.
 		expect(await h.job.release(new AbortController().signal)).toBeUndefined();
 	});
 });

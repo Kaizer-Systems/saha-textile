@@ -60,8 +60,18 @@ export const CONSENT_REPOSITORY = Symbol('ConsentRepository');
 export const MARKETING_CONSENT_REPOSITORY = Symbol('MarketingConsentRepository');
 /** Every tick of the terms box, add-only. */
 export const TERMS_ACCEPTANCE_REPOSITORY = Symbol('TermsAcceptanceRepository');
-/** Offer SMS held until the promotional hours open (owner, 23 Dec 2026). */
+/** Offer SMS batched for each person's own sending window (owner, 23 and 24 Dec 2026). */
 export const HELD_OFFER_SMS_REPOSITORY = Symbol('HeldOfferSmsRepository');
+/** Every country with its IANA time zones, for the offer SMS window (owner, 24 Dec 2026). */
+export const COUNTRY_TIME_ZONES_REPOSITORY = Symbol('CountryTimeZonesRepository');
+/** The offer SMS sending hours by country, dated rule data (owner, 24 Dec 2026). */
+export const PROMOTIONAL_SMS_HOURS_REPOSITORY = Symbol('PromotionalSmsHoursRepository');
+/** Each country's public holidays, for the sending hours that allow nothing on them (empty until entered). */
+export const COUNTRY_HOLIDAYS_REPOSITORY = Symbol('CountryHolidaysRepository');
+/** The countries and zones of the tz data this copy's Node ships. */
+export const TIME_ZONE_DATA_PORT = Symbol('TimeZoneDataPort');
+/** The offer SMS sending window: per country hours, all of a country's zones, daylight saving from the tz data. */
+export const SMS_SEND_WINDOW = Symbol('SmsSendWindow');
 export const AUDIT_LOG_REPOSITORY = Symbol('AuditLogRepository');
 export const ROLE_REPOSITORY = Symbol('RoleRepository');
 export const ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY = Symbol('AdminUserRoleAssignmentRepository');

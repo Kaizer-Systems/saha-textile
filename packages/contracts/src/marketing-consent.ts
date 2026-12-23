@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { Id, IsoDateTime } from './common';
 import { MessageOutboxStatus } from './notification';
+import { SmsPlace } from './promotional-sms-hours';
 
 /**
  * Marketing consent: offers by email and SMS (consent brief, all 13 cards approved by the owner on 23 Dec 2026).
@@ -518,16 +519,23 @@ export const HeldOfferSmsDrop = z.enum([
 	'event_not_published',
 	/** The event ended or was cancelled before the hours opened. */
 	'event_ended',
-	/** The rule data has no promotional hours on any later day. */
+	/**
+	 * No sending hours open for the number on any day searched: no rule in force, or no hours common to all its
+	 * country's time zones (owner, 24 Dec 2026: send only while it is daytime in all of a country's zones).
+	 */
 	'no_promotional_hours',
+	/** The number's country is not known, or the time zone table has no zone for it, so no window can be worked out. */
+	'no_time_zone',
 ]);
 export type HeldOfferSmsDrop = z.infer<typeof HeldOfferSmsDrop>;
 
 /**
- * `heldOfferSms`: one offer SMS that fell outside the promotional hours, held until they next open (owner, 23 Dec 2026:
- * "Holding them would be a small extra build. - do it."). One row per event and person: the row's key is the key the
- * send carries, so it is held once and sent at most once. It keeps no phone number: at the send the person's record is
- * read again, and the number, the links and every check come from that moment.
+ * `heldOfferSms`: one offer SMS batched for the opening of its own sending window (owner, 23 Dec 2026: "Holding them
+ * would be a small extra build. - do it."; 24 Dec 2026: each customer is put in a batch for their own next 9 AM). Every
+ * offer SMS of a published event gets one row, due at once when the person's window is open, else when it next opens.
+ * One row per event and person: the row's key is the key the send carries, so it is held once and sent at most once.
+ * It keeps no phone number: at the send the person's record is read again, and the number, the links and every check
+ * come from that moment.
  */
 export const HeldOfferSms = z.object({
 	id: Id,
@@ -535,8 +543,14 @@ export const HeldOfferSms = z.object({
 	idempotencyKey: z.string().min(1),
 	eventId: Id,
 	consentRecordId: Id,
-	/** When the promotional hours next open, from the dated rule data for that day. */
+	/** When the person's sending window next opens (or the moment of Publish, when it was open then). */
 	dueAt: IsoDateTime,
+	/**
+	 * The number's country and zones the row was batched by. Copied values, kept as issued on purpose: the window this
+	 * send was batched for; refreshed only when the job finds the window shut at the send and batches the row again.
+	 */
+	country: SmsPlace.shape.country.default(null),
+	timeZones: SmsPlace.shape.timeZones.default([]),
 	status: HeldOfferSmsStatus,
 	/** Sent: the sender's answer (the outbox status). Dropped: why. Null while waiting. */
 	outcome: z.union([MessageOutboxStatus, HeldOfferSmsDrop]).nullable().default(null),

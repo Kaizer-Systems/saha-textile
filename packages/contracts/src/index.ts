@@ -49,6 +49,7 @@ export * from './admin-user';
 export * from './admin-customer';
 export * from './consent';
 export * from './marketing-consent';
+export * from './promotional-sms-hours';
 export * from './audit';
 export * from './notification';
 export * from './stock-alert';

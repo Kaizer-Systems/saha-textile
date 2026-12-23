@@ -91,6 +91,78 @@ describe.runIf(hasMongoEnv())('held offer SMS (rs0)', () => {
 		expect(await held.claimDue(new Date(OPENS.getTime() + 120_000), 60_000)).toBeNull();
 	});
 
+	it('keeps the country and zones it was batched by, and records a row with no window as dropped at once', async () => {
+		const createdAt = '2026-12-24T16:30:00.000Z';
+		const batched = { ...row(4), country: 'US', timeZones: ['America/New_York', 'Pacific/Honolulu'] };
+		const none = {
+			...row(5),
+			country: 'XK',
+			timeZones: [],
+			dueAt: createdAt,
+			createdAt,
+			dropped: 'no_time_zone' as const,
+		};
+		expect(await held.hold([batched, none])).toBe(2);
+		const docs = await HeldOfferSmsModel.find({ _id: { $in: [`${P}4`, `${P}5`] } })
+			.sort({ _id: 1 })
+			.lean()
+			.exec();
+		expect(
+			docs.map((one) => [one.country, one.timeZones, one.status, one.outcome, one.doneAt?.toISOString() ?? null]),
+		).toEqual([
+			['US', ['America/New_York', 'Pacific/Honolulu'], 'held', null, null],
+			['XK', [], 'dropped', 'no_time_zone', createdAt],
+		]);
+	});
+
+	it('puts a row it took back to wait for its next window, with the place that window was worked out for', async () => {
+		const taken = await held.claimDue(OPENS, 60_000);
+		expect(taken).toMatchObject({ id: `${P}4`, status: 'sending', country: 'US' });
+		const next = { dueAt: '2026-12-25T19:00:00.000Z', country: 'CA', timeZones: ['America/Toronto'] };
+		await held.defer(`${P}4`, next);
+		// A row not taken by this run (here: already back to waiting) is left as it is.
+		await held.defer(`${P}4`, { ...next, dueAt: '2027-01-01T00:00:00.000Z' });
+		const doc = await HeldOfferSmsModel.findById(`${P}4`).lean().exec();
+		expect([doc?.status, doc?.dueAt.toISOString(), doc?.country, doc?.timeZones, doc?.claimedAt]).toEqual([
+			'held',
+			next.dueAt,
+			'CA',
+			['America/Toronto'],
+			null,
+		]);
+		expect(await held.claimDue(new Date('2026-12-25T18:59:00.000Z'), 60_000)).toBeNull();
+		expect((await held.claimDue(new Date(next.dueAt), 60_000))?.id).toBe(`${P}4`);
+		await held.finish(`${P}4`, {
+			status: 'dropped',
+			outcome: 'no_consent',
+			outboxEntryId: null,
+			doneAt: next.dueAt,
+		});
+	});
+
+	it('reads a row written before 24 Dec 2026, with no country or zones, as having none', async () => {
+		await HeldOfferSmsModel.collection.insertOne({
+			_id: `${P}6` as never,
+			idempotencyKey: `event:${P}evt:sms:mc_6`,
+			eventId: `${P}evt`,
+			consentRecordId: 'mc_6',
+			dueAt: new Date('2020-01-01T00:00:00.000Z'),
+			status: 'held',
+			outcome: null,
+			outboxEntryId: null,
+			claimedAt: null,
+			createdAt: new Date('2020-01-01T00:00:00.000Z'),
+			doneAt: null,
+		});
+		expect(await held.claimDue(OPENS, 60_000)).toMatchObject({ id: `${P}6`, country: null, timeZones: [] });
+		await held.finish(`${P}6`, {
+			status: 'dropped',
+			outcome: 'no_consent',
+			outboxEntryId: null,
+			doneAt: OPENS.toISOString(),
+		});
+	});
+
 	it('reads an ended row back with its finish time', async () => {
 		const ended = await HeldOfferSmsModel.findOneAndUpdate(
 			{ _id: `${P}1` },

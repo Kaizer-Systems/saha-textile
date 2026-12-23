@@ -12,6 +12,7 @@ import {
 	type NotificationSendCheck,
 	type NotificationSettingsRepository,
 	type NotificationTemplateRepository,
+	type SmsSendWindow,
 } from '@saha-textile/core-domain';
 
 import type { AppConfig } from '../config/app-config';
@@ -28,6 +29,8 @@ export interface NotificationStores {
 	offers: MarketingConsentRepository;
 	/** Settings › Communications switches; every sender obeys them. */
 	switches: CommunicationSwitchRepository;
+	/** Each number's offer SMS sending window (owner, 24 Dec 2026); without it no offer SMS goes through MSG91. */
+	smsWindow?: Pick<SmsSendWindow, 'openFor'>;
 }
 
 /** Each email's From address: the sender of its template's group on Settings › Communications. */
@@ -63,6 +66,7 @@ export function buildNotificationPort(
 			outbox: stores.outbox,
 			offers: stores.offers,
 			gate,
+			smsWindow: stores.smsWindow,
 		});
 	}
 	if (wantMsg91 && !authKey && isStrictDeployment(config)) {

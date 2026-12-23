@@ -7,18 +7,18 @@ import {
 	type NewHeldOfferSms,
 	type NotificationPort,
 	type NotificationResult,
+	type SmsSendWindow,
 	articleText,
+	heldOfferSmsEventCheck,
 	istDayRange,
-	nextPromotionalHoursStart,
 	offerSmsKey,
-	withinPromotionalHours,
 } from '@saha-textile/core-domain';
 
 import { shopLink } from '../common/shop-link';
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
 import { MarketingConsentService, type OfferRecipient } from '../consent/marketing-consent.service';
 import { LanguageStore } from '../languages/language-store';
-import { HELD_OFFER_SMS_REPOSITORY, NOTIFICATION_PORT } from '../infra/tokens';
+import { HELD_OFFER_SMS_REPOSITORY, NOTIFICATION_PORT, SMS_SEND_WINDOW } from '../infra/tokens';
 
 /**
  * The message each kind of event goes out as (Settings › Notifications, 23 Dec 2026: one message per kind, each with its
@@ -30,8 +30,17 @@ export const EVENT_TEMPLATE_KEYS: Readonly<Record<ShopEventType, string>> = {
 	launch: 'new_launch_announcement',
 };
 
-/** Held offer SMS written per round. */
+/** Batched offer SMS written per round. */
 const HOLD_BATCH = 200;
+
+/** One batch of a Publish's offer SMS, for its log line: the country, when they go, the days with no window before. */
+interface BatchTally {
+	country: string;
+	dueAt: string;
+	/** How many people's SMS are in it. */
+	people: number;
+	skippedDays: string[];
+}
 
 /**
  * Sends an event's customer message (owner log § launch and sale events) to the people whose own consent to offers is
@@ -39,11 +48,13 @@ const HOLD_BATCH = 200;
  * is never read. Every email carries the person's own Unsubscribe link and every SMS their own stop link, both opening
  * the shop's stop page.
  *
- * The SMS (A19 sale / A20 new collection, Promotional under SAHAT) goes only inside the promotional hours of the dated
- * rule data, to Indian mobiles, and only once its template is approved and onboarded at MSG91 (until then the provider
- * holds every marketing SMS as not approved). Its two variables are the event's link and the person's stop link, both
- * shortened by MSG91. Published outside the hours, each SMS is held and sent when they next open (owner, 23 Dec 2026:
- * "Holding them would be a small extra build. - do it."), by the timed job in `held-offer-sms.job.ts`.
+ * The SMS (A19 sale / A20 new collection, Promotional) goes to a mobile of any country, each only inside its own
+ * country's sending window (owner, 24 Dec 2026: "those SMS for those numbers should be triggered respectively in that
+ * particular window"), and only once its template is approved and onboarded at MSG91 (until then the provider holds
+ * every marketing SMS as not approved). Its two variables are the event's link and the person's stop link, both
+ * shortened by MSG91. At Publish every SMS is batched for its own window's opening (owner, 24 Dec 2026: "each customer
+ * is put in a batch for their own next 9 AM. Nobody is tried."), and the timed job in `held-offer-sms.job.ts` sends each
+ * when it is due: within the minute when the window is open at Publish.
  */
 @Injectable()
 export class EventMessenger {
@@ -58,8 +69,10 @@ export class EventMessenger {
 		@Optional() @Inject(NOTIFICATION_PORT) private readonly notifications: NotificationPort | null = null,
 		/** The shop's address, for the email's button. */
 		@Optional() @Inject(APP_CONFIG) private readonly config: AppConfig | null = null,
-		/** Where offer SMS outside the promotional hours wait for them to open; last, as it is optional. */
+		/** Where each offer SMS waits for its own window to open. */
 		@Optional() @Inject(HELD_OFFER_SMS_REPOSITORY) private readonly held: HeldOfferSmsRepository | null = null,
+		/** Each number's sending window; last, as it is optional. */
+		@Optional() @Inject(SMS_SEND_WINDOW) private readonly window: SmsSendWindow | null = null,
 	) {}
 
 	/** How many people the message reaches, by email or SMS (each person once). */
@@ -133,53 +146,81 @@ export class EventMessenger {
 			);
 			if (ok) sent += 1;
 		}
-		const now = new Date();
-		if (!withinPromotionalHours(now)) return sent + (await this.holdSms(event, now, consents));
-		for await (const person of consents.recipients('sms')) {
-			if (await this.sendOne(() => this.sendSms(event, person))) sent += 1;
-		}
-		return sent;
+		return sent + (await this.batchSms(event, new Date(), consents));
 	}
 
 	/**
-	 * Outside the promotional hours, each person's offer SMS is held until they next open (the same day's opening before
-	 * it, the next day's after it, from the dated rule data for that day). One row per person under the key the send
-	 * would carry, so holding twice holds once. The row keeps no number: at the send the person's record is read again.
-	 * Returns how many were held.
+	 * Each person's offer SMS goes in a batch for their own window (owner, 24 Dec 2026): due now when the window of their
+	 * number's country is open, else at its next opening (each day's hours from that day's entry, in all the country's
+	 * zones, daylight saving from the tz data). A number with no known zone, a window that opens on no day searched, or a
+	 * sale that ends before the opening is recorded as dropped at once, with the reason. One row per person under the key
+	 * the send would carry, so batching twice batches once. The row keeps no number: at the send the person's record is
+	 * read again. Returns how many were batched to go; each batch is logged with its country, time and skipped days.
 	 */
-	private async holdSms(event: ShopEvent, now: Date, consents: MarketingConsentService): Promise<number> {
-		const dueAt = nextPromotionalHoursStart(now);
-		if (!this.held || !dueAt) {
-			this.logger.warn(`Event ${event.id}: offer SMS not sent, outside promotional SMS hours and not held`);
+	private async batchSms(event: ShopEvent, now: Date, consents: MarketingConsentService): Promise<number> {
+		if (!this.held || !this.window) {
+			this.logger.warn(`Event ${event.id}: offer SMS not sent, no place to batch them`);
 			return 0;
 		}
 		const held = this.held;
+		const round = await this.window.round();
 		const createdAt = now.toISOString();
-		let batch: NewHeldOfferSms[] = [];
+		const tallies = new Map<string, BatchTally>();
+		let waiting: NewHeldOfferSms[] = [];
+		let dropped: NewHeldOfferSms[] = [];
 		let count = 0;
+		const flush = async (force: boolean) => {
+			if (force || waiting.length === HOLD_BATCH) {
+				count += await held.hold(waiting);
+				waiting = [];
+			}
+			if (force || dropped.length === HOLD_BATCH) {
+				await held.hold(dropped);
+				dropped = [];
+			}
+		};
 		for await (const person of consents.recipients('sms')) {
-			batch.push({
+			const place = await round.placeOf(person.destination);
+			const batch = round.batchFor(place, now);
+			const base = {
 				id: `heldsms_${randomUUID()}`,
 				idempotencyKey: offerSmsKey(event.id, person.record.id),
 				eventId: event.id,
 				consentRecordId: person.record.id,
-				dueAt: dueAt.toISOString(),
+				// Copied values, kept as issued on purpose: the window this SMS was batched for.
+				country: place.country,
+				timeZones: place.timeZones,
 				createdAt,
-			});
-			if (batch.length === HOLD_BATCH) {
-				count += await held.hold(batch);
-				batch = [];
+			};
+			if ('drop' in batch) dropped.push({ ...base, dueAt: createdAt, dropped: batch.drop });
+			else {
+				// A sale that ends before the window opens is over for this person: dropped now, never tried.
+				const over = heldOfferSmsEventCheck(event, batch.dueAt);
+				const dueAt = batch.dueAt.toISOString();
+				if (over) dropped.push({ ...base, dueAt: createdAt, dropped: over });
+				else {
+					waiting.push({ ...base, dueAt });
+					// A place with zones always has its country.
+					tally(tallies, place.country as string, dueAt, batch.skippedDays);
+				}
 			}
+			await flush(false);
 		}
-		count += await held.hold(batch);
-		this.logger.log(`Event ${event.id}: ${count} offer SMS held until ${dueAt.toISOString()}`);
+		await flush(true);
+		for (const one of tallies.values()) {
+			const skipped = one.skippedDays.length
+				? `; no hours in all its zones on ${one.skippedDays.join(', ')}`
+				: '';
+			this.logger.log(`Event ${event.id}: ${one.people} offer SMS for ${one.country} due ${one.dueAt}${skipped}`);
+		}
 		return count;
 	}
 
 	/**
 	 * One person's offer SMS now, under its one key whether it goes at Publish or was held: the event's link and the
-	 * person's own stop link, read at this moment. Copied values, kept as issued on purpose: a sent SMS keeps the link of its send. The sender checks
-	 * the kill switches, the person's switch for this number, the hours and the template once more.
+	 * person's own stop link, read at this moment. Copied values, kept as issued on purpose: a sent SMS keeps the link of
+	 * its send. The sender checks the kill switches, the person's switch for this number, the number's sending window and
+	 * the template once more.
 	 */
 	sendSms(event: ShopEvent, person: OfferRecipient): Promise<NotificationResult> {
 		const notifications = this.notifications;
@@ -216,4 +257,12 @@ export class EventMessenger {
 			});
 		}
 	}
+}
+
+/** Counts one SMS into the batch of its country and due time. */
+function tally(tallies: Map<string, BatchTally>, country: string, dueAt: string, skippedDays: string[]): void {
+	const key = `${country}|${dueAt}`;
+	const known = tallies.get(key);
+	if (known) known.people += 1;
+	else tallies.set(key, { country, dueAt, people: 1, skippedDays });
 }

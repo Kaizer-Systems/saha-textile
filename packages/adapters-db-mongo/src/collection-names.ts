@@ -121,8 +121,14 @@ export const COLLECTION_NAMES = {
 	NotificationChannelSettings: 'notificationChannelSettings',
 	NotificationTemplate: 'notificationTemplates',
 	MessageOutbox: 'messageOutbox',
-	/** Offer SMS held until the promotional hours open, one per send key (owner, 23 Dec 2026). */
+	/** Offer SMS batched for each person's own sending window, one per send key (owner, 23 and 24 Dec 2026). */
 	HeldOfferSms: 'heldOfferSms',
+	/** Every country with its IANA time zones, loaded from the tz data (owner, 24 Dec 2026). */
+	CountryTimeZones: 'countryTimeZones',
+	/** The offer SMS sending hours by country, dated rule data (owner, 24 Dec 2026). */
+	PromotionalSmsHours: 'promotionalSmsHours',
+	/** Each country's public holidays, dated, for the sending hours that allow nothing on them (24 Dec 2026). */
+	CountryHoliday: 'countryHolidays',
 	// --- Media and inventory -------------------------------------------------
 	MediaAsset: 'mediaAssets',
 	/** Editable size ladder (owner log § Media, `mediaRoles` locked 2026-08-23). */

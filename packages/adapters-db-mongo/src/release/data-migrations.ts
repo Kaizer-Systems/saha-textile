@@ -1,6 +1,7 @@
 import type { DataMigration } from '@saha-textile/core-domain';
 
 import { chargeOnAccountOrdersFromInvoices } from '../migrations/account-hold-catch-up';
+import { takeBackChargesOfOrdersNotOnAccount } from '../migrations/account-hold-not-on-account';
 import { keepChallansAndImportsOnce } from '../migrations/accounts-once-keys';
 import { convertBundlesToLevels, seedBundlePriceMethods, showProductsOnShop } from '../migrations/bundles-v2';
 import { seedDocumentFormatsStep } from '../migrations/document-formats';
@@ -37,6 +38,7 @@ import {
 import { keyPurchaseBillsByYear } from '../migrations/purchase-bill-years';
 import { placePurchasesAtDefaultLocation } from '../migrations/purchases-at-location';
 import { addReceiptTdsRows } from '../migrations/receipt-tds-rows';
+import { addReceiptTdsRowsLeftOut } from '../migrations/receipt-tds-rows-left-out';
 import { refundVouchersPerEvent } from '../migrations/refund-voucher-per-event';
 import { replaceResubmittedSmsTemplateIds } from '../migrations/resubmitted-sms-template-ids';
 import { fillRegisterOfIssuedNumbers } from '../migrations/issued-numbers-fill';
@@ -454,6 +456,20 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Email pictures (the picture an order email shows of a product) are written in their own folder inside media, media/email. They were first written in the bucket’s email folder, which holds the email logos placed by hand and where storage refuses every write, so the making of a product’s main photo stopped there. This step counts what that left: photos whose making stopped (the worker makes them again when the new release starts, never before, because the old worker would stop at the same folder), photos that read an email picture at the first address (kept where it is, so an email already sent keeps its picture), and Clean up records at the first address (listed, never deleted by the app). Nothing is changed. Safe to run twice: it only reads',
 		half: 'expand',
 		up: () => listEmailPicturesAtFirstHome(),
+	},
+	{
+		id: '0063-charges-of-orders-not-on-account',
+		description:
+			'Business accounts (24 Dec 2026): step 0045 was to charge a business from the tax invoices of its orders on account, but its filter on how the order was placed was dropped by the database layer (the order’s schema did not declare that field), so it charged every invoiced order of a business that was not cancelled, paid ones too. This step finds each invoice charge on a business’s account whose order is not on account and takes it back with a reversing row of its own, so the account comes back to what the business owes. Rows are only added: no charge, invoice, voucher, order or earlier row changes, nothing is written in the books, in a filed month or any other. A hold let go of for such an order, and a charge whose invoice or order cannot be read, are named for a person and left. Safe to run twice: the reversing row has its invoice’s own id and is written only when missing, and a charge already turned round is left',
+		half: 'expand',
+		up: () => takeBackChargesOfOrdersNotOnAccount(),
+	},
+	{
+		id: '0064-receipt-tds-rows-left-out',
+		description:
+			'Business receipts with TDS (24 Dec 2026): step 0026 was to give each receipt where the customer deducted TDS the row that takes the TDS off the customer’s account, but its question “has this receipt its TDS row?” lost its filter on the kind of row (the account row’s schema did not declare it), so every receipt answered yes and no row was added. This step adds the row to each receipt whose TDS stands and that has none, as a receipt recorded today writes it (the receipt’s own document, number and moment, the section in the note); a receipt taken back as entered wrongly gets none. The books take their TDS leg for these receipts at the API’s next start, by their own rules for locked and filed months. Only that row is added. Safe to run twice: a receipt that has its TDS row is left alone, and the row has its receipt’s own id',
+		half: 'expand',
+		up: () => addReceiptTdsRowsLeftOut(),
 	},
 	{
 		id: '0067-salary-payments-booked-at-one-location',

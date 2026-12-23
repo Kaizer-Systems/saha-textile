@@ -253,7 +253,7 @@ const sidebars: SidebarsConfig = {
 				'admin/insights',
 				{
 					type: 'category',
-					label: 'Settings',
+					label: 'People and settings',
 					items: [
 						'admin/users-roles-and-audit',
 						'admin/stores',

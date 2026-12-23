@@ -87,7 +87,7 @@ This section is for the people who use the admin and for the developers who chan
 | ---------------------------------- | --------------------------------------------------------------------------------------------------- |
 | [Business insights](./insights.md) | How sales are summarised into daily rows, how every chart reads them, and who may see which figures |
 
-### Settings
+### People and settings
 
 | Page                                                           | What it answers                                                                                     |
 | -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |

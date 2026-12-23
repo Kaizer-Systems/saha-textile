@@ -574,8 +574,9 @@ export class AdminOrderCreateService {
 						const pick = picked?.pick;
 						if (picked)
 							await picked.methods.markUsed([picked.pick.methodId, picked.pick.instrumentId], context);
+						const paymentId = `pay_${randomUUID()}`;
 						const payment: OrderPayment = {
-							id: `pay_${randomUUID()}`,
+							id: paymentId,
 							orderId: order.id,
 							method: typed.method,
 							state: typed.received ? 'received' : 'pending',
@@ -588,8 +589,19 @@ export class AdminOrderCreateService {
 							collector: null,
 							collectedBy: null,
 							receivedOn: typed.received ? typed.receivedOn : null,
+							// N4: money on a new order is an advance, so a receipt voucher, counted by the GST registration of
+							// the place the order ships from, else of the place the money was taken.
 							receiptNumber: typed.received
-								? await this.numbers.issue('receipt', { date: now }, context)
+								? await this.numbers.issue(
+										{ money: 'order', orderId: order.id },
+										{
+											date: now,
+											locationId: order.shipsFromLocationId ?? place?.locationId ?? null,
+											holder: { kind: 'payment', id: paymentId },
+											by: actor.id,
+										},
+										context,
+									)
 								: null,
 							note: typed.note,
 							proofMediaId: typed.proofMediaId,
@@ -608,28 +620,51 @@ export class AdminOrderCreateService {
 						payments.push(payment);
 					}
 					// The wallet's share: a payment of its own, made with the order (a tender, never a discount).
-					if (walletShare && walletLedger)
+					if (walletShare && walletLedger) {
+						const walletPaymentId = `pay_${randomUUID()}`;
 						payments.push(
 							walletPayment({
-								id: `pay_${randomUUID()}`,
+								id: walletPaymentId,
 								order,
 								share: walletShare,
-								receiptNumber: await this.numbers.issue('receipt', { date: now }, context),
+								// N4: which paper wallet money takes is one entry of core `MONEY_PAPERS`.
+								receiptNumber: await this.numbers.issue(
+									{ money: 'walletSpend' },
+									{
+										date: now,
+										locationId: order.shipsFromLocationId ?? null,
+										holder: { kind: 'payment', id: walletPaymentId },
+										by: actor.id,
+									},
+									context,
+								),
 								ledgerId: walletLedger,
 								receivedOn: istDay(now),
 								recordedBy: actor.id,
 								at,
 							}),
 						);
+					}
 					// Picture 4: the held money's share, a payment of its own (it stays in Customer advances, now for this order).
+					const heldPaymentId = `pay_${randomUUID()}`;
 					const heldPayment =
 						built.held && built.held.takesINR > 0
 							? heldMoneyPayment({
-									id: `pay_${randomUUID()}`,
+									id: heldPaymentId,
 									order,
 									from: built.held.order,
 									amountINR: built.held.takesINR,
-									receiptNumber: await this.numbers.issue('receipt', { date: now }, context),
+									// N4: which paper held money takes is one entry of core `MONEY_PAPERS`.
+									receiptNumber: await this.numbers.issue(
+										{ money: 'heldMoney' },
+										{
+											date: now,
+											locationId: order.shipsFromLocationId ?? null,
+											holder: { kind: 'payment', id: heldPaymentId },
+											by: actor.id,
+										},
+										context,
+									),
 									receivedOn: istDay(now),
 									recordedBy: actor.id,
 									at,

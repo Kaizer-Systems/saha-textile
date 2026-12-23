@@ -120,6 +120,20 @@ describe('admin checkout: the customer’s wallet (wallet brief W6, W22)', () =>
 		expect(page.leftToPayINR()).toBe(0);
 	});
 
+	it('asks for the usable coupons with the figures to check, so a wallet order is not refused (B11)', async () => {
+		addresses.set([home]);
+		const { page } = render();
+		const start = vi.fn(async () => undefined);
+		vi.mocked(TestBed.inject(NgbModal).open).mockReturnValue({
+			componentInstance: { start },
+			result: Promise.resolve(null),
+		} as never);
+		await page.openCoupons();
+		expect(start).toHaveBeenCalledWith(
+			expect.objectContaining({ useWallet: true, expected: { total: 0, walletTakes: 0, heldTakes: 0 } }),
+		);
+	});
+
 	it('names whose wallet it is, takes its share off, and opens a typed amount at what is left', () => {
 		addresses.set([home]);
 		quote.set(

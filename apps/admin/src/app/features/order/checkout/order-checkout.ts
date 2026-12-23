@@ -694,9 +694,12 @@ export class OrderCheckout {
 		this.couponText.set('');
 	}
 
-	/** Apply a coupon (cp06): the popup lists what each usable coupon would take off this order. */
+	/**
+	 * Apply a coupon (cp06): the popup lists what each usable coupon would take off this order. It asks with the quote's
+	 * own body, so an order paid partly by the wallet or held money carries the figures the server asks for (B11).
+	 */
 	async openCoupons(): Promise<void> {
-		const body = this.body();
+		const body = this.quoteBody();
 		if (!body) return;
 		const popup = this.modals.open(OrderCouponPopup, {
 			centered: true,

@@ -1,10 +1,13 @@
 import type { AuditLog, MediaAsset } from '@saha-textile/contracts';
 
+import type { EmailPictureRepository } from '../ports/email-picture.repository';
 import type { AuditLogRepository } from '../ports/governance.repository';
 import type { MediaJobQueuePort } from '../ports/media-job-queue.port';
 import type { MediaAssetRepository } from '../ports/media.repository';
 import type { StoragePort } from '../ports/storage.port';
+import { emailPicturesLeaving } from './email-pictures';
 import { MEDIA_INGEST_POLICY } from './policy';
+import { isEmailPictureKey } from './storage-keys';
 
 export interface MediaGcDeps {
 	assets: MediaAssetRepository;
@@ -13,6 +16,8 @@ export interface MediaGcDeps {
 	audit: AuditLogRepository;
 	now: () => Date;
 	newId: () => string;
+	/** Email pictures of collected photos are recorded for Clean up, never deleted (R6-1); absent in scripts. */
+	emailPictures?: Pick<EmailPictureRepository, 'keep'>;
 }
 
 export interface MediaGcReport {
@@ -110,17 +115,21 @@ export const runMediaGarbageCollection = async (
 	return report;
 };
 
-/** Every object an asset owns goes, public URLs are purged, then the record. */
+/**
+ * Every object an asset owns goes, public URLs are purged, then the record. Its email pictures stay (R6-1): an email
+ * already sent shows them, so they are recorded for Clean up › Email pictures, which alone deletes them.
+ */
 export const purgeAsset = async (
-	deps: Pick<MediaGcDeps, 'assets' | 'storage' | 'queue'>,
+	deps: Pick<MediaGcDeps, 'assets' | 'storage' | 'queue' | 'emailPictures'>,
 	asset: MediaAsset,
 ): Promise<void> => {
-	const keys = asset.derivatives.map((derivative) => derivative.storageKey);
+	const files = asset.derivatives.filter((derivative) => !isEmailPictureKey(derivative.storageKey));
+	const keys = files.map((derivative) => derivative.storageKey);
 	if (asset.originalStorageKey) keys.push(asset.originalStorageKey);
 	const urls =
-		asset.visibility === 'public'
-			? asset.derivatives.map((derivative) => deps.storage.getUrl(derivative.storageKey))
-			: [];
+		asset.visibility === 'public' ? files.map((derivative) => deps.storage.getUrl(derivative.storageKey)) : [];
+	const leaving = emailPicturesLeaving(asset, new Set(), 'deleted', new Date(), null);
+	if (leaving.length) await deps.emailPictures?.keep(leaving);
 	if (keys.length > 0) await deps.queue.enqueue({ type: 'delete-objects', keys, urls });
 	await deps.assets.hardDelete(asset.id);
 };

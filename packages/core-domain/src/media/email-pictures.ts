@@ -1,5 +1,6 @@
 import type { EmailPicture, MediaAsset } from '@saha-textile/contracts';
 
+import type { MediaJobQueuePort } from '../ports/media-job-queue.port';
 import { resolveImage } from './resolve-image';
 import { EMAIL_PICTURE_ROLE, isEmailPictureKey } from './storage-keys';
 
@@ -55,4 +56,30 @@ export function emailPictureUrl(
 		versionId,
 	});
 	return resolved?.roles[EMAIL_PICTURE_ROLE]?.at(-1)?.url ?? resolved?.roles['card']?.[0]?.url ?? '';
+}
+
+/** Stopped photos read per pass. */
+const STOPPED_BATCH = 200;
+
+/**
+ * Sends back to the worker every photo whose making stopped when its email picture was to be written at the first
+ * layout's address (`email/{assetId}/…`, where storage refuses every write). Each is made again as a main photo is:
+ * the pictures it lacks, its email picture among them, are written and the photo is ready again. The job is keyed by
+ * the photo, so sending one twice queues it once, and a photo made since is no longer listed.
+ */
+export async function remakePhotosStoppedAtFirstHome(deps: {
+	/** The stopped photos' ids in order, after `after`. */
+	stopped: (after: string | null, limit: number) => Promise<string[]>;
+	queue: Pick<MediaJobQueuePort, 'enqueue'>;
+}): Promise<number> {
+	let after: string | null = null;
+	let sent = 0;
+	for (;;) {
+		const ids = await deps.stopped(after, STOPPED_BATCH);
+		for (const assetId of ids) await deps.queue.enqueue({ type: 'reprocess', assetId, reason: 'primary' });
+		sent += ids.length;
+		const last = ids[STOPPED_BATCH - 1];
+		if (last === undefined) return sent;
+		after = last;
+	}
 }

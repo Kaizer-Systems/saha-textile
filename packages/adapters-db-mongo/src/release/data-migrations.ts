@@ -3,6 +3,7 @@ import type { DataMigration } from '@saha-textile/core-domain';
 import { chargeOnAccountOrdersFromInvoices } from '../migrations/account-hold-catch-up';
 import { convertBundlesToLevels, seedBundlePriceMethods, showProductsOnShop } from '../migrations/bundles-v2';
 import { seedDocumentFormatsStep } from '../migrations/document-formats';
+import { listEmailPicturesAtFirstHome } from '../migrations/email-pictures-first-home';
 import { fillEmailTemplateIds } from '../migrations/email-template-ids';
 import { writeLaunchCurrencySymbols } from '../migrations/fx-launch-symbols';
 import { seedLegalPages } from '../migrations/legal-pages';
@@ -408,5 +409,12 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'The books’ locks (audit NB-16, 23 Dec 2026): every voucher line carries the GST registration its location falls under, and a filed return locks by that stamp. Lines saved before were stamped with the location’s own link only, so a location with no link of its own, which the returns count under the home registration of its State, had no stamp and a filed return did not lock its vouchers. Each such line, and its voucher’s own copy of it, takes the registration the one rule gives its location. No amount, date, ledger or number changes; a line that has a stamp keeps it; a line of a filed month gains only the missing stamp, and those months are named in the answer for the accountant. Safe to run twice: a second run finds no empty stamp to fill',
 		half: 'expand',
 		up: () => stampLinesWithTheirRegistration(),
+	},
+	{
+		id: '0061-email-pictures-first-home',
+		description:
+			'Email pictures (the picture an order email shows of a product) are written in their own folder inside media, media/email. They were first written in the bucket’s email folder, which holds the email logos placed by hand and where storage refuses every write, so the making of a product’s main photo stopped there. This step counts what that left: photos whose making stopped (the worker makes them again when the new release starts, never before, because the old worker would stop at the same folder), photos that read an email picture at the first address (kept where it is, so an email already sent keeps its picture), and Clean up records at the first address (listed, never deleted by the app). Nothing is changed. Safe to run twice: it only reads',
+		half: 'expand',
+		up: () => listEmailPicturesAtFirstHome(),
 	},
 ];

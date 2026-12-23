@@ -24,7 +24,7 @@ const file = (storageKey: string, role: string, versionId: string | null = null)
 	roleVersion: 1,
 	versionId,
 });
-const EMAIL_NEW = 'email/med_e/red-banarasi-300w-1f3a9c2e.jpg';
+const EMAIL_NEW = 'media/email/med_e/red-banarasi-300w-1f3a9c2e.jpg';
 const EMAIL_OLD = 'media/med_e/red-banarasi-email-thumb-300w-0a1b2c3d.jpg';
 const CARD = 'media/med_e/product-3x4-white/red-banarasi-card-400w-9f8e7d6c.webp';
 const photo = {

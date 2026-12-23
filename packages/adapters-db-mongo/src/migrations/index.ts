@@ -4,3 +4,4 @@ export * from './reconcile-indexes';
 export * from './rename-admin-user-permissions';
 export * from './split-admin-users';
 export * from './media-versions';
+export * from './email-pictures-first-home';

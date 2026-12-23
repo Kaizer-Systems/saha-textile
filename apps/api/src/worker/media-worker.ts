@@ -34,6 +34,7 @@ import {
 	MongoJobLeaseRepository,
 	MongoJobRunRepository,
 	MongoMediaWaitingWorkRepository,
+	photosStoppedAtEmailFolder,
 } from '@saha-textile/adapters-db-mongo';
 import { YazlZipArchive } from '@saha-textile/adapters-archive-zip';
 import { SharpImageAnalysis, SharpImageCodec } from '@saha-textile/adapters-image-sharp';
@@ -58,6 +59,7 @@ import {
 	replaceMediaAsset,
 	sweepKeptFiles,
 	reconcileSeededRoles,
+	remakePhotosStoppedAtFirstHome,
 	checkProductVideos,
 	copyYouTubePosters,
 	purgeMediaTrash,
@@ -343,7 +345,7 @@ export const composeMediaWorker = async (config: AppConfig) => {
 		purge: (job) => cdn.purgeUrls(job.urls),
 		gc: async () => {
 			const report = await runMediaGarbageCollection(
-				{ assets, storage, queue, audit, now, newId: () => `audit_${randomUUID()}` },
+				{ assets, storage, queue, audit, now, newId: () => `audit_${randomUUID()}`, emailPictures },
 				{ dryRun: !config.media.gcLive },
 			);
 			logger.log(
@@ -583,9 +585,26 @@ export const composeMediaWorker = async (config: AppConfig) => {
 	let consuming = true;
 	scheduled.onApplicationBootstrap();
 
-	// After the queues are served: changes the old release took while this one's search index was built or switched in,
-	// replayed once per release by one worker copy. It may wait for the search server; jobs never wait for it.
 	const afterJobs = startupTasks();
+	// After the queues are served: photos whose making stopped where email pictures were first written (the folder
+	// storage never writes in) are sent back to be made, once per release by one worker copy. It runs here, in the
+	// release that writes email pictures in their own folder, and never as a data migration: those run while the old
+	// worker still takes jobs.
+	afterJobs.register(
+		defineStartupTask({
+			name: 'email-pictures-home',
+			safeTwice: 'lease',
+			leaseMs: 5 * 60_000,
+			run: async () => {
+				const sent = await remakePhotosStoppedAtFirstHome({ stopped: photosStoppedAtEmailFolder, queue });
+				return sent
+					? `Email pictures: ${sent} photos stopped at the email folder sent back to be made`
+					: undefined;
+			},
+		}),
+	);
+	// Then the changes the old release took while this one's search index was built or switched in, replayed once per
+	// release by one worker copy. It may wait for the search server; jobs never wait for it.
 	afterJobs.register(
 		defineStartupTask({
 			name: 'search-catch-up',

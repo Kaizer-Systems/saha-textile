@@ -2,12 +2,13 @@ import { randomUUID } from 'node:crypto';
 
 import { Inject, Injectable } from '@nestjs/common';
 import type { AuditLog, EmailPictureList, EmailPictureQuery } from '@saha-textile/contracts';
-import type {
-	AdminUserRepository,
-	AuditLogRepository,
-	EmailPictureRepository,
-	MediaJobQueuePort,
-	StoragePort,
+import {
+	isFirstHomeEmailPictureKey,
+	type AdminUserRepository,
+	type AuditLogRepository,
+	type EmailPictureRepository,
+	type MediaJobQueuePort,
+	type StoragePort,
 } from '@saha-textile/core-domain';
 
 import {
@@ -60,9 +61,14 @@ export class EmailPicturesService {
 		};
 	}
 
-	/** A51: deletes the chosen pictures for good; only pictures recorded here, and who did it goes into Activity. */
+	/**
+	 * A51: deletes the chosen pictures for good; only pictures recorded here, and who did it goes into Activity. A
+	 * picture at the first layout's address (`email/{assetId}/…`) lies in the folder kept by hand, where storage
+	 * refuses every delete: it is left as it is, file and record, and is not counted, so one such key never stops
+	 * the others from being deleted.
+	 */
 	async remove(actor: string, keys: readonly string[]): Promise<{ deleted: number; bytes: number }> {
-		const found = await this.pictures.findByKeys(keys);
+		const found = (await this.pictures.findByKeys(keys)).filter((row) => !isFirstHomeEmailPictureKey(row.key));
 		if (!found.length) return { deleted: 0, bytes: 0 };
 		const gone = found.map((row) => row.key);
 		await this.queue.enqueue({

@@ -1,4 +1,4 @@
-import { SHIPPING_OPERATORS_BY_TYPE, valueShape } from '@saha-textile/core-domain/shipping';
+import { RULE_OPERATORS_BY_TYPE, ruleValueShape, type RuleFieldType } from '@saha-textile/core-domain/commission';
 
 import { blockId } from '@core/shipping/blocks';
 
@@ -84,15 +84,15 @@ export const commissionFieldKey = (field: string): string => `scm_f_${field.repl
 export const commissionFieldGroup = (field: string): string => field.split('.', 1)[0] as string;
 
 /**
- * The operators a field type takes and the shape of value each needs. They are the shared rule builder's tables, which
- * core-domain's shipping entry already hands the browser (its own names for the same tables); commission's `date`
- * type is in them.
+ * The operators a field type takes and the shape of value each needs: the shared rule builder's own tables, handed to
+ * the browser by core-domain's commission entry. A type the tables don't know takes no operator and no value.
  */
+const isRuleFieldType = (type: string): type is RuleFieldType => Object.hasOwn(RULE_OPERATORS_BY_TYPE, type);
 export function commissionOperators(type: string): readonly RuleOperator[] {
-	return (SHIPPING_OPERATORS_BY_TYPE as Readonly<Record<string, readonly RuleOperator[]>>)[type] ?? [];
+	return isRuleFieldType(type) ? RULE_OPERATORS_BY_TYPE[type] : [];
 }
 export function commissionValueShape(type: string, op: RuleOperator): string | null {
-	return valueShape(type as never, op);
+	return isRuleFieldType(type) ? ruleValueShape(type, op) : null;
 }
 
 /** The days a payout can wait that the list offers; any other number is typed. */

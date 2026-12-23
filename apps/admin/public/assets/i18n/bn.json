@@ -14198,6 +14198,7 @@
 	"payroll_problem_payroll_pii_key_missing": "সার্ভারের পে-রোল কী সেট না হওয়া পর্যন্ত আধার ও ব্যাংক নম্বর সেভ হবে না। এগুলো ছাড়া সেভ করুন, বা সার্ভার যিনি চালান তাঁকে বলুন।",
 	"payroll_problem_employee_changed": "অন্য কেউ এই কর্মীর তথ্য বদলেছেন। পেজটা আবার লোড করুন।",
 	"payroll_problem_employee_not_found": "এই কর্মী আর নেই।",
+	"payroll_problem_employee_login_taken": "এই লগইন আগে থেকেই আরেকজন কর্মীর সঙ্গে যুক্ত।",
 	"payroll_problem_revision_letter_not_found": "ওই দিন থেকে কোনো বেতন সংশোধন সেভ করা নেই।",
 	"payroll_problem_attendance_locked": "এই মাসের হাজিরা লক করা।",
 	"payroll_problem_attendance_days_unmarked": "কিছু দিনের এখনও উত্তর নেই। মাস লক করার আগে সেগুলি মার্ক করুন, বা দোকান বন্ধ বলে চিহ্নিত করুন।",

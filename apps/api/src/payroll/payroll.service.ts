@@ -410,7 +410,18 @@ export class PayrollService {
 		return state;
 	}
 
+	/**
+	 * A login is one person's: My attendance, a person's own calendar and leave are found by it, so a login already
+	 * linked to another employee is refused (`employee_login_taken`) instead of leaving two people to one login.
+	 */
+	private async loginFree(userId: string | null, employeeId: string | null): Promise<void> {
+		if (!userId) return;
+		const taken = (await this.employees.list()).some((e) => e.userId === userId && e.id !== employeeId);
+		if (taken) throw new ConflictException(accountsRefusal('employee_login_taken'));
+	}
+
 	async createEmployee(write: EmployeeWrite, now = new Date()): Promise<Employee> {
+		await this.loginFree(write.userId, null);
 		const employee: Employee = {
 			...write,
 			ptState: await this.stateOfWork(write.locationId, write.ptState),
@@ -427,6 +438,7 @@ export class PayrollService {
 	async updateEmployee(id: string, edit: EmployeeEdit, now = new Date()): Promise<Employee> {
 		const current = await this.employee(id);
 		const { version, ...write } = edit;
+		await this.loginFree(write.userId, id);
 		const keep = (sent: string, stored: string) => (sent.startsWith('••••') ? stored : sent);
 		const ptState = await this.stateOfWork(write.locationId, write.ptState ?? current.ptState);
 		return this.keyed(() =>

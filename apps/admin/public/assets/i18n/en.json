@@ -14198,6 +14198,7 @@
 	"payroll_problem_payroll_pii_key_missing": "Aadhaar and bank numbers can't be saved until the server's payroll key is set. Save without them, or ask whoever runs the server.",
 	"payroll_problem_employee_changed": "Someone else changed this employee. Reload the page.",
 	"payroll_problem_employee_not_found": "This employee isn't there any more.",
+	"payroll_problem_employee_login_taken": "This login is already linked to another employee.",
 	"payroll_problem_revision_letter_not_found": "There is no revision saved from that day.",
 	"payroll_problem_attendance_locked": "This month's attendance is locked.",
 	"payroll_problem_attendance_days_unmarked": "Some days still have no answer. Mark them, or mark the store closed, before locking the month.",

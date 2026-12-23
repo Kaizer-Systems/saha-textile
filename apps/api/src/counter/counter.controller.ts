@@ -18,6 +18,7 @@ import { CounterDeskService } from './counter-desk.service';
 import { CounterExchangeService } from './counter-exchange.service';
 import { CounterSummaryService } from './counter-summary.service';
 import { CounterSalesService } from './counter-sales.service';
+import { AtPlace, NotPlaceBound, PlaceNamed, WithinReach } from '../locations/place.decorator';
 
 /** Counter mode (accounts brief P): a sale over a store's counter, invoiced and paid at once. */
 @ApiTags(API_TAGS.orders)
@@ -31,6 +32,7 @@ export class CounterController {
 		private readonly summaries: CounterSummaryService,
 	) {}
 
+	@PlaceNamed('see', 'query', 'locationId', { required: true })
 	@Get('summary')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('cash.count')
@@ -45,6 +47,7 @@ export class CounterController {
 		return this.summaries.summary(query, principal);
 	}
 
+	@WithinReach('act')
 	@Get('sales')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('cash.count')
@@ -56,6 +59,7 @@ export class CounterController {
 		return this.exchanges.find(query.number, principal);
 	}
 
+	@AtPlace('order', 'see', 'orderId')
 	@Get('sales/:orderId')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('cash.count')
@@ -64,8 +68,10 @@ export class CounterController {
 		return this.exchanges.bill(orderId, principal);
 	}
 
+	@AtPlace('order', 'act', 'orderId')
 	@Post('sales/:orderId/exchange')
-	@RequirePermissions('cash.count')
+	// Audit D-02 and Users and Roles round 2: an exchange is a return and a sale at the till, so it needs Returns and exchanges with the cash sheet; when it hands money back the service also asks for Give money back.
+	@RequirePermissions('order.return', 'cash.count')
 	@ApiOperation({
 		operationId: 'counterExchange',
 		summary: 'Exchange at the counter: a credit note for what comes back, a new sale for what goes out',
@@ -78,6 +84,7 @@ export class CounterController {
 		return this.exchanges.exchange(orderId, body, principal);
 	}
 
+	@WithinReach('act')
 	@Get('here')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('cash.count')
@@ -89,6 +96,7 @@ export class CounterController {
 		return this.desk.here(principal);
 	}
 
+	@NotPlaceBound('finds an item by its code: items are the same at every location')
 	@Get('scan')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('cash.count')
@@ -97,6 +105,7 @@ export class CounterController {
 		return this.desk.scan(query.code);
 	}
 
+	@PlaceNamed('act', 'body', 'locationId')
 	@Post('quote')
 	@RequirePermissions('cash.count')
 	@ApiOperation({
@@ -110,8 +119,10 @@ export class CounterController {
 		return this.desk.quote(body, principal);
 	}
 
+	@PlaceNamed('act', 'body', 'locationId')
 	@Post('sales')
-	@RequirePermissions('cash.count')
+	// Audit D-02: selling makes an order, so it needs Create order as well as the cash sheet.
+	@RequirePermissions('order.create', 'cash.count')
 	@ApiOperation({
 		operationId: 'counterSale',
 		summary: 'Sell over the counter: invoice, stock, cash sheet and books at once',
@@ -123,6 +134,7 @@ export class CounterController {
 		return this.counter.sell(body, principal);
 	}
 
+	@AtPlace('order', 'see', 'orderId')
 	@Get('sales/:orderId/print')
 	@RequirePermissions('cash.count')
 	@ApiOperation({

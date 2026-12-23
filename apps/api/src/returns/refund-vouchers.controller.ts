@@ -17,6 +17,7 @@ import { EditLogService } from '../ledger/edit-log';
 import { API_TAGS } from '../openapi-tags';
 import { RefundVouchersService } from './refund-vouchers.service';
 import { SetOffService } from './set-off.service';
+import { AtPlace } from '../locations/place.decorator';
 
 const actorOf = (principal?: AuthenticatedPrincipal) => ({ id: principal?.userId ?? null, name: null });
 
@@ -34,6 +35,7 @@ export class CancelAndRefundController {
 	 * Wallet brief W24: what a refund of this order's money (a cancel, or one of its credit notes) could be set off
 	 * against: the business account's unpaid tax invoices, oldest first, and whether set-off may be chosen.
 	 */
+	@AtPlace('order', 'see')
 	@Get(':id/set-off')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('refund.action')
@@ -42,9 +44,11 @@ export class CancelAndRefundController {
 		return this.setOff.view(id);
 	}
 
+	@AtPlace('order', 'actEvery')
 	@Post(':id/cancel-and-refund')
 	@HttpCode(200)
-	@RequirePermissions('order.edit', 'refund.action')
+	// Users and Roles round 2: cancelling is Order, Cancel; the money back also needs Give money back.
+	@RequirePermissions('order.cancel', 'refund.action')
 	@ApiOperation({ operationId: 'cancelAndRefund', summary: 'Cancel a paid order before its invoice, and refund it' })
 	cancelAndRefund(
 		@Param('id') id: string,
@@ -54,9 +58,11 @@ export class CancelAndRefundController {
 		return this.refunds.cancelAndRefund(id, body, actorOf(principal));
 	}
 
+	@AtPlace('order', 'act')
 	@Post(':id/money-left/refund')
 	@HttpCode(200)
-	@RequirePermissions('order.edit', 'refund.action')
+	// Users and Roles round 2: giving back held money needs See orders and Give money back, no longer Edit orders.
+	@RequirePermissions('order.index', 'refund.action')
 	@ApiOperation({
 		operationId: 'giveBackMoneyLeft',
 		summary:
@@ -70,9 +76,11 @@ export class CancelAndRefundController {
 		return this.refunds.giveBackLeft(id, body, actorOf(principal));
 	}
 
+	@AtPlace('order', 'actEvery')
 	@Post(':id/cancel-waiting-pieces')
 	@HttpCode(200)
-	@RequirePermissions('order.edit', 'refund.action')
+	// Users and Roles round 2: cancelling waiting pieces is Order, Cancel; the money back also needs Give money back.
+	@RequirePermissions('order.cancel', 'refund.action')
 	@ApiOperation({
 		operationId: 'cancelWaitingPieces',
 		summary: 'Cancel pieces still waiting for a parcel once one has left, and give their money back (OD11 Q2)',
@@ -97,25 +105,29 @@ export class RefundVouchersController {
 		private readonly editLog: EditLogService,
 	) {}
 
+	@AtPlace('refundVoucher', 'see')
 	@Get(':id')
 	@Header('Cache-Control', 'no-store')
-	@RequirePermissions('accounts.index')
+	// ROLES-B change 3: an order's refund voucher opens with See orders too, at the person's locations.
+	@RequirePermissions(['accounts.index', 'order.index'])
 	@ApiOperation({ operationId: 'getRefundVoucher', summary: 'One refund voucher' })
 	get(@Param('id') id: string) {
 		return this.refunds.view(id);
 	}
 
+	@AtPlace('refundVoucher', 'see')
 	@Get(':id/log')
 	@Header('Cache-Control', 'no-store')
-	@RequirePermissions('accounts.index')
+	@RequirePermissions(['accounts.index', 'order.index'])
 	@ApiOperation({ operationId: 'refundVoucherLog', summary: 'A refund voucher’s edit log' })
 	async log(@Param('id') id: string) {
 		await this.refunds.get(id);
 		return this.editLog.entries('refundVoucher', id);
 	}
 
+	@AtPlace('refundVoucher', 'see')
 	@Get(':id/pdf')
-	@RequirePermissions('accounts.index')
+	@RequirePermissions(['accounts.index', 'order.index'])
 	@ApiOperation({ operationId: 'refundVoucherPdf', summary: 'A refund voucher as a PDF' })
 	async pdf(@Param('id') id: string, @Res() reply: FastifyReply, @Principal() principal?: AuthenticatedPrincipal) {
 		const voucher = await this.refunds.get(id);
@@ -135,6 +147,7 @@ export class RefundVouchersController {
 			.send(Buffer.from(pdf));
 	}
 
+	@AtPlace('refundVoucher', 'act')
 	@Post(':id/retry')
 	@HttpCode(200)
 	@RequirePermissions('refund.action')
@@ -146,6 +159,7 @@ export class RefundVouchersController {
 		return this.refunds.retry(id, principal?.userId ?? null);
 	}
 
+	@AtPlace('refundVoucher', 'act')
 	@Post(':id/by-hand')
 	@HttpCode(200)
 	@RequirePermissions('refund.action')

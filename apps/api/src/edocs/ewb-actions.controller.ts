@@ -12,6 +12,7 @@ import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../au
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { EWayBillActionsService } from './ewb-actions.service';
+import { AtPlace, EveryPlaceOnly } from '../locations/place.decorator';
 
 /** E-way bill actions brief (approved 30 Nov 2026): Update vehicle, Extend and Cancel on an e-way bill already made. */
 @ApiTags(API_TAGS.gst)
@@ -20,6 +21,8 @@ import { EWayBillActionsService } from './ewb-actions.service';
 export class EWayBillActionsController {
 	constructor(private readonly actions: EWayBillActionsService) {}
 
+	@AtPlace('order', 'see', 'orderId', 'query')
+	@AtPlace('transfer', 'see', 'transferId', 'query')
 	@Get('e-way-bills/actions')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('order.index')
@@ -34,6 +37,7 @@ export class EWayBillActionsController {
 		return this.actions.actionsFor(query, principal);
 	}
 
+	@EveryPlaceOnly('see')
 	@Get('e-way-bills/ending')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('order.index')
@@ -45,6 +49,7 @@ export class EWayBillActionsController {
 		return this.actions.ending();
 	}
 
+	@AtPlace('eDocument', 'act')
 	@Post(':id/e-way-bill/part-b')
 	@HttpCode(200)
 	@RequirePermissions('edocs.generate')
@@ -60,6 +65,7 @@ export class EWayBillActionsController {
 		return this.actions.partB(id, body, principal);
 	}
 
+	@AtPlace('eDocument', 'act')
 	@Post(':id/e-way-bill/extend')
 	@HttpCode(200)
 	@RequirePermissions('edocs.generate')
@@ -72,6 +78,7 @@ export class EWayBillActionsController {
 		return this.actions.extend(id, body, principal);
 	}
 
+	@AtPlace('eDocument', 'act')
 	@Post(':id/e-way-bill/cancel')
 	@HttpCode(200)
 	@RequirePermissions('edocs.cancel')

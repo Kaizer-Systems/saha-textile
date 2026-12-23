@@ -34,9 +34,10 @@ const guardOf = (
 	marks: PlaceMark[] | undefined,
 	reach: PlaceReach,
 	records: Record<string, (string | null)[]> = {},
+	activeIds: string[] = [MAD, BAR, HPK],
 ) => {
 	const locate = vi.fn(async (id: string) => records[id]);
-	const access = { reach: vi.fn(async () => ({ reach, places: null, activeIds: [] })) };
+	const access = { reach: vi.fn(async () => ({ reach, places: null, activeIds })) };
 	const guard = new LocationReachGuard(
 		{ getAllAndOverride: () => marks } as never,
 		access as never,
@@ -186,6 +187,10 @@ describe('LocationReachGuard: whole-company figures and lists', () => {
 		expect(codeOf(refused)).toBe('location_out_of_scope');
 		expect(await ask(guardOf(act, auditor).guard, {})).toBeInstanceOf(ForbiddenException);
 		expect(await ask(guardOf(act, { see: EVERY_PLACE, act: EVERY_PLACE }).guard, {})).toBe(true);
+		// Having each location the company has open is every location, said or not (a business with one location).
+		expect(await ask(guardOf(see, manager, {}, [MAD, BAR]).guard, {})).toBe(true);
+		expect(await ask(guardOf(act, manager, {}, [MAD]).guard, {})).toBe(true);
+		expect(await ask(guardOf(act, manager, {}, [MAD, BAR]).guard, {})).toBeInstanceOf(ForbiddenException);
 	});
 
 	it('lets a list through for anyone, and a step limited to the reach only for someone who works somewhere', async () => {

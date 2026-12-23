@@ -7,6 +7,7 @@ import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../au
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { PaypalRefundsService } from './paypal-refunds.service';
+import { AtPlace } from '../locations/place.decorator';
 
 /** "Refunded in PayPal" (wallet brief W11): staff record a refund made inside PayPal, for the books only. */
 @ApiTags(API_TAGS.payments)
@@ -15,6 +16,7 @@ import { PaypalRefundsService } from './paypal-refunds.service';
 export class PaypalRefundsController {
 	constructor(private readonly refunds: PaypalRefundsService) {}
 
+	@AtPlace('order', 'see')
 	@Get(':id/paypal-refunds')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('order.index')
@@ -23,6 +25,7 @@ export class PaypalRefundsController {
 		return this.refunds.listForOrder(id);
 	}
 
+	@AtPlace('order', 'act')
 	@Post(':id/paypal-refunds')
 	@HttpCode(200)
 	@RequirePermissions('accounts.post')

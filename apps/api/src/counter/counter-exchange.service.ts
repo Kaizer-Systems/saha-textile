@@ -23,6 +23,7 @@ import {
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { ADMIN_ORDER_REPOSITORY, TAX_INVOICE_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
+import { codedRefusal } from '../common/coded-refusal';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { LocationsService } from '../locations/locations.service';
 import { ReturnsService } from '../returns/returns.service';
@@ -170,6 +171,18 @@ export class CounterExchangeService {
 			const outINR = write.out.length ? write.expectedOutINR : 0;
 			const differenceINR = round2(outINR - backINR);
 			if (differenceINR < 0 && write.settle !== 'cash') throw refuse('counter_exchange_refund_in_cash');
+			// Users and Roles round 2 (owner, 23 Dec 2026): an exchange that hands money back to the buyer is a refund
+			// from the till, so it also needs Give money back. Judged here, on the figures of the note just issued, and
+			// before any cash moves; the refusal undoes the whole exchange.
+			if (differenceINR < 0 && !principal?.permissions.includes('refund.action'))
+				throw new ForbiddenException(
+					codedRefusal(
+						'counter_exchange_money_back_not_allowed',
+						'This exchange hands money back, which needs the Give money back permission.',
+						'settle',
+						{ permission: 'refund.action' },
+					),
+				);
 			// The credit note is paid back in cash from the till; the new sale takes that cash first.
 			await this.returns.refund(
 				note.id,

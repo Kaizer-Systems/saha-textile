@@ -18,6 +18,8 @@ import { DocumentFormatsService } from '../documents/document-formats.service';
 import { orderReceiptData } from '../documents/record-prints';
 import { API_TAGS } from '../openapi-tags';
 import { PaymentDisputesService } from './payment-disputes.service';
+import { seeList } from '../locations/location-reach.guard';
+import { AtPlace, NotPlaceBound, WithinReach } from '../locations/place.decorator';
 
 /** Payment disputes and chargebacks (30 Nov 2026): recorded and closed by whoever may post to the books. */
 @ApiTags(API_TAGS.payments)
@@ -29,6 +31,7 @@ export class PaymentDisputesController {
 		private readonly formats: DocumentFormatsService,
 	) {}
 
+	@AtPlace('order', 'see')
 	@Get('orders/:id/disputes')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('order.index')
@@ -37,6 +40,9 @@ export class PaymentDisputesController {
 		return this.disputes.orderView(id, principal);
 	}
 
+	@NotPlaceBound(
+		'what a buyer owes the company after lost disputes: a buyer’s balance is with the company, not a location',
+	)
 	@Get('customers/:id/owed')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('customer.index')
@@ -45,6 +51,9 @@ export class PaymentDisputesController {
 		return this.disputes.owedBy(id);
 	}
 
+	@NotPlaceBound(
+		'what a business owes the company after lost disputes: its balance is with the company, not a location',
+	)
 	@Get('businesses/:id/owed')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('business.index')
@@ -53,14 +62,19 @@ export class PaymentDisputesController {
 		return this.disputes.owedBy(id);
 	}
 
+	@WithinReach('see')
 	@Get('disputes/open')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
 	@ApiOperation({ operationId: 'listOpenDisputes', summary: 'Drafts and open payment disputes, oldest first' })
-	open() {
-		return this.disputes.listOpen();
+	async open(@Principal() principal?: AuthenticatedPrincipal) {
+		// The disputes of the locations the person may see (each dispute is kept at its order's location).
+		const see = seeList(principal);
+		const open = await this.disputes.listOpen();
+		return see ? open.filter((dispute) => see.includes(dispute.locationId)) : open;
 	}
 
+	@AtPlace('order', 'act')
 	@Post('orders/:id/disputes')
 	@HttpCode(200)
 	@RequirePermissions('accounts.post')
@@ -73,6 +87,7 @@ export class PaymentDisputesController {
 		return this.disputes.open(id, body, principal?.userId ?? null);
 	}
 
+	@AtPlace('paymentDispute', 'see')
 	@Get('disputes/:id/lost-preview')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.post')
@@ -87,6 +102,7 @@ export class PaymentDisputesController {
 		return this.disputes.lostPreview(id, query.creditNoteId ?? null);
 	}
 
+	@AtPlace('paymentDispute', 'act')
 	@Post('disputes/:id/confirm')
 	@HttpCode(200)
 	@RequirePermissions('accounts.post')
@@ -99,6 +115,7 @@ export class PaymentDisputesController {
 		return this.disputes.confirm(id, body, principal?.userId ?? null);
 	}
 
+	@AtPlace('paymentDispute', 'act')
 	@Post('disputes/:id/close')
 	@HttpCode(200)
 	@RequirePermissions('accounts.post')
@@ -111,6 +128,7 @@ export class PaymentDisputesController {
 		return this.disputes.close(id, body, principal?.userId ?? null);
 	}
 
+	@AtPlace('paymentDispute', 'act')
 	@Post('disputes/:id/recoveries')
 	@HttpCode(200)
 	@RequirePermissions('accounts.post')
@@ -123,6 +141,7 @@ export class PaymentDisputesController {
 		return this.disputes.recover(id, body, principal?.userId ?? null);
 	}
 
+	@AtPlace('paymentDispute', 'see')
 	@Get('disputes/:id/recoveries/:index/receipt')
 	@RequirePermissions('order.index')
 	@ApiOperation({
@@ -150,6 +169,7 @@ export class PaymentDisputesController {
 			.send(Buffer.from(pdf));
 	}
 
+	@AtPlace('paymentDispute', 'act')
 	@Post('disputes/:id/write-off')
 	@HttpCode(200)
 	@RequirePermissions('accounts.post')
@@ -162,6 +182,7 @@ export class PaymentDisputesController {
 		return this.disputes.writeOff(id, body, principal);
 	}
 
+	@AtPlace('paymentDispute', 'act')
 	@Post('disputes/:id/write-off/approve')
 	@HttpCode(200)
 	@RequirePermissions('accounts.post')

@@ -43,7 +43,7 @@ import { API_TAGS } from '../openapi-tags';
 import { CommissionEntriesService } from './commission-entries.service';
 import { CommissionRulesService } from './commission-rules.service';
 import { CommissionStatementsService } from './commission-statements.service';
-import { AtPlace } from '../locations/place.decorator';
+import { AtPlace, NotPlaceBound, PlaceNamed, WithinReach } from '../locations/place.decorator';
 
 const actor = (principal: AuthenticatedPrincipal | undefined) => principal?.userId ?? null;
 
@@ -66,6 +66,9 @@ const revisionOf = (raw: string | undefined): number => {
  */
 @ApiTags(API_TAGS.payroll)
 @Audience('admin')
+@NotPlaceBound(
+	'commission rule sets, and the shops and people they apply to, are payroll settings of the whole company',
+)
 @Controller('admin/commission')
 export class AdminCommissionController {
 	constructor(private readonly rules: CommissionRulesService) {}
@@ -251,6 +254,7 @@ export class AdminCommissionController {
 export class CounterCommissionController {
 	constructor(private readonly rules: CommissionRulesService) {}
 
+	@PlaceNamed('act', 'query', 'locationId')
 	@Get('salesmen')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('cash.count')
@@ -265,6 +269,7 @@ export class CounterCommissionController {
 		return this.rules.salesmen(query, principal);
 	}
 
+	@PlaceNamed('act', 'query', 'locationId')
 	@Get('commission')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('cash.count')
@@ -314,6 +319,7 @@ export class OrderSalesmanController {
 export class PayrollCommissionController {
 	constructor(private readonly statements: CommissionStatementsService) {}
 
+	@WithinReach('see')
 	@Get()
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('payroll.index')
@@ -329,6 +335,7 @@ export class PayrollCommissionController {
 		return this.statements.month(query.month, principal);
 	}
 
+	@NotPlaceBound('the reader’s own commission statement')
 	@Get('mine')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('attendance.use')
@@ -341,6 +348,7 @@ export class PayrollCommissionController {
 		return this.statements.mine(query.month, principal);
 	}
 
+	@AtPlace('employee', 'see', 'employeeId')
 	@Get(':employeeId')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('payroll.index')

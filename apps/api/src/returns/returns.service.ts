@@ -1072,7 +1072,7 @@ export class ReturnsService {
 	 * with no business account (kept before that was refused), oldest last; Refund now pays each out (`refundOpen`).
 	 * Read-only: it changes nothing.
 	 */
-	async personsKeptNotes(): Promise<PersonsKeptCreditNotes> {
+	async personsKeptNotes(locationIds: readonly string[] | null = null): Promise<PersonsKeptCreditNotes> {
 		const items: PersonsKeptCreditNotes['items'] = [];
 		for (let page = 1; ; page += 1) {
 			const found = await this.notes.list({
@@ -1080,6 +1080,8 @@ export class ReturnsService {
 				to: NOTES_TO,
 				search: '',
 				status: 'issued',
+				// The notes of the locations the reader may see; null (the default, for a job) is every location.
+				locationIds,
 				page,
 				pageSize: NOTE_PAGE,
 			});

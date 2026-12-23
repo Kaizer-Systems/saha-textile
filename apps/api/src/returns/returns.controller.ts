@@ -27,6 +27,8 @@ import { DocumentFormatsService } from '../documents/document-formats.service';
 import { EditLogService } from '../ledger/edit-log';
 import { API_TAGS } from '../openapi-tags';
 import { ReturnsService } from './returns.service';
+import { seeList } from '../locations/location-reach.guard';
+import { AtPlace, WithinReach } from '../locations/place.decorator';
 
 /** The order page's returns, price adjustments and undelivered parcels (accounts brief B1–B3, B10, B11). */
 @ApiTags(API_TAGS.orders)
@@ -38,6 +40,7 @@ export class ReturnsController {
 		private readonly formats: DocumentFormatsService,
 	) {}
 
+	@AtPlace('order', 'see')
 	@Get('orders/:id/returns')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('order.index')
@@ -49,8 +52,10 @@ export class ReturnsController {
 		return this.returns.view(id);
 	}
 
+	@AtPlace('order', 'act')
 	@Post('orders/:id/returns')
-	@RequirePermissions('order.edit')
+	// Users and Roles round 2: returns and exchanges have their own permission.
+	@RequirePermissions('order.return')
 	@ApiOperation({ operationId: 'startReturn', summary: 'Start a return (nothing moves until its credit note)' })
 	start(
 		@Param('id') id: string,
@@ -60,8 +65,10 @@ export class ReturnsController {
 		return this.returns.start(id, body, principal?.userId ?? null);
 	}
 
+	@AtPlace('order', 'act')
 	@Post('orders/:id/price-adjustment')
-	@RequirePermissions('order.edit')
+	// Users and Roles round 2: money off after the sale has its own permission.
+	@RequirePermissions('order.adjust')
 	@ApiOperation({ operationId: 'priceAdjustment', summary: 'A credit note draft for a price agreed lower (B10)' })
 	priceAdjustment(
 		@Param('id') id: string,
@@ -71,9 +78,11 @@ export class ReturnsController {
 		return this.returns.priceAdjustment(id, body, principal?.userId ?? null);
 	}
 
+	@AtPlace('order', 'act')
 	@Post('orders/:id/parcels/:shipmentId/undelivered')
 	@HttpCode(200)
-	@RequirePermissions('order.edit')
+	// Users and Roles round 2: what happened to a parcel is Order, Parcels; it starts a credit note draft.
+	@RequirePermissions('order.ship')
 	@ApiOperation({ operationId: 'parcelUndelivered', summary: 'A credit note draft for a parcel brought back (B11)' })
 	undelivered(
 		@Param('id') id: string,
@@ -83,9 +92,11 @@ export class ReturnsController {
 		return this.returns.undelivered(id, shipmentId, principal?.userId ?? null);
 	}
 
+	@AtPlace('order', 'act')
 	@Post('orders/:id/parcels/:shipmentId/lost')
 	@HttpCode(200)
-	@RequirePermissions('order.edit')
+	// Users and Roles round 2: what happened to a parcel is Order, Parcels; it starts a credit note draft.
+	@RequirePermissions('order.ship')
 	@ApiOperation({
 		operationId: 'parcelLostInTransit',
 		summary: 'A credit note draft for a parcel the courier lost or damaged (CA D14, D14.2)',
@@ -99,6 +110,7 @@ export class ReturnsController {
 		return this.returns.lostInTransit(id, shipmentId, body, principal?.userId ?? null);
 	}
 
+	@AtPlace('orderReturn', 'see')
 	@Get('returns/:id')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('order.index')
@@ -107,6 +119,7 @@ export class ReturnsController {
 		return this.returns.getReturn(id);
 	}
 
+	@AtPlace('orderReturn', 'see')
 	@Get('returns/:id/pdf')
 	@RequirePermissions('order.index')
 	@ApiOperation({ operationId: 'returnNotePdf', summary: 'The return note (B3 Print return note) as a PDF' })
@@ -133,9 +146,10 @@ export class ReturnsController {
 			.send(Buffer.from(pdf));
 	}
 
+	@AtPlace('orderReturn', 'act')
 	@Post('returns/:id/step')
 	@HttpCode(200)
-	@RequirePermissions('order.edit')
+	@RequirePermissions('order.return')
 	@ApiOperation({ operationId: 'returnStep', summary: 'Pickup booked or Received' })
 	step(
 		@Param('id') id: string,
@@ -145,9 +159,10 @@ export class ReturnsController {
 		return this.returns.step(id, body, principal?.userId ?? null);
 	}
 
+	@AtPlace('orderReturn', 'act')
 	@Post('returns/:id/check')
 	@HttpCode(200)
-	@RequirePermissions('order.edit')
+	@RequirePermissions('order.return')
 	@ApiOperation({ operationId: 'returnCheck', summary: 'What happens to each returned piece (B3)' })
 	check(
 		@Param('id') id: string,
@@ -157,9 +172,10 @@ export class ReturnsController {
 		return this.returns.check(id, body, principal?.userId ?? null);
 	}
 
+	@AtPlace('orderReturn', 'act')
 	@Post('returns/:id/credit-note')
 	@HttpCode(200)
-	@RequirePermissions('order.edit')
+	@RequirePermissions('order.return')
 	@ApiOperation({ operationId: 'returnCreditNote', summary: 'Make the credit note draft from a checked return' })
 	creditNoteFromReturn(@Param('id') id: string, @Principal() principal?: AuthenticatedPrincipal) {
 		return this.returns.fromReturn(id, principal?.userId ?? null);
@@ -185,8 +201,10 @@ export class CreditNotesController {
 			.send(Buffer.from(pdf));
 	}
 
+	@AtPlace('creditNote', 'see')
 	@Get('credit-notes/:id/pdf')
-	@RequirePermissions('accounts.index')
+	// ROLES-B change 3: an order's credit note opens with See orders too, at the person's locations, so whoever may give money back can reach it.
+	@RequirePermissions(['accounts.index', 'order.index'])
 	@ApiOperation({ operationId: 'creditNotePdf', summary: 'A credit note as a PDF' })
 	async creditNotePdf(
 		@Param('id') id: string,
@@ -207,15 +225,17 @@ export class CreditNotesController {
 		await this.sendPdf(reply, pdf, data.number);
 	}
 
+	@AtPlace('creditNote', 'see')
 	@Get('credit-notes/:id/log')
 	@Header('Cache-Control', 'no-store')
-	@RequirePermissions('accounts.index')
+	@RequirePermissions(['accounts.index', 'order.index'])
 	@ApiOperation({ operationId: 'creditNoteLog', summary: 'A credit note’s edit log (Q11, B5)' })
 	async creditNoteLog(@Param('id') id: string) {
 		await this.returns.creditNote(id);
 		return this.editLog.entries('creditNote', id);
 	}
 
+	@AtPlace('debitNote', 'see')
 	@Get('debit-notes/:id')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
@@ -224,6 +244,7 @@ export class CreditNotesController {
 		return this.returns.debitNoteById(id);
 	}
 
+	@AtPlace('debitNote', 'see')
 	@Get('debit-notes/:id/pdf')
 	@RequirePermissions('accounts.index')
 	@ApiOperation({ operationId: 'debitNotePdf', summary: 'A debit note as a PDF' })
@@ -241,14 +262,20 @@ export class CreditNotesController {
 		await this.sendPdf(reply, await this.formats.renderActive(debitNoteFormat(note), data), data.number);
 	}
 
+	@WithinReach('see')
 	@Get('credit-notes')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
 	@ApiOperation({ operationId: 'listCreditNotes', summary: 'Credit notes in a period' })
-	list(@Query(new ZodValidationPipe(CreditNoteListQuery)) query: z.infer<typeof CreditNoteListQuery>) {
-		return this.returns.listCreditNotes(query);
+	list(
+		@Query(new ZodValidationPipe(CreditNoteListQuery)) query: z.infer<typeof CreditNoteListQuery>,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		// Audit D-07: the notes of the locations the person may see.
+		return this.returns.listCreditNotes({ ...query, locationIds: seeList(principal) });
 	}
 
+	@WithinReach('see')
 	@Get('credit-notes/kept-for-persons')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
@@ -256,18 +283,21 @@ export class CreditNotesController {
 		operationId: 'listPersonsKeptCreditNotes',
 		summary: 'Notes still kept on account for buyers with no business account (F-17, read-only)',
 	})
-	keptForPersons() {
-		return this.returns.personsKeptNotes();
+	keptForPersons(@Principal() principal?: AuthenticatedPrincipal) {
+		return this.returns.personsKeptNotes(seeList(principal));
 	}
 
+	@AtPlace('creditNote', 'see')
 	@Get('credit-notes/:id')
 	@Header('Cache-Control', 'no-store')
-	@RequirePermissions('accounts.index')
+	// ROLES-B change 3: an order's credit note opens with See orders too, at the person's locations.
+	@RequirePermissions(['accounts.index', 'order.index'])
 	@ApiOperation({ operationId: 'getCreditNote', summary: 'One credit note' })
 	get(@Param('id') id: string) {
 		return this.returns.creditNote(id);
 	}
 
+	@AtPlace('creditNote', 'act')
 	@Put('credit-notes/:id')
 	@RequirePermissions('accounts.post')
 	@ApiOperation({ operationId: 'saveCreditNoteDraft', summary: 'Save a credit note draft' })
@@ -279,6 +309,7 @@ export class CreditNotesController {
 		return this.returns.saveDraft(id, body, principal?.userId ?? null);
 	}
 
+	@AtPlace('creditNote', 'act')
 	@Delete('credit-notes/:id')
 	@HttpCode(204)
 	@RequirePermissions('accounts.post')
@@ -287,6 +318,7 @@ export class CreditNotesController {
 		await this.returns.deleteDraft(id, principal?.userId ?? null);
 	}
 
+	@AtPlace('creditNote', 'act')
 	@Post('credit-notes/:id/issue')
 	@HttpCode(200)
 	@RequirePermissions('accounts.post')
@@ -299,6 +331,7 @@ export class CreditNotesController {
 		return this.returns.issue(id, body.version, principal?.userId ?? null);
 	}
 
+	@AtPlace('creditNote', 'see')
 	@Get('credit-notes/:id/cancel-checks')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
@@ -307,6 +340,7 @@ export class CreditNotesController {
 		return this.returns.cancelChecks(id, principal);
 	}
 
+	@AtPlace('creditNote', 'act')
 	@Post('credit-notes/:id/cancel')
 	@HttpCode(200)
 	@RequirePermissions('accounts.post')
@@ -322,6 +356,7 @@ export class CreditNotesController {
 		return this.returns.cancel(id, body, principal);
 	}
 
+	@AtPlace('creditNote', 'see')
 	@Get('credit-notes/:id/refund-split')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('refund.action')
@@ -333,6 +368,7 @@ export class CreditNotesController {
 		return this.returns.refundSplit(id);
 	}
 
+	@AtPlace('creditNote', 'act')
 	@Post('credit-notes/:id/refund')
 	@HttpCode(200)
 	@RequirePermissions('refund.action')
@@ -345,6 +381,7 @@ export class CreditNotesController {
 		return this.returns.refund(id, body, principal?.userId ?? null);
 	}
 
+	@AtPlace('creditNote', 'see')
 	@Get('credit-notes/:id/refund-undo')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('refund.action')
@@ -359,6 +396,7 @@ export class CreditNotesController {
 		return this.returns.refundUndoChecks(id, query.on);
 	}
 
+	@AtPlace('creditNote', 'act')
 	@Post('credit-notes/:id/refund-undo')
 	@HttpCode(200)
 	@RequirePermissions('refund.action')
@@ -374,6 +412,7 @@ export class CreditNotesController {
 		return this.returns.undoRefund(id, body, principal?.userId ?? null);
 	}
 
+	@AtPlace('creditNote', 'act')
 	@Post('credit-notes/:id/courier-claim')
 	@HttpCode(200)
 	@RequirePermissions('accounts.post')
@@ -386,6 +425,7 @@ export class CreditNotesController {
 		return this.returns.courierClaim(id, body, principal?.userId ?? null);
 	}
 
+	@AtPlace('creditNote', 'act')
 	@Post('credit-notes/:id/debit-note')
 	@HttpCode(200)
 	@RequirePermissions('accounts.post')

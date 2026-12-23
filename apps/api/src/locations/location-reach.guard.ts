@@ -128,19 +128,25 @@ export class LocationReachGuard implements CanActivate {
 		if (!marks?.length || !principal || principal.audience !== 'admin') return true;
 		// A route that is not bound to a location needs no reach worked out.
 		if (marks.every((mark) => mark.how === 'free')) return true;
-		const reach = await this.reachOf(principal);
+		const { reach, activeIds } = await this.reachOf(principal);
 		principal.reach = reach;
-		for (const mark of marks) await this.check(mark, reach, request);
+		for (const mark of marks) await this.check(mark, reach, activeIds, request);
 		return true;
 	}
 
 	/** An Administrator reaches every location without a read; anyone else by the marks on their card. */
-	private async reachOf(principal: AuthenticatedPrincipal): Promise<PlaceReach> {
-		if (principal.administrator) return { see: EVERY_PLACE, act: EVERY_PLACE };
-		return (await this.access.reach({ userId: principal.userId, administrator: false })).reach;
+	private async reachOf(principal: AuthenticatedPrincipal): Promise<{ reach: PlaceReach; activeIds: string[] }> {
+		if (principal.administrator) return { reach: { see: EVERY_PLACE, act: EVERY_PLACE }, activeIds: [] };
+		const { reach, activeIds } = await this.access.reach({ userId: principal.userId, administrator: false });
+		return { reach, activeIds };
 	}
 
-	private async check(mark: PlaceMark, reach: PlaceReach, request: PlaceRequest): Promise<void> {
+	private async check(
+		mark: PlaceMark,
+		reach: PlaceReach,
+		activeIds: readonly string[],
+		request: PlaceRequest,
+	): Promise<void> {
 		if (mark.how === 'free') return;
 		if (mark.how === 'reach') {
 			// Looking alone never acts: a step limited to where the person works needs them to work somewhere.
@@ -148,7 +154,10 @@ export class LocationReachGuard implements CanActivate {
 			return;
 		}
 		if (mark.how === 'every') {
-			if (!reach[mark.need].every) throw placeRefused(true);
+			// "Every location" is said on the person's card, or is simply true: they have each location the company
+			// has open today (in a business with one location, everyone who works there).
+			const within = reach[mark.need];
+			if (!within.every && !activeIds.every((id) => within.ids.includes(id))) throw placeRefused(true);
 			return;
 		}
 		if (mark.how === 'named') {

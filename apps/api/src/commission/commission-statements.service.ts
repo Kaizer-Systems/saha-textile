@@ -27,6 +27,7 @@ import {
 	PAYROLL_RUN_REPOSITORY,
 } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
+import { seesPlace } from '../locations/location-reach.guard';
 import { LocationsService } from '../locations/locations.service';
 
 /** A line of nothing (a sale the rules left out, kept for the month's sales) is never shown; nor a dropped minus line. */
@@ -77,7 +78,11 @@ export class CommissionStatementsService {
 		for (const entry of entries.filter(shown))
 			byPerson.set(entry.employeeId, [...(byPerson.get(entry.employeeId) ?? []), entry]);
 		const rows = people
-			.filter((e) => byPerson.has(e.id) && (scope.all || scope.ids.includes(e.locationId)))
+			.filter(
+				(e) =>
+					byPerson.has(e.id) &&
+					(scope.all || scope.ids.includes(e.locationId) || seesPlace(principal, e.locationId)),
+			)
 			.map((e) => ({
 				employeeId: e.id,
 				name: e.name,
@@ -105,7 +110,8 @@ export class CommissionStatementsService {
 		const employee = await this.employees.get(employeeId);
 		if (!employee) throw new NotFoundException(accountsRefusal('employee_not_found'));
 		const scope = await this.reach.scope(principal);
-		if (!scope.all && !scope.ids.includes(employee.locationId))
+		// A read: also open to someone who may only look at the person's shop.
+		if (!scope.all && !scope.ids.includes(employee.locationId) && !seesPlace(principal, employee.locationId))
 			throw new ForbiddenException(accountsRefusal('location_out_of_scope'));
 		return this.statementOf(employee, month);
 	}

@@ -184,6 +184,12 @@ export const PERMISSION_SPLITS: readonly PermissionSplit[] = [
 	// Owner, 23 Dec 2026: roles that hold "Close and lock months" keep both approvals.
 	{ id: '2026-12-accounts-lock', from: ['accounts.lock'], gains: ['payroll.approve', 'gst_return.approve'] },
 	{ id: '2026-12-attachment-edit', from: ['attachment.edit'], gains: ['attachment.share'] },
+	// An order's e-invoice and e-way bill (raise, or type by hand) asked for "Edit orders".
+	{ id: '2026-12-order-edit-edocs', from: ['order.edit'], gains: ['edocs.generate'] },
+	// A counter sale and a counter exchange asked only for the cash sheet (audit D-02): a role that sells at the
+	// till keeps both. Money back on an exchange also asks for "Give money back", which no split gives: the release
+	// step lists the roles that lack it (migration 0047), because giving money back is the owner's to hand out.
+	{ id: '2026-12-cash-count-counter', from: ['cash.count'], gains: ['order.create', 'order.return'] },
 ];
 
 /**

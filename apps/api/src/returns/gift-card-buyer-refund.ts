@@ -10,6 +10,7 @@ import { GiftCardsService } from '../gift-cards/gift-cards.service';
 import { TRANSACTION_MANAGER } from '../infra/tokens';
 import { API_TAGS } from '../openapi-tags';
 import { RefundVouchersService } from './refund-vouchers.service';
+import { NotPlaceBound } from '../locations/place.decorator';
 
 /**
  * Gift cards decision 3 (a), stated on the gift card page before paying: a buyer may have their money back on a card
@@ -59,9 +60,11 @@ export class GiftCardBuyerRefundService {
 export class GiftCardBuyerRefundController {
 	constructor(private readonly refunds: GiftCardBuyerRefundService) {}
 
+	@NotPlaceBound('a gift card belongs to its buyer and is sold by the company, not by a location')
 	@Post(':id/refund-to-buyer')
 	@HttpCode(200)
-	@RequirePermissions('customer.update')
+	// Users and Roles round 2: a gift card's money back to its buyer is Give money back, not Edit customers.
+	@RequirePermissions('refund.action')
 	@ApiOperation({
 		operationId: 'refundGiftCardToBuyer',
 		summary: 'Give a bought card’s money back to its buyer (within 7 days, nobody having added it)',

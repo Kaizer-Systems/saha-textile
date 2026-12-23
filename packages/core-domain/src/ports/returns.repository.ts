@@ -16,6 +16,11 @@ export interface CreditNoteListQuery {
 	to: string;
 	search: string;
 	status: CreditNote['status'] | null;
+	/**
+	 * Only notes at these locations (the place guard's "every location, or these"): absent or null is every
+	 * location, and an EMPTY list is nothing at all, never everything (audit IB-1).
+	 */
+	locationIds?: readonly string[] | null;
 	page: number;
 	pageSize: number;
 }
@@ -49,6 +54,8 @@ export interface RefundVoucherListQuery {
 	to: string;
 	search: string;
 	status: RefundVoucher['status'] | null;
+	/** Only vouchers at these locations: absent or null is every location, an EMPTY list is nothing (audit IB-1). */
+	locationIds?: readonly string[] | null;
 	page: number;
 	pageSize: number;
 }

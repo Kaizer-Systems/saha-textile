@@ -14,6 +14,7 @@ import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { EDocsOrderBridge } from './edocs-order-bridge';
 import { EDocsService } from './edocs.service';
+import { EveryPlaceOnly, NotPlaceBound } from '../locations/place.decorator';
 
 const by = (principal: AuthenticatedPrincipal | undefined): string | null => principal?.userId ?? null;
 
@@ -27,6 +28,7 @@ export class EDocsController {
 		private readonly bridge: EDocsOrderBridge,
 	) {}
 
+	@NotPlaceBound('e-invoice and e-way bill settings are kept per GST registration, for the whole company')
 	@Get('settings')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('setting.index')
@@ -38,6 +40,7 @@ export class EDocsController {
 		return this.edocs.view();
 	}
 
+	@NotPlaceBound('e-invoice and e-way bill settings are kept per GST registration, for the whole company')
 	@Put('settings')
 	@RequirePermissions('edocs.settings')
 	@ApiOperation({
@@ -53,6 +56,7 @@ export class EDocsController {
 		return view;
 	}
 
+	@NotPlaceBound('the portal keys are kept per GST registration, for the whole company')
 	@Put('keys')
 	@RequirePermissions('edocs.settings')
 	@ApiOperation({
@@ -68,6 +72,7 @@ export class EDocsController {
 		return view;
 	}
 
+	@NotPlaceBound('the portal keys are kept per GST registration, for the whole company')
 	@Delete('keys/:path')
 	@RequirePermissions('edocs.settings')
 	@ApiOperation({
@@ -80,6 +85,7 @@ export class EDocsController {
 		return view;
 	}
 
+	@NotPlaceBound('tests the portal keys of a GST registration; no document is read')
 	@Post('keys/:path/test')
 	@HttpCode(200)
 	@RequirePermissions('edocs.settings')
@@ -93,6 +99,7 @@ export class EDocsController {
 		return view;
 	}
 
+	@EveryPlaceOnly('see')
 	@Get('documents')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('order.index')
@@ -104,6 +111,7 @@ export class EDocsController {
 		return this.edocs.list(query);
 	}
 
+	@NotPlaceBound('the log of calls to the government portal, a settings page of the whole company')
 	@Get('activity')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('edocs.settings')

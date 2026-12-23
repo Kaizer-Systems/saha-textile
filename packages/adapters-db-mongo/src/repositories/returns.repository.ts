@@ -112,6 +112,8 @@ export class MongoCreditNoteRepository implements CreditNoteRepository {
 	async list(query: CreditNoteListQuery): Promise<{ items: CreditNote[]; total: number }> {
 		const filter: Record<string, unknown> = { date: { $gte: query.from, $lte: query.to } };
 		if (query.status) filter['status'] = query.status;
+		// Every location, or exactly these: an empty list matches nothing.
+		if (query.locationIds) filter['locationId'] = { $in: [...query.locationIds] };
 		if (query.search.trim()) {
 			const re = new RegExp(escapeRegex(query.search.trim()), 'i');
 			filter['$or'] = [{ number: re }, { invoiceNumber: re }, { orderNumber: re }, { 'buyer.name': re }];
@@ -220,6 +222,8 @@ export class MongoRefundVoucherRepository implements RefundVoucherRepository {
 	async list(query: RefundVoucherListQuery): Promise<{ items: RefundVoucher[]; total: number }> {
 		const filter: Record<string, unknown> = { date: { $gte: query.from, $lte: query.to } };
 		if (query.status) filter['status'] = query.status;
+		// Every location, or exactly these: an empty list matches nothing.
+		if (query.locationIds) filter['locationId'] = { $in: [...query.locationIds] };
 		if (query.search.trim()) {
 			const re = new RegExp(escapeRegex(query.search.trim()), 'i');
 			filter['$or'] = [{ number: re }, { receiptNumber: re }, { orderNumber: re }, { payee: re }];

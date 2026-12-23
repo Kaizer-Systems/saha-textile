@@ -27,7 +27,7 @@ source_of_truth:
 
 # Admin › Catalogue setup
 
-Under **Products** in the sidebar, three pages set up the catalogue around the products themselves: **Categories**, **Add-on templates** (also reachable as **Measurements**) and **Redirects**. This page is for staff who organise the catalogue and for developers who change these screens or their API. Product forms are described in [Product bulk actions and drafts](./product-bulk-actions-and-drafts); shipping charges on a category are described in [Shipping](./shipping).
+Under **Products** in the sidebar, three pages set up the catalogue around the products themselves: **Categories**, **Add-on templates** (also reachable as **Measurements**) and **Redirects**. This page is for staff who organise the catalogue and for developers who change these screens or their API. The product form is described in [Products](./products.md) and the product list in [Product bulk actions and drafts](./product-bulk-actions-and-drafts); shipping charges on a category are described in [Shipping](./shipping).
 
 ## Categories
 

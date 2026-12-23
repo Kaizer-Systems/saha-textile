@@ -1498,9 +1498,12 @@ export class LedgerService {
 	}
 
 	/** T1: every month of this financial year and the last, with each part's state. */
-	async periodGrid(
-		today = istDay(new Date()),
-	): Promise<{ months: string[]; locks: PeriodLock[]; filings: GstReturnFiling[] }> {
+	async periodGrid(today = istDay(new Date())): Promise<{
+		months: string[];
+		locks: PeriodLock[];
+		filings: GstReturnFiling[];
+		reopened: { month: string; part: BookPart; byName: string; reopenedOn: string }[];
+	}> {
 		// The books year, by the company's own setting (Settings › Company, "Financial year starts in"): the month it
 		// starts in is read, never written here.
 		const startMonth = yearStartMonthOf(await this.company.getProfile());
@@ -1511,11 +1514,22 @@ export class LedgerService {
 			months.push(`${start + Math.floor(at / 12)}-${String((at % 12) + 1).padStart(2, '0')}`);
 		}
 		const [locks, filings] = await Promise.all([this.periods.list(), this.gstReturns.list()]);
+		// The rows still out of `locked` today because someone reopened them: who, and the day the reopening holds through.
+		const reopened: { month: string; part: BookPart; byName: string; reopenedOn: string }[] = [];
+		for (const lock of locks)
+			if (lock.reopenedOn && today <= lock.reopenedOn && lock.state !== 'locked')
+				reopened.push({
+					month: lock.month,
+					part: lock.part,
+					byName: lock.by ? await this.nameOf(lock.by) : '',
+					reopenedOn: lock.reopenedOn,
+				});
 		// A month reopened on an earlier day reads as locked again: the grid shows each row's state as it stands today.
 		return {
 			months,
 			locks: locks.map((lock) => ({ ...lock, state: periodStateOf(locks, lock.month, lock.part, today) })),
 			filings,
+			reopened,
 		};
 	}
 

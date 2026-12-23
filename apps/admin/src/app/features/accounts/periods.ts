@@ -9,6 +9,8 @@ import { firstValueFrom } from 'rxjs';
 
 import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
 import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';
+import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
+import { apiIssueParams, apiProblem } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
@@ -31,6 +33,15 @@ export const PERIOD_COLUMNS: { key: string; parts: BookPart[] }[] = [
 	{ key: 'journal', parts: ['journal'] },
 ];
 
+/** The words of each refusal the lock pop-up can meet (core `lockChangeRefusal`, and a lock changed meanwhile). */
+export const LOCK_REFUSALS: Readonly<Record<string, string>> = {
+	reopen_super_admin_only: 'accounts_reopen_super_admin',
+	reopen_gst_filed: 'accounts_reopen_gst_filed',
+	year_closed_reopen_year_first: 'accounts_reopen_year_closed',
+	year_finalised: 'accounts_reopen_year_finalised',
+	period_lock_changed: 'accounts_period_lock_changed',
+};
+
 /** A column's state in a month: the strictest of its parts (locked > closed for staff > open). */
 export function columnState(locks: readonly PeriodLock[], month: string, parts: readonly BookPart[]): PeriodState {
 	const rank: Record<PeriodState, number> = { open: 0, closed_for_staff: 1, locked: 2 };
@@ -46,7 +57,7 @@ export function columnState(locks: readonly PeriodLock[], month: string, parts: 
  */
 @Component({
 	selector: 'app-periods',
-	imports: [PageWrapper, TranslocoModule, FormsModule, CatchUpCard, RouterLink],
+	imports: [PageWrapper, TranslocoModule, FormsModule, CatchUpCard, RouterLink, AdminDatePipe],
 	templateUrl: './periods.html',
 })
 export class PeriodsPage {
@@ -79,6 +90,9 @@ export class PeriodsPage {
 	});
 	readonly state = (month: string, parts: readonly BookPart[]) =>
 		columnState(this.grid.data()?.locks ?? [], month, parts);
+	/** A column's part reopened today: who reopened it and the day it holds through (it locks again the day after). */
+	readonly reopened = (month: string, parts: readonly BookPart[]) =>
+		(this.grid.data()?.reopened ?? []).find((row) => row.month === month && parts.includes(row.part)) ?? null;
 
 	readonly lockMonth = signal('');
 	readonly modalOpen = signal(false);
@@ -217,12 +231,20 @@ export class PeriodsPage {
 			this.notifier.showSuccess(this.transloco.translate('accounts_period_saved'));
 			this.modal?.close();
 		} catch (error) {
-			const code = (error as { error?: { error?: { message?: string } } }).error?.error?.message ?? '';
+			// The refusal's own words, with the month, the part and the year it names.
+			const code = apiProblem(error, '');
+			const params = apiIssueParams(error);
+			const key = LOCK_REFUSALS[code] ?? 'accounts_period_failed';
 			this.notifier.showError(
-				this.transloco.translate(
-					code === 'reopen_super_admin_only' ? 'accounts_reopen_super_admin' : 'accounts_period_failed',
-				),
+				this.transloco.translate(key, {
+					...params,
+					month: typeof params['month'] === 'string' ? this.monthWords(params['month']) : '',
+					part: this.transloco.translate(`accounts_part_${params['part'] ?? ''}`),
+				}),
 			);
+			// Someone else changed a lock: the grid reads again, so the next change is made on what stands.
+			if (code === 'period_lock_changed')
+				await this.queryClient.invalidateQueries({ queryKey: LEDGER_KEYS.periods });
 		} finally {
 			this.busy.set(false);
 		}

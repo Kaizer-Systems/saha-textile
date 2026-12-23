@@ -194,6 +194,23 @@ export function apiProblem(error: unknown, fallback: string): string {
 	return apiIssues(error)[0]?.message ?? fallback;
 }
 
+/**
+ * The plain values the first refusal carries for the screen's own words (a late document's `bookOn` day, the year
+ * to close first); none when the API sent none.
+ */
+export function apiIssueParams(error: unknown): Record<string, string | number> {
+	const outer = (error as { error?: unknown } | null)?.error;
+	const wrapped = outer && typeof outer === 'object' ? (outer as { error?: unknown }).error : undefined;
+	const body = wrapped && typeof wrapped === 'object' ? wrapped : outer;
+	const issues = body && typeof body === 'object' ? (body as { issues?: unknown }).issues : null;
+	const params = Array.isArray(issues) ? (issues[0] as { params?: unknown } | undefined)?.params : null;
+	const out: Record<string, string | number> = {};
+	if (params && typeof params === 'object')
+		for (const [key, value] of Object.entries(params))
+			if (typeof value === 'string' || typeof value === 'number') out[key] = value;
+	return out;
+}
+
 /** HTTP status of a failed call (409 is "someone else saved this first"). */
 export function apiStatus(error: unknown): number | null {
 	const status = (error as { status?: unknown } | null)?.status;

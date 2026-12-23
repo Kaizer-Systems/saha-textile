@@ -1,9 +1,9 @@
 ---
 title: Close the financial year
-description: Work through the ten checks of a financial year, choose where the year's profit goes, post the closing entries and close and lock the year, with what the lock means for the years after.
+description: Work through the ten checks of a financial year, choose where the year's profit goes, post the closing entries and close and lock the year, then reopen it with a second person's approval or mark it finalised.
 status: scaffolded
 audience: [beginner, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 search_keywords: close the year year end financial year ten checks cash sheets banks reconciled year-end stock count transfers in transit depreciation march payroll gratuity GST returns filed suspense clearing accruals prepaid closing entries profit and loss capital drawings partners deed general reserve close and lock the year reopen closed year prior period
 source_of_truth:
     - apps/admin/src/app/features/accounts/year-close-page.html
@@ -117,7 +117,7 @@ If anything in the year changes afterwards (a late entry, a different choice in 
 
 ## Step 5: close and lock the year
 
-**Close and lock the year** becomes available when all ten checks are done.
+**Close and lock the year** becomes available when all ten checks are done and the year before is closed. Years close in order: while the year before is still open, the page says "<year> is not closed yet. This year can be prepared now and closed after it."
 
 1. The person who holds **Close and lock months** opens the page and reads the card **Closing does**.
 2. Press **Close and lock the year**.
@@ -130,6 +130,33 @@ The software locks every month of the year, every part, for everyone, and record
 - **The next year opens by itself** with every balance sheet ledger, party bill and stock layer carried. There is no opening entry to make.
 - **Reports still read the closed year as it was.** The closing entries show on ledgers and never count in balances, so last year's profit and loss account still shows last year's income and expense.
 - **The balance sheet** of a proprietor, a firm or an LLP shows the owners' funds as a capital account: opening balance, capital brought in, the year's profit or loss, drawings and the closing balance. A company shows its share capital as it is.
+
+## Reopen a closed year
+
+A mistake found after the close is corrected by reopening the year, as long as the year is not finalised. Only the latest closed year can be reopened; when a later year is closed, reopen that one first. The card **After the close** appears on a closed year.
+
+1. The Administrator opens **Close the year**, chooses the year, types **Why the year is reopened** (at least 10 characters) and presses **Ask to reopen**.
+2. Someone else who may lock months opens the same page. The card shows who asked, when and why, and the last day the request can be answered. They press **Approve and reopen**, or type why and press **Refuse**. The person who asked cannot answer their own request.
+3. When nobody else may lock months, the button reads **Reopen the year** and the Administrator reopens it alone. The reason is kept.
+
+What a reopened year looks like:
+
+- The heading shows **Reopened**, and the check **Closing entries** turns red with "The year was reopened after its closing entries. Post them again before closing."
+- **The months stay locked.** On **Periods and locks** the Administrator opens the month that needs the change. The cell shows who reopened it, and the month locks itself again at the end of that day. A month whose GST return is filed stays shut for sales and purchases.
+- Make the correction, press **Post the closing entries** again, then **Close and lock the year**.
+- The year after shows a note that its opening figures may change. If its closing entries were already posted, post them again once the reopened year is closed.
+
+## Mark a year finalised
+
+When the year's accounts are approved, audited, or its income-tax return is filed, the Administrator marks the year finalised. This cannot be undone.
+
+1. On the card **After the close**, choose **What makes it final**: the accounts were approved, the accounts were audited, or the income-tax return was filed.
+2. Enter **On which day** (after the year's last day, not in the future) and, if there is one, the reference: a UDIN or an acknowledgement number.
+3. Press **Mark finalised** and confirm.
+
+The heading shows **Finalised**. The year can never be reopened and none of its months can be opened. A correction to a finalised year goes in the open year as a prior-period entry.
+
+The card **History** lists every close, request, answer, reopening and the finalised mark, with who and when.
 
 ## What can go wrong
 
@@ -144,32 +171,25 @@ The software locks every month of the year, every part, for everyone, and record
 | "Add a location first: the owners' accounts are kept at the head office."              | The books have no location to post the owners' entries at.        | Add a location in **Settings › Locations**.                  |
 | "Nothing to close: no income or expense this year."                                    | The year has no income or expense entries.                        | Check that the right year is chosen.                         |
 | "Only the super admin can post the closing entries again."                             | Closing entries stand, and posting again would reverse them.      | Ask the Administrator to press **Post the closing entries**. |
-| "This year is already closed."                                                         | The year was closed and locked before.                            | Nothing. See Limitations.                                    |
+| "This year is already closed."                                                         | The year was closed and locked before.                            | Nothing, or reopen it (below).                               |
+| "Close <year> first: this year opens with that year's closing figures."                | The year before is inside the books and still open.               | Close that year first.                                       |
+| "Reopen <year> first: it opened with this year's closing figures."                     | A later year is closed.                                           | Reopen the later year first.                                 |
+| "A request to reopen this year is already waiting for its answer."                     | The Administrator asked before and nobody has answered.           | Ask the second person to answer it.                          |
+| "That request has lapsed: nobody answered it in time."                                 | The request waited longer than its days.                          | The Administrator asks again.                                |
+| "The person who asked can't answer their own request."                                 | The asker pressed Approve or Refuse.                              | Someone else who may lock months answers.                    |
+| "This year is finalised. Nothing in it can change…"                                    | The year carries the finalised mark.                              | Put the correction in the open year.                         |
+| "Someone else changed this year just now."                                             | Two people pressed at the same moment.                            | Read the page again and press again.                         |
 | "That didn't go through. Try again."                                                   | Another person pressed at the same moment, or the request failed. | Reload the page and read the checks again.                   |
 | "Set up the books first (Settings › Company)."                                         | The books do not exist.                                           | Ask the Administrator to set them up.                        |
 
 ## Limitations
 
-- **A closed year stays closed.** The page has no step that reopens a year, and the closing entries of a closed year cannot be posted again. A mistake found after the close is corrected by an entry in the open year.
 - **Four exceptions have no button on the page.** They are kept by the software and count in the checks, and are recorded through the API by the person who runs the system ([Year close](../accounts/year-close.md#api)):
     - confirming the year-end balance of a bank account that has no statement, such as an idle account or a fixed deposit;
     - accepting, with a reason, a full stock count taken further from the year's last day than the company's distance;
     - the note that a warehouse was not physically counted, which only the Administrator may record;
     - marking a month's payroll as paid outside the software.
 - The page shows each check's count, and does not list the bank accounts, warehouses or months behind it.
-
-## Planned
-
-This section describes design intent. The behaviour is not available.
-
-### Reopening a closed year
-
-- The latest closed year reopens on the Administrator's request, with a second person approving: someone else who may lock months. Where no such person is active, the Administrator alone reopens it, with a reason.
-- The reopened year's months follow the month rule: a reopened month locks itself again at the end of that day.
-- The closing entries are marked out of date and are posted again before the year closes again.
-- A year marked finalised (accounts approved, audited, or the income-tax return filed) never changes. A correction to it goes as a prior-period entry in the open year.
-- A month whose GST return is filed never reopens.
-- Years close in order.
 
 ## Behind this guide
 

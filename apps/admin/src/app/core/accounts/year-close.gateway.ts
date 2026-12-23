@@ -3,7 +3,13 @@ import { inject, Injectable } from '@angular/core';
 
 import { runtimeConfig } from '@core/config/runtime-config';
 
-import type { YearCloseConfirm, YearCloseView } from '@saha-textile/contracts';
+import type {
+	YearCloseConfirm,
+	YearCloseView,
+	YearFinalise,
+	YearReopenAnswer,
+	YearReopenAsk,
+} from '@saha-textile/contracts';
 import type { Observable } from 'rxjs';
 
 export const YEAR_CLOSE_KEYS = {
@@ -30,5 +36,20 @@ export class YearCloseGateway {
 
 	close(year: string): Observable<YearCloseView> {
 		return this.http.post<YearCloseView>(this.api(`${year}/close`), {});
+	}
+
+	/** C-10: ask to reopen the latest closed year (the Administrator). */
+	askReopen(year: string, write: YearReopenAsk): Observable<YearCloseView> {
+		return this.http.post<YearCloseView>(this.api(`${year}/reopen`), write);
+	}
+
+	/** C-10: a second person approves or refuses the request they read. */
+	answerReopen(year: string, write: YearReopenAnswer): Observable<YearCloseView> {
+		return this.http.post<YearCloseView>(this.api(`${year}/reopen/answer`), write);
+	}
+
+	/** C-10: mark a closed year finalised (the Administrator). */
+	finalise(year: string, write: YearFinalise): Observable<YearCloseView> {
+		return this.http.post<YearCloseView>(this.api(`${year}/finalise`), write);
 	}
 }

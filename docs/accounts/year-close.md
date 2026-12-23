@@ -1,10 +1,10 @@
 ---
 title: Year close
-description: The ten checks before a financial year closes, the closing entries, where the year's profit goes for each kind of business (including a firm's sharing as the deed says), and how reports read the years after.
+description: The ten checks before a financial year closes, the closing entries, where the year's profit goes for each kind of business (including a firm's sharing as the deed says), how a closed year is reopened or marked finalised, and how reports read the years after.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-23'
-search_keywords: year close capital account opening capital brought in closing entries profit and loss appropriation partners deed interest on capital remuneration 40(b) 194T TDS capital drawings general reserve retained profit balance sheet
+last_verified: '2026-12-24'
+search_keywords: year close reopen closed year second person approve request lapse finalised finalise accounts approved audited income-tax return filed years close in order history capital account opening capital brought in closing entries profit and loss appropriation partners deed interest on capital remuneration 40(b) 194T TDS capital drawings general reserve retained profit balance sheet
 source_of_truth:
     - packages/contracts/src/ledger.ts
     - packages/contracts/src/company.ts
@@ -55,6 +55,74 @@ A year's days and months come from the company's "Financial year starts in" (Set
 code. Confirming, a bank's confirmation, the stock and payroll marks, the closing entries and the close are refused
 for a year that has not reached its last day (`year_not_over`) or that ended before the books start
 (`year_before_books`). The marks are refused once the year is closed (`year_closed`).
+
+**Years close in order.** A year's opening figures are the closing figures of the year before, so the close of a year
+waits for the year before it when that year lies inside the books (it ends on or after the books start) and is not
+closed: `year_before_not_closed`, with the year to close first. The first year in the books waits for none. The
+preparing steps (confirming, the marks, the closing entries) never wait; the page says which year is waited for.
+
+## After the close: reopening and the finalised mark
+
+A year stands in one of three ways (`yearStanding` in `packages/core-domain/src/ledger/year-close.ts`):
+
+| Standing  | Meaning                                                                                                |
+| --------- | ------------------------------------------------------------------------------------------------------ |
+| Open      | Never closed, or reopened                                                                              |
+| Closed    | Closed and locked. The latest closed year can still be reopened                                        |
+| Finalised | Its accounts were approved, it was audited, or its income-tax return was filed. It never changes again |
+
+### Reopening the latest closed year
+
+1. **The Administrator asks**, with a reason of at least 10 characters (`POST …/:year/reopen`). Anyone else is
+   refused with `403 year_reopen_administrator_only`.
+2. **A second person answers** (`POST …/:year/reopen/answer`): someone else who holds `accounts.lock` on an active
+   account, never the asker (`403 year_reopen_not_the_asker`). They approve, or refuse with a reason. The answer
+   names the request it read, so an old screen answers nothing newer (`year_reopen_no_request`).
+3. **With nobody else who may lock months**, the Administrator's request reopens the year at once, alone. The reason
+   is kept and the history says so.
+
+A request lapses when nobody answers it within the days of the rule entry `year_reopen_request_days` (rule set
+RS-YEARS, version 2: 7 days for requests asked from 24 December 2026). The entry in force on the day the request was
+asked gives its last day; a request asked while no such entry is installed waits until it is answered. A lapsed
+request is answered by nobody (`year_reopen_request_lapsed`), and the Administrator may ask again. While a request
+waits, a second one is refused (`409 year_reopen_already_asked`).
+
+Only a closed year reopens (`year_not_closed`), never a finalised one (`year_finalised`), and the latest closed year
+first: while a later year is closed, the earlier one is refused with `year_later_closed` and that later year.
+
+What a reopening does, in one transaction:
+
+- The year's record is saved as open, only while it still stands as it was read. Of two approvals at the same moment
+  one is refused with `409 year_close_changed`.
+- The closing entries are marked out of date (`closingStaleSince`). The closing check stays red whatever the figures
+  say, until **Post the closing entries** runs again; only then can the year close again.
+- The year after, when it has a record, is told its opening figures changed (`openingChanged`). Its own closing
+  entries read as out of date until they are posted after the reopened year is closed again.
+- The months stay locked. Each follows the month rule from here: the Administrator opens the month that needs a
+  change, and it locks itself again at the end of that day ([Periods and locks](./periods-and-locks.md#reopening-a-month)).
+  A month of a year that is closed and not reopened does not loosen (`year_closed_reopen_year_first`), and a month
+  whose GST return is filed never reopens for the sides that return shuts.
+
+The year's own closing entries, and the reversal of the earlier ones, are dated the year's last day and are not held
+by that month's lock.
+
+### The finalised mark
+
+The Administrator marks a closed year finalised (`POST …/:year/finalise`) with which of the three it rests on
+(`accounts_approved`, `audited`, `income_tax_return_filed`), that paper's day and, when it has one, its reference
+(a UDIN or an acknowledgement number). The day lies after the year's last day (`finalised_day_inside_year`) and is not
+in the future (`finalised_day_in_future`). A request to reopen that was still waiting is closed by the mark.
+
+From then on the year never reopens and none of its months loosens (`year_finalised`). A correction to a finalised
+year goes only as a prior-period entry in the open year.
+
+### The history
+
+Every close, request, refusal, lapse, reopening and the finalised mark is kept on the year's record in `history`,
+oldest first, with who, when and why; nothing is overwritten. A year closed before the history existed shows its one
+close. Each step is also written to the edit log (`accounts.year.closed`, `accounts.year.reopen_asked`,
+`accounts.year.reopen_refused`, `accounts.year.reopened`, `accounts.year.finalised`) in the `books` tier. The names
+on a history line are kept as they were on that day.
 
 ## The year-end stock
 
@@ -200,19 +268,23 @@ Reports › Balance sheet reads the owners' funds as a capital account (`capital
 
 ## API
 
-| Method | Path                                                            | Does                                                                       |
-| ------ | --------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| GET    | `/admin/accounts/year-close/:year`                              | The checks, the profit choice in force, the choices and their plan         |
-| POST   | `/admin/accounts/year-close/:year/confirm`                      | Confirm accruals, carry suspense with a note, or save `profitChoice`       |
-| POST   | `/admin/accounts/year-close/:year/closing-entries`              | Post where the profit goes and the closing entries                         |
-| POST   | `/admin/accounts/year-close/:year/banks/:bankAccountId`         | Confirm (or take back) a bank account's 31 March statement balance         |
-| GET    | `/admin/accounts/year-close/:year/stock-counts/:countId`        | A count's lines worked to the year's last day                              |
-| POST   | `/admin/accounts/year-close/:year/stock-counts/:countId/accept` | Accept (or withdraw) a full count further than the distance, with a reason |
-| POST   | `/admin/accounts/year-close/:year/stock-not-counted`            | The note that a warehouse was not physically counted                       |
-| POST   | `/admin/accounts/year-close/:year/payroll-outside`              | Mark months paid outside the app, with the reason                          |
-| POST   | `/admin/accounts/year-close/:year/close`                        | Close and lock the year                                                    |
+| Method | Path                                                            | Does                                                                              |
+| ------ | --------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| GET    | `/admin/accounts/year-close/:year`                              | The checks, the profit choice in force, the choices and their plan                |
+| POST   | `/admin/accounts/year-close/:year/confirm`                      | Confirm accruals, carry suspense with a note, or save `profitChoice`              |
+| POST   | `/admin/accounts/year-close/:year/closing-entries`              | Post where the profit goes and the closing entries                                |
+| POST   | `/admin/accounts/year-close/:year/banks/:bankAccountId`         | Confirm (or take back) a bank account's 31 March statement balance                |
+| GET    | `/admin/accounts/year-close/:year/stock-counts/:countId`        | A count's lines worked to the year's last day                                     |
+| POST   | `/admin/accounts/year-close/:year/stock-counts/:countId/accept` | Accept (or withdraw) a full count further than the distance, with a reason        |
+| POST   | `/admin/accounts/year-close/:year/stock-not-counted`            | The note that a warehouse was not physically counted                              |
+| POST   | `/admin/accounts/year-close/:year/payroll-outside`              | Mark months paid outside the app, with the reason                                 |
+| POST   | `/admin/accounts/year-close/:year/close`                        | Close and lock the year                                                           |
+| POST   | `/admin/accounts/year-close/:year/reopen`                       | Ask to reopen the latest closed year, with a reason (the Administrator)           |
+| POST   | `/admin/accounts/year-close/:year/reopen/answer`                | A second person approves or refuses the request: `{ requestId, approve, reason }` |
+| POST   | `/admin/accounts/year-close/:year/finalise`                     | Mark a closed year finalised: `{ basis, on, reference }` (the Administrator)      |
 
 Reads ask `accounts.index`; confirming, a bank's confirmation and the closing entries ask `accounts.post`; accepting a
-count, the not-counted note, the payroll mark and the close ask `accounts.lock`. The year close is the whole
+count, the not-counted note, the payroll mark, the close, the request to reopen, its answer and the finalised mark
+ask `accounts.lock`; asking and finalising are also the Administrator's alone. The year close is the whole
 company's: every route needs every location (`403 location_out_of_scope`;
 [the place guard](../backend/security-and-identity.md)).

@@ -3,8 +3,8 @@ title: Periods and locks
 description: How a month of the books is closed for staff and locked part by part, the table that places every posting in a part, what a filed GST return shuts, where a late document posts, the checks before a lock, and who may reopen a month.
 status: scaffolded
 audience: [backend, frontend, operator]
-last_verified: '2026-12-23'
-search_keywords: periods and locks month lock close month closed for staff locked reopen parts of the books sales purchases stock cash bank payroll journals receipts refunds voucher sources GST return filed gst_filed late document first open day book on GST input awaiting claim lock checks period_locked period_closed_for_staff reopen_super_admin_only reopen_gst_filed reopenedOn close the year
+last_verified: '2026-12-24'
+search_keywords: periods and locks month lock close month closed for staff locked reopen parts of the books sales purchases stock cash bank payroll journals receipts refunds voucher sources GST return filed gst_filed late document first open day book on GST input awaiting claim lock checks period_locked period_closed_for_staff reopen_super_admin_only reopen_gst_filed year_closed_reopen_year_first year_finalised reopenedOn close the year closed year finalised year
 source_of_truth:
     - packages/contracts/src/ledger.ts
     - packages/core-domain/src/ledger/ledger-rules.ts
@@ -217,10 +217,14 @@ Reopening is done in the same pop-up, with **Lock for** set to **Reopen (super a
 | Closed for staff → open                                  | The Administrator role only             |
 | Locked → closed for staff, locked → open                 | The Administrator role only             |
 | Any change out of locked for a side a filed return shuts | Nobody, the Administrator role included |
+| Any loosening of a month in a closed financial year      | Nobody, until the year is reopened      |
+| Any loosening of a month in a finalised financial year   | Nobody, ever                            |
 
 The rules are `lockChangeRefusal` in the core:
 
 - A refused change answers `403 reopen_super_admin_only` or `403 reopen_gst_filed`, with the month and part.
+- **A month of a closed year.** The month's financial year is worked out from the company's own "Financial year starts in". While that year is closed, no month of it leaves `locked` (`403 year_closed_reopen_year_first`, with the year): the year is reopened first on [Year close](./year-close.md#after-the-close-reopening-and-the-finalised-mark). Once it is reopened, its months follow the rules above. A month of a finalised year never loosens (`403 year_finalised`).
+- **The grid says who reopened.** A cell taken out of `locked` today shows who reopened it and the day it holds through; from the next day it reads as locked again.
 - **A reopened month locks itself again.** When a row leaves `locked`, the day is kept on it as `reopenedOn`. The new state holds through that day; from the next day `periodStateOf` reads the row as locked whatever state it was given. A correction is therefore made on the day the month is reopened.
 - **Two people at once.** Each row is written only while it still stands as it was read, all rows of a save or none. A save that meets a newer change is refused with `409 period_lock_changed`.
 - Every change is written to the edit log as `accounts.period.lock`, with each month and part's state before and after and the reason, in the `books` tier.
@@ -257,6 +261,8 @@ The grid holds no figure and opens with its permission alone. The other three co
 | `voucher_problem:gst_filed`               | 400    | A filed return covers one of the voucher's GST lines               |
 | `reopen_super_admin_only`                 | 403    | Only the Administrator role reopens                                |
 | `reopen_gst_filed`                        | 403    | The month's return is filed for that side                          |
+| `year_closed_reopen_year_first`           | 403    | The month's financial year is closed; reopen the year first        |
+| `year_finalised`                          | 403    | The month's financial year is finalised; nothing in it changes     |
 | `period_lock_changed`                     | 409    | Someone else changed one of the rows meanwhile                     |
 | `gst_registration_unknown`                | 400    | The GSTIN does not exist                                           |
 | `gst_earlier_period_unfiled:<month>`      | 400    | An earlier period of the same return is not marked filed           |
@@ -277,18 +283,18 @@ The grid holds no figure and opens with its permission alone. The other three co
 
 **A check before a lock.** Add its key to `PeriodCheckKey`, work it out in `LedgerService.periodChecks`, and add its three lines of words (`accounts_check_<key>`, `…_attention`, `…_ok`) to both languages.
 
-## Planned
+## A closed financial year
 
-The rules below for a closed financial year are design intent. They are not available: a closed year's record refuses every change with `year_closed`, and no route reopens a year.
+Closing a year locks every month and part of it. After that:
 
 - The latest closed year reopens on the Administrator's request with a second person approving: someone else who may lock months. With no such person active, the Administrator reopens alone, with a reason.
-- A reopened year's months follow the month rule above: a reopened month locks itself again at the end of that day.
-- The year's closing entries are marked out of date when the year reopens and are posted again before it closes again.
+- A reopened year's months stay locked and follow the month rule above: the Administrator opens the month that needs a change, and it locks itself again at the end of that day.
+- The year's closing entries are out of date from the reopening and are posted again before the year closes again.
 - A year marked finalised (its accounts approved, audited, or its income-tax return filed) never changes. Corrections to it go as prior-period entries in the open year.
-- A month whose GST return is filed never reopens for the sides the return shuts.
+- A month whose GST return is filed never reopens for the sides the return shuts, in any year.
 - Years close in order.
 
-How a year is closed is in [Year close](./year-close.md).
+The requests, the approval, the finalised mark and the year's history are in [Year close](./year-close.md#after-the-close-reopening-and-the-finalised-mark).
 
 ## Limitations
 

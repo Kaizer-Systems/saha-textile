@@ -452,6 +452,13 @@ export const PeriodGrid = z.object({
 	months: z.array(YearMonth),
 	locks: z.array(PeriodLock),
 	filings: z.array(z.lazy(() => GstReturnFiling)).default([]),
+	/**
+	 * Owner, 23 Dec 2026: the months and parts taken out of `locked` today, with who reopened each (their name as
+	 * read now) and the day it holds through: from the next day the month reads as locked again.
+	 */
+	reopened: z
+		.array(z.object({ month: YearMonth, part: BookPart, byName: z.string(), reopenedOn: IsoDate }))
+		.default([]),
 });
 export type PeriodGrid = z.infer<typeof PeriodGrid>;
 

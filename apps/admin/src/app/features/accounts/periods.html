@@ -69,6 +69,12 @@
 								>
 									{{ 'accounts_state_' + state(m, c.parts) | transloco }}
 								</span>
+								@if (reopened(m, c.parts); as again) {
+								<small class="d-block text-muted">
+									{{ 'accounts_reopened_by' | transloco: { name: again.byName, day: (again.reopenedOn
+									| date: 'd MMM y') } }}
+								</small>
+								}
 							</td>
 							}
 							<td>

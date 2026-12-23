@@ -1,5 +1,5 @@
 import { dayMonth, whyText } from '@core/gift-cards/gift-card-words';
-import { giftCardBackLines } from '@core/gift-cards/refund-split-rows';
+import { giftCardBackLines, untilWords } from '@core/gift-cards/refund-split-rows';
 
 import {
 	giftCardBound,
@@ -52,9 +52,9 @@ export interface RefundTableRow {
 	/** More small lines under a PayPal row: never through PayPal, its rupee value, its mark-up. */
 	notes: string[];
 	/**
-	 * Round 10: a gift card share that does not go back, and the cards it was on: promotional money, which a refund never
-	 * puts back on a card (core-domain `refundShares`; what should happen to it waits for the owner). Its row gives back
-	 * nothing. Null on every other row.
+	 * Round 10, B10-PROMO (owner, 22 Dec 2026): a gift card share that does not go back, and the cards it was on:
+	 * promotional money whose promotion has ended, which can come back as no usable balance. Its row gives back nothing.
+	 * Null on every other row.
 	 */
 	kept: { amountINR: number; cards: string } | null;
 }
@@ -108,16 +108,23 @@ const promotional = (draw: Pick<Draw, 'lotKind'>): boolean => draw.lotKind === '
 const cardsOf = (list: readonly { last4: string }[]): string => [...new Set(list.map((item) => item.last4))].join(', ');
 
 /**
- * Round 10: the row of a gift card share that does not go back. It names the cards, gives back nothing and says why, so
- * no screen promises a new lot that is never made.
+ * Round 10, B10-PROMO: the row of a gift card share that does not go back (its promotion ended on `endedOn`, when known).
+ * It names the cards, gives back nothing and says why, so no screen promises a new lot that is never made.
  */
-const keptRow = (by: string, paidINR: number, keptINR: number, cards: string, t: Translate): RefundTableRow =>
+const keptRow = (
+	by: string,
+	paidINR: number,
+	keptINR: number,
+	cards: string,
+	endedOn: string | undefined,
+	t: Translate,
+): RefundTableRow =>
 	row({
 		kind: 'card',
 		by,
 		paidINR,
 		backINR: 0,
-		why: t('rf_gift_card_kept_why'),
+		why: endedOn ? t('rf_gift_card_kept_why', { date: dayMonth(endedOn, true) }) : t('rf_gift_card_ended_why'),
 		kept: { amountINR: keptINR, cards },
 	});
 
@@ -205,27 +212,29 @@ export function refundTableOf(input: {
 	const payments = paymentBacks(paid, input.partINR, input.offINR);
 	const rows: RefundTableRow[] = [];
 	for (const p of payments.filter(giftCardBound)) {
-		const lines = giftCardBackLines(input.lots?.[p.id] ?? [], p.backINR, t);
+		const named = input.lots?.[p.id];
+		const lots = named ?? [];
+		const lines = giftCardBackLines(lots, p.backINR, t);
 		const draws = p.giftCardDraws ?? [];
 		const promo = draws.filter(promotional);
 		const own = draws.filter((draw) => !promotional(draw));
-		// Round 10: what the cards take back, as the server spreads it (core-domain refundShares): the lots it named, else
-		// what the payment's own draws paid less what came back before. Promotional draws never come back, so the rest of
-		// the share is kept, on a row of its own. A payment with no promotional draw gives all of its share back.
+		// B10-PROMO: what the cards take back, as the server spreads it (core-domain refundShares): the lots it named, the
+		// money first and then promotional balance until the promotion's own date. A promotional share whose promotion has
+		// ended makes no lot, so the rest of the share is kept, on a row of its own. With no lots named, what the payment's
+		// own money draws can take; none asked for yet (Start a return: set when the credit note is refunded), all of it.
 		const room = own.reduce((sum, draw) => sum + paise(draw.amountINR) - paise(draw.refundedINR), 0);
 		const carried = lines.length
 			? lines.reduce((sum, line) => sum + paise(line.amountINR), 0)
-			: Math.min(paise(p.backINR), promo.length ? room : paise(p.backINR));
+			: Math.min(paise(p.backINR), named && promo.length ? room : paise(p.backINR));
 		const promoPaid = promo.reduce((sum, draw) => sum + paise(draw.amountINR), 0);
-		// No dates from the server (Start a return: they are set when the credit note is refunded): one row, named by the
-		// cards it drew from when the payment says.
-		const cards = cardsOf(own);
+		// No dates from the server: one row, named by the cards it drew from when the payment says.
+		const cards = cardsOf(named ? own : draws);
 		if (!lines.length && (carried > 0 || !promo.length))
 			rows.push(
 				row({
 					kind: 'card',
 					by: cards ? t('gc_split_by_card', { last4: cards }) : t('ord_method_giftCard'),
-					paidINR: (paise(p.amountINR) - promoPaid) / 100,
+					paidINR: (paise(p.amountINR) - (named ? promoPaid : 0)) / 100,
 					backINR: carried / 100,
 					why: input.undatedWhy ?? '',
 				}),
@@ -243,8 +252,14 @@ export function refundTableOf(input: {
 			);
 		const keptINR = (paise(p.backINR) - carried) / 100;
 		if (promo.length && keptINR > 0) {
+			// The promotions that made no lot ended: the latest of their dates is the one named.
+			const endedOn = promo
+				.filter((draw) => !lots.some((lot) => lot.cardId === draw.cardId && lot.until === draw.expiresOn))
+				.map((draw) => draw.expiresOn)
+				.sort()
+				.at(-1);
 			const named = cardsOf(promo);
-			rows.push(keptRow(t('gc_split_by_card', { last4: named }), promoPaid / 100, keptINR, named, t));
+			rows.push(keptRow(t('gc_split_by_card', { last4: named }), promoPaid / 100, keptINR, named, endedOn, t));
 		}
 	}
 	for (const p of payments.filter(rupeeChosen))
@@ -310,7 +325,7 @@ export function creditNoteTableOf(
 			by: t('gc_split_by_card', { last4: lot.last4 }),
 			paidINR: lot.paidINR,
 			backINR: lot.backINR,
-			until: t('gc_split_until', { date: dayMonth(lot.until, true) }),
+			until: untilWords(lot, t),
 			why: whyText(lot.why, t),
 		}),
 	);
@@ -320,13 +335,13 @@ export function creditNoteTableOf(
 		rows.push(
 			row({ kind: 'card', by: t('ord_method_giftCard'), paidINR: split.paidINR.giftCard, backINR: giftINR }),
 		);
-	// Round 10: the lots the server names are all that come back. The rest of the share is promotional money, which a
-	// refund never puts back on a card (core-domain refundShares), so it has its own row giving back nothing.
+	// B10-PROMO: the lots the server names are all that come back, promotional balance among them. The rest of the share
+	// is promotional money whose promotion has ended, so it has its own row giving back nothing.
 	const carried = split.giftCardLots ? sumINR(lots.map((lot) => lot.backINR)) : giftINR;
 	const keptINR = (paise(giftINR) - paise(carried)) / 100;
 	if (keptINR > 0) {
 		const paid = (paise(split.paidINR.giftCard) - paise(sumINR(lots.map((lot) => lot.paidINR)))) / 100;
-		rows.push(keptRow(t('ord_method_giftCard'), Math.max(0, paid), keptINR, '', t));
+		rows.push(keptRow(t('ord_method_giftCard'), Math.max(0, paid), keptINR, '', undefined, t));
 	}
 	for (const p of split.rest ?? [])
 		rows.push(

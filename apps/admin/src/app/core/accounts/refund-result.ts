@@ -1,3 +1,5 @@
+import { dayMonth } from '@core/gift-cards/gift-card-words';
+
 import type { RefundTable, RefundTableRow } from './refund-table';
 import type { OrderPayment, RefundVoucher } from '@saha-textile/contracts';
 
@@ -22,6 +24,7 @@ type Voucher = Pick<
 	| 'markupINR'
 	| 'receiptNumber'
 	| 'giftCardLots'
+	| 'date'
 >;
 
 /** The voucher's money has gone back: refunded, or set off against what the buyer owes. */
@@ -36,16 +39,40 @@ const sum = (vouchers: readonly Voucher[], of: (voucher: Voucher) => number): nu
 	vouchers.reduce((total, voucher) => total + Math.round(of(voucher) * 100), 0) / 100;
 
 /**
- * Round 10: what a refund put back. A gift card refund puts back only what its new lots hold: promotional money makes
- * none (core-domain `refundShares`; what should happen to it waits for the owner), so the voucher reads Refunded with
- * nothing on the card. All of it when the server named no lots, and for every other way.
+ * Round 10: what a refund put back. A gift card refund puts back only what its new lots hold, promotional balance among
+ * them (B10-PROMO); a promotion that had ended makes none, so the voucher reads Refunded with nothing on the card. All of
+ * it when the server named no lots, and for every other way.
  */
 const putBack = (voucher: Voucher): number =>
 	voucher.how === 'gift_card' && voucher.giftCardLots
 		? voucher.giftCardLots.reduce((total, lot) => total + Math.round(lot.backINR * 100), 0) / 100
 		: reached(voucher);
 
-/** What a gift card refund that went through did not put back on a card: its promotional money; 0 for the others. */
+/**
+ * B10-PROMO (owner, 22 Dec 2026): the promotional balance a gift card refund put back on its card, usable until the
+ * promotion's own date, and the latest of those dates; nothing for the other ways.
+ */
+const promoOf = (voucher: Voucher): { paise: number; until: string; cards: string } => {
+	const lots =
+		voucher.how === 'gift_card' ? (voucher.giftCardLots ?? []).filter((l) => l.why.rule === 'promotional') : [];
+	return {
+		paise: lots.reduce((total, lot) => total + Math.round(lot.backINR * 100), 0),
+		until:
+			lots
+				.map((lot) => lot.until)
+				.sort()
+				.at(-1) ?? '',
+		cards: [...new Set(lots.map((lot) => lot.last4))].join(', '),
+	};
+};
+
+/** What a refund put back as money (or money's worth on a card): all it put back less its promotional balance. */
+const moneyBack = (voucher: Voucher): number => (Math.round(putBack(voucher) * 100) - promoOf(voucher).paise) / 100;
+
+/** A gift card refund that put back promotional balance and nothing else. */
+const promoOnly = (voucher: Voucher): boolean => promoOf(voucher).paise > 0 && moneyBack(voucher) <= 0;
+
+/** What a gift card refund that went through did not put back on a card: promotional money whose promotion ended. */
 const keptBack = (voucher: Voucher): number =>
 	wentThrough(voucher)
 		? Math.max(0, Math.round(reached(voucher) * 100) - Math.round(putBack(voucher) * 100)) / 100
@@ -114,7 +141,12 @@ function itemOf(voucher: Voucher, t: Translate, money: Money): RefundResultItem 
 	if (nothingBack(voucher)) return keptItem(voucher, t);
 	const through = wentThrough(voucher);
 	const line = through
-		? t(`rf_res_row_${voucher.how}`, { number: voucher.number })
+		? promoOnly(voucher)
+			? t('rf_res_row_gift_card_promo', {
+					number: voucher.number,
+					date: dayMonth(promoOf(voucher).until, true),
+				})
+			: t(`rf_res_row_${voucher.how}`, { number: voucher.number })
 		: voucher.status === 'failed'
 			? voucher.refusal
 				? t('rf_res_row_refused', { number: voucher.number, reason: voucher.refusal })
@@ -161,15 +193,25 @@ export const stillOpen = <V extends Voucher>(vouchers: readonly V[]): V[] => [
 
 /**
  * "₹1,750 went back to the gift card." for each voucher that went through; round 10: only what was put back, and the
- * promotional money not given back on its own line.
+ * promotional money not given back on its own line; B10-PROMO: promotional balance given back on a line of its own,
+ * with the promotion's date.
  */
 const wentLines = (vouchers: readonly Voucher[], t: Translate, money: Money): string[] =>
-	vouchers
-		.filter(wentThrough)
-		.flatMap((v) => [
-			...(nothingBack(v) ? [] : [t(`rf_res_went_${v.how}`, { amount: money(putBack(v)) })]),
+	vouchers.filter(wentThrough).flatMap((v) => {
+		const promo = promoOf(v);
+		return [
+			...(nothingBack(v) || promoOnly(v) ? [] : [t(`rf_res_went_${v.how}`, { amount: money(moneyBack(v)) })]),
+			...(promo.paise > 0
+				? [
+						t('rf_res_went_gift_card_promo', {
+							amount: money(promo.paise / 100),
+							date: dayMonth(promo.until, true),
+						}),
+					]
+				: []),
 			...(keptBack(v) > 0 ? [t('rf_res_kept_gift_card', { amount: money(keptBack(v)) })] : []),
-		]);
+		];
+	});
 
 const counted = (key: string, count: number): [string, Record<string, unknown>] => [
 	count === 1 ? `${key}_one` : `${key}_other`,
@@ -245,20 +287,31 @@ export function happenedRows(
 	money: Money,
 ): HappenedRow[] {
 	const rows: HappenedRow[] = vouchers.filter(wentThrough).flatMap((v): HappenedRow[] => {
-		const amount = money(putBack(v));
+		const amount = money(moneyBack(v));
 		if (v.how === 'gift_card') {
 			const draws = payments.find((p) => p.id === v.paymentId)?.giftCardDraws ?? [];
-			// The cards it went back to: its new lots, else (round 10: an empty list counts as none) what the payment drew.
-			const lots = v.giftCardLots?.length ? v.giftCardLots : draws;
+			// The cards its money went back to: its new lots, else (round 10: an empty list counts as none) what the payment
+			// drew; promotional balance is named on its own row (B10-PROMO).
+			const own = (v.giftCardLots ?? []).filter((lot) => lot.why.rule !== 'promotional');
+			const lots = own.length ? own : draws.filter((d) => d.lotKind !== 'promotional');
 			const cards = [...new Set(lots.map((card) => card.last4))].join(', ');
 			const kept = keptBack(v);
-			// Round 10: promotional money is not put back on a card; it says so, naming the card, never "back to the card".
-			const promo = [...new Set(draws.filter((d) => d.lotKind === 'promotional').map((d) => d.last4))].join(', ');
-			const keptText = promo
-				? t('rf_res_gift_card_kept', { amount: money(kept), cards: promo })
+			const promo = promoOf(v);
+			// B10-PROMO: a promotion that ended before the refund put nothing back; it says so with its card and date.
+			const ended = draws.filter((d) => d.lotKind === 'promotional' && d.expiresOn < v.date);
+			const endedOn = ended
+				.map((d) => d.expiresOn)
+				.sort()
+				.at(-1);
+			const keptText = endedOn
+				? t('rf_res_gift_card_kept', {
+						amount: money(kept),
+						cards: [...new Set(ended.map((d) => d.last4))].join(', '),
+						date: dayMonth(endedOn, true),
+					})
 				: t('rf_res_kept_gift_card', { amount: money(kept) });
 			return [
-				...(nothingBack(v)
+				...(nothingBack(v) || promoOnly(v)
 					? []
 					: [
 							{
@@ -269,6 +322,19 @@ export function happenedRows(
 									: t('rf_res_gift_card_plain', { amount }),
 							},
 						]),
+				...(promo.paise > 0
+					? [
+							{
+								done: true,
+								title: t('rf_how_gift_card'),
+								text: t('rf_res_gift_card_promo', {
+									amount: money(promo.paise / 100),
+									cards: promo.cards,
+									date: dayMonth(promo.until, true),
+								}),
+							},
+						]
+					: []),
 				...(kept > 0 ? [{ done: true, title: t('rf_how_gift_card'), text: keptText }] : []),
 			];
 		}

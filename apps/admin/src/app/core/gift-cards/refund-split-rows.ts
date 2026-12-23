@@ -25,6 +25,15 @@ export interface RefundSplitView {
 const round = (value: number) => Math.round(value * 100) / 100;
 
 /**
+ * "usable until 5 Apr 2027"; B10-PROMO (owner, 22 Dec 2026): a promotional share goes back to its card as promotional
+ * balance, usable until the promotion's own date, and says so.
+ */
+export function untilWords(lot: Pick<GiftCardRefundLot, 'until' | 'why'>, t: Translate): string {
+	const date = dayMonth(lot.until, true);
+	return lot.why.rule === 'promotional' ? t('gc_split_until_promo', { date }) : t('gc_split_until', { date });
+}
+
+/**
  * A credit note's refund, split by how its order was paid (brief "Gift cards" A3, approved 7 Dec 2026): each gift card's
  * share comes back as a dated lot, the rest goes where the choice below sends it, the wallet's share to the wallet. Null
  * when no gift card paid: the popup stays as it was.
@@ -41,7 +50,7 @@ export function refundSplitView(
 		paidINR: lot.paidINR,
 		backINR: lot.backINR,
 		to: t('gc_split_to_card'),
-		until: t('gc_split_until', { date: dayMonth(lot.until, true) }),
+		until: untilWords(lot, t),
 		why: whyText(lot.why, t),
 	}));
 	// Older servers leave the payments out (the contract's default fills them only when parsed).
@@ -106,7 +115,7 @@ export function giftCardBackLines(
 			last4: lot.last4,
 			paidINR: lot.paidINR,
 			amountINR: take / 100,
-			until: t('gc_split_until', { date: dayMonth(lot.until, true) }),
+			until: untilWords(lot, t),
 			why: whyText(lot.why, t),
 		});
 	}

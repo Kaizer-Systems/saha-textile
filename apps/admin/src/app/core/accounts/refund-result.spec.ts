@@ -19,8 +19,17 @@ const voucher = (patch: Record<string, unknown> = {}) =>
 		amountINR: 1_750,
 		markupINR: 0,
 		receiptNumber: 'RC/26-27/000081',
+		date: '2026-12-23',
 		...patch,
 	}) as never;
+/** A new lot as the server names it: money (its card's date or the grace), or promotional balance (B10-PROMO). */
+const lot = (patch: Record<string, unknown> = {}) => ({
+	last4: 'AB12',
+	backINR: 1_750,
+	until: '2027-03-31',
+	why: { rule: 'once', lotExpiresOn: '2027-03-31' },
+	...patch,
+});
 const refused = voucher({
 	id: 'rf_18',
 	number: 'RF/26-27/000018',
@@ -190,7 +199,7 @@ describe('Cancel and refund’s answer (B7-RF3)', () => {
 		]);
 		const rows = happenedRows(
 			[
-				voucher({ giftCardLots: [{ last4: 'AB12', backINR: 1_750 }] }),
+				voucher({ giftCardLots: [lot()] }),
 				voucher({ id: 'rf_c', paymentId: 'pay_none' }),
 				voucher({ id: 'rf_w', how: 'wallet', status: 'kept' }),
 				voucher({ id: 'rf_b', how: 'bank_transfer' }),
@@ -215,15 +224,15 @@ describe('Cancel and refund’s answer (B7-RF3)', () => {
 		expect(happenedRows([voucher()], [], t, money).at(-1)?.done).toBe(true);
 	});
 
-	describe('a promotional gift card share, which the server puts back on no card (round 10)', () => {
-		// ST-2612-000064: the gift card money was a promotional card (CZQP); its voucher reads Refunded with no lot made.
+	describe('a promotional gift card share whose promotion had ended: no lot is made (round 10, B10-PROMO)', () => {
+		// ST-2612-000064 had its promotion (CZQP) ended before the refund: its voucher reads Refunded with no lot made.
 		const promo = voucher({ giftCardLots: [] });
 		const payments = [
 			{
 				id: 'pay_gc',
 				giftCardDraws: [
-					{ last4: 'AB12', lotKind: 'loaded' },
-					{ last4: 'CZQP', lotKind: 'promotional' },
+					{ last4: 'AB12', lotKind: 'loaded', expiresOn: '2027-01-10' },
+					{ last4: 'CZQP', lotKind: 'promotional', expiresOn: '2026-12-20' },
 				],
 			},
 		] as never;
@@ -271,7 +280,7 @@ describe('Cancel and refund’s answer (B7-RF3)', () => {
 			expect(alert.detail.split(' rf_')[0]).toBe('rf_res_kept_gift_card{"amount":"₹1750"}');
 			expect(alert.detail).not.toContain('rf_res_went_gift_card');
 			expect(happenedRows([promo, refused], payments, t, money).map((r) => r.text)).toEqual([
-				'rf_res_gift_card_kept{"amount":"₹1750","cards":"CZQP"}',
+				'rf_res_gift_card_kept{"amount":"₹1750","cards":"CZQP","date":"20 Dec 2026"}',
 				'rf_res_payment_refused{"amount":"₹3250","reason":"Invalid reference number"}',
 				[
 					'rf_res_voucher_not_given_back{"number":"RF/26-27/000017"}',
@@ -286,14 +295,14 @@ describe('Cancel and refund’s answer (B7-RF3)', () => {
 		});
 
 		it('splits a refund that put part back: that part back to its card, the promotional rest not given back', () => {
-			const part = voucher({ giftCardLots: [{ last4: 'AB12', backINR: 1_000 }] });
+			const part = voucher({ giftCardLots: [lot({ backINR: 1_000 })] });
 			expect(
 				rowResults({ share: '', rows: [row({ kind: 'card', backINR: 1_000 })] }, [part], [], t, money)[0]
 					?.items[0]?.status,
 			).toBe('rf_status_refunded');
 			expect(happenedRows([part], payments, t, money).map((r) => r.text)).toEqual([
 				'rf_res_gift_card{"amount":"₹1000","cards":"AB12"}',
-				'rf_res_gift_card_kept{"amount":"₹750","cards":"CZQP"}',
+				'rf_res_gift_card_kept{"amount":"₹750","cards":"CZQP","date":"20 Dec 2026"}',
 				'rf_res_voucher_refunded{"number":"RF/26-27/000017"}',
 			]);
 			expect(refundAlert([part], 'Priya', t, money).detail.split(' rf_res_due_to')[0]).toBe(
@@ -303,9 +312,57 @@ describe('Cancel and refund’s answer (B7-RF3)', () => {
 				'rf_res_gone_back_kept{"back":"₹1000","paid":"₹1750","kept":"₹750","due":"₹0"}',
 			);
 			// Lots that hold more than the voucher never read as a negative share kept.
-			expect(goneBack([voucher({ giftCardLots: [{ backINR: 2_000 }] })], 1_750, t, money)).toContain(
+			expect(goneBack([voucher({ giftCardLots: [lot({ backINR: 2_000 })] })], 1_750, t, money)).toContain(
 				'rf_res_gone_back{',
 			);
+		});
+	});
+
+	describe('B10-PROMO: promotional money given back to its card as promotional balance', () => {
+		const promoLot = lot({ last4: 'CZQP', why: { rule: 'promotional' } });
+		const payments = [
+			{ id: 'pay_gc', giftCardDraws: [{ last4: 'CZQP', lotKind: 'promotional', expiresOn: '2027-03-31' }] },
+		] as never;
+
+		it('says it went back as promotional balance with the promotion’s date, never as money', () => {
+			const back = voucher({ giftCardLots: [promoLot] });
+			expect(
+				rowResults({ share: '', rows: [row({ kind: 'card', backINR: 1_750 })] }, [back], [], t, money)[0]
+					?.items[0],
+			).toMatchObject({
+				pill: 'success',
+				status: 'rf_status_refunded',
+				line: 'rf_res_row_gift_card_promo{"number":"RF/26-27/000017","date":"31 Mar 2027"}',
+			});
+			expect(happenedRows([back], payments, t, money).map((r) => r.text)).toEqual([
+				'rf_res_gift_card_promo{"amount":"₹1750","cards":"CZQP","date":"31 Mar 2027"}',
+				'rf_res_voucher_refunded{"number":"RF/26-27/000017"}',
+			]);
+			expect(refundAlert([back], 'Priya', t, money).detail.split(' rf_res_due_to')[0]).toBe(
+				'rf_res_went_gift_card_promo{"amount":"₹1750","date":"31 Mar 2027"}',
+			);
+			expect(goneBack([back], 1_750, t, money)).toBe(
+				'rf_res_gone_back{"back":"₹1750","paid":"₹1750","due":"₹0"}',
+			);
+		});
+
+		it('names money and promotional balance apart when a refund gave back both', () => {
+			const both = voucher({ amountINR: 2_750, giftCardLots: [lot({ backINR: 1_000 }), promoLot] });
+			expect(happenedRows([both], payments, t, money).map((r) => r.text.split('{')[0])).toEqual([
+				'rf_res_gift_card',
+				'rf_res_gift_card_promo',
+				'rf_res_voucher_refunded',
+			]);
+			expect(happenedRows([both], [], t, money)[0]?.text).toBe(
+				'rf_res_gift_card{"amount":"₹1000","cards":"AB12"}',
+			);
+			expect(refundAlert([both], 'Priya', t, money).detail.split(' rf_res_due_to')[0]).toBe(
+				'rf_res_went_gift_card{"amount":"₹1000"} rf_res_went_gift_card_promo{"amount":"₹1750","date":"31 Mar 2027"}',
+			);
+			expect(
+				rowResults({ share: '', rows: [row({ kind: 'card', backINR: 2_750 })] }, [both], [], t, money)[0]
+					?.items[0]?.line,
+			).toBe('rf_res_row_gift_card{"number":"RF/26-27/000017"}');
 		});
 	});
 

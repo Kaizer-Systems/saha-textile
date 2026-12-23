@@ -90,53 +90,60 @@ describe('the refund table', () => {
 		expect(table([drawn as OrderPayment])?.rows[0]?.by).toBe('gc_split_by_card {"last4":"E7A4, K2P9"}');
 	});
 
-	it('names a promotional gift card share as not given back, on its own row giving back nothing (round 10)', () => {
-		const draw = (last4: string, lotKind: string, amountINR: number, refundedINR = 0) => ({
+	it('B10-PROMO: gives promotional money back as promotional balance; a promotion that ended gives none', () => {
+		const draw = (last4: string, lotKind: string, amountINR: number, expiresOn = '2027-06-30') => ({
 			lotId: `lot_${last4}`,
 			cardId: `gc_${last4}`,
 			last4,
 			lotKind,
 			amountINR,
-			expiresOn: '2027-06-30',
-			refundedINR,
+			expiresOn,
+			refundedINR: 0,
 		});
 		const gift = (draws: unknown[], amountINR = 1_750) =>
 			({ ...pay('gc', 'giftCard', amountINR), giftCardDraws: draws }) as OrderPayment;
-		// ST-2612-000064: all of the gift card money was a promotional card, so none of it comes back.
-		const promo = table([gift([draw('CZQP', 'promotional', 1_750)]), pay('on', 'gateway', 3_250, 'ccavenue')]);
+		const promoLot = { ...lot('CZQP', 750, 750, '2027-03-31'), why: { rule: 'promotional' as const } };
+		const mixed = [draw('AB12', 'loaded', 1_000), draw('CZQP', 'promotional', 750, '2027-03-31')];
+		// The server names both: the card's money with its date, the promotional share as promotional balance.
+		const dated = table([gift(mixed)], { lots: { gc: [lot('AB12', 1_000, 1_000, '2027-06-30'), promoLot] } });
+		expect(dated?.rows.map((r) => [r.by, r.backINR, r.until, r.kept])).toEqual([
+			['gc_split_by_card {"last4":"AB12"}', 1_000, 'gc_split_until {"date":"30 Jun 2027"}', null],
+			['gc_split_by_card {"last4":"CZQP"}', 750, 'gc_split_until_promo {"date":"31 Mar 2027"}', null],
+		]);
+		// ST-2612-000064 with its promotion ended (20 Dec): no lot, so its row gives back nothing and says when it ended.
+		const ended = [draw('CZQP', 'promotional', 1_750, '2026-12-20')];
+		const promo = table([gift(ended), pay('on', 'gateway', 3_250, 'ccavenue')], { lots: { gc: [] } });
 		expect(promo?.rows.map((r) => [r.kind, r.by, r.paidINR, r.backINR, r.why, r.kept])).toEqual([
 			[
 				'card',
 				'gc_split_by_card {"last4":"CZQP"}',
 				1_750,
 				0,
-				'rf_gift_card_kept_why',
+				'rf_gift_card_kept_why {"date":"20 Dec 2026"}',
 				{ amountINR: 1_750, cards: 'CZQP' },
 			],
 			['rupee', 'ord_method_gateway', 3_250, 3_250, '', null],
 		]);
+		// No lots named for a card of its own beside the ended promotion: its money comes back, the rest is kept.
+		const beside = [draw('AB12', 'loaded', 1_000), draw('CZQP', 'promotional', 750, '2026-12-20')];
+		expect(table([gift(beside)], { lots: { gc: [] } })?.rows.map((r) => [r.by, r.paidINR, r.backINR])).toEqual([
+			['gc_split_by_card {"last4":"AB12"}', 1_000, 1_000],
+			['gc_split_by_card {"last4":"CZQP"}', 750, 0],
+		]);
+		// A card with no promotional money and nothing named: all of it, as before.
+		expect(table([gift([draw('AB12', 'loaded', 1_750)])], { lots: { gc: [] } })?.rows[0]?.backINR).toBe(1_750);
 		expect(promo?.share).toBe('gc_split_share {"back":"₹3250","paid":"₹5000","percent":65}');
-		// A card of its own beside the promotional one: its money comes back, the promotional share does not.
-		const mixed = [draw('AB12', 'loaded', 1_000), draw('CZQP', 'promotional', 750)];
-		expect(table([gift(mixed)])?.rows.map((r) => [r.by, r.paidINR, r.backINR, r.kept])).toEqual([
-			['gc_split_by_card {"last4":"AB12"}', 1_000, 1_000, null],
-			['gc_split_by_card {"last4":"CZQP"}', 750, 0, { amountINR: 750, cards: 'CZQP' }],
+		// Lots that take less than the share though every promotion made its lot: kept, with no date to name.
+		const short = table([gift(mixed)], { lots: { gc: [{ ...promoLot, backINR: 500 }] } });
+		expect(short?.rows.at(-1)).toMatchObject({
+			backINR: 0,
+			why: 'rf_gift_card_ended_why',
+			kept: { amountINR: 1_250 },
+		});
+		// No lots named yet (Start a return): all of it comes back, named by every card it drew from.
+		expect(table([gift(mixed)], { partINR: 500 })?.rows.map((r) => [r.by, r.paidINR, r.backINR, r.kept])).toEqual([
+			['gc_split_by_card {"last4":"AB12, CZQP"}', 1_750, 500, null],
 		]);
-		// What came back before is not there to take again, as the server counts it.
-		const before = [draw('AB12', 'loaded', 1_000, 1_000), draw('CZQP', 'promotional', 750)];
-		expect(table([gift(before)], { partINR: 500 })?.rows.map((r) => [r.backINR, r.kept?.amountINR])).toEqual([
-			[0, 500],
-		]);
-		// With the server's lots (Cancel and refund): they come back, dated; the rest is kept.
-		const dated = table([gift(mixed)], { lots: { gc: [lot('AB12', 1_000, 1_000, '2027-06-30')] } });
-		expect(dated?.rows.map((r) => [r.by, r.backINR, r.kept?.amountINR ?? null])).toEqual([
-			['gc_split_by_card {"last4":"AB12"}', 1_000, null],
-			['gc_split_by_card {"last4":"CZQP"}', 0, 750],
-		]);
-		// A small part fits on the card's own money: nothing is kept.
-		expect(table([gift(mixed)], { partINR: 500 })?.rows.map((r) => [r.backINR, r.kept])).toEqual([[500, null]]);
-		// A card with no promotional money and nothing to give back still has its row.
-		expect(table([gift([draw('AB12', 'loaded', 1_750)])], { partINR: 0 })?.rows[0]?.backINR).toBe(0);
 	});
 
 	it('leaves out a rupee payment a set-off took all of', () => {
@@ -320,17 +327,24 @@ describe('a credit note’s refund table (picture a6)', () => {
 		expect(view?.share).toBe('gc_split_share {"back":"₹3600","paid":"₹9000","percent":40}');
 	});
 
-	it('gives back only the lots the server names: the rest of the gift card share is kept (round 10)', () => {
-		// No lots at all: the gift card was promotional, so nothing goes back to it.
+	it('gives back only the lots the server names: the rest of the gift card share is kept (round 10, B10-PROMO)', () => {
+		// No lots at all: the gift card was promotional and its promotion had ended, so nothing goes back to it.
 		const none = creditNoteTableOf(split({ giftCardLots: [] }), t, money);
 		expect(none?.rows[0]).toMatchObject({
 			kind: 'card',
 			by: 'ord_method_giftCard',
 			paidINR: 3_000,
 			backINR: 0,
-			why: 'rf_gift_card_kept_why',
+			why: 'rf_gift_card_ended_why',
 			kept: { amountINR: 1_200, cards: '' },
 		});
+		// Promotional balance named by the server reads as such.
+		const promo = creditNoteTableOf(
+			split({ giftCardLots: [{ ...lot('CZQP', 1_200, 1_200, '2027-03-31'), why: { rule: 'promotional' } }] }),
+			t,
+			money,
+		);
+		expect(promo?.rows[0]?.until).toBe('gc_split_until_promo {"date":"31 Mar 2027"}');
 		expect(none?.share).toBe('gc_split_share {"back":"₹2400","paid":"₹9000","percent":27}');
 		// A lot for part of it: that part comes back, the rest is kept.
 		const part = creditNoteTableOf(split({ giftCardLots: [lot('7Q4R', 2_000, 800, '2027-03-16')] }), t, money);

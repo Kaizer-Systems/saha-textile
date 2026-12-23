@@ -56,6 +56,7 @@
     "portal:serve": "node scripts/portal/serve.mjs",
     "portal:access": "node scripts/portal/access-config.mjs",
     "portal:gate": "node scripts/portal/access-gate.mjs",
+    "portal:answers": "node apps/portal-answers/mac.mjs",
     "mongo:up": "bash scripts/mongo-up.sh",
     "mongo:down": "bash scripts/mongo-down.sh",
     "mongo:status": "bash scripts/mongo-status.sh",

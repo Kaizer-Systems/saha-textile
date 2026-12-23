@@ -215,6 +215,65 @@ describe('the Word form', () => {
 	});
 });
 
+describe('the Word form with the live answers filled in', () => {
+	const questionnaire = readQuestionnaire(SAMPLE);
+
+	it('is the blank form, byte for byte, without answers or with none for its questions', () => {
+		const blank = buildWord(questionnaire, { title: 'Sample' });
+		assert.ok(blank.equals(buildWord(questionnaire, { title: 'Sample', answers: null })));
+		assert.ok(blank.equals(buildWord(questionnaire, { title: 'Sample', answers: {} })));
+		assert.ok(blank.equals(buildWord(questionnaire, { title: 'Sample', answers: { Z9: { ticked: ['a'] } } })));
+		assert.equal(documentXml(questionnaire, 'Sample').xml, documentXml(questionnaire, 'Sample', {}).xml);
+	});
+
+	it('ticks the options, writes the note, status, date or who and the table cells, and reads back the same', () => {
+		const file = buildWord(questionnaire, {
+			title: 'Sample',
+			answers: {
+				'A1.1': {
+					ticked: ['b'],
+					note: 'Line one\nLine & <two>\u0001',
+					status: 'provisional',
+					when: '15 Jan\nor later',
+					cells: {},
+				},
+				'B2.4': {
+					ticked: [],
+					note: '',
+					status: null,
+					when: '',
+					cells: { '1|1|2': '5007', '1|1|3': 'silk\r\nonly' },
+				},
+				'B4.3': { ticked: ['ia', 'iib'], note: 'Our rule', status: 'final', when: '', cells: {} },
+				'D1.1–D1.2': { ticked: [], note: '', status: 'not a status', when: '' },
+			},
+		});
+		const xml = readZip(file).get('word/document.xml').toString('utf8');
+		assert.match(xml, /<w:dropDownList w:lastValue="provisional">/);
+		assert.ok(!xml.includes('\u0001'));
+		const answers = readAnswers(file);
+		const byId = (id) => answers.questions.find((question) => question.id === id);
+		assert.deepEqual(byId('A1.1'), {
+			id: 'A1.1',
+			ticked: ['b'],
+			custom: ['c'],
+			note: 'Line one\nLine & <two>',
+			status: 'provisional',
+			when: '15 Jan or later',
+			cells: [],
+		});
+		assert.deepEqual(byId('B2.4').cells, [
+			{ table: '1', row: '1', column: '2', text: '5007' },
+			{ table: '1', row: '1', column: '3', text: 'silk only' },
+		]);
+		assert.equal(byId('B2.4').status, '');
+		assert.deepEqual(byId('B4.3').ticked, ['ia', 'iib']);
+		assert.equal(byId('B4.3').status, 'final');
+		assert.equal(byId('D1.1–D1.2').status, '');
+		assert.deepEqual(byId('A2.9, question 5').ticked, []);
+	});
+});
+
 /** The form as a person fills it in: Word ticks a box, fills a text and picks from a list. */
 function fill(file, edits) {
 	const parts = readZip(file);

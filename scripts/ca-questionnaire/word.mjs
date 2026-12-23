@@ -12,6 +12,11 @@
  * - `cell|<question>|<table>|<row>|<column>`: an empty table cell the CA fills in (B2.4);
  * - `done|all`, `done|name`, `done|date`: the closing "I have answered everything" box.
  * The controls can't be deleted (sdtLocked); their text can be changed.
+ *
+ * Answers given on the live questionnaire page can be filled in (developer, 23 Dec 2026: the Word download of the live
+ * answers): `answers` maps a question id to `{ ticked, note, status, when, cells }`, where `ticked` holds option keys
+ * (`b`, `ia`), `status` a STATUS_CHOICES value and `cells` maps `<table>|<row>|<column>` (as in the cell tags) to its
+ * text. Without answers the form is the blank one, byte for byte.
  */
 import { optionsOf, questionsOf } from './questionnaire.mjs';
 import { writeZip } from './zip.mjs';
@@ -94,32 +99,48 @@ function lock() {
 	return '<w:lock w:val="sdtLocked"/>';
 }
 
-function checkbox(ids, tag, alias) {
+function checkbox(ids, tag, alias, checked = false) {
 	return (
 		`<w:sdt><w:sdtPr><w:alias w:val="${escapeXml(alias)}"/><w:tag w:val="${escapeXml(tag)}"/><w:id w:val="${ids.take()}"/>${lock()}` +
-		`<w14:checkbox><w14:checked w14:val="0"/><w14:checkedState w14:val="2612" w14:font="${BOX_FONT}"/>` +
+		`<w14:checkbox><w14:checked w14:val="${checked ? 1 : 0}"/><w14:checkedState w14:val="2612" w14:font="${BOX_FONT}"/>` +
 		`<w14:uncheckedState w14:val="2610" w14:font="${BOX_FONT}"/></w14:checkbox></w:sdtPr>` +
-		`<w:sdtContent><w:r><w:rPr><w:rFonts w:ascii="${BOX_FONT}" w:eastAsia="${BOX_FONT}" w:hAnsi="${BOX_FONT}" w:hint="eastAsia"/><w:sz w:val="26"/><w:szCs w:val="26"/></w:rPr><w:t>☐</w:t></w:r></w:sdtContent></w:sdt>`
+		`<w:sdtContent><w:r><w:rPr><w:rFonts w:ascii="${BOX_FONT}" w:eastAsia="${BOX_FONT}" w:hAnsi="${BOX_FONT}" w:hint="eastAsia"/><w:sz w:val="26"/><w:szCs w:val="26"/></w:rPr><w:t>${checked ? '☒' : '☐'}</w:t></w:r></w:sdtContent></w:sdt>`
 	);
 }
 
-function textField(ids, tag, alias, hint, { multiLine = false } = {}) {
+/**
+ * A person's own text as Word runs: kept as typed (no page marks are read in it), with characters XML cannot hold left
+ * out, and its lines broken where they broke (or joined by a space in a one-line field).
+ */
+function valueRuns(text, multiLine) {
+	const lines = String(text)
+		.replace(/[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu, '')
+		.split(/\r\n|\r|\n/);
+	const shown = multiLine ? lines : [lines.join(' ')];
+	return shown
+		.map((line) => `<w:r><w:t xml:space="preserve">${escapeXml(line)}</w:t></w:r>`)
+		.join('<w:r><w:br/></w:r>');
+}
+
+function textField(ids, tag, alias, hint, { multiLine = false, value = '' } = {}) {
+	const filled = typeof value === 'string' && value !== '';
 	return (
 		`<w:sdt><w:sdtPr><w:alias w:val="${escapeXml(alias)}"/><w:tag w:val="${escapeXml(tag)}"/><w:id w:val="${ids.take()}"/>${lock()}` +
-		`<w:showingPlcHdr/><w:text${multiLine ? ' w:multiLine="1"' : ''}/></w:sdtPr>` +
-		`<w:sdtContent>${run(hint, { style: 'PlaceholderText' })}</w:sdtContent></w:sdt>`
+		`${filled ? '' : '<w:showingPlcHdr/>'}<w:text${multiLine ? ' w:multiLine="1"' : ''}/></w:sdtPr>` +
+		`<w:sdtContent>${filled ? valueRuns(value, multiLine) : run(hint, { style: 'PlaceholderText' })}</w:sdtContent></w:sdt>`
 	);
 }
 
-function dropdown(ids, tag, alias, choices) {
+function dropdown(ids, tag, alias, choices, value) {
+	const chosen = choices.find((choice) => choice.value === value);
 	const items = [
 		`<w:listItem w:displayText="Choose one" w:value=""/>`,
 		...choices.map((choice) => `<w:listItem w:displayText="${escapeXml(choice.text)}" w:value="${choice.value}"/>`),
 	].join('');
 	return (
 		`<w:sdt><w:sdtPr><w:alias w:val="${escapeXml(alias)}"/><w:tag w:val="${escapeXml(tag)}"/><w:id w:val="${ids.take()}"/>${lock()}` +
-		`<w:showingPlcHdr/><w:dropDownList w:lastValue="">${items}</w:dropDownList></w:sdtPr>` +
-		`<w:sdtContent>${run('Choose one', { style: 'PlaceholderText' })}</w:sdtContent></w:sdt>`
+		`${chosen ? '' : '<w:showingPlcHdr/>'}<w:dropDownList w:lastValue="${chosen ? chosen.value : ''}">${items}</w:dropDownList></w:sdtPr>` +
+		`<w:sdtContent>${chosen ? run(chosen.text) : run('Choose one', { style: 'PlaceholderText' })}</w:sdtContent></w:sdt>`
 	);
 }
 
@@ -161,7 +182,7 @@ class Numbering {
 	}
 }
 
-function tableXml(block, ids, question, tableIndex) {
+function tableXml(block, ids, question, tableIndex, answer) {
 	const columns = block.head.length;
 	const weights = block.head.map((head, column) => {
 		const cells = [head, ...block.rows.map((row) => row[column] ?? '')];
@@ -191,6 +212,7 @@ function tableXml(block, ids, question, tableIndex) {
 										`cell|${question.id}|${tableIndex}|${rowIndex + 1}|${column + 1}`,
 										`${question.id}: ${row[0] || 'row ' + (rowIndex + 1)}, ${head}`,
 										'…',
+										{ value: answer?.cells?.[`${tableIndex}|${rowIndex + 1}|${column + 1}`] },
 									)
 								: runs(text);
 						return cell(paragraph(filled, { style: 'TableText' }), widths[column], false);
@@ -206,17 +228,20 @@ function tableXml(block, ids, question, tableIndex) {
 	);
 }
 
-function listXml(block, numbering, ids, question) {
+function listXml(block, numbering, ids, question, answer) {
 	let numberedId = null;
 	return block.items
 		.map((item) => {
 			if (item.option && question) {
 				const label = `${item.part ? `(${item.part}) ` : ''}(${item.option})`;
 				const custom = /^\*\*\([a-z]\) Custom\b/.test(item.text) ? '|custom' : '';
-				const tag = `opt|${question.id}|${item.part ?? ''}${item.option}${custom}`;
-				return paragraph(`${checkbox(ids, tag, `${question.id} ${label}`)}${run('  ')}${runs(item.text)}`, {
-					style: 'Option',
-				});
+				const key = `${item.part ?? ''}${item.option}`;
+				const tag = `opt|${question.id}|${key}${custom}`;
+				const ticked = answer?.ticked?.includes(key) === true;
+				return paragraph(
+					`${checkbox(ids, tag, `${question.id} ${label}`, ticked)}${run('  ')}${runs(item.text)}`,
+					{ style: 'Option' },
+				);
 			}
 			if (item.ordered && item.level === 0) numberedId ??= numbering.numbered(item.start);
 			const id = item.ordered ? (numberedId ?? numbering.numbered(item.start)) : numbering.bullet();
@@ -232,11 +257,11 @@ function blockXml(block, context) {
 			return paragraph(runs(`**(${part[1]})** ${part[2]}`), { style: 'PartTitle', keepNext: true });
 		return paragraph(runs(block.text), { style: 'BodyText' });
 	}
-	if (block.kind === 'table') return tableXml(block, context.ids, context.question, context.tables++);
-	return listXml(block, context.numbering, context.ids, context.question);
+	if (block.kind === 'table') return tableXml(block, context.ids, context.question, context.tables++, context.answer);
+	return listXml(block, context.numbering, context.ids, context.question, context.answer);
 }
 
-function answerBox(question, ids) {
+function answerBox(question, ids, answer) {
 	const hasOptions = optionsOf(question).length > 0;
 	const prompt = hasOptions ? 'Your own answer, or notes on the option you ticked:' : 'Your answer:';
 	return (
@@ -244,6 +269,7 @@ function answerBox(question, ids) {
 		paragraph(
 			textField(ids, `note|${question.id}`, `${question.id} answer`, 'Click here to write, or leave empty.', {
 				multiLine: true,
+				value: answer?.note,
 			}),
 			{
 				style: 'AnswerBox',
@@ -253,9 +279,11 @@ function answerBox(question, ids) {
 		) +
 		paragraph(
 			run('Status: ', { bold: true, size: 18 }) +
-				dropdown(ids, `status|${question.id}`, `${question.id} status`, STATUS_CHOICES) +
+				dropdown(ids, `status|${question.id}`, `${question.id} status`, STATUS_CHOICES, answer?.status) +
 				run('     Date if provisional, or who should answer: ', { bold: true, size: 18 }) +
-				textField(ids, `when|${question.id}`, `${question.id} date or who`, 'Click to write'),
+				textField(ids, `when|${question.id}`, `${question.id} date or who`, 'Click to write', {
+					value: answer?.when,
+				}),
 			{ style: 'StatusLine' },
 		)
 	);
@@ -263,14 +291,17 @@ function answerBox(question, ids) {
 
 function questionXml(question, context) {
 	context.question = question;
+	context.answer = context.answers?.[question.id] ?? null;
 	context.tables = 1;
 	const body = question.blocks.map((block) => blockXml(block, context)).join('');
+	const box = answerBox(question, context.ids, context.answer);
 	context.question = null;
+	context.answer = null;
 	return (
 		paragraph(runs(question.id), { style: 'Heading3', keepNext: true }) +
 		paragraph(runs(question.text), { style: 'QuestionText' }) +
 		body +
-		answerBox(question, context.ids)
+		box
 	);
 }
 
@@ -283,10 +314,11 @@ const HOW_TO_ANSWER = [
 	'Use **View › Navigation Pane** to jump between sections. When you have answered everything, tick the box at the end, save the file and send it back to the owner.',
 ];
 
-export function documentXml(questionnaire, title) {
+/** The document and its numbering; `answers` (optional, by question id) fills the form in. */
+export function documentXml(questionnaire, title, answers = null) {
 	const ids = new Ids();
 	const numbering = new Numbering();
-	const context = { ids, numbering, question: null, tables: 1 };
+	const context = { ids, numbering, question: null, answer: null, answers, tables: 1 };
 	const parts = [];
 	parts.push(paragraph(runs(title), { style: 'Title' }));
 	for (const block of questionnaire.intro) {
@@ -427,9 +459,9 @@ function footerXml(title) {
 	);
 }
 
-/** The Word file, as bytes. `title` heads the document and its footer. */
-export function buildWord(questionnaire, { title }) {
-	const { xml, numbering } = documentXml(questionnaire, title);
+/** The Word file, as bytes. `title` heads the document and its footer; `answers` (optional) fills the form in. */
+export function buildWord(questionnaire, { title, answers = null }) {
+	const { xml, numbering } = documentXml(questionnaire, title, answers);
 	const contentTypes =
 		'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' +
 		'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +

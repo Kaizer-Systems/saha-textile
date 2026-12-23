@@ -23,7 +23,7 @@ source_of_truth:
 
 # Languages
 
-The live languages are English (`en`) and বাংলা (`bn`); Settings › Languages adds others. English is the default and the fallback. French (`fr`) is not offered and is never added back: two live languages keep the multi-language code paths in use.
+The live languages are English (`en`) and বাংলা (`bn`); Settings › Languages adds others. English is the default and the fallback. French (`fr`) is not one of the platform's languages and is not to be added. Two live languages keep the multi-language code paths in use.
 
 ## Where each language lives
 
@@ -102,12 +102,12 @@ Bengali pages use English digits for prices, sizes, PIN codes, phone and order n
 
 ### Dates in the admin
 
-Every date the admin writes follows its language switch: in বাংলা the month and weekday words are Bengali, and the digits, order and punctuation stay as in English ("Sun, 15 Nov 2026" reads "রবি, 15 নভেঃ 2026"; "November 2026" reads "নভেম্বর 2026"). A date is still formatted in English as before, and `dateWords()` (`apps/admin/src/app/core/i18n/date-language.ts`) then swaps its English month and weekday words for the browser's own Bengali ones, from one table covering every way an English date writes them ("Sep", "Sept", "September"). English is untouched, and code that trims a date's year or reads its shape keeps working.
+Every date the admin writes follows its language switch: in বাংলা the month and weekday words are Bengali, and the digits, order and punctuation stay as in English ("Sun, 15 Nov 2026" reads "রবি, 15 নভেঃ 2026"; "November 2026" reads "নভেম্বর 2026"). A date is formatted in English first, and `dateWords()` (`apps/admin/src/app/core/i18n/date-language.ts`) then swaps its English month and weekday words for the browser's own Bengali ones, from one table covering every way an English date writes them ("Sep", "Sept", "September"). English is untouched, and code that trims a date's year or reads its shape keeps working.
 
 - **The language** is a signal set by the app whenever the switcher changes (`setDateLanguage`), so a template or a computed value that writes a date redraws at once.
 - **Templates** use the admin's own `date` pipe (`AdminDatePipe`, `core/i18n/admin-date.pipe.ts`), which takes Angular's `DatePipe` place: the same formats (`'d MMM y, h:mm a'`), with the words swapped. Screens import it instead of Angular's.
 - **Code** that writes a date with `toLocaleDateString` or `Intl.DateTimeFormat` wraps the result in `dateWords()`. The `shortDate` and `shortDateTime` pipes follow a switch at once.
-- **A month alone**, as payroll and accounts name it (`monthLabel`, `monthShortLabel`, `monthName`), was already in the reader's language.
+- **A month alone**, as payroll and accounts name it (`monthLabel`, `monthShortLabel`, `monthName`), is written in the reader's language by those functions and needs no swap.
 
 ## Names and delivery details
 
@@ -115,7 +115,7 @@ Every stored name (profile, recipient, billing) and every delivery detail is in 
 
 - The API enforces this through `EnglishName`, `EnglishDeliveryText` and `AddressInput` in `packages/contracts/src`.
 - Bengali digits (০–৯) are turned into English digits before the check.
-- The storefront forms show "Please use English letters" on the field, using the existing error line.
+- The storefront forms show "Please use English letters" on the field's error line.
 - A Google or Facebook name in another script is not kept as the profile name.
 
 ## The stored language
@@ -128,4 +128,4 @@ The font stack is Public Sans, then Noto Sans Bengali, so Latin letters and digi
 
 ## Moving stored French to Bengali
 
-`pnpm --filter @saha-textile/adapters-db-mongo migrate:french-to-bengali` counts French values and page addresses. With `-- --write` it fills Bengali from the language object or its translation table, removes the French, and deletes the French page addresses. It writes nothing while any French value lacks Bengali. On a local database, run `seed:showcase-catalogue` first, then the migration, then `search:rebuild` in the API. Take a backup before `--write`.
+A database that holds French values is moved to Bengali by one script. `pnpm --filter @saha-textile/adapters-db-mongo migrate:french-to-bengali` counts French values and page addresses. With `-- --write` it fills Bengali from the language object or its translation table, removes the French, and deletes the French page addresses. It writes nothing while any French value lacks Bengali. On a local database, run `seed:showcase-catalogue` first, then the migration, then `search:rebuild` in the API. Take a backup before `--write`.

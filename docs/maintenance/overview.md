@@ -17,7 +17,7 @@ source_of_truth:
 
 # Maintenance overview
 
-This page describes routine maintenance for the platform.
+This page describes the routine maintenance of the platform: upgrading dependencies, changing schemas, adding permissions and translations, and the checks that keep law values, copies and secrets in order.
 
 ## Dependency upgrades
 
@@ -34,8 +34,8 @@ Follow [Migration discipline](/database/transactions-and-generation#migration-di
 
 1. Update `packages/adapters-db-mongo/src/collection-names.ts` for a new collection.
 2. Update `docs/_data/instruments/schema-nebula.json`.
-3. Regenerate the catalogue.
-4. Run `pnpm local:refresh` on your machine. A deploy reconciles indexes and runs pending data migrations itself, in its [release steps](/deployment/release-steps). `pnpm mongo:reconcile-indexes` runs the index step alone.
+3. Regenerate the database catalogue; see [Generated catalogue](/database/transactions-and-generation#generated-catalogue).
+4. Run `pnpm local:refresh` locally. A deploy reconciles indexes and runs pending data migrations itself, in its [release steps](/deployment/release-steps). `pnpm mongo:reconcile-indexes` runs the index step alone.
 5. For a change to existing data, add a migration to `packages/adapters-db-mongo/src/release/data-migrations.ts`, in two halves across two releases (add, then remove).
 
 ## Adding a permission
@@ -66,7 +66,7 @@ A law value never sits in code: time limits, rates and rate lists, thresholds, l
 | `rate`  | A `*_RATE` or `*_RATES` constant, `* 0.18` or `* 18 / 100` on a line about tax or money, or `max(28)` on a rate   |
 | `limit` | A constant named `*_LIMIT*`, `*_ABOVE*` or `*_FROM_INR` holding a number of four or more digits                   |
 
-Tests, the dated rule data itself (`packages/core-domain/src/templates`, the turnover limits beside the registration checks, the professional tax starting sets), sample and seed data, and the tools that handle no tax law (Release Console, developer portal, gateway simulator) are left out. Today's known cases are in `scripts/law-values-allowlist.json`, each with its path, kind, line text and reason; entries marked LAW are values still waiting to move into rule data. A finding passes when its path, kind and line text match an entry, so edits elsewhere in a file never trip it. When a value moves into rule data, delete its entry (`node scripts/check-law-values.mjs --prune` lists entries that match nothing). A line that only looks like a law value, such as a sample row, can carry `law-values:allow` with the reason.
+Tests, the dated rule data itself (`packages/core-domain/src/templates`, the turnover limits beside the registration checks, the professional tax starting sets), sample and seed data, and the tools that handle no tax law (Release Console, developer portal, gateway simulator) are left out. Known cases are in `scripts/law-values-allowlist.json`, each with its path, kind, line text and reason. An entry whose reason starts with LAW is a law value that belongs in rule data. A finding passes when its path, kind and line text match an entry, so edits elsewhere in a file never trip it. When a value moves into rule data, delete its entry (`node scripts/check-law-values.mjs --prune` lists entries that match nothing). A line that only looks like a law value, such as a sample row, can carry `law-values:allow` with the reason.
 
 ## Any number of copies
 
@@ -81,6 +81,6 @@ per" index list, the race helper and the two-copy CI job.
 - Rotate secrets through Infisical and a deploy with `rotate`, and at once after a suspected leak. See [Deploy and recovery](/deployment/deploy-and-recovery#secrets).
 - Keep Docker base images pinned.
 
-## Planned
+## Limitations
 
-Release checklists and payment-provider change procedures.
+There is no written release checklist and no written procedure for changing a payment provider.

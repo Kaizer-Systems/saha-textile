@@ -28,7 +28,7 @@ source_of_truth:
 Every part of the platform must stay correct with 1, 2 or N copies, on one server or several. Redis runs as one main
 with up to three standbys and three Sentinels on three servers (`docker/production/layouts/README.md`,
 "Redis standbys and Sentinels"): code reaches it only through `createRedisClient`, which follows the Sentinels. Staging
-and production already run two copies of the API and of the shop. Code that is right only while one copy runs is
+and production run two copies of the API and of the shop. Code that is right only while one copy runs is
 caught in four places:
 
 | Guard rail                | Where                                                                           | When                                  |
@@ -60,8 +60,21 @@ The check parses the shipping TypeScript of `apps/api/src` (the worker included)
 | `unkeyed-effect` | A Gmail import, refund, cancel, ledger post, card insert, coupon use, draft, message send or model insert reached from a timer or job handler in the same file, with no key argument and outside a `claim…()` | F-CLAIM                             |
 | `startup-task`   | A start-up task registered without `safeTwice`, or with a value other than `keyed`, `versioned`, `lease` or `read`                                                                                            | F-LEASE                             |
 
-The fix ids are those of the many-copies design (NCOPY-DESIGN §2.3); P7 is "no local disk" and P8 is "every part found
-by name". Tests, test helpers, seeds, `scripts/` folders, the gateway simulator and the Release Console (one per server
+The **Fix** column is the id the check prints with each finding:
+
+| Fix id                                | What to do                                                                                                                                                |
+| ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `F-LEASE`                             | Run the timer or handler as a timed job under a lease (`defineJob`), and start-up work as a start-up task that declares `safeTwice` (`defineStartupTask`) |
+| `F-SIGNAL`                            | Hold the state in a cache that hears about changes (`SignalledCache`) or one that never changes (`ImmutableCache`)                                        |
+| `F-CLAIM`                             | Claim the item, or carry a key, before the effect, so a second run does nothing                                                                           |
+| `F-LIMIT`                             | Count the requests in the shared store, not in the copy                                                                                                   |
+| `F-MONGO-SEEDS`, `F-REDIS`, `F-MEILI` | Reach MongoDB, Redis and Meilisearch through their configured connections, never a fixed address                                                          |
+| `P7`                                  | Keep nothing on a server's own disk                                                                                                                       |
+| `P8`                                  | Reach every part by its configured name                                                                                                                   |
+
+[Many copies of the API](../backend/many-copies.md) describes the helpers.
+
+Tests, test helpers, seeds, `scripts/` folders, the gateway simulator and the Release Console (one per server
 by design) are not read. The shop's browser code is read for module state, disk and hosts only, since its timers and
 component state live in each visitor's browser. The cluster helpers' own folder is exempt from the timer, hook and
 service-state rules: their timers, registries and drain flag are the mechanism, held per copy by design.
@@ -74,21 +87,23 @@ node scripts/check-single-copy.mjs --prune      # allowlist entries nothing matc
 ```
 
 `pnpm lint` and CI run the check, so a new finding stops the change until it uses the cluster helpers or is allowlisted
-with its reason. The report writes `.claude/droplet-build/single-copy-report.md`: totals by rule and by builder, where each problem of
-NCOPY-DESIGN §1 is found (or why the check cannot see it), and every finding with its file, line, symbol and fix.
+with its reason. `pnpm report:single-copy` writes `.claude/droplet-build/single-copy-report.md`: totals by rule and by
+mover, where each problem in the allowlist's `ncopy` list is found (or why the check cannot see it), and every finding
+with its file, line, symbol and fix.
 
 ### The allowlist
 
 Each entry of `scripts/single-copy-allowlist.json` names a `file`, a `rule` and a `symbol` (`Class.member`, a function or
-a variable), with the `fix` id and the NCOPY id it belongs to, and either:
+a variable), with the `fix` id, the `ncopy` id of the known problem it belongs to when it has one, and either:
 
-- `mover`: the builder fixing it; delete the entry when the fix lands; or
+- `mover`: who is moving the code onto the cluster helpers; the entry is deleted with that change; or
 - `reason`: why it may stay (a request timeout, a per-copy connection handle, a build-time tool), with `maxStaleness`
   for a cache and `acceptedBy` for who accepted it.
 
 A finding matches an entry with the same file, rule and symbol, one entry per finding, so edits elsewhere in a file never
-trip it while a second timer in the same method does. The file's `ncopy` object lists every problem of NCOPY-DESIGN §1
-and explains those that are not in code (deploy scripts, Nginx, compose) or not a code shape.
+trip it while a second timer in the same method does. The file's `ncopy` object lists the known many-copy problems by
+id (`N-…` with two copies, `A-…` with more copies on one server, `S-…` across servers), each with its title and how
+it is handled, including those that are not in code (deploy scripts, Nginx, compose) or not a code shape.
 
 ## "Once per" unique indexes
 
@@ -102,7 +117,7 @@ code adds its line there. Two tests check the list:
 
 - `test/once-per.unit.test.ts` finds each rule among the schemas' declared indexes and the guarded ones;
 - `test/once-per-indexes.persistence.test.ts` runs the release's index steps on an empty test database
-  (`RUN_DB_IT=1`) and finds each index really built.
+  (`RUN_DB_IT=1`) and finds each index built.
 
 A rule keyed by `_id`, such as a job lease per job name, is unique by nature and needs no line.
 
@@ -152,38 +167,38 @@ The shop's server reaches the API on the stack's own address (`ST_API_INTERNAL_U
 the job runs the two-server search copies test (`RUN_SEARCH_COPIES_IT`) against a second Meilisearch service on 7701.
 
 The front hands each new connection to the next copy and skips a copy that refuses, as the edge does. It is test
-support: nothing shipped imports it. Without `--two-copies` the stack runs one copy of each part, as before.
+support: nothing shipped imports it. Without `--two-copies` the stack runs one copy of each part.
 
 ### The races
 
 The races live in `e2e/two-copies/*.race.spec.ts` and run only in Playwright's `races` project, which exists when
 `E2E_API_COPIES` names each API copy's address. Every other project ignores them. A race signs the test administrator in
 through the API once (sessions live in MongoDB, so the cookies open every copy) and sends its requests to the copies
-directly, at the same moment where the race needs it. `docker/two-copies/race-specs.json` lists each race with what it
-must leave and the commit whose fix it checks; a race whose fix is missing is marked `fixme` with what it
-waits for, so it still shows in every run.
+directly, at the same moment where the race needs it. `docker/two-copies/race-specs.json` lists each race with its spec
+file and what it must leave; a race that waits for code or for a test step is marked `fixme` with what it waits
+for, so it still shows in every run.
 
 | Race                           | Checks                                                                                                                                                             |
 | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `limits-across-copies`         | One caller's requests to each copy in turn draw down one count (N-06)                                                                                              |
-| `bundle-preview-across-copies` | A preview code made on one copy swaps on the other; one code swapped twice opens one preview (N-04)                                                                |
-| `recurring-entry-rounds`       | An entry due today gets one draft while both copies run the round (N-02)                                                                                           |
-| `search-word-across-copies`    | A search word saved on one copy works on the other (N-10); the other copy's product documents carry it (N-05, still to write)                                      |
+| `limits-across-copies`         | One caller's requests to each copy in turn draw down one count                                                                                                     |
+| `bundle-preview-across-copies` | A preview code made on one copy swaps on the other; one code swapped twice opens one preview                                                                       |
+| `recurring-entry-rounds`       | An entry due today gets one draft while both copies run the round                                                                                                  |
+| `search-word-across-copies`    | A search word saved on one copy works on the other; the check that the other copy's product documents carry it is marked `fixme`                                   |
 | `contact-message-rounds`       | One Contact Us message is imported once while both copies run the round, and once when Gmail's answer is lost (the gateway simulator's stand-in Gmail counts them) |
-| `ccavenue-return-and-notice`   | CCAvenue's return to one copy and its notice to the other: one payment, coupon use, gift card and Order confirmed (N-07, N-08)                                     |
-| `paypal-webhook-beside-return` | PayPal's webhook to one copy beside the buyer's return to the other: one capture, one payment (N-08)                                                               |
+| `ccavenue-return-and-notice`   | CCAvenue's return to one copy and its notice to the other: one payment, coupon use, gift card and Order confirmed                                                  |
+| `paypal-webhook-beside-return` | PayPal's webhook to one copy beside the buyer's return to the other: one capture, one payment                                                                      |
 | `money-actions-twice`          | A refund to the card or the wallet, a payment request's cancel, and a payment landing on a staff cancel, each sent to both copies                                  |
-| `settings-seen-by-both`        | E-invoice status, sale prices and the online warehouse seen by the other copy within 25 s (N-09, N-11, N-12)                                                       |
+| `settings-seen-by-both`        | E-invoice status, sale prices and the online warehouse seen by the other copy within 25 s                                                                          |
 
 The money races pay at the gateway simulator and post the gateway's answer to the copy they choose, since the
 simulator itself knows only the front. `e2e/two-copies/selling.ts` holds what they share: the shop set up to sell,
 seeded shoppers signed in through the API with the stack's fixed one-time code, admin orders, and the simulator's
-pages and webhooks. A race that shows a fault still to be fixed is marked as an expected failure (`test.fail`) with
-the fault in words; Playwright reports it as passing unexpectedly once the fix lands, and the mark goes.
+pages and webhooks. A race that exposes a known fault is marked as an expected failure (`test.fail`) with the
+fault in words. Playwright reports it as passing unexpectedly when the fault is gone, and the mark is then removed.
 
 ### The nightly drill
 
-`.github/workflows/two-copies-nightly.yml` runs the same stack with the pull-the-plug drill (NCOPY-DESIGN §3.6):
+`.github/workflows/two-copies-nightly.yml` runs the same stack with the pull-the-plug drill:
 
 ```sh
 pnpm e2e:stack -- --two-copies --pull-the-plug
@@ -250,20 +265,20 @@ check finds rows:
 - no two sent messages for one key;
 - no two runs of one timed job overlap (`jobRuns`).
 
-It only reads, so it can also check a staging database for duplicates made before a fix.
+It only reads, so it can also check a staging database.
 
 ### Files
 
-| File                                        | What it holds                                                                                    |
-| ------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `e2e/stack/run.mjs`                         | The `--two-copies` mode                                                                          |
-| `e2e/stack/copies-proxy.mjs`                | The round-robin front                                                                            |
-| `e2e/two-copies/`                           | The races and their helpers (`copies.ts`, `selling.ts`)                                          |
-| `scripts/test-support/plug-puller.mjs`      | The pull-the-plug drill                                                                          |
-| `.github/workflows/two-copies-nightly.yml`  | The nightly drill                                                                                |
-| `docker/two-copies/race-specs.json`         | The races, what each must leave, and the checks after the run                                    |
-| `docker/two-copies/ci-job.yml`              | The prepared copy of the job; the live one is `two-copies` in `ci.yml`                           |
-| `docker/two-copies/two-copies.compose.yaml` | Two of every part on the production compose (prepared; the split-server run uses its own layout) |
-| `docker/split-server/`                      | The split-server run's layout and its stand-in server image                                      |
-| `scripts/split-server/`                     | The split-server run: stand-in servers, drills, checks                                           |
-| `scripts/assert-no-duplicates.mjs`          | The read-only database checks                                                                    |
+| File                                        | What it holds                                                                                                   |
+| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `e2e/stack/run.mjs`                         | The `--two-copies` mode                                                                                         |
+| `e2e/stack/copies-proxy.mjs`                | The round-robin front                                                                                           |
+| `e2e/two-copies/`                           | The races and their helpers (`copies.ts`, `selling.ts`)                                                         |
+| `scripts/test-support/plug-puller.mjs`      | The pull-the-plug drill                                                                                         |
+| `.github/workflows/two-copies-nightly.yml`  | The nightly drill                                                                                               |
+| `docker/two-copies/race-specs.json`         | The races, what each must leave, and the checks after the run                                                   |
+| `docker/two-copies/ci-job.yml`              | A reference copy of the job that nothing runs; CI runs `two-copies` in `ci.yml`                                 |
+| `docker/two-copies/two-copies.compose.yaml` | Two of every part layered over the production compose; no run uses it (the split-server run has its own layout) |
+| `docker/split-server/`                      | The split-server run's layout and its stand-in server image                                                     |
+| `scripts/split-server/`                     | The split-server run: stand-in servers, drills, checks                                                          |
+| `scripts/assert-no-duplicates.mjs`          | The read-only database checks                                                                                   |

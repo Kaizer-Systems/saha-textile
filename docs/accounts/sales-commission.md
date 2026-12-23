@@ -76,7 +76,7 @@ Changing a bill's salesman (`PATCH /admin/orders/:orderId/salesman`, `order.edit
 - **How it counts** for PF, ESI, bonus, gratuity, TDS and professional tax is dated rule data in each payroll rules version (`earnings.salesCommission`), never a value in code. The built-in reading leaves it out of wages for PF, ESI, bonus and gratuity, except that wages are never under half of all the pay; it is salary for TDS and inside the gross for professional tax.
 - **A take-back with no commission to cover it** is a payslip deduction, within what the rules' limit on deductions leaves after PF, ESI, professional tax, TDS, the welfare fund and the advance.
 - **Approve.** The run claims its commission in the approval's own transaction: each entry is marked paid by this run, over the version read. An entry therefore reaches payroll once. A second approval, another month's run prepared on the same entry, or a return that cut an entry after the run was prepared is refused with `payroll_commission_changed`; preparing the run again puts it right.
-- **Payslip.** A Sales commission earning, a "Sales commission taken back" deduction when there is one, and what is still on hold by month. An edited payslip keeps all three; the commission is never typed over.
+- **Payslip.** A Sales commission earning with a small line naming the sales it was earned on (each sale day, the days each waited for its pay date, and what was taken back from it and why), a "Sales commission taken back" deduction when there is one, and a note of what is still on hold by month and of how commission counts for TDS, PF wages and bonus wages under the month's payroll rules. An edited payslip keeps all of it; the commission is never typed over.
 
 ## Books
 

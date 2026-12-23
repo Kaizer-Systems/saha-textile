@@ -703,6 +703,24 @@ export const PayrollRowCommission = z.object({
 });
 export type PayrollRowCommission = z.infer<typeof PayrollRowCommission>;
 
+/**
+ * The sales behind a payslip's Sales commission (Salesman and commission brief, picture d3's small line: "Sales of
+ * 2 Feb and 14 Mar (paid after 90 and 60 days), less ₹20.00 taken back for a return"): each sale day once, oldest
+ * first; how many days after its sale each fell due, each number once in the same order (a pay date on the sale day
+ * is left out); and what was taken back from the month's commission, with how many of those take-backs were for a
+ * return and how many for a bill whose salesman was changed.
+ */
+export const PayslipCommissionSales = z.object({
+	saleDays: z.array(IsoDate),
+	waitDays: z.array(z.number().int().positive()),
+	takenBackPaise: z.number().int().nonnegative(),
+	takenBackFor: z.object({
+		returns: z.number().int().nonnegative(),
+		salesmanChanges: z.number().int().nonnegative(),
+	}),
+});
+export type PayslipCommissionSales = z.infer<typeof PayslipCommissionSales>;
+
 /** S5: one person's pay for the month (paise). */
 export const PayrollRow = z.object({
 	employeeId: Id,
@@ -1442,6 +1460,13 @@ export const Payslip = z.object({
 	payslipNo: z.string().nullable().default(null),
 	/** Sales commission still on hold for later months, by month (d3's note). */
 	commissionOnHold: z.array(z.object({ month: YearMonth, paise: z.number().int() })).optional(),
+	/** d3's small line under Sales commission: the sales it was earned on; none on a payslip with no commission paid. */
+	commissionSales: PayslipCommissionSales.optional(),
+	/**
+	 * d3's note, its second sentence: how the month's Sales commission counts for TDS, PF wages and bonus wages, as the
+	 * run kept it from the payroll rules in force (a reprint never changes); none on a payslip with no commission.
+	 */
+	commissionCounts: CommissionEarningCounts.optional(),
 });
 export type Payslip = z.infer<typeof Payslip>;
 

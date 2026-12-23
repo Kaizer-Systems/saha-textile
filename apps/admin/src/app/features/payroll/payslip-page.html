@@ -56,7 +56,16 @@
 									<tr>
 										<td>
 											<!-- The month's Sales commission is an earning inside the gross (picture d3). -->
-											{{ e.key === 'added' ? e.name : ('payroll_head_' + e.key | transloco) }}
+											{{ e.key === 'added' ? e.name : ('payroll_head_' + e.key | transloco) }} @if
+											(e.key === 'sales_commission' && p.commissionSales; as sales) {
+											<!-- Picture d3, mark 1: the sales it was earned on, and what was taken back from it. -->
+											<small
+												class="d-block text-muted"
+												id="payslip_commission_sales"
+											>
+												{{ salesWords(sales) }}
+											</small>
+											}
 										</td>
 										<td class="text-end text-nowrap">{{ money(e.paise) }}</td>
 									</tr>
@@ -126,13 +135,15 @@
 						{{ 'payroll_rules_used' | transloco: { from: day(p.rulesFrom), schemes: day(p.schemesFrom ??
 						p.rulesFrom) } }}
 					</small>
-					@if (p.commissionOnHold?.length) {
-					<!-- Picture d3: what is still on hold, and the month each part falls due. -->
+					@if (p.commissionOnHold?.length || p.commissionCounts) {
+					<!-- Picture d3, mark 2: what is still on hold with the month each part falls due, and how commission counts. -->
 					<p
 						class="small mt-3 mb-0 rounded border p-2"
 						id="payslip_commission_hold"
 					>
-						{{ 'payroll_commission_on_hold' | transloco: { list: onHoldWords(p.commissionOnHold ?? []) } }}
+						@if (p.commissionOnHold?.length) { {{ 'payroll_commission_on_hold' | transloco: { list:
+						onHoldWords(p.commissionOnHold ?? []) } }} } @if (p.commissionCounts; as counts) { {{
+						countsWords(counts) }} }
 					</p>
 					}
 				</div>

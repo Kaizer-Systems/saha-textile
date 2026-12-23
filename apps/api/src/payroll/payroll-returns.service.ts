@@ -57,6 +57,7 @@ import {
 	SHOP_DETAILS_REPOSITORY,
 	STATUTORY_FILING_REPOSITORY,
 } from '../infra/tokens';
+import { CommissionPayrollService } from '../commission/commission-payroll.service';
 import { DocumentFormatsService } from '../documents/document-formats.service';
 import { payslipData, pfChargesShare } from '../documents/payslip-print';
 import { accountsRefusal } from '../ledger/accounts-refusal';
@@ -122,6 +123,12 @@ export class PayrollReturnsService {
 		@Optional()
 		@Inject(AccountsTemplatesService)
 		private readonly templates: Pick<AccountsTemplatesService, 'ruleSetEntries'> | null = null,
+		/**
+		 * Salesman and commission brief, picture d3: the sales behind a payslip's Sales commission line. Not optional
+		 * where the app wires it; services built by hand in tests leave it out, and their payslips have no such line.
+		 */
+		@Inject(CommissionPayrollService)
+		private readonly commission: Pick<CommissionPayrollService, 'salesBehind'> | null = null,
 	) {}
 
 	/**
@@ -317,6 +324,12 @@ export class PayrollReturnsService {
 			payslipNo: row.payslipNo ?? null,
 			// d3's note: what is still on hold for later months, as the run saw it (a reprint never changes).
 			...(row.commission?.onHold.length ? { commissionOnHold: row.commission.onHold } : {}),
+			// d3's small line and the note's second sentence: the sales behind the commission paid, and how the run's
+			// rules counted it.
+			...(row.commission?.entries.length && this.commission
+				? { commissionSales: await this.commission.salesBehind(employeeId, row.commission) }
+				: {}),
+			...(row.commission ? { commissionCounts: row.commission.counts } : {}),
 		};
 	}
 

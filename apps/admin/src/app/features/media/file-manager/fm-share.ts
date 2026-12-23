@@ -15,6 +15,7 @@ import {
 	type ShareLinkCreate,
 	type ShareLinksResponse,
 } from '@core/media-library/media-library.gateway';
+import { AuthStore } from '@core/state/auth.store';
 import { MEDIA_LIBRARY_KEY } from '@data-access/queries/media-library.queries';
 import { FileSizePipe, PluralPipe } from '@shared/pipes/language.pipes';
 import { translatedOptions } from '@shared/ui/select/translated-options';
@@ -47,6 +48,12 @@ export class FmShare {
 	private readonly gateway = inject(MediaLibraryGateway);
 	private readonly queries = inject(QueryClient);
 	private readonly transloco = inject(TranslocoService);
+	private readonly auth = inject(AuthStore);
+	/**
+	 * Making a link, changing its end and stopping it ask Make share links since 23 Dec 2026 (they asked Edit files
+	 * before). Someone without it still sees the links and can copy an address.
+	 */
+	readonly canShare = computed(() => this.auth.permissions().includes('attachment.share'));
 
 	/** Set by `start()` right after the popup opens. */
 	readonly file = signal<MediaFileRow | null>(null);

@@ -147,8 +147,16 @@
 		<span>{{ 'fm_share_public_warning' | transloco }}</span>
 	</div>
 	<p class="small text-muted mb-0">{{ 'fm_share_public_note' | transloco }}</p>
-	} @else {
+	} @else { @if (!canShare()) {
+	<p
+		class="help-text"
+		id="fm_share_not_allowed"
+	>
+		{{ 'fm_share_needs_permission' | transloco }}
+	</p>
+	}
 	<div class="theme-form">
+		@if (canShare()) {
 		<div class="row g-3 align-items-end mb-2">
 			<div class="col-md-5">
 				<label
@@ -204,7 +212,7 @@
 			</div>
 			}
 		</div>
-		@if (who() === 'anyone') {
+		} @if (canShare() && who() === 'anyone') {
 		<div class="d-flex align-items-center mb-3 gap-2">
 			<div class="form-check form-switch mb-0 ps-0">
 				<label class="switch switch-sm">
@@ -331,7 +339,7 @@
 					</td>
 					<td>{{ link.createdByName ?? '—' }}</td>
 					<td>
-						@if (link.state === 'active') {
+						@if (link.state === 'active' && canShare()) {
 						<ul id="actions">
 							<li>
 								<a

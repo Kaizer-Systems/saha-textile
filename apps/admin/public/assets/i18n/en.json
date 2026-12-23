@@ -2563,6 +2563,7 @@
 	"fm_share_expiry_never": "Never",
 	"fm_share_pick_date": "Pick the date the link stops working.",
 	"fm_share_create": "Create link",
+	"fm_share_needs_permission": "Making a link, changing when it stops or stopping it needs the “Make share links” permission. You can still copy an address.",
 	"fm_share_ask_password": "Ask for a password",
 	"fm_share_password": "Password (at least 4 characters)",
 	"fm_share_new_link": "New link",

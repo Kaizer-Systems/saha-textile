@@ -172,6 +172,29 @@
 										>
 											<i class="ri-printer-line"></i>
 										</a>
+										} @if (receiptStands(row)) {
+										<ng-container *hasPermission="'order.payment'">
+											<a
+												href="javascript:void(0)"
+												class="ms-2"
+												[id]="'biz_receipt_bounced_' + row.documentId"
+												[title]="'bounced_action' | transloco"
+												[attr.aria-label]="'bounced_action' | transloco"
+												(click)="receiptBounced(row)"
+											>
+												<i class="ri-arrow-go-back-line"></i>
+											</a>
+											<a
+												href="javascript:void(0)"
+												class="ms-2"
+												[id]="'biz_receipt_wrong_' + row.documentId"
+												[title]="'receipt_wrong_action' | transloco"
+												[attr.aria-label]="'receipt_wrong_action' | transloco"
+												(click)="receiptEnteredWrongly(row)"
+											>
+												<i class="ri-close-circle-line"></i>
+											</a>
+										</ng-container>
 										}
 									</td>
 									<td class="text-end">{{ row.amountINR > 0 ? money(row.amountINR) : '' }}</td>

@@ -19,6 +19,8 @@ import { RupeesPipe, apiProblem, rupees, shortDate, shortDateTime } from '@core/
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { GATEWAY_NAMES } from '@features/accounts/banks/gateway-names';
+import { askUndo } from '@features/accounts/document-undo';
+import { askBounced } from '@features/accounts/receipt-bounced-popup';
 import { askConfirmComment, askReason } from '@features/purchasing/shared/popups';
 import { ActsAtDirective, RecordAtDirective } from '@shared/directives/acts-at.directive';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
@@ -86,6 +88,8 @@ const STEP_AT: Partial<Record<Order['status'], number>> = {
 
 /** The order was paid, then gave some or all of it back: its total still reads as paid (B7-RF3). */
 const PAID_WORDS: readonly Order['paymentStatus'][] = ['paid', 'part_refunded', 'refunded'];
+/** The methods a person types in on this page (the server's `ManualPaymentMethod`): only these are taken back here. */
+const TYPED_BY_HAND: readonly OrderPayment['method'][] = ['upi', 'bankTransfer', 'cashOnDelivery', 'card'];
 
 /** "Moulik Patra" → "Moulik", as the brief's history and request lines write staff names. */
 function firstName(name: string): string {
@@ -1431,6 +1435,46 @@ export class Details {
 			const fresh = await this.query.refetch();
 			if (fresh.data) await this.requestPayment(null);
 		}
+	}
+
+	/**
+	 * A-31: the two ways a payment typed in by hand is taken back, offered while it still counts as received and no
+	 * refund has reached it (the server's own rule, `paymentUndoRefusal`).
+	 */
+	paymentStands(payment: OrderPayment): boolean {
+		return (
+			payment.state === 'received' &&
+			TYPED_BY_HAND.includes(payment.method) &&
+			!(payment.refundedINR ?? 0) &&
+			!(payment.refundClaimedINR ?? 0)
+		);
+	}
+
+	/** A-31 "Cheque bounced": the money came and failed; the order is due again from the bank's return day. */
+	async paymentBounced(payment: OrderPayment): Promise<void> {
+		const order = this.order();
+		if (!order) return;
+		const done = await askBounced(this.modals, {
+			what: rupees(payment.amountINR),
+			receivedOn: payment.receivedOn ?? payment.recordedAt.slice(0, 10),
+			// An order's buyer has no account to carry a bank's charge: none is offered here.
+			chargeLedgers: [],
+			act: (write) => firstValueFrom(this.gateway.paymentBounced(order.id, payment.id, write)),
+		});
+		if (done) await this.refresh('bounced_done');
+	}
+
+	/** A-31 "Receipt entered wrongly": the payment never happened; the order is due again. */
+	async paymentEnteredWrongly(payment: OrderPayment): Promise<void> {
+		const order = this.order();
+		if (!order) return;
+		const done = await askUndo(this.modals, this.transloco, {
+			title: 'receipt_wrong_title',
+			body: 'receipt_wrong_body',
+			params: { what: rupees(payment.amountINR) },
+			act: (reason) => firstValueFrom(this.gateway.paymentEnteredWrongly(order.id, payment.id, reason)),
+		});
+		if (done) await this.refresh('receipt_wrong_done');
 	}
 
 	async markReceived(payment: OrderPayment): Promise<void> {

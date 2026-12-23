@@ -3,7 +3,7 @@ title: Customers and business accounts
 description: Add and look after a customer, add a business that buys on account, set its credit limit and days, put it on hold or block it, record what it pays, send its statement, and read a wallet or a gift card.
 status: implemented
 audience: [beginner, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 search_keywords: add customer activation link customer page addresses offers stop offers delete restore customer ledger business add business buys from us credit limit credit days standing credit on hold blocked record a receipt TDS deducted statement export set-off wallet held money owed by the customer gift cards promotional card block resend refund to buyer
 source_of_truth:
     - apps/admin/src/app/features/customer
@@ -125,6 +125,15 @@ On the business's page, the **Customer account** card has **Export statement**. 
 6. Press **Record ₹…**.
 
 The receipt gets its number when it is saved, the business's balance and credit used go down, and each order it settles shows the payment. With no order waiting, the receipt stays on the account.
+
+### When a cheque bounces, or a receipt was entered wrongly
+
+A receipt is never edited. On the **Customer account** table, each receipt's row has two small buttons beside its print button, for people who may record payments. Hover names them.
+
+- **Cheque bounced**: the money came in and the bank returned it. Enter **Returned on**, the day on the bank's statement or return memo, and why. If the bank charged you and you pass the charge on, tick **Add the bank's charge, to recover it from the customer**, type the amount and choose the ledger it goes to. Press **Record the bounce**. If that month is closed, the page asks **Book it on <day>?** with the first open day.
+- **Receipt entered wrongly**: the money never came, for example a wrong amount, a wrong business or the same receipt typed twice. Type why and press **Undo it**.
+
+Either way the orders the receipt paid show as due again, and the account gets a row saying what happened. After a bounce, TDS the customer deducted still counts; after a wrong entry it is taken back with the rest. A receipt can be taken back once. If a refund was already paid from the money, the page says to deal with the refund first.
 
 ## Put a business on hold, or block it
 

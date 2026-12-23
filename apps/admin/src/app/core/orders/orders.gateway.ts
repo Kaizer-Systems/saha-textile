@@ -62,6 +62,8 @@ import type {
 	SavedAddressRow,
 	StatusChangeWrite,
 	WalletView,
+	ReceiptBounced,
+	ReceiptUndone,
 } from '@saha-textile/contracts';
 
 /** Every order screen reads under this key, so a change refreshes them all. */
@@ -325,6 +327,24 @@ export class OrdersGateway {
 
 	recordPayment(id: string, body: ManualPaymentWrite): Observable<Order> {
 		return this.http.post<Order>(this.api(`/${this.id(id)}/payments`), body, PAGE_EXPLAINS_ERRORS);
+	}
+
+	/** A-31 "Cheque bounced": a payment typed in by hand whose money came and failed. */
+	paymentBounced(id: string, paymentId: string, body: ReceiptBounced): Observable<ReceiptUndone> {
+		return this.http.post<ReceiptUndone>(
+			this.api(`/${this.id(id)}/payments/${this.id(paymentId)}/bounced`),
+			body,
+			PAGE_EXPLAINS_ERRORS,
+		);
+	}
+
+	/** A-31 "Receipt entered wrongly": a payment typed in by hand that never happened. */
+	paymentEnteredWrongly(id: string, paymentId: string, reason: string): Observable<ReceiptUndone> {
+		return this.http.post<ReceiptUndone>(
+			this.api(`/${this.id(id)}/payments/${this.id(paymentId)}/entered-wrongly`),
+			{ reason },
+			PAGE_EXPLAINS_ERRORS,
+		);
 	}
 
 	markReceived(id: string, paymentId: string, body: MarkPaymentReceivedWrite): Observable<Order> {

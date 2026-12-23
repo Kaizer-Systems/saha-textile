@@ -7,6 +7,7 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { injectQueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
+import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import {
 	BUSINESSES_KEY,
 	BusinessesGateway,
@@ -18,7 +19,10 @@ import {
 import { ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
 import { RupeesPipe, ShortDatePipe, rupees, shortDate } from '@core/purchasing/purchasing-format';
 import { PurchasingGateway, injectSupplierSummaryQuery } from '@core/purchasing/purchasing.gateway';
+import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { askUndo } from '@features/accounts/document-undo';
+import { askBounced } from '@features/accounts/receipt-bounced-popup';
 import { askReason } from '@features/purchasing/shared/popups';
 import { exportSupplierStatement, recordSupplierPayment } from '@features/purchasing/shared/supplier-actions';
 import { statementLink } from '@features/purchasing/supplier/supplier-page';
@@ -80,6 +84,8 @@ export class BusinessPage {
 	private readonly transloco = inject(TranslocoService);
 	private readonly queryClient = injectQueryClient();
 	private readonly gateway = inject(BusinessesGateway);
+	private readonly auth = inject(AuthStore);
+	private readonly ledgers = inject(LedgerGateway);
 
 	readonly id = toSignal(this.route.paramMap.pipe(map((params) => params.get('id'))), { initialValue: null });
 	readonly query = injectBusinessQuery(() => this.id());
@@ -249,6 +255,51 @@ export class BusinessPage {
 			act: (reason) => firstValueFrom(this.gateway.reverseSetOff(id, row.documentId, { reason })),
 		});
 		if (done) await this.refresh('biz_setoff_reversed');
+	}
+
+	/**
+	 * A-31: the two ways a receipt is taken back, offered on a receipt's own row while nothing has taken it back yet
+	 * (no "Cheque bounced" or "Receipt entered wrongly" row of the same receipt on the page).
+	 */
+	receiptStands(row: LedgerStatementRow): boolean {
+		if (row.kind !== 'receipt' || row.side !== 'receivable') return false;
+		return !(this.receivable.data()?.rows ?? []).some(
+			(other) =>
+				other.documentId === row.documentId &&
+				(other.kind === 'receiptBounced' || other.kind === 'receiptReversed'),
+		);
+	}
+
+	/** A-31 "Cheque bounced": the money came and failed; turned round on the bank's return day. */
+	async receiptBounced(row: LedgerStatementRow): Promise<void> {
+		const id = this.id();
+		if (!id) return;
+		const ledgers = this.auth.permissions().includes('accounts.index')
+			? await firstValueFrom(this.ledgers.chart()).then(
+					(chart) => chart.ledgers.filter((l) => l.active !== false && l.handPosting),
+					() => [],
+				)
+			: [];
+		const done = await askBounced(this.modals, {
+			what: row.documentNumber ?? this.money(-row.amountINR),
+			receivedOn: row.at.slice(0, 10),
+			chargeLedgers: ledgers.map((l) => ({ id: l.id, name: l.name })),
+			act: (write) => firstValueFrom(this.gateway.receiptBounced(id, row.documentId, write)),
+		});
+		if (done) await this.refresh('bounced_done');
+	}
+
+	/** A-31 "Receipt entered wrongly": the receipt never happened; all of it is taken back. */
+	async receiptEnteredWrongly(row: LedgerStatementRow): Promise<void> {
+		const id = this.id();
+		if (!id) return;
+		const done = await askUndo(this.modals, this.transloco, {
+			title: 'receipt_wrong_title',
+			body: 'receipt_wrong_body',
+			params: { what: row.documentNumber ?? this.money(-row.amountINR) },
+			act: (reason) => firstValueFrom(this.gateway.receiptEnteredWrongly(id, row.documentId, reason)),
+		});
+		if (done) await this.refresh('receipt_wrong_done');
 	}
 
 	async recordReceipt(): Promise<void> {

@@ -21,6 +21,8 @@ import type {
 	BusinessZoneWrite,
 	LedgerQuery,
 	LedgerStatement,
+	ReceiptBounced,
+	ReceiptUndone,
 	SetOffSettingWrite,
 	SetOffReverseWrite,
 	SetOffWrite,
@@ -104,6 +106,24 @@ export class BusinessesGateway {
 		return this.http.get(this.api(`/${this.id(id)}/documents/${this.id(documentId)}/pdf`), {
 			responseType: 'blob',
 		});
+	}
+
+	/** A-31 "Cheque bounced": a receipt on account whose money came and failed. */
+	receiptBounced(id: string, receiptId: string, body: ReceiptBounced): Observable<ReceiptUndone> {
+		return this.http.post<ReceiptUndone>(
+			this.api(`/${this.id(id)}/receipts/${this.id(receiptId)}/bounced`),
+			body,
+			PAGE_EXPLAINS_ERRORS,
+		);
+	}
+
+	/** A-31 "Receipt entered wrongly": a receipt on account that never happened. */
+	receiptEnteredWrongly(id: string, receiptId: string, reason: string): Observable<ReceiptUndone> {
+		return this.http.post<ReceiptUndone>(
+			this.api(`/${this.id(id)}/receipts/${this.id(receiptId)}/entered-wrongly`),
+			{ reason },
+			PAGE_EXPLAINS_ERRORS,
+		);
 	}
 
 	reverseSetOff(id: string, documentId: string, body: SetOffReverseWrite): Observable<unknown> {

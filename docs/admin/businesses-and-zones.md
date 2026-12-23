@@ -4,7 +4,7 @@ wide: true
 description: How businesses that buy from or sell to Saha Textile are kept (details, credit, standing, receipts, set-offs, addresses) and how price zones set what each business pays.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 source_of_truth:
     - apps/admin/src/app/features/business
     - apps/admin/src/app/features/zone
@@ -56,6 +56,23 @@ Two steps bring stored receipts to the same rule:
 - Data migration `0026-receipt-tds-rows` adds the TDS row to the account of a receipt stored without one.
 - `BooksCatchUpService.releaseReceiptTdsLegs` runs at every API start. A posted receipt whose voucher holds only the money received gets its TDS leg as a separate journal on the receipt voucher's own day and location, with TDS receivable debited and Debtors credited. The journal is keyed `businessReceipt:<id>:tds`, so it posts once, and the receipt's voucher is never edited. A receipt whose day the books refuse (a locked period, a filed month, a day before the books start) is not posted; the API log lists it with the reason at every start until it is corrected in an open period.
 
+#### Taking a receipt back
+
+A receipt on the account is never edited, and its voucher can't be reversed on Accounts › Vouchers. Two actions sit on the receipt's own row in the account table, for people with `order.payment`. Each is offered until one of them has been used.
+
+| Action                      | When                                                                | What it does                                                                                                                                                                                                   |
+| --------------------------- | ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Cheque bounced**          | The money came in and the bank returned it                          | Turns the receipt's entry round on the bank's return day. TDS the customer deducted stays: it is booked again against them and keeps settling the same orders, oldest first. A row **Cheque bounced** is added |
+| **Receipt entered wrongly** | The money never came: a wrong amount, a wrong customer, a duplicate | Turns all of it round, TDS included, dated today. Rows **Receipt entered wrongly, taken back** and a reversal of the TDS row are added, and the TDS receivable record is marked reversed                       |
+
+In both, every order the receipt settled stops counting its share and shows as due again. The receipt's shares are found by its RC number, so a receipt split over several orders is un-allocated exactly as it was allocated. An order's money is worked out again by the one order money rule; nothing stored is patched. An invoice on credit that had been found settled is read by the reminder round again.
+
+**Cheque bounced** asks for **Returned on** (not after today, not before the receipt) and why. When that month is shut for receipts, the pop-up asks **Book it on <day>?** with the first open day. A person may also tick **Add the bank's charge, to recover it from the customer**, type the amount and pick the ledger it goes to: the customer's account is debited and that ledger credited, as an ordinary entry. No amount, rate or ledger for the charge is fixed anywhere.
+
+Refusals, shown in the pop-up in words: a refund was paid or is being paid from the money (`payment_refunded`); an accepted bank line is matched to a receipt said to be entered wrongly (`undo_bank_matched`); the receipt was already taken back the other way (`receipt_already_bounced`, `receipt_already_reversed`). A second press, or two people at once, record one: each reversal has a key of its own, each share is taken back by one guarded write, and each account row has an id made from the receipt.
+
+Release step `0060-receipts-reversed-apart-from-their-orders` lists receipts and order payments whose entry was reversed on the voucher page before these actions existed while the order or account still counts the money. Using the action on such a receipt books nothing more and brings the order and the account into line.
+
 ### Set-off
 
 A set-off settles what a business owes the shop against what the shop owes it, as one journal entry shown in both accounts. It is off by default. On the business form, **Set-off between its accounts** (`business.settle`) sets a business to either **Off** (each account is settled by payment; a one-off set-off needs its own signed copy) or **Allowed under a written agreement** with an agreement **Reference**, **Signed on**, **Valid until** and the signed copy chosen from Media. A set-off is capped at the smaller of the two balances; a JV number is given when it is saved. It is never edited or deleted: a mistake is undone by **Reverse this set-off**, a reversing entry with its own reason. Invoices and input credit are unchanged; a set-off only settles balances.
@@ -79,24 +96,25 @@ A business holds at least one of the two roles; a save with neither is refused (
 
 ### API
 
-| Method and path                                                      | Permission        |
-| -------------------------------------------------------------------- | ----------------- |
-| `GET /admin/businesses`                                              | `business.index`  |
-| `GET /admin/businesses/buyers`                                       | `order.create`    |
-| `GET /admin/businesses/:id`                                          | `business.index`  |
-| `POST /admin/businesses`                                             | `business.create` |
-| `PUT /admin/businesses/:id`                                          | `business.edit`   |
-| `POST /admin/businesses/:id/standing`                                | `business.hold`   |
-| `POST /admin/businesses/:id/zone`                                    | `business.assign` |
-| `GET /admin/businesses/:id/ledger`                                   | `business.index`  |
-| `GET /admin/businesses/:id/balances`                                 | `business.index`  |
-| `GET /admin/businesses/:id/documents/:documentId/pdf`                | `business.index`  |
-| `POST /admin/businesses/:id/set-off-setting`                         | `business.settle` |
-| `POST /admin/businesses/:id/set-offs`                                | `business.settle` |
-| `POST /admin/businesses/:id/set-offs/:documentId/reverse`            | `business.settle` |
-| `POST`, `PUT`, `DELETE /admin/businesses/:id/addresses[/:addressId]` | `business.edit`   |
-| `GET /admin/businesses/:id/open-orders`, `POST …/receipts`           | `order.payment`   |
-| `GET /admin/businesses/:id/wallet`, `GET …/owed`                     | `business.index`  |
+| Method and path                                                                    | Permission        |
+| ---------------------------------------------------------------------------------- | ----------------- |
+| `GET /admin/businesses`                                                            | `business.index`  |
+| `GET /admin/businesses/buyers`                                                     | `order.create`    |
+| `GET /admin/businesses/:id`                                                        | `business.index`  |
+| `POST /admin/businesses`                                                           | `business.create` |
+| `PUT /admin/businesses/:id`                                                        | `business.edit`   |
+| `POST /admin/businesses/:id/standing`                                              | `business.hold`   |
+| `POST /admin/businesses/:id/zone`                                                  | `business.assign` |
+| `GET /admin/businesses/:id/ledger`                                                 | `business.index`  |
+| `GET /admin/businesses/:id/balances`                                               | `business.index`  |
+| `GET /admin/businesses/:id/documents/:documentId/pdf`                              | `business.index`  |
+| `POST /admin/businesses/:id/set-off-setting`                                       | `business.settle` |
+| `POST /admin/businesses/:id/set-offs`                                              | `business.settle` |
+| `POST /admin/businesses/:id/set-offs/:documentId/reverse`                          | `business.settle` |
+| `POST`, `PUT`, `DELETE /admin/businesses/:id/addresses[/:addressId]`               | `business.edit`   |
+| `GET /admin/businesses/:id/open-orders`, `POST …/receipts`                         | `order.payment`   |
+| `POST …/receipts/:receiptId/bounced`, `POST …/receipts/:receiptId/entered-wrongly` | `order.payment`   |
+| `GET /admin/businesses/:id/wallet`, `GET …/owed`                                   | `business.index`  |
 
 The list accepts `q`, `role` (`all`, `customer`, `supplier`, `both`), `standing`, `zoneId`, `page` and `pageSize` (at most 100, default 15). The ledger has two sides, `receivable` and `payable`, built from append-only entries in `ledgerEntries`. Businesses are stored in the `suppliers` collection, with the customer role in `roles.customer`; a supplier with no customer role is stored the same way. Saves are audited (`business.create`, and the others under `business.*`).
 

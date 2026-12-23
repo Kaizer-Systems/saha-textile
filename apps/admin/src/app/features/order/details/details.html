@@ -1033,6 +1033,32 @@
 						>
 							{{ 'ord_mark_received' | transloco }}
 						</button>
+						} @if (payment.voided; as taken) {
+						<!-- A-31: why a payment no longer counts, and since which day. -->
+						<div class="small text-muted mt-1">
+							{{ 'payment_voided_' + taken.why | transloco: { day: day(taken.on) } }} · {{ taken.reason }}
+						</div>
+						} @if (paymentStands(payment)) {
+						<button
+							*hasPermission="'order.payment'"
+							appActsAt
+							type="button"
+							class="btn btn-link btn-sm d-block mt-1 p-0"
+							[id]="'ord_payment_bounced_' + payment.id"
+							(click)="paymentBounced(payment)"
+						>
+							{{ 'bounced_action' | transloco }}
+						</button>
+						<button
+							*hasPermission="'order.payment'"
+							appActsAt
+							type="button"
+							class="btn btn-link btn-sm d-block mt-1 p-0"
+							[id]="'ord_payment_wrong_' + payment.id"
+							(click)="paymentEnteredWrongly(payment)"
+						>
+							{{ 'receipt_wrong_action' | transloco }}
+						</button>
 						}
 					</ng-template>
 					} @else if (!requests().length) {

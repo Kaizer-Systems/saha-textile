@@ -147,6 +147,15 @@ Each received payment gets a receipt number and **Print receipt**. Payments wait
 
 The **From abroad** tab records a bank transfer from outside India with the bank's rate, the charges and the FIRA or FIRC number; it is offered while the shop exports ([Money from abroad and export details](../business-flows/payment-and-order-lifecycle.md#money-from-abroad-and-export-details)).
 
+### Taking a payment back
+
+A payment typed by hand that still counts as received shows two actions under its status, for people with `order.payment`:
+
+- **Cheque bounced** (`POST …/payments/:paymentId/bounced`): the money came and failed. Its entry is turned round on the bank's return day, with **Book it on <day>?** when that month is shut.
+- **Receipt entered wrongly** (`POST …/payments/:paymentId/entered-wrongly`): the payment never happened. Its entry is turned round today; refused while an accepted bank line is matched to it.
+
+The payment goes to **Void** and shows why and since when. The order's balance is worked out again by the order money rule, so the order shows as due; an invoice on credit is read by the reminder round again. Neither is offered once a refund has been paid or claimed from the payment, nor on a gateway, wallet, gift card or set-off payment. A receipt's share of an order on account is taken back on the business's account ([Businesses](./businesses-and-zones.md#taking-a-receipt-back)). No bank charge is added here.
+
 ### A payment request
 
 **Request online payment** (`order.send`) asks the gateway to send its own request for no more than is due: rupees through the INR gateway, other currencies through PayPal, priced at that day's rate with the markup.

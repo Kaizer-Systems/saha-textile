@@ -754,6 +754,8 @@
 		>
 			{{ 'close' | transloco }}
 		</button>
+		@if (openCan('pay_by_bank')) {
+		<!-- Only once the gateway has answered that it made no refund: never on an unanswered one (owner, 23 Dec 2026). -->
 		<button
 			type="button"
 			class="btn btn-outline"
@@ -762,7 +764,7 @@
 		>
 			{{ 'rf_pay_by_bank' | transloco }}
 		</button>
-		@if (firstOpen()?.how === 'gateway') {
+		} @if (openCan('send') || openCan('ask_gateway')) {
 		<button
 			type="button"
 			class="btn btn-theme"
@@ -770,7 +772,7 @@
 			(click)="retryOpen()"
 		>
 			<i class="ri-refresh-line"></i>
-			{{ 'rf_try_again' | transloco }}
+			{{ openResumeWords() | transloco }}
 		</button>
 		} } @else {
 		<button

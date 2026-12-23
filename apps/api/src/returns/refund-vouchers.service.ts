@@ -517,12 +517,19 @@ export class RefundVouchersService {
 	 * down, the books refuse the entry) stays as it is, to be resumed from its own row: it never undoes another's
 	 * success, and the request still answers with every voucher as it stands.
 	 */
-	private async sendAll(made: readonly RefundVoucher[], actorId: string | null, now: Date): Promise<RefundVoucher[]> {
-		const out: RefundVoucher[] = [];
-		for (const voucher of made)
-			out.push(
-				await this.send(voucher, actorId, now).catch((error: unknown) => this.stopped(voucher, error, now)),
+	private async sendAll(
+		made: readonly RefundVoucher[],
+		actorId: string | null,
+		now: Date,
+	): Promise<RefundVoucherView[]> {
+		const out: RefundVoucherView[] = [];
+		for (const voucher of made) {
+			const next = await this.send(voucher, actorId, now).catch((error: unknown) =>
+				this.stopped(voucher, error, now),
 			);
+			// Each comes back with what may be done to it now, so the result pop-up offers exactly that.
+			out.push({ ...next, actions: refundVoucherActions(next) });
+		}
 		return out;
 	}
 
@@ -799,7 +806,7 @@ export class RefundVouchersService {
 		write: MoneyLeftRefundWrite,
 		actor: Actor,
 		now = new Date(),
-	): Promise<RefundVoucher[]> {
+	): Promise<RefundVoucherView[]> {
 		const order = await this.order(orderId);
 		const left = order.moneyLeft;
 		if (!left || left.settledAt) throw new BadRequestException(accountsRefusal('money_left_none'));
@@ -983,7 +990,7 @@ export class RefundVouchersService {
 	}
 
 	/** Sends the vouchers a gift card's give-back saved, one by one; one that fails waits on its own row. */
-	sendGiftCardRefund(made: readonly RefundVoucher[], actor: Actor, now = new Date()): Promise<RefundVoucher[]> {
+	sendGiftCardRefund(made: readonly RefundVoucher[], actor: Actor, now = new Date()): Promise<RefundVoucherView[]> {
 		return this.sendAll(made, actor.id, now);
 	}
 

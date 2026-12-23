@@ -10,7 +10,7 @@
 				<div
 					class="d-inline-block ms-2"
 					[class.status-success]="v.status === 'refunded'"
-					[class.status-pending]="v.status === 'waiting_for_gateway'"
+					[class.status-pending]="v.status === 'waiting_for_gateway' || v.status === 'to_send'"
 					[class.status-danger]="v.status === 'failed'"
 				>
 					<span>{{ 'rf_status_' + v.status | transloco }}</span>
@@ -29,7 +29,7 @@
 				<i class="ri-printer-line"></i>
 				{{ 'inv_print' | transloco }}
 			</button>
-			@if (canAct()) { @if (v.how === 'gateway') {
+			@if (actions().includes('send') || actions().includes('ask_gateway')) {
 			<button
 				type="button"
 				class="btn btn-theme"
@@ -38,9 +38,9 @@
 				(click)="retry()"
 			>
 				<i class="ri-refresh-line"></i>
-				{{ 'rf_try_again' | transloco }}
+				{{ resumeWords() | transloco }}
 			</button>
-			}
+			} @if (actions().includes('pay_by_bank')) {
 			<button
 				type="button"
 				class="btn btn-outline"
@@ -95,6 +95,12 @@
 						<div class="col-md-3 col-6">
 							<span class="text-muted d-block">{{ 'rf_gateway_answer' | transloco }}</span>
 							<b class="text-danger">{{ 'rf_gateway_refused' | transloco: { reason: v.refusal } }}</b>
+						</div>
+						} @if (v.stoppedWhy; as why) {
+						<!-- Why our own step stopped the last time it was sent, in the server's words. -->
+						<div class="col-md-3 col-6">
+							<span class="text-muted d-block">{{ 'rf_stopped_why' | transloco }}</span>
+							<b class="text-danger">{{ stoppedWords(why) }}</b>
 						</div>
 						} @if (v.buyerAsked; as a) {
 						<!-- Owner, 7 Dec 2026: rupee money paid to the wallet because the buyer asked, with their words. -->

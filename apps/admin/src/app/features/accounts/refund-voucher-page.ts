@@ -104,12 +104,21 @@ export class RefundVoucherPage {
 				.map((back) => ({ ended: back.ended, text: words(back) })),
 		};
 	});
-	/** Try again or pay by hand: only while the money hasn't gone back, and only with the right to refund. */
-	readonly canAct = computed(
-		() =>
-			!!this.voucher.data() &&
-			this.voucher.data()?.status !== 'refunded' &&
-			this.auth.permissions().includes('refund.action'),
+	/**
+	 * What may be done to this voucher now, as the server says with it (one rule for the API and every screen): send it,
+	 * ask the gateway again, pay by bank transfer. Only with the right to refund. A voucher waiting for the gateway's
+	 * answer never offers the bank transfer, and a set-off, wallet or gift card voucher never does either.
+	 */
+	readonly actions = computed(() =>
+		this.auth.permissions().includes('refund.action') ? (this.voucher.data()?.actions ?? []) : [],
+	);
+	/** The resume button's words: "Send it now", "Try again" after a refusal, "Ask the gateway again" while waiting. */
+	readonly resumeWords = computed(() =>
+		this.actions().includes('send')
+			? 'rf_send_now'
+			: this.voucher.data()?.status === 'failed'
+				? 'rf_try_again'
+				: 'rf_ask_gateway_again',
 	);
 
 	/**
@@ -121,6 +130,13 @@ export class RefundVoucherPage {
 		if (v.status === 'refunded') return t('rf_changed_refunded');
 		if (v.status === 'kept') return t('rf_changed_not_yet');
 		return t('rf_changed_still_due', { amount: wholeRupees(v.amountINR + v.markupINR) });
+	}
+
+	/** Why a send stopped: the refusal's own words when the screens have them, else the code as the server gave it. */
+	stoppedWords(why: string): string {
+		const key = refundProblemKey(why) ?? `rf_problem_${why}`;
+		const words = this.transloco.translate(key);
+		return words === key ? why : words;
 	}
 
 	day(iso: string): string {

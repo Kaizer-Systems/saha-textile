@@ -40,6 +40,7 @@ import type {
 	ParcelPiece,
 	RefundHowWrite,
 	RefundVoucher,
+	RefundVoucherView,
 	SetOffView,
 	Shipment,
 	ShippedWrite,
@@ -626,6 +627,18 @@ export class OrderStatusPopup {
 	]);
 	/** The footer's Try again and Pay by bank transfer act on the first refund not gone through. */
 	readonly firstOpen = computed(() => stillOpen(this.answer() ?? [])[0] ?? null);
+	/** Whether the first refund not gone through may be sent, asked again or paid by bank now, as the server says. */
+	openCan(action: RefundVoucherView['actions'][number]): boolean {
+		return !!(this.firstOpen() as RefundVoucherView | null)?.actions?.includes(action);
+	}
+	/** "Send it now", "Try again" after a refusal, "Ask the gateway again" while its answer is not known. */
+	readonly openResumeWords = computed(() =>
+		this.openCan('send')
+			? 'rf_send_now'
+			: this.firstOpen()?.status === 'failed'
+				? 'rf_try_again'
+				: 'rf_ask_gateway_again',
+	);
 
 	/** Reads the order once its cancel is saved: did the cancellation email go? Unknown reads as not sent. */
 	private async readEmailed(orderId: string): Promise<void> {

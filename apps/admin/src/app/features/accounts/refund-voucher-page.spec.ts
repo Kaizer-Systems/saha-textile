@@ -125,18 +125,18 @@ function setup(
 describe('a refund voucher’s page (C2)', () => {
 	it('loads the voucher, its order’s pieces and its log, and offers Try again only while it hasn’t gone back', async () => {
 		const { fixture, page } = setup();
-		expect([page.canAct(), page.pieces(), page.history()]).toEqual([false, 0, []]);
+		expect([page.actions().length > 0, page.pieces(), page.history()]).toEqual([false, 0, []]);
 		fixture.detectChanges();
 		await vi.waitFor(() => expect(page.voucher.data()).toBeTruthy());
 		await vi.waitFor(() => expect(page.pieces()).toBe(3));
 		await vi.waitFor(() => expect(page.history()).toHaveLength(1));
-		expect(page.canAct()).toBe(true);
+		expect(page.actions().length > 0).toBe(true);
 		expect([page.day('2026-11-22'), page.inr(2600)]).toEqual(['22 Nov 2026', '₹2,600.00']);
 		for (const options of [{ current: { status: 'refunded' } }, { permissions: [] }]) {
 			const other = setup(options);
 			other.fixture.detectChanges();
 			await vi.waitFor(() => expect(other.page.voucher.data()).toBeTruthy());
-			expect(other.page.canAct()).toBe(false);
+			expect(other.page.actions().length > 0).toBe(false);
 		}
 		expect(setup({ id: null }).page.id()).toBe('');
 	});

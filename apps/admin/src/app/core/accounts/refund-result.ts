@@ -231,10 +231,17 @@ export function rowResults(
 	});
 }
 
+/**
+ * Not answered yet: waiting for the gateway, or (23 Dec 2026) saved "to send" and not sent yet. Neither has gone back,
+ * and neither is a refusal.
+ */
+const notAnswered = (v: Pick<Voucher, 'status'>): boolean =>
+	v.status === 'waiting_for_gateway' || v.status === 'to_send';
+
 /** The vouchers not gone through, refused ones first (the footer's Try again and Pay by bank transfer act on the first). */
 export const stillOpen = <V extends Voucher>(vouchers: readonly V[]): V[] => [
 	...vouchers.filter((v) => v.status === 'failed'),
-	...vouchers.filter((v) => v.status === 'waiting_for_gateway'),
+	...vouchers.filter((v) => notAnswered(v)),
 ];
 
 /**
@@ -277,7 +284,7 @@ export function refundAlert(
 	// A refund that put nothing back (promotional gift card money) did not go through to the buyer.
 	const done = vouchers.filter((v) => wentThrough(v) && !nothingBack(v)).length;
 	const refused = vouchers.filter((v) => v.status === 'failed');
-	const waiting = vouchers.filter((v) => v.status === 'waiting_for_gateway');
+	const waiting = vouchers.filter((v) => notAnswered(v));
 	const open = [
 		...(refused.length ? [t(...counted('rf_res_refused', refused.length))] : []),
 		...(waiting.length ? [t(...counted('rf_res_waiting', waiting.length))] : []),
@@ -397,12 +404,11 @@ export function happenedRows(
 		rows.push({
 			done: false,
 			title: t('rf_change_payment_title'),
-			text:
-				v.status === 'waiting_for_gateway'
-					? t('rf_res_payment_waiting', { amount })
-					: v.refusal
-						? t('rf_res_payment_refused', { amount, reason: v.refusal })
-						: t('rf_res_payment_refused_plain', { amount }),
+			text: notAnswered(v)
+				? t('rf_res_payment_waiting', { amount })
+				: v.refusal
+					? t('rf_res_payment_refused', { amount, reason: v.refusal })
+					: t('rf_res_payment_refused_plain', { amount }),
 		});
 	}
 	rows.push({
@@ -442,7 +448,7 @@ export function refundToast(
 	const message = [
 		...wentLines(vouchers, t, money),
 		...open.map((v) =>
-			v.status === 'waiting_for_gateway'
+			notAnswered(v)
 				? t('rf_toast_waiting_line', { amount: money(reached(v)) })
 				: v.refusal
 					? t('rf_toast_refused_line', { amount: money(reached(v)), reason: v.refusal })

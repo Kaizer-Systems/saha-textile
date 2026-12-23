@@ -1525,6 +1525,12 @@
 								<span class="text-muted">{{ 'ord_pay_refunded' | transloco }}</span>
 								<span>{{ balance.refundedINR | rupees }}</span>
 							</li>
+							} @if ((balance.creditedINR ?? 0) > 0) {
+							<!-- A-58 (23 Dec 2026): credit notes in force lower what the order is worth, and so what it owes. -->
+							<li class="d-flex justify-content-between">
+								<span class="text-muted">{{ 'ord_credit_notes_off' | transloco }}</span>
+								<span>{{ balance.creditedINR ?? 0 | rupees }}</span>
+							</li>
 							} @if (promoGivenBack() > 0) {
 							<!-- B10-PROMO screens: never money, so apart from Refunded. -->
 							<li class="d-flex justify-content-between">

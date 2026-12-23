@@ -7,7 +7,7 @@ import type {
 	CancelAndRefundWrite,
 	EditLogEntry,
 	RefundByHand,
-	RefundVoucher,
+	RefundVoucherView,
 	SetOffView,
 	WaitingPiecesCancelResult,
 	WaitingPiecesCancelWrite,
@@ -26,8 +26,8 @@ export class RefundVouchersGateway {
 	private readonly voucher = (id: string, rest = '') =>
 		`${runtimeConfig.apiUrl}/admin/accounts/refund-vouchers/${encodeURIComponent(id)}${rest}`;
 
-	cancelAndRefund(orderId: string, write: CancelAndRefundWrite): Observable<RefundVoucher[]> {
-		return this.http.post<RefundVoucher[]>(
+	cancelAndRefund(orderId: string, write: CancelAndRefundWrite): Observable<RefundVoucherView[]> {
+		return this.http.post<RefundVoucherView[]>(
 			`${runtimeConfig.apiUrl}/admin/orders/${encodeURIComponent(orderId)}/cancel-and-refund`,
 			write,
 		);
@@ -43,8 +43,9 @@ export class RefundVouchersGateway {
 			write,
 		);
 	}
-	get(id: string): Observable<RefundVoucher> {
-		return this.http.get<RefundVoucher>(this.voucher(id));
+	/** The voucher with what may be done to it now (`actions`), as the server's one rule says. */
+	get(id: string): Observable<RefundVoucherView> {
+		return this.http.get<RefundVoucherView>(this.voucher(id));
 	}
 	log(id: string): Observable<EditLogEntry[]> {
 		return this.http.get<EditLogEntry[]>(this.voucher(id, '/log'));
@@ -52,11 +53,12 @@ export class RefundVouchersGateway {
 	pdf(id: string): Observable<Blob> {
 		return this.http.get(this.voucher(id, '/pdf'), { responseType: 'blob' });
 	}
-	retry(id: string): Observable<RefundVoucher> {
-		return this.http.post<RefundVoucher>(this.voucher(id, '/retry'), {});
+	/** Sends a voucher still to send, or asks its gateway again with the same reference; never a second voucher. */
+	retry(id: string): Observable<RefundVoucherView> {
+		return this.http.post<RefundVoucherView>(this.voucher(id, '/retry'), {});
 	}
-	byHand(id: string, write: RefundByHand): Observable<RefundVoucher> {
-		return this.http.post<RefundVoucher>(this.voucher(id, '/by-hand'), write);
+	byHand(id: string, write: RefundByHand): Observable<RefundVoucherView> {
+		return this.http.post<RefundVoucherView>(this.voucher(id, '/by-hand'), write);
 	}
 }
 

@@ -347,6 +347,28 @@ describe('Transfer back (B7-ED5)', () => {
 		expect([page.pieces(), page.valueINR(), page.note()]).toEqual([30, 13_920, 'tr_back_note_default']);
 		// Each piece is a card on a phone and a tablet, a table row on a desktop.
 		expect(fixture.nativeElement.querySelectorAll('.d-lg-none .rounded.border').length).toBe(2);
+		// B11-TRBACK: on a desktop the item takes the spare width, the two counts are narrow and right-aligned, and the
+		// Send back box is a fixed narrow width with room after it, its cost note under it, left-aligned.
+		const heads = [...fixture.nativeElement.querySelectorAll('table thead th')] as HTMLElement[];
+		expect(heads.map((th) => [th.className, th.style.width])).toEqual([
+			['text-start', ''],
+			['text-end', '150px'],
+			['text-end', '150px'],
+			['text-start', '180px'],
+		]);
+		const cells = [...fixture.nativeElement.querySelectorAll('table tbody tr:first-child td')] as HTMLElement[];
+		expect(cells.map((td) => td.className)).toEqual([
+			'text-start',
+			'text-end text-nowrap',
+			'text-end text-nowrap',
+			'text-start',
+		]);
+		const rowBox = cells[3]!.querySelector('input') as HTMLInputElement;
+		expect([
+			rowBox.className.includes('w-auto'),
+			rowBox.classList.contains('form-control-sm'),
+			rowBox.style.width,
+		]).toEqual([false, true, '112px']);
 		// Round 10: the boxes carry no max, so the browser keeps them as wide as drawn; a number past the cap goes back
 		// to the cap in the box too.
 		const boxes = [...fixture.nativeElement.querySelectorAll('input[type="number"]')] as HTMLInputElement[];
@@ -412,6 +434,11 @@ describe('Transfer back (B7-ED5)', () => {
 		expect([page.rows().length, page.pieces(), page.valueINR()]).toEqual([2, 2, 1_600]);
 		expect([page.costed(page.rows()[0]!.offer), page.uncosted(page.rows()[0]!.offer)]).toEqual([1, 1]);
 		expect(text).toContain('tr_back_uncosted');
+		// B11-TRBACK: on a desktop the cost note sits under the Send back box, in its left-aligned cell.
+		const sendCell = fixture.nativeElement.querySelector('table tbody tr:first-child td:last-child') as HTMLElement;
+		expect([sendCell.className, sendCell.firstElementChild?.tagName, sendCell.lastElementChild?.className]).toEqual(
+			['text-start', 'INPUT', 'help-text d-block mt-1'],
+		);
 		page.setSend(page.rows()[0]!.offer, 2);
 		expect([page.sendOf(page.rows()[0]!.line), page.valueINR()]).toEqual([1, 1_600]);
 		expect(page.ewayKey({ ...t, ewayBillFromINR: null } as never)).toBeNull();

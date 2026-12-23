@@ -62,14 +62,33 @@
 		</div>
 		}
 	</div>
+	<!-- B11-TRBACK (owner, 23 Dec 2026): the item takes the spare width; the counts are narrow and right-aligned; the
+		Send back box is a fixed narrow width with room after it and the cost note under it, left-aligned. Widths as the
+		purchase bill's line table sets them (entry-form.html), so the theme table's fixed layout stops sharing the width
+		out equally. -->
 	<div class="table-responsive datatable-wrapper border-table d-none d-lg-block mb-3">
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
 					<th class="text-start">{{ 'counter_item' | transloco }}</th>
-					<th>{{ 'tr_back_received' | transloco }}</th>
-					<th>{{ 'tr_back_free' | transloco }}</th>
-					<th>{{ 'tr_back_send' | transloco }}</th>
+					<th
+						class="text-end"
+						style="width: 150px"
+					>
+						{{ 'tr_back_received' | transloco }}
+					</th>
+					<th
+						class="text-end"
+						style="width: 150px"
+					>
+						{{ 'tr_back_free' | transloco }}
+					</th>
+					<th
+						class="text-start"
+						style="width: 180px"
+					>
+						{{ 'tr_back_send' | transloco }}
+					</th>
 				</tr>
 			</thead>
 			<tbody>
@@ -79,12 +98,13 @@
 						{{ row.line.title }}
 						<small class="d-block text-muted">{{ row.line.sku }}</small>
 					</td>
-					<td>{{ text(row.offer.received, row.line.soldBy) }}</td>
-					<td>{{ text(row.offer.free, row.line.soldBy) }}</td>
-					<td>
+					<td class="text-end text-nowrap">{{ text(row.offer.received, row.line.soldBy) }}</td>
+					<td class="text-end text-nowrap">{{ text(row.offer.free, row.line.soldBy) }}</td>
+					<td class="text-start">
 						<input
 							#rowBox
-							class="form-control w-auto"
+							class="form-control form-control-sm"
+							style="width: 112px"
 							type="number"
 							min="0"
 							[attr.aria-label]="'tr_back_send' | transloco"
@@ -92,7 +112,7 @@
 							(ngModelChange)="setSend(row.offer, $event, rowBox)"
 						/>
 						@if (uncosted(row.offer) > 0) {
-						<small class="help-text d-block">
+						<small class="help-text d-block mt-1">
 							{{ 'tr_back_uncosted' | transloco: { costed: text(costed(row.offer), row.line.soldBy), rest:
 							text(uncosted(row.offer), row.line.soldBy) } }}
 						</small>

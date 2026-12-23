@@ -217,6 +217,10 @@ Read these in order before changing the admin:
 5. [Styles and dark mode](./styles-and-dark-mode.md): the style layers, named colours and dark mode.
 6. [Contributor recipes](./contributor-recipes): add a feature step by step.
 
+### Mental model
+
+A request for a screen passes the router and its guards, lands in a shell, and loads one feature. The feature reads through a query and a typed gateway, from the API or, on the scaffold screens, from a static file.
+
 ```mermaid
 flowchart LR
     Operator["Operator"] --> Router["Angular Router"]

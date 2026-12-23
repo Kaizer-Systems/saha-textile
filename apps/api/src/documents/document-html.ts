@@ -664,7 +664,8 @@ body{margin:0;font-family:${FONT};font-size:${page.base};color:#1f2933;line-heig
 .dz-table thead{display:table-header-group}
 .dz-table th,.dz-hsn th{background:#f0f4f8;font-size:.75em;letter-spacing:.04em;text-transform:uppercase;text-align:left;padding:4px 5px;color:#3e4c59}
 .dz-table td,.dz-hsn td{padding:4px 5px;border-bottom:1px solid #eef2f6;vertical-align:top}
-.dz-num{text-align:right;white-space:nowrap}
+/* A number column's heading sits over its numbers, on the right (a heading's own left rule is the stronger one). */
+.dz-num,.dz-table th.dz-num,.dz-hsn th.dz-num{text-align:right;white-space:nowrap}
 .dz-item{display:flex;gap:4px}.dz-depth-1{padding-left:16px!important}.dz-depth-2{padding-left:32px!important}
 .dz-elbow{color:#9aa5b1}.dz-sub{font-size:.8em;color:#7b8794}
 .dz-set td{background:#f8fafc;font-weight:700}

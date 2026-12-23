@@ -4,7 +4,7 @@ wide: true
 description: How every printable document is laid out — one active format per document, the format builder, the renderer that turns a format and a document into HTML and PDF, and which screens print on it.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 source_of_truth:
     - packages/contracts/src/document-formats.ts
     - packages/core-domain/src/documents/specs.ts
@@ -142,6 +142,7 @@ Each statement has two starter formats, `dfm_<statement>_standard` for the PDF a
 `apps/api/src/documents/document-html.ts` turns a format and a document's data (`DocumentData`: values, address boxes, rows, totals, signatures) into one HTML page:
 
 - the paper as a CSS `@page` rule; page numbers ("Page 1 of 2") and, on pages after the first, a running header with the document, its number and the shop;
+- number columns (quantity, rate, taxable value, tax, amount) with their headings and their figures both on the right;
 - a set as a heading row with no amount or tax and its price in words, its pieces indented with their own HSN and tax ("share of set"), free items in green italics at ₹0 with the printed price struck, extras tagged;
 - totals closing with the total, round off just above it;
 - every value escaped; the running header escapes quotes, backslashes and `<` for CSS.

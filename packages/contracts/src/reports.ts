@@ -558,6 +558,11 @@ export const AuditReport = z.object({
 	rows: z.array(AuditReportRow),
 	total: z.number().int().nonnegative(),
 	counts: z.record(AuditChip, z.number().int().nonnegative()),
+	/**
+	 * False when the period holds more audit entries than one read takes, so the rows, the total and the counts are
+	 * of its newest entries only: the screen says so and asks for a shorter period. Absent or true: the whole period.
+	 */
+	complete: z.boolean().optional(),
 });
 export type AuditReport = z.infer<typeof AuditReport>;
 

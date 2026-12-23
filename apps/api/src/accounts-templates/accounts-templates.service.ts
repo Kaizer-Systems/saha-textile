@@ -70,6 +70,7 @@ import {
 	published,
 } from '@saha-textile/core-domain';
 
+import { yearStartMonthOf } from '../common/company-year';
 import {
 	ACCOUNTS_TEMPLATE_REPOSITORY,
 	ADMIN_USER_REPOSITORY,
@@ -553,7 +554,9 @@ export class AccountsTemplatesService {
 			this.ruleSetEntries('RS-LIMITS'),
 			this.scope(),
 		]);
-		const year = precedingFinancialYear(day, profile?.financialYearStartMonth ?? 4);
+		// The year before, by the company's own year (Settings › Company); until the profile is saved, that
+		// setting's own default, never a month written here.
+		const year = precedingFinancialYear(day, yearStartMonthOf(profile));
 		const facts = {
 			deductor: scope.deductor as NonNullable<RuleScope['deductor']>,
 			turnover: profile ? turnoverOf(profile, year) : null,

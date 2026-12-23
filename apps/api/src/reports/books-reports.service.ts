@@ -287,7 +287,7 @@ export class BooksReportsService {
 
 	/** U8: the books' changes in the period, by chip, searched, one page at a time; counts per chip. */
 	async auditReport(query: AuditReportQuery): Promise<AuditReport> {
-		const { rows } = await this.auditRows(query);
+		const { rows, complete } = await this.auditRows(query);
 		const words = query.q?.toLowerCase();
 		const searched = words
 			? rows.filter((r) =>
@@ -304,6 +304,6 @@ export class BooksReportsService {
 			query.chip === 'all' ? searched : searched.filter((r) => r.categories.includes(query.chip as never));
 		const sorted = [...chosen].sort((a, b) => b.at.localeCompare(a.at));
 		const start = (query.page - 1) * query.pageSize;
-		return { rows: sorted.slice(start, start + query.pageSize), total: sorted.length, counts };
+		return { rows: sorted.slice(start, start + query.pageSize), total: sorted.length, counts, complete };
 	}
 }

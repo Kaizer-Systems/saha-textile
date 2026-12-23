@@ -278,12 +278,41 @@ stock together. Count where offers the reader's own locations from `GET /admin/s
 All Stock came from, else (for someone who works at only some) the header's or their first; "Every location" only
 for someone who works at every one. The API refuses a location outside the starter's reach
 (`location_out_of_reach`) and every location from anyone else (`location_required`). Accounts › Reports › CARO 3(ii)(a) filters and exports by location
-(`?locationId=`). The year-end check "stock counted this year" passes when every location that holds stock has a
-posted count this year, or a count of every location was posted.
+(`?locationId=`). How a year's stock is settled at its close is described in
+[Year close](../accounts/year-close.md#the-year-end-stock).
 
 Sales during the count are added back to the expected figure, but for a line already counted only what moved before
 it was counted (its `countedAt`): a piece sold after the counter saw the shelf left with the sale, so it is no surplus.
 A line not yet counted adds back everything since the count began.
+Saving a counted line again with the same figure, or only its note, keeps when and by whom it was counted; a changed
+figure is a new count of the line (audit 2 A-64).
+
+## Stock counts at the year end
+
+- **None found for the rest** (V-17): `POST /admin/stock-counts/:id/zero-lines` counts every line not counted that the
+  books expect nothing on as nought, in one logged step, by the person doing it (`zeroLinesConfirmed`: who, when, how
+  many). Lines with stock in the books, below nought too, still need counting; with nothing left to confirm it is
+  refused `no_empty_lines`. Nobody types nought on thousands of empty lines.
+- **Lines not counted** (V-17): Finish and Post answer `warning` (`lines_uncounted` with the number). On a count of
+  everything near an open year's end (within the distance, see [Year close](../accounts/year-close.md#the-year-end-stock))
+  they need a reason (`reason`, refused `count_uncounted_reason` without one), kept as `uncountedReason`; a reason
+  given at Finish serves at Post. A count with stocked lines not counted never settles a warehouse at the year end.
+- **A count after a year's end** (A-27): when the count was taken after the end of a year that is still open, Post
+  chooses where its differences go (`differencesTo`): the closing year, dated its last day (the default within the
+  distance), or the new year. A reason (`yearEndReason`) is needed for the new year within the distance and for the
+  closing year beyond it; a choice for any other count is refused `count_not_after_year_end`. The count keeps the choice
+  (`yearEnd`: the year, its last day, the choice, the reason, who and when).
+- **Booked to the closing year**: the stock moves when the count posts, and the books are dated the year's last day:
+  the `SA/…` number from that year's series and each item's stock voucher as a year-end adjustment, which may go into a
+  month locked or closed for ordinary entries when the person posting holds `accounts.lock` (`yearEnd.mayPostLocked`).
+  The input tax taken back on a shortage, at the rates its pieces came in at, is a voucher of its own
+  (`purchaseItcReversal`) in the first GST month from the year's end whose return for the location's GSTIN is not
+  filed and whose purchases are open: dated the year's last day in its own month, that month's last day, or the count's
+  own day. It names the count, and a filed month refuses it, so it never lands in a filed return.
+- **A late goods receipt** (A-27 with Part 9): `StockCountsService.countedSurplus(variantIds, receivedOn, locationId)`
+  lists the surplus posted counts found on the items from the receipt's day at its location (or every location), so a
+  receipt dated on or before a count but entered after it can take its pieces from that surplus instead of adding them
+  again (the purchase entry's side is builder D's).
 
 ## Back in stock
 

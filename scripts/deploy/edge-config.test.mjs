@@ -235,6 +235,48 @@ test('the edge file: an upstream per part from its lists, least busy first, kept
 	assert.doesNotMatch(TEMPLATE, /^\s*brotli\b/m);
 });
 
+test('the books import: its own location with its own request limit, the same as the API’s; the site keeps its own', () => {
+	// The one ceiling (a 5 MB file) and the request limit that follows from it, as the contract states them.
+	const contract = readFileSync(join(ROOT, 'packages/contracts/src/books-import.ts'), 'utf8');
+	const megabytes = (name) => {
+		const found = new RegExp(`export const ${name} = (\\d+) \\* 1024 \\* 1024;`).exec(contract);
+		assert.ok(found, `${name} is stated in megabytes in the contract`);
+		return Number(found[1]);
+	};
+	const file = megabytes('IMPORT_FILE_MAX_BYTES');
+	const body = megabytes('IMPORT_BODY_MAX_BYTES');
+	// A file's text can double when written as JSON; the request holds that and the person's choices.
+	assert.ok(body >= 2 * file + 1, `a ${file} MB file fits a ${body} MB request`);
+	const stack = readFileSync(join(ROOT, 'docker/stack/nginx/edge.conf'), 'utf8');
+	for (const [name, text] of [
+		['the server template', TEMPLATE],
+		['the stack', stack],
+	]) {
+		// The whole site's limit is untouched, and stated once.
+		assert.deepEqual(text.match(/^client_max_body_size [^;]+;/gm), ['client_max_body_size 2m;'], name);
+		// One larger limit, and only inside the import's own location.
+		assert.deepEqual(
+			text.match(/client_max_body_size [^;]+;/g)?.slice(1),
+			[`client_max_body_size ${body}m;`],
+			name,
+		);
+		const block = /location \/admin\/accounts\/import \{([^}]*)\}/.exec(text)?.[1] ?? '';
+		assert.match(block, new RegExp(`client_max_body_size ${body}m;`), name);
+	}
+	// In the template the location is `location /` of the API with the limit added: the same tries, limits and target.
+	const lines = (name) =>
+		(
+			new RegExp(`\\tlocation ${name} \\{\\n([\\s\\S]*?)\\n\\t\\}`).exec(
+				TEMPLATE.slice(TEMPLATE.indexOf('location /auth/')),
+			)?.[1] ?? ''
+		)
+			.split('\n')
+			.map((line) => line.trim())
+			.filter((line) => !line.startsWith('client_max_body_size'));
+	assert.ok(lines('/').length >= 5);
+	assert.deepEqual(lines('/admin/accounts/import'), lines('/'));
+});
+
 test('the micro-cache: anonymous shop pages for a minute, keyed by address, colour mode and currency', () => {
 	const shop = /location \/ \{\n([\s\S]*?proxy_cache pages;[\s\S]*?)\n\t\}\n/.exec(TEMPLATE)?.[1] ?? '';
 	assert.match(shop, /proxy_cache_key "\$host\$request_uri\|\$page_theme\|\$cookie_selectedCurrency";/);

@@ -3,7 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
-import { IMPORT_TEXT_MAX_CHARS } from '@saha-textile/contracts';
+import { IMPORT_FILE_MAX_BYTES } from '@saha-textile/contracts';
 import { addDays, financialYearOfDay, istDay } from '@saha-textile/core-domain/purchasing';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
@@ -117,9 +117,8 @@ export class BooksImportPage {
 		const input = event.target as HTMLInputElement;
 		const file = input.files?.[0];
 		if (!file) return;
-		const text = await file.text();
-		// A file longer than one import reads is refused here in words, before anything is sent.
-		if (text.length > IMPORT_TEXT_MAX_CHARS) {
+		// A file larger than one import takes is refused here in words, before it is read or anything is sent.
+		if (file.size > IMPORT_FILE_MAX_BYTES) {
 			input.value = '';
 			this.fileName.set('');
 			this.text.set('');
@@ -127,13 +126,14 @@ export class BooksImportPage {
 			return;
 		}
 		this.fileName.set(file.name);
-		this.text.set(text);
+		this.text.set(await file.text());
 	}
 
+	/** The one ceiling of an import, in megabytes, as the contract states it. */
 	private tooLarge(): void {
 		this.notifier.showError(
 			this.transloco.translate('import_problem_file_too_large', {
-				limit: IMPORT_TEXT_MAX_CHARS.toLocaleString('en-IN'),
+				limit: IMPORT_FILE_MAX_BYTES / (1024 * 1024),
 			}),
 		);
 	}

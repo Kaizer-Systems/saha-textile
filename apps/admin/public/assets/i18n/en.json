@@ -15139,7 +15139,7 @@
 	"import_problem_import_undone": "This import is already undone.",
 	"import_problem_import_books_in_use": "New entries have been posted since; undo them first or correct with a journal.",
 	"import_problem_import_already_brought_in": "These opening balances are already brought in for this start day and location. Undo that import first to bring them in again.",
-	"import_problem_file_too_large": "This file is too large to bring in: it holds more than {{limit}} characters. Export only the ledgers with their opening balances and try again.",
+	"import_problem_file_too_large": "This file is larger than {{limit}} MB, the most one import takes. Export only the ledgers with their opening balances and try again.",
 	"import_problem_reverse_super_admin_only": "Only the super admin can undo an import.",
 	"import_problem_export_too_large": "Too many entries for one file; choose a shorter period.",
 	"import_problem_report_period_backwards": "The period ends before it starts.",

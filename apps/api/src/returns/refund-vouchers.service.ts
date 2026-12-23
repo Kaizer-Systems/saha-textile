@@ -506,9 +506,21 @@ export class RefundVouchersService {
 										: '',
 							id,
 						);
+			// N4: a refund voucher is a GST paper (s.31(3)(e), rule 51), counted by the GST registration of the receipt
+			// voucher it refunds, else of the order's place.
+			const gstRegistrationId = await this.numbers.refundRegistration(
+				{ number: payment.receiptNumber, paymentId: payment.id },
+				locationId,
+			);
 			const voucher = RefundVoucher.parse({
 				id,
-				number: await this.numbers.issue('refundVoucher', { date: now }, context),
+				number: await this.numbers.issue(
+					'refundVoucher',
+					{ date: now, gstRegistrationId, holder: { kind: 'refundVoucher', id }, by: actor.id },
+					context,
+				),
+				// Copied value: the registration is kept as issued on purpose.
+				gstRegistrationId,
 				date: istDay(now),
 				orderId: order.id,
 				orderNumber: order.orderNumber,
@@ -1117,9 +1129,20 @@ export class RefundVouchersService {
 					: refund.outcome === 'refused'
 						? 'failed'
 						: 'waiting_for_gateway';
+			// N4: counted by the GST registration of the receipt voucher it refunds, else of the order's place.
+			const gstRegistrationId = await this.numbers.refundRegistration(
+				{ number: payment.receiptNumber, paymentId: payment.id },
+				locationId,
+			);
 			const voucher = RefundVoucher.parse({
 				id,
-				number: await this.numbers.issue('refundVoucher', { date: now }, context),
+				number: await this.numbers.issue(
+					'refundVoucher',
+					{ date: now, gstRegistrationId, holder: { kind: 'refundVoucher', id }, by: null },
+					context,
+				),
+				// Copied value: the registration is kept as issued on purpose.
+				gstRegistrationId,
 				date: istDay(now),
 				orderId: order.id,
 				orderNumber: order.orderNumber,

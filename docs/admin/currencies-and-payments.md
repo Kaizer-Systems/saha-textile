@@ -4,7 +4,7 @@ wide: true
 description: Exchange rates (PayPal's own rates or the stored rates), the PayPal markup, the daily rate fetch, and which payment gateway takes each currency.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-05'
+last_verified: '2026-12-23'
 source_of_truth:
     - packages/contracts/src/fx.ts
     - packages/core-domain/src/fx/rates.ts
@@ -22,7 +22,7 @@ source_of_truth:
 
 # Admin › Currencies and Payment method
 
-Product prices are always stored in rupees. A shopper who picks another currency sees each price converted at the active rate, with the PayPal markup added. The currency also chooses the payment gateway: rupees go to the active INR gateway, and every other currency goes to PayPal. The delivery country never changes the currency, and the currency never changes the shipping zone.
+Product prices are always stored in rupees. A shopper who picks another currency sees each price converted at the active rate, with the PayPal markup added and the result rounded to two decimals, half away from zero. The currency also chooses the payment gateway: rupees go to the active INR gateway, and every other currency goes to PayPal. The delivery country never changes the currency, and the currency never changes the shipping zone.
 
 ## Currencies page (`/currency`)
 
@@ -84,7 +84,7 @@ Two switches control the shopper popups:
 - **If a PayPal payment fails or comes back unpaid**: show "Choose your currency" on the cart, so a payer inside India can switch to ₹.
 - **If the INR gateway rejects a card from abroad**: show "Switch to your region's currency" when the gateway's reason says so and the shop sells another currency (not while PayPal's keys are missing).
 
-Tabs for PayPal, CCAvenue and Razorpay each show **Status** (takes new payments), **Test mode**, **Keys**, **Pays into (required)**, **Money waits in** and **Charges we expect**. Keys are never typed into the admin: the row only says whether they are set on the server. **Pays into** is the bank account the gateway's payouts land in. A change takes effect from the day you give (`paysInto`, oldest first, each `from` later than the one before), so earlier payouts keep their bank. A gateway takes no payments, and its **Status** switch stays off, until keys are set on the server and a bank is chosen; the tab names the gateway in a warning. **Money waits in** names the clearing account made for that gateway the first time its bank is chosen, so two gateways' money is never mixed in one account. **Charges we expect** holds the agreed charge for each way of paying (**Credit and debit cards**, **UPI**, **Net banking**, **Wallets**): a percentage, a flat rupee amount and, when one is agreed, the GST percentage on it. Left empty (the default), the GST is the rate the law gives a payment fee's service (SAC 997158) on the payment's day, from the installed GST rate list RS-HSN-RATES; no rate is kept in the settings or the code (owner lock, 12 Dec 2026). A card machine's agreed charges on Payment methods follow the same rule. It is stored for CCAvenue and Razorpay. When a gateway's own record of a payment gives its charge, that figure is used instead; PayPal's record always does. A gateway with no bank also appears on the Worklist under **Setup to finish**, and the row opens that gateway's tab.
+Tabs for PayPal, CCAvenue and Razorpay each show **Status** (takes new payments), **Test mode**, **Keys**, **Pays into (required)**, **Money waits in** and **Charges we expect**. Keys are never typed into the admin: the row only says whether they are set on the server. **Pays into** is the bank account the gateway's payouts land in. A change takes effect from the day you give (`paysInto`, oldest first, each `from` later than the one before), so earlier payouts keep their bank. A gateway takes no payments, and its **Status** switch stays off, until keys are set on the server and a bank is chosen; the tab names the gateway in a warning. **Money waits in** names the clearing account made for that gateway the first time its bank is chosen, so two gateways' money is never mixed in one account. **Charges we expect** holds the agreed charge for each way of paying (**Credit and debit cards**, **UPI**, **Net banking**, **Wallets**): a percentage, a flat rupee amount and, when one is agreed, the GST percentage on it. Left empty (the default), the GST is the rate the law gives a payment fee's service (SAC 997158) on the payment's day, from the installed GST rate list RS-HSN-RATES; no rate is kept in the settings or the code. A card machine's agreed charges on Payment methods follow the same rule. It is stored for CCAvenue and Razorpay. When a gateway's own record of a payment gives its charge, that figure is used instead; PayPal's record always does. A gateway with no bank also appears on the Worklist under **Setup to finish**, and the row opens that gateway's tab.
 
 A switched-off gateway stops new payments only; refunds and payment updates for payments it already took keep working.
 

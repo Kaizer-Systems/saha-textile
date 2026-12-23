@@ -4,7 +4,7 @@ wide: true
 description: Ticks that stay on every admin list, the product list's six bulk actions (Go Live, Take off shop, Put on sale, Discontinue, Duplicate, Delete), the row's Status switch, Save as draft on the product form and the Products › Drafts screen.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-05'
+last_verified: '2026-12-23'
 source_of_truth:
     - packages/contracts/src/product-bulk.ts
     - packages/contracts/src/product-draft.ts
@@ -41,7 +41,7 @@ The header box ticks or unticks the rows on the current page only. A table may c
 
 ## The product list
 
-Columns: No., Image, Name, SKU, Price, Stock, Status and **Show on shop**. The Status column's switch is on only for a live product, with the status in words beside it: Live, Not live yet (never been live), Off shop (taken off after being live) or Discontinued (switch locked). Switching on runs Go Live; switching off takes the product off the shop. Both ask first through the table's confirmation. The **Show on shop** column says whether the shop lists a live product: off, it stays live and stocked for sets, extras and free items, but the shop never lists it and its page answers "not found".
+Columns: No., Image, Name, SKU, Price, Stock, Status and **Show on shop**. The Status column's switch is on only for a live product, with the status in words beside it: Live, Not live yet (never been live), Off shop (taken off after being live) or Discontinued (switch locked). Switching on runs Go Live; switching off takes the product off the shop. Both ask first through the table's confirmation, and the switch is locked for someone without `product.publish` (Put products live or take them off). The **Show on shop** column says whether the shop lists a live product: off, it stays live and stocked for sets, extras and free items, but the shop never lists it and its page answers "not found".
 
 Your drafts of changes show as a "Draft of changes" chip under the product's name.
 
@@ -51,9 +51,9 @@ Each action asks first with a **dry run** — the same call with `dryRun: true`,
 
 | Action        | Route (`POST /admin/catalog/products/bulk/…`) | Right                                                     | What happens                                                                                                                                                                                                          |
 | ------------- | --------------------------------------------- | --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Go Live       | `go-live`                                     | `product.edit`                                            | The form's Go Live check per product; a product with an empty field in any language stays as it is and names the gaps.                                                                                                |
-| Take off shop | `take-off`                                    | `product.edit`                                            | Live products become `disabled`; search drops them; their pages answer "not found".                                                                                                                                   |
-| Discontinue   | `discontinue`                                 | `product.edit`                                            | Cannot be undone. Old links answer 410, or 301 to one live product or collection that is not in the batch.                                                                                                            |
+| Go Live       | `go-live`                                     | `product.publish`                                         | The form's Go Live check per product; a product with an empty field in any language stays as it is and names the gaps.                                                                                                |
+| Take off shop | `take-off`                                    | `product.publish`                                         | Live products become `disabled`; search drops them; their pages answer "not found".                                                                                                                                   |
+| Discontinue   | `discontinue`                                 | `product.publish`                                         | Cannot be undone. Old links answer 410, or 301 to one live product or collection that is not in the batch.                                                                                                            |
 | Duplicate     | `duplicate`                                   | `product.create`                                          | A copy that is not live yet, "Copy of …" in every language, codes ending `-C1` (or the next free number), no stock, no barcode, in no sale; same photos, prices, options, categories, questions and offered products. |
 | Delete        | `delete`                                      | `product.destroy`                                         | Only a product never live, never stocked (no stock history), on no order and named by no launch or sale. Everything else is refused with "discontinue it instead". The row's bin icon runs the same check.            |
 | Put on sale   | `POST /admin/events/sale-products`            | `event.edit` (existing sale) or `event.create` (new sale) | See below.                                                                                                                                                                                                            |

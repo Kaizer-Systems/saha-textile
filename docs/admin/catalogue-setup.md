@@ -82,11 +82,11 @@ The list shows **Name**, **Code** and **Price**, with search, and the row action
 
 A product points at its template with `addonTemplateCode`. The customer's measurements are saved on the cart line.
 
-| Method and path                               | Permission      |
-| --------------------------------------------- | --------------- |
-| `GET /admin/catalog/addon-templates`          | `product.index` |
+| Method and path                               | Permission                         |
+| --------------------------------------------- | ---------------------------------- |
+| `GET /admin/catalog/addon-templates`          | `product.index`                    |
 | `POST /admin/catalog/addon-templates`         | `product.edit` and `product.price` |
-| `DELETE /admin/catalog/addon-templates/:code` | `product.edit`  |
+| `DELETE /admin/catalog/addon-templates/:code` | `product.edit`                     |
 
 `POST` saves by code, so an edit replaces the template. A template carries its price, so saving one needs `product.price` as well as `product.edit`. Saves and removals are audited (`catalog.addon-template.save`, `catalog.addon-template.remove`). Templates live in `addonTemplates`. When the Settings › Languages screen links here with a missing language, only the templates lacking that language are listed.
 

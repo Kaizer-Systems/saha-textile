@@ -40,6 +40,17 @@ export default [
 	{ path: 'increments', loadComponent: () => import('./increments-page').then((m) => m.IncrementsPage) },
 	{ path: 'advances', loadComponent: () => import('./advances-page').then((m) => m.AdvancesPage) },
 	{ path: 'advances/:employeeId', loadComponent: () => import('./advances-page').then((m) => m.AdvancesPage) },
+	// Salesman and commission brief (S2, S12): the month for everyone, one person's statement, and My commission.
+	{ path: 'commission', loadComponent: () => import('./commission-page').then((m) => m.CommissionPage) },
+	{
+		path: 'commission/:employeeId',
+		loadComponent: () => import('./commission-page').then((m) => m.CommissionPage),
+	},
+	{
+		path: 'my-commission',
+		loadComponent: () => import('./commission-page').then((m) => m.CommissionPage),
+		data: { mine: true },
+	},
 	{
 		path: 'statutory',
 		loadComponent: () => import('./statutory-returns-page').then((m) => m.StatutoryReturnsPage),

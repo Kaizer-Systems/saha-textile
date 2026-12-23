@@ -593,13 +593,22 @@ export const menu: IMenu[] = [
 		icon: 'ri-team-line',
 		type: 'sub',
 		level: 1,
-		acl_permission: ['accounts.index', 'attendance.use', 'attendance.index', 'attendance.export'],
+		acl_permission: ['accounts.index', 'attendance.use', 'attendance.index', 'attendance.export', 'payroll.index'],
 		children: [
 			// Brief 26 AT1: a person's own attendance, on their phone.
 			{
 				parent_id: 27,
 				title: 'payroll_my_attendance',
 				path: '/payroll/my-attendance',
+				type: 'link',
+				level: 2,
+				permission: ['attendance.use'],
+			},
+			// Salesman and commission brief (S12): a salesman's own commission, beside My attendance.
+			{
+				parent_id: 27,
+				title: 'scm_my_commission',
+				path: '/payroll/my-commission',
 				type: 'link',
 				level: 2,
 				permission: ['attendance.use'],
@@ -653,6 +662,16 @@ export const menu: IMenu[] = [
 				type: 'link',
 				level: 2,
 				permission: ['accounts.index'],
+			},
+			// Salesman and commission brief (S2, picture d1): after Advances and loans; it stays while Sales commission
+			// is off (R3-6).
+			{
+				parent_id: 27,
+				title: 'scm_sales_commission',
+				path: '/payroll/commission',
+				type: 'link',
+				level: 2,
+				permission: ['payroll.index'],
 			},
 			{
 				parent_id: 27,

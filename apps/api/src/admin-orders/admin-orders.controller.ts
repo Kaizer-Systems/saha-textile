@@ -271,8 +271,9 @@ export class AdminOrdersController {
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('order.index')
 	@ApiOperation({ operationId: 'getAdminOrder', summary: 'Everything the order page shows, in one read' })
-	detail(@Param('id') id: string) {
-		return this.orders.detail(id);
+	detail(@Param('id') id: string, @Principal() principal?: AuthenticatedPrincipal) {
+		// The reader goes with the read: what the page says of another order follows the reader's own locations.
+		return this.orders.detail(id, new Date(), principal);
 	}
 
 	@AtPlace('order', 'act')

@@ -1000,11 +1000,22 @@ export const AdminOrderDetail = z.object({
 	 * Picture 5, "Replaced by ST-…": the buyer's other orders this order's held money was used on, each once, in the
 	 * order the money went (core-domain `replacedByOrders`, read from `moneyLeft.usedOn`); shown on each left-out row.
 	 */
-	replacedBy: z.array(z.object({ orderId: Id, orderNumber: z.string() })).optional(),
+	replacedBy: z
+		.array(
+			z.object({
+				orderId: Id,
+				orderNumber: z.string(),
+				/** True when the reader may not see that order (its location is not one of theirs): named, not linked. */
+				outOfReach: z.boolean().optional(),
+			}),
+		)
+		.optional(),
 	/**
 	 * Picture 5, "Money left over": where held money of this order went when the buyer chose another item, one entry
 	 * per use, oldest first. The amount and day are this order's own record (`moneyLeft.usedOn`); the other order's
-	 * items, total and what else was paid on it are read from that order at each request, never copied here.
+	 * items, total and what else was paid on it are read from that order at each request, never copied here, and are
+	 * sent only to a reader who may see that order: for anyone else the entry is this order's own record alone
+	 * (number, amount, day), marked `outOfReach`.
 	 */
 	moneyUsed: z
 		.array(
@@ -1013,6 +1024,8 @@ export const AdminOrderDetail = z.object({
 				orderNumber: z.string(),
 				amountINR: PriceINR,
 				at: IsoDateTime,
+				/** True when the reader may not see the other order: nothing of that order is in this entry. */
+				outOfReach: z.boolean().optional(),
 				/** The other order's own lines by name (a set by its own name, not its pieces). */
 				items: z.array(z.string()),
 				totalINR: PriceINR,

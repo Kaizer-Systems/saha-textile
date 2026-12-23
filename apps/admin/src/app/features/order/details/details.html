@@ -1940,13 +1940,17 @@
 	<small class="d-block text-muted">{{ leftOutWhy(row) }}</small>
 	@for (other of replacedBy(); track other.orderId) {
 	<small class="d-block">
-		{{ 'ord_line_replaced_by' | transloco }}
+		{{ 'ord_line_replaced_by' | transloco }} @if (other.outOfReach) {
+		<!-- An order at a location the reader may not see: named, never a link to "not found". -->
+		<span class="text-nowrap">{{ other.orderNumber }}</span>
+		} @else {
 		<a
 			class="text-nowrap"
 			[routerLink]="['/order/details', other.orderId]"
 		>
 			{{ other.orderNumber }}
 		</a>
+		}
 	</small>
 	} } @else if (line.held && (o.status === 'open' || o.status === 'awaiting_payment')) {
 	<div class="status-pending">

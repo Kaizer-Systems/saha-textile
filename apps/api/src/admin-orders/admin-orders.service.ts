@@ -95,8 +95,10 @@ import {
 	type PaypalRefundRepository,
 	piecesOf,
 	placeIn,
+	type PlaceReach,
 	type PlaceSet,
 	placesOf,
+	placeVerdict,
 	promoLeftPaise,
 	refundablePayments,
 	refundLeft,
@@ -418,6 +420,14 @@ export function dispatchedAt(shippedOn: string | null | undefined, now: string):
 export function statusStepPermission(to: Order['status']): 'order.ship' | 'order.cancel' | 'order.update' {
 	if (to === 'cancelled') return 'order.cancel';
 	return to === 'shipped' || to === 'out_for_delivery' || to === 'delivered' ? 'order.ship' : 'order.update';
+}
+
+/**
+ * The person an order page is read for: the reach the place guard left on the signed-in person (where they may
+ * look and where they may act). A caller that is not a person reading a page passes none.
+ */
+export interface OrderReader {
+	reach?: PlaceReach;
 }
 
 /** A step outside the locations the person works at is refused with the one place reason. */
@@ -856,7 +866,13 @@ export class AdminOrdersService implements OnModuleInit {
 		return order;
 	}
 
-	async detail(id: string, now = new Date()): Promise<AdminOrderDetail> {
+	/**
+	 * `reader` is the signed-in person the page is read for (the order page's own read passes them). What belongs to
+	 * another order (the "Money left over" card's items, total and payments of the order the money went to) is given
+	 * only to a reader whose locations let them see that order; with no reader (the answer of an action, a job) it is
+	 * left out.
+	 */
+	async detail(id: string, now = new Date(), reader?: OrderReader): Promise<AdminOrderDetail> {
 		const order = await this.get(id);
 		const [payments, requests, shipments, settings, courierNames, moneyStaff] = await Promise.all([
 			this.payments.listByOrder(id),
@@ -874,7 +890,8 @@ export class AdminOrdersService implements OnModuleInit {
 			await this.eWayBillLimit(order, istDay(now)),
 		);
 		const exporting = await this.exportFacts(order);
-		const moneyUsed = await this.moneyUsed(order);
+		const moneyUsed = await this.moneyUsed(order, reader);
+		const hidden = new Set(moneyUsed.filter((use) => use.outOfReach).map((use) => use.orderId));
 		const giftCardRefunds = giftCardRefundPreviews(payments, istDay(now));
 		const refundsDue = await this.refundsDue(id);
 		// The page shows the order money rule's own figures, worked out at this read: no stored copy is trusted, so an
@@ -938,7 +955,13 @@ export class AdminOrdersService implements OnModuleInit {
 			// Picture 5: each line's rows (a line with pieces left out is two), from the one rule the buyer's page reads too.
 			lineTrail: lineTrail(order, facts.invoiced ?? new Map()),
 			...(facts.taxInvoicesOn === false ? { taxInvoicesOff: true } : {}),
-			...(moneyUsed.length ? { replacedBy: replacedByOrders(order) } : {}),
+			...(moneyUsed.length
+				? {
+						replacedBy: replacedByOrders(order).map((other) =>
+							hidden.has(other.orderId) ? { ...other, outOfReach: true } : other,
+						),
+					}
+				: {}),
 			...(moneyUsed.length ? { moneyUsed } : {}),
 		};
 	}
@@ -948,18 +971,34 @@ export class AdminOrdersService implements OnModuleInit {
 	 * and day are this order's own record; the other order's items, total and what else came in on it are read from
 	 * that order now (never copied here), so they follow a later change to it. An order that can no longer be read
 	 * keeps its entry with its number and amount alone.
+	 *
+	 * The other order is another record with its own locations, so the location rule judges it by itself (core
+	 * `placeVerdict`, as the place guard does for a record a route names): a reader who may not see it gets this
+	 * order's own record alone (number, amount, day), marked `outOfReach`, and nothing of that order is read for them.
 	 */
-	private async moneyUsed(order: Order): Promise<NonNullable<AdminOrderDetail['moneyUsed']>> {
+	private async moneyUsed(
+		order: Order,
+		reader: OrderReader | undefined,
+	): Promise<NonNullable<AdminOrderDetail['moneyUsed']>> {
 		const used: NonNullable<AdminOrderDetail['moneyUsed']> = [];
 		for (const use of order.moneyLeft?.usedOn ?? []) {
 			const other = await this.orders.findById(use.orderId);
+			const own = { orderId: use.orderId, orderNumber: use.orderNumber, amountINR: use.amountINR, at: use.at };
+			if (other && !(reader?.reach && placeVerdict(reader.reach, placesOf(other), 'see') === 'ok')) {
+				used.push({
+					...own,
+					outOfReach: true,
+					items: [],
+					totalINR: use.amountINR,
+					morePaidINR: 0,
+					morePaid: [],
+				});
+				continue;
+			}
 			const payments = other ? await this.payments.listByOrder(other.id) : [];
 			const more = payments.filter((payment) => payment.method !== 'heldMoney' && paymentCameIn(payment.state));
 			used.push({
-				orderId: use.orderId,
-				orderNumber: use.orderNumber,
-				amountINR: use.amountINR,
-				at: use.at,
+				...own,
 				items: (other?.lines ?? [])
 					.filter((line) => !line.parentLineId)
 					.map((line) => line.title['en'] ?? Object.values(line.title)[0] ?? line.sku),

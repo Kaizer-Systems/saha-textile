@@ -47,6 +47,7 @@ import { givePurchaseReturnsTheirOwnSeries } from '../migrations/purchase-return
 import { countVouchersPerRegistration } from '../migrations/vouchers-per-registration';
 import { seedPremadeShippingRuleSets } from '../migrations/shipping-premade';
 import { seedPremadeCommissionRuleSets } from '../migrations/commission-premade';
+import { fillCounterBillLineCategories } from '../migrations/counter-bill-line-categories';
 import { addSalesmanToStarterTaxInvoices } from '../migrations/tax-invoice-salesman-line';
 import { fitStarterTemplateSources } from '../migrations/starter-template-sources';
 import { printDocumentsAtTheirLocation } from '../migrations/documents-own-location';
@@ -498,5 +499,12 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Payroll (24 Dec 2026): a "Tax adjustment" added to a payslip is income tax, credited to TDS payable when the run is posted and counted in the salary TDS, the TDS return and Form 16. A run posted before credited it to Other salary deductions payable. This step lists each posted or paid month whose payroll voucher holds a tax adjustment there, with the amount, for the accountant to move with a journal before that month’s TDS is deposited. Nothing is changed: no voucher, run, ledger or month, filed or not. Safe to run twice: it only reads',
 		half: 'expand',
 		up: () => listTaxAdjustmentsHeldAsOtherDeductions(),
+	},
+	{
+		id: '0071-counter-bill-line-categories',
+		description:
+			'Counter bills (24 Dec 2026): a bill’s lines carry the categories of their products, which reports by kind of product and a commission rule on a category read. The counter first wrote every line with an empty list. This step gives each such line the categories its product has today (the sale day’s were never kept) and the first of them as its main category, and from then on they stay as written, as on every other order. Only those two fields of those lines are written: no price, quantity, tax, total, status, invoice, voucher or month changes. A line whose product is gone or has no category stays empty and is counted. Safe to run twice: only a line whose list is still empty is written',
+		half: 'expand',
+		up: () => fillCounterBillLineCategories(),
 	},
 ];

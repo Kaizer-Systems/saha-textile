@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { Id, IsoDateTime } from './common';
+import { EnteredINR, hasAtMostTwoDecimals, Id, IsoDateTime } from './common';
 import { IsoDate } from './purchasing';
 
 /**
@@ -63,10 +63,10 @@ export const PaypalRefundWrite = z
 		kind: PaypalRefundKind.default('refund'),
 		transactionId: PaypalRefund.shape.transactionId,
 		date: IsoDate,
-		amount: z.number().positive(),
-		rupeesDebitedINR: z.number().positive(),
-		feeINR: z.number().nonnegative().default(0),
-		feeGstINR: z.number().nonnegative().default(0),
+		amount: z.number().positive().refine(hasAtMostTwoDecimals, { message: 'two_decimals' }),
+		rupeesDebitedINR: EnteredINR.positive(),
+		feeINR: EnteredINR.default(0),
+		feeGstINR: EnteredINR.default(0),
 		gstInvoice: z.boolean().default(false),
 		takenFrom: PaypalRefundTakenFrom,
 		bankLedgerId: Id.nullable().default(null),

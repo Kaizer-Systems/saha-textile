@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { Id, IsoDateTime } from './common';
+import { EnteredINR, Id, IsoDateTime } from './common';
 import { IsoDate } from './purchasing';
 
 /**
@@ -214,8 +214,8 @@ export type FeeChargeHow = z.infer<typeof FeeChargeHow>;
 
 export const FeeInvoiceLine = z.object({
 	what: z.string().trim().min(1).max(120),
-	taxableINR: z.number().nonnegative().max(1e9),
-	gstINR: z.number().nonnegative().max(1e9),
+	taxableINR: EnteredINR.max(1e9),
+	gstINR: EnteredINR.max(1e9),
 	how: FeeChargeHow,
 	/** Debited from our bank: the bank ledger it left from. */
 	bankLedgerId: Id.nullable().optional(),

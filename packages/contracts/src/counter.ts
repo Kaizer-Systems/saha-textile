@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { Id } from './common';
-import { PriceINR } from './common';
+import { EnteredINR, PriceINR } from './common';
 import { AdminCartLine } from './order-admin';
 import { BundleChoice } from './product-bundle';
 import { IsoDate } from './purchasing';
@@ -19,7 +19,7 @@ export type CounterPaymentMethod = z.infer<typeof CounterPaymentMethod>;
 
 export const CounterPaymentWrite = z.object({
 	method: CounterPaymentMethod,
-	amountINR: PriceINR.positive().max(100_000_000),
+	amountINR: EnteredINR.positive().max(100_000_000),
 	/** UPI or card reference; none for cash. */
 	reference: z.string().trim().max(120).default(''),
 	/** Brief 26 revision 9 (F3): the row of Settings › Payment methods and the instrument ("Which") picked. */
@@ -59,7 +59,7 @@ export const CounterSaleWrite = z.object({
 	buyer: CounterBuyerWrite,
 	payments: z.array(CounterPaymentWrite).min(1).max(5),
 	/** The cash the buyer handed over; the change is worked out and is never a line on the sheet. */
-	cashHandedINR: PriceINR.nonnegative().max(100_000_000).default(0),
+	cashHandedINR: EnteredINR.max(100_000_000).default(0),
 	/** The full tax invoice on its format's paper (A4 by default, Settings › Document formats), or the 80 mm roll. */
 	print: z.enum(['a4', 'roll80']).default('roll80'),
 	/** The total the screen showed, so a price that changed meanwhile is refused instead of charged. */

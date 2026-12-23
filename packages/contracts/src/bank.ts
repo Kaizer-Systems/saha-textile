@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { Id, IsoDateTime } from './common';
+import { EnteredINR, Id, IsoDateTime, SignedEnteredINR } from './common';
 import { IsoDate } from './purchasing';
 
 /**
@@ -40,7 +40,7 @@ export const BankAccountWrite = z.object({
 		.regex(/^[0-9A-Z]{6,20}$/, { message: 'account_number_shape' }),
 	shortName: z.string().trim().min(2).max(60),
 	/** Cash credit or overdraft: the sanctioned limit. */
-	limitINR: z.number().nonnegative().nullable().default(null),
+	limitINR: EnteredINR.nullable().default(null),
 	/** Fixed deposit: the rate and the day it matures. */
 	ratePercent: z.number().nonnegative().max(100).nullable().default(null),
 	maturesOn: IsoDate.nullable().default(null),
@@ -52,7 +52,7 @@ export const BankAccountWrite = z.object({
 	 */
 	locationIds: z.array(Id).max(200).default([]),
 	/** Money in it on the opening day: negative for an overdrawn or borrowed balance. */
-	openingINR: z.number().default(0),
+	openingINR: SignedEnteredINR.default(0),
 	openingOn: IsoDate.nullable().default(null),
 	chequeFrom: z.string().trim().max(12).default(''),
 	chequeTo: z.string().trim().max(12).default(''),

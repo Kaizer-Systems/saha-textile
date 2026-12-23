@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { Id, IsoDateTime } from './common';
+import { EnteredINR, Id, IsoDateTime } from './common';
 import { IsoDate } from './purchasing';
 
 /**
@@ -118,7 +118,7 @@ export type BillParcelsUpload = z.infer<typeof BillParcelsUpload>;
 /** DB1: parcels picked by hand, each with what the bill charged for it. */
 export const BillParcelsPick = z.object({
 	parcels: z
-		.array(z.object({ shipmentId: Id, amountINR: z.number().nonnegative() }))
+		.array(z.object({ shipmentId: Id, amountINR: EnteredINR }))
 		.min(1)
 		.max(500),
 	version: z.number().int().nonnegative().nullable(),

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { Id, IsoDateTime } from './common';
+import { EnteredINR, Id, IsoDateTime } from './common';
 import { PaymentGateway } from './order';
 import { ParcelPiece, PaymentMethod } from './order-payment';
 import { GiftCardRefundLot } from './gift-cards';
@@ -356,7 +356,7 @@ export type CreditNoteDraftWrite = z.infer<typeof CreditNoteDraftWrite>;
 
 /** B10: lower a line's price by an amount, tax included. */
 export const PriceAdjustmentWrite = z.object({
-	lines: z.array(z.object({ lineId: z.string(), lowerByINR: z.number().nonnegative() })).min(1),
+	lines: z.array(z.object({ lineId: z.string(), lowerByINR: EnteredINR })).min(1),
 	reason: z.string().trim().min(1).max(300),
 	refundTo: z.enum(['original_payment', 'customer_account']),
 });
@@ -609,7 +609,7 @@ export const ExtraChargeDebitNoteWrite = z.object({
 	orderId: Id,
 	invoiceId: Id,
 	shipmentId: Id,
-	amountINR: z.number().positive().max(10_000_000),
+	amountINR: EnteredINR.positive().max(10_000_000),
 	ratePercent: z.number().min(0).max(40),
 	reason: z.string().trim().min(5).max(300),
 });

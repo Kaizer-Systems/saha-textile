@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { TemplateCode } from './accounts-templates';
-import { Id, IsoDateTime, PriceINR } from './common';
+import { EnteredINR, Id, IsoDateTime, PriceINR } from './common';
 import { RoleKey, VoucherAttachment } from './ledger';
 import { IsoDate, PaymentMode, TdsOnPayment } from './purchasing';
 
@@ -96,7 +96,7 @@ export const SelfInvoiceWrite = z.object({
 	ruleKey: z.string().min(1),
 	forMonth: SelfInvoice.shape.forMonth,
 	receivedOn: IsoDate,
-	taxableINR: PriceINR.refine((value) => value > 0, { message: 'amount_positive' }),
+	taxableINR: EnteredINR.refine((value) => value > 0, { message: 'amount_positive' }),
 	/** The version the form was opened on; null for a new one. */
 	version: z.number().int().nonnegative().nullable().default(null),
 });
@@ -128,7 +128,7 @@ export type SelfInvoiceCancel = z.infer<typeof SelfInvoiceCancel>;
 
 /** D3: pay the supplier of a self-invoice; a payment voucher is issued with it (Rule 52). */
 export const SelfInvoicePayWrite = z.object({
-	amountINR: PriceINR.refine((value) => value > 0, { message: 'amount_positive' }),
+	amountINR: EnteredINR.refine((value) => value > 0, { message: 'amount_positive' }),
 	paidOn: IsoDate,
 	mode: PaymentMode,
 	reference: z.string().trim().max(80).nullable().default(null),

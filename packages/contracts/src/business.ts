@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { PhoneNumber, PhoneNumberInput, SavedAddressRow, SavedAddressWrite } from './address-book';
-import { Id, IsoDateTime, PriceINR } from './common';
+import { EnteredINR, Id, IsoDateTime, PriceINR } from './common';
 import { Gstin, Pan } from './gst';
 import { PaymentPlaceWrite } from './payment-methods';
 import { IsoDate, Supplier, SupplierWrite, supplierPlaceIssues } from './purchasing';
@@ -127,7 +127,7 @@ export const BusinessWrite = z
 		customer: z
 			.object({
 				zoneId: Id,
-				creditLimitINR: PriceINR.max(100_000_000),
+				creditLimitINR: EnteredINR.max(100_000_000),
 				creditDays: z.number().int().min(0).max(365),
 			})
 			.nullable(),
@@ -264,7 +264,7 @@ export type LedgerStatement = z.infer<typeof LedgerStatement>;
 export const BusinessReceiptWrite = z.object({
 	/** Revision 9 adds a card machine's payment (F4). */
 	method: z.enum(['upi', 'bankTransfer', 'cash', 'cheque', 'card']),
-	amountINR: PriceINR.positive().max(100_000_000),
+	amountINR: EnteredINR.positive().max(100_000_000),
 	reference: z.string().trim().min(1).max(80),
 	receivedOn: IsoDate,
 	note: z.string().trim().max(500).nullable().default(null),
@@ -279,14 +279,14 @@ export const BusinessReceiptWrite = z.object({
 	 */
 	tdsDeducted: z
 		.object({
-			amountINR: PriceINR.positive().max(100_000_000),
+			amountINR: EnteredINR.positive().max(100_000_000),
 			section: z.string().trim().min(2).max(20),
 		})
 		.nullable()
 		.optional(),
 	/** Empty: oldest first. Otherwise the amount set against each order. */
 	allocations: z
-		.array(z.object({ orderId: Id, amountINR: PriceINR.positive() }))
+		.array(z.object({ orderId: Id, amountINR: EnteredINR.positive() }))
 		.max(200)
 		.default([]),
 });
@@ -304,7 +304,7 @@ export type BusinessOpenOrder = z.infer<typeof BusinessOpenOrder>;
 
 /** A set-off entry (so02, so03): at most the smaller balance; shown in both accounts as one journal. */
 export const SetOffWrite = z.object({
-	amountINR: PriceINR.positive(),
+	amountINR: EnteredINR.positive(),
 	/** Under the standing agreement, or a one-off with its own signed copy. */
 	basis: z.discriminatedUnion('kind', [
 		z.object({ kind: z.literal('standingAgreement') }),

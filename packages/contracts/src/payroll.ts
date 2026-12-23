@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { Id, IsoDateTime } from './common';
+import { EnteredINR, Id, IsoDateTime } from './common';
 import { YearMonth } from './ledger';
 import { BiometricColumns } from './locations';
 import { IsoDate } from './purchasing';
@@ -315,9 +315,9 @@ export type PayrollOverpayment = z.infer<typeof PayrollOverpayment>;
  * deduction limit), or, for someone who has left, it stays due from them.
  */
 export const OverpaymentRecord = z.object({
-	amountINR: z.number().positive().max(10_000_000),
+	amountINR: EnteredINR.positive().max(10_000_000),
 	/** How much each later run recovers; ignored for someone who has left. */
-	perMonthINR: z.number().nonnegative().max(10_000_000),
+	perMonthINR: EnteredINR.max(10_000_000),
 	note: z.string().trim().min(3).max(300),
 	/** The employee's version, as every change to the person checks. */
 	version: z.number().int().nonnegative(),
@@ -1473,10 +1473,10 @@ export type StatutoryFile = z.infer<typeof StatutoryFile>;
 
 /** S9: an advance given to an employee, paid from a cash or bank ledger. */
 export const AdvanceGive = z.object({
-	amountINR: z.number().positive().max(10_000_000),
+	amountINR: EnteredINR.positive().max(10_000_000),
 	givenOn: IsoDate,
 	ledgerId: Id,
-	perMonthINR: z.number().nonnegative().max(10_000_000),
+	perMonthINR: EnteredINR.max(10_000_000),
 	note: z.string().trim().max(200).default(''),
 	version: z.number().int().nonnegative(),
 });
@@ -1519,7 +1519,7 @@ export type AdvanceSchedule = z.infer<typeof AdvanceSchedule>;
 export const RevisionWay = z.discriminatedUnion('kind', [
 	z.object({ kind: z.literal('percent'), pct: z.number().min(-90).max(500) }),
 	z.object({ kind: z.literal('amount'), monthINR: z.number().min(-10_000_000).max(10_000_000) }),
-	z.object({ kind: z.literal('ctc'), yearINR: z.number().positive().max(1_000_000_000) }),
+	z.object({ kind: z.literal('ctc'), yearINR: EnteredINR.positive().max(1_000_000_000) }),
 	z.object({ kind: z.literal('heads'), structure: SalaryStructureWrite }),
 ]);
 export type RevisionWay = z.infer<typeof RevisionWay>;

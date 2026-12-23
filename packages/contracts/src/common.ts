@@ -137,6 +137,12 @@ export function hasAtMostTwoDecimals(amount: number): boolean {
 export const EnteredINR = PriceINR.refine(hasAtMostTwoDecimals, { message: 'two_decimals' });
 
 /**
+ * A typed rupee amount that may go below nought (an overdrawn bank's opening balance): at most two decimals, either
+ * sign (owner, 23 Dec 2026, B11-ED3T: every amount typed on an accounts document takes two decimals at most).
+ */
+export const SignedEnteredINR = z.number().finite().refine(hasAtMostTwoDecimals, { message: 'two_decimals' });
+
+/**
  * A catalog price in whole rupees. Paise are not a saree price. Foreign
  * currencies may still show decimals; that conversion is never written back here.
  */

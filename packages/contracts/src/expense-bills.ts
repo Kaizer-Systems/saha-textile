@@ -197,7 +197,13 @@ export const ExpenseBillPayWrite = SelfInvoicePayWrite.extend({
 	 * Brief 26 revision 10, H2: on a bill in another currency, how much of it this pays in that currency; `amountINR` is
 	 * then the rupees the bank or card charged, and the difference from the bill's own rate is exchange gain or loss.
 	 */
-	foreignAmount: z.number().positive().max(1e10).nullable().optional(),
+	foreignAmount: z
+		.number()
+		.positive()
+		.max(1e10)
+		.refine(hasAtMostTwoDecimals, { message: 'two_decimals' })
+		.nullable()
+		.optional(),
 	/** H2: Form 15CA / 15CB for a transfer abroad, or that neither was needed. */
 	remittance: RemittanceRecord.nullable().optional(),
 });
@@ -205,7 +211,7 @@ export type ExpenseBillPayWrite = z.infer<typeof ExpenseBillPayWrite>;
 
 /** H3: set a posted bill against the supplier's advance held (a journal: the supplier debited, the advance credited). */
 export const ExpenseBillSetOffWrite = z.object({
-	amountINR: z.number().positive().max(1e10),
+	amountINR: EnteredINR.positive().max(1e10),
 	date: IsoDate,
 	version: z.number().int().nonnegative(),
 });
@@ -217,7 +223,7 @@ export type SupplierAdvanceWrite = z.infer<typeof SupplierAdvanceWrite>;
 
 /** H3: "Used this month": what of a prepaid recharge was used, moved to the supplier's expense ledger. */
 export const PrepaidUseWrite = z.object({
-	amountINR: z.number().positive().max(1e10),
+	amountINR: EnteredINR.positive().max(1e10),
 	date: IsoDate,
 	note: z.string().trim().max(200).default(''),
 });
@@ -242,7 +248,7 @@ export const ExpenseBillCreditNoteWrite = z.object({
 	number: z.string().trim().min(1).max(40),
 	date: IsoDate,
 	lines: z
-		.array(z.object({ line: z.number().int().nonnegative(), taxableINR: z.number().positive().max(1e10) }))
+		.array(z.object({ line: z.number().int().nonnegative(), taxableINR: EnteredINR.positive().max(1e10) }))
 		.min(1)
 		.max(50),
 	version: z.number().int().nonnegative(),

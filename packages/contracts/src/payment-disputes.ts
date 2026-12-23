@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { Id, IsoDateTime } from './common';
+import { EnteredINR, hasAtMostTwoDecimals, Id, IsoDateTime } from './common';
 import { PaymentMethodName, PaymentPlaceWrite } from './payment-methods';
 import { IsoDate } from './purchasing';
 
@@ -25,6 +25,8 @@ export const DisputeMoneyFrom = z.enum(['gateway_balance', 'bank']);
 export type DisputeMoneyFrom = z.infer<typeof DisputeMoneyFrom>;
 
 const Rupees = z.number().nonnegative();
+/** B11-ED3T: rupees as the pop-ups type them, two decimals at most. */
+const TypedRupees = EnteredINR;
 
 export const PaymentDisputeClose = z.object({
 	outcome: z.enum(['won', 'lost']),
@@ -152,10 +154,10 @@ export const PaymentDisputeOpenWrite = moneyRefine(
 		kind: PaymentDisputeKind.default('dispute'),
 		gatewayReason: z.string().trim().max(120).default(''),
 		openedOn: IsoDate,
-		amount: z.number().positive(),
-		heldINR: z.number().positive(),
-		feeINR: Rupees.default(0),
-		feeGstINR: Rupees.default(0),
+		amount: z.number().positive().refine(hasAtMostTwoDecimals, { message: 'two_decimals' }),
+		heldINR: TypedRupees.positive(),
+		feeINR: TypedRupees.default(0),
+		feeGstINR: TypedRupees.default(0),
 		gstInvoice: z.boolean().default(false),
 		moneyFrom: DisputeMoneyFrom.default('gateway_balance'),
 		bankLedgerId: Id.nullable().default(null),
@@ -168,9 +170,9 @@ export type PaymentDisputeOpenWrite = z.infer<typeof PaymentDisputeOpenWrite>;
 export const PaymentDisputeConfirmWrite = moneyRefine(
 	z.object({
 		version: z.number().int().nonnegative(),
-		heldINR: z.number().positive(),
-		feeINR: Rupees.default(0),
-		feeGstINR: Rupees.default(0),
+		heldINR: TypedRupees.positive(),
+		feeINR: TypedRupees.default(0),
+		feeGstINR: TypedRupees.default(0),
 		gstInvoice: z.boolean().default(false),
 		moneyFrom: DisputeMoneyFrom.default('gateway_balance'),
 		bankLedgerId: Id.nullable().default(null),
@@ -185,9 +187,9 @@ export const PaymentDisputeCloseWrite = z.discriminatedUnion('outcome', [
 		outcome: z.literal('won'),
 		version: z.number().int().nonnegative(),
 		on: IsoDate,
-		backINR: z.number().positive(),
-		feeBackINR: Rupees.default(0),
-		feeGstBackINR: Rupees.default(0),
+		backINR: TypedRupees.positive(),
+		feeBackINR: TypedRupees.default(0),
+		feeGstBackINR: TypedRupees.default(0),
 		note: z.string().trim().max(500).default(''),
 	}),
 	z.object({
@@ -206,6 +208,7 @@ export const ChargebackRecoveryWrite = ChargebackRecovery.pick({
 	reference: true,
 })
 	.extend({
+		amountINR: TypedRupees.positive(),
 		/** A screen with no payment methods set up: the cash or bank ledger picked from the books' list. */
 		ledgerId: Id.optional(),
 		/** W18: the way it came back and, from Settings › Payment methods, the row and instrument picked there. */

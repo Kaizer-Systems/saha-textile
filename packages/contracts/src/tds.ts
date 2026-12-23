@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { Id, IsoDateTime, PriceINR } from './common';
+import { EnteredINR, Id, IsoDateTime, PriceINR } from './common';
 import { YearMonth } from './ledger';
 import { IsoDate } from './purchasing';
 
@@ -111,7 +111,7 @@ export const TdsChallanWrite = z.object({
 	/** A real month (audit 2 DT-05: `2027-99` was taken). */
 	month: YearMonth,
 	code: z.string().trim().min(1).max(20),
-	amountINR: PriceINR.refine((value) => value > 0, { message: 'amount_positive' }),
+	amountINR: EnteredINR.refine((value) => value > 0, { message: 'amount_positive' }),
 	paidOn: IsoDate,
 	/** The challan identification number (BSR code, date and serial). */
 	cin: z.string().trim().min(5).max(40),
@@ -120,7 +120,7 @@ export const TdsChallanWrite = z.object({
 	 * F-19 / V-06 (audit, 12 Dec 2026): interest paid on the same challan for paying late (s.201(1A) of the 1961 Act,
 	 * 1.5% a month or part of a month from the day deducted); it goes to its own expense ledger, not TDS payable.
 	 */
-	interestINR: PriceINR.optional(),
+	interestINR: EnteredINR.optional(),
 });
 export type TdsChallanWrite = z.infer<typeof TdsChallanWrite>;
 

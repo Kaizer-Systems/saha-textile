@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { AuditFieldDiff } from './audit';
 import { BusinessKind } from './company';
-import { Id, IsoDateTime } from './common';
+import { hasAtMostTwoDecimals, Id, IsoDateTime } from './common';
 import { IsoDate } from './purchasing';
 
 /**
@@ -638,7 +638,12 @@ export const ProfitChoice = z.object({
 	option: ProfitChoiceOption,
 	/** General reserve only: an amount in rupees, or a % of the year's profit. */
 	reserveBasis: z.enum(['amount', 'percent']).default('percent'),
-	reserveValue: z.number().nonnegative().max(1e12).default(0),
+	reserveValue: z
+		.number()
+		.nonnegative()
+		.max(1e12)
+		.refine(hasAtMostTwoDecimals, { message: 'two_decimals' })
+		.default(0),
 });
 export type ProfitChoice = z.infer<typeof ProfitChoice>;
 

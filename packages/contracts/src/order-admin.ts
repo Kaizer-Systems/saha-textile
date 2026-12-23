@@ -4,7 +4,7 @@ import { PostalAddressInput } from './address-book';
 import { CartAddonValue, CartViewChild } from './cart';
 import { FreePick } from './free-with';
 import { BundleChoice } from './product-bundle';
-import { Id, IsoDateTime, PriceINR } from './common';
+import { EnteredINR, Id, IsoDateTime, PriceINR } from './common';
 import { CheckoutWallet } from './checkout';
 import { AppliedCoupon } from './coupon';
 import { Order, OrderChannel, OrderPaymentStatus, OrderStatus, PaymentGateway } from './order';
@@ -611,7 +611,7 @@ export const ShippedWrite = z.object({
 	/** OD11: how many of each line's pieces go in this parcel; given, it wins over `lineIds`. */
 	pieces: z.array(ParcelPiece).optional(),
 	/** OD11: an extra delivery charge for splitting the order, prefilled ₹0 and changeable by staff. */
-	extraDeliveryINR: PriceINR.max(100_000).default(0),
+	extraDeliveryINR: EnteredINR.max(100_000).default(0),
 	/** Decision 7: the shipping bill and port, required for a parcel sent abroad while export is on; ignored otherwise. */
 	export: ShipmentExport.nullable().optional(),
 });

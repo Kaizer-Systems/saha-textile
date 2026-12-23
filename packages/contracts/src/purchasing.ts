@@ -434,7 +434,7 @@ export const PurchaseOrderLineWrite = z.object({
 	lineId: Id.optional(),
 	variantId: Id,
 	quantity: PositiveUnits,
-	agreedPriceINR: PriceINR,
+	agreedPriceINR: EnteredINR,
 	/** For the estimate only (example rate until the CA's table, round 2 B2.4). */
 	gstRatePct: z.number().min(0).max(40).default(5),
 	supplierItemCode: OptionalText(60),
@@ -862,7 +862,7 @@ export type DraftProductFromLine = z.infer<typeof DraftProductFromLine>;
  */
 export const TdsOnPayment = z.object({
 	key: z.string().trim().min(1).max(60),
-	baseINR: PriceINR.refine((value) => value > 0, { message: 'tds_base_positive' }),
+	baseINR: EnteredINR.refine((value) => value > 0, { message: 'tds_base_positive' }),
 	/** MC-01, 194-IB: this payment is the tenancy's last month, when the year's TDS is deducted. */
 	tenancyEnds: z.boolean().optional(),
 });
@@ -891,7 +891,7 @@ export const SupplierPayment = z.object({
 export type SupplierPayment = z.infer<typeof SupplierPayment>;
 
 export const SupplierPaymentWrite = z.object({
-	amountINR: PriceINR.refine((value) => value > 0, { message: 'amount_positive' }),
+	amountINR: EnteredINR.refine((value) => value > 0, { message: 'amount_positive' }),
 	paidOn: IsoDate,
 	mode: PaymentMode,
 	reference: OptionalText(80),
@@ -1081,7 +1081,7 @@ export const PurchaseReturnSettle = z.object({
 	how: SettlementHow,
 	reference: OptionalText(80),
 	date: IsoDate,
-	amountINR: PriceINR,
+	amountINR: EnteredINR,
 	attachmentAssetId: Id.nullable().default(null),
 });
 export type PurchaseReturnSettle = z.infer<typeof PurchaseReturnSettle>;

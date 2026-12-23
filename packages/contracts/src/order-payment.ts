@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { Id, IsoDateTime, PriceINR } from './common';
+import { EnteredINR, hasAtMostTwoDecimals, Id, IsoDateTime, PriceINR } from './common';
 import { GiftCardDraw } from './gift-cards';
 import { PaymentGateway } from './order';
 import { PaymentMethodName, PaymentPlaceWrite } from './payment-methods';
@@ -122,10 +122,10 @@ export const ForeignRemittanceWrite = z
 			.toUpperCase()
 			.regex(/^[A-Z]{3}$/, 'abroad_currency_unknown')
 			.refine((code) => code !== 'INR', 'abroad_currency_rupees'),
-		amountSent: z.number().positive().max(10_000_000),
+		amountSent: z.number().positive().max(10_000_000).refine(hasAtMostTwoDecimals, { message: 'two_decimals' }),
 		bankRate: z.number().positive().max(900),
-		foreignCharges: z.number().nonnegative().default(0),
-		ourChargesINR: z.number().nonnegative().max(1_000_000).default(0),
+		foreignCharges: z.number().nonnegative().refine(hasAtMostTwoDecimals, { message: 'two_decimals' }).default(0),
+		ourChargesINR: EnteredINR.max(1_000_000).default(0),
 		firaNumber: z.string().trim().min(1).max(40),
 		firaDate: IsoDate,
 	})
@@ -210,7 +210,7 @@ export type OrderPayment = z.infer<typeof OrderPayment>;
 /** Record payment (manual methods, rupees only). */
 export const ManualPaymentWrite = z.object({
 	method: ManualPaymentMethod,
-	amountINR: PriceINR.positive().max(100_000_000),
+	amountINR: EnteredINR.positive().max(100_000_000),
 	reference: z.string().trim().min(1).max(120),
 	receivedOn: IsoDate,
 	/** Bank transfer not yet arrived: recorded as pending, marked received from the order later. */
@@ -371,7 +371,7 @@ export type PaymentRequest = z.infer<typeof PaymentRequest>;
 
 /** Request online payment: never more than is due (oo07). */
 export const PaymentRequestWrite = z.object({
-	amountINR: PriceINR.positive(),
+	amountINR: EnteredINR.positive(),
 	/** The currency picks the gateway: ₹ → the INR gateway, any other → PayPal. */
 	currency: z.string().length(3),
 	/** Rupee requests only; a £ or $ request lasts the store's `foreignLinkHours`, whatever is sent here. */

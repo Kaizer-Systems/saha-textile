@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { Id, IsoDateTime } from './common';
+import { EnteredINR, Id, IsoDateTime } from './common';
 import { VoucherDraftLine, YearMonth } from './ledger';
 import { IsoDate } from './purchasing';
 
@@ -29,11 +29,11 @@ export const FixedAssetWrite = z.object({
 	name: z.string().trim().min(2).max(120),
 	categoryKey: z.string().trim().min(2).max(40),
 	locationId: Id,
-	costINR: z.number().positive().max(100_000_000_000),
+	costINR: EnteredINR.positive().max(100_000_000_000),
 	putToUseOn: IsoDate,
 	method: AssetMethod.default('slm'),
 	lifeMonths: z.number().int().min(1).max(1200),
-	residualINR: z.number().nonnegative(),
+	residualINR: EnteredINR,
 	run: z.enum(['monthly', 'yearly']).default('monthly'),
 	taxRatePct: z.number().min(0).max(100),
 	inputGst: z.enum(['claimed', 'blocked']).default('claimed'),
@@ -44,7 +44,7 @@ export const FixedAssetWrite = z.object({
 	 * depreciation the earlier books charged up to the books' eve; these books depreciate it from their first month.
 	 * Left out: none.
 	 */
-	depreciationBeforeBooksINR: z.number().nonnegative().max(100_000_000_000).optional(),
+	depreciationBeforeBooksINR: EnteredINR.max(100_000_000_000).optional(),
 	acquisition: AssetAcquisition.default({ kind: 'books' }),
 });
 export type FixedAssetWrite = z.infer<typeof FixedAssetWrite>;
@@ -79,7 +79,7 @@ export type FixedAssetEdit = z.infer<typeof FixedAssetEdit>;
 export const AssetDisposal = z.object({
 	on: IsoDate,
 	/** What it sold for (0 when scrapped). */
-	proceedsINR: z.number().nonnegative(),
+	proceedsINR: EnteredINR,
 	version: z.number().int().nonnegative(),
 });
 export type AssetDisposal = z.infer<typeof AssetDisposal>;

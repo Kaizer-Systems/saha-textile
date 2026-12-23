@@ -127,6 +127,8 @@ The shapes are `YouTubeSettings`, `YouTubeSettingsUpdate`, `YouTubeFeedCache`, `
 - Without the key the API binds an adapter that answers every call `503`, the worker skips both jobs with a warning, and the shop keeps showing whatever the feed holds.
 - The Data API has no field that says a video is a Short. A video of three minutes or less is a Short when `youtube.com/shorts/<id>` answers `200`; when that cannot be asked, a player taller than it is wide is a Short.
 
+The worker, its queue and the other timed jobs are on [Queues and the Worker](../backend/queues-and-worker.md); how posters and photos are stored is on [Media pipeline](../backend/media-pipeline.md).
+
 ## Limitations
 
 - The **Videos on the home rail** box accepts up to 24, the number of videos the feed holds, but a save with more than 10 is refused by the API and the page reports that the YouTube settings were not saved.

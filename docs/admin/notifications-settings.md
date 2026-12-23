@@ -38,7 +38,7 @@ Both screens are read with `setting.index` (See Settings pages) and changed with
 
 ## What decides whether a message goes
 
-Every send passes the same checks, in this order. The first one that stops it is recorded on the message's row in the outbox, and the provider is not called.
+Every send passes the same checks, in this order. The first one that stops it is recorded on the message's row in the outbox, and the provider is not called. The table says where each stop is set; the sender's own steps, its statuses and how a message is sent only once are on [Notifications](../backend/notifications.md#what-a-send-checks-in-order).
 
 | Check                                                                                     | Stops the send as             | Set in                                                                        |
 | ----------------------------------------------------------------------------------------- | ----------------------------- | ----------------------------------------------------------------------------- |
@@ -53,7 +53,7 @@ Every send passes the same checks, in this order. The first one that stops it is
 | The template's status is Disabled                                                         | `failed`                      | Notification settings                                                         |
 | The template has no provider ID for the channel                                           | `failed`                      | Notification settings                                                         |
 
-A message that passes all of them is handed to the provider and recorded as `sent`, or `failed` with the provider's reason. A place in the plan is taken before the provider is called and given back when the message does not go, so only delivered messages count.
+A message that passes all of them is handed to the provider and recorded as `sent`, or `failed` with the provider's reason.
 
 A transactional message is sent from a template in any status except Disabled; only marketing messages wait for Approved. A marketing message never goes by WhatsApp, which has no offer switch.
 

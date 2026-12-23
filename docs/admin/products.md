@@ -215,7 +215,7 @@ A Tant saree comes in three colours. It can be bought unstitched, or stitched to
 
 The rules behind it:
 
-- An add-on group must offer a base value that means "none" and must default to it, so the plain product is always what a shopper gets without choosing.
+- An add-on group must offer a base value that means "none" and must default to it, so the plain product is always what a shopper gets without choosing. The base value is a value the attribute itself marks as its "none" value (`isBase`); **Base value** on the product chooses it as the group's default. A save with an add-on group that has no such value, or that defaults to another value, is refused.
 - One add-on template serves the whole product. A product with a value that needs measurements cannot go live without one. Templates are made under [Add-on templates and Measurements](./catalogue-setup.md#add-on-templates-and-measurements).
 - An add-on value adds its **Override ₹** to the variant's selling price. With the box empty, a value that needs measurements adds the product's **Add-on price**, or the template's price when that is empty too; any other value adds nothing.
 - Stock is counted on the three colour rows only. Stitching and designs never have stock.
@@ -233,7 +233,7 @@ Every price is stored in whole rupees, tax included, and only in rupees. Other c
 
 ## HSN and GST
 
-The HSN code decides the GST rate and is printed on every invoice. A line's code is the first one found among the variant's own, the product's, and the main category's. The rate for a code comes from the installed GST rate list by HSN and price band, looked up on the document's date; the product form holds no rate.
+The HSN code decides the GST rate and is printed on every invoice. A line's code is the first one found among the variant's own, the product's, and the main category's. The rate for a code comes from the installed GST rate list by HSN and price band (`RS-HSN-RATES`, see [Tax rule sets](../accounts/tax-rule-sets.md)), looked up on the document's date; the product form holds no rate.
 
 - The HSN field shows where its code comes from: "From Tant (5208)" when it follows the category, or that it is the product's own code and what the category has.
 - Changing the main category refills the HSN from the chosen category. When that replaces a different code, the popup **Category changed: check the HSN** offers **Put back** the old code, **Enter manually**, or **Keep** the category's. It also names the change to "Can be returned", which follows the chosen category again. Nothing is saved until the form is saved.
@@ -364,3 +364,4 @@ The stock quantity is never part of a save: on-hand and held stock stay exactly 
 - **Tags** on Setup, **Tax** and **Return Policy Text** on Shipping & Tax, and **Safe checkout**, **Secure checkout**, **Social share**, **Encourage order** and **Encourage view** on Status are shown by the form and are not part of the save. The tax on a sale comes from the HSN code.
 - **Discount** and the sale dates on a new Simple product are not sent on creation. A discount is set as an MRP above the selling price, or as a sale event.
 - The **Stock Status** choice on a new Simple product is not stored. The status is worked out from stock.
+- No screen marks an attribute's value as its base ("none") value. An add-on group can be saved only with an attribute whose data already carries the mark on one of its values.

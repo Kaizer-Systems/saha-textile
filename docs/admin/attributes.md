@@ -87,5 +87,6 @@ Saves and deletions write the audit lines `catalog.attribute.save` and `catalog.
 
 ## Limitations
 
+- A value can be the attribute's base value, the one that means "none" (No Stitching, No Design), which a product's add-on group must offer and default to. The form has no field for this mark (`isBase`): a value added here is never a base value, and a value that already carries the mark keeps it.
 - Adding an attribute goes through the same route as saving one, which asks for `attribute.edit`. Someone who holds `attribute.create` without `attribute.edit` can open the Add page but cannot save it.
 - A rename is copied to the products that use the attribute inside the request, one product at a time, so a rename of an attribute used by a very large number of products is slow.

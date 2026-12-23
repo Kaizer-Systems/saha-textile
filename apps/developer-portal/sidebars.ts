@@ -42,6 +42,8 @@ const sidebars: SidebarsConfig = {
 						'guides/take-an-order-for-a-customer',
 						'guides/pack-invoice-and-ship-an-order',
 						'guides/returns-refunds-and-credit-notes',
+						'guides/answer-customers-inbox-reviews-and-questions',
+						'guides/customers-and-business-accounts',
 					],
 				},
 				{
@@ -476,7 +478,12 @@ const sidebars: SidebarsConfig = {
 					type: 'category',
 					label: 'API reference',
 					link: { type: 'doc', id: 'api/overview' },
-					items: ['api/route-inventory', 'api/openapi-and-scalar', 'api/sandbox'],
+					items: [
+						// The page's own title comes from the script that writes it; the label gives it the sidebar's case.
+						{ type: 'doc', id: 'api/route-inventory', label: 'API route inventory' },
+						'api/openapi-and-scalar',
+						'api/sandbox',
+					],
 				},
 				{
 					type: 'category',

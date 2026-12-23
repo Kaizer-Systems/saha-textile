@@ -77,7 +77,7 @@ This section is for the operator who releases and watches the platform from the 
 | [This Mac and the Mac helper](./release-console/this-mac-and-the-helper.md)     | The helper, its jobs and inspection tools, the screens that read this Mac              |
 | [The console on its own server](./release-console/console-on-its-own-server.md) | Server mode, On the Mac only, two-step cloud changes, moving the console, Deploy tools |
 | [Console API and settings](./release-console/api-and-settings.md)               | Who may call a route, the route index, the content security policy, every setting      |
-| [Developing the console](./release-console/developing-the-console.md)           | The packages, how a screen is built, where a change goes, checks and tests             |
+| [Developing the Release Console](./release-console/developing-the-console.md)   | The packages, how a screen is built, where a change goes, checks and tests             |
 
 ## What it is made of
 

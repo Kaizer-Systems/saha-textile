@@ -25,12 +25,14 @@ No guide asks you to know how the software is built. The reference pages a guide
 
 ### Selling and orders
 
-| Guide                                                                      | What it answers                                                                                      |
-| -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| [Sell at the counter](./sell-at-the-counter.md)                            | How to bill a customer in the shop, take cash, UPI or card, print the invoice and handle an exchange |
-| [Take an order for a customer](./take-an-order-for-a-customer.md)          | How to place an order on a customer's behalf, send a payment request and record money that arrives   |
-| [Pack, invoice and ship an order](./pack-invoice-and-ship-an-order.md)     | How to take a paid order to Delivered: check the pieces, make the tax invoice, send the parcel       |
-| [Returns, refunds and credit notes](./returns-refunds-and-credit-notes.md) | How to take goods back, issue the credit note, give the money back and cancel an order               |
+| Guide                                                                                                     | What it answers                                                                                                  |
+| --------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| [Sell at the counter](./sell-at-the-counter.md)                                                           | How to bill a customer in the shop, take cash, UPI or card, print the invoice and handle an exchange             |
+| [Take an order for a customer](./take-an-order-for-a-customer.md)                                         | How to place an order on a customer's behalf, send a payment request and record money that arrives               |
+| [Pack, invoice and ship an order](./pack-invoice-and-ship-an-order.md)                                    | How to take a paid order to Delivered: check the pieces, make the tax invoice, send the parcel                   |
+| [Returns, refunds and credit notes](./returns-refunds-and-credit-notes.md)                                | How to take goods back, issue the credit note, give the money back and cancel an order                           |
+| [Answer customers in the Inbox, reviews and questions](./answer-customers-inbox-reviews-and-questions.md) | How to answer customers' mail, approve or reject reviews, and answer the questions asked on a product page       |
+| [Customers and business accounts](./customers-and-business-accounts.md)                                   | How to look after a customer or a business on account: credit, hold, payments, statements, wallet and gift cards |
 
 ### Stock and purchases
 
@@ -116,29 +118,33 @@ Eight more roles are created when the system is set up. They are ordinary roles:
 
 ## Which guides each role needs
 
-| Guide                                                                                   | Administrator | Store manager | Accountant | Counter staff | Godown and packing | Purchases | Content and marketing | Customer support |
-| --------------------------------------------------------------------------------------- | ------------- | ------------- | ---------- | ------------- | ------------------ | --------- | --------------------- | ---------------- |
-| [Sell at the counter](./sell-at-the-counter.md)                                         | Yes           | Yes           |            | Yes           |                    |           |                       |                  |
-| [Take an order for a customer](./take-an-order-for-a-customer.md)                       | Yes           | Yes           |            | Yes           |                    |           |                       | Part             |
-| [Pack, invoice and ship an order](./pack-invoice-and-ship-an-order.md)                  | Yes           | Yes           |            |               | Part               |           |                       |                  |
-| [Returns, refunds and credit notes](./returns-refunds-and-credit-notes.md)              | Yes           | Part          | Part       | Part          | Part               |           |                       | Part             |
-| [Receive a purchase and pay the supplier](./receive-a-purchase-and-pay-the-supplier.md) | Yes           | Yes           | Part       |               | Part               | Part      |                       |                  |
-| [Count and move stock](./count-and-move-stock.md)                                       | Yes           | Yes           |            | Part          | Part               |           |                       |                  |
-| [Add a product and put it on sale](./add-a-product-and-put-it-on-sale.md)               | Yes           | Yes           |            |               |                    |           | Part                  |                  |
-| [Run a sale event](./run-a-sale-event.md)                                               | Yes           | Part          |            |               |                    |           | Part                  |                  |
-| [Change the home page with Page Builder](./change-the-home-page-with-page-builder.md)   | Yes           | Part          |            |               |                    |           | Part                  |                  |
-| [Month end for the accountant](./month-end-for-the-accountant.md)                       | Yes           |               | Part       |               |                    |           |                       |                  |
-| [GST returns step by step](./gst-returns-step-by-step.md)                               | Yes           |               | Part       |               |                    |           |                       |                  |
-| [Close the financial year](./close-the-financial-year.md)                               | Yes           |               | Part       |               |                    |           |                       |                  |
-| [Add a person and set what they may do](./add-a-person-and-set-what-they-may-do.md)     | Yes           |               |            |               |                    |           |                       |                  |
-| [Run a month's payroll](./run-a-months-payroll.md)                                      | Yes           | Part          | Part       |               |                    |           |                       |                  |
-| [Set up a new shop](./set-up-a-new-shop.md)                                             | Yes           |               |            |               |                    |           |                       |                  |
+| Guide                                                                                                     | Administrator | Store manager | Accountant | Counter staff | Godown and packing | Purchases | Content and marketing | Customer support |
+| --------------------------------------------------------------------------------------------------------- | ------------- | ------------- | ---------- | ------------- | ------------------ | --------- | --------------------- | ---------------- |
+| [Sell at the counter](./sell-at-the-counter.md)                                                           | Yes           | Yes           |            | Yes           |                    |           |                       |                  |
+| [Take an order for a customer](./take-an-order-for-a-customer.md)                                         | Yes           | Yes           |            | Yes           |                    |           |                       | Part             |
+| [Pack, invoice and ship an order](./pack-invoice-and-ship-an-order.md)                                    | Yes           | Yes           |            |               | Part               |           |                       |                  |
+| [Returns, refunds and credit notes](./returns-refunds-and-credit-notes.md)                                | Yes           | Part          | Part       | Part          | Part               |           |                       | Part             |
+| [Answer customers in the Inbox, reviews and questions](./answer-customers-inbox-reviews-and-questions.md) | Yes           | Yes           |            |               |                    |           | Part                  | Part             |
+| [Customers and business accounts](./customers-and-business-accounts.md)                                   | Yes           | Part          | Part       | Part          |                    |           |                       | Part             |
+| [Receive a purchase and pay the supplier](./receive-a-purchase-and-pay-the-supplier.md)                   | Yes           | Yes           | Part       |               | Part               | Part      |                       |                  |
+| [Count and move stock](./count-and-move-stock.md)                                                         | Yes           | Yes           |            | Part          | Part               |           |                       |                  |
+| [Add a product and put it on sale](./add-a-product-and-put-it-on-sale.md)                                 | Yes           | Yes           |            |               |                    |           | Part                  |                  |
+| [Run a sale event](./run-a-sale-event.md)                                                                 | Yes           | Part          |            |               |                    |           | Part                  |                  |
+| [Change the home page with Page Builder](./change-the-home-page-with-page-builder.md)                     | Yes           | Part          |            |               |                    |           | Part                  |                  |
+| [Month end for the accountant](./month-end-for-the-accountant.md)                                         | Yes           |               | Part       |               |                    |           |                       |                  |
+| [GST returns step by step](./gst-returns-step-by-step.md)                                                 | Yes           |               | Part       |               |                    |           |                       |                  |
+| [Close the financial year](./close-the-financial-year.md)                                                 | Yes           |               | Part       |               |                    |           |                       |                  |
+| [Add a person and set what they may do](./add-a-person-and-set-what-they-may-do.md)                       | Yes           |               |            |               |                    |           |                       |                  |
+| [Run a month's payroll](./run-a-months-payroll.md)                                                        | Yes           | Part          | Part       |               |                    |           |                       |                  |
+| [Set up a new shop](./set-up-a-new-shop.md)                                                               | Yes           |               |            |               |                    |           |                       |                  |
 
 "Part" means the role holds some of the guide's steps and hands the others on. Each guide's first table says which step needs which permission:
 
 - **Take an order**: Customer support sends payment requests and adds the invoice address, and does not create the order.
 - **Pack, invoice and ship**: Godown and packing checks the pieces and sends the parcel; a Store manager makes the tax invoice.
 - **Returns**: Counter staff and Customer support start and check a return; an Accountant issues the credit note; a Store manager gives the money back. Godown and packing makes the credit note's draft for a parcel that came back.
+- **Answer customers**: Customer support answers mail, reviews and questions and does not delete a question; Content and marketing handles reviews and questions, not the Inbox.
+- **Customers and business accounts**: Counter staff add and edit customers and record payments; Customer support reads customers and businesses and edits customers; an Accountant records payments and set-offs. A Store manager does the rest, except deleting a customer, allowing an order over the credit limit, set-offs and promotional gift cards.
 - **Receive a purchase**: Purchases makes the draft; Godown and packing counts the goods; an Accountant posts and pays.
 - **Count and move stock**: Counter staff asks other locations for stock; Godown and packing counts, adjusts and moves it, and its write-offs wait for approval.
 - **Add a product**: Content and marketing prepares the product; a Store manager prices it and puts it live.

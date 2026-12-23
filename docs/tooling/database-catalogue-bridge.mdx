@@ -4,7 +4,7 @@ slug: /tools/database-catalogue
 description: Entry page for the generated MongoDB catalogue.
 status: implemented
 audience: [beginner, backend, operator]
-last_verified: '2026-12-07'
+last_verified: '2026-12-23'
 wide: true
 hide_table_of_contents: true
 source_of_truth:
@@ -40,7 +40,7 @@ This page opens the database catalogue, generated from the Mongoose models in `p
 - **Fields.** Each field with its type, whether it is required, its default and its allowed values, including the fields inside sub-documents (`lines[].variantId`). Fields without a fixed shape (`Mixed`) are listed above the table. On a narrow screen the table scrolls sideways inside its card, with the field names held on the left.
 - **Links between collections.** A field that holds another collection's id shows that collection as a button that opens it. Fields that hold an id from outside the database, such as a Gmail message id, say so; fields whose target depends on a kind field next to them name that field. Each collection also lists the collections that point at it.
 - **Indexes in plain words.** For example "Unique · order number", "Expires · 30 days after created", "Finds · status, then created, newest first", or a partial index "…, when idempotency key is set". Hovering an index shows its keys and options exactly as declared.
-- **Used by.** The API routes and background jobs whose code reaches the collection. Each route links to its operation in the [API reference](/tools/scalar). The routes named after the collection come first, then the ones that touch the fewest other collections; the first twelve show, with a button for the rest. Jobs show how often they run, such as "every 2 min" or "02:30 India time".
+- **Used by.** The API routes and background jobs whose code reaches the collection. Each route links to its operation in the [API reference](/tools/scalar). The routes named after the collection come first, then the ones that touch the fewest other collections; the first twelve show, with a button for the rest. A job whose schedule the generator can read shows how often it runs, such as "every 2 min" or "02:30 India time"; the others say "when queued".
 - **Sample documents.** A few documents of the collection from the [API sandbox](/api/sandbox)'s demo data, one at a time: the buttons above the document, named by its order number, SKU, name or id, switch between them. Fields whose names look secret (passwords, PINs, tokens, hashes, keys) read `[hidden]`. They never come from the live database. A collection the demo data leaves empty says so.
 - **Changes since the last release.** Right under each collection's name: the fields added, removed or changed since the last release, removed ones first. A changed field says what changed, such as "allowed values + store", "now required", "default 0 → 1" or "was string, now list of strings". A collection that did not exist then says it is new, with its field and index counts; one with no changes says so. The first twelve lines show, with a button for the rest, as in Used by. Under the search, **New collections** and **Changed** light only those collections on the map (together with any search); pressing the lit one again shows them all. The row also names the collections that no model writes to any more, or says "None gone".
 - **An example document,** made from the field list alone. Fields that are not returned unless asked for, such as hashes and tokens, are left out.
@@ -123,11 +123,12 @@ The generator reads the TypeScript source without running it. From each route ha
 - free functions in our files and in `@saha-textile/core-domain`, with what their parameters hold;
 - adapter methods, to the Mongoose models they name, the `COLLECTION_NAMES` entries they use, and tables of models kept in top-level constants.
 
-Jobs are the `setInterval` timers in API services (named `Class.method`), and the handlers of the worker's job queue, with the schedules set in `packages/adapters-queue-bullmq`.
+Jobs are the `setInterval` timers in API services (named `Class.method`), and the handlers of the worker's job queue. A handler's schedule is read from an `upsertJobScheduler` call in `packages/adapters-queue-bullmq` that names the job and its interval or clock time as literals.
 
 ## Limitations
 
 - "Used by" errs towards listing a route. A service handed whole to a helper counts as using everything that service can reach, and the walk does not know which branch of an `if` runs.
+- The API's timed jobs register with the lease registry (`jobs.register`), not with `setInterval`, so "Used by" lists none of them. The worker's schedules are rows of the `MEDIA_SCHEDULES` table, not literal `upsertJobScheduler` calls, so its scheduled jobs show "when queued". The schedules are listed in [Operations overview](/operations/overview#background-jobs).
 - Guards and interceptors are not followed, so the session check every signed-in route makes is not listed against each route.
 - Fields inside `Mixed` shapes are not described, so links held inside them, such as `buyer.customerId` on orders, do not show as buttons; the indexes on them still show.
 - Sample documents show what the sandbox held when they were exported; a collection the demo data never fills shows none.

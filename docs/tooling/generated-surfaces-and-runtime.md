@@ -3,7 +3,7 @@ title: Generated Surfaces and Persistent Portal Runtime
 description: How Storybook, TypeDoc, Scalar, the database catalogue and the route inventory are built and served.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-05'
+last_verified: '2026-12-23'
 source_of_truth:
     - apps/developer-portal
     - apps/developer-portal-storybook
@@ -13,6 +13,8 @@ source_of_truth:
     - packages/adapters-db-mongo/scripts/generate-catalogue.ts
     - packages/adapters-db-mongo/scripts/catalogue
     - scripts/serve-developer-portal-persistent.mjs
+    - scripts/portal/build-site.mjs
+    - scripts/portal/serve.mjs
     - apps/developer-portal-storybook/scripts/check-component-coverage.mjs
     - apps/developer-portal-typedoc/typedoc.json
     - apps/developer-portal-typedoc/theme/adapter.css
@@ -169,7 +171,7 @@ Test Request needs the API running at the server named in the document, and it f
 
 ## Persistent build behaviour
 
-`portal:persistent`:
+`portal:persistent` and the portal image (`docker/developer-portal/Dockerfile`) run the same composite build, `scripts/portal/build-site.mjs`, so the hosted portal is what this server shows. `portal:persistent`:
 
 1. Refuses to start without both local credentials, and refuses non-loopback addresses.
 2. Keeps credentials in the server process and creates an in-memory session.
@@ -181,7 +183,7 @@ Test Request needs the API running at the server named in the document, and it f
 8. Generates the MongoDB catalogue without database access, linking its routes to the OpenAPI document from step 6.
 9. Builds Docusaurus.
 10. Checks that every surface produced an entry page.
-11. Copies generated output into one tree.
+11. Copies generated output into one tree, with the build manifest (`portal-build.json`) and the release gate's probe list (`portal-probes.json`).
 12. Promotes the complete build atomically.
 13. Serves only the sign-in screen and its assets before authentication.
 14. Protects everything else behind one local session.
@@ -189,10 +191,14 @@ Test Request needs the API running at the server named in the document, and it f
 
 While a new build runs, the server keeps serving the last good build. A failed build is logged and does not replace it. Before the first successful build, the server shows a 503 page that distinguishes a build in progress from a failed build.
 
+Requests under `/live/` go to the live questionnaire's answers program on this machine (`pnpm portal:answers`, `http://127.0.0.1:8090` unless `PORTAL_ANSWERS_URL` names another loopback address), behind the same session; while it is not running they answer 502. See [Live CA questionnaire](/tooling/live-ca-questionnaire).
+
+`pnpm portal:serve` runs the release image itself on this machine at `http://127.0.0.1:8081`, without live rebuilds; see `docker/developer-portal/README.md`.
+
 A successful sign-in creates a random in-memory session and sets the session-only `st_developer_portal_session` cookie as `HttpOnly` and `SameSite=Strict`. Wrong credentials return one generic refusal. Restarting the server ends every session. Same-origin checks and a small body limit protect the sign-in and sign-out requests.
 
 ## Limitations
 
 - The local server is for one user on one machine. It has no user store and no connection to the Saha Textile API.
-- The Scalar document is a scaffold: it lacks request and response schemas and per-operation security. See [OpenAPI and Scalar](/api/openapi-and-scalar#limitations) and [Transactions and generated catalogue](/database/transactions-and-generation#limitations).
+- Most answers in the OpenAPI document have no schema. See [OpenAPI and Scalar](/api/openapi-and-scalar#limitations) and [Transactions and generated catalogue](/database/transactions-and-generation#limitations).
 - A sandbox that blocks local listening can make Storybook report `expected options to have a port`, even though its configuration is valid.

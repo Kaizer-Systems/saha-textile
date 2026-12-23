@@ -23,6 +23,7 @@ export const REFUND_REASK_LEASE_MS = 15 * 60_000;
 const PAGE = 100;
 /** At most this many pages of each status a round (the newest first); the rest wait for the next round. */
 const PAGES = 10;
+const DAY_MS = 24 * 60 * 60_000;
 
 /** "2,100" or "1,850.50": rupees with Indian grouping, English digits in every language (BN rules). */
 const amountWords = (rupees: number) =>

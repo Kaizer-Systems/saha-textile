@@ -27,6 +27,7 @@ import {
 	type NumberAllocatorPort,
 	NumberAlreadyIssuedError,
 	type NumberIssueFacts,
+	type NumberingYears,
 	type OpeningNumberOutcome,
 	type OpeningStockRecord,
 	type OpeningStockRepository,
@@ -199,6 +200,16 @@ async function versionedSave(
  * the set is first read). A bill dated before any GST year (before July 2017) falls back to the books' year.
  */
 export async function supplierInvoiceYears(): Promise<(day: string) => FinancialYearBounds> {
+	const { gstYears: entries, booksStartMonth: booksMonth } = await numberingYears();
+	return (day) => gstYearOf(entries, day) ?? financialYearOfDay(day, booksMonth);
+}
+
+/**
+ * What decides the year a paper belongs to, read from data: the law's years (RS-YEARS) from the version the company
+ * installed (the shipped entries until the set is first read), and the month the company's books year starts in.
+ * Release steps read them here; the API reads the same through its accounts templates service.
+ */
+export async function numberingYears(): Promise<NumberingYears> {
 	const [template, installs, profile] = await Promise.all([
 		new MongoAccountsTemplateRepository().findByCode(LAW_YEARS_SET),
 		new MongoTemplateInstallRepository().list(),
@@ -206,9 +217,10 @@ export async function supplierInvoiceYears(): Promise<(day: string) => Financial
 	]);
 	const installed = installs.find((install) => install.code === LAW_YEARS_SET)?.version;
 	const content = template?.versions.find((version) => version.version === installed)?.content;
-	const entries = content?.kind === 'taxRules' ? content.entries : LAW_YEARS.entries;
-	const booksMonth = (profile ?? CompanyProfile.parse({})).financialYearStartMonth;
-	return (day) => gstYearOf(entries, day) ?? financialYearOfDay(day, booksMonth);
+	return {
+		gstYears: content?.kind === 'taxRules' ? content.entries : LAW_YEARS.entries,
+		booksStartMonth: (profile ?? CompanyProfile.parse({})).financialYearStartMonth,
+	};
 }
 
 /** The rule set holding the law's years (builder K's RS-YEARS). */

@@ -75,6 +75,12 @@ vi.mock('../src/migrations/tax-invoice-salesman-line', () => ({
 vi.mock('../src/migrations/refund-voucher-per-event', () => ({
 	refundVouchersPerEvent: step('refundVouchersPerEvent'),
 }));
+vi.mock('../src/migrations/purchase-number-series', () => ({
+	keepPurchaseNumberSeries: step('keepPurchaseNumberSeries'),
+}));
+vi.mock('../src/migrations/issued-numbers-fill', () => ({
+	fillRegisterOfIssuedNumbers: step('fillRegisterOfIssuedNumbers'),
+}));
 vi.mock('../src/migrations/todays-home-page', () => ({ seedTodaysHomePage: step('seedTodaysHomePage') }));
 vi.mock('../src/migrations/document-formats-signatures', () => ({
 	upgradeDocumentFormatsForSignatures: step('upgradeDocumentFormatsForSignatures'),
@@ -133,6 +139,8 @@ describe('the release data migrations list', () => {
 			'seedPremadeCommissionRuleSets',
 			'addSalesmanToStarterTaxInvoices',
 			'refundVouchersPerEvent',
+			'keepPurchaseNumberSeries',
+			'fillRegisterOfIssuedNumbers',
 		]);
 		expect(new Set(DATA_MIGRATIONS.map((row) => row.id)).size).toBe(DATA_MIGRATIONS.length);
 	});

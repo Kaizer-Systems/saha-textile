@@ -26,6 +26,8 @@ import { keyPurchaseBillsByYear } from '../migrations/purchase-bill-years';
 import { placePurchasesAtDefaultLocation } from '../migrations/purchases-at-location';
 import { addReceiptTdsRows } from '../migrations/receipt-tds-rows';
 import { refundVouchersPerEvent } from '../migrations/refund-voucher-per-event';
+import { fillRegisterOfIssuedNumbers } from '../migrations/issued-numbers-fill';
+import { keepPurchaseNumberSeries } from '../migrations/purchase-number-series';
 import { seedPremadeShippingRuleSets } from '../migrations/shipping-premade';
 import { seedPremadeCommissionRuleSets } from '../migrations/commission-premade';
 import { addSalesmanToStarterTaxInvoices } from '../migrations/tax-invoice-salesman-line';
@@ -313,5 +315,19 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Refunds (audit verdict, 23 Dec 2026: RR-01, A-76): one refund voucher per payment and refund event. Drops the old one-voucher-per-payment index by name, gives every earlier voucher its own event key (legacy:<id>), builds the new unique key, and gives each payment already refunded its refund cap (what its vouchers add up to, never above the amount paid). Safe to run twice: a voucher with a key and a payment with a cap are left alone',
 		half: 'expand',
 		up: () => refundVouchersPerEvent(),
+	},
+	{
+		id: '0038-purchase-number-series',
+		description:
+			'Document numbers (numbering review, 23 Dec 2026, N2): purchase entries, purchase orders, opening stock and stock counts are numbered from Settings › Document numbering’s series by the one allocator, on the counters they always used. A series that has issued numbers takes the format it issued them with (from the purchase settings, which are no longer read) and is locked; one that has issued none and still holds the first table’s digits (PO 4, PE 5, SC 3) takes six. Safe to run twice: a locked series is left alone',
+		half: 'expand',
+		up: () => keepPurchaseNumberSeries(),
+	},
+	{
+		id: '0039-issued-numbers-register',
+		description:
+			'Document numbers (numbering review, 23 Dec 2026, N1): the register of issued numbers is filled from every paper numbered before it existed (invoices, notes, vouchers, receipts, challans on parcels, transfers and purchase returns, purchase papers, journals, payslips and the rest), one line per number, so a series carries on above its papers. Changes no paper, no counter and no line already there, and lists every number found on two papers for a person to look at. Safe to run twice: a line already there is left as it is',
+		half: 'expand',
+		up: () => fillRegisterOfIssuedNumbers(),
 	},
 ];

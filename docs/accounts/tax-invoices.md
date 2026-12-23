@@ -3,7 +3,7 @@ title: Tax invoices
 description: Tax invoices issued when goods leave, numbered per GSTIN, with HSN and GST on every line, posted to the books, printed as the three Rule 48 copies, and registered as e-invoices.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 search_keywords: tax invoice dispatch shipped GSTIN series HSN GST rate CGST SGST IGST place of supply rule 48 original duplicate triplicate e-invoice IRN e-way bill accounting tab checks
 source_of_truth:
     - packages/contracts/src/tax-invoice.ts
@@ -24,7 +24,7 @@ source_of_truth:
 
 A tax invoice is issued once an order's pieces have been checked, before they leave: each place the order goes from checks its pieces on a stock-out note, and that note becomes the place's one tax invoice, for the good pieces only. A line is never invoiced twice. The invoice is its own document (`taxInvoices`), never edited: a credit note corrects it.
 
-Issuing is switched by **Settings › Features › Tax invoices at dispatch** (`tax_invoices`, off by default). While it is off, Shipped works without invoices.
+Issuing is switched by **Settings › Features › Tax invoices** (`tax_invoices`). A new database has it off. While it is off no invoice can be made, so no order can be packed and the counter cannot sell; the order page and **Worklist › Setup to finish** say where to switch it on ([Order fulfilment](../business-flows/order-fulfilment.md#while-tax-invoices-are-switched-off)).
 
 ## When an invoice is issued
 

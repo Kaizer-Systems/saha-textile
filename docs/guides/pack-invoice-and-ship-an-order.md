@@ -3,7 +3,7 @@ title: Pack, invoice and ship an order
 description: Take a paid order from Placed to Delivered, by checking each piece on the stock-out note, making the tax invoice, adding the e-way bill, sending the parcel and marking it delivered.
 status: implemented
 audience: [beginner, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 search_keywords: pack order stock-out note good can't go left out make the tax invoice money left held parcel courier tracking shipped delivered e-way bill e-invoice irn delivery challan split shipment two places assign location update status proof of delivery
 source_of_truth:
     - apps/admin/src/app/features/order/details/details.html
@@ -156,29 +156,29 @@ A parcel can also be corrected here: its courier, tracking number and link can c
 
 ## What can stop a step
 
-| The pop-up or card says                                                         | What it means                                                                   | What to do                                            |
-| ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- | ----------------------------------------------------- |
-| "Make the tax invoice from the stock-out note first"                            | Packed is reached only through the stock-out notes.                             | Mark every piece, then make the tax invoice.          |
-| "Add the invoice address first"                                                 | Both addresses are abroad and the order has no complete Indian invoice address. | Press **Add invoice address** on the order.           |
-| "Pack it first" / "Ship it first"                                               | The step is further along than the order.                                       | Do the earlier step.                                  |
-| "Add the e-invoice and e-way bill first"                                        | A needed e-document is missing.                                                 | Generate it on the **E-invoice and e-way bill** card. |
-| "Some pieces aren't in a parcel yet"                                            | Delivered waits for every piece to be sent.                                     | Send the remaining pieces, or cancel them.            |
-| "Mark each parcel delivered"                                                    | More than one parcel is on its way.                                             | Mark the parcels one by one on the Shipments card.    |
-| "Only a connected courier sets this"                                            | **Out for delivery** comes from a courier's own update.                         | Go straight to Delivered.                             |
-| "Mark every piece first."                                                       | A piece on the note is unmarked.                                                | Mark it Good or Can't go.                             |
-| "No spare piece is free here now. Choose "Leave it out"."                       | The spare was sold or held while you were checking.                             | Change **What happens** to **Leave it out**.          |
-| "A made-to-order piece has no spare to send instead."                           | A made-to-order piece cannot be swapped.                                        | Leave it out, or wait until it is made.               |
-| "A piece on this note can go: make the tax invoice instead."                    | The note is being closed while a piece is marked Good.                          | Press **Make the tax invoice**.                       |
-| "The note changed meanwhile, so it was read again. Check it and carry on."      | Someone else marked the note at the same moment.                                | Read the note again and continue.                     |
-| "This note is already invoiced or closed. The page was read again."             | Someone else finished the note.                                                 | Nothing; carry on with the next step.                 |
-| "Tax invoices are switched off in Settings › Features."                         | The Tax invoices feature is off.                                                | Ask the Administrator.                                |
-| "… is on a stock-out note with no tax invoice yet. Make the tax invoice first." | A piece chosen for a parcel has no invoice.                                     | Make the tax invoice, then send the parcel.           |
-| "This order moved to … in the meantime. Its steps are shown again."             | The page was open while someone else moved the order. Nothing was changed.      | Read the steps shown and choose again.                |
-| "This parcel moved to … in the meantime. Its steps are shown again."            | The same, for one parcel.                                                       | Choose again.                                         |
-| "You don't have the permission for this step."                                  | The step needs a permission you do not hold.                                    | Ask a colleague who holds it.                         |
-| "You can only use the locations you work at."                                   | The location chosen under Ship from is not one of yours.                        | Choose one of yours, or ask a manager.                |
-| "That location can't send orders."                                              | The location does not ship orders.                                              | Choose another location.                              |
-| "An extra delivery charge is asked in whole rupees. Type it with no paise."     | The extra charge has paise.                                                     | Type whole rupees.                                    |
+| The pop-up or card says                                                         | What it means                                                                   | What to do                                                                                   |
+| ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| "Make the tax invoice from the stock-out note first"                            | Packed is reached only through the stock-out notes.                             | Mark every piece, then make the tax invoice.                                                 |
+| "Add the invoice address first"                                                 | Both addresses are abroad and the order has no complete Indian invoice address. | Press **Add invoice address** on the order.                                                  |
+| "Pack it first" / "Ship it first"                                               | The step is further along than the order.                                       | Do the earlier step.                                                                         |
+| "Add the e-invoice and e-way bill first"                                        | A needed e-document is missing.                                                 | Generate it on the **E-invoice and e-way bill** card.                                        |
+| "Some pieces aren't in a parcel yet"                                            | Delivered waits for every piece to be sent.                                     | Send the remaining pieces, or cancel them.                                                   |
+| "Mark each parcel delivered"                                                    | More than one parcel is on its way.                                             | Mark the parcels one by one on the Shipments card.                                           |
+| "Only a connected courier sets this"                                            | **Out for delivery** comes from a courier's own update.                         | Go straight to Delivered.                                                                    |
+| "Mark every piece first."                                                       | A piece on the note is unmarked.                                                | Mark it Good or Can't go.                                                                    |
+| "No spare piece is free here now. Choose "Leave it out"."                       | The spare was sold or held while you were checking.                             | Change **What happens** to **Leave it out**.                                                 |
+| "A made-to-order piece has no spare to send instead."                           | A made-to-order piece cannot be swapped.                                        | Leave it out, or wait until it is made.                                                      |
+| "A piece on this note can go: make the tax invoice instead."                    | The note is being closed while a piece is marked Good.                          | Press **Make the tax invoice**.                                                              |
+| "The note changed meanwhile, so it was read again. Check it and carry on."      | Someone else marked the note at the same moment.                                | Read the note again and continue.                                                            |
+| "This note is already invoiced or closed. The page was read again."             | Someone else finished the note.                                                 | Nothing; carry on with the next step.                                                        |
+| "Tax invoices are switched off, so this order can't be invoiced or packed yet." | The Tax invoices feature is off. The note can be checked, but not invoiced.     | Press **Open Settings › Features** and switch on **Tax invoices**, or ask the Administrator. |
+| "… is on a stock-out note with no tax invoice yet. Make the tax invoice first." | A piece chosen for a parcel has no invoice.                                     | Make the tax invoice, then send the parcel.                                                  |
+| "This order moved to … in the meantime. Its steps are shown again."             | The page was open while someone else moved the order. Nothing was changed.      | Read the steps shown and choose again.                                                       |
+| "This parcel moved to … in the meantime. Its steps are shown again."            | The same, for one parcel.                                                       | Choose again.                                                                                |
+| "You don't have the permission for this step."                                  | The step needs a permission you do not hold.                                    | Ask a colleague who holds it.                                                                |
+| "You can only use the locations you work at."                                   | The location chosen under Ship from is not one of yours.                        | Choose one of yours, or ask a manager.                                                       |
+| "That location can't send orders."                                              | The location does not ship orders.                                              | Choose another location.                                                                     |
+| "An extra delivery charge is asked in whole rupees. Type it with no paise."     | The extra charge has paise.                                                     | Type whole rupees.                                                                           |
 
 ## If the parcel comes back or is cancelled
 

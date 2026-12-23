@@ -3,7 +3,7 @@ title: Order fulfilment
 description: The path of a paid order to a delivered parcel, covering where it goes from, kept stock, the stock-out note and its check, the tax invoice made from the note, pieces left out and the money held for them, parcels and split shipments, delivery challans, the supplementary invoice for an extra delivery charge, whole rupees, cancelling, and the refusals each step can give.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 search_keywords: fulfilment stock-out note check pieces good can't go left out swap spare make the tax invoice packed parcel split shipment delivery challan supplementary invoice debit note extra delivery round off whole rupees held money cancel and refund credit note not sent order_status_changed parcel_status_changed stale tab waiting to ship kept stock reserved
 source_of_truth:
     - packages/contracts/src/stock-out-notes.ts
@@ -71,22 +71,23 @@ An order has one status. The status machine (`status-machine.ts`) lists what may
 
 A step the order cannot take is listed greyed with its reason (`StatusBlockReason`):
 
-| Reason                      | The step waits because                                                                                           |
-| --------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `notPaid`                   | Placed needs the order paid, on account or due on delivery.                                                      |
-| `closeOpenOrderFirst`       | An open order with no line cannot be placed.                                                                     |
-| `addInvoiceAddressFirst`    | Packed needs the Indian invoice address on an order that needs one.                                              |
-| `invoiceFirst`              | Tax invoices are on and a piece is neither on a tax invoice nor left out: Packed comes from the stock-out notes. |
-| `packListIncomplete`        | A piece on the Pack list is unticked (while tax invoices are off).                                               |
-| `packFirst`, `shipFirst`    | The order has to be Packed before Shipped, and Shipped before Delivered.                                         |
-| `eDocumentsMissing`         | Shipped needs the e-invoice IRN or the e-way bill number.                                                        |
-| `onlyFromCourier`           | Out for delivery is set only by a connected courier.                                                             |
-| `piecesNotShipped`          | Delivered waits while pieces are in no parcel.                                                                   |
-| `parcelsNotDelivered`       | Delivered as a whole waits while more than one parcel is on its way: mark each parcel.                           |
-| `cancelNeedsCreditNote`     | A tax invoice stands: the cancel goes through Cancel and refund, which makes its credit note.                    |
-| `readyPastPacked`           | Ready pieces of a Packed order with no tax invoice cannot be cancelled.                                          |
-| `madeToOrderPastProcessing` | Made-to-order pieces cannot be cancelled once the order is Processing.                                           |
-| `alreadyShipped`            | A shipped order is never cancelled as a whole.                                                                   |
+| Reason                      | The step waits because                                                                                             |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `notPaid`                   | Placed needs the order paid, on account or due on delivery.                                                        |
+| `closeOpenOrderFirst`       | An open order with no line cannot be placed.                                                                       |
+| `addInvoiceAddressFirst`    | Packed needs the Indian invoice address on an order that needs one.                                                |
+| `invoiceFirst`              | Tax invoices are on and a piece is neither on a tax invoice nor left out: Packed comes from the stock-out notes.   |
+| `taxInvoicesOff`            | The Tax invoices feature is off and a piece is neither on a tax invoice nor left out. Packed waits for the switch. |
+| `packListIncomplete`        | A piece is unticked on the Pack list the API still keeps. The running API never gives this reason: see below.      |
+| `packFirst`, `shipFirst`    | The order has to be Packed before Shipped, and Shipped before Delivered.                                           |
+| `eDocumentsMissing`         | Shipped needs the e-invoice IRN or the e-way bill number.                                                          |
+| `onlyFromCourier`           | Out for delivery is set only by a connected courier.                                                               |
+| `piecesNotShipped`          | Delivered waits while pieces are in no parcel.                                                                     |
+| `parcelsNotDelivered`       | Delivered as a whole waits while more than one parcel is on its way: mark each parcel.                             |
+| `cancelNeedsCreditNote`     | A tax invoice stands: the cancel goes through Cancel and refund, which makes its credit note.                      |
+| `readyPastPacked`           | Ready pieces of a Packed order with no tax invoice cannot be cancelled.                                            |
+| `madeToOrderPastProcessing` | Made-to-order pieces cannot be cancelled once the order is Processing.                                             |
+| `alreadyShipped`            | A shipped order is never cancelled as a whole.                                                                     |
 
 ## Step 1: the order gets its place and keeps its pieces
 
@@ -290,7 +291,18 @@ On either refusal the pop-up says where the order or the parcel has got to, read
 
 ## Lines on no stock-out note
 
-A piece is sold and invoiced as its parcel leaves only when its line was never listed on any stock-out note: an order packed without notes, or every line while the **Tax invoices** feature is off. While tax invoices are off there are no notes; the order page keeps a **Pack list** (`PUT /admin/orders/:id/pack-ticks`, `order.check`) and Packed waits for every tick. See [Bundles](../admin/bundles.md) for the Pack list of a set.
+A piece is sold and invoiced as its parcel leaves only when its line was never listed on any stock-out note: an order that was already Packed before stock-out notes were made, or a made-to-order line of an order whose note was invoiced before such lines joined notes.
+
+## While tax invoices are switched off
+
+A goods order reaches Packed one way only: stock-out note, tax invoice, Packed. **Settings › Features › Tax invoices** (`tax_invoices`) must be on for that. While it is off:
+
+- The stock-out notes are still made and their pieces can be checked, but **Make the tax invoice** is off. Each open note says "Tax invoices are switched off, so this order can't be invoiced or packed yet", with **Open Settings › Features** for a person who holds See Settings pages and Edit company (`setting.index`, `company.edit`), and "Ask an Administrator to switch them on" for anyone else. `GET /admin/orders/:id` carries `taxInvoicesOff: true` for this.
+- Packed is refused with `taxInvoicesOff` while a piece is neither on a tax invoice nor left out, and **Update status** greys it with the same words.
+- A counter sale is refused (`tax_invoices_off`).
+- **Worklist › Setup to finish** shows "Tax invoices: switched off…" to administrators while the company has an active GST registration ([Worklist](../admin/worklist.md)).
+
+The API still keeps the older Pack list: `PUT /admin/orders/:id/pack-ticks` (`order.check`) ticks one piece, and the status machine still knows `packListIncomplete`. No screen draws that list, and with the switch on or off the running API never packs an order by ticks; see [Bundles](../admin/bundles.md).
 
 Each release lists the orders under way that need a person's look, among them paid orders with pieces that have no place to go from, in its **Orders under way** step ([Release steps](../deployment/release-steps.md)).
 
@@ -338,41 +350,41 @@ One route serves every status step, so it checks the permission the chosen step 
 | `POST /admin/orders/:id/cancel-and-refund`                  | `order.cancel`, `refund.action`                             | Cancel a paid order and give its money back.                                                  |
 | `POST /admin/orders/:id/cancel-waiting-pieces`              | `order.cancel`, `refund.action`                             | Cancel pieces still waiting once a parcel has left.                                           |
 | `POST /admin/orders/:id/money-left/refund`                  | `order.index`, `refund.action`                              | Give held money back.                                                                         |
-| `PUT /admin/orders/:id/pack-ticks`                          | `order.check`                                               | Tick one piece on the Pack list (tax invoices off).                                           |
+| `PUT /admin/orders/:id/pack-ticks`                          | `order.check`                                               | Tick one piece on the older Pack list. Kept in the API; no screen calls it.                   |
 
 ## Refusals
 
-| Code                                                                          | Status | Meaning                                                                          |
-| ----------------------------------------------------------------------------- | ------ | -------------------------------------------------------------------------------- |
-| `stock_out_note_not_found`                                                    | 404    | The note is not on this order.                                                   |
-| `stock_out_row_not_found`                                                     | 404    | The piece is not on this note.                                                   |
-| `stock_out_note_closed`                                                       | 400    | The note is already invoiced, closed or cancelled.                               |
-| `stock_out_note_changed`                                                      | 409    | The note changed since it was read. The screen reads it again.                   |
-| `stock_out_note_not_checked`                                                  | 400    | A piece is still unmarked, or a Can't go piece has no reason.                    |
-| `stock_out_nothing_to_invoice`                                                | 400    | No piece on the note can go: close it instead.                                   |
-| `stock_out_note_has_good_pieces`                                              | 400    | A piece on the note can go: make the tax invoice instead.                        |
-| `stock_out_order_not_open`                                                    | 409    | The order has shipped or been cancelled.                                         |
-| `stock_out_swap_no_spare`                                                     | 409    | No spare piece is free at the place.                                             |
-| `stock_out_swap_made_to_order`                                                | 400    | A made-to-order piece has no spare to send instead.                              |
-| `tax_invoices_off`                                                            | 400    | The Tax invoices feature is off in Settings › Features.                          |
-| `invoice_problem:invoice_address_needed`                                      | 400    | The order has no address in India for the invoice.                               |
-| `invoice_problem:no_location`                                                 | 400    | The order has no place to go from.                                               |
-| `invoice_problem:no_gst_registration`                                         | 400    | The place has no GST registration.                                               |
-| `invoice_problem:hsn_missing:<sku>`, `invoice_problem:hsn_rate_missing:<sku>` | 400    | The item has no HSN code, or no GST rate is in force for its code on the day.    |
-| `invoice_problem:composition_inter_state`                                     | 400    | The place is under the composition scheme and the buyer is in another State.     |
-| `invoice_problem:line_already_invoiced`                                       | 409    | The line is already on a tax invoice of this order.                              |
-| `cost_layers_missing`                                                         | 409    | An item has stock with no recorded cost. `params.sku` names it.                  |
-| `status_blocked`                                                              | 409    | The step is not allowed; `params.reason` is one of the reasons above.            |
-| `courier_needed`, `delivered_on_needed`, `cancel_reason_needed`               | 400    | Shipped, Delivered or Cancelled was sent without its details.                    |
-| `parcel_noLines`, `parcel_lineUnknown`, `parcel_lineAlreadyShipped`           | 400    | No piece picked, a piece not on the order, or more pieces than are still here.   |
-| `parcel_needs_invoice`                                                        | 409    | A piece is on a stock-out note with no tax invoice.                              |
-| `parcel_not_now`                                                              | 409    | No pieces are waiting for a parcel.                                              |
-| `parcel_missing`                                                              | 404    | The parcel is not on this order.                                                 |
-| `parcel_cannot_move`, `parcel_delivered`                                      | 409    | The parcel is past this step, or delivered so its courier details cannot change. |
-| `parcel_cancel_not_now`                                                       | 409    | Pieces are cancelled this way only once a parcel has left.                       |
-| `money_left_none`                                                             | 400    | Nothing is held on the order.                                                    |
-| `stale_revision`, `order_changed`                                             | 409    | Someone else saved the order first.                                              |
-| `location_out_of_scope`                                                       | 403    | The person does not work at the place.                                           |
+| Code                                                                          | Status | Meaning                                                                              |
+| ----------------------------------------------------------------------------- | ------ | ------------------------------------------------------------------------------------ |
+| `stock_out_note_not_found`                                                    | 404    | The note is not on this order.                                                       |
+| `stock_out_row_not_found`                                                     | 404    | The piece is not on this note.                                                       |
+| `stock_out_note_closed`                                                       | 400    | The note is already invoiced, closed or cancelled.                                   |
+| `stock_out_note_changed`                                                      | 409    | The note changed since it was read. The screen reads it again.                       |
+| `stock_out_note_not_checked`                                                  | 400    | A piece is still unmarked, or a Can't go piece has no reason.                        |
+| `stock_out_nothing_to_invoice`                                                | 400    | No piece on the note can go: close it instead.                                       |
+| `stock_out_note_has_good_pieces`                                              | 400    | A piece on the note can go: make the tax invoice instead.                            |
+| `stock_out_order_not_open`                                                    | 409    | The order has shipped or been cancelled.                                             |
+| `stock_out_swap_no_spare`                                                     | 409    | No spare piece is free at the place.                                                 |
+| `stock_out_swap_made_to_order`                                                | 400    | A made-to-order piece has no spare to send instead.                                  |
+| `tax_invoices_off`                                                            | 400    | The Tax invoices feature is off in Settings › Features: no invoice, no counter sale. |
+| `invoice_problem:invoice_address_needed`                                      | 400    | The order has no address in India for the invoice.                                   |
+| `invoice_problem:no_location`                                                 | 400    | The order has no place to go from.                                                   |
+| `invoice_problem:no_gst_registration`                                         | 400    | The place has no GST registration.                                                   |
+| `invoice_problem:hsn_missing:<sku>`, `invoice_problem:hsn_rate_missing:<sku>` | 400    | The item has no HSN code, or no GST rate is in force for its code on the day.        |
+| `invoice_problem:composition_inter_state`                                     | 400    | The place is under the composition scheme and the buyer is in another State.         |
+| `invoice_problem:line_already_invoiced`                                       | 409    | The line is already on a tax invoice of this order.                                  |
+| `cost_layers_missing`                                                         | 409    | An item has stock with no recorded cost. `params.sku` names it.                      |
+| `status_blocked`                                                              | 409    | The step is not allowed; `params.reason` is one of the reasons above.                |
+| `courier_needed`, `delivered_on_needed`, `cancel_reason_needed`               | 400    | Shipped, Delivered or Cancelled was sent without its details.                        |
+| `parcel_noLines`, `parcel_lineUnknown`, `parcel_lineAlreadyShipped`           | 400    | No piece picked, a piece not on the order, or more pieces than are still here.       |
+| `parcel_needs_invoice`                                                        | 409    | A piece is on a stock-out note with no tax invoice.                                  |
+| `parcel_not_now`                                                              | 409    | No pieces are waiting for a parcel.                                                  |
+| `parcel_missing`                                                              | 404    | The parcel is not on this order.                                                     |
+| `parcel_cannot_move`, `parcel_delivered`                                      | 409    | The parcel is past this step, or delivered so its courier details cannot change.     |
+| `parcel_cancel_not_now`                                                       | 409    | Pieces are cancelled this way only once a parcel has left.                           |
+| `money_left_none`                                                             | 400    | Nothing is held on the order.                                                        |
+| `stale_revision`, `order_changed`                                             | 409    | Someone else saved the order first.                                                  |
+| `location_out_of_scope`                                                       | 403    | The person does not work at the place.                                               |
 
 The admin words each refusal in English and Bengali, and Make the tax invoice links the page that puts it right: the product for an HSN code, Settings › Locations for a GST registration, Settings › Features for the switch.
 

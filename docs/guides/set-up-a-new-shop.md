@@ -3,7 +3,7 @@ title: Set up a new shop
 description: Take a fresh system to its first sale in order - the company and its books, GST registrations, shop details, locations, bank accounts, payment methods, document numbering, opening balances, opening stock and the people - and finish the software's own setup list.
 status: implemented
 audience: [beginner, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 search_keywords: set up new shop first steps company kind of business proprietorship partnership LLP private limited save and set up the books GST registration GSTIN returns monthly quarterly shop details location warehouse store office short code bank account opening balance cash box payment method pays into needs a bank document numbering opening number every series starts at 1 bring your books in opening trial balance opening stock template features setup to finish worklist going live
 source_of_truth:
     - apps/admin/src/app/features/setting/company
@@ -205,8 +205,9 @@ The software keeps its own list of what is still missing.
     | SMS and email are not set up                              | The operator sets them on the server |
     | A State has employees and no payroll rules                | **Settings › Payroll rules**         |
     | The opening document numbers are not confirmed            | **Settings › Document numbering**    |
+    | Tax invoices are switched off                             | **Settings › Features**              |
 
-2. Open **Settings › Features** and switch on the parts of the software the business uses. A part that is off hides its screens and menus and posts nothing. A switch that depends on another says so under its name.
+2. Open **Settings › Features** and switch on the parts of the software the business uses. A part that is off hides its screens and menus and posts nothing. A switch that depends on another says so under its name. Switch on **Tax invoices** before the first sale: while it is off, no order can be invoiced or packed and the counter cannot sell.
 3. Put the first products live, set the delivery rules under **Shipping**, and arrange the home page ([Change the home page with Page Builder](./change-the-home-page-with-page-builder.md)).
 4. Make one sale at the counter and one order on the shop, and follow each to its invoice.
 

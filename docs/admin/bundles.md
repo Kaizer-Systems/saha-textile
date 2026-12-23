@@ -4,7 +4,7 @@ wide: true
 description: How a set is built in the bundle builder, priced by a price method and its own rules, stocked from its pieces, sold through the shop and staff orders as a tree, and packed piece by piece.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 source_of_truth:
     - packages/contracts/src/product-bundle.ts
     - packages/contracts/src/bundle-admin.ts
@@ -55,6 +55,6 @@ On **Orders › Create order**, a set's card shows "N sets possible" and **Confi
 
 A set's own order line is not a physical piece. Its pieces, their free items and its extras are, as are products and their free items: `packLines` in core `orders/pack-list.ts` lays an order out flat this way.
 
-The order page checks each piece on the order's stock-out notes, one note per place the order goes from; see [Order fulfilment](../business-flows/order-fulfilment.md#step-2-the-stock-out-note). While tax invoices are off, the API keeps a Pack list for a Placed or Processing order: `PUT /admin/orders/:id/pack-ticks` (`order.check`) ticks or unticks one piece, and the status machine refuses Packed with `packListIncomplete` until every piece is ticked. With tax invoices on, the route answers `pack_closed` and the order is Packed by its invoices.
+The order page checks each piece on the order's stock-out notes, one note per place the order goes from; see [Order fulfilment](../business-flows/order-fulfilment.md#step-2-the-stock-out-note). An order is Packed only by its stock-out notes' tax invoices; while the Tax invoices feature is off, Packed waits for the switch ([Order fulfilment](../business-flows/order-fulfilment.md#while-tax-invoices-are-switched-off)). The API still keeps the older Pack list route, `PUT /admin/orders/:id/pack-ticks` (`order.check`), which ticks or unticks one piece of a Placed or Processing order and answers `pack_closed` while tax invoices are on. No screen calls it.
 
 The packing slip (`GET /admin/orders/:id/packing-slip`, `order.index`) prints every piece flat with a tick box and where it came from, without prices, on its document format; see [Document formats](./document-formats.md).

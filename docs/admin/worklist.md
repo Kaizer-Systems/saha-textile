@@ -4,7 +4,7 @@ wide: true
 description: How the Worklist gathers everything that waits on the signed-in person from across the admin, which permission puts each kind of row there, and how a tick or a cross answers it.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 source_of_truth:
     - apps/admin/src/app/features/worklist
     - apps/admin/src/app/core/worklist/worklist.gateway.ts
@@ -66,7 +66,7 @@ Each kind of row appears only for people who hold the permission that lets them 
 | `write_off_to_approve`                                         | Accounts   | Approve | A super admin                               | Yes                                                                    |
 | `refund_waiting`                                               | Accounts   | Check   | `refund.action`                             | No (opens the refund voucher)                                          |
 
-A setup row names one missing step in its own words, for example a location with no bank account, a store with no GST registration, a State with employees but no payroll rules, missing payment gateway keys for the environment, MSG91 not set up, missing PF and ESI numbers on the last payroll, or the go-live question on document numbers left unanswered (it opens [Settings › Document numbering](./document-numbering.md)).
+A setup row names one missing step in its own words, for example a location with no bank account, a store with no GST registration, a State with employees but no payroll rules, missing payment gateway keys for the environment, MSG91 not set up, missing PF and ESI numbers on the last payroll, the go-live question on document numbers left unanswered (it opens [Settings › Document numbering](./document-numbering.md)), or Tax invoices still switched off in a shop that has an active GST registration (it opens Settings › Features; until it is on, no order can be invoiced or packed and the counter cannot sell).
 
 The Accounts rows come from the 100 oldest of each kind: disputes PayPal reported that wait to be confirmed (drafts only, however many disputes are already open), and write-offs waiting for a super admin. A refund row is a refund whose gateway has given no answer for `refundWaitingWorklistAfterDays` days, at the locations the person works at. The Orders rows are money held on an order for its buyer, waiting to be given back or used, and an order waiting for a manager to choose where it goes from. The template rows are a law update a release left for a person, a newer chart or report version to install, and a template the company's kind opens that was never installed.
 

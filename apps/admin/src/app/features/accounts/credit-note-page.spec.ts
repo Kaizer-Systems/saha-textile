@@ -888,13 +888,15 @@ describe('Reverse this refund (B7-ED5)', () => {
 			}),
 		});
 		back.fixture.detectChanges();
-		await vi.waitFor(() => expect(back.page.refundRow()).toBeTruthy());
-		expect(back.page.refundRow()).toMatchObject({
-			key: 'cn_refund_due_back',
-			params: { into: 'HDFC', day: '—', reference: '—' },
-			entry: { id: 'jv_238', number: '' },
-			tail: 'cn_refund_due_back_tail',
-		});
+		// The ledgers load only once the note says its refund was undone, so "into" is read once they are in.
+		await vi.waitFor(() =>
+			expect(back.page.refundRow()).toMatchObject({
+				key: 'cn_refund_due_back',
+				params: { into: 'HDFC', day: '—', reference: '—' },
+				entry: { id: 'jv_238', number: '' },
+				tail: 'cn_refund_due_back_tail',
+			}),
+		);
 		const unknown = setup({
 			current: issued({
 				status: 'due',

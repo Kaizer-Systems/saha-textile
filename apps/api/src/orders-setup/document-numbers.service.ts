@@ -62,12 +62,9 @@ export type NumberFor<Type extends NumberedDocumentType> = {
 	holder?: NumberHolder;
 	/** Who takes the number. */
 	by?: string | null;
-} & (Type extends Exclude<RegistrationSeriesType, VoucherType>
+} & (Type extends RegistrationSeriesType | VoucherType
 	? { gstRegistrationId: string | null }
-	: Type extends VoucherType
-		? // Until every receipt and voucher caller has moved (the next commits), a voucher may still leave it out.
-			{ gstRegistrationId?: string | null }
-		: { gstRegistrationId?: never });
+	: { gstRegistrationId?: never });
 
 /**
  * What a receipt or a payment says of itself when its paper is numbered (N4): its date, where the money was taken or

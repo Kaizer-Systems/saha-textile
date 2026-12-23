@@ -3,7 +3,7 @@ title: Environment variables
 description: Reference of every setting the API, worker, storefront server, browser apps, deploy scripts, Release Console and developer tools read, with what each is for, who reads it and whether a deploy may run without it.
 status: implemented
 audience: [operator, backend, frontend]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 search_keywords: environment variables settings env reference api.env release.env NODE_ENV DEPLOY_ENV JWT CSRF MONGODB REDIS MEILISEARCH SPACES MSG91 CCAVENUE PAYPAL OPS_TOKEN SHOP_SERVER_TOKEN ST_PAGE_QUEUE config.json backup.env required optional default
 source_of_truth:
     - apps/api/src/config/app-config.ts
@@ -532,6 +532,7 @@ Set these in the terminal that runs the command. None is stored in Infisical, an
 | `E2E_DATABASE`                                                                                                                                                      | `pnpm e2e`, `pnpm e2e:stack`                   | The test database. Must end in `_e2e`. Default `saha_textile_e2e`                                        |
 | `E2E_ADMIN_EMAIL`, `E2E_ADMIN_PASSWORD`                                                                                                                             | The admin browser tests                        | The test administrator's sign-in. `pnpm e2e:stack` makes and sets it                                     |
 | `E2E_API_COPIES`, `E2E_GATEWAY_SIMULATOR_URL`                                                                                                                       | The race tests                                 | Each API copy's own address, and the gateway simulator's. `pnpm e2e:stack -- --two-copies` sets them     |
+| `E2E_STACK_LOGS`                                                                                                                                                    | `pnpm e2e:stack`                               | A folder for what each part of the stack prints, a file each. Unset: thrown away                         |
 | `SPEED_GATE_ENFORCE`                                                                                                                                                | `pnpm e2e:stack -- --speed`                    | `true` makes a score below the floor fail                                                                |
 | `SPEED_GATE_PAGES`, `SPEED_GATE_LAYOUTS`, `SPEED_GATE_FULL`, `SPEED_GATE_LAYOUT_CASES`, `SPEED_GATE_PART`, `SPEED_GATE_PARTS`, `SPEED_GATE_RUNS`                    | `scripts/speed-gate.mjs`                       | Which pages, layouts and sizes the speed gate measures, and how many runs                                |
 | `PSI_API_KEY`                                                                                                                                                       | `scripts/psi-check.mjs`                        | Raises Google's rate limit for the PageSpeed Insights check                                              |

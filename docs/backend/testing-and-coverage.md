@@ -151,6 +151,7 @@ pnpm e2e:stack                                         # build, seed, start ever
 pnpm e2e:stack -- e2e/cart.spec.ts --project=desktop   # one file, one project
 pnpm e2e:stack -- --keep                               # leave the stack running afterwards
 pnpm e2e:stack -- --serve                              # start the stack and wait; no tests
+pnpm e2e:stack -- --slow-pages=3                       # every page's CPU slowed three times, as on a busy CI runner
 pnpm e2e                                               # the suite alone, against servers already running
 ```
 
@@ -167,6 +168,8 @@ pnpm e2e                                               # the suite alone, agains
 | `races`              | `e2e/two-copies/*.race.spec.ts`, only with two copies                                                |
 
 The run has no retries and four workers; a failing test keeps its trace and a screenshot under `node_modules/.cache/playwright`. After a whole run, the specs that pay at a gateway run once more in a **gateway round**: the API restarts on the gateways' test settings and the gateway simulator (`packages/gateway-simulator`) plays CCAvenue and PayPal. [Readiness, observability, and verification](./readiness-testing-and-observability.md#test-layers) lists the settings for the stack's addresses and how to run a second stack on its own ports beside local servers.
+
+**A case that fails only on CI.** CI's runners share a few slow cores, so a page there takes several times as long to run its scripts, and a race the suite never loses on a fast computer is lost there now and then. `--slow-pages=<rate>` slows the CPU of every page Chrome opens by that rate through the DevTools protocol (`e2e/stack/slow-pages.mjs`, loaded into Playwright's processes only; the stack's servers keep their own speed). It goes with any other flag and with spec paths, so one case can be repeated under it: `pnpm e2e:stack -- --slow-pages=3 e2e/consent.spec.ts --project=desktop --repeat-each=20`. With `E2E_STACK_LOGS` naming a folder, each part of the stack (the API or each copy, the workers, the storefront, the fronts, the admin) also writes what it prints to its own file there; without it that output is thrown away.
 
 ### Two of every part
 

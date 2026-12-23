@@ -18,6 +18,9 @@
  *                                      suite: every 20–40 s one API, worker or storefront copy is killed outright and
  *                                      started again 3 s later; the suite gets two retries, and afterwards no photo
  *                                      may be left waiting (scripts/test-support/plug-puller.mjs)
+ *   pnpm e2e:stack -- --slow-pages=4   every page's CPU slowed four times through the DevTools protocol
+ *                                      (e2e/stack/slow-pages.mjs), as a CI runner's shared cores slow it: for a case
+ *                                      that fails only there. With any other flag, and with spec paths
  *
  * Everything lands in `saha_textile_e2e` (or the database `E2E_DATABASE` names, which must end in
  * `_e2e`) and the `products_e2e` search index (or the one `E2E_SEARCH_INDEX` names, which must end the same
@@ -36,6 +39,10 @@
  *   E2E_API_COPY_PORTS           --two-copies: each API copy's own port               4101,4102
  *   E2E_STOREFRONT_COPY_PORTS    --two-copies: each storefront copy's own port        4211,4212
  *   E2E_GATEWAY_SIMULATOR_PORT   the gateway round's simulator                        4736
+ *
+ * What the stack's parts print is thrown away, unless `E2E_STACK_LOGS` names a folder: then each part (the API or each
+ * of its copies, the workers, the storefront, the fronts, the admin) writes what it prints to a file of its own there,
+ * `<part>.log`, for reading what a server said when a browser test failed.
  *
  * The built apps follow them without a rebuild: the API's own port and CORS list, the shop server's injected public
  * settings and the `/config.json` the TLS proxy answers (as the edge does on a server), the built admin's
@@ -57,10 +64,10 @@
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { testDatabaseUri } from '../../scripts/secrets/test-login.mjs';
 import { pullPlugs } from '../../scripts/test-support/plug-puller.mjs';
@@ -71,6 +78,8 @@ if (!DATABASE.endsWith('_e2e')) throw new Error(`E2E_DATABASE must end in _e2e: 
 const SEARCH_INDEX = process.env.E2E_SEARCH_INDEX || 'products_e2e';
 if (!SEARCH_INDEX.endsWith('_e2e')) throw new Error(`E2E_SEARCH_INDEX must end in _e2e: ${SEARCH_INDEX}`);
 const ADMIN_EMAIL = 'e2e-admin@example.test';
+/** A folder for what each part of the stack prints, or nothing: its output is then thrown away. */
+const STACK_LOGS = process.env.E2E_STACK_LOGS ? resolve(process.env.E2E_STACK_LOGS) : null;
 
 /** The local servers' own addresses, which a run uses unless its settings name others (and which CI uses). */
 const LOCAL_SHOP_ORIGIN = 'https://localhost:4200';
@@ -112,8 +121,14 @@ const speed = args.includes('--speed');
 const twoCopies = args.includes('--two-copies');
 const pullThePlug = args.includes('--pull-the-plug');
 if (pullThePlug && !twoCopies) throw new Error('--pull-the-plug needs --two-copies: a part with one copy just stops.');
+/** `--slow-pages=<rate>`: how many times slower every page's CPU runs (e2e/stack/slow-pages.mjs); null without it. */
+const SLOW_PAGES = /^--slow-pages=(.*)$/;
+const slowPagesFlag = args.find((arg) => SLOW_PAGES.test(arg));
+const slowPages = slowPagesFlag ? SLOW_PAGES.exec(slowPagesFlag)[1] : null;
+if (slowPages !== null && !(Number(slowPages) > 1))
+	throw new Error(`--slow-pages needs a rate above 1, as in --slow-pages=4: ${slowPagesFlag}`);
 const OWN_FLAGS = new Set(['--keep', '--serve', '--speed', '--two-copies', '--pull-the-plug']);
-const playwrightArgs = args.filter((arg) => !OWN_FLAGS.has(arg));
+const playwrightArgs = args.filter((arg) => !OWN_FLAGS.has(arg) && !SLOW_PAGES.test(arg));
 /** With --two-copies: each API copy's own HTTPS port behind the API's, each storefront copy's behind STOREFRONT_PORT. */
 const API_COPY_PORTS = portsFrom('E2E_API_COPY_PORTS', '4101,4102', 2);
 const STOREFRONT_COPY_PORTS = portsFrom('E2E_STOREFRONT_COPY_PORTS', '4211,4212', 2);
@@ -209,8 +224,16 @@ function run(label, command, commandArgs, options = {}) {
 	return result.stdout ?? '';
 }
 
+/** Where a part's output goes: nowhere, or its own file in the folder `E2E_STACK_LOGS` names (added to across starts). */
+function outputOf(label) {
+	if (!STACK_LOGS) return 'ignore';
+	mkdirSync(STACK_LOGS, { recursive: true });
+	const file = openSync(resolve(STACK_LOGS, `${label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.log`), 'a');
+	return ['ignore', file, file];
+}
+
 function start(label, command, commandArgs, options = {}) {
-	const child = spawn(command, commandArgs, { cwd: ROOT, env, stdio: 'ignore', ...options });
+	const child = spawn(command, commandArgs, { cwd: ROOT, env, stdio: outputOf(label), ...options });
 	child.on('exit', (code) => {
 		if (code && !child.killed) fail(`${label} stopped with code ${code}.`);
 	});
@@ -397,6 +420,13 @@ const playwrightEnv = {
 	E2E_ADMIN_URL: ADMIN_ORIGIN,
 	E2E_DATABASE: DATABASE,
 	...(twoCopies ? { E2E_API_COPIES: API_COPIES.join(',') } : {}),
+	// Playwright's own processes only: the stack's servers run at their own speed.
+	...(slowPages
+		? {
+				E2E_SLOW_PAGES: slowPages,
+				NODE_OPTIONS: `${env.NODE_OPTIONS} --import ${pathToFileURL(resolve(ROOT, 'e2e/stack/slow-pages.mjs')).href}`,
+			}
+		: {}),
 };
 
 if (serveOnly) {

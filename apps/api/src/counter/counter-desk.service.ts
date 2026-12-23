@@ -138,7 +138,8 @@ export class CounterDeskService {
 		});
 		const bytes = await this.formats.renderActiveCopies(
 			'taxInvoice',
-			[taxInvoiceData(invoice, seller, 'original', null)],
+			// Every counter bill prints its salesman's name, as kept on the bill (none on bills made before salesmen were kept).
+			[taxInvoiceData(invoice, seller, 'original', null, order.salesman?.name ?? null)],
 			paper,
 		);
 		return { bytes, fileName: `${invoice.number.replace(/\//g, '-')}.pdf` };

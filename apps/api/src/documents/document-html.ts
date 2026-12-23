@@ -23,6 +23,7 @@ export const FIELD_LABELS: Record<string, string> = {
 	invoiceDate: 'Invoice date',
 	orderNo: 'Order',
 	orderDate: 'Order date',
+	salesman: 'Salesman',
 	placeOfSupply: 'Place of supply',
 	reverseCharge: 'Reverse charge',
 	noteNo: 'Note no.',

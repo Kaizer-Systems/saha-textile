@@ -34,6 +34,12 @@ export function taxInvoiceData(
 	seller: { name: string; lines: string[] },
 	copy: InvoiceCopy,
 	edocs: InvoiceEDocs | null,
+	/**
+	 * The bill's salesman, by name only, as the order keeps it (Salesman and commission brief, S15, picture f4): every
+	 * counter bill has one, whether Sales commission was on or off. Bills not made at a counter have none and leave the
+	 * line out (R3-4), as do counter bills made before salesmen were kept.
+	 */
+	salesman: string | null = null,
 ): DocumentData {
 	const state = (code: string) => (code === '96' ? 'Outside India (96)' : `${gstStateName(code) ?? code} (${code})`);
 	const rows: DocumentRow[] = invoice.lines.map((line, index) => ({
@@ -88,6 +94,7 @@ export function taxInvoiceData(
 			invoiceNo: invoice.number,
 			invoiceDate: longDate(invoice.date),
 			orderNo: invoice.orderNumber,
+			...(salesman ? { salesman } : {}),
 			placeOfSupply: state(invoice.placeOfSupply),
 			reverseCharge: 'No',
 			amountInWords: rupeesInWords(invoice.totalINR),

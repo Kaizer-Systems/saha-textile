@@ -1,14 +1,14 @@
-import { Controller, Get, Header, Inject, NotFoundException, Param, Query, Res } from '@nestjs/common';
+import { Controller, Get, Header, Inject, NotFoundException, Optional, Param, Query, Res } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { InvoiceCopy } from '@saha-textile/contracts';
-import type { EDocRepository } from '@saha-textile/core-domain';
+import type { AdminOrderRepository, EDocRepository } from '@saha-textile/core-domain';
 import type { FastifyReply } from 'fastify';
 import { renderSVG } from 'uqr';
 
 import { Audience, RequirePermissions } from '../auth/session.guard';
 import { DocumentFormatsService } from '../documents/document-formats.service';
 import { type InvoiceEDocs, taxInvoiceData } from '../documents/tax-invoice-print';
-import { EDOC_REPOSITORY } from '../infra/tokens';
+import { ADMIN_ORDER_REPOSITORY, EDOC_REPOSITORY } from '../infra/tokens';
 import { API_TAGS } from '../openapi-tags';
 import { InvoicesService } from './invoices.service';
 
@@ -21,6 +21,10 @@ export class InvoicesController {
 		private readonly invoices: InvoicesService,
 		private readonly formats: DocumentFormatsService,
 		@Inject(EDOC_REPOSITORY) private readonly edocs: Pick<EDocRepository, 'findActive'>,
+		/** The order's salesman, for the invoice's Salesman line (a counter bill; other bills have none). */
+		@Optional()
+		@Inject(ADMIN_ORDER_REPOSITORY)
+		private readonly orders: Pick<AdminOrderRepository, 'findById'> | null = null,
 	) {}
 
 	@Get()
@@ -85,7 +89,9 @@ export class InvoicesController {
 				? { irn: null, ackNo: null, ackDate: null, signedQrSvg: null, ewayBill: eWayBill.ewbNumber }
 				: null;
 		const [first, ...others] = copies;
-		const print = (copy: InvoiceCopy) => taxInvoiceData(invoice, seller, copy, band);
+		// Printed as the bill keeps it: the salesman's name of the day the bill was made (kept as issued on purpose).
+		const salesman = (await this.orders?.findById(id))?.salesman?.name ?? null;
+		const print = (copy: InvoiceCopy) => taxInvoiceData(invoice, seller, copy, band, salesman);
 		const pdf = await this.formats.renderActiveCopies('taxInvoice', [print(first), ...others.map(print)]);
 		const copy = others.length ? 'all copies' : first;
 		void reply

@@ -196,6 +196,7 @@ export function previewDocument(doc: DocumentKind): DocumentData {
 					invoiceDate: TODAY,
 					orderNo: 'ST-2611-482207',
 					orderDate: TODAY,
+					salesman: 'Sohini Pal',
 					placeOfSupply: 'Maharashtra (27)',
 					reverseCharge: 'No',
 					irn: EXAMPLE_IRN,

@@ -158,6 +158,17 @@ export interface ApiIssue {
 	message: string;
 	/** The line, field or document the refusal names (the second part of the issue's path), or null. */
 	target: string | null;
+	/** Plain values the API sent for the screen's own words (a coded refusal's `params`); absent when it sent none. */
+	params?: Readonly<Record<string, string | number>>;
+}
+
+/** A coded refusal's values: the short texts and numbers of its `params`, or null when it carries none. */
+function issueParams(value: unknown): Record<string, string | number> | null {
+	if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+	const kept = Object.entries(value).filter(
+		(entry): entry is [string, string | number] => typeof entry[1] === 'string' || typeof entry[1] === 'number',
+	);
+	return kept.length ? Object.fromEntries(kept) : null;
 }
 
 /**
@@ -177,16 +188,18 @@ export function apiIssues(error: unknown): ApiIssue[] {
 	}
 	return issues
 		.filter(
-			(issue): issue is { code?: unknown; message?: unknown; path?: unknown } =>
+			(issue): issue is { code?: unknown; message?: unknown; path?: unknown; params?: unknown } =>
 				!!issue && typeof issue === 'object',
 		)
 		.map((issue) => {
 			const path = Array.isArray(issue.path) ? issue.path.map(String) : [];
 			const code = typeof issue.code === 'string' ? issue.code : (path[0] ?? 'refused');
+			const params = issueParams(issue.params);
 			return {
 				code,
 				message: typeof issue.message === 'string' ? issue.message : code,
 				target: path.length > 1 ? String(path[1]) : null,
+				...(params ? { params } : {}),
 			};
 		});
 }

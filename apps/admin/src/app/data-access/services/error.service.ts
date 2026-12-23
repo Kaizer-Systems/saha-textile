@@ -6,6 +6,23 @@ import { TranslocoService } from '@jsverse/transloco';
 import { readApiErrorMessage } from '@saha-textile/http-transport';
 
 import { booksWords } from '@core/accounts/books-refusal';
+import { apiIssues } from '@core/purchasing/purchasing-format';
+import { placeRefusalKey } from '@shared/util/location-reach';
+
+/**
+ * Refusals every screen words the same way, by the code of the API's first issue: the product save's two field
+ * rules (a price changed without Change prices; a product put live, taken off the shop or hidden without its
+ * permission). The place guard's refusals are found by `placeRefusalKey`.
+ */
+const CODED_WORDS: Readonly<Record<string, string>> = {
+	product_price_not_allowed: 'prod_problem_product_price_not_allowed',
+	product_publish_not_allowed: 'prod_problem_product_publish_not_allowed',
+};
+
+/** The word key of a refusal that has the same words on every screen; null for any other failure. */
+export function codedRefusalKey(error: unknown): string | null {
+	return placeRefusalKey(error) ?? CODED_WORDS[apiIssues(error)[0]?.code ?? ''] ?? null;
+}
 
 /**
  * Turns a failed request into a sentence worth showing someone.
@@ -29,10 +46,14 @@ export class ErrorService {
 			return 'No internet connection.';
 		}
 
+		const transloco = this.transloco;
+		// A refusal with one set of words for every screen (a location the person can only look at, a figure that
+		// needs every location, a product price or live state they may not change) is shown in the reader's language.
+		const coded = codedRefusalKey(error);
+		if (transloco && coded) return transloco.translate(coded);
 		const message = readApiErrorMessage(error);
 		if (!message) return 'Something went wrong. Please try again.';
 		// A step the books refused carries a code, shown in words (Postings and Convert brief AP2).
-		const transloco = this.transloco;
 		return transloco ? booksWords(message, (key, params) => transloco.translate(key, params)) : message;
 	}
 

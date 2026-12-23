@@ -16,6 +16,7 @@ import {
 	StaleVersionError,
 	type StockCountRepository,
 	StockMovementRefusedError,
+	type StockOutNoteRepository,
 	type StockReadRepository,
 	type TransactionContext,
 	countLineDifference,
@@ -29,7 +30,13 @@ import {
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { YearEndStockService } from '../ledger/year-end-stock';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
-import { ADJUSTMENT_REQUEST_REPOSITORY, STOCK_COUNT_REPOSITORY, STOCK_READ_REPOSITORY } from '../infra/tokens';
+import {
+	ADJUSTMENT_REQUEST_REPOSITORY,
+	STOCK_COUNT_REPOSITORY,
+	STOCK_OUT_NOTE_REPOSITORY,
+	STOCK_READ_REPOSITORY,
+} from '../infra/tokens';
+import { NOTHING_OFF_SHELF, offShelfAt } from './off-shelf';
 import { PurchasingSupport, actorOf, canSeeCost, holds, missing, refuse } from './purchasing-support';
 import { StockAdjustmentBooks } from './stock-adjustment-books';
 import { StockWriter, type StockChangeResult } from './stock-writer';
@@ -58,6 +65,10 @@ export class StockCountsService {
 		@Optional()
 		@Inject(YearEndStockService)
 		private readonly yearEnd: Pick<YearEndStockService, 'nearestYearEnd'> | null = null,
+		/** Pieces off the shelf for orders, so the counters know which to count and which to leave out. */
+		@Optional()
+		@Inject(STOCK_OUT_NOTE_REPOSITORY)
+		private readonly notes: Pick<StockOutNoteRepository, 'openPieces' | 'invoicedAwaitingDispatch'> | null = null,
 	) {}
 
 	/** V-17: a count of everything near an open year's end, whose blank lines need a reason at Finish and Post. */
@@ -231,6 +242,9 @@ export class StockCountsService {
 					countedBy: null,
 					countedAt: null,
 					recount: false,
+					// Read from the notes and parcels each time the count is opened; a saved line's own copy is not used.
+					beingChecked: 0,
+					soldToShip: 0,
 				})),
 			totals: emptyTotals(tracked.length),
 			postedAt: null,
@@ -276,9 +290,13 @@ export class StockCountsService {
 		const countedAt = new Map(
 			count.lines.flatMap((line) => (line.countedAt ? [[line.variantId, line.countedAt] as const] : [])),
 		);
-		const [moved, layers] = await Promise.all([
+		const open = count.status !== 'posted' && count.status !== 'cancelled';
+		const [moved, layers, off] = await Promise.all([
 			this.stock.movedSince(variantIds, count.startedAt, count.id, count.locationId ?? null, countedAt),
 			seeCost ? this.stock.openLayers(variantIds) : Promise.resolve([]),
+			// While the count is open: a piece sold on a tax invoice is out of on hand but may still be in the building,
+			// and a piece being checked for an order is off its shelf but still ours.
+			open ? offShelfAt(this.notes, count.locationId ?? null) : Promise.resolve(NOTHING_OFF_SHELF),
 		]);
 		// §1: a shortage is valued on the oldest pieces where it is corrected, as posting draws them.
 		const here = await this.writer.layersAt(layers, count.locationId ?? null);
@@ -303,7 +321,15 @@ export class StockCountsService {
 					valueINR = roundMoney(difference * (latest?.unitCostINR ?? 0));
 				}
 			} else if (seeCost) valueINR = 0;
-			return { ...line, soldDuring: -Math.min(0, movedSince), expected, difference, valueINR };
+			return {
+				...line,
+				soldDuring: -Math.min(0, movedSince),
+				expected,
+				difference,
+				valueINR,
+				beingChecked: off.checking.get(line.variantId) ?? 0,
+				soldToShip: off.sold.get(line.variantId) ?? 0,
+			};
 		});
 		return { ...count, lines, totals: totalsOf(lines, seeCost) };
 	}

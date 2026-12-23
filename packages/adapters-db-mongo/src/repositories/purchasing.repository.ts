@@ -772,6 +772,19 @@ export class MongoStockHoldRepository implements StockHoldRepository {
 		return docs.map((doc) => fromDoc<StockHoldRecord>(doc) as StockHoldRecord);
 	}
 
+	async openByReason(variantIds: readonly string[], at?: StockPlaceFilter) {
+		if (!variantIds.length) return [];
+		const rows = await StockHoldModel.aggregate<{
+			_id: { variantId: string; reason: StockHoldRecord['reason'] };
+			quantity: number;
+		}>([
+			{ $match: { status: 'open', variantId: { $in: [...variantIds] }, ...(at ? placedAt(at) : {}) } },
+			{ $group: { _id: { variantId: '$variantId', reason: '$reason' }, quantity: { $sum: '$quantity' } } },
+			{ $sort: { '_id.variantId': 1, '_id.reason': 1 } },
+		]).exec();
+		return rows.map((row) => ({ variantId: row._id.variantId, reason: row._id.reason, quantity: row.quantity }));
+	}
+
 	async save(hold: StockHoldRecord, context?: TransactionContext): Promise<void> {
 		const { _id, ...rest } = toDoc(hold);
 		await StockHoldModel.updateOne({ _id }, { $set: rest }, { upsert: true, session: sessionFrom(context) }).exec();
@@ -1847,6 +1860,7 @@ export class MongoStockReadRepository implements StockReadRepository {
 			},
 			out: { 'stock.tracked': { $ne: false }, free: { $lte: 0 }, 'p.madeToOrder': { $ne: true } },
 			held: { heldUnits: { $gt: 0 } },
+			sold_to_ship: { _id: { $in: [...(filter.sold ?? [])] } },
 			older_180: { _id: { $in: older } },
 		};
 		const { skip, limit } = page(filter);
@@ -1857,6 +1871,7 @@ export class MongoStockReadRepository implements StockReadRepository {
 			out: Array<{ n: number }>;
 			held: Array<{ n: number }>;
 			older: Array<{ n: number }>;
+			sold: Array<{ _id: string; metre: boolean }>;
 		}>([
 			...scope,
 			{
@@ -1872,6 +1887,10 @@ export class MongoStockReadRepository implements StockReadRepository {
 					out: [{ $match: conditions.out }, { $count: 'n' }],
 					held: [{ $match: conditions.held }, { $count: 'n' }],
 					older: [{ $match: conditions.older_180 }, { $count: 'n' }],
+					sold: [
+						{ $match: conditions.sold_to_ship },
+						{ $project: { _id: 1, metre: { $eq: ['$p.soldBy', 'metre'] } } },
+					],
 				},
 			},
 		]).exec();
@@ -1882,6 +1901,7 @@ export class MongoStockReadRepository implements StockReadRepository {
 			items,
 			total: n(result?.total),
 			counts: { low: n(result?.low), out: n(result?.out), held: n(result?.held), older180: n(result?.older) },
+			sold: (result?.sold ?? []).map((row) => ({ variantId: row._id, metre: row.metre })),
 		};
 	}
 

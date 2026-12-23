@@ -28,6 +28,7 @@ import {
 	type StockItemFacts,
 	type StockLayerRow,
 	StockMovementRefusedError,
+	type StockOutNoteRepository,
 	type StockPlaceFilter,
 	type StockReadRepository,
 	addDays,
@@ -51,8 +52,10 @@ import {
 	PURCHASE_ENTRY_REPOSITORY,
 	PURCHASE_ORDER_REPOSITORY,
 	STOCK_HOLD_REPOSITORY,
+	STOCK_OUT_NOTE_REPOSITORY,
 	STOCK_READ_REPOSITORY,
 } from '../infra/tokens';
+import { NOTHING_OFF_SHELF, type OffShelf, offShelfAt } from './off-shelf';
 import { PurchaseLocations } from './purchase-locations';
 import { PurchasingSupport, actorOf, canSeeCost, holds, missing, refuse } from './purchasing-support';
 import { StockAdjustmentBooks } from './stock-adjustment-books';
@@ -76,6 +79,8 @@ export const HOLD_WORDS: Record<StockHoldRecord['reason'], string> = {
 	photoshoot: 'Photoshoot',
 	store_display: 'Store display',
 	quality_check: 'Quality check',
+	exhibition: 'At an exhibition',
+	with_a_tailor: 'With a tailor',
 	damaged: 'Damaged (returned)',
 	missing: 'Missing from the shelf',
 };
@@ -114,7 +119,16 @@ export class StockService {
 		@Optional()
 		@Inject(LOCATION_USE)
 		private readonly use: Pick<LocationUsePort, 'stockValuePaise'> | null = null,
+		/** Pieces off the shelf for orders: being checked on a stock-out note, or sold and waiting for their parcel. */
+		@Optional()
+		@Inject(STOCK_OUT_NOTE_REPOSITORY)
+		private readonly notes: Pick<StockOutNoteRepository, 'openPieces' | 'invoicedAwaitingDispatch'> | null = null,
 	) {}
+
+	/** Pieces being checked and pieces sold and waiting for their parcel, per item (at one location when named). */
+	offShelf(at: StockPlaceFilter | null): Promise<OffShelf> {
+		return offShelfAt(this.notes, at?.locationId ?? null);
+	}
 
 	/**
 	 * §1: where an adjustment happens: the location the change names (one the person works at that holds stock). A
@@ -171,11 +185,18 @@ export class StockService {
 		facts: readonly StockItemFacts[],
 		seeCost: boolean,
 		at: StockPlaceFilter | null = null,
+		off: OffShelf = NOTHING_OFF_SHELF,
 	): Promise<StockListRow[]> {
 		const today = this.support.today();
-		const [open, images] = await Promise.all([
+		const heldIds = facts.filter((fact) => fact.held > 0).map((fact) => fact.variantId);
+		const [open, images, reasons] = await Promise.all([
 			this.stock.openLayers(facts.map((fact) => fact.variantId)),
 			this.support.thumbnails(facts.map((fact) => fact.galleryAssetId)),
+			heldIds.length
+				? at
+					? this.holdsRepository.openByReason(heldIds, at)
+					: this.holdsRepository.openByReason(heldIds)
+				: Promise.resolve([]),
 		]);
 		const layers = at ? await this.writer.layersAt(open, at.locationId) : open;
 		const byVariant = new Map<string, StockLayerRow[]>();
@@ -204,7 +225,13 @@ export class StockService {
 				status: stockStatus({ free, lowLevel: fact.lowStockLevel, madeToOrder: fact.madeToOrder }),
 				valueAtCostINR: seeCost ? onHandValue(own, fact.onHand).valueINR : null,
 				lastReceivedOn: lastReceived ? lastReceived.slice(0, 10) : null,
+				lastReceivedDays: lastReceived ? Math.max(0, daysBetween(lastReceived.slice(0, 10), today)) : null,
 				oldestPieceDays: oldestPieceDays(own, today),
+				beingChecked: off.checking.get(fact.variantId) ?? 0,
+				soldToShip: off.sold.get(fact.variantId) ?? 0,
+				heldBy: reasons
+					.filter((row) => row.variantId === fact.variantId)
+					.map((row) => ({ reason: row.reason, quantity: row.quantity })),
 			};
 		});
 	}
@@ -237,8 +264,9 @@ export class StockService {
 		const olderThan = new Date(Date.parse(`${today}T00:00:00+05:30`) - 180 * MS_DAY).toISOString();
 		const since = new Date(Date.now() - 30 * MS_DAY).toISOString();
 		const { locationId: _locationId, ...filter } = query;
+		const off = await this.offShelf(at);
 		const [page, totals, sold, waiting, value] = await Promise.all([
-			this.stock.list({ ...filter, olderThan, ...(at ? { at } : {}) }),
+			this.stock.list({ ...filter, olderThan, sold: [...off.sold.keys()], ...(at ? { at } : {}) }),
 			at ? this.stock.totals(at) : this.stock.totals(),
 			at ? this.stock.soldSince(null, since, at.locationId) : this.stock.soldSince(null, since),
 			this.holdsRepository.open({ reason: 'waiting_for_supplier', page: 1, pageSize: 1, ...(at ? { at } : {}) }),
@@ -257,9 +285,15 @@ export class StockService {
 			return fact.tracked && !fact.madeToOrder && here.onHand - here.held <= 0;
 		}).length;
 		return {
-			items: await this.rows(page.items, seeCost, at),
+			items: await this.rows(page.items, seeCost, at, off),
 			total: page.total,
-			counts: page.counts,
+			counts: {
+				...page.counts,
+				// Pieces, as the button says them; a cut of fabric counts as one.
+				soldToShip: off.sold.size
+					? page.sold.reduce((sum, row) => sum + (row.metre ? 1 : (off.sold.get(row.variantId) ?? 0)), 0)
+					: 0,
+			},
 			scope: { locationId: at?.locationId ?? null, inReach: view.inReach, seesCost: seeCost },
 			tiles: {
 				valueAtCostINR: value,
@@ -288,7 +322,7 @@ export class StockService {
 		const fact = (await this.stock.items([variantId])).get(variantId);
 		if (!fact) throw missing('Item');
 		const [rows, ledger, every] = await Promise.all([
-			this.rows([fact], seeCost && view.everywhere),
+			this.rows([fact], seeCost && view.everywhere, null, await this.offShelf(null)),
 			this.stock.ledger({ variantId, page: page.page, pageSize: page.pageSize }),
 			seeCost ? this.stock.layersOf(variantId) : Promise.resolve([]),
 		]);

@@ -95,7 +95,11 @@ function stockRow(over: Partial<StockListRow> = {}): StockListRow {
 		status: 'in_stock',
 		valueAtCostINR: 4000,
 		lastReceivedOn: '2026-11-01',
+		lastReceivedDays: 12,
 		oldestPieceDays: 12,
+		beingChecked: 0,
+		soldToShip: 0,
+		heldBy: [],
 		...over,
 	} as StockListRow;
 }
@@ -392,11 +396,16 @@ describe('stock screens: the last cases', () => {
 				status: 'in_stock',
 				valueAtCostINR: null,
 				lastReceivedOn: null,
+				lastReceivedDays: null,
 				oldestPieceDays: null,
+				beingChecked: 0,
+				soldToShip: 0,
+				heldBy: [],
 			} as never,
 			t,
 		);
-		expect([row.category, row.lastReceived, row.oldest]).toEqual(['—', '—', '—']);
+		expect([row.sold, row.lastReceived]).toEqual(['<span class="text-muted">0</span>', '—']);
+		expect(row.item).not.toContain(' · ');
 		expect(row.inOrders).toContain('0');
 	});
 });

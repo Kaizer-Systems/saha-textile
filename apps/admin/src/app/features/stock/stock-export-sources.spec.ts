@@ -49,6 +49,10 @@ const STOCK_ROW = {
 	freeToSell: 4,
 	valueAtCostINR: 12_000,
 	lastReceivedOn: '2026-11-01',
+	oldestPieceDays: 12,
+	beingChecked: 0,
+	soldToShip: 0,
+	heldBy: [],
 };
 
 function mount<T>(type: Type<T>, stock: Record<string, unknown> = {}) {

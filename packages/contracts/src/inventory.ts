@@ -234,13 +234,27 @@ export const StockListRow = z.object({
 	status: z.enum(['in_stock', 'low', 'out', 'made_to_order']),
 	valueAtCostINR: z.number().nullable(),
 	lastReceivedOn: IsoDay.nullable(),
+	/** Days since `lastReceivedOn`, counted on the server's India day like `oldestPieceDays`. */
+	lastReceivedDays: z.number().int().nullable().default(null),
 	oldestPieceDays: z.number().int().nullable(),
+	/**
+	 * Pieces off the shelf on a started stock-out note, being checked for an order. Still ours: they are inside
+	 * `onHand` and `inOrders`, and a stock count counts them.
+	 */
+	beingChecked: z.number().int().default(0),
+	/**
+	 * Pieces sold on a tax invoice that have not left in a parcel yet. No longer our stock, so they are not in
+	 * `onHand`; a stock count leaves them out.
+	 */
+	soldToShip: z.number().int().default(0),
+	/** The open holds behind `held`, added up by reason ("1 held: at an exhibition"). */
+	heldBy: z.array(z.object({ reason: z.lazy(() => HoldReason), quantity: z.number().int() })).default([]),
 });
 export type StockListRow = z.infer<typeof StockListRow>;
 
 export const StockListQuery = z.object({
 	q: z.string().trim().max(100).optional(),
-	filter: z.enum(['all', 'low', 'out', 'held', 'older_180']).default('all'),
+	filter: z.enum(['all', 'low', 'out', 'held', 'sold_to_ship', 'older_180']).default('all'),
 	categoryId: Id.optional(),
 	/**
 	 * One location's stock (brief "Locations, refunds and money from abroad" §2, approved 2026-12-07): every figure,
@@ -279,6 +293,8 @@ export const StockListResponse = z.object({
 		out: z.number().int(),
 		held: z.number().int(),
 		older180: z.number().int(),
+		/** Pieces sold and waiting to ship (a cut of fabric counts as one), among the items the list is showing. */
+		soldToShip: z.number().int().default(0),
 	}),
 	tiles: z.object({
 		valueAtCostINR: z.number().nullable(),
@@ -358,11 +374,14 @@ export type AdjustmentAction = z.infer<typeof AdjustmentAction>;
 
 /** Why pieces are held; `damaged` comes only from a checked return (accounts brief B3: damaged, keep it). */
 /** `missing`: a piece a stock-out note found missing from its shelf, held until it turns up or is written off. */
+/** `exhibition` and `with_a_tailor`: pieces away from the shelf for a while, still ours and not for sale meanwhile. */
 export const HoldReason = z.enum([
 	'waiting_for_supplier',
 	'photoshoot',
 	'store_display',
 	'quality_check',
+	'exhibition',
+	'with_a_tailor',
 	'damaged',
 	'missing',
 ]);
@@ -630,6 +649,14 @@ export const StockCountLine = z.object({
 	countedBy: Id.nullable(),
 	countedAt: IsoDateTime.nullable(),
 	recount: z.boolean(),
+	/**
+	 * Read each time the count is opened (a saved line's own copy is not used), and 0 once the count is posted or
+	 * cancelled. `beingChecked`: pieces off the shelf
+	 * on a stock-out note, still ours, so they are counted. `soldToShip`: pieces sold on a tax invoice and waiting
+	 * for their parcel, no longer in stock, so they are left out of the count.
+	 */
+	beingChecked: z.number().int().default(0),
+	soldToShip: z.number().int().default(0),
 });
 export type StockCountLine = z.infer<typeof StockCountLine>;
 

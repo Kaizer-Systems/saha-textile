@@ -81,6 +81,17 @@
 						<span class="text-warning">{{ 'count_again' | transloco }}</span>
 						}
 					</small>
+					<!-- Pieces off the shelf for orders: which to count, and which were sold and only wait for their parcel. -->
+					@if (line.beingChecked) {
+					<small class="d-block text-muted">
+						{{ 'count_being_checked_note' | transloco: { qty: (line.beingChecked | stockQty: line.soldBy) }
+						}}
+					</small>
+					} @if (line.soldToShip) {
+					<small class="d-block text-warning">
+						{{ 'count_sold_to_ship_note' | transloco: { qty: (line.soldToShip | stockQty: line.soldBy) } }}
+					</small>
+					}
 				</div>
 			</div>
 			<div style="min-width: 220px">
@@ -199,6 +210,17 @@
 						<small class="text-muted">
 							{{ line.sku }}@if (line.optionsLabel) { · {{ line.optionsLabel }} }
 						</small>
+						@if (line.beingChecked) {
+						<small class="d-block text-muted">
+							{{ 'count_being_checked_note' | transloco: { qty: (line.beingChecked | stockQty:
+							line.soldBy) } }}
+						</small>
+						} @if (line.soldToShip) {
+						<small class="d-block text-warning">
+							{{ 'count_sold_to_ship_note' | transloco: { qty: (line.soldToShip | stockQty: line.soldBy) }
+							}}
+						</small>
+						}
 					</td>
 					<td class="text-end text-nowrap">{{ line.atStart | stockQty: line.soldBy }}</td>
 					<td class="text-end text-nowrap">{{ line.soldDuring | stockQty: line.soldBy }}</td>

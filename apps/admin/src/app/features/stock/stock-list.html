@@ -106,7 +106,7 @@
 			class="d-flex flex-wrap gap-2"
 		>
 			<select
-				class="form-select w-auto"
+				class="form-select mw-100 w-auto flex-grow-1"
 				id="stock_location"
 				[attr.aria-label]="'location' | transloco"
 				[ngModel]="locationId()"
@@ -117,20 +117,9 @@
 				<option [value]="place.id">{{ place.name }}</option>
 				}
 			</select>
-			@for (item of filters; track item.key) {
-			<button
-				type="button"
-				class="align-items-center btn btn-sm d-flex"
-				[class.btn-theme]="filter() === item.key"
-				[class.btn-outline]="filter() !== item.key"
-				[attr.aria-pressed]="filter() === item.key"
-				(click)="setFilter(item.key)"
-			>
-				{{ item.label | transloco }} @if (item.count && counts()[item.count]) { {{ counts()[item.count] }} }
-			</button>
-			}
 			<select
-				class="form-control"
+				class="form-select mw-100 w-auto flex-grow-1"
+				id="stock_category"
 				[attr.aria-label]="'category' | transloco"
 				[ngModel]="categoryId()"
 				(ngModelChange)="setCategory($event)"
@@ -140,6 +129,19 @@
 				<option [value]="option.id">{{ option.label }}</option>
 				}
 			</select>
+			@for (item of filters; track item.key) {
+			<button
+				type="button"
+				class="align-items-center btn btn-sm d-flex text-nowrap"
+				[id]="'stock_filter_' + item.key"
+				[class.btn-theme]="filter() === item.key"
+				[class.btn-outline]="filter() !== item.key"
+				[attr.aria-pressed]="filter() === item.key"
+				(click)="setFilter(item.key)"
+			>
+				{{ item.label | transloco }} @if (item.count && counts()[item.count]) { {{ counts()[item.count] }} }
+			</button>
+			}
 		</div>
 	</app-table>
 </app-page-wrapper>

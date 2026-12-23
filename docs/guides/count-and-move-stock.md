@@ -3,7 +3,7 @@ title: Count and move stock
 description: Count what is on the shelves and post the differences, write off or add pieces with a reason, hold and release pieces, and move stock between locations with a request, a dispatch and a receipt.
 status: implemented
 audience: [beginner, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 search_keywords: stock count blind count count sheet differences recount post count correction adjust stock write off add to stock held stock release approve write-offs approvals transfer request stock send stock dispatch seal number receive what arrived short damaged transfer back stock by location
 source_of_truth:
     - apps/admin/src/app/features/stock
@@ -16,7 +16,7 @@ source_of_truth:
 
 # Count and move stock
 
-The software keeps three figures for every item at every location: **On hand** (what is physically there), **Held** (there, and not for sale) and **Free to sell** (on hand less held pieces and pieces kept for orders). This guide covers the three ways staff change those figures outside buying and selling: a stock count, an adjustment, and a transfer between locations.
+The software keeps three figures for every item at every location: **On hand** (what is ours there), **Held** (there, and not for sale) and **Free to sell** (on hand less held pieces and pieces kept for orders). Stock › All stock also shows **Sold, to ship**: pieces already sold on a tax invoice that wait for their parcel. They are no longer in On hand. This guide covers the three ways staff change those figures outside buying and selling: a stock count, an adjustment, and a transfer between locations.
 
 Nothing here is ever edited or deleted afterwards. A mistake is put right by a new movement that says why.
 
@@ -62,7 +62,7 @@ The shop keeps selling during a count. The count remembers the stock at its star
 
 1. Open the count from **Stock › Stock counts**. The line on top shows progress, "34 of 120 counted".
 2. Print the count sheet with the printer icon if you count on paper first.
-3. For each item, press **Scan a label**, or find it by SKU or name, and type **How many on the shelf?** Fabric is typed in metres. Add a note where something needs explaining.
+3. For each item, press **Scan a label**, or find it by SKU or name, and type **How many on the shelf?** Fabric is typed in metres. Add a note where something needs explaining. An item may carry two lines under its SKU: "1 being checked for an order: count them too" (the piece is off its shelf at the checking table, and still ours) and "2 sold and waiting to ship: leave them out" (the pieces are packed for a buyer and are no longer stock).
 4. Press **Save … counts** as you go. Items you have not reached are listed under **Not counted yet**.
 5. When every item is counted, press **Done counting**. The count moves to **To review**.
 
@@ -88,7 +88,7 @@ Use an adjustment for a single item: a saree found torn, a piece used as a sampl
     | --------------------- | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
     | **Take out of stock** | A piece that is gone or cannot be sold       | **How many**, the **Reason** (**Damaged**, **Lost or missing**, **Count correction**, **Short supplied**, **Used as a sample** or **Other (note needed)**), **What happens to it**, a **Note** and photos. |
     | **Add to stock**      | A piece that is there and not in the figures | **How many**, the **Reason** (**Count correction**, **Moving-over correction** or **Other (note needed)**) and a note.                                                                                     |
-    | **Move to held**      | A piece that stays, and must not be sold     | **How many** and **Why held**: **Waiting for supplier**, **Photoshoot**, **Store display** or **Quality check**.                                                                                           |
+    | **Move to held**      | A piece that stays, and must not be sold     | **How many** and **Why held**: **Waiting for supplier**, **Photoshoot**, **Store display**, **Quality check**, **At an exhibition** or **With a tailor**.                                                  |
     | **Release from held** | A held piece that can be sold again          | Which held pieces.                                                                                                                                                                                         |
 
 4. For a piece taken out, **What happens to it** is **Written off: input tax credit reversed** or **Kept, held as damaged**. A written-off piece leaves the stock value, and the input tax credit claimed on it is reversed by a journal voucher. A piece kept as damaged stays on hand and moves to held.

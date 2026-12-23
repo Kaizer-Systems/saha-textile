@@ -1,6 +1,8 @@
-import { StockOutNote } from '@saha-textile/contracts';
-import type { StockOutNoteRepository, TransactionContext } from '@saha-textile/core-domain';
+import { type OrderStatus, StockOutNote, StockOutRow } from '@saha-textile/contracts';
+import type { InvoicedAwaitingDispatch, StockOutNoteRepository, TransactionContext } from '@saha-textile/core-domain';
 
+import { COLLECTION_NAMES } from '../collection-names';
+import { OrderModel } from '../models/index';
 import type { AggregateDoc } from '../models/purchasing.model';
 import { StockOutNoteModel } from '../models/stock-out-note.model';
 import { sessionFrom } from '../transaction-manager';
@@ -84,6 +86,72 @@ export class MongoStockOutNoteRepository implements StockOutNoteRepository {
 			variantId: row._id.variantId,
 			locationId: row._id.locationId,
 			quantity: row.quantity,
+		}));
+	}
+
+	async invoicedAwaitingDispatch(
+		statuses: readonly OrderStatus[],
+		locationId: string | null,
+	): Promise<InvoicedAwaitingDispatch[]> {
+		const rows = await OrderModel.aggregate<{
+			_id: string;
+			lines?: InvoicedAwaitingDispatch['lines'];
+			notes: { locationId: string; rows: unknown[] }[];
+			shipments: InvoicedAwaitingDispatch['shipments'];
+		}>([
+			// The orders still on their way out: the working queue, never the whole history. An order whose every piece
+			// is in a parcel (`parcelState.waiting` 0) has nothing waiting.
+			{
+				$match: {
+					status: { $in: [...statuses] },
+					$or: [{ parcelState: null }, { 'parcelState.waiting': { $gt: 0 } }],
+				},
+			},
+			{
+				$project: {
+					'lines.lineId': 1,
+					'lines.quantity': 1,
+					'lines.role': 1,
+					'lines.leftOut.quantity': 1,
+				},
+			},
+			{
+				$lookup: {
+					from: COLLECTION_NAMES.StockOutNote,
+					localField: '_id',
+					foreignField: 'orderId',
+					as: 'notes',
+					pipeline: [
+						{ $match: { status: 'invoiced', ...(locationId ? { locationId } : {}) } },
+						{ $sort: { createdAt: 1, _id: 1 } },
+						{ $project: { _id: 0, locationId: 1, rows: 1 } },
+					],
+				},
+			},
+			{ $match: { 'notes.0': { $exists: true } } },
+			{
+				$lookup: {
+					from: COLLECTION_NAMES.Shipment,
+					localField: '_id',
+					foreignField: 'orderId',
+					as: 'shipments',
+					pipeline: [{ $project: { _id: 0, lineIds: 1, pieces: 1, status: 1, deliveredOn: 1 } }],
+				},
+			},
+		]).exec();
+		return rows.map((row) => ({
+			orderId: row._id,
+			lines: row.lines ?? [],
+			shipments: row.shipments.map((shipment) => ({
+				lineIds: shipment.lineIds ?? [],
+				pieces: shipment.pieces ?? [],
+				status: shipment.status ?? null,
+				deliveredOn: shipment.deliveredOn ?? null,
+			})),
+			notes: row.notes.map((note) => ({
+				locationId: note.locationId,
+				rows: StockOutRow.array().parse(note.rows),
+			})),
 		}));
 	}
 }

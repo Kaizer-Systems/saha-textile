@@ -41,7 +41,11 @@ export function rowFromHold(hold: StockHold): StockListRow {
 		status: 'in_stock',
 		valueAtCostINR: null,
 		lastReceivedOn: null,
+		lastReceivedDays: null,
 		oldestPieceDays: null,
+		beingChecked: 0,
+		soldToShip: 0,
+		heldBy: [{ reason: hold.reason, quantity: hold.quantity }],
 	};
 }
 

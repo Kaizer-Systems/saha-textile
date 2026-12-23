@@ -63,7 +63,11 @@ export const rowFromAgeing = (row: AgeingRow): StockListRow => ({
 	status: 'in_stock',
 	valueAtCostINR: row.valueAtCostINR,
 	lastReceivedOn: null,
+	lastReceivedDays: null,
 	oldestPieceDays: row.oldestPieceDays,
+	beingChecked: 0,
+	soldToShip: 0,
+	heldBy: [],
 });
 
 /**

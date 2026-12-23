@@ -102,7 +102,11 @@ function stockRow(over: Partial<StockListRow> = {}): StockListRow {
 		status: 'in_stock',
 		valueAtCostINR: 4000,
 		lastReceivedOn: '2026-11-01',
+		lastReceivedDays: 12,
 		oldestPieceDays: 12,
+		beingChecked: 0,
+		soldToShip: 0,
+		heldBy: [],
 		...over,
 	} as StockListRow;
 }
@@ -301,7 +305,7 @@ describe('All stock (i01)', () => {
 	it('draws the table, with cost only for those allowed, and filters it', async () => {
 		const empty = make(StockList, { permissions: [] });
 		expect(empty.c.tiles()).toBeNull();
-		expect(empty.c.counts()).toEqual({ low: 0, out: 0, held: 0, older180: 0 });
+		expect(empty.c.counts()).toEqual({ low: 0, out: 0, held: 0, older180: 0, soldToShip: 0 });
 		expect(empty.c.tableConfig().columns.some((column) => column.dataField === 'value')).toBe(false);
 		put('stock/list', {
 			items: [stockRow()],

@@ -46,6 +46,8 @@ export const HOLD_REASONS: readonly HoldReason[] = [
 	'photoshoot',
 	'store_display',
 	'quality_check',
+	'exhibition',
+	'with_a_tailor',
 ];
 
 /** What a write-off or addition needs before it can be sent (P12: every write-off has a note). */

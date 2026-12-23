@@ -216,6 +216,11 @@ export interface StockHoldRepository {
 	}): Promise<ListPage<StockHoldRecord> & { counts: Record<string, number> }>;
 	/** Open holds on one item; at one location when named (§2). */
 	openForVariant(variantId: string, at?: StockPlaceFilter): Promise<StockHoldRecord[]>;
+	/** The open holds on these items added up by reason ("1 held: at an exhibition"); at one location when named. */
+	openByReason(
+		variantIds: readonly string[],
+		at?: StockPlaceFilter,
+	): Promise<{ variantId: string; reason: HoldReason; quantity: number }[]>;
 	save(hold: StockHoldRecord, context?: TransactionContext): Promise<void>;
 }
 
@@ -571,11 +576,16 @@ export interface StockReadRepository {
 	bySku(skus: readonly string[]): Promise<Map<string, StockItemFacts>>;
 	list(filter: {
 		q?: string;
-		filter: 'all' | 'low' | 'out' | 'held' | 'older_180';
+		filter: 'all' | 'low' | 'out' | 'held' | 'sold_to_ship' | 'older_180';
 		categoryId?: string;
 		page: number;
 		pageSize: number;
 		olderThan: string;
+		/**
+		 * The items with pieces sold on a tax invoice and waiting for their parcel, as the caller worked them out
+		 * (core's `soldToShip`); the `sold_to_ship` filter keeps the list to them.
+		 */
+		sold?: readonly string[];
 		/**
 		 * §2 (brief "Locations, refunds and money from abroad", 2026-12-07): the items held at one location, with that
 		 * location's on hand, held and kept for orders; "older than" reads the cost layers there.
@@ -585,6 +595,8 @@ export interface StockReadRepository {
 		items: StockItemFacts[];
 		total: number;
 		counts: { low: number; out: number; held: number; older180: number };
+		/** Those of `sold` among the items the list is showing (its place, search and category). */
+		sold: { variantId: string; metre: boolean }[];
 	}>;
 	/** The tiles' totals: the company's, or one location's (§2). */
 	totals(

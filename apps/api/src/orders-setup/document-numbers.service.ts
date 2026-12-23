@@ -4,6 +4,7 @@ import { BadRequestException, ConflictException, Inject, Injectable } from '@nes
 import type { DocumentNumberingSettings, NumberHolder, NumberedDocumentType } from '@saha-textile/contracts';
 import {
 	COMPANY_NUMBER_SCOPE,
+	DuplicateOrderKeyError,
 	GST_YEAR_SET,
 	NumberAlreadyIssuedError,
 	NumberingSettingsUnreadableError,
@@ -14,6 +15,7 @@ import {
 	orderSeriesKey,
 	orderYearOf,
 	paperDay,
+	parseSeriesNumber,
 	renderChildNumber,
 	renderRandomOrderNumber,
 	renderYearMonthOrderNumber,
@@ -23,6 +25,7 @@ import {
 	seriesScope,
 	seriesScopeKind,
 	seriesYearOf,
+	yearNamedBy,
 	type CompanyRepository,
 	type DocumentNumberingRepository,
 	type MoneyNature,
@@ -106,6 +109,18 @@ export interface IssuedMoneyPaper {
 }
 
 const INDIA_DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * Whether a save failed because its order number is already given: the order's own unique key refused it, or the
+ * register of issued numbers already holds the number a counting format printed. The caller skips the number
+ * (`DocumentNumbersService.skipOrderNumber`) and tries again; the sale is not stopped.
+ */
+export function isOrderNumberClash(error: unknown): boolean {
+	if (error instanceof DuplicateOrderKeyError) return error.key === 'orderNumber';
+	if (!(error instanceof ConflictException)) return false;
+	const body = error.getResponse() as { issues?: Array<{ code?: string; params?: { series?: unknown } }> };
+	return !!body.issues?.some((issue) => issue.code === 'number_already_issued' && issue.params?.series === 'order');
+}
 
 /**
  * Issues document numbers (`DocumentNumberingPolicy`, `DEC-NUMBERING`): the one allocator, which nothing bypasses.
@@ -292,6 +307,44 @@ export class DocumentNumbersService {
 		return stand?.opening?.lastNumber === line.count - 1 ? '' : false;
 	}
 
+	/**
+	 * A number a paper keeps instead of taking a new one (a journal voucher's later version, and the reversal of the
+	 * version it replaces, keep their voucher's number): its line is written in the register when the register has
+	 * none for it, in the caller's transaction, naming the record that holds it. A voucher first numbered through the
+	 * allocator already has its line, and nothing is written; one numbered before the register gets its line here
+	 * instead of waiting for release step 0039 to be run again. Text that is not a number of this series (another
+	 * prefix, typed by hand) is left alone. No counter moves and nothing already in the register changes.
+	 */
+	async keepIssued<Type extends NumberedDocumentType>(
+		type: Type,
+		number: string,
+		on: NumberFor<Type>,
+		context: TransactionContext,
+	): Promise<void> {
+		const settings = await this.settings();
+		const format = settings.series[type];
+		const parsed = parseSeriesNumber(number);
+		if (!parsed || parsed.prefix !== format.prefix) return;
+		const day = typeof on.date === 'string' && INDIA_DAY.test(on.date) ? on.date : istDay(on.date);
+		// The year printed in the number (its century from the paper's date); with none printed, the paper's own year.
+		const year = parsed.year ? yearNamedBy(parsed.year, day) : seriesYearOf(type, day, await this.years());
+		if (!year) return;
+		await this.allocator.keepFound(
+			{
+				...seriesKey(type, format, seriesScope(type, on.gstRegistrationId ?? null), year),
+				count: parsed.count,
+				number,
+				// Not the day that decided the year when the number was first taken, which this paper does not know.
+				day: null,
+				holder: on.holder ?? null,
+				issuedBy: on.by ?? null,
+				issuedAt: new Date().toISOString(),
+				source: 'found',
+			},
+			context,
+		);
+	}
+
 	/** The register's refusal of a number already issued, as a coded answer a screen can word. */
 	private async take<T>(work: () => Promise<T>, series: string): Promise<T> {
 		try {
@@ -336,6 +389,18 @@ export class DocumentNumbersService {
 			'order',
 		);
 		return line.number;
+	}
+
+	/**
+	 * B-24: after an order number met one already given (`isOrderNumberClash`), makes the next try take another
+	 * number. A random format draws new digits by itself. A format that counts took its count inside the save that
+	 * was undone, so the same count would come back: its counter is moved past that count here, outside any
+	 * transaction. An order number is not a GST series, so it may skip a number; nothing here touches a series.
+	 */
+	async skipOrderNumber(at: Date): Promise<void> {
+		const format = (await this.settings()).order;
+		const key = orderSeriesKey(format, orderYearOf(istDay(at), await this.years()));
+		if (key) await this.allocator.skip(key);
 	}
 
 	/** `ST-48213-90761/P1`, `/R1`, `/Q1`: the nth child of an order. */

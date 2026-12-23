@@ -622,6 +622,15 @@ export class LedgerService {
 		);
 		if (problems.length) throw new BadRequestException(accountsRefusal(`voucher_problem:${problems[0]}`));
 		const voucherId = `jv_${randomUUID()}`;
+		// A number kept from an earlier version has its line in the register of issued numbers, held by the voucher's
+		// first version: written now when the register has none (a voucher numbered before the register), else left.
+		if (input.number)
+			await this.numbers.keepIssued(
+				'journal',
+				input.number,
+				{ date: input.date, holder: { kind: 'journal', id: input.firstVersionId ?? voucherId }, by },
+				context,
+			);
 		const voucher = JournalVoucher.parse({
 			id: voucherId,
 			// A later version keeps its voucher's number (`input.number`); a first version takes one, and the register's

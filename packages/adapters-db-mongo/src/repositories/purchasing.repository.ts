@@ -1024,6 +1024,13 @@ export class MongoNumberAllocator implements NumberAllocatorPort {
 		return line;
 	}
 
+	async skip(key: NumberSeriesKey): Promise<void> {
+		// From where the next issue would count: the counter, or the register's highest when the counter is behind it.
+		const from = (await this.peek(key)) - 1;
+		// `$max`, so two copies that met the same clash skip that one count, not two.
+		await SequenceModel.updateOne({ _id: counterId(key) }, { $max: { seq: from + 1 } }, { upsert: true }).exec();
+	}
+
 	async peek(key: NumberSeriesKey): Promise<number> {
 		const counter = await SequenceModel.findById(counterId(key)).lean().exec();
 		const highest = await this.highestIssued(key);
@@ -1088,6 +1095,21 @@ export class MongoNumberAllocator implements NumberAllocatorPort {
 			.lean<IssuedNumberDoc[]>()
 			.exec();
 		return docs.map(lineOf);
+	}
+
+	async keepFound(line: IssuedNumber, context?: TransactionContext): Promise<boolean> {
+		const session = sessionFrom(context) ?? null;
+		const { series, scope, year, count } = line;
+		// Looked for first, by the number and by its count: inside a transaction a refused insert would undo the
+		// caller's whole save, and a line that is there (the first version's, or another number on that count) stands.
+		const there = await IssuedNumberModel.exists({
+			$or: [{ _id: issuedNumberId(line) }, { series, scope, year, count }],
+		})
+			.session(session)
+			.exec();
+		if (there) return false;
+		await IssuedNumberModel.create([{ _id: issuedNumberId(line), ...line }], { session });
+		return true;
 	}
 
 	async stands(keys: readonly NumberSeriesKey[]): Promise<NumberSeriesStand[]> {

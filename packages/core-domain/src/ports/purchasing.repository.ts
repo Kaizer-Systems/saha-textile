@@ -343,6 +343,12 @@ export interface NumberAllocatorPort {
 		facts: NumberIssueFacts,
 		context?: TransactionContext,
 	): Promise<IssuedNumber>;
+	/**
+	 * Moves a counter past one count without printing it, outside any transaction, so the move stays when the save
+	 * that met the clash is undone. Only for a series that may skip a number: the order number, when the number its
+	 * next count prints is already an order's. Never for a GST series, whose numbers run without a gap.
+	 */
+	skip(key: NumberSeriesKey): Promise<void>;
 	/** The count the next document would get, without taking it (the post confirmation, p09). */
 	peek(key: NumberSeriesKey): Promise<number>;
 	/**
@@ -370,6 +376,13 @@ export interface NumberAllocatorPort {
 		from: string;
 		to: string;
 	}): Promise<IssuedNumber[]>;
+	/**
+	 * Writes the register line of a number that was not taken through `issue`: one issued before the register, kept
+	 * by a paper that is written again (a journal voucher's later version keeps its voucher's number). Written only
+	 * when the register holds neither the printed number nor its count; a line already there is never changed.
+	 * Answers whether it wrote. No counter moves: `issue` already counts above the highest count the register holds.
+	 */
+	keepFound(line: IssuedNumber, context?: TransactionContext): Promise<boolean>;
 	/** Where each of some counters stands, in the order asked (Settings › Document numbering). */
 	stands(keys: readonly NumberSeriesKey[]): Promise<NumberSeriesStand[]>;
 	/** The register's line with the highest count of a series and scope, in one year or (without `year`) in any. */

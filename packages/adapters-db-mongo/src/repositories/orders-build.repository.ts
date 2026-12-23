@@ -23,6 +23,7 @@ import {
 	CouponUsedUpError,
 	DuplicateCouponCodeError,
 	DuplicateOrderKeyError,
+	NumberingSettingsUnreadableError,
 	StaleRevisionError,
 	WelcomeCouponTakenError,
 	normalizeForSearch,
@@ -542,6 +543,32 @@ export class MongoAdminOrderRepository implements AdminOrderRepository {
 /* Payments, requests, shipments                                                                   */
 /* ---------------------------------------------------------------------------------------------- */
 
+/** The payment's amount in whole paise, as the database works it out for the refund cap. */
+const AMOUNT_PAISE = { $round: [{ $multiply: ['$amountINR', 100] }, 0] };
+/** What refund intents have claimed of the payment, in whole paise; a payment never refunded has none. */
+const CLAIMED_PAISE = { $ifNull: ['$refundClaimedPaise', 0] };
+/** What has gone back on the payment, in whole paise: all of a Refunded payment, else its own figure. */
+const REFUNDED_PAISE = {
+	$cond: [
+		{ $eq: ['$state', 'refunded'] },
+		AMOUNT_PAISE,
+		{ $round: [{ $multiply: [{ $ifNull: ['$refundedINR', 0] }, 100] }, 0] },
+	],
+};
+
+/**
+ * A stored payment as the contract reads it. The refund cap is kept in whole paise (`refundClaimedPaise`), so adding to
+ * it is exact; the contract shows it in rupees (`refundClaimedINR`).
+ */
+function paymentOf(doc: OrdersBuildDoc | null): OrderPayment | null {
+	const plain = fromDoc(doc);
+	if (!plain) return null;
+	const { refundClaimedPaise, ...rest } = plain as { refundClaimedPaise?: number };
+	return OrderPayment.parse(
+		typeof refundClaimedPaise === 'number' ? { ...rest, refundClaimedINR: refundClaimedPaise / 100 } : rest,
+	);
+}
+
 export class MongoOrderPaymentRepository implements OrderPaymentRepository {
 	async listByOrder(orderId: string): Promise<OrderPayment[]> {
 		const docs = await PaymentModel.find({ orderId })
@@ -549,22 +576,71 @@ export class MongoOrderPaymentRepository implements OrderPaymentRepository {
 			.session(joined())
 			.lean<OrdersBuildDoc[]>()
 			.exec();
-		return docs.map((doc) => OrderPayment.parse(fromDoc(doc)));
+		return docs.map((doc) => paymentOf(doc) as OrderPayment);
 	}
 
 	async findById(id: string): Promise<OrderPayment | null> {
-		const doc = fromDoc(await PaymentModel.findById(id).session(joined()).lean<OrdersBuildDoc>().exec());
-		return doc ? OrderPayment.parse(doc) : null;
+		return paymentOf(await PaymentModel.findById(id).session(joined()).lean<OrdersBuildDoc>().exec());
 	}
 
 	async findByGatewayReference(gateway: string, reference: string): Promise<OrderPayment | null> {
-		const doc = fromDoc(
+		return paymentOf(
 			await PaymentModel.findOne({ gatewayKey: `${gateway}:${reference}` })
 				.session(joined())
 				.lean<OrdersBuildDoc>()
 				.exec(),
 		);
-		return doc ? OrderPayment.parse(doc) : null;
+	}
+
+	/**
+	 * One cap per payment (A-76, A-38): the claim is taken only while claimed + this refund stays within the amount paid,
+	 * in one conditional update, so two copies refunding the same payment at once cannot both pass.
+	 */
+	async claimRefund(paymentId: string, paise: number, context: TransactionContext): Promise<boolean> {
+		if (!Number.isInteger(paise) || paise <= 0) return false;
+		const result = await PaymentModel.updateOne(
+			{ _id: paymentId, $expr: { $lte: [{ $add: [CLAIMED_PAISE, paise] }, AMOUNT_PAISE] } },
+			{ $inc: { refundClaimedPaise: paise } },
+			{ session: sessionFrom(context) },
+		).exec();
+		return result.modifiedCount === 1;
+	}
+
+	async releaseRefund(paymentId: string, paise: number, context: TransactionContext): Promise<void> {
+		if (!Number.isInteger(paise) || paise <= 0) return;
+		await PaymentModel.updateOne(
+			{ _id: paymentId },
+			[{ $set: { refundClaimedPaise: { $max: [0, { $subtract: [CLAIMED_PAISE, paise] }] } } }],
+			{ session: sessionFrom(context) },
+		).exec();
+	}
+
+	/**
+	 * Raises what has gone back by `paise` from the stored figure itself (never from a copy read earlier), capped at the
+	 * amount paid, and marks the payment Refunded once all of it has gone. Copied value: `refundedINR` and the state follow
+	 * the refund that moved them in this same transaction.
+	 */
+	async settleRefund(paymentId: string, paise: number, context: TransactionContext): Promise<OrderPayment> {
+		const gone = { $min: [AMOUNT_PAISE, { $add: [REFUNDED_PAISE, paise] }] };
+		const doc = await PaymentModel.findOneAndUpdate(
+			{ _id: paymentId },
+			[
+				{ $set: { refundedGonePaise: gone } },
+				{
+					$set: {
+						refundedINR: { $divide: ['$refundedGonePaise', 100] },
+						state: { $cond: [{ $gte: ['$refundedGonePaise', AMOUNT_PAISE] }, 'refunded', '$state'] },
+					},
+				},
+				{ $unset: 'refundedGonePaise' },
+			],
+			{ new: true, session: sessionFrom(context) },
+		)
+			.lean<OrdersBuildDoc>()
+			.exec();
+		const payment = paymentOf(doc);
+		if (!payment) throw new Error('payment_not_found');
+		return payment;
 	}
 
 	async listGatewayReceived(from: string, to: string): Promise<OrderPayment[]> {
@@ -593,12 +669,14 @@ export class MongoOrderPaymentRepository implements OrderPaymentRepository {
 			.session(joined())
 			.lean<OrdersBuildDoc[]>()
 			.exec();
-		return docs.map((doc) => OrderPayment.parse(fromDoc(doc)));
+		return docs.map((doc) => paymentOf(doc) as OrderPayment);
 	}
 
 	async save(payment: OrderPayment, context?: TransactionContext): Promise<OrderPayment> {
 		const parsed = OrderPayment.parse(payment);
-		const { _id, ...rest } = toDoc(parsed);
+		// The refund cap is the database's own figure: a save from a copy read earlier never writes it back.
+		const { _id, refundClaimedINR, ...rest } = toDoc(parsed) as OrdersBuildDoc & { refundClaimedINR?: number };
+		void refundClaimedINR;
 		const gatewayKey = parsed.gateway?.reference ? `${parsed.gateway.id}:${parsed.gateway.reference}` : null;
 		await PaymentModel.updateOne(
 			{ _id },
@@ -1062,11 +1140,13 @@ async function writeSetting<T extends { revision: number }>(
 
 export class MongoDocumentNumberingRepository implements DocumentNumberingRepository {
 	async get(): Promise<DocumentNumberingSettings> {
-		return readSetting(
-			'orders.numbering',
-			(value) => DocumentNumberingSettings.parse(value),
-			() => DEFAULT_DOCUMENT_NUMBERING,
-		);
+		const doc = await SiteSettingModel.findById('orders.numbering').lean<{ value?: unknown }>().exec();
+		// Nothing saved yet: the accepted table. A saved record that no longer reads is refused, never replaced by the
+		// defaults, which would print other formats with every lock gone (numbering review, 23 Dec 2026).
+		if (!doc?.value) return DEFAULT_DOCUMENT_NUMBERING;
+		const parsed = DocumentNumberingSettings.safeParse(doc.value);
+		if (!parsed.success) throw new NumberingSettingsUnreadableError(parsed.error.message);
+		return parsed.data;
 	}
 
 	async save(settings: DocumentNumberingSettings, expectedRevision: number): Promise<DocumentNumberingSettings> {

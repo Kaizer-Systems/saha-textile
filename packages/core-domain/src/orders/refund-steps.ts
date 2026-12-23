@@ -1,0 +1,120 @@
+import type { RefundVoucher, RefundVoucherStatus } from '@saha-textile/contracts';
+
+import type { RefundRecord } from '../ports/payment-gateway.port';
+
+/**
+ * How a refund voucher moves, and what may be done to it (audit verdict, 23 Dec 2026: RR-01 to RR-04, A-50, A-76).
+ *
+ * Intent first, then the gateway, then the answer: a voucher is saved "to send" with the order's change and the
+ * payment's cap in one transaction; only then is its gateway asked, with the voucher's own reference; the answer is
+ * saved on that voucher alone. Whatever fails, the voucher says where it stopped and is resumed from its own row.
+ */
+
+/**
+ * The key of a refund event, unique with the payment in the database ("one refund voucher per payment and refund
+ * event"). Each names the thing that can happen once: an order is cancelled once; one press of Cancel pieces is the
+ * order's revision it was pressed on; held money is one record per order (its `since`); a gift card is given back once;
+ * an automatic refund is the shop's own gateway reference for it.
+ */
+export const refundEvent = {
+	cancel: (orderId: string): string => `cancel:${orderId}`,
+	/** The part of a cancel set off against the business account's unpaid invoices: its own voucher on the payment. */
+	cancelSetOff: (orderId: string): string => `cancel:${orderId}:set_off`,
+	pieces: (orderId: string, revision: number): string => `pieces:${orderId}~${revision}`,
+	held: (orderId: string, since: string): string => `held:${orderId}:${since}`,
+	giftCard: (cardId: string): string => `gift_card:${cardId}`,
+	automatic: (reference: string): string => `auto:${reference}`,
+} as const;
+
+/** What a person may do to a voucher from its page or the order's "Refund still due" list. */
+export type RefundVoucherAction = 'send' | 'ask_gateway' | 'pay_by_bank';
+
+type Voucher = Pick<RefundVoucher, 'how' | 'status'>;
+
+/** Ways that are paid by hand: nothing outside our own books has to answer. */
+const BY_HAND: ReadonlySet<RefundVoucher['how']> = new Set(['bank_transfer', 'upi', 'cash', 'card_machine']);
+
+/** Money that goes back only to itself (wallet, gift card) or stays on the business account (set-off). */
+const TO_ITSELF: ReadonlySet<RefundVoucher['how']> = new Set(['wallet', 'gift_card', 'set_off']);
+
+/**
+ * The actions a voucher offers, for the API and the screens alike:
+ * - `send`: a voucher still "to send" is sent (a gateway is asked, or the entry is posted).
+ * - `ask_gateway`: a gateway voucher the gateway refused or never answered is asked again, with the same reference.
+ * - `pay_by_bank`: only once the gateway has answered that it made no refund (refused), or for a voucher that was to be
+ *   paid by hand and has not been posted. Never while the gateway's answer is unknown; never for wallet, gift card or
+ *   set-off money (RR-03, RR-04).
+ * A voucher whose money has gone (refunded, or kept by set-off) offers nothing.
+ */
+export function refundVoucherActions(voucher: Voucher): RefundVoucherAction[] {
+	if (voucher.status === 'refunded' || voucher.status === 'kept') return [];
+	if (TO_ITSELF.has(voucher.how)) return voucher.status === 'to_send' ? ['send'] : [];
+	if (BY_HAND.has(voucher.how)) return voucher.status === 'to_send' ? ['send', 'pay_by_bank'] : [];
+	if (voucher.status === 'to_send') return ['send'];
+	if (voucher.status === 'failed') return ['ask_gateway', 'pay_by_bank'];
+	return ['ask_gateway'];
+}
+
+/** What the gateway's own refund list says about one of our refunds. */
+export type RefundLookup =
+	/** The gateway holds the refund and has made it (or is making it). */
+	| 'made'
+	/** The gateway holds the refund and did not make it (failed or declined). */
+	| 'not_made'
+	/** The gateway holds the refund and has not decided (under review). */
+	| 'undecided'
+	/** The gateway was really asked and holds no refund with this reference. */
+	| 'none'
+	/** The gateway could not be asked, or its answer could not be read. */
+	| 'unknown';
+
+/** Reads the gateway's refund list for our reference. `records` is null when the gateway could not be asked. */
+export function refundLookup(records: readonly RefundRecord[] | null, reference: string): RefundLookup {
+	if (!records) return 'unknown';
+	const own = records.filter((record) => record.refundReference === reference);
+	if (!own.length) return 'none';
+	if (own.some((record) => record.state === 'completed' || record.state === 'pending')) return 'made';
+	if (own.some((record) => record.state === 'review')) return 'undecided';
+	return 'not_made';
+}
+
+/**
+ * Why a voucher may not be paid by bank transfer now, or null when it may. For a gateway voucher still to send or
+ * waiting, `lookup` is what the gateway's refund list said when it was read for this request: only "none exists" or
+ * "not made" lets the bank transfer through (owner's rule: bank transfer never on an unanswered gateway refund).
+ */
+export function payByBankRefusal(voucher: Voucher, lookup: RefundLookup | null): string | null {
+	if (voucher.status === 'refunded' || voucher.status === 'kept') return 'refund_voucher_already_refunded';
+	if (voucher.how === 'set_off') return 'refund_voucher_set_off';
+	if (TO_ITSELF.has(voucher.how)) return 'refund_voucher_to_balance';
+	if (BY_HAND.has(voucher.how)) return voucher.status === 'to_send' ? null : 'refund_voucher_already_refunded';
+	if (voucher.status === 'failed') return null;
+	if (lookup === 'none' || lookup === 'not_made') return null;
+	return lookup === 'made' ? 'refund_voucher_gateway_refunded' : 'refund_voucher_gateway_unanswered';
+}
+
+/**
+ * The voucher's status after the gateway was asked to refund. `accepted`: the money is going back. `refused`: no refund
+ * was made. `duplicate`: the gateway already holds this reference, so its refund list says what became of it. No answer
+ * (`null`): asked, outcome unknown, so it waits; it is never read as a refusal.
+ */
+export function statusAfterAsking(
+	outcome: 'accepted' | 'duplicate' | 'refused' | null,
+	lookup: RefundLookup | null,
+): RefundVoucherStatus {
+	if (outcome === 'accepted') return 'refunded';
+	if (outcome === 'refused') return 'failed';
+	if (outcome === 'duplicate') return statusAfterLookup(lookup ?? 'unknown') ?? 'waiting_for_gateway';
+	return 'waiting_for_gateway';
+}
+
+/**
+ * The voucher's status after only reading the gateway's refund list, or null when the list settles nothing and the
+ * refund has to be asked for again ("none": the gateway never got it).
+ */
+export function statusAfterLookup(lookup: RefundLookup): RefundVoucherStatus | null {
+	if (lookup === 'made') return 'refunded';
+	if (lookup === 'not_made') return 'failed';
+	if (lookup === 'none') return null;
+	return 'waiting_for_gateway';
+}

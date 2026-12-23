@@ -55,8 +55,13 @@ export interface RefundVoucherListQuery {
 
 /** Refund vouchers (C): made with the refund; only their status moves on (a retry, or paid by bank transfer). */
 export interface RefundVoucherRepository {
-	/** Refused with `duplicate_refund_voucher` when the payment already has one. */
+	/**
+	 * Refused with `duplicate_refund_voucher` when the payment already has a voucher for the same refund event
+	 * (`eventKey`): one refund voucher per payment and refund event.
+	 */
 	insert(voucher: RefundVoucher, context?: TransactionContext): Promise<void>;
+	/** The voucher a payment already has for a refund event, if any. */
+	findByEvent(paymentId: string, eventKey: string): Promise<RefundVoucher | null>;
 	get(id: string, context?: TransactionContext): Promise<RefundVoucher | null>;
 	listForOrder(orderId: string): Promise<RefundVoucher[]>;
 	list(query: RefundVoucherListQuery): Promise<{ items: RefundVoucher[]; total: number }>;

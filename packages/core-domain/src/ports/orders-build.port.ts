@@ -189,7 +189,22 @@ export interface OrderPaymentRepository {
 	 * days, at any place, for the day-end by machine and the payments report.
 	 */
 	listMarkedReceived(from: string, to: string): Promise<OrderPayment[]>;
+	/** Never writes the refund cap (`refundClaimedINR`): only `claimRefund` and `releaseRefund` move it. */
 	save(payment: OrderPayment, context?: TransactionContext): Promise<OrderPayment>;
+	/**
+	 * One cap per payment, held by the database (audit verdict, 23 Dec 2026: A-76, A-38, RR-01): takes `paise` of the
+	 * payment for a refund's intent in one guarded update, so what refunds have claimed never goes above what was paid,
+	 * whoever else is refunding the same payment at that moment. False when it would: nothing was taken. Called in the
+	 * transaction that saves the intent (a refund voucher "to send", a credit note's refund).
+	 */
+	claimRefund(paymentId: string, paise: number, context: TransactionContext): Promise<boolean>;
+	/** Gives a claim back: a credit note refund the gateway refused, or one that was undone. Never below nothing. */
+	releaseRefund(paymentId: string, paise: number, context: TransactionContext): Promise<void>;
+	/**
+	 * The money of a refund has gone: raises the payment's `refundedINR` by `paise` in one update (never from a copy
+	 * read earlier) and marks it Refunded once all of it has gone. The payment as it then stands.
+	 */
+	settleRefund(paymentId: string, paise: number, context: TransactionContext): Promise<OrderPayment>;
 }
 
 export interface PaymentRequestRepository {
@@ -284,7 +299,20 @@ export interface CouponRepository {
 	usedOnOrders(couponId: string): Promise<boolean>;
 }
 
+/** Raised when the saved numbering settings cannot be read: numbers are refused rather than printed from the defaults. */
+export class NumberingSettingsUnreadableError extends Error {
+	constructor(readonly reason: string) {
+		super(`The document numbering settings cannot be read: ${reason}`);
+		this.name = 'NumberingSettingsUnreadableError';
+	}
+}
+
 export interface DocumentNumberingRepository {
+	/**
+	 * The saved settings; the accepted defaults only while nothing was ever saved. A saved record that no longer reads
+	 * throws `NumberingSettingsUnreadableError` (numbering review, 23 Dec 2026): falling back to the defaults would print
+	 * other formats with every lock gone.
+	 */
 	get(): Promise<DocumentNumberingSettings>;
 	save(settings: DocumentNumberingSettings, expectedRevision: number): Promise<DocumentNumberingSettings>;
 	/** Marks a type locked the first time it issues a number (inside the posting transaction). */

@@ -40,13 +40,22 @@ DebitNoteSchema.index({ orderId: 1 });
 export const DebitNoteModel: Model<AggregateDoc> =
 	(models.DebitNote as Model<AggregateDoc>) ?? model<AggregateDoc>('DebitNote', DebitNoteSchema);
 
-/** Refund vouchers (C, Rule 51): one per refunded payment; RF numbers are unique. */
+/**
+ * The index that kept one refund voucher per payment until 23 Dec 2026 (audit verdict RR-01, A-76). Building indexes
+ * never removes one, so migration 0037 drops it by this name.
+ */
+export const REFUND_VOUCHER_OLD_PAYMENT_INDEX = 'paymentId_1';
+
+/** One refund voucher per payment and refund event (`eventKey`): the once-per rule since 23 Dec 2026. */
+export const REFUND_VOUCHER_EVENT_KEY = { paymentId: 1, eventKey: 1 } as const;
+
+/** Refund vouchers (C, Rule 51): one per payment and refund event; RF numbers are unique. */
 const RefundVoucherSchema = new Schema<AggregateDoc>(
 	{ _id: { type: String, required: true }, paymentId: { type: String, required: true } },
 	{ ...loose, collection: COLLECTION_NAMES.RefundVoucher },
 );
 RefundVoucherSchema.index({ number: 1 }, { unique: true });
-RefundVoucherSchema.index({ paymentId: 1 }, { unique: true });
+RefundVoucherSchema.index(REFUND_VOUCHER_EVENT_KEY, { unique: true });
 RefundVoucherSchema.index({ orderId: 1 });
 RefundVoucherSchema.index({ date: -1 });
 export const RefundVoucherModel: Model<AggregateDoc> =

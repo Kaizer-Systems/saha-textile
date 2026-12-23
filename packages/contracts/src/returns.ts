@@ -151,6 +151,12 @@ export const CreditNoteLine = TaxInvoiceLine.extend({
 	/** The delivery share line (CA B7.3): ₹0 until the CA answers. */
 	delivery: z.boolean().default(false),
 	note: z.string().default(''),
+	/**
+	 * NA-30 (audit verdict, 23 Dec 2026): on a price-adjustment note for pieces invoiced and then cancelled before they
+	 * left, how many of the line's pieces it cancelled. They count as pieces gone, so a later return of a delivered piece
+	 * is credited from the pieces still out and is never offered a cancelled one. Absent on every other line.
+	 */
+	piecesCancelled: z.number().int().positive().optional(),
 });
 export type CreditNoteLine = z.infer<typeof CreditNoteLine>;
 
@@ -356,7 +362,16 @@ export type CreditNoteDraftWrite = z.infer<typeof CreditNoteDraftWrite>;
 
 /** B10: lower a line's price by an amount, tax included. */
 export const PriceAdjustmentWrite = z.object({
-	lines: z.array(z.object({ lineId: z.string(), lowerByINR: EnteredINR })).min(1),
+	lines: z
+		.array(
+			z.object({
+				lineId: z.string(),
+				lowerByINR: EnteredINR,
+				/** Cancel pieces only: the invoiced pieces this adjustment cancels (NA-30); never sent by a screen. */
+				piecesCancelled: z.number().int().positive().optional(),
+			}),
+		)
+		.min(1),
 	reason: z.string().trim().min(1).max(300),
 	refundTo: z.enum(['original_payment', 'customer_account']),
 });

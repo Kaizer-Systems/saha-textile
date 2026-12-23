@@ -30,8 +30,46 @@ export const PIECES_CANCELLED_REASON = 'Pieces cancelled before they left';
  * pieces that came back, never reached the buyer, or were cancelled before they left; a price agreed lower on pieces the
  * buyer keeps gives none.
  */
-export function notePromoBack(note: { kind: CreditNoteKind; reason: string }): boolean {
-	return note.kind !== 'price_adjustment' || note.reason === PIECES_CANCELLED_REASON;
+export function notePromoBack(note: {
+	kind: CreditNoteKind;
+	reason: string;
+	lines?: readonly Pick<CreditNoteLine, 'piecesCancelled'>[];
+}): boolean {
+	return note.kind !== 'price_adjustment' || cancelsPieces(note);
+}
+
+/**
+ * A price-adjustment note for pieces invoiced and then cancelled before they left: its lines say how many pieces each
+ * cancelled (NA-30). Notes made before that count was kept are known by their reason.
+ */
+export function cancelsPieces(note: {
+	reason: string;
+	lines?: readonly Pick<CreditNoteLine, 'piecesCancelled'>[];
+}): boolean {
+	return (
+		(note.lines ?? []).some((line) => (line.piecesCancelled ?? 0) > 0) || note.reason === PIECES_CANCELLED_REASON
+	);
+}
+
+/**
+ * NA-30: the pieces of each invoice line already gone through the notes in force: pieces that came back, never arrived
+ * or were lost (every note that is not a price adjustment), and pieces a price-adjustment note cancelled before they
+ * left. A plain price cut takes money off a line and no pieces. `creditLinesFor` spreads what is left of a line over the
+ * pieces still out, so a return after cancelled pieces credits the whole of what is left, never a share of it.
+ */
+export function piecesGoneBefore(
+	notes: readonly {
+		kind: CreditNoteKind;
+		lines: readonly Pick<CreditNoteLine, 'lineId' | 'quantity' | 'delivery' | 'piecesCancelled'>[];
+	}[],
+): Map<string, number> {
+	const pieces = new Map<string, number>();
+	for (const note of notes)
+		for (const line of note.lines.filter((row) => !row.delivery)) {
+			const gone = note.kind === 'price_adjustment' ? (line.piecesCancelled ?? 0) : line.quantity;
+			if (gone > 0) pieces.set(line.lineId, (pieces.get(line.lineId) ?? 0) + gone);
+		}
+	return pieces;
 }
 
 /** D4: a return can be started until N days after delivery (inclusive). No delivery yet: no window. */
@@ -133,7 +171,7 @@ export function creditLinesFor(
 /** B10: lines lowered in price, the tax taken out of the amount at each line's own rate. No goods move. */
 export function priceAdjustmentLines(
 	invoiceLines: readonly TaxInvoiceLine[],
-	picks: readonly { lineId: string; lowerByINR: number }[],
+	picks: readonly { lineId: string; lowerByINR: number; piecesCancelled?: number }[],
 	interState: boolean,
 ): CreditNoteLine[] {
 	const out: CreditNoteLine[] = [];
@@ -150,6 +188,7 @@ export function priceAdjustmentLines(
 			holdId: null,
 			delivery: false,
 			note: '',
+			...(pick.piecesCancelled ? { piecesCancelled: pick.piecesCancelled } : {}),
 		});
 	}
 	return out;

@@ -372,6 +372,18 @@ export const OrderBalance = z.object({
 	refundedINR: PriceINR.default(0),
 	/** Gift cards bought on the order (brief "Gift cards", 7 Dec 2026): counted in the total, never goods. */
 	giftCardsINR: PriceINR.optional(),
+	/**
+	 * The order money rule's further figures (core-domain `orderMoney`, 23 Dec 2026), each left out when nothing:
+	 * credit notes in force that lowered what the order is worth; pieces left out by stock-out notes; held money used on
+	 * the buyer's other orders; money owed back and already on a refund voucher or credit note; money held for the buyer.
+	 * `dueINR` and `paidAheadINR` above are worked out after them. Copied values: worked out again in the same
+	 * transaction as every event that moves one of their sources.
+	 */
+	creditedINR: PriceINR.optional(),
+	leftOutINR: PriceINR.optional(),
+	usedElsewhereINR: PriceINR.optional(),
+	onItsWayINR: PriceINR.optional(),
+	heldINR: PriceINR.optional(),
 });
 export type OrderBalance = z.infer<typeof OrderBalance>;
 
@@ -511,6 +523,10 @@ export const Order = z.object({
 	 */
 	moneyLeft: z
 		.object({
+			/**
+			 * What is still held. Copied value: the order money rule's `heldINR`, worked out again in the same transaction
+			 * as every event that moves the order's money; never "paid less invoiced".
+			 */
 			amountINR: PriceINR,
 			since: IsoDateTime,
 			/** What staff chose at the invoice; `hold` until the buyer decides. */

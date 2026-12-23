@@ -147,6 +147,13 @@ export const OrderPayment = z.object({
 	 * stops counting it. A Refunded payment counts in full; absent reads as nothing given back.
 	 */
 	refundedINR: PriceINR.optional(),
+	/**
+	 * What refund intents have claimed of this payment so far: every refund voucher on it from the moment it is saved
+	 * "to send", and every credit note refund that goes back to it. The database keeps it and raises it only by a guarded
+	 * update (claimed + this refund never above the amount paid), in the transaction that saves the refund's intent; a
+	 * save of the payment never writes it. `refundedINR` above is the part of it whose money has gone.
+	 */
+	refundClaimedINR: PriceINR.optional(),
 	/** The currency the money moved in, and the amount in it. */
 	currency: z.string().length(3),
 	amount: z.number().nonnegative(),

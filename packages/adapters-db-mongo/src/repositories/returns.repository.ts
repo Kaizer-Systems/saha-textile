@@ -199,6 +199,14 @@ export class MongoRefundVoucherRepository implements RefundVoucherRepository {
 		return doc ? refundVoucherOf(doc) : null;
 	}
 
+	async findByEvent(paymentId: string, eventKey: string): Promise<RefundVoucher | null> {
+		const doc = await RefundVoucherModel.findOne({ paymentId, eventKey })
+			.session(sessionFrom() ?? null)
+			.lean<AggregateDoc>()
+			.exec();
+		return doc ? refundVoucherOf(doc) : null;
+	}
+
 	async listForOrder(orderId: string): Promise<RefundVoucher[]> {
 		// Joins the transaction in progress, as the order's advance in the books is read inside one.
 		const docs = await RefundVoucherModel.find({ orderId })

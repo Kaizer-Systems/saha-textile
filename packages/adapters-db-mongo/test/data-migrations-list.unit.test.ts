@@ -72,6 +72,9 @@ vi.mock('../src/migrations/commission-premade', () => ({
 vi.mock('../src/migrations/tax-invoice-salesman-line', () => ({
 	addSalesmanToStarterTaxInvoices: step('addSalesmanToStarterTaxInvoices'),
 }));
+vi.mock('../src/migrations/refund-voucher-per-event', () => ({
+	refundVouchersPerEvent: step('refundVouchersPerEvent'),
+}));
 vi.mock('../src/migrations/todays-home-page', () => ({ seedTodaysHomePage: step('seedTodaysHomePage') }));
 vi.mock('../src/migrations/document-formats-signatures', () => ({
 	upgradeDocumentFormatsForSignatures: step('upgradeDocumentFormatsForSignatures'),
@@ -129,6 +132,7 @@ describe('the release data migrations list', () => {
 			'fillNewsletterConfirmTemplateId',
 			'seedPremadeCommissionRuleSets',
 			'addSalesmanToStarterTaxInvoices',
+			'refundVouchersPerEvent',
 		]);
 		expect(new Set(DATA_MIGRATIONS.map((row) => row.id)).size).toBe(DATA_MIGRATIONS.length);
 	});

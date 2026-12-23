@@ -48,8 +48,16 @@ export const RefundVoucherHow = z.enum([
 ]);
 export type RefundVoucherHow = z.infer<typeof RefundVoucherHow>;
 
-/** `kept`: set off against the buyer's unpaid invoices (W24), nothing paid out or printed as paid. */
-export const RefundVoucherStatus = z.enum(['refunded', 'waiting_for_gateway', 'failed', 'kept']);
+/**
+ * `kept`: set off against the buyer's unpaid invoices (W24), nothing paid out or printed as paid.
+ *
+ * `to_send` (audit verdict, 23 Dec 2026: RR-01, RR-02, A-76): the refund's intent, saved with the order's change and the
+ * payment's cap before anything is asked of a gateway or posted. From there it is sent: `refunded` (or `kept`) once the
+ * money has gone, `failed` when the gateway answered that it made no refund, `waiting_for_gateway` when the gateway was
+ * asked and gave no answer. A voucher that stopped anywhere short of `refunded` is resumed from its own row; a second
+ * voucher is never made for the same refund.
+ */
+export const RefundVoucherStatus = z.enum(['to_send', 'refunded', 'waiting_for_gateway', 'failed', 'kept']);
 export type RefundVoucherStatus = z.infer<typeof RefundVoucherStatus>;
 
 export const RefundVoucher = z.object({
@@ -61,6 +69,13 @@ export const RefundVoucher = z.object({
 	orderId: Id,
 	orderNumber: z.string(),
 	paymentId: Id,
+	/**
+	 * The refund event this voucher belongs to: this cancel, this press of Cancel pieces, this held-money give-back, this
+	 * gift card given back, this automatic refund. One voucher per payment and event (a unique key in the database), so a
+	 * double press, a retry or a second API copy never makes a second one. Vouchers made before 23 Dec 2026 got
+	 * `legacy:<id>` from the release step.
+	 */
+	eventKey: z.string().min(1).max(200).optional(),
 	receiptNumber: z.string().nullable(),
 	receiptDate: IsoDate.nullable(),
 	payee: z.string(),
@@ -78,6 +93,13 @@ export const RefundVoucher = z.object({
 	status: RefundVoucherStatus,
 	/** The gateway's words when it refused; never shown to customers. */
 	refusal: z.string().nullable().default(null),
+	/**
+	 * A gateway refund paid by bank transfer instead keeps the reference the gateway was asked with, so a payout file's
+	 * refund row can still be traced to it. Kept as issued on purpose. Absent on every other voucher.
+	 */
+	gatewayReference: z.string().nullable().optional(),
+	/** When the gateway was last asked about this refund (sent, or its refund list read). */
+	askedAt: IsoDateTime.nullable().optional(),
 	/** The cash or bank ledger a bank transfer, UPI or cash refund was paid from; a card machine refund's clearing. */
 	ledgerId: Id.nullable().default(null),
 	/** Rupees kept as "PayPal charges" on a cancelled PayPal order (6%, a setting); the rest went to the wallet. */

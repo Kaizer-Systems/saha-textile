@@ -5,6 +5,7 @@ import { HELD_OFFER_SMS_KEY } from './models/held-offer-sms.model';
 import { SOLD_CARD_LINE_KEY } from './models/guarded-indexes';
 import { CONSENT_CUSTOMER_KEY, CONSENT_GUEST_KEY, CONSENT_REQUEST_KEY } from './models/marketing-consent.model';
 import { WELCOME_COUPON_KEY } from './models/orders-build.model';
+import { REFUND_VOUCHER_EVENT_KEY } from './models/returns.model';
 import { OPEN_NOTE_KEY } from './models/stock-out-note.model';
 
 /**
@@ -127,7 +128,11 @@ export const ONCE_PER: readonly OncePerRule[] = [
 	},
 	{ rule: 'one wallet entry per key', collection: COLLECTION_NAMES.WalletEntry, key: { key: 1 } },
 	{ rule: 'one gift card ledger entry per key', collection: COLLECTION_NAMES.GiftCardEntry, key: { key: 1 } },
-	{ rule: 'one refund voucher per payment', collection: COLLECTION_NAMES.RefundVoucher, key: { paymentId: 1 } },
+	{
+		rule: 'one refund voucher per payment and refund event (this cancel, this press of Cancel pieces, this held-money give-back, this gift card given back, this automatic refund); how much may be refunded on a payment is its own guarded cap (claimRefund)',
+		collection: COLLECTION_NAMES.RefundVoucher,
+		key: REFUND_VOUCHER_EVENT_KEY,
+	},
 	{
 		rule: 'one PayPal refund per PayPal transaction',
 		collection: COLLECTION_NAMES.PaypalRefund,

@@ -1,14 +1,11 @@
 import type { OrderBalance, OrderPaymentStatus, PaymentRecordState } from '@saha-textile/contracts';
 
-import { roundMoney } from '../pricing/money';
+import { orderMoney, orderSummary } from './order-money';
 
 /**
  * The money on an order, in rupees (open orders keep their balance in ₹, concern K10), and the
  * payment status worked out from the payment records (brief "Payment has its own status").
  */
-
-/** To the paisa, half away from zero (owner's money rule, 19 Dec 2026). */
-const round2 = (amount: number): number => roundMoney(amount);
 
 export interface BalanceInput {
 	/** Each line's total in rupees before coupons. */
@@ -19,38 +16,28 @@ export interface BalanceInput {
 	deliveryCouponINR?: number;
 	/** Gift cards bought on the order (brief "Gift cards", 7 Dec 2026): in the total, never goods or coupons. */
 	giftCardsINR?: number;
-	payments: ReadonlyArray<{ amountINR: number; state: PaymentRecordState; refundedINR?: number }>;
+	payments: ReadonlyArray<{ id?: string; amountINR: number; state: PaymentRecordState; refundedINR?: number }>;
 }
 
-/** Goods, coupons, shipping, paid, due and paid ahead. Pending and failed payments don't count. */
+/**
+ * Goods, coupons, shipping, paid, due and paid ahead for an order that has only lines and payments yet (a cart being
+ * placed, an order before any refund, credit note or left-out piece). It is the order money rule with nothing else to
+ * count, so the two can never disagree; an order with any of those is worked out by `orderMoney` from all of them.
+ * Pending and failed payments don't count.
+ */
 export function orderBalance(input: BalanceInput): OrderBalance {
-	const goodsINR = round2(input.lineTotalsINR.reduce((sum, amount) => sum + amount, 0));
-	const couponINR = round2(Math.min(input.couponINR, goodsINR));
-	const shippingINR = round2(Math.max(0, input.shippingINR - (input.deliveryCouponINR ?? 0)));
-	const giftCardsINR = round2(Math.max(0, input.giftCardsINR ?? 0));
-	const totalINR = round2(goodsINR - couponINR + shippingINR + giftCardsINR);
-	let paidINR = 0;
-	let refundedINR = 0;
-	for (const payment of input.payments) {
-		if (payment.state === 'received' || payment.state === 'partRefunded' || payment.state === 'refunded') {
-			paidINR += payment.amountINR;
-			refundedINR += payment.state === 'refunded' ? payment.amountINR : (payment.refundedINR ?? 0);
-		}
-	}
-	paidINR = round2(paidINR);
-	refundedINR = round2(refundedINR);
-	const net = round2(paidINR - refundedINR);
-	return {
-		goodsINR,
-		couponINR,
-		shippingINR,
-		totalINR,
-		paidINR,
-		dueINR: round2(Math.max(0, totalINR - net)),
-		paidAheadINR: round2(Math.max(0, net - totalINR)),
-		refundedINR,
-		giftCardsINR,
-	};
+	return orderSummary(
+		orderMoney({
+			cancelled: false,
+			lines: input.lineTotalsINR.map((lineTotalINR) => ({ lineTotalINR, quantity: 1 })),
+			couponINR: input.couponINR,
+			shippingINR: input.shippingINR,
+			...(input.deliveryCouponINR === undefined ? {} : { deliveryCouponINR: input.deliveryCouponINR }),
+			...(input.giftCardsINR === undefined ? {} : { giftCardsINR: input.giftCardsINR }),
+			payments: input.payments.map((payment, index) => ({ ...payment, id: payment.id ?? `payment_${index}` })),
+		}),
+		false,
+	);
 }
 
 export interface PaymentStatusInput {

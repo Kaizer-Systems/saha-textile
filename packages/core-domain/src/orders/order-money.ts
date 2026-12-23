@@ -1,0 +1,304 @@
+import type {
+	CreditNote,
+	OrderBalance,
+	OrderLine,
+	OrderPayment,
+	PaymentDispute,
+	PaymentRecordState,
+	RefundVoucher,
+} from '@saha-textile/contracts';
+
+import { cancelsPieces } from '../invoicing/credit-note-rules';
+import { fromPaise, toPaise } from '../purchasing/money';
+
+/**
+ * The one "order money" rule (audit verdict, 23 Dec 2026: A-38, A-58, A-39, L-06, NA-31, OS-01, OS-08, RR-05, RR-11).
+ * From the order's lines, its payments, every refund voucher, every credit note, its lost disputes, the gift cards
+ * bought on it and its held-money records, it works out what the order is worth now, what was received, what has gone
+ * back, what is on its way back, what is held for the buyer, what is owed back and what the buyer still owes.
+ *
+ * Pure, in whole paise. Every place that shows or uses these figures reads this rule. The summary an order keeps
+ * (`order.balance`, `order.paymentStatus`) is a copy for lists: `orderSummary` below makes it, and the API works it out
+ * again in the same transaction as every event that moves an input (a payment, a refund voucher's intent and its
+ * answer, a credit note's issue, cancel, refund and undo, a debit note, a lost dispute, an invoice with left-out pieces,
+ * held money used or given back, pieces or the order cancelled).
+ */
+
+/** Payment states whose money came in. */
+const CAME_IN: ReadonlySet<PaymentRecordState> = new Set(['received', 'partRefunded', 'refunded']);
+
+export type MoneyLine = Pick<OrderLine, 'lineTotalINR' | 'quantity'> & {
+	couponINR?: number;
+	/** Pieces a stock-out note left out: they stay on the line, never invoiced or sent. */
+	leftOut?: readonly { quantity: number }[];
+};
+
+export type MoneyPayment = Pick<OrderPayment, 'id' | 'amountINR' | 'state'> & {
+	/** Gone back so far, as the payment's own counter keeps it (a Refunded payment counts in full). */
+	refundedINR?: number;
+	/** Claimed by refund intents so far (the database's cap), when the payment carries it. */
+	refundClaimedINR?: number;
+};
+
+export type MoneyVoucher = Pick<RefundVoucher, 'paymentId' | 'amountINR' | 'status' | 'reason'> & {
+	chargeINR?: number;
+};
+
+/** One credit note as the rule reads it; `noteMoney` makes it from the note. */
+export interface MoneyNote {
+	status: CreditNote['status'];
+	/** Undone by a debit note. */
+	undone: boolean;
+	/**
+	 * A price-adjustment note for pieces invoiced and then cancelled before they left. The cancel already took those
+	 * pieces off the order's lines, so this note never lowers the order's worth a second time; its money is owed back
+	 * from the moment it is drafted.
+	 */
+	piecesCancelled: boolean;
+	totalINR: number;
+	/** `due`: issued, not refunded yet. `paid` or `kept`: settled (paid out, set off, or kept on the account). */
+	refund: 'due' | 'paid' | 'kept' | null;
+}
+
+export interface OrderMoneyInput {
+	/** A cancelled order is worth only what it can no longer give back: gift cards bought on it and already spent. */
+	cancelled: boolean;
+	lines: readonly MoneyLine[];
+	/** The order's own coupon and delivery, as the order keeps them. */
+	couponINR: number;
+	shippingINR: number;
+	/** Delivery money taken off by a free-delivery coupon. */
+	deliveryCouponINR?: number;
+	/** Gift cards bought on the order, less any undone or given back to the buyer: money for a card, never goods. */
+	giftCardsINR?: number;
+	payments: readonly MoneyPayment[];
+	refundVouchers?: readonly MoneyVoucher[];
+	creditNotes?: readonly MoneyNote[];
+	/** Lost disputes: what the gateway took of each payment's advance, with no voucher (`close.advanceINR`). */
+	disputesLost?: readonly { paymentId: string; advanceINR: number }[];
+	/** Held money used on the buyer's other orders (each a `heldMoney` payment there). */
+	heldUsedINR?: number;
+}
+
+export interface PaymentMoney {
+	id: string;
+	receivedINR: number;
+	/** Gone back on this payment: its vouchers refunded or set off, a lost dispute's part, or its own counter. */
+	goneBackINR: number;
+	/** Claimed by every refund intent on it (vouchers in any state; the database's cap when it is higher). */
+	claimedINR: number;
+	/** What a new refund may still take from this payment. */
+	leftINR: number;
+}
+
+export interface OrderMoney {
+	goodsINR: number;
+	couponINR: number;
+	shippingINR: number;
+	giftCardsINR: number;
+	/** Goods less coupons, plus delivery and gift cards: the order as placed (and as its lines stand). */
+	totalINR: number;
+	/** Pieces left out by stock-out notes, at what was paid for them. */
+	leftOutINR: number;
+	/** Credit notes in force that left the lines untouched (returns, price cuts, parcels back or lost). */
+	creditedINR: number;
+	/** What the order is worth now: total less left-out pieces and credit notes; a cancelled order, its kept cards. */
+	worthINR: number;
+	receivedINR: number;
+	/** Money that has left: vouchers refunded or set off, credit notes settled (only from money received), disputes. */
+	goneBackINR: number;
+	/** Held money used on the buyer's other orders. */
+	usedElsewhereINR: number;
+	/** Owed back and already on a document: vouchers to send, waiting or refused, and credit notes not refunded yet. */
+	onItsWayINR: number;
+	/** Of that, the credit notes' part: only what was received can be refunded (A-58). */
+	notesRefundableINR: number;
+	/** Money for left-out pieces, held for the buyer until it is given back or used on another order. */
+	heldINR: number;
+	/** Everything the order holds above its worth: on its way, held, and `toRefundINR`. */
+	owedBackINR: number;
+	/** Owed back with no document yet: what a cancel or a cancel of pieces gives back now. */
+	toRefundINR: number;
+	/** What the buyer still owes. */
+	dueINR: number;
+	payments: PaymentMoney[];
+}
+
+/** A line's money for some of its pieces, after its coupon share, in paise; all of them take the whole line. */
+function piecesPaise(line: MoneyLine, quantity: number): number {
+	const total = toPaise(line.lineTotalINR) - toPaise(line.couponINR ?? 0);
+	return quantity >= line.quantity ? total : Math.round((total * quantity) / line.quantity);
+}
+
+const voucherPaise = (voucher: MoneyVoucher): number => toPaise(voucher.amountINR) + toPaise(voucher.chargeINR ?? 0);
+
+/** A voucher whose money has left the order: paid back, or set off against what the buyer owed elsewhere. */
+const settled = (voucher: MoneyVoucher): boolean => voucher.status === 'refunded' || voucher.status === 'kept';
+
+/** A credit note as the rule reads it. Older notes for cancelled pieces are known by their reason. */
+export function noteMoney(
+	note: Pick<CreditNote, 'status' | 'kind' | 'reason' | 'debitNoteId' | 'totalINR' | 'refund'> & {
+		lines: readonly { piecesCancelled?: number }[];
+	},
+): MoneyNote {
+	return {
+		status: note.status,
+		undone: !!note.debitNoteId,
+		piecesCancelled: note.kind === 'price_adjustment' && cancelsPieces(note),
+		totalINR: note.totalINR,
+		refund: note.refund?.status ?? null,
+	};
+}
+
+/** A lost dispute's part taken from the payment's advance, as the rule reads it; none while it is open or won. */
+export function disputeMoney(
+	dispute: Pick<PaymentDispute, 'paymentId' | 'status' | 'close'>,
+): { paymentId: string; advanceINR: number }[] {
+	return dispute.status === 'lost' && dispute.close && dispute.close.advanceINR > 0
+		? [{ paymentId: dispute.paymentId, advanceINR: dispute.close.advanceINR }]
+		: [];
+}
+
+export function orderMoney(input: OrderMoneyInput): OrderMoney {
+	const vouchers = input.refundVouchers ?? [];
+	const notes = (input.creditNotes ?? []).filter((note) => !note.undone && note.status !== 'cancelled');
+	const disputes = input.disputesLost ?? [];
+
+	const goods = input.lines.reduce((sum, line) => sum + toPaise(line.lineTotalINR), 0);
+	const coupon = Math.min(toPaise(input.couponINR), goods);
+	const shipping = Math.max(0, toPaise(input.shippingINR) - toPaise(input.deliveryCouponINR ?? 0));
+	const giftCards = Math.max(0, toPaise(input.giftCardsINR ?? 0));
+	const total = goods - coupon + shipping + giftCards;
+	const leftOut = input.cancelled
+		? 0
+		: input.lines.reduce(
+				(sum, line) =>
+					sum +
+					piecesPaise(
+						line,
+						(line.leftOut ?? []).reduce((count, piece) => count + piece.quantity, 0),
+					),
+				0,
+			);
+	const issued = notes.filter((note) => note.status === 'issued');
+	const credited = input.cancelled
+		? 0
+		: issued.filter((note) => !note.piecesCancelled).reduce((sum, note) => sum + toPaise(note.totalINR), 0);
+	const worth = input.cancelled ? giftCards : Math.max(0, total - leftOut - credited);
+
+	const payments: PaymentMoney[] = [];
+	let received = 0;
+	let gonePayments = 0;
+	for (const payment of input.payments) {
+		if (!CAME_IN.has(payment.state)) continue;
+		const amount = toPaise(payment.amountINR);
+		const own = vouchers.filter((voucher) => voucher.paymentId === payment.id);
+		const lost = disputes
+			.filter((dispute) => dispute.paymentId === payment.id)
+			.reduce((sum, dispute) => sum + toPaise(dispute.advanceINR), 0);
+		const counter = payment.state === 'refunded' ? amount : toPaise(payment.refundedINR ?? 0);
+		const gone = Math.min(
+			amount,
+			Math.max(counter, own.filter(settled).reduce((sum, voucher) => sum + voucherPaise(voucher), 0) + lost),
+		);
+		const claimed = Math.min(
+			amount,
+			Math.max(
+				gone,
+				toPaise(payment.refundClaimedINR ?? 0),
+				own.reduce((sum, voucher) => sum + voucherPaise(voucher), 0) + lost,
+			),
+		);
+		received += amount;
+		gonePayments += gone;
+		payments.push({
+			id: payment.id,
+			receivedINR: fromPaise(amount),
+			goneBackINR: fromPaise(gone),
+			claimedINR: fromPaise(claimed),
+			leftINR: fromPaise(amount - claimed),
+		});
+	}
+
+	const usedElsewhere = Math.max(0, toPaise(input.heldUsedINR ?? 0));
+	// What the order holds before its credit notes' refunds are counted.
+	const holding = received - gonePayments - usedElsewhere;
+	const surplus = Math.max(0, holding - worth);
+	// A-58: a credit note first lowers what the order owes; its refund is real only up to the money received above the
+	// order's worth. So a note "kept" or "paid" on an order never paid for takes nothing out of it.
+	const notesSettled = issued
+		.filter((note) => note.refund === 'paid' || note.refund === 'kept')
+		.reduce((sum, note) => sum + toPaise(note.totalINR), 0);
+	const goneNotes = Math.min(notesSettled, surplus);
+	const owedBack = surplus - goneNotes;
+	// Notes still to refund: issued and due, and a draft for cancelled pieces (its pieces have left the lines already).
+	const notesWaiting = notes
+		.filter((note) => (note.status === 'issued' ? note.refund === 'due' : note.piecesCancelled))
+		.reduce((sum, note) => sum + toPaise(note.totalINR), 0);
+	const notesRefundable = Math.min(notesWaiting, owedBack);
+	const vouchersWaiting = Math.min(
+		owedBack - notesRefundable,
+		vouchers.filter((voucher) => !settled(voucher)).reduce((sum, voucher) => sum + voucherPaise(voucher), 0),
+	);
+	const onItsWay = notesRefundable + vouchersWaiting;
+	// Held: the left-out pieces' money, less what was used on other orders and what was (or is being) given back for them.
+	const heldGivenBack = vouchers
+		.filter((voucher) => voucher.reason === 'pieces_left_out')
+		.reduce((sum, voucher) => sum + voucherPaise(voucher), 0);
+	const held = Math.max(0, Math.min(owedBack - onItsWay, leftOut - usedElsewhere - heldGivenBack));
+
+	return {
+		goodsINR: fromPaise(goods),
+		couponINR: fromPaise(coupon),
+		shippingINR: fromPaise(shipping),
+		giftCardsINR: fromPaise(giftCards),
+		totalINR: fromPaise(total),
+		leftOutINR: fromPaise(leftOut),
+		creditedINR: fromPaise(credited),
+		worthINR: fromPaise(worth),
+		receivedINR: fromPaise(received),
+		goneBackINR: fromPaise(gonePayments + goneNotes),
+		usedElsewhereINR: fromPaise(usedElsewhere),
+		onItsWayINR: fromPaise(onItsWay),
+		notesRefundableINR: fromPaise(notesRefundable),
+		heldINR: fromPaise(held),
+		owedBackINR: fromPaise(owedBack),
+		toRefundINR: fromPaise(owedBack - onItsWay - held),
+		dueINR: fromPaise(Math.max(0, worth - (holding - goneNotes))),
+		payments,
+	};
+}
+
+/**
+ * The summary an order keeps for lists and its own page (`order.balance`). Copied value: it follows its sources in the
+ * same transaction as each event that moves one (see the top of this file); nothing reads it to decide a refund.
+ * A cancelled order owes nothing and is never "paid ahead": what it still holds goes back through its refund vouchers
+ * (owner, 22 Dec 2026, B7-RF3).
+ */
+export function orderSummary(money: OrderMoney, cancelled: boolean): OrderBalance {
+	return {
+		goodsINR: money.goodsINR,
+		couponINR: money.couponINR,
+		shippingINR: money.shippingINR,
+		totalINR: money.totalINR,
+		paidINR: money.receivedINR,
+		dueINR: cancelled ? 0 : money.dueINR,
+		paidAheadINR: cancelled ? 0 : money.toRefundINR,
+		refundedINR: money.goneBackINR,
+		giftCardsINR: money.giftCardsINR,
+		...(money.creditedINR > 0 ? { creditedINR: money.creditedINR } : {}),
+		...(money.leftOutINR > 0 ? { leftOutINR: money.leftOutINR } : {}),
+		...(money.usedElsewhereINR > 0 ? { usedElsewhereINR: money.usedElsewhereINR } : {}),
+		...(money.onItsWayINR > 0 ? { onItsWayINR: money.onItsWayINR } : {}),
+		...(money.heldINR > 0 ? { heldINR: money.heldINR } : {}),
+	};
+}
+
+/**
+ * How much of one credit note may be refunded now (A-58): the note's total, never more than the order still owes back
+ * once its refund vouchers on their way are set aside. `money` is worked out with the note counted.
+ */
+export function noteRefundableINR(money: OrderMoney, noteTotalINR: number): number {
+	const vouchersWaiting = toPaise(money.onItsWayINR) - toPaise(money.notesRefundableINR);
+	return fromPaise(Math.max(0, Math.min(toPaise(noteTotalINR), toPaise(money.owedBackINR) - vouchersWaiting)));
+}

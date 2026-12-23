@@ -3,7 +3,7 @@ title: Inbox and Mailboxes
 description: How staff read and answer the shop's Gmail mailboxes in the admin, how mailboxes are connected and shared, and how Contact Us messages reach them.
 status: implemented
 audience: [frontend, backend, operator]
-last_verified: '2026-12-19'
+last_verified: '2026-12-23'
 source_of_truth:
     - packages/contracts/src/mailbox.ts
     - packages/core-domain/src/mailbox

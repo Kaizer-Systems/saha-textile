@@ -4,13 +4,15 @@ wide: true
 description: Shipping Overview, Rule sets and the rule builder, Where rules apply, Couriers, and Orders sent abroad — how staff set up how shipping is charged.
 status: implemented
 audience: [beginner, frontend, operator]
-last_verified: '2026-12-05'
+last_verified: '2026-12-23'
 source_of_truth:
     - apps/admin/src/app/features/shipping
     - apps/admin/src/app/core/shipping
     - apps/api/src/shipping
     - packages/core-domain/src/shipping
     - packages/contracts/src/shipping-rules.ts
+    - packages/contracts/src/rule-builder.ts
+    - packages/core-domain/src/rule-builder
     - apps/api/src/common/coded-refusal.ts
 ---
 
@@ -36,7 +38,7 @@ The **Try any cart** card opens the cart tester. It prices a cart of real produc
 
 The list shows every rule set, the shop's own first by name and then the pre-made ones, with where each is used and its status: Active with its version, Not used, or Draft. Pre-made rule sets open read only and offer **Make a copy**. A rule set that is used anywhere can't be deleted.
 
-**New rule set** asks for a name and what it is for (domestic, international or both). It then starts blank or from a copy of a pre-made rule set.
+**New rule set** (`/shipping/rule-sets/new`, `shipping.create`) asks for a name and what it is for (domestic, international or both). It then starts blank or from a copy of a pre-made rule set.
 
 The builder edits one rule set:
 
@@ -50,7 +52,7 @@ The builder edits one rule set:
 - **In plain words** writes the rule set out as sentences from its blocks, in the admin's language.
 - On a phone, rule sets open read only: Try it and the plain words still work.
 
-The builder's block layout uses the `srb-` classes in `rule-builder.scss`. They use only the admin's colour tokens, so dark mode follows.
+The decision blocks, the condition groups, the walk through them and their checks are the shared rule builder (`packages/contracts/src/rule-builder.ts` and `packages/core-domain/src/rule-builder`), which the commission rules use as well; shipping adds its own facts, results and loops. The builder's block layout uses the `srb-` classes in `rule-builder.scss`. They use only the admin's colour tokens, so dark mode follows.
 
 ## Where rules apply
 
@@ -66,7 +68,7 @@ Chooses the named path for orders delivered outside the home country. The paths 
 
 For the export-off path, three switches follow: **Ask for an Indian invoice address** at checkout when billing and delivery are both abroad (`abroadOptions.askForHomeAddress`); **Hold packing until it is complete** (`abroadOptions.holdPackingUntilComplete`); and **Keep the billing address as entered**, which is always on. A table shows where the invoice goes in each of the four billing and delivery cases.
 
-Standard export is the only path that turns export on (`exportOn` in `core-domain/shipping/export.ts`). The export screens are built and stay hidden on every other path: Record payment's **From abroad** tab, the Shipped popup's **Export** block, an invoice's export details and the LUT on a GST registration. Saving standard export is still refused (`BUILT_ABROAD_ORDER_POLICIES`), so none of them shows today. See [Money from abroad and export details](../business-flows/payment-and-order-lifecycle.md#money-from-abroad-and-export-details).
+Standard export is the only path that turns export on (`exportOn` in `core-domain/shipping/export.ts`). The export screens are built and stay hidden on every other path: Record payment's **From abroad** tab, the Shipped popup's **Export** block, an invoice's export details and the LUT on a GST registration. Saving standard export is refused (`BUILT_ABROAD_ORDER_POLICIES` leaves it out), so none of them shows. See [Money from abroad and export details](../business-flows/payment-and-order-lifecycle.md#money-from-abroad-and-export-details).
 
 ## Charges on categories and products
 

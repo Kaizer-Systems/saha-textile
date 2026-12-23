@@ -283,7 +283,7 @@ for someone who works at every one. The API refuses a location outside the start
 
 Sales during the count are added back to the expected figure, but for a line already counted only what moved before
 it was counted (its `countedAt`): a piece sold after the counter saw the shelf left with the sale, so it is no surplus.
-A line not yet counted adds back everything since the count began.
+A line still waiting for its count adds back everything since the count began.
 Saving a counted line again with the same figure, or only its note, keeps when and by whom it was counted; a changed
 figure is a new count of the line (audit 2 A-64).
 

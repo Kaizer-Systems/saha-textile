@@ -4,7 +4,7 @@ wide: true
 description: The admin Media page as a file manager — views kept in the address, picking items, the right-click and ⋮ menus, Move to, Rename, Trash with the in-use block, Undo, dragging onto folders, keyboard keys, uploading with the duplicate and storage checks, the upload tray, sharing, storage details, Preview and Download.
 status: implemented
 audience: [beginner, frontend, backend]
-last_verified: '2026-12-05'
+last_verified: '2026-12-23'
 source_of_truth:
     - packages/contracts/src/media-library.ts
     - packages/core-domain/src/media/library.ts
@@ -16,6 +16,7 @@ source_of_truth:
     - packages/core-domain/src/media/library-use-cases.ts
     - apps/api/src/media/media-library.service.ts
     - apps/api/src/media/admin-media-library.controller.ts
+    - apps/api/src/media/admin-media-sharing.controller.ts
     - apps/admin/src/app/core/media-library
     - apps/admin/src/app/data-access/queries/media-library.queries.ts
     - apps/admin/src/app/features/media/file-manager
@@ -126,7 +127,7 @@ The tray sits at the bottom right of every admin page while files upload, so mov
 
 - A plain file is **Private** (admins see it in Media; anyone else needs a link) or **Public** (a permanent CDN address with Copy, for linking from the website). Making it private again stops the address within a minute; copies people already downloaded stay with them.
 - A photo shows the address the website already uses, with its width, and shares its full-size original by link.
-- A link opens for anyone with it or for signed-in admins only, stops in 1 hour, 1 day, 7 days or 30 days, at the end of a chosen day, or never, and may ask for a password (anyone links only). Its full address, `<shop>/s/<code>`, is shown once with Copy: only the code's hash is stored, so the list names links by their last characters. Live links can get a new end or be stopped for good; links stop when their file goes to Trash.
+- A link opens for anyone with it or for signed-in admins only, stops in 1 hour, 1 day, 7 days or 30 days, at the end of a chosen day, or never, and may ask for a password (anyone links only). Its full address, `<shop>/s/<code>`, is shown once with Copy: only the code's hash is stored, so the list names links by their last characters. Live links can get a new end or be stopped for good; links stop when their file goes to Trash. Making a link, changing its end and stopping it need `attachment.share` (Make share links); someone without it still sees the file's links, with a line saying what is needed.
 
 ## Storage details
 

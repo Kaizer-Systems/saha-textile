@@ -4,7 +4,7 @@ wide: true
 description: How admin guards, layouts, lazy routes, and feature families compose the operator workspace.
 status: implemented
 audience: [beginner, frontend, operator]
-last_verified: '2026-12-12'
+last_verified: '2026-12-23'
 source_of_truth:
     - apps/admin/src/app/app.routes.ts
     - apps/admin/src/app/routes/content.routes.ts
@@ -33,13 +33,13 @@ flowchart TD
     Empty -->|No| Auth{"/auth route?"}
     Auth -->|Yes| AuthRoutes["Lazy authentication routes, unguarded"]
     Auth -->|No| Content{"Content-shell feature?"}
-    Content -->|Yes| ContentShell["Guarded: header + sidebar + content + footer"]
+    Content -->|Yes| ContentShell["Signed in and permitted: header + sidebar + content + footer"]
     Content -->|No| Full{"Full-shell route?"}
     Full -->|Yes| FullShell["Guarded: full-page error presentation"]
     Full -->|No| NotFound["404 component"]
 ```
 
-The empty address opens `/dashboard`; signed out, `AuthGuard` sends the visitor on to `/auth/login`. Route order matters because both shells use an empty parent path: the feature child arrays decide which shell claims a URL, and anything no array claims reaches the 404 component (`**`). `routes/content.routes.ts` lists every content-shell family (about fifty); `routes/full.routes.ts` holds `error`.
+The empty address opens `/dashboard`; signed out, `AuthGuard` sends the visitor on to `/auth/login`. Route order matters because both shells use an empty parent path: the feature child arrays decide which shell claims a URL, and anything no array claims reaches the 404 component (`**`). `routes/content.routes.ts` lists every content-shell family (about fifty), each with the permission its pages ask for; `routes/full.routes.ts` holds `error`, which includes the No access page (`/error/403`).
 
 ## Shell responsibilities
 
@@ -47,7 +47,7 @@ The empty address opens `/dashboard`; signed out, `AuthGuard` sends the visitor 
 
 Used for the operator workspace. It composes navigation, header, content outlet, footer, loader, and page-level wrapper behaviour. The header's icon controls (menu, search, language, light/dark switch) each show their name on hover. The light/dark switch is remembered in the browser and applied before the app starts (see [Admin Styles and Dark Mode](./styles-and-dark-mode.md)).
 
-The header's right side holds the location chip, then the icon controls at one even gap, then the signed-in name, which ends in "…" when it is long (the full name shows on hover); the profile menu opens from the right, inside the screen.
+The header's right side holds the location chip (below desktop width, its short form: the pin and the location's short code), then the icon controls at one even gap, then the signed-in name, which ends in "…" when it is long (the full name shows on hover); the profile menu opens from the right, inside the screen.
 
 #### Quick add
 
@@ -59,26 +59,27 @@ Used for full-page screens, such as the error pages, where admin navigation shou
 
 ## Guard behaviour
 
-`AuthGuard` checks the sanitized session state resolved from `/auth/admin/me`. The `/auth` family stays unguarded so login, PIN login, recovery and invitation acceptance are reachable; both back-office shells use `canActivate` and `canActivateChild`, redirecting anonymous navigation to `/auth/login`. On success the guard loads the menu badges. Permissions are already in `AuthStore` from `/auth/admin/me`, and so is the company's books year (`financialYear: { startMonth, current }`, from Settings › Company › **Financial year starts**): `AuthStore` hands it to `core/accounts/company-year.ts` before the first page is drawn and clears it on sign-out, and every financial-year preset and group reads it there (`accountsRange`, `bucketRange`, the Insights year names). Any signed-in admin gets it; the route reads no permissions for it. Reading it before `/me` has answered throws `company_year_not_loaded` rather than guessing a month.
+`AuthGuard` checks the sanitized session state resolved from `/auth/admin/me`. The `/auth` family stays unguarded so login, PIN login, recovery and invitation acceptance are reachable; both back-office shells use `canActivate` and `canActivateChild`, redirecting anonymous navigation to `/auth/login`. The content shell adds `PermissionGuard` as a second `canActivateChild`, so every page under it is asked for its permission. On success the guard loads the menu badges. Permissions are already in `AuthStore` from `/auth/admin/me`, and so is the company's books year (`financialYear: { startMonth, current }`, from Settings › Company › **Financial year starts**): `AuthStore` hands it to `core/accounts/company-year.ts` before the first page is drawn and clears it on sign-out, and every financial-year preset and group reads it there (`accountsRange`, `bucketRange`, the Insights year names). Any signed-in admin gets it; the route reads no permissions for it. Reading it before `/me` has answered throws `company_year_not_loaded` rather than guessing a month.
 
 Keep these rules in mind:
 
 - The guard is presentation and navigation policy, not API authorization.
-- `canActivateChild()` inherits authentication from the protected shell; it does not check permissions.
-- `PermissionGuard` reads `route.data.permission`, which may be one code or a list that must all be held, and sends a missing grant to `/error/403`. No route sets it; menu items and actions follow the permissions, and the API refuses the rest.
+- `PermissionGuard` reads `route.data.permission`, written with the `asks()` helper so a mistyped code fails the typecheck: one code, a list of which any one is enough (as the menu's `acl_permission`), or `SIGNED_IN` for a page every signed-in person uses (the dashboard, `/account`, the Worklist and their own notifications). A person without it lands on the No access page, `/error/403`.
+- A lazy section's `data` in `routes/content.routes.ts` is the default for its pages; a child route with its own `data` asks for that instead (a create page asks for the create code, an edit page for the edit code). A route that only groups others is passed, and its pages are asked one by one.
+- A page under the content shell that asks for nothing is refused, so a route added without a permission is noticed at once.
 - Permissions held in the store shape UI only. The API rechecks audience, role, declared permission and current versions.
 - After 15 minutes of inactivity the shell opens the idle lock, which accepts the PIN when configured, otherwise the password, through `POST /auth/admin/resume`. The server holds the lock, so a reload or a new tab shows it again (`/me` returns `session.locked`); see [Admin idle lock](/backend/security-and-identity#admin-idle-lock).
 - `UnsavedChanges` (started in `app.ts`) makes a reload or tab close with unsaved form work ask the browser's "Leave site?" question, locked or not.
 - `closePopupsOnHistory` (also started in `app.ts`) closes a pop-up left open when the browser's Back or Forward button changes the page.
-- The sidebar menu comes from `shared/data/menu.ts`; each group and item names the permissions that show it, and groups such as Stock carry a count badge loaded by `MenuStore`.
+- The sidebar menu comes from `shared/data/menu.ts`; each group and item names the permissions that show it, and groups such as Stock carry a count badge loaded by `MenuStore`. The group holding the open page stays open with the page's entry marked: the entry whose path is the whole address or its longest leading part (`menuTrail` in `layout/sidebar/sidebar.ts`), whatever the page keeps in its query.
 
 ### Invitation acceptance
 
-An administrator creates an invite with `POST /auth/admin/invites` (permission `admin_user.create`, audited). The API never returns the link. It sends the token once, inside the `admin_invite` MSG91 email: the API builds the whole link, `<admin host>/auth/accept-invite?token=…`, from its own `ADMIN_ORIGIN` and sends it as `invite_url` (owner, 23 Dec 2026: "Code sends the link"), so an invitation sent from staging opens the staging admin. The token also goes on its own while the older template version, which built the link from it, is still active at MSG91.
+An invitation is sent with `POST /auth/admin/invites` (permissions `admin_user.create` and `admin_user_role.assign`, audited). It carries the person's names, their role, any extra permissions and their locations, each checked against what the sender may give; see [Users, roles and audit](./users-roles-and-audit). The API never returns the link. It sends the token once, inside the `admin_invite` MSG91 email: the API builds the whole link, `<admin host>/auth/accept-invite?token=…`, from its own `ADMIN_ORIGIN` and sends it as `invite_url`, so an invitation sent from staging opens the staging admin. The token is also sent as its own variable, for the MSG91 template version that builds the link from it.
 
-`/auth/accept-invite` reads the token from the URL once and never copies it into the store or browser storage. The invitee sets a password of at least 12 characters and may set a six-digit PIN. "Prefer PIN" is offered only once a PIN exists. The page posts to `POST /auth/admin/invites/accept`. The token is single-use, stored server-side only as a hash, and expires after seven days.
+`/auth/accept-invite` reads the token from the URL once and never copies it into the store or browser storage. The name and the staff ID come from the invitation, so the page asks for neither. The invitee sets a password of at least 12 characters and may set a six-digit PIN. "Prefer PIN" is offered only once a PIN exists. The page posts to `POST /auth/admin/invites/accept`. The token is single-use, stored server-side only as a hash, and expires after seven days.
 
-Acceptance issues no session. The new operator then signs in on `/auth/login` with the credential they just chose. The account receives the permissions recorded on the invite, which may be none. An administrator then assigns a role on the user's edit screen.
+Acceptance issues no session: the page shows the new staff ID, and the operator then signs in on `/auth/login` with the credential they just chose. Acceptance is one transaction that uses up the link and makes the account with its password, role, extras, locations and staff ID. The grant rules are checked again at that moment; when the sender has been switched off or has lost the right to give a part of it, the answer is `invitation_void` and nothing is made.
 
 ## Feature route convention
 
@@ -90,7 +91,7 @@ Most feature families follow a recognizable shape:
 | `/feature/create`   | Creation form          |
 | `/feature/edit/:id` | Edit form              |
 
-Orders add `/order/details/:id`, `/order/create` and `/order/checkout`. Products add `/product/drafts`, `/product/bundles`, `/product/bundle-price-methods` and `/product/gift-card`. Blog adds category and tag routes. Settings, Accounts, Cash, Payroll, Stock and Insights (`/insights/:tab`, `/insights/builder`) hold many named screens under their own prefix instead of the list, create and edit shape.
+Orders add `/order/details/:id`, `/order/create` and `/order/checkout`. Products add `/product/drafts`, `/product/bundles`, `/product/bundle-price-methods` and `/product/gift-card`; Customers › Gift cards is its own family, `/gift-cards`. Blog adds category and tag routes. Settings, Accounts, Cash, Payroll, Stock and Insights (`/insights/:tab`, `/insights/builder`) hold many named screens under their own prefix instead of the list, create and edit shape.
 
 ### Real tabs
 
@@ -105,7 +106,7 @@ When a page's tabs are sections of the same page, each tab is a child route of t
 2. Create or extend the feature’s local `*.routes.ts` file.
 3. Lazy-load the standalone component.
 4. Reuse the established list/create/edit naming unless the workflow needs a different model.
-5. Add authentication and authorization requirements explicitly.
+5. Name the permission that opens each page with `data: asks('<code>')` (`core/guards/permission.guard.ts`); a page under the content shell without one shows No access. Use the code the page's first read asks for on the server.
 6. Verify deep-link refresh, browser back/forward, invalid IDs, and missing permissions.
 7. Keep data loading in query/service layers rather than a route file.
 

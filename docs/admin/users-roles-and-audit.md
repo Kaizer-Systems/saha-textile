@@ -240,6 +240,6 @@ The answer leaves out the hashed IP address and user agent. Entries live in `aud
 
 - The three plain lists on the order page (what is wrong and what happens on a stock-out note, "goes from" in Assign location) are not theme dropdowns. They sit inside scrolling tables, where a theme dropdown's list is cut off; the library's overlay mode needs the CDK overlay style sheet, which the admin does not load, and would open behind a pop-up.
 - A page that opens only for people with every location (Insights, the reports, GST, the Vouchers lists) is still offered in the menu to a person without every location; the server answers `403 location_out_of_scope` with `every: 1`.
-- On the product form, the price boxes and the status controls are not yet read only for someone without Change prices or Put products live or take them off; the server refuses the change.
+- On the product form, the price boxes and the status controls stay editable for someone without Change prices or Put products live or take them off; the server refuses the change.
 - The older components (`features/user/user.ts`, `form-user`, `user-locations`, `features/role/role.ts`, `form-role`, `permissions`) have no route and stay in the tree.
 - The module filter lists fixed names. Actions whose first part is not in the list, such as the `admin.user.role.*` actions written when roles are granted or revoked, show only when no module is chosen.

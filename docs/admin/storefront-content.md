@@ -4,7 +4,7 @@ wide: true
 description: How staff moderate product reviews and questions, write FAQ entries, and set the home page hero layout, promo banners and newsletter popup image.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-02'
+last_verified: '2026-12-23'
 source_of_truth:
     - apps/admin/src/app/features/review
     - apps/admin/src/app/features/faq
@@ -48,11 +48,11 @@ Reviews live in `reviews`, the aggregate in `ratingAggregates`.
 
 ## Questions and answers
 
-**Questions and answers** (`/qna`) lists the questions shoppers ask on a product page. It has no menu permission, but every API call checks its own. A filter at the top offers **Waiting for an answer** (the default), **Answered** and **Rejected**; the table shows **Question**, **Product Name**, **Asked by** (name and email), **Answer**, **Status** and **Created At**, with search.
+**Questions and answers** (`/qna`, `question_and_answer.index`) lists the questions shoppers ask on a product page. The menu entry, the route and the list's API call ask for the same code. A filter at the top offers **Waiting for an answer** (the default), **Answered** and **Rejected**; the table shows **Question**, **Product Name**, **Asked by** (name and email), **Answer**, **Status** and **Created At**, with search.
 
 Row actions:
 
-- **Answer** (`question_and_answer.edit`) opens a box headed by **Write the answer the customer will see**. Saving publishes the question with its answer. The first answer also emails the asker (**Answer published. The customer has been emailed.**); correcting an answer later stays quiet (**Answer updated.**).
+- **Answer** (`question_and_answer.edit`) opens a box headed by **Write the answer the customer will see**. Saving publishes the question with its answer. The first answer also emails the asker (**Answer published. The customer has been emailed.**); correcting an answer later stays quiet (**Answer updated.**). The email names the product and the question and links to the product page in English; when the product has been deleted since the question was asked, no email goes.
 - **Reject** (`question_and_answer.edit`, with a confirmation) hides the question for good.
 - **Delete** (`question_and_answer.destroy`).
 
@@ -69,7 +69,7 @@ The list accepts `status`, `search`, `page` and `pageSize` (at most 100, default
 
 ## FAQ's
 
-**FAQ's** (`/faq`, `faq.index`) lists entries with **Title**, **Created At** and a **Status** switch, with **Edit** (`faq.edit`) and **Delete** (`faq.destroy`). **Add FAQ's** opens the form.
+**FAQ's** (`/faq`, `faq.index`) lists entries with **Title**, **Created At** and a **Status** switch, with **Edit** (`faq.edit`) and **Delete** (`faq.destroy`). **Add FAQ's** opens the form. The create page asks for `faq.create` and the edit page for `faq.edit`; saving either goes through `POST /admin/catalog/faq`, which needs `faq.edit`.
 
 The form has **Title** (the question), **Description** (the answer), **Scope**, **Categories** and **Products** (shown as the scope needs them) and **Status**. Text is written per language with the Language switch.
 
@@ -131,5 +131,4 @@ A banner is saved by its position and slot, so saving a slot replaces what was t
 
 ## Limitations
 
-- The **Questions and answers** menu entry names no permission; the API routes still require the `question_and_answer.*` codes.
 - The review screen sends no moderation note, although the API accepts one.

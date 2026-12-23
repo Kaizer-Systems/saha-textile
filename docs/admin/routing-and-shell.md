@@ -22,7 +22,7 @@ source_of_truth:
 
 # Admin routing and shell
 
-This page explains how an admin URL reaches a feature. The application uses an explicit Angular route graph: the root configuration delegates to two layout shells and lazy-loads feature route arrays.
+An admin URL reaches a feature through an explicit Angular route graph: the root configuration delegates to two layout shells and lazy-loads feature route arrays.
 
 ## Root route order
 
@@ -51,7 +51,7 @@ The header's right side holds the location chip (below desktop width, its short 
 
 #### Quick add
 
-Add Product and Add Order are not in the header. A round "+" floats at the bottom right of every content-shell page, above the fixed footer, on phones too (`layout/quick-add`). A press opens the two named actions above it; Escape, a click outside, or the × closes them. Each action follows its permission (`product.create`, `order.create`): with only one allowed, the "+" goes straight to that page, and with neither there is no button. On Add Product or Add Order itself, that page's own action is left out. The button sits under popups, side panels and the Media upload tray, and in a right-to-left language it moves to the bottom left. Its corner, round button and opening fan are the shop theme's `.theme-option`, `.setting-box` and `.theme-setting-2`, copied under the `adm-` prefix.
+Add Product and Add Order open from a round "+" that floats at the bottom right of every content-shell page, above the fixed footer, on phones too (`layout/quick-add`); the header carries neither. A press opens the two named actions above it; Escape, a click outside, or the × closes them. Each action follows its permission (`product.create`, `order.create`): with only one allowed, the "+" goes straight to that page, and with neither there is no button. On Add Product or Add Order itself, that page's own action is left out. The button sits under popups, side panels and the Media upload tray, and in a right-to-left language it moves to the bottom left. Its corner, round button and opening fan are the shop theme's `.theme-option`, `.setting-box` and `.theme-setting-2`, copied under the `adm-` prefix.
 
 ### Full shell
 
@@ -59,9 +59,9 @@ Used for full-page screens, such as the error pages, where admin navigation shou
 
 ## Guard behaviour
 
-`AuthGuard` checks the sanitized session state resolved from `/auth/admin/me`. The `/auth` family stays unguarded so login, PIN login, recovery and invitation acceptance are reachable; both back-office shells use `canActivate` and `canActivateChild`, redirecting anonymous navigation to `/auth/login`. The content shell adds `PermissionGuard` as a second `canActivateChild`, so every page under it is asked for its permission. On success the guard loads the menu badges. Permissions are already in `AuthStore` from `/auth/admin/me`, and so is the company's books year (`financialYear: { startMonth, current }`, from Settings › Company › **Financial year starts**): `AuthStore` hands it to `core/accounts/company-year.ts` before the first page is drawn and clears it on sign-out, and every financial-year preset and group reads it there (`accountsRange`, `bucketRange`, the Insights year names). Any signed-in admin gets it; the route reads no permissions for it. Reading it before `/me` has answered throws `company_year_not_loaded` rather than guessing a month.
+`AuthGuard` checks the sanitized session state resolved from `/auth/admin/me`. The `/auth` family stays unguarded so login, PIN login, recovery and invitation acceptance are reachable; both back-office shells use `canActivate` and `canActivateChild`, redirecting anonymous navigation to `/auth/login`. The content shell adds `PermissionGuard` as a second `canActivateChild`, so every page under it is asked for its permission. On success the guard loads the menu badges. `AuthStore` holds the permissions from `/auth/admin/me` and the company's books year (`financialYear: { startMonth, current }`, from Settings › Company › **Financial year starts**). It hands the year to `core/accounts/company-year.ts` before the first page is drawn and clears it on sign-out, and every financial-year preset and group reads it there (`accountsRange`, `bucketRange`, the Insights year names). Any signed-in admin gets it; the route reads no permissions for it. Reading it before `/me` has answered throws `company_year_not_loaded` rather than guessing a month.
 
-Keep these rules in mind:
+The rules:
 
 - The guard is presentation and navigation policy, not API authorization.
 - `PermissionGuard` reads `route.data.permission`, written with the `asks()` helper so a mistyped code fails the typecheck: one code, a list of which any one is enough (as the menu's `acl_permission`), or `SIGNED_IN` for a page every signed-in person uses (the dashboard, `/account`, the Worklist and their own notifications). A person without it lands on the No access page, `/error/403`.
@@ -79,7 +79,7 @@ An invitation is sent with `POST /auth/admin/invites` (permissions `admin_user.c
 
 `/auth/accept-invite` reads the token from the URL once and never copies it into the store or browser storage. The name and the staff ID come from the invitation, so the page asks for neither. The invitee sets a password of at least 12 characters and may set a six-digit PIN. "Prefer PIN" is offered only once a PIN exists. The page posts to `POST /auth/admin/invites/accept`. The token is single-use, stored server-side only as a hash, and expires after seven days.
 
-Acceptance issues no session: the page shows the new staff ID, and the operator then signs in on `/auth/login` with the credential they just chose. Acceptance is one transaction that uses up the link and makes the account with its password, role, extras, locations and staff ID. The grant rules are checked again at that moment; when the sender has been switched off or has lost the right to give a part of it, the answer is `invitation_void` and nothing is made.
+Acceptance issues no session: the page shows the new staff ID, and the operator then signs in on `/auth/login` with the credential they chose. Acceptance is one transaction that uses up the link and makes the account with its password, role, extras, locations and staff ID. The grant rules are checked again at that moment; when the sender has been switched off or has lost the right to give a part of it, the answer is `invitation_void` and nothing is made.
 
 ## Feature route convention
 
@@ -97,7 +97,7 @@ Orders add `/order/details/:id`, `/order/create` and `/order/checkout`. Products
 
 When a page's tabs are sections of the same page, each tab is a child route of the page's shell, so refresh, Back and links land on the tab and the tab bar stays. Products › Gift card is built this way: `GiftCardTabs` holds the page wrapper, the tab bar (`routerLink` with `routerLinkActive`) and a `router-outlet`, and its child routes are `occasions`, `amounts` and `sold`. The bare `/product/gift-card` redirects to `occasions`.
 
-- **A section is built once.** The `amounts` tab shows Settings › Gift cards' form and the `sold` tab shows Customers › Gift cards' list. Their routes carry `data: { inTab: true }`, and each component then leaves out its own page wrapper. The same components still open on their own pages from the menu.
+- **A section is built once.** The `amounts` tab shows Settings › Gift cards' form and the `sold` tab shows Customers › Gift cards' list. Their routes carry `data: { inTab: true }`, and each component then leaves out its own page wrapper. The same components also open on their own pages from the menu.
 - **Permissions.** A tab is hidden from a person without its permission (`product.index`, `setting.index`, `customer.index`). Opening the address of a hidden tab sends the person to the first tab they may open.
 
 ## Add a route safely

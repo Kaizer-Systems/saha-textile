@@ -46,7 +46,7 @@ The order globe reads through `InsightsGlobeGateway` (`core/insights/insights-gl
 
 ## Data sources
 
-Most screens read the API through a gateway or a query. A few older screens read static JSON files from `public/assets/data`:
+Most screens read the API through a gateway or a query. A few screens read static JSON files from `public/assets/data`:
 
 | Source | Features                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

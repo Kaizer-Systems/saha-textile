@@ -15,7 +15,7 @@ source_of_truth:
 
 # Admin search
 
-The search box in the admin header finds places in the admin: menu pages, the tabs inside Storefront settings, and the sections of the Brand Kit. It runs entirely in the browser. The admin has more than a hundred places, so a list built from the menu answers instantly and needs no API call. Product search is separate and stays on Meilisearch; see [Storefront Search](../storefront/search.md).
+The search box in the admin header finds places in the admin: menu pages, the tabs inside Storefront settings, and the sections of the Brand Kit. It runs entirely in the browser. The admin has more than a hundred places, so a list built from the menu answers instantly and needs no API call. Product search is separate and runs on Meilisearch; see [Storefront Search](../storefront/search.md).
 
 ## What it lists
 
@@ -54,7 +54,7 @@ When nothing matches, each word of four letters or more is compared with the tit
 
 ## Who sees what
 
-An entry is listed only when the signed-in operator holds one of its permission codes, the same rule the sidebar applies. A menu row's codes are its `permission` list or, for a page that any one of several codes opens (Payroll › Attendance), its `acl_permission` list; a child menu row without its own codes uses its parent's. This shapes the list only; the API still checks every request.
+An entry is listed only when the signed-in operator holds one of its permission codes, the same rule the sidebar applies. A menu row's codes are its `permission` list or, for a page that any one of several codes opens (Payroll › Attendance), its `acl_permission` list; a child menu row without its own codes uses its parent's. This shapes the list only; the API checks every request.
 
 ## The dropdown
 

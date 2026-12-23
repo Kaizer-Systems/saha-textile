@@ -30,7 +30,7 @@ Shows how each zone is priced: domestic (delivery inside the home country) and i
 
 Each zone card names its rule set, the rule set's short description and its active version.
 
-The **Checks** card names each gap before a shopper meets it: a zone with no rule set, a rule set still in draft, all default charges at ₹0, or an exception pointing at a missing rule set. It also counts the categories and products with their own rules, and the live products with no weight or box on themselves or their categories. That count is a warning while no rule set in use reads weight, and an error once one does or a courier is chosen.
+The **Checks** card names each gap before a shopper meets it: a zone with no rule set, a rule set in draft, all default charges at ₹0, or an exception pointing at a missing rule set. It also counts the categories and products with their own rules, and the live products with no weight or box on themselves or their categories. That count is a warning while no rule set in use reads weight, and an error once one does or a courier is chosen.
 
 The **Try any cart** card opens the cart tester. It prices a cart of real products the way checkout will: the Free shipping switch, exceptions, each zone's site-wide rule set and its active version. Each line says which rule set, switch or exception decided it. It calls `POST /admin/shipping/try-cart`.
 
@@ -50,7 +50,7 @@ The builder edits one rule set:
 - **Try it** builds a cart from real products, sent to a saved destination (or another address) for a shopper paying in a chosen currency. It prices the blocks on the server. Each line shows its MRP, price and whether it is discounted, the charge it used and the category that charge came from, or its unit numbers when the whole cart is counted, or its weight and box when the blocks read weight. The box under the lines explains the result in a sentence. A product with options and none chosen is priced with its first option a shopper can buy. A cart can be kept as a **saved test cart**.
 - **Saved test carts** show the accepted amount beside what the blocks give now. When making a version active changes an amount, the change is listed and must be accepted. A cart that would stop pricing blocks activation.
 - **In plain words** writes the rule set out as sentences from its blocks, in the admin's language.
-- On a phone, rule sets open read only: Try it and the plain words still work.
+- On a phone, rule sets open read only, with Try it and the plain words available.
 
 The decision blocks, the condition groups, the walk through them and their checks are the shared rule builder (`packages/contracts/src/rule-builder.ts` and `packages/core-domain/src/rule-builder`), which the commission rules use as well; shipping adds its own facts, results and loops. The builder's block layout uses the `srb-` classes in `rule-builder.scss`. They use only the admin's colour tokens, so dark mode follows.
 
@@ -68,7 +68,7 @@ Chooses the named path for orders delivered outside the home country. The paths 
 
 For the export-off path, three switches follow: **Ask for an Indian invoice address** at checkout when billing and delivery are both abroad (`abroadOptions.askForHomeAddress`); **Hold packing until it is complete** (`abroadOptions.holdPackingUntilComplete`); and **Keep the billing address as entered**, which is always on. A table shows where the invoice goes in each of the four billing and delivery cases.
 
-Standard export is the only path that turns export on (`exportOn` in `core-domain/shipping/export.ts`). The export screens are built and stay hidden on every other path: Record payment's **From abroad** tab, the Shipped popup's **Export** block, an invoice's export details and the LUT on a GST registration. Saving standard export is refused (`BUILT_ABROAD_ORDER_POLICIES` leaves it out), so none of them shows. See [Money from abroad and export details](../business-flows/payment-and-order-lifecycle.md#money-from-abroad-and-export-details).
+Standard export is the only path that turns export on (`exportOn` in `core-domain/shipping/export.ts`). The export screens show only on that path: Record payment's **From abroad** tab, the Shipped popup's **Export** block, an invoice's export details and the LUT on a GST registration. Saving standard export is refused (`BUILT_ABROAD_ORDER_POLICIES` leaves it out), so none of them shows. See [Money from abroad and export details](../business-flows/payment-and-order-lifecycle.md#money-from-abroad-and-export-details).
 
 ## Charges on categories and products
 

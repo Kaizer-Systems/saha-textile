@@ -37,7 +37,7 @@ import {
 } from '@saha-textile/core-domain';
 
 import { StartupTasks } from '../infra/cluster/startup-tasks';
-import { mediaRefusal } from './media-refusal';
+import { mediaRefusal, megabytes, photoTypeNames } from './media-refusal';
 import { MediaReplaceService } from './media-replace.service';
 import { MediaStorageService } from './media-storage.service';
 import { LanguageStore } from '../languages/language-store';
@@ -54,13 +54,20 @@ import {
 /** Who is uploading: an operator in admin, or a customer attaching review photos. */
 export type MediaUploader = { type: 'admin'; id: string } | { type: 'customer'; id: string };
 
-type IngestRefusalCode = NonNullable<ReturnType<typeof checkIngest>['refusal']>['code'];
+type IngestRefusal = NonNullable<ReturnType<typeof checkIngest>['refusal']>;
 
-const REFUSAL_MESSAGES: Record<IngestRefusalCode, string> = {
-	type_not_accepted: 'Upload a JPEG or PNG image.',
-	too_large: 'The file is larger than 25 MB.',
-	too_many_pixels: 'The image is larger than 8192 px on its long edge or 50 megapixels.',
-	below_minimum: 'Product and category photos need at least 1600 px on the short edge.',
+/** A refusal in words, with the figures the refusal itself carries and the policy's own list of types. */
+const refusalMessage = (refusal: IngestRefusal): string => {
+	switch (refusal.code) {
+		case 'type_not_accepted':
+			return `Upload a picture of one of these types: ${photoTypeNames(MEDIA_INGEST_POLICY.acceptedTypes)}.`;
+		case 'too_large':
+			return `The file is larger than ${megabytes(refusal.maxBytes)} MB.`;
+		case 'too_many_pixels':
+			return `The image is larger than ${refusal.maxLongEdge} px on its long edge or ${refusal.maxMegapixels} megapixels.`;
+		case 'below_minimum':
+			return `Product and category photos need at least ${refusal.minShortEdge} px on the short edge.`;
+	}
 };
 
 /**
@@ -138,11 +145,7 @@ export class MediaService implements OnModuleInit {
 			height: request.height,
 		});
 		if (check.refusal) {
-			throw mediaRefusal(
-				HttpStatus.UNPROCESSABLE_ENTITY,
-				check.refusal.code,
-				REFUSAL_MESSAGES[check.refusal.code],
-			);
+			throw mediaRefusal(HttpStatus.UNPROCESSABLE_ENTITY, check.refusal.code, refusalMessage(check.refusal));
 		}
 
 		const id = `med_${randomUUID()}`;

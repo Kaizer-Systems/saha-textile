@@ -3,7 +3,7 @@ title: Launch and Sale Events
 description: How launches and sales are set up in the admin, armed by Publish, started and ended by the API clock, priced as an overlay and shown on the shop.
 status: implemented
 audience: [frontend, backend, operator]
-last_verified: '2026-12-02'
+last_verified: '2026-12-23'
 source_of_truth:
     - packages/contracts/src/shop-event.ts
     - packages/core-domain/src/events
@@ -13,6 +13,7 @@ source_of_truth:
     - apps/admin/src/app/features/event
     - apps/storefront/src/app/core/events
     - apps/storefront/src/app/shared/ui/modal/event-modal
+    - apps/storefront/src/app/core/navigation/quiet-pages.ts
 ---
 
 # Launch and sale events
@@ -124,7 +125,11 @@ Every clock step and every admin write leaves an audit record.
 
 ## Customer message
 
-Publish sends the event's message once, on the first Publish. Unpublishing and publishing again does not send it a second time. `EventMessenger` sends email only, as the message of the event's kind (`sale_announcement` for a sale, `new_launch_announcement` for a launch; both use the MSG91 email template `saha_textile_email_shop_event_announcement`), to active customers whose saved consent includes marketing, each in their own language. `NotificationPort` applies the marketing kill-switch. SMS and WhatsApp wait for approved MSG91 templates. **Send me a test** sends the message in every language to the signed-in admin.
+Publish sends the event's message once, on the first Publish. Unpublishing and publishing again does not send it a second time. `EventMessenger` sends it as the message of the event's kind (`sale_announcement` for a sale, `new_launch_announcement` for a launch; both emails use the MSG91 email template `saha_textile_email_shop_event_announcement`), by email and by SMS, to the people whose own switch for offers on that channel is on. The switches are read from the consent records at the moment of sending ([Marketing consent](./marketing-consent.md)); the cookie box is never read. Each person gets it in their own language. Every email carries that person's Unsubscribe link and every SMS their stop link, and each send carries a key made of the event and the person, so a repeat sends nothing. `NotificationPort` applies the marketing kill-switch.
+
+The SMS carries the event's link and the stop link. It goes to Indian mobiles, inside the promotional SMS hours of the dated rule data (`withinPromotionalHours`), and only when the message's SMS template is approved at MSG91; without one the sender suppresses it. When Publish falls outside the hours, each person's SMS is held as a row with the time the hours next open. The timed job `held-offer-sms` (`held-offer-sms.job.ts`) runs every minute in one API copy at a time under a lease, inside the hours only. It takes each due row in one conditional write and reads everything again: the event must still be published and running or to come, and the person's SMS switch still on for their proven Indian mobile; otherwise the row is dropped with its reason. There is no WhatsApp message.
+
+The reach shown at Publish and in Review counts each person once, whether the message reaches them by email, SMS or both. **Send me a test** sends the email in every language to the signed-in admin.
 
 ## API
 
@@ -152,7 +157,7 @@ An ended sale, and a launch whose strip and popup are both over, are left out. `
 
 ## Admin
 
-The admin menu's **Events** group holds **All events** (`/event`), **New launch** (`/event/create/launch`) and **New sale** (`/event/create/sale`). All events lists events with search, type and state filters, and sorts by name, start or end. Both create pages open the same form; the type is fixed by the first save.
+The admin menu's **Events** group holds **All events** (`/event`), **New launch** (`/event/create/launch`) and **New sale** (`/event/create/sale`). All events lists events with search, type and state filters, and sorts by name, start or end. Both create pages open the same form; the type is fixed by the first save. Opened by its address, the list asks for `event.index`, a create page for `event.create` and an edit page for `event.edit`.
 
 The form's tabs:
 
@@ -176,7 +181,7 @@ The form's tabs:
 
 `EventModal` shows one event per visit. `choosePopupEvent` picks it: the running sale that ends soonest, then a sale about to start, then the newest launch. Events whose popup is over or that the visitor answered are skipped.
 
-It opens at the newsletter popup's engagement moments: half the page scrolled, 30 seconds on the site, or the pointer leaving towards the browser bar. It never opens on arrival, or on `/cart`, `/checkout`, `/account` or `/auth` pages. While an event popup can show, the newsletter popup waits for a later visit.
+It opens at the newsletter popup's engagement moments: half the page scrolled, 30 seconds on the site, or the pointer leaving towards the browser bar. It never opens on arrival, or on the quiet pages it shares with the newsletter popup (`QUIET_PATHS` in `core/navigation/quiet-pages.ts`: `/cart`, `/checkout`, `/pay`, `/account`, `/auth` and `/offers`, in either language). A moment that comes on a quiet page, or before the first navigation ends, waits and opens the popup on the next ordinary page. While an event popup can show, the newsletter popup waits for a later visit.
 
 Layout:
 

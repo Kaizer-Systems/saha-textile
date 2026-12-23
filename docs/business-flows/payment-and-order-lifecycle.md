@@ -4,7 +4,7 @@ wide: true
 description: Gateway selection, hosted payment, idempotency, atomic order records, status transitions, and ownership.
 status: scaffolded
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-05'
+last_verified: '2026-12-23'
 source_of_truth:
     - apps/api/src/orders
     - apps/api/src/shop-checkout
@@ -94,7 +94,9 @@ Order history renders from the snapshot, not from the current product.
 
 ### Order
 
-`OrderStatus`: `open` (an admin order kept open to add pieces), `awaiting_payment`, `placed`, `processing`, `packed`, `shipped`, `out_for_delivery` (set only by a connected courier), `delivered` and `cancelled`. The status machine in `packages/core-domain/src/orders/status-machine.ts` offers only the next steps an order can take and names the reason a step is blocked (for example Packed without a needed invoice address). Every change is kept in the order's history with who made it and the comment.
+`OrderStatus`: `open` (an admin order kept open to add pieces), `awaiting_payment`, `placed`, `processing`, `packed`, `shipped`, `out_for_delivery` (set only by a connected courier), `delivered` and `cancelled`. The status machine in `packages/core-domain/src/orders/status-machine.ts` offers only the next steps an order can take and names the reason a step is blocked (for example Packed without a needed invoice address). Every change is kept in the order's history with who made it and the comment. A step asked from a page left open sends the status it was opened on (`from`); when the order has moved on meanwhile, the step is refused with 409 `order_status_changed` (a parcel's step with `parcel_status_changed`), naming the status reached.
+
+When an order is placed, Settings › Order routing chooses the place it goes from, or splits it between two places, before its pieces are kept there. A paid order's pieces are then checked on one stock-out note per place, and each note becomes that place's tax invoice; see [Admin ordering, zones and payments](/business-flows/admin-ordering-and-zones#the-stock-out-note-and-the-tax-invoice).
 
 A shop order still `awaiting_payment` 24 hours after Pay was last pressed is cancelled by the shop payment sweep, with the reason "Not paid". Before it cancels, the sweep asks the gateway about every attempt on the order once more, and a payment the gateway has after all places the order instead. Nothing is sent to the shopper; the order's history reads "Cancelled · automatically: not paid within 24 hours", and the shopper's order page says it was cancelled because it wasn't paid. The hours are the named order setting `cancelUnpaidShopOrdersAfterHours` (null never cancels). Admin orders follow their payment request's expiry instead, and open orders never cancel by themselves.
 
@@ -132,9 +134,11 @@ another parcel; it stays due.
 
 - **Records.** Each parcel is a `Shipment` with its own `status` (`shipped`, `out_for_delivery`, `delivered`) and
   `pieces` (`{ lineId, quantity }`). Parcels saved before quantities were recorded hold their lines whole
-  (`piecesOf` in `core-domain/orders/shipments.ts`). Each parcel takes only its own pieces out of stock, at their
-  recorded cost; a line split over parcels keeps a weighted cost and stays held for the pieces still at the shop. A
-  line split over parcels is invoiced whole with its first parcel.
+  (`piecesOf` in `core-domain/orders/shipments.ts`). Pieces invoiced from a checked stock-out note left stock when
+  that invoice was made, before any parcel; a parcel with no invoice yet has its invoice issued in its own Shipped
+  transaction and takes only its own pieces out of stock, at their recorded cost. When the pieces of one tax invoice
+  leave in more than one parcel, each parcel travels with a delivery challan that names the invoice
+  ([Tax invoices](../accounts/tax-invoices.md#one-invoice-in-several-parcels-delivery-challans)).
 - **Status.** The order keeps one status: Shipped once the first parcel leaves. Delivered for the whole order is
   refused while pieces wait for a parcel (`piecesNotShipped`) or while two or more parcels are out
   (`parcelsNotDelivered`); with one parcel left it delivers that parcel too. The last parcel delivered makes the
@@ -239,8 +243,8 @@ case (`paymentDisputes`). The record's fields, routes and permissions are in
   lands where that row's money lands, else by its kind (cash in the cash ledger, UPI and card in the UPI and card
   clearing, a transfer in the bank set in "Where money lands"); the record keeps the way, the row, the instrument and
   the store, and the order shows "paid ₹2,200 by UPI into HDFC Bank ··4410 · UTR …". A card needs its machine
-  (`payment_dispute_card_needs_machine`). Each payment back gets a receipt number from the RC series, given when it is
-  entered, shown at the end of its line, and the print icon after it prints its receipt voucher on the active Receipt
+  (`payment_dispute_card_needs_machine`). Each payment back is a money receipt, numbered in the MR series when it is
+  entered and shown at the end of its line; the print icon after it prints it on the active Receipt
   format (`GET /admin/disputes/:id/recoveries/:index/receipt`, `order.index`). Where no payment methods are set up, a
   bank or cash ledger from the books is picked instead (`ledgerId`). What can't be recovered is written off in full,
   GST included, with a reason and a super admin's approval (`POST /admin/disputes/:id/write-off`,
@@ -285,7 +289,7 @@ prints and GSTR-1 stay as they were. `AdminOrderDetail.exportOn` and `exportShip
   bank's in rupees), the FIRA or FIRC number and date, and the bank reference. The currency sets the sign on the
   foreign-money boxes; rupee boxes keep ₹. Rupees credited are worked out as the bank does,
   (amount sent − foreign charges) × rate − our charge, read-only, and must match the bank statement. The payment is
-  the usual record (`method: bankTransfer`, received, with its RC receipt number): `currency` and `amount` are the
+  the usual record (`method: bankTransfer`, received, with its receipt number): `currency` and `amount` are the
   buyer's, `amountINR` the amount due it settles, `receivedOn` the FIRA date, and `OrderPayment.abroad` keeps the
   bank's figures. The server works the rupees out again (`remittanceFigures`) and refuses the payment while export is
   off (`abroad_export_off`), as anything but a bank transfer already in (`abroad_bank_transfer_only`), and when the
@@ -344,15 +348,18 @@ The checks run in that order. Only the status answer can change an attempt, so a
 
 ## Ownership and authorization
 
-Customers can read only their own orders. A mismatch returns not-found. An admin holding `order.index` can read any order. `PATCH /orders/:id/status` needs an admin session, CSRF and `order.update`. A guarded route or a supplied order id is never sufficient authorization.
+Customers can read only their own orders. A mismatch returns not-found. The shop reads orders only through `GET /orders/mine` and `GET /orders/mine/:orderNumber`, which take a shop session. Staff read and move orders through `/admin/orders`, with `order.index` to read and, for an order's place, the place rule. A guarded route or a supplied order id is never sufficient authorization.
 
 ## Document numbering
 
-`packages/core-domain/src/orders/numbering.ts` renders and checks every number; counters live behind `NumberAllocatorPort`.
+`packages/core-domain/src/orders/numbering.ts` renders and checks every number and says which counter a paper takes; counters and the register of issued numbers live behind `NumberAllocatorPort`.
 
 - **Order number:** `ST-YYMM-NNNNNN`, the year and month followed by six random digits (`ST-2611-482190`). It never restarts, reveals nothing about volume and is checked for uniqueness. Its SMS form drops the hyphens (`ST2611482190`).
 - **Numbers hung off the order:** shipments `/P1`, returns `/R1`, payment requests `/Q1` (`ST-2611-482190/P1`).
-- **GST documents** (tax invoice, credit and debit note, receipt, refund and payment vouchers, delivery challan, self-invoice): one series per document type, at most 16 characters, restarting each financial year (`RC/26-27/000457`). The financial year is worked out in IST.
+- **GST papers** (tax invoice, credit and debit note, receipt voucher, refund voucher, payment voucher, delivery challan, self-invoice): one series per document type, counted by each GST registration for itself, at most 16 characters, restarting each GST financial year (`RC/26-27/000457`). Whoever numbers one names the registration that issues it.
+- **Ordinary papers** (the stock-out note `SN`, the money receipt `MR`, the supplier payment `SP`, journals, purchase and stock papers, payslips): one series each, counted for the company in its books year. The table `PAPER_KINDS` says which kind each paper is and which day is its one date: its own date, or the India day it is issued.
+- **Money on an order** takes its paper from what the money is (`MONEY_PAPERS`): a receipt voucher while the order has no tax invoice (an advance), a money receipt once it has one. Wallet money, held money and gift card balance used on an order take a receipt voucher.
+- **The register.** Every number issued is written to `issuedNumbers` with its series, scope, year and the record that holds it, in the same transaction as its counter.
 - **Taken inside the save:** a number is issued only when the document is final, in the same transaction, so drafts and failed saves never use one up. A cancelled document keeps its number.
 - **Formats are settings,** checked when set and locked once the first number is issued.
 
@@ -372,9 +379,7 @@ Customers can read only their own orders. A mismatch returns not-found. An admin
 
 ## Limitations
 
-- `POST /orders` creates a `pending` order from the cart without an idempotency key, stock step or payment step. The shop checkout places orders through Pay (`POST /storefront/checkout/place`) instead; see [Admin ordering, zones and payments](/business-flows/admin-ordering-and-zones#paying-at-the-shop).
-- `PATCH /orders/:id/status` doesn't apply the status machine. Staff move orders through the admin order routes, which do.
-- Tax invoices are issued when an order ships only while the `tax_invoices` feature switch (Settings › Features) is on; with it off, issuing is refused as `tax_invoices_off`.
+- Tax invoices are issued only while the `tax_invoices` feature switch (Settings › Features) is on; with it off, issuing is refused as `tax_invoices_off`.
 
 ## Debugging checkpoints
 

@@ -4,7 +4,7 @@ wide: true
 description: Interactive map of customer and operator journeys, with built behaviour, target design and failure recovery.
 status: scaffolded
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-05'
+last_verified: '2026-12-23'
 source_of_truth:
     - apps/storefront/src/app
     - apps/admin/src/app
@@ -42,6 +42,8 @@ Use the atlas to select a journey and switch between three views:
 12. [Launch and sale events](./events)
 13. [Blog](./blog)
 14. [Email templates for MSG91](./email-templates)
+15. [Gift cards](./gift-cards)
+16. [Marketing consent](./marketing-consent)
 
 ## How a journey is traced
 
@@ -79,8 +81,10 @@ These rules apply across all journeys:
 - Angular never calculates authoritative checkout totals.
 - The API revalidates product, variant, add-on, bundle, price, promotion, tax, stock and shipping eligibility.
 - Guests can use a cart. Guest checkout is not available.
-- Authentication merges the guest cart before replaying one pending action.
+- Signing in merges the guest cart into the account's cart and returns the shopper to the page they were on.
 - Orders snapshot purchased facts, so later catalogue changes cannot rewrite history.
 - Payment, shipment, return and refund records have separate lifecycles.
+- What a buyer is asked to pay in rupees is a whole rupee; the paise show as a Round off row.
+- The shop sells only the stock of locations that ship online orders.
 - UI permissions improve usability but do not authorize an operation.
 - Sensitive account, order, payment and admin data is never cached for offline use.

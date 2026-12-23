@@ -4,7 +4,7 @@ wide: true
 description: Item return, financial reversal, shipment consequences, and multi-channel communication boundaries.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-05'
+last_verified: '2026-12-23'
 source_of_truth:
     - apps/storefront/src/app/shared/ui/modal/refund-modal
     - apps/admin/src/app/features/refund
@@ -55,16 +55,16 @@ A refund can exist without a physical return (a price agreed lower, a parcel the
 
 A return changes nothing in stock or the books until its pieces are back and checked; the credit note does that when issued.
 
-| Route                                 | Permission    | What                                                           |
-| ------------------------------------- | ------------- | -------------------------------------------------------------- |
-| `GET /admin/orders/:id/returns`       | `order.index` | What can still come back, the window and every return and note |
-| `POST /admin/orders/:id/returns`      | `order.edit`  | Starts a return                                                |
-| `POST /admin/returns/:id/step`        | `order.edit`  | Pickup booked, then Received                                   |
-| `POST /admin/returns/:id/check`       | `order.edit`  | Records each piece's outcome                                   |
-| `POST /admin/returns/:id/credit-note` | `order.edit`  | Drafts the credit note                                         |
-| `GET /admin/returns/:id`, `…/pdf`     | `order.index` | The return and its print                                       |
+| Route                                 | Permission     | What                                                           |
+| ------------------------------------- | -------------- | -------------------------------------------------------------- |
+| `GET /admin/orders/:id/returns`       | `order.index`  | What can still come back, the window and every return and note |
+| `POST /admin/orders/:id/returns`      | `order.return` | Starts a return                                                |
+| `POST /admin/returns/:id/step`        | `order.return` | Pickup booked, then Received                                   |
+| `POST /admin/returns/:id/check`       | `order.return` | Records each piece's outcome                                   |
+| `POST /admin/returns/:id/credit-note` | `order.return` | Drafts the credit note                                         |
+| `GET /admin/returns/:id`, `…/pdf`     | `order.index`  | The return and its print                                       |
 
-A return (`OrderReturn`, numbered `ST-2611-482190/R1`) holds the order, its invoice, lines with quantities, a `reason` (`damaged_on_arrival`, `wrong_item`, `not_as_described`, `size_or_fit`, `changed_mind`, `other`), how the pieces come back (`pickup` or `customer_sends`), where the money goes (`refundTo`: `original_payment`, `bank_transfer` or `customer_account`) and, for a split order, the parcel it comes from. Its status runs `asked`, `pickup_booked`, `received`, `checked`, `credit_note`, `refunded`, or `cancelled`, with a timeline.
+A return (`OrderReturn`, numbered `ST-2611-482190/R1`) holds the order, its invoice, lines with quantities, a `reason` (`damaged_on_arrival`, `wrong_item`, `not_as_described`, `size_or_fit`, `changed_mind`, `other`), how the pieces come back (`pickup` or `customer_sends`), where the money goes (`refundTo`: `original_payment`, `bank_transfer`, `customer_account`, or `wallet` when the buyer asked, refused as `refund_wallet_needs_buyer_request` without their request) and, for a split order, the parcel it comes from. Its status runs `asked`, `pickup_booked`, `received`, `checked`, `credit_note`, `refunded`, or `cancelled`, with a timeline.
 
 **Window.** A return can be started until `windowDays` after delivery, inclusive (Settings › Accounts › Returns, 0 to 90, default 7). With no delivery there is no window. Each delivered parcel of a split order has its own window from its own delivery day. A counter sale counts as delivered on the day of its bill. Eligibility comes from the invoice's lines and tax, never from today's product page.
 
@@ -74,22 +74,25 @@ A return (`OrderReturn`, numbered `ST-2611-482190/R1`) holds the order, its invo
 
 A credit note quotes one tax invoice and takes its lines and tax from that invoice. Its kind is one of:
 
-| Kind               | Created by                                                                                            |
-| ------------------ | ----------------------------------------------------------------------------------------------------- |
-| `goods_returned`   | A checked return                                                                                      |
-| `price_adjustment` | `POST /admin/orders/:id/price-adjustment`: a line's price lowered by an amount, tax included          |
-| `undelivered`      | `POST /admin/orders/:id/parcels/:shipmentId/undelivered`: a parcel brought back (refused at the door) |
-| `lost_in_transit`  | `POST /admin/orders/:id/parcels/:shipmentId/lost`: a parcel the courier lost or damaged               |
+| Kind               | Created by                                                                                                                                         |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `goods_returned`   | A checked return                                                                                                                                   |
+| `price_adjustment` | `POST /admin/orders/:id/price-adjustment` (`order.adjust`): a line's price lowered by an amount, tax included                                      |
+| `undelivered`      | `POST /admin/orders/:id/parcels/:shipmentId/undelivered` (`order.ship`): a parcel brought back (refused at the door)                               |
+| `lost_in_transit`  | `POST /admin/orders/:id/parcels/:shipmentId/lost` (`order.ship`): a parcel the courier lost or damaged                                             |
+| `not_sent`         | A cancel of pieces already on a tax invoice that no parcel has taken: drafted and issued inside the cancel's own transaction, one note per invoice |
 
-Statuses are `draft`, `issued` and `cancelled`. Issuing (`POST /admin/accounts/credit-notes/:id/issue`, `accounts.post`, with the version last read) takes the number, puts the pieces back, posts to the books and moves the return, in one transaction. A credit note must go in a GST return no later than 30 November after the end of the invoice's financial year (CGST Act s.34(2)). Cancelling one (`POST …/cancel`, with a reason) is checked first (`GET …/cancel-checks`): whether the month is filed, the books are closed, the refund is paid and the person is a super admin. A cancelled note is undone by a debit note (`undoes_credit_note`); a debit note can also bill an extra charge on an earlier invoice (`extra_charge`). A courier's payment for a parcel it lost or damaged is recorded on the note (`POST …/courier-claim`, income outside GST) and never changes what the buyer gets back.
+Statuses are `draft`, `issued` and `cancelled`. Issuing (`POST /admin/accounts/credit-notes/:id/issue`, `accounts.post`, with the version last read) takes the number, puts the pieces back, posts to the books and moves the return, in one transaction. A credit note must go in a GST return by the last day CGST Act s.34(2) allows for its invoice; that day comes from the dated GST rule data, read by the original invoice's date (`creditNoteDeadline`), never from a date in code. Cancelling one (`POST …/cancel`, with a reason) is checked first (`GET …/cancel-checks`): whether the month is filed, the books are closed, the refund is paid and the person is a super admin. A cancelled note is undone by a debit note (`undoes_credit_note`); a debit note can also bill an extra charge on an earlier invoice (`extra_charge`). A courier's payment for a parcel it lost or damaged is recorded on the note (`POST …/courier-claim`, income outside GST) and never changes what the buyer gets back.
 
 ## Refund vouchers
 
-A refund before anything was invoiced is a refund voucher (`RF/26-27/000003`), made with the refund and never by hand or edited. Reasons: `order_cancelled`, `line_cancelled`, `sold_out_before_payment`, `paid_after_cancel`. `POST /admin/orders/:id/cancel-and-refund` (`order.edit` and `refund.action`) cancels a paid order before its invoice and refunds each received payment; `POST /admin/orders/:id/cancel-waiting-pieces` does the same for pieces still waiting for a parcel. A voucher's `how` is `gateway`, `bank_transfer`, `wallet` or `set_off`; its status is `refunded`, `waiting_for_gateway`, `failed` or `kept` (set off against the buyer's unpaid invoices). A gateway refund the gateway refused or never answered is tried again (`POST /admin/accounts/refund-vouchers/:id/retry`) or paid by hand (`…/by-hand`, with the ledger and the bank reference).
+A refund before anything was invoiced is a refund voucher (`RF/26-27/000003`, numbered in the series of the GST registration that issues it), made with the refund and never by hand or edited. There is one voucher per payment and refund event. Reasons: `order_cancelled`, `line_cancelled`, `sold_out_before_payment`, `paid_after_cancel`, `gift_card_refunded` and `pieces_left_out`. `POST /admin/orders/:id/cancel-and-refund` (`order.cancel` and `refund.action`) cancels a paid order and refunds each received payment; `POST /admin/orders/:id/cancel-waiting-pieces` (the same two permissions) does the same for pieces still waiting for a parcel; `POST /admin/orders/:id/money-left/refund` (`order.index` and `refund.action`) gives back money held for pieces a stock-out note left out, the way the buyer chose. Pieces already on a tax invoice come back on a credit note instead.
+
+A voucher's `how` is `gateway`, `bank_transfer`, `wallet`, `set_off`, `gift_card`, `card_machine`, `upi` or `cash`. Its status starts as `to_send`: the refund's intent is saved with the order's change and the payment's refund cap before any gateway is asked or anything is posted. From there it becomes `refunded`, `kept` (set off against the buyer's unpaid invoices), `failed` (the gateway answered that it made no refund) or `waiting_for_gateway` (the gateway gave no answer). A voucher that stopped short of `refunded` is resumed from its own row, so a second voucher is never made for the same refund: it is sent or tried again (`POST /admin/accounts/refund-vouchers/:id/retry`) or paid by hand (`…/by-hand`, with the ledger and the bank reference). A payment is never refunded for more than it took, less what went back before. See [Refund vouchers](../accounts/refund-vouchers.md).
 
 ## Refund now
 
-On an issued credit note, `POST /admin/accounts/credit-notes/:id/refund` (`refund.action`) sends the money back one of four ways: the gateway the order was paid with, the customer's wallet, by hand (bank transfer, UPI or cash, from a cash or bank ledger with its reference), or a set-off against a business's unpaid invoices. `GET …/refund-split` shows first how much goes to the wallet and how much to the rest, and whether the PayPal mark-up goes back. Refund forms offer the original method, the buyer's shop wallet when the buyer asked (with how they asked and their words, owner 7 Dec 2026), a bank transfer for money returned by hand, and, on price adjustments, a business buyer's own account (`REFUND_DESTINATIONS` in the admin's returns gateway).
+On an issued credit note, `POST /admin/accounts/credit-notes/:id/refund` (`refund.action`) sends the money back one of four ways: the gateway the order was paid with, the customer's wallet, by hand (bank transfer, UPI or cash, from a cash or bank ledger with its reference), or a set-off against a business's unpaid invoices. `GET …/refund-split` shows first how much goes to the wallet and how much to the rest, and whether the PayPal mark-up goes back. A paid refund that never went out, or that the buyer returned, is reversed with `POST …/refund-undo` (`refund.action`; `GET …/refund-undo` lists what it checks for a day), refused with `gift_card_spent` once a gift card share it gave back is spent. Refund forms offer the original method, the buyer's shop wallet when the buyer asked (with how they asked and their words), a bank transfer for money returned by hand, and, on price adjustments, a business buyer's own account (`REFUND_DESTINATIONS` in the admin's returns gateway).
 
 ## Refund currency
 
@@ -116,12 +119,12 @@ Customer messages go through `NotificationPort`.
 
 The MSG91 adapter applies channel kill-switches, plan limits and marketing consent, and records each message in the outbox. A repeated idempotency key returns the first result. Email uses the stored MSG91 email template ID (`emailTemplateId`, named `saha_textile_email_<key>` such as `saha_textile_email_otp_login`; a row without one fails and nothing is sent), SMS uses the MSG91 SMS template ID (`msg91SmsTemplateId`; the DLT template ID in `dltTemplateId` is kept, never sent) and WhatsApp uses the approved template name (`whatsappTemplateId`). These values are stored in `notificationTemplates`, one row per message and channel, so one message can go by SMS and by email, each from its own row. Settings › Notifications edits every ID; data migrations `0030-email-template-ids` and `0031-message-templates-per-channel` and first-run setup fill them; see [Email templates › One row per message and channel](/business-flows/email-templates#one-row-per-message-and-channel). An email may carry files (`attachments` on the message: the file itself, up to 10 files and 10 MB, never on SMS or WhatsApp); see [Email templates › Sending](/business-flows/email-templates#sending). MSG91's `data.unique_id` is kept as the message's provider id, and an answer that reports an error is a failure even with HTTP 200. The MSG91 key stays in the API environment.
 
-| Category      | Examples                                      | Rule                                                        |
-| ------------- | --------------------------------------------- | ----------------------------------------------------------- |
-| Transactional | OTP, order status, shipment, refund, security | Sent subject to legal and provider rules                    |
-| Marketing     | Campaigns, promotions, abandoned cart         | Needs explicit consent, with its own caps and kill-switches |
+| Category      | Examples                                      | Rule                                                                                 |
+| ------------- | --------------------------------------------- | ------------------------------------------------------------------------------------ |
+| Transactional | OTP, order status, shipment, refund, security | Sent subject to legal and provider rules                                             |
+| Marketing     | Sale and launch messages, the newsletter      | Needs the person's own consent for that channel, with its own caps and kill-switches |
 
-A launch or sale event's message is a marketing message. Publishing the event sends it by email only, to customers who agreed to marketing. SMS and WhatsApp wait for approved MSG91 templates. Contact Us messages do not use `NotificationPort`: they go to the shop's connected Gmail mailbox.
+A launch or sale event's message is a marketing message. Publishing the event sends it by email and by SMS to the people whose own offer switch for that channel is on in their consent record; an SMS goes only inside the promotional hours and is held until they open otherwise. See [Launch and sale events](./events.md#customer-message) and [Marketing consent](./marketing-consent.md). Contact Us messages do not use `NotificationPort`: they go to the shop's connected Gmail mailbox.
 
 ## Channel settings
 
@@ -164,4 +167,4 @@ Every attempt writes an outbox row with a hashed destination. A suppressed send 
 - Customers cannot start a return in the shop; staff start returns and refunds. The shop's account pages for refunds read a sample data file.
 - A pickup is marked booked by staff (`pickup_booked`); no courier booking is sent from the return.
 - Optional email fallback providers are configuration values only; no fallback adapter exists.
-- The SMS adapter sends the MSG91 SMS template ID as both `template_id` and `flow_id`, until a live send confirms which field MSG91 uses.
+- The SMS adapter sends the MSG91 SMS template ID as both `template_id` and `flow_id`; MSG91's documentation names only `template_id`.

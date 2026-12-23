@@ -3,7 +3,7 @@ title: Gift Cards
 description: How gift cards are bought, sent, added and spent, how their dated lots expire and come back on a refund, what the books post, and how the gift card product's occasions and designs are kept.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-12'
+last_verified: '2026-12-23'
 source_of_truth:
     - packages/contracts/src/gift-cards.ts
     - packages/core-domain/src/gift-cards/gift-card-basics.ts
@@ -126,16 +126,17 @@ The card's picture (1600 wide) and its A5 PDF are put together when asked, from 
 
 ## Spending
 
-The checkout's **Your gift cards and wallet** step shows the balance, ticked by default, and each lot it draws ("Card ending 7Q4R … expires 10 Jan, in 34 days"). The step also has a field to add a code. What the lots take is a received payment of its own (method `giftCard`). It has a receipt and the draws it took, and is posted Gift cards outstanding to the order's customer advance. Promotional lots draw only up to the goods, never delivery. Their share is spread over the goods lines' coupon share, so the invoice shows it as a discount, and is kept on the order as `giftCardDiscounts`. Every lot is taken off with a conditional update inside the order's own transaction, so two orders can never spend the same rupee (`gift_card_balance_changed`).
+The checkout's **Your gift cards and wallet** step shows the balance, ticked by default, and each lot it draws ("Card ending 7Q4R … expires 10 Jan, in 34 days"). The step also has a field to add a code. What the lots take is a received payment of its own (method `giftCard`). It has a receipt and the draws it took (the receipt's number is counted in the series of the GST registration of the place the order goes from, or the home registration when it has none), and is posted Gift cards outstanding to the order's customer advance. Promotional lots draw only up to the goods, never delivery. Their share is spread over the goods lines' coupon share, so the invoice shows it as a discount, and is kept on the order as `giftCardDiscounts`. Every lot is taken off with a conditional update inside the order's own transaction, so two orders can never spend the same rupee (`gift_card_balance_changed`).
 
 ## Refunds
 
-| Refund                                        | How the gift card share comes back                                                                                                                                                                      |
-| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Cancel and refund (refund vouchers)           | each gift card payment gets its own voucher, `how: gift_card`, posted customer advance to Gift cards outstanding                                                                                        |
-| Credit note Refund now                        | the share split by how the order was paid comes back on its own voucher (Sundry debtors to Gift cards outstanding); `refundSplit` shows each way's paid and back amounts and the new lots for the popup |
-| An order never paid                           | the same lots, their own days; the payment is void and its receipt reversed                                                                                                                             |
-| A bought card within 7 days (Refund to buyer) | the card's lot is emptied and its sale undone; the money goes back through the order's own payments with RF vouchers (`reason: gift_card_refunded`)                                                     |
+| Refund                                        | How the gift card share comes back                                                                                                                                                                                                                                                                                                         |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Cancel and refund (refund vouchers)           | each gift card payment gets its own voucher, `how: gift_card`, posted customer advance to Gift cards outstanding                                                                                                                                                                                                                           |
+| Credit note Refund now                        | the share split by how the order was paid comes back on its own voucher (Sundry debtors to Gift cards outstanding); `refundSplit` shows each way's paid and back amounts and the new lots for the popup                                                                                                                                    |
+| An order never paid                           | the same lots, their own days; the payment is void and its receipt reversed                                                                                                                                                                                                                                                                |
+| A bought card within 7 days (Refund to buyer) | the card's lot is emptied and its sale undone; the money goes back through the order's own payments with RF vouchers (`reason: gift_card_refunded`)                                                                                                                                                                                        |
+| The order that bought a card is cancelled     | a card nobody has added and with all its money still on it is undone, whatever its age, and its money goes back with the order's refund; a card someone has added, or with any money spent, stays with its holder and its money is not refunded (`giftCardUndoneOnCancel`; undoing such a card is refused with `gift_card_kept_on_cancel`) |
 
 A refund spreads over the payment's draws, the latest expiry first, never more than each draw paid less what came back before. Each part becomes a new lot on the card it came from, on its holder's account. The lot's "why" records the rule that set its day: `grace`, `card_date` or `once`.
 

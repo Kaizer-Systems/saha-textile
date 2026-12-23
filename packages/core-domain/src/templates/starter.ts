@@ -23,6 +23,7 @@ import {
 	CARO_LIMITS,
 	DOCUMENT_FIELDS,
 	GST_LAW,
+	GSTR1_DOCUMENT_ROWS,
 	HSN_RATES,
 	LABOUR_LAW,
 	LAW_YEARS,
@@ -565,6 +566,21 @@ export function starterTemplates(now: string): AccountsTemplate[] {
 		template('RS-DOC-FIELDS', 'taxRules', 'Document lines', { all: true, kinds: [] }, [
 			version(1, DOCUMENT_FIELDS, 'CGST Rules 2017 rule 46; to be confirmed by the CA.', PUBLISHED_ON),
 		]),
+		// Numbering review, 23 Dec 2026 (N5): which numbered paper GSTR-1 table 13 lists in which row.
+		template(
+			'RS-GSTR1-DOCS',
+			'taxRules',
+			'GSTR-1 documents issued: the row of each paper',
+			{ all: true, kinds: [] },
+			[
+				version(
+					1,
+					GSTR1_DOCUMENT_ROWS,
+					'FORM GSTR-1 table 13, CGST Rules 2017 rule 59; to be confirmed by the CA.',
+					'2026-12-23',
+				),
+			],
+		),
 		...STARTER_REPORTS.map((starter) =>
 			template(starter.code, 'report', starter.name, { all: false, kinds: starter.kinds }, [
 				version(1, starter.content, starter.source),

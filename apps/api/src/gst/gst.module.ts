@@ -12,6 +12,7 @@ import { GstSchemesService } from './gst-schemes.service';
 import { Gstr2bController } from './gstr2b.controller';
 import { Gstr2bService } from './gstr2b.service';
 import { Gstr3bInputs } from './gstr3b-inputs';
+import { IssuedPapers } from './issued-papers';
 import { OpeningGstCredit } from './opening-gst-credit';
 
 /** GST returns from the books and GSTR-2B against our purchases (accounts brief G). */
@@ -32,6 +33,7 @@ import { OpeningGstCredit } from './opening-gst-credit';
 		GstByMonthService,
 		OpeningGstCredit,
 		GstLocations,
+		IssuedPapers,
 	],
 	exports: [GstReturnsService, Gstr3bInputs, GstLocations],
 })

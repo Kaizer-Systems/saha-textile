@@ -21,6 +21,11 @@ export const GST_LAW_SET = 'RS-GST';
  * entries together (their keys never meet).
  */
 export const GST_YEAR_SET = 'RS-YEARS';
+/**
+ * The rule set that says which numbered paper GSTR-1 table 13 lists in which row (`gstr1_documents_issued`, read with
+ * `documentsIssued`).
+ */
+export const DOCUMENTS_ISSUED_SET = 'RS-GSTR1-DOCS';
 /** The rule set of GST rates by HSN (or SAC) and price band (`gst_rate_by_hsn`, read with `hsnRateOn`). */
 export const HSN_RATE_SET = 'RS-HSN-RATES';
 

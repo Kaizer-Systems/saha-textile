@@ -1169,6 +1169,79 @@ export const LAW_YEARS: TaxRuleSetContent = {
 };
 
 /* ---------------------------------------------------------------------------------------------- */
+/* RS-GSTR1-DOCS v1: the row of GSTR-1 table 13 each numbered paper is reported in                   */
+/* ---------------------------------------------------------------------------------------------- */
+
+const TABLE_13 = 'FORM GSTR-1, table 13 (documents issued during the tax period), CGST Rules 2017 rule 59';
+const GST_START = '2017-07-01';
+
+/** One paper's row of table 13: `code` is the paper's document type as the number series names it. */
+const documentsIssuedRow = (code: string, tableRow: number, name: string, source: string): TaxRuleEntry =>
+	entry({
+		key: 'gstr1_documents_issued',
+		code,
+		tableRow,
+		name,
+		from: GST_START,
+		testedOn: 'document_date',
+		source: `${TABLE_13}; ${source}; ${CA}`,
+	});
+
+/**
+ * Which numbered paper is listed in which "nature of document" row of GSTR-1 table 13 (numbering review, 23 Dec 2026,
+ * N5; fix F3). The return reads the register of issued numbers and places each series by this table, on the paper's
+ * own date, so the CA's answer on a row (a parcel's delivery challan, a receipt that is not an advance) or a change of
+ * the form is a new entry here and no change of code. A paper with no entry is not a GST paper and is not listed. No
+ * paper of ours is a revised invoice (row 3), a job-work challan (row 9), a challan for supply on approval (row 10) or
+ * for liquid gas (row 11): the series that would issue one gets its entry when it is built.
+ */
+export const GSTR1_DOCUMENT_ROWS: TaxRuleSetContent = {
+	kind: 'taxRules',
+	list: 'lawValues',
+	entries: [
+		documentsIssuedRow(
+			'taxInvoice',
+			1,
+			'Invoices for outward supply: tax invoices, bills of supply and invoices for stock sent to another GST registration of ours',
+			'CGST Act s.31, rules 46 and 49',
+		),
+		documentsIssuedRow(
+			'selfInvoice',
+			2,
+			'Invoices for inward supply from an unregistered person: self-invoices under reverse charge',
+			'CGST Act s.31(3)(f)',
+		),
+		documentsIssuedRow('revisedInvoice', 3, 'Revised invoices', 'CGST Act s.31(3)(a), rule 53'),
+		documentsIssuedRow(
+			'debitNote',
+			4,
+			'Debit notes, supplementary invoices included',
+			'CGST Act s.34(3), rule 53(1A)',
+		),
+		documentsIssuedRow('creditNote', 5, 'Credit notes', 'CGST Act s.34(1), rule 53(1A)'),
+		documentsIssuedRow(
+			'receipt',
+			6,
+			'Receipt vouchers: money received before the tax invoice',
+			'CGST Act s.31(3)(d), rule 50',
+		),
+		documentsIssuedRow(
+			'paymentVoucher',
+			7,
+			'Payment vouchers: payments under reverse charge',
+			'CGST Act s.31(3)(g), rule 52',
+		),
+		documentsIssuedRow('refundVoucher', 8, 'Refund vouchers', 'CGST Act s.31(3)(e), rule 51'),
+		documentsIssuedRow(
+			'deliveryChallan',
+			12,
+			'Delivery challans in cases other than by way of supply: parcels of an invoice sent in lots, stock moved between our places, goods sent back to a supplier',
+			'CGST Rules 2017 rule 55(1)(c) and 55(5)',
+		),
+	],
+};
+
+/* ---------------------------------------------------------------------------------------------- */
 /* RS-LABOUR v1: labour law values with dates (payroll's own rule versions keep the slabs and rates)  */
 /* ---------------------------------------------------------------------------------------------- */
 

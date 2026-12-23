@@ -59,6 +59,7 @@ import {
 	financialYearOfDay,
 	gstYearOf,
 	istDay,
+	istDayBounds,
 	normalizeBillNumber,
 	sameBillByYear,
 } from '@saha-textile/core-domain';
@@ -1083,6 +1084,28 @@ export class MongoNumberAllocator implements NumberAllocatorPort {
 	async findIssued(series: readonly NumberSeries[], number: string): Promise<IssuedNumber[]> {
 		const docs = await IssuedNumberModel.find({ number, series: { $in: [...series] } })
 			.sort({ issuedAt: 1 })
+			.lean<IssuedNumberDoc[]>()
+			.exec();
+		return docs.map(lineOf);
+	}
+
+	async issuedBetween(query: {
+		series: readonly NumberSeries[];
+		scopes: readonly string[];
+		from: string;
+		to: string;
+	}): Promise<IssuedNumber[]> {
+		// A line without a day (found by release step 0039) keeps the paper's date or moment in `issuedAt`.
+		const [firstMoment, afterLastMoment] = istDayBounds(query.from, query.to);
+		const docs = await IssuedNumberModel.find({
+			series: { $in: [...query.series] },
+			scope: { $in: [...query.scopes] },
+			$or: [
+				{ day: { $gte: query.from, $lte: query.to } },
+				{ day: null, issuedAt: { $gte: firstMoment, $lt: afterLastMoment } },
+			],
+		})
+			.sort({ series: 1, year: 1, count: 1 })
 			.lean<IssuedNumberDoc[]>()
 			.exec();
 		return docs.map(lineOf);

@@ -64,6 +64,33 @@ code, shipping bill number and date in table 6A (`sbpcode`, `sbnum`, `sbdt`), re
 export without them is reported without them. A credit note cancelled outright is left out of every table but table
 13, where it counts as cancelled.
 
+**Table 13 (documents issued)** is read from the register of issued numbers (`issuedNumbers`), not from each
+document's own collection. For the GSTIN and the period it lists, per row of the table and per series and year, the
+first and last number, how many were issued, how many of those papers were cancelled since, and the net. A number
+that was refused or never issued has no line in the register, so it is never counted; a cancelled paper keeps its line
+and counts as cancelled. A paper of last year dated in this period is a series of its own, and a series that carried
+on from another system (an opening number) starts at the first number issued here.
+
+Which paper is listed in which row is rule data, the rule set `RS-GSTR1-DOCS` (key `gstr1_documents_issued`, the
+paper's document type in `code`, the row in `tableRow`), read by the paper's own date:
+
+| Row | Nature of document                                     | Our paper (series)                                                                  |
+| --- | ------------------------------------------------------ | ----------------------------------------------------------------------------------- |
+| 1   | Invoices for outward supply                            | Tax invoice, bill of supply, invoice for stock sent to another GSTIN of ours (`TI`) |
+| 2   | Invoices for inward supply from an unregistered person | Self-invoice (`SI`)                                                                 |
+| 3   | Revised invoices                                       | none issued                                                                         |
+| 4   | Debit notes                                            | Debit note, supplementary invoice (`DN`)                                            |
+| 5   | Credit notes                                           | Credit note (`CN`)                                                                  |
+| 6   | Receipt vouchers                                       | Receipt voucher for an advance (`RC`)                                               |
+| 7   | Payment vouchers                                       | Payment voucher under reverse charge (`PV`)                                         |
+| 8   | Refund vouchers                                        | Refund voucher (`RF`)                                                               |
+| 12  | Delivery challans, other than by way of supply         | Delivery challan of a parcel, a stock transfer or a purchase return (`DC`)          |
+
+Money receipts (`MR`), supplier payments (`SP`) and purchase return notes (`PR`) are not GST papers and have no row.
+A change of row (the CA's answer on parcel challans or on which receipts are vouchers) is a new entry in the rule set.
+A voucher numbered before vouchers were counted by GST registration sits in the register under the company; it is
+listed under the registration kept on its own record, else under the home registration.
+
 The LUT for exports is kept on the GST registration (Settings › GST registrations: ARN and valid till, furnished once a
 financial year). The fields show only while export is on; a save that leaves them out keeps the LUT the registration
 has.

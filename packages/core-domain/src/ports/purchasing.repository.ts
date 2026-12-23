@@ -348,6 +348,17 @@ export interface NumberAllocatorPort {
 	 * and who counted it (a receipt's number: a GST receipt voucher or a money receipt, and under which registration).
 	 */
 	findIssued(series: readonly NumberSeries[], number: string): Promise<IssuedNumber[]>;
+	/**
+	 * The register's lines of some series under some scopes whose paper is dated from `from` to `to` (India days): by
+	 * the line's own day, or, for a line found by the release step (no day), by the India day of the moment it keeps.
+	 * GSTR-1 table 13 reads a registration's papers of a period with it.
+	 */
+	issuedBetween(query: {
+		series: readonly NumberSeries[];
+		scopes: readonly string[];
+		from: string;
+		to: string;
+	}): Promise<IssuedNumber[]>;
 	/** The register's line with the highest count of a series and scope, in one year or (without `year`) in any. */
 	highestIssued(key: Pick<NumberSeriesKey, 'series' | 'scope'> & { year?: string }): Promise<IssuedNumber | null>;
 	/**

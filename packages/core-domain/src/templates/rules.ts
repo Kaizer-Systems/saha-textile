@@ -197,7 +197,7 @@ function listProblems(entry: TaxRuleEntry, list: TaxRuleSetContent['list'], limi
 	if (entry.tds && list !== 'tds') problems.push('template_entry_tds');
 	if (list === 'documentFields' ? !entry.field : !!entry.field) problems.push('template_entry_field');
 	if (list === 'hsnRates' ? !/^\d{2,8}$/.test(entry.code) : !!entry.hsnRate) problems.push('template_entry_hsn');
-	if ((entry.days || entry.window || entry.count || entry.month) && list !== 'lawValues')
+	if ((entry.days || entry.window || entry.count || entry.month || entry.tableRow) && list !== 'lawValues')
 		problems.push('template_entry_value');
 	const test = entry.tds?.test;
 	if (test?.test === 'prev_year_turnover_above' && test.limits.some((key) => !limits().has(key)))

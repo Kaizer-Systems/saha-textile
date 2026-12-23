@@ -210,6 +210,8 @@ describe('GSTR-1 table 6A with the shipping bill', () => {
 		originals: new Map(),
 		hsnDigits: 6 as const,
 		law: GST_LAW.entries,
+		issued: [],
+		documentRows: [],
 	};
 
 	it('reports the port and shipping bill for each export that has them', () => {

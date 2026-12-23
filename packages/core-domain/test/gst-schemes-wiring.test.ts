@@ -154,6 +154,8 @@ describe('a quarter’s GSTR-1 after IFF', () => {
 	const run = (reportedInIff?: ReadonlySet<string>) =>
 		gstr1({
 			law: GST_LAW.entries,
+			issued: [],
+			documentRows: [],
 			gstin: RANG,
 			month: '2026-12',
 			invoices: [i1, i2],

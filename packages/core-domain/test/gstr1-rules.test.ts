@@ -180,6 +180,8 @@ function debitNote(spec: Spec & { creditNoteId: string; invoiceId: string }): De
 const input = (over: Partial<Gstr1Input>): Gstr1Input => ({
 	gstin: SELLER,
 	month: '2026-11',
+	issued: [],
+	documentRows: [],
 	invoices: [],
 	creditNotes: [],
 	debitNotes: [],

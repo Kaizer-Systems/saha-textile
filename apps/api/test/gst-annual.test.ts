@@ -80,6 +80,8 @@ const booksGstr1 = (from: string, to: string, month: string) =>
 		debitNotes: [],
 		originals: new Map(),
 		law: GST_LAW.entries,
+		issued: [],
+		documentRows: [],
 		hsnDigits: 4,
 	});
 

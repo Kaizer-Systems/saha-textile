@@ -206,6 +206,8 @@ const notes = {
 
 const month = gstr1({
 	law: GST_LAW.entries,
+	issued: [],
+	documentRows: [],
 	gstin: SELLER,
 	month: '2026-11',
 	invoices: [e1, e2, e3, d1],
@@ -362,6 +364,8 @@ describe('an extra delivery charge billed by a debit note (orders Q1 case B, 30 
 	};
 	const report = gstr1({
 		law: GST_LAW.entries,
+		issued: [],
+		documentRows: [],
 		gstin: SELLER,
 		month: '2026-11',
 		invoices: [withDelivery],

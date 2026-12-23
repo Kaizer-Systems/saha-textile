@@ -67,6 +67,7 @@ import { gstLaw, hsnRates } from './gst-law-entries';
 import { GstSchemesService, type SchemeWork } from './gst-schemes.service';
 import { branchTaxInvoice } from '../transfers/branch-tax-invoice';
 import { Gstr3bInputs } from './gstr3b-inputs';
+import { IssuedPapers } from './issued-papers';
 import { OpeningGstCredit } from './opening-gst-credit';
 import { sameReturnFigures } from './return-figures';
 
@@ -125,6 +126,10 @@ export class GstReturnsService {
 		@Optional()
 		@Inject(SHIPMENT_REPOSITORY)
 		private readonly shipments: Pick<ShipmentRepository, 'findByIds'> | null = null,
+		/** N5: table 13 reads the register of issued numbers, with each paper's cancelled state. */
+		@Optional()
+		@Inject(IssuedPapers)
+		private readonly papers: Pick<IssuedPapers, 'between'> | null = null,
 	) {}
 
 	/** Decision 7: each export invoice's shipping bill and port, from its parcel; none while export is off. */
@@ -219,6 +224,11 @@ export class GstReturnsService {
 			if (invoice) originals.set(id, invoice);
 		}
 		const shippingBills = await this.shippingBills(sales);
+		// Table 13 (N5): every GST paper the registration issued in the period, from the register of issued numbers.
+		// Built by hand without the reader, as in a unit test of another table, the return lists no documents.
+		const { issued, documentRows } = this.papers
+			? await this.papers.between(registration, from, to, { invoices: sales, creditNotes })
+			: { issued: [], documentRows: [] };
 		return gstr1({
 			gstin: registration.gstin,
 			month,
@@ -229,6 +239,8 @@ export class GstReturnsService {
 			hsnDigits: termsOn(registration, from)?.hsnDigits ?? 4,
 			reportedInIff,
 			law,
+			issued,
+			documentRows,
 			...(shippingBills.size ? { shippingBills } : {}),
 		});
 	}

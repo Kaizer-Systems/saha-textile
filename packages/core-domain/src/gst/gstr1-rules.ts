@@ -3,6 +3,7 @@ import type { CreditNote, DebitNote, ShipmentExport, TaxInvoice, TaxInvoiceLine,
 import { gstinProblem } from '../company/gst-identity';
 import { DELIVERY_SAC } from '../invoicing/invoice-edoc';
 import { documentQuantity } from '../invoicing/tax-invoice-rules';
+import { entryInForce } from '../templates/rule-lookup';
 import { gstLimitINR } from './gst-law';
 
 /**
@@ -22,7 +23,8 @@ import { gstLimitINR } from './gst-law';
  *   cancelled; one undone by a debit note stays, with the debit note adding the money back.
  * - 12 HSN summary, separately for supplies to registered and to unregistered buyers, by HSN, unit and rate. A price
  *   adjustment moves money, not goods, so its quantity is 0.
- * - 13 Documents issued: each series' first and last number, how many, how many cancelled.
+ * - 13 Documents issued: read from the register of issued numbers (`documentsIssued`): each series' first and last
+ *   number, how many, how many cancelled. Which paper is listed in which row is rule data (RS-GSTR1-DOCS).
  */
 
 
@@ -154,13 +156,72 @@ function addHsn(into: Map<string, HsnRow>, rows: readonly HsnRow[]) {
 	}
 }
 
+/**
+ * One number of the register of issued numbers as table 13 reads it: the paper's series (its document type), the year
+ * and count of its number, the number as printed, the paper's own date, and whether the paper was cancelled since.
+ */
+export interface IssuedPaper {
+	series: string;
+	year: string;
+	count: number;
+	number: string;
+	day: string;
+	cancelled: boolean;
+}
+
+/** One line of table 13: a series of one nature of document in the period. */
+export interface DocumentsIssuedRow {
+	/** The "nature of document" row of table 13 (1 invoices for outward supply … 12 other delivery challans). */
+	kind: number;
+	from: string;
+	to: string;
+	total: number;
+	cancelled: number;
+	net: number;
+}
+
+/**
+ * GSTR-1 table 13 from the register of issued numbers (numbering review, 23 Dec 2026, N5). `papers` are the lines of
+ * one GST registration dated in the period: a number that was refused or never issued has no line, so it is not
+ * counted, and a paper cancelled since still has its line and counts as cancelled. `rows` are RS-GSTR1-DOCS' entries
+ * (`gstr1_documents_issued`): the row a paper's series is listed in on the paper's own date; a paper with no entry in
+ * force is not listed. One line per row, series and year: a late paper of last year is a series of its own, and a
+ * series that carried on from another system starts at the first number issued here.
+ */
+export function documentsIssued(papers: readonly IssuedPaper[], rows: readonly TaxRuleEntry[]): DocumentsIssuedRow[] {
+	const groups = new Map<string, { kind: number; series: string; year: string; papers: IssuedPaper[] }>();
+	for (const paper of papers) {
+		const kind = entryInForce(rows, 'gstr1_documents_issued', paper.day, undefined, paper.series)?.tableRow;
+		if (!kind) continue;
+		const key = `${kind}|${paper.series}|${paper.year}`;
+		const group = groups.get(key) ?? { kind, series: paper.series, year: paper.year, papers: [] };
+		group.papers.push(paper);
+		groups.set(key, group);
+	}
+	return [...groups.values()]
+		.sort((a, b) => a.kind - b.kind || a.series.localeCompare(b.series) || a.year.localeCompare(b.year))
+		.map((group) => {
+			const sorted = [...group.papers].sort((a, b) => a.count - b.count);
+			const cancelled = sorted.filter((paper) => paper.cancelled).length;
+			return {
+				kind: group.kind,
+				// A group is made by its first paper, so it always has one.
+				from: (sorted[0] as IssuedPaper).number,
+				to: (sorted.at(-1) as IssuedPaper).number,
+				total: sorted.length,
+				cancelled,
+				net: sorted.length - cancelled,
+			};
+		});
+}
+
 export interface Gstr1Input {
 	gstin: string;
 	/** `YYYY-MM`. */
 	month: string;
-	/** The GSTIN's tax invoices dated in the month, cancelled ones too (table 13 counts them). */
+	/** The GSTIN's tax invoices dated in the month, cancelled ones too (they still take part in no table but 13). */
 	invoices: readonly TaxInvoice[];
-	/** Credit notes with a number dated in the month, cancelled ones too (table 13 counts them). */
+	/** Credit notes with a number dated in the month, cancelled ones too. */
 	creditNotes: readonly CreditNote[];
 	debitNotes: readonly DebitNote[];
 	/** The invoices the credit and debit notes are against, whichever month they were issued in. */
@@ -179,6 +240,13 @@ export interface Gstr1Input {
 	shippingBills?: ReadonlyMap<string, ShipmentExport>;
 	/** The RS-GST rule set's entries: B2CL's floor is read from them by each invoice's own date (owner lock). */
 	law: readonly TaxRuleEntry[];
+	/**
+	 * Table 13: the registration's lines of the register of issued numbers dated in the period, every GST paper
+	 * (invoices, notes, vouchers, self-invoices, delivery challans), each with whether its paper was cancelled.
+	 */
+	issued: readonly IssuedPaper[];
+	/** Table 13: RS-GSTR1-DOCS' entries, which say the row each paper is listed in. */
+	documentRows: readonly TaxRuleEntry[];
 }
 
 export interface Gstr1Problem {
@@ -200,6 +268,13 @@ interface NoteRow {
 	goods: boolean;
 }
 
+/**
+ * A credit note cancelled outright never happened (table 13 counts it as cancelled); one undone by a debit note
+ * stands, and the debit note adds the money back.
+ */
+export const creditNoteCancelledOutright = (note: Pick<CreditNote, 'status' | 'debitNoteId'>): boolean =>
+	note.status === 'cancelled' && !note.debitNoteId;
+
 export function gstr1(input: Gstr1Input) {
 	const problems: Gstr1Problem[] = [];
 	const live = input.invoices.filter((invoice) => invoice.status !== 'cancelled');
@@ -215,8 +290,7 @@ export function gstr1(input: Gstr1Input) {
 		if (gstinProblem(invoice.buyer.gstin as string))
 			problems.push({ table: '4A', problem: 'gstin_invalid', document: invoice.number });
 
-	// Cancelled outright: never happened. Undone by a debit note: stands, and the debit note adds the money back.
-	const outright = (note: CreditNote) => note.status === 'cancelled' && !note.debitNoteId;
+	const outright = creditNoteCancelledOutright;
 	const kept = input.creditNotes.filter((note) => !outright(note));
 	const notes: NoteRow[] = [
 		...kept.map((note) => ({
@@ -283,40 +357,8 @@ export function gstr1(input: Gstr1Input) {
 		if (row.hsn !== DELIVERY_SAC && row.hsn.replace(/\D/g, '').length < input.hsnDigits)
 			problems.push({ table: '12', problem: 'hsn_digits', document: row.hsn });
 
-	// 13 Documents issued: per kind and series, by the number's prefix.
-	const series = (kind: number, numbers: readonly { number: string; cancelled: boolean }[]) => {
-		const bySeries = new Map<string, { number: string; cancelled: boolean }[]>();
-		for (const doc of numbers) {
-			const prefix = doc.number.replace(/\d+$/, '');
-			bySeries.set(prefix, [...(bySeries.get(prefix) ?? []), doc]);
-		}
-		return [...bySeries.values()].map((docs) => {
-			const sorted = [...docs].sort((a, b) => a.number.localeCompare(b.number, 'en', { numeric: true }));
-			const cancelled = docs.filter((d) => d.cancelled).length;
-			return {
-				kind,
-				from: (sorted[0] as { number: string }).number,
-				to: (sorted.at(-1) as { number: string }).number,
-				total: docs.length,
-				cancelled,
-				net: docs.length - cancelled,
-			};
-		});
-	};
-	const documents = [
-		...series(
-			1,
-			input.invoices.map((i) => ({ number: i.number, cancelled: i.status === 'cancelled' })),
-		),
-		...series(
-			5,
-			input.creditNotes.map((n) => ({ number: n.number as string, cancelled: outright(n) })),
-		),
-		...series(
-			4,
-			input.debitNotes.map((n) => ({ number: n.number, cancelled: false })),
-		),
-	];
+	// 13 Documents issued: from the register of issued numbers, each paper in the row its rule data names.
+	const documents = documentsIssued(input.issued, input.documentRows);
 
 	const docTotals = (docs: readonly Document[], sign: (i: number) => number = () => 1) =>
 		docs.reduce(
@@ -408,7 +450,7 @@ function portalJson(
 		cdnur: readonly (NoteRow & { exported: boolean })[];
 		hsnB2b: readonly HsnRow[];
 		hsnB2c: readonly HsnRow[];
-		documents: readonly { kind: number; from: string; to: string; total: number; cancelled: number; net: number }[];
+		documents: readonly DocumentsIssuedRow[];
 	},
 ) {
 	const group = <T, K extends string>(rows: readonly T[], key: (row: T) => K) => {

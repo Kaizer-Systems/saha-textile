@@ -238,6 +238,11 @@ export const TaxRuleEntry = z.object({
 		.optional(),
 	/** A calendar month a law value names (RS-YEARS: the month a law's year starts in, 4 = April). */
 	month: z.number().int().min(1).max(12).optional(),
+	/**
+	 * The numbered row of a return's table the entry lists its `code` in (RS-GSTR1-DOCS: the "nature of document" row
+	 * of GSTR-1 table 13 a numbered paper is reported in; `code` is the paper's document type).
+	 */
+	tableRow: z.number().int().min(1).max(99).optional(),
 	/** A window around the financial year's end (RS-STOCK's year-end count window). */
 	window: YearEndWindow.nullable().optional(),
 	/** TDS and TCS terms (RS-TDS, MC-01); null on an older entry = a section deducted by every class, always. */
@@ -262,7 +267,7 @@ export type TaxRuleEntry = z.infer<typeof TaxRuleEntry>;
 /**
  * What a tax rule set lists (AT5-D1): its columns follow it, and it is fixed once the set is published. `lawValues`
  * holds dated law values that are not rates of a supply: time limits, day counts, percentages, code lists and windows
- * (RS-GST, RS-STOCK, RS-CARO, RS-YEARS, RS-LABOUR); `documentFields` the lines a document prints (RS-DOC-FIELDS); `hsnRates` the GST rate
+ * (RS-GST, RS-STOCK, RS-CARO, RS-YEARS, RS-LABOUR, RS-GSTR1-DOCS); `documentFields` the lines a document prints (RS-DOC-FIELDS); `hsnRates` the GST rate
  * of an HSN prefix by price band (RS-HSN-RATES).
  */
 export const TaxRuleList = z.enum([

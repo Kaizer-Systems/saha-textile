@@ -245,7 +245,8 @@ export const content: Routes = [
 	},
 	{
 		path: 'expense-bills',
-		data: asks('accounts.index'),
+		// Either one reads the bills on the server; a person who only enters bills holds the second.
+		data: asks(['accounts.index', 'expense_bill.create']),
 		loadChildren: () => import('@features/purchasing/expense-bill/expense-bill.routes'),
 	},
 	{

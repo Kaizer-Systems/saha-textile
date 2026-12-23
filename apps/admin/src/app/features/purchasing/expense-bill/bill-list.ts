@@ -40,7 +40,8 @@ export class ExpenseBillListPage {
 	readonly range = signal(periodRange({ period: 'last_12_months' }));
 	readonly page = signal(1);
 	readonly inr = (value: number) => rupees(Math.round(value * 100));
-	readonly canEdit = computed(() => this.auth.permissions().includes('accounts.edit'));
+	/** A new bill asks Enter expense bills, as `POST /admin/expense-bills` does (it asked Edit the books before). */
+	readonly canEdit = computed(() => this.auth.permissions().includes('expense_bill.create'));
 
 	private readonly listQuery = computed(() => ({ status: this.filter(), ...this.range() }));
 	readonly list = injectQuery(() => ({

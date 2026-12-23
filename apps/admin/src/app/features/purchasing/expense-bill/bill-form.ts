@@ -19,15 +19,16 @@ import { injectSuppliersQuery } from '@core/purchasing/purchasing.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { bankLedgers } from '@features/accounts/cash-bank-ledgers';
+import { BillParcels } from '@features/accounts/delivery-bills/bill-parcels';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { TdsDeduct, type TdsPicked } from '@features/accounts/tds-deduct';
 import { defaultRate, rateChoices } from '@features/purchasing/purchase-entry/entry-lines';
 import { PAYMENT_MODES, parseRupees } from '@features/purchasing/shared/payment-popup';
 import { askReason } from '@features/purchasing/shared/popups';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { ActsAtDirective } from '@shared/directives/acts-at.directive';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { AttachmentsBox } from '@shared/ui/attachments-box/attachments-box';
-import { BillParcels } from '@features/accounts/delivery-bills/bill-parcels';
 
 import type {
 	AttachmentLink,
@@ -145,6 +146,7 @@ export function expenseLineWrite(
 @Component({
 	selector: 'app-expense-bill-form',
 	imports: [
+		ActsAtDirective,
 		NumberDirective,
 		AttachmentsBox,
 		BillParcels,
@@ -332,7 +334,13 @@ export class ExpenseBillFormPage {
 			!this.supplier()?.gstin &&
 			this.writeLines().some((l) => l.gstRatePct > 0),
 	);
-	readonly canEdit = computed(() => this.auth.permissions().includes('accounts.edit'));
+	/**
+	 * Each step asks what its route asks since 23 Dec 2026: entering or changing a bill, its files and its courier
+	 * parcels, Enter expense bills (it was Edit the books); posting and cancelling, Post to the books; the supplier's
+	 * credit note and setting an advance against the bill, Edit the books.
+	 */
+	readonly canEdit = computed(() => this.auth.permissions().includes('expense_bill.create'));
+	readonly canBooksEdit = computed(() => this.auth.permissions().includes('accounts.edit'));
 	readonly canPost = computed(() => this.auth.permissions().includes('accounts.post'));
 	readonly linesReady = computed(() =>
 		this.lines().every(

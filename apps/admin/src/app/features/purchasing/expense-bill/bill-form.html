@@ -19,7 +19,10 @@
 			</h5>
 			<small class="text-muted">{{ 'eb_form_line' | transloco }}</small>
 		</div>
-		<div class="d-flex flex-wrap gap-2">
+		<div
+			class="d-flex flex-wrap gap-2"
+			[appActsAt]="bill.data()?.locationId"
+		>
 			@if (!readOnly()) {
 			<button
 				type="button"
@@ -52,9 +55,10 @@
 				<i class="ri-money-rupee-circle-line"></i>
 				{{ 'eb_record_payment' | transloco }}
 			</button>
-			} @if (bill.data(); as v) { @if (v.status === 'posted' && canPost()) {
-			<!-- Revision 10, H4: the supplier's credit note on this bill, or their debit note as a further bill. -->
-			@if (!v.reverseCharge) {
+			} @if (bill.data(); as v) { @if (v.status === 'posted') {
+			<!-- Revision 10, H4: the supplier's credit note on this bill (Edit the books), or their debit note as a
+				 further bill (Enter expense bills). -->
+			@if (!v.reverseCharge && canBooksEdit()) {
 			<button
 				type="button"
 				class="btn btn-outline"
@@ -64,7 +68,7 @@
 			>
 				{{ 'eb_record_credit_note' | transloco }}
 			</button>
-			}
+			} @if (canEdit()) {
 			<a
 				class="btn btn-outline"
 				id="eb_debit_note"
@@ -73,7 +77,7 @@
 			>
 				{{ 'eb_record_debit_note' | transloco }}
 			</a>
-			} } @if (bill.data() && status() !== 'cancelled' && !bill.data()?.paidINR && canPost()) {
+			} } } @if (bill.data() && status() !== 'cancelled' && !bill.data()?.paidINR && canPost()) {
 			<button
 				type="button"
 				class="btn btn-outline"
@@ -571,13 +575,10 @@
 			</div>
 		</div>
 	</div>
-	} }
-	@if (bill.data(); as v) { @if (v.status === 'posted') {
+	} } @if (bill.data(); as v) { @if (v.status === 'posted') {
 	<!-- Split-charge brief DB1–DB2: shown when the bill's supplier delivers our parcels (DB3). -->
 	<app-bill-parcels [billId]="v.id" />
-	} }
-
-	@if (bill.data(); as v) { @if (v.status !== 'cancelled' || v.attachments?.length) {
+	} } @if (bill.data(); as v) { @if (v.status !== 'cancelled' || v.attachments?.length) {
 	<!-- Revision 10, H6: the bill's files, the journal voucher's attachment box. -->
 	<div class="card">
 		<div class="card-body">
@@ -743,7 +744,7 @@
 			></button>
 		</div>
 		<div class="modal-body theme-form theme-form-2">
-			@if (setOffAmount() > 0) {
+			@if (setOffAmount() > 0 && canBooksEdit()) {
 			<!-- Revision 10, H3: the supplier's advance held is offered first; anything left is paid as usual. -->
 			<div class="alert alert-success d-flex align-items-center flex-wrap gap-2">
 				<i class="ri-hand-coin-line"></i>

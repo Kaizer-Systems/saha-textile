@@ -703,6 +703,7 @@ export const menu: IMenu[] = [
 			'supplier.index',
 			'stock.opening',
 			'accounts.index',
+			'expense_bill.create',
 		],
 		children: [
 			{
@@ -727,7 +728,8 @@ export const menu: IMenu[] = [
 				path: '/expense-bills',
 				type: 'link',
 				level: 2,
-				permission: ['accounts.index'],
+				// Either one (as the server's reads): See the books, or Enter expense bills for someone who only enters them.
+				acl_permission: ['accounts.index', 'expense_bill.create'],
 			},
 			{
 				parent_id: 23,

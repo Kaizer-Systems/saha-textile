@@ -4,7 +4,7 @@ wide: true
 description: The Settings › Brand Kit screen, what each field stores, how the admin's own logos and theme colour work, and how the values reach the API and the shop.
 status: implemented
 audience: [beginner, frontend, backend]
-last_verified: '2026-12-02'
+last_verified: '2026-12-23'
 source_of_truth:
     - apps/admin/src/app/features/setting/brand-kit
     - apps/admin/src/app/features/setting/brand-kit/brand-loaders
@@ -68,7 +68,7 @@ A screen belongs to only one active loader at a time. The schema rejects a secon
 
 ## Admin theme colour
 
-**Admin theme colour** (`adminThemeColor`) is the one colour every admin screen is drawn in, the sidebar included. `applyThemeColor()` in `core/brand/theme-color.ts` sets the CSS variable `--theme-color` on the page root, and keeps the last colour in this browser so the next start paints in it without a flash of the default.
+**Admin theme colour** (`adminThemeColor`) is the one colour every admin screen is drawn in, the sidebar included. `applyThemeColor()` in `core/brand/theme-color.ts` sets the CSS variable `--theme-color` on the page root and, in the same step, `--theme-deep`, the darker shade of it that carries white words (the fill of the toasts). The shade is worked out from the colour each time and never stored. It keeps the last colour in this browser so the next start paints in it without a flash of the default.
 
 Picking a colour previews it at once. Leaving the page without saving puts the saved colour back.
 
@@ -84,10 +84,10 @@ Charts read the colour at run time through `themeColor()`.
 
 ## Saving
 
-Save sends the whole value. The API refuses any picture that has no ready logo or browser icon version (`not_a_brand_image`), drops stored versions of pictures the kit does not point at, then stores the value and clears its 60-second brand cache. A new computer logo redraws the logo strip on existing product link previews in the background. Every screen reading `['brand']` reloads after a save.
+Save sends the whole value. The API refuses any picture that has no ready logo or browser icon version (`not_a_brand_image`), drops stored versions of pictures the kit does not point at, then stores the value and drops the shop's view of the kit that each API copy keeps in memory: the save bumps the change record `brand`, and every copy builds the view again on its next read. A new computer logo redraws the logo strip on existing product link previews in the background. Every screen reading `['brand']` reloads after a save.
 
 ## Limitations
 
-- Brand changes reach the shop within 60 seconds, the length of the API's brand cache.
+- An API copy that misses the change signal serves the earlier Brand Kit for up to 60 seconds (`BRAND_MAX_AGE_MS`).
 - Saving the X account from Brand Kit and from Sharing in two open tabs keeps the last save.
 - The shop's own theme colour is set in the shop theme, not here.

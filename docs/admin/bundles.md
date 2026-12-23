@@ -4,7 +4,7 @@ wide: true
 description: How a set is built in the bundle builder, priced by a price method and its own rules, stocked from its pieces, sold through the shop and staff orders as a tree, and packed with the Pack list.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-05'
+last_verified: '2026-12-23'
 source_of_truth:
     - packages/contracts/src/product-bundle.ts
     - packages/contracts/src/bundle-admin.ts
@@ -33,7 +33,9 @@ A **set** is a product of type `bundle`. It holds no stock and no HSN of its own
 
 ## Products › Bundles and the builder
 
-The Bundles list shows each set with its levels, set price and sets possible. The builder (`/product/bundle/:id`) has tabs Build, Price rules, Details (categories, tags, description, sale window), Photos (the pieces' photos and an optional styled photo), SEO, FAQ's and Status, with a live shop preview beside it. Checks before Go Live include a warning when a ready-made garment's share of the set price crosses ₹2,500 on the other side of its own price.
+The Bundles list shows each set with its levels, set price and sets possible. The builder (`/product/bundle/:id`) has tabs Build, Price rules, Details (categories, tags, description, sale window), Photos (the pieces' photos and an optional styled photo), SEO, FAQ's and Status, with a live shop preview beside it. Checks before Go Live include a warning when a piece's share of the set price falls under a different GST rate than its own price (a ready-made garment's price band). The rates come from the installed GST rate list RS-HSN-RATES, looked up by the piece's HSN on the day of the check; the code holds no band or rate.
+
+Reading needs `product.index` and saving a set needs `product.edit`. A save that changes the set's pricing also needs `product.price`, and is refused with `product_price_not_allowed` without it. Creating, changing and deleting a bundle price method need both `product.edit` and `product.price`.
 
 ## Free with this product
 
@@ -47,7 +49,7 @@ A set's price is split over its pieces in proportion to their Price in this set 
 
 Checkout and staff orders expand a set into one order line for the set (`role: bundle`, no amount, no stock) and child lines (`piece`, `free`, `extra`) with `parentLineId`. Stock is held and sold per piece; shipping weighs the set by its pieces (`order-tree.ts`). The admin order page shows the tree with Set, Free and Extra chips.
 
-On **Orders › Create order**, a set's card shows "N sets possible" and **Configure**, which opens a pop-up to pick each level's pieces, sizes and extras and shows the set price before **Add to order**. The cart lists the set's pieces beneath it.
+On **Orders › Create order**, a set's card shows "N sets possible" and **Configure**, which opens a pop-up to pick each level's pieces, sizes and extras and shows the set price before **Add to order**. The cart lists the set's pieces beneath it. An order made at a location counts the pieces' free stock in every location; the shop counts only the stock offered on the website.
 
 ## The Pack list
 

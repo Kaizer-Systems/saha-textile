@@ -4,7 +4,7 @@ wide: true
 description: Categories and their tree, add-on templates (the Measurements screen), and Redirects — the Products menu pages that set up how the catalogue is organised and how old shop addresses keep working.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-02'
+last_verified: '2026-12-23'
 source_of_truth:
     - apps/admin/src/app/features/category
     - apps/admin/src/app/features/addon-template
@@ -72,7 +72,7 @@ Categories live in `categories`; their addresses in `categoryPlacements`. The co
 
 ## Add-on templates and Measurements
 
-A template describes a priced add-on (for example stitching) and what the customer must measure for it. The sidebar has two entries, **Measurements** (`/measurement`, menu permission `attribute.index`) and **Add-on templates** (`/addon-template`, menu permission `product.index`). Both open the same screen.
+A template describes a priced add-on (for example stitching) and what the customer must measure for it. The sidebar has two entries, **Measurements** (`/measurement`) and **Add-on templates** (`/addon-template`). Both open the same screen and need `product.index`; the create and edit pages need `product.edit`.
 
 The list shows **Name**, **Code** and **Price**, with search, and the row actions **Edit** and **Delete**. **Create** and **Edit** open the form:
 
@@ -85,16 +85,16 @@ A product points at its template with `addonTemplateCode`. The customer's measur
 | Method and path                               | Permission      |
 | --------------------------------------------- | --------------- |
 | `GET /admin/catalog/addon-templates`          | `product.index` |
-| `POST /admin/catalog/addon-templates`         | `product.edit`  |
+| `POST /admin/catalog/addon-templates`         | `product.edit` and `product.price` |
 | `DELETE /admin/catalog/addon-templates/:code` | `product.edit`  |
 
-`POST` saves by code, so an edit replaces the template. Saves and removals are audited (`catalog.addon-template.save`, `catalog.addon-template.remove`). Templates live in `addonTemplates`. When the Settings › Languages screen links here with a missing language, only the templates lacking that language are listed.
+`POST` saves by code, so an edit replaces the template. A template carries its price, so saving one needs `product.price` as well as `product.edit`. Saves and removals are audited (`catalog.addon-template.save`, `catalog.addon-template.remove`). Templates live in `addonTemplates`. When the Settings › Languages screen links here with a missing language, only the templates lacking that language are listed.
 
 ## Redirects
 
 **Redirects** (`/redirect`, `product.index`) lists every redirect the shop applies to an old address, with **Path**, **Status**, **Target**, **Reason**, **Entity** and **Updated**. A **Reason** filter offers **All**, **Rename**, **Discontinue**, **Legacy** and **Manual**; the search box filters on the path.
 
-**Create** opens the form with **Path**, **Status** and, for 301 and 302, **Target**:
+**Create** opens the form with **Path**, **Status** and, for 301 and 302, **Target**. The create and edit pages need `product.edit`:
 
 | Status | Meaning                                 | Target   |
 | ------ | --------------------------------------- | -------- |
@@ -116,5 +116,5 @@ Rows live in `seoRedirects`. The contract is `SeoRedirectWrite` in `seo-redirect
 
 ## Limitations
 
-- **Tags** (`/tag`, `tag.index`) lists product tags from the static file `public/assets/data/tag.json`; creating, editing and deleting product tags calls no API. Blog tags are real and are managed under Blog (`/admin/blog/tags`).
-- Add-on templates and redirects are guarded by the product permissions (`product.index`, `product.edit`), not by codes of their own.
+- **Tags** (`/tag`, `tag.index`) lists product tags from the static file `public/assets/data/tag.json`; creating, editing and deleting product tags calls no API. The create page asks for `tag.create` and the edit page for `tag.edit`. Blog tags are real and are managed under Blog (`/admin/blog/tags`).
+- Add-on templates and redirects are guarded by the product permissions (`product.index`, `product.edit` and, for saving a template, `product.price`), not by codes of their own.

@@ -128,7 +128,7 @@ Roles given above the person's level before that was refused still show on their
 
 ### Extra permissions
 
-Extras are their own records in `adminUserExtraPermissions`: the person, the code, who gave it and when, and who took it away and when. One live record per person and code is a unique index, so two requests giving the same extra end with one record. The person's older `permissions` list on the account is no longer read.
+Extras are their own records in `adminUserExtraPermissions`: the person, the code, who gave it and when, and who took it away and when. One live record per person and code is a unique index, so two requests giving the same extra end with one record. The person's older `permissions` list on the account is not read.
 
 ### Staff ID
 
@@ -141,7 +141,7 @@ Each person has a staff ID: the first two letters of the surname, the first two 
 
 ### Invitations
 
-`POST /auth/admin/invites` needs `admin_user.create` and `admin_user_role.assign`. The body is `{ email, firstName, surname, roleId, extras?, places? }`; the surname may be empty for a one-word name. Add User and Edit User read the roles and extras the signed-in person may give from `GET /admin/users/givable` (`admin_user_role.assign`), so an inviter needs no right to see the Roles pages. Still on the invitation: places also need `location.edit`. The grant rules are checked when the invitation is sent and again when it is accepted. An invitation whose sender has been switched off, or can no longer give a part of it, answers `invitation_void`.
+`POST /auth/admin/invites` needs `admin_user.create` and `admin_user_role.assign`. The body is `{ email, firstName, surname, roleId, extras?, places? }`; the surname may be empty for a one-word name. Add User and Edit User read the roles and extras the signed-in person may give from `GET /admin/users/givable` (`admin_user_role.assign`), so an inviter needs no right to see the Roles pages. Still on the invitation: places also need `location.edit`. The grant rules are checked when the invitation is sent and again when it is accepted. An invitation whose sender has been switched off, or has lost the right to give a part of it, answers `invitation_void`.
 
 - Accepting is one transaction: the link is used up and the account, password, role, extras, places and staff ID are written together.
 - `GET /auth/admin/invites` lists waiting invitations with the names, staff ID, role and places.
@@ -157,7 +157,7 @@ The **Locations** card on Add User and Edit User (`features/user/person-places`)
 - **Home**, one of the Works here locations (the first one when none is picked);
 - one choice with three answers (`everyPlace`): only the locations chosen (`none`), looks at every location (`look`), or works at every location (`work`). Both "every" answers include locations added later.
 
-What the server allows comes from these marks alone (`placeReach` in `packages/core-domain/src/locations/location-rules.ts`). **May switch location** is no longer a rule: the stored field is kept for old records, and the location pill moves for anyone with two or more locations.
+What the server allows comes from these marks alone (`placeReach` in `packages/core-domain/src/locations/location-rules.ts`). **May switch location** is not a rule: the stored field is kept for old records, and the location pill moves for anyone with two or more locations.
 
 `PUT /admin/locations/users/:userId` (`location.edit`) is a grant. You can give Works here only at a location you work at, Can only look only at a location you can see, and "looks at every location" only if you see every location. Only an Administrator gives "works at every location". Taking a location away is always allowed. Each change writes an audit row with the places before and after, in the same transaction. Refusals: `places_beyond_own`, `works_everywhere_by_administrator_only`, `location_unknown`, `home_location_not_worked_at`, `place_marked_twice`.
 
@@ -241,5 +241,5 @@ The answer leaves out the hashed IP address and user agent. Entries live in `aud
 - The three plain lists on the order page (what is wrong and what happens on a stock-out note, "goes from" in Assign location) are not theme dropdowns. They sit inside scrolling tables, where a theme dropdown's list is cut off; the library's overlay mode needs the CDK overlay style sheet, which the admin does not load, and would open behind a pop-up.
 - A page that opens only for people with every location (Insights, the reports, GST, the Vouchers lists) is still offered in the menu to a person without every location; the server answers `403 location_out_of_scope` with `every: 1`.
 - On the product form, the price boxes and the status controls are not yet read only for someone without Change prices or Put products live or take them off; the server refuses the change.
-- The older components (`features/user/user.ts`, `form-user`, `user-locations`, `features/role/role.ts`, `form-role`, `permissions`) are no longer routed to and stay in the tree.
+- The older components (`features/user/user.ts`, `form-user`, `user-locations`, `features/role/role.ts`, `form-role`, `permissions`) have no route and stay in the tree.
 - The module filter lists fixed names. Actions whose first part is not in the list, such as the `admin.user.role.*` actions written when roles are granted or revoked, show only when no module is chosen.

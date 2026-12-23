@@ -1,5 +1,7 @@
 import { Routes } from '@angular/router';
 
+import { asks } from '@core/guards/permission.guard';
+
 import { Shipping } from './shipping';
 import { ShippingCountry } from './shipping-country/shipping-country';
 
@@ -18,6 +20,7 @@ export default [
 	},
 	{
 		path: 'rule-sets/new',
+		data: asks('shipping.create'),
 		loadComponent: () => import('./rule-sets/new-rule-set').then((m) => m.NewRuleSet),
 	},
 	{
@@ -42,6 +45,7 @@ export default [
 	},
 	{
 		path: 'edit/:id',
+		data: asks('shipping.edit'),
 		component: ShippingCountry,
 	},
 ] as Routes;

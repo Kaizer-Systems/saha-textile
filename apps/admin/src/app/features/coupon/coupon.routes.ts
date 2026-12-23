@@ -1,5 +1,7 @@
 import { Routes } from '@angular/router';
 
+import { asks } from '@core/guards/permission.guard';
+
 import { CouponBuilder } from './coupon-builder';
 import { CouponList } from './coupon-list';
 
@@ -10,6 +12,6 @@ import { CouponList } from './coupon-list';
  */
 export default [
 	{ path: '', component: CouponList },
-	{ path: 'create', component: CouponBuilder },
-	{ path: 'edit/:id', component: CouponBuilder },
+	{ path: 'create', data: asks('coupon.create'), component: CouponBuilder },
+	{ path: 'edit/:id', data: asks('coupon.edit'), component: CouponBuilder },
 ] as Routes;

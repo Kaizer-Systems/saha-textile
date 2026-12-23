@@ -113,7 +113,7 @@ A return recorded as filed shuts the vouchers that carry its GST lines, whatever
 | `sales`     | `sales`, `sales_returns`, `output_cgst`, `output_sgst`, `output_igst`    |
 | `purchases` | `input_cgst`, `input_sgst`, `input_igst`, `input_gst_rcm`, `rcm_payable` |
 
-Each line carries the GST registration its location falls under, stamped when the line is written.
+Each line carries the GST registration its location falls under, stamped when the line is written by the rule the returns use (`registrationOfLocation`: the location's own registration, else the home registration in the same State). Release step `0055-line-registration-stamps` gives the same stamp to any stored line that lacks one.
 
 **Which return shuts which side** (`GST_RETURN_LOCKS`):
 

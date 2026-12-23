@@ -174,35 +174,12 @@ A payment on an order is posted by Record payment and Mark received on the order
 
 ## TDS
 
-**TDS payable and challans.** Accounts › TDS payable lists each month and section's TDS, the payments' deductions and
-the posted payroll runs' salary TDS, with its due day and the challans that paid it (`GET /admin/accounts/tds/payable`).
-A challan (`POST /admin/accounts/tds/challans`) debits TDS payable and credits the bank on the day paid; interest paid on
-the same challan for paying late (`interestINR`; s.201(1A) of the 1961 Act, 1.5% a month or part of a month from the
-day deducted) goes to **Interest on late statutory payments**, and the bank pays both. A challan quotes the company's
-TAN, so none is taken while Settings › Company has no TAN (`tds_tan_missing`); TDS may still be deducted, since rule 114A
-gives a month from the end of the month of the first deduction to apply, and the TDS quote says so (`tanMissing`). A
-challan is never dated after today (`paid_in_future`) and its month must be a real one. Saving a challan ties the
-month's deductions of its section to it, oldest first, as far as that month's challans reach (`deductionsToTie`); a
-deduction the money left over cannot cover in full waits for the next challan, and a reversed one frees what it held.
-The quarter's 26Q list (`GET /admin/accounts/tds/26q?quarter=`) then shows each deduction's `challanId`.
+Tax deducted at source has its own page, [TDS](./tds.md). In the ledger it shows as two ledgers:
 
-**Whether the company has to deduct.** The sections a payment can deduct under are RS-TDS's entries in force on
-the payment's day for the company's kind and deductor class (Settings › Company's kind: a proprietorship deducts as an
-individual, a partnership or LLP as a firm, a company as a company), each with its duty this year from the entry's
-deductor test (`tdsSectionsOn`): 194C, 194J, 194H, 194-I and 194A always for a firm, LLP or company, and for a
-proprietor only when the preceding year's turnover (Settings › Company, confirmed each year for the whole PAN) crossed
-RS-LIMITS' business or profession limit; 194M and 194-IB only for a proprietor with no duty under those, paid by PAN
-(Forms 26QD and 26QC) with no TAN; 194-IA by PAN for anyone; 194Q from the buyer's own turnover; 194T for firms. A year
-whose turnover is unconfirmed counts as owed. The TDS quote (`GET /admin/accounts/tds/quote`) gives `duty`: required or not, why,
-and for a proprietor under the limits the preceding year, its confirmed turnover and the limits, for the words "not
-required this year"; deducting by choice stays allowed. 194-IB is deducted once (`deductAt`): nothing before the
-income-tax year's last month (`deferred`, and a payment carrying it is refused `tds_deducted_at_year_end`) unless the
-tenancy ends with the payment (`tenancyEnds`), then the year's rent at its rate, never more than that payment. Only
-the excess over a year's limit is taxed where the entry says so (194Q's `onExcess`), and a payee with no PAN pays the
-section's own no-PAN rate or 206AA's from RS-TDS; with no such rule installed the payment is refused
-(`tds_no_pan_rate_not_installed`). Salary TDS is payroll's and always applies.
+- **TDS payable** (role `tds_payable`) is credited when a payment to a supplier, a self-invoice's payment or a payroll run deducts tax, and debited when a challan pays it. Accounts › TDS payable lists it by month and section with its due day.
+- **TDS receivable** (role `tds_receivable`, made at first use under Loans and advances) is debited when a business customer deducts tax from what it pays. The receipt settles the customer's orders by the money and the tax together.
 
-**TDS a business customer deducted.** A business that deducts TDS from what it pays us is entered on the receipt: the amount and the section they deducted under (194Q first, then 194C, 194J, 194H, 194-O). The receipt then settles its orders by the money and the TDS together; its voucher adds TDS receivable (made at first use, under Loans and advances) debited and Customers credited by that much (`tdsDeductedPosting`), and the deduction is kept in `tdsReceivables`. Accounts › TDS payable lists the quarter's deductions under **Deducted from us** (`GET /admin/accounts/tds/receivable?from=&to=`), each ticked by hand once our 26AS shows it (`POST …/receivable/:id/26as`, with the day), or from the file: **Import 26AS or AIS file** takes the 26AS text file TRACES exports (unzipped; "^" between fields, Part I's deductors and their transactions) or the AIS's TDS details as CSV (its heading found by the amount and TDS columns), read in the browser (`POST …/receivable/import`, `readTdsStatement`). A row ticks a deduction of the same quarter, the same customer by name (a business keeps no TAN with us), the same section (or section 393 of the 2025 Act) and the same tax within ₹1, each once either way (`matchTdsStatement`); rows 26AS hasn't booked (status U or O), rows with nothing of ours and rows already ticked are listed with why. A file that is neither is refused (`tds_statement_unreadable`).
+The sections, rates, limits and due days are dated rule data ([Tax rule sets](./tax-rule-sets.md)), read by the day of the payment.
 
 ## Limitations
 
@@ -216,75 +193,17 @@ Anyone else holding `accounts.lock` sees that only the super admin can do this (
 
 ## Periods and locks
 
-Each month has a state per part of the books (sales, purchases, stock, cash, bank, payroll, journals, and receipts,
-refunds and gift cards):
+Each month is open, closed for staff or locked, separately for each part of the books: sales, purchases, stock, cash, bank, payroll, journals, and receipts, refunds and gift cards. The full rules are in [Periods and locks](./periods-and-locks.md):
 
-- **Open**: anyone with permission posts.
-- **Closed for staff**: only holders of `accounts.lock` post, hand journals and documents alike (an expense bill, a
-  purchase entry): the posting carries the signed-in person's permission. A background posting never does.
-- **Locked**: nobody posts.
+- [which part a posting belongs to](./periods-and-locks.md#which-part-a-posting-belongs-to), decided by one table over the closed list of voucher sources;
+- [what a filed GST return shuts](./periods-and-locks.md#what-a-filed-gst-return-shuts), by the GST lines a voucher carries;
+- [the checks before a lock](./periods-and-locks.md#the-checks-before-a-lock) and [who may reopen a month](./periods-and-locks.md#reopening-a-month).
 
-### Which part a voucher belongs to
-
-One table decides it: `VOUCHER_SOURCES` in `packages/core-domain/src/ledger/voucher-sources.ts`, a record over the
-closed list of voucher sources (`VOUCHER_SOURCE_TYPES` in `packages/contracts/src/ledger.ts`). A new kind of posting
-does not compile until it is given its part there and how it is undone. Nothing is decided from a source's name.
-
-| Part                                       | Sources                                                                                                                                                                   |
-| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Sales                                      | tax invoice, credit note and its cancel, customer debit note                                                                                                              |
-| Purchases                                  | purchase entry and return, expense bill and its supplier credit note, self-invoice, payment voucher, supplier payment, fee invoice, advance set-off, input tax taken back |
-| Stock                                      | stock adjustment, stock transfer                                                                                                                                          |
-| Payroll                                    | pay run and its payment, bonus, advances, statutory payments                                                                                                              |
-| Receipts, refunds and gift cards (`money`) | order payment, business receipt, refund voucher, credit note refund, PayPal refund, payment disputes, gift card sale, spend and lapse                                     |
-| Bank                                       | bank line, bank transfer, deposit, withdrawal, gateway payout                                                                                                             |
-| Cash                                       | cash move, cash sheet settlement, petty expense and refill, expense claim payment                                                                                         |
-| Journals                                   | commission, depreciation, fixed assets, government corrections, GST set-off and challan, TDS challan, year close, import, convert                                         |
-
-A voucher typed by hand goes by its kind and ledgers: a journal is a journal; a receipt, payment or contra is the
-bank's when it touches a bank ledger, else the cash's.
-
-### What a filed GST return shuts
-
-A filed return shuts the vouchers that carry its GST lines, whatever their part: a line on an output tax ledger or a
-sales ledger (GSTR-1 and GSTR-3B), or on an input tax or reverse-charge ledger (GSTR-3B), stamped with the filed
-registration. Money with no GST (a receipt, a refund, a supplier payment) still posts on its bank day in a filed month;
-only its own month lock stops it. The set-off and its challan, the year's closing entries and the opening import
-restate nothing a return reported and are never shut by one.
-
-Every voucher line is stamped with the GST registration its location falls under by the one rule the returns use (its
-own link, else the home registration in the same State). Release step `0055-line-registration-stamps` gives the same
-stamp to any line saved without one.
+Every posting meets the same three checks: a locked month refuses it (`period_locked`), a month closed for staff refuses anyone without `accounts.lock` (`period_closed_for_staff`), and a filed return refuses a voucher that carries its GST lines (`gst_filed`).
 
 ### A late document
 
-One rule, `lateDocumentPlan` in core, places every document's voucher:
-
-1. The books keep the document's true day while that month is open for its part.
-2. When only its input tax is caught by a filed return, the voucher still posts on the true day, with that tax on
-   **GST input awaiting claim** (made at first use under Loans and advances). A second voucher, keyed `<key>:claim`,
-   moves it to the input ledgers on the first day of the first month whose return is not filed.
-3. Only when the month itself is shut, or the filed return covers output or reverse-charge tax, does the voucher post
-   on the first open day, with the true day in its narration. The document keeps its own dates.
-
-An automatic posting (a gateway payment, a gift card sold or lapsed) moves by itself. A person is refused with the
-first open day in the refusal (`issues[0].params.bookOn`) and posts there by sending it back: `bookOn` in the body of
-`POST /admin/expense-bills/:id/post` and in the purchase entry's post request.
-
-### Who may reopen
-
-- Taking a month out of **Locked**, to open or to closed for staff, is the Administrator's alone
-  (`reopen_super_admin_only`); so is opening a month closed for staff.
-- A month whose GST return is filed never leaves **Locked** for the sides that return shuts, not even for the
-  Administrator (`reopen_gst_filed`).
-- A locked month the Administrator reopened locks itself again at the end of that day (`reopenedOn` on the lock row).
-- A change made on a row someone else changed meanwhile is refused (`period_lock_changed`).
-
-**Lock a month** first lists what still needs doing in that month: draft vouchers dated in it, reversals due, stock counts still open and stock changes waiting for approval. Four more checks cover cash sheets still open or waiting for a manager, transfers still on the way, assets whose depreciation for the month isn't posted, and the month's payroll still to post (from the first payroll month). A lock may go ahead anyway.
-
-**GSTR-3B.** The Periods screen shows whether each month's GSTR-3B is filed. Mark filed takes the ARN, the date and the portal's acknowledgement (`gstReturns`); from then on that month (a quarter's three months for a quarterly return) locks for that GSTIN in the parts the return covers (see [GST returns](./gst-returns.md#locks)), and vouchers there are refused with `gst_filed`. Periods are marked filed in order: a GSTIN's GSTR-1, GSTR-3B, CMP-08 or GSTR-6 for a period is refused (`gst_earlier_period_unfiled:<month>`, the earliest one missing) while an earlier period of the same return is not marked filed, counted from the month the books start; IFF, PMT-06 and the yearly returns are not held to it.
-
-Reopening a month needs a super admin and a reason. Every change is written to the audit log with the state before and after.
+A document dated in a month that is shut, or whose return is filed, is placed by one rule, `lateDocumentPlan`: the books keep its true day while the month is open for its part; input tax caught by a filed return waits on **GST input awaiting claim** until the first month whose return is not filed; and only when the month itself is shut does the voucher post on the first open day, which a person accepts by sending `bookOn` back. See [Late documents](./periods-and-locks.md#late-documents).
 
 Every change to the books (vouchers posted or reversed, ledgers, groups and month locks) is kept in the audit log for eight years, in its own `books` tier.
 

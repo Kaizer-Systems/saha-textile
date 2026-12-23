@@ -169,7 +169,7 @@ The day is `due.day` of the month `due.monthsAfter` months later, moved back to 
 
 The API then:
 
-1. refuses a day after today (`paid_in_future`), a ledger that is not a bank account (`cash_move_needs_bank`), and books with no location to post at (`books_need_a_location`);
+1. refuses a month that is not a calendar month (`month_shape`), a day after today (`paid_in_future`), a ledger that is not a bank account (`cash_move_needs_bank`), and books with no location to post at (`books_need_a_location`);
 2. refuses a challan while Settings › Company has no TAN (`tds_tan_missing`), unless every deduction it pays is under an entry paid by the deductor's PAN (`tds.tanNeeded` is false). Salary TDS always needs the TAN;
 3. posts a payment voucher on the day paid: TDS payable Dr, the bank Cr, with source `tdsChallan` and the CIN as its number, at the default stock location;
 4. saves the challan (`tdsChallans`) and ties the month's deductions of the section to it, oldest first, as far as the month's challans reach (`deductionsToTie`). A deduction the remaining money cannot cover in full waits for the next challan;

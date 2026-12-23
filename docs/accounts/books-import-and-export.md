@@ -1,0 +1,163 @@
+---
+title: Books import and export
+description: Bringing opening balances in from another accounting program as one opening journal, undoing an import, and exporting the books as a Tally file, a trial balance, every ledger line or the edit log.
+status: implemented
+audience: [backend, frontend, operator]
+last_verified: '2026-12-23'
+search_keywords: import books bring your books in opening balances Tally TallyPrime XML masters Zoho Busy Marg CSV template trial balance match ledgers by name tax head parties new ledger opening journal undo import export the books ledger lines edit log CA auditor
+source_of_truth:
+    - packages/contracts/src/books-import.ts
+    - packages/core-domain/src/ledger/books-import.ts
+    - apps/api/src/ledger/books-import.ts
+    - apps/api/src/reports/books-export.ts
+    - apps/admin/src/app/features/accounts/books-import-page.ts
+    - apps/admin/src/app/features/accounts/books-import-page.html
+    - apps/admin/src/app/features/accounts/books-export-page.ts
+---
+
+# Books import and export
+
+A business that moves to this software from another accounting program brings its closing balances with it. Accounts › **Import** reads the other program's file, matches each of its ledgers to a ledger here, and posts the balances as one opening journal. **Export the books** goes the other way: it makes a file for the CA, an auditor or another program. The accountant does both; the rules are in `packages/core-domain/src/ledger/books-import.ts`.
+
+## What an import brings in
+
+An import brings in ledger balances as at the day before the books start. It does not bring in past vouchers.
+
+| Brought in                                                                               | Entered separately                                           |
+| ---------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| Every ledger's opening balance                                                           | Opening stock by item: Purchases › **Opening stock**         |
+| Customers' and suppliers' balances, on the control ledgers, each party named in its line | Open bills and invoices one by one                           |
+| Ledgers the chart lacks, made under the matching group                                   | Fixed assets with their details: Accounts › **Fixed assets** |
+
+## Files that can be read
+
+| **From**                            | `source`       | Read as                                                                                                |
+| ----------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------ |
+| TallyPrime (XML export of masters)  | `tally_xml`    | Every `LEDGER` with its `PARENT` group and `OPENINGBALANCE`; groups give each ledger its primary group |
+| Zoho Books (trial balance as CSV)   | `zoho_csv`     | The template's columns                                                                                 |
+| Busy or Marg (trial balance as CSV) | `busy_csv`     | The template's columns                                                                                 |
+| Our template (any other software)   | `template_csv` | A CSV with the headings Ledger, Group, Debit and Credit                                                |
+
+Any trial balance laid out as Ledger, Group, Debit, Credit can be read, whatever program made it. A row with no ledger name is skipped. The trial balance this software exports has the same columns, so one deployment's export is another's import.
+
+Tally writes a debit as a negative amount; `tallyAmountPaise` turns it round, so a positive figure here is always a debit.
+
+## Bringing the books in
+
+You need `accounts.post` and every location.
+
+1. Open Accounts › **Import**. The page is titled **Bring your books in** and has four steps.
+2. **Source and start.** Choose **From**, the **Start** (at a year start, or on a date you choose), **Books start on**, the location the **Balances sit at**, and the **File**.
+3. Press **Next**. **Match ledgers** lists every ledger in the file with its group, where it goes here, how it was matched and its balance. **Only those to check** narrows the list.
+4. For each row marked **You choose**, pick **An existing ledger** or **A new ledger in** a group. Change any other row the same way.
+5. Press **Next**. **Check** shows the two checks and what the import does.
+6. Press **Bring in**. **Brought in** shows the amount on each side, how many ledgers were made, and a link to the opening journal.
+
+Nothing is saved before **Bring in**.
+
+### How a ledger is matched
+
+`matchLedgers` tries each rule in order and takes the first that fits:
+
+| How              | `how`         | Rule                                                                                                                           |
+| ---------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| By name          | `by_name`     | A ledger here has the same name, letter case aside.                                                                            |
+| By tax head      | `by_tax_head` | The ledger sits under Duties & Taxes and its name reads as output or input CGST, SGST or IGST, or TDS: it goes to that ledger. |
+| Group to parties | `party`       | The ledger sits under Sundry Debtors or Sundry Creditors: it goes to the Customers or Suppliers control ledger.                |
+| New ledger       | `new`         | Its primary group has a group here: a ledger of the same name is made under it.                                                |
+| You choose       | `choose`      | None of the above: the person picks a ledger or a group.                                                                       |
+
+A primary group is placed by `TALLY_PRIMARY`, which names where each of Tally's primary groups sits in the chart. A party's balance posts to the control ledger with the party's name in the line's narration ("Opening balance · Sen Traders").
+
+### The checks
+
+| Check                                   | Passes when                                   | Refused with               |
+| --------------------------------------- | --------------------------------------------- | -------------------------- |
+| Opening trial balance balances          | Total debits equal total credits              | `import_not_balanced`      |
+| Every ledger with a balance has a place | No row with a balance is still **You choose** | `import_ledgers_to_choose` |
+
+**Bring in** is disabled until both pass. A file whose balances are all zero is refused with `import_nothing_to_bring`.
+
+### What Bring in does
+
+1. Makes each ledger marked **New ledger** that has a balance, under its group.
+2. Posts one journal dated the day before the books start, with one line per ledger that has a balance, at the location chosen. Its narration is "Opening balances brought in from" and the file's name; its source is `import`.
+3. Saves the import (`booksImports`): the file, the start day, the location, the journal, the ledgers made and how many vouchers the books held.
+4. Writes `accounts.import` to the audit log.
+
+The journal sits on the eve of the books, the one day before the books start that a posting may use ([General ledger](./general-ledger.md#vouchers)). It restates nothing a GST return reported, so a filed return never refuses it ([Periods and locks](./periods-and-locks.md#which-part-a-posting-belongs-to)).
+
+## Undoing an import
+
+**Imports so far**, under the steps, lists each import with **Undo** for people who hold `accounts.lock`.
+
+- An import can be undone while nothing has been posted since: the books hold only the vouchers they had before it and its own journal. After that it is refused with `import_books_in_use`; correct with a journal.
+- Undoing reverses the opening journal on its own date and marks the import undone. Reversing a voucher needs the Administrator role (`reverse_super_admin_only`).
+- The ledgers the import made stay in the chart.
+- The undo is written to the audit log as `accounts.import.undo`.
+
+## Exporting the books
+
+**Export the books** opens from the top of the Import page (`/accounts/export`). Choose the **Format**, the **Period** and the **Locations** (all, or one), and press **Make the export**. The browser saves the file.
+
+| Format                                             | `format`            | File                              | Holds                                                                                                                                |
+| -------------------------------------------------- | ------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Tally (XML: masters and vouchers)                  | `tally_xml`         | `tally-<from>-to-<to>.xml`        | Every ledger with its Tally primary group and its balance on the day before the period, and every voucher of the period as a journal |
+| Trial balance (CSV, our import template's columns) | `trial_balance_csv` | `trial-balance-<to>.csv`          | Ledger, Group, Debit, Credit as at the period's last day                                                                             |
+| Every ledger line (CSV)                            | `ledger_lines_csv`  | `ledger-lines-<from>-to-<to>.csv` | Date, Voucher, Kind, Ledger, Location, Narration, Debit, Credit                                                                      |
+| The edit log (CSV)                                 | `edit_log_csv`      | `edit-log-<from>-to-<to>.csv`     | When, Who, What, Record, Change: the [audit report](./reports-and-report-builder.md#the-audit-report)'s rows                         |
+
+Rules that hold for every format:
+
+- **Locations.** With one location chosen, only lines at that location are written.
+- **The year's closing.** The Tally file leaves out the year-close vouchers, and the trial balance shows the year's figures as the [trial balance](./reports-and-report-builder.md#trial-balance) report does.
+- **Groups Tally does not have.** A ledger goes under the nearest group above it that Tally has a primary group for; a ledger with none goes under Suspense A/c.
+- **Every export is logged.** `accounts.export` is written to the audit log with the format, the period and the location.
+- **No personal numbers.** Payroll's sealed personal numbers are never part of the books, so no export holds them.
+
+Financial statements as PDF or Excel are made on the statement's own page, and the GST portal files on each return's page.
+
+## API
+
+| Method | Path                              | Permission       | Does                                                   |
+| ------ | --------------------------------- | ---------------- | ------------------------------------------------------ |
+| GET    | `/admin/accounts/import`          | `accounts.index` | Imports so far                                         |
+| POST   | `/admin/accounts/import/check`    | `accounts.post`  | Read a file and match its ledgers; saves nothing       |
+| POST   | `/admin/accounts/import`          | `accounts.post`  | Bring in: the file again, the location and the choices |
+| POST   | `/admin/accounts/import/:id/undo` | `accounts.lock`  | Undo an import                                         |
+| GET    | `/admin/accounts/export`          | `accounts.index` | A file: `format`, `from`, `to`, `locationId`           |
+
+Every route covers the whole company and needs every location (`403 location_out_of_scope`; [the place guard](../backend/security-and-identity.md)).
+
+The file is read in the browser and sent as text (`ImportInput.text`). Bring in sends the same text again with `locationId` and the person's `choices`, each a ledger name with the ledger or group picked for it. The export answers `{ fileName, text }`.
+
+### Refusals
+
+| Code                       | Meaning                                             |
+| -------------------------- | --------------------------------------------------- |
+| `import_nothing_read`      | No ledgers could be read from the file              |
+| `import_ledgers_to_choose` | A ledger with a balance has no place                |
+| `import_not_balanced`      | Debits and credits differ                           |
+| `import_nothing_to_bring`  | Every balance in the file is zero                   |
+| `location_unknown`         | The location does not exist                         |
+| `import_group_unknown`     | A group chosen for a new ledger is not in the chart |
+| `import_not_found`         | No such import (404)                                |
+| `import_undone`            | The import is already undone                        |
+| `import_books_in_use`      | Entries have been posted since the import           |
+| `export_too_large`         | The period holds more than 20,000 vouchers          |
+| `report_period_backwards`  | The period ends before it starts                    |
+
+## Extending
+
+**A program with its own layout.** Add its name to `ImportSource`, write a reader beside `parseTallyMasters` that returns `ImportedLedger` rows (name, group, primary group, opening balance with debits positive), and choose it in `readFile` in `apps/api/src/ledger/books-import.ts`. Matching, the checks and the journal need no change.
+
+**An export format.** Add it to `BooksExportFormat` and a branch to `BooksExportService.export`, and add `export_format_<key>` to both languages.
+
+## Limitations
+
+- An import reads balances only. The **Start** choice "With the full history of past vouchers" is shown disabled.
+- Zoho, Busy and Marg files are read as the template's four columns; a file in the program's own layout is rearranged first.
+- A second import can be brought in after the first; nothing stops two files carrying the same balances.
+- The Tally export writes every voucher as a journal, whatever its kind here.
+- The edit log export holds the newest 500 rows of the period.
+- The import's contract takes a file of up to 5,000,000 characters, and the API server's request limit is its default of about 1 MB. A larger file is refused before it is read.

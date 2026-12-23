@@ -124,6 +124,8 @@ Collections `bankLayouts`, `bankLines` (unique account and key; `match`, `reject
 
 ## Settlements
 
+[Settlements](./settlements.md) is the page for this subject: the screen, the import step by step, the postings with a worked example, and the refusal codes.
+
 Accounts › Settlements (`/accounts/settlements`) lists gateway payouts, courier COD remittances and card machine payouts by period, a tab each (plus **Fee invoices**): orders, gross, refunds taken (gateway and card machine tabs), charges and GST, what reached the bank, and how many rows matched. The list covers every location's payouts, so it opens only for people who have every location; a payout's own page follows its location, and importing one needs the person to work at its bank account's locations and at the booking location it names.
 
 ### Importing a payout file

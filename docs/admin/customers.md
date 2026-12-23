@@ -4,7 +4,7 @@ wide: true
 description: The customer list and recycle bin, the customer page with its addresses, orders, wallet and activation, the Customer Ledger and the gift cards — how staff look after shop customers.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-12'
+last_verified: '2026-12-23'
 source_of_truth:
     - apps/admin/src/app/features/customer
     - apps/admin/src/app/features/customer-ledger
@@ -48,7 +48,7 @@ A customer has one of five statuses: `active`, `pending`, `disabled`, `locked` o
 
 ## Add Customer and the customer page
 
-The form is one page for a new customer. A saved customer's page has tabs: **Details**, **Addresses**, **Orders**, and **Login and security**, which appears only while the status is `pending`, `disabled` or `locked`.
+The form is one page for a new customer. A saved customer's page has tabs: **Details**, **Addresses**, **Orders**, **Offers**, and **Login and security**, which appears only while the status is `pending`, `disabled` or `locked`.
 
 **Details** holds:
 
@@ -67,6 +67,8 @@ A customer made here has no password. The API creates the account and sends a on
 **Orders** lists the customer's orders (**Order**, **Date**, **Status**, **Total**), newest first, with search and paging.
 
 Orders keep the customer's name as it was when they were placed. Renaming the customer, here or in the shop account, adds the new name and each of its words to their orders' search words right after the save, so the admin orders list finds them by the old name or the new one; adding is idempotent, so saving the same name again repairs a step that failed.
+
+**Offers** (consent brief, 23 Dec 2026) shows the customer's offers by email and by SMS: each channel with **On** or **Off**, the address, since when and how (for example "since 23 Dec 2026, at sign-up"), then the shared history, newest first: **When**, **Channel**, **Change**, **Where**, **Wording shown** (the exact words with their date) and **By**. Nobody can edit or delete it. It reads `GET /admin/customers/:customerId/offers` (`customer.index`). Staff with `customer.update` see **Stop at the customer's request** on a channel that is on: the dialog ticks which offers to stop (one already off can't be ticked), asks how the customer asked (**Phone call**, **Email**, **In a store**, **Letter**) and takes an optional note; **Stop offers** saves one history row with the staff member's name (`POST /admin/customers/:customerId/offers/stop`). Staff never turn offers on: only the customer can. The rules are in [Marketing consent](/business-flows/marketing-consent).
 
 **Login and security** lets staff send the activation again, choosing the channels. It calls `POST /admin/customers/:customerId/activation/resend`, which mints a fresh token. The previous channel choice is not remembered, so the form asks again.
 
@@ -99,6 +101,8 @@ All routes are under `/admin/customers` and carry `@RequirePermissions`.
 | `DELETE /admin/customers/:customerId`                 | `customer.destroy` | Soft delete, audited.                                                                                                                      |
 | `POST /admin/customers/:customerId/restore`           | `customer.restore` | Restore, audited.                                                                                                                          |
 | `POST /admin/customers/:customerId/activation/resend` | `customer.update`  | Send the activation again.                                                                                                                 |
+| `GET /admin/customers/:customerId/offers`             | `customer.index`   | The two offer switches and their history (`page`, `pageSize` up to 100).                                                                   |
+| `POST /admin/customers/:customerId/offers/stop`       | `customer.update`  | Stop offers at the customer's request (`channels`, `how`, optional `note`, `requestKey`).                                                  |
 | `POST`, `PATCH`, `DELETE …/addresses[/:addressId]`    | `customer.update`  | Saved addresses.                                                                                                                           |
 
 Requests and answers are the zod schemas in `packages/contracts/src/admin-customer.ts` and `customer.ts`. Customers are stored in the `customers` collection. A deleted customer keeps status `deleted`; reports and exports leave deleted customers out unless they ask for them.

@@ -4,7 +4,7 @@ wide: true
 description: The Coupons list, the six-tab coupon builder with its Check it preview, who may use a coupon, how coupons combine, and the API behind them.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-07'
+last_verified: '2026-12-23'
 source_of_truth:
     - apps/admin/src/app/features/coupon
     - apps/admin/src/app/core/coupons/coupons.gateway.ts
@@ -42,7 +42,7 @@ An order carries one coupon, unless every coupon applied to it is set to combine
 
 ## The list
 
-The list needs `coupon.index`. It has filter buttons with counts (**All**, **On**, **Off**, **Ended**) and a search box for a code or title. The columns are **Code** (with the title under it), **Gives**, **Applies to**, **Combines**, **Used / limit**, **Valid** and **Status**. A coupon past its end date reads **Ended** and its switch is locked.
+The list needs `coupon.index`. It has filter buttons with counts (**All**, **On**, **Off**, **Ended**) and a search box for a code or title. The columns are **Code** (with the title under it), **Gives**, **Applies to**, **Combines**, **Used / limit**, **Valid** and **Status**. A coupon past its end date reads **Ended** and its switch is locked. The welcome coupon for newsletter guests wears a **Welcome coupon** label under its title.
 
 - **Add Coupon** (`coupon.create`) opens the builder.
 - The status switch (`coupon.edit`) turns one coupon on or off.
@@ -53,37 +53,41 @@ The list needs `coupon.index`. It has filter buttons with counts (**All**, **On*
 
 `/coupon/create` and `/coupon/edit/:id` hold one form in six tabs.
 
-| Tab                  | Holds                                                                                                                                                                                                             |
-| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **General**          | **Code** (letters, digits and hyphens, 3 to 24, saved in capitals; shoppers type it at checkout) and **Title** (staff only).                                                                                      |
-| **Discount**         | **% off**, **₹ off** or **Free delivery**, **Amount**, and **At most** (the cap, percentage coupons only).                                                                                                        |
-| **Items**            | **Which items**: **Whole order**, **Categories** (with **Include sub-categories**) or **Products**; **Leave out** (products never discounted); **Pieces already on sale**; **Sets (bundles)**; **Minimum order**. |
-| **Who can use it**   | **Everyone**, **First order only**, **Chosen customers** or **Chosen businesses**. **Where**: **Shop checkout (the shopper types the code)** and **Admin orders (staff apply it)**; at least one must be on.      |
-| **Dates and limits** | **From** and **Until** (the end must be after the start), **Uses per customer** (default 1; empty is unlimited) and **Uses in all** (empty is unlimited).                                                         |
-| **Combining**        | **Combines with other coupons**, **Usable on zone prices**, and a read-only note on **Order of use**: percentage coupons first, then ₹ off, then free delivery.                                                   |
+| Tab                  | Holds                                                                                                                                                                                                                                                                                      |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **General**          | **Code** (letters, digits and hyphens, 3 to 24, saved in capitals; shoppers type it at checkout), **Title** (staff only) and **Welcome coupon for newsletter guests** (see below).                                                                                                         |
+| **Discount**         | **% off**, **₹ off** or **Free delivery**, **Amount**, and **At most** (the cap, percentage coupons only).                                                                                                                                                                                 |
+| **Items**            | **Which items**: **Whole order**, **Categories** (with **Include sub-categories**) or **Products**; **Leave out** (products never discounted); **Pieces already on sale**; **Sets (bundles)**; **Minimum order**.                                                                          |
+| **Who can use it**   | **Everyone**, **First order only**, **Chosen customers** or **Chosen businesses**. **Only for customers who get our offers by** **Email** / **SMS** (see below). **Where**: **Shop checkout (the shopper types the code)** and **Admin orders (staff apply it)**; at least one must be on. |
+| **Dates and limits** | **From** and **Until** (the end must be after the start), **Uses per customer** (default 1; empty is unlimited) and **Uses in all** (empty is unlimited).                                                                                                                                  |
+| **Combining**        | **Combines with other coupons**, **Usable on zone prices**, and a read-only note on **Order of use**: percentage coupons first, then ₹ off, then free delivery.                                                                                                                            |
 
 A new coupon starts as a 10% off, whole-order coupon with sale pieces and zone prices left out, for everyone, on both channels, once per customer, not combining and switched off.
 
 **Check it** reads the coupon back in plain words (what it gives, what is eligible, who and where, how often, and which switched-on coupons it can and can't be used with). It also tries the unsaved coupon on a cart of up to 20 real products with quantities and delivery, and says line by line what it takes off and why: **Gets the discount**, **On sale: sale pieces are left out**, **Not in what the coupon covers**, **Left out on purpose**, **Nothing left to take off**, **Zone price: the coupon isn't usable on zone prices** or **A set: this coupon leaves sets out**. The trial calls `POST /admin/coupons/try`.
 
+**Welcome coupon for newsletter guests** (consent brief, 23 Dec 2026) marks the coupon a guest sees after confirming the newsletter, while it is on and inside its dates. One coupon holds the mark at a time: with the switch on, when another coupon holds it, an info note names that coupon and says this one takes its place on save; the other keeps its own on/off switch, so codes already shown keep working. The save then says **Saved. WELCOME5 is now the welcome coupon.** Two staff saving the mark at the same moment: one is told to reload (`welcome_coupon_taken`). **Check it** adds **Welcome coupon: shown to newsletter guests after they confirm**.
+
+**Only for customers who get our offers by** **Email** / **SMS**: both empty (the default) is no limit. Ticked, the code works only for a signed-in customer whose offers switch for that channel is on, read when the code is applied and again when the order is placed; with both ticked, either one is enough. The choice is hidden and cleared for **Chosen businesses** (a business has no offer switches; the API refuses the pair with `offers_not_for_businesses`). **Check it** reads it as **Only for customers who get our offers by email** (or **by SMS**, or **by email or SMS**). The welcome coupon has **Email** ticked.
+
 Two buttons save: **Save as draft** keeps the coupon off, and **Save and switch on** turns it on. A coupon that has been used on orders keeps its usage count; its code stays unique across all coupons.
 
 ### Why a coupon is refused at checkout
 
-The engine returns one of these refusals, shown to the shopper or to staff as the reason a coupon can't be used (`CouponRefusal`): `unknown`, `off`, `notStarted`, `expired`, `wrongChannel`, `notForThisBuyer`, `firstOrderOnly`, `usedUpForCustomer`, `usedUp`, `belowMinimum`, `doesNotCombine`, `alreadyApplied` and `nothingEligible`. The admin order screen lists the coupons an order could use, each with what it would take off or its refusal, from `POST /admin/orders/checkout/coupons`.
+The engine returns one of these refusals, shown to the shopper or to staff as the reason a coupon can't be used (`CouponRefusal`): `unknown`, `off`, `notStarted`, `expired`, `wrongChannel`, `notForThisBuyer`, `firstOrderOnly`, `usedUpForCustomer`, `usedUp`, `needsOffers` (the customer's offers switch for a ticked channel is off; the shop says only "NEWS15 isn't valid for your account.", the admin order screen "only for customers who get our offers"), `belowMinimum`, `doesNotCombine`, `alreadyApplied` and `nothingEligible`. The admin order screen lists the coupons an order could use, each with what it would take off or its refusal, from `POST /admin/orders/checkout/coupons`.
 
 ## API
 
-| Method and path                   | Permission       | Purpose                                                                                                                                        |
-| --------------------------------- | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /admin/coupons`              | `coupon.index`   | List: `q`, `filter` (`all`, `on`, `off`, `expired`), `page`, `pageSize` (at most 100, default 15). The answer holds the counts of each filter. |
-| `GET /admin/coupons/:id`          | `coupon.index`   | One coupon.                                                                                                                                    |
-| `POST /admin/coupons`             | `coupon.create`  | Create.                                                                                                                                        |
-| `PUT /admin/coupons/:id`          | `coupon.edit`    | Save. The body must name the `revision` it was edited from.                                                                                    |
-| `POST /admin/coupons/:id/switch`  | `coupon.edit`    | Body `{ enabled }`.                                                                                                                            |
-| `POST /admin/coupons/bulk-switch` | `coupon.edit`    | Body `{ action: 'turnOn' \| 'turnOff', ids }`, up to 500 ids.                                                                                  |
-| `POST /admin/coupons/bulk-delete` | `coupon.destroy` | Delete; a used coupon is switched off and listed as refused (`used_on_orders`).                                                                |
-| `POST /admin/coupons/try`         | `coupon.index`   | Try an unsaved coupon on a real cart.                                                                                                          |
+| Method and path                   | Permission       | Purpose                                                                                                                                                                                                   |
+| --------------------------------- | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /admin/coupons`              | `coupon.index`   | List: `q`, `filter` (`all`, `on`, `off`, `expired`), `welcome=true` (only the coupon holding the welcome mark), `page`, `pageSize` (at most 100, default 15). The answer holds the counts of each filter. |
+| `GET /admin/coupons/:id`          | `coupon.index`   | One coupon.                                                                                                                                                                                               |
+| `POST /admin/coupons`             | `coupon.create`  | Create.                                                                                                                                                                                                   |
+| `PUT /admin/coupons/:id`          | `coupon.edit`    | Save. The body must name the `revision` it was edited from.                                                                                                                                               |
+| `POST /admin/coupons/:id/switch`  | `coupon.edit`    | Body `{ enabled }`.                                                                                                                                                                                       |
+| `POST /admin/coupons/bulk-switch` | `coupon.edit`    | Body `{ action: 'turnOn' \| 'turnOff', ids }`, up to 500 ids.                                                                                                                                             |
+| `POST /admin/coupons/bulk-delete` | `coupon.destroy` | Delete; a used coupon is switched off and listed as refused (`used_on_orders`).                                                                                                                           |
+| `POST /admin/coupons/try`         | `coupon.index`   | Try an unsaved coupon on a real cart.                                                                                                                                                                     |
 
 A save without a `revision` is refused (`revision_required`), as is one made on an older revision ("Someone else saved this coupon first"). A code already used by another coupon is refused with `coupon_code_taken` (`409`). Creating, saving, switching and bulk actions are audited (`coupon.create`, `coupon.update`, `coupon.turn_on`, `coupon.turn_off`, `coupon.bulk_*`).
 

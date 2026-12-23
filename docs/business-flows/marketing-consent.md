@@ -18,7 +18,9 @@ source_of_truth:
 
 The owner approved the consent brief on 23 Dec 2026. The shop keeps its own record of each person's yes and no to
 offers, because DLT has no consent template for promotional SMS: our records are the consent. This page describes the
-server side (build A); the shop screens (build B) and the admin screens (build C) use the routes below.
+server side (build A); the shop screens (build B) and the admin screens (build C: the customer's Offers tab with
+"Stop at the customer's request", and the coupon builder's welcome switch and offers ticks, in
+[Customers](/admin/customers) and [Coupons](/admin/coupons)) use the routes below.
 
 ## The record
 

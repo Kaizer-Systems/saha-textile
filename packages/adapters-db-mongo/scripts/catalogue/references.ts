@@ -109,6 +109,8 @@ export const FIELD_LINKS: Readonly<Record<string, FieldLink>> = {
 	'otpChallenges.userId': customers,
 	'passwordCredentials.subjectId': anyone,
 	'passwordResetTokens.userId': customers,
+	// The picture of a manual payment's proof (the media owner registry counts it as a use of that photo).
+	'payments.proofMediaId': { to: ['mediaAssets'] },
 	'productBundles.memberIds': { to: ['products'] },
 	'productBundles.methodId': { to: ['bundlePriceMethods'] },
 	'productQuestions.answeredByUserId': staff,

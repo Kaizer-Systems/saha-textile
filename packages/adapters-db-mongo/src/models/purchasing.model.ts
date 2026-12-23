@@ -40,6 +40,8 @@ const SupplierSchema = new Schema<AggregateDoc>(
 		contacts: { type: Schema.Types.Mixed },
 		setOff: { type: Schema.Types.Mixed },
 		businessRevision: { type: Number },
+		/** The registered address (line, city, PIN); declared so the Suppliers search can match the city. */
+		address: { type: Schema.Types.Mixed },
 	},
 	{ ...loose, collection: COLLECTION_NAMES.Supplier },
 );

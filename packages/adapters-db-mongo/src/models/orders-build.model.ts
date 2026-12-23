@@ -34,6 +34,10 @@ const PaymentSchema = new Schema<OrdersBuildDoc>(
 		referenceKey: { type: String, default: null },
 		/** A-31: declared so a receipt's shares can be found by its number (an undeclared path is dropped from a filter). */
 		receiptNumber: { type: String },
+		/** Money of this payment that has gone back; declared so the refund check finds payments refunded in part. */
+		refundedINR: { type: Number },
+		/** The proof picture of a manual payment; declared so a photo's "used by" count asks only for its own id. */
+		proofMediaId: { type: String },
 	},
 	{ ...loose, collection: COLLECTION_NAMES.Payment },
 );
@@ -137,6 +141,12 @@ const LedgerEntrySchema = new Schema<OrdersBuildDoc>(
 		amountINR: { type: Number, required: true },
 		at: { type: String, required: true },
 		documentId: { type: String, required: true },
+		/** What the row is (`invoice`, `receipt`, `tdsDeducted`…); declared so a filter on it stays under strictQuery. */
+		kind: { type: String },
+		/** A one-off set-off's signed agreement; declared so a photo's "used by" count asks only for its own id. */
+		agreement: { type: Schema.Types.Mixed },
+		/** The row this one turns round; declared so "was this row reversed" asks about that row alone. */
+		reversalOf: { type: String },
 	},
 	{ ...loose, collection: COLLECTION_NAMES.LedgerEntry },
 );

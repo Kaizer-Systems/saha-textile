@@ -85,6 +85,36 @@ A paid order is checked before it is invoiced (Order to Invoice brief, pictures 
 
 **Make the tax invoice** opens once every piece is marked. It shows the pieces with their money ("Left out" for a piece that can't go), the invoice total against what the buyer paid, and the money left. In one transaction the good pieces leave stock (sold, waiting to ship, costed from the oldest layers), a left-out piece is let go of by the order and held where it is (damaged, missing, or for a quality check), a swapped piece's bad twin is held, the place's tax invoice is issued, and the line records what became of its pieces. Once every place is invoiced the order is Packed, and money paid for left-out pieces is held for the buyer; in the books it stays their advance. Shipped neither sells nor invoices those pieces again, and a parcel never expects a left-out piece.
 
+### What the note and its invoice guarantee
+
+These rules were added on 23 Dec 2026 after the review of the Order to Invoice flow.
+
+- **A line is invoiced once.** The invoice step reads the order's issued invoices inside its own transaction and refuses a line that is already billed, and the database holds a unique key on issued invoices (order and line), so two servers working at the same moment end with one invoice. A line that is on a tax invoice, or left out whole on its note, never changes place again: Assign location refuses to move it. While tax invoices are on, the status menu's own Packed step waits for the invoice (`invoiceFirst`), and Pack list ticks are refused.
+- **Made-to-order and stitched pieces are on the note.** A made-to-order line has its row on its place's note. Unchecked it reads "Being made"; when the piece is ready it is marked Good and is billed on that note's one invoice with the ready pieces. It moves no stock and has no spare to send instead. Until it is marked, the note cannot become the invoice, so the buyer gets one invoice for the place.
+- **A note with nothing to invoice is closed.** When every piece at a place can't go, **Close the note: nothing can go** (`POST /admin/orders/:id/stock-out-notes/:noteId/close`) leaves the pieces out, holds them as marked and closes the note with no invoice. An order with another place's invoice becomes Packed and holds the money for the left-out pieces. When no place has anything to send, the order stays as it is and is cancelled with Cancel and refund.
+- **"Send another one of the same" needs a spare.** The server checks for a free piece of the same item at the note's place when the piece is marked and again inside the invoice's transaction; without one the step is refused with the piece's SKU.
+- **A cancel keeps the marks.** Cancelling an order while a note is open holds the pieces marked Can't go as marked, then puts the others back on sale.
+- **The promotional gift card share of a left-out piece** goes back to its cards when the note is decided, whatever happens to the held money.
+- **Permissions.** Printing a note and marking pieces need Order › Check pieces; making the invoice or closing a note needs Order › Make the tax invoice; parcels need Order › Ship, and the status step checks the permission its target needs. Each step on a note also checks that the person works at the note's place.
+
+### Cancelling after the invoice
+
+An order whose tax invoice is made but which no parcel has taken can still be cancelled with **Cancel and refund**. The owner's rule is that after the invoice a cancel is always a credit note. In one transaction each of the order's invoices gets a "not sent" credit note for every piece still on it and for its delivery charge, issued at once; the pieces go back into stock at the place they were sold from, at the cost the invoice recorded; and the order is cancelled. The note's money goes back from the note (Refund now). Refund vouchers are made only for money no note covers. The status menu's own Cancel is refused for such an order (`cancelNeedsCreditNote`).
+
+**Cancel pieces still waiting**, after a parcel has left, works the same way for a piece its note's invoice already sold: a "not sent" credit note is issued in the cancel's transaction and the piece is back in stock at its recorded cost. No delivery is credited, since a parcel has left.
+
+### Orders on account
+
+A business buyer's account is charged from the tax invoices, each due from its own day plus the business's credit days. The order's own row in the account is only a hold against the credit limit. It is let go of as invoices are made, pieces are left out or cancelled, or the order is cancelled, so a piece that was left out is never owed. Credit used is the hold still standing plus the unpaid invoices.
+
+### The day a parcel left
+
+The shipped day staff type is never before the day the order was made and never after today. It is the parcel's own fact and the day on its delivery challan. A tax invoice or supplementary invoice made as a parcel leaves is dated the day it is made. A shipped day earlier than the parcel's tax invoice is accepted and written to Governance › Audit (`order.shipped_before_invoice`) for the accountant.
+
+### Orders from before the stock-out note
+
+A piece is sold and invoiced as its parcel leaves, the way it was before, only when its line was never listed on any stock-out note: an order packed before the flow, or a made-to-order line of an order whose note was invoiced before such lines joined notes. Each release lists these orders, and paid orders that wait with no place to go from, in its "Orders under way and the stock-out note" step.
+
 ### Where held money waits
 
 Money held for a buyer shows in three places beside the order's own **Held** card, all worked out from the orders at each read (nothing is copied, so they follow every change at once):

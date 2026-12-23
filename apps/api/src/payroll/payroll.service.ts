@@ -319,9 +319,9 @@ export class PayrollService {
 		private readonly leaveRecord: Pick<AttendanceDaysService, 'fromLeaveRecord'> | null = null,
 		/**
 		 * Salesman and commission brief (d3, S6–S8): what each person's Sales commission adds to the run, the claim that
-		 * marks it paid on approval, and what the posting clears from the on-hold ledger.
+		 * marks it paid on approval, and what the posting clears from the on-hold ledger. Not optional where the app wires
+		 * it (a missing one stops the start-up instead of silently paying no commission).
 		 */
-		@Optional()
 		@Inject(CommissionPayrollService)
 		private readonly commission: Pick<CommissionPayrollService, 'plans' | 'claim' | 'clearing'> | null = null,
 	) {}

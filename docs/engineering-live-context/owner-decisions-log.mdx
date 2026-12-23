@@ -3554,3 +3554,29 @@ Owner's pop-up answers on the Order to Invoice build's chunks F and G (23 Dec 20
   "+ Add business" on Create order and at the counter opens the business form (the same form as Customers › Businesses ›
   Add business) in a pop-up on the order screen; the business saved becomes the buyer with its legal name, GSTIN and
   address, and the cart stays. Cancel leaves the bill as it was.
+
+## Owner decision (2026-12-23) — Salesman and commission decided
+
+The owner answered the "Salesman and commission" brief on 23 Dec (all 23 items; the 15 first answers had been set by a
+blanket approval he withdrew, and he answered each himself). The brief was then closed on his word; the record is the
+decided page https://claude.ai/artifact/1Yg9P6ui5EFuf52N3oX91n, the answers are kept in
+`.claude/audit-findings-brief/salesman-brief/backup-23dec/answers.json`, his words in `.claude/audit-findings-brief/REQUEST.md`.
+
+- **Salesman:** one per counter bill, required on every counter sale at every shop, whether Sales commission is on or
+  off (his note on R3-2: "a counter sales chooses a salesman as a mandatory field whether commission is on or off ... so
+  that for data and report collection its insights will still be available"); the list holds only the counter shop's
+  own staff, in the theme dropdown with search (S4); its own card above Order for · Customer · Currency (S5).
+- **Commission:** rules per shop in a shared rule builder (S1), Settings › Commission rules and Payroll › Sales commission
+  (S2), counter sales only for now (S10); worked out only while Sales commission is on for the business (switch at the
+  top of Where commission rules apply, R3-1) and for the shop; switching off keeps what was earned (R3-5) and the menus
+  stay (R3-6).
+- **Money (S6–S9):** earned on the bill, paid no earlier than the end of the return window; a piece returned after
+  payment is taken from the next commission, else from the payslip within the legal limit; a leaver's on-hold commission
+  is paid in full and final; the expense is booked on the sale day with a "Commission on hold" liability. S9 and the
+  deduction wait for the CA: round 4 section X (X1.1–X1.3).
+- **Screens and paper:** the counter shows only the rule set's name (S11); a My commission page (S12); permissions
+  payroll.edit / payroll.post and order.edit with a reason to change a bill's salesman (S13); monthly targets and two
+  salesmen on a bill later (S14); every counter bill prints its salesman, other bills leave the line out (S15, R3-3,
+  R3-4, his pop-up "The salesman's name"); a "Sales by salesman" Insights report gets its own picture round (R4-1); build
+  from the pictures once the counter is in (R4-2). The build started on 23 Dec after Order to Invoice chunk G.
+

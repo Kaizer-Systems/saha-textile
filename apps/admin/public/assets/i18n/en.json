@@ -10415,7 +10415,7 @@
 	"si_problem_self_invoice_needs_a_gstin": "Your location has no GSTIN; reverse charge falls on a registered buyer.",
 	"si_received_at": "Received at",
 	"si_received_at_pick": "Choose the location",
-	"si_received_at_help": "The location that received the service. For rent, choose the location of the building. The GST registration of this location is used.",
+	"si_received_at_help": "The location that received the service. For rent, choose the location of the building. The self-invoice is made under the GST registration this location falls under.",
 	"pv_title": "Payment voucher",
 	"pv_number": "Number",
 	"pv_status_paid": "Paid",

@@ -321,8 +321,9 @@ export class PaymentRequestsService {
 				};
 				// Brief 26 revision 8 (R8-D2): the agreed charge, card when the way of paying isn't known.
 				const agreed = (await this.routing?.current())?.expectedCharges ?? {};
+				const paymentId = `pay_${randomUUID()}`;
 				const payment: OrderPayment = {
-					id: `pay_${randomUUID()}`,
+					id: paymentId,
 					orderId,
 					method: 'gateway',
 					state: 'received',
@@ -341,7 +342,18 @@ export class PaymentRequestsService {
 					collector: null,
 					collectedBy: null,
 					receivedOn: paid.at.slice(0, 10),
-					receiptNumber: await this.numbers.issue('receipt', { date: now }, context),
+					// N4: a receipt voucher while the order has no tax invoice (an advance), a money receipt after; a voucher
+					// is counted by the GST registration of the place the order ships from, else the home registration.
+					receiptNumber: await this.numbers.issue(
+						{ money: 'order', orderId },
+						{
+							date: now,
+							locationId: (await this.orders.get(orderId)).shipsFromLocationId ?? null,
+							holder: { kind: 'payment', id: paymentId },
+							by: actor.id,
+						},
+						context,
+					),
 					note: null,
 					proofMediaId: null,
 					recordedBy: actor.id,

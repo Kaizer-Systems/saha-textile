@@ -19,10 +19,7 @@ type Class = abstract new (...args: never[]) => unknown;
  * Optional parameters still waiting for their `@Inject`, each with its reason. A class listed here that is fixed
  * fails the last case, so the list cannot go stale.
  */
-const WAITING: Readonly<Record<string, string>> = {
-	// Being changed by the offer-SMS-hours build (23 Dec 2026), which adds @Inject(MarketingConsentService) there.
-	EventMessenger: 'consents: MarketingConsentService | null',
-};
+const WAITING: Readonly<Record<string, string>> = {};
 
 function isClass(value: unknown): value is Class {
 	return typeof value === 'function' && /^class[\s{]/.test(Function.prototype.toString.call(value));

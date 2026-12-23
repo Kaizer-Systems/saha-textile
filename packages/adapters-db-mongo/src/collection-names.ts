@@ -117,6 +117,8 @@ export const COLLECTION_NAMES = {
 	NotificationChannelSettings: 'notificationChannelSettings',
 	NotificationTemplate: 'notificationTemplates',
 	MessageOutbox: 'messageOutbox',
+	/** Offer SMS held until the promotional hours open, one per send key (owner, 23 Dec 2026). */
+	HeldOfferSms: 'heldOfferSms',
 	// --- Media and inventory -------------------------------------------------
 	MediaAsset: 'mediaAssets',
 	/** Editable size ladder (owner log § Media, `mediaRoles` locked 2026-08-23). */

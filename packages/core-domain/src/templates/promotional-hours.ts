@@ -30,13 +30,27 @@ export const PROMOTIONAL_SMS_HOURS: readonly PromotionalHoursEntry[] = [
 
 /** India keeps +05:30 all year. */
 const IST_OFFSET_MS = 330 * 60_000;
+const DAY_MS = 86_400_000;
+
+/** The India date of `at`, as YYYY-MM-DD. */
+const indiaDay = (at: Date): string => new Date(at.getTime() + IST_OFFSET_MS).toISOString().slice(0, 10);
+
+/** Minutes after midnight, India time, of `at`. */
+const indiaMinute = (at: Date): number => {
+	const shifted = new Date(at.getTime() + IST_OFFSET_MS);
+	return shifted.getUTCHours() * 60 + shifted.getUTCMinutes();
+};
+
+/** The moment a minute of an India date falls on. */
+const indiaMoment = (day: string, minute: number): Date =>
+	new Date(Date.parse(`${day}T00:00:00.000Z`) + minute * 60_000 - IST_OFFSET_MS);
 
 /** The entry in force on the India date of `at`, or null when none is. */
 export function promotionalHoursOn(
 	at: Date,
 	entries: readonly PromotionalHoursEntry[] = PROMOTIONAL_SMS_HOURS,
 ): PromotionalHoursEntry | null {
-	const day = new Date(at.getTime() + IST_OFFSET_MS).toISOString().slice(0, 10);
+	const day = indiaDay(at);
 	return entries.find((entry) => entry.from <= day && (entry.to === null || day <= entry.to)) ?? null;
 }
 
@@ -47,7 +61,29 @@ export function withinPromotionalHours(
 ): boolean {
 	const entry = promotionalHoursOn(at, entries);
 	if (!entry) return false;
-	const shifted = new Date(at.getTime() + IST_OFFSET_MS);
-	const minute = shifted.getUTCHours() * 60 + shifted.getUTCMinutes();
+	const minute = indiaMinute(at);
 	return minute >= entry.startMinute && minute < entry.endMinute;
+}
+
+/**
+ * When an offer SMS that could not go at `at` may go (owner, 23 Dec 2026: an offer SMS outside the hours is held and
+ * sent when they next open): `at` itself inside the hours; the same day's opening before it; otherwise the opening of
+ * the next day an entry is in force. Each day's opening is read from that day's own entry, so a change of the window
+ * applies from its own date. Null when no entry is in force on any later day (fail closed: nothing is held for ever).
+ */
+export function nextPromotionalHoursStart(
+	at: Date,
+	entries: readonly PromotionalHoursEntry[] = PROMOTIONAL_SMS_HOURS,
+): Date | null {
+	if (withinPromotionalHours(at, entries)) return at;
+	const today = promotionalHoursOn(at, entries);
+	if (today && indiaMinute(at) < today.startMinute) return indiaMoment(indiaDay(at), today.startMinute);
+	// The first later day with an entry in force is tomorrow or the first day of a later entry.
+	const tomorrow = indiaDay(new Date(at.getTime() + DAY_MS));
+	const days = [tomorrow, ...entries.map((entry) => entry.from).filter((from) => from > tomorrow)].sort();
+	for (const day of days) {
+		const entry = promotionalHoursOn(indiaMoment(day, 0), entries);
+		if (entry) return indiaMoment(day, entry.startMinute);
+	}
+	return null;
 }

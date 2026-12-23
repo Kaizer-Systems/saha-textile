@@ -46,6 +46,7 @@ export * from './search-outbox.model';
 export * from './rbac.model';
 export * from './consent.model';
 export * from './marketing-consent.model';
+export * from './held-offer-sms.model';
 export * from './catalog-structure.model';
 export * from './product-variant.model';
 export * from './merchandising.model';

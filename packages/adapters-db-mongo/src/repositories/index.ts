@@ -10,6 +10,7 @@ export * from './auth.repository';
 export * from './role.repository';
 export * from './consent.repository';
 export * from './marketing-consent.repository';
+export * from './held-offer-sms.repository';
 export * from './catalog-structure.repository';
 export * from './merchandising.repository';
 export * from './inventory.repository';

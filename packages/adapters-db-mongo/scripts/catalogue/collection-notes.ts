@@ -96,6 +96,7 @@ export const COLLECTION_NOTES: Readonly<Record<string, string>> = {
 	gstRegistrations: 'One GST registration, with its GSTIN.',
 	gstReturnDrafts: 'One GST return draft for a registration, return type and month.',
 	gstReturns: 'One GST return record.',
+	heldOfferSms: 'One offer SMS held until the promotional hours open, per event and person; kept with how it ended.',
 	incrementPlans: 'One salary increment plan saved by name.',
 	insightBoards: 'One saved board of charts owned by a staff member.',
 	insightCharts: 'One saved chart owned by a staff member.',

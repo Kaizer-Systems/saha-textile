@@ -1,5 +1,6 @@
 import { COLLECTION_NAMES } from './collection-names';
 import { MESSAGE_CHANNEL_KEY } from './models/governance.model';
+import { HELD_OFFER_SMS_KEY } from './models/held-offer-sms.model';
 import { SOLD_CARD_LINE_KEY } from './models/guarded-indexes';
 import { CONSENT_CUSTOMER_KEY, CONSENT_GUEST_KEY, CONSENT_REQUEST_KEY } from './models/marketing-consent.model';
 import { WELCOME_COUPON_KEY } from './models/orders-build.model';
@@ -112,6 +113,11 @@ export const ONCE_PER: readonly OncePerRule[] = [
 		collection: COLLECTION_NAMES.MessageOutbox,
 		key: { idempotencyKey: 1 },
 		partialFilterExpression: hasString('idempotencyKey'),
+	},
+	{
+		rule: 'one held offer SMS per send key, so it is held once and sent at most once (owner, 23 Dec 2026)',
+		collection: COLLECTION_NAMES.HeldOfferSms,
+		key: HELD_OFFER_SMS_KEY,
 	},
 	{ rule: 'one wallet entry per key', collection: COLLECTION_NAMES.WalletEntry, key: { key: 1 } },
 	{ rule: 'one gift card ledger entry per key', collection: COLLECTION_NAMES.GiftCardEntry, key: { key: 1 } },

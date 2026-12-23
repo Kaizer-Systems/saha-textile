@@ -10,6 +10,7 @@ import { EventProductsService } from './event-products.service';
 import { EventsAdminService } from './events-admin.service';
 import { EventsPublicController } from './events-public.controller';
 import { EventsPublicService } from './events-public.service';
+import { HeldOfferSmsJob } from './held-offer-sms.job';
 
 /** Launch and sale events (owner log § launch and sale events, 2026-11-09). */
 @Module({
@@ -22,6 +23,7 @@ import { EventsPublicService } from './events-public.service';
 		EventProductsService,
 		EventsAdminService,
 		EventsPublicService,
+		HeldOfferSmsJob,
 	],
 })
 export class EventsModule {}

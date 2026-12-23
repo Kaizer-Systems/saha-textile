@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { Id, IsoDateTime } from './common';
+import { MessageOutboxStatus } from './notification';
 
 /**
  * Marketing consent: offers by email and SMS (consent brief, all 13 cards approved by the owner on 23 Dec 2026).
@@ -497,3 +498,51 @@ export const ConsentErrorCode = z.enum([
 	'terms_version_unknown',
 ]);
 export type ConsentErrorCode = z.infer<typeof ConsentErrorCode>;
+
+/* ---------------------------------------------------------------------------------------------- */
+/* Offer SMS held until the promotional hours open                                                */
+/* ---------------------------------------------------------------------------------------------- */
+
+/**
+ * Where a held offer SMS stands: waiting for the hours (`held`), taken by a run (`sending`), handed to the sender
+ * (`sent`, whatever the provider answered), or not sent (`dropped`).
+ */
+export const HeldOfferSmsStatus = z.enum(['held', 'sending', 'sent', 'dropped']);
+export type HeldOfferSmsStatus = z.infer<typeof HeldOfferSmsStatus>;
+
+/** Why a held offer SMS was not sent when the hours opened. */
+export const HeldOfferSmsDrop = z.enum([
+	/** The person's SMS switch is off now, the mobile changed or is no longer proven, or the account is not active. */
+	'no_consent',
+	/** The event is gone or back in draft. */
+	'event_not_published',
+	/** The event ended or was cancelled before the hours opened. */
+	'event_ended',
+	/** The rule data has no promotional hours on any later day. */
+	'no_promotional_hours',
+]);
+export type HeldOfferSmsDrop = z.infer<typeof HeldOfferSmsDrop>;
+
+/**
+ * `heldOfferSms`: one offer SMS that fell outside the promotional hours, held until they next open (owner, 23 Dec 2026:
+ * "Holding them would be a small extra build. - do it."). One row per event and person: the row's key is the key the
+ * send carries, so it is held once and sent at most once. It keeps no phone number: at the send the person's record is
+ * read again, and the number, the links and every check come from that moment.
+ */
+export const HeldOfferSms = z.object({
+	id: Id,
+	/** The send's own key (`event:<eventId>:sms:<consentRecordId>`); unique, and the outbox claims it at the send. */
+	idempotencyKey: z.string().min(1),
+	eventId: Id,
+	consentRecordId: Id,
+	/** When the promotional hours next open, from the dated rule data for that day. */
+	dueAt: IsoDateTime,
+	status: HeldOfferSmsStatus,
+	/** Sent: the sender's answer (the outbox status). Dropped: why. Null while waiting. */
+	outcome: z.union([MessageOutboxStatus, HeldOfferSmsDrop]).nullable().default(null),
+	/** The outbox row of the send, when it reached the sender. */
+	outboxEntryId: z.string().nullable().default(null),
+	createdAt: IsoDateTime,
+	doneAt: IsoDateTime.nullable().default(null),
+});
+export type HeldOfferSms = z.infer<typeof HeldOfferSms>;

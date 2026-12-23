@@ -60,6 +60,8 @@ export const CONSENT_REPOSITORY = Symbol('ConsentRepository');
 export const MARKETING_CONSENT_REPOSITORY = Symbol('MarketingConsentRepository');
 /** Every tick of the terms box, add-only. */
 export const TERMS_ACCEPTANCE_REPOSITORY = Symbol('TermsAcceptanceRepository');
+/** Offer SMS held until the promotional hours open (owner, 23 Dec 2026). */
+export const HELD_OFFER_SMS_REPOSITORY = Symbol('HeldOfferSmsRepository');
 export const AUDIT_LOG_REPOSITORY = Symbol('AuditLogRepository');
 export const ROLE_REPOSITORY = Symbol('RoleRepository');
 export const ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY = Symbol('AdminUserRoleAssignmentRepository');

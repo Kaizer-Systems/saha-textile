@@ -564,25 +564,39 @@ export class MarketingConsentService {
 		for (;;) {
 			const page: MarketingConsent[] = await this.records.listOn(channel, after, PAGE);
 			for (const record of page) {
-				if (record.customerId) {
-					const customer = await this.customers.findById(record.customerId);
-					if (customer?.status !== 'active') continue;
-					const destination = offerDestination(record, channel, {
-						email: customer.email ?? null,
-						emailVerified: customer.emailVerified,
-						phone: customer.phone ?? null,
-						phoneVerified: customer.phoneVerified,
-					});
-					if (destination) yield { record, destination, customer };
-					continue;
-				}
-				const destination = offerDestination(record, channel, null);
-				if (!destination || (await this.customers.findByEmail(destination))) continue;
-				yield { record, destination, customer: null };
+				const recipient = await this.recipientOf(record, channel);
+				if (recipient) yield recipient;
 			}
 			if (page.length < PAGE) return;
 			after = (page[page.length - 1] as MarketingConsent).id;
 		}
+	}
+
+	/**
+	 * One record, by the same checks as `recipients`, read now: the person and where the offer goes, or null when it may
+	 * not go to them any more (the switch off, the address changed or unproven, the account not active, the record
+	 * gone). A held offer SMS asks this again at its send.
+	 */
+	async recipientById(recordId: string, channel: OfferChannel): Promise<OfferRecipient | null> {
+		const record = await this.records.findById(recordId);
+		return record ? this.recipientOf(record, channel) : null;
+	}
+
+	private async recipientOf(record: MarketingConsent, channel: OfferChannel): Promise<OfferRecipient | null> {
+		if (record.customerId) {
+			const customer = await this.customers.findById(record.customerId);
+			if (customer?.status !== 'active') return null;
+			const destination = offerDestination(record, channel, {
+				email: customer.email ?? null,
+				emailVerified: customer.emailVerified,
+				phone: customer.phone ?? null,
+				phoneVerified: customer.phoneVerified,
+			});
+			return destination ? { record, destination, customer } : null;
+		}
+		const destination = offerDestination(record, channel, null);
+		if (!destination || (await this.customers.findByEmail(destination))) return null;
+		return { record, destination, customer: null };
 	}
 
 	/* ------------------------------------------------------------------------------------------ */

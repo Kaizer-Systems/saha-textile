@@ -39,6 +39,10 @@ export const TIMED_JOB_WORDS: Readonly<Record<string, TimedJobWords>> = {
 		title: 'Sale events',
 		about: 'Starts and ends launches and sales on time',
 	},
+	'held-offer-sms': {
+		title: 'Offer SMS held for the morning',
+		about: 'Sends the sale and launch SMS published outside the hours offer SMS may go, once those hours open, unless the person turned SMS offers off or the event ended',
+	},
 	'payroll-drafts': {
 		title: 'Payroll drafts',
 		about: 'Drafts last month’s payslips once that month’s attendance is locked',

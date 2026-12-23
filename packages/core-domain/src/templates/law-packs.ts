@@ -355,6 +355,8 @@ const salarySection = (code: string, from: string, to: string | null, source: st
 		key: 'salary',
 		name: 'Salary (the tax is worked out by payroll’s own rule versions; Form 24Q)',
 		code,
+		// No flat rate and no limit of its own: the tax is payroll's slabs. A TDS entry states its limit, here none.
+		limitINR: 0,
 		from,
 		to,
 		testedOn: 'document_date',
@@ -377,6 +379,8 @@ const lateInterest = (
 		name,
 		code,
 		ratePercent,
+		// Interest has no limit: a TDS entry states its limit, here none.
+		limitINR: 0,
 		from,
 		to,
 		testedOn: 'period_of_delay',

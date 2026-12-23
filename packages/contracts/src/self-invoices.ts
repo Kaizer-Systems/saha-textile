@@ -98,10 +98,13 @@ export const SelfInvoiceWrite = z.object({
 	receivedOn: IsoDate,
 	taxableINR: EnteredINR.refine((value) => value > 0, { message: 'amount_positive' }),
 	/**
-	 * Where it is made (Users and Roles round 3; audit A-02: a self-invoice landed at the first location that had a
-	 * GST registration). A new one must name a location the person works at whose GST registration it is made under;
-	 * the server refuses one that names none (`location_needed`) and never picks one itself. A draft keeps its
-	 * location when a save leaves this out. Optional in the shape only so older forms still compile.
+	 * "Received at" (Users and Roles round 3; audit A-02: a self-invoice landed at the first location that had a GST
+	 * registration): the location that RECEIVED the service or goods; for rent, the location of the building. A new
+	 * one must name a location the person works at; the server refuses one that names none (`location_needed`), never
+	 * picks one itself, and makes it under the GST registration that location falls under by the one location rule
+	 * (its own, else the home registration), whose State decides CGST and SGST or IGST and whose Self-invoice series
+	 * numbers it. A draft keeps its location when a save leaves this out. Optional in the shape only so older forms
+	 * still compile.
 	 */
 	locationId: Id.nullable().optional(),
 	/** The version the form was opened on; null for a new one. */
@@ -173,8 +176,20 @@ export type RemittanceRecord = z.infer<typeof RemittanceRecord>;
 
 export const PaymentVoucher = z.object({
 	id: Id,
-	/** PV/26-27/000007. */
+	/** PV/26-27/000007, or SP/26-27/000007 for a supplier payment. */
 	number: z.string().min(1),
+	/**
+	 * The paper it was issued on (numbering review, 23 Dec 2026, N4): `paymentVoucher`, the GST payment voucher for a
+	 * payment under reverse charge (s.31(3)(g), rule 52), or `supplierPayment`, the ordinary paper for every other
+	 * payment to a supplier. Copied value: kept as issued on purpose. Absent on one issued before the split, when every
+	 * payment took the Payment voucher paper and its PV number, which it keeps.
+	 */
+	paper: z.enum(['paymentVoucher', 'supplierPayment']).optional(),
+	/**
+	 * The GST registration whose series counted `number`; null: the company's (a supplier payment, or a company with
+	 * no registration). Copied value: kept as issued on purpose. One number per registration is a unique key.
+	 */
+	gstRegistrationId: Id.nullable().optional(),
 	date: IsoDate,
 	supplierId: Id,
 	payeeName: z.string(),

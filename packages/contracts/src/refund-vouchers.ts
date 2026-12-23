@@ -64,6 +64,13 @@ export const RefundVoucher = z.object({
 	id: Id,
 	/** RF/26-27/000003. */
 	number: z.string().min(1),
+	/**
+	 * The GST registration whose Refund voucher series counted `number` (numbering review, 23 Dec 2026, N4; s.31(3)(e),
+	 * rule 51): the receipt voucher's own, else the registration of the order's place; null for a company with none.
+	 * Copied value: kept as issued on purpose. One number per registration is a unique key. Absent on a voucher issued
+	 * before, until release step 0049 writes it.
+	 */
+	gstRegistrationId: Id.nullable().optional(),
 	/** The refund's date. */
 	date: IsoDate,
 	orderId: Id,

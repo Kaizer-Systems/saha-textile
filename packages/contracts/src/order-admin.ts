@@ -609,6 +609,11 @@ export const AllowedNextStatus = z.object({
 	warning: StatusBlockReason.nullable().default(null),
 	/** What the customer will be told (template names). */
 	tells: z.array(z.string()),
+	/**
+	 * The permission the step asks of the person (the status route checks it by the step chosen): the order page sends
+	 * it with each step, so the pop-up greys a step the person may not make instead of holding its own copy of the rule.
+	 */
+	permission: z.enum(['order.update', 'order.ship', 'order.cancel']).optional(),
 });
 export type AllowedNextStatus = z.infer<typeof AllowedNextStatus>;
 

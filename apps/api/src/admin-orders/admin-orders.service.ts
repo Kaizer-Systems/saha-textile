@@ -867,7 +867,11 @@ export class AdminOrdersService implements OnModuleInit {
 			shipments,
 			parcels: parcelProgressOf(order, shipments),
 			payouts: await this.payoutsOf(payments),
-			allowedNext: allowedNextStatuses(machine, rules),
+			// Each step with the permission its route asks, so the pop-up greys a step the person may not make.
+			allowedNext: allowedNextStatuses(machine, rules).map((step) => ({
+				...step,
+				permission: statusStepPermission(step.to),
+			})),
 			attention: attentionOf(order, requests, settings, now),
 			paypalCancelChargePercent: settings.paypalCancelChargePercent,
 			// Brief "Gift cards" A3: the gift card share's new date and why, for Cancel and refund; absent without one.

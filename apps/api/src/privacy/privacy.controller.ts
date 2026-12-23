@@ -1,9 +1,21 @@
 import { createHash, randomUUID } from 'node:crypto';
 
-import { Body, Controller, Get, HttpCode, HttpStatus, Inject, Post, Req, UnauthorizedException } from '@nestjs/common';
+import {
+	Body,
+	Controller,
+	Get,
+	HttpCode,
+	HttpStatus,
+	Inject,
+	Post,
+	Query,
+	Req,
+	UnauthorizedException,
+} from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
 	type ConsentEvent,
+	ConsentReadQuery,
 	type ConsentStateResponse,
 	ConsentUpdateRequest,
 	type GenericAcceptedResponse,
@@ -48,8 +60,11 @@ export class PrivacyController {
 		private readonly limits: CatalogRateLimit,
 	) {}
 
-	/** A guest is the random id their browser sent, else their cart cookie. Only a hash is stored. */
-	private guestIdHash(request: FastifyRequest, consentId?: string): string | null {
+	/**
+	 * A guest is the random id their browser sent, else their cart cookie. Only a hash is stored. The one place a
+	 * guest's key is made: the write and the read both come here with the same id, so a read finds what was written.
+	 */
+	private guestIdHash(request: FastifyRequest, consentId: string | undefined): string | null {
 		const cookies = (request as FastifyRequest & { cookies?: Record<string, string> }).cookies;
 		const raw = consentId ?? cookies?.[cookieNames(this.config).guest];
 		return raw ? createHash('sha256').update(raw).digest('hex') : null;
@@ -61,10 +76,11 @@ export class PrivacyController {
 	async getConsent(
 		@Req() request: FastifyRequest,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
+		@Query(new ZodValidationPipe(ConsentReadQuery)) query: ConsentReadQuery,
 	): Promise<ConsentStateResponse> {
 		const latest = principal
 			? await this.consent.findLatestForUser(principal.userId)
-			: await this.findLatestForGuest(request);
+			: await this.findLatestForGuest(request, query.consentId);
 
 		if (!latest) {
 			// No record yet: everything optional is OFF. Consent is opt-in, never assumed.
@@ -134,8 +150,11 @@ export class PrivacyController {
 		};
 	}
 
-	private async findLatestForGuest(request: FastifyRequest): Promise<ConsentEvent | null> {
-		const guestHash = this.guestIdHash(request);
+	private async findLatestForGuest(
+		request: FastifyRequest,
+		consentId: string | undefined,
+	): Promise<ConsentEvent | null> {
+		const guestHash = this.guestIdHash(request, consentId);
 		return guestHash ? this.consent.findLatestForGuest(guestHash) : null;
 	}
 }

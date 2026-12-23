@@ -225,16 +225,18 @@ describe('PrivacyController', () => {
 
 	it('answers all optional categories off when nothing is stored', async () => {
 		const { controller } = harness();
-		const state = await controller.getConsent({} as never, undefined);
+		const state = await controller.getConsent({} as never, undefined, {});
 		expect(state).toMatchObject({ policyVersion: null, categories: { marketing: false } });
 	});
 
 	it('reads the latest for a person or a guest', async () => {
 		const { controller, consent } = harness();
 		consent.findLatestForUser.mockResolvedValue(latest);
-		expect((await controller.getConsent({} as never, shopper)).policyVersion).toBe('v1');
+		expect((await controller.getConsent({} as never, shopper, {})).policyVersion).toBe('v1');
 		consent.findLatestForGuest.mockResolvedValue(latest);
-		expect((await controller.getConsent({ cookies: { st_guest: 'g' } } as never, undefined)).updatedAt).toBe('at');
+		expect((await controller.getConsent({ cookies: { st_guest: 'g' } } as never, undefined, {})).updatedAt).toBe(
+			'at',
+		);
 	});
 
 	it('records a decision for a person or a guest', async () => {

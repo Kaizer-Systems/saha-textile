@@ -124,13 +124,13 @@ The footer is awake from the start and the box is not, so on a slow device a tap
 
 The cookie is the live answer; the API keeps the history.
 
-| Method | Path               | Caller                      | What it does                                                                                                     |
-| ------ | ------------------ | --------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| POST   | `/privacy/consent` | Public (guest or signed in) | Adds one row to `consentEvents`: the categories, the policy version, and the account or a hash of the guest's id |
-| GET    | `/privacy/consent` | Public (guest or signed in) | The caller's latest row, or everything optional off when there is none                                           |
+| Method | Path               | Caller                      | What it does                                                                                                      |
+| ------ | ------------------ | --------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| POST   | `/privacy/consent` | Public (guest or signed in) | Adds one row to `consentEvents`: the categories, the policy version, and the account or a hash of the guest's id  |
+| GET    | `/privacy/consent` | Public (guest or signed in) | The caller's latest row, or everything optional off when there is none. A guest names their id with `?consentId=` |
 
 - The history is add-only: every change is a new row, and the latest row is the effective state. A row is never edited.
-- A guest is known by the random `id` in their decision, else their cart cookie; only a SHA-256 hash is stored. No raw IP address or user agent is kept.
+- A guest is known by the random `id` in their decision, else their cart cookie; only a SHA-256 hash is stored. No raw IP address or user agent is kept. The write takes the id as `consentId` in its body and the read takes it as the `consentId` query value; both make the guest's key in one place (`guestIdHash`), so a guest's read finds the rows their writes stored. A signed-in caller is read by account, and the id is ignored.
 - Writes are rate-limited per IP address (`consent_write`).
 - A failed write never blocks the shopper: the browser still holds the decision.
 - **At sign-in** the cookie box calls `syncAccount()`. A browser that holds a decision sends it to the account. A browser with none takes the account's latest decision when it was made under the current policy version, so a shopper who answered on their laptop is not asked again on their phone. Otherwise the box asks.

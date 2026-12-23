@@ -339,10 +339,10 @@ A locked month changes only by someone with `attendance.edit`, and only while th
 
 ## The month's payroll sheet
 
-`payrollAttendance` is also readable and writable directly, for a company that keeps no daily attendance.
+`payrollAttendance` is also readable directly, and a month already locked can be put right through it.
 
 - `GET /admin/payroll/attendance/:month` (`payroll.index`) returns the saved month. With nothing saved it answers a starting sheet: each person on the roll with their days employed that month, less leave without pay and days set absent, with paid leave shown as leave. A day nobody marked counts as worked here, since the sheet is only a starting figure; the daily lock still refuses it.
-- `PUT /admin/payroll/attendance/:month` (`payroll.edit`) saves the rows, and locks them with `lock: true`. Paid days above the days in the month are refused (`attendance_days_over`), as are paid days above the days the person was employed, or an extra day outside them (`attendance_days_outside_employment`, naming the row). Locking answers `leaveDifferences`: each row whose paid days or leave differ from what the leave record gives, for a check before the run.
+- `PUT /admin/payroll/attendance/:month` (`payroll.edit`) saves the rows. It never takes the first lock: a month is locked on Payroll › Attendance and leave, where the lock refuses unmarked days and waiting requests and works out the penalties, and `lock: true` on a month that is not locked is refused with `attendance_lock_on_days`. A company that marks no days one by one uses **Mark everyone present** there, then locks. Paid days above the days in the month are refused (`attendance_days_over`), as are paid days above the days the person was employed, or an extra day outside them (`attendance_days_outside_employment`, naming the row). Saving a locked month answers `leaveDifferences`: each row whose paid days or leave differ from what the leave record gives, for a check before the run.
 
 A locked sheet is put right under the same rule as a locked day.
 

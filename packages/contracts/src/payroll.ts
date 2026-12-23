@@ -294,6 +294,10 @@ export type Attendance = z.infer<typeof Attendance>;
 
 export const AttendanceWrite = z.object({
 	rows: z.array(AttendanceRow).max(2000),
+	/**
+	 * Never takes the first lock: a month is locked by the daily attendance, with its checks. True on a month that is
+	 * not locked is refused (`attendance_lock_on_days`); on a locked month it changes nothing.
+	 */
 	lock: z.boolean().default(false),
 	version: z.number().int().nonnegative(),
 });

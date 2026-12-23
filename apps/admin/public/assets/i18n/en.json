@@ -14263,6 +14263,7 @@
 	"payroll_problem_payroll_run_not_found": "There's no payroll for this month yet.",
 	"payroll_problem_payroll_wrong_step": "That step can't come next.",
 	"payroll_problem_payroll_approver_only": "Only someone with the “Approve payroll” permission can approve payroll.",
+	"payroll_problem_attendance_lock_on_days": "Lock the month on Payroll › Attendance and leave, where its days are checked. This sheet only corrects a month already locked.",
 	"payroll_problem_payroll_payer_only": "Only someone with the “Pay payroll” permission can post or pay payroll.",
 	"payroll_problem_payroll_bank_needed": "Pick the bank it was paid from and the day.",
 	"payroll_problem_books_not_set_up": "Set up the books first (Settings › Company).",

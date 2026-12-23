@@ -14263,6 +14263,7 @@
 	"payroll_problem_payroll_run_not_found": "এই মাসের বেতন এখনও তৈরি হয়নি।",
 	"payroll_problem_payroll_wrong_step": "এই ধাপ এখন হবে না।",
 	"payroll_problem_payroll_approver_only": "শুধু যাঁদের “বেতন অনুমোদন” অনুমতি আছে, তাঁরাই বেতন অনুমোদন করতে পারেন।",
+	"payroll_problem_attendance_lock_on_days": "মাসটা Payroll › Attendance and leave থেকে লক করুন, যেখানে দিনগুলো মিলিয়ে দেখা হয়। এই শিটে শুধু আগে লক করা মাস ঠিক করা যায়।",
 	"payroll_problem_payroll_payer_only": "শুধু যাঁদের “বেতন দেওয়া” অনুমতি আছে, তাঁরাই বেতন পোস্ট করতে বা দিতে পারেন।",
 	"payroll_problem_payroll_bank_needed": "কোন ব্যাংক থেকে দেওয়া হলো আর তারিখ বাছুন।",
 	"payroll_problem_books_not_set_up": "আগে খাতা সেট-আপ করুন (সেটিংস › কোম্পানি)।",

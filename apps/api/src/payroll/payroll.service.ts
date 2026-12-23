@@ -530,6 +530,9 @@ export class PayrollService {
 			const run = await this.runs.get(month);
 			if (run && run.status !== 'draft') throw refuse('attendance_run_not_draft');
 		}
+		// The first lock is the daily attendance's own (Payroll › Attendance): it refuses a month with unmarked days or
+		// requests still waiting and works out the penalties. This sheet puts a month already locked right, no more.
+		if (write.lock && !before?.lockedAt) throw refuse('attendance_lock_on_days');
 		if (before && before.version !== write.version)
 			throw new ConflictException(accountsRefusal('attendance_changed'));
 		const days = daysIn(month);
@@ -557,8 +560,9 @@ export class PayrollService {
 					month,
 					daysInMonth: days,
 					rows: write.rows,
-					lockedAt: before?.lockedAt ?? (write.lock ? now.toISOString() : null),
-					lockedBy: before?.lockedAt ? before.lockedBy : write.lock ? (principal?.userId ?? null) : null,
+					// A sheet is never locked here: it keeps the lock the daily attendance gave it, or none.
+					lockedAt: before?.lockedAt ?? null,
+					lockedBy: before?.lockedAt ? before.lockedBy : null,
 					version: before?.version ?? 0,
 				},
 				before ? before.version : null,

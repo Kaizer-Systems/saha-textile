@@ -526,7 +526,8 @@ export const YouTubeSettingsUpdate = z.object({
 		.string()
 		.regex(/^@[A-Za-z0-9._-]{3,100}$/)
 		.optional(),
-	displayCount: z.number().int().min(1).max(10).optional(),
+	/** As many as the feed holds, the same limit as the stored setting. */
+	displayCount: z.number().int().min(1).max(YOUTUBE_FEED_VIDEOS).optional(),
 	railPlacements: z.array(z.string().regex(/^[a-z][a-z0-9_]*$/)).optional(),
 });
 export type YouTubeSettingsUpdate = z.infer<typeof YouTubeSettingsUpdate>;

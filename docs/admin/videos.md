@@ -50,7 +50,7 @@ This page is for staff who manage the channel settings and product videos, and f
 | Field                              | Rule                                                                                                                                                                           |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | **Channel**                        | The handle: `@` followed by 3 to 100 letters, digits, dots, hyphens or underscores. Changing it forgets the resolved playlist, so the next refresh looks the channel up again. |
-| **Videos on the home rail**        | How many of the newest videos the rail shows. A save accepts 1 to 10.                                                                                                          |
+| **Videos on the home rail**        | How many of the newest videos the rail shows. A save accepts 1 to 24, the number of videos the feed holds.                                                                     |
 | **Show the rail on the home page** | Off: the home page shows no rail. The `/videos` page is not affected.                                                                                                          |
 | **Last refresh**                   | When the feed was last filled, with the number of videos and Shorts it holds, and the last error when a refresh failed.                                                        |
 | **Refresh now**                    | Runs the nightly refresh at once, for a video that should show immediately or one that was made private. The list updates in about a minute.                                   |
@@ -131,5 +131,4 @@ The worker, its queue and the other timed jobs are on [Queues and the worker](..
 
 ## Limitations
 
-- The **Videos on the home rail** box accepts up to 24, the number of videos the feed holds, but a save with more than 10 is refused by the API and the page reports that the YouTube settings were not saved.
 - The rail has one placement, the home page.

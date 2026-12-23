@@ -117,7 +117,8 @@ export class StoreLocationsAdminService {
 			landmark: clean(body.landmark),
 			pinCode: body.pinCode,
 			mapUrl: body.mapUrl,
-			geo: body.geo,
+			// A save that does not name the map position keeps the stored one.
+			geo: body.geo === undefined ? (current?.geo ?? null) : body.geo,
 			phone: body.phone,
 			hours: body.hours,
 			photoAssetIds: [...new Set(body.photoAssetIds)],

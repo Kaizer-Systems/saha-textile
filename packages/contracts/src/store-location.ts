@@ -168,7 +168,8 @@ export const StoreLocationWrite = z.object({
 		.transform((value) => toLatinDigits(value).replace(/\s/g, ''))
 		.pipe(z.string().regex(/^\d{6}$/, 'A PIN code has six digits')),
 	mapUrl: GoogleMapsUrl,
-	geo: StoreGeo.nullable().default(null),
+	/** The map position for the page's structured data. Absent keeps the stored one (the form has no box for it); null clears it. */
+	geo: StoreGeo.nullable().optional(),
 	/** Empty means not known yet; the store then stays off the shop. */
 	phone: z
 		.string()

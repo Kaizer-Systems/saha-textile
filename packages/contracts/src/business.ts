@@ -283,6 +283,12 @@ export const BusinessReceiptWrite = z.object({
 	amountINR: EnteredINR.positive().max(100_000_000),
 	reference: z.string().trim().min(1).max(80),
 	receivedOn: IsoDate,
+	/**
+	 * A-21, A-22: the first open day the person accepted ("Book it on <day>?") when the day the money was received
+	 * lies in a month shut for receipts. The receipt keeps its own day; only its entry in the books takes this one.
+	 * Left out, a receipt in a shut month is refused with the day to offer.
+	 */
+	bookOn: IsoDate.nullable().optional(),
 	note: z.string().trim().max(500).nullable().default(null),
 	/** Revision 9 (F4): the row of Settings › Payment methods and the instrument picked. */
 	methodId: Id.nullable().optional(),

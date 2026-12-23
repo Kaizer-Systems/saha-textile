@@ -101,6 +101,8 @@ export class BusinessReceiptsService {
 				picked ? { ...input, methodId: picked.pick.methodId, instrumentId: picked.pick.instrumentId } : input,
 				context,
 				actor.id,
+				// In a month shut for receipts the books offer the first open day; taken once it is sent back.
+				{ mayPostWhenClosed: actor.mayPostWhenClosed, bookOn: input.bookOn },
 			);
 			if (picked) await picked.methods.markUsed([picked.pick.methodId, picked.pick.instrumentId], context);
 			if (input.tdsDeducted && this.tds)

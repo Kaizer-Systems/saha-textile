@@ -288,6 +288,12 @@ export const ManualPaymentWrite = z.object({
 	collectedBy: z.string().trim().max(120).nullable().default(null),
 	/** Brief 26 B9: more than the balance is taken only as an advance (kept for later on the order). */
 	advance: z.boolean().optional(),
+	/**
+	 * A-21, A-22: the first open day the person accepted ("Book it on <day>?") when the day the money was received
+	 * lies in a month shut for receipts. The receipt keeps its own day; only its entry in the books takes this one.
+	 * Left out, a receipt in a shut month is refused with the day to offer.
+	 */
+	bookOn: IsoDate.nullable().optional(),
 	/** Revision 9 (F4): the method row and the instrument picked; absent on screens not yet showing the list. */
 	methodId: Id.nullable().optional(),
 	instrumentId: Id.nullable().optional(),
@@ -305,6 +311,12 @@ export type ManualPaymentWrite = z.infer<typeof ManualPaymentWrite>;
 export const MarkPaymentReceivedWrite = z.object({
 	reference: z.string().trim().min(1).max(120),
 	receivedOn: IsoDate,
+	/**
+	 * A-21, A-22: the first open day the person accepted ("Book it on <day>?") when the day the money was received
+	 * lies in a month shut for receipts. The receipt keeps its own day; only its entry in the books takes this one.
+	 * Left out, a receipt in a shut month is refused with the day to offer.
+	 */
+	bookOn: IsoDate.nullable().optional(),
 	revision: z.number().int().nonnegative(),
 });
 export type MarkPaymentReceivedWrite = z.infer<typeof MarkPaymentReceivedWrite>;

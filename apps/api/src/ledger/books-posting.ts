@@ -518,8 +518,13 @@ export class BooksPostingService {
 		order: ReceiptOrder,
 		context: TransactionContext,
 		by: string | null,
-		/** "Post them" wants every failure back, to list it. */
-		options: { keepCustomerPayment: boolean } = { keepCustomerPayment: true },
+		/**
+		 * "Post them" wants every failure back, to list it. A payment a person typed in also says who is waiting on
+		 * it: their right to post into a month closed for staff, and the first open day they accepted (`bookOn`).
+		 */
+		options: { keepCustomerPayment: boolean; mayPostWhenClosed?: boolean; bookOn?: string | null } = {
+			keepCustomerPayment: true,
+		},
 	) {
 		if (!(await this.templates.booksSetUp())) return null;
 		if (!CAME_IN.has(payment.state)) return null;
@@ -560,6 +565,8 @@ export class BooksPostingService {
 					key: `receipt:${payment.id}`,
 					// The customer's own payment through the gateway: never refused for a shut month.
 					automatic: payment.method === 'gateway',
+					mayPostWhenClosed: !!options.mayPostWhenClosed,
+					bookOn: options.bookOn ?? null,
 				},
 				locationId,
 				context,
@@ -668,6 +675,8 @@ export class BooksPostingService {
 			Partial<Pick<BusinessReceiptWrite, 'tdsDeducted'>>,
 		context: TransactionContext,
 		by: string | null,
+		/** A-21, A-22: the person's right to post into a month closed for staff, and the first open day they accepted. */
+		how: { mayPostWhenClosed?: boolean; bookOn?: string | null } = {},
 	) {
 		if (!(await this.templates.booksSetUp())) return null;
 		// Revision 10, H7: TDS the customer deducted settles their orders too; it waits in TDS receivable.
@@ -696,6 +705,8 @@ export class BooksPostingService {
 				narration: `Receipt ${receipt.number} · ${receipt.businessName}`,
 				source: { type: 'businessReceipt', id: receipt.id, number: receipt.number },
 				key: `businessReceipt:${receipt.id}`,
+				mayPostWhenClosed: !!how.mayPostWhenClosed,
+				bookOn: how.bookOn ?? null,
 			},
 			await this.stockLocation(),
 			context,

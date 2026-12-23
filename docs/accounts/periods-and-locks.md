@@ -298,7 +298,7 @@ The requests, the approval, the finalised mark and the year's history are in [Ye
 
 ## Limitations
 
-- The **Book it on <day>?** question is asked on the expense bill and on the purchase entry's post pop-up. Receipts, payments and hand journals are dated by the day the person types, and are refused in a shut month with the plain reason.
+- The **Book it on <day>?** question is asked on the expense bill, on the purchase entry's post pop-up and on **Cheque bounced**. The API also takes `bookOn` for a receipt on a business's account (`POST /admin/businesses/:id/receipts`) and for an order payment typed by hand (`POST /admin/orders/:id/payments`, `…/payments/:paymentId/received`): the receipt keeps the day the money was received and only its entry takes the day. Their two pop-ups do not ask the question yet, so a person sees the refusal with its reason. Payments to suppliers and hand journals take no `bookOn`: a journal is dated by the day the person types.
 - The **Lock a month** pop-up sets one month at a time.
 - The grid's **GSTR-3B** column marks GSTR-3B only.
 - A filing has no undo.

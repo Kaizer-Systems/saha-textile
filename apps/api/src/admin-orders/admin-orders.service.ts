@@ -180,6 +180,11 @@ export interface Actor {
 	 * an order (the pieces a parcel takes) or every location's part (a cancel) is refused outside these locations.
 	 */
 	act?: PlaceSet;
+	/**
+	 * A-22: the signed-in person may post into a month closed for staff (they hold `accounts.lock`), read from the
+	 * session by the controller that built this. Absent for the system, a courier's news and a job: then no.
+	 */
+	mayPostWhenClosed?: boolean;
 }
 
 /** What the status machine reads beside the order: its issued tax invoices, and whether tax invoices are on. */
@@ -1833,8 +1838,13 @@ export class AdminOrdersService implements OnModuleInit {
 			};
 			await this.payments.save(payment, context);
 			if (picked) await picked.methods.markUsed([picked.pick.methodId, picked.pick.instrumentId], context);
-			// A payment still on its way posts nothing; the books refuse in words when they can't take it (AP2).
-			await this.books?.paymentReceived(payment, order, context, actor.id);
+			// A payment still on its way posts nothing; the books refuse in words when they can't take it (AP2). In a month
+			// shut for receipts the refusal offers the first open day, taken once the person sends it back (`bookOn`).
+			await this.books?.paymentReceived(payment, order, context, actor.id, {
+				keepCustomerPayment: true,
+				mayPostWhenClosed: actor.mayPostWhenClosed,
+				bookOn: input.bookOn,
+			});
 			if (input.received) await this.ledgerReceipt(order, payment, actor, at, context);
 			const saved = await this.settle(order, input.revision, actor, at, context, {
 				kind: 'payment',
@@ -1914,7 +1924,11 @@ export class AdminOrdersService implements OnModuleInit {
 				),
 			};
 			await this.payments.save(received, context);
-			await this.books?.paymentReceived(received, order, context, actor.id);
+			await this.books?.paymentReceived(received, order, context, actor.id, {
+				keepCustomerPayment: true,
+				mayPostWhenClosed: actor.mayPostWhenClosed,
+				bookOn: input.bookOn,
+			});
 			await this.ledgerReceipt(order, received, actor, at, context);
 			const saved = await this.settle(order, input.revision, actor, at, context, {
 				kind: 'payment',

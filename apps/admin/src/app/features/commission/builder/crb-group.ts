@@ -5,7 +5,7 @@ import { FormsModule } from '@angular/forms';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbDropdownModule } from '@ng-bootstrap/ng-bootstrap';
 import { COMMISSION_FIELD_TYPES } from '@saha-textile/core-domain/commission';
-import { Select2, type Select2Option } from 'ng-select2-component';
+import { Select2, type Select2Option, type Select2SearchEvent } from 'ng-select2-component';
 
 import {
 	COMMISSION_FIELD_GROUPS,
@@ -16,6 +16,7 @@ import {
 	newCondition,
 	newGroup,
 } from '@core/commission/blocks';
+import { CommissionPicks } from '@core/commission/commission-picks';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
 import type {
@@ -45,7 +46,8 @@ const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'frida
  * conditions (decision S1), joined with AND or OR, groups inside groups. Each condition picks what to look at from the
  * field menu (the line, the bill, the salesman, the month: the builder's own custom menu, kept as the dropdowns brief
  * decided), an operator that suits it, and a value of the right kind. Every list is the theme dropdown; a value with
- * known choices (categories, shops, designations, people, how it was paid, the day of the week) is picked, not typed.
+ * known choices (categories, shops, designations, people, how it was paid, the day of the week) is picked, not typed;
+ * a product and a sale event are picked from the theme dropdown with its search box asking the server (`CommissionPicks`).
  * A condition the checks flagged is outlined. Edits are emitted upward as a new group; nothing here keeps state.
  */
 @Component({
@@ -55,6 +57,7 @@ const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'frida
 })
 export class CrbGroup {
 	private readonly transloco = inject(TranslocoService);
+	private readonly picks = inject(CommissionPicks);
 
 	readonly group = input.required<CommissionConditionGroup>();
 	readonly readOnly = input(false);
@@ -112,7 +115,20 @@ export class CrbGroup {
 
 	/** The known choices of a field's value; null when it is typed. */
 	choices(field: CommissionConditionField): Select2Option[] | null {
+		// A product's or a sale event's list is what its search found, the same list until the next answer.
+		const searched = this.picks.kindOf(field);
+		if (searched) return this.picks.options(searched);
 		return this.keep(`choices:${field}`, () => this.choicesOf(field));
+	}
+
+	/** A field whose dropdown asks the server as its search box is typed in (a product, a sale event). */
+	searches(field: CommissionConditionField): boolean {
+		return this.picks.kindOf(field) !== null;
+	}
+
+	search(field: CommissionConditionField, event: Select2SearchEvent): void {
+		const kind = this.picks.kindOf(field);
+		if (kind) this.picks.ask(kind, event.search);
 	}
 
 	private choicesOf(field: CommissionConditionField): Select2Option[] | null {

@@ -110,8 +110,11 @@
 		[data]="choices(field) ?? []"
 		[value]="listText(condition.value)"
 		[placeholder]="'ship_choose' | transloco"
+		[customSearchEnabled]="searches(field)"
+		[noResultMessage]="'no_data_found' | transloco"
 		[disabled]="readOnly()"
 		[attr.aria-label]="'ship_condition_value' | transloco"
+		(search)="search(field, $event)"
 		(update)="setValue(i, condition, $any($event.value) || null)"
 	/>
 	} @case ('choices') {
@@ -123,8 +126,11 @@
 		[value]="selectedList(condition.value)"
 		[multiple]="true"
 		[placeholder]="'ship_choose' | transloco"
+		[customSearchEnabled]="searches(field)"
+		[noResultMessage]="'no_data_found' | transloco"
 		[disabled]="readOnly()"
 		[attr.aria-label]="'ship_condition_value' | transloco"
+		(search)="search(field, $event)"
 		(update)="setChoices(i, condition, $event.value)"
 	/>
 	} @case ('number') {

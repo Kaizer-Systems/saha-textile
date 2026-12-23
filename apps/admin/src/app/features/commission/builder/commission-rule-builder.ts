@@ -29,6 +29,7 @@ import {
 	newAdjust,
 	newStep,
 } from '@core/commission/blocks';
+import { CommissionPicks } from '@core/commission/commission-picks';
 import {
 	COMMISSION_KEY,
 	COMMISSION_KEYS,
@@ -101,6 +102,8 @@ const istToday = (now = new Date()) => new Date(now.getTime() + 5.5 * 3_600_000)
 	templateUrl: './commission-rule-builder.html',
 	// The builder's block layout is the shipping rule builder's own stylesheet: one look for both (decision S1).
 	styleUrls: ['../../shipping/builder/rule-builder.scss'],
+	// The products and sale events its conditions pick from: one list source for this page's blocks.
+	providers: [CommissionPicks],
 	imports: [
 		FormFields,
 		FormsModule,
@@ -131,6 +134,7 @@ export class CommissionRuleBuilder {
 	private readonly modals = inject(NgbModal);
 	private readonly router = inject(Router);
 	private readonly auth = inject(AuthStore);
+	private readonly picks = inject(CommissionPicks);
 	readonly phone = inject(FmPhone);
 
 	private readonly has = (code: string) => this.auth.permissions().includes(code);
@@ -232,7 +236,8 @@ export class CommissionRuleBuilder {
 		return commissionPlainWords(
 			this.body(),
 			(key, params) => this.transloco.translate(key, params),
-			(_field, value) => names.get(value) ?? value,
+			// A product or a sale event reads by its name once it is known; until then by what the condition holds.
+			(_field, value) => names.get(value) ?? this.picks.nameOf(value) ?? value,
 			(iso) => shortDate(iso),
 		);
 	});
@@ -255,6 +260,8 @@ export class CommissionRuleBuilder {
 	constructor() {
 		// Reload or close with unsaved blocks: the browser asks first (the builder is not a form).
 		inject(DestroyRef).onDestroy(inject(UnsavedChanges).register(() => this.dirty()));
+		// The products and sale events the blocks name stay in their dropdowns, each under its own name.
+		effect(() => this.picks.follow(this.body()));
 		const sub = this.recheck
 			.pipe(
 				debounceTime(500),

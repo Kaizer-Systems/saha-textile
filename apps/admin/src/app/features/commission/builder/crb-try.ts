@@ -69,7 +69,12 @@ export class CrbTry {
 	readonly canPickSalesman = computed(() => this.auth.permissions().includes('cash.count'));
 	readonly salesman = signal<CounterSalesman | null>(null);
 	readonly lines = signal<TryLine[]>([]);
-	readonly results = signal<AdminProductRow[]>([]);
+	/** What the product search found last: live products, by name or SKU. */
+	private readonly results = signal<AdminProductRow[]>([]);
+	readonly productOptions = computed<Select2Option[]>(() =>
+		this.results().map((row) => ({ value: row.id, label: `${row.title} · ${row.sku}` })),
+	);
+	private readonly searches = new Subject<string>();
 	readonly outcome = signal<CommissionTryResult | null>(null);
 	readonly problem = signal<string | null>(null);
 	readonly naming = signal(false);
@@ -111,8 +116,19 @@ export class CrbTry {
 				if (result) this.problem.set(null);
 				this.outcome.set(result);
 			});
-		inject(DestroyRef).onDestroy(() => sub.unsubscribe());
+		const found = this.searches
+			.pipe(
+				debounceTime(250),
+				switchMap((text) => this.products.searchProducts(text).pipe(catchError(() => of(null)))),
+			)
+			.subscribe((list) => this.results.set(list?.items ?? []));
+		inject(DestroyRef).onDestroy(() => {
+			sub.unsubscribe();
+			found.unsubscribe();
+		});
 		effect(() => this.asks.next(this.blocked() || this.pending() ? null : this.request()));
+		// The first few, so the opened dropdown is not empty before anything is typed.
+		this.searches.next('');
 	}
 
 	setShop(locationId: string): void {
@@ -123,21 +139,19 @@ export class CrbTry {
 	}
 
 	search(text: string): void {
-		const search = text.trim();
-		if (search.length < 2) return this.results.set([]);
-		this.products.searchProducts(search).subscribe((list) => this.results.set(list.items));
+		this.searches.next(text.trim());
 	}
 
-	pick(row: AdminProductRow, box: HTMLInputElement): void {
+	/** A product picked in the dropdown joins the sale; picked again, its quantity goes up by one. */
+	pick(value: unknown): void {
+		const row = this.results().find((found) => found.id === value);
+		if (!row) return;
 		this.lines.update((lines) => {
 			const same = lines.find((line) => line.productId === row.id);
 			return same
 				? lines.map((line) => (line === same ? { ...line, quantity: Math.min(99, line.quantity + 1) } : line))
 				: [...lines, { productId: row.id, title: row.title, quantity: 1 }];
 		});
-		this.results.set([]);
-		box.value = '';
-		box.focus();
 	}
 
 	setQuantity(index: number, value: unknown): void {

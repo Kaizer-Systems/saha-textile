@@ -1,0 +1,743 @@
+<app-page-wrapper
+	[gridClass]="'col-sm-12'"
+	[title]="'pm_title'"
+>
+	<div
+		button
+		class="d-flex flex-wrap gap-2"
+	>
+		@if (canEdit() && !scoped()) {
+		<button
+			type="button"
+			class="btn btn-theme"
+			id="pm_add_method"
+			(click)="addMethod()"
+		>
+			<i class="ri-add-line"></i>
+			{{ 'pm_add_method' | transloco }}
+		</button>
+		}
+	</div>
+	<p class="small text-muted mb-3">{{ 'pm_sub' | transloco }}</p>
+	<div class="row g-3">
+		<!-- F1 draws the table full width; the side card (F2) sits beside it only while a row is open. -->
+		<div
+			class="col-12"
+			[class.col-xl-8]="!!form() || !!fees()"
+		>
+			<div class="card">
+				<div class="card-body">
+					@if (placeOptions().length > 1) {
+					<!-- K1: the location filter above the tree, for people with several places. -->
+					<div class="d-flex align-items-center gap-2 mb-3">
+						<label
+							class="form-label mb-0"
+							for="pm_place_filter"
+						>
+							{{ 'pm_col_location' | transloco }}
+						</label>
+						<select
+							class="form-select w-auto"
+							id="pm_place_filter"
+							[value]="placeFilter()"
+							(change)="placeFilter.set($any($event.target).value)"
+						>
+							<option value="">{{ 'pm_all_locations' | transloco }}</option>
+							@for (place of placeOptions(); track place.id) {
+							<option [value]="place.id">{{ place.name }}</option>
+							}
+						</select>
+					</div>
+					}
+					<div class="table-responsive">
+						<table
+							class="all-package theme-table no-footer table"
+							id="pm_tree"
+						>
+							<thead>
+								<tr>
+									<th class="text-start">{{ 'pm_col_method' | transloco }}</th>
+									<th>{{ 'pm_col_kind' | transloco }}</th>
+									<th>{{ 'pm_col_location' | transloco }}</th>
+									<th>{{ 'pm_col_pays_into' | transloco }}</th>
+									<th>{{ 'pm_col_waits_in' | transloco }}</th>
+									<th>{{ 'pm_col_on' | transloco }}</th>
+									<th></th>
+								</tr>
+							</thead>
+							<tbody>
+								@for (row of rows(); track row.id) {
+								<tr
+									[class.text-muted]="!row.on || waitsForBank(row)"
+									[id]="'pm_row_' + row.id"
+								>
+									<td [class]="'text-start ' + indent(row.depth)">
+										@if (hasRows(row.id) || bankRows(row).length) {
+										<a
+											href="javascript:void(0)"
+											class="text-reset fw-semibold"
+											[title]="(closed().has(row.id) ? 'accounts_expand' : 'accounts_collapse') | transloco"
+											(click)="toggle(row.id)"
+										>
+											<i
+												[class]="closed().has(row.id) ? 'ri-arrow-right-s-line' : 'ri-arrow-down-s-line'"
+											></i>
+											@if (!row.depth) {
+											<i [class]="icons[row.kind] + ' me-1'"></i>
+											} {{ row.name.en }}
+										</a>
+										} @else {
+										<span [class.fw-semibold]="!row.depth">
+											@if (!row.depth) {
+											<i [class]="icons[row.kind] + ' me-1'"></i>
+											} {{ row.name.en }}
+										</span>
+										} @if (row.merchantId) {
+										<small class="text-muted ms-1">· MID {{ row.merchantId }}</small>
+										} @if (row.terminalId) {
+										<small class="text-muted ms-1">· TID {{ row.terminalId }}</small>
+										} @if (row.defaultPlaces?.length) {
+										<small class="text-muted ms-1">· {{ 'pm_default_here' | transloco }}</small>
+										}
+									</td>
+									<td>{{ row.depth ? '' : ('pm_kind_' + row.kind | transloco) }}</td>
+									@if (row.kind === 'gateway') {
+									<td>{{ 'pm_the_website' | transloco }}</td>
+									<td colspan="2">
+										<a
+											routerLink="/setting"
+											[queryParams]="{ tab: 'payment_method' }"
+										>
+											{{ (row.depth ? 'pm_gateway_elsewhere' : 'pm_gateways_elsewhere') | transloco }}
+										</a>
+									</td>
+									} @else {
+									<td>{{ row.kind === 'cash' ? ('pm_every_cash_box' | transloco) : usedAt(row) }}</td>
+									@let pays = paysIntoCell(row);
+									<td [class.text-muted]="pays.muted">{{ pays.text }}</td>
+									@let waits = waitsInCell(row);
+									<td [class.text-muted]="waits.muted">{{ waits.text }}</td>
+									}
+									<td class="text-nowrap">
+										@if (!row.on) {
+										<span class="badge bg-light text-dark">{{ 'pm_off' | transloco }}</span>
+										} @else if (waitsForBank(row)) {
+										<span class="badge bg-light text-dark">{{ 'pm_needs_bank' | transloco }}</span>
+										} @else {
+										<i
+											class="ri-checkbox-circle-line text-success"
+											[title]="'pm_on' | transloco"
+										></i>
+										}
+									</td>
+									<td class="text-end text-nowrap">
+										@if (feeRow(row)) {
+										<!-- Revision 10, H9: a provider's fee invoices and charges, a gateway's too. -->
+										<a
+											href="javascript:void(0)"
+											class="me-2"
+											[id]="'pm_fees_' + row.id"
+											[title]="'pm_fee_invoices' | transloco"
+											(click)="openFees(row)"
+										>
+											<i class="ri-file-list-3-line"></i>
+										</a>
+										} @if (row.kind !== 'gateway') { @if (mayEdit(row)) {
+										<a
+											href="javascript:void(0)"
+											[title]="'edit' | transloco"
+											(click)="edit(row)"
+										>
+											<i class="ri-pencil-line"></i>
+										</a>
+										} @if (mayAddInside(row)) {
+										<a
+											href="javascript:void(0)"
+											class="ms-2"
+											[id]="'pm_add_inside_' + row.id"
+											[title]="'pm_add_inside' | transloco"
+											(click)="addInside(row)"
+										>
+											<i class="ri-add-line"></i>
+										</a>
+										} @if (mayEdit(row) && !row.systemKey && !row.used && !hasRows(row.id) && row.depth) {
+										<a
+											href="javascript:void(0)"
+											class="ms-2"
+											[title]="'delete' | transloco"
+											(click)="remove(row)"
+										>
+											<i class="ri-delete-bin-line"></i>
+										</a>
+										} }
+									</td>
+								</tr>
+								@if (!closed().has(row.id)) { @for (bank of bankRows(row); track bank.id) {
+								<tr>
+									<td [class]="'text-start ' + indent(1)">{{ bank.shortName }}</td>
+									<td></td>
+									<td>{{ 'pm_everywhere' | transloco }}</td>
+									<td class="text-muted">{{ 'pm_itself' | transloco }}</td>
+									<td>—</td>
+									<td>
+										<i
+											class="ri-checkbox-circle-line text-success"
+											[title]="'pm_on' | transloco"
+										></i>
+									</td>
+									<td></td>
+								</tr>
+								} } } @empty {
+								<tr>
+									<td
+										colspan="7"
+										class="text-muted py-4 text-center"
+									>
+										{{ 'pm_loading' | transloco }}
+									</td>
+								</tr>
+								}
+							</tbody>
+						</table>
+					</div>
+					<small class="help-text d-block mt-2">{{ 'pm_tree_help' | transloco }}</small>
+				</div>
+			</div>
+		</div>
+		<div
+			class="col-12"
+			[class.col-xl-4]="!!form() || !!fees()"
+		>
+			@if (fees(); as fee) {
+			<!-- Revision 10, H9: who sends a provider's fee invoices, the GST that follows, and where charges go. -->
+			<div
+				class="card"
+				id="pm_fees_card"
+			>
+				<div class="card-body">
+					<div class="title-header option-title">
+						<h5>{{ 'pm_fee_invoices_of' | transloco: { name: fee.row.name.en } }}</h5>
+					</div>
+					<label
+						class="form-label-title"
+						for="pm_fee_supplier"
+					>
+						{{ 'pm_fee_invoices_from' | transloco }}
+					</label>
+					<select
+						class="form-select mb-1"
+						id="pm_fee_supplier"
+						[ngModel]="fee.supplierId"
+						(ngModelChange)="patchFees({ supplierId: $event })"
+					>
+						<option value="">—</option>
+						@for (s of feeSuppliers(); track s.id) {
+						<option [value]="s.id">{{ s.legalName }} · {{ s.stateName }}</option>
+						}
+					</select>
+					<small class="help-text d-block mb-3">
+						{{ (feeSupplierState() ? 'pm_fee_gst_follows' : 'pm_fee_gst_help') | transloco: { state:
+						feeSupplierState() } }}
+					</small>
+					<label
+						class="form-label-title"
+						for="pm_fee_ledger"
+					>
+						{{ 'pm_charges_go_to' | transloco }}
+					</label>
+					<select
+						class="form-select mb-1"
+						id="pm_fee_ledger"
+						[ngModel]="fee.ledgerId"
+						(ngModelChange)="patchFees({ ledgerId: $event })"
+					>
+						<option value="">{{ 'pm_charges_default' | transloco }}</option>
+						@for (l of expenseLedgers(); track l.id) {
+						<option [value]="l.id">{{ l.name }}</option>
+						}
+					</select>
+					<small class="help-text d-block mb-3">{{ 'pm_charges_go_to_help' | transloco }}</small>
+					<div class="d-flex justify-content-end gap-2">
+						<button
+							type="button"
+							class="btn btn-outline"
+							(click)="fees.set(null)"
+						>
+							{{ 'cancel' | transloco }}
+						</button>
+						<button
+							type="button"
+							class="btn btn-theme"
+							id="pm_fee_save"
+							[disabled]="busy()"
+							(click)="saveFees()"
+						>
+							{{ 'save' | transloco }}
+						</button>
+					</div>
+				</div>
+			</div>
+			} @if (form(); as f) {
+			<div class="card">
+				<div class="card-body">
+					<div class="title-header option-title">
+						<h5>{{ f.id ? f.nameEn : ((f.parentId ? 'pm_add_inside' : 'pm_add_method') | transloco) }}</h5>
+					</div>
+					@if (!f.parentId) {
+					<app-language-switch
+						class="d-block mb-2"
+						[locales]="locales"
+						[active]="locale()"
+						(changed)="locale.set($event)"
+					/>
+					}
+					<label
+						class="form-label-title"
+						for="pm_form_name"
+					>
+						{{ 'name' | transloco }}
+					</label>
+					<input
+						class="form-control mb-1"
+						id="pm_form_name"
+						maxlength="80"
+						[ngModel]="locale() === 'bn' && !f.parentId ? f.nameBn : f.nameEn"
+						(ngModelChange)="setName($event)"
+					/>
+					<small class="help-text d-block mb-3">
+						{{ (f.parentId ? 'pm_name_help_inside' : 'pm_name_help_method') | transloco }}
+					</small>
+					@if (f.parentId) {
+					<label
+						class="form-label-title"
+						for="pm_form_parent"
+					>
+						{{ 'pm_inside' | transloco }}
+					</label>
+					<select
+						class="form-select mb-3"
+						id="pm_form_parent"
+						[ngModel]="f.parentId"
+						(ngModelChange)="patch({ parentId: $event })"
+					>
+						@for (p of parents(f); track p.id) {
+						<option [value]="p.id">{{ p.name.en }}</option>
+						}
+					</select>
+					}
+					<label
+						class="form-label-title"
+						for="pm_form_kind"
+					>
+						{{ 'pm_col_kind' | transloco }}
+					</label>
+					<select
+						class="form-select mb-1"
+						id="pm_form_kind"
+						[disabled]="!!f.parentId || f.used || f.system"
+						[ngModel]="f.kind"
+						(ngModelChange)="patch({ kind: $event, charges: {}, ownCharges: false })"
+					>
+						@for (k of kinds; track k) {
+						<option [value]="k">{{ 'pm_kind_' + k | transloco }}</option>
+						}
+					</select>
+					<small class="help-text d-block mb-3">
+						{{ (f.parentId ? 'pm_kind_from_method' : 'pm_kind_fixed_when_used') | transloco }}
+					</small>
+					@if (f.kind === 'card') {
+					<div class="row g-2 mb-3">
+						<div class="col-12">
+							<label
+								class="form-label-title"
+								for="pm_form_provider"
+							>
+								{{ 'pm_provider' | transloco }}
+							</label>
+							<input
+								class="form-control"
+								id="pm_form_provider"
+								maxlength="60"
+								[placeholder]="current()?.provider ? '' : ('pm_from_above' | transloco)"
+								[ngModel]="f.provider"
+								(ngModelChange)="patch({ provider: $event })"
+							/>
+						</div>
+						<div class="col-6">
+							<label
+								class="form-label-title"
+								for="pm_form_mid"
+							>
+								{{ 'pm_merchant_id' | transloco }}
+							</label>
+							<input
+								class="form-control"
+								id="pm_form_mid"
+								maxlength="60"
+								[ngModel]="f.merchantId"
+								(ngModelChange)="patch({ merchantId: $event })"
+							/>
+						</div>
+						<div class="col-6">
+							<label
+								class="form-label-title"
+								for="pm_form_tid"
+							>
+								{{ 'pm_terminal_id' | transloco }}
+							</label>
+							<input
+								class="form-control"
+								id="pm_form_tid"
+								maxlength="60"
+								[ngModel]="f.terminalId"
+								(ngModelChange)="patch({ terminalId: $event })"
+							/>
+						</div>
+					</div>
+					<small class="help-text d-block mb-3">{{ 'pm_terminal_help' | transloco }}</small>
+					} @if (f.kind === 'upi') {
+					<label
+						class="form-label-title"
+						for="pm_form_upi"
+					>
+						{{ 'pm_upi_id' | transloco }}
+					</label>
+					<input
+						class="form-control mb-1"
+						id="pm_form_upi"
+						maxlength="80"
+						[ngModel]="f.upiId"
+						(ngModelChange)="patch({ upiId: $event })"
+					/>
+					<small class="help-text d-block mb-3">{{ 'pm_upi_help' | transloco }}</small>
+					} @if (f.kind !== 'bankTransfer') {
+					@if (oneStore(f)) {
+					<!-- Q-a, K2: a card machine is at one store, chosen with the form's own select. -->
+					<label
+						class="form-label-title"
+						for="pm_form_store"
+					>
+						{{ 'pm_location_one' | transloco }}
+					</label>
+					<select
+						class="form-select mb-1"
+						id="pm_form_store"
+						[value]="f.locationIds[0] ?? ''"
+						(change)="pickStore($any($event.target).value)"
+					>
+						<option value="">{{ 'pm_choose_store' | transloco }}</option>
+						@for (place of placeOptions(); track place.id) {
+						<option
+							[value]="place.id"
+							[selected]="f.locationIds[0] === place.id"
+						>
+							{{ place.name }}
+						</option>
+						}
+					</select>
+					<small class="help-text d-block mb-3">{{ 'pm_location_one_help' | transloco }}</small>
+					} @else {
+					<label class="form-label-title">
+						{{ (f.parentId ? 'pm_locations_some' : 'pm_col_location') | transloco }}
+					</label>
+					@if (!f.parentId) {
+					<div class="form-check mb-2">
+						<input
+							class="form-check-input"
+							type="checkbox"
+							id="pm_form_own_places"
+							[checked]="!f.ownPlaces"
+							(change)="patch({ ownPlaces: !$any($event.target).checked })"
+						/>
+						<label
+							class="form-check-label"
+							for="pm_form_own_places"
+						>
+							{{ 'pm_all_locations' | transloco }}
+						</label>
+					</div>
+					} @if (f.ownPlaces) {
+					<app-advanced-dropdown
+						[options]="placeOptions()"
+						[selectedOption]="f.locationIds"
+						(selectedItem)="pickPlaces($event)"
+					/>
+					@if (!scoped()) {
+					<div class="form-check mt-2">
+						<input
+							class="form-check-input"
+							type="checkbox"
+							id="pm_form_online"
+							[checked]="f.online"
+							(change)="patch({ online: $any($event.target).checked })"
+						/>
+						<label
+							class="form-check-label"
+							for="pm_form_online"
+						>
+							{{ 'pm_online' | transloco }}
+						</label>
+					</div>
+					}
+					<small class="help-text d-block mb-3">
+						{{ (f.parentId ? 'pm_locations_some_help' : 'pm_places_help') | transloco }}
+					</small>
+					} @else {
+					<div class="mb-3"></div>
+					} } @if (f.parentId && f.locationIds.length) {
+					<!-- K5: the store's default, preselected when a payment is marked there. -->
+					<div class="form-check mb-1">
+						<input
+							class="form-check-input"
+							type="checkbox"
+							id="pm_form_default"
+							[checked]="f.isDefault"
+							(change)="patch({ isDefault: $any($event.target).checked })"
+						/>
+						<label
+							class="form-check-label"
+							for="pm_form_default"
+						>
+							{{ 'pm_default_at_store' | transloco }}
+						</label>
+					</div>
+					<small class="help-text d-block mb-3">{{ 'pm_default_help' | transloco }}</small>
+					} @if (moving()) {
+					<!-- K6: a used row moving to another place, from a day; payments before it keep the old place. -->
+					<label
+						class="form-label-title"
+						for="pm_form_moves_on"
+					>
+						{{ 'pm_moves_on' | transloco }}
+					</label>
+					<input
+						class="form-control mb-1"
+						id="pm_form_moves_on"
+						type="date"
+						[ngModel]="f.movesOn"
+						(ngModelChange)="patch({ movesOn: $event })"
+					/>
+					<small class="help-text d-block mb-3">{{ 'pm_moves_help' | transloco }}</small>
+										} } @if (needsBank(f.kind)) {
+					<label
+						class="form-label-title"
+						for="pm_form_bank"
+					>
+						{{ 'pay_pays_into' | transloco }}
+					</label>
+					@if (!f.id) {
+					<div class="d-flex align-items-center mb-1 flex-wrap gap-2">
+						<select
+							class="form-select w-auto"
+							id="pm_form_bank"
+							[ngModel]="f.bankId"
+							(ngModelChange)="patch({ bankId: $event })"
+						>
+							<option value="">
+								{{ (f.parentId ? 'pm_bank_from_above' : 'pay_pays_into_none') | transloco }}
+							</option>
+							@for (a of bankAccounts(); track a.id) {
+							<option [value]="a.id">{{ a.shortName }}</option>
+							}
+						</select>
+						@if (f.bankId) {
+						<input
+							class="form-control w-auto"
+							type="date"
+							id="pm_form_bank_from"
+							[attr.aria-label]="'pay_pays_into_from' | transloco"
+							[ngModel]="f.bankFrom"
+							(ngModelChange)="patch({ bankFrom: $event })"
+						/>
+						}
+					</div>
+					} @else { @let row = current();
+					<div class="mb-1">
+						@if (row?.bank; as bank) { @if (bank.own) { {{ bank.shortName }} } @else { {{ 'pm_bank_from' |
+						transloco: { name: bank.holderName, bank: bank.shortName } }} } } @else {
+						<span class="text-muted">{{ 'pm_not_chosen' | transloco }}</span>
+						}
+					</div>
+					@if (newBank(); as choice) {
+					<div class="d-flex align-items-center mb-1 flex-wrap gap-2">
+						<select
+							class="form-select w-auto"
+							id="pm_form_bank"
+							[ngModel]="choice.bankId"
+							(ngModelChange)="newBank.set({ bankId: $event, from: choice.from })"
+						>
+							<option value="">{{ 'pay_pays_into_none' | transloco }}</option>
+							@for (a of bankAccounts(); track a.id) {
+							<option [value]="a.id">{{ a.shortName }}</option>
+							}
+						</select>
+						<input
+							class="form-control w-auto"
+							type="date"
+							id="pm_form_bank_from"
+							[attr.aria-label]="'pay_pays_into_from' | transloco"
+							[ngModel]="choice.from"
+							(ngModelChange)="newBank.set({ bankId: choice.bankId, from: $event })"
+						/>
+						<button
+							type="button"
+							class="btn btn-theme btn-sm"
+							id="pm_form_bank_save"
+							[disabled]="busy() || !choice.bankId || !choice.from"
+							(click)="saveBank()"
+						>
+							{{ 'save' | transloco }}
+						</button>
+					</div>
+					<small class="text-muted d-block">{{ 'pay_pays_into_change_help' | transloco }}</small>
+					} @else {
+					<div class="d-flex mb-1 flex-wrap gap-2">
+						<a
+							href="javascript:void(0)"
+							id="pm_form_choose_bank"
+							(click)="chooseOwnBank()"
+						>
+							{{ 'pm_choose_its_own' | transloco }}
+						</a>
+						@if (row?.bank?.own && f.parentId && !f.used) {
+						<a
+							href="javascript:void(0)"
+							id="pm_form_clear_bank"
+							(click)="clearBank()"
+						>
+							{{ 'pm_back_to_above' | transloco }}
+						</a>
+						}
+					</div>
+					} } @if (!f.id && !f.bankId && !f.parentId) {
+					<div class="alert alert-warning mt-2 mb-0 py-2">{{ 'pm_bank_needed_warning' | transloco }}</div>
+					}
+					<label class="form-label-title mt-3">{{ 'pay_waits_in' | transloco }}</label>
+					<p class="small text-muted mb-3">{{ current()?.waitsIn ?? ('pm_waits_in_help' | transloco) }}</p>
+					} @if (ways(f.kind).length) {
+					<label class="form-label-title">{{ 'pay_expected_charges' | transloco }}</label>
+					@if (f.parentId) {
+					<div class="form-check mb-2">
+						<input
+							class="form-check-input"
+							type="checkbox"
+							id="pm_form_own_charges"
+							[checked]="!f.ownCharges"
+							(change)="patch({ ownCharges: !$any($event.target).checked })"
+						/>
+						<label
+							class="form-check-label"
+							for="pm_form_own_charges"
+						>
+							{{ 'pm_charges_from_above' | transloco }}
+						</label>
+					</div>
+					} @if (f.ownCharges || !f.parentId) {
+					<div class="table-responsive datatable-wrapper border-table mb-1">
+						<table
+							class="all-package theme-table no-footer table"
+							id="pm_form_charges"
+						>
+							<thead>
+								<tr>
+									<th>{{ 'pay_charge_way' | transloco }}</th>
+									<th>{{ 'pay_charge_percent' | transloco }}</th>
+									<th>{{ 'pay_charge_gst' | transloco }}</th>
+								</tr>
+							</thead>
+							<tbody>
+								@for (way of ways(f.kind); track way) { @let c = chargeOf(way);
+								<tr>
+									<td>{{ 'pm_way_' + way | transloco }}</td>
+									@for (field of ['percent', 'gstPercent']; track field) {
+									<td>
+										<input
+											class="form-control"
+											type="number"
+											min="0"
+											[id]="'pm_charge_' + way + '_' + field"
+											[attr.aria-label]="'pm_way_' + way | transloco"
+											[ngModel]="$any(c)[field]"
+											(ngModelChange)="patch({ ownCharges: true }); setCharge(way, $any(field), +$event)"
+										/>
+									</td>
+									}
+								</tr>
+								}
+							</tbody>
+						</table>
+					</div>
+					<small class="help-text d-block mb-3">{{ 'pm_charges_help' | transloco }}</small>
+					} } @if (!f.parentId) {
+					<label class="form-label-title">{{ 'pm_taken_at' | transloco }}</label>
+					@for (key of ['counter', 'recordPayment', 'businessReceipt']; track key) {
+					<div class="form-check">
+						<input
+							class="form-check-input"
+							type="checkbox"
+							[id]="'pm_form_taken_' + key"
+							[checked]="$any(f.takenAt)[key]"
+							(change)="setTaken($any(key), $any($event.target).checked)"
+						/>
+						<label
+							class="form-check-label"
+							[for]="'pm_form_taken_' + key"
+						>
+							{{ 'pm_taken_' + key | transloco }}
+						</label>
+					</div>
+					}
+					<div class="mb-3"></div>
+					}
+					<div class="d-flex align-items-center mb-3 gap-2">
+						<label class="switch mb-0">
+							<input
+								type="checkbox"
+								id="pm_form_on"
+								[checked]="f.on"
+								(change)="patch({ on: $any($event.target).checked })"
+							/>
+							<span class="switch-state"></span>
+						</label>
+						<span>{{ 'pm_takes_payments' | transloco }}</span>
+					</div>
+					<div class="d-flex justify-content-end gap-2">
+						<button
+							type="button"
+							class="btn btn-outline"
+							(click)="form.set(null)"
+						>
+							{{ 'cancel' | transloco }}
+						</button>
+						<button
+							type="button"
+							class="btn btn-theme"
+							id="pm_form_save"
+							[disabled]="busy() || f.nameEn.trim().length < 1"
+							(click)="save()"
+						>
+							{{ 'save' | transloco }}
+						</button>
+					</div>
+				</div>
+			</div>
+			}
+			<div class="card">
+				<div class="card-body">
+					<div class="title-header option-title">
+						<h5>{{ 'pm_rules_title' | transloco }}</h5>
+					</div>
+					<ul class="list-unstyled mb-0">
+						@for (rule of ['kind', 'deep', 'bank', 'used']; track rule) {
+						<li class="border-bottom py-2">
+							<i class="ri-checkbox-circle-line text-success me-1"></i>
+							<b>{{ 'pm_rule_' + rule | transloco }}</b>
+							<div class="small text-muted">{{ 'pm_rule_' + rule + '_body' | transloco }}</div>
+						</li>
+						}
+					</ul>
+				</div>
+			</div>
+		</div>
+	</div>
+</app-page-wrapper>

@@ -1,0 +1,36 @@
+@if (breadcrumb()) { @if (breadcrumb()?.hiddenHeading) {
+<h1 class="visually-hidden">{{ breadcrumb()?.title }}</h1>
+}
+<section class="breadcrumb-section pt-0">
+	<div class="container-fluid-lg">
+		<div class="row">
+			<div class="col-12">
+				<div class="breadcrumb-contain">
+					<nav>
+						<ol class="breadcrumb mb-0">
+							<li class="breadcrumb-item">
+								<a
+									[routerLink]="['/']"
+									[attr.aria-label]="'home' | transloco"
+								>
+									<i class="ri-home-3-fill"></i>
+								</a>
+							</li>
+							@for (item of breadcrumb()?.items; track item) {
+							<li
+								class="breadcrumb-item"
+								[class.active]="item?.active"
+							>
+								@if (item?.url && !item?.active) {
+								<a [routerLink]="item?.url">{{ item?.label! | titleCase }}</a>
+								} @else { {{ item?.label! | titleCase }} }
+							</li>
+							}
+						</ol>
+					</nav>
+				</div>
+			</div>
+		</div>
+	</div>
+</section>
+}

@@ -1,0 +1,40 @@
+import { Module } from '@nestjs/common';
+
+import { AccountsTemplatesModule } from '../accounts-templates/accounts-templates.module';
+
+import { GstByMonthController } from './gst-by-month.controller';
+import { GstByMonthService } from './gst-by-month.service';
+import { GstLocations } from './gst-locations';
+import { GstHsnRatesController, GstRatesController } from './gst-rates.controller';
+import { GstReturnsController } from './gst-returns.controller';
+import { GstReturnsService } from './gst-returns.service';
+import { GstSchemesService } from './gst-schemes.service';
+import { Gstr2bController } from './gstr2b.controller';
+import { Gstr2bService } from './gstr2b.service';
+import { Gstr3bInputs } from './gstr3b-inputs';
+import { IssuedPapers } from './issued-papers';
+import { OpeningGstCredit } from './opening-gst-credit';
+
+/** GST returns from the books and GSTR-2B against our purchases (accounts brief G). */
+@Module({
+	imports: [AccountsTemplatesModule],
+	controllers: [
+		GstReturnsController,
+		Gstr2bController,
+		GstByMonthController,
+		GstRatesController,
+		GstHsnRatesController,
+	],
+	providers: [
+		GstReturnsService,
+		GstSchemesService,
+		Gstr2bService,
+		Gstr3bInputs,
+		GstByMonthService,
+		OpeningGstCredit,
+		GstLocations,
+		IssuedPapers,
+	],
+	exports: [GstReturnsService, Gstr3bInputs, GstLocations],
+})
+export class GstModule {}

@@ -1,0 +1,103 @@
+import type { TaxRuleEntry } from '@saha-textile/contracts';
+
+/**
+ * Owner lock (12 Dec 2026): no law value in code. When a month's TDS is paid by challan, when a quarter's TDS return
+ * falls due, and by when a TAN is applied for after the first deduction are read from the TDS due-date rule set
+ * (RS-TDS-DUE), each rule with the dates it is law for and its source, by the period it is for: a change in the rules
+ * is a new entry, never a code change.
+ */
+
+export const TDS_DUE_RULE_SET = 'RS-TDS-DUE';
+export type TdsDueKind = 'TDS-PAYMENT' | 'TDS-RETURN' | 'TAN-APPLY';
+
+type DueRule = TaxRuleEntry & { due: NonNullable<TaxRuleEntry['due']> };
+
+const addMonths = (month: string, n: number) => {
+	const [y, m] = month.split('-').map(Number) as [number, number];
+	return new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 7);
+};
+const lastDay = (month: string) => {
+	const [y, m] = month.split('-').map(Number) as [number, number];
+	return new Date(Date.UTC(y, m, 0)).getUTCDate();
+};
+
+/**
+ * The day a period's TDS payment, TDS return or TAN application falls due (`period` is a month; a quarter's last month
+ * for a return), or null when no rule covers it. A one-off extension for the period wins; otherwise the standing rule in
+ * force on the period's first day, a rule for that calendar month before the general one, the latest first.
+ */
+export function tdsDueOn(entries: readonly TaxRuleEntry[], kind: TdsDueKind, period: string): string | null {
+	const start = `${period}-01`;
+	const calendarMonth = Number(period.slice(5, 7));
+	const rules = entries.filter(
+		(e): e is DueRule =>
+			!!e.due && e.due.returnType === kind && (!e.due.months?.length || e.due.months.includes(calendarMonth)),
+	);
+	const latest = (a: DueRule, b: DueRule) => b.from.localeCompare(a.from);
+	const specific = (e: DueRule) => Number(!!e.due.months?.length);
+	const extension = rules.filter((e) => e.due.period === period).sort(latest)[0];
+	const standing = rules
+		.filter((e) => e.due.period === null && e.from <= start && (e.to === null || e.to >= start))
+		// Entries of one rule never overlap (publishing refuses it): a rule for the period's month beats the general one.
+		.sort((a, b) => specific(b) - specific(a))[0];
+	const rule = extension ?? standing;
+	if (!rule) return null;
+	const month = addMonths(period, rule.due.monthsAfter);
+	const day = rule.due.fromPeriodEnd ? lastDay(period) : rule.due.day;
+	return `${month}-${String(Math.min(day, lastDay(month))).padStart(2, '0')}`;
+}
+
+/** Every calendar month, for a return rule that names no months (a return for each month). */
+const EVERY_MONTH = Array.from({ length: 12 }, (_, i) => i + 1);
+
+/**
+ * The calendar months (1–12) a TDS return period closes on, by the TDS-RETURN rules in force on a month's first day: a
+ * rule's own months, or every month when it names none. Empty when no rule covers the month.
+ */
+function closingMonths(entries: readonly TaxRuleEntry[], month: string): number[] {
+	const start = `${month}-01`;
+	const closing = entries
+		.filter(
+			(e): e is DueRule =>
+				e.due?.returnType === 'TDS-RETURN' &&
+				e.due.period === null &&
+				e.from <= start &&
+				(e.to === null || e.to >= start),
+		)
+		.flatMap((e) => (e.due.months?.length ? e.due.months : EVERY_MONTH));
+	return [...new Set(closing)].sort((a, b) => a - b);
+}
+
+/**
+ * Owner lock (12 Dec 2026): the TDS return period (a quarter under today's rules) a month belongs to, its first and last
+ * month, read from the TDS-RETURN rules (each names the months its returns close on), never quarters written in code.
+ * Null when no rule covers the month.
+ */
+export function tdsReturnPeriod(entries: readonly TaxRuleEntry[], month: string): { from: string; to: string } | null {
+	const ends = closingMonths(entries, month);
+	const calendarMonth = Number(month.slice(5, 7));
+	const end = ends.find((c) => c >= calendarMonth) ?? ends[0];
+	if (end === undefined) return null;
+	const before = ends[(ends.indexOf(end) - 1 + ends.length) % ends.length] as number;
+	const to = addMonths(month, end - calendarMonth + (end < calendarMonth ? 12 : 0));
+	return { from: addMonths(to, 1 - ((end - before + 12) % 12 || 12)), to };
+}
+
+/**
+ * The return periods of a run of months (a financial year's), in order, each with its months: how Form 16 splits the
+ * year's TDS and which months a 26Q quarter holds. Null when a month has no rule.
+ */
+export function tdsReturnPeriods(
+	entries: readonly TaxRuleEntry[],
+	months: readonly string[],
+): { from: string; to: string; months: string[] }[] | null {
+	const periods: { from: string; to: string; months: string[] }[] = [];
+	for (const month of months) {
+		const period = tdsReturnPeriod(entries, month);
+		if (!period) return null;
+		const last = periods.at(-1);
+		if (last?.to === period.to) last.months.push(month);
+		else periods.push({ ...period, months: [month] });
+	}
+	return periods;
+}

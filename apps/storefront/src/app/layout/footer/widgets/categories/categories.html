@@ -1,0 +1,12 @@
+<ul>
+	@for (category of categories(); track category.id) {
+	<li>
+		<a
+			[routerLink]="'/collections/' + category.canonical_path"
+			class="text-content"
+		>
+			{{ category.name }}
+		</a>
+	</li>
+	}
+</ul>

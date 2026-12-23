@@ -1,0 +1,4207 @@
+/* ==========================================================================
+ * NEXT-GEN-UI · Four independent child-tool bridge systems
+ * --------------------------------------------------------------------------
+ * The route controller is shared; compositions and motion vocabularies are not.
+ * Every cinematic owns a six-second story and a destination-shaped handoff.
+ * ========================================================================== */
+
+.gateway {
+	--pointer-x: 50%;
+	--pointer-y: 50%;
+	--scene-pointer-x: 50%;
+	--scene-pointer-y: 50%;
+	--scene-cursor-opacity: 0;
+	--scene-shift-x: 0px;
+	--scene-shift-y: 0px;
+	--scene-angle: 0deg;
+	position: relative;
+	display: grid;
+	width: 100%;
+	min-height: 660px;
+	margin: 2.4rem 0;
+	overflow: hidden;
+	border: 1px solid color-mix(in srgb, var(--portal-accent) 46%, var(--portal-border));
+	border-radius: var(--portal-radius-xl);
+	background: color-mix(in srgb, var(--portal-canvas) 93%, transparent);
+	box-shadow:
+		0 30px 100px rgb(0 0 0 / 34%),
+		0 0 90px color-mix(in srgb, var(--portal-accent) 8%, transparent),
+		inset 0 1px 0 rgb(255 255 255 / 7%);
+	isolation: isolate;
+}
+
+.gatewayStars {
+	position: absolute;
+	z-index: -2;
+	inset: 0;
+	background-image:
+		radial-gradient(circle at 12% 20%, var(--portal-accent) 0 1px, transparent 1.8px),
+		radial-gradient(circle at 72% 16%, var(--portal-success) 0 1px, transparent 1.7px),
+		radial-gradient(circle at 88% 70%, var(--portal-warning) 0 1px, transparent 1.8px),
+		radial-gradient(circle at 38% 82%, var(--portal-accent) 0 1px, transparent 1.7px);
+	background-size:
+		170px 148px,
+		238px 190px,
+		270px 224px,
+		196px 246px;
+	opacity: 0.5;
+	animation: starDrift 28s linear infinite;
+}
+
+.gateway::after {
+	position: absolute;
+	z-index: -1;
+	top: var(--pointer-y);
+	left: var(--pointer-x);
+	width: 440px;
+	height: 440px;
+	border-radius: 50%;
+	background: radial-gradient(circle, color-mix(in srgb, var(--portal-accent) 15%, transparent), transparent 68%);
+	content: '';
+	filter: blur(16px);
+	pointer-events: none;
+	transform: translate(-50%, -50%);
+	transition:
+		top 170ms ease-out,
+		left 170ms ease-out;
+}
+
+.scene {
+	position: relative;
+	min-width: 0;
+	overflow: hidden;
+	contain: paint;
+}
+
+.narrative {
+	position: relative;
+	z-index: 5;
+	display: grid;
+	align-content: center;
+	gap: 14px;
+	min-width: 0;
+	padding: clamp(30px, 4vw, 52px);
+	background: linear-gradient(
+		135deg,
+		color-mix(in srgb, var(--portal-canvas) 94%, transparent),
+		color-mix(in srgb, var(--portal-surface) 76%, transparent)
+	);
+	backdrop-filter: blur(18px);
+}
+
+.narrative h2,
+.narrative p {
+	margin: 0;
+}
+
+.narrative h2 {
+	color: var(--portal-ink);
+	font-size: clamp(1.55rem, 2.4vw, 2.35rem);
+	letter-spacing: -0.05em;
+	line-height: 1.04;
+	text-wrap: balance;
+}
+
+.narrative > p:not(.eyebrow) {
+	color: var(--portal-muted);
+	font-size: 0.96rem;
+	line-height: 1.64;
+}
+
+.eyebrow {
+	color: var(--portal-accent);
+	font: 750 0.68rem/1.4 var(--portal-font-mono);
+	letter-spacing: 0.15em;
+	text-transform: uppercase;
+}
+
+.personaRail,
+.sceneTelemetry {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 16px;
+	color: var(--portal-subtle);
+	font: 750 0.56rem/1.3 var(--portal-font-mono);
+	letter-spacing: 0.14em;
+	text-transform: uppercase;
+}
+
+.personaRail span,
+.sceneTelemetry span:last-child {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.personaRail i,
+.sceneTelemetry i {
+	width: 6px;
+	height: 6px;
+	border-radius: 50%;
+	background: var(--portal-success);
+	box-shadow: 0 0 14px var(--portal-success);
+	animation: signalPulse 1.8s ease-in-out infinite;
+}
+
+.sceneTelemetry {
+	position: absolute;
+	right: 24px;
+	bottom: 18px;
+	left: 24px;
+	z-index: 8;
+}
+
+.launchButton {
+	--spot-x: 50%;
+	--spot-y: 50%;
+	position: relative;
+	display: grid;
+	grid-template-columns: auto 1fr auto;
+	align-items: center;
+	gap: 12px;
+	width: 100%;
+	margin-top: 10px;
+	padding: 17px 18px;
+	overflow: hidden;
+	border: 1px solid color-mix(in srgb, var(--portal-accent) 70%, var(--portal-border));
+	border-radius: var(--portal-radius-lg);
+	background:
+		radial-gradient(
+			190px circle at var(--pointer-x) var(--pointer-y),
+			color-mix(in srgb, var(--portal-accent) 20%, transparent),
+			transparent 68%
+		),
+		color-mix(in srgb, var(--portal-surface-raised) 94%, transparent);
+	box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--portal-accent) 8%, transparent);
+	color: var(--portal-ink);
+	cursor: pointer;
+	font: 750 0.84rem/1.15 var(--portal-font-mono);
+	letter-spacing: 0.045em;
+	text-align: left;
+	transition:
+		border-color 180ms ease,
+		box-shadow 180ms ease,
+		transform 180ms ease;
+}
+
+.launchButton::after {
+	position: absolute;
+	inset: 0;
+	background: linear-gradient(100deg, transparent 18%, rgb(255 255 255 / 15%) 50%, transparent 82%);
+	content: '';
+	transform: translateX(-130%);
+	transition: transform 520ms ease;
+}
+
+.launchButton:hover {
+	border-color: var(--portal-accent);
+	box-shadow:
+		0 0 30px color-mix(in srgb, var(--portal-accent) 26%, transparent),
+		inset 0 0 24px color-mix(in srgb, var(--portal-accent) 10%, transparent);
+	transform: translateY(-2px);
+}
+
+.launchButton:hover::after {
+	transform: translateX(130%);
+}
+
+.launchButton:focus-visible,
+.skipTransition:focus-visible {
+	outline: 2px solid var(--portal-accent);
+	outline-offset: 3px;
+}
+
+.buttonGlyph {
+	display: grid;
+	width: 34px;
+	height: 34px;
+	place-items: center;
+	border: 1px solid color-mix(in srgb, var(--portal-accent) 62%, transparent);
+	border-radius: var(--portal-radius);
+	color: var(--portal-accent);
+	font-size: 1.05rem;
+}
+
+.buttonVector {
+	color: var(--portal-accent);
+	font-size: 1.12rem;
+	transition: transform 180ms ease;
+}
+
+.launchButton:hover .buttonVector {
+	transform: translateX(5px);
+}
+
+.srOnly {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	margin: -1px;
+	overflow: hidden;
+	clip: rect(0 0 0 0);
+	white-space: nowrap;
+}
+
+/* --------------------------------------------------------------------------
+ * Component Forge bridge · zero-gravity fabrication bay
+ * -------------------------------------------------------------------------- */
+
+.gateway[data-symbol='component-forge'] {
+	grid-template-columns: minmax(0, 3fr) minmax(320px, 2fr);
+	grid-template-rows: minmax(660px, auto);
+}
+
+.gateway[data-symbol='component-forge'] .forgeScene {
+	grid-column: 1;
+	grid-row: 1;
+	background:
+		linear-gradient(color-mix(in srgb, var(--portal-accent) 8%, transparent) 1px, transparent 1px),
+		linear-gradient(90deg, color-mix(in srgb, var(--portal-accent) 8%, transparent) 1px, transparent 1px),
+		radial-gradient(circle at 43% 45%, color-mix(in srgb, var(--portal-accent) 18%, transparent), transparent 38%);
+	background-size:
+		36px 36px,
+		36px 36px,
+		auto;
+}
+
+.gateway[data-symbol='component-forge'] .narrative {
+	grid-column: 2;
+	grid-row: 1;
+	width: auto;
+	margin: 0;
+	border-left: 1px solid color-mix(in srgb, var(--portal-accent) 35%, var(--portal-border));
+	border-radius: 0;
+	box-shadow: inset 26px 0 54px color-mix(in srgb, var(--portal-accent) 4%, transparent);
+}
+
+.forgeRail {
+	position: absolute;
+	inset: 24px 22% auto 22px;
+	display: grid;
+	grid-template-columns: 1fr 1fr 1fr;
+	gap: 16px;
+}
+
+.forgeRail span {
+	height: 6px;
+	border: 1px solid color-mix(in srgb, var(--portal-accent) 38%, transparent);
+	border-radius: 99px;
+	background: linear-gradient(90deg, transparent, var(--portal-accent), transparent);
+	box-shadow: 0 0 16px color-mix(in srgb, var(--portal-accent) 26%, transparent);
+	opacity: 0.56;
+	animation: railCharge 3.2s ease-in-out infinite;
+}
+
+.forgeRail span:nth-child(2) {
+	animation-delay: -1.05s;
+}
+
+.forgeRail span:nth-child(3) {
+	animation-delay: -2.1s;
+}
+
+.forgeCore {
+	position: absolute;
+	top: 48%;
+	left: 42%;
+	width: 270px;
+	height: 270px;
+	transform: translate(calc(-50% + var(--scene-shift-x)), calc(-50% + var(--scene-shift-y)));
+	transition: transform 180ms ease-out;
+}
+
+.forgeCorePulse {
+	position: absolute;
+	inset: -30px;
+	border: 1px solid color-mix(in srgb, var(--portal-accent) 36%, transparent);
+	border-radius: 38%;
+	box-shadow:
+		0 0 70px color-mix(in srgb, var(--portal-accent) 18%, transparent),
+		inset 0 0 60px color-mix(in srgb, var(--portal-accent) 12%, transparent);
+	animation: forgeField 4.2s ease-in-out infinite;
+}
+
+.forgeChassis {
+	position: absolute;
+	inset: 28px;
+	display: grid;
+	place-content: center;
+	border: 2px solid color-mix(in srgb, var(--portal-accent) 72%, var(--portal-border));
+	border-radius: 26px;
+	background:
+		linear-gradient(135deg, color-mix(in srgb, var(--portal-accent) 16%, transparent), transparent 48%),
+		color-mix(in srgb, var(--portal-surface-raised) 90%, transparent);
+	box-shadow:
+		0 0 42px color-mix(in srgb, var(--portal-accent) 24%, transparent),
+		inset 0 0 38px color-mix(in srgb, var(--portal-accent) 10%, transparent);
+	text-align: center;
+}
+
+.forgeChassis strong {
+	color: var(--portal-ink);
+	font: 820 1.16rem/1.15 var(--portal-font-mono);
+	letter-spacing: 0.16em;
+}
+
+.forgeChassis small {
+	margin-top: 8px;
+	color: var(--portal-accent);
+	font: 720 0.55rem/1 var(--portal-font-mono);
+	letter-spacing: 0.14em;
+}
+
+.chassisSocket {
+	position: absolute;
+	width: 14px;
+	height: 38px;
+	border: 1px solid var(--portal-accent);
+	border-radius: 6px;
+	background: var(--portal-canvas);
+	box-shadow: 0 0 14px color-mix(in srgb, var(--portal-accent) 34%, transparent);
+}
+
+.chassisSocket:first-child {
+	top: 26px;
+	left: -8px;
+}
+
+.chassisSocket:nth-child(2) {
+	top: 26px;
+	right: -8px;
+}
+
+.chassisSocket:nth-child(3) {
+	bottom: 26px;
+	left: -8px;
+}
+
+.chassisSocket:nth-child(4) {
+	right: -8px;
+	bottom: 26px;
+}
+
+.forgeContext {
+	position: absolute;
+	right: 0;
+	bottom: -32px;
+	left: 0;
+	display: flex;
+	justify-content: center;
+	gap: 7px;
+}
+
+.forgeContext span,
+.forgeTokenStreams span {
+	padding: 5px 8px;
+	border: 1px solid color-mix(in srgb, var(--portal-accent) 28%, var(--portal-border));
+	border-radius: 999px;
+	background: color-mix(in srgb, var(--portal-canvas) 84%, transparent);
+	color: var(--portal-subtle);
+	font: 700 0.5rem/1 var(--portal-font-mono);
+	letter-spacing: 0.11em;
+}
+
+.forgePrimitive {
+	position: absolute;
+	width: 116px;
+	padding: 5px;
+	border: 1px solid color-mix(in srgb, var(--portal-accent) 42%, var(--portal-border));
+	border-radius: 13px;
+	background: color-mix(in srgb, var(--portal-surface-raised) 88%, transparent);
+	box-shadow:
+		0 14px 28px rgb(0 0 0 / 28%),
+		0 0 18px color-mix(in srgb, var(--portal-accent) 10%, transparent);
+	backdrop-filter: blur(12px);
+	transition: transform 190ms ease-out;
+}
+
+.forgePrimitive svg {
+	display: block;
+	width: 100%;
+}
+
+.forgePrimitive rect {
+	fill: color-mix(in srgb, var(--portal-canvas) 80%, transparent);
+	stroke: color-mix(in srgb, var(--portal-accent) 56%, var(--portal-border));
+}
+
+.forgePrimitive path {
+	fill: none;
+	stroke: var(--portal-muted);
+	stroke-linecap: round;
+	stroke-width: 3;
+}
+
+.forgePrimitive > span {
+	display: block;
+	padding: 2px 5px 5px;
+	color: var(--portal-accent);
+	font: 700 0.52rem/1 var(--portal-font-mono);
+	letter-spacing: 0.13em;
+}
+
+.forgeButton {
+	top: 14%;
+	left: 9%;
+	animation: zeroFloat 4.8s ease-in-out infinite;
+}
+
+.forgeInput {
+	top: 18%;
+	left: 55%;
+	animation: zeroFloat 5.6s ease-in-out -1.4s infinite;
+}
+
+.forgeCard {
+	top: 51%;
+	left: 5%;
+	animation: zeroFloat 6.2s ease-in-out -2.8s infinite;
+}
+
+.forgeNav {
+	right: 43%;
+	bottom: 10%;
+	animation: zeroFloat 5.2s ease-in-out -3.4s infinite;
+}
+
+.forgeModal {
+	top: 38%;
+	right: 6%;
+	animation: zeroFloat 5.9s ease-in-out -0.6s infinite;
+}
+
+.forgeTokenStreams {
+	position: absolute;
+	top: 68px;
+	right: 20px;
+	display: flex;
+	gap: 8px;
+}
+
+.forgeTokenStreams span {
+	border-radius: 4px;
+	color: var(--portal-accent);
+	animation: tokenSignal 3s ease-in-out infinite;
+}
+
+.forgeTokenStreams span:nth-child(2) {
+	animation-delay: -0.75s;
+}
+
+.forgeTokenStreams span:nth-child(3) {
+	animation-delay: -1.5s;
+}
+
+.forgeTokenStreams span:nth-child(4) {
+	animation-delay: -2.25s;
+}
+
+/* --------------------------------------------------------------------------
+ * Type Lattice bridge · crystalline source-intelligence laboratory
+ * -------------------------------------------------------------------------- */
+
+.gateway[data-symbol='type-lattice'] {
+	grid-template-columns: minmax(300px, 0.38fr) minmax(0, 0.62fr);
+}
+
+.gateway[data-symbol='type-lattice'] .narrative {
+	grid-column: 1;
+	grid-row: 1;
+	border-right: 1px solid color-mix(in srgb, var(--portal-warning) 26%, var(--portal-border));
+	background:
+		linear-gradient(145deg, color-mix(in srgb, var(--portal-warning) 5%, transparent), transparent 42%),
+		color-mix(in srgb, var(--portal-canvas) 94%, transparent);
+}
+
+.gateway[data-symbol='type-lattice'] .latticeScene {
+	grid-column: 2;
+	grid-row: 1;
+	background:
+		linear-gradient(
+			30deg,
+			transparent 49.5%,
+			color-mix(in srgb, var(--portal-accent) 7%, transparent) 50%,
+			transparent 50.5%
+		),
+		linear-gradient(
+			-30deg,
+			transparent 49.5%,
+			color-mix(in srgb, var(--portal-warning) 6%, transparent) 50%,
+			transparent 50.5%
+		);
+	background-size: 72px 124px;
+}
+
+.sourceColumn {
+	position: absolute;
+	top: 44px;
+	left: 34px;
+	display: grid;
+	gap: 9px;
+	width: 220px;
+	padding: 16px;
+	border-left: 2px solid var(--portal-warning);
+	background: linear-gradient(90deg, color-mix(in srgb, var(--portal-warning) 7%, transparent), transparent);
+	color: var(--portal-subtle);
+	font: 650 0.61rem/1.35 var(--portal-font-mono);
+}
+
+.sourceColumn strong {
+	color: var(--portal-warning);
+	font-weight: 720;
+}
+
+.latticeMap {
+	position: absolute;
+	top: 50%;
+	left: 50%;
+	width: min(92%, 620px);
+	overflow: visible;
+	filter: drop-shadow(0 22px 36px rgb(0 0 0 / 34%));
+	transform: translate(calc(-50% + var(--scene-shift-x)), calc(-48% + var(--scene-shift-y)));
+	transition: transform 180ms ease-out;
+}
+
+.latticeEdges path {
+	fill: none;
+	stroke: color-mix(in srgb, var(--portal-accent) 38%, transparent);
+	stroke-dasharray: 4 8;
+	stroke-width: 1;
+	animation: edgeResolve 5s linear infinite;
+}
+
+.latticeNodes circle:first-child {
+	fill: var(--portal-accent);
+	filter: drop-shadow(0 0 8px var(--portal-accent));
+}
+
+.nodeEcho {
+	fill: none;
+	stroke: color-mix(in srgb, var(--portal-warning) 34%, transparent);
+	animation: nodeEcho 2.6s ease-out infinite;
+}
+
+.latticeNodes text {
+	fill: var(--portal-subtle);
+	font: 700 9px var(--portal-font-mono);
+	letter-spacing: 0.04em;
+}
+
+.latticePrism {
+	fill: none;
+	stroke: color-mix(in srgb, var(--portal-accent) 84%, var(--portal-ink));
+	stroke-width: 1.4;
+	filter: drop-shadow(0 0 13px color-mix(in srgb, var(--portal-accent) 44%, transparent));
+}
+
+.latticePrism text {
+	fill: var(--portal-ink);
+	stroke: none;
+	font: 820 31px var(--portal-font-mono);
+}
+
+.constraintLens {
+	position: absolute;
+	z-index: 4;
+	top: var(--scene-pointer-y);
+	left: var(--scene-pointer-x);
+	display: grid;
+	width: 160px;
+	height: 160px;
+	place-items: end center;
+	border: 1px solid color-mix(in srgb, var(--portal-warning) 48%, transparent);
+	border-radius: 50%;
+	background: radial-gradient(circle, color-mix(in srgb, var(--portal-accent) 15%, transparent), transparent 62%);
+	box-shadow:
+		0 0 36px color-mix(in srgb, var(--portal-warning) 13%, transparent),
+		inset 0 0 30px color-mix(in srgb, var(--portal-accent) 10%, transparent);
+	color: var(--portal-warning);
+	font: 720 0.48rem/1 var(--portal-font-mono);
+	letter-spacing: 0.12em;
+	pointer-events: none;
+	opacity: var(--scene-cursor-opacity);
+	transform: translate(-50%, -50%);
+	transition: opacity 120ms ease;
+}
+
+.constraintLens span {
+	margin-bottom: 16px;
+}
+
+.latticeCategories {
+	position: absolute;
+	right: 26px;
+	bottom: 54px;
+	display: grid;
+	gap: 6px;
+	text-align: right;
+}
+
+.latticeCategories span {
+	color: var(--portal-subtle);
+	font: 700 0.54rem/1 var(--portal-font-mono);
+	letter-spacing: 0.14em;
+}
+
+/* --------------------------------------------------------------------------
+ * Request Wormhole bridge · governed horizontal operation journey
+ * -------------------------------------------------------------------------- */
+
+.gateway[data-symbol='request-wormhole'] {
+	grid-template-rows: minmax(440px, 1fr) auto;
+}
+
+.gateway[data-symbol='request-wormhole'] .wormholeScene {
+	grid-row: 1;
+	background:
+		linear-gradient(color-mix(in srgb, var(--portal-accent) 6%, transparent) 1px, transparent 1px),
+		linear-gradient(90deg, color-mix(in srgb, var(--portal-accent) 6%, transparent) 1px, transparent 1px),
+		radial-gradient(ellipse at 50% 50%, color-mix(in srgb, var(--portal-warning) 8%, transparent), transparent 46%);
+	background-size:
+		34px 34px,
+		34px 34px,
+		auto;
+}
+
+.gateway[data-symbol='request-wormhole'] .narrative {
+	grid-row: 2;
+	grid-template-columns: minmax(200px, 0.7fr) minmax(220px, 1fr) minmax(300px, 0.8fr);
+	align-items: center;
+	gap: 14px 28px;
+	padding: 26px 34px;
+	border-top: 1px solid color-mix(in srgb, var(--portal-warning) 26%, var(--portal-border));
+}
+
+.gateway[data-symbol='request-wormhole'] .personaRail,
+.gateway[data-symbol='request-wormhole'] .eyebrow {
+	grid-column: 1;
+}
+
+.gateway[data-symbol='request-wormhole'] .narrative h2,
+.gateway[data-symbol='request-wormhole'] .narrative > p:not(.eyebrow) {
+	grid-column: 2;
+}
+
+.gateway[data-symbol='request-wormhole'] .narrative h2 {
+	grid-row: 1;
+}
+
+.gateway[data-symbol='request-wormhole'] .narrative > p:not(.eyebrow) {
+	grid-row: 2 / span 2;
+}
+
+.gateway[data-symbol='request-wormhole'] .launchButton {
+	grid-column: 3;
+	grid-row: 1 / span 3;
+	margin: 0;
+}
+
+.requestOrigin,
+.responseDestination {
+	position: relative;
+	z-index: 5;
+	display: grid;
+	width: 200px;
+	padding: 16px;
+	border: 1px solid var(--portal-accent);
+	border-radius: 16px;
+	background: color-mix(in srgb, var(--portal-surface-raised) 96%, var(--portal-canvas));
+	box-shadow:
+		0 18px 42px rgb(0 0 0 / 34%),
+		0 0 26px color-mix(in srgb, var(--portal-accent) 17%, transparent);
+}
+
+.responseDestination {
+	border-color: var(--portal-success);
+	box-shadow:
+		0 18px 42px rgb(0 0 0 / 34%),
+		0 0 26px color-mix(in srgb, var(--portal-success) 17%, transparent);
+}
+
+.requestOrigin > span,
+.responseDestination > span {
+	color: var(--portal-subtle);
+	font: 700 0.5rem/1 var(--portal-font-mono);
+	letter-spacing: 0.13em;
+}
+
+.requestOrigin strong,
+.responseDestination strong {
+	margin-top: 12px;
+	color: var(--portal-accent);
+	font: 820 1.35rem/1 var(--portal-font-mono);
+}
+
+.responseDestination strong {
+	color: var(--portal-success);
+}
+
+.requestOrigin code,
+.responseDestination code {
+	margin-top: 6px;
+	color: var(--portal-ink);
+	font: 720 0.84rem/1.2 var(--portal-font-mono);
+}
+
+.requestOrigin small,
+.responseDestination small {
+	margin-top: 12px;
+	color: var(--portal-subtle);
+	font: 650 0.46rem/1 var(--portal-font-mono);
+	letter-spacing: 0.1em;
+}
+
+/* What each checkpoint checks, under it on hover or focus. */
+
+/* --------------------------------------------------------------------------
+ * Schema Observatory bridge · optical observation and source evidence
+ * -------------------------------------------------------------------------- */
+
+.gateway[data-symbol='schema-observatory'] {
+	grid-template-columns: minmax(0, 3fr) minmax(300px, 2fr);
+}
+
+.gateway[data-symbol='schema-observatory'] .observatoryScene {
+	grid-column: 1;
+	background:
+		radial-gradient(circle at 75% 24%, color-mix(in srgb, var(--portal-success) 12%, transparent), transparent 35%),
+		linear-gradient(180deg, color-mix(in srgb, var(--portal-accent) 4%, transparent), transparent 68%);
+}
+
+.gateway[data-symbol='schema-observatory'] .narrative {
+	grid-column: 2;
+	border-left: 1px solid color-mix(in srgb, var(--portal-success) 24%, var(--portal-border));
+}
+
+/* The observatory drawing (page and launch). See ObservatoryArt for the geometry. */
+.observatoryFrame {
+	position: absolute;
+	bottom: 34px;
+	left: 4%;
+	width: 44%;
+	aspect-ratio: 300 / 250;
+}
+
+.observatoryArt {
+	display: block;
+	width: 100%;
+	height: 100%;
+	overflow: visible;
+}
+
+.domeHalf {
+	transform-box: view-box;
+	transform-origin: 150px 150px;
+}
+
+.domeInterior {
+	fill: color-mix(in srgb, var(--portal-accent) 7%, rgb(6 10 16 / 78%));
+	stroke: color-mix(in srgb, var(--portal-accent) 38%, transparent);
+	stroke-width: 1;
+}
+
+.domeShell {
+	fill: none;
+	stroke: color-mix(in srgb, var(--portal-accent) 22%, var(--portal-surface-raised));
+	stroke-width: 9;
+	filter: drop-shadow(0 0 6px color-mix(in srgb, var(--portal-accent) 30%, transparent));
+}
+
+.domeRibs {
+	fill: none;
+	stroke: color-mix(in srgb, var(--portal-accent) 12%, transparent);
+	stroke-width: 1;
+}
+
+.telescopeMount rect,
+.telescopeMount path {
+	fill: color-mix(in srgb, var(--portal-ink) 10%, var(--portal-surface-raised));
+	stroke: color-mix(in srgb, var(--portal-accent) 40%, transparent);
+	stroke-width: 1;
+}
+
+.telescopeTube {
+	transform-box: view-box;
+	transform-origin: 150px 122px;
+}
+
+.tubeBody {
+	fill: color-mix(in srgb, var(--portal-ink) 14%, var(--portal-surface-raised));
+	stroke: color-mix(in srgb, var(--portal-accent) 60%, transparent);
+	stroke-width: 1.2;
+}
+
+.tubeShield {
+	fill: var(--portal-surface-raised);
+	stroke: var(--portal-accent);
+	stroke-width: 1.2;
+}
+
+.tubeFocuser,
+.tubeFinder {
+	fill: var(--portal-surface);
+	stroke: color-mix(in srgb, var(--portal-accent) 45%, transparent);
+	stroke-width: 1;
+}
+
+.tubeRing {
+	fill: color-mix(in srgb, var(--portal-accent) 38%, var(--portal-surface-raised));
+}
+
+.tubeLens {
+	fill: var(--portal-success);
+	filter: drop-shadow(0 0 4px var(--portal-success));
+}
+
+.tubePivot {
+	fill: var(--portal-canvas);
+	stroke: var(--portal-accent);
+	stroke-width: 1.5;
+}
+
+.observatoryDrum rect {
+	fill: var(--portal-surface);
+	stroke: color-mix(in srgb, var(--portal-accent) 32%, transparent);
+	stroke-width: 1;
+}
+
+.observatoryDrum path {
+	fill: none;
+	stroke: color-mix(in srgb, var(--portal-accent) 14%, transparent);
+	stroke-width: 1;
+}
+
+.observatoryDrum .drumDoor {
+	fill: var(--portal-canvas);
+	stroke: color-mix(in srgb, var(--portal-accent) 26%, transparent);
+}
+
+.telescopeSightLine {
+	stroke: color-mix(in srgb, var(--portal-success) 55%, transparent);
+	stroke-dasharray: 2 5;
+	stroke-linecap: round;
+	stroke-width: 1.2;
+}
+
+/* The page: the dome stands open and the telescope tracks its target. */
+.observatoryArt[data-mode='live'] .domeHalf[data-half='right'] {
+	transform: rotate(20deg);
+}
+
+.observatoryArt[data-mode='live'] .domeHalf[data-half='left'] {
+	transform: rotate(-20deg);
+}
+
+.observatoryArt[data-mode='live'] .telescopeTube {
+	transform: rotate(-40deg);
+	animation: telescopeTrack 7s ease-in-out infinite alternate;
+}
+
+.observatoryArt[data-mode='launch'] .telescopeSightLine {
+	display: none;
+}
+
+/* The launch: the slit opens while the telescope tilts, on the same clock (8–32%). */
+.observatoryArt[data-mode='launch'] .domeHalf[data-half='right'] {
+	animation: domeOpenRight var(--transition-duration) cubic-bezier(0.45, 0, 0.25, 1) both;
+}
+
+.observatoryArt[data-mode='launch'] .domeHalf[data-half='left'] {
+	animation: domeOpenLeft var(--transition-duration) cubic-bezier(0.45, 0, 0.25, 1) both;
+}
+
+.observatoryArt[data-mode='launch'] .telescopeTube {
+	animation: telescopeTilt var(--transition-duration) cubic-bezier(0.45, 0, 0.25, 1) both;
+}
+
+.observatoryArt[data-mode='launch'] .tubeLens {
+	animation: lensGlint var(--transition-duration) ease both;
+}
+
+.modelSky {
+	position: absolute;
+	top: 7%;
+	right: 4%;
+	width: 66%;
+	overflow: visible;
+	filter: drop-shadow(0 0 16px color-mix(in srgb, var(--portal-accent) 18%, transparent));
+	transform: translate(var(--scene-shift-x), var(--scene-shift-y));
+	transition: transform 90ms ease-out;
+}
+
+.skyConnections path {
+	fill: none;
+	stroke: color-mix(in srgb, var(--portal-success) 50%, transparent);
+	stroke-dasharray: 4 8;
+	stroke-width: 1.2;
+	animation: edgeResolve 5s linear infinite;
+}
+
+.skyStars circle:not(.starHalo) {
+	fill: color-mix(in srgb, var(--portal-accent) 65%, var(--portal-surface));
+	stroke: var(--portal-accent);
+}
+
+.starHalo {
+	fill: color-mix(in srgb, var(--portal-accent) 8%, transparent);
+	stroke: color-mix(in srgb, var(--portal-accent) 28%, transparent);
+	animation: nodeEcho 3s ease-out infinite;
+}
+
+.skyStars text {
+	fill: var(--portal-ink);
+	font: 720 7px var(--portal-font-mono);
+}
+
+.observatoryLens {
+	position: absolute;
+	z-index: 5;
+	top: var(--scene-pointer-y);
+	left: var(--scene-pointer-x);
+	display: grid;
+	width: 176px;
+	height: 176px;
+	place-items: center;
+	border: 2px solid color-mix(in srgb, var(--portal-success) 58%, transparent);
+	border-radius: 50%;
+	background:
+		linear-gradient(color-mix(in srgb, var(--portal-success) 9%, transparent) 1px, transparent 1px),
+		linear-gradient(90deg, color-mix(in srgb, var(--portal-success) 9%, transparent) 1px, transparent 1px),
+		color-mix(in srgb, var(--portal-canvas) 68%, transparent);
+	background-size: 18px 18px;
+	box-shadow:
+		0 0 36px color-mix(in srgb, var(--portal-success) 20%, transparent),
+		inset 0 0 34px color-mix(in srgb, var(--portal-accent) 12%, transparent);
+	pointer-events: none;
+	opacity: var(--scene-cursor-opacity);
+	transform: translate(-50%, -50%);
+	transition: opacity 120ms ease;
+}
+
+.observatoryLens::before,
+.observatoryLens::after {
+	position: absolute;
+	background: color-mix(in srgb, var(--portal-success) 42%, transparent);
+	content: '';
+}
+
+.observatoryLens::before {
+	top: 50%;
+	right: -14px;
+	left: -14px;
+	height: 1px;
+}
+
+.observatoryLens::after {
+	top: -14px;
+	bottom: -14px;
+	left: 50%;
+	width: 1px;
+}
+
+.observatoryLens div {
+	display: grid;
+	gap: 5px;
+	padding: 14px;
+	border-radius: 10px;
+	background: color-mix(in srgb, var(--portal-canvas) 88%, transparent);
+	text-align: center;
+}
+
+.observatoryLens span,
+.observatoryLens small {
+	color: var(--portal-subtle);
+	font: 700 0.48rem/1 var(--portal-font-mono);
+	letter-spacing: 0.1em;
+}
+
+.observatoryLens strong {
+	color: var(--portal-success);
+	font: 760 0.68rem/1 var(--portal-font-mono);
+}
+
+.evidenceConsole {
+	position: absolute;
+	right: 24px;
+	bottom: 54px;
+	display: grid;
+	grid-template-columns: auto 1fr;
+	gap: 6px 12px;
+	width: 230px;
+	padding: 14px;
+	border: 1px solid color-mix(in srgb, var(--portal-success) 30%, var(--portal-border));
+	border-radius: 10px;
+	background: color-mix(in srgb, var(--portal-canvas) 84%, transparent);
+}
+
+.evidenceConsole span,
+.evidenceConsole strong {
+	grid-column: 1 / -1;
+	color: var(--portal-subtle);
+	font: 700 0.5rem/1 var(--portal-font-mono);
+	letter-spacing: 0.1em;
+}
+
+.evidenceConsole strong {
+	color: var(--portal-success);
+}
+
+.evidenceConsole i {
+	grid-column: 1 / -1;
+	height: 2px;
+	background: linear-gradient(90deg, var(--portal-success), transparent);
+}
+
+/* --------------------------------------------------------------------------
+ * Full-screen transition foundation · visual choreography remains per tool
+ * -------------------------------------------------------------------------- */
+
+.transitionPortal {
+	--transition-duration: 6000ms;
+	position: fixed;
+	z-index: 10000;
+	inset: 0;
+	overflow: hidden;
+	background: var(--portal-canvas);
+	color: var(--portal-ink);
+}
+
+.transition {
+	position: absolute;
+	display: grid;
+	inset: 0;
+	overflow: hidden;
+	background: var(--portal-canvas);
+}
+
+/* Opens out of the clicked gateway card, and settles to the plain canvas just before the child
+ * app loads, so neither end of the hand-off is a hard cut. */
+.transitionPortal {
+	animation: portalOpen 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.transitionPortal[data-leaving='true'] .transition {
+	opacity: 0;
+	transition: opacity 240ms ease;
+}
+
+@keyframes portalOpen {
+	from {
+		clip-path: inset(var(--from-top, 0) var(--from-right, 0) var(--from-bottom, 0) var(--from-left, 0) round 18px);
+	}
+	to {
+		clip-path: inset(0 0 0 0 round 0);
+	}
+}
+
+/* The landing scene follows the pointer with a little weight, and eases back when it leaves. */
+@property --scene-shift-x {
+	syntax: '<length>';
+	inherits: true;
+	initial-value: 0px;
+}
+
+@property --scene-shift-y {
+	syntax: '<length>';
+	inherits: true;
+	initial-value: 0px;
+}
+
+@property --scene-angle {
+	syntax: '<angle>';
+	inherits: true;
+	initial-value: 0deg;
+}
+
+/* Longhands on purpose: the production CSS minifier (clean-css) cannot read custom properties inside the
+ * `transition` shorthand and drops the whole declaration, which left the pointer unweighted in the build. */
+.gateway {
+	transition-property: --scene-shift-x, --scene-shift-y, --scene-angle;
+	transition-duration: 420ms;
+	transition-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.transitionHeader {
+	position: absolute;
+	top: 26px;
+	right: 30px;
+	left: 30px;
+	z-index: 50;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 20px;
+	opacity: 0;
+	animation: transitionHeader var(--transition-duration) linear forwards;
+}
+
+.transitionHeader span {
+	display: inline-flex;
+	align-items: center;
+	gap: 9px;
+	color: var(--portal-success);
+	font: 760 0.62rem/1 var(--portal-font-mono);
+	letter-spacing: 0.2em;
+}
+
+.transitionHeader span i {
+	width: 7px;
+	height: 7px;
+	border-radius: 50%;
+	background: currentcolor;
+	box-shadow: 0 0 14px currentcolor;
+	animation: signalPulse 1s ease-in-out infinite;
+}
+
+.transitionHeader strong {
+	color: var(--portal-muted);
+	font: 720 0.7rem/1 var(--portal-font-mono);
+	letter-spacing: 0.13em;
+	text-transform: uppercase;
+}
+
+.transitionPhases {
+	position: absolute;
+	right: 30px;
+	bottom: 25px;
+	left: 30px;
+	z-index: 50;
+	display: grid;
+	grid-template-columns: repeat(4, minmax(0, 1fr));
+	gap: 8px;
+}
+
+.transitionPhases span {
+	position: relative;
+	display: grid;
+	gap: 7px;
+	padding-top: 10px;
+	border-top: 1px solid color-mix(in srgb, var(--portal-accent) 24%, var(--portal-border));
+	color: var(--portal-subtle);
+	font: 680 0.58rem/1.3 var(--portal-font-mono);
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+	opacity: 0.28;
+	animation: phaseIlluminate var(--transition-duration) linear forwards;
+}
+
+.transitionPhases span::before {
+	position: absolute;
+	top: -1px;
+	left: 0;
+	width: 0;
+	height: 1px;
+	background: var(--portal-accent);
+	box-shadow: 0 0 12px var(--portal-accent);
+	content: '';
+	animation: phaseProgress var(--transition-duration) linear forwards;
+}
+
+.transitionPhases span:nth-child(2),
+.transitionPhases span:nth-child(2)::before {
+	animation-delay: calc(var(--transition-duration) * 0.2);
+}
+
+.transitionPhases span:nth-child(3),
+.transitionPhases span:nth-child(3)::before {
+	animation-delay: calc(var(--transition-duration) * 0.4);
+}
+
+.transitionPhases span:nth-child(4),
+.transitionPhases span:nth-child(4)::before {
+	animation-delay: calc(var(--transition-duration) * 0.6);
+}
+
+.transitionPhases small {
+	color: var(--portal-accent);
+	font: inherit;
+}
+
+.skipTransition {
+	position: fixed;
+	right: 28px;
+	bottom: 74px;
+	z-index: 10020;
+	padding: 9px 12px;
+	border: 1px solid color-mix(in srgb, var(--portal-accent) 36%, var(--portal-border));
+	border-radius: 999px;
+	background: color-mix(in srgb, var(--portal-canvas) 82%, transparent);
+	color: var(--portal-muted);
+	cursor: pointer;
+	font: 700 0.58rem/1 var(--portal-font-mono);
+	letter-spacing: 0.11em;
+	opacity: 0;
+	backdrop-filter: blur(10px);
+	animation: revealSkip 700ms 900ms ease forwards;
+}
+
+/* Component Forge transition */
+
+.forgeTransition {
+	background:
+		linear-gradient(color-mix(in srgb, var(--portal-accent) 8%, transparent) 1px, transparent 1px),
+		linear-gradient(90deg, color-mix(in srgb, var(--portal-accent) 8%, transparent) 1px, transparent 1px),
+		radial-gradient(circle at center, color-mix(in srgb, var(--portal-accent) 14%, transparent), transparent 44%),
+		var(--portal-canvas);
+	background-size:
+		46px 46px,
+		46px 46px,
+		auto,
+		auto;
+}
+
+.forgeTransitionBay {
+	position: absolute;
+	inset: 68px 5% 92px;
+}
+
+/* One fixed-size stage, so each part lands exactly on its slot. Stage coordinates: 760 × 560 px.
+   Bays: top row centres (150, 38) (380, 38) (610, 38); bottom row (150, 506) (380, 506) (610, 506).
+   The Chart Frame sits at x 200–560, y 165–395. --dock-x/--dock-y = bay centre minus the part's final centre. */
+.forgeStage {
+	position: absolute;
+	top: 50%;
+	left: 50%;
+	width: 760px;
+	height: 560px;
+	transform: translate(-50%, -50%) scale(var(--forge-scale, 1));
+	--forge-scale: 1;
+	animation: forgeStageDeploy var(--transition-duration) cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+@media (max-height: 860px) {
+	.forgeStage {
+		--forge-scale: 0.84;
+	}
+}
+
+@media (max-height: 720px), (max-width: 980px) {
+	.forgeStage {
+		--forge-scale: 0.66;
+	}
+}
+
+@media (max-width: 620px) {
+	.forgeStage {
+		--forge-scale: 0.46;
+	}
+}
+
+.forgeBay {
+	position: absolute;
+	display: grid;
+	width: 200px;
+	height: 92px;
+	align-items: end;
+	justify-items: center;
+	padding-bottom: 7px;
+	border: 1px solid color-mix(in srgb, var(--portal-accent) 46%, transparent);
+	border-radius: 12px;
+	background:
+		linear-gradient(180deg, color-mix(in srgb, var(--portal-accent) 9%, transparent), transparent 70%),
+		color-mix(in srgb, var(--portal-surface) 88%, transparent);
+	box-shadow: 0 0 24px color-mix(in srgb, var(--portal-accent) 12%, transparent);
+	opacity: 0;
+	animation: forgeBayTop var(--transition-duration) cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+}
+
+.forgeBay span {
+	color: var(--portal-subtle);
+	font: 700 0.52rem/1 var(--portal-font-mono);
+	letter-spacing: 0.16em;
+	text-transform: uppercase;
+}
+
+.forgeBay[data-bay='1'] {
+	top: 0;
+	left: 50px;
+}
+
+.forgeBay[data-bay='2'] {
+	top: 0;
+	left: 280px;
+	animation-delay: 60ms;
+}
+
+.forgeBay[data-bay='3'] {
+	top: 0;
+	left: 510px;
+	animation-delay: 120ms;
+}
+
+.forgeBay[data-bay='4'],
+.forgeBay[data-bay='5'],
+.forgeBay[data-bay='6'] {
+	top: 468px;
+	animation-name: forgeBayBottom;
+}
+
+.forgeBay[data-bay='4'] {
+	left: 50px;
+}
+
+.forgeBay[data-bay='5'] {
+	left: 280px;
+	animation-delay: 60ms;
+}
+
+.forgeBay[data-bay='6'] {
+	left: 510px;
+	animation-delay: 120ms;
+}
+
+.forgeFrame {
+	position: absolute;
+	top: 165px;
+	left: 200px;
+	width: 360px;
+	height: 230px;
+	animation: forgeFrameBreathe var(--transition-duration) cubic-bezier(0.3, 0, 0.2, 1) forwards;
+}
+
+.forgePart {
+	position: absolute;
+	opacity: 0;
+	animation: forgePartDock calc(var(--transition-duration) * 0.3) cubic-bezier(0.55, 0, 0.2, 1) both;
+}
+
+.forgePart[data-part='card'] {
+	inset: 0;
+	--dock-x: -230px;
+	--dock-y: -242px;
+	--dock-scale: 0.24;
+	animation-delay: 240ms;
+}
+
+.forgePart[data-part='title'] {
+	top: 17px;
+	left: 22px;
+	display: grid;
+	gap: 3px;
+	width: 170px;
+	height: 34px;
+	--dock-x: 73px;
+	--dock-y: -161px;
+	--dock-scale: 0.8;
+	animation-delay: 360ms;
+}
+
+.forgePart[data-part='switch'] {
+	top: 19px;
+	left: 200px;
+	display: flex;
+	width: 116px;
+	height: 24px;
+	overflow: hidden;
+	border: 1px solid var(--portal-border);
+	border-radius: 7px;
+	--dock-x: 152px;
+	--dock-y: -158px;
+	--dock-scale: 1;
+	animation-delay: 480ms;
+}
+
+.forgePart[data-part='bars'] {
+	top: 62px;
+	left: 22px;
+	display: grid;
+	gap: 7px;
+	width: 318px;
+	height: 124px;
+	--dock-x: -231px;
+	--dock-y: 217px;
+	--dock-scale: 0.42;
+	animation-delay: 600ms;
+}
+
+.forgePart[data-part='axis'] {
+	top: 194px;
+	left: 22px;
+	display: flex;
+	justify-content: space-between;
+	width: 318px;
+	height: 18px;
+	padding-top: 5px;
+	padding-left: 112px;
+	border-top: 1px solid var(--portal-border);
+	--dock-x: -1px;
+	--dock-y: 138px;
+	--dock-scale: 0.55;
+	animation-delay: 720ms;
+}
+
+.forgePart[data-part='menu'] {
+	top: 19px;
+	left: 324px;
+	display: grid;
+	width: 22px;
+	height: 24px;
+	place-items: center;
+	border-radius: 6px;
+	--dock-x: 75px;
+	--dock-y: 310px;
+	--dock-scale: 1.6;
+	animation-delay: 840ms;
+}
+
+.forgeCardFace {
+	position: absolute;
+	inset: 0;
+	border: 1px solid color-mix(in srgb, var(--portal-ink) 22%, transparent);
+	border-radius: 14px;
+	background: var(--portal-surface);
+	animation: forgeDepth var(--transition-duration) ease forwards;
+}
+
+.forgePart[data-part='title'] b {
+	color: var(--portal-ink);
+	font: 700 1rem/1.1 var(--portal-font-mono);
+	animation: forgeType var(--transition-duration) linear forwards;
+}
+
+.forgePart[data-part='title'] small,
+.forgePart[data-part='axis'] small,
+.forgePart[data-part='bars'] small {
+	color: var(--portal-subtle);
+	font: 600 0.6rem/1 var(--portal-font-mono);
+}
+
+.forgePart[data-part='switch'] em {
+	display: grid;
+	flex: 1 1 auto;
+	place-items: center;
+	padding: 0 6px;
+	color: var(--portal-muted);
+	font: 650 0.58rem/1 var(--portal-font-mono);
+	font-style: normal;
+}
+
+.forgePart[data-part='switch'] em[data-on] {
+	background: color-mix(in srgb, var(--portal-ink) 12%, transparent);
+	color: var(--portal-ink);
+	animation: forgeTintChip var(--transition-duration) ease forwards;
+}
+
+.forgePart[data-part='bars'] span {
+	display: grid;
+	grid-template-columns: 104px 1fr;
+	gap: 8px;
+	align-items: center;
+}
+
+.forgePart[data-part='bars'] i {
+	display: block;
+	height: 12px;
+	border-radius: 3px 5px 5px 3px;
+	background: color-mix(in srgb, var(--portal-ink) 26%, transparent);
+	animation: forgeTintBar var(--transition-duration) ease forwards;
+}
+
+.forgePart[data-part='menu'] b {
+	color: var(--portal-muted);
+	font: 800 0.9rem/1 var(--portal-font-mono);
+}
+
+/* "space": the 16 px inner padding, measured on the frame for a moment. */
+.forgeSpacing {
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+	opacity: 0;
+	animation: forgeSpacingShow var(--transition-duration) ease forwards;
+}
+
+.forgeSpacing i {
+	position: absolute;
+	border-color: var(--portal-warning);
+	border-style: dashed;
+	border-width: 0;
+}
+
+.forgeSpacing i:first-child {
+	top: 0;
+	bottom: 0;
+	left: 22px;
+	border-left-width: 1px;
+}
+
+.forgeSpacing i:nth-child(2) {
+	top: 17px;
+	right: 0;
+	left: 0;
+	border-top-width: 1px;
+}
+
+.forgeSpacing small {
+	position: absolute;
+	top: 2px;
+	left: 4px;
+	color: var(--portal-warning);
+	font: 700 0.56rem/1 var(--portal-font-mono);
+}
+
+.forgeTokens {
+	position: absolute;
+	top: 412px;
+	left: 50%;
+	display: flex;
+	gap: 10px;
+	transform: translateX(-50%);
+}
+
+.forgeTokens span {
+	display: grid;
+	gap: 3px;
+	min-width: 104px;
+	padding: 7px 11px;
+	border: 1px solid var(--portal-border);
+	border-radius: 9px;
+	background: var(--portal-surface);
+	color: var(--portal-muted);
+	font: 650 0.64rem/1 var(--portal-font-mono);
+	opacity: 0;
+	animation: forgeTokenApply var(--transition-duration) ease forwards;
+}
+
+.forgeTokens span small {
+	color: var(--portal-subtle);
+	font: 700 0.5rem/1 var(--portal-font-mono);
+	letter-spacing: 0.14em;
+	text-transform: uppercase;
+}
+
+.forgeTokens span[data-step='2'] {
+	animation-delay: 360ms;
+}
+
+.forgeTokens span[data-step='3'] {
+	animation-delay: 720ms;
+}
+
+.forgeTokens span[data-step='4'] {
+	animation-delay: 1080ms;
+}
+
+.storybookBlueprint {
+	position: absolute;
+	inset: 5% 8%;
+	display: grid;
+	grid-template-columns: 22% 1fr;
+	grid-template-rows: 1fr 24%;
+	border: 1px solid var(--portal-accent);
+	border-radius: 16px;
+	background: var(--portal-canvas);
+	box-shadow: 0 0 80px color-mix(in srgb, var(--portal-accent) 22%, transparent);
+	opacity: 0;
+	transform: scaleX(0.45);
+	transform-origin: center;
+	animation: blueprintDeploy var(--transition-duration) cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.blueprintNav {
+	grid-row: 1 / 3;
+	display: grid;
+	align-content: start;
+	gap: 16px;
+	padding: 28px 20px;
+	border-right: 1px solid var(--portal-border);
+}
+
+.blueprintNav i,
+.blueprintCanvas i,
+.blueprintControls {
+	display: block;
+	height: 8px;
+	border-radius: 99px;
+	background: color-mix(in srgb, var(--portal-accent) 25%, var(--portal-surface-raised));
+}
+
+.blueprintCanvas {
+	display: grid;
+	grid-template-columns: repeat(3, 1fr);
+	gap: 20px;
+	padding: 7%;
+}
+
+.blueprintCanvas i {
+	height: auto;
+	border: 1px solid color-mix(in srgb, var(--portal-accent) 38%, transparent);
+	border-radius: 14px;
+	background: color-mix(in srgb, var(--portal-accent) 7%, var(--portal-surface));
+}
+
+.blueprintControls {
+	margin: 2% 5%;
+	height: auto;
+	border-radius: 10px;
+}
+
+.forgeHandoff {
+	position: absolute;
+	z-index: 80;
+	inset: 0;
+	background: var(--portal-canvas);
+	opacity: 0;
+	animation: finalHandoff var(--transition-duration) linear forwards;
+}
+
+/* Type Lattice transition */
+
+.latticeTransition {
+	background:
+		linear-gradient(
+			30deg,
+			transparent 49.7%,
+			color-mix(in srgb, var(--portal-accent) 8%, transparent) 50%,
+			transparent 50.3%
+		),
+		linear-gradient(
+			-30deg,
+			transparent 49.7%,
+			color-mix(in srgb, var(--portal-warning) 7%, transparent) 50%,
+			transparent 50.3%
+		),
+		radial-gradient(circle at center, color-mix(in srgb, var(--portal-warning) 8%, transparent), transparent 42%),
+		var(--portal-canvas);
+	background-size:
+		90px 156px,
+		90px 156px,
+		auto,
+		auto;
+}
+
+.latticeTransitionField {
+	position: absolute;
+	inset: 66px 4% 90px;
+}
+
+.exportGlyphs span {
+	position: absolute;
+	padding: 8px 11px;
+	border-left: 1px solid var(--portal-warning);
+	background: color-mix(in srgb, var(--portal-canvas) 78%, transparent);
+	color: var(--portal-muted);
+	font: 700 0.7rem/1 var(--portal-font-mono);
+	opacity: 0;
+	animation: glyphResolve var(--transition-duration) cubic-bezier(0.18, 0.86, 0.22, 1) forwards;
+}
+
+.exportGlyphs span[data-index='1'] {
+	top: 12%;
+	left: 5%;
+	--glyph-x: 38vw;
+	--glyph-y: 24vh;
+}
+
+.exportGlyphs span[data-index='2'] {
+	top: 42%;
+	left: 2%;
+	--glyph-x: 40vw;
+	--glyph-y: 0vh;
+	animation-delay: 90ms;
+}
+
+.exportGlyphs span[data-index='3'] {
+	bottom: 10%;
+	left: 12%;
+	--glyph-x: 31vw;
+	--glyph-y: -25vh;
+	animation-delay: 180ms;
+}
+
+.exportGlyphs span[data-index='4'] {
+	top: 10%;
+	right: 7%;
+	--glyph-x: -36vw;
+	--glyph-y: 25vh;
+	animation-delay: 120ms;
+}
+
+.exportGlyphs span[data-index='5'] {
+	top: 44%;
+	right: 2%;
+	--glyph-x: -40vw;
+	--glyph-y: 0vh;
+	animation-delay: 210ms;
+}
+
+.exportGlyphs span[data-index='6'] {
+	right: 13%;
+	bottom: 8%;
+	--glyph-x: -31vw;
+	--glyph-y: -26vh;
+	animation-delay: 300ms;
+}
+
+.constraintGraph {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	opacity: 0;
+}
+
+.constraintGraph path {
+	fill: none;
+	stroke: color-mix(in srgb, var(--portal-accent) 46%, transparent);
+	stroke-dasharray: 8 12;
+	stroke-width: 1.2;
+	animation: constraintDraw var(--transition-duration) linear forwards;
+}
+
+.crystalPrism {
+	position: absolute;
+	top: 50%;
+	left: 50%;
+	width: 220px;
+	height: 250px;
+	filter: drop-shadow(0 0 32px color-mix(in srgb, var(--portal-accent) 46%, transparent));
+	opacity: 0;
+	transform: translate(-50%, -50%) scale(0.35);
+	animation: crystalForm var(--transition-duration) cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.crystalFaceOne,
+.crystalFaceTwo,
+.crystalFaceThree {
+	position: absolute;
+	inset: 0;
+	clip-path: polygon(50% 0, 100% 28%, 100% 72%, 50% 100%, 0 72%, 0 28%);
+	background: linear-gradient(
+		145deg,
+		color-mix(in srgb, var(--portal-accent) 60%, transparent),
+		color-mix(in srgb, var(--portal-success) 24%, transparent)
+	);
+	border: 1px solid var(--portal-accent);
+}
+
+.crystalFaceTwo {
+	clip-path: polygon(50% 0, 100% 28%, 50% 52%, 0 28%);
+	background: color-mix(in srgb, var(--portal-warning) 22%, transparent);
+}
+
+.crystalFaceThree {
+	clip-path: polygon(50% 52%, 100% 28%, 100% 72%, 50% 100%);
+	background: color-mix(in srgb, var(--portal-success) 24%, transparent);
+}
+
+.crystalPrism strong {
+	position: absolute;
+	z-index: 3;
+	inset: 0;
+	display: grid;
+	place-items: center;
+	color: var(--portal-ink);
+	font: 840 2.6rem/1 var(--portal-font-mono);
+}
+
+.prismRefractions {
+	position: absolute;
+	top: 50%;
+	left: 50%;
+	width: 0;
+	height: 0;
+}
+
+.prismRefractions span {
+	position: absolute;
+	width: 180px;
+	padding: 10px;
+	border-bottom: 1px solid var(--portal-accent);
+	color: var(--portal-accent);
+	font: 720 0.58rem/1 var(--portal-font-mono);
+	letter-spacing: 0.1em;
+	opacity: 0;
+	animation: refractCategory var(--transition-duration) ease forwards;
+}
+
+.prismRefractions span:first-child {
+	--refraction-x: -38vw;
+	--refraction-y: -23vh;
+}
+
+.prismRefractions span:nth-child(2) {
+	--refraction-x: 24vw;
+	--refraction-y: -23vh;
+	animation-delay: 80ms;
+}
+
+.prismRefractions span:nth-child(3) {
+	--refraction-x: -38vw;
+	--refraction-y: 22vh;
+	animation-delay: 160ms;
+}
+
+.prismRefractions span:nth-child(4) {
+	--refraction-x: 24vw;
+	--refraction-y: 22vh;
+	animation-delay: 240ms;
+}
+
+.referencePlane {
+	position: absolute;
+	inset: 5% 7%;
+	display: grid;
+	grid-template-columns: 20% 1fr 22%;
+	gap: 1px;
+	background: var(--portal-border);
+	border: 1px solid var(--portal-accent);
+	border-radius: 14px;
+	box-shadow: 0 0 70px color-mix(in srgb, var(--portal-accent) 22%, transparent);
+	clip-path: polygon(50% 48%, 50% 48%, 50% 52%, 50% 52%);
+	opacity: 0;
+	animation: referenceUnfold var(--transition-duration) cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.referenceTree,
+.referenceContent,
+.referenceIndex {
+	display: grid;
+	align-content: start;
+	gap: 15px;
+	padding: 26px 18px;
+	background: var(--portal-canvas);
+}
+
+.referenceTree i,
+.referenceContent i,
+.referenceIndex i {
+	display: block;
+	height: 8px;
+	border-radius: 99px;
+	background: color-mix(in srgb, var(--portal-accent) 23%, var(--portal-surface-raised));
+}
+
+.referenceContent i:first-child {
+	height: 38px;
+}
+
+.latticeHandoff {
+	position: absolute;
+	z-index: 80;
+	inset: 0;
+	background: linear-gradient(
+		135deg,
+		var(--portal-canvas),
+		color-mix(in srgb, var(--portal-accent) 8%, var(--portal-canvas))
+	);
+	clip-path: polygon(0 0, 0 0, 0 100%, 0 100%);
+	animation: facetHandoff var(--transition-duration) ease forwards;
+}
+
+/* Request Wormhole transition */
+
+.wormholeTransition {
+	background:
+		linear-gradient(color-mix(in srgb, var(--portal-accent) 6%, transparent) 1px, transparent 1px),
+		linear-gradient(90deg, color-mix(in srgb, var(--portal-accent) 6%, transparent) 1px, transparent 1px),
+		linear-gradient(
+			90deg,
+			color-mix(in srgb, var(--portal-canvas) 96%, transparent),
+			color-mix(in srgb, var(--portal-warning) 5%, var(--portal-canvas)),
+			color-mix(in srgb, var(--portal-canvas) 96%, transparent)
+		);
+	background-size:
+		42px 42px,
+		42px 42px,
+		auto;
+}
+
+.wormholeTransitionField {
+	position: absolute;
+	inset: 68px 4% 92px;
+}
+
+/* The nested horizon (API reference page and launch). Stage coordinates: 1100 × 520 px, centre (550, 260).
+   Ring radii 230/196/162/128/94; the request crosses the left halves at x = 320/354/388/422/456 and the
+   answer crosses the right halves at x = 644/678/712/746/780. The keyframe percentages below are those
+   crossing times, so every check ticks exactly when the bullet passes its ring. */
+.horizonStage {
+	position: absolute;
+	top: 50%;
+	left: 50%;
+	width: 1100px;
+	height: 520px;
+	transform: translate(-50%, -50%) scale(var(--horizon-scale));
+	--horizon-scale: 1;
+}
+
+.horizonStage[data-mode='live'] {
+	--horizon-scale: 0.8;
+	transform: translate(calc(-50% + var(--scene-shift-x, 0px)), calc(-50% + var(--scene-shift-y, 0px)))
+		scale(var(--horizon-scale));
+}
+
+.horizonStage[data-mode='launch'] {
+	animation: horizonStageExit var(--transition-duration) ease forwards;
+}
+
+@media (max-height: 860px) {
+	.horizonStage[data-mode='launch'] {
+		--horizon-scale: 0.88;
+	}
+}
+
+@media (max-width: 1240px) {
+	.horizonStage[data-mode='live'] {
+		--horizon-scale: 0.66;
+	}
+
+	.horizonStage[data-mode='launch'] {
+		--horizon-scale: 0.8;
+	}
+}
+
+@media (max-width: 920px) {
+	.horizonStage[data-mode='live'] {
+		--horizon-scale: 0.5;
+	}
+
+	.horizonStage[data-mode='launch'] {
+		--horizon-scale: 0.6;
+	}
+}
+
+@media (max-width: 600px) {
+	.horizonStage[data-mode='live'] {
+		--horizon-scale: 0.32;
+	}
+
+	.horizonStage[data-mode='launch'] {
+		--horizon-scale: 0.36;
+	}
+}
+
+.horizonSvg {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	overflow: visible;
+}
+
+.horizonPath {
+	stroke: color-mix(in srgb, var(--portal-accent) 30%, transparent);
+	stroke-dasharray: 3 7;
+	stroke-width: 1.5;
+}
+
+.horizonRings circle {
+	fill: none;
+	stroke: color-mix(in srgb, var(--portal-accent) 17%, transparent);
+	stroke-width: 1;
+}
+
+.horizonArcIn,
+.horizonArcOut {
+	fill: none;
+	stroke: var(--portal-accent);
+	stroke-dasharray: 1 1;
+	stroke-dashoffset: 1;
+	stroke-linecap: round;
+	stroke-width: 2.4;
+	filter: drop-shadow(0 0 5px color-mix(in srgb, var(--portal-accent) 70%, transparent));
+}
+
+.horizonArcOut {
+	stroke: var(--portal-success);
+	filter: drop-shadow(0 0 5px color-mix(in srgb, var(--portal-success) 70%, transparent));
+}
+
+.horizonCoreDisc {
+	fill: #020304;
+	stroke: color-mix(in srgb, var(--portal-warning) 46%, transparent);
+	stroke-width: 2;
+	filter: drop-shadow(0 0 18px color-mix(in srgb, var(--portal-accent) 36%, transparent));
+}
+
+.horizonRipple {
+	fill: none;
+	stroke: var(--portal-accent);
+	stroke-width: 2;
+	opacity: 0;
+	transform-box: fill-box;
+	transform-origin: center;
+}
+
+.horizonChip {
+	position: absolute;
+	z-index: 6;
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	height: 26px;
+	padding: 0 10px 0 7px;
+	border: 1px solid color-mix(in srgb, var(--portal-warning) 50%, transparent);
+	border-radius: 7px;
+	background: var(--portal-canvas);
+	color: var(--portal-warning);
+	font: 720 0.66rem/1 var(--portal-font-mono);
+	letter-spacing: 0.1em;
+	white-space: nowrap;
+	transform: translateY(-50%);
+}
+
+.horizonChip[data-side='in'] {
+	right: 556px;
+	--tick-colour: var(--portal-accent);
+}
+
+.horizonChip[data-side='out'] {
+	left: 556px;
+	--tick-colour: var(--portal-success);
+}
+
+.horizonChip i {
+	display: grid;
+	width: 12px;
+	height: 12px;
+	place-items: center;
+	border: 1px solid currentColor;
+	border-radius: 3px;
+}
+
+.horizonChip svg {
+	width: 10px;
+	height: 10px;
+}
+
+.horizonChip path {
+	fill: none;
+	stroke: var(--tick-colour);
+	stroke-dasharray: 1 1;
+	stroke-dashoffset: 1;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+	stroke-width: 2;
+}
+
+.horizonStage[data-mode='live'] .horizonChip {
+	cursor: help;
+	outline: none;
+}
+
+.horizonStage[data-mode='live'] .horizonChip:hover,
+.horizonStage[data-mode='live'] .horizonChip:focus-visible {
+	z-index: 7;
+	box-shadow: 0 0 16px color-mix(in srgb, var(--portal-warning) 40%, transparent);
+}
+
+/* What each step does, beside it on hover or focus, on the outer side so it never covers another step. */
+.horizonStage[data-mode='live'] .horizonChip::after {
+	position: absolute;
+	top: 50%;
+	width: max-content;
+	max-width: 210px;
+	padding: 7px 9px;
+	border: 1px solid color-mix(in srgb, var(--portal-warning) 54%, transparent);
+	border-radius: 8px;
+	background: var(--portal-surface-raised);
+	color: var(--portal-ink);
+	content: attr(data-check);
+	font: 600 0.66rem/1.3 var(--portal-font-sans);
+	letter-spacing: 0;
+	opacity: 0;
+	pointer-events: none;
+	transform: translateY(-50%);
+	transition: opacity 180ms ease;
+}
+
+.horizonStage[data-mode='live'] .horizonChip[data-side='in']::after {
+	right: calc(100% + 10px);
+}
+
+.horizonStage[data-mode='live'] .horizonChip[data-side='out']::after {
+	left: calc(100% + 10px);
+}
+
+.horizonStage[data-mode='live'] .horizonChip:hover::after,
+.horizonStage[data-mode='live'] .horizonChip:focus-visible::after {
+	opacity: 1;
+}
+
+.horizonCaption {
+	position: absolute;
+	top: 496px;
+	left: 550px;
+	display: grid;
+	justify-items: center;
+	gap: 5px;
+	transform: translateX(-50%);
+}
+
+.horizonCaption strong {
+	color: var(--portal-accent);
+	font: 820 0.8rem/1 var(--portal-font-mono);
+	letter-spacing: 0.16em;
+}
+
+.horizonCaption span {
+	color: var(--portal-subtle);
+	font: 650 0.48rem/1 var(--portal-font-mono);
+	letter-spacing: 0.14em;
+}
+
+.horizonRequest,
+.horizonResponse {
+	position: absolute;
+	top: 260px;
+	left: 0;
+	z-index: 8;
+	transform: translateY(-50%);
+}
+
+.horizonResponse {
+	left: 900px;
+}
+
+.horizonBullet {
+	position: absolute;
+	top: 260px;
+	left: 0;
+	z-index: 9;
+	width: 14px;
+	height: 14px;
+	margin: -7px 0 0 -7px;
+	border-radius: 50%;
+	background: var(--portal-accent);
+	box-shadow:
+		0 0 12px var(--portal-accent),
+		0 0 30px color-mix(in srgb, var(--portal-accent) 60%, transparent);
+	opacity: 0;
+}
+
+.horizonBullet::before {
+	position: absolute;
+	top: 50%;
+	right: 50%;
+	width: 64px;
+	height: 2px;
+	margin-top: -1px;
+	background: linear-gradient(90deg, transparent, currentColor);
+	color: var(--portal-accent);
+	content: '';
+}
+
+.horizonBullet[data-leg='out'] {
+	background: var(--portal-success);
+	box-shadow:
+		0 0 12px var(--portal-success),
+		0 0 30px color-mix(in srgb, var(--portal-success) 60%, transparent);
+}
+
+.horizonBullet[data-leg='out']::before {
+	color: var(--portal-success);
+}
+
+.horizonDot {
+	position: absolute;
+	top: 260px;
+	left: 550px;
+	z-index: 9;
+	width: 10px;
+	height: 10px;
+	margin: -5px 0 0 -5px;
+	border-radius: 50%;
+	background: #fff;
+	box-shadow:
+		0 0 12px #fff,
+		0 0 28px var(--portal-accent);
+	opacity: 0;
+}
+
+/* The launch: one pass, six seconds. */
+.horizonStage[data-mode='launch'] .horizonBullet[data-leg='in'] {
+	animation: horizonLaunchIn var(--transition-duration) linear forwards;
+}
+
+.horizonStage[data-mode='launch'] .horizonBullet[data-leg='out'] {
+	animation: horizonLaunchOut var(--transition-duration) linear forwards;
+}
+
+.horizonStage[data-mode='launch'] .horizonDot {
+	animation: horizonLaunchDot var(--transition-duration) ease forwards;
+}
+
+.horizonStage[data-mode='launch'] .horizonRipple {
+	animation: horizonLaunchRipple var(--transition-duration) ease-out forwards;
+}
+
+.horizonStage[data-mode='launch'] .horizonArcIn {
+	animation: horizonLaunchArcIn var(--transition-duration) ease-out both;
+}
+
+.horizonStage[data-mode='launch'] .horizonArcOut {
+	animation: horizonLaunchArcOut var(--transition-duration) ease-out both;
+}
+
+.horizonStage[data-mode='launch'] .horizonChip[data-side='in'] {
+	animation: horizonLaunchTickIn var(--transition-duration) ease both;
+}
+
+.horizonStage[data-mode='launch'] .horizonChip[data-side='out'] {
+	animation: horizonLaunchTickOut var(--transition-duration) ease both;
+}
+
+.horizonStage[data-mode='launch'] .horizonChip[data-side='in'] path {
+	animation: horizonLaunchCheckIn var(--transition-duration) ease both;
+}
+
+.horizonStage[data-mode='launch'] .horizonChip[data-side='out'] path {
+	animation: horizonLaunchCheckOut var(--transition-duration) ease both;
+}
+
+/* The page: the same round trip, every 5.6 seconds. */
+.horizonStage[data-mode='live'] .horizonBullet[data-leg='in'] {
+	animation: horizonLiveIn 5.6s linear infinite;
+}
+
+.horizonStage[data-mode='live'] .horizonBullet[data-leg='out'] {
+	animation: horizonLiveOut 5.6s linear infinite;
+}
+
+.horizonStage[data-mode='live'] .horizonDot {
+	animation: horizonLiveDot 5.6s ease infinite;
+}
+
+.horizonStage[data-mode='live'] .horizonRipple {
+	animation: horizonLiveRipple 5.6s ease-out infinite;
+}
+
+.horizonStage[data-mode='live'] .horizonArcIn {
+	animation: horizonLiveArcIn 5.6s ease-out infinite;
+}
+
+.horizonStage[data-mode='live'] .horizonArcOut {
+	animation: horizonLiveArcOut 5.6s ease-out infinite;
+}
+
+.horizonStage[data-mode='live'] .horizonChip[data-side='in'] {
+	animation: horizonLiveTickIn 5.6s ease infinite;
+}
+
+.horizonStage[data-mode='live'] .horizonChip[data-side='out'] {
+	animation: horizonLiveTickOut 5.6s ease infinite;
+}
+
+.horizonStage[data-mode='live'] .horizonChip[data-side='in'] path {
+	animation: horizonLiveCheckIn 5.6s ease infinite;
+}
+
+.horizonStage[data-mode='live'] .horizonChip[data-side='out'] path {
+	animation: horizonLiveCheckOut 5.6s ease infinite;
+}
+
+.horizonStage[data-mode='live'] .responseDestination {
+	animation: horizonLiveArrive 5.6s ease infinite;
+}
+
+/* Each ring starts when the bullet reaches it (offsets from the first ring crossed). */
+.horizonStage[data-mode='launch'] [data-ring='2'] .horizonArcIn,
+.horizonStage[data-mode='launch'] .horizonChip[data-side='in'][data-ring='2'],
+.horizonStage[data-mode='launch'] .horizonChip[data-side='in'][data-ring='2'] path {
+	animation-delay: 130ms;
+}
+
+.horizonStage[data-mode='launch'] [data-ring='3'] .horizonArcIn,
+.horizonStage[data-mode='launch'] .horizonChip[data-side='in'][data-ring='3'],
+.horizonStage[data-mode='launch'] .horizonChip[data-side='in'][data-ring='3'] path {
+	animation-delay: 259ms;
+}
+
+.horizonStage[data-mode='launch'] [data-ring='4'] .horizonArcIn,
+.horizonStage[data-mode='launch'] .horizonChip[data-side='in'][data-ring='4'],
+.horizonStage[data-mode='launch'] .horizonChip[data-side='in'][data-ring='4'] path {
+	animation-delay: 389ms;
+}
+
+.horizonStage[data-mode='launch'] [data-ring='5'] .horizonArcIn,
+.horizonStage[data-mode='launch'] .horizonChip[data-side='in'][data-ring='5'],
+.horizonStage[data-mode='launch'] .horizonChip[data-side='in'][data-ring='5'] path {
+	animation-delay: 519ms;
+}
+
+.horizonStage[data-mode='launch'] [data-ring='4'] .horizonArcOut,
+.horizonStage[data-mode='launch'] .horizonChip[data-side='out'][data-ring='4'],
+.horizonStage[data-mode='launch'] .horizonChip[data-side='out'][data-ring='4'] path {
+	animation-delay: 96ms;
+}
+
+.horizonStage[data-mode='launch'] [data-ring='3'] .horizonArcOut,
+.horizonStage[data-mode='launch'] .horizonChip[data-side='out'][data-ring='3'],
+.horizonStage[data-mode='launch'] .horizonChip[data-side='out'][data-ring='3'] path {
+	animation-delay: 186ms;
+}
+
+.horizonStage[data-mode='launch'] [data-ring='2'] .horizonArcOut,
+.horizonStage[data-mode='launch'] .horizonChip[data-side='out'][data-ring='2'],
+.horizonStage[data-mode='launch'] .horizonChip[data-side='out'][data-ring='2'] path {
+	animation-delay: 282ms;
+}
+
+.horizonStage[data-mode='launch'] [data-ring='1'] .horizonArcOut,
+.horizonStage[data-mode='launch'] .horizonChip[data-side='out'][data-ring='1'],
+.horizonStage[data-mode='launch'] .horizonChip[data-side='out'][data-ring='1'] path {
+	animation-delay: 372ms;
+}
+
+.horizonStage[data-mode='live'] [data-ring='2'] .horizonArcIn,
+.horizonStage[data-mode='live'] .horizonChip[data-side='in'][data-ring='2'],
+.horizonStage[data-mode='live'] .horizonChip[data-side='in'][data-ring='2'] path {
+	animation-delay: 197ms;
+}
+
+.horizonStage[data-mode='live'] [data-ring='3'] .horizonArcIn,
+.horizonStage[data-mode='live'] .horizonChip[data-side='in'][data-ring='3'],
+.horizonStage[data-mode='live'] .horizonChip[data-side='in'][data-ring='3'] path {
+	animation-delay: 393ms;
+}
+
+.horizonStage[data-mode='live'] [data-ring='4'] .horizonArcIn,
+.horizonStage[data-mode='live'] .horizonChip[data-side='in'][data-ring='4'],
+.horizonStage[data-mode='live'] .horizonChip[data-side='in'][data-ring='4'] path {
+	animation-delay: 589ms;
+}
+
+.horizonStage[data-mode='live'] [data-ring='5'] .horizonArcIn,
+.horizonStage[data-mode='live'] .horizonChip[data-side='in'][data-ring='5'],
+.horizonStage[data-mode='live'] .horizonChip[data-side='in'][data-ring='5'] path {
+	animation-delay: 785ms;
+}
+
+.horizonStage[data-mode='live'] [data-ring='4'] .horizonArcOut,
+.horizonStage[data-mode='live'] .horizonChip[data-side='out'][data-ring='4'],
+.horizonStage[data-mode='live'] .horizonChip[data-side='out'][data-ring='4'] path {
+	animation-delay: 87ms;
+}
+
+.horizonStage[data-mode='live'] [data-ring='3'] .horizonArcOut,
+.horizonStage[data-mode='live'] .horizonChip[data-side='out'][data-ring='3'],
+.horizonStage[data-mode='live'] .horizonChip[data-side='out'][data-ring='3'] path {
+	animation-delay: 174ms;
+}
+
+.horizonStage[data-mode='live'] [data-ring='2'] .horizonArcOut,
+.horizonStage[data-mode='live'] .horizonChip[data-side='out'][data-ring='2'],
+.horizonStage[data-mode='live'] .horizonChip[data-side='out'][data-ring='2'] path {
+	animation-delay: 261ms;
+}
+
+.horizonStage[data-mode='live'] [data-ring='1'] .horizonArcOut,
+.horizonStage[data-mode='live'] .horizonChip[data-side='out'][data-ring='1'],
+.horizonStage[data-mode='live'] .horizonChip[data-side='out'][data-ring='1'] path {
+	animation-delay: 347ms;
+}
+
+.operationPacket,
+.responseSignal {
+	position: relative;
+	z-index: 8;
+	display: grid;
+	width: 200px;
+	padding: 18px;
+	border: 1px solid var(--portal-accent);
+	border-radius: 15px;
+	background: var(--portal-surface-raised);
+	box-shadow: 0 18px 46px rgb(0 0 0 / 36%);
+	opacity: 0;
+	transform-origin: 100% 50%;
+	animation: horizonPacketCollapse var(--transition-duration) cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+/* The answer is drawn as a dashed outline from the start, so the eye knows where the request is going. */
+.responseSignal {
+	border: 1px dashed color-mix(in srgb, var(--portal-success) 60%, transparent);
+	background: transparent;
+	box-shadow: none;
+	transform-origin: 0 50%;
+	animation-name: horizonResponseForm;
+}
+
+.responseSignal > * {
+	opacity: 0;
+	animation: horizonResponseText var(--transition-duration) ease forwards;
+}
+
+.operationPacket span,
+.responseSignal span {
+	color: var(--portal-subtle);
+	font: 700 0.53rem/1 var(--portal-font-mono);
+	letter-spacing: 0.13em;
+}
+
+.operationPacket strong,
+.responseSignal strong {
+	margin-top: 13px;
+	color: var(--portal-accent);
+	font: 840 1.55rem/1 var(--portal-font-mono);
+}
+
+.responseSignal strong {
+	color: var(--portal-success);
+}
+
+.operationPacket code,
+.responseSignal code {
+	margin-top: 6px;
+	color: var(--portal-ink);
+	font: 720 0.92rem/1 var(--portal-font-mono);
+}
+
+.operationPacket i,
+.responseSignal i {
+	margin-top: 13px;
+	color: var(--portal-warning);
+	font: 680 0.5rem/1 var(--portal-font-mono);
+	font-style: normal;
+	letter-spacing: 0.11em;
+}
+
+.flightConsole {
+	position: absolute;
+	inset: 5% 3%;
+	display: grid;
+	grid-template-columns: 23% 43% 34%;
+	border: 1px solid var(--portal-accent);
+	border-radius: 14px;
+	background: var(--portal-canvas);
+	box-shadow: 0 0 80px color-mix(in srgb, var(--portal-accent) 22%, transparent);
+	opacity: 0;
+	transform: scaleY(0.5);
+	animation: consoleDeploy var(--transition-duration) cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.flightOperation,
+.flightRequest,
+.flightResponse {
+	display: grid;
+	align-content: start;
+	gap: 13px;
+	padding: 26px 22px;
+	border-right: 1px solid var(--portal-border);
+	background: var(--portal-canvas);
+}
+
+.flightResponse {
+	border-right: 0;
+}
+
+.flightOperation strong,
+.flightRequest strong,
+.flightResponse strong {
+	padding-bottom: 12px;
+	border-bottom: 1px solid var(--portal-border);
+	color: var(--portal-subtle);
+	font: 760 0.58rem/1 var(--portal-font-mono);
+	letter-spacing: 0.14em;
+}
+
+.flightOperation span,
+.flightRequest span,
+.flightResponse span,
+.flightRequest small {
+	color: var(--portal-muted);
+	font: 650 0.6rem/1.4 var(--portal-font-mono);
+}
+
+.flightOperation b,
+.flightRequest b,
+.flightResponse b {
+	padding: 11px 12px;
+	border: 1px solid color-mix(in srgb, var(--portal-accent) 42%, var(--portal-border));
+	border-radius: 7px;
+	background: color-mix(in srgb, var(--portal-accent) 8%, var(--portal-surface));
+	color: var(--portal-accent);
+	font: 760 0.62rem/1.2 var(--portal-font-mono);
+}
+
+.flightRequest code,
+.flightResponse code {
+	min-height: 90px;
+	padding: 14px;
+	border: 1px solid var(--portal-border);
+	border-radius: 8px;
+	background: var(--portal-surface);
+	color: var(--portal-ink);
+	font: 650 0.58rem/1.6 var(--portal-font-mono);
+	white-space: normal;
+}
+
+.flightRequest small {
+	color: var(--portal-success);
+	letter-spacing: 0.08em;
+}
+
+.flightRequest b {
+	align-self: end;
+	border-color: var(--portal-accent);
+	text-align: center;
+}
+
+.flightResponse b {
+	border-color: color-mix(in srgb, var(--portal-success) 58%, var(--portal-border));
+	background: color-mix(in srgb, var(--portal-success) 8%, var(--portal-surface));
+	color: var(--portal-success);
+}
+
+.wormholeHandoff {
+	position: absolute;
+	z-index: 80;
+	inset: 0;
+	background: var(--portal-canvas);
+	opacity: 0;
+	animation: finalHandoff var(--transition-duration) linear forwards;
+}
+
+/* Schema Observatory transition */
+
+.observatoryTransition {
+	background:
+		radial-gradient(circle at 72% 28%, color-mix(in srgb, var(--portal-success) 10%, transparent), transparent 38%),
+		linear-gradient(180deg, color-mix(in srgb, var(--portal-accent) 7%, var(--portal-canvas)), var(--portal-canvas));
+}
+
+.observatoryTransitionField {
+	position: absolute;
+	inset: 66px 4% 90px;
+}
+
+/* Launch stage: 1100 × 560. The art sits at (10, 135), 1.7 × its viewBox, so the lens ends at (369.2, 255) and
+   the beam runs at 40° to the first collection. */
+.observatoryStage {
+	position: absolute;
+	top: 50%;
+	left: 50%;
+	width: 1100px;
+	height: 560px;
+	transform: translate(-50%, -50%) scale(var(--observatory-scale));
+	--observatory-scale: 1;
+	animation: observatoryStageExit var(--transition-duration) ease forwards;
+}
+
+@media (max-height: 860px) {
+	.observatoryStage {
+		--observatory-scale: 0.88;
+	}
+}
+
+@media (max-width: 1240px) {
+	.observatoryStage {
+		--observatory-scale: 0.8;
+	}
+}
+
+@media (max-width: 920px) {
+	.observatoryStage {
+		--observatory-scale: 0.6;
+	}
+}
+
+@media (max-width: 600px) {
+	.observatoryStage {
+		--observatory-scale: 0.36;
+	}
+}
+
+.observatoryStageArt {
+	position: absolute;
+	top: 135px;
+	left: 10px;
+	width: 510px;
+	height: 425px;
+}
+
+.observatorySky {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	overflow: visible;
+}
+
+.observatoryBeam {
+	stroke: var(--portal-success);
+	stroke-dasharray: 1 1;
+	stroke-dashoffset: 1;
+	stroke-linecap: round;
+	stroke-width: 2.5;
+	filter: drop-shadow(0 0 6px var(--portal-success));
+	animation: observatoryBeamShoot var(--transition-duration) ease-out both;
+}
+
+.observedLink {
+	stroke: color-mix(in srgb, var(--portal-success) 42%, transparent);
+	stroke-dasharray: 1 1;
+	stroke-dashoffset: 1;
+	stroke-width: 1;
+	animation: observedLinkDraw var(--transition-duration) ease-out both;
+}
+
+.observedCollection {
+	position: absolute;
+	z-index: 3;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	opacity: 0;
+	transform: translate(-6px, -50%);
+	transform-origin: 6px 50%;
+	animation: observedPop var(--transition-duration) ease both;
+}
+
+.observedCollection i {
+	flex: 0 0 auto;
+	width: 12px;
+	height: 12px;
+	border-radius: 50%;
+	background: var(--portal-success);
+	box-shadow:
+		0 0 10px var(--portal-success),
+		0 0 24px color-mix(in srgb, var(--portal-success) 50%, transparent);
+}
+
+.observedCollection span {
+	display: grid;
+	gap: 3px;
+	padding: 6px 9px;
+	border: 1px solid color-mix(in srgb, var(--portal-success) 45%, var(--portal-border));
+	border-radius: 8px;
+	background: color-mix(in srgb, var(--portal-canvas) 88%, transparent);
+	white-space: nowrap;
+}
+
+.observedCollection b {
+	color: var(--portal-ink);
+	font: 760 0.68rem/1 var(--portal-font-mono);
+}
+
+.observedCollection small {
+	color: var(--portal-subtle);
+	font: 600 0.54rem/1 var(--portal-font-mono);
+}
+
+.catalogueProjection {
+	position: absolute;
+	inset: 4% 4%;
+	display: grid;
+	grid-template-columns: 20% 1fr 26%;
+	gap: 1px;
+	border: 1px solid var(--portal-success);
+	border-radius: 14px;
+	background: var(--portal-border);
+	box-shadow: 0 0 70px color-mix(in srgb, var(--portal-success) 18%, transparent);
+	clip-path: inset(50% 0 50% 0);
+	opacity: 0;
+	animation: catalogueProject var(--transition-duration) cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.catalogueNav,
+.catalogueModel,
+.catalogueEvidence {
+	display: grid;
+	align-content: start;
+	gap: 14px;
+	padding: 26px 20px;
+	background: var(--portal-canvas);
+}
+
+.catalogueNav i,
+.catalogueModel i,
+.catalogueEvidence i {
+	display: block;
+	height: 9px;
+	border-radius: 99px;
+	background: color-mix(in srgb, var(--portal-success) 20%, var(--portal-surface-raised));
+}
+
+.observatoryHandoff {
+	position: absolute;
+	z-index: 80;
+	inset: 0;
+	background: linear-gradient(
+		180deg,
+		color-mix(in srgb, var(--portal-success) 5%, var(--portal-canvas)),
+		var(--portal-canvas)
+	);
+	opacity: 0;
+	animation: finalHandoff var(--transition-duration) linear forwards;
+}
+
+/* --------------------------------------------------------------------------
+ * Bridge and transition keyframes
+ * -------------------------------------------------------------------------- */
+
+@keyframes starDrift {
+	to {
+		background-position:
+			170px 148px,
+			-238px 190px,
+			270px -224px,
+			-196px -246px;
+	}
+}
+
+@keyframes signalPulse {
+	50% {
+		opacity: 0.36;
+		transform: scale(0.72);
+	}
+}
+
+@keyframes railCharge {
+	50% {
+		opacity: 0.95;
+		transform: scaleX(0.82);
+	}
+}
+
+@keyframes forgeField {
+	50% {
+		border-radius: 46%;
+		opacity: 0.62;
+		transform: scale(1.08);
+	}
+}
+
+@keyframes zeroFloat {
+	50% {
+		transform: translate3d(var(--scene-shift-x), calc(var(--scene-shift-y) - 8px), 0);
+	}
+}
+
+@keyframes tokenSignal {
+	50% {
+		border-color: var(--portal-accent);
+		box-shadow: 0 0 18px color-mix(in srgb, var(--portal-accent) 24%, transparent);
+		color: var(--portal-ink);
+	}
+}
+
+@keyframes edgeResolve {
+	to {
+		stroke-dashoffset: -72;
+	}
+}
+
+@keyframes nodeEcho {
+	0% {
+		opacity: 0.7;
+		transform: scale(0.5);
+	}
+	100% {
+		opacity: 0;
+		transform: scale(1.8);
+	}
+}
+
+@keyframes transitionHeader {
+	0%,
+	3% {
+		opacity: 0;
+		transform: translateY(-8px);
+	}
+	8%,
+	91% {
+		opacity: 1;
+		transform: translateY(0);
+	}
+	96%,
+	100% {
+		opacity: 0;
+	}
+}
+
+@keyframes phaseIlluminate {
+	0%,
+	4% {
+		opacity: 0.22;
+	}
+	9%,
+	25% {
+		opacity: 1;
+		color: var(--portal-ink);
+	}
+	31%,
+	100% {
+		opacity: 0.38;
+	}
+}
+
+@keyframes phaseProgress {
+	0% {
+		width: 0;
+	}
+	25%,
+	100% {
+		width: 100%;
+	}
+}
+
+@keyframes revealSkip {
+	to {
+		opacity: 0.82;
+	}
+}
+
+@keyframes forgeBayTop {
+	0%,
+	3% {
+		opacity: 0;
+		transform: translateY(-36px);
+	}
+	10%,
+	40% {
+		opacity: 1;
+		transform: translateY(0);
+	}
+	47%,
+	100% {
+		opacity: 0;
+		transform: translateY(-36px);
+	}
+}
+
+@keyframes forgeBayBottom {
+	0%,
+	3% {
+		opacity: 0;
+		transform: translateY(36px);
+	}
+	10%,
+	40% {
+		opacity: 1;
+		transform: translateY(0);
+	}
+	47%,
+	100% {
+		opacity: 0;
+		transform: translateY(36px);
+	}
+}
+
+/* Runs for 30% of the launch, offset per part: appears in its bay, waits, then flies to its slot. */
+@keyframes forgePartDock {
+	0% {
+		opacity: 0;
+		transform: translate(var(--dock-x), calc(var(--dock-y) + 10px)) scale(calc(var(--dock-scale) * 0.92));
+	}
+	22%,
+	48% {
+		opacity: 1;
+		transform: translate(var(--dock-x), var(--dock-y)) scale(var(--dock-scale));
+	}
+	100% {
+		opacity: 1;
+		transform: translate(0, 0) scale(1);
+	}
+}
+
+/* colour, 44–50% */
+@keyframes forgeTintBar {
+	0%,
+	44% {
+		background: color-mix(in srgb, var(--portal-ink) 26%, transparent);
+		box-shadow: none;
+	}
+	50%,
+	100% {
+		background: var(--portal-accent);
+		box-shadow: 0 0 10px color-mix(in srgb, var(--portal-accent) 45%, transparent);
+	}
+}
+
+@keyframes forgeTintChip {
+	0%,
+	44% {
+		background: color-mix(in srgb, var(--portal-ink) 12%, transparent);
+		color: var(--portal-ink);
+	}
+	50%,
+	100% {
+		background: var(--portal-accent);
+		color: var(--portal-canvas);
+	}
+}
+
+/* type, 50–56%: the title changes from the fallback face to the display face. */
+@keyframes forgeType {
+	0%,
+	51% {
+		font-family: var(--portal-font-mono);
+		letter-spacing: 0;
+		filter: none;
+		opacity: 1;
+	}
+	52% {
+		font-family: var(--portal-font-sans);
+		filter: blur(2px);
+		opacity: 0.4;
+	}
+	56%,
+	100% {
+		font-family: var(--portal-font-sans);
+		letter-spacing: -0.01em;
+		filter: none;
+		opacity: 1;
+	}
+}
+
+/* space, 56–62%: the frame takes its padding and grows a little. */
+@keyframes forgeFrameBreathe {
+	0%,
+	56% {
+		transform: scale(1);
+	}
+	62%,
+	100% {
+		transform: scale(1.04);
+	}
+}
+
+@keyframes forgeSpacingShow {
+	0%,
+	56% {
+		opacity: 0;
+	}
+	59%,
+	63% {
+		opacity: 1;
+	}
+	67%,
+	100% {
+		opacity: 0;
+	}
+}
+
+/* depth, 62–68% */
+@keyframes forgeDepth {
+	0%,
+	62% {
+		box-shadow: none;
+		border-color: color-mix(in srgb, var(--portal-ink) 22%, transparent);
+	}
+	68%,
+	100% {
+		box-shadow:
+			0 18px 44px rgb(0 0 0 / 42%),
+			0 0 0 1px color-mix(in srgb, var(--portal-accent) 40%, transparent),
+			0 0 60px color-mix(in srgb, var(--portal-accent) 18%, transparent);
+		border-color: color-mix(in srgb, var(--portal-accent) 55%, transparent);
+	}
+}
+
+/* Each token appears, lights while its effect lands, then rests. Offset 360 ms per token from 44%. */
+@keyframes forgeTokenApply {
+	0%,
+	38% {
+		opacity: 0;
+		transform: translateY(8px);
+		border-color: var(--portal-border);
+		color: var(--portal-muted);
+	}
+	42% {
+		opacity: 0.55;
+		transform: translateY(0);
+		border-color: var(--portal-border);
+		color: var(--portal-muted);
+	}
+	45%,
+	50% {
+		opacity: 1;
+		border-color: var(--portal-accent);
+		color: var(--portal-ink);
+		box-shadow: 0 0 18px color-mix(in srgb, var(--portal-accent) 30%, transparent);
+	}
+	54%,
+	100% {
+		opacity: 0.8;
+		transform: translateY(0);
+		border-color: color-mix(in srgb, var(--portal-accent) 40%, var(--portal-border));
+		color: var(--portal-ink);
+		box-shadow: none;
+	}
+}
+
+/* 68–78%: the finished frame moves into Storybook's first story card as the explorer opens around it. */
+@keyframes forgeStageDeploy {
+	0%,
+	68% {
+		opacity: 1;
+		transform: translate(-50%, -50%) scale(var(--forge-scale));
+	}
+	78%,
+	100% {
+		opacity: 0;
+		transform: translate(calc(-50% - 9vw), calc(-50% - 9vh)) scale(calc(var(--forge-scale) * 0.64));
+	}
+}
+
+@keyframes blueprintDeploy {
+	0%,
+	68% {
+		opacity: 0;
+		transform: scaleX(0.42);
+	}
+	80%,
+	94% {
+		opacity: 1;
+		transform: scaleX(1);
+	}
+	100% {
+		opacity: 0.9;
+		transform: scaleX(1.04);
+	}
+}
+
+@keyframes glyphResolve {
+	0%,
+	9% {
+		opacity: 0;
+		transform: translate(0, 0);
+	}
+	16%,
+	34% {
+		opacity: 1;
+		transform: translate(0, 0);
+	}
+	46%,
+	58% {
+		opacity: 0.15;
+		transform: translate(var(--glyph-x), var(--glyph-y)) scale(0.2);
+	}
+	64%,
+	100% {
+		opacity: 0;
+	}
+}
+
+@keyframes constraintDraw {
+	0%,
+	16% {
+		opacity: 0;
+		stroke-dashoffset: 160;
+	}
+	27%,
+	58% {
+		opacity: 1;
+		stroke-dashoffset: 0;
+	}
+	67%,
+	100% {
+		opacity: 0;
+	}
+}
+
+@keyframes crystalForm {
+	0%,
+	34% {
+		opacity: 0;
+		transform: translate(-50%, -50%) scale(0.35);
+	}
+	48%,
+	68% {
+		opacity: 1;
+		transform: translate(-50%, -50%) scale(1);
+	}
+	78%,
+	100% {
+		opacity: 0;
+		transform: translate(-50%, -50%) scale(1.24);
+	}
+}
+
+@keyframes refractCategory {
+	0%,
+	50% {
+		opacity: 0;
+		transform: translate(0, 0);
+	}
+	60%,
+	72% {
+		opacity: 1;
+		transform: translate(var(--refraction-x), var(--refraction-y));
+	}
+	78%,
+	100% {
+		opacity: 0;
+		transform: translate(var(--refraction-x), var(--refraction-y));
+	}
+}
+
+@keyframes referenceUnfold {
+	0%,
+	70% {
+		clip-path: polygon(50% 48%, 50% 48%, 50% 52%, 50% 52%);
+		opacity: 0;
+	}
+	83%,
+	100% {
+		clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%);
+		opacity: 1;
+	}
+}
+
+@keyframes facetHandoff {
+	0%,
+	92% {
+		clip-path: polygon(0 0, 0 0, 0 100%, 0 100%);
+	}
+	100% {
+		clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%);
+	}
+}
+
+@keyframes horizonLaunchArcIn {
+	0%,
+	29.64% {
+		stroke-dashoffset: 1;
+	}
+	33.64%,
+	100% {
+		stroke-dashoffset: 0;
+	}
+}
+
+@keyframes horizonLaunchArcOut {
+	0%,
+	58.30% {
+		stroke-dashoffset: 1;
+	}
+	62.30%,
+	100% {
+		stroke-dashoffset: 0;
+	}
+}
+
+@keyframes horizonLaunchTickIn {
+	0%,
+	33.64% {
+		border-color: color-mix(in srgb, var(--portal-warning) 50%, transparent);
+		color: var(--portal-warning);
+		box-shadow: none;
+	}
+	35.14%,
+	100% {
+		border-color: var(--tick-colour);
+		color: var(--portal-ink);
+		box-shadow: 0 0 14px color-mix(in srgb, var(--tick-colour) 35%, transparent);
+	}
+}
+
+@keyframes horizonLaunchTickOut {
+	0%,
+	62.30% {
+		border-color: color-mix(in srgb, var(--portal-warning) 50%, transparent);
+		color: var(--portal-warning);
+		box-shadow: none;
+	}
+	63.80%,
+	100% {
+		border-color: var(--tick-colour);
+		color: var(--portal-ink);
+		box-shadow: 0 0 14px color-mix(in srgb, var(--tick-colour) 35%, transparent);
+	}
+}
+
+@keyframes horizonLaunchCheckIn {
+	0%,
+	34.14% {
+		stroke-dashoffset: 1;
+	}
+	36.64%,
+	100% {
+		stroke-dashoffset: 0;
+	}
+}
+
+@keyframes horizonLaunchCheckOut {
+	0%,
+	62.80% {
+		stroke-dashoffset: 1;
+	}
+	65.30%,
+	100% {
+		stroke-dashoffset: 0;
+	}
+}
+
+@keyframes horizonLiveArcIn {
+	0%,
+	16.36% {
+		stroke-dashoffset: 1;
+		opacity: 1;
+	}
+	20.36%,
+	84% {
+		stroke-dashoffset: 0;
+		opacity: 1;
+	}
+	92%,
+	100% {
+		stroke-dashoffset: 0;
+		opacity: 0;
+	}
+}
+
+@keyframes horizonLiveArcOut {
+	0%,
+	52.30% {
+		stroke-dashoffset: 1;
+		opacity: 1;
+	}
+	56.30%,
+	84% {
+		stroke-dashoffset: 0;
+		opacity: 1;
+	}
+	92%,
+	100% {
+		stroke-dashoffset: 0;
+		opacity: 0;
+	}
+}
+
+@keyframes horizonLiveTickIn {
+	0%,
+	20.36% {
+		border-color: color-mix(in srgb, var(--portal-warning) 50%, transparent);
+		color: var(--portal-warning);
+		box-shadow: none;
+	}
+	21.86%,
+	84% {
+		border-color: var(--tick-colour);
+		color: var(--portal-ink);
+		box-shadow: 0 0 14px color-mix(in srgb, var(--tick-colour) 35%, transparent);
+	}
+	92%,
+	100% {
+		border-color: color-mix(in srgb, var(--portal-warning) 50%, transparent);
+		color: var(--portal-warning);
+		box-shadow: none;
+	}
+}
+
+@keyframes horizonLiveTickOut {
+	0%,
+	56.30% {
+		border-color: color-mix(in srgb, var(--portal-warning) 50%, transparent);
+		color: var(--portal-warning);
+		box-shadow: none;
+	}
+	57.80%,
+	84% {
+		border-color: var(--tick-colour);
+		color: var(--portal-ink);
+		box-shadow: 0 0 14px color-mix(in srgb, var(--tick-colour) 35%, transparent);
+	}
+	92%,
+	100% {
+		border-color: color-mix(in srgb, var(--portal-warning) 50%, transparent);
+		color: var(--portal-warning);
+		box-shadow: none;
+	}
+}
+
+@keyframes horizonLiveCheckIn {
+	0%,
+	20.86% {
+		stroke-dashoffset: 1;
+		opacity: 1;
+	}
+	23.36%,
+	84% {
+		stroke-dashoffset: 0;
+		opacity: 1;
+	}
+	92%,
+	100% {
+		stroke-dashoffset: 0;
+		opacity: 0;
+	}
+}
+
+@keyframes horizonLiveCheckOut {
+	0%,
+	56.80% {
+		stroke-dashoffset: 1;
+		opacity: 1;
+	}
+	59.30%,
+	84% {
+		stroke-dashoffset: 0;
+		opacity: 1;
+	}
+	92%,
+	100% {
+		stroke-dashoffset: 0;
+		opacity: 0;
+	}
+}
+
+@keyframes horizonLaunchIn {
+	0%,
+	18% {
+		opacity: 0;
+		transform: translateX(200px) scale(0.4);
+	}
+	21% {
+		opacity: 1;
+		transform: translateX(200px) scale(1);
+	}
+	22% {
+		transform: translateX(200px) scale(1);
+	}
+	43% {
+		opacity: 1;
+		transform: translateX(530px) scale(1);
+	}
+	44% {
+		transform: translateX(541px) scale(0.92);
+	}
+	45.5% {
+		opacity: 1;
+		transform: translateX(550px) scale(0.7);
+	}
+	46.5%,
+	100% {
+		opacity: 0;
+		transform: translateX(550px) scale(0.3);
+	}
+}
+
+@keyframes horizonLaunchDot {
+	0%,
+	45% {
+		opacity: 0;
+		transform: scale(0.2);
+	}
+	46% {
+		opacity: 1;
+		transform: scale(1.7);
+	}
+	48% {
+		transform: scale(1);
+	}
+	50.5% {
+		transform: scale(1.35);
+	}
+	52.5% {
+		opacity: 1;
+		transform: scale(1);
+	}
+	55%,
+	100% {
+		opacity: 0;
+		transform: scale(0.6);
+	}
+}
+
+@keyframes horizonLaunchRipple {
+	0%,
+	46% {
+		opacity: 0;
+		transform: scale(0.2);
+	}
+	47% {
+		opacity: 0.9;
+		transform: scale(0.3);
+	}
+	54%,
+	100% {
+		opacity: 0;
+		transform: scale(1.5);
+	}
+}
+
+@keyframes horizonLaunchOut {
+	0%,
+	53.5% {
+		opacity: 0;
+		transform: translateX(550px) scale(0.3);
+	}
+	55% {
+		opacity: 1;
+		transform: translateX(554.6px) scale(1);
+	}
+	70% {
+		opacity: 1;
+		transform: translateX(900px) scale(1);
+	}
+	71.5%,
+	100% {
+		opacity: 0;
+		transform: translateX(906px) scale(0.4);
+	}
+}
+
+/* The request card folds into the bullet at its right edge. */
+@keyframes horizonPacketCollapse {
+	0%,
+	4% {
+		opacity: 0;
+		transform: translateX(-24px) scale(0.96);
+	}
+	10%,
+	17% {
+		opacity: 1;
+		transform: translateX(0) scale(1);
+	}
+	21%,
+	100% {
+		opacity: 0;
+		transform: translateX(0) scale(0.06, 0.2);
+	}
+}
+
+/* The answer's outline waits on the right; the bullet becomes the card when it arrives. */
+@keyframes horizonResponseForm {
+	0%,
+	8% {
+		opacity: 0;
+		border-style: dashed;
+		background-color: transparent;
+		box-shadow: none;
+		transform: scale(1);
+	}
+	13%,
+	69.9% {
+		opacity: 0.6;
+		border-style: dashed;
+		background-color: transparent;
+		box-shadow: none;
+		transform: scale(1);
+	}
+	70% {
+		opacity: 1;
+		border-style: solid;
+		border-color: var(--portal-success);
+		background-color: color-mix(in srgb, var(--portal-success) 24%, var(--portal-surface-raised));
+		box-shadow: 0 0 40px color-mix(in srgb, var(--portal-success) 50%, transparent);
+		transform: scale(0.12, 0.3);
+	}
+	76%,
+	100% {
+		opacity: 1;
+		border-style: solid;
+		border-color: var(--portal-success);
+		background-color: var(--portal-surface-raised);
+		box-shadow:
+			0 18px 46px rgb(0 0 0 / 36%),
+			0 0 26px color-mix(in srgb, var(--portal-success) 22%, transparent);
+		transform: scale(1);
+	}
+}
+
+@keyframes horizonResponseText {
+	0%,
+	73% {
+		opacity: 0;
+	}
+	78%,
+	100% {
+		opacity: 1;
+	}
+}
+
+@keyframes horizonStageExit {
+	0%,
+	80% {
+		opacity: 1;
+		transform: translate(-50%, -50%) scale(var(--horizon-scale));
+	}
+	88%,
+	100% {
+		opacity: 0;
+		transform: translate(-50%, -50%) scale(calc(var(--horizon-scale) * 0.96));
+	}
+}
+
+@keyframes horizonLiveIn {
+	0% {
+		opacity: 0;
+		transform: translateX(200px) scale(0.5);
+	}
+	4% {
+		opacity: 1;
+		transform: translateX(200px) scale(1);
+	}
+	38% {
+		opacity: 1;
+		transform: translateX(530px) scale(1);
+	}
+	39.5% {
+		opacity: 1;
+		transform: translateX(550px) scale(0.7);
+	}
+	40.5%,
+	100% {
+		opacity: 0;
+		transform: translateX(550px) scale(0.3);
+	}
+}
+
+@keyframes horizonLiveDot {
+	0%,
+	39.5% {
+		opacity: 0;
+		transform: scale(0.2);
+	}
+	40.5% {
+		opacity: 1;
+		transform: scale(1.6);
+	}
+	43% {
+		transform: scale(1);
+	}
+	45.5% {
+		transform: scale(1.3);
+	}
+	47.5% {
+		opacity: 1;
+		transform: scale(1);
+	}
+	49.5%,
+	100% {
+		opacity: 0;
+		transform: scale(0.6);
+	}
+}
+
+@keyframes horizonLiveRipple {
+	0%,
+	40% {
+		opacity: 0;
+		transform: scale(0.2);
+	}
+	41% {
+		opacity: 0.9;
+		transform: scale(0.3);
+	}
+	48%,
+	100% {
+		opacity: 0;
+		transform: scale(1.5);
+	}
+}
+
+@keyframes horizonLiveOut {
+	0%,
+	47.5% {
+		opacity: 0;
+		transform: translateX(550px) scale(0.3);
+	}
+	49% {
+		opacity: 1;
+		transform: translateX(560px) scale(1);
+	}
+	64% {
+		opacity: 1;
+		transform: translateX(900px) scale(1);
+	}
+	65.5%,
+	100% {
+		opacity: 0;
+		transform: translateX(906px) scale(0.4);
+	}
+}
+
+@keyframes horizonLiveArrive {
+	0%,
+	63.5% {
+		box-shadow:
+			0 18px 42px rgb(0 0 0 / 34%),
+			0 0 26px color-mix(in srgb, var(--portal-success) 17%, transparent);
+	}
+	66% {
+		box-shadow:
+			0 18px 42px rgb(0 0 0 / 34%),
+			0 0 46px color-mix(in srgb, var(--portal-success) 55%, transparent);
+	}
+	74%,
+	100% {
+		box-shadow:
+			0 18px 42px rgb(0 0 0 / 34%),
+			0 0 26px color-mix(in srgb, var(--portal-success) 17%, transparent);
+	}
+}
+
+@keyframes consoleDeploy {
+	0%,
+	78% {
+		opacity: 0;
+		transform: scaleY(0.45);
+	}
+	88%,
+	100% {
+		opacity: 1;
+		transform: scaleY(1);
+	}
+}
+
+@keyframes constellationResolve {
+	0%,
+	18% {
+		opacity: 0;
+	}
+	34%,
+	74% {
+		opacity: 1;
+	}
+	82%,
+	100% {
+		opacity: 0;
+	}
+}
+
+@keyframes telescopeTrack {
+	from {
+		transform: rotate(-38.5deg);
+	}
+	to {
+		transform: rotate(-41.5deg);
+	}
+}
+
+@keyframes domeOpenRight {
+	0%,
+	8% {
+		transform: rotate(0deg);
+	}
+	32%,
+	100% {
+		transform: rotate(20deg);
+	}
+}
+
+@keyframes domeOpenLeft {
+	0%,
+	8% {
+		transform: rotate(0deg);
+	}
+	32%,
+	100% {
+		transform: rotate(-20deg);
+	}
+}
+
+@keyframes telescopeTilt {
+	0%,
+	8% {
+		transform: rotate(0deg);
+	}
+	32%,
+	100% {
+		transform: rotate(-40deg);
+	}
+}
+
+@keyframes lensGlint {
+	0%,
+	31% {
+		filter: drop-shadow(0 0 4px var(--portal-success));
+	}
+	34% {
+		filter: drop-shadow(0 0 14px var(--portal-success)) brightness(1.6);
+	}
+	38%,
+	100% {
+		filter: drop-shadow(0 0 6px var(--portal-success));
+	}
+}
+
+@keyframes observatoryBeamShoot {
+	0%,
+	34% {
+		opacity: 1;
+		stroke-dashoffset: 1;
+	}
+	40%,
+	62% {
+		opacity: 1;
+		stroke-dashoffset: 0;
+	}
+	72%,
+	100% {
+		opacity: 0.25;
+		stroke-dashoffset: 0;
+	}
+}
+
+/* Starts with the second collection (42%); each later link is offset by 120 ms inline. */
+@keyframes observedLinkDraw {
+	0%,
+	40% {
+		stroke-dashoffset: 1;
+	}
+	42%,
+	100% {
+		stroke-dashoffset: 0;
+	}
+}
+
+/* The first collection appears as the beam arrives (40%); each later one is offset by 120 ms inline. */
+@keyframes observedPop {
+	0%,
+	40% {
+		opacity: 0;
+		transform: translate(-6px, -50%) scale(0.55);
+	}
+	41.5% {
+		opacity: 1;
+		transform: translate(-6px, -50%) scale(1.1);
+	}
+	43%,
+	100% {
+		opacity: 1;
+		transform: translate(-6px, -50%) scale(1);
+	}
+}
+
+@keyframes observatoryStageExit {
+	0%,
+	72% {
+		opacity: 1;
+		transform: translate(-50%, -50%) scale(var(--observatory-scale));
+	}
+	80%,
+	100% {
+		opacity: 0;
+		transform: translate(-50%, -50%) scale(calc(var(--observatory-scale) * 0.97));
+	}
+}
+
+@keyframes catalogueProject {
+	0%,
+	72% {
+		clip-path: inset(50% 0 50% 0);
+		opacity: 0;
+	}
+	86%,
+	100% {
+		clip-path: inset(0 0 0 0);
+		opacity: 1;
+	}
+}
+
+@keyframes finalHandoff {
+	0%,
+	94% {
+		opacity: 0;
+	}
+	100% {
+		opacity: 1;
+	}
+}
+
+@media (max-width: 1060px) {
+	.gateway[data-symbol='request-wormhole'] .narrative {
+		grid-template-columns: 1fr 1fr;
+	}
+
+	.gateway[data-symbol='request-wormhole'] .personaRail,
+	.gateway[data-symbol='request-wormhole'] .eyebrow {
+		grid-column: 1;
+	}
+
+	.gateway[data-symbol='request-wormhole'] .narrative h2,
+	.gateway[data-symbol='request-wormhole'] .narrative > p:not(.eyebrow) {
+		grid-column: 2;
+	}
+
+	.gateway[data-symbol='request-wormhole'] .launchButton {
+		grid-column: 1 / -1;
+		grid-row: auto;
+	}
+}
+
+@media (max-width: 820px) {
+	.gateway {
+		min-height: 0;
+	}
+
+	.gateway[data-symbol='component-forge'],
+	.gateway[data-symbol='type-lattice'],
+	.gateway[data-symbol='schema-observatory'] {
+		grid-template-columns: 1fr;
+		grid-template-rows: minmax(430px, auto) auto;
+	}
+
+	.gateway[data-symbol='component-forge'] .forgeScene,
+	.gateway[data-symbol='type-lattice'] .latticeScene,
+	.gateway[data-symbol='schema-observatory'] .observatoryScene {
+		grid-column: 1;
+		grid-row: 1;
+		min-height: 430px;
+	}
+
+	.gateway[data-symbol='component-forge'] .narrative,
+	.gateway[data-symbol='type-lattice'] .narrative,
+	.gateway[data-symbol='schema-observatory'] .narrative {
+		grid-column: 1;
+		grid-row: 2;
+		width: auto;
+		margin: 0;
+		border: 0;
+		border-top: 1px solid var(--portal-border);
+		border-radius: 0;
+	}
+
+	.gateway[data-symbol='component-forge'] .forgeModal,
+	.gateway[data-symbol='component-forge'] .forgeTokenStreams {
+		display: none;
+	}
+
+	.gateway[data-symbol='request-wormhole'] .narrative {
+		grid-template-columns: 1fr;
+	}
+
+	.gateway[data-symbol='request-wormhole'] .personaRail,
+	.gateway[data-symbol='request-wormhole'] .eyebrow,
+	.gateway[data-symbol='request-wormhole'] .narrative h2,
+	.gateway[data-symbol='request-wormhole'] .narrative > p:not(.eyebrow),
+	.gateway[data-symbol='request-wormhole'] .launchButton {
+		grid-column: 1;
+		grid-row: auto;
+	}
+
+	.transitionPhases {
+		grid-template-columns: 1fr 1fr;
+	}
+
+	.transitionPhases span:nth-child(n + 3) {
+		display: none;
+	}
+}
+
+@media (max-width: 560px) {
+	.gateway {
+		border-radius: var(--portal-radius-lg);
+	}
+
+	.narrative {
+		padding: 26px 22px;
+	}
+
+	.personaRail,
+	.sceneTelemetry {
+		align-items: flex-start;
+		flex-direction: column;
+	}
+
+	.forgeCore {
+		left: 50%;
+		width: 220px;
+		height: 220px;
+	}
+
+	.forgeButton,
+	.forgeInput {
+		top: 8%;
+	}
+
+	.forgeCard,
+	.forgeNav {
+		bottom: 6%;
+	}
+
+	.forgePrimitive {
+		width: 92px;
+	}
+
+	.sourceColumn {
+		top: 20px;
+		left: 20px;
+		width: 170px;
+	}
+
+	.constraintLens,
+	.observatoryLens {
+		width: 120px;
+		height: 120px;
+	}
+
+	.modelSky {
+		width: 82%;
+	}
+
+	.evidenceConsole {
+		display: none;
+	}
+
+	.transitionHeader {
+		top: 18px;
+		right: 18px;
+		left: 18px;
+	}
+
+	.transitionHeader strong {
+		display: none;
+	}
+
+	.transitionPhases {
+		right: 18px;
+		bottom: 18px;
+		left: 18px;
+	}
+
+	.skipTransition {
+		right: 18px;
+		bottom: 90px;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.observatoryArt[data-mode='live'] .telescopeTube {
+		animation: none !important;
+	}
+
+	.horizonStage[data-mode='live'] .horizonBullet,
+	.horizonStage[data-mode='live'] .horizonDot,
+	.horizonStage[data-mode='live'] .horizonRipple,
+	.horizonStage[data-mode='live'] .horizonArcIn,
+	.horizonStage[data-mode='live'] .horizonArcOut,
+	.horizonStage[data-mode='live'] .horizonChip,
+	.horizonStage[data-mode='live'] .horizonChip path,
+	.horizonStage[data-mode='live'] .responseDestination,
+	.gatewayStars,
+	.personaRail i,
+	.sceneTelemetry i,
+	.forgeRail span,
+	.forgeCorePulse,
+	.forgePrimitive,
+	.forgeTokenStreams span,
+	.latticeEdges path,
+	.nodeEcho,
+	.skyConnections path,
+	.starHalo {
+		animation: none !important;
+	}
+
+	.gateway::after,
+	.forgeCore,
+	.latticeMap,
+	.constraintLens,
+	.modelSky,
+	.observatoryLens {
+		transition: none;
+	}
+}
+
+/* ============================================================================
+ * Transition end panels preview the real tool: real story names, contract
+ * names and model fields instead of grey placeholder bars.
+ * ========================================================================= */
+
+.blueprintNav {
+	gap: 6px;
+	padding: 22px 16px;
+	font: 600 0.62rem/1.3 var(--portal-font-mono);
+}
+
+.blueprintNav b {
+	margin-bottom: 8px;
+	color: var(--portal-ink);
+	font: 700 0.7rem/1.2 var(--portal-font-sans);
+	letter-spacing: 0.04em;
+}
+
+.blueprintNav small,
+.referenceTree small,
+.referenceIndex small,
+.catalogueNav small,
+.catalogueModel small,
+.catalogueEvidence small,
+.blueprintCard small,
+.referenceContent small {
+	color: var(--portal-subtle);
+	font: 700 0.5rem/1 var(--portal-font-mono);
+	letter-spacing: 0.12em;
+}
+
+.blueprintNav small {
+	margin-top: 10px;
+}
+
+.blueprintNav span,
+.referenceTree span,
+.referenceIndex span,
+.catalogueNav span {
+	padding: 5px 8px;
+	border-radius: 6px;
+	color: var(--portal-muted);
+	font: 600 0.62rem/1.2 var(--portal-font-mono);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.blueprintNav span[data-on],
+.referenceTree span[data-on],
+.catalogueNav span[data-on] {
+	background: var(--portal-accent-soft);
+	color: var(--portal-accent);
+}
+
+.blueprintCanvas {
+	align-items: stretch;
+}
+
+.blueprintCard {
+	display: grid;
+	align-content: start;
+	gap: 10px;
+	padding: 16px;
+	border: 1px solid color-mix(in srgb, var(--portal-accent) 38%, transparent);
+	border-radius: 14px;
+	background: color-mix(in srgb, var(--portal-accent) 7%, var(--portal-surface));
+	min-width: 0;
+}
+
+.blueprintCard strong,
+.referenceContent strong,
+.catalogueModel strong {
+	color: var(--portal-ink);
+	font: 700 0.95rem/1.2 var(--portal-font-sans);
+}
+
+.blueprintBars {
+	display: grid;
+	gap: 7px;
+}
+
+.blueprintBars i {
+	display: block;
+	height: 9px;
+	border-radius: 0 5px 5px 0;
+	background: linear-gradient(
+		90deg,
+		var(--portal-accent),
+		color-mix(in srgb, var(--portal-accent) 55%, var(--portal-success))
+	);
+}
+
+.blueprintChips,
+.blueprintFields {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+
+.blueprintFields {
+	flex-direction: column;
+}
+
+.blueprintChips em,
+.blueprintFields em {
+	padding: 5px 9px;
+	border: 1px solid var(--portal-border);
+	border-radius: 999px;
+	color: var(--portal-muted);
+	font: 600 0.6rem/1.2 var(--portal-font-sans);
+	font-style: normal;
+}
+
+.blueprintFields em {
+	border-radius: 7px;
+}
+
+.blueprintChips em[data-on] {
+	border-color: var(--portal-accent);
+	color: var(--portal-accent);
+}
+
+.blueprintControls {
+	display: flex;
+	align-items: center;
+	gap: 18px;
+	padding: 0 18px;
+	background: color-mix(in srgb, var(--portal-accent) 6%, var(--portal-surface-raised));
+	color: var(--portal-muted);
+	font: 600 0.62rem/1 var(--portal-font-mono);
+}
+
+.blueprintControls code,
+.referenceContent code,
+.catalogueModel code {
+	color: var(--portal-ink);
+	font: 600 0.64rem/1.3 var(--portal-font-mono);
+}
+
+.referenceTree,
+.referenceIndex,
+.referenceContent,
+.catalogueNav,
+.catalogueModel,
+.catalogueEvidence {
+	gap: 8px;
+}
+
+.referenceContent code {
+	padding: 6px 10px;
+	border-left: 2px solid color-mix(in srgb, var(--portal-accent) 60%, transparent);
+	background: color-mix(in srgb, var(--portal-accent) 6%, var(--portal-surface));
+}
+
+.catalogueModel p {
+	display: grid;
+	grid-template-columns: 1.3fr 1fr 1fr 1fr;
+	gap: 8px;
+	margin: 0;
+	padding: 6px 0;
+	border-top: 1px solid var(--portal-border);
+}
+
+.catalogueModel p {
+	grid-template-columns: 1fr 1fr;
+}
+
+.catalogueModel em {
+	color: var(--portal-muted);
+	font: 600 0.6rem/1.3 var(--portal-font-mono);
+	font-style: normal;
+}
+
+.catalogueEvidence span {
+	padding: 6px 9px;
+	border: 1px solid color-mix(in srgb, var(--portal-success) 40%, var(--portal-border));
+	border-radius: 7px;
+	color: var(--portal-ink);
+	font: 600 0.6rem/1.3 var(--portal-font-sans);
+}
+
+/* Landing observatory: a star names its collection on hover. */
+.starLabel {
+	opacity: 0;
+	transition: opacity 180ms ease;
+	pointer-events: none;
+}
+
+.starLabel text {
+	fill: var(--portal-ink);
+	font: 700 9px/1 var(--portal-font-mono);
+}
+
+.starLabel .starFacts {
+	fill: var(--portal-muted);
+	font-size: 7px;
+}
+
+.skyStars g:hover .starLabel {
+	opacity: 1;
+}
+
+.skyStars g {
+	cursor: help;
+}
+
+/* The lens follows the pointer, so it sits over the star being pointed at: while one is, the sky draws above
+ * the lens and the lens's own readout steps aside, so the star's name and counts stay readable. */
+.observatoryScene:has(.skyStars g:hover) .modelSky {
+	z-index: 6;
+}
+
+.observatoryScene:has(.skyStars g:hover) .observatoryLens div {
+	opacity: 0;
+}

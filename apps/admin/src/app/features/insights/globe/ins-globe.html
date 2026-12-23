@@ -1,0 +1,55 @@
+<section
+	class="card ins-card ins-globe-card"
+	id="ins_globe"
+	[attr.aria-labelledby]="'ins_globe_title'"
+>
+	<div class="card-body">
+		<div class="ins-card-head ins-globe-head">
+			<h5 id="ins_globe_title">{{ 'ins_globe_title' | transloco }}</h5>
+			<div
+				class="ins-chips ins-globe-chips"
+				role="group"
+				[attr.aria-label]="'ins_globe_dates' | transloco"
+			>
+				@for (item of presets; track item) {
+				<button
+					type="button"
+					class="ins-chip"
+					[id]="'ins_globe_preset_' + item"
+					[class.ins-chip-on]="preset() === item"
+					[attr.aria-pressed]="preset() === item"
+					(click)="pick(item)"
+				>
+					{{ 'ins_preset_' + item | transloco }}
+				</button>
+				} @if (preset() === 'custom') {
+				<span
+					class="ins-chip ins-chip-on"
+					id="ins_globe_custom_on"
+				>
+					{{ range().label }}
+				</span>
+				}
+				<!-- RC2 A (owner, 5 Dec): the chip shows the dates, so the link keeps its name. -->
+				<app-period-picker
+					class="ins-custom"
+					[choices]="['custom']"
+					[start]="'custom'"
+					[labelPrefix]="'period_'"
+					[rangeOnAnchor]="false"
+					(picked)="setCustom($event)"
+				/>
+			</div>
+		</div>
+		<app-order-atlas
+			[source]="source"
+			[maps]="maps"
+			[labels]="labels()"
+			[format]="format()"
+			[range]="range()"
+			[reducedMotion]="reducedMotion()"
+			(openOrder)="openOrder($event)"
+			(openAll)="openAll($event)"
+		/>
+	</div>
+</section>

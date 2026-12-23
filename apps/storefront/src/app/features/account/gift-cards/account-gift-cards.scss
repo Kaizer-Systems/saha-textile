@@ -1,0 +1,175 @@
+// Account › Gift cards and wallet (brief "Gift cards" S6): the two balance cards, the add box, the tabs, the lots with
+// their bars, and the statement table. Shared pieces (day chips, the code box, + and − amounts) are global in
+// scss/components/_gift-cards.scss; colours are the shop's named colours.
+:host {
+	display: block;
+}
+
+.gc-bal {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 16px;
+}
+
+.gc-balcard {
+	border-radius: 14px;
+	padding: 18px 20px;
+	color: #fff;
+	background: var(--st-gift-balance);
+
+	&.w {
+		background: var(--st-gift-wallet);
+	}
+
+	h3 {
+		font-size: 30px;
+		margin: 4px 0;
+		color: #fff;
+	}
+
+	small {
+		opacity: 0.9;
+	}
+}
+
+.gc-addbox {
+	background: var(--st-gift-panel);
+}
+
+.gc-tabs {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin: 18px 0 10px;
+
+	button {
+		padding: 8px 16px;
+		min-height: 44px;
+		border-radius: 999px;
+		border: 1px solid var(--st-gift-tab-line);
+		background: transparent;
+		font-weight: 600;
+		color: var(--st-text);
+
+		&.on {
+			background: var(--theme-color);
+			color: #fff;
+			border-color: var(--theme-color);
+		}
+
+		&:focus-visible {
+			outline: 2px solid var(--theme-color);
+			outline-offset: 2px;
+		}
+	}
+}
+
+.gc-cardlist {
+	display: grid;
+	gap: 12px;
+	margin-top: 18px;
+}
+
+.gc-row {
+	display: grid;
+	grid-template-columns: 110px 1fr auto;
+	gap: 14px;
+	align-items: center;
+	border: 1px solid var(--st-gift-row-line);
+	border-radius: 12px;
+	padding: 12px;
+	color: var(--st-text);
+
+	&.gc-row-done {
+		opacity: 0.6;
+	}
+}
+
+.gc-bar {
+	height: 8px;
+	border-radius: 99px;
+	background: var(--st-gift-bar);
+	overflow: hidden;
+
+	span {
+		display: block;
+		height: 100%;
+		background: var(--theme-color);
+	}
+}
+
+.gc-table {
+	width: 100%;
+	font-size: 14px;
+	color: var(--st-text);
+
+	th {
+		color: var(--st-gift-muted);
+		font-weight: 600;
+		padding: 8px;
+		border-bottom: 1px solid var(--st-gift-row-line);
+		text-align: left;
+	}
+
+	td {
+		padding: 9px 8px;
+		border-bottom: 1px solid var(--st-gift-cell-line);
+	}
+
+	.n {
+		text-align: right;
+		font-variant-numeric: tabular-nums;
+		white-space: nowrap;
+	}
+}
+
+.gc-download {
+	position: relative;
+
+	summary {
+		list-style: none;
+
+		&::-webkit-details-marker {
+			display: none;
+		}
+	}
+}
+
+.gc-download-menu {
+	position: absolute;
+	right: 0;
+	top: calc(100% + 4px);
+	z-index: 2;
+	display: grid;
+	min-width: 120px;
+	padding: 4px;
+	border: 1px solid var(--st-gift-row-line);
+	border-radius: 8px;
+	background: var(--st-surface);
+	box-shadow: 0 8px 24px -12px var(--st-gift-shadow);
+
+	.btn {
+		text-align: left;
+		min-height: 40px;
+		color: var(--st-text);
+	}
+}
+
+@media (max-width: 600px) {
+	.gc-bal {
+		grid-template-columns: 1fr;
+	}
+
+	.gc-row {
+		grid-template-columns: 80px 1fr;
+
+		> :last-child {
+			grid-column: 1 / -1;
+			justify-self: start;
+		}
+	}
+
+	.gc-table .hide-sm {
+		display: none;
+	}
+}

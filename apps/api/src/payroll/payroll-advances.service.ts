@@ -1,0 +1,352 @@
+import { randomUUID } from 'node:crypto';
+
+import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import type {
+	AdvanceGive,
+	AdvanceSchedule,
+	Employee,
+	OverpaymentRecord,
+	OverpaymentSettle,
+	PayrollAdvance,
+	PayrollOverpayment,
+} from '@saha-textile/contracts';
+import {
+	advanceSchedule,
+	daysOnRoll,
+	istDay,
+	resolveRole,
+	type EmployeeRepository,
+	type PayrollAdvanceRepository,
+	type PayrollRunRepository,
+	roundMoney,
+	type TransactionManagerPort,
+} from '@saha-textile/core-domain';
+
+import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import {
+	EMPLOYEE_REPOSITORY,
+	PAYROLL_ADVANCE_REPOSITORY,
+	PAYROLL_RUN_REPOSITORY,
+	TRANSACTION_MANAGER,
+} from '../infra/tokens';
+import { accountsRefusal } from '../ledger/accounts-refusal';
+import { isBank, ledgersUnder } from '../cash/cash-books';
+import { LedgerService } from '../ledger/ledger.service';
+import { payrollLedger } from './payroll.service';
+
+const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
+const paise = (inr: number) => Math.round(inr * 100);
+/** F-20: one recovery per person and month run, kept with the advances under this id. */
+const overpaymentId = (month: string, employeeId: string) => `adv_over_${month}_${employeeId}`;
+
+/**
+ * Advances and loans to employees (accounts brief S9). Giving one posts a payment (Staff advance Dr, the cash or bank
+ * ledger Cr) and adds it to what the payroll recovers each month; the schedule shows each month's recovery, actual for
+ * posted payrolls and planned after.
+ */
+@Injectable()
+export class PayrollAdvancesService {
+	constructor(
+		@Inject(EMPLOYEE_REPOSITORY) private readonly employees: EmployeeRepository,
+		@Inject(PAYROLL_ADVANCE_REPOSITORY) private readonly advances: PayrollAdvanceRepository,
+		@Inject(PAYROLL_RUN_REPOSITORY) private readonly runs: Pick<PayrollRunRepository, 'list'>,
+		@Inject(LedgerService)
+		private readonly ledger: Pick<LedgerService, 'chart' | 'post' | 'saveLedger' | 'addLedger'>,
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
+	) {}
+
+	private async employee(id: string): Promise<Employee> {
+		const employee = await this.employees.get(id);
+		if (!employee) throw new NotFoundException(accountsRefusal('employee_not_found'));
+		return employee;
+	}
+
+	private async scheduleFor(employee: Employee, given: PayrollAdvance[]): Promise<AdvanceSchedule> {
+		const posted = (await this.runs.list()).filter((r) => r.status === 'posted' || r.status === 'paid');
+		const recovered: Record<string, number> = {};
+		for (const run of posted) {
+			const row = run.rows.find((r) => r.employeeId === employee.id);
+			if (row?.advancePaise) recovered[run.month] = row.advancePaise;
+		}
+		const postedThrough =
+			posted
+				.map((r) => r.month)
+				.sort()
+				.at(-1) ?? null;
+		const rows = advanceSchedule({
+			given: given.map((g) => ({ month: g.givenOn.slice(0, 7), paise: g.amountPaise })),
+			recovered,
+			postedThrough,
+			perMonthPaise: paise(employee.advancePerMonthINR),
+		});
+		return {
+			employeeId: employee.id,
+			name: employee.name,
+			perMonthPaise: paise(employee.advancePerMonthINR),
+			leftPaise: paise(employee.advanceDueINR),
+			given,
+			rows,
+		};
+	}
+
+	/** Everyone who has been given an advance, with their schedule. */
+	async list(): Promise<AdvanceSchedule[]> {
+		const all = await this.advances.list();
+		const out: AdvanceSchedule[] = [];
+		for (const employee of await this.employees.list()) {
+			const given = all.filter((a) => a.employeeId === employee.id);
+			if (given.length) out.push(await this.scheduleFor(employee, given));
+		}
+		return out;
+	}
+
+	async schedule(employeeId: string): Promise<AdvanceSchedule> {
+		const employee = await this.employee(employeeId);
+		return this.scheduleFor(employee, await this.advances.list(employeeId));
+	}
+
+	/**
+	 * F-20 (audit, 12 Dec 2026): people paid in a month already run for more days than they were employed in it (joined
+	 * after its first day or left before its last and paid beyond). A month run is never worked out again: the money paid
+	 * over is recorded for recovery (`recordOverpayment`). Newest month first.
+	 */
+	async overpayments(): Promise<PayrollOverpayment[]> {
+		return (await this.overpaid()).map(({ locationId: _, ...row }) => row);
+	}
+
+	/** F-20: the overpaid rows, each with the location the run paid the person at (where the recovery is booked). */
+	private async overpaid(): Promise<(PayrollOverpayment & { locationId: string })[]> {
+		const [runs, people, given] = await Promise.all([
+			this.runs.list(),
+			this.employees.list(),
+			this.advances.list(),
+		]);
+		const byId = new Map(people.map((e) => [e.id, e]));
+		const recorded = new Map(given.map((a) => [a.id, a.amountPaise]));
+		return runs
+			.filter((r) => r.status === 'posted' || r.status === 'paid')
+			.sort((a, b) => b.month.localeCompare(a.month))
+			.flatMap((run) =>
+				run.rows.flatMap((row) => {
+					const e = byId.get(row.employeeId);
+					const days = e ? daysOnRoll(run.month, e) : null;
+					return e && days !== null && row.paidDays > days
+						? [
+								{
+									month: run.month,
+									employeeId: e.id,
+									name: e.name,
+									paidDays: row.paidDays,
+									daysEmployed: days,
+									netPaise: row.netPaise,
+									grossPaise: row.grossPaise,
+									tdsPaise: row.tdsPaise,
+									recordedPaise: recorded.get(overpaymentId(run.month, e.id)) ?? null,
+									hasLeft: !!e.leftOn && e.leftOn.slice(0, 7) <= run.month,
+									locationId: row.locationId,
+								},
+							]
+						: [];
+				}),
+			);
+	}
+
+	/**
+	 * F-20: the money paid over for a month already run, recorded once for recovery through the staff advance: Staff
+	 * advance Dr, Salaries and wages Cr, on the day recorded (the month run is never posted again), at the person's
+	 * location then. The payroll recovers it each month as it recovers an advance (within the deduction limit); from
+	 * someone who has left it stays due.
+	 */
+	async recordOverpayment(
+		month: string,
+		employeeId: string,
+		write: OverpaymentRecord,
+		principal: AuthenticatedPrincipal | undefined,
+		now = new Date(),
+	): Promise<AdvanceSchedule> {
+		const employee = await this.employee(employeeId);
+		if (employee.version !== write.version) throw new ConflictException(accountsRefusal('employee_changed'));
+		const found = (await this.overpaid()).find((o) => o.month === month && o.employeeId === employeeId);
+		if (!found) throw new NotFoundException(accountsRefusal('payroll_overpayment_not_found'));
+		if (found.recordedPaise !== null) throw new ConflictException(accountsRefusal('payroll_overpayment_recorded'));
+		const amount = paise(write.amountINR);
+		if (amount > found.netPaise) throw refuse('payroll_overpayment_over_net');
+		const { locationId } = found;
+		let staffAdvance: string;
+		try {
+			staffAdvance = resolveRole((await this.ledger.chart()).ledgers, 'staff_advance').id;
+		} catch {
+			throw refuse('books_not_set_up');
+		}
+		const by = principal?.userId ?? null;
+		const salaries = await payrollLedger(this.ledger, 'salaries', by);
+		const id = overpaymentId(month, employeeId);
+		const left = !!employee.leftOn;
+		await this.transactions.withTransaction(async (context) => {
+			const voucher = await this.ledger.post(
+				{
+					kind: 'journal',
+					date: istDay(now),
+					narration: `Paid over to ${employee.name} for ${month}, to recover: ${write.note}`,
+					source: { type: 'payrollOverpayment', id, number: null },
+					idempotencyKey: `payrollOverpayment:${id}`,
+					lines: [
+						{ ledger: { id: staffAdvance }, locationId, debitPaise: amount },
+						{ ledger: { id: salaries }, locationId, creditPaise: amount },
+					],
+				},
+				context,
+				by,
+			);
+			await this.advances.insert(
+				{
+					id,
+					employeeId,
+					givenOn: istDay(now),
+					amountPaise: amount,
+					ledgerId: salaries,
+					voucherId: voucher.id,
+					note: `Paid over for ${month}: ${write.note}`,
+					createdBy: by,
+					createdAt: now.toISOString(),
+				},
+				context,
+			);
+			await this.employees.save(
+				{
+					...employee,
+					advanceDueINR: employee.advanceDueINR + write.amountINR,
+					// Someone who has left is not paid again: nothing is recovered from pay; it stays due from them.
+					advancePerMonthINR: left ? employee.advancePerMonthINR : write.perMonthINR,
+					updatedAt: now.toISOString(),
+				},
+				employee.version,
+				context,
+			);
+		});
+		return this.schedule(employeeId);
+	}
+
+	/**
+	 * F-20: money paid over to someone who has left, settled: received back into a bank or cash, or written off with its
+	 * reason to "Salary overpaid, written off" (made at first use). Someone still on the roll repays through the payroll
+	 * instead (`payroll_overpayment_on_roll`); never more than they still owe.
+	 */
+	async settleOverpayment(
+		employeeId: string,
+		write: OverpaymentSettle,
+		principal: AuthenticatedPrincipal | undefined,
+		now = new Date(),
+	): Promise<AdvanceSchedule> {
+		const employee = await this.employee(employeeId);
+		if (employee.version !== write.version) throw new ConflictException(accountsRefusal('employee_changed'));
+		if (!employee.leftOn) throw refuse('payroll_overpayment_on_roll');
+		if (write.amountINR > employee.advanceDueINR + 0.005) throw refuse('payroll_overpayment_over_due');
+		if (write.on > istDay(now)) throw refuse('paid_in_future');
+		const chart = await this.ledger.chart();
+		let staffAdvance: string;
+		try {
+			staffAdvance = resolveRole(chart.ledgers, 'staff_advance').id;
+		} catch {
+			throw refuse('books_not_set_up');
+		}
+		const by = principal?.userId ?? null;
+		const money = write.ledgerId;
+		if (money && !isBank(chart, money) && !ledgersUnder(chart, 'cash_in_hand').some((l) => l.id === money))
+			throw refuse('cash_move_needs_bank');
+		const other = money ?? (await payrollLedger(this.ledger, 'overpaymentWrittenOff', by));
+		const amount = paise(write.amountINR);
+		const id = `ovs_${randomUUID()}`;
+		await this.transactions.withTransaction(async (context) => {
+			await this.ledger.post(
+				{
+					kind: money ? 'receipt' : 'journal',
+					date: write.on,
+					narration: `${employee.name}: salary paid over ${money ? 'received back' : 'written off'} · ${write.reason}`,
+					source: { type: 'payrollOverpaymentSettle', id, number: null },
+					idempotencyKey: `payrollOverpaymentSettle:${id}`,
+					lines: [
+						{ ledger: { id: other }, locationId: employee.locationId, debitPaise: amount },
+						{ ledger: { id: staffAdvance }, locationId: employee.locationId, creditPaise: amount },
+					],
+				},
+				context,
+				by,
+			);
+			await this.employees.save(
+				{
+					...employee,
+					advanceDueINR: roundMoney(employee.advanceDueINR - write.amountINR),
+					updatedAt: now.toISOString(),
+				},
+				employee.version,
+				context,
+			);
+		});
+		return this.schedule(employeeId);
+	}
+
+	/** S9 Give an advance: a payment from cash or bank to Staff advance, recovered through payroll. */
+	async give(
+		employeeId: string,
+		write: AdvanceGive,
+		principal: AuthenticatedPrincipal | undefined,
+		now = new Date(),
+	): Promise<AdvanceSchedule> {
+		const employee = await this.employee(employeeId);
+		if (employee.version !== write.version) throw new ConflictException(accountsRefusal('employee_changed'));
+		if (employee.leftOn) throw refuse('employee_has_left');
+		const chart = await this.ledger.chart();
+		let staffAdvance: string;
+		try {
+			staffAdvance = resolveRole(chart.ledgers, 'staff_advance').id;
+		} catch {
+			throw refuse('books_not_set_up');
+		}
+		const by = principal?.userId ?? null;
+		const id = `adv_${randomUUID()}`;
+		const amount = paise(write.amountINR);
+		await this.transactions.withTransaction(async (context) => {
+			const voucher = await this.ledger.post(
+				{
+					kind: 'payment',
+					date: write.givenOn,
+					narration: `Advance to ${employee.name}`,
+					source: { type: 'payrollAdvance', id, number: null },
+					idempotencyKey: `payrollAdvance:${id}`,
+					lines: [
+						{ ledger: { id: staffAdvance }, locationId: employee.locationId, debitPaise: amount },
+						{ ledger: { id: write.ledgerId }, locationId: employee.locationId, creditPaise: amount },
+					],
+				},
+				context,
+				by,
+			);
+			await this.advances.insert(
+				{
+					id,
+					employeeId,
+					givenOn: write.givenOn,
+					amountPaise: amount,
+					ledgerId: write.ledgerId,
+					voucherId: voucher.id,
+					note: write.note,
+					createdBy: by,
+					createdAt: now.toISOString(),
+				},
+				context,
+			);
+			await this.employees.save(
+				{
+					...employee,
+					advanceDueINR: employee.advanceDueINR + write.amountINR,
+					advancePerMonthINR: write.perMonthINR,
+					updatedAt: now.toISOString(),
+				},
+				employee.version,
+				context,
+			);
+		});
+		return this.schedule(employeeId);
+	}
+}

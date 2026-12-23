@@ -1,0 +1,169 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, it } from 'node:test';
+
+import {
+	LINKS_FILE,
+	ROUNDS,
+	fillCells,
+	liveQuestions,
+	main,
+	questionHash,
+	questionKey,
+	readLinks,
+	readRound,
+} from './live-questions.mjs';
+
+const PAGE = `---
+title: 'Sample'
+---
+
+**How to answer.** Tick one.
+
+## A. First
+
+### A1. Coins
+
+Coins never expire.
+
+**A1.1** How is that treated?
+
+- **(a) A discount.**
+- **(b) A payment (Recommended).**
+- **(c) Custom.**
+
+**A1.2** Fill in.
+
+| Item | Rate |
+| --- | --- |
+| Saree |  |
+| Fabric | 5% |
+
+## Second with no letter
+
+**B4.3** Two things.
+
+(i) First thing.
+
+- **(a) One.**
+- **(b) Two.**
+
+(ii) Second thing.
+
+- **(a) Three.**
+`;
+const ROUND4 = `## W. Invoicing
+
+**W1.4** Replaces.
+
+- **(a) Yes.**
+`;
+
+describe('live questions', () => {
+	it('keys, options with parts, fill-in cells, sections and blocks in page order', () => {
+		const { round, questions } = readRound({ key: 'r2', title: 'Rounds 2 and 3', file: 'x.mdx' }, PAGE);
+		assert.equal(questionKey('r2', 'A1.1'), 'r2:A1.1');
+		assert.deepEqual(Object.keys(questions), ['r2:A1.1', 'r2:A1.2', 'r2:B4.3']);
+		assert.deepEqual(questions['r2:A1.1'].options, [
+			{ key: 'a', part: null },
+			{ key: 'b', part: null },
+			{ key: 'c', part: null },
+		]);
+		assert.deepEqual(
+			questions['r2:B4.3'].options.map((o) => o.key),
+			['ia', 'ib', 'iia'],
+		);
+		assert.deepEqual(questions['r2:A1.2'].cells, ['t0r0c1']);
+		assert.equal(questions['r2:A1.1'].hash.length, 16);
+		assert.equal(round.intro.length, 1);
+		assert.deepEqual(
+			round.sections.map((s) => s.id),
+			['caq-r2-a', 'caq-r2-s2'],
+		);
+		assert.deepEqual(
+			round.sections[0].items.map((i) => i.kind),
+			['subsection', 'block', 'question', 'question'],
+		);
+	});
+
+	it('the hash follows the words', () => {
+		const a = { text: 'x', blocks: [] };
+		assert.equal(questionHash(a), questionHash({ text: 'x', blocks: [] }));
+		assert.notEqual(questionHash(a), questionHash({ text: 'y', blocks: [] }));
+		assert.deepEqual(
+			fillCells({
+				blocks: [
+					{ kind: 'paragraph', text: 'p' },
+					{
+						kind: 'table',
+						head: ['a', 'b'],
+						rows: [
+							['', ''],
+							['x', ''],
+						],
+					},
+					{ kind: 'table', head: ['a', 'b'], rows: [['y', '']] },
+				],
+			}),
+			['t0r0c1', 't0r1c1', 't1r0c1'],
+		);
+	});
+
+	it('refuses a page whose ids repeat', () => {
+		assert.throws(
+			() => readRound({ key: 'r2', title: 't', file: 'x.mdx' }, `## A. a\n\n**A1** one\n\n**A1** two\n`),
+			/x\.mdx: question A1 appears twice/,
+		);
+	});
+
+	it('links are checked and turned round', () => {
+		const questions = { 'r2:B6.4': {}, 'r4:W1.4': {}, 'r2:B5.6': {} };
+		const links = readLinks({ moved: { 'r2:B6.4': 'r4:W1.4' }, changes: { 'r2:B5.6': 'r4:W1.4' } }, questions);
+		assert.deepEqual(links.replaces, { 'r4:W1.4': ['r2:B6.4', 'r2:B5.6'] });
+		assert.deepEqual(readLinks({}, questions), { moved: {}, changes: {}, replaces: {} });
+		assert.throws(() => readLinks({ moved: { 'r2:X': 'r4:W1.4' } }, questions), /no question r2:X/);
+		assert.throws(() => readLinks({ changes: { 'r2:B6.4': 'r4:Z' } }, questions), /no question r4:Z/);
+	});
+
+	it('reads both rounds and the links from the files it is given', () => {
+		const files = {
+			[ROUNDS[0].file]: PAGE.replace('**A1.2**', '**B6.4**'),
+			[ROUNDS[1].file]: ROUND4,
+			[LINKS_FILE]: JSON.stringify({ moved: { 'r2:B6.4': 'r4:W1.4' } }),
+		};
+		const live = liveQuestions((file) => files[file]);
+		assert.deepEqual(
+			live.rounds.map((r) => r.key),
+			['r2', 'r4'],
+		);
+		assert.deepEqual(live.links.replaces, { 'r4:W1.4': ['r2:B6.4'] });
+	});
+
+	it('the real round pages read without problems', () => {
+		const live = liveQuestions();
+		assert.ok(Object.keys(live.questions).length > 300);
+		for (const [from, to] of Object.entries(live.links.moved))
+			assert.ok(live.questions[from] && live.questions[to]);
+	});
+
+	it('the command writes the file, or says how to use it', () => {
+		const log = [];
+		const written = [];
+		assert.equal(main([], { log: (m) => log.push(m), write: () => {} }), 1);
+		assert.match(log[0], /Usage/);
+		assert.equal(
+			main(['/tmp/live-test.json'], { log: (m) => log.push(m), write: (f, d) => written.push([f, d]) }),
+			0,
+		);
+		assert.equal(written.length, 1);
+		assert.match(log[1], /questions in 2 rounds/);
+	});
+
+	it('the command on its own writes the real questions file', () => {
+		const out = join(mkdtempSync(join(tmpdir(), 'live-questions-')), 'live.json');
+		assert.equal(main([out]), 0);
+		assert.ok(Object.keys(JSON.parse(readFileSync(out, 'utf8')).questions).length > 300);
+	});
+});

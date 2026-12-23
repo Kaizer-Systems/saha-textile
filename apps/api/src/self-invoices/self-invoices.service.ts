@@ -1,0 +1,801 @@
+import { randomUUID } from 'node:crypto';
+
+import {
+	BadRequestException,
+	ConflictException,
+	ForbiddenException,
+	Inject,
+	Injectable,
+	NotFoundException,
+	Optional,
+} from '@nestjs/common';
+import {
+	type DocumentAttachmentsWrite,
+	PaymentVoucher,
+	SelfInvoice,
+	type PaymentVoucherCancel,
+	type PaymentVoucherListQuery,
+	type SelfInvoiceCancel,
+	type SelfInvoiceForm,
+	type SelfInvoiceListQuery,
+	type SelfInvoicePayWrite,
+	type SelfInvoiceWrite,
+	type SupplierPaymentWrite,
+} from '@saha-textile/contracts';
+import {
+	advanceHeld,
+	addDays,
+	type CompanyRepository,
+	type ExpenseBillRepository,
+	type GstReturnRepository,
+	GST_LAW_SET,
+	entryTestedOn,
+	istDay,
+	ledgerClass,
+	type LocationRepository,
+	oppositePosting,
+	type PaymentVoucherRepository,
+	paymentVoucherCancelProblems,
+	type PeriodLockRepository,
+	periodStateOf,
+	roundMoney,
+	selfInvoiceCancelProblems,
+	selfInvoiceDeadline,
+	selfInvoicePosting,
+	selfInvoiceProblems,
+	type SelfInvoiceRepository,
+	selfInvoiceTax,
+	type SupplierRepository,
+	supplierPaymentPosting,
+	type TransactionContext,
+	VOUCHER_TITLES,
+	type TransactionManagerPort,
+} from '@saha-textile/core-domain';
+
+import { codedRefusal } from '../common/coded-refusal';
+import { accountsRefusal } from '../ledger/accounts-refusal';
+import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
+import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import {
+	COMPANY_REPOSITORY,
+	EXPENSE_BILL_REPOSITORY,
+	GST_RETURN_REPOSITORY,
+	LOCATION_REPOSITORY,
+	PAYMENT_VOUCHER_REPOSITORY,
+	PERIOD_LOCK_REPOSITORY,
+	SELF_INVOICE_REPOSITORY,
+	SUPPLIER_REPOSITORY,
+	TRANSACTION_MANAGER,
+} from '../infra/tokens';
+import { EditLogService } from '../ledger/edit-log';
+import { LedgerService } from '../ledger/ledger.service';
+import { TdsService } from '../ledger/tds.service';
+import { LocationsService } from '../locations/locations.service';
+import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
+import { PurchaseEntriesService } from '../purchasing/purchase-entries.service';
+
+const actorOf = (principal: AuthenticatedPrincipal | undefined): string | null => principal?.userId ?? null;
+const addressOf = (supplier: { address: { line: string; city: string; pin: string } }) =>
+	[supplier.address.line, [supplier.address.city, supplier.address.pin].filter(Boolean).join(' ')]
+		.filter(Boolean)
+		.join(', ');
+
+/**
+ * Reverse charge (accounts brief D, Rules 47A and 52; on roles and the RS-RCM rule set, accounts templates AT-D8).
+ * A self-invoice is a draft until issued: issuing numbers it (SI/) and posts the expense and input tax against the
+ * supplier and the reverse-charge tax payable. Paying the supplier issues a payment voucher (PV/) and posts it. Every
+ * payment to a supplier gets a paper (decision D5): a purchase entry's payment is recorded by the purchases page's
+ * own step, unchanged, and then given its own.
+ *
+ * Numbering review, 23 Dec 2026 (N4): a self-invoice (s.31(3)(f)) and the payment voucher of a payment under reverse
+ * charge (s.31(3)(g), rule 52) are GST papers, each numbered in the series of the GST registration the self-invoice
+ * is made under. A payment of a stock bill is not a GST paper: it takes a supplier payment number (SP/), which the
+ * company counts. Which is which is one table, core `MONEY_PAPERS`.
+ */
+@Injectable()
+export class SelfInvoicesService {
+	constructor(
+		@Inject(SELF_INVOICE_REPOSITORY) private readonly invoices: SelfInvoiceRepository,
+		@Inject(PAYMENT_VOUCHER_REPOSITORY) private readonly vouchers: PaymentVoucherRepository,
+		@Inject(SUPPLIER_REPOSITORY) private readonly suppliers: Pick<SupplierRepository, 'findById' | 'list'>,
+		@Inject(COMPANY_REPOSITORY) private readonly company: Pick<CompanyRepository, 'getRegistration'>,
+		@Inject(LOCATION_REPOSITORY) private readonly locationRepo: Pick<LocationRepository, 'list'>,
+		@Inject(GST_RETURN_REPOSITORY) private readonly filings: Pick<GstReturnRepository, 'list'>,
+		@Inject(TRANSACTION_MANAGER) private readonly tx: TransactionManagerPort,
+		private readonly numbers: DocumentNumbersService,
+		private readonly ledger: LedgerService,
+		private readonly locations: LocationsService,
+		private readonly templates: AccountsTemplatesService,
+		private readonly log: EditLogService,
+		private readonly purchases: PurchaseEntriesService,
+		@Inject(PERIOD_LOCK_REPOSITORY) private readonly periods: Pick<PeriodLockRepository, 'list'>,
+		@Inject(EXPENSE_BILL_REPOSITORY)
+		private readonly expenseBills: Pick<ExpenseBillRepository, 'get' | 'save'> &
+			Partial<Pick<ExpenseBillRepository, 'list'>>,
+		/** Brief 26 B2: TDS deducted with a payment. */
+		@Optional() @Inject(TdsService) private readonly tds: Pick<TdsService, 'prepare' | 'reverse'> | null = null,
+	) {}
+
+	/** B2: a payment's TDS, worked out now and kept with its voucher. */
+	private async tdsFor(write: SelfInvoicePayWrite, supplierId: string) {
+		if (!write.tds) return null;
+		if (!this.tds) throw new BadRequestException(accountsRefusal('tds_unavailable'));
+		return this.tds.prepare(write.tds, supplierId, write.paidOn);
+	}
+
+	async get(id: string): Promise<SelfInvoice> {
+		const invoice = await this.invoices.get(id);
+		if (!invoice) throw new NotFoundException('self_invoice_not_found');
+		return invoice;
+	}
+
+	/** Revision 10, H6: the files kept with a self-invoice, replaced whole (a cancelled one keeps its own). */
+	async attach(id: string, write: DocumentAttachmentsWrite, principal: AuthenticatedPrincipal | undefined) {
+		const invoice = await this.get(id);
+		if (invoice.status === 'cancelled') throw new ConflictException(accountsRefusal('self_invoice_cancelled'));
+		const actor = actorOf(principal);
+		const saved = await this.saveOrConflict(
+			{ ...invoice, attachments: write.attachments, updatedAt: new Date().toISOString(), updatedBy: actor },
+			write.version,
+		);
+		await this.log.append(actor, 'selfInvoice.attachments', 'selfInvoice', id, [], {
+			files: write.attachments.map((a) => a.name),
+		});
+		return saved;
+	}
+
+	/** H6: its files with links to open them. */
+	async attachmentLinks(id: string) {
+		return this.ledger.attachmentLinks((await this.get(id)).attachments ?? []);
+	}
+
+	async paymentVoucher(id: string): Promise<PaymentVoucher> {
+		const voucher = await this.vouchers.get(id);
+		if (!voucher) throw new NotFoundException('payment_voucher_not_found');
+		return voucher;
+	}
+
+	/**
+	 * Rule 47A's days for a supply received on a day: RS-GST `self_invoice_days` in force then (owner lock, 12 Dec 2026),
+	 * with the day that entry starts; null when no limit is in force.
+	 */
+	private async rule47A(): Promise<(receivedOn: string) => { days: number; from: string } | null> {
+		const entries = await this.templates.ruleSetEntries(GST_LAW_SET);
+		return (receivedOn) => {
+			const entry = entryTestedOn(entries, 'self_invoice_days', { date: 'document_date', day: receivedOn });
+			return entry?.days ? { days: entry.days, from: entry.from } : null;
+		};
+	}
+
+	/**
+	 * A7: self-invoices by the day received, each with Rule 47A's last day (`dueBy`); "Due soon" are drafts received
+	 * inside the days in force today, and never before the limit began.
+	 */
+	async list(query: SelfInvoiceListQuery, now = new Date(), locationIds: readonly string[] | null = null) {
+		const today = istDay(now);
+		const ruleOf = await this.rule47A();
+		const rule = ruleOf(today);
+		const window = rule ? addDays(today, -rule.days) : null;
+		const dueSoonFrom = rule && window ? (window > rule.from ? window : rule.from) : addDays(today, 1);
+		const found = await this.invoices.list({ ...query, dueSoonFrom, locationIds });
+		return {
+			...found,
+			items: found.items.map((invoice) => ({
+				...invoice,
+				dueBy: selfInvoiceDeadline(invoice.receivedOn, ruleOf(invoice.receivedOn)?.days ?? null),
+			})),
+		};
+	}
+
+	/** A6: every payment to a supplier. */
+	listPaymentVouchers(query: PaymentVoucherListQuery, locationIds: readonly string[] | null = null) {
+		return this.vouchers.list({ ...query, locationIds });
+	}
+
+	paymentVouchersFor(kind: PaymentVoucher['against']['kind'], id: string): Promise<PaymentVoucher[]> {
+		return this.vouchers.forDocument(kind, id);
+	}
+
+	/**
+	 * Where a self-invoice is made ("Received at"): the location that received the service or goods, which the request
+	 * names and which must be one the person works at; for rent, the building's own location. Its GST registration is
+	 * the one that location falls under by the one location rule (`GstLocations.registrationIdAt`: its own, else the
+	 * home registration), the rule sales, purchases and transfers follow, so its State decides the tax and its
+	 * Self-invoice series the number. Reverse charge falls on a registered buyer, so a company with no registration
+	 * can't make one. Never the header pill's location, nor the first one with a GSTIN (audit A-02): with no location
+	 * named, a person who works at exactly one location with a GSTIN of its own is at that one (there is nothing to
+	 * choose); anyone else is asked. `strict` (a new self-invoice): a location must be named, whatever the person's
+	 * locations.
+	 */
+	private async where(
+		principal: AuthenticatedPrincipal | undefined,
+		locationId: string | null | undefined,
+		strict = false,
+	) {
+		const scope = await this.locations.scope(principal);
+		const locations = (await this.locationRepo.list()).filter((l) => l.active);
+		const works = locations.filter((l) => scope.all || scope.ids.includes(l.id));
+		const withGstin = works.filter((l) => l.gstRegistrationId);
+		const only = !strict && withGstin.length === 1 ? withGstin[0] : undefined;
+		const named = locationId ? locations.find((l) => l.id === locationId) : only;
+		if (!locationId && !named)
+			throw new BadRequestException(
+				codedRefusal('location_needed', 'Choose the location this self-invoice is made at.', 'locationId'),
+			);
+		if (!named) throw new ConflictException(accountsRefusal('self_invoice_needs_a_location'));
+		if (!works.some((l) => l.id === named.id))
+			throw new ForbiddenException(accountsRefusal('location_out_of_scope'));
+		const registrationId = await this.numbers.registrationAt(named.id);
+		const registration = registrationId ? await this.company.getRegistration(registrationId) : null;
+		if (!registration) throw new ConflictException(accountsRefusal('self_invoice_needs_a_gstin'));
+		return { locationId: named.id, gstRegistrationId: registration.id, state: registration.gstin.slice(0, 2) };
+	}
+
+	/** D2's choices: suppliers without a GSTIN, and the reverse-charge list for the day received. */
+	async form(
+		receivedOn: string,
+		principal: AuthenticatedPrincipal | undefined,
+		locationId: string | null = null,
+	): Promise<SelfInvoiceForm> {
+		const [{ state }, page, choices, ruleOf] = await Promise.all([
+			this.where(principal, locationId),
+			this.suppliers.list({ filter: 'all', page: 1, pageSize: 500 }, new Map()),
+			this.templates.rcmChoices(receivedOn),
+			this.rule47A(),
+		]);
+		return {
+			suppliers: page.items
+				.filter((s) => s.active && !s.gstin)
+				.map((s) => ({ id: s.id, name: s.legalName, stateCode: s.stateCode })),
+			choices,
+			placeOfSupply: state,
+			dueBy: selfInvoiceDeadline(receivedOn, ruleOf(receivedOn)?.days ?? null),
+		};
+	}
+
+	/** A draft from the form: checked, with the rule copied and the tax worked out. */
+	private async build(
+		write: SelfInvoiceWrite,
+		base: SelfInvoice | null,
+		principal: AuthenticatedPrincipal | undefined,
+		now: Date,
+	): Promise<SelfInvoice> {
+		const supplier = await this.suppliers.findById(write.supplierId);
+		if (!supplier) throw new NotFoundException('supplier_not_found');
+		// A new one names its location; a draft keeps its own unless the save names another the person works at.
+		const where = await this.where(principal, write.locationId ?? base?.locationId, !base);
+		const choice = (await this.templates.rcmChoices(write.receivedOn)).find((c) => c.key === write.ruleKey) ?? null;
+		const [problem] = selfInvoiceProblems({
+			supplierGstin: supplier.gstin,
+			choice,
+			receivedOn: write.receivedOn,
+			today: istDay(now),
+		});
+		if (problem || !choice) throw new BadRequestException(accountsRefusal(String(problem)));
+		const interState = supplier.stateCode !== where.state;
+		const at = now.toISOString();
+		const actor = actorOf(principal);
+		return SelfInvoice.parse({
+			id: base?.id ?? `si_${randomUUID()}`,
+			number: null,
+			status: 'draft',
+			supplierId: supplier.id,
+			supplierName: supplier.legalName,
+			supplierAddress: addressOf(supplier),
+			supplierStateCode: supplier.stateCode,
+			rule: choice,
+			forMonth: write.forMonth,
+			receivedOn: write.receivedOn,
+			date: null,
+			locationId: where.locationId,
+			gstRegistrationId: where.gstRegistrationId,
+			placeOfSupply: where.state,
+			interState,
+			taxableINR: write.taxableINR,
+			...selfInvoiceTax(write.taxableINR, choice.ratePercent, interState),
+			paidINR: 0,
+			paymentVouchers: [],
+			late: false,
+			journalVoucherId: null,
+			cancelReason: null,
+			version: base?.version ?? 0,
+			createdAt: base?.createdAt ?? at,
+			createdBy: base?.createdBy ?? actor,
+			updatedAt: at,
+			updatedBy: actor,
+			issuedAt: null,
+			issuedBy: null,
+			cancelledAt: null,
+			cancelledBy: null,
+		});
+	}
+
+	async create(write: SelfInvoiceWrite, principal: AuthenticatedPrincipal | undefined, now = new Date()) {
+		const draft = await this.build(write, null, principal, now);
+		await this.invoices.insert(draft);
+		await this.log.append(actorOf(principal), 'selfInvoice.create', 'selfInvoice', draft.id, [], {
+			supplier: draft.supplierName,
+			what: draft.rule.name,
+		});
+		return draft;
+	}
+
+	private async draft(id: string, version: number | null): Promise<SelfInvoice> {
+		const invoice = await this.get(id);
+		if (invoice.status !== 'draft') throw new ConflictException(accountsRefusal('self_invoice_not_draft'));
+		if (version !== null && version !== invoice.version)
+			throw new ConflictException(accountsRefusal('self_invoice_changed'));
+		return invoice;
+	}
+
+	private async saveOrConflict(
+		invoice: SelfInvoice,
+		expected: number,
+		context?: TransactionContext,
+	): Promise<SelfInvoice> {
+		return this.invoices.save(invoice, expected, context).catch((error: Error) => {
+			throw new ConflictException(accountsRefusal(error.message));
+		});
+	}
+
+	async save(id: string, write: SelfInvoiceWrite, principal: AuthenticatedPrincipal | undefined, now = new Date()) {
+		const before = await this.draft(id, write.version);
+		const next = await this.build(write, before, principal, now);
+		const saved = await this.saveOrConflict(next, before.version);
+		const fields: [string, (invoice: SelfInvoice) => unknown][] = [
+			['supplier', (invoice) => invoice.supplierName],
+			['what', (invoice) => invoice.rule.name],
+			['forMonth', (invoice) => invoice.forMonth],
+			['receivedOn', (invoice) => invoice.receivedOn],
+			['taxable', (invoice) => invoice.taxableINR],
+		];
+		await this.log.append(
+			actorOf(principal),
+			'selfInvoice.save',
+			'selfInvoice',
+			id,
+			fields
+				.filter(([, read]) => read(before) !== read(saved))
+				.map(([field, read]) => ({ field, before: read(before), after: read(saved) })),
+		);
+		return saved;
+	}
+
+	async remove(id: string, principal: AuthenticatedPrincipal | undefined): Promise<void> {
+		await this.draft(id, null);
+		if (!(await this.invoices.removeDraft(id)))
+			throw new ConflictException(accountsRefusal('self_invoice_not_draft'));
+		await this.log.append(actorOf(principal), 'selfInvoice.delete', 'selfInvoice', id, []);
+	}
+
+	/** D2 Issue: the SI number, the posting (through roles) and the 30-day flag, all or nothing. */
+	async issue(id: string, version: number, principal: AuthenticatedPrincipal | undefined, now = new Date()) {
+		const draft = await this.draft(id, version);
+		const actor = actorOf(principal);
+		const date = istDay(now);
+		// Rule 47A by the day the supply was received (RS-GST); no limit in force: never late.
+		const dueBy = selfInvoiceDeadline(draft.receivedOn, (await this.rule47A())(draft.receivedOn)?.days ?? null);
+		const issued = await this.tx.withTransaction(async (context) => {
+			// s.31(3)(f): counted by the GST registration the self-invoice is made under (kept on the draft).
+			const number = await this.numbers.issue(
+				'selfInvoice',
+				{
+					date: now,
+					gstRegistrationId: draft.gstRegistrationId,
+					holder: { kind: 'selfInvoice', id },
+					by: actor,
+				},
+				context,
+			);
+			const posted = await this.ledger.post(
+				{
+					date,
+					narration: `Self-invoice ${number} · ${draft.supplierName} · ${draft.rule.name}`,
+					lines: selfInvoicePosting(draft).map((row) => ({
+						ledger: { role: row.role },
+						locationId: draft.locationId,
+						debitPaise: row.debitPaise,
+						creditPaise: row.creditPaise,
+					})),
+					source: { type: 'selfInvoice', id, number },
+					idempotencyKey: `selfInvoice:${id}`,
+				},
+				context,
+				actor,
+			);
+			const next: SelfInvoice = {
+				...draft,
+				number,
+				status: 'issued',
+				date,
+				late: dueBy !== null && date > dueBy,
+				journalVoucherId: posted.id,
+				updatedAt: now.toISOString(),
+				updatedBy: actor,
+				issuedAt: now.toISOString(),
+				issuedBy: actor,
+			};
+			return this.saveOrConflict(next, draft.version, context);
+		});
+		await this.log.append(actor, 'selfInvoice.issue', 'selfInvoice', id, [], {
+			number: issued.number,
+			late: issued.late,
+		});
+		return issued;
+	}
+
+	/** Paid from: the cash ledger for cash; otherwise the bank ledger chosen, or the only one the books have. */
+	private async paidFrom(write: Pick<SelfInvoicePayWrite, 'mode' | 'paidFromLedgerId'>) {
+		if (write.mode === 'cash') return { role: 'cash' };
+		const chart = await this.ledger.chart();
+		const banks = chart.ledgers.filter((l) => l.active && ledgerClass(l, chart.groups) === 'bank');
+		if (write.paidFromLedgerId) {
+			if (!banks.some((l) => l.id === write.paidFromLedgerId))
+				throw new BadRequestException(accountsRefusal('payment_needs_a_bank_ledger'));
+			return { id: write.paidFromLedgerId };
+		}
+		const [only, other] = banks;
+		if (!only) throw new BadRequestException(accountsRefusal('payment_needs_a_bank_ledger'));
+		if (other) throw new BadRequestException(accountsRefusal('payment_choose_bank_ledger'));
+		return { id: only.id };
+	}
+
+	/** D3: pay the supplier; the payment voucher (PV/) is issued with it and both post, all or nothing. */
+	async pay(id: string, write: SelfInvoicePayWrite, principal: AuthenticatedPrincipal | undefined, now = new Date()) {
+		const invoice = await this.get(id);
+		if (invoice.status !== 'issued') throw new ConflictException(accountsRefusal('self_invoice_not_issued'));
+		// Revision 10, H2: a bill from abroad's self-invoice is paid and cancelled through its bill.
+		if (invoice.expenseBillId) throw new ConflictException(accountsRefusal('self_invoice_from_bill'));
+		if (write.version !== invoice.version) throw new ConflictException(accountsRefusal('self_invoice_changed'));
+		const tds = await this.tdsFor(write, invoice.supplierId);
+		const tdsINR = tds?.amountINR ?? 0;
+		if (write.amountINR + tdsINR > invoice.taxableINR - invoice.paidINR + 0.005)
+			throw new BadRequestException(accountsRefusal('overpayment'));
+		if (write.paidOn > istDay(now)) throw new BadRequestException(accountsRefusal('paid_in_future'));
+		if (write.paidOn < (invoice.date as string))
+			throw new BadRequestException(accountsRefusal('paid_before_self_invoice'));
+		const from = await this.paidFrom(write);
+		const actor = actorOf(principal);
+		const at = now.toISOString();
+		const result = await this.tx.withTransaction(async (context) => {
+			const voucherId = `pv_${randomUUID()}`;
+			// A payment under reverse charge: the GST payment voucher (s.31(3)(g)), in the series of the self-invoice's
+			// own registration.
+			const issued = await this.numbers.issueMoney(
+				{ money: 'reverseChargePayment' },
+				{
+					// N7: the day it was paid, as typed; core `PAPER_KINDS` says which day dates and numbers the paper.
+					date: write.paidOn,
+					gstRegistrationId: invoice.gstRegistrationId,
+					holder: { kind: 'paymentVoucher', id: voucherId },
+					by: actor,
+				},
+				context,
+			);
+			const number = issued.number;
+			const posted = await this.ledger.post(
+				{
+					date: write.paidOn,
+					narration: `${VOUCHER_TITLES[issued.paper]} ${number} · ${invoice.supplierName} · ${invoice.number}`,
+					lines: supplierPaymentPosting(write.amountINR, from, tdsINR).map((line) => ({
+						...line,
+						locationId: invoice.locationId,
+					})),
+					source: { type: 'paymentVoucher', id: voucherId, number },
+					idempotencyKey: `paymentVoucher:${voucherId}`,
+				},
+				context,
+				actor,
+			);
+			const voucher = PaymentVoucher.parse({
+				id: voucherId,
+				number,
+				// Copied values: the paper and the registration are kept as issued on purpose.
+				paper: issued.paper,
+				gstRegistrationId: issued.gstRegistrationId,
+				date: write.paidOn,
+				supplierId: invoice.supplierId,
+				payeeName: invoice.supplierName,
+				payeeAddress: invoice.supplierAddress,
+				against: { kind: 'selfInvoice', id: invoice.id, number: invoice.number, detail: invoice.rule.name },
+				amountINR: write.amountINR,
+				mode: write.mode,
+				reference: write.reference,
+				paidFromLedgerId: 'id' in from ? from.id : null,
+				reverseChargeTaxINR: invoice.taxINR,
+				supplierPaymentId: null,
+				tdsINR,
+				journalVoucherId: posted.id,
+				locationId: invoice.locationId,
+				createdAt: at,
+				createdBy: actor,
+			});
+			await this.vouchers.insert(voucher, context);
+			if (tds) await tds.keep({ type: 'selfInvoicePayment', id: voucherId, number }, actor, context);
+			const paidINR = roundMoney(invoice.paidINR + write.amountINR + tdsINR);
+			const saved = await this.saveOrConflict(
+				{
+					...invoice,
+					paidINR,
+					paymentVouchers: [...invoice.paymentVouchers, { id: voucher.id, number: voucher.number }],
+					updatedAt: at,
+					updatedBy: actor,
+				},
+				invoice.version,
+				context,
+			);
+			return { invoice: saved, voucher };
+		});
+		await this.log.append(actor, 'selfInvoice.pay', 'selfInvoice', id, [
+			{ field: 'paidINR', before: invoice.paidINR, after: result.invoice.paidINR },
+		]);
+		await this.log.append(actor, 'paymentVoucher.issue', 'paymentVoucher', result.voucher.id, [], {
+			number: result.voucher.number,
+			against: invoice.number,
+		});
+		return result;
+	}
+
+	/** Who may cancel, and why not (super admin, issued, unpaid, month not filed). */
+	async cancelProblems(invoice: SelfInvoice, principal: AuthenticatedPrincipal | undefined): Promise<string[]> {
+		const month = (invoice.date ?? invoice.receivedOn).slice(0, 7);
+		const [superAdmin, filings] = await Promise.all([this.ledger.isSuperAdmin(principal), this.filings.list()]);
+		const monthFiled = filings.some((f) => f.gstRegistrationId === invoice.gstRegistrationId && f.month === month);
+		return [
+			...(invoice.expenseBillId ? ['self_invoice_from_bill'] : []),
+			...selfInvoiceCancelProblems(invoice, { superAdmin, monthFiled }),
+		];
+	}
+
+	/** A super admin cancels an unpaid issued self-invoice while its month isn't filed; its posting is reversed. */
+	async cancel(
+		id: string,
+		write: SelfInvoiceCancel,
+		principal: AuthenticatedPrincipal | undefined,
+		now = new Date(),
+	) {
+		const invoice = await this.get(id);
+		if (write.version !== invoice.version) throw new ConflictException(accountsRefusal('self_invoice_changed'));
+		const [problem] = await this.cancelProblems(invoice, principal);
+		const actor = actorOf(principal);
+		if (problem) {
+			await this.log.append(actor, 'selfInvoice.cancel_refused', 'selfInvoice', id, [], { why: problem });
+			throw new ConflictException(accountsRefusal(problem));
+		}
+		const at = now.toISOString();
+		const cancelled = await this.tx.withTransaction(async (context) => {
+			await this.ledger.post(
+				{
+					date: istDay(now),
+					narration: `Cancelled self-invoice ${invoice.number} · ${write.reason}`,
+					lines: oppositePosting(selfInvoicePosting(invoice)).map((row) => ({
+						ledger: { role: row.role },
+						locationId: invoice.locationId,
+						debitPaise: row.debitPaise,
+						creditPaise: row.creditPaise,
+					})),
+					source: { type: 'selfInvoice', id, number: invoice.number },
+					idempotencyKey: `selfInvoice:${id}:cancel`,
+				},
+				context,
+				actor,
+			);
+			return this.saveOrConflict(
+				{
+					...invoice,
+					status: 'cancelled',
+					cancelReason: write.reason,
+					updatedAt: at,
+					updatedBy: actor,
+					cancelledAt: at,
+					cancelledBy: actor,
+				},
+				invoice.version,
+				context,
+			);
+		});
+		await this.log.append(
+			actor,
+			'selfInvoice.cancel',
+			'selfInvoice',
+			id,
+			[{ field: 'status', before: 'issued', after: 'cancelled' }],
+			{ reason: write.reason },
+		);
+		return cancelled;
+	}
+
+	/**
+	 * D4 (decision D5): a purchase entry's payment, recorded by the purchases page's own step, and its paper, issued
+	 * in that step's own transaction (numbering review, 23 Dec 2026): either both are saved or neither, so a payment
+	 * is never left without its paper and a double click that loses the entry's version makes no paper. Purchase bills
+	 * don't post to the books, so neither does it. N4: a payment of a stock bill is not under reverse charge, so the
+	 * paper is a supplier payment (SP/), counted for the company, at the entry's own location.
+	 */
+	async payPurchaseEntry(
+		entryId: string,
+		write: SupplierPaymentWrite,
+		principal: AuthenticatedPrincipal | undefined,
+		now = new Date(),
+	) {
+		const actor = actorOf(principal);
+		const papers: PaymentVoucher[] = [];
+		const paid = await this.purchases.recordPayment(entryId, write, actor, async (payment, entry, context) => {
+			const supplier = await this.suppliers.findById(entry.supplierId);
+			const voucherId = `pv_${randomUUID()}`;
+			const issued = await this.numbers.issueMoney(
+				{ money: 'supplierBill' },
+				{
+					// N7: the day it was paid, as the payment keeps it; core `PAPER_KINDS` says which day dates the paper.
+					date: payment.paidOn,
+					locationId: entry.locationId ?? null,
+					holder: { kind: 'paymentVoucher', id: voucherId },
+					by: actor,
+				},
+				context,
+			);
+			const made = PaymentVoucher.parse({
+				id: voucherId,
+				number: issued.number,
+				// Copied values: the paper and the registration are kept as issued on purpose.
+				paper: issued.paper,
+				gstRegistrationId: issued.gstRegistrationId,
+				date: payment.paidOn,
+				supplierId: entry.supplierId,
+				payeeName: entry.supplierName,
+				payeeAddress: supplier ? addressOf(supplier) : '',
+				against: { kind: 'purchaseEntry', id: entry.id, number: entry.number },
+				amountINR: payment.amountINR,
+				mode: payment.mode,
+				reference: payment.reference,
+				paidFromLedgerId: null,
+				reverseChargeTaxINR: null,
+				supplierPaymentId: payment.id,
+				tdsINR: payment.tdsINR,
+				journalVoucherId: null,
+				// The entry's own location (where its goods were received), so the paper has a place.
+				locationId: entry.locationId ?? null,
+				createdAt: now.toISOString(),
+				createdBy: actor,
+			});
+			await this.vouchers.insert(made, context);
+			// The transaction may be run again after a passing fault: the paper of the run that is kept is the last one.
+			papers.push(made);
+		});
+		const voucher = papers.at(-1);
+		if (!voucher) throw new ConflictException(accountsRefusal('payment_not_recorded'));
+		await this.log.append(actor, 'paymentVoucher.issue', 'paymentVoucher', voucher.id, [], {
+			number: voucher.number,
+			against: paid.number,
+		});
+		return { entry: paid, voucher };
+	}
+
+	/**
+	 * Cancel a payment voucher (brief table: while its month is open for its cash or bank part; the bill is owed again;
+	 * a reversing voucher). A self-invoice's payment is reversed in the books here; a purchase entry's goes through the
+	 * purchases page's own reversal, unchanged.
+	 */
+	async cancelPaymentVoucher(
+		id: string,
+		write: PaymentVoucherCancel,
+		principal: AuthenticatedPrincipal | undefined,
+		now = new Date(),
+	): Promise<PaymentVoucher> {
+		const voucher = await this.paymentVoucher(id);
+		const [superAdmin, locks] = await Promise.all([this.ledger.isSuperAdmin(principal), this.periods.list()]);
+		const part = voucher.mode === 'cash' ? 'cash' : 'bank';
+		const monthLocked = periodStateOf(locks, voucher.date.slice(0, 7), part) !== 'open';
+		const [problem] = [
+			...paymentVoucherCancelProblems(voucher, { superAdmin, monthLocked }),
+			...(await this.advanceUsed(voucher)),
+		];
+		const actor = actorOf(principal);
+		if (problem) {
+			await this.log.append(actor, 'paymentVoucher.cancel_refused', 'paymentVoucher', id, [], { why: problem });
+			throw new ConflictException(accountsRefusal(problem));
+		}
+		const at = now.toISOString();
+		const cancelled: PaymentVoucher = {
+			...voucher,
+			status: 'cancelled',
+			cancelledAt: at,
+			cancelledBy: actor,
+			cancelReason: write.reason,
+		};
+		const done =
+			voucher.against.kind === 'purchaseEntry'
+				? await this.purchases
+						.reversePayment(voucher.against.id, voucher.supplierPaymentId as string, write.reason, actor)
+						.then(() => this.vouchers.cancel(cancelled))
+						.then(() => cancelled)
+				: await this.tx.withTransaction(async (context) => {
+						const invoice =
+							voucher.against.kind === 'selfInvoice' ? await this.get(voucher.against.id) : null;
+						// MC-08, C5-1 (audit, 23 Dec 2026): the payment's own voucher is turned round line for line by the
+						// ledger's linked reversal, never worked out again from the amount: a payment abroad takes its
+						// exchange line back with it, the pair is linked, and it can't be reversed a second time.
+						const posted = await this.ledger.reverseByKey(
+							`paymentVoucher:${id}`,
+							{
+								date: istDay(now),
+								reason: `Cancelled ${VOUCHER_TITLES[voucher.paper ?? 'paymentVoucher'].toLowerCase()} ${voucher.number} · ${write.reason}`,
+								idempotencyKey: `paymentVoucher:${id}:cancel`,
+							},
+							context,
+							actor,
+						);
+						const next = { ...cancelled, reversalVoucherId: posted?.id ?? null };
+						await this.vouchers.cancel(next, context);
+						// B2: its TDS leaves with it.
+						await this.tds?.reverse(invoice ? 'selfInvoicePayment' : 'expenseBillPayment', id, context);
+						if (voucher.against.kind === 'supplierAdvance') return next;
+						if (!invoice) {
+							await this.unpayExpenseBill(voucher, at, context);
+							return next;
+						}
+						await this.saveOrConflict(
+							{
+								...invoice,
+								paidINR: roundMoney(invoice.paidINR - voucher.amountINR - voucher.tdsINR),
+								paymentVouchers: invoice.paymentVouchers.filter((pv) => pv.id !== id),
+								updatedAt: at,
+								updatedBy: actor,
+							},
+							invoice.version,
+							context,
+						);
+						return next;
+					});
+		await this.log.append(
+			actor,
+			'paymentVoucher.cancel',
+			'paymentVoucher',
+			id,
+			[{ field: 'status', before: 'paid', after: 'cancelled' }],
+			{ reason: write.reason },
+		);
+		return done;
+	}
+
+	/** H3: an advance can be cancelled only while nothing of it was set against a bill. */
+	private async advanceUsed(voucher: PaymentVoucher): Promise<string[]> {
+		if (voucher.against.kind !== 'supplierAdvance') return [];
+		const [paid, bills] = await Promise.all([
+			this.vouchers.forSupplier(voucher.supplierId),
+			this.expenseBills.list?.({ supplierId: voucher.supplierId, status: 'posted' }) ?? [],
+		]);
+		const held = advanceHeld(
+			paid.filter((v) => v.against.kind === 'supplierAdvance'),
+			bills.flatMap((bill) => bill.setOffs ?? []),
+		);
+		return held + 0.005 < voucher.amountINR ? ['payment_voucher_advance_used'] : [];
+	}
+
+	/** Brief 25 EB: an expense bill's payment voucher cancelled, so the bill is owed that much again. */
+	private async unpayExpenseBill(voucher: PaymentVoucher, at: string, context: TransactionContext): Promise<void> {
+		const bill = await this.expenseBills.get(voucher.against.id);
+		if (!bill) throw new NotFoundException(accountsRefusal('expense_bill_not_found'));
+		try {
+			await this.expenseBills.save(
+				{
+					...bill,
+					paidINR: roundMoney(bill.paidINR - voucher.amountINR - voucher.tdsINR),
+					paymentVouchers: bill.paymentVouchers.filter((pv) => pv.id !== voucher.id),
+					updatedAt: at,
+				},
+				bill.version,
+				context,
+			);
+		} catch (error) {
+			if (error instanceof Error && error.message === 'expense_bill_changed')
+				throw new ConflictException(accountsRefusal('expense_bill_changed'));
+			throw error;
+		}
+	}
+
+	/** Q11: every print is in the document's log. */
+	async printed(type: 'selfInvoice' | 'paymentVoucher', id: string, actorId: string | null): Promise<void> {
+		await this.log.append(actorId, `${type}.print`, type, id, [], { format: 'pdf' });
+	}
+}

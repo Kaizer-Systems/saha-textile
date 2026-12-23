@@ -1,0 +1,806 @@
+@if (detail(); as current) {
+<div class="container-fluid">
+	<div class="row g-2">
+		<div class="col-xxl-8">
+			@if (off()) {
+			<!-- R3-6: the menus stay while Sales commission is off, each page saying so. -->
+			<div
+				class="alert alert-warning d-flex align-items-start gap-2"
+				role="status"
+				id="scm_off_line"
+			>
+				<i
+					class="ri-information-line mt-1"
+					aria-hidden="true"
+				></i>
+				<div>
+					{{ 'scm_off_line_rules' | transloco }}
+					<a
+						class="fw-bold ms-1"
+						[routerLink]="['/setting/commission-rules/where']"
+					>
+						{{ 'scm_where_title' | transloco }}
+					</a>
+				</div>
+			</div>
+			} @if (!premade() && phone.is()) {
+			<div
+				class="alert alert-info d-flex align-items-start gap-2"
+				role="note"
+			>
+				<i
+					class="ri-smartphone-line mt-1"
+					aria-hidden="true"
+				></i>
+				<div>{{ 'ship_phone_read_only' | transloco }}</div>
+			</div>
+			} @if (!readOnly() && errors().length) {
+			<div
+				class="alert alert-danger d-flex align-items-start gap-2"
+				role="alert"
+				id="scm_issues"
+			>
+				<i
+					class="ri-error-warning-line mt-1"
+					aria-hidden="true"
+				></i>
+				<div>
+					<b>{{ 'ship_issues_title' | transloco: { count: errors().length } }}</b>
+					<ul class="mt-1 mb-0">
+						@for (issue of errors(); track $index) {
+						<li>{{ issueText(issue) }}</li>
+						}
+					</ul>
+				</div>
+			</div>
+			} @if (!readOnly() && changedSales().length && !accepted()) {
+			<div
+				class="alert alert-warning d-flex align-items-start gap-2"
+				role="note"
+				id="scm_sales_changed"
+			>
+				<i
+					class="ri-alert-line mt-1"
+					aria-hidden="true"
+				></i>
+				<div>
+					<b>{{ 'scm_sales_changed_title' | transloco: { count: changedSales().length } }}</b>
+					{{ 'scm_sales_changed_body' | transloco }}
+				</div>
+			</div>
+			} @if (!readOnly() && warnings().length) {
+			<div
+				class="alert alert-warning d-flex align-items-start gap-2"
+				role="note"
+			>
+				<i
+					class="ri-alert-line mt-1"
+					aria-hidden="true"
+				></i>
+				<ul class="mb-0">
+					@for (issue of warnings(); track $index) {
+					<li>{{ issueText(issue) }}</li>
+					}
+				</ul>
+			</div>
+			}
+
+			<div class="card">
+				<div class="card-body">
+					<div class="title-header">
+						<div class="d-flex align-items-center">
+							<h5>
+								{{ (premade() ? 'ship_premade_rule_set' : readOnly() ? 'scm_view_rule_set' :
+								'scm_edit_rule_set') | transloco }}
+							</h5>
+						</div>
+						@if (premade()) { @if (canDraft()) {
+						<button
+							type="button"
+							class="btn btn-theme btn-sm"
+							id="scm_make_copy"
+							(click)="makeCopy()"
+						>
+							<i
+								class="ri-file-copy-line me-1"
+								aria-hidden="true"
+							></i>
+							{{ 'ship_make_copy' | transloco }}
+						</button>
+						} } @else if (current.versions.length) {
+						<button
+							type="button"
+							class="btn btn-outline btn-sm"
+							id="scm_versions"
+							(click)="showVersions()"
+						>
+							<i
+								class="ri-history-line me-1"
+								aria-hidden="true"
+							></i>
+							{{ 'ship_versions' | transloco: { count: current.versions.length } }}
+						</button>
+						}
+					</div>
+					@if (premade()) {
+					<div
+						class="alert alert-info d-flex align-items-start gap-2"
+						role="note"
+						id="scm_premade_locked"
+					>
+						<i
+							class="ri-lock-line mt-1"
+							aria-hidden="true"
+						></i>
+						<div>{{ 'ship_premade_locked' | transloco }}</div>
+					</div>
+					}
+					<div class="theme-form theme-form-2 mega-form">
+						<app-form-fields
+							[label]="'name'"
+							[for]="'scm_rule_set_name'"
+							[required]="!readOnly()"
+							[labelClass]="'form-label-title col-sm-3 mb-0'"
+							[gridClass]="'col-sm-9'"
+						>
+							<input
+								class="form-control"
+								id="scm_rule_set_name"
+								maxlength="80"
+								[readonly]="readOnly()"
+								[ngModel]="shownName()"
+								(ngModelChange)="name.set($event); touch()"
+							/>
+						</app-form-fields>
+						<app-form-fields
+							[label]="'ship_description'"
+							[for]="'scm_rule_set_description'"
+							[labelClass]="'form-label-title col-sm-3 mb-0'"
+							[gridClass]="'col-sm-9'"
+						>
+							<input
+								class="form-control"
+								id="scm_rule_set_description"
+								maxlength="300"
+								[readonly]="readOnly()"
+								[ngModel]="description()"
+								(ngModelChange)="description.set($event); touch()"
+							/>
+						</app-form-fields>
+						<app-form-fields
+							[label]="'ship_used_for'"
+							[labelClass]="'form-label-title col-sm-3 mb-0'"
+							[gridClass]="'col-sm-9'"
+						>
+							<div class="d-flex flex-wrap gap-2">
+								@for (choice of uses; track choice) {
+								<button
+									type="button"
+									class="btn btn-sm"
+									[class.btn-theme]="use() === choice"
+									[class.btn-outline]="use() !== choice"
+									[disabled]="readOnly()"
+									[attr.aria-pressed]="use() === choice"
+									(click)="use.set(choice); touch()"
+								>
+									{{ 'scm_use_' + choice | transloco }}
+								</button>
+								}
+							</div>
+							<p class="help-text">{{ 'scm_used_for_builder_help' | transloco }}</p>
+						</app-form-fields>
+						<app-form-fields
+							[label]="'scm_worked_on'"
+							[labelClass]="'form-label-title col-sm-3 mb-0'"
+							[gridClass]="'col-sm-9'"
+						>
+							<div class="pt-1">{{ 'scm_worked_on_taxable' | transloco }}</div>
+						</app-form-fields>
+						<!-- Picture c1, mark 1: what earns nothing beyond what never earns. -->
+						<app-form-fields
+							[label]="'scm_leaves_out'"
+							[labelClass]="'form-label-title col-sm-3 mb-0'"
+							[gridClass]="'col-sm-9'"
+						>
+							<div id="scm_leaves_out">
+								<label class="d-flex align-items-center mb-2 flex-wrap gap-1">
+									<input
+										class="checkbox_animated check-it"
+										type="checkbox"
+										checked
+										disabled
+									/>
+									<span>{{ 'scm_leaves_out_always' | transloco }}</span>
+								</label>
+								<label class="d-flex align-items-center mb-2 flex-wrap gap-1">
+									<input
+										class="checkbox_animated check-it"
+										type="checkbox"
+										id="scm_out_sale_event"
+										[checked]="body().leavesOut.saleEventPieces"
+										[disabled]="readOnly()"
+										(change)="patchBody({ leavesOut: { saleEventPieces: $any($event.target).checked, discountAbovePercent: body().leavesOut.discountAbovePercent } })"
+									/>
+									<span>{{ 'scm_leaves_out_sale_event' | transloco }}</span>
+								</label>
+								<label class="d-flex align-items-center mb-2 flex-wrap gap-1">
+									<input
+										class="checkbox_animated check-it"
+										type="checkbox"
+										id="scm_out_discount"
+										[checked]="discountLimitOn()"
+										[disabled]="readOnly()"
+										(change)="setDiscountLimitOn($any($event.target).checked)"
+									/>
+									<span>{{ 'scm_leaves_out_discount_before' | transloco }}</span>
+									<input
+										numbersOnly="2"
+										class="form-control d-inline-block mx-1 text-end"
+										style="width: 80px"
+										type="number"
+										min="0"
+										max="100"
+										[attr.aria-label]="'scm_leaves_out_discount_before' | transloco"
+										[readonly]="readOnly()"
+										[disabled]="!discountLimitOn()"
+										[ngModel]="body().leavesOut.discountAbovePercent"
+										(ngModelChange)="setDiscountLimit($event)"
+									/>
+									<span>{{ 'scm_leaves_out_discount_after' | transloco }}</span>
+								</label>
+							</div>
+						</app-form-fields>
+						<!-- Picture c1, mark 2: the days a version applies to sales made on. -->
+						<app-form-fields
+							[label]="'scm_in_force'"
+							[labelClass]="'form-label-title col-sm-3 mb-0'"
+							[gridClass]="'col-sm-9'"
+						>
+							<div
+								class="d-flex align-items-center flex-wrap gap-2"
+								id="scm_in_force"
+							>
+								<input
+									class="form-control"
+									style="width: 190px"
+									type="date"
+									[class.srb-err]="errorIds().has('inForce')"
+									[attr.aria-label]="'ship_from' | transloco"
+									[readonly]="readOnly()"
+									[ngModel]="body().inForce.from ?? ''"
+									(ngModelChange)="setInForce('from', $event)"
+								/>
+								<span>{{ 'scm_in_force_to' | transloco }}</span>
+								<input
+									class="form-control"
+									style="width: 190px"
+									type="date"
+									[attr.aria-label]="'ship_to' | transloco"
+									[readonly]="readOnly()"
+									[ngModel]="body().inForce.to ?? ''"
+									(ngModelChange)="setInForce('to', $event)"
+								/>
+								@if (!body().inForce.to) {
+								<span class="small text-muted">{{ 'scm_in_force_no_end' | transloco }}</span>
+								}
+							</div>
+							<p class="help-text mt-1 mb-0">{{ 'scm_in_force_help' | transloco }}</p>
+						</app-form-fields>
+						<app-form-fields
+							[label]="'status'"
+							[labelClass]="'form-label-title col-sm-3 mb-0'"
+							[gridClass]="'col-sm-9'"
+						>
+							<div class="d-flex align-items-center gap-3">
+								<div class="form-check form-switch ps-0">
+									<label class="switch">
+										<input
+											type="checkbox"
+											disabled
+											[checked]="current.ruleSet.activeVersion !== null"
+											[attr.aria-label]="'status' | transloco"
+										/>
+										<span class="switch-state"></span>
+									</label>
+								</div>
+								<span class="small text-muted">
+									@if (current.ruleSet.activeVersion !== null) { {{ 'ship_status_active' | transloco:
+									{ version: current.ruleSet.activeVersion } }} · {{ usageWords() }} @if
+									(current.ruleSet.hasDraftChanges || dirty()) { · {{ 'ship_status_unsaved' |
+									transloco }} } } @else { {{ 'scm_status_draft' | transloco }} }
+								</span>
+							</div>
+						</app-form-fields>
+					</div>
+				</div>
+			</div>
+
+			<div class="card">
+				<div class="card-body">
+					<div class="title-header">
+						<div class="d-flex align-items-center">
+							<h5>{{ 'ship_blocks' | transloco }}</h5>
+						</div>
+						@if (!readOnly()) {
+						<div class="d-flex gap-2">
+							<button
+								type="button"
+								class="btn btn-outline btn-sm"
+								[disabled]="!canUndo()"
+								(click)="undo()"
+							>
+								<i
+									class="ri-arrow-go-back-line me-1"
+									aria-hidden="true"
+								></i>
+								{{ 'ship_undo' | transloco }}
+							</button>
+							<button
+								type="button"
+								class="btn btn-outline btn-sm"
+								[disabled]="!canRedo()"
+								(click)="redo()"
+							>
+								<i
+									class="ri-arrow-go-forward-line me-1"
+									aria-hidden="true"
+								></i>
+								{{ 'ship_redo' | transloco }}
+							</button>
+						</div>
+						}
+					</div>
+					<div
+						class="srb-canvas"
+						cdkDropList
+						[cdkDropListData]="body().steps"
+						[cdkDropListDisabled]="readOnly()"
+						(cdkDropListDropped)="drop($event)"
+					>
+						@for (step of body().steps; track step.id; let i = $index) {
+						<div
+							class="srb-step"
+							cdkDrag
+							cdkDragLockAxis="y"
+							[class.srb-err]="errorIds().has(step.id)"
+							[attr.data-step-id]="step.id"
+						>
+							<div class="srb-step-head">
+								<span class="srb-num">{{ i + 1 }}</span>
+								<h6>{{ 'ship_for_each' | transloco }}</h6>
+								@if (!readOnly()) {
+								<span class="d-flex ms-auto gap-2">
+									<a
+										href="javascript:void(0)"
+										cdkDragHandle
+										[title]="'drag_to_reorder' | transloco"
+										[attr.aria-label]="'drag_to_reorder' | transloco"
+									>
+										<i class="ri-draggable"></i>
+									</a>
+									@if (body().steps.length < maxSteps) {
+									<a
+										href="javascript:void(0)"
+										[title]="'duplicate' | transloco"
+										[attr.aria-label]="'duplicate' | transloco"
+										(click)="duplicate(i)"
+									>
+										<i class="ri-file-copy-line"></i>
+									</a>
+									}
+									<a
+										href="javascript:void(0)"
+										[title]="'delete' | transloco"
+										[attr.aria-label]="'delete' | transloco"
+										(click)="removeStep(i)"
+									>
+										<i class="ri-delete-bin-line"></i>
+									</a>
+								</span>
+								}
+							</div>
+							<div class="srb-line">
+								<select2
+									class="custom-select keep-case"
+									style="width: 190px"
+									[data]="scopeOptions()"
+									[value]="step.scope"
+									[disabled]="readOnly()"
+									[attr.aria-label]="'ship_loop' | transloco"
+								/>
+								<span class="small text-muted">{{ 'scm_scope_eachLine_help' | transloco }}</span>
+							</div>
+							<div class="srb-branch">
+								<app-crb-node
+									[node]="step.node"
+									[readOnly]="readOnly()"
+									[errorIds]="errorIds()"
+									[lists]="lists()"
+									[slotId]="step.id"
+									(nodeChange)="setStep(i, { node: $event })"
+								/>
+							</div>
+						</div>
+						}
+						<div class="srb-step">
+							<div class="srb-step-head">
+								<span class="srb-num">{{ combineNumber() }}</span>
+								<h6>{{ 'scm_combine_title' | transloco }}</h6>
+							</div>
+							<div class="srb-line">
+								<select2
+									class="custom-select keep-case"
+									style="width: 220px"
+									id="scm_combine"
+									[data]="combineOptions()"
+									[value]="body().combine"
+									[disabled]="readOnly()"
+									[attr.aria-label]="'scm_combine_title' | transloco"
+									(update)="patchBody({ combine: $any($event.value) })"
+								/>
+								<span class="small text-muted">
+									{{ (body().combine === 'sum' ? 'scm_combine_other_highest' :
+									'scm_combine_other_sum') | transloco }}
+								</span>
+							</div>
+						</div>
+						@if (!readOnly() && body().steps.length < maxSteps) {
+						<div>
+							<button
+								type="button"
+								class="btn btn-outline btn-sm srb-add"
+								id="scm_add_step"
+								[class.srb-err]="errorIds().has('body')"
+								(click)="addStep()"
+							>
+								<i
+									class="ri-add-line me-1"
+									aria-hidden="true"
+								></i>
+								{{ 'ship_add_step' | transloco }}
+							</button>
+						</div>
+						}
+						<!-- Picture c1, mark 6: changes to the bill's total after the lines are combined. -->
+						<div
+							class="srb-step"
+							id="scm_adjust"
+						>
+							<div class="srb-step-head">
+								<span class="srb-num">{{ combineNumber() + 1 }}</span>
+								<h6>{{ 'ship_adjust_title' | transloco }}</h6>
+							</div>
+							@for (adjust of body().adjust; track adjust.id; let a = $index) {
+							<div
+								class="srb-line"
+								[attr.data-block-id]="adjust.id"
+							>
+								<span class="srb-kw then">{{ 'scm_adjust_' + adjust.kind | transloco }}</span>
+								<div
+									class="input-group flex-nowrap"
+									style="width: 160px"
+								>
+									<span class="input-group-text">₹</span>
+									<input
+										numbersOnly="2"
+										class="form-control text-end"
+										type="number"
+										min="0"
+										[class.srb-err]="errorIds().has(adjust.id)"
+										[attr.aria-label]="'scm_adjust_' + adjust.kind | transloco"
+										[readonly]="readOnly()"
+										[ngModel]="adjustValue(adjust)"
+										(ngModelChange)="setAdjustValue(a, $event)"
+									/>
+								</div>
+								<span class="small text-muted">{{ 'scm_per_bill' | transloco }}</span>
+								@if (!readOnly()) {
+								<a
+									href="javascript:void(0)"
+									class="small text-danger ms-auto"
+									[title]="'remove' | transloco"
+									[attr.aria-label]="'remove' | transloco"
+									(click)="removeAdjust(a)"
+								>
+									<i class="ri-delete-bin-line"></i>
+								</a>
+								}
+							</div>
+							}
+							<div class="srb-line">
+								@if (!body().adjust.length) {
+								<span class="small text-muted">{{ 'scm_no_adjust' | transloco }}</span>
+								} @if (!readOnly()) {
+								<div
+									ngbDropdown
+									container="body"
+								>
+									<button
+										type="button"
+										class="btn btn-outline btn-sm srb-add"
+										ngbDropdownToggle
+									>
+										<i
+											class="ri-add-line me-1"
+											aria-hidden="true"
+										></i>
+										{{ 'scm_add_adjust' | transloco }}
+									</button>
+									<div ngbDropdownMenu>
+										@for (kind of adjustKinds; track kind) {
+										<button
+											ngbDropdownItem
+											type="button"
+											(click)="addAdjust(kind)"
+										>
+											{{ 'scm_adjust_' + kind | transloco }}
+										</button>
+										}
+									</div>
+								</div>
+								}
+							</div>
+						</div>
+					</div>
+					<p class="small text-muted mt-3 mb-0">{{ 'scm_first_branch_note' | transloco }}</p>
+					@if (!readOnly()) {
+					<div class="d-flex justify-content-end mt-3 flex-wrap gap-2">
+						<a
+							class="btn btn-outline"
+							[routerLink]="['/setting/commission-rules']"
+						>
+							{{ 'cancel' | transloco }}
+						</a>
+						<button
+							type="button"
+							class="btn btn-outline"
+							id="scm_save_draft"
+							[disabled]="busy() || !name().trim()"
+							(click)="save()"
+						>
+							{{ 'ship_save_draft' | transloco }}
+						</button>
+						@if (canActivate()) {
+						<button
+							type="button"
+							class="btn btn-theme"
+							id="scm_save_activate"
+							[disabled]="busy() || !check().canActivate || !name().trim()"
+							(click)="confirmActivate()"
+						>
+							{{ 'ship_save_activate' | transloco }}
+						</button>
+						}
+					</div>
+					}
+				</div>
+			</div>
+		</div>
+
+		<div class="col-xxl-4">
+			<div class="sticky-top-sec">
+				@if (canDraft()) {
+				<!-- Trying a sale is the server's work and needs Prepare payroll or Pay payroll, as saving a draft does. -->
+				<app-crb-try
+					[body]="body()"
+					[shops]="shopOptions()"
+					[readOnly]="readOnly()"
+					[pending]="!hasResult()"
+					[blocked]="errors().length > 0"
+					(saveTestSale)="addTestSale($event)"
+				/>
+				}
+				<div class="card">
+					<div class="card-body">
+						<div class="title-header">
+							<div class="d-flex align-items-center">
+								<h5>{{ 'scm_test_sales' | transloco }}</h5>
+							</div>
+						</div>
+						@if (!readOnly() && changedSales().length) {
+						<button
+							type="button"
+							class="btn btn-outline btn-sm mb-3"
+							id="scm_accept_amounts"
+							[disabled]="!!accepted() || !changesAllWorked()"
+							(click)="acceptNewAmounts()"
+						>
+							{{ (accepted() ? 'ship_amounts_accepted' : 'ship_accept_new_amounts') | transloco }}
+						</button>
+						}
+						<div class="table-responsive datatable-wrapper border-table">
+							<table class="all-package theme-table no-footer table">
+								<thead>
+									<tr>
+										<th>{{ 'scm_col_sale' | transloco }}</th>
+										<th class="text-end">{{ 'ship_should_be' | transloco }}</th>
+										<th class="text-end">{{ 'ship_now' | transloco }}</th>
+										<th></th>
+									</tr>
+								</thead>
+								<tbody>
+									@for (sale of testSales(); track sale.id) { @let now = testSaleNow()[sale.id];
+									<tr [attr.data-test-sale]="sale.id">
+										<td>{{ sale.name }}</td>
+										<td class="text-end text-nowrap">
+											{{ sale.expectedINR === null ? ('ship_not_accepted' | transloco) :
+											money(sale.expectedINR) }}
+										</td>
+										<td class="text-end text-nowrap">
+											{{ now === undefined ? '…' : now === null ? '—' : money(now) }}
+										</td>
+										<td class="text-nowrap">
+											@if (now !== undefined && now !== null && now === sale.expectedINR) {
+											<i
+												class="ri-checkbox-circle-fill text-success"
+												[title]="'ship_matches' | transloco"
+											></i>
+											} @else if (now !== undefined) {
+											<i
+												class="ri-error-warning-fill text-danger"
+												[title]="'ship_changed' | transloco"
+											></i>
+											} @if (!readOnly()) {
+											<a
+												href="javascript:void(0)"
+												class="ms-1"
+												[title]="'remove' | transloco"
+												[attr.aria-label]="'remove' | transloco"
+												(click)="removeTestSale(sale.id)"
+											>
+												<i class="ri-close-line"></i>
+											</a>
+											}
+										</td>
+									</tr>
+									} @empty {
+									<tr>
+										<td
+											colspan="4"
+											class="small text-muted"
+										>
+											{{ 'scm_no_test_sales' | transloco }}
+										</td>
+									</tr>
+									}
+								</tbody>
+							</table>
+						</div>
+					</div>
+				</div>
+				<div class="card">
+					<div class="card-body">
+						<div class="title-header">
+							<div class="d-flex align-items-center">
+								<h5>{{ 'ship_plain_words' | transloco }}</h5>
+							</div>
+						</div>
+						<ol
+							class="srb-words"
+							id="scm_plain_words"
+						>
+							@for (line of words(); track $index) {
+							<li>{{ line }}</li>
+							}
+						</ol>
+						<p class="help-text mt-2 mb-0">{{ 'ship_plain_words_help' | transloco }}</p>
+					</div>
+				</div>
+			</div>
+		</div>
+	</div>
+</div>
+} @else {
+<div class="container-fluid">
+	<div class="table-loader">
+		<span>{{ 'please_wait' | transloco }}...</span>
+	</div>
+</div>
+}
+
+<ng-template
+	#changesPopup
+	let-modal
+>
+	<div class="modal-header">
+		<h2 id="scm_changes_title">{{ 'scm_changes_title' | transloco }}</h2>
+		<button
+			type="button"
+			class="btn btn-close"
+			[title]="'close' | transloco"
+			[attr.aria-label]="'close' | transloco"
+			(click)="modal.dismiss()"
+		>
+			<i class="ri-close-line"></i>
+		</button>
+	</div>
+	<div class="modal-body">
+		<p>{{ 'scm_changes_body' | transloco }}</p>
+		<div class="table-responsive datatable-wrapper border-table">
+			<table class="all-package theme-table no-footer table">
+				<thead>
+					<tr>
+						<th>{{ 'scm_col_sale' | transloco }}</th>
+						<th class="text-end">{{ 'ship_was' | transloco }}</th>
+						<th class="text-end">{{ 'ship_becomes' | transloco }}</th>
+					</tr>
+				</thead>
+				<tbody>
+					@for (change of changes(); track change.testSaleId) {
+					<tr>
+						<td>{{ change.name }}</td>
+						<td class="text-end">
+							{{ change.fromINR === null ? ('ship_not_accepted' | transloco) : money(change.fromINR) }}
+						</td>
+						<td class="text-end">
+							@if (change.toINR !== null) { {{ money(change.toINR) }} } @else {
+							<span class="text-danger">{{ 'scm_change_no_amount' | transloco }}</span>
+							}
+						</td>
+					</tr>
+					}
+				</tbody>
+			</table>
+		</div>
+		@if (!changesAcceptable()) {
+		<p class="small text-danger mt-2 mb-0">{{ 'scm_changes_blocked' | transloco }}</p>
+		}
+	</div>
+	<div class="modal-footer">
+		<div class="left-part"></div>
+		<div class="right-part d-flex gap-2">
+			<button
+				type="button"
+				class="btn btn-outline"
+				(click)="modal.dismiss()"
+			>
+				{{ 'cancel' | transloco }}
+			</button>
+			<button
+				type="button"
+				class="btn btn-theme"
+				id="scm_accept_changes"
+				[disabled]="!changesAcceptable() || busy()"
+				(click)="activate(changes())"
+			>
+				{{ 'ship_accept_and_activate' | transloco }}
+			</button>
+		</div>
+	</div>
+</ng-template>
+
+<ng-template
+	#versionsPopup
+	let-modal
+>
+	<div class="modal-header">
+		<h2 id="scm_versions_title">{{ 'ship_versions_title' | transloco }}</h2>
+		<button
+			type="button"
+			class="btn btn-close"
+			[title]="'close' | transloco"
+			[attr.aria-label]="'close' | transloco"
+			(click)="modal.dismiss()"
+		>
+			<i class="ri-close-line"></i>
+		</button>
+	</div>
+	<div class="modal-body">
+		<ul class="list-unstyled mb-0">
+			@for (version of detail()?.versions ?? []; track version.version) {
+			<li class="mb-2">
+				<b>{{ 'ship_version_n' | transloco: { version: version.version } }}</b>
+				<span class="small text-muted">
+					· {{ dayTime(version.activatedAt) }} @if (version.inForce.from) { · {{ 'scm_version_from' |
+					transloco: { from: day(version.inForce.from) } }} } @if (version.inForce.to) { · {{ 'scm_version_to'
+					| transloco: { to: day(version.inForce.to) } }} }
+				</span>
+				@if (version.version === detail()?.ruleSet?.activeVersion) {
+				<span class="fm-chip ms-1">{{ 'ship_in_use' | transloco }}</span>
+				}
+			</li>
+			}
+		</ul>
+		<p class="help-text mb-0">{{ 'scm_versions_help' | transloco }}</p>
+	</div>
+</ng-template>

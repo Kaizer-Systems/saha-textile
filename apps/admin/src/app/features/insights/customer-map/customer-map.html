@@ -1,0 +1,135 @@
+<div
+	class="card ins-card ins-cmap"
+	id="ins_cmap"
+>
+	<div class="card-body">
+		<div class="ins-card-head">
+			<h5>{{ 'ins_cmap_title' | transloco }}</h5>
+			<div
+				class="ins-chips"
+				role="group"
+				[attr.aria-label]="'ins_cmap_colour_by' | transloco"
+			>
+				@for (item of measures; track item) {
+				<button
+					type="button"
+					class="ins-chip"
+					[id]="'ins_cmap_m_' + item"
+					[class.ins-chip-on]="measure() === item"
+					[attr.aria-pressed]="measure() === item"
+					(click)="measure.set(item)"
+				>
+					{{ names()[item] }}
+				</button>
+				}
+			</div>
+		</div>
+
+		@if (problem(); as problem) {
+		<div class="ins-blank">
+			{{ problem | transloco }} @if (problem === 'ins_load_failed') {
+			<button
+				type="button"
+				class="btn btn-sm btn-outline"
+				id="ins_cmap_retry"
+				(click)="data.refetch()"
+			>
+				{{ 'ins_try_again' | transloco }}
+			</button>
+			}
+		</div>
+		} @else { @if (tiles().length) {
+		<div class="ins-cmap-body">
+			<div class="ins-cmap-map">
+				<app-ins-chart
+					[option]="option()"
+					[height]="height()"
+					[label]="'ins_cmap_title' | transloco"
+					[loading]="data.isFetching()"
+					(pick)="pick($event)"
+					(sized)="size.set([$event.width, $event.height])"
+				/>
+				<div
+					class="ins-cmap-scale"
+					id="ins_cmap_scale"
+				>
+					<span>{{ scale().lo }}</span>
+					@for (step of scale().steps; track $index) {
+					<i [style.background]="step"></i>
+					}
+					<span>{{ scale().hi }}</span>
+					<span>· {{ 'ins_cmap_dot' | transloco }}</span>
+				</div>
+			</div>
+			@if (side(); as panel) {
+			<div
+				class="ins-cmap-side"
+				id="ins_cmap_side"
+				aria-live="polite"
+			>
+				<div>
+					<h6>{{ panel.name }}</h6>
+					<span class="ins-mini">{{ panel.sub }}</span>
+				</div>
+				@for (split of panel.splits; track split.key) {
+				<div
+					class="ins-cmap-split"
+					[id]="'ins_cmap_split_' + split.key"
+				>
+					<span class="ins-plain-k">{{ split.label }}</span>
+					<div
+						class="ins-cmap-bar"
+						role="img"
+						[attr.aria-label]="spoken(split)"
+					>
+						@for (item of split.parts; track item.key) {
+						<span
+							[style.flex-basis.%]="item.share"
+							[style.background]="item.colour"
+							[style.color]="item.ink"
+							[title]="item.text"
+						>
+							{{ item.text }}
+						</span>
+						}
+					</div>
+				</div>
+				} @if (panel.countries.length) {
+				<div
+					class="ins-cmap-split"
+					id="ins_cmap_countries"
+				>
+					<span class="ins-plain-k">{{ 'ins_cmap_countries' | transloco }}</span>
+					<div class="ins-chips">
+						@for (country of panel.countries; track country.code) {
+						<span class="ins-chip ins-cmap-chip">{{ country.text }}</span>
+						}
+					</div>
+				</div>
+				} @if (panel.cities.length) {
+				<div
+					class="ins-cmap-split"
+					id="ins_cmap_cities"
+				>
+					<span class="ins-plain-k">{{ 'ins_cmap_top_cities' | transloco }}</span>
+					<div class="ins-chips">
+						@for (city of panel.cities; track city) {
+						<span class="ins-chip ins-cmap-chip">{{ city }}</span>
+						}
+					</div>
+				</div>
+				}
+				<div
+					class="ins-say ins-cmap-say"
+					id="ins_cmap_say"
+				>
+					{{ panel.say }}
+				</div>
+			</div>
+			}
+		</div>
+		} @else {
+		<div class="ins-blank">{{ 'ins_loading' | transloco }}</div>
+		} }
+	</div>
+</div>

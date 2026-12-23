@@ -1,0 +1,72 @@
+<ul class="image-select-list cursor-pointer">
+	@if (canAdd) {
+	<li
+		[title]="'add_image' | transloco"
+		class="choosefile-input"
+		(click)="openPicker()"
+	>
+		<i class="ri-add-line"></i>
+		@if (left !== null) {
+		<span class="fm-left">{{ 'fm_left' | transloco: { count: left } }}</span>
+		}
+	</li>
+	} @for (img of showImages; track img; let i = $index) {
+	<li>
+		<img
+			src="{{ img?.original_url }}"
+			alt="image"
+			class="img-fluid"
+		/>
+		@if (versionBadge(img); as badge) {
+		<span class="fm-vbadge">{{ badge }}</span>
+		}
+		<a
+			[title]="'remove_image' | transloco"
+			href="javascript:void(0)"
+			class="remove-icon"
+			id="remove-icon{{ i }}"
+			(click)="remove(i, 'multiple');"
+		>
+			<i class="ri-close-line text-white"></i>
+		</a>
+	</li>
+	} @if (showImage) {
+	<li [class.bg-dark]="tone() === 'dark'">
+		<img
+			src="{{ showImage?.original_url }}"
+			alt="image"
+			class="img-fluid"
+		/>
+		@if (versionBadge(showImage); as badge) {
+		<span class="fm-vbadge">{{ badge }}</span>
+		}
+		<a
+			[title]="'remove_image' | transloco"
+			href="javascript:void(0)"
+			class="remove-icon"
+			(click)="remove($any(showImage?.id), 'single')"
+		>
+			<i class="ri-close-line text-white"></i>
+		</a>
+	</li>
+	} @if (showImageUrl) {
+	<li>
+		<img
+			src="{{ showImageUrl }}"
+			alt="image"
+			class="img-fluid"
+		/>
+		<a
+			[title]="'remove_image' | transloco"
+			href="javascript:void(0)"
+			class="remove-icon"
+			(click)="remove(1, 'single_image_url')"
+		>
+			<i class="ri-close-line text-white"></i>
+		</a>
+	</li>
+	}
+</ul>
+@if (helpText) {
+<p class="help-text">{{ helpText }}</p>
+}

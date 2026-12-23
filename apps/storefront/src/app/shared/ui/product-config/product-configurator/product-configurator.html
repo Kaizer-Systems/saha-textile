@@ -1,0 +1,40 @@
+<!-- filter_only descriptive attributes (display-only); the product page shows them below its buttons -->
+@if (hasFilterAttrs() && showFacts()) {
+<app-attributes-info [attributes]="product().semantic_attributes || []" />
+}
+
+<!-- composed sections: any combination of variation axis + add-on + bundle -->
+@if (hasVariation()) {
+<app-variation-axis
+	[product]="product()"
+	[owlCar]="owlCar()"
+	[showTable]="showTable()"
+	(selectVariation)="selectVariation($event)"
+/>
+} @if (hasAddon()) {
+<app-addon-group
+	[product]="product()"
+	[basePrice]="effectiveBase()"
+	[initialSelections]="addonSeed()"
+	[initialMeasurements]="measurementSeed()"
+	(stateChange)="onAddonChange($event)"
+/>
+} @if (hasBundle()) {
+<app-bundle-configurator
+	[product]="product()"
+	[showSummary]="showSetSummary()"
+	[initialSelections]="bundleSeed()"
+	[initialMeasurements]="measurementSeed()"
+	[initialSet]="setSeed()"
+	(stateChange)="onBundleChange($event)"
+/>
+}
+<!-- Free with this product (brief P8.1–P8.8): given rows or a choice, above the buttons; a required choice waits. -->
+@if (!hasBundle() && product().free_with; as free) {
+<app-free-items
+	[freeWith]="free"
+	[forName]="''"
+	[initial]="freeSeed()"
+	(stateChange)="freeState.set($event)"
+/>
+}

@@ -1,0 +1,351 @@
+import { RefundVoucher } from '@saha-textile/contracts';
+import { describe, expect, it } from 'vitest';
+
+import { refundMethodWords } from '../src/documents/refund-voucher-print';
+import { RefundVouchersService } from '../src/returns/refund-vouchers.service';
+
+/**
+ * Brief "Refunds, fees and draft entries" §1 (owner, 16 Dec 2026; R1–R4 approved 18 Dec): one refund instruction per
+ * payment, each back its own way for its own share, in memory.
+ */
+
+const NOW = new Date('2026-12-19T08:35:00.000Z');
+const online = {
+	id: 'pay_on',
+	orderId: 'ord_1',
+	method: 'gateway',
+	state: 'received',
+	amountINR: 2_000,
+	currency: 'INR',
+	amount: 2_000,
+	reference: 'R2612000027',
+	gateway: { id: 'ccavenue', attemptId: 'att_1', reference: '110000000027', requestId: null },
+	receivedOn: '2026-12-18',
+	receiptNumber: 'RC/26-27/000021',
+};
+const byHandPayment = (id: string, method: string, amountINR: number, patch: Record<string, unknown> = {}) => ({
+	...online,
+	id,
+	method,
+	amountINR,
+	amount: amountINR,
+	reference: `${method.toUpperCase()}-REF`,
+	gateway: null,
+	receiptNumber: `RC/${id}`,
+	...patch,
+});
+
+interface Options {
+	payments?: Record<string, unknown>[];
+	/** Where a card machine payment's clearing is looked up: its method row's, or none (null: no service). */
+	landing?: string | null | 'none';
+	customerId?: string;
+	wallet?: boolean;
+	setOff?: { owedINR: number };
+}
+
+function setup(options: Options = {}) {
+	const payments = options.payments ?? [online, byHandPayment('pay_upi', 'upi', 1_000)];
+	const vouchers: RefundVoucher[] = [];
+	const posted: { lines: { ledger: unknown; debitPaise?: number; creditPaise?: number }[] }[] = [];
+	const asked: unknown[] = [];
+	const changed: unknown[][] = [];
+	const landings: unknown[][] = [];
+	let n = 0;
+	const order = {
+		id: 'ord_1',
+		orderNumber: 'ST-2612-000027',
+		shipsFromLocationId: 'loc_bar',
+		currencyRecord: { markupPercent: 6 },
+		buyer: { name: 'Priya Sharma', customerId: options.customerId ?? null },
+		lines: [{ lineId: 'a', quantity: 1, lineTotalINR: 3_000 }],
+	};
+	const service = new RefundVouchersService(
+		{
+			changeStatus: async (...args: unknown[]) => void changed.push(args),
+			refundSettled: async () => undefined,
+			cancelWaiting: async () => ({ ...order, balance: { paidAheadINR: 1_500 } }),
+		} as never,
+		{ findById: async () => order } as never,
+		{
+			listByOrder: async () => payments,
+			findById: async (id: string) => payments.find((p) => p['id'] === id) ?? null,
+			save: async (p: unknown) => p,
+		} as never,
+		{ listForOrder: async () => [] } as never,
+		{
+			insert: async (v: RefundVoucher) => void vouchers.push(v),
+			get: async (id: string) => vouchers.find((v) => v.id === id) ?? null,
+			listForOrder: async () => [...vouchers],
+			save: async () => undefined,
+		} as never,
+		{ list: async () => [] } as never,
+		{
+			inr: {
+				gateway: 'ccavenue',
+				refundPayment: async (input: unknown) => (
+					asked.push(input),
+					{ outcome: 'accepted', refundReference: 'x', refusalReason: null }
+				),
+			},
+			paypal: null,
+		} as never,
+		{ withTransaction: async <T>(work: (context: never) => Promise<T>) => work({} as never) } as never,
+		{ issue: async () => `RF/26-27/00000${++n}` } as never,
+		{
+			post: async (request: (typeof posted)[number]) => (posted.push(request), { id: `jv_${posted.length}` }),
+			ensureRoleLedger: async () => 'led_wallet',
+			chart: async () => ({
+				ledgers: [
+					{ id: 'led_hdfc', groupId: 'g_bank' },
+					{ id: 'led_cash', groupId: 'g_cash' },
+					{ id: 'led_rent', groupId: 'g_exp' },
+				],
+				groups: [
+					{ id: 'g_bank', systemKey: 'bank_accounts', parentId: null },
+					{ id: 'g_cash', systemKey: 'cash_in_hand', parentId: null },
+					{ id: 'g_exp', systemKey: 'indirect_expenses', parentId: null },
+				],
+			}),
+		} as never,
+		{ append: async () => undefined } as never,
+		null as never,
+		(options.wallet ? { move: async (input: unknown) => input } : null) as never,
+		null as never,
+		(options.setOff
+			? {
+					view: async () => ({
+						owedINR: options.setOff?.owedINR,
+						blocked: null,
+						rows: [{ orderId: 'ord_9' }],
+					}),
+					apply: async (...args: unknown[]) => args[1],
+				}
+			: null) as never,
+		null as never,
+		(options.landing === null
+			? null
+			: {
+					landingFor: async (...args: unknown[]) => (
+						landings.push(args),
+						options.landing === 'none' || options.landing === undefined ? null : { id: options.landing }
+					),
+				}) as never,
+	);
+	return { service, vouchers, posted, asked, changed, landings };
+}
+
+const cancel = { reason: 'customerAsked' as const, note: null };
+const each = (payments: unknown[]) =>
+	({ comment: null, cancel, revision: 4, refund: { how: 'each', payments } }) as never;
+const actor = { id: 'adm_1', name: null };
+const credited = (made: ReturnType<typeof setup>, i: number) => made.posted[i]?.lines.at(-1);
+
+describe('one refund instruction per payment (brief "Refunds, fees and draft entries" §1)', () => {
+	it('refunds an order paid online and by UPI each its own way, the gateway for its share only', async () => {
+		const made = setup();
+		const vouchers = await made.service.cancelAndRefund(
+			'ord_1',
+			each([
+				{ paymentId: 'pay_on', way: { how: 'gateway' } },
+				{ paymentId: 'pay_upi', way: { how: 'upi', ledgerId: 'led_hdfc', reference: 'UTR412345678901' } },
+			]),
+			actor,
+			NOW,
+		);
+		expect(vouchers.map((v) => [v.paymentId, v.how, v.amountINR, v.reference, v.ledgerId, v.status])).toEqual([
+			['pay_on', 'gateway', 2_000, 'RFpayon', null, 'refunded'],
+			['pay_upi', 'upi', 1_000, 'UTR412345678901', 'led_hdfc', 'refunded'],
+		]);
+		expect(made.asked).toEqual([
+			{ gatewayReference: '110000000027', refundReference: 'RFpayon', amountMinor: 200_000, currency: 'INR' },
+		]);
+		expect(credited(made, 0)).toEqual(expect.objectContaining({ ledger: { role: 'gateway_clearing' } }));
+		expect(credited(made, 1)).toEqual(
+			expect.objectContaining({ ledger: { id: 'led_hdfc' }, creditPaise: 100_000 }),
+		);
+		expect(made.changed[0]?.[4]).toEqual({});
+	});
+
+	it('refunds a card machine payment on its machine against its clearing, with the machine’s refund reference', async () => {
+		const card = byHandPayment('pay_card', 'card', 3_000, { methodId: 'pm_pine', instrumentId: 'pm_plutus2' });
+		const cash = byHandPayment('pay_cash', 'cash', 1_000);
+		for (const [landing, ledgerId, ledger] of [
+			['led_plutus2', 'led_plutus2', { id: 'led_plutus2' }],
+			['none', null, { role: 'upi_card_clearing' }],
+			[null, null, { role: 'upi_card_clearing' }],
+		] as const) {
+			const made = setup({ payments: [card, cash], landing });
+			const vouchers = await made.service.cancelAndRefund(
+				'ord_1',
+				each([
+					{ paymentId: 'pay_card', way: { how: 'card_machine', reference: 'RFD004512' } },
+					{ paymentId: 'pay_cash', way: { how: 'cash', ledgerId: 'led_cash', reference: 'Till 2 slip' } },
+				]),
+				actor,
+				NOW,
+			);
+			expect(vouchers.map((v) => [v.how, v.reference, v.ledgerId])).toEqual([
+				['card_machine', 'RFD004512', ledgerId],
+				['cash', 'Till 2 slip', 'led_cash'],
+			]);
+			expect(made.asked).toEqual([]);
+			expect(credited(made, 0)).toEqual(expect.objectContaining({ ledger, creditPaise: 300_000 }));
+			expect(credited(made, 1)).toEqual(expect.objectContaining({ ledger: { id: 'led_cash' } }));
+			if (landing !== null) expect(made.landings[0]).toEqual(['pm_pine', 'pm_plutus2', 'adm_1']);
+		}
+	});
+
+	it('takes the clearing a card payment was fixed to when it was taken', async () => {
+		const made = setup({ payments: [byHandPayment('pay_card', 'card', 500, { ledgerId: 'led_counter' })] });
+		const [voucher] = await made.service.cancelAndRefund(
+			'ord_1',
+			each([{ paymentId: 'pay_card', way: { how: 'card_machine', reference: 'RFD7781' } }]),
+			actor,
+			NOW,
+		);
+		expect(voucher?.ledgerId).toBe('led_counter');
+		expect(made.landings).toEqual([]);
+	});
+
+	it('lets a rupee payment fall back to a bank transfer, cash or the wallet the buyer asked for', async () => {
+		const made = setup({ customerId: 'cus_1', wallet: true });
+		const vouchers = await made.service.cancelAndRefund(
+			'ord_1',
+			each([
+				{
+					paymentId: 'pay_on',
+					way: { how: 'wallet', buyerAsked: { how: 'whatsapp', words: 'Keep it please' } },
+				},
+				{ paymentId: 'pay_upi', way: { how: 'bank_transfer', ledgerId: 'led_cash', reference: 'NEFT 0091' } },
+			]),
+			actor,
+			NOW,
+		);
+		expect(vouchers.map((v) => [v.how, v.buyerAsked?.words ?? null])).toEqual([
+			['wallet', 'Keep it please'],
+			['bank_transfer', null],
+		]);
+		expect(made.changed[0]?.[4]).toEqual({ toWalletAtRequest: true });
+	});
+
+	it('refuses before anything is cancelled: a way missing, one not of the payment’s kind, a wrong ledger', async () => {
+		const card = byHandPayment('pay_card', 'card', 500);
+		for (const [payments, ways, code] of [
+			[undefined, [{ paymentId: 'pay_on', way: { how: 'gateway' } }], 'refund_payment_way_missing'],
+			[[card], [{ paymentId: 'pay_card', way: { how: 'gateway' } }], 'refund_payment_not_by_gateway'],
+			[
+				[online],
+				[{ paymentId: 'pay_on', way: { how: 'card_machine', reference: 'RFD1' } }],
+				'refund_card_machine_not_card',
+			],
+			[
+				[card],
+				[{ paymentId: 'pay_card', way: { how: 'upi', ledgerId: 'led_hdfc', reference: 'UTR1' } }],
+				'refund_upi_not_upi',
+			],
+			[
+				[byHandPayment('pay_upi', 'upi', 1_000)],
+				[{ paymentId: 'pay_upi', way: { how: 'upi', ledgerId: 'led_cash', reference: 'UTR1' } }],
+				'refund_upi_needs_bank',
+			],
+			[
+				[card],
+				[{ paymentId: 'pay_card', way: { how: 'cash', ledgerId: 'led_hdfc', reference: 'slip' } }],
+				'refund_cash_needs_cash_ledger',
+			],
+			[
+				[card],
+				[{ paymentId: 'pay_card', way: { how: 'cash', ledgerId: 'led_gone', reference: 'slip' } }],
+				'refund_needs_cash_or_bank',
+			],
+			[
+				[card],
+				[{ paymentId: 'pay_card', way: { how: 'wallet', buyerAsked: null } }],
+				'refund_wallet_needs_buyer_request',
+			],
+		] as const) {
+			const made = setup({ payments: payments as never });
+			await expect(made.service.cancelAndRefund('ord_1', each(ways as never), actor, NOW)).rejects.toThrow(code);
+			expect(made.changed).toEqual([]);
+		}
+	});
+
+	it('names only the payments a set-off leaves something on', async () => {
+		const made = setup({ setOff: { owedINR: 2_000 } });
+		const vouchers = await made.service.cancelAndRefund(
+			'ord_1',
+			{
+				comment: null,
+				cancel,
+				revision: 4,
+				refund: {
+					how: 'set_off',
+					rest: {
+						how: 'each',
+						payments: [
+							{ paymentId: 'pay_upi', way: { how: 'upi', ledgerId: 'led_hdfc', reference: 'UTR9' } },
+						],
+					},
+				},
+			} as never,
+			actor,
+			NOW,
+		);
+		expect(vouchers.map((v) => [v.paymentId, v.how, v.amountINR])).toEqual([
+			['pay_on', 'set_off', 2_000],
+			['pay_upi', 'upi', 1_000],
+		]);
+	});
+
+	it('gives cancelled pieces back each its own way, in the proportion paid', async () => {
+		const made = setup();
+		const result = await made.service.cancelWaitingPieces(
+			'ord_1',
+			{
+				comment: null,
+				cancel,
+				revision: 4,
+				pieces: [{ lineId: 'a', quantity: 1 }],
+				refund: {
+					how: 'each',
+					payments: [
+						{ paymentId: 'pay_on', way: { how: 'gateway' } },
+						{ paymentId: 'pay_upi', way: { how: 'cash', ledgerId: 'led_cash', reference: 'Till 1' } },
+					],
+				},
+			} as never,
+			actor,
+			NOW,
+		);
+		expect(result.vouchers.map((v) => [v.how, v.amountINR])).toEqual([
+			['gateway', 1_000],
+			['cash', 500],
+		]);
+	});
+
+	it('prints how each one went back', () => {
+		expect(
+			(['card_machine', 'upi', 'cash', 'bank_transfer', 'gateway'] as const).map((how) =>
+				refundMethodWords({ how, buyerAsked: null }),
+			),
+		).toEqual(['Refunded on the card machine', 'UPI', 'Cash', 'Bank transfer', 'Gateway refund']);
+	});
+
+	it('B10-PROMO: prints promotional money given back as promotional balance until the promotion’s own date', () => {
+		const lot = { cardId: 'gc_1', paidINR: 1_750, backINR: 1_750, until: '2027-03-31' };
+		expect(refundMethodWords({ how: 'gift_card', buyerAsked: null })).toBe('To your gift card balance');
+		expect(
+			refundMethodWords({
+				how: 'gift_card',
+				buyerAsked: null,
+				giftCardLots: [
+					{ ...lot, last4: '7Q4R', why: { rule: 'once', lotExpiresOn: '2027-03-31' } },
+					{ ...lot, last4: 'CZQP', why: { rule: 'promotional' } },
+				],
+			}),
+		).toBe(
+			'To your gift card balance; ₹1,750.00 as promotional balance on the card ending CZQP, usable until 31 Mar 2027',
+		);
+	});
+});

@@ -1,0 +1,93 @@
+import type { NotificationTemplate } from '@saha-textile/contracts';
+import type { NotificationKind } from '@saha-textile/core-domain';
+import { describe, expect, it, vi } from 'vitest';
+
+import { Msg91NotificationAdapter, type Msg91NotificationAdapterDeps } from '../src/msg91-notification.adapter.js';
+
+const BACK_IN_STOCK: NotificationKind = { channel: 'email', category: 'transactional', templateKey: 'back_in_stock' };
+
+/**
+ * The adapter over a settings row, the message's switch and its template, with every store that writes watched: the
+ * check only reads. The consent records are never read by the check, so they are left out.
+ */
+const build = (options: {
+	settings?: { enabled?: boolean; planLimit: number | null; usedThisPeriod: number } | null;
+	/** Settings › Communications; undefined builds the adapter without a gate. */
+	allows?: boolean;
+	template?: Partial<NotificationTemplate> | null;
+}) => {
+	const outbox = { append: vi.fn(), claimSend: vi.fn(), updateStatus: vi.fn(), findByIdempotencyKey: vi.fn() };
+	const settings = {
+		findSettings: vi.fn(async () => (options.settings === undefined ? null : options.settings)),
+		reserveUsage: vi.fn(),
+		releaseUsage: vi.fn(),
+		incrementUsage: vi.fn(),
+	};
+	const templates = {
+		findByKey: vi.fn(async () =>
+			options.template === undefined ? { key: 'back_in_stock', status: 'approved' } : options.template,
+		),
+	};
+	const gate = options.allows === undefined ? undefined : { allows: vi.fn(async () => options.allows as boolean) };
+	const fetchImpl = vi.fn();
+	const adapter = new Msg91NotificationAdapter({
+		config: { authKey: 'test-key', emailFromFor: () => 'no-reply@example.test' },
+		settings,
+		templates,
+		outbox,
+		gate,
+		fetchImpl,
+	} as unknown as Msg91NotificationAdapterDeps);
+	const writes = () => [
+		...outbox.append.mock.calls,
+		...outbox.claimSend.mock.calls,
+		...outbox.updateStatus.mock.calls,
+		...settings.reserveUsage.mock.calls,
+		...settings.releaseUsage.mock.calls,
+		...settings.incrementUsage.mock.calls,
+		...fetchImpl.mock.calls,
+	];
+	return { adapter, settings, templates, gate, writes };
+};
+
+describe('whether a kind of message may go now (stoppedNow)', () => {
+	it('says nothing stops it when every switch is on, the plan has room and the template is not disabled', async () => {
+		const run = build({ settings: { enabled: true, planLimit: 10, usedThisPeriod: 9 }, allows: true });
+
+		await expect(run.adapter.stoppedNow(BACK_IN_STOCK)).resolves.toBeNull();
+		expect(run.settings.findSettings).toHaveBeenCalledWith('email', 'transactional');
+		expect(run.gate?.allows).toHaveBeenCalledWith('back_in_stock', 'email');
+		expect(run.templates.findByKey).toHaveBeenCalledWith('back_in_stock', 'email');
+		// Reads only: no outbox row, no place taken in the plan, nothing sent.
+		expect(run.writes()).toEqual([]);
+	});
+
+	it('goes by the channel’s kill switch first, then the message’s own switch, as a send does', async () => {
+		const killed = build({ settings: { enabled: false, planLimit: null, usedThisPeriod: 0 }, allows: false });
+		await expect(killed.adapter.stoppedNow(BACK_IN_STOCK)).resolves.toBe('suppressed_channel_disabled');
+		expect(killed.gate?.allows).not.toHaveBeenCalled();
+
+		const messageOff = build({ allows: false });
+		await expect(messageOff.adapter.stoppedNow(BACK_IN_STOCK)).resolves.toBe('suppressed_use_disabled');
+		expect(messageOff.writes()).toEqual([]);
+	});
+
+	it('says the plan is used up while the period has no place left', async () => {
+		const full = build({ settings: { planLimit: 10, usedThisPeriod: 10 } });
+		await expect(full.adapter.stoppedNow(BACK_IN_STOCK)).resolves.toBe('suppressed_plan_limit');
+		expect(full.templates.findByKey).not.toHaveBeenCalled();
+
+		// No limit, or no settings row yet: a place, as reserveUsage gives one.
+		await expect(
+			build({ settings: { planLimit: null, usedThisPeriod: 500 } }).adapter.stoppedNow(BACK_IN_STOCK),
+		).resolves.toBeNull();
+		await expect(build({ settings: null }).adapter.stoppedNow(BACK_IN_STOCK)).resolves.toBeNull();
+	});
+
+	it('says the template is disabled, and leaves a missing template for the send to fail', async () => {
+		await expect(
+			build({ template: { key: 'back_in_stock', status: 'disabled' } }).adapter.stoppedNow(BACK_IN_STOCK),
+		).resolves.toBe('template_disabled');
+		await expect(build({ template: null }).adapter.stoppedNow(BACK_IN_STOCK)).resolves.toBeNull();
+	});
+});

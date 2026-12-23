@@ -1,0 +1,258 @@
+---
+title: 'MSG91 Console + DLT Setup — Browser Agent Plan Prompt'
+description: 'A plan-mode prompt for a browser-driving agent to take the MSG91 account from bare login to live transactional email and SMS — what MSG91 has already answered, what is still blocked on them, and explicit hand-back points for anything legal, financial or identity-bearing.'
+audience: [engineering, operator, agent]
+document_role: canonical
+last_verified: '2026-11-23'
+search_keywords: 'msg91 dlt trai smartping pe-tm chain binding walkover sender id header SAHAT SAHATX entity pe id auth key template flow_id template_id otp delivery codex chrome browser agent'
+---
+
+# MSG91 console + DLT setup — plan prompt for a browser agent
+
+**For:** Codex (or any agent driving the owner's Chrome).
+**Written:** 2026-11-23.
+
+> **Read these first; they outrank this file on every detail.**
+>
+> 1. `.claude/Saha Textile - message templates (updated 20 Nov).docx` — **the authoritative
+>    template list.** 18 SMS + 1 consent + 24 email, with final wording, DLT categories, variable
+>    tags and character counts. Never invent or paraphrase a template; register what that document
+>    says, character for character.
+> 2. `.claude/msg91-call-2026-11-17.md` — the DLT path, the money, and every open conflict.
+> 3. `.claude/Saha Textile - follow-up for MSG91.docx` — what MSG91 still owes us in writing.
+> 4. `owner-decisions-log.mdx` § 2026-11-13 (MSG91 terms), § 2026-11-19 (WhatsApp on hold),
+>    § 2026-11-20 (which address each email comes from).
+
+> **The code is finished.** `@saha-textile/adapters-notifications-msg91` ships email and SMS behind
+> `NotificationPort`, with kill-switches, plan limits, consent gating, the Communications switches
+> and the outbox. `persistence.module.ts` selects it the moment `NOTIFICATION_PROVIDER=msg91` and
+> `MSG91_AUTH_KEY` are set. **Do not write or change application code.** This is console work.
+
+---
+
+## 1. What "done" means
+
+Transactional OTP delivery works end to end from the running API: an email code reaches a real
+inbox, an SMS code reaches a real Indian handset, and `messageOutbox` rows read `sent` with a
+`providerMessageId`. A `200` from MSG91 is not delivery.
+
+---
+
+## 2. Boundaries — stop and hand the keyboard back
+
+The owner's own acts, legally or financially. **Navigate there, explain the screen, then stop.**
+
+| Stop for                                                   | Why                                                                                          |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| **MSG91 KYC** — PAN, GST, incorporation, address documents | Identity documents.                                                                          |
+| **Adding funds, and the SmartPing ₹5,000 payment link**    | Spends money.                                                                                |
+| **Accepting terms, agreements or consent banners**         | A legal acceptance in the owner's name.                                                      |
+| **DLT entity (PE) registration submission** on SmartPing   | A regulatory declaration by the entity, with a signed Letter of Authorisation. Fill nothing. |
+| **Any login OTP sent to the owner's phone or email**       | Credentials. Ask the owner to type it.                                                       |
+
+**The auth key:** when you generate it, write it **straight into `apps/api/.env`** and nowhere
+else. Never print it, never commit it, never paste it into a log. `apps/api/.env` is gitignored
+(`.gitignore:9`) and stays that way.
+
+---
+
+## 3. What MSG91 has already answered (18 Nov) — do not re-ask
+
+Settled in writing; treat as decided:
+
+- **SmartPing only.** Not Jio, not Vi, not BSNL.
+- **The ₹5,000 DLT fee is paid to SmartPing** through its own link, after it approves the
+  documents. MSG91's ₹1,500 Premium Support comes out of the MSG91 wallet.
+- **`#alphanumeric#` is letters and digits only** — no hyphens. Order numbers in SMS are already
+  written without them (`SAHATEXTILE20261110AB12CD`).
+- **`#numeric#` takes no decimal point** — no paise in an SMS amount.
+- **Variable limit: keep every value ≤ 30 characters** (MSG91 says 40, Vishant's email said 30).
+- **Sale and launch SMS are Promotional. Back-in-stock is Service Implicit.**
+- **Two variables maximum** per template.
+- **Whitelist both** `https://m.9m.io/SAHAT/` and `https://sahatextile.com/` (done 22 Dec 2026, CTA Active).
+- **Our own codes are billed at the transactional rate** — SendOTP is not used, by owner lock.
+- **DLT consent has no API and no bulk upload.** Promotions 10 am–9 pm.
+- **WhatsApp is on hold** (owner, 19 Nov). Leave it out entirely — no templates, no registration,
+  no questions.
+
+### The DLT path, as MSG91 described it
+
+1. Sign up at **smartping.live**; upload PAN, GST, ID proof, address proof and the signed Letter
+   of Authorisation. Write **"Referred by MSG91 (Walkover)"** in the remarks.
+2. Verify by OTP on mobile and a link by email (check spam).
+3. SmartPing approves the documents and sends the ₹5,000 + GST payment link. The 19-digit
+   **Entity ID (PE ID)** arrives by email after payment.
+4. **PE-TM chain binding — compulsory since 11 Dec 2024; without it nothing is delivered.** Add
+   **Walkover Web Solutions Pvt. Ltd, TM ID `1302157225275643280`**, fill MSG91's PE-TM form, then
+   approve the chain on our side. _"Pending at TM"_ means MSG91 must act; _"Pending at PE"_ means
+   we must.
+5. **Header:** registered as `SAHAT` on 26 Nov 2026 (`SAHATX` was taken), then added in the MSG91 panel with the
+   Entity ID. ~24 h to sync. The shop sends it as `MSG91_SENDER_ID` (blank = `SAHAT`).
+6. **Templates:** register on DLT (2–4 working days), then add each in the MSG91 panel with its
+   DLT Template ID.
+
+---
+
+## 4. What is still blocked on MSG91 — check before planning around it
+
+Fifteen answers were deferred (`.claude/Saha Textile - follow-up for MSG91.docx`). Two of them
+**block design decisions**, so ask the owner whether a written answer has arrived before you plan
+the environment or the domain:
+
+- **Q26 — separate auth keys per environment** (dev / staging / live), each with its own IP
+  whitelist and on/off switch; or sub-accounts sharing one wallet and one DLT registration. The
+  three-environment plan depends on this.
+- **Q29 — can the From address stay on the root domain** (`orders@`, `newsletter@`,
+  `no-reply@`, `notifications@` at `sahatextile.com`) while MSG91 signs a subdomain? Our MX
+  records belong to Google Workspace and **must not be touched**. _A sending subdomain has never
+  been decided — never state one as our plan._
+
+Also deferred: Q4 (Premium Support scope), Q5 (shared wallet), Q6 (LOA format), Q11 (register
+`SAHATX` once or twice), Q12 (variable-tag enforcement date), Q31 (three sending domains),
+Q32 (Handlebars on the Free plan), Q36/Q37 (attachment and template size limits), Q38 (unsubscribe
+off for order mail, on for the newsletter), Q39/Q40 (is the newsletter allowed on the Email API
+at all, or only Campaign).
+
+> **Template registration is BLOCKED.** The owner told MSG91: _"We won't register anything until we
+> have your review."_ MSG91 had not received the templates document as of 18 Nov; the 19 Nov
+> follow-up attached it and asked for a review of wording, categories and variable tags.
+> **Do not submit a single template until the owner confirms that review has come back.**
+
+---
+
+## 5. Phases
+
+### Phase A — account basics (the owner's)
+
+Sign in; if a login OTP is needed, stop and ask. Locate KYC and the wallet, report exactly what
+each asks for, and **stop**. Continue only when the owner confirms KYC has cleared and the wallet
+is funded.
+
+### Phase B — auth key
+
+Find the API key section and report what key types the account offers (this is also the practical
+answer to Q26 — report what you actually see). Generate a key, write it into `apps/api/.env` as
+`MSG91_AUTH_KEY=…`, and confirm only that the line was written. **Do not set
+`NOTIFICATION_PROVIDER` yet** — §7 explains why that would break the local stack.
+
+### Phase C — email domain
+
+Add the domain the owner nominates — **ask; do not assume a subdomain** (Q29). Report the DNS
+records MSG91 asks for (SPF, DKIM, MX, return-path CNAME) **verbatim**; the owner adds them at the
+DNS host. **Flag loudly if MSG91 asks for an MX record on the root domain** — that would collide
+with Google Workspace and must not be added. When the owner says DNS has propagated, run
+verification and report the result.
+
+Then set the four sender addresses in `apps/api/.env` — there is no single `MSG91_EMAIL_FROM` any
+more. One per Communications group, chosen by template key
+(`communicationGroupForTemplate` in core):
+
+| Variable                     | Address                         | Group                            |
+| ---------------------------- | ------------------------------- | -------------------------------- |
+| `MSG91_EMAIL_FROM_ACCOUNT`   | `no-reply@sahatextile.com`      | sign-in and verification codes   |
+| `MSG91_EMAIL_FROM_ORDERS`    | `orders@sahatextile.com`        | order updates                    |
+| `MSG91_EMAIL_FROM_SHOP`      | `notifications@sahatextile.com` | back in stock, question answered |
+| `MSG91_EMAIL_FROM_MARKETING` | `newsletter@sahatextile.com`    | sale and launch, newsletter      |
+
+All four are aliases of `wecare@sahatextile.com`, so replies land in the customer-care mailbox.
+
+### Phase D — email templates are created through the API, not the console
+
+Owner decision, 17 Nov (route B): the 24 email templates are **our own designs, written in MJML,
+kept in our code, and registered with MSG91 through `POST /api/v5/email/templates`** (`name`,
+`slug`, `subject`, `body`). The send API takes `template_id` + `variables` and has no HTML field.
+**Do not hand-build these in the console.** Codex's job here is only to confirm the account can
+create templates by API and to report their approval status — the HTML itself is repo work.
+
+Constraints already established: Handlebars supports `{{#each}}`, `{{#if}}`/`{{else}}`,
+`{{#unless}}`, dot paths and `@root` — **no `and`, `or`, `gt`, `eq` or `length`**, so our API sends
+ready-made yes/no flags. An approved template cannot be edited; "Copy as Version" makes a new draft
+under the same id. Gmail clips HTML over 102 KB.
+
+### Phase E — DLT phase 1 (SmartPing)
+
+Walk §3 steps 1–4. **Fill nothing** on the entity form — report the document list and stop. After
+entity approval, apply for the header (registered as `SAHAT` on 26 Nov 2026; ask the owner whether Q11 came back: once, or once as "Other"
+and once as "Promotional"). After header approval, submit the **18 SMS content templates from the
+20 Nov document** — but only once the owner confirms MSG91's review has arrived (§4).
+
+### Phase F — DLT phase 2 (MSG91 panel)
+
+Map the Entity/PE ID and the approved header. Complete the PE-TM chain binding with Walkover's
+TM ID. Create the MSG91 SMS templates, each carrying its approved DLT Template ID. Record every id.
+
+### Phase G — the `flow_id` vs `template_id` question
+
+`packages/adapters-notifications-msg91/src/tools/sms-flow.tool.ts` carries a
+`⚠ PENDING LIVE VERIFICATION` note: MSG91 renamed Flow → Template across v5 and their API
+reference sits behind a login, so the code deliberately sends **both** keys with the same value.
+Their public help pages do not settle it. The first successful SMS does. Report which key the
+account honoured if the response reveals it — **do not edit the code.**
+
+---
+
+## 6. Templates — use the document, never this file
+
+The authoritative list is **`.claude/Saha Textile - message templates (updated 20 Nov).docx`**:
+18 SMS content templates, 1 consent template, 24 email templates, each with final wording, DLT
+category, variable tags in order, and character count. Open it and register from it.
+
+This file deliberately does **not** restate the wording — a second copy is a second source of
+truth, and the one thing DLT punishes hardest is text that does not match character for character.
+
+Two rules from the code that will silently break delivery if broken:
+
+1. **Variable names are fixed by the sender.** The API sends `variables: { code }` for OTPs — the
+   placeholder must be `code`, not `otp`. Likewise `activate_url`, `field`, `masked_value`, `role`. The mobile change
+   SMS sends the new number's last 4 digits as `var`, the name MSG91 gave the onboarded `mobile_change_alert`.
+2. **Email `template_id` resolution.** `resolveProviderTemplateId` returns the template's own key
+   for email and `dltTemplateId` for SMS. Q35 (is `template_id` the slug returned at creation?) is
+   still unanswered — confirm before the first send.
+
+---
+
+## 7. Cutover and proof
+
+Only after templates exist on both sides, and only with the owner's go-ahead:
+
+1. **Remove `OTP_LOCAL_FIXED_CODE` from `apps/api/.env` first.** The config **fails closed**: it
+   refuses to boot when that variable is set and `NOTIFICATION_PROVIDER` is anything but `console`
+   (`app-config.ts:477`). Flip the provider with the fixed code still present and the API will not
+   start. This is deliberate — it stops a real provider ever delivering a predictable code.
+2. Insert the matching `notificationTemplates` rows in Mongo. **Nothing seeds this collection**;
+   the adapter refuses to send without a row, so every send would fail with "Notification template
+   missing or channel mismatch". Ask the repo owner whether a seeder has landed.
+3. Set `NOTIFICATION_PROVIDER=msg91`.
+4. **Restart the API.** `nest start --watch` watches `apps/api/src` only; it neither reloads `.env`
+   nor picks up a rebuilt workspace package. A test against a stale process proves nothing.
+5. Trigger one real email OTP through the storefront signup form; confirm arrival in a real inbox.
+6. Once DLT is live, the same for SMS on a real handset.
+7. Read the outbox:
+
+    ```bash
+    docker exec saha-textile-mongo mongosh --quiet --eval '
+    const d = db.getSiblingDB("saha_textile_local");
+    d.messageOutbox.find({}, {_id:1, channel:1, templateKey:1, status:1, providerMessageId:1, errorMessage:1})
+      .sort({createdAt:-1}).limit(10).forEach(printjson);'
+    ```
+
+    `sent` with a `providerMessageId` passes. MSG91 error 211 = missing or invalid DLT template id;
+    203 = PE ID missing or header not approved.
+
+---
+
+## 8. What is not verified — do not assume it
+
+- **The MSG91 console's current layout.** Much of their reference is behind a login. **Discover the
+  UI; do not follow a remembered click path.** If a section is not where this implies, report what
+  you see rather than improvising.
+- **The v5 flow API field name** (§5 Phase G).
+- **Approval timings.** Report queue positions; do not estimate.
+
+---
+
+## 9. Report format
+
+After each phase: what you did, what the screen actually showed, what is now blocked and on whom,
+and the exact next action. Never claim a step succeeded because a page navigated — name the
+confirmation you saw. Pending is pending; do not round it up to done.

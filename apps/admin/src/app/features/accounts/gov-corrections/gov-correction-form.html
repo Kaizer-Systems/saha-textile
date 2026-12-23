@@ -1,0 +1,393 @@
+<div class="modal-header">
+	<h2 id="govc_form_title">
+		{{ (editing() ? 'govc_form_edit_title' : 'govc_form_add_title') | transloco: { number: editing()?.number } }}
+	</h2>
+	<button
+		type="button"
+		class="btn btn-close"
+		[title]="'close' | transloco"
+		(click)="modal.dismiss()"
+	>
+		<i class="ri-close-line"></i>
+	</button>
+</div>
+<div class="modal-body theme-form theme-form-2">
+	<div class="row g-2">
+		<div class="col-md-4">
+			<label
+				class="form-label-title"
+				for="govc_form_tax"
+			>
+				{{ 'govc_tax' | transloco }}
+			</label>
+			<select
+				class="form-select"
+				id="govc_form_tax"
+				[ngModel]="tax()"
+				(ngModelChange)="setTax($event)"
+			>
+				@for (t of taxes; track t) {
+				<option [value]="t">{{ 'govc_tax_' + t | transloco }}</option>
+				}
+			</select>
+		</div>
+		<div class="col-md-4">
+			<label
+				class="form-label-title"
+				for="govc_form_form"
+			>
+				{{ 'govc_form_or_order' | transloco }}
+			</label>
+			<select
+				class="form-select"
+				id="govc_form_form"
+				[ngModel]="form()"
+				(ngModelChange)="form.set($event)"
+			>
+				@for (f of forms(); track f) {
+				<option [value]="f">{{ 'govc_form_' + f | transloco }}</option>
+				}
+			</select>
+		</div>
+		<div class="col-md-4">
+			<label
+				class="form-label-title"
+				for="govc_form_found_by"
+			>
+				{{ 'govc_found_by' | transloco }}
+			</label>
+			<select
+				class="form-select"
+				id="govc_form_found_by"
+				[ngModel]="foundBy()"
+				(ngModelChange)="foundBy.set($event)"
+			>
+				<option value="us">{{ 'govc_found_us' | transloco }}</option>
+				<option value="department">{{ 'govc_found_department' | transloco }}</option>
+			</select>
+		</div>
+		<div class="col-md-4">
+			<label
+				class="form-label-title"
+				for="govc_form_period_kind"
+			>
+				{{ 'govc_belongs_to' | transloco }}
+			</label>
+			<select
+				class="form-select"
+				id="govc_form_period_kind"
+				[ngModel]="periodKind()"
+				(ngModelChange)="periodKind.set($event)"
+			>
+				<option value="year">{{ 'govc_period_kind_year' | transloco }}</option>
+				<option value="quarter">{{ 'govc_period_kind_quarter' | transloco }}</option>
+				<option value="month">{{ 'govc_period_kind_month' | transloco }}</option>
+			</select>
+		</div>
+		@if (periodKind() === 'month') {
+		<div class="col-md-4">
+			<label
+				class="form-label-title"
+				for="govc_form_month"
+			>
+				{{ 'govc_period_kind_month' | transloco }}
+			</label>
+			<input
+				class="form-control"
+				id="govc_form_month"
+				type="month"
+				[ngModel]="month()"
+				(ngModelChange)="month.set($event)"
+			/>
+		</div>
+		} @else {
+		<div class="col-md-4">
+			<label
+				class="form-label-title"
+				for="govc_form_year"
+			>
+				{{ 'govc_financial_year' | transloco }}
+			</label>
+			<input
+				class="form-control"
+				id="govc_form_year"
+				maxlength="7"
+				autocomplete="off"
+				placeholder="2023-24"
+				[ngModel]="year()"
+				(ngModelChange)="year.set($event)"
+			/>
+		</div>
+		} @if (periodKind() === 'quarter') {
+		<div class="col-md-4">
+			<label
+				class="form-label-title"
+				for="govc_form_quarter"
+			>
+				{{ 'govc_period_kind_quarter' | transloco }}
+			</label>
+			<select
+				class="form-select"
+				id="govc_form_quarter"
+				[ngModel]="quarter()"
+				(ngModelChange)="quarter.set(+$event)"
+			>
+				@for (q of [1, 2, 3, 4]; track q) {
+				<option [value]="q">Q{{ q }}</option>
+				}
+			</select>
+		</div>
+		}
+		<div class="col-md-4">
+			<label
+				class="form-label-title"
+				for="govc_form_return"
+			>
+				{{ 'govc_return' | transloco }}
+			</label>
+			<select
+				class="form-select"
+				id="govc_form_return"
+				[ngModel]="returnType()"
+				(ngModelChange)="returnType.set($event)"
+			>
+				<option value="">—</option>
+				@for (r of returns; track r) {
+				<option [value]="r">{{ r }}</option>
+				}
+			</select>
+		</div>
+		@if (isOrder()) {
+		<div class="col-md-4">
+			<label
+				class="form-label-title"
+				for="govc_form_order_date"
+			>
+				{{ 'govc_order_date' | transloco }}
+			</label>
+			<input
+				class="form-control"
+				id="govc_form_order_date"
+				type="date"
+				[max]="today"
+				[ngModel]="orderDate()"
+				(ngModelChange)="orderDate.set($event)"
+			/>
+		</div>
+		<div class="col-md-8">
+			<label
+				class="form-label-title"
+				for="govc_form_order_reference"
+			>
+				{{ 'govc_order_reference' | transloco }}
+			</label>
+			<input
+				class="form-control"
+				id="govc_form_order_reference"
+				maxlength="120"
+				autocomplete="off"
+				[ngModel]="orderReference()"
+				(ngModelChange)="orderReference.set($event)"
+			/>
+		</div>
+		}
+		<div class="col-12">
+			<label
+				class="form-label-title"
+				for="govc_form_wrong"
+			>
+				{{ 'govc_what_was_wrong' | transloco }}
+			</label>
+			<textarea
+				class="form-control"
+				id="govc_form_wrong"
+				rows="2"
+				maxlength="500"
+				[ngModel]="whatWasWrong()"
+				(ngModelChange)="whatWasWrong.set($event)"
+			></textarea>
+		</div>
+		<div class="col-md-3 col-6">
+			<label
+				class="form-label-title"
+				for="govc_form_tax_amount"
+			>
+				{{ 'govc_tax' | transloco }}
+			</label>
+			<div class="input-group">
+				<span class="input-group-text">₹</span>
+				<input
+					numbersOnly="2"
+					class="form-control"
+					id="govc_form_tax_amount"
+					inputmode="decimal"
+					autocomplete="off"
+					[ngModel]="taxAmount()"
+					(ngModelChange)="taxAmount.set($event)"
+				/>
+			</div>
+		</div>
+		<div class="col-md-3 col-6">
+			<label
+				class="form-label-title"
+				for="govc_form_interest"
+			>
+				{{ 'govc_interest' | transloco }}
+			</label>
+			<div class="input-group">
+				<span class="input-group-text">₹</span>
+				<input
+					numbersOnly="2"
+					class="form-control"
+					id="govc_form_interest"
+					inputmode="decimal"
+					autocomplete="off"
+					[ngModel]="interest()"
+					(ngModelChange)="interest.set($event)"
+				/>
+			</div>
+		</div>
+		<div class="col-md-3 col-6">
+			<label
+				class="form-label-title"
+				for="govc_form_late_fee"
+			>
+				{{ 'govc_late_fee' | transloco }}
+			</label>
+			<div class="input-group">
+				<span class="input-group-text">₹</span>
+				<input
+					numbersOnly="2"
+					class="form-control"
+					id="govc_form_late_fee"
+					inputmode="decimal"
+					autocomplete="off"
+					[ngModel]="lateFee()"
+					(ngModelChange)="lateFee.set($event)"
+				/>
+			</div>
+		</div>
+		<div class="col-md-3 col-6">
+			<label
+				class="form-label-title"
+				for="govc_form_penalty"
+			>
+				{{ 'govc_penalty' | transloco }}
+			</label>
+			<div class="input-group">
+				<span class="input-group-text">₹</span>
+				<input
+					numbersOnly="2"
+					class="form-control"
+					id="govc_form_penalty"
+					inputmode="decimal"
+					autocomplete="off"
+					[ngModel]="penalty()"
+					(ngModelChange)="penalty.set($event)"
+				/>
+			</div>
+		</div>
+		@if (choosesLocation()) {
+		<div class="col-md-6">
+			<label
+				class="form-label-title"
+				for="govc_form_location"
+			>
+				{{ 'location' | transloco }}
+			</label>
+			<select
+				class="form-select"
+				id="govc_form_location"
+				[ngModel]="locationId()"
+				(ngModelChange)="locationId.set($event)"
+			>
+				@for (l of locations(); track l.id) {
+				<option [value]="l.id">{{ l.name }}</option>
+				}
+			</select>
+		</div>
+		}
+		<div class="col-md-6">
+			<label
+				class="form-label-title"
+				for="govc_form_status"
+			>
+				{{ 'govc_where_it_stands' | transloco }}
+			</label>
+			<select
+				class="form-select"
+				id="govc_form_status"
+				[ngModel]="status()"
+				(ngModelChange)="status.set($event)"
+			>
+				@for (s of statuses; track s) {
+				<option [value]="s">{{ 'govc_status_' + s | transloco }}</option>
+				}
+			</select>
+		</div>
+		@if (status() === 'under_appeal') {
+		<div class="col-md-4">
+			<label
+				class="form-label-title"
+				for="govc_form_appeal_on"
+			>
+				{{ 'govc_appeal_filed_on' | transloco }}
+			</label>
+			<input
+				class="form-control"
+				id="govc_form_appeal_on"
+				type="date"
+				[max]="today"
+				[ngModel]="appealOn()"
+				(ngModelChange)="appealOn.set($event)"
+			/>
+		</div>
+		<div class="col-md-8">
+			<label
+				class="form-label-title"
+				for="govc_form_appeal_note"
+			>
+				{{ 'govc_appeal_note' | transloco }}
+			</label>
+			<input
+				class="form-control"
+				id="govc_form_appeal_note"
+				maxlength="200"
+				autocomplete="off"
+				[ngModel]="appealNote()"
+				(ngModelChange)="appealNote.set($event)"
+			/>
+		</div>
+		}
+	</div>
+	@if (error(); as problem) {
+	<div
+		class="alert alert-warning d-flex align-items-start mt-3 mb-0 gap-2"
+		role="alert"
+	>
+		<i class="ri-error-warning-line mt-1"></i>
+		<div>{{ problem }}</div>
+	</div>
+	}
+</div>
+<div class="modal-footer">
+	<div class="left-part"></div>
+	<div class="right-part d-flex gap-2">
+		<button
+			type="button"
+			class="btn btn-outline"
+			(click)="modal.dismiss()"
+		>
+			{{ 'cancel' | transloco }}
+		</button>
+		<button
+			type="button"
+			class="btn btn-theme"
+			id="govc_form_save"
+			[disabled]="!canSave()"
+			(click)="save()"
+		>
+			{{ 'save' | transloco }}
+		</button>
+	</div>
+</div>

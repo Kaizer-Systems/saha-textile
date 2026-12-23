@@ -1,0 +1,251 @@
+@if(product()) {
+<div
+	class="product-box"
+	[class]="class()"
+>
+	@if (offer(product()!).primary; as primary) {
+	<div
+		class="label-tag"
+		[class.sale-tag]="primary === 'badge_sale'"
+	>
+		<span>{{ primary | transloco }}</span>
+	</div>
+	}
+	<div class="product-image position-relative">
+		<a [routerLink]="['/product/', product()?.slug]">
+			<img
+				[src]="product()?.product_thumbnail ?
+                          product()?.product_thumbnail?.original_url :
+                          'assets/images/product.png'"
+				[attr.srcset]="thumbnail().srcset"
+				[attr.sizes]="thumbnail().sizes"
+				[attr.width]="thumbnail().width"
+				[attr.height]="thumbnail().height"
+				[attr.loading]="imagePriority() === 'lazy' ? 'lazy' : 'eager'"
+				[attr.fetchpriority]="imagePriority() === 'high' ? 'high' : imagePriority() === 'low' ? 'low' : null"
+				class="img-fluid"
+				[alt]="product()?.name || 'product'"
+			/>
+		</a>
+		@if (offer(product()!).chip; as chip) {
+		<span
+			class="stock-chip"
+			[class]="'stock-chip-' + chip.tone"
+		>
+			{{ chip.key | transloco: { count: chip.count } }}
+		</span>
+		} @if (close()) {
+		<div class="product-header-top">
+			<app-button
+				[class]="'btn wishlist-button close_button'"
+				[spinner]="false"
+				[id]="'close_btn'"
+				(click)="toggleWishlist()"
+			>
+				<i class="ri-close-line"></i>
+			</app-button>
+		</div>
+		} @if (!close()) {
+		<!--
+			Phone view (below 768 px, where the bottom menu bar shows): touch cannot reach the hover bar,
+			so the heart and compare sit on the photo's corner in the theme's own corner button. Outside
+			the link, so a tap never opens the product.
+		-->
+		<div class="product-header-top d-md-none">
+			<button
+				type="button"
+				class="btn wishlist-button"
+				[attr.aria-pressed]="saved()"
+				[attr.aria-label]="(saved() ? 'remove_from_wishlist' : 'add_to_wishlist') | transloco"
+				(click)="toggleWishlist()"
+			>
+				<i
+					[class.ri-heart-line]="!saved()"
+					[class.ri-heart-fill]="saved()"
+					aria-hidden="true"
+				></i>
+			</button>
+			<!-- Quick view on phones too (owner, 22 Nov 2026), in the same corner button. -->
+			<button
+				type="button"
+				class="btn wishlist-button"
+				[attr.aria-label]="'quick_view' | transloco"
+				(click)="openDetail()"
+			>
+				<i
+					class="ri-eye-line"
+					aria-hidden="true"
+				></i>
+			</button>
+			<button
+				type="button"
+				class="btn wishlist-button"
+				[attr.aria-pressed]="compared()"
+				[attr.aria-label]="(compared() ? 'remove_from_compare' : 'add_to_compare') | transloco"
+				(click)="toggleCompare()"
+			>
+				<i
+					class="ri-refresh-line"
+					[class.theme-color]="compared()"
+					aria-hidden="true"
+				></i>
+			</button>
+		</div>
+		<!-- Theme hover icons. Buttons, not links: they act, they do not go anywhere. -->
+		<ul class="product-option">
+			<li>
+				<a
+					href="javascript:void(0)"
+					role="button"
+					[attr.aria-label]="'quick_view' | transloco"
+					[ngbTooltip]="'quick_view' | transloco"
+					triggers="hover"
+					(click)="openDetail()"
+				>
+					<i
+						class="ri-eye-line"
+						aria-hidden="true"
+					></i>
+				</a>
+			</li>
+			<li>
+				<a
+					href="javascript:void(0)"
+					role="button"
+					[attr.aria-pressed]="compared()"
+					[attr.aria-label]="(compared() ? 'remove_from_compare' : 'add_to_compare') | transloco"
+					[ngbTooltip]="(compared() ? 'remove_from_compare' : 'add_to_compare') | transloco"
+					triggers="hover"
+					(click)="toggleCompare()"
+				>
+					<i
+						class="ri-refresh-line"
+						[class.theme-color]="compared()"
+						aria-hidden="true"
+					></i>
+				</a>
+			</li>
+			<li>
+				<a
+					href="javascript:void(0)"
+					role="button"
+					class="notifi-wishlist"
+					[attr.aria-pressed]="saved()"
+					[attr.aria-label]="(saved() ? 'remove_from_wishlist' : 'add_to_wishlist') | transloco"
+					[ngbTooltip]="(saved() ? 'remove_from_wishlist' : 'add_to_wishlist') | transloco"
+					triggers="hover"
+					(click)="toggleWishlist()"
+				>
+					<i
+						[class.ri-heart-line]="!saved()"
+						[class.ri-heart-fill]="saved()"
+						aria-hidden="true"
+					></i>
+				</a>
+			</li>
+		</ul>
+		}
+	</div>
+	<div class="product-detail">
+		<a [routerLink]="['/product/', product()?.slug]">
+			<h3 class="h6 name">{{ product()?.name }}</h3>
+		</a>
+		@if (product()?.set_card; as set) {
+		<!-- A set's own label (G02): how many pieces, or that the shopper chooses. -->
+		<span class="st-piece-chip is-set">
+			{{ set.choose ? ('choose_your_set' | transloco) : ('set_of_pieces' | transloco: { count: set.pieces }) }}
+		</span>
+		}
+		<p>{{ product()?.short_description }}</p>
+		<div class="h5 sold text-content">
+			@if (offer(product()!).kind === 'range') {
+			<span class="theme-color price">
+				{{ offer(product()!).min | currencySymbol }} – {{ offer(product()!).max | currencySymbol }}
+			</span>
+			} @else { @if (product()?.set_card?.choose) {
+			<span>{{ 'price_from' | transloco }}</span>
+			}
+			<span class="theme-color price">{{ offer(product()!).selling | currencySymbol }}</span>
+			@if (product()?.sold_by === 'metre') {
+			<span>{{ 'per_m_short' | transloco }}</span>
+			} @if (offer(product()!).percentOff) {
+			<del>{{ (offer(product()!).mrp ?? 0) | currencySymbol }}</del>
+			} }
+		</div>
+		<div class="product-rating">
+			<ngb-rating
+				[attr.aria-label]="'rating' | transloco"
+				[rate]="product()!.rating_count"
+			/>
+			@if (product()?.stock_status === 'in_stock') {
+			<div class="h6 theme-color">{{ product()?.stock_status | titleCase }}</div>
+			}
+		</div>
+		<div class="add-to-cart-box">
+			@if (product()?.stock_status === 'in_stock') {
+			<app-button
+				[id]="'add-to-cart'+product()?.id"
+				[class]="'btn btn-add-cart addcart-button'"
+				[iconClass]="'ri-add-line'"
+				[spinner]="false"
+				(click)="isConfigurable(product()) ? openConfig() : (product()?.type === 'classified' ? openDetail() : addToCart(product()!, 1))"
+			>
+				{{ (product()?.set_card?.choose ? 'choose' : 'add') | transloco }}
+				<span class="add-icon">
+					<i class="ri-add-line"></i>
+				</span>
+			</app-button>
+			} @else {
+			<app-button
+				[id]="'out-of-stock'+product()?.id"
+				[class]="'btn btn-add-cart addcart-button'"
+				[spinner]="false"
+				[disabled]="true"
+			>
+				{{ 'sold_out' | transloco }}
+			</app-button>
+			}
+			<div
+				class="cart_qty qty-box"
+				[class.open]="cartItem && cartItem.quantity > 0"
+			>
+				<div class="input-group">
+					<app-button
+						[id]="'qty-left-minus'+product()?.id"
+						[spinner]="false"
+						[class]="'qty-left-minus'"
+						(click)="addToCart(product()!, -1)"
+						[ariaLabel]="'decrease_quantity' | transloco"
+					>
+						<i class="ri-subtract-line"></i>
+					</app-button>
+					<input
+						class="form-control input-number qty-input"
+						type="text"
+						name="quantity"
+						value="{{cartItem && cartItem.quantity ? cartItem.quantity : cartItem}}"
+						readonly
+						[attr.aria-label]="'quantity' | transloco"
+					/>
+					<app-button
+						[id]="'qty-right-plus'+product()?.id"
+						[spinner]="false"
+						[class]="'qty-left-plus'"
+						(click)="addToCart(product()!, 1)"
+						[ariaLabel]="'increase_quantity' | transloco"
+					>
+						<i class="ri-add-fill"></i>
+					</app-button>
+				</div>
+			</div>
+		</div>
+	</div>
+</div>
+<!-- The card's popups load the first time they are asked for: their code (the product configurator) stays out of
+     the first load of every page that shows cards. -->
+@if (asked().config) { @defer (on immediate) {
+<app-product-config-modal
+	#configModal
+	[product]="product()!"
+/>
+} } }

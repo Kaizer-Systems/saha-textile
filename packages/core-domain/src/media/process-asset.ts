@@ -1,0 +1,457 @@
+import type { ImageDerivative, MediaAsset, MediaProfile, MediaVersion, MediaWarning } from '@saha-textile/contracts';
+
+import { PHOTO_FORMATS } from '../catalog/media-files';
+import type { EmailPictureRepository } from '../ports/email-picture.repository';
+import type { ImageCodecPort, ImageProbe } from '../ports/image-codec.port';
+import { ImageDecodeError } from '../ports/image-codec.port';
+import type { MediaJobQueuePort } from '../ports/media-job-queue.port';
+import type { MediaCutRepository, MediaAssetRepository } from '../ports/media.repository';
+import type { MediaProfileRepository } from '../ports/media-profile.repository';
+import type { MediaRoleRepository } from '../ports/media-role.repository';
+import type { StoragePort } from '../ports/storage.port';
+import { planDerivatives } from './derivative-plan';
+import { IMMUTABLE_CACHE_CONTROL, checkCaps, checkIngest } from './policy';
+import { PER_PHOTO_ROLES, assignExistingVersions } from './profiles';
+import { derivativeStorageKey, isEmailPictureKey, versionStorageKey } from './storage-keys';
+import { checkProfileMinSize, checkVersionRequest, planVersion } from './version-plan';
+
+export interface ProcessMediaAssetDeps {
+	assets: MediaAssetRepository;
+	roles: MediaRoleRepository;
+	storage: StoragePort;
+	codec: ImageCodecPort;
+	queue: MediaJobQueuePort;
+	now: () => Date;
+	/** The Brand Kit logo's bytes for link-preview strips; null (or absent) when the shop has none. */
+	brandLogo?: () => Promise<Uint8Array | null>;
+	/** Image profiles, so each version records the profile settings it was made under (absent: version 1). */
+	profiles?: Pick<MediaProfileRepository, 'list'>;
+	/** The Brand Kit colour (`#rrggbb`) for an icon's Brand colour fill; null when there is none. */
+	brandColour?: () => Promise<string | null>;
+	/** Email pictures a Replace or a new name leaves behind are recorded for Clean up, never deleted (R6-1). */
+	emailPictures?: Pick<EmailPictureRepository, 'keep'>;
+	/** A photo's swatch cuts (brief P11): a Replace with a new original has each one cut again. */
+	cuts?: Pick<MediaCutRepository, 'findCutsOf'>;
+}
+
+export type ProcessOutcome =
+	| { status: 'ready'; rendered: number; skipped: number }
+	| { status: 'rejected'; reason: string }
+	| { status: 'not_claimed' };
+
+/**
+ * The worker's job body: turn an uploaded original into every derivative its purpose needs.
+ *
+ * Steps: claim the asset (a duplicate job finds it held and stops) → download the original →
+ * DECODE it, which is the real trust boundary (a renamed MP4 or a PDF fails here and its
+ * object is deleted) → re-check the ingest policy against the decoded size → compute the
+ * placeholder → render the plan → write each file under its content-hashed key → record
+ * the result. Files the new set no longer contains are deleted and purged through a queued
+ * job, never inline. Review photos then drop their original (named exception to "retain
+ * original").
+ *
+ * A thrown error leaves the asset `failed` and propagates, so the queue retries it.
+ */
+export const processMediaAsset = async (
+	deps: ProcessMediaAssetDeps,
+	input: { assetId: string; reprocess: boolean },
+): Promise<ProcessOutcome> => {
+	const asset = await deps.assets.claimForProcessing(input.assetId, { allowReady: input.reprocess });
+	if (!asset) return { status: 'not_claimed' };
+	const versioned = (asset.versions?.length ?? 0) > 0;
+
+	try {
+		const originalKey = asset.originalStorageKey;
+		if (!originalKey && versioned) return await makeVersions(deps, asset, null, null);
+		if (!originalKey) {
+			return await settle(deps, asset, { status: 'ready', rendered: 0, skipped: 0 }, asset.derivatives, []);
+		}
+
+		const bytes = await deps.storage.download(originalKey);
+		let probe;
+		try {
+			probe = await deps.codec.probe(bytes);
+		} catch (error) {
+			if (error instanceof ImageDecodeError) return await reject(deps, asset, originalKey, 'not_an_image');
+			throw error;
+		}
+		if (probe.format !== PHOTO_FORMATS[asset.originalFormat]) {
+			return await reject(deps, asset, originalKey, 'content_does_not_match_declared_type');
+		}
+		if (versioned) {
+			const caps = checkCaps({
+				contentType: asset.originalFormat,
+				byteSize: bytes.byteLength,
+				width: probe.width,
+				height: probe.height,
+			});
+			if (caps) return await reject(deps, asset, originalKey, caps.code);
+			return await makeVersions(deps, asset, bytes, probe);
+		}
+
+		const ingest = checkIngest({
+			purpose: asset.purpose,
+			contentType: asset.originalFormat,
+			byteSize: bytes.byteLength,
+			width: probe.width,
+			height: probe.height,
+		});
+		if (ingest.refusal) return await reject(deps, asset, originalKey, ingest.refusal.code);
+
+		const placeholder = await deps.codec.placeholder(bytes);
+		const plan = planDerivatives({
+			asset,
+			source: { width: probe.width, height: probe.height },
+			roles: await deps.roles.list(),
+			servesAsPrimary: asset.servesAsPrimary,
+		});
+
+		const derivatives: ImageDerivative[] = [];
+		let logo: Promise<Uint8Array | null> | null = null;
+		for (const planned of plan.derivatives) {
+			// Read once per job, and only when a strip is wanted. A missing logo leaves the card plain.
+			const stripLogo = planned.brandStrip ? await (logo ??= deps.brandLogo?.() ?? Promise.resolve(null)) : null;
+			const rendered = await deps.codec.render(bytes, stripLogo ? { ...planned.spec, stripLogo } : planned.spec);
+			const storageKey = derivativeStorageKey({
+				assetId: asset.id,
+				slug: asset.slug,
+				role: planned.role,
+				width: planned.spec.width,
+				sha256: rendered.sha256,
+				format: planned.spec.format,
+			});
+			await deps.storage.upload({
+				key: storageKey,
+				body: rendered.bytes,
+				contentType: planned.spec.format,
+				visibility: asset.visibility,
+				cacheControl: IMMUTABLE_CACHE_CONTROL,
+			});
+			derivatives.push({
+				role: planned.role,
+				storageKey,
+				width: rendered.width,
+				height: rendered.height,
+				byteSize: rendered.bytes.byteLength,
+				format: planned.spec.format,
+				roleVersion: planned.roleVersion,
+			});
+		}
+
+		const warnings: MediaWarning[] = [...ingest.warnings];
+		if (plan.letterboxed) warnings.push('letterboxed');
+		if (plan.skipped.length > 0) warnings.push('role_width_skipped');
+
+		const updated: MediaAsset = {
+			...asset,
+			width: probe.width,
+			height: probe.height,
+			dominantColor: placeholder.dominantColor,
+			thumbHash: placeholder.thumbHash,
+		};
+		// Until the worker makes versions by profile and fill (media step 2b), each file is named under the
+		// version the purpose-based plan made, exactly as the migration names older photos'.
+		const now = deps.now().toISOString();
+		const profileVersions = new Map((await deps.profiles?.list())?.map((entry) => [entry.key, entry.version]));
+		const named = assignExistingVersions({ ...updated, warnings, derivatives, versions: [] }, now, profileVersions);
+		// This path runs only for a photo without versions (`versioned` is false), so every version named is new.
+		const versions = named.versions.map((version) => ({ ...version, createdAt: now }));
+		return await settle(
+			deps,
+			{ ...updated, versions },
+			{ status: 'ready', rendered: derivatives.length, skipped: plan.skipped.length },
+			named.derivatives,
+			warnings,
+		);
+	} catch (error) {
+		const processing = {
+			...asset.processing,
+			state: 'failed' as const,
+			error: error instanceof Error ? error.message.slice(0, 500) : 'processing failed',
+		};
+		// A photo with versions is written field by field, so a version asked for meanwhile is kept.
+		if (versioned)
+			await deps.assets.settleVersions({
+				assetId: asset.id,
+				set: { processing },
+				addDerivatives: [],
+				versions: [],
+			});
+		else await deps.assets.update({ ...asset, processing });
+		throw error;
+	}
+};
+
+/** What one rendering pass made: new files, the versions with their outcome, and what it noticed. */
+export interface RenderedPhoto {
+	added: ImageDerivative[];
+	made: MediaVersion[];
+	warnings: Set<MediaWarning>;
+	skipped: number;
+	placeholder: { dominantColor: string; thumbHash: string };
+}
+
+/**
+ * Renders a photo's files from its original's bytes (media steps 2b and 3): the pictures made once per photo that
+ * `have` lacks, then each version given, each failing alone (its half-made files deleted). Reprocess passes the
+ * versions being made and the photo's own placeholder; Replace passes every version, nothing in `have`, and a fresh
+ * placeholder. `onPlanned` hears the number of files to make, `onFile` each one made, for C08's progress.
+ */
+export const renderPhoto = async (
+	deps: ProcessMediaAssetDeps,
+	asset: MediaAsset,
+	bytes: Uint8Array,
+	probe: ImageProbe,
+	versions: readonly MediaVersion[],
+	have: ReadonlySet<string>,
+	options: {
+		freshPlaceholder?: boolean;
+		onPlanned?: (total: number) => Promise<void>;
+		onFile?: () => Promise<void>;
+	} = {},
+): Promise<RenderedPhoto> => {
+	const source = { width: probe.width, height: probe.height };
+	const placeholder =
+		!options.freshPlaceholder && asset.dominantColor && asset.thumbHash
+			? { dominantColor: asset.dominantColor, thumbHash: asset.thumbHash }
+			: await deps.codec.placeholder(bytes);
+	const roles = await deps.roles.list();
+	const profiles = new Map((await deps.profiles?.list())?.map((profile) => [profile.key, profile]));
+	const brand = versions.some((version) => version.fill === 'brand')
+		? await (deps.brandColour?.() ?? Promise.resolve(null))
+		: null;
+	let logo: Promise<Uint8Array | null> | null = null;
+	const added: ImageDerivative[] = [];
+	const made: MediaVersion[] = [];
+	const warnings = new Set<MediaWarning>();
+	let skipped = 0;
+
+	const write = async (key: (sha256: string) => string, spec: Parameters<ImageCodecPort['render']>[1]) => {
+		const rendered = await deps.codec.render(bytes, spec);
+		const storageKey = key(rendered.sha256);
+		await deps.storage.upload({
+			key: storageKey,
+			body: rendered.bytes,
+			contentType: spec.format,
+			visibility: asset.visibility,
+			cacheControl: IMMUTABLE_CACHE_CONTROL,
+		});
+		await options.onFile?.();
+		return { storageKey, rendered };
+	};
+
+	// Plan everything first, so the files to make are known before the first one is written.
+	const perPhoto = planDerivatives({
+		asset,
+		source,
+		roles,
+		servesAsPrimary: asset.servesAsPrimary,
+	}).derivatives.filter(
+		(planned) => PER_PHOTO_ROLES.has(planned.role) && !have.has(`${planned.role}@${planned.spec.width}`),
+	);
+	const planned = versions.map((version) => {
+		const profile = profiles.get(version.profileKey) ?? null;
+		const refusal = checkVersionRequest({
+			profile,
+			fill: version.fill,
+			source,
+			byteSize: bytes.byteLength,
+			contentType: asset.originalFormat,
+		});
+		if (refusal) return { version, profile: null, refusal, plan: null };
+		// checkVersionRequest refuses a missing profile (profile_unknown), so there is one here.
+		const known = profile as MediaProfile;
+		const plan = planVersion({
+			profile: known,
+			fill: version.fill,
+			roles,
+			source,
+			maxDisplayWidth: asset.maxDisplayWidth,
+			colours: { dominant: placeholder.dominantColor, brand: version.fill === 'brand' ? brand : null },
+			focal: asset.focal ?? null,
+		});
+		return { version, profile: known, refusal: null, plan };
+	});
+	await options.onPlanned?.(perPhoto.length + planned.reduce((sum, row) => sum + (row.plan?.files.length ?? 0), 0));
+
+	// Pictures made once per photo (link preview, status card, feed square, email picture), only those missing.
+	for (const one of perPhoto) {
+		const stripLogo = one.brandStrip ? await (logo ??= deps.brandLogo?.() ?? Promise.resolve(null)) : null;
+		const spec = stripLogo ? { ...one.spec, stripLogo } : one.spec;
+		const { storageKey, rendered } = await write(
+			(sha256) =>
+				derivativeStorageKey({
+					assetId: asset.id,
+					slug: asset.slug,
+					role: one.role,
+					width: one.spec.width,
+					sha256,
+					format: one.spec.format,
+				}),
+			spec,
+		);
+		added.push({
+			role: one.role,
+			storageKey,
+			width: rendered.width,
+			height: rendered.height,
+			byteSize: rendered.bytes.byteLength,
+			format: spec.format,
+			roleVersion: one.roleVersion,
+			versionId: null,
+		});
+	}
+
+	for (const row of planned) {
+		if (row.refusal !== null) {
+			made.push({ ...row.version, state: 'failed', error: row.refusal });
+			continue;
+		}
+		const { version, profile, plan } = row;
+		if (checkProfileMinSize(profile, source).result === 'warn') warnings.add('below_recommended_size');
+		skipped += plan.skipped.length;
+		if (plan.files.length === 0) {
+			made.push({ ...version, state: 'failed', error: 'too_small' });
+			continue;
+		}
+		const files: ImageDerivative[] = [];
+		try {
+			for (const file of plan.files) {
+				const { storageKey, rendered } = await write(
+					(sha256) =>
+						versionStorageKey({
+							assetId: asset.id,
+							versionId: version.id,
+							slug: asset.slug,
+							role: file.role,
+							width: file.spec.width,
+							sha256,
+							format: file.spec.format,
+						}),
+					file.spec,
+				);
+				files.push({
+					role: file.role,
+					storageKey,
+					width: rendered.width,
+					height: rendered.height,
+					byteSize: rendered.bytes.byteLength,
+					format: file.spec.format,
+					roleVersion: file.roleVersion,
+					versionId: version.id,
+				});
+			}
+		} catch {
+			// Half made: its files go, it can be tried again, and the other versions still get made.
+			if (files.length > 0) {
+				await deps.queue.enqueue({
+					type: 'delete-objects',
+					keys: files.map((row) => row.storageKey),
+					urls: asset.visibility === 'public' ? files.map((row) => deps.storage.getUrl(row.storageKey)) : [],
+				});
+			}
+			made.push({ ...version, state: 'failed', error: 'render_failed' });
+			continue;
+		}
+		added.push(...files);
+		made.push({ ...version, state: 'ready', error: null, profileVersion: profile.version });
+	}
+	if (skipped > 0) warnings.add('role_width_skipped');
+	return { added, made, warnings, skipped, placeholder };
+};
+
+const makeVersions = async (
+	deps: ProcessMediaAssetDeps,
+	asset: MediaAsset,
+	bytes: Uint8Array | null,
+	probe: ImageProbe | null,
+): Promise<ProcessOutcome> => {
+	const now = deps.now().toISOString();
+	// Called only for a photo with versions (`versioned`).
+	const asked = (asset.versions as MediaVersion[]).filter((version) => version.state === 'making');
+	if (!bytes || !probe) {
+		const versions = asked.map((version) => ({ ...version, state: 'failed' as const, error: 'original_gone' }));
+		await deps.assets.settleVersions({
+			assetId: asset.id,
+			set: { processing: { ...asset.processing, state: 'ready', error: null, processedAt: now } },
+			addDerivatives: [],
+			versions,
+		});
+		return { status: 'ready', rendered: 0, skipped: 0 };
+	}
+	const have = new Set(asset.derivatives.filter((row) => !row.versionId).map((row) => `${row.role}@${row.width}`));
+	const { added, made, warnings, skipped, placeholder } = await renderPhoto(deps, asset, bytes, probe, asked, have);
+
+	const stored = await deps.assets.settleVersions({
+		assetId: asset.id,
+		set: {
+			width: probe.width,
+			height: probe.height,
+			dominantColor: placeholder.dominantColor,
+			thumbHash: placeholder.thumbHash,
+			warnings: [...warnings],
+			processing: { ...asset.processing, state: 'ready', error: null, processedAt: now },
+		},
+		addDerivatives: added,
+		versions: made,
+	});
+	// Asked for while this ran: its own job could not claim the photo, so one more goes in line.
+	if (stored?.versions?.some((version) => version.state === 'making')) {
+		await deps.queue.enqueue({ type: 'reprocess', assetId: asset.id, reason: 'versions' });
+	}
+	return { status: 'ready', rendered: added.length, skipped };
+};
+
+/** Records a successful run and retires every object the new derivative set dropped. */
+const settle = async (
+	deps: ProcessMediaAssetDeps,
+	asset: MediaAsset,
+	outcome: ProcessOutcome,
+	derivatives: ImageDerivative[],
+	warnings: MediaWarning[],
+): Promise<ProcessOutcome> => {
+	const kept = new Set(derivatives.map((derivative) => derivative.storageKey));
+	// Email pictures are kept for good (R6-1), even when a reprocess drops them from the photo.
+	const dropped = asset.derivatives.filter(
+		(derivative) => !kept.has(derivative.storageKey) && !isEmailPictureKey(derivative.storageKey),
+	);
+	const discardOriginal = asset.purpose === 'review' && asset.originalStorageKey !== null;
+
+	await deps.assets.update({
+		...asset,
+		derivatives,
+		warnings,
+		originalStorageKey: discardOriginal ? null : asset.originalStorageKey,
+		processing: { ...asset.processing, state: 'ready', error: null, processedAt: deps.now().toISOString() },
+	});
+
+	const keys = dropped.map((derivative) => derivative.storageKey);
+	if (discardOriginal && asset.originalStorageKey) keys.push(asset.originalStorageKey);
+	if (keys.length > 0) {
+		await deps.queue.enqueue({
+			type: 'delete-objects',
+			keys,
+			urls:
+				asset.visibility === 'public'
+					? dropped.map((derivative) => deps.storage.getUrl(derivative.storageKey))
+					: [],
+		});
+	}
+	return outcome;
+};
+
+/** An upload that is not an acceptable image: its object goes, the asset records why. */
+const reject = async (
+	deps: ProcessMediaAssetDeps,
+	asset: MediaAsset,
+	originalKey: string,
+	reason: string,
+): Promise<ProcessOutcome> => {
+	await deps.assets.update({
+		...asset,
+		originalStorageKey: null,
+		processing: { ...asset.processing, state: 'failed', error: reason },
+	});
+	await deps.queue.enqueue({ type: 'delete-objects', keys: [originalKey], urls: [] });
+	return { status: 'rejected', reason };
+};

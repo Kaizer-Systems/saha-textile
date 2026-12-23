@@ -1,0 +1,156 @@
+import { randomUUID } from 'node:crypto';
+
+import {
+	BadRequestException,
+	ConflictException,
+	Inject,
+	Injectable,
+	NotFoundException,
+	Optional,
+} from '@nestjs/common';
+import {
+	Coupon,
+	type CouponBulkAction,
+	type CouponBulkResult,
+	type CouponListQuery,
+	type CouponListResponse,
+	type CouponWrite,
+} from '@saha-textile/contracts';
+import {
+	DuplicateCouponCodeError,
+	WelcomeCouponTakenError,
+	type AuditLogRepository,
+	type CouponRepository,
+	type TransactionManagerPort,
+} from '@saha-textile/core-domain';
+
+import { codedRefusal } from '../common/coded-refusal';
+import { AUDIT_LOG_REPOSITORY, COUPON_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
+import { auditOrdersChange, refuseStale } from './orders-audit';
+
+/**
+ * Admin › Coupons (`DEC-PROMO-STACK`; brief cp01–cp05; owner 2026-11-20: row ticks with bulk Delete,
+ * Turn on and Turn off, and a row on/off switch). A coupon already used on an order is never deleted:
+ * bulk Delete turns it off instead and says so.
+ */
+@Injectable()
+export class CouponsService {
+	constructor(
+		@Inject(COUPON_REPOSITORY) private readonly coupons: CouponRepository,
+		@Optional() @Inject(AUDIT_LOG_REPOSITORY) private readonly audit: AuditLogRepository | null = null,
+		/** Moving the welcome mark clears the old coupon and saves the new one together (consent brief, 23 Dec 2026). */
+		@Optional() @Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
+	) {}
+
+	list(query: CouponListQuery): Promise<CouponListResponse> {
+		return this.coupons.list(query, new Date());
+	}
+
+	async get(id: string): Promise<Coupon> {
+		const coupon = await this.coupons.findById(id);
+		if (!coupon) throw new NotFoundException('That coupon does not exist');
+		return coupon;
+	}
+
+	async create(input: CouponWrite, actor: string | null): Promise<Coupon> {
+		const now = new Date().toISOString();
+		const { revision: _ignored, ...fields } = input;
+		void _ignored;
+		const coupon = Coupon.parse({
+			...fields,
+			id: `cpn_${randomUUID()}`,
+			usedCount: 0,
+			revision: 0,
+			createdAt: now,
+			updatedAt: now,
+			updatedBy: actor,
+		});
+		const saved = await this.saveCode(() => this.saveMoving(coupon, null, actor), coupon.code);
+		await auditOrdersChange(this.audit, actor, 'coupon.create', 'coupon', saved.id, { code: saved.code });
+		return saved;
+	}
+
+	async update(id: string, input: CouponWrite, actor: string | null): Promise<Coupon> {
+		const current = await this.get(id);
+		if (input.revision === undefined)
+			throw new BadRequestException(
+				codedRefusal('revision_required', 'Send the revision you edited', 'revision'),
+			);
+		const { revision, ...fields } = input;
+		const next = Coupon.parse({ ...current, ...fields, updatedAt: new Date().toISOString(), updatedBy: actor });
+		const saved = await refuseStale(
+			() => this.saveCode(() => this.saveMoving(next, revision, actor), next.code),
+			'Someone else saved this coupon first',
+		);
+		await auditOrdersChange(this.audit, actor, 'coupon.update', 'coupon', id, { code: saved.code });
+		return saved;
+	}
+
+	async setEnabled(id: string, enabled: boolean, actor: string | null): Promise<Coupon> {
+		await this.get(id);
+		await this.coupons.setEnabled([id], enabled, actor ?? 'system');
+		await auditOrdersChange(this.audit, actor, enabled ? 'coupon.turn_on' : 'coupon.turn_off', 'coupon', id, {});
+		return this.get(id);
+	}
+
+	/** Bulk actions act on every ticked coupon, on any page (owner, 2026-11-20). */
+	async bulk(input: CouponBulkAction, actor: string | null): Promise<CouponBulkResult> {
+		const ids = [...new Set(input.ids)];
+		const refused: CouponBulkResult['refused'] = [];
+		let done: string[];
+		if (input.action === 'delete') {
+			const deletable: string[] = [];
+			for (const id of ids) {
+				const coupon = await this.coupons.findById(id);
+				if (!coupon) refused.push({ id, code: '', reason: 'not_found' });
+				else if (await this.coupons.usedOnOrders(id))
+					refused.push({ id, code: coupon.code, reason: 'used_on_orders' });
+				else deletable.push(id);
+			}
+			done = await this.coupons.delete(deletable);
+			// A used coupon is kept for the orders that carry it, and turned off instead.
+			const used = refused.filter((row) => row.reason === 'used_on_orders').map((row) => row.id);
+			if (used.length) await this.coupons.setEnabled(used, false, actor ?? 'system');
+		} else {
+			done = await this.coupons.setEnabled(ids, input.action === 'turnOn', actor ?? 'system');
+			for (const id of ids) if (!done.includes(id)) refused.push({ id, code: '', reason: 'not_found' });
+		}
+		await auditOrdersChange(this.audit, actor, `coupon.bulk_${input.action}`, 'coupon', null, { done, refused });
+		return { done, refused };
+	}
+
+	/**
+	 * Saves a coupon; one saved with the welcome mark takes it from whichever coupon held it, in the same transaction
+	 * (the old coupon stays on as an ordinary coupon, so codes already shown keep working until their own end date). Two
+	 * staff saving at once: the unique index lets one win, and the other is told to reload.
+	 */
+	private saveMoving(coupon: Coupon, revision: number | null, actor: string | null): Promise<Coupon> {
+		if (!coupon.newsletterWelcome || !this.transactions) return this.coupons.save(coupon, revision);
+		return this.transactions.withTransaction(async () => {
+			await this.coupons.clearWelcome(coupon.id, actor ?? 'system');
+			return this.coupons.save(coupon, revision);
+		});
+	}
+
+	private async saveCode<T>(work: () => Promise<T>, code: string): Promise<T> {
+		try {
+			return await work();
+		} catch (error) {
+			if (error instanceof DuplicateCouponCodeError) {
+				throw new ConflictException(
+					codedRefusal('coupon_code_taken', `The code ${code} is already used by another coupon`, 'code'),
+				);
+			}
+			if (error instanceof WelcomeCouponTakenError) {
+				throw new ConflictException(
+					codedRefusal(
+						'welcome_coupon_taken',
+						'Another coupon became the welcome coupon at the same moment; reload and save again',
+						'newsletterWelcome',
+					),
+				);
+			}
+			throw error;
+		}
+	}
+}

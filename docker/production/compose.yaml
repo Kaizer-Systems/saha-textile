@@ -1,0 +1,292 @@
+# =============================================================================
+#  Staging and production stack. One file for both; release.env sets the rest.
+#
+#  Nothing here is started by hand: bin/deploy.sh runs it, from one release folder.
+#  Each release keeps its own secrets and public config, so a rollback gets back
+#  the settings it ran with. Images come by digest from private GHCR. Only the edge publishes a port, and the DigitalOcean Cloud
+#  Firewall limits that port to Cloudflare. Docker's published ports bypass UFW.
+#
+#  See docs/engineering-live-context/production-deployment-plan.mdx.
+# =============================================================================
+
+x-hardened: &hardened
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+  logging:
+    driver: local
+
+x-app: &app
+  <<: *hardened
+  image: ${API_IMAGE}
+  environment:
+    DOTENV_CONFIG_PATH: /run/secrets/api.env
+    # Page Builder FX-8: just after each switch the worker asks the shop for the page in every shop language.
+    SHOP_ORIGIN: https://${STOREFRONT_HOST}
+    # The account emails' buttons open this deployment's own pages: the code sends the link (owner, 23 Dec 2026).
+    ADMIN_ORIGIN: https://${ADMIN_HOST}
+  secrets:
+    - source: api_env
+      target: api.env
+  networks: [private]
+
+services:
+  mongo:
+    <<: *hardened
+    image: mongo:9.0.4
+    # mongod refuses a keyfile unless it is mode 400 and owned by its user, which a bind mount
+    # cannot promise on every host, so the keyfile is copied in with the right owner first.
+    entrypoint:
+      - sh
+      - -c
+      - >-
+        install -o mongodb -g mongodb -m 400 /run/secrets/mongo-keyfile /data/configdb/keyfile &&
+        exec docker-entrypoint.sh mongod --replSet rs0 --bind_ip_all --auth --port ${MONGO_PORT:-27017}
+        --keyFile /data/configdb/keyfile --wiredTigerCacheSizeGB ${MONGO_CACHE_GB:-1.5}
+    environment:
+      MONGO_INITDB_ROOT_USERNAME_FILE: /run/secrets/mongo-root-username
+      MONGO_INITDB_ROOT_PASSWORD_FILE: /run/secrets/mongo-root-password
+      # Its port: 27017, or its place in a database of several members (the layout; scripts read it here).
+      MONGO_PORT: ${MONGO_PORT:-27017}
+    secrets:
+      - mongo-keyfile
+      - mongo-root-username
+      - mongo-root-password
+      - mongo-app-password
+      - mongo-monitor-password
+    volumes:
+      - mongo_data:/data/db
+      - mongo_configdb:/data/configdb
+    # Fitted to the server's size by the layout (scripts/deploy/layout/memory.mjs), like every ceiling with a
+    # ${…:-default}; the default is the production server's.
+    mem_limit: ${MONGO_MEMORY:-2304m}
+    # Time to write its data out cleanly on a stop (Docker's default is 10 s).
+    stop_grace_period: 60s
+    healthcheck:
+      test: ['CMD', 'mongosh', '--quiet', '--port', '${MONGO_PORT:-27017}', '--eval', "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 10s
+      retries: 24
+      start_period: 15s
+    networks: [private]
+
+  redis:
+    <<: *hardened
+    image: redis:8.8.4-alpine
+    # BullMQ needs every job kept: never evict, and persist each second. The password goes
+    # through a config file so it never shows on a command line.
+    command:
+      - sh
+      - -c
+      - >-
+        umask 077 &&
+        printf 'requirepass %s\nmasterauth %s\n' "$$(cat /run/secrets/redis-password)"
+        "$$(cat /run/secrets/redis-password)" > /tmp/redis.conf &&
+        exec redis-server /tmp/redis.conf --port ${REDIS_PORT:-6379} --appendonly yes --appendfsync everysec
+        --maxmemory-policy noeviction --maxmemory ${REDIS_MAXMEMORY:-192mb} ${REDIS_REPLICA:-}
+    # Its port: 6379, or its place among Redis's copies (the layout; scripts read REDIS_PORT here). REDIS_REPLICA
+    # makes a standby follow the main and every copy announce its own name (empty with one Redis).
+    environment:
+      REDIS_PORT: ${REDIS_PORT:-6379}
+    secrets:
+      - redis-password
+    volumes:
+      - redis_data:/data
+    mem_limit: ${REDIS_MEMORY:-256m}
+    # Time to write its append-only file on a stop.
+    stop_grace_period: 30s
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - REDISCLI_AUTH="$$(cat /run/secrets/redis-password)" redis-cli -p "$$REDIS_PORT" ping | grep -q PONG
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks: [private]
+
+  meilisearch:
+    <<: *hardened
+    image: getmeili/meilisearch:v1.16.0
+    environment:
+      MEILI_CONFIG_FILE_PATH: /run/secrets/meilisearch.toml
+      # In bytes, within its ceiling: by default it would plan on two thirds of the whole machine.
+      MEILI_MAX_INDEXING_MEMORY: ${SEARCH_INDEXING_BYTES:-218103808}
+      # Its port: 7700, or its place among several search copies (the layout; scripts read SEARCH_PORT here).
+      MEILI_HTTP_ADDR: 0.0.0.0:${SEARCH_PORT:-7700}
+      SEARCH_PORT: ${SEARCH_PORT:-7700}
+    secrets:
+      - meilisearch.toml
+    volumes:
+      - meili_data:/meili_data
+    mem_limit: ${SEARCH_MEMORY:-416m}
+    # Time to finish a write on a stop.
+    stop_grace_period: 30s
+    healthcheck:
+      test: ['CMD', 'curl', '-fsS', 'http://127.0.0.1:${SEARCH_PORT:-7700}/health']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks: [private]
+
+  # Two copies each of the API and storefront: Nginx spreads requests over both and retries a
+  # refused connection on the other, so one copy crashing or hanging never stops the shop. Each
+  # uses about 130 MB at rest; the caps are ceilings, not reservations.
+  api:
+    <<: *app
+    scale: 2
+    mem_limit: ${API_MEMORY:-512m}
+    # A stopping copy says it is not ready, finishes the requests it holds and gives back its leases.
+    stop_grace_period: 35s
+    depends_on:
+      mongo: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      meilisearch: { condition: service_healthy }
+
+  worker:
+    <<: *app
+    command: ['node', 'dist/worker.js']
+    scale: 1
+    # Encoding is the only CPU-heavy work on the box, so it can never starve the shop: half the server's CPUs
+    # beside the shop or the API (all of them on its own server), shared by its copies.
+    cpus: ${WORKER_CPUS:-2}
+    mem_limit: ${WORKER_MEMORY:-1024m}
+    # A stopping copy takes no new job, gives the running ones 75 s, returns its leases and exits; a job still running
+    # then goes back to the queue (every job is keyed).
+    stop_grace_period: 90s
+    # Ready once it consumes its queues, not ready from the first moment of a stop (the image's check is the API's).
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:4001/health/ready >/dev/null || exit 1']
+      interval: 15s
+      timeout: 5s
+      start_period: 30s
+      retries: 5
+    depends_on:
+      mongo: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+  storefront:
+    <<: *hardened
+    image: ${STOREFRONT_IMAGE}
+    scale: 2
+    env_file:
+      - ./public/storefront.env
+      # Server-only (never in anything the browser loads): the shop's key for the API's /internal routes, which the
+      # edge never passes (SHOP_SERVER_TOKEN, written by the deploy from api.env; absent, the shop works as before).
+      - path: ./secrets/storefront.env
+        required: false
+    environment:
+      DEPLOY_ENV: ${DEPLOY_ENV}
+      # The only page the admin may frame: the Page Builder's preview (server/middleware/preview.ts).
+      ADMIN_ORIGIN: https://${ADMIN_HOST}
+      # The server calls the API through the edge, which presents the Origin Certificate.
+      NODE_EXTRA_CA_CERTS: /certs/origin-ca.pem
+      # Its heap stops short of its ceiling, so a copy that fills it restarts cleanly instead of being killed.
+      NODE_OPTIONS: --max-old-space-size=${SHOP_HEAP_MB:-384}
+      # Its own drain on a stop finishes within this (ms), inside its 35 s grace.
+      NITRO_SHUTDOWN_TIMEOUT: '30000'
+    volumes:
+      - ${SAHA_TEXTILE_ROOT}/certs/origin-ca.pem:/certs/origin-ca.pem:ro
+    mem_limit: ${SHOP_MEMORY:-640m}
+    # A stopping copy finishes the pages it is drawing.
+    stop_grace_period: 35s
+    depends_on:
+      api: { condition: service_healthy }
+    networks: [private]
+
+  admin:
+    <<: *hardened
+    image: ${ADMIN_IMAGE}
+    volumes:
+      - ./public/admin.config.json:/usr/share/nginx/html/config.json:ro
+    scale: 1
+    mem_limit: 64m
+    stop_grace_period: 10s
+    networks: [private]
+
+  edge:
+    <<: *hardened
+    image: nginx:1.30.7-alpine
+    environment:
+      EDGE_PORT: ${EDGE_PORT}
+      # cloudflare (origin certificate and origin pulls) or public (a public certificate; M10).
+      EDGE_TLS: ${EDGE_TLS:-cloudflare}
+      STOREFRONT_HOST: ${STOREFRONT_HOST}
+      ADMIN_HOST: ${ADMIN_HOST}
+      API_HOST: ${API_HOST}
+      CDN_HOST: ${CDN_HOST}
+      SPACES_HOST: ${SPACES_HOST}
+      CCAVENUE_HOST: ${CCAVENUE_HOST}
+      PAYMENT_RETURN_PATH: ${PAYMENT_RETURN_PATH:-/payments/ccavenue/return}
+      PRIVATE_SUBNET: ${PRIVATE_SUBNET:-172.30.0.0/24}
+      PRIVATE_GATEWAY: ${PRIVATE_GATEWAY:-172.30.0.1}
+    ports:
+      - '${EDGE_BIND:-0.0.0.0}:${EDGE_PORT}:${EDGE_PORT}'
+    volumes:
+      # Folders, not single files: a deploy replaces the files and reloads Nginx without a restart,
+      # and a single-file mount would keep showing the old file.
+      - ${SAHA_TEXTILE_ROOT}/edge/templates:/etc/nginx/templates:ro
+      - ${SAHA_TEXTILE_ROOT}/edge/snippets:/etc/nginx/snippets:ro
+      - ${SAHA_TEXTILE_ROOT}/edge/public:/etc/nginx/public:ro
+      - ${SAHA_TEXTILE_ROOT}/edge/fallback:/etc/nginx/fallback:ro
+      - ${SAHA_TEXTILE_ROOT}/certs/origin.pem:/etc/nginx/certs/origin.pem:ro
+      - ${SAHA_TEXTILE_ROOT}/certs/origin.key:/etc/nginx/certs/origin.key:ro
+      - ${SAHA_TEXTILE_ROOT}/certs/cloudflare-client-ca.pem:/etc/nginx/certs/cloudflare-client-ca.pem:ro
+    mem_limit: 128m
+    # Nginx finishes the requests in flight on a stop.
+    stop_grace_period: 30s
+    depends_on: [storefront, admin]
+    networks:
+      private:
+        # Containers reach the public hostnames through the edge, on the private listener rule.
+        aliases:
+          - ${STOREFRONT_HOST}
+          - ${ADMIN_HOST}
+          - ${API_HOST}
+
+  # Backup and check tools (age, aws, curl, jq). Runs on demand, never as a service.
+  ops:
+    image: ${OPS_IMAGE}
+    profiles: [ops]
+    env_file: ./secrets/backup.env
+    volumes:
+      - ${SAHA_TEXTILE_ROOT}/certs/origin-ca.pem:/certs/origin-ca.pem:ro
+    logging:
+      driver: local
+    networks: [private]
+
+secrets:
+  api_env:
+    file: ./secrets/api.env
+  # The database, Redis and search containers outlive every release, and Compose never re-reads a
+  # running container's mounts. So their files come from the server's own folder, which deploy.sh
+  # fills from the first release: a release folder is deleted by a later cleanup, and a container
+  # whose file is gone cannot start again after a reboot.
+  mongo-keyfile:
+    file: ${SAHA_TEXTILE_ROOT:?set by bin/lib.sh}/data-secrets/mongo-keyfile
+  mongo-root-username:
+    file: ${SAHA_TEXTILE_ROOT:?set by bin/lib.sh}/data-secrets/mongo-root-username
+  mongo-root-password:
+    file: ${SAHA_TEXTILE_ROOT:?set by bin/lib.sh}/data-secrets/mongo-root-password
+  mongo-app-password:
+    file: ${SAHA_TEXTILE_ROOT:?set by bin/lib.sh}/data-secrets/mongo-app-password
+  # The Release Console's read-only login (Release Path brief Q9); empty when not set up.
+  mongo-monitor-password:
+    file: ${SAHA_TEXTILE_ROOT:?set by bin/lib.sh}/data-secrets/mongo-monitor-password
+  redis-password:
+    file: ${SAHA_TEXTILE_ROOT:?set by bin/lib.sh}/data-secrets/redis-password
+  meilisearch.toml:
+    file: ${SAHA_TEXTILE_ROOT:?set by bin/lib.sh}/data-secrets/meilisearch.toml
+
+networks:
+  private:
+    ipam:
+      config:
+        # Fixed, because the edge tells inside callers from outside ones by this range.
+        - subnet: ${PRIVATE_SUBNET:-172.30.0.0/24}
+          gateway: ${PRIVATE_GATEWAY:-172.30.0.1}
+
+volumes:
+  mongo_data:
+  mongo_configdb:
+  redis_data:
+  meili_data:

@@ -1,0 +1,112 @@
+{
+	"schemaVersion": 1,
+	"lastVerified": "2026-12-23",
+	"sourceOfTruth": [
+		"docs/engineering-live-context/api-db-development-roadmap-with-pending-decision-gates.mdx",
+		"docs/engineering-live-context/project-progress.mdx"
+	],
+	"gates": [
+		{
+			"id": "G-NUM-ORDER",
+			"label": "Order / tax-invoice numbering"
+		},
+		{
+			"id": "G-NUM-PI",
+			"label": "Purchase-invoice numbering"
+		},
+		{
+			"id": "G-CORE-CONTRACTS",
+			"label": "Core ↔ contracts dependency"
+		},
+		{
+			"id": "G-I18N-ROUTES",
+			"label": "Locale URL policy"
+		},
+		{
+			"id": "G-IMG-PX",
+			"label": "Image ladder px + caps"
+		}
+	],
+	"chunks": [
+		{
+			"id": "A",
+			"title": "Context, delta & dependency pin",
+			"deps": [],
+			"blockingGates": [],
+			"summary": "Inspect the four packages, write the keep/refactor/missing delta report, and pin dependency versions.",
+			"dod": "Written delta + pinned versions; decision review only for latest-together conflicts."
+		},
+		{
+			"id": "B",
+			"title": "Contracts & core ports",
+			"deps": ["A"],
+			"blockingGates": [],
+			"summary": "Shared zod contracts and core ports, with type-only coupling linted and runtime purity tested.",
+			"dod": "Boundary lint and runtime-purity tests pass; contract and port suites cover the surface."
+		},
+		{
+			"id": "C",
+			"title": "API security foundation, replica-set profile & env sync",
+			"deps": ["A"],
+			"blockingGates": [],
+			"summary": "Request ids, redacted logs, safe errors, client-IP rate limiting, strict CORS, health probes, the CSRF foundation and the Mongo transaction manager.",
+			"dod": "API startup, health probes, the CSRF matrix and replica-set commit and rollback tests pass."
+		},
+		{
+			"id": "D",
+			"title": "Cookie-session auth, PIN, OTP & OAuth",
+			"deps": ["C"],
+			"blockingGates": [],
+			"summary": "Cookie sessions, verified signup, password and OTP sign-in, Google and Facebook, account self-service, admin PIN, invites, resume, Account Security, the permission registry, roles and customer CRM.",
+			"dod": "Sign-in, session, authority and CRM flows are tested, including real provider accounts and browser PIN sign-in."
+		},
+		{
+			"id": "E",
+			"title": "Mongo persistence & transaction adoption",
+			"deps": ["C"],
+			"blockingGates": [],
+			"summary": "Mongoose models, repositories and transactions for accounts, catalogue, media, inventory, governance and content.",
+			"dod": "Adapter integration tests cover uniqueness, TTL, visibility, rollback and response-safe mapping."
+		},
+		{
+			"id": "F",
+			"title": "Catalog, SEO, search & merchandising",
+			"deps": ["B", "C"],
+			"blockingGates": [],
+			"summary": "Catalogue reads and writes, SEO, Meilisearch search fed by a change queue, and merchandising. The storefront and admin product form use the API. Saving a category as a draft is open.",
+			"dod": "Public and admin catalogue, indexed live products, and search and facet tests."
+		},
+		{
+			"id": "G",
+			"title": "Cart, checkout, orders & payment/shipping ports",
+			"deps": ["B", "E", "F"],
+			"blockingGates": [],
+			"summary": "Server-priced cart, the shop checkout (`/storefront/checkout/*`), orders with stock holds and gift card and wallet shares, shipping rules, the INR (CCAvenue) and PayPal gateway adapters, and admin orders. Order numbers use the `ST-YYMM-NNNNNN` format.",
+			"dod": "Pricing is server-side, ownership and idempotency tests pass, and gateway callbacks are authenticated. The admin customer Orders-tab paging fix is open."
+		},
+		{
+			"id": "H",
+			"title": "Inventory, purchase invoices, reporting & insights",
+			"deps": ["E", "G"],
+			"blockingGates": [],
+			"summary": "Stock ledger and holds, purchase orders, purchase entries and returns, stock counts and adjustments, and the Insights sales and stock reports. A purchase entry takes its number from its own series when it is posted.",
+			"dod": "Stock and cost changes are atomic, and a posted purchase entry carries a number from its series."
+		},
+		{
+			"id": "I",
+			"title": "Privacy, content, FAQ, reviews & media",
+			"deps": ["B", "C"],
+			"blockingGates": [],
+			"summary": "Consent, FAQ, questions, reviews, and the image pipeline: presigned upload, worker, size roles, banners, YouTube and moderation. Consent for offers includes the newsletter sign-up. Garbage collection on the buckets runs as a dry run unless `MEDIA_GC_LIVE` is set, and video transcoding has a port and no adapter.",
+			"dod": "Consent gating, moderation model, media presign and derivatives."
+		},
+		{
+			"id": "J",
+			"title": "Docs, seeds, verification & infra close-out",
+			"deps": ["D", "E", "F", "G", "H", "I"],
+			"blockingGates": [],
+			"summary": "OpenAPI and the Scalar bridge, seeds, the CI, image-publish and deploy workflows, the server and release scripts, and runbooks. Staging end-to-end proof and several provider set-ups are open.",
+			"dod": "Docs aligned, seeds complete, checks green, the deploy path proven on staging, and a human approving production."
+		}
+	]
+}

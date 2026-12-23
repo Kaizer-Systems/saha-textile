@@ -1,0 +1,25 @@
+<!-- The product form steps aside for a bundle (brief A03): a line saying why, and the way into the builder. -->
+<div class="title-header option-title">
+	<h5>{{ 'bundle_steps_aside_title' | transloco }}</h5>
+</div>
+<p class="text-content mb-2">{{ 'bundle_steps_aside_why' | transloco }}</p>
+<ul class="text-content mb-4">
+	<li>{{ 'bundle_steps_aside_build' | transloco }}</li>
+	<li>{{ 'bundle_steps_aside_photos' | transloco }}</li>
+	<li>{{ 'bundle_steps_aside_tax' | transloco }}</li>
+</ul>
+<button
+	type="button"
+	class="btn btn-theme"
+	[disabled]="busy() || !name().trim()"
+	(click)="open.emit()"
+>
+	<i
+		class="ri-stack-line me-1"
+		aria-hidden="true"
+	></i>
+	{{ 'open_bundle_builder' | transloco }}
+</button>
+@if (!name().trim()) {
+<p class="help-text mt-2 mb-0">{{ 'bundle_name_first' | transloco }}</p>
+}

@@ -1,0 +1,1217 @@
+import { randomUUID } from 'node:crypto';
+
+import {
+	ConflictException,
+	Inject,
+	Injectable,
+	Logger,
+	NotFoundException,
+	Optional,
+	ServiceUnavailableException,
+} from '@nestjs/common';
+import {
+	OrderSettings,
+	type CheckoutConfirm,
+	type CheckoutPaymentOutcome,
+	type Order,
+	type OrderPayment,
+	type PaymentAttempt,
+	type RefundVoucher,
+} from '@saha-textile/contracts';
+import {
+	type AdminOrderRepository,
+	attemptIdFor,
+	type CartRepository,
+	type CouponRepository,
+	CouponUsedUpError,
+	CUSTOMER_WALLET_LEDGER_NAME,
+	decidePaymentResult,
+	expectedSettlement,
+	holdIsLive,
+	nextAttemptCheck,
+	type OrderPaymentRepository,
+	type OrderSettingsRepository,
+	type PaymentAttemptRepository,
+	paymentPopup,
+	type PaymentReport,
+	type PaymentRequestRepository,
+	refundEvent,
+	refundsToWallet,
+	type ShippingRuleRepository,
+	type TransactionContext,
+	type TransactionManagerPort,
+	walletOwner,
+	walletPayment,
+} from '@saha-textile/core-domain';
+
+import { historyEntry, metaOf, type Actor, AdminOrdersService } from '../admin-orders/admin-orders.service';
+import { BooksPostingService } from '../ledger/books-posting';
+import { accountsRefusal } from '../ledger/accounts-refusal';
+import { LedgerService } from '../ledger/ledger.service';
+import { WalletService } from '../wallet/wallet.service';
+import { GiftCardsService } from '../gift-cards/gift-cards.service';
+import { RefundVouchersService } from '../returns/refund-vouchers.service';
+import { isDisputeEvent, paypalDisputeNotice, type PayPalDisputeEvent } from '../disputes/paypal-dispute-notice';
+import { PaymentDisputesService } from '../disputes/payment-disputes.service';
+import { OrderNoticesService } from '../admin-orders/order-notices.service';
+import { OrderStock } from '../admin-orders/order-stock';
+import { PaymentRequestsService } from '../admin-orders/payment-requests.service';
+import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { codedRefusal } from '../common/coded-refusal';
+import { APP_CONFIG, type AppConfig } from '../config/app-config';
+import { CurrencyService } from '../currency/currency.service';
+import { gatewayNamed, type CheckoutGateways } from '../infra/payment-gateway-factory';
+import {
+	ADMIN_ORDER_REPOSITORY,
+	CART_REPOSITORY,
+	CHECKOUT_GATEWAYS,
+	COUPON_REPOSITORY,
+	ORDER_PAYMENT_REPOSITORY,
+	ORDER_SETTINGS_REPOSITORY,
+	PAYMENT_ATTEMPT_REPOSITORY,
+	PAYMENT_REQUEST_REPOSITORY,
+	SHIPPING_RULE_REPOSITORY,
+	TRANSACTION_MANAGER,
+} from '../infra/tokens';
+import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
+import { DEFAULT_SHIPPING_SETTINGS } from '../shipping/shipping-admin.service';
+import { PaymentRoutingService } from '../fx/payment-routing.service';
+
+const SYSTEM: Actor = { id: null, name: 'System' };
+const PAID = new Set<PaymentAttempt['state']>(['authorized', 'captured']);
+const istDay = (at: Date): string => new Date(at.getTime() + 330 * 60_000).toISOString().slice(0, 10);
+
+/** A PayPal webhook event, as far as this code reads it. */
+interface PayPalEvent {
+	event_type?: string;
+	resource?: {
+		id?: string;
+		custom_id?: string;
+		purchase_units?: Array<{ custom_id?: string }>;
+		supplementary_data?: { related_ids?: { order_id?: string } };
+		invoice?: { id?: string };
+	};
+}
+
+/**
+ * The shop's payment after Pay (OD1 `DEC-STOCK-RESERVE`; shipping brief shop04/shop05; lifecycle page
+ * "Judging a gateway's answer"):
+ *
+ * - each press of Pay is an attempt with its own id; the browser goes to the gateway's page;
+ * - every answer (the browser's return, CCAvenue's echo, PayPal's webhook, the sweep) only asks the
+ *   gateway directly and lets core `decidePaymentResult` judge; the return is a claim, never proof;
+ * - paid within the 15-minute hold: the payment is recorded and the order placed; paid after the hold
+ *   ended: the pieces are kept again if they are all still free, otherwise the whole payment is
+ *   refunded and the sold lines named (OD1; backorders, OD2, are not built yet, so none apply);
+ * - failed or cancelled: the hold is let go at once; the shopper is back at checkout with the popup;
+ * - a `review` decision changes nothing: the attempt keeps its state, the order is flagged for staff,
+ *   and the enquiry keeps running (a CCAvenue return can come 5–10 minutes before its status record).
+ */
+/** What went wrong, for the log: an error's message, else "unknown". */
+export function reasonOf(error: unknown): string {
+	return error instanceof Error ? error.message : 'unknown';
+}
+
+/** Thrown inside a payment's save when the order was cancelled after it was read: the save is undone. */
+class OrderCancelledMeanwhile extends Error {
+	constructor() {
+		super('The order was cancelled before the payment was saved');
+	}
+}
+
+/** Cancelled by the sweep because it was not paid in time (owner, 2026-11-27), not by a person. */
+export function cancelledAsUnpaid(order: Order): boolean {
+	const last = order.history.findLast((entry) => entry.kind === 'status' && entry.to === 'cancelled');
+	return last?.detail['reason'] === 'notPaid' && last.detail['auto'] === true;
+}
+
+/** Brief 26 revision 8 (E2): the gateway behind each way of paying, as Settings › Payment method names it. */
+const SETTINGS_ID = { inr: 'ccavenue', paypal: 'paypal' } as const;
+
+@Injectable()
+export class ShopPaymentsService {
+	private readonly logger = new Logger('ShopPayments');
+
+	constructor(
+		private readonly orders: AdminOrdersService,
+		private readonly stock: OrderStock,
+		private readonly numbers: DocumentNumbersService,
+		private readonly requests: PaymentRequestsService,
+		private readonly currency: CurrencyService,
+		@Inject(APP_CONFIG) private readonly config: AppConfig,
+		@Inject(CHECKOUT_GATEWAYS) private readonly gateways: CheckoutGateways,
+		@Inject(ADMIN_ORDER_REPOSITORY) private readonly orderRepo: AdminOrderRepository,
+		@Inject(PAYMENT_ATTEMPT_REPOSITORY) private readonly attempts: PaymentAttemptRepository,
+		@Inject(ORDER_PAYMENT_REPOSITORY) private readonly payments: OrderPaymentRepository,
+		@Inject(PAYMENT_REQUEST_REPOSITORY) private readonly paymentRequests: PaymentRequestRepository,
+		@Inject(CART_REPOSITORY) private readonly carts: CartRepository,
+		@Inject(COUPON_REPOSITORY) private readonly coupons: CouponRepository,
+		@Inject(SHIPPING_RULE_REPOSITORY) private readonly shippingRules: ShippingRuleRepository,
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
+		@Optional() @Inject(OrderNoticesService) private readonly notices: OrderNoticesService | null = null,
+		/** Received payments in the books, inline (Postings and Convert brief P1); last so older callers keep working. */
+		@Optional() @Inject(BooksPostingService) private readonly books: BooksPostingService | null = null,
+		/** The shop's own refunds get their RF voucher (accounts brief C, D6); last for the same reason. */
+		@Optional() @Inject(RefundVouchersService) private readonly refundVouchers: RefundVouchersService | null = null,
+		/** How long a shop order may wait for payment before it is cancelled (Settings › Orders); last, like the two above. */
+		@Optional()
+		@Inject(ORDER_SETTINGS_REPOSITORY)
+		private readonly orderSettings: OrderSettingsRepository | null = null,
+		/** The customer wallet as a way to pay (owner, 29 Nov); last, like the ones above. */
+		@Optional() @Inject(WalletService) private readonly wallet: Pick<WalletService, 'move'> | null = null,
+		@Optional()
+		@Inject(LedgerService)
+		private readonly ledger: Pick<LedgerService, 'ensureRoleLedger'> | null = null,
+		/** Brief 26 revision 8 (E2): a gateway takes payments only once it has a bank to pay into; last, like the above. */
+		@Optional()
+		@Inject(PaymentRoutingService)
+		private readonly routing: Pick<PaymentRoutingService, 'gatewayReady' | 'current' | 'feeGstRate'> | null = null,
+		// Payment disputes (30 Nov 2026): PayPal's dispute and reversal notices make drafts for staff to confirm; last.
+		@Optional()
+		@Inject(PaymentDisputesService)
+		private readonly disputes: Pick<PaymentDisputesService, 'draft'> | null = null,
+		// Gift cards (7 Dec 2026): issued once their order is paid; an order never paid gives its gift card money back.
+		@Optional()
+		@Inject(GiftCardsService)
+		private readonly giftCards: Pick<GiftCardsService, 'issueForOrder' | 'returnSpend'> | null = null,
+	) {}
+
+	/* ------------------------------------------------------------------ the customer's wallet */
+
+	/**
+	 * The customer wallet's share of a new order (owner, 29 Nov): a received payment of its own (a tender, never a discount)
+	 * with its receipt, the spend on the customer's wallet, and its posting (the wallet's ledger to Customer advances),
+	 * all in the order's own transaction. A balance spent elsewhere meanwhile stops Pay with `wallet_balance_changed`.
+	 */
+	async spendWallet(
+		order: Order,
+		share: { takesINR: number; takes: number },
+		context: TransactionContext,
+		now: Date,
+	): Promise<OrderPayment> {
+		const customerId = walletOwner(order.buyer);
+		if (!this.wallet || !this.ledger || !customerId)
+			throw new ConflictException(codedRefusal('wallet_unavailable', 'The wallet is not available', 'wallet'));
+		const ledgerId = await this.ledger.ensureRoleLedger(
+			'customer_wallet',
+			CUSTOMER_WALLET_LEDGER_NAME,
+			'current_liabilities',
+			null,
+		);
+		const paymentId = `pay_${randomUUID()}`;
+		const payment = walletPayment({
+			id: paymentId,
+			order,
+			share,
+			// N4: which paper wallet money takes is one entry of core `MONEY_PAPERS`; a voucher is counted by the GST
+			// registration of the place the order ships from, else the home registration.
+			receiptNumber: await this.numbers.issue(
+				{ money: 'walletSpend' },
+				{
+					date: now,
+					locationId: order.shipsFromLocationId ?? null,
+					holder: { kind: 'payment', id: paymentId },
+					by: null,
+				},
+				context,
+			),
+			ledgerId,
+			receivedOn: istDay(now),
+			recordedBy: null,
+			at: now.toISOString(),
+		});
+		await this.payments.save(payment, context);
+		await this.wallet
+			.move(
+				{
+					customerId,
+					kind: 'spent',
+					amountINR: share.takesINR,
+					order: { id: order.id, number: order.orderNumber },
+					document: { type: 'payment', id: payment.id, number: payment.receiptNumber },
+					by: customerId,
+				},
+				now,
+				context,
+			)
+			.catch((error: Error) => {
+				if (error.message !== 'wallet_balance_short') throw error;
+				throw new ConflictException(
+					codedRefusal('wallet_balance_changed', 'Your wallet balance changed; please check again', 'wallet'),
+				);
+			});
+		await this.books?.paymentReceived(payment, order, context, null);
+		return payment;
+	}
+
+	/** The customer wallet paid the whole order: it is placed now, as a gateway payment would place it. */
+	async placedByWallet(order: Order, now: Date): Promise<Order> {
+		const at = now.toISOString();
+		await this.transactions.withTransaction(async (context) => {
+			const current = await this.orders.get(order.id);
+			const kept: Order = {
+				...current,
+				holdUntil: null,
+				lines: current.lines.map((line) => ({ ...line, held: line.role !== 'bundle' && !line.madeToOrder })),
+			};
+			await this.orders.settle(kept, kept.revision, SYSTEM, at, context, {
+				kind: 'payment',
+				detail: { method: 'wallet', amountINR: order.totalINR },
+			});
+		});
+		const after = await this.orders.get(order.id);
+		if (after.status === 'placed') await this.placedOnce(order, after, now);
+		return after;
+	}
+
+	/** What the gateway still has to take: the order less the wallet's and gift cards' shares (in rupees and its currency). */
+	private async stillDue(order: Order): Promise<{ inr: number; amount: number }> {
+		const wallet = (await this.payments.listByOrder(order.id)).filter(
+			(p) => (p.method === 'wallet' || p.method === 'giftCard') && p.state === 'received',
+		);
+		const inr = wallet.reduce((sum, p) => sum + Math.round(p.amountINR * 100), 0);
+		const own = wallet.reduce((sum, p) => sum + Math.round(p.amount * 100), 0);
+		const total = order.currency === 'INR' ? order.totalINR : order.totalPaid;
+		return {
+			inr: (Math.round(order.totalINR * 100) - inr) / 100,
+			amount: (Math.round(total * 100) - (order.currency === 'INR' ? inr : own)) / 100,
+		};
+	}
+
+	/* ------------------------------------------------------------------ starting a payment */
+
+	/**
+	 * A new attempt for an order waiting for payment, and the hand-off to the gateway. A press within a
+	 * minute of the last one answers with the same hand-off, so a double click can't start two payments.
+	 */
+	/** The gateway that takes this currency, once its keys are set and (revision 8, E2) it has a bank to pay into. */
+	private async readyGateway(currency: string) {
+		const gatewayId = currency === 'INR' ? 'inr' : 'paypal';
+		const port = gatewayId === 'inr' ? this.gateways.inr : this.gateways.paypal;
+		if (!port || !this.routing) return port;
+		return (await this.routing.gatewayReady(SETTINGS_ID[gatewayId])) ? port : null;
+	}
+
+	async start(order: Order, locale: string, now = new Date()): Promise<PaymentAttempt> {
+		const previous = await this.attempts.listByOrder(order.id);
+		const last = previous[previous.length - 1];
+		if (last?.state === 'pending' && last.handoff && now.getTime() - new Date(last.createdAt).getTime() < 60_000) {
+			return last;
+		}
+		const port = await this.readyGateway(order.currency);
+		if (!port) {
+			throw new ConflictException(codedRefusal('pay_blocked', 'Pay is off', 'currency', { reason: 'noGateway' }));
+		}
+		// The customer wallet's share is paid already; the gateway takes the rest.
+		const due = await this.stillDue(order);
+		const amount = due.amount;
+		const at = now.toISOString();
+		const attempt: PaymentAttempt = {
+			id: attemptIdFor(order.orderNumber, previous.length + 1),
+			orderId: order.id,
+			gateway: port.gateway,
+			currency: order.currency,
+			amountMinor: Math.round(amount * 100),
+			amountINR: due.inr,
+			state: 'pending',
+			gatewayOrderId: null,
+			gatewayReference: null,
+			handoff: null,
+			failureReason: null,
+			reviewReason: null,
+			refund: null,
+			checks: 0,
+			// The check table's first step always exists, so a new attempt always has its first check.
+			nextCheckAt: (nextAttemptCheck(now, 0) as Date).toISOString(),
+			lastCheckedAt: null,
+			createdAt: at,
+			updatedAt: at,
+		};
+		const { returnUrl, cancelUrl } = this.returnUrls(attempt, locale);
+		try {
+			const intent = await port.createPayment({
+				attemptId: attempt.id,
+				amountMinor: attempt.amountMinor,
+				currency: attempt.currency,
+				returnUrl,
+				cancelUrl,
+			});
+			attempt.handoff = intent.handoff;
+			attempt.gatewayOrderId = intent.auditRecord['paypal_order_id'] ?? null;
+		} catch (error) {
+			// The shopper can press Pay again on the same order; the pieces stay held meanwhile.
+			await this.attempts.save({
+				...attempt,
+				state: 'failed',
+				failureReason: 'The payment could not start',
+				nextCheckAt: null,
+			});
+			this.logger.warn(`Payment for ${order.orderNumber} could not start: ${reasonOf(error)}`);
+			throw new ServiceUnavailableException(
+				codedRefusal('payment_not_started', 'The payment could not start; please try again', 'pay'),
+			);
+		}
+		return this.attempts.save(attempt);
+	}
+
+	/**
+	 * Where the gateway sends the shopper back. CCAvenue posts to the one registered address on the API
+	 * host (`CCAVENUE_RETURN_URL`), which then sends the browser to the shop; PayPal returns straight to
+	 * the shop's return page, which asks this API.
+	 */
+	private returnUrls(attempt: PaymentAttempt, locale: string): { returnUrl: string; cancelUrl: string } {
+		if (attempt.gateway === 'ccavenue') {
+			const registered = this.config.payments.ccavenue.returnUrl;
+			if (!registered) throw new ServiceUnavailableException('The INR gateway has no return address');
+			return { returnUrl: registered, cancelUrl: registered };
+		}
+		const page = this.resultPage(attempt.id, locale);
+		return { returnUrl: page, cancelUrl: `${page}&cancelled=1` };
+	}
+
+	/** The shop page that shows how a payment ended. */
+	resultPage(attemptId: string, locale: string): string {
+		const shop = this.config.media.shopOrigin?.replace(/\/$/, '');
+		if (!shop) throw new ServiceUnavailableException('SHOP_ORIGIN is not set');
+		return `${shop}/${locale}/checkout/payment-return?attempt=${encodeURIComponent(attemptId)}`;
+	}
+
+	/* ------------------------------------------------------------------ answers from the gateway */
+
+	/** CCAvenue's post to the return address: a claim, judged beside a status enquiry. */
+	async ccavenueReturn(form: unknown, now = new Date()): Promise<PaymentAttempt | null> {
+		const port = this.gateways.inr;
+		if (!port || port.gateway !== 'ccavenue') return null;
+		let claim: PaymentReport;
+		try {
+			claim = await port.verifyCallback(form);
+		} catch {
+			return null;
+		}
+		const attempt = await this.attempts.findById(claim.attemptId);
+		return attempt ? this.settle(attempt, claim, now) : null;
+	}
+
+	/** PayPal's webhook: identifies the attempt (or our payment request); the status enquiry decides. */
+	async paypalWebhook(
+		headers: Readonly<Record<string, string | undefined>>,
+		rawBody: string,
+		now = new Date(),
+	): Promise<'handled' | 'ignored' | 'unverified'> {
+		const port = this.gateways.paypal;
+		if (!port || !(await port.verifyWebhook(headers, rawBody).catch(() => false))) return 'unverified';
+		const event = JSON.parse(rawBody) as PayPalEvent;
+		const type = event.event_type ?? '';
+		const resource = event.resource ?? {};
+		if (isDisputeEvent(type)) {
+			// A dispute or chargeback: a draft on its order, never a change to the payment here (staff confirm it).
+			const notice = paypalDisputeNotice(event as PayPalDisputeEvent, now);
+			if (!notice || !this.disputes) return 'ignored';
+			return (await this.disputes.draft(notice, now)) ? 'handled' : 'ignored';
+		}
+		if (type.startsWith('INVOICING.INVOICE.') && resource.invoice?.id) {
+			const request = await this.paymentRequests.findByGatewayRequestId('paypal', resource.invoice.id);
+			if (!request) return 'ignored';
+			await this.requests.check(request.orderId, request.id, SYSTEM, now);
+			return 'handled';
+		}
+		const attemptId =
+			type === 'CHECKOUT.ORDER.APPROVED' ? resource.purchase_units?.[0]?.custom_id : resource.custom_id;
+		const paypalOrderId =
+			type === 'CHECKOUT.ORDER.APPROVED' ? resource.id : resource.supplementary_data?.related_ids?.order_id;
+		if (!attemptId) return 'ignored';
+		const attempt = await this.attempts.findById(attemptId);
+		if (!attempt || attempt.gateway !== 'paypal') return 'ignored';
+		if (paypalOrderId && attempt.gatewayOrderId && paypalOrderId !== attempt.gatewayOrderId) return 'ignored';
+		await this.settle(attempt, undefined, now);
+		return 'handled';
+	}
+
+	/** The shop's return page (PayPal's return or cancel, or after CCAvenue): the shopper's own attempts only. */
+	async confirm(
+		attemptId: string,
+		input: CheckoutConfirm,
+		principal: AuthenticatedPrincipal | undefined,
+		now = new Date(),
+	): Promise<CheckoutPaymentOutcome> {
+		let { attempt, order } = await this.owned(attemptId, principal);
+		if (input.cancelled && attempt.state === 'pending') {
+			// The shopper pressed Cancel at the gateway: let the hold go now (OD1). The attempt itself
+			// changes only on the gateway's word; a payment that still arrives follows the late rule.
+			order = await this.releaseHold(order, attempt, 'cancelledAtGateway', now);
+			return this.outcome(attempt, order, 'cancelled');
+		}
+		attempt = await this.settle(attempt, undefined, now);
+		return this.outcome(attempt, await this.orders.get(attempt.orderId));
+	}
+
+	/** How an attempt ended, for the shop's return page. */
+	async outcomeFor(
+		attemptId: string,
+		principal: AuthenticatedPrincipal | undefined,
+	): Promise<CheckoutPaymentOutcome> {
+		const { attempt, order } = await this.owned(attemptId, principal);
+		return this.outcome(attempt, order);
+	}
+
+	/**
+	 * Asks the gateway about one attempt and applies core's decision. Safe to repeat: the same answer
+	 * decides `duplicate`, and a payment is recorded once by its gateway reference.
+	 */
+	async settle(attempt: PaymentAttempt, claim: PaymentReport | undefined, now = new Date()): Promise<PaymentAttempt> {
+		return (await this.ask(attempt, claim, now)).attempt;
+	}
+
+	/** `settle`, also saying whether the gateway left the question unanswered (it could not be reached). */
+	private async ask(
+		attempt: PaymentAttempt,
+		claim: PaymentReport | undefined,
+		now: Date,
+	): Promise<{ attempt: PaymentAttempt; unanswered: boolean }> {
+		const port = gatewayNamed(this.gateways, attempt.gateway);
+		if (!port) return { attempt, unanswered: false };
+		let status: PaymentReport | null;
+		try {
+			status = await port.fetchPaymentStatus({
+				attemptId: attempt.id,
+				gatewayReference: attempt.gateway === 'paypal' ? attempt.gatewayOrderId : attempt.gatewayReference,
+			});
+		} catch (error) {
+			this.logger.warn(`Status of ${attempt.id} could not be read: ${reasonOf(error)}`);
+			return { attempt: await this.attempts.save(this.checked(attempt, now)), unanswered: true };
+		}
+		return { attempt: await this.decide(attempt, status, claim, now), unanswered: false };
+	}
+
+	/** Applies core's decision on the gateway's answer to one attempt. */
+	private async decide(
+		attempt: PaymentAttempt,
+		status: PaymentReport | null,
+		claim: PaymentReport | undefined,
+		now: Date,
+	): Promise<PaymentAttempt> {
+		// PayPal's return carries only its order id, not a state: identification, not a claim.
+		const decision = decidePaymentResult(
+			{
+				attemptId: attempt.id,
+				amountMinor: attempt.amountMinor,
+				currency: attempt.currency,
+				state: attempt.state,
+				gatewayReference: attempt.gatewayReference,
+			},
+			status,
+			attempt.gateway === 'ccavenue' ? claim : undefined,
+		);
+		switch (decision.kind) {
+			case 'pending':
+				return this.attempts.save(this.checked(attempt, now));
+			case 'duplicate':
+				return this.attempts.save({ ...this.checked(attempt, now), nextCheckAt: attempt.nextCheckAt });
+			case 'review':
+				return this.review(attempt, decision.reason, now);
+			case 'apply': {
+				const next: PaymentAttempt = {
+					...this.checked(attempt, now),
+					state: decision.state,
+					gatewayReference: decision.gatewayReference ?? attempt.gatewayReference,
+					failureReason: status?.failureReason?.slice(0, 300) ?? attempt.failureReason,
+					reviewReason: null,
+				};
+				// decidePaymentResult answers a pending status with `pending`, never with `apply`.
+				next.nextCheckAt = null;
+				if (PAID.has(decision.state)) return this.paid(next, status as PaymentReport, now);
+				if (decision.state === 'failed' || decision.state === 'cancelled') return this.unpaid(next, now);
+				return this.attempts.save(next);
+			}
+		}
+	}
+
+	/** The next status enquiry, spaced out; stops after two days. */
+	private checked(attempt: PaymentAttempt, now: Date): PaymentAttempt {
+		const checks = attempt.checks + 1;
+		return {
+			...attempt,
+			checks,
+			lastCheckedAt: now.toISOString(),
+			updatedAt: now.toISOString(),
+			nextCheckAt:
+				attempt.state === 'pending'
+					? (nextAttemptCheck(new Date(attempt.createdAt), checks)?.toISOString() ?? null)
+					: null,
+		};
+	}
+
+	/** `review`: change nothing, flag the order for staff, keep asking (the record may just be late). */
+	private async review(attempt: PaymentAttempt, reason: string, now: Date): Promise<PaymentAttempt> {
+		const saved = await this.attempts.save({ ...this.checked(attempt, now), reviewReason: reason });
+		this.logger.warn(`Attempt ${attempt.id} needs a person: ${reason}`);
+		await this.flag(attempt.orderId, attempt.id, reason, now);
+		return saved;
+	}
+
+	private async flag(orderId: string, attemptId: string, reason: string, now: Date): Promise<void> {
+		const order = await this.orders.get(orderId);
+		if (order.paymentReview?.attemptId === attemptId && order.paymentReview.reason === reason) return;
+		const next: Order = { ...order, paymentReview: { attemptId, reason, at: now.toISOString() } };
+		await this.orderRepo.update(next, order.revision, undefined, metaOf(next)).catch(() => undefined);
+	}
+
+	/* ------------------------------------------------------------------ paid */
+
+	private async paid(attempt: PaymentAttempt, status: PaymentReport, now: Date): Promise<PaymentAttempt> {
+		try {
+			return await this.paidAsFound(attempt, status, now);
+		} catch (error) {
+			// Staff cancelled the order between reading it and saving the payment (on this API copy or another): the save
+			// was undone, so the payment now takes the cancelled order's way, read afresh: refunded in full (wallet brief v4
+			// Q18 A), or kept again after the not-paid cancel (OD1). A cancelled order never meets this again.
+			if (!(error instanceof OrderCancelledMeanwhile)) throw error;
+			return this.paidAsFound(attempt, status, now);
+		}
+	}
+
+	private async paidAsFound(attempt: PaymentAttempt, status: PaymentReport, now: Date): Promise<PaymentAttempt> {
+		const order = await this.orders.get(attempt.orderId);
+		const reference = attempt.gatewayReference ?? attempt.id;
+		if (order.status === 'cancelled') {
+			// Cancelled as not paid, then paid after all (owner, 2026-11-27): OD1, as for a payment after the hold.
+			// Its wallet share already went back to the wallet: the order can't be paid again as it was, so this money
+			// goes back too (reopening would leave the order short of the share and cancel it again).
+			const shareBack = (await this.payments.listByOrder(order.id)).some(
+				(p) =>
+					(p.method === 'wallet' && p.state === 'refunded') ||
+					(p.method === 'giftCard' && p.state === 'void'),
+			);
+			if (cancelledAsUnpaid(order) && !shareBack)
+				return this.keepAgainOrRefund(attempt, status, order, reference, now, true);
+			return this.refund(attempt, status, order, [], 'orderCancelled', now);
+		}
+		if (
+			order.status === 'awaiting_payment' &&
+			!holdIsLive(order.holdUntil, now) &&
+			!order.lines.some((l) => l.held)
+		) {
+			return this.keepAgainOrRefund(attempt, status, order, reference, now, false);
+		}
+		return this.record(attempt, status, order, reference, now, false);
+	}
+
+	/**
+	 * Paid after the hold ended (OD1): the pieces are kept again if every one is still free and the order goes ahead
+	 * (`reopen`: out of the not-paid cancel); otherwise the whole payment is refunded and the sold lines named.
+	 */
+	private async keepAgainOrRefund(
+		attempt: PaymentAttempt,
+		status: PaymentReport,
+		order: Order,
+		reference: string,
+		now: Date,
+		reopen: boolean,
+	): Promise<PaymentAttempt> {
+		const soldOut = await this.stock.unavailableLines(order);
+		if (soldOut.length) return this.refund(attempt, status, order, soldOut, 'soldOutBeforePayment', now);
+		try {
+			return await this.record(attempt, status, order, reference, now, true, reopen);
+		} catch (error) {
+			if (!(error instanceof ConflictException)) throw error;
+			const raced = await this.stock.unavailableLines(order);
+			return this.refund(attempt, status, order, raced, 'soldOutBeforePayment', now);
+		}
+	}
+
+	/** Records the payment once, keeps the pieces when asked, and places the order (settle). */
+	private async record(
+		attempt: PaymentAttempt,
+		status: PaymentReport,
+		order: Order,
+		reference: string,
+		now: Date,
+		reserveAgain: boolean,
+		reopen = false,
+	): Promise<PaymentAttempt> {
+		const at = now.toISOString();
+		const placedBefore = order.status !== 'awaiting_payment' && !reopen;
+		const saved = await this.transactions.withTransaction(async (context) => {
+			const savedAttempt = await this.attempts.save(attempt, context);
+			if (await this.payments.findByGatewayReference(attempt.gateway, reference)) return savedAttempt;
+			// The order as it is now, before the payment is saved: staff may have cancelled it since it was read.
+			let current = await this.orders.get(order.id);
+			if (current.status === 'cancelled') {
+				// Never onto a cancelled order: undone here, and paid() sends it the cancelled order's way.
+				if (!reopen) throw new OrderCancelledMeanwhile();
+				// Cancelled as not paid, paid now with every piece free: it waits for this payment again, which places it.
+				current = { ...current, status: 'awaiting_payment', closedAt: null };
+			}
+			const payment = await this.paymentOf(attempt, status, reference, now, context);
+			await this.payments.save(payment, context);
+			// The customer has paid: kept even when the books can't take it (AP-D2), for Post them.
+			await this.books?.paymentReceived(payment, order, context, null);
+			if (current.status === 'awaiting_payment') {
+				if (reserveAgain) await this.stock.reserve(current, current.lines, null, context, at);
+				current = {
+					...current,
+					holdUntil: null,
+					lines: current.lines.map((line) => ({
+						...line,
+						held: line.role !== 'bundle' && !line.madeToOrder,
+					})),
+				};
+			}
+			await this.orders.settle(current, current.revision, SYSTEM, at, context, {
+				kind: 'payment',
+				detail: {
+					gateway: attempt.gateway,
+					reference,
+					attempt: attempt.id,
+					amountINR: attempt.amountINR,
+					...(reopen ? { afterCancel: true } : {}),
+				},
+			});
+			return savedAttempt;
+		});
+		const after = await this.orders.get(order.id);
+		if (placedBefore && after.paymentReview?.reason !== 'paidTwice' && (after.balance?.paidAheadINR ?? 0) > 0) {
+			await this.flag(order.id, attempt.id, 'paidTwice', now);
+		}
+		if (!placedBefore && after.status === 'placed') await this.placedOnce(order, after, now);
+		return saved;
+	}
+
+	private async paymentOf(
+		attempt: PaymentAttempt,
+		status: PaymentReport,
+		reference: string,
+		now: Date,
+		context: TransactionContext,
+	): Promise<OrderPayment> {
+		const receivable = status.receivable;
+		const paymentId = `pay_${randomUUID()}`;
+		const payment: OrderPayment = {
+			id: paymentId,
+			orderId: attempt.orderId,
+			method: 'gateway',
+			state: 'received',
+			amountINR: attempt.amountINR,
+			currency: attempt.currency,
+			amount: attempt.amountMinor / 100,
+			reference,
+			gateway: { id: attempt.gateway, attemptId: attempt.id, reference, requestId: null },
+			paypal: receivable
+				? {
+						grossAmount: receivable.grossAmount,
+						grossCurrency: receivable.grossCurrency,
+						paypalFee: receivable.fee,
+						netAmount: receivable.net,
+						receivableINR: receivable.receivableINR,
+						exchangeRate: receivable.exchangeRate,
+						source: 'capture',
+					}
+				: null,
+			collector: null,
+			collectedBy: null,
+			receivedOn: istDay(now),
+			// N4: a receipt voucher while the order has no tax invoice (an advance, as money paid at checkout is), a money
+			// receipt after; a voucher is counted by the GST registration of the place the order ships from, else home's.
+			receiptNumber: await this.numbers.issue(
+				{ money: 'order', orderId: attempt.orderId },
+				{
+					date: now,
+					locationId: (await this.orders.get(attempt.orderId)).shipsFromLocationId ?? null,
+					holder: { kind: 'payment', id: paymentId },
+					by: null,
+				},
+				context,
+			),
+			note: null,
+			proofMediaId: null,
+			recordedBy: null,
+			recordedAt: now.toISOString(),
+		};
+		// Brief 26 revision 8 (R8-D2): what it should bring into a payout, from the gateway's record or agreed charge.
+		const agreed = (await this.routing?.current())?.expectedCharges ?? {};
+		const feeGstRate = (await this.routing?.feeGstRate(istDay(now))) ?? null;
+		return { ...payment, expected: expectedSettlement(payment, agreed, status.wayOfPaying ?? 'card', feeGstRate) };
+	}
+
+	/**
+	 * MC-12 (owner, 12 Dec 2026): the order is placed, by this settler or by another at the same moment (CCAvenue's return
+	 * and its server notice, a second API copy). The one whose conditional write marks the order runs the after-placing
+	 * steps and sends Order confirmed; every other stops here, so each runs once.
+	 */
+	private async placedOnce(before: Order, after: Order, now: Date): Promise<void> {
+		if (!(await this.orderRepo.markPlacedEffects(after.id, now.toISOString()))) return;
+		await this.afterPlaced(after);
+		// Placed by its payment: Order confirmed, once the change is saved.
+		await this.orders.tell(before, after);
+	}
+
+	/** The order is placed: its pieces leave the shopper's bag and its coupons count as used. */
+	private async afterPlaced(order: Order): Promise<void> {
+		const customerId = order.buyer?.customerId ?? order.userId;
+		if (customerId) {
+			const cart = await this.carts.findByUserId(customerId);
+			if (cart) {
+				const ordered = new Set(order.lines.map((line) => `${line.productId}:${line.variationId ?? ''}`));
+				const cards = new Set((order.giftCards ?? []).map((card) => card.lineId));
+				const kept = cart.lines.filter(
+					(line) => !ordered.has(`${line.productId}:${line.variationId ?? ''}`) && !cards.has(line.id),
+				);
+				if (kept.length !== cart.lines.length) await this.carts.save({ ...cart, lines: kept });
+			}
+		}
+		for (const coupon of order.coupons) {
+			try {
+				// The order's use row and the count in one transaction: a use already counted for it changes nothing.
+				await this.transactions.withTransaction((context) =>
+					this.coupons.recordUse(coupon.couponId, `customer:${customerId ?? 'unknown'}`, order.id, context),
+				);
+			} catch (error) {
+				// The money is taken; a coupon that reached its limit meanwhile stays on this order.
+				if (!(error instanceof CouponUsedUpError)) throw error;
+				this.logger.warn(`Coupon ${coupon.code} passed its limit on ${order.orderNumber}`);
+			}
+		}
+		// Its gift cards are issued now (and sent, unless they wait for their day); a failure is left for the round.
+		if (order.giftCards?.length)
+			await this.giftCards?.issueForOrder(order.id).catch((error: unknown) => {
+				this.logger.warn(`Gift cards on ${order.orderNumber} not issued yet: ${reasonOf(error)}`);
+			});
+	}
+
+	/**
+	 * Paid, but the pieces can't be kept (OD1): the payment is recorded, the order is cancelled with the sold lines
+	 * named, and the whole payment goes back. Since the audit verdict of 23 Dec 2026 (RR-02, RR-03 on this path) the
+	 * refund follows the one refund path:
+	 *
+	 * 1. Intent: in ONE transaction the attempt, the cancelled order and the refund voucher are saved, the voucher under
+	 *    this refund's own event key with the payment's cap taken. PayPal and wallet money goes to the wallet in that
+	 *    same transaction (no gateway is asked, so its voucher is refunded there and then).
+	 * 2. Only then is the gateway asked, with the reference the voucher keeps (a retry can never refund twice).
+	 * 3. The answer is saved on that voucher alone: the payment's refunded total, the books and the order's summary
+	 *    follow it. "Duplicate" is read from the gateway's own refund list, never taken as refunded; no answer waits.
+	 *
+	 * Two answers for one attempt at the same moment (the return and the webhook, two API copies): the intent's
+	 * transaction writes the attempt's own refund record, so one saves the intent and the other, run again by the
+	 * database after the first has finished, finds the attempt already being refunded and leaves it to the first. A
+	 * refund the gateway refuses or does not answer is flagged for staff and stays on its voucher, which the timed
+	 * re-ask and the voucher's own page resume.
+	 */
+	private async refund(
+		attempt: PaymentAttempt,
+		status: PaymentReport,
+		order: Order,
+		soldOutLineIds: string[],
+		reason: 'soldOutBeforePayment' | 'orderCancelled',
+		now: Date,
+	): Promise<PaymentAttempt> {
+		const at = now.toISOString();
+		const reference = attempt.gatewayReference ?? attempt.id;
+		const refundReference = `R${attempt.id.replace(/[^A-Za-z0-9]/g, '')}`.slice(0, 30);
+		const eventKey = refundEvent.automatic(refundReference);
+		let payment = await this.payments.findByGatewayReference(attempt.gateway, reference);
+		if (!payment) {
+			payment = await this.transactions.withTransaction(async (context) => {
+				const row = await this.paymentOf(attempt, status, reference, now, context);
+				await this.payments.save(row, context);
+				// The money came in before it goes back: its receipt posts here, the refund voucher reverses it.
+				await this.books?.paymentReceived(row, order, context, null);
+				return row;
+			});
+		}
+		const savedPayment = payment;
+		// Owner, 29 Nov: PayPal money is never sent back through PayPal; its refund voucher puts it in the customer's
+		// wallet, inside the intent's own transaction, so a payment never reads Refunded (and the shopper is never told
+		// so) without the money in the wallet. Every other payment waits for its gateway's answer.
+		const toWallet = refundsToWallet(savedPayment);
+		const voucherReason = reason === 'soldOutBeforePayment' ? 'sold_out_before_payment' : 'paid_after_cancel';
+		const told = reason === 'soldOutBeforePayment' ? 'order_refunded_sold_out' : 'refund_processed';
+		let intent: { attempt: PaymentAttempt; voucher: RefundVoucher | null };
+		try {
+			intent = await this.transactions.withTransaction(async (context) => {
+				// Read here, in the transaction: another answer for this attempt may have saved its refund already.
+				const stored = await this.attempts.findById(attempt.id);
+				if (stored?.refund) return { attempt: stored, voucher: null };
+				const next = await this.attempts.save(
+					{
+						...attempt,
+						refund: {
+							reference: refundReference,
+							outcome: toWallet ? 'accepted' : 'unknown',
+							soldOutLineIds,
+							at,
+						},
+					},
+					context,
+				);
+				const current = await this.orders.get(order.id);
+				const cancelled: Order =
+					current.status === 'awaiting_payment'
+						? {
+								...current,
+								status: 'cancelled',
+								holdUntil: null,
+								statusTimeline: [...current.statusTimeline, { status: 'cancelled', at }],
+								history: [
+									...current.history,
+									historyEntry(SYSTEM, at, 'status', {
+										from: current.status,
+										to: 'cancelled',
+										// A gateway refund is told once its gateway has answered (step 3).
+										messages:
+											toWallet && reason === 'soldOutBeforePayment'
+												? this.orders.told(current, ['order_refunded_sold_out'])
+												: [],
+										detail: { reason, soldOutLines: soldOutLineIds.join(',') },
+									}),
+								],
+							}
+						: current;
+				await this.orders.settle(cancelled, current.revision, SYSTEM, at, context, {
+					kind: 'payment',
+					// Already cancelled: the refund's own message is listed here (a cancel made here lists it on the cancel).
+					messages: cancelled === current && toWallet ? this.orders.told(current, [told]) : [],
+					detail: {
+						refund: refundReference,
+						outcome: toWallet ? 'accepted' : 'unknown',
+						attempt: attempt.id,
+						gateway: attempt.gateway,
+						amountINR: attempt.amountINR,
+						// Cancelled earlier as not paid: this row names what sold (a cancel made here names it itself).
+						...(cancelled === current && soldOutLineIds.length
+							? { soldOutLines: soldOutLineIds.join(',') }
+							: {}),
+					},
+				});
+				// The intent, on the order as this step left it (a read here would see the copy from before the
+				// transaction): the voucher under this refund's own key, with the payment's cap taken; the order's summary
+				// is worked out again with it. Wallet money is refunded here; a gateway's waits to be asked.
+				const voucher = await this.voucherWithin(
+					cancelled,
+					savedPayment,
+					{ reference: refundReference, outcome: toWallet ? 'accepted' : 'unknown', reason: voucherReason },
+					now,
+					context,
+				);
+				// The order ends cancelled: its wallet share goes back to the wallet in the same step.
+				if (cancelled.status === 'cancelled') await this.sharesBack(cancelled, now, context);
+				return { attempt: next, voucher };
+			});
+		} catch (error) {
+			await this.flag(order.id, attempt.id, 'refundVoucherNotMade', now);
+			throw error;
+		}
+		// Another answer for this attempt saved the intent first: the refund is its to send.
+		if (!intent.voucher) return intent.attempt;
+		let saved = intent.attempt;
+		// Steps 2 and 3, on the voucher's own row: the gateway's refund list is read for this reference, the refund is
+		// asked for when the gateway holds none, and the answer is saved on the voucher. A voucher made for another
+		// refund of this payment (nothing was left for this one) is never sent from here.
+		const refunds = this.refundVouchers;
+		let voucher: RefundVoucher = intent.voucher;
+		if (voucher.eventKey === eventKey && voucher.status !== 'refunded' && refunds) {
+			const made = voucher;
+			voucher = await refunds.retry(made.id, null, now).catch((error: unknown) => {
+				this.logger.warn(`Refund of ${attempt.id} could not be sent: ${reasonOf(error)}`);
+				// As it stands now: the timed re-ask or a person may have answered it at this very moment.
+				return refunds.get(made.id).catch(() => made);
+			});
+		}
+		const refunded = voucher.eventKey === eventKey && voucher.status === 'refunded';
+		const outcome: NonNullable<PaymentAttempt['refund']>['outcome'] = refunded
+			? 'accepted'
+			: voucher.status === 'failed'
+				? 'refused'
+				: 'unknown';
+		if (saved.refund && saved.refund.outcome !== outcome)
+			saved = await this.attempts.save({ ...saved, refund: { ...saved.refund, outcome } });
+		if (!refunded) {
+			await this.flag(order.id, attempt.id, 'refundNotConfirmed', now);
+			return saved;
+		}
+		// OD1: sold before the money arrived → "Sorry, it sold out" with the full refund; a payment that reached an
+		// order already cancelled → "Refund processed".
+		const after = await this.orders.get(order.id);
+		if (!toWallet) await this.refundTold(after, attempt, refundReference, told, now);
+		await this.notices?.send(
+			after,
+			[told],
+			{ soldOutLineIds, refundedINR: attempt.amountINR },
+			`refund:${attempt.id}`,
+		);
+		return saved;
+	}
+
+	/**
+	 * The order's History says the gateway gave the money back and what the shopper was told, once the gateway has
+	 * answered (the intent's own row was written before it was asked). Best effort: the refund itself stands on its
+	 * voucher; an order someone changed at that moment keeps the voucher's log as the record.
+	 */
+	private async refundTold(
+		order: Order,
+		attempt: PaymentAttempt,
+		refundReference: string,
+		told: string,
+		now: Date,
+	): Promise<void> {
+		const at = now.toISOString();
+		await this.transactions
+			.withTransaction(async (context) => {
+				const current = await this.orders.get(order.id);
+				await this.orders.settle(current, current.revision, SYSTEM, at, context, {
+					kind: 'payment',
+					messages: this.orders.told(current, [told]),
+					detail: {
+						refund: refundReference,
+						outcome: 'accepted',
+						attempt: attempt.id,
+						gateway: attempt.gateway,
+						amountINR: attempt.amountINR,
+					},
+				});
+			})
+			.catch((error: unknown) => {
+				this.logger.warn(`Refund of ${attempt.id} not written in the order's history: ${reasonOf(error)}`);
+			});
+	}
+
+	/* ------------------------------------------------------------------ not paid */
+
+	private async unpaid(attempt: PaymentAttempt, now: Date): Promise<PaymentAttempt> {
+		const saved = await this.attempts.save(attempt);
+		const order = await this.orders.get(attempt.orderId);
+		const released = await this.releaseHold(order, attempt, attempt.state, now);
+		// A payment the bank or gateway refused gets "Your payment didn't go through" with the way back
+		// to checkout; a shopper who pressed Cancel on the gateway's page already saw the currency
+		// choice on our return page, so nothing is sent for that.
+		if (attempt.state === 'failed' && released.status === 'awaiting_payment') {
+			await this.notices?.send(released, ['payment_not_completed'], {}, `failed:${attempt.id}`);
+		}
+		return saved;
+	}
+
+	/** OD1: the hold goes the moment a payment fails or is cancelled, or when its 15 minutes run out. */
+	async releaseHold(order: Order, attempt: PaymentAttempt | null, why: string, now: Date): Promise<Order> {
+		if (order.status !== 'awaiting_payment' || !order.lines.some((line) => line.held)) return order;
+		const at = now.toISOString();
+		return this.transactions.withTransaction(async (context) => {
+			const current = await this.orders.get(order.id);
+			if (current.status !== 'awaiting_payment') return current;
+			await this.stock.release(current, current.lines, null, context, at);
+			const next: Order = {
+				...current,
+				holdUntil: null,
+				lines: current.lines.map((line) => ({ ...line, held: false })),
+				history: [
+					...current.history,
+					historyEntry(SYSTEM, at, 'payment', {
+						detail: { hold: 'released', why, attempt: attempt?.id ?? null },
+					}),
+				],
+			};
+			return this.orderRepo.update(next, current.revision, context, metaOf(next));
+		});
+	}
+
+	/* ------------------------------------------------------------------ the sweep */
+
+	/**
+	 * One pass of the shop's payment sweep: pending attempts whose next enquiry is due are asked again,
+	 * holds whose 15 minutes ran out are let go, after one last enquiry so a payment made in the last
+	 * seconds still lands on its held pieces, and orders still unpaid a day after Pay are cancelled
+	 * (owner, 2026-11-27). A failure on one never stops the rest.
+	 */
+	async sweep(now = new Date(), batch = 25): Promise<{ checked: number; released: number; cancelled: number }> {
+		let checked = 0;
+		let released = 0;
+		let cancelled = 0;
+		for (const attempt of await this.attempts.listDue(now, batch)) {
+			try {
+				await this.settle(attempt, undefined, now);
+				checked += 1;
+			} catch (error) {
+				this.logger.warn(`Attempt ${attempt.id}: ${reasonOf(error)}`);
+			}
+		}
+		for (const order of await this.orderRepo.listHoldsEnded(now, batch)) {
+			try {
+				for (const attempt of await this.attempts.listByOrder(order.id)) {
+					if (attempt.state === 'pending') await this.settle(attempt, undefined, now);
+				}
+				const current = await this.orders.get(order.id);
+				if (current.status === 'awaiting_payment' && !holdIsLive(current.holdUntil, now)) {
+					await this.releaseHold(current, null, 'holdEnded', now);
+					if (current.holdUntil && !current.lines.some((line) => line.held)) {
+						// Nothing was held (made-to-order only): just clear the time.
+						await this.orderRepo.update({ ...current, holdUntil: null }, current.revision);
+					}
+					released += 1;
+				}
+			} catch (error) {
+				this.logger.warn(`Hold on ${order.orderNumber}: ${reasonOf(error)}`);
+			}
+		}
+		const hours = ((await this.orderSettings?.get()) ?? OrderSettings.parse({})).cancelUnpaidShopOrdersAfterHours;
+		if (hours !== null) {
+			const cutoff = new Date(now.getTime() - hours * 3_600_000);
+			// Page past orders left for now (the gateway gave no answer), oldest first, so they never hold back newer
+			// ones (review B12); at most ten pages a round.
+			let after: string | null = null;
+			for (let page = 0; page < 10; page += 1) {
+				const orders = await this.orderRepo.listUnpaidShopOrders(cutoff, batch, after);
+				for (const order of orders) {
+					try {
+						if (await this.cancelUnpaid(order, hours, cutoff, now)) cancelled += 1;
+					} catch (error) {
+						this.logger.warn(`Unpaid ${order.orderNumber}: ${reasonOf(error)}`);
+					}
+				}
+				const next = orders.length < batch ? undefined : orders.at(-1)?.createdAt;
+				if (!next) break;
+				after = next;
+			}
+		}
+		return { checked, released, cancelled };
+	}
+
+	/**
+	 * A shop order still unpaid `hours` after Pay (owner, 2026-11-27: "Cancel after 24 hours"): the gateway is asked
+	 * once more about every attempt, and a payment it has after all settles the order instead. Otherwise the order is
+	 * cancelled, reason "Not paid", and nothing is sent to the shopper; its pieces went back on sale when the hold
+	 * ended. A later payment follows OD1 (`paid`). Waits when Pay was pressed again inside the day, when the gateway
+	 * gave no answer (asked again next round), or while staff are to look at a payment on it.
+	 */
+	private async cancelUnpaid(order: Order, hours: number, cutoff: Date, now: Date): Promise<boolean> {
+		if (order.paymentReview) return false;
+		const attempts = await this.attempts.listByOrder(order.id);
+		if (attempts.some((attempt) => new Date(attempt.createdAt) > cutoff)) return false;
+		for (const attempt of attempts) {
+			// A refunded attempt's money is already settled either way.
+			if (attempt.state === 'refunded' || attempt.refund) continue;
+			if ((await this.ask(attempt, undefined, now)).unanswered) return false;
+		}
+		const at = now.toISOString();
+		return this.transactions.withTransaction(async (context) => {
+			const current = await this.orders.get(order.id);
+			if (current.status !== 'awaiting_payment' || current.paymentReview) return false;
+			// Anything still kept goes back on sale (the 15-minute hold normally let it go long ago).
+			const held = current.lines.filter((line) => line.held);
+			if (held.length) await this.stock.release(current, held, null, context, at);
+			const next: Order = {
+				...current,
+				status: 'cancelled',
+				holdUntil: null,
+				closedAt: at,
+				lines: current.lines.map((line) => ({ ...line, held: false })),
+				statusTimeline: [...current.statusTimeline, { status: 'cancelled', at }],
+				history: [
+					...current.history,
+					historyEntry(SYSTEM, at, 'status', {
+						from: current.status,
+						to: 'cancelled',
+						detail: { reason: 'notPaid', auto: true, hours },
+					}),
+				],
+			};
+			await this.orderRepo.update(next, current.revision, context, metaOf(next));
+			// Its wallet share goes back in the same step: a failure leaves the order for the next round.
+			await this.sharesBack(next, now, context);
+			return true;
+		});
+	}
+
+	/**
+	 * A cancelled shop order gives its wallet share back to the wallet, in full, each with its own RF voucher, inside
+	 * the caller's transaction (a share is never left spent on a cancelled order).
+	 */
+	private async sharesBack(order: Order, now: Date, context: TransactionContext): Promise<void> {
+		// Its gift card money goes back to the same lots, with their own dates: it was never a sale (7 Dec 2026).
+		await this.giftCards?.returnSpend(order, context, now);
+		const shares = (await this.payments.listByOrder(order.id)).filter(
+			(p) => p.method === 'wallet' && p.state === 'received',
+		);
+		for (const share of shares)
+			await this.voucherWithin(
+				order,
+				share,
+				{ reference: `W${share.id}`, outcome: 'accepted', reason: 'order_cancelled' },
+				now,
+				context,
+			);
+	}
+
+	/** An RF voucher that must be made in this transaction; refused (undoing the step) when it can't be. */
+	private async voucherWithin(
+		order: Order,
+		payment: OrderPayment,
+		refund: Parameters<RefundVouchersService['automatic']>[2],
+		now: Date,
+		context: TransactionContext,
+	): Promise<RefundVoucher> {
+		const made = await this.refundVouchers?.automatic(order, payment, refund, now, context);
+		if (!made) throw new ConflictException(accountsRefusal('refund_voucher_not_made'));
+		return made;
+	}
+
+	async localeOf(attempt: PaymentAttempt): Promise<string> {
+		return (await this.orderRepo.findById(attempt.orderId))?.locale ?? 'en';
+	}
+
+	/* ------------------------------------------------------------------ the shopper's view */
+
+	private async owned(
+		attemptId: string,
+		principal: AuthenticatedPrincipal | undefined,
+	): Promise<{ attempt: PaymentAttempt; order: Order }> {
+		const attempt = principal?.audience === 'storefront' ? await this.attempts.findById(attemptId) : null;
+		const order = attempt ? await this.orderRepo.findById(attempt.orderId) : null;
+		const owner = order?.buyer?.customerId ?? order?.userId ?? null;
+		// Someone else's attempt reads as missing, so ids can't be probed.
+		if (!attempt || !order || !principal || owner !== principal.userId) {
+			throw new NotFoundException(codedRefusal('attempt_missing', 'That payment was not found', 'attempt'));
+		}
+		return { attempt, order };
+	}
+
+	private async outcome(
+		attempt: PaymentAttempt,
+		order: Order,
+		forced?: CheckoutPaymentOutcome['result'],
+	): Promise<CheckoutPaymentOutcome> {
+		const result: CheckoutPaymentOutcome['result'] =
+			forced ??
+			(attempt.refund
+				? 'refunded'
+				: PAID.has(attempt.state)
+					? 'paid'
+					: attempt.state === 'failed'
+						? 'failed'
+						: attempt.state === 'cancelled'
+							? 'cancelled'
+							: 'pending');
+		let popup: CheckoutPaymentOutcome['popup'] = null;
+		let firstCurrency: string | null = null;
+		if (result === 'failed' || result === 'cancelled') {
+			const settings = (await this.shippingRules.getSettings()) ?? DEFAULT_SHIPPING_SETTINGS;
+			const billing = order.addresses?.billing;
+			const chosen = paymentPopup({
+				gateway: attempt.gateway,
+				state: result,
+				failureReason: attempt.failureReason,
+				billingCountry: billing?.countryCode ?? billing?.country ?? settings.homeCountry,
+				homeCountry: settings.homeCountry,
+				// What the shop sells: with rupees alone (PayPal's keys missing) a refused card abroad gets the retry message.
+				enabled: (await this.currency.listForShop()).map((row) => row.code),
+			});
+			popup = chosen.popup;
+			firstCurrency = chosen.firstCurrency;
+		}
+		return {
+			orderId: order.id,
+			orderNumber: order.orderNumber,
+			result,
+			popup,
+			firstCurrency,
+			soldOutLineIds: attempt.refund?.soldOutLineIds ?? [],
+		};
+	}
+}

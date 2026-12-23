@@ -1,0 +1,73 @@
+<!-- My Account Basic Style -->
+@if (style() === 'basic') {
+<div>
+	<div class="delivery-login-box">
+		<div class="delivery-icon">
+			@if (!(isAuthenticated$ | async)) {
+			<i class="ri-user-line"></i>
+			} @else {
+			<div class="user-box">
+				@if ((user$ | async)?.profile_image && (user$ | async)?.profile_image?.original_url) {
+				<img
+					[src]="(user$ | async)?.profile_image?.original_url"
+					class="img-fluid"
+					alt="profile"
+				/>
+				} @else {
+				<h3>{{ (user$ | async)?.name?.charAt(0)?.toString()?.toUpperCase() }}</h3>
+				}
+			</div>
+			}
+		</div>
+		<div class="delivery-detail">
+			<h6>
+				{{ 'hi' | transloco }}, {{ ((isAuthenticated$ | async) ? (user$ | async)?.name : 'user' | transloco) }}
+			</h6>
+			<h5>{{ 'my_account' | transloco }}</h5>
+		</div>
+	</div>
+	<div class="onhover-div onhover-div-login">
+		<ul class="user-box-name">
+			@if (!(isAuthenticated$ | async)) {
+			<li class="product-box-contain">
+				<a [routerLink]="['/auth/login']">{{ 'log_in' | transloco }}</a>
+			</li>
+			} @if (!(isAuthenticated$ | async)) {
+			<li class="product-box-contain">
+				<a [routerLink]="['/auth/register']">{{ 'register' | transloco }}</a>
+			</li>
+			} @if ((isAuthenticated$ | async)) {
+			<li class="product-box-contain">
+				<a [routerLink]="['/account/dashboard']">
+					<i class="ri-user-line me-2"></i>
+					{{ 'my_account' | transloco }}
+				</a>
+			</li>
+			}
+			<!-- Gift cards brief: the gift card page, for everyone. -->
+			<li class="product-box-contain">
+				<a [routerLink]="['/gift-cards']">
+					<i class="ri-gift-2-line me-2"></i>
+					{{ 'gift_cards' | transloco }}
+				</a>
+			</li>
+			@if ((isAuthenticated$ | async)) {
+			<li class="product-box-contain">
+				<a
+					href="javascript:void(0)"
+					role="button"
+					(click)="confirmationModal.openModal()"
+				>
+					<i class="ri-logout-box-r-line me-2"></i>
+					{{ 'log_out' | transloco }}
+				</a>
+			</li>
+			}
+		</ul>
+	</div>
+</div>
+}
+<app-confirmation-modal
+	#confirmationModal
+	(confirmed)="logout()"
+/>

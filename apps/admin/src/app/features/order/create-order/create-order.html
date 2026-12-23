@@ -1,0 +1,370 @@
+@if (loader.status()) {
+<app-loader />
+}
+<div class="container-fluid">
+	<!-- Counter mode (accounts brief P1; picture 12): shown at a store; when on, this screen holds the counter's bill. -->
+	<app-counter-sale />
+	<div class="row">
+		<div class="col-xxl-8">
+			@if (desk.on()) {
+			<!-- Salesman and commission brief, pictures a1, a2, f2: who sold the bill, above who it is for. -->
+			<div class="card">
+				<div class="card-body">
+					<app-counter-sold-by
+						[locationId]="desk.store()?.locationId ?? null"
+						[storeName]="desk.store()?.name ?? ''"
+						[salesman]="desk.salesman()"
+						(salesmanChange)="desk.setSalesman($event)"
+					/>
+				</div>
+			</div>
+			<app-order-buyer-card [counter]="true" />
+			} @else if (draft.addingTo(); as adding) {
+			<!-- oo02 "Add pieces": the buyer is the open order's; the cart joins that order. -->
+			<div
+				class="alert alert-info d-flex align-items-start gap-2"
+				role="status"
+			>
+				<i class="ri-inbox-archive-line mt-1"></i>
+				<div class="flex-grow-1">
+					<b>{{ 'ord_adding_to_lead' | transloco: { number: adding.orderNumber } }}</b>
+					{{ 'ord_adding_to_rest' | transloco: { name: adding.buyerName } }}
+					<a
+						class="fw-bold ms-1"
+						[routerLink]="['/order/details', adding.orderId]"
+						(click)="stopAdding()"
+					>
+						{{ 'ord_back_to_order' | transloco }}
+					</a>
+				</div>
+			</div>
+			} @else {
+			<app-order-buyer-card />
+			} @if ((category$ | async)?.data?.length) {
+			<div class="card">
+				<div class="card-body">
+					<div class="pos-product-screen">
+						<div class="title-header">
+							<div class="d-flex align-items-center">
+								<h5>{{ 'categories' | transloco }}</h5>
+							</div>
+						</div>
+						<owl-carousel-o [options]="customOptions">
+							@for (category of (category$ | async)?.data; track category.id) {
+							<ng-template carouselSlide>
+								<div class="dashboard-category">
+									<a
+										href="javascript:void(0)"
+										class="category-image"
+										[class.active]="activeCategory?.id === category?.id"
+										(click)="selectCategory(category)"
+									>
+										<h4>{{ category.name.charAt(0).toString().toUpperCase() }}</h4>
+									</a>
+									<a
+										href="javascript:void(0)"
+										class="category-name"
+										(click)="selectCategory(category)"
+									>
+										<h6>{{ category.name }}</h6>
+									</a>
+								</div>
+							</ng-template>
+							}
+						</owl-carousel-o>
+					</div>
+				</div>
+			</div>
+			}
+			<div class="card">
+				<div class="card-body">
+					<form class="theme-form mb-4">
+						<div class="row g-sm-4 g-3">
+							<div class="col-sm-6">
+								<!-- Picture 12: at the counter a scanned barcode (or a typed SKU) and Enter add it to the bill. -->
+								<input
+									class="form-control"
+									type="text"
+									id="order_search"
+									[placeholder]="(desk.on() ? 'counter_scan' : 'ord_search_products') | transloco"
+									[attr.aria-label]="(desk.on() ? 'counter_scan' : 'ord_search_products') | transloco"
+									[formControl]="term"
+									(keydown.enter)="scanTerm($event)"
+								/>
+							</div>
+							<div class="col-sm-6">
+								<app-advanced-dropdown
+									[position]="'bottom'"
+									[selectedOption]="selectedCategory"
+									[options]="(category$ | async)?.data ? (category$ | async)?.data : []"
+									[subArrayKey]="'subcategories'"
+									(selectedItem)="selectCategoryItem($event)"
+								/>
+							</div>
+						</div>
+					</form>
+					@if (!desk.on()) {
+					<!-- Part 7 (locations brief §8, 8.3): an admin order is an online order and counts the website's stock. -->
+					<div class="card mb-3">
+						<div class="card-body py-3">
+							<h5 class="mb-1">{{ 'ord_online_title' | transloco }}</h5>
+							<small class="text-muted">{{ 'ord_online_help' | transloco }}</small>
+						</div>
+					</div>
+					}
+					<div class="product-section custom-box-loader">
+						<div class="row g-4 row-cols-xxl-4 row-cols-md-3 row-cols-sm-2 row-cols-1">
+							@if (cards.isPending()) { @for (item of skeletonItems; track item) {
+							<div class="col">
+								<app-product-box-skeleton />
+							</div>
+							} } @else { @for (card of cards.data()?.items ?? []; track card.productId) {
+							<div class="col">
+								<!-- §8: at the counter the card counts the store's own stock: "2 here · 4 elsewhere", "Not here". -->
+								<app-order-product-card
+									[card]="card"
+									[currency]="desk.on() ? 'INR' : draft.currency()"
+									[at]="desk.on() ? (desk.store()?.locationId ?? null) : null"
+									[atName]="desk.on() ? (desk.store()?.name ?? '') : ''"
+									(add)="addCard($event)"
+								/>
+							</div>
+							} }
+						</div>
+						@if ((cards.data()?.total ?? 0) > pageSize) {
+						<nav class="custom-pagination">
+							<app-pagination
+								[total]="cards.data()?.total ?? 0"
+								[currentPage]="page()"
+								[pageSize]="pageSize"
+								(setPage)="setPaginate($event)"
+							/>
+						</nav>
+						} @if (!cards.isPending() && !(cards.data()?.items?.length)) {
+						<app-no-data
+							[class]="'no-data-added shipping-no-data'"
+							[image]="'assets/svg/no-product.svg'"
+							[text]="'no_products_found'"
+						/>
+						}
+					</div>
+				</div>
+			</div>
+		</div>
+		<div class="col-xxl-4">
+			<div class="card pos-detail-card">
+				<div class="card-body">
+					<div class="title-header">
+						<div class="d-flex align-items-center">
+							<h5>{{ 'cart' | transloco }}</h5>
+						</div>
+					</div>
+					<div class="product-details">
+						@if (!shownRows().length) {
+						<app-no-data
+							[class]="'empty-cart'"
+							[image]="'assets/svg/empty-cart.svg'"
+							[text]="'ord_cart_empty'"
+						/>
+						} @else {
+						<ul class="cart-listing">
+							@for (row of shownRows(); track row.key) {
+							<li [class.has-kids]="!!row.priced?.children?.length">
+								<img
+									[src]="row.priced?.imageUrl ?? 'assets/images/product.png'"
+									class="img-fluid"
+									alt=""
+								/>
+								<div class="cart-content">
+									<h4>{{ row.priced?.title ?? '…' }}</h4>
+									@if (row.goesFrom) {
+									<!-- Picture 11: the place this line would go from if the order were placed now. -->
+									<small
+										class="text-muted d-block mb-1"
+										[title]="'ord_cart_goes_from' | transloco: { place: row.goesFrom }"
+									>
+										<i class="ri-map-pin-2-line"></i>
+										{{ row.goesFrom }}
+									</small>
+									} @if (row.scanned) {
+									<small class="text-muted d-block">{{ 'counter_scanned' | transloco }}</small>
+									} @if (row.priced; as line) { @if (line.setHeading) {
+									<span class="badge ord-chip-set">{{ 'bundle' | transloco }}</span>
+									} } @if (row.problem; as problem) {
+									<p class="small text-danger mb-1">
+										{{ 'ord_cart_problem_' + problem | transloco }}
+									</p>
+									}
+									<div>
+										<h5>{{ row.amount }}</h5>
+										<div class="qty-box cart_qty">
+											<div class="input-group">
+												<app-button
+													[title]="'decrease_quantity' | transloco"
+													[class]="'btn qty-left-minus'"
+													[id]="'order-less-' + row.key"
+													[spinner]="false"
+													(click)="step(row.key, -1)"
+												>
+													<i class="ri-subtract-line"></i>
+												</app-button>
+												<input
+													class="form-control input-number qty-input"
+													type="text"
+													readonly
+													[value]="row.quantity"
+													[attr.aria-label]="'ord_col_qty' | transloco"
+												/>
+												<app-button
+													[title]="'increase_quantity' | transloco"
+													[class]="'btn qty-left-minus'"
+													[id]="'order-more-' + row.key"
+													[spinner]="false"
+													(click)="step(row.key, 1)"
+												>
+													<i class="ri-add-line"></i>
+												</app-button>
+											</div>
+										</div>
+									</div>
+								</div>
+							</li>
+							@if (row.priced; as line) { @if (line.children.length) {
+							<li class="ord-cart-kids-li">
+								<!-- What the line holds (E09): a set's pieces, their free items and extras; a product's free items. -->
+								<ul class="ord-cart-kids">
+									@for (kid of kids(line); track kid.child.key) {
+									<li
+										[class.is-free]="kid.child.role === 'free'"
+										[class.is-depth-2]="kid.depth === 2"
+									>
+										<img
+											[src]="kid.imageUrl ?? 'assets/images/product.png'"
+											alt=""
+											width="24"
+											height="32"
+										/>
+										<span class="ord-cart-kid-name">
+											@if (kid.child.role === 'free') {
+											<span class="badge ord-chip-free">{{ 'ord_child_free' | transloco }}</span>
+											} @else if (kid.child.role === 'extra') {
+											<span class="badge ord-chip-extra">
+												{{ 'ord_child_extra' | transloco }}
+											</span>
+											} @if (kid.number) { {{ kid.number }}. }{{ kid.child.title }} @if
+											(kid.child.variantLabel) { · {{ kid.child.variantLabel }} }
+										</span>
+										<small class="ord-cart-kid-price">
+											@if (kid.child.role === 'extra') { +{{ rupees(kid.child.priceINR) }} } @if
+											(kid.child.role === 'piece') { {{ 'ord_child_included' | transloco }} }
+										</small>
+									</li>
+									}
+								</ul>
+							</li>
+							} } }
+						</ul>
+						} @if (desk.on()) { @for (p of desk.quote.data()?.problems ?? []; track p.sku) {
+						<p class="small text-danger mt-2 mb-0">
+							{{ 'counter_problem_invoice_' + p.problem | transloco: { sku: p.sku } }}
+						</p>
+						} }
+					</div>
+					@if (desk.on()) { @if (desk.lines().length) {
+					<!-- Picture 12: the tax the invoice will carry, and the payment and the tax invoice at once. -->
+					<ul class="summary-total">
+						<li>
+							<h4>{{ 'counter_taxable' | transloco }}</h4>
+							<h4 class="price">{{ desk.rupees(desk.taxable()) }}</h4>
+						</li>
+						<li>
+							<h4>{{ 'counter_cgst_sgst' | transloco }}</h4>
+							<h4 class="price">{{ desk.rupees(desk.gst()) }}</h4>
+						</li>
+						@if (desk.roundOff(); as round) {
+						<!-- The whole-rupee rule at the counter (the row of pictures 25 to 28): the bill is a whole rupee, so
+							 its paise show here, as on the tax invoice it prints. -->
+						<li id="counter_round_off">
+							<h4>{{ 'inv_round_off' | transloco }}</h4>
+							<h4 class="price">{{ round }}</h4>
+						</li>
+						}
+						<li class="list-total">
+							<h4>{{ 'total' | transloco }}</h4>
+							<h4 class="price">{{ desk.rupees(desk.total()) }}</h4>
+						</li>
+					</ul>
+					<button
+						type="button"
+						class="btn btn-animation payment-btn mt-4 w-100"
+						id="counter_take_payment"
+						[disabled]="!desk.canPay()"
+						(click)="desk.takePayment()"
+					>
+						{{ 'counter_take_payment' | transloco: { amount: desk.rupees(desk.total()) } }}
+					</button>
+					} } @else { @if (draft.count()) {
+					<ul class="summary-total">
+						<li>
+							<h4>{{ 'subtotal' | transloco }}</h4>
+							<h4 class="price">{{ subtotal() }}</h4>
+						</li>
+						<li>
+							<h4>{{ 'shipping' | transloco }}</h4>
+							<h4 class="price">{{ 'ord_shipping_at_checkout' | transloco }}</h4>
+						</li>
+						<li>
+							<h4>{{ 'ord_gst' | transloco }}</h4>
+							<h4 class="price">{{ 'ord_gst_included' | transloco }}</h4>
+						</li>
+						<li class="list-total">
+							<h4>{{ 'total' | transloco }}</h4>
+							<h4 class="price">{{ subtotal() }}</h4>
+						</li>
+					</ul>
+					} @if (draft.count() && !draft.buyer()) {
+					<p class="help-text mt-3 mb-0">{{ 'ord_choose_buyer_first' | transloco }}</p>
+					} @if (draft.addingTo(); as adding) {
+					<ng-container *hasPermission="'order.open'">
+						@if (draft.count()) {
+						<button
+							type="button"
+							class="btn btn-animation payment-btn mt-4 w-100"
+							[disabled]="!canCheckout() || addingBusy()"
+							(click)="addToOrder()"
+						>
+							{{ 'ord_add_to_order' | transloco: { number: adding.orderNumber } }}
+						</button>
+						}
+					</ng-container>
+					} @else {
+					<ng-container *hasPermission="'order.create'">
+						@if (draft.count()) { @if (goesFromTwo()) {
+						<!-- Picture 11: said before checkout, so two parcels and two invoices are no surprise. -->
+						<div
+							class="alert alert-info d-flex align-items-center mt-3 mb-0 gap-2"
+							role="status"
+						>
+							<i class="ri-information-line"></i>
+							<div>
+								<b>{{ 'ord_two_places_lead' | transloco }}</b>
+								{{ 'ord_two_places_rest' | transloco }}
+							</div>
+						</div>
+						}
+						<a
+							class="btn btn-animation payment-btn mt-4"
+							[class.disabled]="!canCheckout()"
+							[attr.aria-disabled]="!canCheckout()"
+							[routerLink]="canCheckout() ? ['/order/checkout'] : null"
+						>
+							{{ 'proceed_to_checkout' | transloco }}
+						</a>
+						}
+					</ng-container>
+					} }
+				</div>
+			</div>
+		</div>
+	</div>
+</div>

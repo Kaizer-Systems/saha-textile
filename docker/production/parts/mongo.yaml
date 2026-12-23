@@ -1,0 +1,62 @@
+#: Layout part "mongo" (README.md in this folder): MongoDB, its secrets (read from the server's own folder) and its volumes.
+#: Lines starting "#:" are notes for this file only; everything else is copied into each server's compose file.
+services:
+  mongo:
+    <<: *hardened
+    image: mongo:9.0.4
+    # mongod refuses a keyfile unless it is mode 400 and owned by its user, which a bind mount
+    # cannot promise on every host, so the keyfile is copied in with the right owner first.
+    entrypoint:
+      - sh
+      - -c
+      - >-
+        install -o mongodb -g mongodb -m 400 /run/secrets/mongo-keyfile /data/configdb/keyfile &&
+        exec docker-entrypoint.sh mongod --replSet rs0 --bind_ip_all --auth --port ${MONGO_PORT:-27017}
+        --keyFile /data/configdb/keyfile --wiredTigerCacheSizeGB ${MONGO_CACHE_GB:-1.5}
+    environment:
+      MONGO_INITDB_ROOT_USERNAME_FILE: /run/secrets/mongo-root-username
+      MONGO_INITDB_ROOT_PASSWORD_FILE: /run/secrets/mongo-root-password
+      # Its port: 27017, or its place in a database of several members (the layout; scripts read it here).
+      MONGO_PORT: ${MONGO_PORT:-27017}
+    secrets:
+      - mongo-keyfile
+      - mongo-root-username
+      - mongo-root-password
+      - mongo-app-password
+      - mongo-monitor-password
+    volumes:
+      - mongo_data:/data/db
+      - mongo_configdb:/data/configdb
+    # Fitted to the server's size by the layout (scripts/deploy/layout/memory.mjs), like every ceiling with a
+    # ${…:-default}; the default is the production server's.
+    mem_limit: ${MONGO_MEMORY:-2304m}
+    # Time to write its data out cleanly on a stop (Docker's default is 10 s).
+    stop_grace_period: 60s
+    healthcheck:
+      test: ['CMD', 'mongosh', '--quiet', '--port', '${MONGO_PORT:-27017}', '--eval', "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 10s
+      retries: 24
+      start_period: 15s
+    networks: [private]
+
+secrets:
+  # The database, Redis and search containers outlive every release, and Compose never re-reads a
+  # running container's mounts. So their files come from the server's own folder, which deploy.sh
+  # fills from the first release: a release folder is deleted by a later cleanup, and a container
+  # whose file is gone cannot start again after a reboot.
+  mongo-keyfile:
+    file: ${SAHA_TEXTILE_ROOT:?set by bin/lib.sh}/data-secrets/mongo-keyfile
+  mongo-root-username:
+    file: ${SAHA_TEXTILE_ROOT:?set by bin/lib.sh}/data-secrets/mongo-root-username
+  mongo-root-password:
+    file: ${SAHA_TEXTILE_ROOT:?set by bin/lib.sh}/data-secrets/mongo-root-password
+  mongo-app-password:
+    file: ${SAHA_TEXTILE_ROOT:?set by bin/lib.sh}/data-secrets/mongo-app-password
+  # The Release Console's read-only login (Release Path brief Q9); empty when not set up.
+  mongo-monitor-password:
+    file: ${SAHA_TEXTILE_ROOT:?set by bin/lib.sh}/data-secrets/mongo-monitor-password
+
+volumes:
+  mongo_data:
+  mongo_configdb:

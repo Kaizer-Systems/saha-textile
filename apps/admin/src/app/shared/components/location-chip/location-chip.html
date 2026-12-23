@@ -1,0 +1,136 @@
+@if (query.data(); as chip) { @if (chip.choices.length > 0 || chip.maySeeAll || chip.lookOnly?.length) { @let allWords =
+chip.maySeeAll ? 'location_all' : 'ur_pill_all_mine'; @let lookingOnly = isLookOnly(chip); @if (chip.maySwitch) {
+<div
+	ngbDropdown
+	class="d-inline-block"
+	[class.ms-2]="!compact()"
+	[id]="compact() ? 'location_chip_compact' : 'location_chip'"
+	[placement]="compact() ? 'bottom-end' : 'bottom-start'"
+>
+	<button
+		type="button"
+		class="btn btn-sm btn-outline d-inline-flex align-items-center gap-1"
+		[title]="
+			chip.current
+				? lookingOnly
+					? ('ur_pill_look_only' | transloco: { name: chip.current.name })
+					: chip.current.name
+				: (allWords | transloco)
+		"
+		[attr.aria-label]="chip.current ? chip.current.name : (allWords | transloco)"
+		ngbDropdownToggle
+	>
+		<i
+			aria-hidden="true"
+			[class]="lookingOnly ? 'ri-eye-line' : 'ri-map-pin-2-line'"
+		></i>
+		@if (compact()) {
+		<small>{{ chip.current ? chip.current.shortCode : ('all' | transloco) }}</small>
+		} @else {
+		<span>{{ chip.current ? chip.current.name : (allWords | transloco) }}</span>
+		}
+	</button>
+	<div ngbDropdownMenu>
+		<!-- "All my locations" (every location, for someone who has each): the pill only narrows what the lists show. -->
+		<button
+			type="button"
+			ngbDropdownItem
+			id="location_chip_all"
+			[class.active]="chip.allLocations"
+			(click)="pick(null)"
+		>
+			{{ allWords | transloco }}
+		</button>
+		<hr class="my-1" />
+		@if (chip.lookOnly?.length) {
+		<h6 class="dropdown-header">{{ 'ur_loc_works_here' | transloco }}</h6>
+		} @for (c of chip.choices; track c.id) {
+		<button
+			type="button"
+			ngbDropdownItem
+			[class.active]="chip.current?.id === c.id"
+			(click)="pick(c.id)"
+		>
+			{{ c.name }}
+			<small class="ms-2 opacity-75">{{ c.shortCode }}</small>
+			@if (chip.homeLocationId === c.id) {
+			<small class="ms-2 opacity-75">
+				<i
+					class="ri-home-4-line"
+					aria-hidden="true"
+				></i>
+				{{ 'user_loc_home' | transloco }}
+			</small>
+			}
+		</button>
+		} @if (chip.lookOnly?.length) {
+		<hr class="my-1" />
+		<h6 class="dropdown-header">{{ 'ur_loc_can_only_look' | transloco }}</h6>
+		<!-- A look-only location can be picked: the lists then show it, and nothing can be changed there. -->
+		@for (c of chip.lookOnly; track c.id) {
+		<button
+			type="button"
+			ngbDropdownItem
+			[class.active]="chip.current?.id === c.id"
+			[title]="'ur_pill_look_only' | transloco: { name: c.name }"
+			(click)="pick(c.id)"
+		>
+			<i
+				class="ri-eye-line me-1"
+				aria-hidden="true"
+			></i>
+			{{ c.name }}
+			<small class="ms-2 opacity-75">{{ c.shortCode }}</small>
+		</button>
+		} } @if (chip.elsewhere.length) {
+		<hr class="my-1" />
+		@for (c of chip.elsewhere; track c.id) {
+		<span
+			class="d-block"
+			[title]="'location_no_access' | transloco"
+		>
+			<button
+				type="button"
+				ngbDropdownItem
+				[disabled]="true"
+			>
+				{{ c.name }}
+				<i
+					class="ri-lock-line ms-1"
+					aria-hidden="true"
+				></i>
+			</button>
+		</span>
+		} }
+	</div>
+</div>
+} @else if (chip.current) {
+<button
+	type="button"
+	class="btn btn-sm btn-outline d-inline-flex align-items-center gap-1"
+	[class.ms-2]="!compact()"
+	[id]="compact() ? 'location_chip_compact' : 'location_chip'"
+	disabled
+	[title]="
+		lookingOnly
+			? ('ur_pill_look_only' | transloco: { name: chip.current.name })
+			: compact()
+				? chip.current.name
+				: ('location_fixed' | transloco)
+	"
+>
+	<i
+		aria-hidden="true"
+		[class]="lookingOnly ? 'ri-eye-line' : 'ri-map-pin-2-line'"
+	></i>
+	@if (compact()) {
+	<small>{{ chip.current.shortCode }}</small>
+	} @else {
+	<span>{{ chip.current.name }}</span>
+	}
+	<i
+		class="ri-lock-line"
+		aria-hidden="true"
+	></i>
+</button>
+} } }

@@ -1,0 +1,860 @@
+/**=====================
+     Reset css start
+==========================**/
+.font-roboto {
+	font-family: $public-sans;
+}
+
+/*====== Padding css starts ======*/
+$i: 0;
+
+@while $i<=50 {
+	.p-#{$i} {
+		padding: #{$i}px;
+	}
+
+	$i: $i + 5;
+}
+
+/*====== Padding css ends ======*/
+
+/*====== Padding-left css starts ======*/
+$i: 0;
+
+@while $i<=50 {
+	.p-l-#{$i} {
+		padding-left: #{$i}px;
+	}
+
+	$i: $i + 5;
+}
+
+/*====== Padding-left css ends ======*/
+
+/*====== Padding-top css starts ======*/
+$i: 0;
+
+@while $i<=50 {
+	.p-t-#{$i} {
+		padding-top: #{$i}px !important;
+	}
+
+	$i: $i + 5;
+}
+
+/*====== Padding-top css ends ======*/
+
+/*====== Padding-bottom css starts ======*/
+$i: 0;
+
+@while $i<=50 {
+	.p-b-#{$i} {
+		padding-bottom: #{$i}px !important;
+	}
+
+	$i: $i + 5;
+}
+
+/*====== Padding-bottom css ends ======*/
+
+/*====== Padding-right css starts ======*/
+$i: 0;
+
+@while $i<=50 {
+	.p-r-#{$i} {
+		padding-right: #{$i}px;
+	}
+
+	$i: $i + 5;
+}
+
+/*====== Padding-right css ends ======*/
+
+/*====== Margin css starts ======*/
+$i: 0;
+
+@while $i<=50 {
+	.m-#{$i} {
+		margin: #{$i}px !important;
+	}
+
+	$i: $i + 5;
+}
+
+/*====== Margin css ends ======*/
+
+/*====== Margin-top css starts ======*/
+$i: 0;
+
+@while $i<=50 {
+	.m-t-#{$i} {
+		margin-top: #{$i}px !important;
+	}
+
+	$i: $i + 5;
+}
+
+/*====== Margin-top css ends ======*/
+
+/*====== Margin-Bottom css starts ======*/
+$i: 0;
+
+@while $i<=50 {
+	.m-b-#{$i} {
+		margin-bottom: #{$i}px !important;
+	}
+
+	$i: $i + 5;
+}
+
+/*====== Margin-Bottom css ends ======*/
+
+/*====== Margin-left css starts ======*/
+$i: 0;
+
+@while $i<=50 {
+	.m-l-#{$i} {
+		margin-left: #{$i}px !important;
+	}
+
+	$i: $i + 5;
+}
+
+/*====== Margin-left css ends ======*/
+
+/*====== Margin-right css starts ======*/
+$i: 0;
+
+@while $i<=50 {
+	.m-r-#{$i} {
+		margin-right: #{$i}px;
+	}
+
+	$i: $i + 5;
+}
+
+/*====== Margin-right css ends ======*/
+
+/*====== Border-radius css starts ======*/
+$i: 0;
+
+@while $i<=10 {
+	.b-r-#{$i} {
+		border-radius: #{$i}px !important;
+	}
+
+	$i: $i + 1;
+}
+
+/*====== Border-radius css ends ======*/
+
+/*====== Font-size css starts ======*/
+$i: 12;
+
+@while $i<=100 {
+	.f-#{$i} {
+		font-size: #{$i}px !important;
+	}
+
+	$i: $i + 2;
+}
+
+/*====== Font-size css ends ======*/
+
+/*====== Font-weight css starts ======*/
+$i: 100, 300, 500, 400, 600, 700, 900;
+
+@each $val in $i {
+	.f-w-#{$val} {
+		font-weight: $val;
+	}
+}
+
+/*====== Font-weight css ends ======*/
+
+/*====== Font-style css starts ======*/
+$i: normal, italic, oblique, initial, inherit;
+
+@each $val in $i {
+	.f-s-#{$val} {
+		font-style: $val;
+	}
+}
+
+/*====== Font-style css ends ======*/
+
+/*====== Text-Decoration css starts ======*/
+
+$i: overline, line-through, underline, dashed, blink, dotted, initial, none, solid, wavy, inherit, double;
+
+@each $val in $i {
+	.text-#{$val} {
+		text-decoration: $val;
+	}
+}
+
+/*====== Text-Decoration css ends ======*/
+
+/*====== Vertical-Align css starts ======*/
+$i: baseline, sub, super, top, text-top, middle, bottom, text-bottom, initial, inherit;
+
+@each $val in $i {
+	.#{$val} {
+		vertical-align: $val;
+	}
+}
+
+/*====== Vertical-Align css ends ======*/
+
+/*====== Position css starts ======*/
+
+$i: static, absolute, fixed, relative, initial, inherit;
+
+@each $val in $i {
+	.p-#{$val} {
+		position: $val;
+	}
+}
+
+/*====== Position css ends ======*/
+
+/*====== Float css starts ======*/
+$i: left, right, none;
+
+@each $val in $i {
+	.f-#{$val} {
+		float: $val;
+	}
+}
+
+/*====== Float css ends ======*/
+
+/*====== Overflow css starts ======*/
+$i: hidden, visible, auto;
+
+@each $val in $i {
+	.o-#{$val} {
+		overflow: $val;
+	}
+}
+
+/*====== Overflow css ends ======*/
+
+/*====== Image-sizes css starts ======*/
+$i: 10;
+
+@while $i<=100 {
+	.img-#{$i} {
+		width: #{$i}px !important;
+	}
+
+	$i: $i + 10;
+}
+
+/*====== Image-sizes css ends ======*/
+
+/*======= Label-color css starts  ======= */
+
+.label {
+	border-radius: 2px;
+	color: $white;
+	font-size: 12px;
+	line-height: 1;
+	margin-bottom: 0;
+	text-transform: capitalize;
+}
+/*======= Label-color css ends  ======= */
+
+/*======= Badge-color css starts  ======= */
+
+.badge-primary {
+	background-color: var(--theme-strong) !important;
+}
+
+.badge-secondary {
+	background-color: var(--theme-secondary) !important;
+}
+
+/*======= Badge-color css end  ======= */
+
+/*======= Background-color css starts  ======= */
+.bg-primary {
+	background-color: var(--theme-color) !important;
+}
+
+.bg-secondary {
+	background-color: var(--theme-secondary) !important;
+}
+
+/*======= Background-color css end  ======= */
+
+/*======= Font-color css starts  ======= */
+.txt-primary {
+	color: var(--theme-ink) !important;
+}
+
+.txt-secondary {
+	color: var(--theme-secondary) !important;
+}
+
+/*======= Font-color css end  ======= */
+
+/*======= Button-color css starts  ======= */
+.btn-light {
+	background-color: $inner-bg !important;
+	border-color: $light-semi-gray !important;
+}
+
+/*======= Button-color css ends  ======= */
+
+/*====== Border width css starts ======*/
+$i: 1;
+
+@while $i<=10 {
+	.border-#{$i} {
+		border-width: #{$i}px !important;
+	}
+
+	$i: $i + 1;
+}
+
+/*====== Border width css ends ======*/
+
+.opacity-0 {
+	opacity: 0;
+}
+
+.map-block {
+	height: 350px;
+	width: 100%;
+}
+
+.map-js-height {
+	height: 500px;
+
+	.btn-group {
+		input {
+			background-color: tc($primary-color);
+
+			& + input {
+				background-color: $danger-color;
+			}
+		}
+	}
+}
+
+/**====== custom scrollbar css start ======**/
+.custom-scrollbar {
+	&::-webkit-scrollbar-track {
+		-webkit-box-shadow: inset 0 0 6px $light-gray;
+		box-shadow: inset 0 0 6px $light-gray;
+	}
+
+	&::-webkit-scrollbar {
+		width: 6px;
+	}
+
+	&::-webkit-scrollbar-thumb {
+		background-color: rgba(68, 102, 242, 0.15);
+	}
+}
+
+/**====== Custom scrollbar css end ======**/
+
+/**====== Animation css Start ======**/
+.comment {
+	color: #9f9ba5;
+	font-style: italic;
+}
+
+.line {
+	color: $dark-color;
+
+	pre {
+		font-size: 100%;
+	}
+}
+
+/**====== Animation css end ======**/
+
+/**====== list style css Start ======**/
+.list-circle {
+	list-style: circle;
+}
+
+/**====== list style css end ======**/
+
+/**====== Modal style css Start ======**/
+.theme-close {
+	opacity: 1;
+	height: 40px;
+	width: 40px;
+	position: absolute;
+	font-weight: 400;
+	z-index: 1;
+	right: 0;
+	background-color: $white !important;
+	border-radius: 5px;
+}
+
+/**====== Modal style css end ======**/
+
+/**====== Animation css start ======**/
+.options {
+	> div {
+		color: $gray-60;
+		display: inline-block;
+		padding: 2px 10px;
+		border: 1px solid;
+		margin: 0 8px 8px 0;
+		transition: all 0.3s ease;
+
+		&:hover {
+			background-color: tc($primary-color);
+			color: $white;
+			transition: all 0.3s ease;
+		}
+	}
+}
+
+/**====== Animation css Ends ======**/
+
+.modal-footer {
+	flex-wrap: wrap;
+}
+
+.img-cropper {
+	#putData {
+		margin-bottom: 0;
+	}
+
+	.img-container {
+		min-height: auto;
+		margin-bottom: 0;
+	}
+
+	.docs-data {
+		> .input-group {
+			&:last-child {
+				margin-bottom: 0;
+			}
+		}
+	}
+
+	.docs-preview {
+		margin-top: 20px;
+		margin-bottom: 10px;
+	}
+}
+
+.dropzone {
+	.dz-preview {
+		.dz-error-message {
+			background: $white !important;
+			color: tc-ink($primary-color) !important;
+			border: 1px solid tc($primary-color);
+
+			&:after {
+				border-bottom: 6px solid tc($primary-color) !important;
+			}
+		}
+	}
+}
+
+.typeahead {
+	.theme-form {
+		.form-group {
+			margin-bottom: 0;
+		}
+	}
+}
+
+.editor-statusbar {
+	border-bottom: 1px solid rgba($black, 0.125);
+}
+
+.page-builder {
+	.ge-canvas {
+		&.ge-editing {
+			.row {
+				padding: 30px;
+				margin-bottom: 0;
+				background-color: tc-alpha($primary-color, 0.02);
+			}
+		}
+	}
+
+	.btn-screen {
+		padding: 0 18px 0 0;
+	}
+}
+
+.bg-overlay {
+	&.active {
+		height: 100vh;
+		width: 100vw;
+		background-color: rgba($black, 0.2);
+		position: fixed;
+		z-index: 6;
+		top: 0;
+	}
+}
+
+button {
+	&:focus {
+		outline: none !important;
+	}
+}
+
+.dotted {
+	border-style: dotted;
+}
+
+.dashed {
+	border-style: dashed;
+}
+
+.double {
+	border-style: double;
+}
+
+.groove {
+	border-style: groove;
+}
+
+.ridge {
+	border-style: ridge;
+}
+
+.inset {
+	border-style: inset;
+}
+
+.outset {
+	border-style: outset;
+}
+
+@keyframes fadeIncustom {
+	0% {
+		opacity: 0;
+		top: 50px;
+	}
+
+	75% {
+		opacity: 0.6;
+		top: 0;
+	}
+
+	100% {
+		opacity: 1;
+	}
+}
+
+.daterangepicker {
+	select {
+		&.monthselect,
+		&.yearselect {
+			border-color: $light-semi-gray;
+			background-color: $white;
+			font-size: 14px;
+			color: var(--admin-muted);
+			padding: 5px 10px;
+			border-radius: 5px;
+			width: 46%;
+		}
+	}
+}
+
+@media (min-width: 991px) {
+	::-webkit-scrollbar-track {
+		-webkit-box-shadow: inset 0 0 6px tc-alpha($primary-color, 0.1);
+		box-shadow: inset 0 0 6px tc-alpha($primary-color, 0.1);
+		background-color: #f5f5f5;
+		border-radius: 5px;
+	}
+
+	::-webkit-scrollbar {
+		width: 6px;
+		height: 6px;
+		background-color: #fdf9f9;
+	}
+
+	::-webkit-scrollbar-thumb {
+		background-color: tc-alpha($primary-color, 0.5);
+		border-radius: 5px;
+	}
+}
+
+.feather-icons {
+	line-height: 1;
+}
+
+.cursor-pointer {
+	cursor: pointer;
+}
+
+.border-up-class {
+	border-top: 1px solid #eee;
+}
+
+.custom-margin {
+	margin-top: -10px;
+	margin-bottom: 10px;
+}
+
+.mt-custom {
+	margin-top: 12px;
+}
+
+.fs-17 {
+	font-size: calc(14px + (17 - 14) * ((100vw - 320px) / (1920 - 320)));
+}
+
+.rating-sec {
+	color: #f7b94a;
+	font-size: 20px;
+	gap: 6px;
+}
+
+.ck {
+	&.ck-editor {
+		z-index: 0;
+	}
+	&.ck-editor__editable {
+		&.ck-focused {
+			&:not(.ck-editor__nested-editable) {
+				box-shadow: none !important;
+			}
+		}
+	}
+}
+
+.offcanvas {
+	visibility: visible;
+}
+
+.w-webkit {
+	width: -webkit-fill-available;
+}
+
+.ck-content {
+	ul {
+		padding-left: 2rem;
+	}
+}
+
+// Toasts (owner, 19 Dec 2026, brief "Dropdowns, alerts and screen polish", N4–N6; the component is
+// shared/ui/toast/admin-toast.ts). Light mode: the drawn "filled family" (al-04-proposed-B): filled colour, white
+// text (dark text on amber), its icon, a visible ×, a title line, and for errors the fix and who can do it. Dark mode:
+// the drawn "white card with a coloured edge" (al-04-proposed-A), below. Both modes keep one box (a 1px edge and a
+// 5px left edge, painted in the fill colour in light mode), because the dark file may only change colours.
+// Every line of every kind reaches 4.5:1 in both modes, the 80% "Who can fix it" line and the × included (owner,
+// 22 Dec 2026, BD-TOAST: "Darker shades of the same hues, so every line passes 4.5:1"); the fills are darker shades
+// of the drawn hues. shared/ui/toast/toast-colours.spec.ts reads this block and measures every line.
+#toast-container {
+	> .ngx-toastr {
+		--toast-fill: var(--toast-kind);
+		--toast-edge: var(--toast-kind);
+		--toast-side: var(--toast-kind);
+		--toast-text: #fff;
+		--toast-link: inherit;
+		--toast-close: inherit;
+		--toast-close-opacity: 0.9;
+		--toast-shadow: rgba(16, 40, 34, 0.22);
+		width: 460px !important;
+		max-width: calc(100vw - 32px);
+		margin-top: 20px !important;
+		padding: 13px 45px 13px 49px !important;
+		border: 1px solid var(--toast-edge) !important;
+		border-left: 5px solid var(--toast-side) !important;
+		border-radius: 10px !important;
+		background-color: var(--toast-fill) !important;
+		background-image: var(--toast-icon) !important;
+		background-origin: border-box;
+		background-position: 16px 15px !important;
+		background-repeat: no-repeat;
+		background-size: 24px !important;
+		box-shadow: 0 10px 28px var(--toast-shadow) !important;
+		color: var(--toast-text) !important;
+		opacity: 1;
+
+		&.toast-has-action {
+			cursor: default;
+		}
+
+		.toast-close-button {
+			position: absolute;
+			top: 8px;
+			right: 10px;
+			width: 28px;
+			height: 28px;
+			float: none;
+			padding: 0;
+			border: 0;
+			background: transparent;
+			color: var(--toast-close);
+			font-size: 22px;
+			line-height: 1;
+			text-shadow: none;
+			opacity: var(--toast-close-opacity);
+			cursor: pointer;
+
+			&:hover,
+			&:focus-visible {
+				color: var(--toast-close);
+				opacity: 1;
+			}
+		}
+
+		.toast-title {
+			margin-bottom: 2px;
+			font-size: 14.5px;
+			font-weight: 700;
+		}
+
+		.toast-message {
+			font-size: 14px;
+			font-weight: 500;
+			line-height: 1.45;
+		}
+
+		.toast-fix {
+			margin-top: 6px;
+			font-size: 13.5px;
+			font-weight: 600;
+		}
+
+		.toast-who {
+			margin-top: 4px;
+			font-size: 12.5px;
+			opacity: 0.8;
+		}
+
+		.toast-fix a,
+		.toast-message a {
+			color: var(--toast-link) !important;
+			text-decoration: underline !important;
+			text-underline-offset: 2px;
+		}
+	}
+
+	// The theme colour's deep shade, worked out from the Brand Kit colour (utils/_admin-colours.scss): #096e5a today.
+	> .toast-success {
+		--toast-kind: var(--theme-deep);
+		--toast-icon: url('data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%2210%22%20fill%3D%22rgba(255%2C255%2C255%2C.25)%22%2F%3E%3Cpath%20d%3D%22M7%2012.5l3.2%203.2L17%209%22%20stroke%3D%22white%22%20stroke-width%3D%222.2%22%20fill%3D%22none%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fsvg%3E');
+	}
+
+	> .toast-warning {
+		--toast-kind: #f4b52a;
+		--toast-text: #2b2000;
+		--toast-icon: url('data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20d%3D%22M12%202.8L22.3%2020.5H1.7z%22%20fill%3D%22rgba(0%2C0%2C0%2C.18)%22%20stroke%3D%22rgba(0%2C0%2C0%2C.18)%22%20stroke-width%3D%221.5%22%20stroke-linejoin%3D%22round%22%2F%3E%3Cpath%20d%3D%22M12%209v5.2%22%20stroke%3D%22white%22%20stroke-width%3D%222.2%22%20stroke-linecap%3D%22round%22%2F%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2217.4%22%20r%3D%221.3%22%20fill%3D%22white%22%2F%3E%3C%2Fsvg%3E');
+	}
+
+	// The drawn red (#d93636), darker.
+	> .toast-error {
+		--toast-kind: #b92323;
+		--toast-icon: url('data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%2210%22%20fill%3D%22rgba(255%2C255%2C255%2C.25)%22%2F%3E%3Cpath%20d%3D%22M8.5%208.5l7%207M15.5%208.5l-7%207%22%20stroke%3D%22white%22%20stroke-width%3D%222.2%22%20stroke-linecap%3D%22round%22%2F%3E%3C%2Fsvg%3E');
+	}
+
+	// Not drawn in the brief (only success, warning and error are): the same filled box in the admin's info blue, 2%
+	// deeper so its "Who can fix it" line passes too (#03679e).
+	> .toast-info {
+		--toast-kind: color-mix(in srgb, var(--admin-info) 98%, #000);
+		--toast-icon: url('data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%2210%22%20fill%3D%22rgba(255%2C255%2C255%2C.25)%22%2F%3E%3Cpath%20d%3D%22M12%2011v6%22%20stroke%3D%22white%22%20stroke-width%3D%222.2%22%20stroke-linecap%3D%22round%22%2F%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%227.6%22%20r%3D%221.3%22%20fill%3D%22white%22%2F%3E%3C%2Fsvg%3E');
+	}
+}
+
+// Dark mode: the white card with a coloured edge, as drawn (N6).
+body.dark-only #toast-container {
+	> .ngx-toastr {
+		--toast-fill: #fff;
+		--toast-edge: #e2e8e6;
+		--toast-text: #1f2b29;
+		// The theme colour's deep shade: the drawn #0b8a72 reached only 4.3:1 on white.
+		--toast-link: var(--theme-deep);
+		--toast-close: #3d4a47;
+		--toast-close-opacity: 0.75;
+		--toast-shadow: rgba(16, 40, 34, 0.16);
+	}
+
+	> .toast-success {
+		--toast-side: var(--theme-color);
+		--toast-icon: url('data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%2210%22%20fill%3D%22%230da487%22%2F%3E%3Cpath%20d%3D%22M7%2012.5l3.2%203.2L17%209%22%20stroke%3D%22white%22%20stroke-width%3D%222.2%22%20fill%3D%22none%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fsvg%3E');
+	}
+
+	> .toast-warning {
+		--toast-side: #e8a317;
+		--toast-icon: url('data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20d%3D%22M12%202.8L22.3%2020.5H1.7z%22%20fill%3D%22%23e8a317%22%20stroke%3D%22%23e8a317%22%20stroke-width%3D%221.5%22%20stroke-linejoin%3D%22round%22%2F%3E%3Cpath%20d%3D%22M12%209v5.2%22%20stroke%3D%22white%22%20stroke-width%3D%222.2%22%20stroke-linecap%3D%22round%22%2F%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2217.4%22%20r%3D%221.3%22%20fill%3D%22white%22%2F%3E%3C%2Fsvg%3E');
+	}
+
+	> .toast-error {
+		--toast-side: #e03e3e;
+		--toast-icon: url('data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%2210%22%20fill%3D%22%23e03e3e%22%2F%3E%3Cpath%20d%3D%22M8.5%208.5l7%207M15.5%208.5l-7%207%22%20stroke%3D%22white%22%20stroke-width%3D%222.2%22%20stroke-linecap%3D%22round%22%2F%3E%3C%2Fsvg%3E');
+	}
+
+	> .toast-info {
+		--toast-side: #0369a1;
+		--toast-icon: url('data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%2210%22%20fill%3D%22%230369a1%22%2F%3E%3Cpath%20d%3D%22M12%2011v6%22%20stroke%3D%22white%22%20stroke-width%3D%222.2%22%20stroke-linecap%3D%22round%22%2F%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%227.6%22%20r%3D%221.3%22%20fill%3D%22white%22%2F%3E%3C%2Fsvg%3E');
+	}
+}
+
+hr {
+	border-color: #eee;
+	opacity: 1;
+}
+
+.custom-editor {
+	// border: 1px solid #eee;
+	// border-radius: 6px;
+	// background-color: #f9f9f6;
+
+	.NgxEditor__MenuBar {
+		background-color: #f9f9f6;
+		border: 1px solid #eee;
+		border-radius: 6px 6px 0 0;
+		border-bottom: 0;
+	}
+
+	button {
+		background-color: $white;
+		border: 1px solid var(--theme-color);
+		color: var(--theme-ink);
+		border-radius: 5px;
+		margin-top: 8px;
+	}
+
+	.NgxEditor {
+		border: 1px solid #eee;
+		border-radius: 0 0 6px 6px;
+		background-color: #f9f9f6;
+		// border-top: 1px solid #eee;
+	}
+
+	.NgxEditor__Content {
+		min-height: 160px;
+	}
+
+	.NgxEditor__Seperator {
+		border-color: #eee;
+	}
+
+	.NgxEditor__Dropdown .NgxEditor__Dropdown--Selected,
+	.NgxEditor__Dropdown .NgxEditor__Dropdown--Open {
+		color: var(--theme-ink);
+		background-color: color-mix(in srgb, var(--theme-color) 7%, transparent);
+	}
+
+	.NgxEditor__MenuItem.NgxEditor__MenuItem--Active,
+	.NgxEditor__MenuItem .NgxEditor__MenuItem--Active {
+		color: var(--theme-ink);
+		background-color: color-mix(in srgb, var(--theme-color) 7%, transparent);
+	}
+
+	.NgxEditor__Popup--Form {
+		input {
+			border: 1px solid #efefef !important;
+			background-color: #f9f9f6 !important;
+			box-shadow: none !important;
+		}
+	}
+}

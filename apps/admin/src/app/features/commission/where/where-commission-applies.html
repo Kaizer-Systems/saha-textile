@@ -1,0 +1,506 @@
+<app-page-wrapper
+	[gridClass]="'col-sm-12'"
+	[title]="'scm_where_title'"
+>
+	<div
+		button
+		class="d-flex flex-wrap gap-2"
+	>
+		<a
+			class="align-items-center btn btn-outline d-flex"
+			id="scm_to_rule_sets"
+			[routerLink]="['/setting/commission-rules']"
+		>
+			{{ 'scm_rule_sets_title' | transloco }}
+		</a>
+		@if (canChange()) {
+		<button
+			type="button"
+			class="align-items-center btn btn-theme d-flex"
+			id="scm_add_exception"
+			[disabled]="!on()"
+			(click)="add()"
+		>
+			<i
+				class="ri-add-line"
+				aria-hidden="true"
+			></i>
+			{{ 'ship_add_exception' | transloco }}
+		</button>
+		}
+	</div>
+	@if (where.isPending()) {
+	<div class="table-loader">
+		<span>{{ 'please_wait' | transloco }}...</span>
+	</div>
+	} @if (where.data(); as w) {
+	<!-- Pictures b2 and f1: the Sales commission switch for the whole business, in the counter's own switch card. -->
+	<div
+		class="card mb-3"
+		id="scm_switch_card"
+	>
+		<div class="card-body">
+			<div class="d-flex align-items-center justify-content-between flex-wrap gap-3">
+				<div>
+					<div class="form-check form-switch mb-0 ps-0">
+						<label class="switch">
+							<input
+								type="checkbox"
+								id="scm_switch"
+								[checked]="w.settings.enabled"
+								[disabled]="!canChange() || saving()"
+								(change)="toggle($any($event.target))"
+							/>
+							<span class="switch-state"></span>
+						</label>
+						<label
+							class="ms-2"
+							for="scm_switch"
+						>
+							<b>{{ 'scm_sales_commission' | transloco }}</b>
+						</label>
+					</div>
+					<p class="help-text mt-1 mb-0">
+						@if (w.settings.enabled) { @if (w.settings.switchedAt) { {{ 'scm_switch_on_since' | transloco: {
+						date: day(w.settings.switchedAt) } }} } {{ 'scm_switch_on_help' | transloco }} } @else { @if
+						(w.settings.switchedAt) { @if (w.switchedByName) { {{ 'scm_switch_off_since_by' | transloco: {
+						date: day(w.settings.switchedAt), name: w.switchedByName } }} } @else { {{
+						'scm_switch_off_since' | transloco: { date: day(w.settings.switchedAt) } }} } } @else { {{
+						'scm_switch_never_on' | transloco }} } {{ 'scm_switch_off_help' | transloco }} }
+					</p>
+				</div>
+			</div>
+		</div>
+	</div>
+	@if (!w.settings.enabled) {
+	<p
+		class="help-text mb-2"
+		id="scm_off_note"
+	>
+		{{ 'scm_off_kept' | transloco }}
+	</p>
+	}
+	<!-- f1: off, the shops and exceptions stay as they were, greyed out, and work again when it is turned on. -->
+	<div
+		[class.opacity-50]="!w.settings.enabled"
+		[class.pe-none]="!w.settings.enabled"
+		[attr.aria-disabled]="!w.settings.enabled"
+	>
+		<p class="help-text mb-3">{{ 'scm_shops_help' | transloco }}</p>
+		<div
+			class="d-none d-lg-block table-responsive datatable-wrapper border-table"
+			id="scm_shops"
+		>
+			<table class="all-package theme-table no-footer table">
+				<thead>
+					<tr>
+						<th>{{ 'scm_col_shop' | transloco }}</th>
+						<th>{{ 'scm_col_commission' | transloco }}</th>
+						<th>{{ 'scm_col_rule_set' | transloco }}</th>
+						<th>{{ 'scm_col_since' | transloco }}</th>
+					</tr>
+				</thead>
+				<tbody>
+					@for (shop of shops(); track shop.locationId) {
+					<tr [attr.data-location-id]="shop.locationId">
+						<td><b>{{ shop.name }}</b></td>
+						<td>
+							<ng-container
+								[ngTemplateOutlet]="shopSwitch"
+								[ngTemplateOutletContext]="{ shop }"
+							/>
+						</td>
+						<td class="text-start">
+							<ng-container
+								[ngTemplateOutlet]="shopRuleSet"
+								[ngTemplateOutletContext]="{ shop }"
+							/>
+						</td>
+						<td>{{ shop.enabled ? day(shop.since) : '—' }}</td>
+					</tr>
+					} @empty {
+					<tr>
+						<td
+							colspan="4"
+							class="text-muted"
+						>
+							{{ 'scm_no_shops' | transloco }}
+						</td>
+					</tr>
+					}
+				</tbody>
+			</table>
+		</div>
+		<!-- Below desktop width each shop is a small card, two to a row on a tablet. -->
+		<div class="row g-2 d-lg-none text-start">
+			@for (shop of shops(); track shop.locationId) {
+			<div class="col-md-6 col-12">
+				<div class="h-100 rounded border p-2">
+					<div class="fw-medium">{{ shop.name }}</div>
+					<div class="small mt-2">
+						<span class="d-block text-muted">{{ 'scm_col_commission' | transloco }}</span>
+						<ng-container
+							[ngTemplateOutlet]="shopSwitch"
+							[ngTemplateOutletContext]="{ shop }"
+						/>
+					</div>
+					<div class="small mt-2">
+						<span class="d-block text-muted">{{ 'scm_col_rule_set' | transloco }}</span>
+						<ng-container
+							[ngTemplateOutlet]="shopRuleSet"
+							[ngTemplateOutletContext]="{ shop }"
+						/>
+					</div>
+					<div class="small mt-2">
+						<span class="d-block text-muted">{{ 'scm_col_since' | transloco }}</span>
+						{{ shop.enabled ? day(shop.since) : '—' }}
+					</div>
+				</div>
+			</div>
+			} @empty {
+			<p class="text-muted mb-0">{{ 'scm_no_shops' | transloco }}</p>
+			}
+		</div>
+		@if (missing()) {
+		<p
+			class="small text-danger mt-2 mb-0"
+			id="scm_rule_set_missing"
+		>
+			{{ 'scm_shop_needs_rule_set' | transloco }}
+		</p>
+		} @if (canChange()) {
+		<div class="d-flex justify-content-end my-3">
+			<button
+				type="button"
+				class="btn btn-theme"
+				id="scm_shops_save"
+				[disabled]="saving() || !changed() || missing() || !w.settings.enabled"
+				(click)="saveShops()"
+			>
+				{{ 'save' | transloco }}
+			</button>
+		</div>
+		}
+
+		<label class="form-label-title d-block mt-3 mb-2">{{ 'ship_exceptions' | transloco }}</label>
+		<div
+			class="d-none d-lg-block table-responsive datatable-wrapper border-table"
+			id="scm_exceptions"
+		>
+			<table class="all-package theme-table no-footer table">
+				<thead>
+					<tr>
+						<th>{{ 'ship_applies_to' | transloco }}</th>
+						<th>{{ 'scm_col_rule_set' | transloco }}</th>
+						<th>{{ 'scm_col_since' | transloco }}</th>
+						@if (canChange()) {
+						<th>{{ 'actions' | transloco }}</th>
+						}
+					</tr>
+				</thead>
+				<tbody>
+					@for (row of w.exceptions; track row.exception.id) {
+					<tr [attr.data-exception-id]="row.exception.id">
+						<td>
+							{{ appliesTo(row) }} @if (row.exception.note) {
+							<div class="small text-muted">{{ row.exception.note }}</div>
+							}
+						</td>
+						<td>{{ choiceLabel(row) }}</td>
+						<td>{{ day(row.exception.since) }}</td>
+						@if (canChange()) {
+						<td>
+							<ng-container
+								[ngTemplateOutlet]="exceptionActions"
+								[ngTemplateOutletContext]="{ row }"
+							/>
+						</td>
+						}
+					</tr>
+					} @empty {
+					<tr>
+						<td
+							[attr.colspan]="canChange() ? 4 : 3"
+							class="text-muted"
+						>
+							{{ 'scm_no_exceptions' | transloco }}
+						</td>
+					</tr>
+					}
+				</tbody>
+			</table>
+		</div>
+		<div class="row g-2 d-lg-none text-start">
+			@for (row of w.exceptions; track row.exception.id) {
+			<div class="col-md-6 col-12">
+				<div class="h-100 rounded border p-2">
+					<div class="d-flex align-items-start justify-content-between gap-2">
+						<div class="fw-medium">
+							{{ appliesTo(row) }} @if (row.exception.note) {
+							<div class="small text-muted fw-normal">{{ row.exception.note }}</div>
+							}
+						</div>
+						@if (canChange()) {
+						<div class="text-nowrap">
+							<ng-container
+								[ngTemplateOutlet]="exceptionActions"
+								[ngTemplateOutletContext]="{ row }"
+							/>
+						</div>
+						}
+					</div>
+					<div class="d-flex small mt-2 flex-wrap gap-3">
+						<div>
+							<span class="d-block text-muted">{{ 'scm_col_rule_set' | transloco }}</span>
+							{{ choiceLabel(row) }}
+						</div>
+						<div>
+							<span class="d-block text-muted">{{ 'scm_col_since' | transloco }}</span>
+							{{ day(row.exception.since) }}
+						</div>
+					</div>
+				</div>
+			</div>
+			} @empty {
+			<p class="text-muted mb-0">{{ 'scm_no_exceptions' | transloco }}</p>
+			}
+		</div>
+	</div>
+	<div
+		class="alert alert-info d-flex align-items-start mt-3 gap-2"
+		role="note"
+		id="scm_which_wins"
+		[class.opacity-50]="!w.settings.enabled"
+	>
+		<i
+			class="ri-route-line mt-1"
+			aria-hidden="true"
+		></i>
+		<div>
+			<b>{{ 'ship_which_wins' | transloco }}</b>
+			<ol class="mt-1 mb-0">
+				<li>{{ 'scm_wins_1' | transloco }}</li>
+				<li>{{ 'scm_wins_2' | transloco }}</li>
+				<li>{{ 'scm_wins_3' | transloco }}</li>
+				<li>{{ 'scm_wins_4' | transloco }}</li>
+			</ol>
+		</div>
+	</div>
+	}
+</app-page-wrapper>
+
+<ng-template
+	#shopSwitch
+	let-shop="shop"
+>
+	<label class="switch mb-0">
+		<input
+			type="checkbox"
+			[checked]="shop.enabled"
+			[disabled]="!canChange() || !on()"
+			[attr.aria-label]="'scm_shop_commission' | transloco: { shop: shop.name }"
+			(change)="patchShop(shop.locationId, { enabled: $any($event.target).checked })"
+		/>
+		<span class="switch-state"></span>
+	</label>
+</ng-template>
+
+<ng-template
+	#shopRuleSet
+	let-shop="shop"
+>
+	@if (shop.enabled) {
+	<select2
+		class="custom-select keep-case"
+		[data]="ruleSetOptions()"
+		[value]="shop.ruleSetId ?? ''"
+		[disabled]="!canChange() || !on()"
+		(update)="patchShop(shop.locationId, { ruleSetId: $any($event.value) || null })"
+	/>
+	} @else { — }
+</ng-template>
+
+<ng-template
+	#exceptionActions
+	let-row="row"
+>
+	<ul id="actions">
+		<li>
+			<a
+				href="javascript:void(0)"
+				class="text-success"
+				[title]="'edit' | transloco"
+				[attr.aria-label]="'edit' | transloco"
+				(click)="edit(row)"
+			>
+				<i class="ri-pencil-line"></i>
+			</a>
+		</li>
+		<li>
+			<a
+				href="javascript:void(0)"
+				class="text-danger"
+				[title]="'delete' | transloco"
+				[attr.aria-label]="'delete' | transloco"
+				(click)="remove(row)"
+			>
+				<i class="ri-delete-bin-line"></i>
+			</a>
+		</li>
+	</ul>
+</ng-template>
+
+<ng-template
+	#exceptionPopup
+	let-modal
+>
+	@if (draft(); as current) {
+	<div class="modal-header">
+		<h2 id="scm_exception_title">{{ (current.id ? 'ship_edit_exception' : 'ship_add_exception') | transloco }}</h2>
+		<button
+			type="button"
+			class="btn btn-close"
+			[title]="'close' | transloco"
+			[attr.aria-label]="'close' | transloco"
+			(click)="modal.dismiss()"
+		>
+			<i class="ri-close-line"></i>
+		</button>
+	</div>
+	<div class="modal-body theme-form theme-form-2">
+		<app-form-fields
+			[label]="'ship_applies_to'"
+			[labelClass]="'form-label-title col-sm-3 mb-0'"
+			[gridClass]="'col-sm-9'"
+		>
+			<div class="d-flex gap-3">
+				@for (kind of ['employee', 'designation']; track kind) {
+				<div class="form-check">
+					<input
+						class="form-check-input"
+						type="radio"
+						name="scm_target_kind"
+						[id]="'scm_target_' + kind"
+						[checked]="current.kind === kind"
+						[disabled]="!!current.id"
+						(change)="patch({ kind: $any(kind) })"
+					/>
+					<label
+						class="form-check-label"
+						[for]="'scm_target_' + kind"
+					>
+						{{ 'scm_target_' + kind | transloco }}
+					</label>
+				</div>
+				}
+			</div>
+		</app-form-fields>
+		@if (current.kind === 'employee') {
+		<app-form-fields
+			[label]="'scm_target_employee'"
+			[required]="true"
+			[labelClass]="'form-label-title col-sm-3 mb-0'"
+			[gridClass]="'col-sm-9'"
+		>
+			@if (current.id) {
+			<b class="d-block pt-1">{{ personName(current) }}</b>
+			} @else {
+			<select2
+				class="custom-select keep-case"
+				id="scm_exception_person"
+				[placeholder]="'counter_sold_by_find' | transloco"
+				[data]="personOptions()"
+				[value]="current.employeeId"
+				[minCountForSearch]="0"
+				(update)="patch({ employeeId: $any($event.value) ?? '' })"
+			/>
+			}
+		</app-form-fields>
+		} @else {
+		<app-form-fields
+			[label]="'designation'"
+			[required]="true"
+			[labelClass]="'form-label-title col-sm-3 mb-0'"
+			[gridClass]="'col-sm-9'"
+		>
+			@if (current.id) {
+			<b class="d-block pt-1">{{ current.designation }}</b>
+			} @else {
+			<select2
+				class="custom-select keep-case"
+				id="scm_exception_designation"
+				[placeholder]="'scm_choose_designation' | transloco"
+				[data]="designationOptions()"
+				[value]="current.designation"
+				(update)="patch({ designation: $any($event.value) ?? '' })"
+			/>
+			}
+		</app-form-fields>
+		}
+		<app-form-fields
+			[label]="'scm_col_shop'"
+			[labelClass]="'form-label-title col-sm-3 mb-0'"
+			[gridClass]="'col-sm-9'"
+		>
+			<select2
+				class="custom-select keep-case"
+				id="scm_exception_shop"
+				[data]="shopOptions()"
+				[value]="current.locationId"
+				(update)="patch({ locationId: $any($event.value) ?? '' })"
+			/>
+		</app-form-fields>
+		<app-form-fields
+			[label]="'scm_col_rule_set'"
+			[required]="true"
+			[labelClass]="'form-label-title col-sm-3 mb-0'"
+			[gridClass]="'col-sm-9'"
+		>
+			<select2
+				class="custom-select keep-case"
+				id="scm_exception_choice"
+				[placeholder]="'ship_choose_rule_set' | transloco"
+				[data]="choiceOptions()"
+				[value]="current.choice"
+				(update)="patch({ choice: $any($event.value) ?? '' })"
+			/>
+			<p class="help-text mb-0">{{ 'scm_exception_choice_help' | transloco }}</p>
+		</app-form-fields>
+		<app-form-fields
+			[label]="'ship_note'"
+			[for]="'scm_exception_note'"
+			[labelClass]="'form-label-title col-sm-3 mb-0'"
+			[gridClass]="'col-sm-9'"
+		>
+			<input
+				class="form-control"
+				id="scm_exception_note"
+				maxlength="200"
+				[ngModel]="current.note"
+				(ngModelChange)="patch({ note: $event })"
+			/>
+		</app-form-fields>
+	</div>
+	<div class="modal-footer">
+		<div class="left-part"></div>
+		<div class="right-part d-flex gap-2">
+			<button
+				type="button"
+				class="btn btn-outline"
+				(click)="modal.dismiss()"
+			>
+				{{ 'cancel' | transloco }}
+			</button>
+			<button
+				type="button"
+				class="btn btn-theme"
+				id="scm_exception_save"
+				[disabled]="!draftValid() || saving()"
+				(click)="saveException()"
+			>
+				{{ 'save' | transloco }}
+			</button>
+		</div>
+	</div>
+	}
+</ng-template>

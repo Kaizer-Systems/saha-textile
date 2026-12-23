@@ -1,0 +1,295 @@
+<!--
+	The page a personal offers link opens (consent brief, approved 23 Dec 2026), built only from existing parts: the
+	sign-in page's layout and card (log-in-section, log-in-box, log-in-title, input-box, forgot-box), the checkout's
+	"Buying as" radios (form-check, form-check-input), the Offers page's coupon card (coupon-box, coupon-name,
+	coupon-content, coupon-apply, coupon-code, copy-btn) and the home page's newsletter box. Nothing custom.
+-->
+<app-breadcrumb [breadcrumb]="breadcrumb()" />
+<section class="log-in-section background-image-2 section-b-space">
+	<div class="container-fluid-lg w-100">
+		<div class="row">
+			<div class="col-xxl-6 col-xl-5 col-lg-6 d-lg-block d-none ms-auto">
+				<div class="image-contain">
+					<img
+						src="assets/images/inner-page/log-in.png"
+						class="img-fluid"
+						alt=""
+					/>
+				</div>
+			</div>
+			<div class="col-xxl-4 col-xl-5 col-lg-6 col-sm-8 mx-auto">
+				<div
+					class="log-in-box"
+					aria-live="polite"
+				>
+					@let v = view(); @if (v.kind === 'loading') {
+					<div class="log-in-title">
+						<h3>{{ 'ofr_title' | transloco }}</h3>
+					</div>
+					<p class="text-content mb-0">{{ 'loading' | transloco }}</p>
+					} @if (v.kind === 'stop') {
+					<div class="log-in-title">
+						<h3>{{ channelTitle(v.link.channel) | transloco }}</h3>
+						@if (v.link.state === 'already_off') {
+						<h4>{{ 'ofr_already_off_' + v.link.channel | transloco }}</h4>
+						} @else {
+						<h4>{{ 'ofr_stop_question' | transloco: { address: v.link.maskedAddress } }}</h4>
+						}
+					</div>
+					<div class="input-box">
+						@if (v.link.state === 'already_off') {
+						<div class="row g-4">
+							<div class="col-12">
+								<button
+									type="button"
+									class="btn btn-animation justify-content-center w-100"
+									id="offers_turn_back_on_btn"
+									[disabled]="busy()"
+									(click)="restore()"
+								>
+									{{ 'ofr_turn_back_on' | transloco }}
+								</button>
+							</div>
+							<div class="col-12">
+								<div class="forgot-box">
+									<a
+										class="forgot-password"
+										routerLink="/account/notifications"
+									>
+										{{ 'ofr_manage' | transloco }}
+									</a>
+								</div>
+							</div>
+						</div>
+						} @else {
+						<form
+							class="row g-4"
+							(submit)="$event.preventDefault(); confirmStop()"
+						>
+							<div class="col-12">
+								<p class="text-content mb-0">{{ 'ofr_still_come_either' | transloco }}</p>
+							</div>
+							@if (v.link.state === 'choose') {
+							<fieldset class="col-12">
+								<legend class="visually-hidden">{{ 'ofr_what_to_stop' | transloco }}</legend>
+								<div class="form-check mb-2">
+									<input
+										class="form-check-input"
+										type="radio"
+										name="stop_what"
+										id="stop_this"
+										[checked]="scope() === 'channel'"
+										(change)="scope.set('channel')"
+									/>
+									<label
+										class="form-check-label"
+										for="stop_this"
+									>
+										{{ stopWords(v.link.channel, true) | transloco }}
+									</label>
+								</div>
+								<div class="form-check">
+									<input
+										class="form-check-input"
+										type="radio"
+										name="stop_what"
+										id="stop_all"
+										[checked]="scope() === 'all'"
+										(change)="scope.set('all')"
+									/>
+									<label
+										class="form-check-label"
+										for="stop_all"
+									>
+										{{ 'ofr_stop_all' | transloco }}
+									</label>
+								</div>
+							</fieldset>
+							} @else {
+							<!-- Only this channel is on (or a guest): no choice, the words of what Confirm stops. -->
+							<div class="col-12">
+								<p class="mb-0">{{ stopWords(v.link.channel, false) | transloco }}</p>
+							</div>
+							}
+							<div class="col-12">
+								<button
+									type="submit"
+									class="btn btn-animation justify-content-center w-100"
+									id="offers_confirm_btn"
+									[disabled]="busy()"
+								>
+									{{ 'confirm' | transloco }}
+								</button>
+							</div>
+							<div class="col-12">
+								<div class="forgot-box">
+									<a
+										class="forgot-password"
+										routerLink="/"
+									>
+										{{ 'ofr_keep' | transloco }}
+									</a>
+								</div>
+							</div>
+						</form>
+						}
+					</div>
+					} @if (v.kind === 'done') {
+					<div class="log-in-title">
+						<h3>{{ 'ofr_title' | transloco }}</h3>
+						<h4>{{ channelsWords('ofr_done', v.stopped) | transloco }}</h4>
+					</div>
+					<div class="input-box">
+						<div class="row g-4">
+							<div class="col-12">
+								<p class="text-content mb-0">{{ 'ofr_still_come' | transloco }}</p>
+							</div>
+							@if (v.undoToken) {
+							<div class="col-12">
+								<button
+									type="button"
+									class="btn btn-animation justify-content-center w-100"
+									id="offers_undo_btn"
+									[disabled]="busy()"
+									(click)="restore()"
+								>
+									{{ 'ofr_undo' | transloco }}
+								</button>
+							</div>
+							}
+							<div class="col-12">
+								<div class="forgot-box">
+									<a
+										class="forgot-password"
+										routerLink="/account/notifications"
+									>
+										{{ 'ofr_manage' | transloco }}
+									</a>
+								</div>
+							</div>
+						</div>
+					</div>
+					} @if (v.kind === 'restored') {
+					<div class="log-in-title">
+						<h3>{{ 'ofr_title' | transloco }}</h3>
+						<h4>{{ channelsWords('ofr_back_on', v.restored) | transloco }}</h4>
+					</div>
+					<div class="input-box">
+						<div class="row g-4">
+							<div class="col-12">
+								<div class="forgot-box">
+									<a
+										class="forgot-password"
+										routerLink="/account/notifications"
+									>
+										{{ 'ofr_manage' | transloco }}
+									</a>
+								</div>
+							</div>
+						</div>
+					</div>
+					} @if (v.kind === 'confirmed') {
+					<div class="log-in-title">
+						<h3>
+							{{ (v.result.status === 'already' ? 'ofr_already_on_list' : 'ofr_on_list') | transloco }}
+						</h3>
+						<h4>{{ 'ofr_to_email' | transloco: { address: v.result.maskedEmail } }}</h4>
+					</div>
+					<div class="input-box">
+						<div class="row g-4">
+							<div class="col-12">
+								<p class="text-content mb-0">{{ 'ofr_thanks' | transloco }}</p>
+							</div>
+							@if (v.result.coupon; as coupon) { @if (couponLines(v.result); as lines) {
+							<div
+								class="col-12"
+								id="welcome_coupon"
+							>
+								<div class="coupon-box">
+									<div class="coupon-name">
+										<div class="card-name">
+											<div>
+												<h5 class="fw-semibold dark-text">
+													{{ 'ofr_welcome_coupon' | transloco }}
+												</h5>
+											</div>
+										</div>
+									</div>
+									<div class="coupon-content">
+										<p>{{ lines.gives }} @if (lines.until) { {{ lines.until }} }</p>
+										<div class="coupon-apply">
+											<h6 class="coupon-code success-color">#{{ coupon.code }}</h6>
+											<a
+												href="javascript:void(0)"
+												role="button"
+												class="btn theme-btn border-btn copy-btn mt-0"
+												(click)="copyCode(coupon.code)"
+											>
+												{{ 'copy_code' | transloco }}
+											</a>
+										</div>
+									</div>
+								</div>
+							</div>
+							} } @if (v.result.couponEnded) {
+							<div class="col-12">
+								<p class="text-content mb-0">{{ 'ofr_coupon_ended' | transloco }}</p>
+							</div>
+							}
+							<div class="col-12">
+								<a
+									class="btn btn-animation justify-content-center w-100"
+									routerLink="/auth/register"
+								>
+									{{ 'ofr_create_account' | transloco }}
+								</a>
+							</div>
+							<div class="col-12">
+								<p class="text-content mb-0">{{ 'ofr_carry_over' | transloco }}</p>
+							</div>
+						</div>
+					</div>
+					} @if (v.kind === 'problem') {
+					<div class="log-in-title">
+						<h3>{{ 'ofr_title' | transloco }}</h3>
+						<h4>{{ v.words | transloco }}</h4>
+					</div>
+					<div class="input-box">
+						<div class="row g-4">
+							@if (v.newsletter) {
+							<div class="col-12">
+								<p class="text-content mb-0">{{ 'ofr_join_again' | transloco }}</p>
+							</div>
+							} @else {
+							<div class="col-12">
+								<div class="forgot-box">
+									<a
+										class="forgot-password"
+										routerLink="/account/notifications"
+									>
+										{{ 'ofr_login_to_manage' | transloco }}
+									</a>
+								</div>
+							</div>
+							}
+						</div>
+					</div>
+					}
+				</div>
+			</div>
+		</div>
+	</div>
+</section>
+@let page = view(); @if (page.kind === 'problem' && page.newsletter) {
+<!-- A run-out or broken newsletter link: the home page's own newsletter box, to get a new link. -->
+<section class="newsletter-section section-b-space">
+	<app-newsletter
+		[data]="{
+			title: 'newsletter_section_title' | transloco,
+			sub_title: 'newsletter_section_subtitle' | transloco,
+			image_url: 'assets/images/data/newsletter.jpg',
+			status: true,
+		}"
+	/>
+</section>
+}

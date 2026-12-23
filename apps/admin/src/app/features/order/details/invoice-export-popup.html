@@ -1,0 +1,95 @@
+<div class="modal-header">
+	<h2 id="invoice_export_popup_title">{{ 'inv_export_title' | transloco: { number: invoice()?.number } }}</h2>
+	<button
+		type="button"
+		class="btn btn-close"
+		[title]="'close' | transloco"
+		(click)="modal.dismiss()"
+	>
+		<i class="ri-close-line"></i>
+	</button>
+</div>
+<div class="modal-body theme-form theme-form-2">
+	@if (details(); as d) {
+	<div class="row align-items-center mb-3">
+		<span class="form-label-title col-sm-4 mb-0">
+			{{ 'inv_export_basis' | transloco }}
+			<span class="theme-color required-dot ms-2">*</span>
+		</span>
+		<div class="col-sm-8">
+			@for (basis of ['lut', 'igst']; track basis) {
+			<label
+				class="form-check d-block"
+				[for]="'inv_export_basis_' + basis"
+			>
+				<input
+					class="form-check-input"
+					type="radio"
+					name="inv_export_basis"
+					disabled
+					[id]="'inv_export_basis_' + basis"
+					[checked]="d.basis === basis"
+				/>
+				<span class="form-check-label">{{ 'inv_export_basis_' + basis | transloco }}</span>
+			</label>
+			}
+			<p class="help-text">{{ 'inv_export_printed_' + d.basis | transloco }}</p>
+		</div>
+	</div>
+	<div class="row align-items-center mb-3">
+		<label
+			class="form-label-title col-sm-4 mb-0"
+			for="inv_export_lut"
+		>
+			{{ 'inv_export_lut' | transloco }}
+		</label>
+		<div class="col-sm-8">
+			<input
+				class="form-control"
+				id="inv_export_lut"
+				readonly
+				[value]="lutText()"
+			/>
+			<p class="help-text">{{ 'inv_export_lut_help' | transloco }}</p>
+		</div>
+	</div>
+	<div class="row align-items-center mb-3">
+		<label
+			class="form-label-title col-sm-4 mb-0"
+			for="inv_export_currency"
+		>
+			{{ 'inv_export_currency' | transloco }}
+		</label>
+		<div class="col-sm-8">
+			<div class="row g-2">
+				<div class="col">
+					<input
+						class="form-control"
+						id="inv_export_currency"
+						readonly
+						[value]="d.currency"
+					/>
+				</div>
+				<div class="col">
+					<input
+						class="form-control"
+						id="inv_export_rate"
+						readonly
+						[value]="rate() ? ('inv_export_rate' | transloco: { rate: rate(), code: d.currency }) : '—'"
+					/>
+				</div>
+			</div>
+			<p class="help-text">{{ 'inv_export_currency_help' | transloco }}</p>
+		</div>
+	</div>
+	}
+</div>
+<div class="modal-footer">
+	<button
+		type="button"
+		class="btn btn-outline"
+		(click)="modal.dismiss()"
+	>
+		{{ 'close' | transloco }}
+	</button>
+</div>

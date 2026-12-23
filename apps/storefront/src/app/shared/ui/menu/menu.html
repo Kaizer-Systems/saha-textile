@@ -1,0 +1,185 @@
+<ul class="navbar-nav">
+	<div *ngTemplateOutlet="recursiveMenu; context: { $implicit: menu(), top: true }"></div>
+	<ng-template
+		#recursiveMenu
+		let-menus
+		let-top="top"
+	>
+		<!--
+			Tracked by position. Fastkart mega-menu rows reuse the same `path`
+			(e.g. one watermelon product, several layout query params) and most
+			children have no `id`, so `id ?? path ?? title` produced duplicate
+			keys and NG0955 on every change-detection cycle.
+		-->
+		@for (menu of menus; track $index) {
+		<li
+			[ngClass]="[menu.type === 'sub' && menu.children ? 'nav-item dropdown' : 'nav-item', menu.megaMenu ? 'dropdown-mega' : '']"
+			[class.new-nav-item]="menu.badge"
+		>
+			@if (menu.type === 'sub') {
+			<a
+				class="nav-link dropdown-toggle"
+				[routerLink]="isMobileView() ? null : menu.path"
+				[attr.role]="isMobileView() || !menu.path ? 'button' : null"
+				(click)="toggle(menu)"
+			>
+				{{ menu.i18nTitle === false ? menu.title : (menu.title | transloco: menu.titleParams) }} @if
+				(menu.badge) {
+				<label class="new-dropdown">{{ menu.badge | transloco }}</label>
+				}
+			</a>
+			} @if (menu.type === 'link') {
+			<a
+				[class]="top ? 'nav-link' : 'dropdown-item'"
+				[routerLink]="menu.path"
+				[class.show]="menu.active"
+				[queryParams]="menu.params"
+			>
+				{{ menu.i18nTitle === false ? menu.title : (menu.title | transloco: menu.titleParams) }} @if
+				(menu.label) {
+				<label class="menu-label {{ menu.labelClass }}">{{ menu.label | transloco }}</label>
+				}
+			</a>
+			} @if (menu.megaMenu && menu.megaMenuType === 'link') {
+			<div
+				class="dropdown-menu dropdown-menu-2"
+				[class.show]="menu.active"
+			>
+				<div class="row">
+					@for (megaMenu of menu.children; track $index) {
+					<div class="dropdown-column col-xl-3">
+						@for (link of megaMenu.children; track $index) { @if (link.type === 'sub') {
+						<h5 class="dropdown-header {{ link.class }}">
+							{{ link.i18nTitle === false ? link.title : (link.title | transloco: link.titleParams) }}
+						</h5>
+						} @else { @if (link.type === 'link') {
+						<a
+							class="dropdown-item"
+							[routerLink]="link.path"
+							[queryParams]="link.params"
+						>
+							{{ link.i18nTitle === false ? link.title : (link.title | transloco: link.titleParams) }} @if
+							(link.label) {
+							<label class="menu-label {{ link.labelClass }}">{{ link.label | transloco }}</label>
+							}
+						</a>
+						} @if (link.type === 'external_link') {
+						<a
+							href="{{link.path}}"
+							class="dropdown-item"
+							target="_blank"
+						>
+							{{ link.i18nTitle === false ? link.title : (link.title | transloco: link.titleParams) }} @if
+							(link.label) {
+							<label class="menu-label {{ link.labelClass }}">{{ link.label | transloco }}</label>
+							}
+						</a>
+						} } }
+					</div>
+					} @if (menu.slider === 'banner_portrait') {
+					<div class="dropdown-column col-xl-3 d-xl-block d-none">
+						<div class="menu-img-banner">
+							<a
+								[routerLink]="featuredProductPath()"
+								class="text-title"
+							>
+								<!-- Lazy: the menu is hidden until opened, so the picture waits until then. -->
+								<img
+									src="assets/images/mega-menu.png"
+									alt="banner"
+									width="389"
+									height="741"
+									loading="lazy"
+									decoding="async"
+								/>
+							</a>
+						</div>
+					</div>
+					} @if (menu.slider === 'banner_landscape') {
+					<div class="dropdown-column col-xl-12 d-xl-block d-none">
+						<div class="menu-img-banner mx-0 mt-3 mb-0 overflow-hidden rounded">
+							<img
+								src="assets/images/mega-menu2.png"
+								class="img-fluid"
+								alt="img"
+								width="954"
+								height="190"
+								loading="lazy"
+								decoding="async"
+							/>
+						</div>
+					</div>
+					} @if (menu.slider === 'blog') {
+					<div class="dropdown-column col-xl-9 d-xl-block d-none">
+						<div class="row">
+							@for (blog of blogs; track blog) {
+							<div class="col-6">
+								<div class="blog-box sticky-blog">
+									<div class="blog-box-image">
+										<a
+											[routerLink]="['/blog/', blog?.slug]"
+											class="blog-image"
+										>
+											<img
+												[src]="blog.blog_thumbnail?.original_url || 'assets/images/product.png'"
+												class="img-fluid"
+												[alt]="blog.blog_thumbnail?.alt || blog.title"
+												loading="lazy"
+												decoding="async"
+											/>
+										</a>
+									</div>
+									<a
+										[routerLink]="['/blog/', blog?.slug]"
+										class="blog-detail"
+										tabindex="0"
+									>
+										<h6>{{ blog.published_at | shopDate }}</h6>
+										<h5>{{ blog.title }}</h5>
+									</a>
+								</div>
+							</div>
+							}
+						</div>
+					</div>
+					}
+				</div>
+			</div>
+			} @if (menu.megaMenu && menu.megaMenuType === 'image') {
+			<div
+				class="dropdown-menu dropdown-menu-2 dropdown-image"
+				[class.show]="menu.active"
+			>
+				<div class="dropdown-column">
+					@for (imageMenu of menu.children; track $index) {
+					<a
+						class="dropdown-item text-center"
+						[routerLink]="imageMenu.path"
+					>
+						<img
+							[src]="imageMenu.image"
+							class="img-fluid"
+							[alt]="imageMenu.title"
+							loading="lazy"
+							decoding="async"
+						/>
+						<span>
+							{{ imageMenu.i18nTitle === false ? imageMenu.title : (imageMenu.title | transloco:
+							imageMenu.titleParams) }}
+						</span>
+					</a>
+					}
+				</div>
+			</div>
+			} @if (menu.children && !menu.megaMenu) {
+			<ul
+				class="dropdown-menu"
+				[class.show]="menu.active"
+			>
+				<ng-container *ngTemplateOutlet="recursiveMenu; context: { $implicit: menu.children, top: false }" />
+			</ul>
+			}
+		</li>
+		}
+	</ng-template>
+</ul>

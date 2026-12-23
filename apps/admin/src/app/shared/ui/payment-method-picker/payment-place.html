@@ -1,0 +1,37 @@
+@if (asking()) {
+<label
+	class="form-label"
+	[for]="idPrefix() + '_place'"
+>
+	{{ 'pm_place_label' | transloco }}
+</label>
+<select
+	class="form-select"
+	[id]="idPrefix() + '_place'"
+	[value]="choice()"
+	(change)="choose($any($event.target).value)"
+>
+	<option
+		value=""
+		[selected]="choice() === ''"
+		disabled
+	>
+		{{ 'pm_place_choose' | transloco }}
+	</option>
+	@for (store of stores(); track store.id) {
+	<option
+		[value]="store.id"
+		[selected]="choice() === store.id"
+	>
+		{{ store.name }}
+	</option>
+	}
+	<option
+		[value]="notAtAStore"
+		[selected]="choice() === notAtAStore"
+	>
+		{{ 'pm_place_online' | transloco }}
+	</option>
+</select>
+<p class="help-text mb-0">{{ 'pm_place_help' | transloco }}</p>
+}

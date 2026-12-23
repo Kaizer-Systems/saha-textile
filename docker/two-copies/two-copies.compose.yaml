@@ -1,0 +1,36 @@
+# =============================================================================
+#  Two of every app part: the "Business flows with two of every part" CI job
+#  (NCOPY-DESIGN §3.4; owner pick R3-F a, on every pull request).
+#
+#  Layered over the production compose of a release folder, after it:
+#
+#    docker compose --file compose.yaml --file two-copies.compose.yaml up --detach --wait
+#
+#  The API and storefront already run two copies there; this adds the worker and the admin, and makes every timed job
+#  run 60 times as often (JOB_SPEED divides each interval, apps/api/src/infra/cluster), so the copies' rounds collide
+#  many times in one run. Each API copy is also published on its own loopback port, so a race spec can send the same
+#  request to both copies at the same moment (CCAvenue's return to one, its server notice to the other) instead of
+#  through the edge, which picks one.
+#
+#  Never used by a deployment: JOB_SPEED is for tests only (app-config.ts), and these ports bind to 127.0.0.1.
+# =============================================================================
+
+services:
+  api:
+    scale: 2
+    environment:
+      JOB_SPEED: '60'
+    ports:
+      # Copy 1 on 14001, copy 2 on 14002 (Compose hands out the range in order).
+      - '127.0.0.1:14001-14002:4000'
+
+  worker:
+    scale: 2
+    environment:
+      JOB_SPEED: '60'
+
+  storefront:
+    scale: 2
+
+  admin:
+    scale: 2

@@ -1,0 +1,13 @@
+#: Layout part "ops" (README.md in this folder): backup and check tools, on every server (a profile: never a running service).
+#: Lines starting "#:" are notes for this file only; everything else is copied into each server's compose file.
+services:
+  # Backup and check tools (age, aws, curl, jq). Runs on demand, never as a service.
+  ops:
+    image: ${OPS_IMAGE}
+    profiles: [ops]
+    env_file: ./secrets/backup.env
+    volumes:
+      - ${SAHA_TEXTILE_ROOT}/certs/origin-ca.pem:/certs/origin-ca.pem:ro
+    logging:
+      driver: local
+    networks: [private]

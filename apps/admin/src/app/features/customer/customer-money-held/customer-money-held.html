@@ -1,0 +1,122 @@
+@if (rows().length) {
+<!-- Order to Invoice round 4 (pictures 29, 31): money held for this buyer; shown only while something is held. -->
+<div
+	class="card"
+	id="money_held_owner"
+>
+	<div class="card-body">
+		<div class="title-header">
+			<div class="d-flex align-items-center">
+				<h5>{{ 'mh_title' | transloco: { amount: inr(total()) } }}</h5>
+			</div>
+		</div>
+		<p class="small">{{ 'mhc_body' | transloco: { name: who() } }}</p>
+		<div class="table-responsive datatable-wrapper border-table">
+			<table class="all-package theme-table no-footer table">
+				<thead>
+					<tr>
+						<th class="text-start">{{ 'ord_col_order' | transloco }}</th>
+						<th>{{ 'cowe_since' | transloco }}</th>
+						<th class="text-start">{{ 'cowe_why' | transloco }}</th>
+						<th class="text-end">{{ 'mhc_held' | transloco }}</th>
+						@if (canGiveBack()) {
+						<th>{{ 'actions' | transloco }}</th>
+						}
+					</tr>
+				</thead>
+				<tbody>
+					@for (row of rows(); track row.orderId) {
+					<tr>
+						<td class="text-start">
+							<a
+								class="text-nowrap"
+								[routerLink]="['/order/details', row.orderId]"
+								[queryParams]="{ show: 'held' }"
+							>
+								{{ row.orderNumber }}
+							</a>
+						</td>
+						<td class="text-nowrap">{{ day(row.since) }}</td>
+						<td class="text-start">
+							@for (piece of row.pieces; track $index) {
+							<div>
+								<b>{{ piece.quantity > 1 ? piece.quantity + ' × ' : '' }}{{ piece.title }}</b>
+								{{ 'mhc_couldnt_go' | transloco }}
+								<small class="d-block text-muted">
+									{{ 'sn_reason_' + piece.reason | transloco }}{{ piece.comment ? ': “' +
+									piece.comment + '”' : '' }}
+								</small>
+							</div>
+							} @for (used of row.usedOn; track $index) { @let words = usedWords(used);
+							<!-- Round 4: nothing may come between the order number and the words around it (Bengali "-এ"). -->
+							<!-- prettier-ignore -->
+							<small class="d-block">{{ words.before }}<a class="text-nowrap" [routerLink]="['/order/details', used.orderId]">{{ used.orderNumber }}</a>{{ words.after }}</small>
+							}
+						</td>
+						<td class="text-end text-nowrap">
+							<b>{{ inr(row.amountINR) }}</b>
+						</td>
+						@if (canGiveBack()) {
+						<td>
+							<ul>
+								<li>
+									<button
+										type="button"
+										class="btn btn-sm border-0 p-0"
+										[title]="refundName(row)"
+										[attr.aria-label]="refundName(row)"
+										[disabled]="busy() === row.orderId"
+										(click)="giveBack(row, 'own')"
+									>
+										<i class="ri-arrow-go-back-line"></i>
+									</button>
+								</li>
+								<li>
+									<button
+										type="button"
+										class="btn btn-sm border-0 p-0"
+										[title]="'mh_wallet' | transloco"
+										[attr.aria-label]="'mh_wallet' | transloco"
+										[disabled]="busy() === row.orderId"
+										(click)="giveBack(row, 'wallet')"
+									>
+										<i class="ri-wallet-3-line"></i>
+									</button>
+								</li>
+								<li>
+									<button
+										type="button"
+										class="btn btn-sm border-0 p-0"
+										[title]="'mh_bank' | transloco"
+										[attr.aria-label]="'mh_bank' | transloco"
+										[disabled]="busy() === row.orderId"
+										(click)="giveBack(row, 'bank_transfer')"
+									>
+										<i class="ri-bank-line"></i>
+									</button>
+								</li>
+								@if (canUseForAnother()) {
+								<li>
+									<button
+										type="button"
+										class="btn btn-sm border-0 p-0"
+										[title]="'mh_another' | transloco"
+										[attr.aria-label]="'mh_another' | transloco"
+										(click)="useForAnother(row)"
+									>
+										<i class="ri-add-line"></i>
+									</button>
+								</li>
+								}
+							</ul>
+						</td>
+						}
+					</tr>
+					}
+				</tbody>
+			</table>
+		</div>
+		<p class="small text-muted mt-2 mb-0">{{ 'mhc_help' | transloco }}</p>
+	</div>
+</div>
+}

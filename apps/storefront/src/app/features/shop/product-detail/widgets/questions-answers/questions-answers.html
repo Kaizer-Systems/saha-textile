@@ -1,0 +1,63 @@
+@if (questionAnswersService.skeletonLoader) {
+<div class="question-answer skeleton-qa">
+	<ul>
+		@for (item of skeletonItems; track item) {
+		<li>
+			<div class="question-box">
+				<div class="h5"></div>
+				<div class="h6 font-weight-bold que"></div>
+			</div>
+			<div class="answer-box">
+				<div class="h5"></div>
+				<div>
+					<p class="ans"></p>
+					<p class="ans"></p>
+				</div>
+			</div>
+		</li>
+		}
+	</ul>
+</div>
+} @else {
+<div class="post-question-box">
+	<h3 class="h4">
+		{{ 'have_doubts_regarding_this_product' | transloco }} ?
+		<a
+			href="javascript:void(0)"
+			role="button"
+			(click)="QuestionModal()?.openModal(product()!)"
+		>
+			{{ 'post_your_question' | transloco }}
+		</a>
+	</h3>
+</div>
+<div class="question-answer">
+	@if (questionAnswers()?.length) {
+	<ul>
+		@for (qna of questionAnswers(); track qna.id; let i = $index) {
+		<li>
+			<div class="question-box">
+				<div class="h5">{{ 'q' | transloco }}{{ i + 1 }}</div>
+				<h4 class="h6 font-weight-bold que">{{ qna.question }}</h4>
+			</div>
+			<div class="answer-box">
+				<div class="h5">{{ 'a' | transloco }}{{ i + 1 }}</div>
+				<p class="ans">{{ qna.answer }}</p>
+			</div>
+			<p class="text-content mb-0">
+				{{ 'asked_by' | transloco: { name: qna.askerName || ('a_customer' | transloco) } }} @if (qna.answeredAt)
+				{ · {{ 'answered_on' | transloco: { date: (qna.answeredAt | shopDate) } }} }
+			</p>
+		</li>
+		}
+	</ul>
+	} @if (!questionAnswers()?.length) {
+	<app-no-data
+		[class]="'no-data-added'"
+		[text]="'no_question_posted_yet' | transloco"
+		[description]="'no_questions_description' | transloco"
+	/>
+	}
+</div>
+}
+<app-question-modal #questionModal />

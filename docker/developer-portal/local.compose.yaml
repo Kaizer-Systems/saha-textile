@@ -1,0 +1,7 @@
+# Only on this Mac, over compose.yaml: the portal image answers at http://127.0.0.1:8081 (this computer alone) so a
+# release can be looked at exactly as its server will serve it, without the tunnel. `pnpm portal:serve -- up` uses
+# it; a server never does (no port is ever published there).
+services:
+  portal:
+    ports:
+      - '127.0.0.1:${PORTAL_LOCAL_PORT:-8081}:8081'

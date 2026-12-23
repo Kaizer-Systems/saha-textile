@@ -1,0 +1,82 @@
+# Release Console on this Mac: one container (app + API + SQLite), published on 127.0.0.1 only.
+# Started by `pnpm console:up`, which first writes env/console.env from Infisical and starts the
+# Mac helper. On a server the same image runs behind Cloudflare Access; see README.md.
+#
+# While this Mac holds the console (Servers Anywhere brief C1, owner msg 39), `pnpm console:tunnel start` runs the
+# console tunnel's connector here too (the `tunnel` service, profile `tunnel`): console.sahatextile.com, the agents'
+# address, then reaches this Mac. The same tunnel and token as on the console's own server; only one runs at a time.
+name: saha-textile-release-console
+
+services:
+  console:
+    image: ${CONSOLE_IMAGE:-saha-textile-release-console:local}
+    build:
+      context: ../..
+      dockerfile: docker/release-console/Dockerfile
+    container_name: saha-textile-release-console
+    restart: unless-stopped
+    ports:
+      - '127.0.0.1:${CONSOLE_PORT:-4400}:4400'
+    environment:
+      CONSOLE_ORIGIN: http://localhost:${CONSOLE_PORT:-4400}
+      CONSOLE_RUNNER_URL: http://host.docker.internal:${CONSOLE_RUNNER_PORT:-4419}
+      CONSOLE_RUNNER_TOKEN_FILE: /run/secrets/runner-token
+      CONSOLE_STACK_PREFIX: saha-textile
+      # Coverage keeps up to three CI runs read (about 130 MB each once parsed) beside the API itself;
+      # 256 MB ran out of memory on the second run (25 Nov). The heap stays under the container's limit.
+      NODE_OPTIONS: --max-old-space-size=768
+    extra_hosts:
+      - 'host.docker.internal:host-gateway'
+    # Written by `pnpm console:tunnel start`: the Cloudflare Access settings (CONSOLE_ACCESS_TEAM, CONSOLE_ACCESS_AUD,
+    # CONSOLE_ACCESS_AGENT_AUD), so whatever reaches this console through the tunnel must carry an Access sign-in.
+    # Requests from this Mac itself (its browser, a local agent) go on as before. No file: no check.
+    env_file:
+      - path: ./env/tunnel.env
+        required: false
+    volumes:
+      - console-data:/data
+      - ./env/console.env:/run/secrets/console.env:ro
+      - ./env/runner-token:/run/secrets/runner-token:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 1g
+    cpus: 1.0
+    logging:
+      driver: local
+      options:
+        max-size: 10m
+
+  # The console tunnel's connector, while this Mac holds the console. Its public hostname sends to http://console:4400
+  # (the tunnel's setting in Cloudflare, the same on the server), behind the Access applications. The token is read from
+  # a file, never from the environment, so `docker inspect` never shows it.
+  tunnel:
+    profiles: [tunnel]
+    image: cloudflare/cloudflared:2026.11.1
+    container_name: saha-textile-release-console-tunnel
+    restart: unless-stopped
+    command: [tunnel, --no-autoupdate, run, --token-file, /run/secrets/tunnel-token]
+    depends_on:
+      console:
+        condition: service_healthy
+    volumes:
+      - ./env/tunnel-token:/run/secrets/tunnel-token:ro
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 128m
+    cpus: 0.5
+    logging:
+      driver: local
+      options:
+        max-size: 5m
+
+volumes:
+  console-data:
+    name: saha_textile_release_console_data

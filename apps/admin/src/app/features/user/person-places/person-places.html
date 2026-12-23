@@ -1,0 +1,130 @@
+<div
+	class="card"
+	id="person_places"
+>
+	<div class="card-body">
+		<div class="title-header option-title">
+			<h5>{{ 'user_loc_title' | transloco }}</h5>
+		</div>
+		@if (!canRead()) {
+		<p class="text-muted mb-0">{{ 'ur_loc_cannot_read' | transloco }}</p>
+		} @else {
+		<div class="row g-3">
+			<div class="col-xxl-8">
+				<label class="form-label-title d-block">{{ 'ur_loc_reach' | transloco }}</label>
+				<div
+					class="d-flex mb-3 flex-wrap gap-4"
+					id="person_places_reach"
+				>
+					@for (a of ['none', 'look', 'work']; track a) {
+					<span
+						class="d-inline-block"
+						[title]="mayAnswer($any(a)) ? '' : ('ur_loc_every_' + a + '_not_yours' | transloco)"
+					>
+						<label
+							class="d-flex align-items-center mb-0 gap-1"
+							[class.text-muted]="!mayAnswer($any(a))"
+						>
+							<input
+								class="form-check-input mt-0"
+								type="radio"
+								name="person_places_every"
+								[id]="'person_places_every_' + a"
+								[checked]="everyPlace() === a"
+								[disabled]="!canEdit() || !mayAnswer($any(a))"
+								(change)="answer($any(a))"
+							/>
+							{{ 'ur_loc_every_' + a | transloco }}
+						</label>
+					</span>
+					}
+				</div>
+				@if (everyPlace() === 'work') {
+				<small class="help-text d-block">{{ 'ur_loc_every_work_help' | transloco }}</small>
+				} @else {
+				<label class="form-label-title d-block">{{ 'ur_loc_each' | transloco }}</label>
+				<ul
+					class="list-unstyled mb-0"
+					id="person_places_rows"
+				>
+					@for (l of active(); track l.id) {
+					<li class="d-flex align-items-center border-bottom flex-wrap gap-3 py-2">
+						<span class="flex-grow-1">
+							<i
+								class="text-muted me-1"
+								[class.ri-eye-line]="looksOnly(l.id)"
+								[class.ri-map-pin-line]="!looksOnly(l.id)"
+								aria-hidden="true"
+							></i>
+							{{ l.name }}
+							<small class="text-muted">{{ l.shortCode }}</small>
+						</span>
+						<select
+							class="form-select form-select-sm w-auto"
+							[id]="'person_place_' + l.shortCode"
+							[attr.aria-label]="l.name"
+							[disabled]="!canEdit()"
+							(change)="mark(l.id, $any($event.target).value)"
+						>
+							<option
+								value="work"
+								[selected]="markOf(l.id) === 'work'"
+								[disabled]="!mayMark(l.id, 'work')"
+							>
+								{{ 'ur_loc_works_here' | transloco }}
+							</option>
+							@if (everyPlace() === 'none') {
+							<option
+								value="look"
+								[selected]="markOf(l.id) === 'look'"
+								[disabled]="!mayMark(l.id, 'look')"
+							>
+								{{ 'ur_loc_can_only_look' | transloco }}
+							</option>
+							}
+							<!-- With "looks at every location" a location not worked at is looked at, so it reads that way. -->
+							<option
+								value="none"
+								[selected]="markOf(l.id) === 'none' || (everyPlace() === 'look' && markOf(l.id) !== 'work')"
+							>
+								{{ (everyPlace() === 'look' ? 'ur_loc_can_only_look' : 'ur_loc_no_access') | transloco
+								}}
+							</option>
+						</select>
+						@if (markOf(l.id) === 'work') {
+						<label class="d-flex align-items-center mb-0 gap-1">
+							<input
+								class="form-check-input mt-0"
+								type="radio"
+								name="person_places_home"
+								[disabled]="!canEdit()"
+								[checked]="homeLocationId() === l.id"
+								(change)="home(l.id)"
+							/>
+							{{ 'user_loc_home' | transloco }}
+						</label>
+						} @else {
+						<span class="text-muted small">{{ 'ur_loc_not_home' | transloco }}</span>
+						}
+					</li>
+					} @empty {
+					<li class="text-muted py-2">{{ 'ur_loc_no_locations' | transloco }}</li>
+					}
+				</ul>
+				} @if (!canEdit()) {
+				<small class="help-text d-block mt-2">{{ 'ur_loc_cannot_edit' | transloco }}</small>
+				}
+			</div>
+			<div class="col-xxl-4">
+				<div
+					class="alert alert-info mb-0"
+					id="person_places_sees"
+				>
+					<b>{{ 'user_loc_will_see' | transloco }}</b>
+					<div class="small mt-1">{{ sees() }}</div>
+				</div>
+			</div>
+		</div>
+		}
+	</div>
+</div>

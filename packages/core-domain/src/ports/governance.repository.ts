@@ -1,0 +1,122 @@
+import type {
+	AuditLog,
+	AuditLogListQuery,
+	ConsentEvent,
+	MessageOutboxEntry,
+	NotificationCategory,
+	NotificationChannel,
+	NotificationChannelSettings,
+	NotificationTemplate,
+} from '@saha-textile/contracts';
+
+import type { PageQuery, Paginated } from './pagination';
+import type { TransactionContext } from './transaction-manager.port';
+
+/**
+ * Audit trail (`auditLogs`).
+ *
+ * Append-only at the application level — there is no update or delete, because an audit
+ * record that can be edited is not evidence. Deletion happens only through the retention
+ * job, by tier (financial/security 7 years, catalog/admin 5).
+ *
+ * `append` takes a transaction context so an admin mutation and its audit row commit
+ * together: a change that succeeded without its audit entry would be a silent gap.
+ */
+export interface AuditLogRepository {
+	append(entry: AuditLog, context?: TransactionContext): Promise<AuditLog>;
+	list(query: AuditLogListQuery): Promise<Paginated<AuditLog>>;
+	/** Retention job: removes rows of one tier older than the cutoff. */
+	purgeOlderThan(input: { retentionTier: AuditLog['retentionTier']; before: string }): Promise<number>;
+}
+
+/**
+ * Consent history (`consentEvents`) — append-only; the latest event per subject is the
+ * effective consent. A guest is identified by a hashed guest id, so consent survives
+ * login and can be attributed once the guest becomes a user.
+ */
+export interface ConsentRepository {
+	findLatestForUser(userId: string): Promise<ConsentEvent | null>;
+	findLatestForGuest(guestIdHash: string): Promise<ConsentEvent | null>;
+	append(event: ConsentEvent, context?: TransactionContext): Promise<ConsentEvent>;
+	/** Privacy export: the full consent history for one subject. */
+	listForUser(userId: string, page: PageQuery): Promise<Paginated<ConsentEvent>>;
+}
+
+/**
+ * Notification configuration and delivery record.
+ *
+ * Settings live in the DB rather than env because they are admin/RBAC controlled and
+ * audited; they contain NO provider secrets (those stay in API env). The outbox is what
+ * makes a send idempotent and auditable — `findByIdempotencyKey` lets a retried request
+ * return the original result instead of sending twice.
+ */
+export interface NotificationSettingsRepository {
+	findSettings(
+		channel: NotificationChannel,
+		category: NotificationCategory,
+	): Promise<NotificationChannelSettings | null>;
+	listSettings(): Promise<NotificationChannelSettings[]>;
+	upsertSettings(settings: NotificationChannelSettings): Promise<NotificationChannelSettings>;
+	/** Atomically adds to the period counter and returns the new usage. */
+	incrementUsage(input: {
+		channel: NotificationChannel;
+		category: NotificationCategory;
+		by: number;
+	}): Promise<number>;
+	/**
+	 * Takes `by` sends from the period's plan before sending, so parallel sends on several API copies never pass the
+	 * limit: one atomic write adds to the counter only while it stays within `planLimit` (no limit: always). False when
+	 * the plan is used up. No settings row: true, with nothing counted, as `incrementUsage` counts nothing there.
+	 */
+	reserveUsage(input: { channel: NotificationChannel; category: NotificationCategory; by: number }): Promise<boolean>;
+	/** Gives back sends taken with `reserveUsage` that were not sent; never below zero (a period reset meanwhile). */
+	releaseUsage(input: { channel: NotificationChannel; category: NotificationCategory; by: number }): Promise<void>;
+}
+
+/**
+ * Message templates (`notificationTemplates`): one row per message and channel (templates brief question f, approved
+ * 23 Dec 2026), so a message has at most one SMS row, one email row and one WhatsApp row.
+ */
+export interface NotificationTemplateRepository {
+	/** The message's row on one channel; a send reads the row of the channel it goes by. */
+	findByKey(key: string, channel: NotificationChannel): Promise<NotificationTemplate | null>;
+	list(): Promise<NotificationTemplate[]>;
+	/**
+	 * Writes the row of the template's message and channel (a new row takes the template's id; a stored row keeps its
+	 * own), inside the transaction when one is given, and returns the row as stored.
+	 */
+	upsert(template: NotificationTemplate, context?: TransactionContext): Promise<NotificationTemplate>;
+}
+
+export interface MessageOutboxFilter extends PageQuery {
+	channel?: NotificationChannel;
+	category?: NotificationCategory;
+	status?: MessageOutboxEntry['status'];
+	userId?: string;
+	from?: string;
+	to?: string;
+}
+
+/** Who sends under an idempotency key: this caller (`claimed`), or another caller whose row answers (`existing`). */
+export type MessageOutboxClaim = { claimed: MessageOutboxEntry } | { existing: MessageOutboxEntry };
+
+export interface MessageOutboxRepository {
+	append(entry: MessageOutboxEntry, context?: TransactionContext): Promise<MessageOutboxEntry>;
+	/**
+	 * Takes the send under `idempotencyKey`, so two API copies sending with one key reach the provider once: the row is
+	 * written first, `queued` (being sent), under the key's unique index. A row already under the key is taken over only
+	 * when it `failed` (a retry), or when it is still `queued` more than `forMs` after it was claimed, on the database's
+	 * clock (a copy that stopped mid-send); the row taken over keeps its id. Otherwise it comes back as `existing`.
+	 */
+	claimSend(entry: MessageOutboxEntry, idempotencyKey: string, forMs: number): Promise<MessageOutboxClaim>;
+	/** Returns a previous attempt for the same idempotency key, if any. */
+	findByIdempotencyKey(key: string): Promise<MessageOutboxEntry | null>;
+	updateStatus(input: {
+		entryId: string;
+		status: MessageOutboxEntry['status'];
+		providerMessageId?: string | null;
+		errorMessage?: string | null;
+		sentAt?: string | null;
+	}): Promise<void>;
+	list(filter: MessageOutboxFilter): Promise<Paginated<MessageOutboxEntry>>;
+}

@@ -1,0 +1,93 @@
+<app-breadcrumb [breadcrumb]="breadcrumb()" />
+<section class="search-section">
+	<div class="container-fluid-lg">
+		<div class="row">
+			<div class="col-xxl-6 col-xl-8 mx-auto">
+				<div class="title d-block text-center">
+					<h2>{{ 'search_for_products' | transloco }}</h2>
+					<span class="title-leaf">
+						<svg class="icon-width">
+							<use xlink:href="assets/svg/leaf.svg#leaf"></use>
+						</svg>
+					</span>
+				</div>
+
+				<div class="search-box">
+					<div class="input-group">
+						<input
+							#field
+							type="text"
+							inputmode="search"
+							enterkeyhint="search"
+							class="form-control"
+							[attr.aria-label]="'search_for_products' | transloco"
+							placeholder="{{ 'search_here' | transloco }}"
+							[formControl]="search"
+						/>
+						<app-button
+							[class]="'btn theme-bg-color text-white m-0'"
+							[type]="'button'"
+							[id]="'search-btn'"
+							[spinner]="false"
+							(click)="searchProduct()"
+						>
+							{{ 'search' | transloco }}
+						</app-button>
+						<app-search-suggest
+							[field]="field"
+							[control]="search"
+							(submitted)="searchProduct($event)"
+						/>
+					</div>
+				</div>
+				@if (term() && !loading() && products().length) {
+				<p class="text-content mt-3 mb-0 text-center">
+					{{ 'search_results_count' | transloco: { count: total(), term: term() } }}
+				</p>
+				}
+			</div>
+		</div>
+	</div>
+</section>
+
+<section class="section-b-space">
+	<div class="container-fluid-lg">
+		<div [class]="gridClass">
+			@if (loading()) { @for (item of skeletonItems; track item) {
+			<app-skeleton-product-box />
+			} } @else { @for (product of products(); track product.id) {
+			<div class="col">
+				<div
+					class="search-product product-wrapper"
+					(click)="openedFromResults($event, product)"
+				>
+					<div>
+						<app-product-box
+							[product]="product"
+							[class]="'product-box-3'"
+							[style]="'horizontal'"
+						/>
+					</div>
+				</div>
+			</div>
+			} }
+		</div>
+		@if (!products().length && !loading()) {
+		<app-no-data
+			[class]="'no-data-added collection-no-data'"
+			[image]="'assets/svg/no-product.svg'"
+			[text]="(unavailable() ? 'search_unavailable' : 'no_products_found') | transloco"
+			[description]="(unavailable() ? 'search_unavailable_description' : 'no_search_results_description') | transloco"
+		/>
+		} @if (!loading() && total() > pageSize) {
+		<nav class="custome-pagination">
+			<app-pagination
+				[total]="total()"
+				[currentPage]="page()"
+				[pageSize]="pageSize"
+				(setPage)="setPage($event)"
+			/>
+		</nav>
+		}
+	</div>
+</section>

@@ -1,0 +1,1778 @@
+import { randomUUID } from 'node:crypto';
+
+import {
+	BadRequestException,
+	ConflictException,
+	ForbiddenException,
+	Inject,
+	Injectable,
+	NotFoundException,
+	Optional,
+} from '@nestjs/common';
+import {
+	AccountGroup,
+	type AccountGroupWrite,
+	type AccountStatement,
+	type AccountStatementQuery,
+	type BankLine,
+	type BookPart,
+	type ChartOfAccounts,
+	type DocumentLock,
+	GST_RETURN_LOCKS,
+	HAND_VOUCHER_KINDS,
+	filingMonths,
+	GstReturnFiling,
+	type GstReturnFilingWrite,
+	type JournalLine,
+	JournalVoucher,
+	type JournalVoucherWrite,
+	Ledger,
+	type LedgerWrite,
+	type PeriodLock,
+	type PeriodCheck,
+	type PeriodLockWrite,
+	type VoucherAttachment,
+	type VoucherDetail,
+	VoucherDraft,
+	type VoucherDraftWrite,
+	type VoucherEdit,
+	type VoucherHistory,
+	type VoucherKind,
+	type VoucherTaxRate,
+	type VoucherReverse,
+	type VoucherSourceType,
+} from '@saha-textile/contracts';
+import {
+	type AdjustmentRequestRepository,
+	type AdminUserRepository,
+	type AdminUserRoleAssignmentRepository,
+	type AuditLogRepository,
+	type BankRepository,
+	type BankStatementRepository,
+	bankMatchKept,
+	bookPartOf,
+	type CashRepository,
+	checkEditTax,
+	editRefusal,
+	hsnRateOn,
+	type TransferRepository,
+	type FixedAssetRepository,
+	type PayrollRunRepository,
+	type CompanyRepository,
+	type DocumentLockRepository,
+	financialYearOfDay,
+	type GeneralLedgerRepository,
+	type GstReturnRepository,
+	istDay,
+	ledgerStatement,
+	type LocationRepository,
+	netOn,
+	type MediaAssetRepository,
+	type PeriodLockRepository,
+	reversalLines,
+	type RoleRepository,
+	StaleRevisionError,
+	type StatementLine,
+	type StockCountRepository,
+	type StoragePort,
+	type TransactionContext,
+	type TransactionManagerPort,
+	voucherProblems,
+	voucherTotals,
+	withoutVoucher,
+	coveredMonths,
+	earlierUnfiledPeriod,
+	periodStateOf,
+	lateDocumentPlan,
+	lockChangeRefusal,
+	ledgerClass,
+	monthOf,
+	monthTakes,
+	GST_INPUT_AWAITING_CLAIM,
+	INPUT_TAX_HEAD_ROLES,
+	type FiledGstMonth,
+	voucherSourceRule,
+	PROFIT_LEDGERS,
+	registrationOfLocation,
+	partnerRole,
+	postedByDocument,
+	resolveRole,
+	rolesOf,
+	taxRatedService,
+	termsOn,
+	versionDiffs,
+	EVERY_PLACE,
+	placeIn,
+	type PlaceSet,
+	placesIn,
+} from '@saha-textile/core-domain';
+
+import { AccessService } from '../access/access.service';
+import { accountsRefusal } from './accounts-refusal';
+import { addChartItems } from './chart-additions';
+import { EditLogService } from './edit-log';
+import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
+import { CompanyService } from '../company/company.service';
+import { hsnRates } from '../gst/gst-law-entries';
+import { GstLocations } from '../gst/gst-locations';
+import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { yearStartMonthOf } from '../common/company-year';
+import {
+	ADJUSTMENT_REQUEST_REPOSITORY,
+	ADMIN_USER_REPOSITORY,
+	ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY,
+	AUDIT_LOG_REPOSITORY,
+	BANK_REPOSITORY,
+	BANK_STATEMENT_REPOSITORY,
+	CASH_REPOSITORY,
+	TRANSFER_REPOSITORY,
+	FIXED_ASSET_REPOSITORY,
+	PAYROLL_RUN_REPOSITORY,
+	COMPANY_REPOSITORY,
+	DOCUMENT_LOCK_REPOSITORY,
+	GENERAL_LEDGER_REPOSITORY,
+	GST_RETURN_REPOSITORY,
+	LOCATION_REPOSITORY,
+	MEDIA_ASSET_REPOSITORY,
+	PERIOD_LOCK_REPOSITORY,
+	ROLE_REPOSITORY,
+	STOCK_COUNT_REPOSITORY,
+	STORAGE_PORT,
+	TRANSACTION_MANAGER,
+} from '../infra/tokens';
+import { LocationsService } from '../locations/locations.service';
+import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
+
+/** A line a document posts: its ledger by system key or id; the GST registration comes from the location. */
+export interface PostingLine {
+	/** A role the company's books map to a ledger (accounts templates T1), or a ledger by id. */
+	ledger: { role: string } | { id: string };
+	locationId: string;
+	debitPaise?: number;
+	creditPaise?: number;
+	narration?: string;
+}
+
+export interface PostingRequest {
+	kind?: VoucherKind;
+	date: string;
+	narration: string;
+	lines: readonly PostingLine[];
+	/** The posting's source, from the closed list: core's `VOUCHER_SOURCES` gives it its part of the books. */
+	source: { type: VoucherSourceType; id: string; number?: string | null };
+	idempotencyKey: string;
+	/**
+	 * A-27: a year-end adjustment dated the year's last day, allowed into a month locked for ordinary entries; the
+	 * caller checks the year is open and the person holds the year-close permission.
+	 */
+	yearEndAdjustment?: boolean;
+	/**
+	 * A-22: the signed-in person whose step this is may post into a month closed for staff (holds `accounts.lock`).
+	 * Passed by the controller's caller from the session, never looked up from `by` (a webhook may name an order's
+	 * creator); a background posting leaves it out, which is "no".
+	 */
+	mayPostWhenClosed?: boolean;
+	/**
+	 * The late-document rule (core `lateDocumentPlan`) when the document's own month is shut for its part of the
+	 * books. `automatic`: a posting no person is waiting on (a gateway notice, a sweep, a lapse, a timed job) moves
+	 * by itself to the first open day, the true day kept in its narration. `{ bookOn }`: the person was offered that
+	 * day ("Book it on <day>") and accepted it. Left out, the posting is refused with the day to offer in the
+	 * refusal's `bookOn`. `never`: the day is the posting's by rule (a year's closing entries on its last day), so it is
+	 * never moved or offered another day, and is refused plainly when that day is shut.
+	 */
+	late?: 'automatic' | 'never' | { bookOn: string };
+}
+
+/** Every month each filed return covers, with the sides of the books it shuts (contracts `GST_RETURN_LOCKS`). */
+const filedGstMonths = (filings: readonly GstReturnFiling[]): FiledGstMonth[] =>
+	filings.flatMap((f) =>
+		filingMonths(f).map((month) => ({
+			gstRegistrationId: f.gstRegistrationId,
+			month,
+			parts: GST_RETURN_LOCKS[f.returnType],
+		})),
+	);
+
+/** The key of the voucher that claims a late bill's parked input tax, beside the bill's own voucher. */
+export const claimKey = (documentKey: string): string => `${documentKey}:claim`;
+
+const swapSides = (line: Pick<JournalLine, 'debitPaise' | 'creditPaise'>) => ({
+	debitPaise: line.creditPaise,
+	creditPaise: line.debitPaise,
+});
+
+/** A moved voucher's narration: what it is, and the document's true day (the day stays on the document too). */
+const lateNarration = (narration: string, trueDay: string): string =>
+	`${narration} · dated ${trueDay}, booked on the first open day`.slice(0, 500);
+
+const claimNarration = (narration: string, trueDay: string, month: string): string =>
+	`Input tax claimed in the return for ${month} · ${narration} (dated ${trueDay})`.slice(0, 500);
+
+/** A page that stops reporting in for this long lets its lock go (D10: report-ins every 20 seconds). */
+const LOCK_IDLE_MS = 2 * 60_000;
+
+/**
+ * The general ledger (accounts brief Q, T, D10; owner-approved 2026-11-23). Every voucher is checked by the core
+ * rules, numbered from the journal series and written with its lines in one transaction; the same idempotency
+ * key returns the first voucher. Each line carries its location and that location's GST registration.
+ */
+@Injectable()
+export class LedgerService {
+	private seeding: Promise<void> | null = null;
+	/** Others told of every voucher, in its own transaction (cash sheets write their lines, accounts brief O3). */
+	private readonly listeners: ((voucher: JournalVoucher, context: TransactionContext) => Promise<void>)[] = [];
+
+	constructor(
+		@Inject(GENERAL_LEDGER_REPOSITORY) private readonly books: GeneralLedgerRepository,
+		@Inject(PERIOD_LOCK_REPOSITORY) private readonly periods: PeriodLockRepository,
+		@Inject(DOCUMENT_LOCK_REPOSITORY) private readonly documentLocks: DocumentLockRepository,
+		@Inject(COMPANY_REPOSITORY) private readonly company: CompanyRepository,
+		@Inject(LOCATION_REPOSITORY) private readonly locationRepo: LocationRepository,
+		@Inject(TRANSACTION_MANAGER) private readonly tx: TransactionManagerPort,
+		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: AuditLogRepository,
+		@Inject(ROLE_REPOSITORY) private readonly roles: Pick<RoleRepository, 'findByKey'>,
+		@Inject(ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY)
+		private readonly assignments: Pick<AdminUserRoleAssignmentRepository, 'findActive'>,
+		@Inject(ADMIN_USER_REPOSITORY) private readonly admins: Pick<AdminUserRepository, 'findById'>,
+		@Inject(MEDIA_ASSET_REPOSITORY) private readonly media: Pick<MediaAssetRepository, 'findManyByIds'>,
+		@Inject(STORAGE_PORT) private readonly storage: Pick<StoragePort, 'getUrl'>,
+		@Inject(STOCK_COUNT_REPOSITORY) private readonly counts: Pick<StockCountRepository, 'list'>,
+		@Inject(ADJUSTMENT_REQUEST_REPOSITORY)
+		private readonly approvals: Pick<AdjustmentRequestRepository, 'pendingCount'>,
+		@Inject(GST_RETURN_REPOSITORY) private readonly gstReturns: GstReturnRepository,
+		private readonly numbers: DocumentNumbersService,
+		private readonly locations: LocationsService,
+		private readonly templates: AccountsTemplatesService,
+		/** Cash sheets a month lock waits for (T2, accounts brief O); last so older callers keep working. */
+		@Optional()
+		@Inject(CASH_REPOSITORY)
+		private readonly cash: Pick<CashRepository, 'unfinishedIn' | 'boxes' | 'sheetOn'> | null = null,
+		/** Transfers still on the way a month lock waits for (T2, accounts brief N). */
+		@Optional()
+		@Inject(TRANSFER_REPOSITORY)
+		private readonly transfers: Pick<TransferRepository, 'inTransitFrom'> | null = null,
+		/** Assets still to depreciate and the month's payroll, which a month lock waits for (T2, A1, P1). */
+		@Optional()
+		@Inject(FIXED_ASSET_REPOSITORY)
+		private readonly assets: Pick<FixedAssetRepository, 'list'> | null = null,
+		@Optional()
+		@Inject(PAYROLL_RUN_REPOSITORY)
+		private readonly payroll: Pick<PayrollRunRepository, 'list'> | null = null,
+		/**
+		 * DT-03 (owner-approved, second pass): the books start a posting reads, never empty: the day set, else the one
+		 * proposed from the books, set at once for the owner to confirm (CompanyService.booksStartFor).
+		 */
+		@Optional()
+		@Inject(CompanyService)
+		private readonly companies: Pick<CompanyService, 'booksStartFor'> | null = null,
+		/** E1b: bank lines matched to an entry follow its new version, or are let go (another amount or bank). */
+		@Optional()
+		@Inject(BANK_STATEMENT_REPOSITORY)
+		private readonly bankLines: Pick<BankStatementRepository, 'linesHolding' | 'saveLine' | 'line'> | null = null,
+		@Optional()
+		@Inject(BANK_REPOSITORY)
+		private readonly bankAccounts: Pick<BankRepository, 'get'> | null = null,
+		/** D5: a voucher's history, read from the audit log with who did each step. */
+		@Optional()
+		@Inject(EditLogService)
+		private readonly editLog: Pick<EditLogService, 'entries'> | null = null,
+		// The one answer to "is this person an Administrator" (the role on an active account); without it, as in a
+		// unit test built by hand, nobody is.
+		@Optional()
+		@Inject(AccessService)
+		private readonly access: Pick<AccessService, 'isAdministrator'> | null = null,
+		/**
+		 * NB-16: the home GST registration, for the one rule that says which registration a location falls under.
+		 * Without it (a unit test built by hand) a location falls under its own link only.
+		 */
+		@Optional()
+		@Inject(GstLocations)
+		private readonly gstPlaces: Pick<GstLocations, 'home'> | null = null,
+	) {}
+
+	/** The name others see on a lock: display name, else e-mail, else username. */
+	async nameOf(userId: string): Promise<string> {
+		const user = await this.admins.findById(userId).catch(() => null);
+		return user?.displayName || user?.email || user?.username || userId;
+	}
+
+	/** A super admin holds the active Administrator role (never the coarse session role). */
+	async isSuperAdmin(principal: AuthenticatedPrincipal | undefined): Promise<boolean> {
+		if (!principal) return false;
+		// The session guard works it out for every admin request; a caller that holds only an id asks the one resolver.
+		if (principal.administrator !== undefined) return principal.administrator;
+		return this.access ? this.access.isAdministrator(principal.userId) : false;
+	}
+
+	/**
+	 * First read: the chart is seeded from the accounts templates the company's kind unlocks (the shared chart and its
+	 * own, accounts templates T2), so documents can post. The books count as set up only once a person sets them up
+	 * (AT1, T3): a chart read on a fresh database never chooses the kind for the company.
+	 */
+	private ensureChart(): Promise<void> {
+		this.seeding ??= (async () => {
+			const { chart } = await this.templates.startingChart();
+			const now = new Date().toISOString();
+			const groupId = (key: string) => `grp_${key}`;
+			// mergeCharts has checked every ledger's group is in the chart; a broken one fails Ledger.parse loudly.
+			const natureOf = new Map(chart.groups.map((group) => [group.key, group.nature]));
+			await this.books.seedChart({
+				groups: chart.groups.map((group, index) =>
+					AccountGroup.parse({
+						id: groupId(group.key),
+						systemKey: group.key,
+						name: group.name,
+						parentId: group.parentKey ? groupId(group.parentKey) : null,
+						nature: group.nature,
+						tradingAccount: group.tradingAccount,
+						roles: group.roles,
+						order: index,
+						createdAt: now,
+						updatedAt: now,
+					}),
+				),
+				ledgers: chart.ledgers.map((ledger) =>
+					Ledger.parse({
+						id: `led_${ledger.key}`,
+						systemKey: ledger.key,
+						name: ledger.name,
+						groupId: groupId(ledger.groupKey),
+						nature: natureOf.get(ledger.groupKey),
+						handPosting: ledger.handPosting,
+						roles: ledger.roles,
+						createdAt: now,
+						updatedAt: now,
+					}),
+				),
+			});
+		})().catch((error: unknown) => {
+			this.seeding = null;
+			throw error;
+		});
+		return this.seeding;
+	}
+
+	/** AT1 "Save and set up the books": installed from the templates the kind unlocks, once (then only Convert). */
+	async setUpBooks(by: string | null) {
+		if (await this.templates.booksSetUp()) throw new ConflictException(accountsRefusal('books_already_set_up'));
+		await this.ensureChart();
+		// A chart read before the kind was chosen was seeded from another kind's templates: add what this kind's lack.
+		const [{ chart }, books] = await Promise.all([this.templates.startingChart(), this.books.chart()]);
+		await addChartItems(this.books, { kind: 'chart', ...chart }, books, new Date().toISOString());
+		await this.templates.installUnlocked(by);
+		await this.partnerLedgers(by);
+		return this.templates.library();
+	}
+
+	/**
+	 * AT3: a firm's or LLP's partners each get their own ledgers from Settings › Company: capital (an LLP's
+	 * contribution) and, with fixed capital, a current account for their share of profit, interest and remuneration.
+	 * Each plays its own role, so a later setup or Convert finds it again instead of making another.
+	 */
+	private async partnerLedgers(by: string | null): Promise<void> {
+		const profile = await this.company.getProfile();
+		if (!profile || (profile.kind !== 'partnership' && profile.kind !== 'llp')) return;
+		// YC3: the share of profit Year close posts, beside interest and remuneration in the appropriation group.
+		const chart = await this.books.chart();
+		if (chart.groups.some((g) => g.systemKey === 'appropriation')) {
+			const share = PROFIT_LEDGERS.partners_profit_share as { name: string; groupKey: string };
+			await this.ensureRoleLedger('partners_profit_share', share.name, share.groupKey, by);
+		}
+		for (const partner of profile.partners) {
+			const capital = profile.kind === 'llp' ? 'contribution' : 'capital';
+			await this.ensureRoleLedger(
+				partnerRole('capital', partner.id),
+				`${partner.name} ${capital}`,
+				'capital_account',
+				by,
+			);
+			if (profile.partnersCapital === 'fixed_with_current')
+				await this.ensureRoleLedger(
+					partnerRole('current', partner.id),
+					`${partner.name} current account`,
+					'partners_current',
+					by,
+				);
+		}
+	}
+
+	async chart(): Promise<ChartOfAccounts> {
+		await this.ensureChart();
+		return this.books.chart();
+	}
+
+	async addGroup(write: AccountGroupWrite, by: string | null): Promise<AccountGroup> {
+		const chart = await this.chart();
+		const parent = chart.groups.find((group) => group.id === write.parentId);
+		if (!parent) throw new BadRequestException(accountsRefusal('group_parent_unknown'));
+		const now = new Date().toISOString();
+		const group = AccountGroup.parse({
+			id: `grp_${randomUUID()}`,
+			name: write.name,
+			parentId: parent.id,
+			nature: parent.nature,
+			tradingAccount: parent.tradingAccount,
+			order: chart.groups.length,
+			createdAt: now,
+			updatedAt: now,
+		});
+		await this.books.saveGroup(group);
+		await this.log(by, 'accounts.group.create', 'accountGroup', group.id, [{ field: 'name', after: group.name }]);
+		return group;
+	}
+
+	/** A ledger a person adds, or one the system adds with the roles it plays (payroll's expense heads). */
+	async addLedger(write: LedgerWrite, by: string | null, roles: readonly string[] = []): Promise<Ledger> {
+		const chart = await this.chart();
+		const group = chart.groups.find((g) => g.id === write.groupId);
+		if (!group) throw new BadRequestException(accountsRefusal('group_unknown'));
+		const now = new Date().toISOString();
+		const ledger = Ledger.parse({
+			id: `led_${randomUUID()}`,
+			name: write.name,
+			groupId: group.id,
+			nature: group.nature,
+			roles: [...roles],
+			active: write.active,
+			createdAt: now,
+			updatedAt: now,
+			updatedBy: by,
+		});
+		await this.books.saveLedger(ledger, null);
+		await this.log(by, 'accounts.ledger.create', 'ledger', ledger.id, [{ field: 'name', after: ledger.name }]);
+		return ledger;
+	}
+
+	/**
+	 * The ledger playing a role, made (with that role) in the group with the given system key when the books have none
+	 * yet: the GST cash ledger for PMT-06 deposits, composition tax and its payable (G2, QRMP).
+	 */
+	async ensureRoleLedger(
+		role: string,
+		name: string,
+		groupKey: string,
+		by: string | null,
+		/** Brief 26 revision 9 (F7): roles it also plays from the start (every method clearing's shared role). */
+		alsoRoles: readonly string[] = [],
+	): Promise<string> {
+		const chart = await this.chart();
+		const found = chart.ledgers.find((l) => l.active !== false && rolesOf(l).includes(role));
+		if (found) return found.id;
+		const group = chart.groups.find((g) => g.systemKey === groupKey);
+		if (!group) throw new BadRequestException(accountsRefusal('books_not_set_up'));
+		// One id per role: two first uses at the same moment make one ledger, and the second finds it (review B8).
+		const ledger = this.roleLedger(`led_role_${role}`, [role, ...alsoRoles], name, group, by);
+		try {
+			await this.books.saveLedger(ledger, null);
+		} catch (error) {
+			if (!(error instanceof StaleRevisionError)) throw error;
+			const made = (await this.chart()).ledgers.find((l) => l.active !== false && rolesOf(l).includes(role));
+			if (made) return made.id;
+			// The fixed id belongs to a ledger someone switched off: a new active one, once, under its own id.
+			const fresh = this.roleLedger(`led_${randomUUID()}`, [role, ...alsoRoles], name, group, by);
+			await this.books.saveLedger(fresh, null);
+			await this.log(by, 'accounts.ledger.create', 'ledger', fresh.id, [{ field: 'name', after: fresh.name }]);
+			return fresh.id;
+		}
+		await this.log(by, 'accounts.ledger.create', 'ledger', ledger.id, [{ field: 'name', after: ledger.name }]);
+		return ledger.id;
+	}
+
+	/** A new active ledger playing its roles (the first is the one it is found by), in the given group. */
+	private roleLedger(
+		id: string,
+		roles: readonly string[],
+		name: string,
+		group: Pick<AccountGroup, 'id' | 'nature'>,
+		by: string | null,
+	): Ledger {
+		const now = new Date().toISOString();
+		return Ledger.parse({
+			id,
+			name,
+			groupId: group.id,
+			nature: group.nature,
+			roles: [...roles],
+			active: true,
+			createdAt: now,
+			updatedAt: now,
+			updatedBy: by,
+		});
+	}
+
+	/** Rename, move or switch off a ledger; a system ledger keeps its group, and a used one is never removed. */
+	async saveLedger(id: string, write: LedgerWrite, by: string | null): Promise<Ledger> {
+		const chart = await this.chart();
+		const current = chart.ledgers.find((l) => l.id === id);
+		if (!current) throw new NotFoundException('ledger_not_found');
+		const group = chart.groups.find((g) => g.id === write.groupId);
+		if (!group) throw new BadRequestException(accountsRefusal('group_unknown'));
+		if (current.systemKey && write.groupId !== current.groupId)
+			throw new BadRequestException(accountsRefusal('system_ledger_group'));
+		const next = Ledger.parse({
+			...current,
+			name: write.name,
+			groupId: group.id,
+			nature: group.nature,
+			active: write.active,
+			updatedAt: new Date().toISOString(),
+			updatedBy: by,
+		});
+		try {
+			await this.books.saveLedger(next, write.expectedUpdatedAt ?? current.updatedAt);
+		} catch (error) {
+			if (error instanceof StaleRevisionError) throw new ConflictException(accountsRefusal('ledger_changed'));
+			throw error;
+		}
+		const diffs = (['name', 'groupId', 'active'] as const)
+			.filter((field) => current[field] !== next[field])
+			.map((field) => ({ field, before: current[field], after: next[field] }));
+		await this.log(by, 'accounts.ledger.update', 'ledger', id, diffs);
+		return next;
+	}
+
+	/**
+	 * Stamps each line with the GST registration its location's business falls under (never typed), by the one rule
+	 * the returns use (core `registrationOfLocation`, audit V-02 and NB-16): the location's own link, else the home
+	 * registration for a location in the home registration's State, else none. A filed return locks by this stamp, so
+	 * a place with no link of its own is locked with the registration that reports it.
+	 *
+	 * Copied value: written here, in the posting's transaction, from the rule as it stands that day, and then kept as
+	 * issued on purpose (a filed return keeps the registration of its day; a location linked to another registration
+	 * later does not move its old lines).
+	 */
+	private async stampLines(
+		lines: readonly {
+			ledgerId: string;
+			locationId: string;
+			debitPaise: number;
+			creditPaise: number;
+			narration: string;
+		}[],
+	): Promise<JournalLine[]> {
+		const known = new Map((await this.locationRepo.list()).map((l) => [l.id, l]));
+		const home = (await this.gstPlaces?.home()) ?? null;
+		return lines.map((line) => {
+			const location = known.get(line.locationId);
+			return { ...line, gstRegistrationId: location ? registrationOfLocation(location, home) : null };
+		});
+	}
+
+	private async insert(
+		input: {
+			kind: VoucherKind;
+			date: string;
+			narration: string;
+			lines: JournalLine[];
+			reverseOn?: string | null;
+			attachments?: VoucherAttachment[];
+			source?: { type: string; id: string; number?: string | null } | null;
+			reversalOfId?: string | null;
+			idempotencyKey: string;
+			/** E1: a version, and the reversal of the one it replaces, keep the voucher's number. */
+			number?: string;
+			version?: number;
+			firstVersionId?: string | null;
+			replaced?: boolean;
+			editReason?: string | null;
+		},
+		check: {
+			byHand: boolean;
+			mayPostWhenClosed: boolean;
+			yearEndAdjustment?: boolean;
+			/** B6-ED3: tax ledgers an edit's worked-out tax lines post to. */
+			workedOutLedgers?: ReadonlySet<string>;
+		},
+		by: string | null,
+		context: TransactionContext,
+	): Promise<JournalVoucher> {
+		const existing = await this.books.findVoucherByKey(input.idempotencyKey, context);
+		if (existing) return existing;
+		const [chart, locks, locationList, filings, profile] = await Promise.all([
+			this.chart(),
+			this.periods.list(),
+			this.locationRepo.list(),
+			this.gstReturns.list(),
+			this.company.getProfile(),
+		]);
+		const problems = voucherProblems(
+			{
+				kind: input.kind,
+				date: input.date,
+				reverseOn: input.reverseOn ?? null,
+				lines: input.lines,
+				reversal: !!input.reversalOfId,
+			},
+			{
+				ledgers: new Map(chart.ledgers.map((l) => [l.id, l])),
+				groups: chart.groups,
+				locationIds: new Set(locationList.filter((l) => l.active).map((l) => l.id)),
+				locks,
+				byHand: check.byHand,
+				workedOutLedgers: check.workedOutLedgers,
+				mayPostWhenClosed: check.mayPostWhenClosed,
+				sourceType: input.source?.type,
+				// Nothing is dated before the books start but the opening on its eve; a posting is never refused for want
+				// of a start day (the company's is proposed and set the first time it is read).
+				booksStartOn:
+					profile?.booksStartOn ?? (this.companies ? await this.companies.booksStartFor(input.date) : null),
+				yearEndAdjustment: !!check.yearEndAdjustment,
+				filedGst: filedGstMonths(filings),
+			},
+		);
+		if (problems.length) throw new BadRequestException(accountsRefusal(`voucher_problem:${problems[0]}`));
+		const voucherId = `jv_${randomUUID()}`;
+		// A number kept from an earlier version has its line in the register of issued numbers, held by the voucher's
+		// first version: written now when the register has none (a voucher numbered before the register), else left.
+		if (input.number)
+			await this.numbers.keepIssued(
+				'journal',
+				input.number,
+				{ date: input.date, holder: { kind: 'journal', id: input.firstVersionId ?? voucherId }, by },
+				context,
+			);
+		const voucher = JournalVoucher.parse({
+			id: voucherId,
+			// A later version keeps its voucher's number (`input.number`); a first version takes one, and the register's
+			// line names the voucher and the person.
+			number:
+				input.number ??
+				(await this.numbers.issue(
+					'journal',
+					{ date: input.date, holder: { kind: 'journal', id: voucherId }, by },
+					context,
+				)),
+			kind: input.kind,
+			date: input.date,
+			narration: input.narration,
+			lines: input.lines,
+			source: input.source ? { number: null, ...input.source } : null,
+			reversalOfId: input.reversalOfId ?? null,
+			reverseOn: input.reverseOn ?? null,
+			idempotencyKey: input.idempotencyKey,
+			attachments: input.attachments ?? [],
+			totalPaise: voucherTotals(input.lines).debitPaise,
+			createdBy: by,
+			createdAt: new Date().toISOString(),
+			version: input.version ?? 1,
+			firstVersionId: input.firstVersionId ?? null,
+			replaced: !!input.replaced,
+			editReason: input.editReason ?? null,
+		});
+		await this.books.insertVoucher(voucher, context);
+		await this.log(
+			by,
+			input.reversalOfId ? 'accounts.voucher.reverse' : 'accounts.voucher.post',
+			'journalVoucher',
+			voucher.id,
+			[],
+			{ number: voucher.number, kind: voucher.kind, totalPaise: voucher.totalPaise },
+			context,
+		);
+		for (const listener of this.listeners) await listener(voucher, context);
+		return voucher;
+	}
+
+	/** Hears of every voucher posted, inside its transaction: a listener that fails undoes the voucher. */
+	onPosted(listener: (voucher: JournalVoucher, context: TransactionContext) => Promise<void>): void {
+		this.listeners.push(listener);
+	}
+
+	/** The ledger playing a role; a role with no ledger, or several, refuses the posting. */
+	private byRole(ledgers: readonly Ledger[], role: string): Ledger {
+		try {
+			return resolveRole(ledgers, role);
+		} catch (error) {
+			throw new BadRequestException(accountsRefusal(`voucher_problem:${(error as Error).message}`));
+		}
+	}
+
+	/** A document's voucher by its idempotency key; null when it never posted (saved before the books took it). */
+	voucherByKey(idempotencyKey: string, context?: TransactionContext): Promise<JournalVoucher | null> {
+		return this.books.findVoucherByKey(idempotencyKey, context);
+	}
+
+	/**
+	 * A document's posting (tax invoices, credit notes, refund vouchers…): in the document's own transaction, to the
+	 * ledgers playing its roles (or a ledger by id). A second call with the same key returns the first voucher.
+	 */
+	async post(
+		request: PostingRequest,
+		context: TransactionContext,
+		by: string | null = null,
+	): Promise<JournalVoucher> {
+		// The same step sent again returns its first voucher, whatever the months look like by now.
+		const existing = await this.books.findVoucherByKey(request.idempotencyKey, context);
+		if (existing) return existing;
+		const chart = await this.chart();
+		const stamped = await this.stampLines(
+			request.lines.map((line) => {
+				const ledger =
+					'role' in line.ledger
+						? this.byRole(chart.ledgers, line.ledger.role)
+						: chart.ledgers.find((l) => l.id === (line.ledger as { id: string }).id);
+				if (!ledger) throw new BadRequestException(accountsRefusal('voucher_problem:ledger_unknown'));
+				return {
+					ledgerId: ledger.id,
+					locationId: line.locationId,
+					debitPaise: line.debitPaise ?? 0,
+					creditPaise: line.creditPaise ?? 0,
+					narration: line.narration ?? '',
+				};
+			}),
+		);
+		const { yearEndAdjustment, mayPostWhenClosed = false, late, ...voucher } = request;
+		const kind = request.kind ?? 'document';
+		const check = { byHand: false, mayPostWhenClosed, yearEndAdjustment: !!yearEndAdjustment };
+		// A-27's year-end adjustment goes into its closing year's last day by its own rule.
+		if (yearEndAdjustment || late === 'never')
+			return this.insert({ ...voucher, kind, lines: stamped }, check, by, context);
+		const placed = await this.lateDocument(request, kind, stamped, chart, mayPostWhenClosed, by);
+		const posted = await this.insert(
+			{ ...voucher, kind, date: placed.postOn, narration: placed.narration, lines: placed.lines },
+			check,
+			by,
+			context,
+		);
+		if (placed.claim)
+			await this.insert(
+				{
+					kind,
+					date: placed.claim.date,
+					narration: placed.claim.narration,
+					lines: placed.claim.lines,
+					source: voucher.source,
+					idempotencyKey: claimKey(request.idempotencyKey),
+				},
+				check,
+				by,
+				context,
+			);
+		return posted;
+	}
+
+	/**
+	 * The one late-document rule applied to a document's posting (core `lateDocumentPlan`; owner, 23 Dec 2026). The
+	 * books keep the document's true day while its month is open for its part; input tax a filed return has shut waits
+	 * on "GST input awaiting claim" and a second voucher (`<key>:claim`) moves it to the input ledgers on the first day
+	 * of the first month whose return is not filed; only when the month itself is shut does the voucher go to the first
+	 * open day, by itself for an automatic posting, and for a person only once they accepted the day offered (the
+	 * refusal carries it as `bookOn`). With no month to go to, the lines come back as they are and the ordinary checks
+	 * refuse them.
+	 */
+	private async lateDocument(
+		request: PostingRequest,
+		kind: VoucherKind,
+		lines: JournalLine[],
+		chart: ChartOfAccounts,
+		mayPostWhenClosed: boolean,
+		by: string | null,
+	): Promise<{
+		postOn: string;
+		narration: string;
+		lines: JournalLine[];
+		claim: { date: string; narration: string; lines: JournalLine[] } | null;
+	}> {
+		const asItIs = { postOn: request.date, narration: request.narration, lines, claim: null };
+		// One read after the other: this runs inside the document's transaction.
+		const locks = await this.periods.list();
+		const filings = await this.gstReturns.list();
+		const ledgers = new Map(chart.ledgers.map((l) => [l.id, l]));
+		const part = bookPartOf(
+			kind,
+			lines.map((line) => {
+				const ledger = ledgers.get(line.ledgerId);
+				return ledger ? ledgerClass(ledger, chart.groups) : 'other';
+			}),
+			request.source.type,
+		);
+		const plan = lateDocumentPlan({
+			day: request.date,
+			today: istDay(new Date()),
+			part,
+			lines,
+			ledgers,
+			locks,
+			filedGst: filedGstMonths(filings),
+			mayPostWhenClosed,
+			sourceType: request.source.type,
+		});
+		if (!plan) return asItIs;
+		if (plan.moved) {
+			const accepted =
+				request.late === 'automatic' ||
+				(typeof request.late === 'object' && request.late.bookOn === plan.postOn);
+			if (!accepted) {
+				const state = periodStateOf(locks, monthOf(request.date), part);
+				const why =
+					state === 'locked' ? 'period_locked' : state === 'open' ? 'gst_filed' : 'period_closed_for_staff';
+				throw new BadRequestException(accountsRefusal(`voucher_problem:${why}`, { bookOn: plan.postOn }));
+			}
+			return {
+				...asItIs,
+				postOn: plan.postOn,
+				narration: lateNarration(request.narration, request.date),
+			};
+		}
+		if (!plan.claimMonth) return asItIs;
+		const awaiting = await this.ensureRoleLedger(
+			GST_INPUT_AWAITING_CLAIM.role,
+			GST_INPUT_AWAITING_CLAIM.name,
+			GST_INPUT_AWAITING_CLAIM.groupKey,
+			by,
+		);
+		const waits = (line: JournalLine) => {
+			const ledger = ledgers.get(line.ledgerId);
+			return !!ledger && rolesOf(ledger).some((role) => INPUT_TAX_HEAD_ROLES.includes(role));
+		};
+		const parked = lines.filter(waits);
+		return {
+			postOn: request.date,
+			narration: request.narration,
+			lines: lines.map((line) => (waits(line) ? { ...line, ledgerId: awaiting } : line)),
+			claim: {
+				date: `${plan.claimMonth}-01`,
+				narration: claimNarration(request.narration, request.date, plan.claimMonth),
+				// Each parked line goes to its own input ledger as first worked out, against the waiting ledger.
+				lines: parked.flatMap((line) => [line, { ...line, ...swapSides(line), ledgerId: awaiting }]),
+			},
+		};
+	}
+
+	/** Q3, Q4: a voucher typed by hand, only at locations the person may see. */
+	async postByHand(
+		write: JournalVoucherWrite,
+		principal: AuthenticatedPrincipal | undefined,
+	): Promise<JournalVoucher> {
+		const scope = await this.locations.scope(principal);
+		if (write.lines.some((line) => !scope.all && !scope.ids.includes(line.locationId)))
+			throw new ForbiddenException(accountsRefusal('location_out_of_scope'));
+		const lines = await this.stampLines(write.lines);
+		const mayPostWhenClosed = !!principal?.permissions.includes('accounts.lock');
+		const { draftId, ...voucher } = write;
+		return this.tx.withTransaction(async (context) => {
+			const posted = await this.insert(
+				{ ...voucher, lines },
+				{ byHand: true, mayPostWhenClosed },
+				principal?.userId ?? null,
+				context,
+			);
+			// B-21: posting uses the draft up exactly once. The draft is claimed for this voucher in the same
+			// transaction, only while nobody has posted it; when someone already has (two people at once, or an old
+			// screen), this posting is undone with its number and the refusal names the voucher the draft became.
+			if (draftId) {
+				const draft = await this.books.claimDraft(
+					draftId,
+					{ voucherId: posted.id, number: posted.number, at: new Date().toISOString() },
+					context,
+				);
+				if (!draft) throw new NotFoundException(accountsRefusal('draft_not_found'));
+				if (draft.postedVoucherId !== posted.id)
+					throw new ConflictException(
+						accountsRefusal('draft_already_posted', { number: draft.postedNumber ?? '' }),
+					);
+			}
+			return posted;
+		});
+	}
+
+	/** Q3 Save draft: kept with no number; anyone who may post can open and finish it. */
+	drafts(): Promise<VoucherDraft[]> {
+		return this.books.listDrafts();
+	}
+
+	async draft(id: string): Promise<VoucherDraft> {
+		const draft = await this.books.getDraft(id);
+		if (!draft) throw new NotFoundException('draft_not_found');
+		// B-21: a draft that was posted is no draft any more; an old link or screen is told what it became.
+		if (draft.postedVoucherId)
+			throw new ConflictException(accountsRefusal('draft_already_posted', { number: draft.postedNumber ?? '' }));
+		return draft;
+	}
+
+	/**
+	 * A new draft may carry a `key` that makes it once only (a recurring entry's day), and a transaction to join, so
+	 * the draft and whatever records it are saved as one.
+	 */
+	async saveDraft(
+		id: string | null,
+		write: VoucherDraftWrite,
+		principal: AuthenticatedPrincipal | undefined,
+		options: { key?: string; context?: TransactionContext } = {},
+	): Promise<VoucherDraft> {
+		const now = new Date().toISOString();
+		const current = id ? await this.draft(id) : null;
+		// B-21: a change to a saved draft says which save it was made on; without it the save is refused, never taken
+		// over someone else's newer work.
+		if (current && !write.expectedUpdatedAt) throw new ConflictException(accountsRefusal('draft_changed'));
+		const { expectedUpdatedAt, ...rest } = write;
+		const draft = VoucherDraft.parse({
+			...rest,
+			id: current?.id ?? `vd_${randomUUID()}`,
+			createdBy: current?.createdBy ?? principal?.userId ?? null,
+			createdByName: current?.createdByName ?? (principal ? await this.nameOf(principal.userId) : ''),
+			createdAt: current?.createdAt ?? now,
+			updatedAt: now,
+			updatedBy: principal?.userId ?? null,
+			key: current ? current.key : (options.key ?? null),
+		});
+		try {
+			await this.books.saveDraft(draft, current ? expectedUpdatedAt : null, options.context);
+		} catch (error) {
+			if (error instanceof StaleRevisionError) throw new ConflictException(accountsRefusal('draft_changed'));
+			throw error;
+		}
+		return draft;
+	}
+
+	async deleteDraft(id: string, principal: AuthenticatedPrincipal | undefined): Promise<void> {
+		await this.draft(id);
+		await this.books.deleteDraft(id);
+		await this.log(principal?.userId ?? null, 'accounts.draft.delete', 'voucherDraft', id, []);
+	}
+
+	/**
+	 * E1, E1b, E2, E8 (owner, 19 Dec 2026): Edit makes the next version under the same number. In one transaction the
+	 * version read is reversed on its own day (same number) and the new version posted, so the books keep both while
+	 * every report reads the latest; the bank lines matched to it follow (kept on the same money on the same bank,
+	 * otherwise let go to Not matched); cash sheets and the history are written with it. Anyone who may post vouchers
+	 * edits in an open month, with a reason; in a month closed for staff only those who may post there; locked months,
+	 * filed GST periods and closed years are refused by the same checks every voucher passes. A document's entry is
+	 * changed through its document (E3); a save on a version someone has since replaced is refused (`voucher_changed`).
+	 */
+	async edit(id: string, write: VoucherEdit, principal: AuthenticatedPrincipal | undefined): Promise<JournalVoucher> {
+		const previous = await this.books.getVoucher(id);
+		if (!previous) throw new NotFoundException('voucher_not_found');
+		const first = previous.firstVersionId ?? previous.id;
+		// The same save sent again (a double click, a retry) returns the version it made.
+		const done = await this.books.findVoucherByKey(write.idempotencyKey);
+		if (done && done.firstVersionId === first) return done;
+		const refusal = editRefusal(previous, write.expectedVersion);
+		if (refusal === 'voucher_changed') throw new ConflictException(accountsRefusal(refusal));
+		if (refusal) throw new BadRequestException(accountsRefusal(refusal));
+		const scope = await this.locations.scope(principal);
+		if ([...previous.lines, ...write.lines].some((line) => !scope.all && !scope.ids.includes(line.locationId)))
+			throw new ForbiddenException(accountsRefusal('location_out_of_scope'));
+		const workedOutLedgers = await this.editTax(previous, write);
+		const lines = await this.stampLines(write.lines);
+		if (await this.cashSheetClosed(previous, lines))
+			throw new BadRequestException(accountsRefusal('cash_sheet_closed'));
+		const by = principal?.userId ?? null;
+		const mayPostWhenClosed = !!principal?.permissions.includes('accounts.lock');
+		try {
+			return await this.tx.withTransaction(async (context) => {
+				const held = (await this.bankLines?.linesHolding(previous.id, context)) ?? [];
+				const reversal = await this.insert(
+					{
+						kind: previous.kind,
+						date: previous.date,
+						narration: `Version ${previous.version} replaced: ${write.reason}`,
+						lines: reversalLines(previous),
+						source: previous.source,
+						reversalOfId: previous.id,
+						idempotencyKey: `edit-reverse:${previous.id}`,
+						number: previous.number,
+						replaced: true,
+					},
+					{ byHand: false, mayPostWhenClosed },
+					by,
+					context,
+				);
+				const next = await this.insert(
+					{
+						// A document's posting (a bank transfer, a depreciation run…) stays one; a hand kind may change.
+						kind: (HAND_VOUCHER_KINDS as readonly string[]).includes(previous.kind)
+							? write.kind
+							: previous.kind,
+						date: write.date,
+						narration: write.narration,
+						lines,
+						reverseOn: write.reverseOn,
+						attachments: write.attachments,
+						source: previous.source,
+						idempotencyKey: write.idempotencyKey,
+						number: previous.number,
+						version: previous.version + 1,
+						firstVersionId: first,
+						editReason: write.reason,
+					},
+					{ byHand: true, mayPostWhenClosed, workedOutLedgers },
+					by,
+					context,
+				);
+				await this.books.replaceVersion(previous.id, next.id, reversal.id, context);
+				const bank = await this.followBankLines(held, previous, next, by, context);
+				await this.log(
+					by,
+					'voucher.edited',
+					'journalVoucher',
+					next.id,
+					versionDiffs(previous, next),
+					{
+						number: next.number,
+						version: next.version,
+						previousId: previous.id,
+						reversalId: reversal.id,
+						reason: write.reason,
+						bank,
+					},
+					context,
+				);
+				return next;
+			});
+		} catch (error) {
+			// Someone else replaced or reversed this version while this save ran.
+			if (error instanceof StaleRevisionError || (error as Error).message === 'duplicate_voucher_key')
+				throw new ConflictException(accountsRefusal('voucher_changed'));
+			throw error;
+		}
+	}
+
+	/**
+	 * B6-ED3 (owner, 22 Dec 2026): "Edit keeps the tax lines the entry already has and works them out again from its
+	 * charge line at that day's GST rate (no tax typed by hand)". The tax lines are worked out here from the edit's
+	 * charge line at the rate in force on the edit's date, and an edit carrying any other figure, or tax lines that
+	 * can't be tied to one charge line, is refused. The tax ledgers they post to, for the voucher checks.
+	 *
+	 * B7-ED3T (owner, 22 Dec 2026): "Yes: typing the bank line's total works the charge and the tax back from it, the
+	 * way Reconcile drafted it". The lines may instead carry the charge and the tax worked back from the bank (or cash)
+	 * line's total with Reconcile's split; whichever of the two shapes they carry is worked out again here
+	 * (`checkEditTax`), and anything else is refused (`tax_lines_differ`).
+	 */
+	private async editTax(previous: JournalVoucher, write: VoucherEdit): Promise<ReadonlySet<string>> {
+		const chart = await this.chart();
+		const { plan, refusal } = checkEditTax({
+			previous: previous.lines,
+			lines: write.lines,
+			ledgers: chart.ledgers,
+			...(await this.taxRateOn(previous, write.date)),
+		});
+		if (refusal) throw new BadRequestException(accountsRefusal(`voucher_problem:${refusal}`));
+		return new Set(plan?.lines.map((line) => line.ledgerId));
+	}
+
+	/**
+	 * B6-ED3: the GST rate an entry's tax lines are worked out at on a day: the one RS-HSN-RATES gives the service its
+	 * charge is for on that day, the same look-up Reconcile drafted it with (a bank's charges, SAC heading 9971). An
+	 * entry whose tax came as a figure is not rated.
+	 */
+	private async taxRateOn(
+		voucher: Pick<JournalVoucher, 'source'>,
+		day: string,
+	): Promise<{ rated: boolean; ratePercent: number | null }> {
+		const service = taxRatedService(voucher.source);
+		if (!service) return { rated: false, ratePercent: null };
+		return { rated: true, ratePercent: hsnRateOn(await hsnRates(this.templates), service, 0, day) };
+	}
+
+	/** B6-ED3: the rate the voucher form works an entry's tax lines out at, for the date typed. */
+	async taxRate(id: string, date: string): Promise<VoucherTaxRate> {
+		const voucher = await this.books.getVoucher(id);
+		if (!voucher) throw new NotFoundException('voucher_not_found');
+		return { date, ...(await this.taxRateOn(voucher, date)) };
+	}
+
+	/**
+	 * E1b: a cash line that falls on a cash sheet day already closed can't change there; the correction goes into
+	 * today's cash sheet. True when the edit changes the cash a box moved on such a day.
+	 */
+	private async cashSheetClosed(previous: JournalVoucher, lines: readonly JournalLine[]): Promise<boolean> {
+		for (const box of (await this.cash?.boxes()) ?? []) {
+			if (!previous.lines.some((line) => line.ledgerId === box.ledgerId)) continue;
+			if (netOn(previous.lines, box.ledgerId) === netOn(lines, box.ledgerId)) continue;
+			const sheet = await this.cash?.sheetOn(box.id, previous.date);
+			if (sheet && sheet.status !== 'open') return true;
+		}
+		return false;
+	}
+
+	/**
+	 * E1b: each accepted bank line matched to the version replaced stays matched, now to the new version, while the new
+	 * version moves the same money on that bank's ledger. Otherwise the line stays as Reconcile's reversal listener left
+	 * it when the old version's reversal posted: back to Not matched, with a note naming the entry (copy-check fix 7).
+	 * In the edit's transaction.
+	 */
+	private async followBankLines(
+		held: readonly BankLine[],
+		previous: JournalVoucher,
+		next: JournalVoucher,
+		by: string | null,
+		context: TransactionContext,
+	): Promise<'none' | 'kept' | 'released'> {
+		let released = false;
+		for (const line of held) {
+			const account = await this.bankAccounts?.get(line.bankAccountId, context);
+			if (!account || !bankMatchKept(previous, next, account.ledgerId)) {
+				released = true;
+				continue;
+			}
+			// An accepted line always carries its match.
+			const match = line.match as NonNullable<BankLine['match']>;
+			const voucherIds = match.voucherIds.map((voucherId) => (voucherId === previous.id ? next.id : voucherId));
+			await this.bankLines?.saveLine({ ...line, match: { ...match, voucherIds }, note: null }, context);
+			await this.log(
+				by,
+				'bank.line.follows_version',
+				'bankLine',
+				line.id,
+				[{ field: 'voucherIds', before: match.voucherIds, after: voucherIds }],
+				{ previousId: previous.id, nextId: next.id },
+				context,
+			);
+		}
+		return !held.length ? 'none' : released ? 'released' : 'kept';
+	}
+
+	/**
+	 * D5: the history beneath a voucher: its versions as posted, and every audit row written for any of them or for
+	 * the reversals that undid them, oldest first (drafted, edited before confirming, confirmed, posted, edited into a
+	 * new version, reversed). The log can't be switched off and is kept with the books (eight years).
+	 */
+	async history(id: string): Promise<VoucherHistory> {
+		const voucher = await this.books.getVoucher(id);
+		if (!voucher) throw new NotFoundException('voucher_not_found');
+		const versions = await this.books.versionsOf(voucher.firstVersionId ?? voucher.id);
+		const ids = [
+			...versions.map((v) => v.id),
+			...versions.map((v) => v.reversedById).filter((reversal): reversal is string => !!reversal),
+		];
+		const read = this.editLog
+			? (eid: string) => (this.editLog as Pick<EditLogService, 'entries'>).entries('journalVoucher', eid)
+			: null;
+		const entries = read ? (await Promise.all(ids.map(read))).flat() : [];
+		return { versions, entries: entries.sort((a, b) => a.at.localeCompare(b.at)) };
+	}
+
+	/**
+	 * Reverse on a voucher's own page (Accounts › Vouchers). E3 (owner, 19 Dec 2026): an entry a document posted is
+	 * changed only through its document, so it is refused here; documents that undo their own entries (year close,
+	 * an import undone) call `reverse` directly.
+	 */
+	async reverseEntry(
+		id: string,
+		write: VoucherReverse,
+		principal: AuthenticatedPrincipal | undefined,
+	): Promise<JournalVoucher> {
+		const original = await this.books.getVoucher(id);
+		if (original && postedByDocument(original))
+			throw new BadRequestException(accountsRefusal('voucher_posted_by_document'));
+		return this.reverse(id, write, principal);
+	}
+
+	/** A reversal on a date undoes a posted voucher (super admin only, brief tests). */
+	async reverse(
+		id: string,
+		write: VoucherReverse,
+		principal: AuthenticatedPrincipal | undefined,
+	): Promise<JournalVoucher> {
+		if (!principal || !(await this.isSuperAdmin(principal)))
+			throw new ForbiddenException(accountsRefusal('reverse_super_admin_only'));
+		const original = await this.books.getVoucher(id);
+		if (!original) throw new NotFoundException('voucher_not_found');
+		if (original.reversedById) throw new BadRequestException(accountsRefusal('voucher_problem:already_reversed'));
+		if (write.date < original.date)
+			throw new BadRequestException(accountsRefusal('voucher_problem:reverse_on_before_date'));
+		return this.tx.withTransaction(async (context) => {
+			const reversal = await this.insert(
+				{
+					kind: original.kind,
+					date: write.date,
+					narration: `Reversal of ${original.number}: ${write.reason}`,
+					lines: reversalLines(original),
+					source: original.source,
+					reversalOfId: original.id,
+					idempotencyKey: write.idempotencyKey,
+				},
+				{ byHand: false, mayPostWhenClosed: principal.permissions.includes('accounts.lock') },
+				principal.userId,
+				context,
+			);
+			await this.books.markReversed(original.id, reversal.id, context);
+			await this.reversedStep(principal.userId, original, reversal, { reason: write.reason }, context);
+			return reversal;
+		});
+	}
+
+	/**
+	 * B7-ED5 (owner, 22 Dec 2026): a document turning round an entry it posted (a credit note's refund reversed, a purchase
+	 * return cancelled, a transfer in transit cancelled), in the document's own transaction and under the document's own
+	 * permission. The opposite lines, dated `date`, keep the original's source, so the reversal also changes only
+	 * through its document (E3); the original is marked reversed and its History says why. The same key returns the
+	 * first reversal, so a second run changes nothing.
+	 */
+	async reverseForDocument(
+		id: string,
+		write: { date: string; reason: string; idempotencyKey: string },
+		context: TransactionContext,
+		by: string | null,
+		/** A-22: the signed-in person undoing it may post into a month closed for staff. */
+		mayPostWhenClosed = false,
+	): Promise<JournalVoucher> {
+		const done = await this.books.findVoucherByKey(write.idempotencyKey, context);
+		if (done) return done;
+		const original = await this.books.getVoucher(id);
+		if (!original) throw new NotFoundException(accountsRefusal('voucher_not_found'));
+		if (original.reversedById) throw new BadRequestException(accountsRefusal('voucher_problem:already_reversed'));
+		if (write.date < original.date)
+			throw new BadRequestException(accountsRefusal('voucher_problem:reverse_on_before_date'));
+		const reversal = await this.insert(
+			{
+				kind: original.kind,
+				date: write.date,
+				narration: `Reversal of ${original.number}: ${write.reason}`,
+				lines: reversalLines(original),
+				source: original.source,
+				reversalOfId: original.id,
+				idempotencyKey: write.idempotencyKey,
+			},
+			{ byHand: false, mayPostWhenClosed },
+			by,
+			context,
+		);
+		await this.books.markReversed(original.id, reversal.id, context);
+		await this.reversedStep(by, original, reversal, { reason: write.reason }, context);
+		return reversal;
+	}
+
+	/**
+	 * C5-1 (audit, 23 Dec 2026): the one way a document undoes the voucher it posted under a key. Nothing when it never
+	 * posted (saved before the books took it). The voucher is turned round line for line by `reverseForDocument`, so the
+	 * pair is linked, the original is marked reversed in the same transaction and an exchange or TDS line goes back
+	 * with the rest (MC-08: nothing is worked out again). A voucher already reversed (this undo run before, or a
+	 * reversal made on the voucher page before such entries were locked there) is not reversed again: its reversal is
+	 * returned. A late bill's claim voucher (`<key>:claim`, the late-document rule) is turned round with it, on the
+	 * later of the day asked and its own day.
+	 */
+	async reverseByKey(
+		documentKey: string,
+		write: { date: string; reason: string; idempotencyKey: string },
+		context: TransactionContext,
+		by: string | null,
+	): Promise<JournalVoucher | null> {
+		const original = await this.books.findVoucherByKey(documentKey, context);
+		if (!original) return null;
+		const reversal = original.reversedById
+			? await this.books.getVoucher(original.reversedById)
+			: await this.reverseForDocument(original.id, write, context, by);
+		const claim = await this.books.findVoucherByKey(claimKey(documentKey), context);
+		if (claim && !claim.reversedById)
+			await this.reverseForDocument(
+				claim.id,
+				{
+					date: write.date > claim.date ? write.date : claim.date,
+					reason: write.reason,
+					idempotencyKey: claimKey(write.idempotencyKey),
+				},
+				context,
+				by,
+			);
+		return reversal;
+	}
+
+	/**
+	 * B7-ED5: what holds a document's posted entries where they stand: an accepted bank statement line matched to one (the
+	 * money did move), or a cash sheet of an entry's day already closed for a cash box it moved. With each entry's number.
+	 */
+	async entryHolds(
+		ids: readonly string[],
+	): Promise<{ numbers: string[]; bankMatched: boolean; cashSheetClosed: boolean }> {
+		const numbers: string[] = [];
+		let bankMatched = false;
+		let cashSheetClosed = false;
+		const boxes = (await this.cash?.boxes()) ?? [];
+		for (const id of ids) {
+			const voucher = await this.books.getVoucher(id);
+			if (!voucher) continue;
+			numbers.push(voucher.number);
+			if (((await this.bankLines?.linesHolding(id)) ?? []).length) bankMatched = true;
+			for (const box of boxes) {
+				if (!voucher.lines.some((line) => line.ledgerId === box.ledgerId)) continue;
+				const sheet = await this.cash?.sheetOn(box.id, voucher.date);
+				if (sheet && sheet.status !== 'open') cashSheetClosed = true;
+			}
+		}
+		return { numbers, bankMatched, cashSheetClosed };
+	}
+
+	/**
+	 * B7-ED5's "Books for <day>" check: whether a document of this source may post on the day as `post` judges it: its
+	 * part of the books (the one source table) takes that month from this person (A-22: a month closed for staff takes
+	 * a posting from someone who may post there, `mayPostWhenClosed`), and, for a source of the sales or purchases part,
+	 * no GST return filed for that month by the registration (`gstRegistrationId`) shuts that side.
+	 */
+	async dayOpenFor(
+		day: string,
+		sourceType: string,
+		gstRegistrationId: string | null = null,
+		mayPostWhenClosed = false,
+	): Promise<boolean> {
+		const [locks, filings] = await Promise.all([this.periods.list(), this.gstReturns.list()]);
+		const part = bookPartOf('document', [], sourceType);
+		const month = day.slice(0, 7);
+		if (!monthTakes(locks, month, part, mayPostWhenClosed)) return false;
+		if (voucherSourceRule(sourceType)?.outsideGstFiling) return true;
+		return !filedGstMonths(filings).some(
+			(filed) =>
+				filed.gstRegistrationId === gstRegistrationId && filed.month === month && filed.parts.includes(part),
+		);
+	}
+
+	/** D5: the step beneath a voucher when something reverses it: why, on what day, and by which reversal. */
+	private reversedStep(
+		by: string | null,
+		original: JournalVoucher,
+		reversal: JournalVoucher,
+		why: { reason: string } | { automatic: true },
+		context: TransactionContext,
+	): Promise<void> {
+		return this.log(
+			by,
+			'voucher.reversed',
+			'journalVoucher',
+			original.id,
+			[],
+			{ ...why, date: reversal.date, reversalId: reversal.id, number: reversal.number },
+			context,
+		);
+	}
+
+	/** Q3 reversal dates: undo every voucher due by today (run by the daily job and on demand). */
+	async runDueReversals(today = istDay(new Date())): Promise<number> {
+		let done = 0;
+		for (const voucher of await this.books.dueReversals(today)) {
+			await this.tx.withTransaction(async (context) => {
+				const reversal = await this.insert(
+					{
+						kind: voucher.kind,
+						date: voucher.reverseOn ?? today,
+						narration: `Automatic reversal of ${voucher.number}`,
+						lines: reversalLines(voucher),
+						source: voucher.source,
+						reversalOfId: voucher.id,
+						idempotencyKey: `auto-reverse:${voucher.id}`,
+					},
+					{ byHand: false, mayPostWhenClosed: true },
+					null,
+					context,
+				);
+				await this.books.markReversed(voucher.id, reversal.id, context);
+				await this.reversedStep(null, voucher, reversal, { automatic: true }, context);
+			});
+			done += 1;
+		}
+		return done;
+	}
+
+	async vouchers(query: {
+		from: string;
+		to: string;
+		kinds: VoucherKind[];
+		search: string;
+		page: number;
+		pageSize: number;
+	}) {
+		const result = await this.books.listVouchers(query);
+		return { ...result, page: query.page, pageSize: query.pageSize };
+	}
+
+	async voucher(id: string): Promise<VoucherDetail> {
+		const voucher = await this.books.getVoucher(id);
+		if (!voucher) throw new NotFoundException('voucher_not_found');
+		const versions = await this.books.versionsOf(voucher.firstVersionId ?? voucher.id);
+		// D5 as drawn: an entry made from a bank statement line is named by that line's words.
+		const fromLine =
+			voucher.source?.type === 'bankLine' && !voucher.source.number
+				? await this.bankLines?.line(voucher.source.id)
+				: null;
+		return {
+			...voucher,
+			source: fromLine && voucher.source ? { ...voucher.source, number: fromLine.description } : voucher.source,
+			attachmentLinks: await this.attachmentLinks(voucher.attachments),
+			postedByDocument: postedByDocument(voucher),
+			versionCount: Math.max(versions.length, 1),
+			latestId: versions.find((v) => !v.supersededById && v.id !== voucher.id)?.id ?? null,
+		};
+	}
+
+	/** Files kept with a document, each with a link to open it (revision 10, H6: bills and self-invoices too). */
+	async attachmentLinks(
+		attachments: readonly { assetId: string; name: string }[],
+	): Promise<{ assetId: string; name: string; url: string | null }[]> {
+		const assets = attachments.length ? await this.media.findManyByIds(attachments.map((a) => a.assetId)) : [];
+		return attachments.map((attachment) => {
+			const asset = assets.find((a) => a.id === attachment.assetId);
+			return {
+				...attachment,
+				url: asset?.originalStorageKey ? this.storage.getUrl(asset.originalStorageKey) : null,
+			};
+		});
+	}
+
+	/**
+	 * Q1: each ledger's balance on a day (debit positive), at the locations the person may see; V-18: with the lines of
+	 * `without` (a year's profit voucher on its last day) left out at those locations.
+	 */
+	async balances(
+		day: string,
+		principal: AuthenticatedPrincipal | undefined,
+		without: readonly JournalLine[] = [],
+	): Promise<Record<string, number>> {
+		const reads = await this.reads(principal);
+		return withoutVoucher(await this.books.balancesAt(day, reads), without, reads);
+	}
+
+	/**
+	 * The locations whose figures a person may read: where they may look, from the place guard (Works here and Can
+	 * only look); outside a request, where they work. Always the two-way set, so a person with no location reads
+	 * nothing (audit IB-1), and "every location" is never an empty list.
+	 */
+	private async reads(principal: AuthenticatedPrincipal | undefined): Promise<PlaceSet> {
+		if (principal?.reach) return principal.reach.see;
+		const scope = await this.locations.scope(principal);
+		return scope.all ? EVERY_PLACE : { every: false, ids: [...scope.ids] };
+	}
+
+	/**
+	 * Balances on a day at chosen locations (reports by location, R1), never beyond the ones the person may see; an
+	 * empty choice means every location they may see, and a choice of none they may see gives no balances. Lines in
+	 * `without` are left out where they fall within what is read.
+	 */
+	async balancesAtLocations(
+		day: string,
+		principal: AuthenticatedPrincipal | undefined,
+		only: readonly string[],
+		without: readonly JournalLine[] = [],
+	): Promise<Record<string, number>> {
+		if (!only.length) return this.balances(day, principal, without);
+		const chosen: PlaceSet = { every: false, ids: placesIn(await this.reads(principal), only) };
+		return chosen.ids.length ? withoutVoucher(await this.books.balancesAt(day, chosen), without, chosen) : {};
+	}
+
+	/**
+	 * Revision 6, C3: a ledger's entries between two days, at chosen locations within those the person may see (every
+	 * one they may see when none is chosen; none when the choice holds none of them), as the balances read them.
+	 */
+	async entries(
+		ledgerId: string,
+		from: string,
+		to: string,
+		principal: AuthenticatedPrincipal | undefined,
+		only: readonly string[],
+	): Promise<StatementLine[]> {
+		const reads = await this.reads(principal);
+		if (!only.length) return this.books.statementLines(ledgerId, from, to, reads);
+		const ids = placesIn(reads, only);
+		return ids.length ? this.books.statementLines(ledgerId, from, to, { every: false, ids }) : [];
+	}
+
+	/** Q2: opening, every entry with a running balance, closing; staff see only their locations. */
+	async statement(
+		ledgerId: string,
+		query: AccountStatementQuery,
+		principal: AuthenticatedPrincipal | undefined,
+	): Promise<AccountStatement> {
+		const ledger = (await this.chart()).ledgers.find((l) => l.id === ledgerId);
+		if (!ledger) throw new NotFoundException('ledger_not_found');
+		const reads = await this.reads(principal);
+		const asked = query.locationIds;
+		if (asked.some((id) => !placeIn(reads, id)))
+			throw new ForbiddenException(accountsRefusal('location_out_of_scope'));
+		const locationIds: PlaceSet = asked.length ? { every: false, ids: asked } : reads;
+		const [openingPaise, lines] = await Promise.all([
+			this.books.balanceBefore(ledgerId, query.from, locationIds),
+			this.books.statementLines(ledgerId, query.from, query.to, locationIds),
+		]);
+		return { ledger, from: query.from, to: query.to, openingPaise, ...ledgerStatement(openingPaise, lines) };
+	}
+
+	/** T1: every month of this financial year and the last, with each part's state. */
+	async periodGrid(
+		today = istDay(new Date()),
+	): Promise<{ months: string[]; locks: PeriodLock[]; filings: GstReturnFiling[] }> {
+		// The books year, by the company's own setting (Settings › Company, "Financial year starts in"): the month it
+		// starts in is read, never written here.
+		const startMonth = yearStartMonthOf(await this.company.getProfile());
+		const start = Number(financialYearOfDay(today, startMonth).from.slice(0, 4)) - 1;
+		const months: string[] = [];
+		for (let i = 0; i < 24; i += 1) {
+			const at = startMonth - 1 + i;
+			months.push(`${start + Math.floor(at / 12)}-${String((at % 12) + 1).padStart(2, '0')}`);
+		}
+		const [locks, filings] = await Promise.all([this.periods.list(), this.gstReturns.list()]);
+		// A month reopened on an earlier day reads as locked again: the grid shows each row's state as it stands today.
+		return {
+			months,
+			locks: locks.map((lock) => ({ ...lock, state: periodStateOf(locks, lock.month, lock.part, today) })),
+			filings,
+		};
+	}
+
+	/**
+	 * T2's checks before locking a month (as drawn): cash sheets of the month still open or waiting for a manager,
+	 * transfers that left in the month and are still on the way, assets in use whose depreciation for the month isn't
+	 * posted, the month's payroll not yet posted (once payroll is in use), drafts dated in the month, reversals due in
+	 * it, stock counts still open, and stock changes waiting for approval.
+	 */
+	async periodChecks(month: string): Promise<PeriodCheck[]> {
+		const [drafts, due, counts, approvals, sheets, moving] = await Promise.all([
+			this.books.listDrafts(),
+			this.books.dueReversals(`${month}-31`),
+			this.counts.list({ filter: 'all', page: 1, pageSize: 1 }),
+			this.approvals.pendingCount(),
+			this.cash?.unfinishedIn(month) ?? null,
+			this.transfers?.inTransitFrom(month) ?? null,
+		]);
+		const [assets, runs] = await Promise.all([this.assets?.list() ?? null, this.payroll?.list() ?? null]);
+		const end = `${month}-31`;
+		const undepreciated = assets?.filter(
+			(a) =>
+				a.putToUseOn <= end &&
+				(!a.disposedOn || a.disposedOn >= `${month}-01`) &&
+				(a.depreciatedThrough ?? '') < month &&
+				a.accumulatedPaise < Math.round((a.costINR - a.residualINR) * 100),
+		);
+		// Payroll counts from its first month: a month with no run, or one not yet posted, needs doing.
+		const run = runs?.find((r) => r.month === month);
+		const firstRun = runs?.map((r) => r.month).sort()[0];
+		const runDone = run?.status === 'posted' || run?.status === 'paid';
+		const payrollOpen = firstRun && month >= firstRun && !runDone ? 1 : 0;
+		const attention = (key: PeriodCheck['key'], count: number): PeriodCheck => ({
+			key,
+			state: count ? 'attention' : 'ok',
+			count,
+		});
+		return [
+			sheets ? attention('cash_sheets', sheets.length) : { key: 'cash_sheets', state: 'not_in_use', count: 0 },
+			moving ? attention('transfers', moving.length) : { key: 'transfers', state: 'not_in_use', count: 0 },
+			undepreciated
+				? attention('depreciation', undepreciated.length)
+				: { key: 'depreciation', state: 'not_in_use', count: 0 },
+			runs ? attention('payroll', payrollOpen) : { key: 'payroll', state: 'not_in_use', count: 0 },
+			attention('drafts', drafts.filter((d) => d.date.startsWith(month)).length),
+			attention('reversals', due.filter((v) => v.reverseOn?.startsWith(month)).length),
+			attention('stock_counts', (counts.counts['counting'] ?? 0) + (counts.counts['review'] ?? 0)),
+			attention('stock_approvals', approvals),
+		];
+	}
+
+	/** T2: close or lock chosen months and parts with a reason; reopening is logged the same way. */
+	/**
+	 * A-14 and the owner's rules of 23 Dec 2026 (core `lockChangeRefusal`): taking a month out of `locked`, to open or
+	 * to closed for staff, is the Administrator's alone, as opening a closed one already was; a month whose GST return
+	 * is filed never leaves `locked` for the sides that return shuts, not even for the Administrator; and a month the
+	 * Administrator did reopen locks itself again at the end of that day (`reopenedOn`). Each row is written only
+	 * while it still stands as it was judged, all rows or none, so two changes at once can't cross.
+	 */
+	async lockPeriods(write: PeriodLockWrite, principal: AuthenticatedPrincipal | undefined): Promise<PeriodLock[]> {
+		const now = new Date();
+		const today = istDay(now);
+		const [before, filings, administrator] = await Promise.all([
+			this.periods.list(),
+			this.gstReturns.list(),
+			this.isSuperAdmin(principal),
+		]);
+		const filedGst = filedGstMonths(filings);
+		const stored = new Map(before.map((lock) => [`${lock.month}:${lock.part}`, lock]));
+		const next: PeriodLock[] = [];
+		for (const month of write.months)
+			for (const part of write.parts as BookPart[]) {
+				const from = periodStateOf(before, month, part, today);
+				const why = lockChangeRefusal({ from, to: write.state, part, month, administrator, filedGst });
+				if (why) throw new ForbiddenException(accountsRefusal(why, { month, part }));
+				next.push({
+					month,
+					part,
+					state: write.state,
+					reason: write.reason,
+					by: principal?.userId ?? null,
+					at: now.toISOString(),
+					reopenedOn: from === 'locked' && write.state !== 'locked' ? today : null,
+				});
+			}
+		try {
+			await this.periods.save(
+				next,
+				new Map(
+					next.map((lock) => [
+						`${lock.month}:${lock.part}`,
+						stored.get(`${lock.month}:${lock.part}`)?.at ?? null,
+					]),
+				),
+			);
+		} catch (error) {
+			if (error instanceof StaleRevisionError)
+				throw new ConflictException(accountsRefusal('period_lock_changed'));
+			throw error;
+		}
+		await this.log(
+			principal?.userId ?? null,
+			'accounts.period.lock',
+			'periodLock',
+			null,
+			next.map((lock) => ({
+				field: `${lock.month}:${lock.part}`,
+				before: periodStateOf(before, lock.month, lock.part, today),
+				after: lock.state,
+			})),
+			{ reason: write.reason },
+		);
+		return next;
+	}
+
+	/**
+	 * G8 Mark filed: a return filed on the GST portal, entered with its ARN. From then on that month locks for that
+	 * GSTIN in the parts the return covers (GSTR-1: sales; GSTR-3B: sales and purchases). Logged with the ARN.
+	 */
+	/**
+	 * A-27: the months an input tax reversal for a GSTIN can't go into: its return locking purchases filed, or its
+	 * purchases part locked or closed for staff (the first open month after them takes the reversal).
+	 */
+	async closedForInputTax(gstRegistrationId: string | null): Promise<Set<string>> {
+		// One read after the other: this runs inside a count's posting transaction (MC-04).
+		const filings = await this.gstReturns.list();
+		const locks = await this.periods.list();
+		const closed = new Set(
+			locks.map((lock) => lock.month).filter((month) => periodStateOf(locks, month, 'purchases') !== 'open'),
+		);
+		for (const filing of filings)
+			if (
+				filing.gstRegistrationId === gstRegistrationId &&
+				GST_RETURN_LOCKS[filing.returnType].includes('purchases')
+			)
+				for (const month of filingMonths(filing)) closed.add(month);
+		return closed;
+	}
+
+	async markFiled(
+		write: GstReturnFilingWrite,
+		principal: AuthenticatedPrincipal | undefined,
+	): Promise<GstReturnFiling> {
+		const registration = await this.company.getRegistration(write.gstRegistrationId);
+		if (!registration) throw new BadRequestException(accountsRefusal('gst_registration_unknown'));
+		// Audit 2 C-18: periods are marked filed in order, never one while an earlier one of the same return is not.
+		const [filings, profile] = await Promise.all([this.gstReturns.list(), this.company.getProfile()]);
+		const earlier = earlierUnfiledPeriod({
+			returnType: write.returnType,
+			month: write.month,
+			booksStartMonth: profile?.booksStartOn?.slice(0, 7) ?? null,
+			termsOn: (month) => termsOn(registration, `${month}-01`),
+			filings: filings.filter((f) => f.gstRegistrationId === registration.id),
+		});
+		if (earlier) throw new BadRequestException(accountsRefusal(`gst_earlier_period_unfiled:${earlier}`));
+		const filing = GstReturnFiling.parse({
+			...write,
+			months: coveredMonths(
+				write.returnType,
+				write.month,
+				termsOn(registration, `${write.month}-01`)?.scheme ?? null,
+			),
+			gstin: registration.gstin,
+			by: principal?.userId ?? null,
+			at: new Date().toISOString(),
+		});
+		try {
+			await this.gstReturns.insert(filing);
+		} catch (error) {
+			if (error instanceof Error && error.message === 'duplicate_gst_filing')
+				throw new ConflictException(accountsRefusal('gst_already_filed'));
+			throw error;
+		}
+		await this.log(principal?.userId ?? null, 'accounts.gst.filed', 'gstReturn', null, [], {
+			gstin: filing.gstin,
+			returnType: filing.returnType,
+			month: filing.month,
+			arn: filing.arn,
+		});
+		return filing;
+	}
+
+	/** D10: take the document, or learn who holds it. */
+	async lockDocument(
+		documentType: string,
+		documentId: string,
+		principal: AuthenticatedPrincipal | undefined,
+	): Promise<DocumentLock> {
+		if (!principal) throw new ForbiddenException(accountsRefusal('document_lock_refused'));
+		const holderName = await this.nameOf(principal.userId);
+		const now = new Date();
+		return this.documentLocks.acquire(
+			{
+				documentType,
+				documentId,
+				holderId: principal.userId,
+				holderName,
+				since: now.toISOString(),
+				lastActiveAt: now.toISOString(),
+			},
+			new Date(now.getTime() - LOCK_IDLE_MS).toISOString(),
+		);
+	}
+
+	async touchDocument(documentType: string, documentId: string, principal: AuthenticatedPrincipal | undefined) {
+		if (!principal) return { held: false };
+		return {
+			held: await this.documentLocks.touch(documentType, documentId, principal.userId, new Date().toISOString()),
+		};
+	}
+
+	async releaseDocument(documentType: string, documentId: string, principal: AuthenticatedPrincipal | undefined) {
+		if (principal) await this.documentLocks.release(documentType, documentId, principal.userId);
+	}
+
+	/** A super admin takes a document over from someone who left it open (logged with both names). */
+	async takeOverDocument(
+		documentType: string,
+		documentId: string,
+		principal: AuthenticatedPrincipal | undefined,
+	): Promise<DocumentLock> {
+		if (!principal || !(await this.isSuperAdmin(principal)))
+			throw new ForbiddenException(accountsRefusal('take_over_super_admin_only'));
+		const holderName = await this.nameOf(principal.userId);
+		const before = await this.documentLocks.get(documentType, documentId);
+		const now = new Date().toISOString();
+		const lock = await this.documentLocks.takeOver({
+			documentType,
+			documentId,
+			holderId: principal.userId,
+			holderName,
+			since: now,
+			lastActiveAt: now,
+		});
+		await this.log(principal.userId, 'document.lock.take_over', documentType, documentId, [
+			{ field: 'holder', before: before?.holderName ?? null, after: holderName },
+		]);
+		return lock;
+	}
+
+	private async log(
+		actor: string | null,
+		action: string,
+		entityType: string,
+		entityId: string | null,
+		diffs: { field: string; before?: unknown; after?: unknown }[],
+		metadata: Record<string, unknown> = {},
+		context?: TransactionContext,
+	): Promise<void> {
+		await this.audit.append(
+			{
+				id: `aud_${randomUUID()}`,
+				actorUserId: actor,
+				targetUserId: null,
+				audience: 'admin',
+				action,
+				entityType,
+				entityId,
+				severity: 'info',
+				// The books' edit log is kept 8 years (owner, 2026-11-23).
+				retentionTier: 'books',
+				diffs,
+				metadata,
+				requestId: null,
+				ipHash: null,
+				userAgentHash: null,
+				createdAt: new Date().toISOString(),
+			},
+			context,
+		);
+	}
+}

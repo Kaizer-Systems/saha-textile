@@ -1,0 +1,206 @@
+<form
+	class="theme-form theme-form-2 mega-form"
+	[formGroup]="form"
+	(ngSubmit)="submit()"
+>
+	<app-language-switch
+		[locales]="locales"
+		[active]="fields.locale()"
+		[gaps]="gaps()"
+		(changed)="switchLanguage($event)"
+		(gapChosen)="openLanguageGap($event)"
+	/>
+	<app-form-fields
+		[label]="'attribute_name' | transloco"
+		[for]="'name'"
+		[required]="true"
+	>
+		<input
+			class="form-control"
+			type="text"
+			id="name"
+			placeholder="{{ 'attribute_name' | transloco }}"
+			name="name"
+			formControlName="name"
+			(change)="refreshMissing()"
+		/>
+		@if (fields.source('name'); as text) {
+		<p class="help-text">{{ 'english_guide' | transloco: { text: text } }}</p>
+		} @if (form.controls['name'].touched && form.controls['name'].errors?.['required']) {
+		<div class="invalid-feedback">{{ 'attribute_name_is_required' | transloco }}</div>
+		}
+	</app-form-fields>
+	<app-form-fields
+		[label]="'attribute_default_role'"
+		[for]="'default_role'"
+		[required]="true"
+	>
+		<select2
+			class="custom-select d-block"
+			id="default_role"
+			[data]="roleOptions()"
+			formControlName="default_role"
+		/>
+	</app-form-fields>
+	<app-form-fields
+		[label]="'style'"
+		[for]="'style'"
+		[required]="true"
+	>
+		<select2
+			class="custom-select d-block"
+			id="style"
+			[data]="styleOptions"
+			[placeholder]="'select_style' | transloco"
+			formControlName="style"
+		/>
+		<app-look-preview
+			[look]="look()"
+			[values]="previewValues()"
+			[note]="'look_preview_changes'"
+			[help]="'look_preview_help_attribute'"
+		/>
+	</app-form-fields>
+	<app-form-fields
+		[label]="'use_as_filter'"
+		[for]="'use_as_filter'"
+	>
+		<div class="d-flex align-items-center gap-3">
+			<div class="form-check form-switch ps-0">
+				<label class="switch">
+					<input
+						type="checkbox"
+						id="use_as_filter"
+						formControlName="use_as_filter"
+					/>
+					<span class="switch-state"></span>
+				</label>
+			</div>
+			<div class="flex-grow-1">
+				<select2
+					class="custom-select d-block"
+					[data]="facetStyleOptions"
+					formControlName="facet_style"
+				/>
+			</div>
+		</div>
+	</app-form-fields>
+	@for (term of terms(); track $index; let index = $index) {
+	<app-form-fields
+		[label]="'value' | transloco"
+		[for]="'value_' + index"
+		[required]="true"
+	>
+		<div class="row g-2 align-items-center">
+			@if (isColour) {
+			<div class="col-1">
+				<input
+					class="form-control form-control-color w-100"
+					type="color"
+					[disabled]="!onSourceLanguage"
+					[value]="term.hex ?? '#000000'"
+					(change)="setHex(index, $any($event.target).value)"
+				/>
+			</div>
+			}
+			<div class="col">
+				<input
+					class="form-control"
+					[class.is-invalid]="!term.label[fields.locale()]"
+					[id]="'value_' + index"
+					[value]="term.label[fields.locale()] ?? ''"
+					[placeholder]="'attribute_value' | transloco"
+					(change)="setName(index, term, $any($event.target).value)"
+				/>
+				@if (!onSourceLanguage) {
+				<p class="help-text mb-0">{{ 'english_guide' | transloco: { text: guide(term) } }}</p>
+				}
+				<input
+					class="form-control mt-2"
+					[class.is-invalid]="hasNote(term) && !term.subLabel?.[fields.locale()]"
+					[id]="'value_note_' + index"
+					[value]="term.subLabel?.[fields.locale()] ?? ''"
+					[placeholder]="'value_second_line' | transloco"
+					(change)="setNote(index, term, $any($event.target).value)"
+				/>
+			</div>
+			@if (onSourceLanguage) {
+			<div class="col-3">
+				<input
+					class="form-control"
+					[value]="term.slug"
+					[placeholder]="'url_slug' | transloco"
+					(change)="setSlug(index, $any($event.target).value)"
+				/>
+			</div>
+			}
+			<div class="col-3">
+				<input
+					class="form-control"
+					[value]="term.aliases.join(', ')"
+					[placeholder]="'search_words' | transloco"
+					(change)="setAliases(index, $any($event.target).value)"
+				/>
+			</div>
+			<div class="col-auto">
+				@if (term.code) {
+				<a
+					class="cursor-pointer"
+					(click)="toggleHidden(index, term)"
+				>
+					{{ (term.hidden ? 'show' : 'hide') | transloco }}
+				</a>
+				} @else {
+				<a
+					class="invalid-feedback d-block cursor-pointer"
+					(click)="remove(index)"
+				>
+					{{ 'remove' | transloco }}
+				</a>
+				}
+			</div>
+			@if (isPicture) {
+			<div class="col-12">
+				<app-image-upload
+					[profile]="null"
+					[pickTitle]="'fm_pick_title_swatch'"
+					[image]="picture(term)"
+					[purpose]="'product'"
+					(selectedFiles)="setPicture(index, $event)"
+				/>
+				@if (term.swatchAssetId) {
+				<!-- Cut a square of the default picture for the swatch (brief P11). -->
+				<button
+					type="button"
+					class="btn btn-outline btn-sm swatch-cut-button mt-2"
+					[id]="'cut_' + index"
+					[title]="'cut_swatch_title' | transloco"
+					(click)="openCut(index, term)"
+				>
+					<i class="ri-scissors-cut-line me-1"></i>
+					{{ 'cut_swatch' | transloco }}
+				</button>
+				}
+			</div>
+			}
+		</div>
+	</app-form-fields>
+	}
+	<div class="row">
+		<div class="offset-sm-2 col-2">
+			<button
+				type="button"
+				id="add_value_btn"
+				class="btn btn-theme"
+				(click)="add()"
+			>
+				{{ 'add_value' | transloco }}
+			</button>
+		</div>
+	</div>
+	<div class="border-up-class mt-4">
+		<app-button [id]="'attribute_btn'">
+			{{ type() === 'create' ? 'Save Attribute' : 'Update Attribute' }}
+		</app-button>
+	</div>
+</form>

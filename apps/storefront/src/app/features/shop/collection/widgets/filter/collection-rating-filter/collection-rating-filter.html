@@ -1,0 +1,28 @@
+<ul class="category-list custom-padding">
+	@for (number of numbers; track number) {
+	<li>
+		<div class="form-check category-list-box m-0 ps-0">
+			<input
+				class="checkbox_animated"
+				type="checkbox"
+				id="rating-{{number}}"
+				[attr.aria-label]="number + ' ' + ('star' | transloco)"
+				[value]="number"
+				[checked]="checked(number.toString())"
+				(change)="applyFilter($event)"
+			/>
+			<div class="form-check-label">
+				<div class="product-rating">
+					<!-- The checkbox carries the name; the stars only show it. -->
+					<ngb-rating
+						aria-hidden="true"
+						[disabled]="true"
+						[rate]="number"
+					/>
+				</div>
+				<span class="text-content">({{number}} {{ 'star' | transloco }})</span>
+			</div>
+		</div>
+	</li>
+	}
+</ul>

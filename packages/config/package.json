@@ -1,0 +1,22 @@
+{
+  "name": "@saha-textile/config",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./eslint": "./eslint.base.mjs",
+    "./tailwind.css": "./tailwind.css"
+  },
+  "files": [
+    "eslint.base.mjs",
+    "tailwind.css"
+  ],
+  "scripts": {
+    "lint": "eslint ."
+  },
+  "dependencies": {
+    "@eslint/js": "10.0.1",
+    "globals": "17.13.0",
+    "typescript-eslint": "8.72.0"
+  }
+}

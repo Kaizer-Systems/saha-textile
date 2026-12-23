@@ -1,0 +1,370 @@
+<div class="modal-header">
+	<h5
+		class="mb-0"
+		id="stl_import_title"
+	>
+		{{ (step() === 'check' ? 'stl_import_check' : 'stl_import') | transloco }}
+	</h5>
+	<button
+		type="button"
+		class="btn btn-close"
+		[title]="'close' | transloco"
+		(click)="modal.dismiss()"
+	></button>
+</div>
+<div class="modal-body theme-form theme-form-2">
+	@if (problem(); as key) {
+	<div class="alert alert-danger py-2">{{ key | transloco }}</div>
+	} @switch (step()) { @case ('map') {
+	<div class="row g-3 mb-3">
+		<div class="col-md-3">
+			<span class="form-label-title d-block">{{ 'stl_kind' | transloco }}</span>
+			@for (k of kinds; track k) {
+			<div class="form-check">
+				<input
+					class="form-check-input"
+					type="radio"
+					name="stl_kind"
+					[id]="'stl_kind_' + k"
+					[checked]="kind() === k"
+					(change)="setKind($any(k))"
+				/>
+				<label
+					class="form-check-label"
+					[for]="'stl_kind_' + k"
+				>
+					{{ 'stl_tab_' + k | transloco }}
+				</label>
+			</div>
+			}
+		</div>
+		@if (providers().length) {
+		<!-- Brief 26 revision 9 (F5): the provider picked from Settings › Payment methods, not typed. -->
+		<div class="col-md-3">
+			<label
+				class="form-label-title"
+				for="stl_which"
+			>
+				{{ 'counter_which' | transloco }}
+			</label>
+			<select
+				class="form-select"
+				id="stl_which"
+				[ngModel]="methodRowId()"
+				(ngModelChange)="pickProvider($event)"
+			>
+				<option value="">—</option>
+				@for (p of providers(); track p.id) {
+				<option [value]="p.id">
+					{{ p.path.join(' › ') }}{{ p.merchantId ? ' · MID ' + p.merchantId : '' }}
+				</option>
+				}
+			</select>
+		</div>
+		} @else {
+		<div class="col-md-3">
+			<label
+				class="form-label-title"
+				for="stl_provider"
+			>
+				{{ (kind() === 'card_machine' ? 'stl_provider_card' : 'stl_provider') | transloco }}
+			</label>
+			<input
+				class="form-control"
+				id="stl_provider"
+				[ngModel]="provider()"
+				(ngModelChange)="provider.set($event)"
+			/>
+		</div>
+		} @if (kind() === 'card_machine' && !providers().length) {
+		<div class="col-md-3">
+			<label
+				class="form-label-title"
+				for="stl_store"
+			>
+				{{ 'store' | transloco }}
+			</label>
+			<select
+				class="form-select"
+				id="stl_store"
+				[ngModel]="locationId()"
+				(ngModelChange)="locationId.set($event)"
+			>
+				<option value="">—</option>
+				@for (l of storeChoices(); track l.id) {
+				<option [value]="l.id">{{ l.name }}</option>
+				}
+			</select>
+		</div>
+		}
+		<div class="col-md-3">
+			<label
+				class="form-label-title"
+				for="stl_bank"
+			>
+				{{ 'stl_bank' | transloco }}
+			</label>
+			<select
+				class="form-select"
+				id="stl_bank"
+				[ngModel]="bankAccountId()"
+				(ngModelChange)="bankAccountId.set($event)"
+			>
+				<option value="">—</option>
+				@for (a of accounts.data()?.items ?? []; track a.id) {
+				<option [value]="a.id">{{ a.shortName }}</option>
+				}
+			</select>
+			@if (defaultBank() && bankAccountId() === defaultBank()) {
+			<small class="text-muted d-block">{{ 'stl_paid_into_default' | transloco: { gateway: provider() } }}</small>
+			}
+		</div>
+		<div class="col-md-3">
+			<label
+				class="form-label-title"
+				for="stl_file"
+			>
+				{{ 'bank_import_file' | transloco }}
+			</label>
+			<input
+				class="form-control"
+				id="stl_file"
+				type="file"
+				accept=".csv,.tsv,.txt,text/csv,.xlsx,.xls"
+				(change)="readFile($any($event.target).files?.[0])"
+			/>
+			<small class="text-muted">{{ 'stl_file_help' | transloco }}</small>
+		</div>
+	</div>
+	@if (table().length) {
+	<div class="row g-3 mb-2">
+		<div class="col-md-3">
+			<label
+				class="form-label-title"
+				for="stl_date_format"
+			>
+				{{ 'bank_columns_date_format' | transloco }}
+			</label>
+			<select
+				class="form-select"
+				id="stl_date_format"
+				[ngModel]="dateFormat()"
+				(ngModelChange)="dateFormat.set($event)"
+			>
+				@for (f of dateFormats; track f) {
+				<option [value]="f">{{ f }}</option>
+				}
+			</select>
+		</div>
+		@for (field of fields(); track field) {
+		<div class="col-md-3">
+			<label
+				class="form-label-title"
+				[for]="'stl_col_' + field"
+			>
+				{{ 'stl_field_' + field | transloco }}
+			</label>
+			<select
+				class="form-select"
+				[id]="'stl_col_' + field"
+				[ngModel]="columns()[field] === null ? '' : '' + columns()[field]"
+				(ngModelChange)="setColumn(field, $event)"
+			>
+				<option value="">—</option>
+				@for (h of heading(); track $index) {
+				<option [value]="'' + $index">{{ h || ('bank_column_n' | transloco: { n: $index + 1 }) }}</option>
+				}
+			</select>
+		</div>
+		}
+	</div>
+	<small class="text-muted d-block">
+		{{ 'stl_rows_read' | transloco: { count: read().rows.length } }} @if (read().problems.length) {
+		<span class="text-danger">{{ 'stl_rows_skipped' | transloco: { rows: read().problems.join(', ') } }}</span>
+		}
+	</small>
+	} } @case ('check') {
+	<!-- Brief "Refunds, fees and draft entries" F1 (picture b1): each payout with its rows, refunds taken among them. -->
+	@for (p of preview()?.payouts ?? []; track p.payoutReference; let last = $last) {
+	<div
+		[id]="'stl_payout_' + $index"
+		[class.mb-4]="!last"
+		[class.text-muted]="p.already"
+	>
+		<div class="row g-2 small mb-3">
+			<div class="col-md-4">
+				<span class="text-muted d-block">{{ 'stl_col_payout' | transloco }}</span>
+				<b>{{ 'stl_payout_utr' | transloco: { provider: provider(), reference: p.payoutReference } }}</b>
+				<small class="text-muted d-block">
+					{{ day(p.date) }}@if (p.already) { · {{ 'stl_already' | transloco }} }
+				</small>
+			</div>
+			<div class="col-md-4">
+				<span class="text-muted d-block">{{ 'stl_bank' | transloco }}</span>
+				<b>{{ bankName() }}</b>
+			</div>
+			<div class="col-md-4">
+				<span class="text-muted d-block">{{ 'stl_reached_bank' | transloco }}</span>
+				<b>{{ rupees(p.netPaise) }}</b>
+			</div>
+			@if (difference(p); as d) {
+			<div class="col-md-4">
+				<span class="text-muted d-block">{{ 'stl_col_expected' | transloco }}</span>
+				<b [class.text-danger]="d.differs">
+					{{ rupees(p.expectedPaise ?? 0) }} · {{ d.key | transloco: d.params }}
+				</b>
+			</div>
+			} @if (kind() === 'card_machine') { @let m = cardMatch(p);
+			<div class="col-md-4">
+				<span class="text-muted d-block">{{ 'stl_col_matched' | transloco }}</span>
+				<b [class.text-danger]="p.matched < p.rows.length">{{ m.key | transloco: { days: m.days } }}</b>
+			</div>
+			@if (providerPicked()) {
+			<div class="col-md-4">
+				<span class="text-muted d-block">{{ 'stl_col_machines' | transloco }}</span>
+				<b>{{ machinesOf(p.rows) || '—' }}</b>
+			</div>
+			} }
+		</div>
+		<!-- Phones and tablets (the dialog is 500px wide below 992px): the payout's money in one line, then each row as
+			its own card (entry-check.html's phone cards). -->
+		<div class="d-lg-none">
+			<p class="small mb-2">
+				<b>{{ 'stl_col_payout' | transloco }}:</b>
+				@for (part of sumParts(p); track part.key) { {{ part.key | transloco: { amount: part.amount } }} · } {{
+				'stl_sum_reaches' | transloco }}
+				<b>{{ amount(p.netPaise) }}</b>
+			</p>
+			@for (r of p.rows; track $index) { @let what = rowWhat(r);
+			<div class="mb-2 rounded border p-2">
+				<div class="mb-2">
+					<h6 class="mb-0">{{ r.orderNumber ?? r.reference }}</h6>
+					<small [class]="what.bad ? 'text-danger' : 'text-muted'">
+						{{ what.key | transloco: what.params }}
+					</small>
+				</div>
+				<div class="d-flex small flex-wrap gap-3">
+					@for (c of rowCells(r); track c.key) {
+					<div>
+						<span class="d-block text-muted">{{ c.key | transloco }}</span>
+						<b>{{ c.value }}</b>
+					</div>
+					}
+				</div>
+			</div>
+			}
+		</div>
+		<div class="d-none d-lg-block">
+			<div class="table-responsive datatable-wrapper border-table mb-2">
+				<table class="theme-table mb-0 table">
+					<thead>
+						<tr>
+							<th>{{ 'stl_col_row' | transloco }}</th>
+							<th class="text-end">{{ 'stl_col_gross' | transloco }}</th>
+							@if (takesRefunds()) {
+							<th class="text-end">{{ 'stl_col_refund' | transloco }}</th>
+							} @if (kind() === 'gateway' && p.keptBackPaise) {
+							<th class="text-end">{{ 'stl_col_kept_back' | transloco }}</th>
+							}
+							<th class="text-end">{{ 'stl_col_charges_only' | transloco }}</th>
+							<th class="text-end">{{ 'stl_col_gst' | transloco }}</th>
+							<th class="text-end">{{ 'stl_col_row_net' | transloco }}</th>
+						</tr>
+					</thead>
+					<tbody>
+						@for (r of p.rows; track $index) { @let what = rowWhat(r);
+						<tr>
+							<td style="min-width: 230px">
+								{{ r.orderNumber ?? r.reference }}
+								<small
+									class="d-block"
+									[class]="what.bad ? 'text-danger' : 'text-muted'"
+								>
+									{{ what.key | transloco: what.params }}
+								</small>
+							</td>
+							<td class="text-end text-nowrap">{{ r.refundPaise ? '' : amount(r.grossPaise) }}</td>
+							@if (takesRefunds()) {
+							<td class="text-end text-nowrap">{{ r.refundPaise ? amount(-r.refundPaise) : '' }}</td>
+							} @if (kind() === 'gateway' && p.keptBackPaise) {
+							<td class="text-end text-nowrap">{{ r.keptBackPaise ? amount(r.keptBackPaise) : '' }}</td>
+							}
+							<td class="text-end text-nowrap">{{ amount(r.chargesPaise) }}</td>
+							<td class="text-end text-nowrap">{{ amount(r.gstPaise) }}</td>
+							<td class="text-end text-nowrap">{{ amount(rowNet(r)) }}</td>
+						</tr>
+						}
+						<tr>
+							<td>
+								<b>{{ 'stl_col_payout' | transloco }}</b>
+							</td>
+							<td class="text-end text-nowrap">
+								<b>{{ amount(p.grossPaise) }}</b>
+							</td>
+							@if (takesRefunds()) {
+							<td class="text-end text-nowrap">
+								<b>{{ p.refundPaise ? amount(-p.refundPaise) : '' }}</b>
+							</td>
+							} @if (kind() === 'gateway' && p.keptBackPaise) {
+							<td class="text-end text-nowrap">
+								<b>{{ amount(p.keptBackPaise) }}</b>
+							</td>
+							}
+							<td class="text-end text-nowrap">
+								<b>{{ amount(p.chargesPaise) }}</b>
+							</td>
+							<td class="text-end text-nowrap">
+								<b>{{ amount(p.gstPaise) }}</b>
+							</td>
+							<td class="text-end text-nowrap">
+								<b>{{ amount(p.netPaise) }}</b>
+							</td>
+						</tr>
+					</tbody>
+				</table>
+			</div>
+		</div>
+		@if (p.refundPaise) {
+		<p class="small text-muted mb-0">{{ 'stl_refund_note_' + kind() | transloco: { provider: provider() } }}</p>
+		}
+	</div>
+	} } }
+</div>
+<div class="modal-footer">
+	@if (step() === 'map') {
+	<button
+		type="button"
+		class="btn btn-outline"
+		(click)="modal.dismiss()"
+	>
+		{{ 'cancel' | transloco }}
+	</button>
+	<button
+		type="button"
+		class="btn btn-theme"
+		id="stl_check"
+		[disabled]="busy() || !ready()"
+		(click)="check()"
+	>
+		{{ 'ord_req_next' | transloco }}
+	</button>
+	} @else {
+	<button
+		type="button"
+		class="btn btn-outline"
+		id="stl_back"
+		(click)="back()"
+	>
+		{{ 'back' | transloco }}
+	</button>
+	<button
+		type="button"
+		class="btn btn-theme"
+		id="stl_save"
+		[disabled]="busy() || !fresh()"
+		(click)="save()"
+	>
+		{{ (fresh() === 1 ? 'stl_save_one' : 'stl_save') | transloco: { count: fresh() } }}
+	</button>
+	}
+</div>

@@ -1,0 +1,435 @@
+import type {
+	Business,
+	BusinessListQuery,
+	Coupon,
+	CouponListQuery,
+	CouponListResponse,
+	DocumentNumberingSettings,
+	EInvoiceRecord,
+	EWayBillRecord,
+	GeoCountry,
+	GeoCountryDetail,
+	LedgerEntry,
+	LedgerSide,
+	Order,
+	OrderListQuery,
+	OrderPayment,
+	OrderSettings,
+	PaymentAttempt,
+	PaymentRequest,
+	PinLookup,
+	PriceZone,
+	Shipment,
+} from '@saha-textile/contracts';
+
+import type { TransactionContext } from './transaction-manager.port';
+
+/**
+ * Ports for the orders and checkout build (brief v2.1, approved 2026-11-20). Repositories persist
+ * the records; the e-invoice and e-way bill ports have no adapter yet, so the admin falls back to
+ * typing the details by hand; `InvoiceDocumentPolicy` is a seam with no implementation chosen (D8.6).
+ */
+
+/** Refused because another save changed the record first (revision check). */
+export class StaleRevisionError extends Error {
+	constructor(
+		readonly entity: string,
+		readonly id: string,
+		readonly changedBy: string | null = null,
+		readonly changedAt: string | null = null,
+	) {
+		super(`${entity} ${id} was changed by another save`);
+		this.name = 'StaleRevisionError';
+	}
+}
+
+/** Thrown when an order number (or its stripped form) or an idempotency key already exists. */
+export class DuplicateOrderKeyError extends Error {
+	constructor(readonly key: 'orderNumber' | 'idempotencyKey') {
+		super(`Duplicate order ${key}`);
+		this.name = 'DuplicateOrderKeyError';
+	}
+}
+
+/** Thrown when a coupon has reached its total uses. */
+export class CouponUsedUpError extends Error {
+	constructor(readonly couponId: string) {
+		super(`Coupon ${couponId} has no uses left`);
+		this.name = 'CouponUsedUpError';
+	}
+}
+
+/** Thrown when a coupon code is already taken by another coupon. */
+export class DuplicateCouponCodeError extends Error {
+	constructor(readonly code: string) {
+		super(`Coupon code ${code} is taken`);
+		this.name = 'DuplicateCouponCodeError';
+	}
+}
+
+/**
+ * Two staff saved a welcome coupon at the same moment: the unique index let one win (consent brief, 23 Dec 2026), and
+ * the other is told to reload.
+ */
+export class WelcomeCouponTakenError extends Error {
+	constructor() {
+		super('Another coupon became the welcome coupon at the same moment');
+		this.name = 'WelcomeCouponTakenError';
+	}
+}
+
+/** Extra search words and staff attention reasons kept beside an order (never part of the record). */
+export interface OrderWriteMeta {
+	/** References found elsewhere (tracking numbers, payment references) the order is found by. */
+	searchExtras?: readonly string[];
+	attention?: readonly string[];
+}
+
+/** Orders as the admin works with them (the shop's reads stay on `OrderRepository`). */
+export interface AdminOrderRepository {
+	findById(id: string): Promise<Order | null>;
+	/** Exact or message form (`ST-48213-90761` or `ST4821390761`). */
+	findByNumber(number: string): Promise<Order | null>;
+	findByIdempotencyKey(key: string): Promise<Order | null>;
+	/** Saves a new order; refuses a number that already exists (stripped form included). */
+	create(
+		order: Order,
+		idempotencyKey: string | null,
+		context?: TransactionContext,
+		meta?: OrderWriteMeta,
+	): Promise<Order>;
+	/** Saves a change when `expectedRevision` still matches, raising the revision. */
+	update(order: Order, expectedRevision: number, context?: TransactionContext, meta?: OrderWriteMeta): Promise<Order>;
+	/**
+	 * Newest first; the list's filter, search and date range applied on the server. `reach` (V-19, owner
+	 * 2026-12-06): the store ids the user works for, or null for every store. Orders with no ship-from store yet
+	 * stay in every list.
+	 */
+	list(query: OrderListQuery, reach?: readonly string[] | null): Promise<{ orders: Order[]; total: number }>;
+	/** Count per list filter (and `toPack`) for the same search, range and reach. */
+	counts(query: OrderListQuery, reach?: readonly string[] | null): Promise<Record<string, number>>;
+	/** Orders a business has on account and not settled, oldest first. */
+	listOpenOnAccount(
+		businessId: string,
+	): Promise<Array<{ orderId: string; orderNumber: string; dueINR: number; placedAt: string; dueOn: string | null }>>;
+	/** How many orders a customer has placed (first-order coupons). */
+	countPlacedByCustomer(customerId: string): Promise<number>;
+	/** Shop orders still waiting for payment whose 15-minute hold has run out (OD1), oldest first. */
+	listHoldsEnded(now: Date, limit: number): Promise<Order[]>;
+	/**
+	 * Shop orders still waiting for payment whose Pay was last pressed at or before `cutoff` (older rows: made by then),
+	 * leaving out any staff are to look at, oldest first: the ones the sweep cancels as not paid (owner, 2026-11-27).
+	 * `after`: only orders made after it, so the sweep can page past orders it has to leave for now.
+	 */
+	listUnpaidShopOrders(cutoff: Date, limit: number, after?: string | null): Promise<Order[]>;
+	/** Paid orders with a bought gift card not yet issued (brief "Gift cards", 7 Dec 2026), oldest first. */
+	listGiftCardsToIssue?(limit: number): Promise<Order[]>;
+	/**
+	 * "Customer money we hold" (Order to Invoice brief, picture 20): orders that may still hold the customer's money, oldest
+	 * first: money left from pieces a stock-out note left out and not settled yet, or something paid on an order not shipped,
+	 * delivered, cancelled or returned (the report then leaves out the ones already invoiced).
+	 */
+	listHoldingCustomerMoney?(): Promise<Order[]>;
+	/**
+	 * Where held money waits (Order to Invoice brief, round 4, approved 23 Dec 2026): orders holding money for their buyer
+	 * (left over above ₹0, not settled, not cancelled), oldest first; with `ownerId`, only that customer's or business
+	 * account's (the wallet's owner: the business account for a business order, else the person's customer account).
+	 */
+	listMoneyHeld?(filter: { ownerId?: string | null }): Promise<Order[]>;
+	/**
+	 * Round 4, picture 32: paid orders no place was chosen for yet (routing left them to a manager), oldest first, at most
+	 * `limit`.
+	 */
+	listWaitingForPlace?(limit: number): Promise<Order[]>;
+	/**
+	 * MC-11: the gift card round's claim on one order until `until`, so two API copies never issue its cards at the same
+	 * moment. True for the one caller that took it; false while another copy's claim runs (an ended claim is taken over).
+	 */
+	claimGiftCardIssue(orderId: string, until: string, now: string): Promise<boolean>;
+	/** Gives the claim back once its cards are issued, only while it is still the one taken until `until`. */
+	releaseGiftCardIssue(orderId: string, until: string): Promise<void>;
+	/**
+	 * MC-12 (owner, 12 Dec 2026): marks that the after-placing steps of an order (bag cleared, coupons counted, gift cards
+	 * issued, Order confirmed) are being run, with one conditional write. True only for the first caller; every other
+	 * settler of the same payment (the gateway's return and its server notice, a second API copy) gets false.
+	 */
+	markPlacedEffects(orderId: string, at: string): Promise<boolean>;
+	/**
+	 * Copy check 9 (owner, 19 Dec 2026): a buyer renamed after ordering. Each of their orders keeps the name it was placed
+	 * under, as issued, and is found by the new name too (and each of its words): added to the order's own search words,
+	 * which later saves keep. Joins the caller's transaction when one is passed.
+	 */
+	addBuyerSearchName(
+		buyer: { customerId: string } | { businessId: string },
+		name: string,
+		context?: TransactionContext,
+	): Promise<void>;
+}
+
+/** The shop's payment attempts (one per press of Pay); see `PaymentAttempt`. */
+export interface PaymentAttemptRepository {
+	findById(id: string): Promise<PaymentAttempt | null>;
+	listByOrder(orderId: string): Promise<PaymentAttempt[]>;
+	save(attempt: PaymentAttempt, context?: TransactionContext): Promise<PaymentAttempt>;
+	/** Pending attempts whose next status enquiry is due, oldest first. */
+	listDue(now: Date, limit: number): Promise<PaymentAttempt[]>;
+}
+
+export interface OrderPaymentRepository {
+	listByOrder(orderId: string): Promise<OrderPayment[]>;
+	findById(id: string): Promise<OrderPayment | null>;
+	/** By the gateway's own payment id: a captured payment is recorded once, however often it is reported. */
+	findByGatewayReference(gateway: string, reference: string): Promise<OrderPayment | null>;
+	/** Gateway payments that came in between two days (Q10's check for payments no payout has paid). */
+	listGatewayReceived(from: string, to: string): Promise<OrderPayment[]>;
+	/** Card payments taken at a counter between two days (revision 6, C2: what a card machine's payout clears). */
+	listCardReceived(from: string, to: string): Promise<OrderPayment[]>;
+	/**
+	 * Brief 26 revision 11 (K7, K9): payments marked against a Settings › Payment methods row and received between two
+	 * days, at any place, for the day-end by machine and the payments report.
+	 */
+	listMarkedReceived(from: string, to: string): Promise<OrderPayment[]>;
+	/** Never writes the refund cap (`refundClaimedINR`): only `claimRefund` and `releaseRefund` move it. */
+	save(payment: OrderPayment, context?: TransactionContext): Promise<OrderPayment>;
+	/**
+	 * One cap per payment, held by the database (audit verdict, 23 Dec 2026: A-76, A-38, RR-01): takes `paise` of the
+	 * payment for a refund's intent in one guarded update, so what refunds have claimed never goes above what was paid,
+	 * whoever else is refunding the same payment at that moment. False when it would: nothing was taken. Called in the
+	 * transaction that saves the intent (a refund voucher "to send", a credit note's refund).
+	 */
+	claimRefund(paymentId: string, paise: number, context: TransactionContext): Promise<boolean>;
+	/** Gives a claim back: a credit note refund the gateway refused, or one that was undone. Never below nothing. */
+	releaseRefund(paymentId: string, paise: number, context: TransactionContext): Promise<void>;
+	/**
+	 * The money of a refund has gone: raises the payment's `refundedINR` by `paise` in one update (never from a copy
+	 * read earlier) and marks it Refunded once all of it has gone. The payment as it then stands.
+	 */
+	settleRefund(paymentId: string, paise: number, context: TransactionContext): Promise<OrderPayment>;
+}
+
+export interface PaymentRequestRepository {
+	listByOrder(orderId: string): Promise<PaymentRequest[]>;
+	findById(id: string): Promise<PaymentRequest | null>;
+	/** Our forwarding link: looked up by the token's hash, never the token. */
+	findByTokenHash(tokenHash: string): Promise<PaymentRequest | null>;
+	findByGatewayRequestId(gateway: string, gatewayRequestId: string): Promise<PaymentRequest | null>;
+	save(request: PaymentRequest, context?: TransactionContext): Promise<PaymentRequest>;
+	/** Active requests whose expiry has passed, for the sweep: never asked first, then the longest since last asked. */
+	listExpired(now: Date, limit: number): Promise<PaymentRequest[]>;
+	/**
+	 * Takes the right to cancel this request at its gateway, so two API copies sent the same cancel call the gateway
+	 * once (B1b's race test, 19 Dec 2026). One conditional write that only one caller wins: the request must still be
+	 * active and nobody else may hold it, unless the holder's `forMs` ran out on the database's clock (a copy that
+	 * stopped mid-cancel). The request as claimed, or null when another caller holds it or it is no longer active.
+	 */
+	claimCancel(id: string, holder: string, forMs: number): Promise<PaymentRequest | null>;
+	/** Gives the claim back when the cancel did not go through, so a person can try again; only the holder's own. */
+	releaseCancel(id: string, holder: string): Promise<void>;
+}
+
+export interface ShipmentRepository {
+	listByOrder(orderId: string): Promise<Shipment[]>;
+	save(shipment: Shipment, context?: TransactionContext): Promise<Shipment>;
+	/** Courier names used before, for the Shipped popup's suggestions. */
+	courierNames(limit: number): Promise<string[]>;
+	/** Split-charge brief DB1: the parcels with these tracking numbers, as typed or in capitals. */
+	findByTrackingNumbers(trackingNumbers: readonly string[]): Promise<Shipment[]>;
+	/** MS1: parcels sent between two days (both inclusive), oldest first. */
+	listShippedBetween(from: string, to: string): Promise<Shipment[]>;
+	findByIds(ids: readonly string[]): Promise<Shipment[]>;
+}
+
+/** Businesses: the supplier record of the purchases module with the customer side added. */
+export interface BusinessRepository {
+	findById(id: string): Promise<Business | null>;
+	list(query: BusinessListQuery): Promise<{ items: Business[]; total: number; counts: Record<string, number> }>;
+	/** Name, trade name, phone or GSTIN (the Create order picker). */
+	searchBuyers(q: string, limit: number): Promise<Business[]>;
+	save(business: Business, expectedRevision: number | null, context?: TransactionContext): Promise<Business>;
+	countByZone(zoneId: string): Promise<number>;
+}
+
+/** The two accounts of a business. Append-only: a mistake is undone by a reversing entry. */
+export interface LedgerRepository {
+	append(entry: LedgerEntry, context?: TransactionContext): Promise<LedgerEntry>;
+	balance(businessId: string, side: LedgerSide): Promise<number>;
+	list(
+		businessId: string,
+		side: LedgerSide,
+		range: { from?: string; to?: string; page: number; pageSize: number },
+	): Promise<{ rows: LedgerEntry[]; total: number; openingINR: number }>;
+	findById(id: string): Promise<LedgerEntry | null>;
+	/**
+	 * Every row written for one document (an order, a tax invoice), oldest first, on either side; joins the caller's
+	 * transaction, so rows appended earlier in it are seen (OS-09: what an order still holds of the credit limit).
+	 */
+	forDocument(documentId: string, context?: TransactionContext): Promise<LedgerEntry[]>;
+}
+
+export interface PriceZoneRepository {
+	list(): Promise<PriceZone[]>;
+	findById(id: string): Promise<PriceZone | null>;
+	/** Saves with a revision check; a change of the rules raises the version. */
+	save(zone: PriceZone, expectedRevision: number | null): Promise<PriceZone>;
+	delete(id: string): Promise<void>;
+}
+
+export interface CouponRepository {
+	list(query: CouponListQuery, now: Date): Promise<CouponListResponse>;
+	findById(id: string): Promise<Coupon | null>;
+	findByCode(code: string): Promise<Coupon | null>;
+	/** Coupons this channel can offer now (the admin checkout's popup). */
+	listUsable(channel: 'shop' | 'admin', now: Date): Promise<Coupon[]>;
+	/**
+	 * Saves with a revision check, joining the caller's transaction. A taken code throws `DuplicateCouponCodeError`; a
+	 * second welcome coupon throws `WelcomeCouponTakenError`.
+	 */
+	save(coupon: Coupon, expectedRevision: number | null): Promise<Coupon>;
+	/** The coupon holding the welcome mark, if any (consent brief, 23 Dec 2026). */
+	findWelcome(): Promise<Coupon | null>;
+	/**
+	 * Takes the welcome mark off every coupon but `exceptId`, in the caller's transaction (saving another coupon with the
+	 * mark moves it: the old one stays on as an ordinary coupon). Answers the codes it was taken from.
+	 */
+	clearWelcome(exceptId: string, by: string): Promise<string[]>;
+	setEnabled(ids: readonly string[], enabled: boolean, by: string): Promise<string[]>;
+	delete(ids: readonly string[]): Promise<string[]>;
+	/**
+	 * Counts a use when an order is placed (MC-12): the order's use row is written first and the count raised in the same
+	 * transaction, so a use already counted for this order changes nothing and answers false. Refuses past the total
+	 * limit with `CouponUsedUpError`, writing nothing.
+	 */
+	recordUse(couponId: string, buyerKey: string, orderId: string, context?: TransactionContext): Promise<boolean>;
+	usesBy(couponId: string, buyerKey: string): Promise<number>;
+	usedOnOrders(couponId: string): Promise<boolean>;
+}
+
+/** Raised when the saved numbering settings cannot be read: numbers are refused rather than printed from the defaults. */
+export class NumberingSettingsUnreadableError extends Error {
+	constructor(readonly reason: string) {
+		super(`The document numbering settings cannot be read: ${reason}`);
+		this.name = 'NumberingSettingsUnreadableError';
+	}
+}
+
+export interface DocumentNumberingRepository {
+	/**
+	 * The saved settings; the accepted defaults only while nothing was ever saved. A saved record that no longer reads
+	 * throws `NumberingSettingsUnreadableError` (numbering review, 23 Dec 2026): falling back to the defaults would print
+	 * other formats with every lock gone.
+	 */
+	get(): Promise<DocumentNumberingSettings>;
+	save(settings: DocumentNumberingSettings, expectedRevision: number): Promise<DocumentNumberingSettings>;
+	/** Marks a type locked the first time it issues a number (inside the posting transaction). */
+	lock(type: string, context?: TransactionContext): Promise<void>;
+}
+
+export interface OrderSettingsRepository {
+	get(): Promise<OrderSettings>;
+	save(settings: OrderSettings, expectedRevision: number): Promise<OrderSettings>;
+}
+
+/** Country, State and phone data from the repository's own data file. */
+export interface GeoDataPort {
+	countries(): Promise<GeoCountry[]>;
+	country(code: string): Promise<GeoCountryDetail | null>;
+	/**
+	 * India Post directory; `deliverable` is null while no courier is connected. Null when the PIN
+	 * directory is not loaded yet (no data.gov.in key): address checks then skip the PIN checks.
+	 */
+	pin(pin: string): Promise<PinLookup | null>;
+	/** Mobile number lengths for a calling code (from libphonenumber's data). */
+	mobileLengths(callingCode: string): Promise<number[] | null>;
+	/** Full check of a phone number with libphonenumber's rules. */
+	isValidMobile(callingCode: string, number: string): Promise<boolean>;
+}
+
+/* ---------------------------------------------------------------------------------------------- */
+/* E-invoice and e-way bill (no adapter yet: the admin types the details)                          */
+/* ---------------------------------------------------------------------------------------------- */
+
+export type EDocumentOutcome<T> =
+	{ kind: 'notConnected' } | { kind: 'raised'; record: T } | { kind: 'refused'; message: string };
+
+export interface EInvoicePort {
+	readonly connected: boolean;
+	raise(order: Order): Promise<EDocumentOutcome<Omit<EInvoiceRecord, 'by' | 'at'>>>;
+}
+
+export interface EWayBillPort {
+	readonly connected: boolean;
+	raise(order: Order): Promise<EDocumentOutcome<Omit<EWayBillRecord, 'by' | 'at'>>>;
+}
+
+/** The ports with nothing connected: Raise falls back to the manual popup. */
+export const NOT_CONNECTED_EINVOICE: EInvoicePort = { connected: false, raise: async () => ({ kind: 'notConnected' }) };
+export const NOT_CONNECTED_EWAYBILL: EWayBillPort = { connected: false, raise: async () => ({ kind: 'notConnected' }) };
+
+/* ---------------------------------------------------------------------------------------------- */
+/* Invoice documents (D8.6 open: seam only)                                                        */
+/* ---------------------------------------------------------------------------------------------- */
+
+/**
+ * How an order paid in a foreign currency with an Indian invoice address is invoiced: which
+ * currency, and how many documents (D8.6, open with the owner and the CA). No implementation is
+ * chosen: the order keeps both currency records, so any answer can be applied later.
+ */
+export interface InvoiceDocumentPolicy {
+	readonly key: string;
+	documentsFor(order: Order): Array<{ kind: 'taxInvoice' | 'receipt'; currency: string }>;
+}
+
+/* ---------------------------------------------------------------------------------------------- */
+/* Payment requests: the gateway's own (CCAvenue Quick Invoice, PayPal Invoicing v2)              */
+/* ---------------------------------------------------------------------------------------------- */
+
+export interface CreatePaymentRequestInput {
+	/** Ours, unique per request (`ST-48213-90761/Q1`); sent as the invoice / merchant reference. */
+	reference: string;
+	orderNumber: string;
+	currency: string;
+	/** Whole minor units. */
+	amountMinor: number;
+	customer: { name: string; email: string | null; mobile: { countryCallingCode: string; number: string } | null };
+	validDays: number;
+	/**
+	 * £/$ links (owner, 1 Dec): the moment the request ends; the gateway's due date is that day in India. Absent:
+	 * `validDays` from now.
+	 */
+	validUntil?: string;
+	/** What the gateway shows the buyer beside the request; absent: "Order <number>". */
+	note?: string;
+	/** The gateway's own message wording (CCAvenue lets us pass the SMS text and email subject). */
+	emailSubject: string;
+	smsText: string | null;
+	items: ReadonlyArray<{ name: string; quantity: number; unitAmountMinor: number }>;
+}
+
+export interface CreatedPaymentRequest {
+	gatewayRequestId: string;
+	/** The gateway's own link (payit.cc/…, paypal.com/invoice/…). */
+	url: string;
+	auditRecord: Readonly<Record<string, string>>;
+}
+
+export interface PaymentRequestStatusReport {
+	gatewayRequestId: string;
+	/** `pending`: a payment the gateway is still processing (PayPal's PAYMENT_PENDING); neither paid nor open. */
+	state: 'open' | 'pending' | 'paid' | 'partlyPaid' | 'cancelled' | 'expired' | 'unknown';
+	payments: ReadonlyArray<{
+		gatewayReference: string;
+		amountMinor: number;
+		currency: string;
+		at: string;
+		method: string | null;
+	}>;
+	auditRecord: Readonly<Record<string, string>>;
+}
+
+/** A gateway that sends its own payment requests. */
+export interface PaymentRequestPort {
+	readonly gateway: 'ccavenue' | 'paypal';
+	createPaymentRequest(input: CreatePaymentRequestInput): Promise<CreatedPaymentRequest>;
+	fetchPaymentRequestStatus(gatewayRequestId: string): Promise<PaymentRequestStatusReport>;
+	cancelPaymentRequest(gatewayRequestId: string): Promise<void>;
+}

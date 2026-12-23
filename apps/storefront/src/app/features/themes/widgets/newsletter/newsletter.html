@@ -1,0 +1,120 @@
+<div class="container-fluid-lg">
+	@if (style() === 'classic') {
+	<div class="row">
+		<div class="col-12">
+			<div
+				class="newsletter-box hover-effect bg-size"
+				[style.background-image]="'url(' + data()?.image_url + ')'"
+			>
+				<div class="row">
+					<div class="col-xxl-8 col-xl-7">
+						<div class="newsletter-detail p-center-left text-white">
+							<div>
+								<h2>{{ data()?.title }}</h2>
+								<p class="h4">{{ data()?.sub_title }}</p>
+								<form
+									class="row g-2"
+									(submit)="$event.preventDefault(); subscribe(classicEmail.value)"
+								>
+									<div class="col-sm-10 col-12">
+										<div class="newsletter-form">
+											<input
+												type="email"
+												class="form-control"
+												id="email"
+												autocomplete="email"
+												placeholder="{{ 'enter_your_email' | transloco }}"
+												[attr.aria-label]="'enter_your_email' | transloco"
+												#classicEmail
+											/>
+											<app-button
+												[type]="'submit'"
+												[class]="'btn bg-white theme-color btn-md fw-500 submit-button'"
+												[spinner]="true"
+												[id]="'subscribe_btn'"
+												[disabled]="busy()"
+											>
+												{{ 'subscribe' | transloco }}
+											</app-button>
+										</div>
+									</div>
+								</form>
+								@if (notice(); as line) {
+								<p
+									class="mt-3 mb-0"
+									role="status"
+								>
+									{{ line.key | transloco: line.params }}
+								</p>
+								}
+							</div>
+						</div>
+					</div>
+					<div class="col-xxl-4 col-xl-5 d-xl-block d-none">
+						<div class="shape-box">
+							<img
+								src="assets/images/basket.png"
+								alt="basket"
+								class="img-fluid image-1"
+							/>
+						</div>
+					</div>
+				</div>
+			</div>
+		</div>
+	</div>
+	} @else {
+	<div
+		class="newsletter-box newsletter-box-2"
+		[style.background-image]="'url(' + data()?.image_url + ')'"
+	>
+		<div class="newsletter-contain py-5">
+			<div class="container-fluid">
+				<div class="row">
+					<div class="col-xxl-4 col-lg-5 col-md-7 col-sm-9 offset-xxl-2 offset-md-1">
+						<div class="newsletter-detail">
+							<h2>{{ data()?.title }}</h2>
+							<p class="h5">{{ data()?.sub_title }}</p>
+							<!--
+								Consent brief (approved 23 Dec 2026): Subscribe sends the address; the status line below
+								says what happened ("Check your email" for a guest). Bootstrap's text-white, nothing custom.
+							-->
+							<form (submit)="$event.preventDefault(); subscribe(basicEmail.value)">
+								<div class="input-box">
+									<input
+										type="email"
+										class="form-control"
+										autocomplete="email"
+										placeholder="{{ 'enter_your_email' | transloco }}"
+										[attr.aria-label]="'enter_your_email' | transloco"
+										#basicEmail
+									/>
+									<i class="ri-mail-line arrow"></i>
+									<app-button
+										[class]="'sub-btn btn-animation'"
+										[id]="'newsletter_subscribe_btn'"
+										[ariaLabel]="'subscribe' | transloco"
+										[spinner]="true"
+										[disabled]="busy()"
+									>
+										<span class="d-sm-inline-block d-none">{{ 'subscribe' | transloco }}</span>
+										<i class="ri-arrow-right-line icon"></i>
+									</app-button>
+								</div>
+							</form>
+							@if (notice(); as line) {
+							<p
+								class="mt-3 mb-0 text-white"
+								role="status"
+							>
+								{{ line.key | transloco: line.params }}
+							</p>
+							}
+						</div>
+					</div>
+				</div>
+			</div>
+		</div>
+	</div>
+	}
+</div>

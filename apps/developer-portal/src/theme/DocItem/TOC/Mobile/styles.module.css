@@ -1,0 +1,12 @@
+/* Docusaurus theme-classic 3.10.2 (MIT): the phone list is drawn on the server and hidden on desktop. */
+@media (min-width: 997px) {
+	.tocMobile {
+		display: none;
+	}
+}
+
+@media print {
+	.tocMobile {
+		display: none;
+	}
+}

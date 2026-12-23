@@ -1,0 +1,361 @@
+<app-breadcrumb [breadcrumb]="breadcrumb()" />
+<section class="contact-box-section">
+	<div class="container-fluid-lg">
+		<div class="row g-lg-5 g-3">
+			<div class="col-lg-6">
+				<div class="left-sidebar-box">
+					<div class="row">
+						@if (contactData && contactData.contact_image_url) {
+						<div class="col-xl-12">
+							<div class="contact-image">
+								<img
+									src="{{ contactData.contact_image_url }}"
+									class="img-fluid"
+									alt="contact-us"
+								/>
+							</div>
+						</div>
+						} @if(contactData) {
+						<div class="col-xl-12">
+							<div class="contact-title">
+								<h3>{{ 'get_in_touch' | transloco }}</h3>
+							</div>
+							<div class="contact-detail">
+								<div class="row g-4">
+									@if(contactData.detail_1.text){
+									<div class="col-xxl-6 col-lg-12 col-sm-6">
+										<div class="contact-detail-box">
+											@if (contactData.detail_1.icon) {
+											<div class="contact-icon">
+												<i [class]="contactData.detail_1.icon"></i>
+											</div>
+											}
+											<div class="contact-detail-title">
+												<h4>{{ contactData.detail_1.label }}</h4>
+											</div>
+
+											<div class="contact-detail-contain">
+												<p>{{ contactData.detail_1.text }}</p>
+											</div>
+										</div>
+									</div>
+									} @if (contactData.detail_2.text) {
+									<div class="col-xxl-6 col-lg-12 col-sm-6">
+										<div class="contact-detail-box">
+											@if (contactData.detail_2.icon) {
+											<div class="contact-icon">
+												<i [class]="contactData.detail_2.icon"></i>
+											</div>
+											}
+											<div class="contact-detail-title">
+												<h4>{{ contactData.detail_2.label }}</h4>
+											</div>
+
+											<div class="contact-detail-contain">
+												<p>{{ contactData.detail_2.text }}</p>
+											</div>
+										</div>
+									</div>
+									}
+								</div>
+							</div>
+						</div>
+						}
+					</div>
+				</div>
+			</div>
+			<div class="col-lg-6">
+				<div class="title">
+					<h1>{{ 'contact_us' | transloco }}</h1>
+				</div>
+				<div class="right-sidebar-box">
+					<div
+						class="row"
+						[formGroup]="form"
+					>
+						<div class="col-12">
+							<div class="mb-md-4 custom-form mb-3">
+								<label
+									for="fullname"
+									class="form-label"
+								>
+									{{ 'full_name' | transloco }}
+								</label>
+								<div class="custom-input">
+									<input
+										type="text"
+										class="form-control"
+										id="fullname"
+										placeholder="{{ 'enter_full_name' | transloco }}"
+										appTitleCase
+										formControlName="name"
+									/>
+									<i class="ri-user-3-fill"></i>
+									@if (form.controls['name'].touched && form.controls['name'].errors?.['required']) {
+									<div class="invalid-feedback">{{ 'name_is_required' | transloco }}</div>
+									} @else if (form.controls['name'].touched &&
+									form.controls['name'].errors?.['minlength']) {
+									<div class="invalid-feedback">{{ 'contact_name_too_short' | transloco }}</div>
+									}
+								</div>
+							</div>
+						</div>
+						<div class="col-xxl-6 col-lg-12 col-sm-6">
+							<div class="mb-md-4 custom-form mb-3">
+								<label
+									for="email"
+									class="form-label"
+								>
+									{{ 'email_address' | transloco }}
+								</label>
+								<div class="custom-input">
+									<input
+										type="email"
+										class="form-control"
+										id="email"
+										placeholder="{{ 'enter_email_address' | transloco }}"
+										formControlName="email"
+									/>
+									<i class="ri-mail-fill"></i>
+									@if (form.controls['email'].touched && form.controls['email'].errors?.['required'])
+									{
+									<div class="invalid-feedback">{{ 'email_is_required' | transloco }}</div>
+									} @if (form.controls['email'].errors?.['email']) {
+									<div class="invalid-feedback">{{ 'invalid_email' | transloco }}</div>
+									}
+								</div>
+							</div>
+						</div>
+						<div class="col-xxl-6 col-lg-12 col-sm-6">
+							<div class="mb-md-4 custom-form mb-3">
+								<label
+									for="phonenumner"
+									class="form-label"
+								>
+									{{ 'phone_number_optional' | transloco }}
+								</label>
+								<div class="custom-input">
+									<input
+										type="tel"
+										inputmode="tel"
+										autocomplete="tel"
+										class="form-control"
+										id="phonenumner"
+										placeholder="{{ 'enter_your_phone_number' | transloco }}"
+										formControlName="phone"
+									/>
+									<i class="ri-smartphone-line"></i>
+								</div>
+							</div>
+						</div>
+						<div class="col-12">
+							<div class="mb-md-4 custom-form mb-3">
+								<label
+									for="exampleFormControlInput"
+									class="form-label"
+								>
+									{{ 'subject' | transloco }}
+								</label>
+								<div class="custom-input">
+									<input
+										type="text"
+										class="form-control"
+										id="subject"
+										placeholder="{{ 'enter_subject' | transloco }}"
+										formControlName="subject"
+									/>
+									<i class="ri-user-3-fill"></i>
+									@if (form.controls['subject'].touched &&
+									form.controls['subject'].errors?.['required']) {
+									<div class="invalid-feedback">{{ 'subject_is_required' | transloco }}</div>
+									} @else if (form.controls['subject'].touched &&
+									form.controls['subject'].errors?.['minlength']) {
+									<div class="invalid-feedback">{{ 'contact_subject_too_short' | transloco }}</div>
+									}
+								</div>
+							</div>
+						</div>
+						<div class="col-12">
+							<div class="mb-md-4 custom-form mb-3">
+								<label
+									for="message"
+									class="form-label"
+								>
+									{{ 'message' | transloco }}
+								</label>
+								<div class="custom-textarea">
+									<textarea
+										class="form-control"
+										id="message"
+										placeholder="{{ 'enter_your_message' | transloco }}"
+										rows="6"
+										formControlName="message"
+									></textarea>
+									<i class="ri-chat-2-fill"></i>
+									@if (form.controls['message'].touched &&
+									form.controls['message'].errors?.['required']) {
+									<div class="invalid-feedback">{{ 'message_is_required' | transloco }}</div>
+									} @else if (form.controls['message'].touched &&
+									form.controls['message'].errors?.['minlength']) {
+									<div class="invalid-feedback">{{ 'contact_message_too_short' | transloco }}</div>
+									}
+								</div>
+							</div>
+						</div>
+						<!-- Hidden from people and from screen readers; only a bot fills it (stores brief). -->
+						<div
+							class="visually-hidden"
+							aria-hidden="true"
+						>
+							<label for="contact_website">Website</label>
+							<input
+								id="contact_website"
+								type="text"
+								tabindex="-1"
+								autocomplete="off"
+								formControlName="website"
+							/>
+						</div>
+					</div>
+					<app-button
+						[class]="'btn btn-animation btn-md fw-bold ms-auto'"
+						[type]="'button'"
+						[id]="'send_message'"
+						[disabled]="sending()"
+						[spinner]="true"
+						(click)="submit()"
+					>
+						{{ 'send_message' | transloco }}
+					</app-button>
+				</div>
+			</div>
+		</div>
+	</div>
+</section>
+
+@if (stores().length) {
+<section
+	class="section-b-space pt-0"
+	id="stores"
+>
+	<div class="container-fluid-lg">
+		<div class="title">
+			<h2>{{ 'visit_our_stores' | transloco }}</h2>
+		</div>
+		<div class="row g-4">
+			@for (store of stores(); track store.id; let firstStore = $first) {
+			<div class="col-sm-6 col-lg-4 col-12">
+				<div class="seller-grid-box d-flex flex-column h-100">
+					<div class="rounded-3 mb-3 overflow-hidden">
+						@if (store.photos.length > 1) {
+						<ngb-carousel
+							[interval]="interval"
+							[showNavigationArrows]="false"
+							[pauseOnHover]="true"
+							[pauseOnFocus]="true"
+							[attr.aria-label]="store.name"
+						>
+							@for (photo of store.photos; track photo.assetId; let i = $index) {
+							<ng-template ngbSlide>
+								<div class="ratio ratio-4x3">
+									<img
+										class="object-fit-cover"
+										[src]="src(photo)"
+										[attr.srcset]="srcset(photo)"
+										sizes="(min-width: 992px) 33vw, (min-width: 576px) 50vw, 100vw"
+										[attr.width]="photo.width"
+										[attr.height]="photo.height"
+										[attr.loading]="firstStore && i === 0 ? 'eager' : 'lazy'"
+										[alt]="'store_photo_alt' | transloco: { name: store.name, number: i + 1 }"
+									/>
+								</div>
+							</ng-template>
+							}
+						</ngb-carousel>
+						} @else if (store.photos[0]; as photo) {
+						<div class="ratio ratio-4x3">
+							<img
+								class="object-fit-cover"
+								[src]="src(photo)"
+								[attr.srcset]="srcset(photo)"
+								sizes="(min-width: 992px) 33vw, (min-width: 576px) 50vw, 100vw"
+								[attr.width]="photo.width"
+								[attr.height]="photo.height"
+								[attr.loading]="firstStore ? 'eager' : 'lazy'"
+								[alt]="'store_photo_alt' | transloco: { name: store.name, number: 1 }"
+							/>
+						</div>
+						} @else {
+						<div class="ratio ratio-4x3 bg-white">
+							<div class="d-flex align-items-center justify-content-center">
+								@if (seal(); as seal) {
+								<img
+									[src]="seal.url"
+									[attr.srcset]="seal.srcset"
+									sizes="96px"
+									width="96"
+									height="96"
+									alt=""
+								/>
+								} @else {
+								<i class="ri-store-2-line"></i>
+								}
+							</div>
+						</div>
+						}
+					</div>
+					<div class="grid-contain d-flex flex-column flex-grow-1">
+						<div class="contain-name">
+							<h3>{{ store.name }}</h3>
+						</div>
+						<div class="seller-contact-details">
+							<div class="saller-contact">
+								<div class="seller-icon"><i class="ri-map-pin-line"></i></div>
+								<div class="contact-detail">
+									<h5><span>{{ store.address }}, {{ store.pinCode }}</span></h5>
+								</div>
+							</div>
+							@if (store.landmark) {
+							<div class="saller-contact">
+								<div class="seller-icon"><i class="ri-flag-line"></i></div>
+								<div class="contact-detail">
+									<h5>
+										{{ 'store_landmark' | transloco }}
+										<span>{{ store.landmark }}</span>
+									</h5>
+								</div>
+							</div>
+							} @if (store.phone) {
+							<div class="saller-contact">
+								<div class="seller-icon"><i class="ri-phone-line"></i></div>
+								<div class="contact-detail">
+									<h5>
+										<a [href]="'tel:' + store.phone">{{ store.phoneDisplay }}</a>
+									</h5>
+								</div>
+							</div>
+							}
+							<div class="saller-contact">
+								<div class="seller-icon"><i class="ri-time-line"></i></div>
+								<div class="contact-detail">
+									<h5><span>{{ store.hoursSummary }}</span></h5>
+								</div>
+							</div>
+						</div>
+						<a
+							class="btn btn-sm theme-bg-color fw-bold d-inline-flex align-self-start mt-auto text-white"
+							[href]="store.mapUrl"
+							target="_blank"
+							rel="noopener noreferrer"
+						>
+							{{ 'open_in_google_maps' | transloco }}
+							<i class="ri-external-link-line ms-2"></i>
+						</a>
+					</div>
+				</div>
+			</div>
+			}
+		</div>
+	</div>
+</section>
+}

@@ -1,0 +1,108 @@
+---
+title: Counter sales
+description: Counter mode in Create order at a store, Take payment split between cash, UPI and card, the tax invoice printed on A4 or the 80 mm roll, exchanges at the counter on a credit note and a new sale, and the counter summary for a store's day.
+status: implemented
+audience: [backend, frontend, operator]
+last_verified: '2026-12-23'
+search_keywords: counter sale point of sale pos store billing scan sku barcode take payment cash upi card change roll 80 mm receipt a4 tax invoice exchange return credit note counter summary cashier copy rule 46 address 269ST
+source_of_truth:
+    - packages/contracts/src/counter.ts
+    - apps/api/src/counter
+    - apps/admin/src/app/core/counter/counter.gateway.ts
+    - apps/admin/src/app/features/order/create-order/counter-sale.ts
+    - apps/admin/src/app/features/order/create-order/counter-desk.ts
+    - apps/admin/src/app/features/order/create-order/order-buyer-card.ts
+    - apps/admin/src/app/features/order/create-order/counter-customer-popup.ts
+    - apps/admin/src/app/features/order/create-order/counter-payment.ts
+    - apps/admin/src/app/features/order/create-order/order-product-card.ts
+    - apps/admin/src/app/features/order/create-order/order-stock-popup.ts
+    - apps/admin/src/app/features/cash/counter-exchange.ts
+    - apps/admin/src/app/features/cash/counter-summary.ts
+    - apps/api/src/payment-methods
+---
+
+# Counter sales
+
+A store sells over its counter from the Create order screen, switched to counter mode. A counter sale is handed over at once: its stock leaves the store, its tax invoice is issued, and each payment lands where it was taken, all in one transaction.
+
+## Counter mode
+
+Create order shows the **Sold at the counter** switch on top only to a person who can count cash (`cash.count`) at a store in their reach with a day-sheet cash box. Switched on, Create order keeps its own screen and fills it with what the counter needs (`CounterDesk`, provided by Create order, so leaving the page clears the bill). The switch card then names the shop and says whether its cash sheet is open ("Hindustan Park shop · cash sheet open"; while it isn't, the sale takes UPI and card only), and "Only what this shop holds can be sold here." With the header chip on all locations and more than one such store, a store is picked on the same card.
+
+| Part                   | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Order for              | **Shop customer** or **Business**, as on Create order. Business asks for the GSTIN and fills in the name and address.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Customer               | Starts as **Walk-in customer**: no account is needed, and the × brings it back. Typing a phone number (or a name) finds a past buyer, whose name and phone go on the bill. **+ Add customer** asks for a phone and a name only and puts them on this bill; no account is made (a phone that belongs to a customer links the sale to them on the server). With Business, the same box finds a business on file by its GSTIN, name or phone and fills in its legal name, GSTIN, phone and saved address. A business not on file is saved first: **+ Add business** opens the business form in a pop-up on the same screen, and the business saved becomes the bill's buyer with its legal name, GSTIN and saved address; the cart stays, and Cancel leaves the bill as it was. |
+| Currency               | Shown and fixed: counter sales are always in rupees.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Address                | Appears only when the bill needs the buyer's name and address: with a GSTIN, or at or above the limit for a buyer without one (CGST rule 46(e) proviso: RS-GST `b2c_buyer_address_limit`, ₹50,000 from 1 July 2017, read by the bill's day; the counter quote carries it as `addressLimitINR`, so the screen keeps no copy). A found buyer's saved address is filled in. Then a walk-in customer is not enough: the screen asks to find the buyer or add them, and Take payment waits for the name and the address. Under the limit no address goes on the bill, which shows the store's city and State.                                                                                                                                                                     |
+| Scan or search an item | The search box: Enter after a scanned barcode or a typed SKU adds that item, marked "scanned"; the same item again adds to its line, fabric a metre at a time. Anything that isn't a SKU stays as the search, and the cards below show what matches. A card adds as Create order adds (a set opens Configure, variants open the picker).                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| Cards                  | The categories, search and cards of Create order, counting this store's own stock (see below).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Cart                   | Create order's cart priced as the sale will be: − to nothing takes a line off. A line the shop can't sell, or one whose HSN the invoice can't take, is named and payment waits. Below it, Taxable value, CGST + SGST and the total, worked out with the invoice's own rules (a counter sale is always within the store's State), and **Take payment · ₹…**: the payment and the tax invoice happen together.                                                                                                                                                                                                                                                                                                                                                                 |
+
+## The salesman
+
+Every counter sale names one salesman: one of the shop's own staff, on the payroll that day. The sale is refused without one (`counter_salesman_needed`), or with anyone who isn't that shop's staff (`counter_salesman_not_here`), whether Sales commission is on or off. `GET /admin/counter/salesmen` lists who can be picked, and `GET /admin/counter/commission` says whether commission is worked out at the shop and by which rule set, never an amount. The bill keeps the salesman's name and employee code as they were that day and prints the name on its tax invoice. While Sales commission is on for the business and the shop, the bill's commission is written in the sale's own transaction ([Sales commission](./sales-commission.md)). An exchange's new bill takes the salesman picked, else the old bill's.
+
+## Stock at the counter
+
+A counter sells only what its store holds. The scan, the cards, the variant list, the priced items and the sale all count the store's own free stock (on hand less held pieces and pieces kept for orders there); stock at another location never makes a line sellable here.
+
+| On a card                 | What it shows                                                                                                                                                                                                                                                                      |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Its stock line            | "4 here", then the free pieces at every other location ("· 36 elsewhere") and what is asked for or on its way to this store in open transfers ("· 2 on the way").                                                                                                                  |
+| Not here                  | None here and some elsewhere: the button says **Not here** and can't add. None anywhere keeps **Out Of Stock**.                                                                                                                                                                    |
+| Hover                     | On a card with none here or few (at or below its low-stock level), a panel of the other stores opens without a click, at a fixed size with its own scroll, as the order globe's: each store's name opens its stock in All Stock, with its free pieces and **Request** beside them. |
+| Right-click or long press | **Stock in every location…**, **Request stock for** _the store_**…** (the Transfers Request stock popup on this item) and **Open the item** (the product's page). A set offers Open the item only.                                                                                 |
+
+**Stock in every location** is read-only: each active location that holds stock with its free, held and in-order pieces, the counter's store first and marked, names linking to that location's stock. A quantity box beside each other store with free pieces (capped at what it has free) asks for stock; asking one store reads "Request 2 from Barasat warehouse", several "Request from 2 stores", and one request goes to each store through `POST /admin/transfers`, exactly as Transfers › Request stock. A store's request that is refused stays in the popup with its reason while the others go. It reads `GET /admin/orders/cards/:productId/stock?at=` (`order.create`).
+
+## Take payment
+
+| Field            | Detail                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Methods          | One row per method taken at this store's counter, from Settings › Payment methods ([Payment methods](./payment-methods.md)): amounts that add up to the total, with references. **Which** picks the machine or QR code (shown, not asked, when there is one; greyed with the reason when it has no bank). Cash starts with the whole bill when the sheet is open. When the methods can't be read, the fixed UPI, Cash and Card rows stay. |
+| Cash handed over | The change to give is worked out; it is never a line on the sheet, only the net cash is.                                                                                                                                                                                                                                                                                                                                                  |
+| Print            | **A4 tax invoice** prints the full invoice on its format's paper (A4 unless Settings › Document formats says otherwise), or **80 mm roll**.                                                                                                                                                                                                                                                                                               |
+
+"What this changes" lists the tax invoice, the pieces leaving the store, the cash line and the books lines before anything is taken. Taking it:
+
+- prices the lines again and refuses a total that changed meanwhile. The bill is a whole rupee ([Checkout](../business-flows/checkout.md#whole-rupees)): when a length of fabric leaves paise, the totals show a **Round off** row between CGST + SGST and Total, and the payments add up to the whole-rupee total;
+- refuses cash from one person at or over the limits rule set's `cash_receipt_one_person` (Income-tax s.269ST, ₹2 lakh) and cash handed over below the cash part;
+- makes the order (channel `counter`, status delivered), reserves and sells the stock at the store only while the store itself holds it free (the move is guarded on the store's own share, so two counters can't sell its last piece), issues the tax invoice, and records a receipt per payment: cash into the store's day-sheet box ledger, a UPI or card payment into the clearing of the level that holds its machine's or QR code's bank, else the shared `upi_card_clearing` ledger, each posted in the same transaction; a payment keeps its method, instrument and printed name, and the rows are marked used;
+- prints the invoice from `GET /admin/counter/sales/:orderId/print`, behind the counter's own permission so a cashier prints what they sold.
+
+## Exchange at the counter
+
+Cash › Exchange at the counter finds a counter bill by its order number or the tax invoice number on the roll. **Coming back** takes a quantity of each line still returnable, back to stock or kept as damaged, with the reason. **Going out instead** is scanned by SKU; left empty, it is a plain return.
+
+One transaction then: the return is recorded, received and checked, its credit note is made and issued against the bill, the credit note is paid back in cash from the store's till, and the new items are a new counter sale paid with that cash first. The till's sheet therefore shows two lines (the refund out, the sale in) that net to the difference. Money given back is always cash from the till; a difference the buyer pays may be cash, UPI or card.
+
+## Counter summary
+
+Cash › Counter summary shows a store's day: bills and amounts by cash, UPI and card, returns and exchanges (credit notes issued that day against counter bills, shown as a minus), the new items of exchanges, the net, the bill numbers, the first and last bill, discounts given, and the day's cash sheet. A person without `cash.manage` sees the cashier's copy, with the cash amount and the net left out, as the blind count does. Print uses the browser's print.
+
+## Limitations
+
+- Store credit kept on the buyer's account is not offered at the counter: a kept credit note can't be set off against a new invoice.
+
+## API
+
+| Method | Path                                         | What                                                      |
+| ------ | -------------------------------------------- | --------------------------------------------------------- |
+| GET    | `/admin/counter/here`                        | Stores in reach with a day-sheet box, and each sheet open |
+| GET    | `/admin/counter/scan?code=`                  | What a SKU is                                             |
+| POST   | `/admin/counter/quote`                       | The items priced, with the invoice's tax                  |
+| POST   | `/admin/counter/sales`                       | Sell, invoice and take payment                            |
+| GET    | `/admin/counter/sales?number=`               | A counter bill by order or tax invoice number             |
+| GET    | `/admin/counter/sales/:orderId`              | The bill's lines still returnable                         |
+| GET    | `/admin/counter/sales/:orderId/print?paper=` | The tax invoice, `roll80` or the format's paper (PDF)     |
+| POST   | `/admin/counter/sales/:orderId/exchange`     | Credit note, refund, new sale                             |
+| GET    | `/admin/counter/summary?date=&locationId=`   | The store's day                                           |
+| GET    | `/admin/counter/salesmen?locationId=&q=`     | The shop's own staff, for the bill's salesman             |
+| GET    | `/admin/counter/commission?locationId=`      | Commission on or off at the shop, and its rule set's name |
+
+Every route needs `cash.count`.
+
+## Refusals
+
+`location_out_of_scope`, `location_unknown`, `counter_salesman_needed`, `counter_salesman_not_here`, `counter_price_changed`, `counter_payments_dont_add_up`, `counter_address_needed`, `counter_line_problem:<problem>:<sku>`, `invoice_problem:<problem>:<sku>`, `cash_receipt_over_limit`, `cash_handed_short`, `cash_sheet_not_open`, `voucher_problem:role_not_mapped:upi_card_clearing`, `tax_invoices_off`, `counter_code_unknown`, `counter_sale_not_found`, `counter_exchange_refund_in_cash`, and the returns' own `return_*` codes for what comes back. Each is shown in words.

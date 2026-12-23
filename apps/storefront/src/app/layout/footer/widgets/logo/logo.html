@@ -1,0 +1,19 @@
+<div class="theme-logo">
+	<a [routerLink]="['/']">
+		@if (logo(); as logo) {
+		<img
+			[src]="logo.url"
+			[attr.srcset]="logo.srcset"
+			sizes="252px"
+			[attr.width]="logo.width"
+			[attr.height]="logo.height"
+			[alt]="brand()?.shopName"
+			class="footer-logo-plate"
+			[class.bg-transparent]="darkLogo()"
+			loading="lazy"
+		/>
+		} @else {
+		<h2 class="f-w-600">{{ brand()?.shopName }}</h2>
+		}
+	</a>
+</div>

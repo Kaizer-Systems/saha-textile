@@ -484,7 +484,7 @@
 						id="pr_leave_start"
 						(click)="startLeave()"
 					>
-						{{ 'payroll_leave_start_set' | transloco }}
+						{{ 'payroll_leave_start_set' | transloco: { state: stateName(st.stateCode) } }}
 					</button>
 					}
 					<button

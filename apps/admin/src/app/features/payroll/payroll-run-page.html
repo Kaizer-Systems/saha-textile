@@ -295,7 +295,14 @@
 							</tbody>
 						</table>
 					</div>
-					<small class="text-muted d-block mt-2">{{ 'payroll_rule_note' | transloco }}</small>
+					@if (ruleNote(); as figures) {
+					<small
+						class="text-muted d-block mt-2"
+						id="run_rule_note"
+					>
+						{{ 'payroll_rule_note' | transloco: figures }}
+					</small>
+					}
 				</div>
 			</div>
 		</div>

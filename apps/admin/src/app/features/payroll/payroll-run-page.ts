@@ -23,7 +23,7 @@ import { currentMonth } from './attendance-page';
 import { monthChoices, rangeWords } from './attendance-words';
 import { yearOf } from './employees-page';
 import { monthLabel } from './payroll-format';
-import { stateName } from './payroll-rules-page';
+import { inForce, stateName } from './payroll-rules-page';
 
 import type { ChartOfAccounts, PayrollRow, PayrollRun, PayrollRunStatus } from '@saha-textile/contracts';
 
@@ -130,6 +130,20 @@ export class PayrollRunPage {
 		queryKey: LOCATION_KEYS.list,
 		queryFn: () => firstValueFrom(this.locationsGateway.list()),
 	}));
+	readonly versions = injectQuery(() => ({
+		queryKey: PAYROLL_KEYS.rules,
+		queryFn: () => firstValueFrom(this.gateway.rules()),
+	}));
+	/**
+	 * The figures the note under the table names, read from the payroll rules the run used (else those in force at the
+	 * month's end): the admin keeps no copy of a legal figure in its words. Null until the rules are read.
+	 */
+	readonly ruleNote = computed(() => {
+		const versions = this.versions.data() ?? [];
+		const used = versions.find((v) => v.from === this.run.data()?.rulesFrom);
+		const version = used ?? inForce(versions, `${this.month()}-31`);
+		return version ? { pfCap: rupees(version.pfWageCapPaise), esiLimit: rupees(version.esiGrossLimitPaise) } : null;
+	});
 	readonly banks = computed(() => {
 		const chart = this.chart.data();
 		return chart ? payingFrom(chart) : [];

@@ -1,0 +1,124 @@
+@let o = order(); @if (o.channel === 'counter') {
+<div class="card">
+	<div class="card-body">
+		<div class="title-header d-flex align-items-center justify-content-between flex-wrap gap-2">
+			<h5>{{ 'ord_salesman' | transloco }}</h5>
+			@if (canChange() && o.shipsFromLocationId) {
+			<button
+				type="button"
+				class="btn btn-outline btn-sm"
+				id="order_salesman_change"
+				(click)="open(changeModal)"
+			>
+				<i class="ri-user-shared-line me-1"></i>
+				{{ 'change' | transloco }}
+			</button>
+			}
+		</div>
+		<div class="customer-detail tracking-wrapper">
+			<ul>
+				<li>
+					<label>{{ 'counter_sold_by' | transloco }}:</label>
+					<h4>
+						@if (o.salesman; as s) { {{ s.name }} @if (s.code) { · {{ s.code }} } } @else { {{
+						'ord_salesman_not_kept' | transloco }} }
+					</h4>
+				</li>
+				@if (o.salesman; as s) {
+				<li>
+					<label>{{ 'scm_sales_commission' | transloco }}:</label>
+					<h4>
+						{{ (s.commissionOn ? 'ord_salesman_commission_on' : 'ord_salesman_commission_off') | transloco
+						}}
+					</h4>
+				</li>
+				}
+			</ul>
+		</div>
+	</div>
+</div>
+}
+
+<ng-template
+	#changeModal
+	let-modal
+>
+	<div class="modal-header">
+		<h5 class="mb-0">{{ 'ord_salesman_change_title' | transloco: { number: o.orderNumber } }}</h5>
+		<button
+			type="button"
+			class="btn btn-close"
+			[title]="'close' | transloco"
+			(click)="modal.dismiss()"
+		></button>
+	</div>
+	<div class="modal-body theme-form theme-form-2">
+		@if (o.salesman; as s) {
+		<p class="mb-3">
+			{{ 'ord_salesman_now' | transloco }}
+			<b>{{ s.name }} @if (s.code) { · {{ s.code }} }</b>
+		</p>
+		}
+		<app-counter-sold-by
+			[locationId]="o.shipsFromLocationId ?? null"
+			[help]="false"
+			[salesman]="picked()"
+			(salesmanChange)="picked.set($event)"
+		/>
+		<p class="help-text mb-3">{{ 'counter_sold_by_staff_here' | transloco }}</p>
+		<label
+			class="form-label-title d-block mb-2"
+			for="order_salesman_reason"
+		>
+			{{ 'reason' | transloco }}
+			<span class="theme-color required-dot ms-2">*</span>
+		</label>
+		<textarea
+			class="form-control"
+			id="order_salesman_reason"
+			rows="2"
+			maxlength="300"
+			[ngModel]="reason()"
+			(ngModelChange)="reason.set($event)"
+		></textarea>
+		<p class="help-text mb-0">{{ 'ord_salesman_reason_help' | transloco }}</p>
+		<b class="d-block small mt-3">{{ 'accounts_what_changes' | transloco }}</b>
+		<ul class="list-unstyled small mb-0">
+			<li class="border-bottom py-2">
+				<i class="ri-printer-line me-1"></i>
+				<b>{{ 'ord_salesman_change_bill' | transloco }}</b>
+				<div class="text-muted">{{ 'ord_salesman_change_bill_body' | transloco }}</div>
+			</li>
+			@if (o.salesman?.commissionOn) {
+			<li class="border-bottom py-2">
+				<i class="ri-percent-line me-1"></i>
+				<b>{{ 'scm_sales_commission' | transloco }}</b>
+				<div class="text-muted">{{ 'ord_salesman_change_commission_body' | transloco }}</div>
+			</li>
+			}
+			<li class="py-2">
+				<i class="ri-history-line me-1"></i>
+				<b>{{ 'ships_from_change_history' | transloco }}</b>
+				<div class="text-muted">{{ 'ord_salesman_change_history_body' | transloco }}</div>
+			</li>
+		</ul>
+	</div>
+	<div class="modal-footer">
+		<button
+			type="button"
+			class="btn btn-outline"
+			(click)="modal.dismiss()"
+		>
+			{{ 'cancel' | transloco }}
+		</button>
+		<button
+			type="button"
+			class="btn btn-theme"
+			id="order_salesman_save"
+			[disabled]="saving() || !ready()"
+			(click)="change()"
+		>
+			{{ 'ord_salesman_change_button' | transloco }}
+		</button>
+	</div>
+</ng-template>

@@ -33,6 +33,8 @@ export class CounterSoldBy {
 	readonly locationId = input<string | null>(null);
 	readonly storeName = input('');
 	readonly salesman = model<CounterSalesman | null>(null);
+	/** The help line about commission beside the list; off where the screen says its own (a bill's change of salesman). */
+	readonly help = input(true);
 
 	private readonly term = signal('');
 	private timer: ReturnType<typeof setTimeout> | null = null;
@@ -46,7 +48,7 @@ export class CounterSoldBy {
 	readonly status = injectQuery(() => ({
 		queryKey: COUNTER_KEYS.commission(this.locationId()),
 		queryFn: () => firstValueFrom(this.gateway.commission(this.locationId() as string)),
-		enabled: !!this.locationId(),
+		enabled: !!this.locationId() && this.help(),
 	}));
 
 	/** The list's rows: the person chosen first, so they stay shown, then what the search found. */

@@ -29,6 +29,7 @@ import { OrderInvoicesCard } from './order-invoices';
 import { leftOutINR } from './order-left-out';
 import { OrderMakeInvoice } from './order-make-invoice';
 import { OrderMoneyHeld, openGiveBack } from './order-money-held';
+import { OrderSalesmanCard } from './order-salesman';
 import { OrderPapers } from './order-papers';
 import { OrderParcelChallans } from './order-parcel-challans';
 import { OrderPaymentPopup } from './order-payment-popup';
@@ -105,6 +106,7 @@ function firstName(name: string): string {
 		OrderShipsFromCard,
 		OrderStockOutNotes,
 		OrderMoneyHeld,
+		OrderSalesmanCard,
 		OrderParcelChallans,
 		OrderPapers,
 		OrderInvoicesCard,

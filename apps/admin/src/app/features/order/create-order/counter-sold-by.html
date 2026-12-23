@@ -1,6 +1,9 @@
 <!-- Pictures a1, a2, f2: the list on the left, what it means for commission on the right (below it on a phone). -->
 <div class="row g-3 align-items-start">
-	<div class="col-xl-6">
+	<div
+		[class.col-xl-6]="help()"
+		[class.col-12]="!help()"
+	>
 		<label class="form-label-title d-block mb-2">
 			{{ 'counter_sold_by' | transloco }}
 			<span class="theme-color required-dot ms-2">*</span>
@@ -20,6 +23,7 @@
 			(update)="pick($event)"
 		/>
 	</div>
+	@if (help()) {
 	<div class="col-xl-6">
 		<p
 			class="help-text mt-xl-4 pt-xl-3 mb-0"
@@ -32,4 +36,5 @@
 			set.name, version: set.version } }} @if (salesman()) { {{ 'counter_sold_by_amount_note' | transloco }} } } }
 		</p>
 	</div>
+	}
 </div>

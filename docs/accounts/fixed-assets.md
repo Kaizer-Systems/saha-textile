@@ -3,7 +3,7 @@ title: Fixed assets
 description: The asset register, assets the books start with, the ledger each asset sits in, the monthly book depreciation, the asset rules as dated data, and the register tied to the books.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-12'
+last_verified: '2026-12-23'
 search_keywords: fixed assets register depreciation straight line written down value WDV Schedule II residual books start earlier depreciation accumulated depreciation ledger tie opening balances block rate 180 days
 source_of_truth:
     - packages/contracts/src/assets.ts
@@ -30,6 +30,11 @@ An asset reaches the books in one of two ways (`acquisition`):
 An asset already in the books can be moved to another ledger under Fixed assets by an edit (`assetLedgerId`); one
 whose purchase was posted from the register stays in the ledger it was posted to (`asset_ledger_posted`).
 
+A new asset takes the next tag (`FA-0001`, the count of assets plus one). One asset per tag is a unique key, so two
+assets saved at the same moment get two tags: the second save is tried again with the next one, up to five times
+(`fixed_asset_changed` after that). A tag may skip a number. Cost, residual value, earlier depreciation and sale
+proceeds take at most two decimals.
+
 ## Assets the books start with
 
 An asset put to use before the books start (Settings › Company) keeps its original cost and date and carries the
@@ -50,10 +55,17 @@ refuses:
 
 - **Straight line**: (cost − residual) ÷ life in months, every month.
 - **Written-down value**: a twelfth of the yearly rate that brings cost to residual over the life in years (Schedule
-  II note 2), on cost less what has been taken. How a written-down-value month should be worked (audit 2 A-23) waits
-  for the owner's answer to its card.
+  II note 2), on cost less what has been taken.
 - Nothing before the month put to use, nothing after the month disposed, and never below the residual value: the last
   month takes only what is left above it.
+
+## Locations
+
+The register follows the person's locations through [the place guard](../backend/security-and-identity.md). The list
+shows the assets at the locations the person may see, and an asset opens at such a location. Adding one names its
+location (`location_needed`), and adding, changing or disposing needs the person to work there
+(`403 location_out_of_scope`). The month's depreciation (preview and posting), the tie to the ledgers and the recurring
+entries cover the whole company and need every location. The categories are open to anyone with `accounts.index`.
 
 ## The asset rules as dated data
 

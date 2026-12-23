@@ -3,7 +3,7 @@ title: Expense bills
 description: Bills from registered suppliers for services and expenses (rent, software, fees) booked with their GST credit, paid by payment voucher, and counted in supplier statements, rule 37, GSTR-2B and GSTR-6.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-05'
+last_verified: '2026-12-23'
 search_keywords: credit note debit note fixed asset equipment laptop advance recharge prepaid expenses used this month set against advance Shiprocket MSG91 expense bill service bill rent software CA fees courier SAC import of services supplier abroad foreign currency USD exchange rate input tax credit ITC blocked 17(5) composition reverse charge self-invoice payment voucher supplier statement rule 37 180 days GSTR-2B IMS GSTR-6 ISD
 source_of_truth:
     - packages/contracts/src/expense-bills.ts
@@ -32,7 +32,8 @@ journal typed by hand can't touch the input GST ledgers, so these bills are a do
 A new line starts with no GST rate. Once its SAC and taxable value are typed, the form fills the rate `RS-HSN-RATES`
 gives that SAC on the bill's date (`GET /admin/accounts/gst/hsn-rates?on=`); a SAC the rule set does not list stays
 blank, and the bill can't be saved until a rate is picked. The purchase entry form does the same for a new line from
-the item's HSN at its price. No default rate is kept in the admin.
+the item's HSN at its price. No default rate is kept in the admin. The API refuses a rate `RS-GST` doesn't put in force
+on the bill's date (`gst_rate_not_in_force`, naming the rates that work). Amounts are typed to two decimals at most.
 
 The tax is worked out as typed and again by the API: CGST and SGST when the supplier's GSTIN is in the billed
 location's State, IGST otherwise. Blocked tax joins its line's expense. Claiming credit needs a location billing under
@@ -41,12 +42,16 @@ form marks every line Blocked. The bill keeps the supplier's name and GSTIN as t
 
 ## Draft, post, cancel
 
-- **Save draft** (`POST /admin/expense-bills`, `PUT /admin/expense-bills/:id` with the version read; `accounts.edit`).
-  Only a draft can change (`expense_bill_not_draft`); two people saving the same draft get `expense_bill_changed`.
+- **Save draft** (`POST /admin/expense-bills`, `PUT /admin/expense-bills/:id` with the version read;
+  `expense_bill.create`). Only a draft can change (`expense_bill_not_draft`); two people saving the same draft get
+  `expense_bill_changed`. The list, a bill, the form's choices, its payment vouchers and its files are read with
+  `accounts.index` or `expense_bill.create`.
 - **Post** (`POST /admin/expense-bills/:id/post`, `accounts.post`) gives it the next number of the EB series
   (`EB/26-27/000001`, Settings › Document numbers) and posts one voucher on the bill's day: each expense debited (with
   its blocked tax), claimable input CGST and SGST or IGST debited at the billed location, the supplier (Sundry
-  creditors) credited the total. A locked month refuses it as every posting does.
+  creditors) credited the total. The number's year is the books year of the bill's date. A bill whose month is shut is
+  refused with the first open day, and posts there when that day is sent back as `bookOn`
+  ([A late document](./general-ledger.md#a-late-document)).
 - **Cancel** (`POST /admin/expense-bills/:id/cancel` with a reason, `accounts.post`): a draft simply; a posted bill by
   posting the opposite of its voucher on the day it is cancelled, as a voided purchase entry is. The number is kept and
   never reused. A bill with payments can't be cancelled (`expense_bill_paid`): cancel its payment vouchers first.
@@ -84,8 +89,11 @@ ours to pay under reverse charge, always IGST:
 ## Paying
 
 Record payment on a posted bill (`POST /admin/expense-bills/:id/pay`, `purchase.payment`) pays it in part or in full
-with the same fields as a self-invoice's payment and issues a payment voucher (PV) with it, all or nothing: Sundry
-creditors debited, the bank (or cash) credited at the bill's location. The bill keeps `paidINR` and its vouchers
+with the same fields as a self-invoice's payment and issues its paper with it, all or nothing: Sundry
+creditors debited, the bank (or cash) credited at the bill's location. The paper is a **Supplier payment** (`SP/…`,
+counted for the whole company) for a bill from India, and a **Payment voucher** (`PV/…`, counted by the bill
+location's GST registration) for a bill under reverse charge (`MONEY_PAPERS` in
+`packages/core-domain/src/orders/numbering.ts`); both are kept as payment vouchers (`paper` says which). The bill keeps `paidINR` and its vouchers
 (`GET /admin/expense-bills/:id/payment-vouchers`). Cancelling such a voucher in Accounts › Payment vouchers reverses its
 posting and the bill is owed that much again. Those vouchers sit under the "Supplier bills" chip.
 
@@ -93,10 +101,10 @@ posting and the bill is owed that much again. Those vouchers sit under the "Supp
 
 A supplier's form says how a recharge paid before their bills is billed (`rechargeStyle`):
 
-| Choice                                                   | Example    | In the books                                                                                                                                                                                                                                                                               |
-| -------------------------------------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Held as an advance; their monthly bill is set against it | Shiprocket | **Pay in advance** on the supplier page issues a payment voucher: Advances to suppliers debited, the bank credited. The bill's Pay pop-up first offers **Set against the advance**: Sundry creditors debited, Advances to suppliers credited, and the bill's `paidINR` and `setOffs` grow. |
-| They bill at each recharge; we use it up monthly         | MSG91      | The recharge bill's line goes to **Prepaid expenses** (offered on every line, chosen by itself for such a supplier). **Used this month** moves the amount used, from their usage report, to the expense ledger set on the supplier.                                                        |
+| Choice                                                   | Example    | In the books                                                                                                                                                                                                                                                                                         |
+| -------------------------------------------------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Held as an advance; their monthly bill is set against it | Shiprocket | **Pay in advance** on the supplier page issues a supplier payment (`SP/…`): Advances to suppliers debited, the bank credited. The bill's Pay pop-up first offers **Set against the advance**: Sundry creditors debited, Advances to suppliers credited, and the bill's `paidINR` and `setOffs` grow. |
+| They bill at each recharge; we use it up monthly         | MSG91      | The recharge bill's line goes to **Prepaid expenses** (offered on every line, chosen by itself for such a supplier). **Used this month** moves the amount used, from their usage report, to the expense ledger set on the supplier.                                                                  |
 
 `GET /admin/suppliers/:id/prepayments` gives the advance held (advance vouchers less set-offs, never below nothing),
 the set-offs, what is still prepaid (the supplier's posted lines on Prepaid expenses less its uses) and each use.
@@ -131,11 +139,20 @@ through the bill; the bill keeps the tags (`assets`). A bill with assets can't b
 
 A saved bill keeps the supplier's files beside it: their bill, a scan, the remittance papers. **Add a file** picks
 from the media library or this computer, up to 20, and × takes one off (`GET` and `POST /admin/expense-bills/:id/attachments`
-with the whole new list and the bill's version); each opens in a new tab and is never printed. A self-invoice keeps its
+with the whole new list and the bill's version, `expense_bill.create`); each opens in a new tab and is never printed. A self-invoice keeps its
 files the same way (`/admin/accounts/self-invoices/:id/attachments`). Paying a bill from abroad can keep the CA's
 Form 15CB certificate as a file with the payment's remittance record (`form15cbMediaId`).
 
 A posted bill from a supplier marked **Delivers our parcels** shows **Parcels on this bill**, where the bill is linked to our parcels ([Delivery partners' bills](./delivery-bills.md)).
+
+## Locations
+
+Bills follow the person's locations through [the place guard](../backend/security-and-identity.md). The list shows
+the bills of the locations the person may see, and the form offers the locations they work at. A bill opens at a
+location they may see; saving, posting, paying, cancelling, its files, a credit note and a set-off need them to work
+at the bill's location (`403 location_out_of_scope`), and so does the location a fixed-asset line is used at. A new
+bill names its location (`location_needed`). A supplier's prepayments, advances and prepaid uses belong to the whole
+company and need every location.
 
 ## Where they count
 

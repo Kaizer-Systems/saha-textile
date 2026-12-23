@@ -3,7 +3,7 @@ title: Financial statements
 description: The profit and loss account for a period, the balance sheet as at a day and profit and loss by location; how their lines, notes and checks are worked out, the bank overdraft rule, and the PDF and Excel files.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-19'
+last_verified: '2026-12-23'
 search_keywords: profit and loss account balance sheet statement of profit and loss notes to accounts prior-period items contingent liabilities bank overdraft overdrawn borrowings capital account balanced opening balance difference compare year before whole business location PDF Excel workbook CA signature UDIN
 source_of_truth:
     - packages/contracts/src/reports.ts
@@ -15,6 +15,8 @@ source_of_truth:
     - apps/admin/src/app/features/accounts/reports/statement-page.ts
     - apps/admin/src/app/features/accounts/reports/pl-by-location-page.ts
     - packages/core-domain/src/gov-corrections/gov-correction-rules.ts
+    - apps/api/src/reports/statements.controller.ts
+    - apps/api/src/reports/customer-money.service.ts
 ---
 
 # Financial statements
@@ -174,6 +176,11 @@ Each file goes to the edit log as an accounts export (`accounts.export`).
 | GET    | `/admin/accounts/reports/pl-by-location`           | Profit and loss for `from`–`to` by location                                     |
 | GET    | `/admin/accounts/reports/pl-by-location/:format`   | The same as `pdf` or `xlsx`; `notes=yes` adds every line                        |
 | GET    | `/admin/accounts/reports/ageing/:side`             | Customers' or suppliers' outstanding by age, `asAt` a day (today when left out) |
+| GET    | `/admin/accounts/reports/customer-money`           | Every customer's money held today, with the two ledgers it sits in              |
+
+Every route here gives figures of the whole company, a single location's statement included: it opens only for people
+who have every location, and anyone else gets `403 location_out_of_scope`
+([the place guard](../backend/security-and-identity.md)).
 
 The statement carries the layout's `rows` as before and, for the screens and files, `kind`, `from`, `to`, `compare`
 (`{ from, to, blank }` or null), `booksStartOn`, `financialYear` (`{ from, to, label }`, the company's financial year
@@ -209,3 +216,13 @@ printed after April's entries exist; a day after today is refused with `ageing_a
 
 The rules are `accountDues`, `billOwedAsAt` and `supplierRowsAsAt` in
 `packages/core-domain/src/reports/books-reports.ts`.
+
+### Customer money we hold
+
+Accounts › Reports › **Customer money we hold** (`/accounts/reports/customer-money`) lists, as at today, one row per
+customer, business account or guest order with money that is theirs: paid for orders with no issued tax invoice (what
+was paid less what was given back), held and not decided (what a stock-out note left over on an order that isn't
+cancelled), and the wallet balance, each with its orders. It is read from the orders and wallets at each request.
+Under the table `books` gives the balances of the ledgers playing `customer_advances` and `customer_wallet` by their
+names in the chart, and `tied` says whether Customer advances equals paid-not-invoiced plus held and the wallet ledger
+equals the wallets; it is null before the books are set up.

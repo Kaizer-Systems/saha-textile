@@ -131,7 +131,10 @@ export const CommissionResult = z.discriminatedUnion('kind', [
 export type CommissionResult = z.infer<typeof CommissionResult>;
 export type CommissionResultKind = CommissionResult['kind'];
 
-/** The shared builder's blocks (decision S1) with commission's fields, values, band fields and results. */
+/**
+ * The shared builder's blocks (decision S1) with commission's fields, values, band fields and results. Each schema is
+ * declared with its named type, as shipping's are and for the same reason (see `shipping-rules.ts`).
+ */
 const CommissionTree = ruleBuilderSchemas({
 	field: CommissionConditionField,
 	value: CommissionConditionValue,
@@ -140,9 +143,9 @@ const CommissionTree = ruleBuilderSchemas({
 });
 
 export type CommissionCondition = RuleCondition<CommissionConditionField, CommissionConditionValue>;
-export const CommissionCondition = CommissionTree.Condition;
+export const CommissionCondition: z.ZodType<CommissionCondition> = CommissionTree.Condition;
 export type CommissionConditionGroup = RuleConditionGroup<CommissionConditionField, CommissionConditionValue>;
-export const CommissionConditionGroup = CommissionTree.ConditionGroup;
+export const CommissionConditionGroup: z.ZodType<CommissionConditionGroup> = CommissionTree.ConditionGroup;
 export type CommissionResultNode = RuleResultNode<CommissionResult>;
 export type CommissionIfNode = RuleIfNode<
 	CommissionConditionField,
@@ -168,7 +171,7 @@ export type CommissionNode = RuleNode<
 	CommissionBandField,
 	CommissionResult
 >;
-export const CommissionNode = CommissionTree.Node;
+export const CommissionNode: z.ZodType<CommissionNode> = CommissionTree.Node;
 
 /**
  * A step: "For each line on the bill" (the only loop for now; a monthly target step is a later decision, S14). The

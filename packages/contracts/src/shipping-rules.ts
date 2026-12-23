@@ -156,7 +156,15 @@ export const ShippingResult = z.discriminatedUnion('kind', [
 export type ShippingResult = z.infer<typeof ShippingResult>;
 export type ShippingResultKind = ShippingResult['kind'];
 
-/** The shared builder's blocks (decision S1) with shipping's fields, values, band fields and results. */
+/**
+ * The shared builder's blocks (decision S1) with shipping's fields, values, band fields and results.
+ *
+ * Each schema below is declared with its named type (`z.ZodType<ShippingNode>` and so on), never left to be inferred
+ * from the factory. An inferred one is written into this package's declaration file with the result shape spelled out
+ * as this strict build reads it (`amount: number | null`), while the named types are worked out again by whoever
+ * imports them; the admin is not a strict build and reads a nullable key as an optional one, so a step's node and a
+ * `ShippingNode` would be two different types there.
+ */
 const ShippingTree = ruleBuilderSchemas({
 	field: ShippingConditionField,
 	value: ShippingConditionValue,
@@ -165,9 +173,9 @@ const ShippingTree = ruleBuilderSchemas({
 });
 
 export type ShippingCondition = RuleCondition<ShippingConditionField, ShippingConditionValue>;
-export const ShippingCondition = ShippingTree.Condition;
+export const ShippingCondition: z.ZodType<ShippingCondition> = ShippingTree.Condition;
 export type ShippingConditionGroup = RuleConditionGroup<ShippingConditionField, ShippingConditionValue>;
-export const ShippingConditionGroup = ShippingTree.ConditionGroup;
+export const ShippingConditionGroup: z.ZodType<ShippingConditionGroup> = ShippingTree.ConditionGroup;
 export type ShippingResultNode = RuleResultNode<ShippingResult>;
 export type ShippingIfNode = RuleIfNode<
 	ShippingConditionField,
@@ -183,7 +191,7 @@ export type ShippingBandsNode = RuleBandsNode<
 	ShippingResult
 >;
 export type ShippingNode = RuleNode<ShippingConditionField, ShippingConditionValue, ShippingBandField, ShippingResult>;
-export const ShippingNode = ShippingTree.Node;
+export const ShippingNode: z.ZodType<ShippingNode> = ShippingTree.Node;
 
 /** A loop: what the decision tree is worked out for, and how a loop's results add up. */
 export const ShippingStep = z.object({

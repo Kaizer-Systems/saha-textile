@@ -702,6 +702,13 @@
 								<h4>{{ 'chk_gst' | transloco }}</h4>
 								<h4 class="price">{{ 'chk_included' | transloco }}</h4>
 							</li>
+							} @if (roundOff(); as round) {
+							<!-- Order to Invoice brief, picture 25: the total is always whole rupees; when a coupon leaves paise,
+								 this row shows the difference. The quote's own figure, for a checkout in rupees. -->
+							<li id="chk_round_off_row">
+								<h4>{{ 'chk_round_off' | transloco }}</h4>
+								<h4 class="price">{{ round }}</h4>
+							</li>
 							} @if (giftUsed() && gift(); as g) {
 							<!-- Gift cards S3: the gift card balance comes off first. -->
 							<li>

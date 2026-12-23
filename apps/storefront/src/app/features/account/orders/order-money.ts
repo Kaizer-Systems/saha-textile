@@ -15,6 +15,14 @@ export function orderMoney(amount: number, currency: string): string {
 	}
 }
 
+/**
+ * The Summary's "Round off" amount (Order to Invoice brief, picture 26): "− ₹ 0.25" when the whole-rupee rule took
+ * paise off, "+ ₹ 0.10" when it added them. Always rupees: only an order in rupees shows the row.
+ */
+export function roundOffMoney(amountINR: number): string {
+	return `${amountINR < 0 ? '−' : '+'} ${orderMoney(Math.abs(amountINR), 'INR')}`;
+}
+
 /** The theme's status pill for each order status. */
 export function orderPill(status: OrderStatus): string {
 	switch (status) {

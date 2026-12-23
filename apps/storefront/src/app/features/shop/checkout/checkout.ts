@@ -354,6 +354,16 @@ export class Checkout {
 	readonly q = computed<CheckoutQuote | null>(() => this.quote.data() ?? null);
 	readonly freeDelivery = computed(() => this.q()?.coupons.find((row) => row.kind === 'freeDelivery') ?? null);
 	readonly goodsCoupons = computed(() => (this.q()?.coupons ?? []).filter((row) => row.kind !== 'freeDelivery'));
+	/**
+	 * Order to Invoice brief, picture 25: the "Round off" row, "−₹0.25" or "+₹0.50", for a checkout in rupees; null
+	 * when the quote has no paise to round. A buyer paying in another currency sees none: their amount is converted
+	 * from the whole-rupee total, to the cent.
+	 */
+	readonly roundOff = computed(() => {
+		const q = this.q();
+		const amount = q?.currency === 'INR' ? (q.totals.roundOffINR ?? 0) : 0;
+		return amount ? `${amount < 0 ? '−' : '+'}${this.rupees(Math.abs(amount))}` : null;
+	});
 
 	money(amount: number): string {
 		return shopMoney(amount, this.q()?.currency ?? this.currency());

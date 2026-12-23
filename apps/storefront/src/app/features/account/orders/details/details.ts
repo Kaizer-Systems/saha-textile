@@ -14,7 +14,7 @@ import { ORDER_STEPS, orderStepRank } from '@shared/ui/order-progress/order-step
 
 import { orderSaved } from '../order-lines/order-line-groups';
 import { OrderLines } from '../order-lines/order-lines';
-import { orderMoney, orderPill } from '../order-money';
+import { orderMoney, orderPill, roundOffMoney } from '../order-money';
 import { isSplit, parcelBlocks, splitFact, wherePieces } from '../order-parcels';
 import { lineParts, notSentKey, piecesNotSent } from '../order-trail';
 
@@ -92,6 +92,8 @@ export class OrderDetails {
 
 	readonly steps = ORDER_STEPS;
 	readonly money = orderMoney;
+	/** Picture 26: the Summary's "Round off" amount, "− ₹ 0.25" or "+ ₹ 0.10". */
+	readonly roundOffMoney = roundOffMoney;
 	readonly pill = orderPill;
 
 	reached(step: OrderStatus): boolean {

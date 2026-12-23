@@ -320,6 +320,13 @@
 								{{ 'my_order_extra_delivery' | transloco: { n: extra.parcel } }}
 								<span>{{ money(extra.amount, o.currency) }}</span>
 							</li>
+							} @if (o.roundOff; as round) {
+							<!-- Order to Invoice brief, picture 26: the paise the whole-rupee rule took off or added. The
+								 server sends it for an order in rupees; without paise the row isn't shown. -->
+							<li id="my_order_round_off">
+								{{ 'chk_round_off' | transloco }}
+								<span>{{ roundOffMoney(round) }}</span>
+							</li>
 							} @if (o.notSent && o.invoicedINR !== undefined) {
 							<!-- Picture 6: once the invoice is made the order ends on what it states (always in rupees). -->
 							<li class="st-order-total">

@@ -23,7 +23,7 @@ describe('coupons list (cp01)', () => {
 			validFrom: null,
 			validUntil: null,
 			newsletterWelcome: false,
-			appliesTo: 'Sarees · not sale items',
+			appliesTo: 'categories',
 			expired: false,
 		};
 		const drawn = toCouponRow(row, t);
@@ -31,7 +31,8 @@ describe('coupons list (cp01)', () => {
 		expect(drawn.gives).toBe('cpn_gives_percent(10)');
 		expect(drawn.used).toBe('42 / 500');
 		expect(drawn.valid).toBe('cpn_always');
-		expect(drawn).toMatchObject({ status: 1, statusLabel: 'cpn_on', locked: false });
+		expect(drawn.appliesTo).toBe('cpn_scope_categories');
+		expect(drawn).toMatchObject({ status: '1', statusLabel: 'cpn_on', locked: false });
 		expect(toCouponRow({ ...row, expired: true, totalUses: null }, t)).toMatchObject({
 			used: '42 / —',
 			statusLabel: 'cpn_ended',

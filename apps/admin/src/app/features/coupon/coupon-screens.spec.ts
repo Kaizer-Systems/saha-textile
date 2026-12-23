@@ -196,7 +196,7 @@ describe('the coupons list rows (cp01)', () => {
 		validFrom: '2026-11-01T00:00:00.000Z',
 		validUntil: null,
 		newsletterWelcome: false,
-		appliesTo: 'All',
+		appliesTo: 'wholeOrder',
 		expired: false,
 	};
 
@@ -205,7 +205,7 @@ describe('the coupons list rows (cp01)', () => {
 		expect(drawn.gives).toBe('cpn_gives_amount(₹500)');
 		expect(drawn.combines).toBe('cpn_no');
 		expect(drawn.valid).toMatch(/ – …$/);
-		expect(drawn).toMatchObject({ status: 0, statusLabel: 'cpn_off', statusClass: 'status-pending' });
+		expect(drawn).toMatchObject({ status: '0', statusLabel: 'cpn_off', statusClass: 'status-pending' });
 		expect(
 			toCouponRow({ ...row, kind: 'freeDelivery', validFrom: null, validUntil: '2026-12-01T00:00:00.000Z' }, t),
 		).toMatchObject({ gives: 'cpn_gives_free_delivery' });
@@ -216,6 +216,18 @@ describe('the coupons list rows (cp01)', () => {
 		).toBe(true);
 		expect(toCouponRow({ ...row, expired: true }, t).statusClass).toBe('status-failed');
 		expect(toCouponRow({ ...row, enabled: true }, t).statusClass).toBe('status-success');
+	});
+
+	it('names the scope in the builder’s words, never the raw kind', () => {
+		expect(toCouponRow(row, t).appliesTo).toBe('cpn_scope_wholeOrder');
+		expect(toCouponRow({ ...row, appliesTo: 'categories' }, t).appliesTo).toBe('cpn_scope_categories');
+		expect(toCouponRow({ ...row, appliesTo: 'products' }, t).appliesTo).toBe('cpn_scope_products');
+	});
+
+	it('hands the shared switch the text 1 it draws as on, and 0 for off', () => {
+		expect(toCouponRow({ ...row, enabled: true }, t).status).toBe('1');
+		expect(toCouponRow({ ...row, enabled: true, expired: true }, t).status).toBe('1');
+		expect(toCouponRow(row, t).status).toBe('0');
 	});
 });
 
@@ -485,7 +497,7 @@ describe('the coupons list', () => {
 					totalUses: 10,
 					validFrom: null,
 					validUntil: null,
-					appliesTo: 'All',
+					appliesTo: 'wholeOrder',
 					expired: false,
 				},
 			],
@@ -642,7 +654,7 @@ describe('the welcome coupon and coupons only for customers who get our offers (
 			validFrom: null,
 			validUntil: null,
 			newsletterWelcome: true,
-			appliesTo: 'Whole order',
+			appliesTo: 'wholeOrder',
 			expired: false,
 		} satisfies CouponListRow;
 		expect(toCouponRow(row, t).code).toContain(

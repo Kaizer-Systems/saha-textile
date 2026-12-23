@@ -159,8 +159,8 @@ export const CouponListRow = Coupon.pick({
 	validUntil: true,
 	newsletterWelcome: true,
 }).extend({
-	/** What it applies to, in plain words, built by the server. */
-	appliesTo: z.string(),
+	/** What it applies to: the scope's kind. Data, not words: the admin names it in the reader's language. */
+	appliesTo: z.enum(['wholeOrder', 'categories', 'products']),
 	expired: z.boolean(),
 });
 export type CouponListRow = z.infer<typeof CouponListRow>;

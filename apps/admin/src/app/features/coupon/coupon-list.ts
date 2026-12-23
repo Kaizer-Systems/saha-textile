@@ -25,8 +25,8 @@ export interface CouponTableRow {
 	combines: string;
 	used: string;
 	valid: string;
-	/** The row switch: 1 on, 0 off (the shared table's switch column). */
-	status: number;
+	/** The row switch: '1' on, '0' off (the shared table's switch column draws on for '1' only). */
+	status: '1' | '0';
 	statusLabel: string;
 	statusClass: string;
 	locked: boolean;
@@ -53,11 +53,12 @@ export function toCouponRow(row: CouponListRow, translate: (key: string, params?
 				: ''
 		}`,
 		gives: escapeHtml(gives),
-		appliesTo: escapeHtml(row.appliesTo),
+		// The API sends the scope's kind; the words are the builder's own scope buttons, in the admin's language.
+		appliesTo: escapeHtml(translate(`cpn_scope_${row.appliesTo}`)),
 		combines: escapeHtml(translate(row.combines ? 'cpn_yes' : 'cpn_no')),
 		used: `${row.usedCount.toLocaleString('en-IN')} / ${row.totalUses === null ? '—' : row.totalUses.toLocaleString('en-IN')}`,
 		valid: escapeHtml(valid),
-		status: row.enabled ? 1 : 0,
+		status: row.enabled ? '1' : '0',
 		statusLabel: row.expired ? 'cpn_ended' : row.enabled ? 'cpn_on' : 'cpn_off',
 		statusClass: row.expired ? 'status-failed' : row.enabled ? 'status-success' : 'status-pending',
 		locked: row.expired,
@@ -142,7 +143,8 @@ export class CouponList {
 		columns: [
 			{ title: 'cpn_code', dataField: 'code', width: 200 },
 			{ title: 'cpn_gives', dataField: 'gives' },
-			{ title: 'cpn_applies_to', dataField: 'appliesTo', width: 240 },
+			// The scope's words are short; the width it gives up lets the Status switch sit whole beside its pill.
+			{ title: 'cpn_applies_to', dataField: 'appliesTo', width: 190 },
 			{ title: 'cpn_combines', dataField: 'combines' },
 			{ title: 'cpn_used_limit', dataField: 'used', align: 'end' },
 			{ title: 'cpn_valid', dataField: 'valid' },
@@ -150,6 +152,7 @@ export class CouponList {
 				title: 'cpn_status',
 				dataField: 'status',
 				type: 'switch',
+				width: 140,
 				labelField: 'statusLabel',
 				labelClassField: 'statusClass',
 				lockField: 'locked',

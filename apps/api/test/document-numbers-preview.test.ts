@@ -34,6 +34,9 @@ describe('a series number previewed', () => {
 			allocator as never,
 			{ ruleSetEntries: async () => LAW_YEARS.entries },
 			{ getProfile: async () => null },
+			// A company with no GST registration; no order has a tax invoice.
+			{ registrationIdAt: async () => null, home: async () => null },
+			{ listForOrder: async () => [] },
 		);
 		expect(await numbers.preview('stockAdjustment', { date: new Date('2026-11-22T06:00:00.000Z') })).toBe(
 			'SA/26-27/0004',

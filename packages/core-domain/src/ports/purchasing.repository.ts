@@ -337,11 +337,17 @@ export interface NumberAllocatorPort {
 	/**
 	 * Go-live: sets the last number another system issued for a series, scope and year, only while its counter does not
 	 * exist (insert-only, so two people or a double click set it once). With `replaces`, corrects the saved opening
-	 * number upwards while the series has still issued nothing. Never lowers a counter.
+	 * number, higher or lower, only over the number its editor read and only until the series issues its first number
+	 * in that year; after that it never changes.
 	 */
 	setOpeningNumber(opening: OpeningNumber, replaces: number | null): Promise<OpeningNumberOutcome>;
 	/** Every opening number saved, newest first. */
 	openingNumbers(): Promise<OpeningNumber[]>;
+	/**
+	 * The register's lines for a printed number among some series, oldest first: which paper a number was issued on
+	 * and who counted it (a receipt's number: a GST receipt voucher or a money receipt, and under which registration).
+	 */
+	findIssued(series: readonly NumberSeries[], number: string): Promise<IssuedNumber[]>;
 	/** The register's line with the highest count of a series and scope, in one year or (without `year`) in any. */
 	highestIssued(key: Pick<NumberSeriesKey, 'series' | 'scope'> & { year?: string }): Promise<IssuedNumber | null>;
 	/**

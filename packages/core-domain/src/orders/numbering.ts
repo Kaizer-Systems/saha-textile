@@ -26,36 +26,151 @@ import { gstYearOf } from '../templates/law-values';
 
 /** Rule 46. */
 const GST_MAX = 16;
-const GST_TYPES: ReadonlySet<NumberedDocumentType> = new Set([
-	'taxInvoice',
-	'creditNote',
-	'debitNote',
-	'receipt',
-	'refundVoucher',
-	'deliveryChallan',
-	'paymentVoucher',
-	'selfInvoice',
-]);
 
-export const isGstDocument = (type: NumberedDocumentType): boolean => GST_TYPES.has(type);
+/** A GST paper (its series is each GST registration's own, in GST's financial year), or an ordinary one. */
+export type PaperKind = 'gst' | 'ordinary';
 
 /**
- * The series each GST registration counts for itself (numbering review, 23 Dec 2026); every other series the company
- * counts as a whole. Fixed here per document type and never chosen by a caller, so a paper of a registration series
- * cannot be numbered without saying which registration issues it. Receipts, refund vouchers, payment vouchers and
- * self-invoices count for the company until they are split from the ordinary money papers (chunk N4).
+ * THE table of which numbered paper is a GST paper (numbering review, 23 Dec 2026, N4). A GST paper is counted by each
+ * GST registration for itself, in GST's financial year, within 16 characters, and is listed in GSTR-1 table 13; an
+ * ordinary paper is counted for the company, in its books year. Everything that asks either question reads this one
+ * table (`isGstDocument`, `seriesScopeKind`, `seriesYearOf`, the format check's 16 characters, and the allocator's
+ * typed call through `GstPaperType`), so moving a paper between the two is a change of its one entry here, with a
+ * release step that seeds the counters it moves to when the series has already issued in the year.
+ *
+ * The CA has not yet confirmed which vouchers are GST papers (questionnaire round 4). As built: a receipt voucher for
+ * an advance (s.31(3)(d)), a refund voucher (s.31(3)(e)), a self-invoice (s.31(3)(f)) and a payment voucher under
+ * reverse charge (s.31(3)(g)) are GST papers; a money receipt and a supplier payment are not.
  */
-export const REGISTRATION_SERIES = [
-	'taxInvoice',
-	'creditNote',
-	'debitNote',
-	'deliveryChallan',
-] as const satisfies readonly NumberedDocumentType[];
-export type RegistrationSeriesType = (typeof REGISTRATION_SERIES)[number];
+export const PAPER_KINDS = {
+	taxInvoice: 'gst',
+	creditNote: 'gst',
+	debitNote: 'gst',
+	receipt: 'gst',
+	refundVoucher: 'gst',
+	deliveryChallan: 'gst',
+	paymentVoucher: 'gst',
+	selfInvoice: 'gst',
+	purchaseOrder: 'ordinary',
+	purchaseEntry: 'ordinary',
+	purchaseReturnNote: 'ordinary',
+	journal: 'ordinary',
+	stockAdjustment: 'ordinary',
+	stockCount: 'ordinary',
+	openingStock: 'ordinary',
+	pettyExpense: 'ordinary',
+	expenseClaim: 'ordinary',
+	stockTransfer: 'ordinary',
+	payslip: 'ordinary',
+	expenseBill: 'ordinary',
+	govCorrection: 'ordinary',
+	stockOutNote: 'ordinary',
+	moneyReceipt: 'ordinary',
+	supplierPayment: 'ordinary',
+} as const satisfies Record<NumberedDocumentType, PaperKind>;
+
+/** The document types that are GST papers, as a type: the allocator's call asks each for its GST registration. */
+export type GstPaperType = {
+	[Type in NumberedDocumentType]: (typeof PAPER_KINDS)[Type] extends 'gst' ? Type : never;
+}[NumberedDocumentType];
+
+/** Whether a paper is a GST paper or an ordinary one: its entry in the one table. */
+export const paperKind = (type: NumberedDocumentType): PaperKind => PAPER_KINDS[type];
+
+export const isGstDocument = (type: NumberedDocumentType): boolean => paperKind(type) === 'gst';
+
+/**
+ * The series each GST registration counts for itself (numbering review, 23 Dec 2026): the GST papers of `PAPER_KINDS`;
+ * every other series the company counts as a whole. Fixed per document type by that one table and never chosen by a
+ * caller, so a paper of a registration series cannot be numbered without saying which registration issues it. Since
+ * chunk N4 that includes the receipt voucher, the refund voucher, the payment voucher and the self-invoice; the money
+ * receipt and the supplier payment split from them count for the company.
+ */
+export type RegistrationSeriesType = GstPaperType;
 
 /** Who counts a series: each GST registration for itself, or the company as a whole. */
 export const seriesScopeKind = (type: NumberedDocumentType): 'company' | 'gstRegistration' =>
-	(REGISTRATION_SERIES as readonly NumberedDocumentType[]).includes(type) ? 'gstRegistration' : 'company';
+	isGstDocument(type) ? 'gstRegistration' : 'company';
+
+/**
+ * The money papers and vouchers whose place between "GST paper" and "ordinary" the CA has still to confirm. Whoever
+ * numbers one always says which GST registration issues it, whichever way `PAPER_KINDS` counts it today, so a move
+ * needs no change at any caller.
+ */
+export const VOUCHER_TYPES = [
+	'receipt',
+	'moneyReceipt',
+	'refundVoucher',
+	'paymentVoucher',
+	'supplierPayment',
+	'selfInvoice',
+] as const satisfies readonly NumberedDocumentType[];
+export type VoucherType = (typeof VOUCHER_TYPES)[number];
+
+/**
+ * THE table of which paper each kind of money is written on (N4): a GST voucher or the ordinary paper beside it. The
+ * kind is what the service that takes or pays the money knows of it. Moving one kind (the CA's answer on wallet money,
+ * held money, gift cards or advances to suppliers) is a change of its one entry; numbers already issued keep the paper
+ * they were issued on.
+ */
+export const MONEY_PAPERS = {
+	/** Money on an order that has no tax invoice yet: an advance (s.31(3)(d)). */
+	orderAdvance: 'receipt',
+	/** Money on an order that already has a tax invoice: against the invoice. */
+	orderInvoiced: 'moneyReceipt',
+	/** Money taken at the counter as its bill is made. */
+	counterSale: 'moneyReceipt',
+	/**
+	 * The customer's wallet, held money of another order, or a gift card bought earlier, used on an order. Money
+	 * already held and used again on an order that has no invoice yet: an advance for that order until the CA says
+	 * otherwise (round 4), so the GST series never lacks a voucher it needed.
+	 */
+	walletSpend: 'receipt',
+	heldMoney: 'receipt',
+	giftCardSpend: 'receipt',
+	/** A business paying into its customer account. */
+	businessAccount: 'moneyReceipt',
+	/** A customer paying back after a lost payment dispute. */
+	disputeRecovered: 'moneyReceipt',
+	/** A payment to a supplier on which we pay the GST ourselves (s.31(3)(g)). */
+	reverseChargePayment: 'paymentVoucher',
+	/** A payment of a supplier's stock bill or expense bill, and an advance to a supplier. */
+	supplierBill: 'supplierPayment',
+	supplierAdvance: 'supplierPayment',
+} as const satisfies Record<string, VoucherType>;
+
+/** What money came in or went out for. */
+export type MoneyNature = keyof typeof MONEY_PAPERS;
+
+/** The kinds of money received, and of money paid. */
+export type MoneyInNature = {
+	[Nature in MoneyNature]: (typeof MONEY_PAPERS)[Nature] extends 'receipt' | 'moneyReceipt' ? Nature : never;
+}[MoneyNature];
+export type MoneyOutNature = Exclude<MoneyNature, MoneyInNature>;
+
+/** N4: the paper a kind of money is written on (`MONEY_PAPERS`). */
+export const moneyPaper = (nature: MoneyNature): VoucherType => MONEY_PAPERS[nature];
+
+/**
+ * N4: the title each money paper and voucher prints and is named by in a book entry's words. A money receipt and a
+ * supplier payment are not GST vouchers and never print as one.
+ */
+export const VOUCHER_TITLES: Readonly<Record<VoucherType, string>> = {
+	receipt: 'Receipt voucher',
+	moneyReceipt: 'Money receipt',
+	refundVoucher: 'Refund voucher',
+	paymentVoucher: 'Payment voucher',
+	supplierPayment: 'Supplier payment',
+	selfInvoice: 'Self-invoice',
+};
+
+/**
+ * N4: what money received on an order is. The books' own rule (`BooksPostingService.paymentReceived`): an order
+ * that has an issued tax invoice is in the customer's debt and its money is received against the invoice; before
+ * that, money is the customer's advance, which s.31(3)(d) gives a receipt voucher.
+ */
+export const orderMoneyNature = (hasIssuedInvoice: boolean): Extract<MoneyInNature, `order${string}`> =>
+	hasIssuedInvoice ? 'orderInvoiced' : 'orderAdvance';
 
 /** The scope of a series the company counts as a whole, as the register and the counters name it. */
 export const COMPANY_NUMBER_SCOPE = 'company';

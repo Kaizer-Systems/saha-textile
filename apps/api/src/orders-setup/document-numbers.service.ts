@@ -3,11 +3,14 @@ import { randomInt } from 'node:crypto';
 import { BadRequestException, ConflictException, Inject, Injectable } from '@nestjs/common';
 import type { DocumentNumberingSettings, NumberHolder, NumberedDocumentType } from '@saha-textile/contracts';
 import {
+	COMPANY_NUMBER_SCOPE,
 	GST_YEAR_SET,
 	NumberAlreadyIssuedError,
 	NumberingSettingsUnreadableError,
 	countFits,
 	istDay,
+	moneyPaper,
+	orderMoneyNature,
 	orderSeriesKey,
 	orderYearOf,
 	renderChildNumber,
@@ -17,25 +20,37 @@ import {
 	renderSeriesNumber,
 	seriesKey,
 	seriesScope,
+	seriesScopeKind,
 	seriesYearOf,
 	type CompanyRepository,
 	type DocumentNumberingRepository,
+	type MoneyNature,
 	type NumberAllocatorPort,
 	type NumberingYears,
 	type RegistrationSeriesType,
+	type TaxInvoiceRepository,
 	type TransactionContext,
+	type VoucherType,
 } from '@saha-textile/core-domain';
 
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import { codedRefusal } from '../common/coded-refusal';
 import { yearStartMonthOf } from '../common/company-year';
-import { COMPANY_REPOSITORY, DOCUMENT_NUMBERING_REPOSITORY, NUMBER_ALLOCATOR } from '../infra/tokens';
+import { GstLocations } from '../gst/gst-locations';
+import {
+	COMPANY_REPOSITORY,
+	DOCUMENT_NUMBERING_REPOSITORY,
+	NUMBER_ALLOCATOR,
+	TAX_INVOICE_REPOSITORY,
+} from '../infra/tokens';
 
 /**
  * What a document says of itself when it takes its number (numbering review, 23 Dec 2026). The date is required and
  * is the document's own date (India day): it alone decides the year in the number. The scope is fixed by the type:
  * a series each GST registration counts for itself must name the registration that issues the paper (null only for a
- * company with no GST registration, which then counts for itself); a series the company counts takes none.
+ * company with no GST registration, which then counts for itself); a series the company counts takes none. The money
+ * papers and vouchers (core `VOUCHER_TYPES`) always name it, whichever way they are counted today, so moving one
+ * between "GST paper" and "ordinary" is a change of its one entry in core `PAPER_KINDS` and of no caller.
  */
 export type NumberFor<Type extends NumberedDocumentType> = {
 	/**
@@ -47,7 +62,45 @@ export type NumberFor<Type extends NumberedDocumentType> = {
 	holder?: NumberHolder;
 	/** Who takes the number. */
 	by?: string | null;
-} & (Type extends RegistrationSeriesType ? { gstRegistrationId: string | null } : { gstRegistrationId?: never });
+} & (Type extends Exclude<RegistrationSeriesType, VoucherType>
+	? { gstRegistrationId: string | null }
+	: Type extends VoucherType
+		? // Until every receipt and voucher caller has moved (the next commits), a voucher may still leave it out.
+			{ gstRegistrationId?: string | null }
+		: { gstRegistrationId?: never });
+
+/**
+ * What a receipt or a payment says of itself when its paper is numbered (N4): its date, where the money was taken or
+ * paid, the record the number is printed on and the person.
+ */
+export interface MoneyPaperOn {
+	/** The paper's own date, as `NumberFor.date`. */
+	date: string | Date;
+	/**
+	 * The place the money was taken or paid at: its GST registration issues the paper, by the one location rule
+	 * (`GstLocations.registrationIdAt`). Null: no place is known, so the home registration issues it.
+	 */
+	locationId?: string | null;
+	/** Instead of a place, the registration itself, when the paper this money settles already names one (a self-invoice). */
+	gstRegistrationId?: string | null;
+	holder: NumberHolder;
+	by: string | null;
+}
+
+/**
+ * The money a paper is for (N4): its kind, as the service that takes or pays it knows it. Money on an order names the
+ * order instead: it is an advance until the order has an issued tax invoice, and against the invoice after.
+ */
+export type MoneyFor =
+	{ money: Exclude<MoneyNature, 'orderAdvance' | 'orderInvoiced'> } | { money: 'order'; orderId: string };
+
+/** A money paper as issued: its number, the paper it is, and the GST registration that issued it (null: the company). */
+export interface IssuedMoneyPaper {
+	number: string;
+	paper: VoucherType;
+	/** Copied value: kept as issued on purpose; the register's line keeps the same scope. */
+	gstRegistrationId: string | null;
+}
 
 const INDIA_DAY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -65,6 +118,10 @@ export class DocumentNumbersService {
 		@Inject(NUMBER_ALLOCATOR) private readonly allocator: NumberAllocatorPort,
 		@Inject(AccountsTemplatesService) private readonly templates: Pick<AccountsTemplatesService, 'ruleSetEntries'>,
 		@Inject(COMPANY_REPOSITORY) private readonly company: Pick<CompanyRepository, 'getProfile'>,
+		/** N4: the one rule for which GST registration a place's papers are issued under. */
+		@Inject(GstLocations) private readonly places: Pick<GstLocations, 'registrationIdAt' | 'home'>,
+		/** N4: an order with an issued tax invoice takes a money receipt; before that, a receipt voucher. */
+		@Inject(TAX_INVOICE_REPOSITORY) private readonly invoices: Pick<TaxInvoiceRepository, 'listForOrder'>,
 	) {}
 
 	/** The saved formats. A saved record that cannot be read refuses the number: the defaults are never printed instead. */
@@ -105,9 +162,26 @@ export class DocumentNumbersService {
 	/**
 	 * The next number of a series, taken inside the caller's transaction with its line in the register. `on` names the
 	 * document's own date and, for a series a GST registration counts, that registration (accounts brief GS: each
-	 * return lists its own).
+	 * return lists its own). A receipt or a payment names its money instead of a type (N4): which paper that money
+	 * takes, and so which series, is one table (core `MONEY_PAPERS`), never the caller's choice.
 	 */
 	async issue<Type extends NumberedDocumentType>(
+		type: Type,
+		on: NumberFor<Type>,
+		context: TransactionContext,
+	): Promise<string>;
+	/** The number of the paper for money received or paid (`issueMoney`, which also says which paper it is). */
+	async issue(money: MoneyFor, on: MoneyPaperOn, context: TransactionContext): Promise<string>;
+	async issue<Type extends NumberedDocumentType>(
+		what: Type | MoneyFor,
+		on: NumberFor<Type> | MoneyPaperOn,
+		context: TransactionContext,
+	): Promise<string> {
+		if (typeof what === 'object') return (await this.issueMoney(what, on as MoneyPaperOn, context)).number;
+		return this.issueOf(what, on as NumberFor<Type>, context);
+	}
+
+	private async issueOf<Type extends NumberedDocumentType>(
 		type: Type,
 		on: NumberFor<Type>,
 		context: TransactionContext,
@@ -132,6 +206,64 @@ export class DocumentNumbersService {
 		}
 		if (!settings.lockedTypes.includes(type)) await this.numbering.lock(type, context);
 		return line.number;
+	}
+
+	/**
+	 * The GST registration a place's papers are issued and numbered under, by the one location rule
+	 * (`GstLocations.registrationIdAt`: its own link, else the home registration); with no place, the home registration;
+	 * null for a company with no GST registration.
+	 */
+	async registrationAt(locationId: string | null | undefined): Promise<string | null> {
+		return locationId ? this.places.registrationIdAt(locationId) : ((await this.places.home())?.id ?? null);
+	}
+
+	/**
+	 * N4: the paper for money that came in or went out, numbered in the caller's transaction. Which paper a kind of
+	 * money takes is core `MONEY_PAPERS` (a GST voucher, or the ordinary paper beside it); a GST voucher is
+	 * counted by the registration of the place the money was taken or paid at, an ordinary paper by the company. Money
+	 * on an order follows the books (`BooksPostingService.paymentReceived`): an order with no issued tax invoice takes
+	 * a receipt voucher (an advance, s.31(3)(d)); one that has takes a money receipt.
+	 */
+	async issueMoney(what: MoneyFor, on: MoneyPaperOn, context: TransactionContext): Promise<IssuedMoneyPaper> {
+		const nature =
+			what.money === 'order'
+				? orderMoneyNature(
+						(await this.invoices.listForOrder(what.orderId)).some((invoice) => invoice.status === 'issued'),
+					)
+				: what.money;
+		const paper = moneyPaper(nature);
+		const registration =
+			on.gstRegistrationId !== undefined ? on.gstRegistrationId : await this.registrationAt(on.locationId);
+		const number = await this.issueOf(
+			paper,
+			{ date: on.date, gstRegistrationId: registration, holder: on.holder, by: on.by },
+			context,
+		);
+		return { number, paper, gstRegistrationId: seriesScopeKind(paper) === 'gstRegistration' ? registration : null };
+	}
+
+	/**
+	 * N4: the GST registration a refund voucher is issued under. Rule 51 refunds a receipt voucher, so it is that
+	 * voucher's registration, read from the register by the receipt's number and the payment that holds it; a receipt
+	 * issued before vouchers were counted by registration, or copied from a business receipt, has none there, and the
+	 * registration of the order's place issues the refund voucher (`registrationAt`).
+	 */
+	async refundRegistration(
+		receipt: { number: string | null; paymentId: string },
+		locationId: string | null,
+	): Promise<string | null> {
+		const lines = receipt.number ? await this.allocator.findIssued(['receipt'], receipt.number) : [];
+		const line = lines.find((issued) => issued.holder?.id === receipt.paymentId);
+		return line && line.scope !== COMPANY_NUMBER_SCOPE ? line.scope : this.registrationAt(locationId);
+	}
+
+	/**
+	 * The paper a printed number was issued on (a receipt's `RC/…` or `MR/…`: a GST receipt voucher or a money
+	 * receipt), from the register; null for a number the register does not hold. A print takes its title from it.
+	 */
+	async paperOf(number: string, among: readonly VoucherType[]): Promise<VoucherType | null> {
+		const [line] = await this.allocator.findIssued(among, number);
+		return line ? (line.series as VoucherType) : null;
 	}
 
 	/** The register's refusal of a number already issued, as a coded answer a screen can word. */

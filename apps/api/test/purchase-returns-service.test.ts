@@ -144,6 +144,9 @@ function setup(o: Options = {}) {
 		// GST's year by the shipped RS-YEARS; the books year from April.
 		{ ruleSetEntries: async () => LAW_YEARS.entries },
 		{ getProfile: async () => null },
+		// A company with no GST registration; no order has a tax invoice.
+		{ registrationIdAt: async () => null, home: async () => null },
+		{ listForOrder: async () => [] },
 	);
 	const settings = {
 		numberFormats: { debitNote: 'DN/{fy}/{seq6}', deliveryChallan: 'DC/{fy}/{seq6}' },

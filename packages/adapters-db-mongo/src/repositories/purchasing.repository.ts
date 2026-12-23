@@ -1033,13 +1033,15 @@ export class MongoNumberAllocator implements NumberAllocatorPort {
 		const { series, scope, year } = opening;
 		// A series the register already holds a number of has started: its first number can no longer be chosen.
 		if (await IssuedNumberModel.exists({ series, scope, year }).exec()) return { outcome: 'already_issued' };
-		if (replaces !== null && opening.lastNumber > replaces) {
-			// A correction: only over the opening number its editor read, only upwards, only while nothing was issued.
-			const raised = await SequenceModel.updateOne(
+		if (replaces !== null) {
+			// A correction, up or down (lead's decision, 23 Dec 2026): only over the opening number its editor read, and
+			// only while the counter still stands on it. The first number issued moves the counter past it, inside its own
+			// transaction, so this guarded write and that issue can never both win: after the first issue it never changes.
+			const corrected = await SequenceModel.updateOne(
 				{ _id: id, seq: replaces, 'opening.lastNumber': replaces },
 				{ $set: { seq: opening.lastNumber, opening } },
 			).exec();
-			if (raised.modifiedCount === 1) return { outcome: 'set', opening };
+			if (corrected.matchedCount === 1) return { outcome: 'set', opening };
 		}
 		if (replaces === null) {
 			try {
@@ -1076,6 +1078,14 @@ export class MongoNumberAllocator implements NumberAllocatorPort {
 			.lean<IssuedNumberDoc>()
 			.exec();
 		return doc ? lineOf(doc) : null;
+	}
+
+	async findIssued(series: readonly NumberSeries[], number: string): Promise<IssuedNumber[]> {
+		const docs = await IssuedNumberModel.find({ number, series: { $in: [...series] } })
+			.sort({ issuedAt: 1 })
+			.lean<IssuedNumberDoc[]>()
+			.exec();
+		return docs.map(lineOf);
 	}
 
 	async highestRunningNumber(series: NumberSeries, scope: string, prefix: string): Promise<number | null> {

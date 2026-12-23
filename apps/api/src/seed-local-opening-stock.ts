@@ -12,14 +12,17 @@ import {
 	MongoMediaAssetRepository,
 	MongoCompanyRepository,
 	MongoDocumentNumberingRepository,
+	MongoLocationRepository,
 	MongoNumberAllocator,
 	MongoOpeningStockRepository,
 	MongoProductRepository,
 	MongoRoleRepository,
 	MongoSearchOutboxRepository,
+	MongoShopDetailsRepository,
 	MongoStockHoldRepository,
 	MongoStockMovement,
 	MongoStockReadRepository,
+	MongoTaxInvoiceRepository,
 	MongoTransactionManager,
 	ProductModel,
 	ProductVariantModel,
@@ -29,6 +32,7 @@ import {
 import type { OpeningStockRow } from '@saha-textile/contracts';
 import { LAW_YEARS } from '@saha-textile/core-domain';
 
+import { GstLocations } from './gst/gst-locations';
 import { DocumentNumbersService } from './orders-setup/document-numbers.service';
 import { OpeningStockService } from './purchasing/opening-stock.service';
 import { PurchasingSupport } from './purchasing/purchasing-support';
@@ -171,6 +175,12 @@ async function main() {
 				new MongoNumberAllocator(),
 				{ ruleSetEntries: async () => LAW_YEARS.entries },
 				new MongoCompanyRepository(),
+				new GstLocations(
+					new MongoLocationRepository(),
+					new MongoShopDetailsRepository(),
+					new MongoCompanyRepository(),
+				),
+				new MongoTaxInvoiceRepository(),
 			),
 			writer,
 			support,

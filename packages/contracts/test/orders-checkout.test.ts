@@ -10,7 +10,6 @@ import {
 	DocumentNumberingSettings,
 	EInvoiceWrite,
 	EWayBillWrite,
-	GST_DOCUMENT_TYPES,
 	GST_NUMBER_MAX_LENGTH,
 	ManualPaymentWrite,
 	NumberedDocumentType,
@@ -135,8 +134,9 @@ describe('document numbers (DEC-NUMBERING)', () => {
 		expect(settings.order).toMatchObject({ kind: 'yearMonthRandom', prefix: 'ST', randomDigits: 6 });
 	});
 
-	it('keeps every GST default within 16 characters', () => {
-		for (const type of GST_DOCUMENT_TYPES) {
+	it('keeps every default within the 16 characters a GST paper may have', () => {
+		// Which paper is a GST paper is core's one table (`PAPER_KINDS`); every default fits, so any may become one.
+		for (const type of NumberedDocumentType.options) {
 			const format = DEFAULT_DOCUMENT_NUMBERING.series[type];
 			const longest = `${format.prefix}${format.separator}99-00${format.separator}${'9'.repeat(format.digits)}`;
 			expect(longest.length).toBeLessThanOrEqual(GST_NUMBER_MAX_LENGTH);

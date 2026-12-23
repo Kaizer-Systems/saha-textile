@@ -11,6 +11,9 @@ import { DocumentNumbersService } from '../src/orders-setup/document-numbers.ser
 
 const AT = new Date('2026-11-20T06:00:00.000Z');
 const CONTEXT = { session: 'in-test' };
+/** A company with no GST registration, and an order with no tax invoice. */
+const PLACES = { registrationIdAt: async () => null, home: async () => null };
+const NO_INVOICES = { listForOrder: async () => [] };
 
 function service(settings: Partial<DocumentNumberingSettings> = {}, booksStartMonth = 4, count = 7) {
 	const counters: string[] = [];
@@ -27,6 +30,8 @@ function service(settings: Partial<DocumentNumberingSettings> = {}, booksStartMo
 		} as never,
 		{ ruleSetEntries: async () => LAW_YEARS.entries },
 		{ getProfile: async () => ({ financialYearStartMonth: booksStartMonth }) as never },
+		PLACES,
+		NO_INVOICES,
 	);
 	return { svc, counters, facts, lock };
 }
@@ -45,7 +50,7 @@ describe('document numbers', () => {
 	it('takes the year from the document’s own date in India time, never from today', async () => {
 		const { svc, counters, facts } = service();
 		// 31 March 2026, 20:00 UTC is already 1 April in India: the new GST year.
-		await svc.issue('receipt', { date: new Date('2026-03-31T20:00:00.000Z') }, CONTEXT);
+		await svc.issue('receipt', { date: new Date('2026-03-31T20:00:00.000Z'), gstRegistrationId: null }, CONTEXT);
 		// A day given as a day is taken as it stands.
 		await svc.issue(
 			'expenseBill',
@@ -89,7 +94,9 @@ describe('document numbers', () => {
 			service().svc.issue('taxInvoice', { date: '2017-06-30', gstRegistrationId: 'gst_wb' }, CONTEXT),
 		).rejects.toMatchObject({ response: { issues: [{ code: 'number_year_unknown' }] } });
 		// Six digits hold 999999: the next count would print a longer number.
-		await expect(service({}, 4, 1_000_000).svc.issue('receipt', { date: AT }, CONTEXT)).rejects.toMatchObject({
+		await expect(
+			service({}, 4, 1_000_000).svc.issue('receipt', { date: AT, gstRegistrationId: null }, CONTEXT),
+		).rejects.toMatchObject({
 			response: { issues: [{ code: 'series_full' }] },
 		});
 		const numbering = { get: async () => structuredClone(DEFAULT_DOCUMENT_NUMBERING), lock: async () => undefined };
@@ -104,8 +111,10 @@ describe('document numbers', () => {
 			} as never,
 			years,
 			company,
+			PLACES,
+			NO_INVOICES,
 		);
-		await expect(repeat.issue('receipt', { date: AT }, CONTEXT)).rejects.toMatchObject({
+		await expect(repeat.issue('receipt', { date: AT, gstRegistrationId: null }, CONTEXT)).rejects.toMatchObject({
 			response: { issues: [{ code: 'number_already_issued', params: { number: 'RC/26-27/000007' } }] },
 		});
 		const failing = new DocumentNumbersService(
@@ -113,17 +122,27 @@ describe('document numbers', () => {
 			{ issue: async () => Promise.reject(new Error('database down')) } as never,
 			years,
 			company,
+			PLACES,
+			NO_INVOICES,
 		);
-		await expect(failing.issue('receipt', { date: AT }, CONTEXT)).rejects.toThrow('database down');
+		await expect(failing.issue('receipt', { date: AT, gstRegistrationId: null }, CONTEXT)).rejects.toThrow(
+			'database down',
+		);
 		const unreadable = (error: Error) =>
 			new DocumentNumbersService(
 				{ get: async () => Promise.reject(error) } as never,
 				{} as never,
 				years,
 				company,
+				PLACES,
+				NO_INVOICES,
 			);
 		await expect(
-			unreadable(new NumberingSettingsUnreadableError('bad')).issue('receipt', { date: AT }, CONTEXT),
+			unreadable(new NumberingSettingsUnreadableError('bad')).issue(
+				'receipt',
+				{ date: AT, gstRegistrationId: null },
+				CONTEXT,
+			),
 		).rejects.toMatchObject({ response: { issues: [{ code: 'numbering_settings_unreadable' }] } });
 		await expect(unreadable(new Error('database down')).childNumber('parcel', 'ST-1', 1)).rejects.toThrow(
 			'database down',

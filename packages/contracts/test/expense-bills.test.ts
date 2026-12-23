@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { DEFAULT_SERIES, GST_DOCUMENT_TYPES, NumberedDocumentType } from '../src/document-numbering';
+import { DEFAULT_SERIES, NumberedDocumentType } from '../src/document-numbering';
 import {
 	ExpenseBill,
 	ExpenseBillLine,
@@ -192,7 +192,6 @@ describe('an expense bill’s number', () => {
 			digits: 6,
 			reset: 'fy',
 		});
-		expect(GST_DOCUMENT_TYPES).not.toContain('expenseBill');
 	});
 });
 

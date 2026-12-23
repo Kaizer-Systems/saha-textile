@@ -127,6 +127,9 @@ describe.skipIf(!hasMongoEnv())('one operation at a time on a transaction sessio
 				new MongoNumberAllocator(),
 				{ ruleSetEntries: async () => LAW_YEARS.entries },
 				{ getProfile: async () => null },
+				// A company with no GST registration; no order has a tax invoice.
+				{ registrationIdAt: async () => null, home: async () => null },
+				{ listForOrder: async () => [] },
 			),
 		);
 		const row = (id: string, side: 'receivable' | 'payable', kind: string, amountINR: number) =>

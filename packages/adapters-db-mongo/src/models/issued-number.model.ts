@@ -42,6 +42,8 @@ const IssuedNumberSchema = new Schema<IssuedNumberDoc>(
 IssuedNumberSchema.index(ISSUED_NUMBER_KEY.key, { unique: true });
 // "Which number did this record take": a document's page and the release step read by holder.
 IssuedNumberSchema.index({ 'holder.kind': 1, 'holder.id': 1 });
+// "Which paper is this number, and who counted it": a refund voucher reads its receipt's line by the printed number.
+IssuedNumberSchema.index({ number: 1 });
 
 export const IssuedNumberModel: Model<IssuedNumberDoc> =
 	(models['IssuedNumber'] as Model<IssuedNumberDoc>) ?? model<IssuedNumberDoc>('IssuedNumber', IssuedNumberSchema);

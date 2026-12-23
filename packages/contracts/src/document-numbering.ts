@@ -48,20 +48,24 @@ export const NumberedDocumentType = z.enum([
 	'govCorrection',
 	/** The stock-out note an order's pieces are checked on before its tax invoice (Order to Invoice brief). Not GST. */
 	'stockOutNote',
+	/**
+	 * Money received that is not an advance (numbering review, 23 Dec 2026, N4): against an invoice already issued, at
+	 * the counter with its invoice, on a business's account. `receipt` is the GST receipt voucher (s.31(3)(d), rule 50).
+	 */
+	'moneyReceipt',
+	/**
+	 * A payment to a supplier that is not under reverse charge (N4): a stock bill, an expense bill, an advance.
+	 * `paymentVoucher` is the GST payment voucher (s.31(3)(g), rule 52).
+	 */
+	'supplierPayment',
 ]);
 export type NumberedDocumentType = z.infer<typeof NumberedDocumentType>;
 
-/** Documents numbered under GST rules (Rule 46 and the rules naming each voucher). */
-export const GST_DOCUMENT_TYPES: readonly NumberedDocumentType[] = [
-	'taxInvoice',
-	'creditNote',
-	'debitNote',
-	'receipt',
-	'refundVoucher',
-	'deliveryChallan',
-	'paymentVoucher',
-	'selfInvoice',
-];
+/**
+ * Which of these papers is a GST paper (counted by each GST registration, in GST's financial year, within 16
+ * characters) and which an ordinary one (counted for the company, in its books year) is one table in core:
+ * `PAPER_KINDS` (`packages/core-domain/src/orders/numbering.ts`). Nothing here keeps a second list.
+ */
 
 /** Rule 46: a GST document number is at most 16 characters. */
 export const GST_NUMBER_MAX_LENGTH = 16;
@@ -140,7 +144,9 @@ export type OrderNumberFormat = z.infer<typeof OrderNumberFormat>;
 /**
  * The series as accepted on 2026-11-20; petty cash (PC) and expense claims (EC) added with cash, 2026-11-24. Purchase
  * orders, purchase entries and stock counts count in six digits like every other series (numbering review, 23 Dec
- * 2026; they always printed six, from the purchase settings' own formats, which are no longer read).
+ * 2026; they always printed six, from the purchase settings' own formats, which are no longer read). The purchase
+ * return note (PR, owner 23 Dec 2026: "Their own series") counts in six too; money receipts (MR) and supplier
+ * payments (SP) are the ordinary papers split from the GST receipt and payment vouchers (N4).
  */
 export const DEFAULT_SERIES: Record<NumberedDocumentType, z.infer<typeof SeriesFormat>> = {
 	taxInvoice: { prefix: 'TI', separator: '/', includeFinancialYear: true, digits: 6, reset: 'fy' },
@@ -153,7 +159,7 @@ export const DEFAULT_SERIES: Record<NumberedDocumentType, z.infer<typeof SeriesF
 	selfInvoice: { prefix: 'SI', separator: '/', includeFinancialYear: true, digits: 6, reset: 'fy' },
 	purchaseOrder: { prefix: 'PO', separator: '/', includeFinancialYear: true, digits: 6, reset: 'fy' },
 	purchaseEntry: { prefix: 'PE', separator: '/', includeFinancialYear: true, digits: 6, reset: 'fy' },
-	purchaseReturnNote: { prefix: 'PR', separator: '/', includeFinancialYear: true, digits: 4, reset: 'fy' },
+	purchaseReturnNote: { prefix: 'PR', separator: '/', includeFinancialYear: true, digits: 6, reset: 'fy' },
 	journal: { prefix: 'JV', separator: '/', includeFinancialYear: true, digits: 6, reset: 'fy' },
 	stockAdjustment: { prefix: 'SA', separator: '/', includeFinancialYear: true, digits: 4, reset: 'fy' },
 	stockCount: { prefix: 'SC', separator: '/', includeFinancialYear: true, digits: 6, reset: 'fy' },
@@ -165,6 +171,8 @@ export const DEFAULT_SERIES: Record<NumberedDocumentType, z.infer<typeof SeriesF
 	expenseBill: { prefix: 'EB', separator: '/', includeFinancialYear: true, digits: 6, reset: 'fy' },
 	govCorrection: { prefix: 'GC', separator: '/', includeFinancialYear: true, digits: 4, reset: 'fy' },
 	stockOutNote: { prefix: 'SN', separator: '/', includeFinancialYear: true, digits: 6, reset: 'fy' },
+	moneyReceipt: { prefix: 'MR', separator: '/', includeFinancialYear: true, digits: 6, reset: 'fy' },
+	supplierPayment: { prefix: 'SP', separator: '/', includeFinancialYear: true, digits: 6, reset: 'fy' },
 };
 
 export const DocumentNumberingSettings = z.object({
@@ -281,7 +289,8 @@ export type IssuedNumber = z.infer<typeof IssuedNumber>;
 
 /**
  * An opening number (go-live in the middle of a year): the last number another system issued in this series, scope
- * and year; ours is the next. Set once, with who and when; a series with none starts at 1.
+ * and year; ours is the next. Set with who and when, and corrected in either direction only until the series issues
+ * its first number in that year; a series with none starts at 1.
  */
 export const OpeningNumber = NumberSeriesKey.extend({
 	series: NumberedDocumentType,
@@ -301,7 +310,10 @@ export const OpeningNumberWrite = z.object({
 	/** The last number the other system issued: the count only, without prefix or year. */
 	lastNumber: z.number().int().min(1).max(99_999_999),
 	note: z.string().trim().max(300).default(''),
-	/** To correct an opening number before anything is issued: the number saved now, which this one replaces. */
+	/**
+	 * To correct an opening number before the series issues its first number in that year: the number saved now, which
+	 * this one replaces, higher or lower (lead's decision, 23 Dec 2026). After the first issue it can never change.
+	 */
 	replaces: z.number().int().min(1).nullable().default(null),
 });
 export type OpeningNumberWrite = z.infer<typeof OpeningNumberWrite>;
@@ -314,7 +326,6 @@ export const OpeningNumberProblem = z.enum([
 	'opening_year_unknown',
 	'opening_number_too_long',
 	'opening_already_set',
-	'opening_not_higher',
 	'series_already_issued',
 ]);
 export type OpeningNumberProblem = z.infer<typeof OpeningNumberProblem>;

@@ -8,7 +8,6 @@ import {
 } from '@nestjs/common';
 import {
 	DocumentNumberingSettings,
-	GST_DOCUMENT_TYPES,
 	NumberedDocumentType,
 	OrderSettings,
 	type DocumentNumberingRow,
@@ -29,6 +28,7 @@ import {
 	renderSeriesNumber,
 	seriesFormatProblems,
 	seriesScope,
+	isGstDocument,
 	seriesScopeKind,
 	seriesYearOf,
 	seriesYearsOpen,
@@ -186,7 +186,8 @@ export class OrderSettingsService {
 	 * Go-live in the middle of a year (GL-3, numbering review of 23 Dec 2026): the last number another system issued in
 	 * a series, for the company or one GST registration, in one year; ours is the next. Set once, by the Administrator
 	 * role, and refused once the series has issued a number in that year; a series with none starts at 1 and nothing
-	 * runs on 1 April. `replaces` corrects a saved opening number upwards while nothing was issued.
+	 * runs on 1 April. `replaces` corrects a saved opening number, higher or lower, until the series issues its first
+	 * number in that year (lead's decision, 23 Dec 2026); after that it never changes.
 	 */
 	async setOpeningNumber(input: OpeningNumberWrite, actor: string | null): Promise<OpeningNumberSaved> {
 		if (!(await this.superAdmin(actor))) {
@@ -199,16 +200,15 @@ export class OrderSettingsService {
 		const years = await this.numbers.years();
 		const today = istDay(new Date());
 		const registrations = input.gstRegistrationId ? await this.company.listRegistrations() : [];
-		const problem =
-			openingNumberProblem({
-				type: input.type,
-				format,
-				gstRegistrationId: input.gstRegistrationId,
-				registrationKnown: registrations.some((registration) => registration.id === input.gstRegistrationId),
-				year: input.year,
-				yearsOpen: seriesYearsOpen(input.type, format, today, years),
-				lastNumber: input.lastNumber,
-			}) ?? (input.replaces !== null && input.lastNumber <= input.replaces ? 'opening_not_higher' : null);
+		const problem = openingNumberProblem({
+			type: input.type,
+			format,
+			gstRegistrationId: input.gstRegistrationId,
+			registrationKnown: registrations.some((registration) => registration.id === input.gstRegistrationId),
+			year: input.year,
+			yearsOpen: seriesYearsOpen(input.type, format, today, years),
+			lastNumber: input.lastNumber,
+		});
 		if (problem) throw new BadRequestException(codedRefusal(problem, problem, 'lastNumber'));
 		const opening: OpeningNumber = {
 			series: input.type,
@@ -268,7 +268,7 @@ export class OrderSettingsService {
 				example: examples[type] as string,
 				resetsEachYear: settings.series[type].reset === 'fy',
 				locked: settings.lockedTypes.includes(type),
-				gst: GST_DOCUMENT_TYPES.includes(type),
+				gst: isGstDocument(type),
 				scope: seriesScopeKind(type),
 			})),
 		];

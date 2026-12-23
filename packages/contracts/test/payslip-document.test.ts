@@ -12,7 +12,6 @@ import {
 	DEFAULT_DOCUMENT_NUMBERING,
 	DEFAULT_SERIES,
 	DocumentNumberingSettings,
-	GST_DOCUMENT_TYPES,
 	NumberedDocumentType,
 } from '../src/document-numbering';
 import { EmployeeWrite, PayrollRow } from '../src/payroll';
@@ -94,7 +93,6 @@ describe('the payslip’s number', () => {
 			digits: 6,
 			reset: 'fy',
 		});
-		expect(GST_DOCUMENT_TYPES).not.toContain('payslip');
 		expect(DEFAULT_DOCUMENT_NUMBERING.series.payslip).toBe(DEFAULT_SERIES.payslip);
 		expect(DocumentNumberingSettings.parse(DEFAULT_DOCUMENT_NUMBERING).series.payslip.prefix).toBe('PS');
 	});

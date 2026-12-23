@@ -229,6 +229,9 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 		repos.numbers,
 		{ ruleSetEntries: async () => LAW_YEARS.entries },
 		{ getProfile: async () => null },
+		// A company with no GST registration; no order has a tax invoice.
+		{ registrationIdAt: async () => null, home: async () => null },
+		{ listForOrder: async () => [] },
 	);
 	const entries = new PurchaseEntriesService(
 		repos.entries,

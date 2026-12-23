@@ -6,6 +6,7 @@ import { firstValueFrom } from 'rxjs';
 
 import { shippingReason } from '@core/orders/order-format';
 import { OrdersGateway } from '@core/orders/orders.gateway';
+import { roundOffWords } from '@core/orders/round-off';
 import { RupeesPipe, apiProblem } from '@core/purchasing/purchasing-format';
 
 import type { OpenOrderClose, OpenOrderClosePreview, Order } from '@saha-textile/contracts';
@@ -34,6 +35,8 @@ export class OrderClosePopup {
 
 	readonly order = signal<Order | null>(null);
 	readonly preview = signal<OpenOrderClosePreview | null>(null);
+	/** The "Round off" row's amount, as every order screen words it. */
+	readonly roundOffWords = roundOffWords;
 	/** oo08: "first piece ₹2,000, then 23 more × ₹900", from the engine's own explanation. */
 	readonly shipWhy = computed(() => {
 		const p = this.preview();

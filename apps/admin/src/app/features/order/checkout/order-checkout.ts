@@ -12,6 +12,7 @@ import { OrderDraftStore } from '@core/orders/order-draft.store';
 import { couponWhy, money, shippingReason } from '@core/orders/order-format';
 import { orderRefusal } from '@core/orders/order-refusal';
 import { ORDERS_KEY, OrdersGateway } from '@core/orders/orders.gateway';
+import { roundOffWords } from '@core/orders/round-off';
 import { RupeesPipe, apiProblem, rupees, shortDate, shortDateTime } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { buyerLabel } from '@features/order/create-order/order-buyer-card';
@@ -212,6 +213,16 @@ export class OrderCheckout {
 	readonly heldGone = signal<{ key: string; number: string } | null>(null);
 	/** Picture 4: the money held on another order of this buyer, used first, as the server works it out. */
 	readonly held = computed(() => this.quote.data()?.held ?? null);
+	/**
+	 * Order to Invoice brief, picture 28: the "Round off" row, "− ₹0.25" or "+₹0.10", for an order in rupees; null
+	 * when the quote has no paise to round. An order in another currency shows none: its amount is converted from the
+	 * whole-rupee total, to the cent.
+	 */
+	readonly roundOff = computed(() => {
+		const quote = this.quote.data();
+		const amount = quote?.currency === 'INR' ? (quote.totals.roundOffINR ?? 0) : 0;
+		return amount ? roundOffWords(amount) : null;
+	});
 	/** The wallet's share when it takes something off: the summary's Wallet and "To pay" lines. */
 	readonly walletUsed = computed(() => {
 		const wallet = this.wallet();

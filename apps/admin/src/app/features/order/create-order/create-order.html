@@ -281,6 +281,14 @@
 							<h4>{{ 'counter_cgst_sgst' | transloco }}</h4>
 							<h4 class="price">{{ desk.rupees(desk.gst()) }}</h4>
 						</li>
+						@if (desk.roundOff(); as round) {
+						<!-- The whole-rupee rule at the counter (the row of pictures 25 to 28): the bill is a whole rupee, so
+							 its paise show here, as on the tax invoice it prints. -->
+						<li id="counter_round_off">
+							<h4>{{ 'inv_round_off' | transloco }}</h4>
+							<h4 class="price">{{ round }}</h4>
+						</li>
+						}
 						<li class="list-total">
 							<h4>{{ 'total' | transloco }}</h4>
 							<h4 class="price">{{ desk.rupees(desk.total()) }}</h4>

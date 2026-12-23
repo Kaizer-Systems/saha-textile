@@ -1442,8 +1442,9 @@
 									<span>{{ money(o.subtotalPaid) }}</span>
 								</li>
 								@if (couponsOnly() > 0) {
+								<!-- Picture 27: one coupon is named ("Coupon FESTIVE5"); several read "Coupons". -->
 								<li>
-									{{ 'ord_coupons' | transloco }}
+									{{ couponWords() }}
 									<span>− {{ rupees(couponsOnly()) }}</span>
 								</li>
 								} @if (promoDiscount(); as promo) {
@@ -1477,7 +1478,15 @@
 									{{ 'ord_gst_label_included' | transloco }}
 									<span>{{ 'ord_gst_amount_waits' | transloco }}</span>
 								</li>
-								@if (leftOutINR() > 0 && invoicedINR() !== null) {
+								@if (roundOff(); as round) {
+								<!-- Order to Invoice brief, pictures 18 and 27: the paise the whole-rupee rule took off or
+									 added, in rupees. The order money rule's figure, sent with the order; without paise
+									 the row isn't shown. -->
+								<li id="ord_round_off">
+									{{ 'inv_round_off' | transloco }}
+									<span>{{ round }}</span>
+								</li>
+								} @if (leftOutINR() > 0 && invoicedINR() !== null) {
 								<!-- What the issued tax invoices state, never a sum worked out here; before the first invoice
 									 the order's own total stays. -->
 								<li class="fw-bold">
@@ -1499,7 +1508,9 @@
 							refused or unanswered refund still owes in red. -->
 						<ul class="list-unstyled small mt-3 mb-0">
 							<li class="d-flex justify-content-between">
-								<span class="text-muted">{{ 'ord_paid_so_far' | transloco }}</span>
+								<!-- Picture 5: once the money left over went to another order, the way they paid is
+									 named here ("Paid · UPI"): the bold row above then reads "On the invoice". -->
+								<span class="text-muted">{{ paidWords() }}</span>
 								<span>{{ balance.paidINR - balance.refundedINR | rupees }}</span>
 							</li>
 							@if (balance.refundedINR > 0) {

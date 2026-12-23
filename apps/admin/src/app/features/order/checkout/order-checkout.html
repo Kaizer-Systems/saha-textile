@@ -1191,7 +1191,14 @@
 								<h4>{{ 'ord_gst' | transloco }}</h4>
 								<h4 class="price">{{ 'ord_gst_included' | transloco }}</h4>
 							</li>
-							@if (held(); as h) {
+							@if (roundOff(); as round) {
+							<!-- Order to Invoice brief, picture 28: the paise the whole-rupee rule took off or added. The
+								 quote's own figure; without paise the row isn't shown. -->
+							<li id="ord_round_off">
+								<h4>{{ 'inv_round_off' | transloco }}</h4>
+								<h4 class="price">{{ round }}</h4>
+							</li>
+							} @if (held(); as h) {
 							<!-- Picture 4: the held money, then what is left to pay now. -->
 							<li id="ord_held_left">
 								<h4>{{ 'ord_already_paid' | transloco }}</h4>

@@ -9,6 +9,7 @@ import { PaymentMethodsGateway } from '@core/accounts/payment-methods.gateway';
 import { COUNTER_KEYS, CounterGateway } from '@core/counter/counter.gateway';
 import { money } from '@core/orders/order-format';
 import { OrdersGateway } from '@core/orders/orders.gateway';
+import { roundOffWords } from '@core/orders/round-off';
 import { openPdf } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -134,6 +135,11 @@ export class CounterDesk {
 	});
 	readonly total = computed(() => (this.lines().length ? (this.quote.data()?.totalINR ?? 0) : 0));
 	readonly taxable = computed(() => (this.lines().length ? (this.quote.data()?.taxableINR ?? 0) : 0));
+	/** The bill's "Round off" row ("− ₹0.25" or "+₹0.10"), from the server's quote; null when it has no paise. */
+	readonly roundOff = computed(() => {
+		const amount = this.lines().length ? (this.quote.data()?.roundOffINR ?? 0) : 0;
+		return amount ? roundOffWords(amount) : null;
+	});
 	readonly gst = computed(() => {
 		const quote = this.quote.data();
 		return this.lines().length && quote ? Math.round((quote.cgstINR + quote.sgstINR) * 100) / 100 : 0;

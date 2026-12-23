@@ -25,6 +25,13 @@
 			</span>
 			<span class="text-nowrap">@if (p.shippingINR !== null) { {{ p.shippingINR | rupees }} } @else { — }</span>
 		</li>
+		@if (p.roundOffINR; as round) {
+		<!-- The whole-rupee rule: the paise taken off or added, so the rows add up to the total. -->
+		<li class="d-flex justify-content-between mb-1 gap-3">
+			<span>{{ 'inv_round_off' | transloco }}</span>
+			<span class="text-nowrap">{{ roundOffWords(round) }}</span>
+		</li>
+		}
 		<li class="d-flex justify-content-between fw-bold mb-1 gap-3">
 			<span>{{ 'ord_order_total' | transloco }}</span>
 			<span class="text-nowrap">{{ p.totalINR | rupees }}</span>

@@ -14,6 +14,7 @@ import { refundToast } from '@core/accounts/refund-result';
 import { ORDER_STATUS_PILL, money, shippingReason } from '@core/orders/order-format';
 import { ORDERS_KEY, OrdersGateway, injectAdminOrderQuery, injectOrderMoneyQuery } from '@core/orders/orders.gateway';
 import { paidViaKey } from '@core/orders/paid-via';
+import { roundOffWords } from '@core/orders/round-off';
 import { RupeesPipe, apiProblem, rupees, shortDate, shortDateTime } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -147,6 +148,34 @@ export class Details {
 		return via ? t('ord_total_paid_via', { via: t(via) }) : t('ord_total');
 	});
 	readonly order = computed<Order | null>(() => this.detail()?.order ?? null);
+	/**
+	 * Order to Invoice brief, pictures 18 and 27: the Summary's "Round off" row, "− ₹0.25" or "+₹0.10"; null when the
+	 * order has no paise to round (and for every order from before the whole-rupee rule). The order money rule's own
+	 * figure, sent with the order.
+	 */
+	readonly roundOff = computed(() => {
+		const amount = this.order()?.balance?.roundOffINR ?? 0;
+		return amount ? roundOffWords(amount) : null;
+	});
+	/** Picture 27: "Coupon FESTIVE5" for the one coupon an order used; "Coupons" for several. */
+	readonly couponWords = computed(() => {
+		const coupons = this.order()?.coupons ?? [];
+		const [only] = coupons;
+		return only && coupons.length === 1
+			? this.transloco.translate('ord_coupon_line', { code: only.code })
+			: this.transloco.translate('ord_coupons');
+	});
+	/**
+	 * Picture 5: "Paid · UPI" once money left over went to another order (the bold row then reads "On the invoice",
+	 * so the way they paid is named here); "Paid so far" for every other order, as pictures 3, 18 and 27 draw it.
+	 */
+	readonly paidWords = computed(() => {
+		const detail = this.detail();
+		const via = detail && (detail.order.balance?.usedElsewhereINR ?? 0) > 0 ? paidViaKey(detail.payments) : null;
+		return via
+			? this.transloco.translate('ord_paid_via_way', { via: this.transloco.translate(via) })
+			: this.transloco.translate('ord_paid_so_far');
+	});
 	/**
 	 * Order to Invoice brief, picture 3: what the pieces a stock-out note left out were worth; 0 for most orders. The
 	 * order money rule's own figure, as the server sends it with the order (OA-06): never summed on the screen, so it

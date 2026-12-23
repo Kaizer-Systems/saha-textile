@@ -2,33 +2,46 @@ import type { Routes } from '@angular/router';
 
 import { asks } from '@core/guards/permission.guard';
 
-/** Payroll (accounts brief S): employees, structures, attendance, runs and payslips, advances, statutory returns. */
+/**
+ * Payroll (accounts brief S): employees, structures, attendance, runs and payslips, advances, statutory returns.
+ *
+ * A page asks for See the books (the section's default in `routes/content.routes.ts`, what the server asks for payroll
+ * today) unless it says otherwise here: the attendance pages (either attendance permission, as the menu has it), a
+ * person's own pages, increments and a payslip's edit page.
+ */
 export default [
 	{ path: '', pathMatch: 'full', redirectTo: 'runs' },
 	{ path: 'employees', loadComponent: () => import('./employees-page').then((m) => m.EmployeesPage) },
 	{
 		path: 'employees/:id/calendar',
+		data: asks(['attendance.index', 'attendance.export']),
 		loadComponent: () => import('./employee-calendar-page').then((m) => m.EmployeeCalendarPage),
 	},
-	{ path: 'attendance', loadComponent: () => import('./attendance-page').then((m) => m.AttendancePage) },
+	{
+		path: 'attendance',
+		data: asks(['attendance.index', 'attendance.export']),
+		loadComponent: () => import('./attendance-page').then((m) => m.AttendancePage),
+	},
 	// L A (section 15): Apply leave for someone (P12) and Ask for leave (P11), each a page.
 	{
 		path: 'attendance/leave',
 		loadComponent: () => import('./leave/leave-page').then((m) => m.LeavePage),
-		data: { mode: 'someone' },
+		data: { mode: 'someone', ...asks('attendance.index') },
 	},
 	{
 		path: 'my-attendance',
+		data: asks('attendance.use'),
 		loadComponent: () => import('./my-attendance-page').then((m) => m.MyAttendancePage),
 	},
 	{
 		path: 'my-attendance/leave',
 		loadComponent: () => import('./leave/leave-page').then((m) => m.LeavePage),
-		data: { mode: 'self' },
+		data: { mode: 'self', ...asks('attendance.use') },
 	},
 	{ path: 'runs', loadComponent: () => import('./payroll-run-page').then((m) => m.PayrollRunPage) },
 	{
 		path: 'runs/:month/payslips/:employeeId/edit',
+		data: asks('accounts.edit'),
 		loadComponent: () => import('./payslip-edit-page').then((m) => m.PayslipEditPage),
 	},
 	{
@@ -39,7 +52,11 @@ export default [
 		path: 'structures',
 		loadComponent: () => import('./salary-structures-page').then((m) => m.SalaryStructuresPage),
 	},
-	{ path: 'increments', loadComponent: () => import('./increments-page').then((m) => m.IncrementsPage) },
+	{
+		path: 'increments',
+		data: asks('accounts.edit'),
+		loadComponent: () => import('./increments-page').then((m) => m.IncrementsPage),
+	},
 	{ path: 'advances', loadComponent: () => import('./advances-page').then((m) => m.AdvancesPage) },
 	{ path: 'advances/:employeeId', loadComponent: () => import('./advances-page').then((m) => m.AdvancesPage) },
 	// Salesman and commission brief (S2, S12): the month for everyone, one person's statement, and My commission.

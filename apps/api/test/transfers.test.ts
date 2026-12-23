@@ -88,6 +88,11 @@ const LOCATIONS = [
 		stateCode: '19',
 	},
 ];
+const REGISTRATIONS = [
+	{ id: 'reg_wb', gstin: '19DBYPS6736R1ZZ', stateCode: '19' },
+	{ id: 'reg_tr', gstin: '16AAAAA0000A1Z5', stateCode: '16' },
+	{ id: 'reg_wb2', gstin: '19DBYPS6736R2ZY', stateCode: '19' },
+];
 const FACTS: Record<string, Record<string, unknown>> = {
 	v_kan: {
 		variantId: 'v_kan',
@@ -139,6 +144,8 @@ function setup(
 		edocs?: unknown;
 		/** B7-ED5: the books for the undo's day locked. */
 		booksLocked?: boolean;
+		/** The GSTIN on Settings › Shop details (none when left out): its registration is the home registration. */
+		homeGstin?: string;
 	} = {},
 ) {
 	const store = new Map<string, StockTransfer>();
@@ -239,12 +246,8 @@ function setup(
 		{ save: async (hold: Record<string, unknown>) => void holds.push(hold) } as never,
 		{ list: async () => LOCATIONS } as never,
 		{
-			getRegistration: async (id: string) =>
-				({
-					reg_wb: { id: 'reg_wb', gstin: '19DBYPS6736R1ZZ' },
-					reg_tr: { id: 'reg_tr', gstin: '16AAAAA0000A1Z5' },
-					reg_wb2: { id: 'reg_wb2', gstin: '19DBYPS6736R2ZY' },
-				})[id] ?? null,
+			getRegistration: async (id: string) => REGISTRATIONS.find((r) => r.id === id) ?? null,
+			findRegistrationByGstin: async (gstin: string) => REGISTRATIONS.find((r) => r.gstin === gstin) ?? null,
 		} as never,
 		{
 			findById: async (id: string) => (id === 'ord_1' ? { id: 'ord_1', orderNumber: 'ST-2611-482206' } : null),
@@ -283,6 +286,7 @@ function setup(
 			},
 		} as never,
 		hsnRateTemplates,
+		{ get: async () => (options.homeGstin ? { gstin: options.homeGstin } : null) } as never,
 		// Rule 138's limit as the e-document service reads it from RS-GST (owner lock), `threshold` standing in for it.
 		(options.noEdocs
 			? null
@@ -624,6 +628,31 @@ describe('packing and dispatch (N5)', () => {
 		const plain = setup();
 		const p = await packing(plain, ask({ toLocationId: 'loc_nogst' }));
 		expect((await plain.service.pack(p.id, pack(p), plain.principal, NOW)).crossGstin).toBe(false);
+	});
+
+	it('numbers the challan from a location with no registration of its own in the series of the GSTIN it falls under (one DC series)', async () => {
+		// The pop-up in West Bengal has no registration of its own; its pieces leave on a challan.
+		const fromPopUp = async (s: ReturnType<typeof setup>) => {
+			s.free['v_kan'] = { loc_nogst: 3 };
+			s.layers['v_kan']!.push({
+				id: 'L9',
+				quantityRemaining: 3,
+				unitCostINR: 4_100,
+				receivedAt: '2026-10-05T00:00:00.000Z',
+				locationId: 'loc_nogst',
+			});
+			const t = await packing(s, ask({ fromLocationId: 'loc_nogst', toLocationId: 'loc_bar' }));
+			return s.service.pack(t.id, pack(t), s.principal, NOW);
+		};
+		// With the home GSTIN on Shop details, a location in its State falls under it: DC@reg_wb, as parcels and purchase
+		// returns under that GSTIN.
+		const home = setup({ homeGstin: '19DBYPS6736R1ZZ' });
+		expect(await fromPopUp(home)).toMatchObject({ status: 'in_transit', crossGstin: false });
+		expect(home.issued.at(-1)).toEqual(['deliveryChallan', 'reg_wb']);
+		// Before the shop's GSTIN is saved it falls under none: the series' counter of no registration.
+		const none = setup();
+		await fromPopUp(none);
+		expect(none.issued.at(-1)).toEqual(['deliveryChallan', undefined]);
 	});
 });
 

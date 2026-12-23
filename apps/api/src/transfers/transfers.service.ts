@@ -57,6 +57,7 @@ import {
 	type InventoryCostLayerRepository,
 	type LocationRepository,
 	type OrderSettingsRepository,
+	type ShopDetailsRepository,
 	type StockHoldRepository,
 	type StockMovementPort,
 	type StockReadRepository,
@@ -71,6 +72,7 @@ import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { DocumentFormatsService } from '../documents/document-formats.service';
 import { EDocsService, type EWayBillChange } from '../edocs/edocs.service';
 import { hsnRates } from '../gst/gst-law-entries';
+import { GstLocations } from '../gst/gst-locations';
 import {
 	ADMIN_ORDER_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
@@ -78,6 +80,7 @@ import {
 	INVENTORY_COST_LAYER_REPOSITORY,
 	LOCATION_REPOSITORY,
 	ORDER_SETTINGS_REPOSITORY,
+	SHOP_DETAILS_REPOSITORY,
 	STOCK_HOLD_REPOSITORY,
 	STOCK_MOVEMENT,
 	STOCK_READ_REPOSITORY,
@@ -109,6 +112,9 @@ const freeOf = (row: { onHand: number; held: number; reserved: number } | undefi
  */
 @Injectable()
 export class TransfersService implements OnModuleInit {
+	/** The books' one rule for which GST registration a location's documents are numbered under (audit V-02). */
+	private readonly gst: GstLocations;
+
 	constructor(
 		@Inject(TRANSFER_REPOSITORY) private readonly repo: TransferRepository,
 		@Inject(STOCK_MOVEMENT)
@@ -118,7 +124,8 @@ export class TransfersService implements OnModuleInit {
 		@Inject(STOCK_READ_REPOSITORY) private readonly items: Pick<StockReadRepository, 'items' | 'list'>,
 		@Inject(STOCK_HOLD_REPOSITORY) private readonly holds: Pick<StockHoldRepository, 'save'>,
 		@Inject(LOCATION_REPOSITORY) private readonly locations: Pick<LocationRepository, 'list'>,
-		@Inject(COMPANY_REPOSITORY) private readonly company: Pick<CompanyRepository, 'getRegistration'>,
+		@Inject(COMPANY_REPOSITORY)
+		private readonly company: Pick<CompanyRepository, 'getRegistration' | 'findRegistrationByGstin'>,
 		@Inject(ADMIN_ORDER_REPOSITORY) private readonly orders: Pick<AdminOrderRepository, 'findById'>,
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: Pick<AuditLogRepository, 'append'>,
 		@Inject(TRANSACTION_MANAGER) private readonly tx: TransactionManagerPort,
@@ -129,13 +136,17 @@ export class TransfersService implements OnModuleInit {
 		private readonly ledger: LedgerService,
 		/** Owner lock 12 Dec 2026: a branch invoice's and a transit loss's GST rates are RS-HSN-RATES'. */
 		@Inject(AccountsTemplatesService) private readonly templates: Pick<AccountsTemplatesService, 'ruleSetEntries'>,
+		/** One DC series (owner, 23 Dec 2026): the home registration, whose GSTIN is on Shop details. */
+		@Inject(SHOP_DETAILS_REPOSITORY) shop: Pick<ShopDetailsRepository, 'get'>,
 		@Optional()
 		@Inject(EDocsService)
 		private readonly edocs: Pick<
 			EDocsService,
 			'onEWayBillChange' | 'recordForTransfer' | 'eWayBillLimit'
 		> | null = null,
-	) {}
+	) {
+		this.gst = new GstLocations(locations, shop, company);
+	}
 
 	/** EW6: a change to a transfer's e-way bill (Update vehicle, Extend, Cancel) keeps the transfer's copy in step. */
 	onModuleInit(): void {
@@ -962,7 +973,14 @@ export class TransfersService implements OnModuleInit {
 				totalINR: built.totalINR,
 				ratePercent: oneRate(built.lines),
 			};
-		} else challanNumber = await this.numbers.issue('deliveryChallan', context, now, sender?.id);
+		} else {
+			// One DC series (owner, 23 Dec 2026, "Fix both"): the challan is numbered in the Delivery challan series of the
+			// registration the sending location falls under (its own, else the home registration), counter
+			// DC@<registration>, the counter order parcels and purchase returns under that GSTIN take. Before, a location
+			// with no registration of its own counted on the unscoped DC counter. Numbers issued before keep theirs.
+			const series = await this.gst.registrationIdAt(transfer.fromLocationId);
+			challanNumber = await this.numbers.issue('deliveryChallan', context, now, series ?? undefined);
+		}
 		const voucher = await this.post(
 			transfer,
 			transferDispatchPosting({

@@ -4,7 +4,7 @@ wide: true
 description: Practical rules for TanStack Query, SignalStore, classic NgRx, services, and local component state.
 status: scaffolded
 audience: [beginner, frontend]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 source_of_truth:
     - apps/storefront/src/app/app.config.ts
     - apps/storefront/src/app/core/config/runtime-config.ts
@@ -88,6 +88,8 @@ flowchart LR
 ```
 
 The API holds the cart and prices every line from the live catalogue; the effects load and write it through `CartService` at `/cart/current`. The browser copy, kept in `localStorage` by the meta-reducer, is only for drawing the page before the API answers. Its prices are never sent back.
+
+One effect (`serverCart$`) sends every call to `/cart/current`, reads and changes alike, one at a time and in the order they were asked. Each answer is the whole cart and replaces the cart state, so an answer from before a change never arrives after that change's own.
 
 ## Checkout and the wallet
 

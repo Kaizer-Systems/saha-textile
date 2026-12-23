@@ -4,7 +4,7 @@ wide: true
 description: Guest and customer carts, the merge at sign-in, the return to the page a guard stopped, the Notify me request kept across sign-in, cart lifetimes, and the cart page without a connection.
 status: scaffolded
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 source_of_truth:
     - apps/storefront/src/app/core/state/cart
     - apps/api/src/cart
@@ -22,6 +22,8 @@ source_of_truth:
 A cart belongs to a guest or to a signed-in customer. This page covers how each is held and priced, how a guest cart joins an account at sign-in, how a visitor who must sign in returns to the page they were on, the one action that is kept and finished after sign-in (Notify me), and what the cart page does without a connection.
 
 The server cart is authoritative. The API holds it with guest or user ownership and prices every line from the live catalogue on each read. The storefront writes it through `/cart/current`. Classic NgRx keeps a browser copy (`ngrx_cart` in `localStorage`: the lines and the total) for drawing the page before the API answers.
+
+Every answer from `/cart/current` is the whole priced cart, and it replaces the browser copy. So the storefront sends its calls one at a time, in the order they were asked, reads as much as changes (`cart.effects.ts`, `serverCart$`): a call waits until the one before it has answered. A read that began before a change can therefore never land after that change's answer and put the older cart back, and a second tap on a line's stepper counts on from the first tap's answer.
 
 ## Routes
 

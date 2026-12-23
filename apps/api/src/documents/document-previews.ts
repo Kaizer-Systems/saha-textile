@@ -587,13 +587,33 @@ export function previewDocument(doc: DocumentKind): DocumentData {
 					returnNo: 'PR/26-27/000003',
 					date: TODAY,
 					entryNo: 'PE/26-27/000037',
+					billNo: 'BW/26-27/0412',
+					billDate: '14 Nov 2026',
 					reason: 'Weaving fault',
 				},
 				parties: { supplier: { heading: 'To', lines: SUPPLIER } },
+				taxHeading: 'CGST + SGST',
+				// As a sent return prints (numbering review N3): each line's HSN, taxable value, GST rate and tax, so the
+				// supplier can make their credit note from it.
 				rows: simpleRows([
-					{ item: 'Baluchari Silk Saree · maroon', qty: '2 pc', rate: '₹6,200.00', amount: '₹12,400.00' },
+					{
+						item: 'Baluchari Silk Saree · maroon',
+						hsn: '5007',
+						qty: '2 pc',
+						rate: '₹6,200.00',
+						taxable: '₹12,400.00',
+						gstRate: '5%',
+						tax: '₹620.00',
+						amount: '₹13,020.00',
+					},
 				]),
-				totals: { totals: [{ label: 'Total (before GST)', value: '₹12,400.00' }] },
+				totals: {
+					totals: [
+						{ label: 'Taxable value', value: '₹12,400.00' },
+						{ label: 'CGST + SGST', value: '₹620.00' },
+						{ label: 'Total', value: '₹13,020.00' },
+					],
+				},
 			};
 		case 'selfInvoice':
 			return {

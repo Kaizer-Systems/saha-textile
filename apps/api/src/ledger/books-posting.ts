@@ -68,6 +68,7 @@ import {
 	TAX_INVOICE_REPOSITORY,
 } from '../infra/tokens';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
+import { RETURN_PAPER_TITLES, returnPaperOf } from '../documents/purchase-prints';
 import { GstLocations } from '../gst/gst-locations';
 import { accountsRefusal } from './accounts-refusal';
 import { LedgerService, type PostingRequest } from './ledger.service';
@@ -437,7 +438,10 @@ export class BooksPostingService {
 		);
 	}
 
-	/** A purchase return (debit note) sent: the supplier owes its total back, against stock and input tax. */
+	/**
+	 * A purchase return sent: the supplier owes its total back, against stock and input tax. The entry's words name the
+	 * paper the return was sent on: its Purchase return note, or the Debit note of a return sent before the PR series.
+	 */
 	async purchaseReturnSent(
 		doc: PurchaseReturn,
 		itcClaimable: boolean,
@@ -460,7 +464,7 @@ export class BooksPostingService {
 			),
 			{
 				date: istDay(doc.sentAt ?? new Date()),
-				narration: `Debit note ${doc.number} · ${doc.supplierName}`,
+				narration: `${RETURN_PAPER_TITLES[returnPaperOf(doc)]} ${doc.number} · ${doc.supplierName}`,
 				source: { type: 'purchaseReturn', id: doc.id, number: doc.number },
 				key: `purchaseReturn:${doc.id}`,
 			},

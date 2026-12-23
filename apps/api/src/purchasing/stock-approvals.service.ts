@@ -107,7 +107,13 @@ export class StockApprovalsService {
 				await this.claimPending(request.id, context);
 				// D5: approved, it takes its SA number and goes to the books with it (E3).
 				const books = this.adjustmentBooks;
-				const number = books ? await books.number(context) : null;
+				// The register of issued numbers names the adjustment the number is on, and who approved it.
+				const number = books
+					? await books.number(context, new Date(), {
+							holder: { kind: 'stockAdjustment', id: request.id },
+							by: actor,
+						})
+					: null;
 				const done = await this.writer.apply(
 					{
 						variantId: request.variantId as string,

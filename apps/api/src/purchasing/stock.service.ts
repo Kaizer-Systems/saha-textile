@@ -523,7 +523,13 @@ export class StockService {
 			.inTransaction(async (context) => {
 				// D5: a write-off or addition takes its SA number and goes to the books with it (E1, E3).
 				const books = write.action === 'remove' || write.action === 'add' ? this.adjustmentBooks : null;
-				const number = books ? await books.number(context) : null;
+				// The register of issued numbers names the adjustment the number is on, and who took it.
+				const number = books
+					? await books.number(context, new Date(), {
+							holder: { kind: 'stockAdjustment', id: applied.id },
+							by: actor,
+						})
+					: null;
 				const done = await this.writer.apply(
 					{
 						variantId: fact.variantId,

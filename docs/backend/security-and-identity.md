@@ -5,10 +5,14 @@ description: Authentication, cookie sessions, CSRF, authorization and identity f
 search_keywords: 'cookies csrf st_access st_refresh st_admin_access otp msg91 jwt session bola audiences pin'
 status: implemented
 audience: [beginner, backend, frontend, operator]
-last_verified: '2026-12-05'
+last_verified: '2026-12-23'
 source_of_truth:
     - apps/api/src/auth
     - apps/api/src/admin
+    - apps/api/src/access
+    - apps/api/src/locations/location-reach.guard.ts
+    - apps/api/src/locations/place.decorator.ts
+    - apps/api/src/orders/orders.service.ts
     - apps/api/src/first-admin.ts
     - apps/api/src/orders/orders.controller.ts
     - apps/api/src/privacy/privacy.controller.ts
@@ -155,7 +159,7 @@ Customers and operators are separate populations in separate collections, `custo
 
 ## Object-level authorization
 
-Order reads compare `order.userId` with the principal and return not-found on a mismatch. An admin holding `order.index` may read any order. Cart routes are public for guest add-to-cart, but enforce the session owner or the hashed `st_guest` proof. Account routes take the customer id from the session and accept none from the caller.
+The shop's order reads (`GET /orders/mine` and `GET /orders/mine/:orderNumber`) take only a storefront session and read by the signed-in shopper's own id, so another person's order number answers not-found. Staff read and change orders through `/admin/orders`, under their permissions and the [location rules](#locations-what-a-person-may-see-and-change). Cart routes are public for guest add-to-cart, but enforce the session owner or the hashed `st_guest` proof. Account routes take the customer id from the session and accept none from the caller.
 
 Prefer ownership-scoped repository methods:
 
@@ -170,7 +174,7 @@ Apply the same pattern to carts, addresses, returns, refunds, wishlists and medi
 
 ## Role versus permission
 
-Operators hold one coarse role, `staff` or `admin`, plus permissions. Permission codes form a closed registry in `packages/contracts/src/permission.ts`, so `@RequirePermissions` fails to compile on a mistyped code. Codes that no navigation entry gates are published with `serverOnly: true`. `seed:system-roles` writes the one system role, `administrator`, which holds every code.
+Operators hold one coarse role, `staff` or `admin`, plus permissions. Permission codes form a closed registry in `packages/contracts/src/permission.ts`, so `@RequirePermissions` fails to compile on a mistyped code. Codes that no navigation entry gates are published with `serverOnly: true`. `seed:system-roles` and the `system-roles` release step write the one system role, `administrator`, which holds every code; the step also checks that an active account holds it. A release step inserts the starting roles (Store manager, Accountant, Auditor, Counter staff, Godown and packing, Purchases, Content and marketing, Customer support) where no role has their key, and never refreshes them.
 
 - A role groups permissions.
 - A permission authorizes an action, such as `order.update`.
@@ -185,8 +189,8 @@ Effective permissions are the codes of the person's role plus their extra permis
 - `GET /admin/permissions` publishes the registry. Clients cannot create free-form permissions.
 - System roles cannot be edited or deleted.
 - `GET /admin/users/:userId/authority` returns roles and resolved permissions.
-- An actor cannot grant a role above their own tier, or permissions they do not hold.
-- Revoking or disabling the last administrator is refused, and so is disabling yourself.
+- An actor cannot grant a role above their own level, a permission they do not hold, or a permission nothing uses (`grant_above_own_level`, `grant_beyond_own`, `permission_not_in_use`). Only an Administrator gives the Administrator role, and nobody changes a person who holds more than they do (`person_above_you`). `GET /admin/users/givable` lists what the signed-in person may give.
+- Revoking or disabling the last administrator is refused (`last_administrator`), and so is disabling yourself.
 - Disabling an account increases its token version and revokes every session.
 - Role changes write audit records and invalidate the permission version of each holder.
 - `bootstrap:first-admin` creates the first administrator from the command line. It refuses to run once administrative authority exists.
@@ -395,5 +399,4 @@ Security audit records identify the request, session, actor, action, target, dec
 ## Limitations
 
 - Pending-intent continuation is partial: a guest's stock-alert request replays after sign-in and a guest's saved hearts merge into the account, while checkout intent does not.
-- `POST /orders` has no idempotency key. The shop's checkout (`POST /storefront/checkout/place`) takes one.
 - The API provides no sign-in for the developer portal.

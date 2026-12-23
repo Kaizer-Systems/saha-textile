@@ -3,7 +3,7 @@ title: Delivery partners' bills and month-end shipping
 description: A delivery partner's posted bill linked to our parcels (by its list, by hand, or kept as one sum), and the month's shipping charged on our invoices against what partners billed.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-05'
+last_verified: '2026-12-23'
 search_keywords: delivery partner courier bill parcels tracking number match one sum month-end shipping charged paid input GST output GST delivers our parcels RTO weight difference
 source_of_truth:
     - packages/contracts/src/delivery-bills.ts
@@ -48,11 +48,13 @@ Accounts › Shipping: charged and paid, for the month picked:
 
 ## API
 
-| Method | Path                                                                      | Permission       |
-| ------ | ------------------------------------------------------------------------- | ---------------- |
-| GET    | `/admin/expense-bills/:id/parcels`, `…/parcels/candidates`                | `accounts.index` |
-| POST   | `/admin/expense-bills/:id/parcels/upload`, `…/pick`, `…/reason`, `…/mode` | `accounts.edit`  |
-| GET    | `/admin/accounts/shipping-month?month=YYYY-MM`                            | `accounts.index` |
+| Method | Path                                                                      | Permission                                |
+| ------ | ------------------------------------------------------------------------- | ----------------------------------------- |
+| GET    | `/admin/expense-bills/:id/parcels`, `…/parcels/candidates`                | `accounts.index` or `expense_bill.create` |
+| POST   | `/admin/expense-bills/:id/parcels/upload`, `…/pick`, `…/reason`, `…/mode` | `expense_bill.create`                     |
+| GET    | `/admin/accounts/shipping-month?month=YYYY-MM`                            | `accounts.index`                          |
+
+The parcel routes follow the bill's own location through [the place guard](../backend/security-and-identity.md): reading needs a location the person may see, a change one they work at (`403 location_out_of_scope`). The month-end page covers every location and opens only for people who have every location. An amount typed for a parcel takes at most two decimals.
 
 Refusals: `bill_parcels_bill_not_posted`, `bill_parcels_not_delivery_partner`, `bill_parcels_changed`, `bill_parcels_parcel_unknown`, `bill_parcels_row_unknown`.
 

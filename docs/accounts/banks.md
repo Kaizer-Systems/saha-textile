@@ -3,7 +3,7 @@ title: Bank accounts
 description: Current, savings, cash credit, overdraft and fixed deposit accounts as ledgers with the bank's details, the opening balance posted on its day, the number shown whole only to those who manage accounts, and statements imported line by line.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-19'
+last_verified: '2026-12-23'
 search_keywords: fee invoice MDR card type rupay terminal rent provider state igst store filter credit card bank account ifsc current savings cash credit overdraft fixed deposit opening balance cheque book upi ledger masked number statement import csv layout columns bank lines reconcile matching rules suggested match accept link bank charges interest draft entry confirm edit before confirming split line reversed entry history
 source_of_truth:
     - packages/contracts/src/bank.ts
@@ -19,7 +19,7 @@ source_of_truth:
 
 # Bank accounts
 
-Accounts › Bank accounts lists every account with its kind, masked number, balance in the books (Dr or Cr) and what lands there from Where money lands; chips All, Current, Cash credit or overdraft, Deposits. A company credit card counts under Cash credit or overdraft.
+Accounts › Bank accounts lists every account with its kind, masked number, balance in the books (Dr or Cr) and what lands there from Where money lands; chips All, Current, Cash credit or overdraft, Deposits. A company credit card counts under Cash credit or overdraft. The list holds the accounts used at the locations the person may see; an account linked to no location belongs to the whole company and shows to anyone with a location.
 
 ## Adding and changing
 
@@ -31,7 +31,9 @@ Accounts › Bank accounts lists every account with its kind, masked number, bal
 | Opening balance | Money in the account on its day (negative when overdrawn or borrowed). Posted when the account is added as an opening voucher against Opening balance difference, at the account's location or the default stock location. Never changed afterwards: correct it with a journal. |
 | Also            | Short name (the ledger's name), location, cheque book range, the UPI IDs that pay into it.                                                                                                                                                                                      |
 
-Changing an account renames its ledger and moves it between the two groups when the kind changes. Interest received and Opening balance difference come from version 5 of the shared chart.
+Changing an account renames its ledger and moves it between the two groups when the kind changes. Interest received and Opening balance difference come from version 5 of the shared chart. The limit and the opening balance take at most two decimals; a third is refused.
+
+**Transfer** on a row of the list moves money between two of the business's accounts (`POST /admin/accounts/banks/transfer`, `accounts.edit`): from, to, amount, date, reference and note post one contra (source `bankTransfer`) at the paying account's location, else the receiving account's, else the default stock location. Refused: `bank_transfer_same_account`, `bank_account_off`, `books_need_a_location`. A location's form sets the accounts used there with `PUT /admin/accounts/banks/location/:locationId` (`{ bankIds }`, `accounts.edit`): exactly these accounts are linked to the location and the rest are not (`location_unknown`).
 
 ## The account's page
 
@@ -97,6 +99,8 @@ The result is checked against the statements' own balance (the first import's op
 
 `GET /admin/accounts/banks`, `GET /admin/accounts/banks/:id`, `GET /admin/accounts/banks/ifsc?code=` (`accounts.index`); `POST /admin/accounts/banks`, `PUT /admin/accounts/banks/:id` (`accounts.edit`). Collection `bankAccounts` (unique ledger, unique IFSC and number).
 
+Every route that names an account is judged by the account's own locations through [the place guard](../backend/security-and-identity.md): reading needs a location the person may see, any change one they work at (`403 location_out_of_scope` at a Can only look location; outside their reach the account answers as not found). A transfer needs both accounts, and a new account or a location link the locations it names. The layouts and matching rules are settings of the whole company.
+
 | Route                                                     | Permission       | Does                                                                                |
 | --------------------------------------------------------- | ---------------- | ----------------------------------------------------------------------------------- |
 | `GET /admin/accounts/banks/layouts`                       | `accounts.index` | The saved layouts                                                                   |
@@ -120,7 +124,7 @@ Collections `bankLayouts`, `bankLines` (unique account and key; `match`, `reject
 
 ## Settlements
 
-Accounts › Settlements (`/accounts/settlements`) lists gateway payouts, courier COD remittances and card machine payouts by period, a tab each (plus **Fee invoices**): orders, gross, refunds taken (gateway and card machine tabs), charges and GST, what reached the bank, and how many rows matched.
+Accounts › Settlements (`/accounts/settlements`) lists gateway payouts, courier COD remittances and card machine payouts by period, a tab each (plus **Fee invoices**): orders, gross, refunds taken (gateway and card machine tabs), charges and GST, what reached the bank, and how many rows matched. The list covers every location's payouts, so it opens only for people who have every location; a payout's own page follows its location, and importing one needs the person to work at its bank account's locations and at the booking location it names.
 
 ### Importing a payout file
 
@@ -154,7 +158,7 @@ A payment gateway may keep back part of a payout to make up its balance below ze
 
 A gateway or a card machine may pay a refund out of its next payout instead of our bank. Its file can then hold refund rows (brief "Refunds, fees and draft entries" F1, approved 19 Dec 2026), read three ways: a **Refund taken** column (guessed from "Refund" or "Chargeback refund", never a refund's reference, day or fee), a **Payment or refund** column whose cell says refund (guessed from "Txn type" or "Transaction type"), or an amount below nothing. A refund row carries `refundPaise` and no gross; its charges and GST are the fee on the refund. Only gateway and card machine payouts take them (`settlement_refund_gateway_or_machine`), and a row is a payment or a refund, never both (`settlement_row_payment_or_refund`).
 
-Each refund row is matched to its refund: the refunded payment by the gateway's own payment id, else the order by its number; then, among that order's refunds made through the same gateway (or on the machine), a refunded refund voucher (RF/…) or a credit note paid back (CN/…) whose books entry paid out exactly the row's refund (its first credit line), not taken by an earlier payout (`SettlementRepository.refundDocumentsTaken`) or another row of the file. The row keeps the refunded order and the refund (`refundDocument`: type, id, number); its `paymentId` stays null, so the refunded payment is never read as paid by the payout. Import refuses a new payout with a refund row that matches nothing (`settlement_refund_unmatched:<UTR>:<row reference>`); the check shows it in red ("Refund, matching no refund made here").
+Each refund row is matched to its refund: the refunded payment by the gateway's own payment id, else the order by its number; then, among that order's refunds made through the same gateway (or on the machine), a refunded refund voucher (RF/…) or a credit note paid back (CN/…; when its refund came back and was paid again, each round that went out is its own refund, with the round in its id as `<id>~<n>`) whose books entry paid out exactly the row's refund (its first credit line), not taken by an earlier payout (`SettlementRepository.refundDocumentsTaken`) or another row of the file. The row keeps the refunded order and the refund (`refundDocument`: type, id, number); its `paymentId` stays null, so the refunded payment is never read as paid by the payout. Import refuses a new payout with a refund row that matches nothing (`settlement_refund_unmatched:<UTR>:<row reference>`); the check shows it in red ("Refund, matching no refund made here").
 
 The refund was already taken out of the clearing when the refund posted, so the payout clears that much less: Bank Dr (gross less refunds taken, charges, GST and anything kept back) · charges Dr · input GST Dr · each clearing Cr, the ledger a refund was paid from cleared less by its refund, and debited when that leaves it below nothing. The refund's fee and its GST are booked with the payout's other charges. The payout keeps `refundPaise`; what was expected and the difference both count the refunds, so only the charges differ. The check step, the payout's own page and the list show a Refund taken column (a courier's tab has none).
 

@@ -3,7 +3,7 @@ title: Cash
 description: Cash boxes and their notes and coins, the day's cash sheet opened by counting the float and closed by a blind count, the ten ways a manager settles a difference, petty expenses, refills of a fixed float, and staff expense claims.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-05'
+last_verified: '2026-12-23'
 search_keywords: cash box till petty cash float denominations notes coins day sheet blind count count again difference short over settle suspense write off theft counterfeit recover staff petty expense refill expense claim reimbursement 40A(3) cash limit
 source_of_truth:
     - packages/contracts/src/cash.ts
@@ -42,18 +42,18 @@ A cashier closes only a sheet they opened; a manager may close anyone's. Locking
 
 ## Settling a difference
 
-| What happened               | For           | Posts                                                                                                      | Dated           |
-| --------------------------- | ------------- | ---------------------------------------------------------------------------------------------------------- | --------------- |
-| Counting mistake            | Short or over | Nothing: the manager's recount must match the books, and both counts are kept                              | —               |
-| Missed payment out          | Short         | The chosen ledger Dr · Box Cr, on the original sheet, marked "added on review"                             | The sheet's day |
-| Missed money in             | Over          | Box Dr · The chosen ledger Cr                                                                              | The sheet's day |
-| Cash turned up later        | Short         | Nothing                                                                                                    | —               |
-| Banked but not recorded     | Short         | Bank Dr · Box Cr, with the slip                                                                            | The deposit day |
-| Recover from a staff member | Short         | Staff advances Dr · Box Cr; repaid in cash or through payroll with written consent                         | Settlement day  |
-| Write off                   | Short         | Cash short and over Dr · Box Cr                                                                            | Settlement day  |
-| Theft or robbery            | Short         | Loss by theft (or Insurance claims receivable) Dr · Box Cr, with the police report number                  | Settlement day  |
-| Counterfeit note            | Short         | Counterfeit note loss Dr · Box Cr                                                                          | Settlement day  |
-| Excess nobody can explain   | Over          | Box Dr · Cash over (suspense) Cr; once its days are up, Suspense Dr · Other income Cr (checked every hour) | Settlement day  |
+| What happened               | For           | Posts                                                                                                                                                                | Dated           |
+| --------------------------- | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
+| Counting mistake            | Short or over | Nothing: the manager's recount must match the books, and both counts are kept                                                                                        | —               |
+| Missed payment out          | Short         | The chosen ledger Dr · Box Cr, on the original sheet, marked "added on review"                                                                                       | The sheet's day |
+| Missed money in             | Over          | Box Dr · The chosen ledger Cr                                                                                                                                        | The sheet's day |
+| Cash turned up later        | Short         | Nothing                                                                                                                                                              | —               |
+| Banked but not recorded     | Short         | Bank Dr · Box Cr, with the slip                                                                                                                                      | The deposit day |
+| Recover from a staff member | Short         | Staff advances Dr · Box Cr; repaid in cash or through payroll with written consent                                                                                   | Settlement day  |
+| Write off                   | Short         | Cash short and over Dr · Box Cr                                                                                                                                      | Settlement day  |
+| Theft or robbery            | Short         | Loss by theft (or Insurance claims receivable) Dr · Box Cr, with the police report number                                                                            | Settlement day  |
+| Counterfeit note            | Short         | Counterfeit note loss Dr · Box Cr                                                                                                                                    | Settlement day  |
+| Excess nobody can explain   | Over          | Box Dr · Cash over (suspense) Cr; once its days are up, Suspense Dr · Other income Cr (the hourly timed job `cash-suspense`, one API copy at a time under its lease) | Settlement day  |
 
 A box reviewed by the Administrator role is settled only by the Administrator role.
 
@@ -113,6 +113,8 @@ Shared chart v3 adds the Petty expenses group with eight heads (refreshments and
 | GET       | `/admin/cash/claims`, `/admin/cash/claims/:id`                                             | `cash.index`               |
 | POST      | `/admin/cash/claims`                                                                       | `expense_claim.create`     |
 | POST      | `/admin/cash/claims/:id/decide`                                                            | `cash.manage`              |
+
+Cash follows the person's locations through [the place guard](../backend/security-and-identity.md). The lists, today's sheet, the petty check and the suspense release cover the locations the person works at, and are refused (`403 location_out_of_scope`) for someone who works at none. A sheet, a box's refill and a claim open at a location the person may see, and every step on them (opening a sheet on a box, counting, submitting, settling, a move and receiving it, a refill, deciding a claim) needs the person to work at the record's location. A new claim names its location (`location_needed` without one). Saving the settings needs every location.
 
 ## Collections
 

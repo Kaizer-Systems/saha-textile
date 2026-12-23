@@ -3,7 +3,7 @@ title: Accounts menu, lists and Overview
 description: Accounts › Overview, Day book, Sales and purchases and the Vouchers tabs; the period presets, chips, picks bar, one-PDF print and CSV export they share; the voucher form's Receipt, Payment, Contra and Journal tabs.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-02'
+last_verified: '2026-12-23'
 search_keywords: accounts overview day book vouchers tabs receipts payment vouchers contra journal credit notes debit notes refund vouchers self-invoices stock adjustments sales and purchases tax invoices purchase bills period presets financial year picks print export CSV voucher form contra deposit slip waiting for someone
 source_of_truth:
     - packages/contracts/src/accounts-lists.ts
@@ -22,7 +22,7 @@ source_of_truth:
 
 # Accounts menu, lists and Overview
 
-The Accounts menu lists **Overview**, **Day book**, **Sales and purchases**, **Vouchers**, **Ledgers**, **Bank accounts**, **Settlements**, **Shipping: charged and paid**, **GST returns**, **Input credit check (GSTR-2B)**, **GST reports**, **TDS payable**, **E-invoices**, **E-way bills**, **Rent and recurring entries**, **Fixed assets**, **Reports**, **Periods and locks** and **Import**. Cash has its own **Cash** menu.
+The Accounts menu lists **Overview**, **Day book**, **Sales and purchases**, **Vouchers**, **Ledgers**, **Bank accounts**, **Settlements**, **Shipping: charged and paid**, **GST returns**, **Input credit check (GSTR-2B)**, **GST reports**, **TDS payable**, **Government corrections**, **E-invoices**, **E-way bills**, **Rent and recurring entries**, **Fixed assets**, **Reports**, **Periods and locks** and **Import**. Cash has its own **Cash** menu.
 
 ## Overview
 
@@ -39,7 +39,7 @@ The Accounts menu lists **Overview**, **Day book**, **Sales and purchases**, **V
 | Profit this year  | Income less expenses from 1 April of this financial year to today                                                                                                                                                                                                                                 |
 | Stock at cost     | Balance of the stock-in-hand ledger, and stock in transit when there is any                                                                                                                                                                                                                       |
 
-Balances come from the posted vouchers (`LedgerService.balances`), found by group and ledger roles, so a renamed ledger still counts, and follow the locations the person may see. **Waiting for someone** lists voucher drafts, credit-note drafts, self-invoices due within 5 days, stock adjustments waiting for approval, refunds the gateway refused, cash sheets closed with a difference, expense claims waiting for approval, bank lines to match and gateway payments in no payout after 7 days, each with a link to the screen where it is worked on.
+Balances come from the posted vouchers (`LedgerService.balances`), found by group and ledger roles, so a renamed ledger still counts. **Waiting for someone** lists voucher drafts, credit-note drafts, self-invoices due within 5 days, stock adjustments waiting for approval, refunds the gateway refused, cash sheets closed with a difference, expense claims waiting for approval, bank lines to match and gateway payments in no payout after 7 days, each with a link to the screen where it is worked on. The card shows no due day when no GSTIN or no RS-DUE entry gives one (`gstDueOn` is null).
 
 ## The lists
 
@@ -49,7 +49,7 @@ Every list is one table on the shared admin table, read from the posted document
 - **Chips** with a count each, for the period.
 - **Search** on the server, in each tab's own fields: number, party, order number, reference or narration.
 - **Totals** for the period under the table.
-- **Picks bar**: tick rows, then **Print** (one PDF of the picked documents, each from a new page, in the order picked, on the tab's document format) or **Export** (CSV of the picked rows). Drafts and documents with no print are left out of the PDF.
+- **Picks bar**: tick rows, then **Print** (one PDF of at most 50 picked documents, each from a new page, in the order picked, on its own document's format and with its own location's details as issued; on the Debit notes tab an extra charge prints as a supplementary invoice) or **Export** (CSV of the picked rows). Drafts and documents with no print are left out of the PDF.
 - The **Export** menu at the top exports every row of the chip, period and search as CSV, Excel or PDF.
 - Row icons open the document and print it; a draft voucher opens in the voucher form.
 
@@ -71,7 +71,7 @@ A stock adjustment's value at cost and the input tax it reversed show only to pe
 | Self-invoices     | All · Drafts · Due soon · Unpaid · Paid                             | Self-invoices ([Self-invoices and payment vouchers](./self-invoices.md))                                               |
 | Stock adjustments | All · Waiting for approval · Posted · Reversed, and a reason filter | Numbered stock adjustments                                                                                             |
 
-Draft vouchers (journal, receipt, payment, contra) show in their kind's tab with the status Draft and no number.
+Draft vouchers (journal, receipt, payment, contra) show in their kind's tab with the status Draft and no number. A voucher that was edited shows once, at its latest version ([General ledger](./general-ledger.md)).
 
 ### Day book
 
@@ -102,3 +102,5 @@ Both filter by location (Every location, or one).
 | POST   | `/admin/accounts/lists/:tab/pdf`  | `accounts.index` |
 
 The list query is `from`, `to`, `chip`, `reason`, `location`, `search`, `page` and `pageSize` (at most 100); a period that ends before it starts is refused with `period_backwards`.
+
+Overview, the lists, the Day book and the print are figures of the whole company: they open only for people who have every location, and anyone else gets `403 location_out_of_scope` ([the place guard](../backend/security-and-identity.md)).

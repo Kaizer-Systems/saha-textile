@@ -26,6 +26,7 @@ import { EWayBillActionsView } from '@shared/ui/ewb-actions/ewb-actions';
 import { orderLocations } from '@shared/util/location-reach';
 
 import { OrderClosePopup, type CloseOutcome } from './order-close-popup';
+import { OrderCreditReminders } from './order-credit-reminders';
 import { OrderDisputePopup, type DisputePopupMode } from './order-dispute-popup';
 import { OrderDisputes, type DisputeAction } from './order-disputes';
 import { OrderEDocPopup } from './order-edoc-popup';
@@ -118,6 +119,7 @@ function firstName(name: string): string {
 		OrderSalesmanCard,
 		OrderParcelChallans,
 		OrderPapers,
+		OrderCreditReminders,
 		OrderInvoicesCard,
 		OrderReturnsCard,
 		OrderDisputes,

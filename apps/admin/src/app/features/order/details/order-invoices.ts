@@ -35,6 +35,11 @@ export class OrderInvoicesCard {
 	private readonly modals = inject(NgbModal);
 
 	readonly orderId = input.required<string>();
+	/**
+	 * Order to Invoice brief, picture 18: the order's invoices on credit, each with the day its money is due and what
+	 * is still due on it, as the order page's own read sends them (the order money rule's figures).
+	 */
+	readonly credit = input<readonly { invoiceId: string; dueOn: string; dueINR: number }[]>([]);
 	readonly prints = INVOICE_PRINTS;
 	readonly busy = signal<string | null>(null);
 	readonly canSeeBooks = computed(() => this.auth.permissions().includes('accounts.index'));
@@ -43,6 +48,11 @@ export class OrderInvoicesCard {
 		queryFn: () => firstValueFrom(this.gateway.forOrder(this.orderId())),
 		enabled: !!this.orderId(),
 	}));
+
+	/** The invoice's credit facts, when it is on credit. */
+	creditOf(invoice: OrderTaxInvoice): { dueOn: string; dueINR: number } | null {
+		return this.credit().find((row) => row.invoiceId === invoice.id) ?? null;
+	}
 
 	/** "22 Nov 2026", as the picture writes the day. */
 	day(iso: string): string {

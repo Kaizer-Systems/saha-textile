@@ -1037,7 +1037,10 @@
 				</div>
 			</div>
 
-			<app-order-invoices [orderId]="o.id" />
+			<app-order-invoices
+				[orderId]="o.id"
+				[credit]="detail()?.credit?.invoices ?? []"
+			/>
 
 			<app-order-returns
 				[orderId]="o.id"
@@ -1553,7 +1556,11 @@
 							<!-- Picture 3: an order whose invoice left pieces out ends on Paid so far and Held; it shows Due
 								 now only when something is still owed. -->
 							<li class="d-flex justify-content-between">
-								<span class="text-muted">{{ 'ord_due_now' | transloco }}</span>
+								<!-- Picture 18: an invoice on credit is due by its own day, not now. -->
+								<span class="text-muted">
+									@if (detail()?.credit?.unpaid; as unpaid) { {{ 'ord_due_by' | transloco: { date:
+									day(unpaid.dueOn) } }} } @else { {{ 'ord_due_now' | transloco }} }
+								</span>
 								<b>{{ balance.dueINR | rupees }}</b>
 							</li>
 							} @if (balance.paidAheadINR > 0) {
@@ -1731,7 +1738,21 @@
 								<span class="text-muted">{{ 'ord_credit_days' | transloco }}</span>
 								<span>{{ credit.creditDays }}</span>
 							</li>
+							@if (credit.unpaid; as unpaid) {
+							<!-- Order to Invoice brief, picture 18: the day the unpaid tax invoice's money is due. -->
+							<li class="d-flex justify-content-between">
+								<span class="text-muted">{{ 'ord_credit_due_by' | transloco }}</span>
+								<b>{{ day(unpaid.dueOn) }}</b>
+							</li>
+							}
 						</ul>
+						@if (credit.unpaid; as unpaid) {
+						<app-order-credit-reminders
+							[orderId]="o.id"
+							[unpaid]="unpaid"
+							(sent)="moneyChanged(true)"
+						/>
+						}
 					</div>
 				</div>
 				} @if (o.currencyRecord && foreign()) {

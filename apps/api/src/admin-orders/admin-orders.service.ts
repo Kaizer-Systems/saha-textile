@@ -989,6 +989,8 @@ export class AdminOrdersService implements OnModuleInit {
 		const disputes = (await this.disputes?.listForOrder(order.id)) ?? [];
 		const money = orderMoney({
 			cancelled: order.status === 'cancelled',
+			// The whole-rupee rule (owner, 19 Dec 2026): an order placed under it is rounded to the rupee by the rule.
+			wholeRupees: order.wholeRupees === true,
 			lines: order.lines,
 			couponINR: order.balance?.couponINR ?? 0,
 			shippingINR: order.balance?.shippingINR ?? 0,
@@ -1752,6 +1754,7 @@ export class AdminOrdersService implements OnModuleInit {
 					shippingINR: order.balance?.shippingINR ?? 0,
 					giftCardsINR: orderGiftCardsINR(order.giftCards),
 					payments: recorded,
+					wholeRupees: order.wholeRupees === true,
 				}),
 			) - waitingINR;
 		if (input.amountINR > due + 0.005 && !input.advance) {
@@ -2059,6 +2062,16 @@ export class AdminOrdersService implements OnModuleInit {
 				unitCostINR: blendedCost(line, line.quantity - (here ?? line.quantity), count, cost),
 			};
 		});
+		// The whole-rupee rule (owner, 19 Dec 2026): an extra delivery charge is asked of the buyer, so it has no paise
+		// (the order's total and its supplementary invoice then agree to the rupee).
+		if (order.wholeRupees && Math.round(shipped.extraDeliveryINR * 100) % 100 !== 0)
+			throw new BadRequestException(
+				codedRefusal(
+					'parcel_extra_whole_rupees',
+					'An extra delivery charge is asked in whole rupees',
+					'extraDeliveryINR',
+				),
+			);
 		const shipment: Shipment = {
 			id: `shp_${randomUUID()}`,
 			orderId: order.id,

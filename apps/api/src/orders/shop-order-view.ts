@@ -253,6 +253,27 @@ function invoicesOf(invoices: readonly TaxInvoice[]): Pick<ShopOrderView, 'invoi
 	};
 }
 
+/**
+ * Picture 26: the Summary's "Round off" row, for an order in rupees placed under the whole-rupee rule: the order money
+ * rule's figure, kept on the order in the same transaction as every event that moves it. None when nothing was
+ * rounded, and none for an order paid in another currency (its amount was converted from the whole-rupee total, to
+ * the cent).
+ */
+function roundOffOf(order: Order): Pick<ShopOrderView, 'roundOff'> {
+	const roundOff = order.currency === 'INR' && order.wholeRupees ? (order.balance?.roundOffINR ?? 0) : 0;
+	return roundOff ? { roundOff } : {};
+}
+
+/**
+ * What the coupons took off, in the currency paid. Coupons are kept in rupees; in the currency paid they are what the
+ * goods, delivery and gift cards came to less the total. A rupee order placed under the whole-rupee rule reads its own
+ * coupon figure instead: its total also carries the round off, which is no coupon.
+ */
+function couponOf(order: Order, parts: { goods: number; shipping: number; cards: number }): number {
+	if (order.currency === 'INR' && order.wholeRupees && order.balance) return order.balance.couponINR;
+	return round2(Math.max(0, parts.goods + parts.shipping + parts.cards - order.totalPaid));
+}
+
 export function shopOrderView(
 	order: Order,
 	shipments: readonly Shipment[] = [],
@@ -274,8 +295,7 @@ export function shopOrderView(
 		...shopOrderSummary(order, shipments),
 		lines: order.lines.map((row) => line(order, row, trail)),
 		goods,
-		// Coupons are kept in rupees; in the currency paid they are what the goods and delivery came to less the total.
-		coupon: round2(Math.max(0, goods + shipping + cards - order.totalPaid)),
+		coupon: couponOf(order, { goods, shipping, cards }),
 		shipping,
 		steps: order.statusTimeline.map((event) => ({ status: event.status, at: event.at })),
 		delivery: delivery
@@ -329,5 +349,6 @@ export function shopOrderView(
 		...(giftCardMoney.back.length ? { giftCardBack: giftCardMoney.back } : {}),
 		...invoicesOf(invoices),
 		...notSentOf(order, money),
+		...roundOffOf(order),
 	};
 }

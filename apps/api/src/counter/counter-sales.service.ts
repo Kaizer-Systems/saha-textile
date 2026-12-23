@@ -29,6 +29,7 @@ import {
 	type OrderPaymentRepository,
 	roundMoney,
 	type TransactionManagerPort,
+	wholeRupees,
 } from '@saha-textile/core-domain';
 
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
@@ -260,7 +261,10 @@ export class CounterSalesService {
 		);
 		const blocked = priced.lines.find((line) => line.problem && line.problem !== 'limited');
 		if (blocked) throw refuse(`counter_line_problem:${blocked.problem}:${blocked.sku}`);
-		const totalINR = round2(priced.subtotalINR);
+		// The whole-rupee rule (owner, 19 Dec 2026): what the counter takes is a whole rupee, half up; the paise are
+		// the tax invoice's own Round off, posted to Rounding off with it.
+		const goodsINR = round2(priced.subtotalINR);
+		const { totalINR } = wholeRupees(goodsINR);
 		if (Math.abs(totalINR - write.expectedTotalINR) > 0.005)
 			throw new ConflictException(accountsRefusal('counter_price_changed'));
 		const paidINR = round2(write.payments.reduce((sum, p) => sum + p.amountINR, 0));
@@ -292,8 +296,8 @@ export class CounterSalesService {
 			userId: customer?.id ?? null,
 			currency: 'INR',
 			lines,
-			subtotalINR: totalINR,
-			subtotalPaid: totalINR,
+			subtotalINR: goodsINR,
+			subtotalPaid: goodsINR,
 			shipping: {
 				value: 0,
 				currency: 'INR',
@@ -344,7 +348,9 @@ export class CounterSalesService {
 				couponINR: 0,
 				shippingINR: 0,
 				payments: [],
+				wholeRupees: true,
 			}),
+			wholeRupees: true,
 			paymentStatus: 'paid',
 			placedWith: 'manual',
 			openedAt: null,

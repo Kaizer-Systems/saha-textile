@@ -8,6 +8,7 @@ import {
 	roundMoney,
 	type StockReadRepository,
 	istDay,
+	wholeRupees,
 } from '@saha-textile/core-domain';
 
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
@@ -103,10 +104,13 @@ export class CounterDeskService {
 			write.locationId,
 			istDay(now),
 		);
+		// The whole-rupee rule (owner, 19 Dec 2026): the bill is a whole rupee, half up; its paise show as Round off.
+		const { totalINR, roundOffINR } = wholeRupees(round2(priced.subtotalINR));
 		return {
 			lines: priced.lines,
 			...preview.totals,
-			totalINR: round2(priced.subtotalINR),
+			totalINR,
+			...(roundOffINR ? { roundOffINR } : {}),
 			problems: preview.problems,
 			addressLimitINR,
 		};

@@ -266,6 +266,7 @@ export class OpenOrdersService {
 			couponINR: order.balance?.couponINR ?? 0,
 			shippingINR: shippingINR ?? 0,
 			payments,
+			wholeRupees: order.wholeRupees === true,
 		});
 		const account = await this.accountFor(order, balance.dueINR);
 		return {
@@ -288,6 +289,7 @@ export class OpenOrdersService {
 						}))
 					: [],
 			totalINR: balance.totalINR,
+			...(balance.roundOffINR ? { roundOffINR: balance.roundOffINR } : {}),
 			paidINR: balance.paidINR,
 			dueINR: balance.dueINR,
 			paidAheadINR: balance.paidAheadINR,
@@ -318,6 +320,7 @@ export class OpenOrdersService {
 			couponINR: order.balance?.couponINR ?? 0,
 			shippingINR: quote.amountINR,
 			payments,
+			wholeRupees: order.wholeRupees === true,
 		});
 		let dueOn: string | null = null;
 		if (input.then === 'toAccount') {

@@ -40,6 +40,7 @@ import {
 	derivePaymentStatus,
 	orderBalance,
 	roundMoney,
+	wholeRupees,
 	warnIndiaBillingForeignCurrency,
 	type AdminOrderRepository,
 	type BusinessBuyerDetails,
@@ -319,11 +320,14 @@ export class ShopCheckoutService {
 		// A bag of gift cards alone has no shipping quote (nothing ships); Pay is off for an empty cart.
 		const shipped = built.shipping as ShippingCartTryResult | null;
 		// The order's money before anything is paid; the wallet's share is added to it once it is spent.
+		// The whole-rupee rule (owner, 19 Dec 2026): the order is placed under it, so its total is a whole rupee. The
+		// promotional money is drawn in whole rupees (core `drawLots`), so the total after it is whole too.
 		const money = {
 			lineTotalsINR: lines.map((line) => line.lineTotalINR),
 			couponINR: round2(quote.coupons.reduce((sum, row) => sum + row.amountINR, 0) + promoINR),
 			shippingINR: quote.shipping.chargeINR,
 			giftCardsINR: round2(giftCards.reduce((sum, card) => sum + card.amountINR, 0)),
+			wholeRupees: true,
 		};
 		const convertINR = (amountINR: number) =>
 			quote.currency === 'INR'
@@ -392,6 +396,7 @@ export class ShopCheckoutService {
 			zone: null,
 			coupons: quote.coupons,
 			balance: orderBalance({ ...money, payments: [] }),
+			wholeRupees: true,
 			paymentStatus: 'unpaid',
 			placedWith: null,
 			holdUntil: holdUntilFrom(now),
@@ -706,7 +711,10 @@ export class ShopCheckoutService {
 				(shippingResult?.amountINR ?? 0) - run.applied.reduce((sum, row) => sum + row.deliveryAmountINR, 0),
 			),
 		);
-		const totalINR = round2(goodsINR - couponINR + shippingINR + cardsINR);
+		// The whole-rupee rule (owner, 19 Dec 2026; picture 25): the goods less coupons plus delivery come to a whole
+		// rupee, half up; gift cards in the bag are added as they are (the order money rule does the same).
+		const sale = wholeRupees(round2(goodsINR - couponINR + shippingINR));
+		const totalINR = round2(sale.totalINR + cardsINR);
 
 		const notes: CheckoutQuote['notes'] = [];
 		if (settings.warnIndiaBillingForeignCurrency && warnIndiaBillingForeignCurrency(billingCountry, code)) {
@@ -819,6 +827,7 @@ export class ShopCheckoutService {
 				shipping: convert(shippingINR),
 				total: convert(totalINR),
 				totalINR,
+				...(sale.roundOffINR ? { roundOffINR: sale.roundOffINR } : {}),
 			},
 			showAddressInIndia,
 			notes,

@@ -53,6 +53,8 @@ import {
 	type OrderPaymentRepository,
 	type OrderSettingsRepository,
 	roundMoney,
+	balanceTake,
+	wholeRupees,
 	type ShippingRuleRepository,
 	type TransactionContext,
 	type TransactionManagerPort,
@@ -549,7 +551,10 @@ export class AdminOrderCreateService {
 				couponINR: quote.totals.couponINR,
 				shippingINR: quote.totals.shippingINR,
 				payments: [],
+				wholeRupees: true,
 			}),
+			// The whole-rupee rule (owner, 19 Dec 2026): every order made here is placed under it.
+			wholeRupees: true,
 			paymentStatus: 'unpaid',
 			placedWith,
 			openedAt: method === 'keepOpen' ? at : null,
@@ -720,6 +725,7 @@ export class AdminOrderCreateService {
 						couponINR: quote.totals.couponINR,
 						shippingINR: quote.totals.shippingINR,
 						payments,
+						wholeRupees: true,
 					});
 					const paymentStatus = derivePaymentStatus({
 						balance,
@@ -1099,8 +1105,10 @@ export class AdminOrderCreateService {
 			});
 		const sameParcel = sameParcelOpen && input.heldFrom?.sameParcel === true;
 		const shippingINR = sameParcel ? 0 : round2(Math.max(0, (shippingResult.amountINR ?? 0) - deliveryOffINR));
-		const totalINR = round2(goodsINR - couponINR + shippingINR);
-		const heldTakesINR = heldOrder ? Math.min(heldOrder.availableINR, totalINR) : 0;
+		// The whole-rupee rule (owner, 19 Dec 2026; picture 28): what the buyer is asked to pay is a whole rupee, half
+		// up; the paise show as the Round off row. Held money, like the wallet, pays whole rupees unless it covers it all.
+		const { totalINR, roundOffINR } = wholeRupees(round2(goodsINR - couponINR + shippingINR));
+		const heldTakesINR = heldOrder ? balanceTake(heldOrder.availableINR, totalINR) : 0;
 
 		// Payment methods this order can't use, with the reason.
 		const methodsOff: AdminCheckoutQuote['methodsOff'] = [];
@@ -1222,7 +1230,14 @@ export class AdminOrderCreateService {
 					discounted: line.discounted,
 				})),
 			},
-			totals: { goodsINR, couponINR, shippingINR, totalINR, total: convert(totalINR) },
+			totals: {
+				goodsINR,
+				couponINR,
+				shippingINR,
+				totalINR,
+				total: convert(totalINR),
+				...(roundOffINR ? { roundOffINR } : {}),
+			},
 			gateway: view.currency === 'INR' ? 'ccavenue' : 'paypal',
 			warnings,
 			invoiceAddress: { source: invoice.source, needed: invoice.needed },

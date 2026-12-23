@@ -137,7 +137,11 @@ export class PaymentRequestsService {
 		else if (!known) problem = 'currency_unknown';
 		else if (!this.ports.get(gateway)) problem = 'gateway_not_configured';
 		else if (!contact.email && !contact.mobile) problem = 'no_contact';
-		else if (checkRequestAmount(order.balance, amountINR)) problem = 'more_than_due';
+		else {
+			// The whole-rupee rule (owner, 19 Dec 2026): a part amount is whole rupees; all that is due goes as it is.
+			const refusal = checkRequestAmount(order.balance, amountINR);
+			if (refusal) problem = refusal === 'wholeRupees' ? 'whole_rupees' : 'more_than_due';
+		}
 		const conversion = known && amountINR > 0 ? await this.currency.convert(amountINR, code) : null;
 		return {
 			dueINR,
@@ -175,17 +179,23 @@ export class PaymentRequestsService {
 		}
 		if (!order.balance)
 			throw new ConflictException(codedRefusal('nothing_due', 'Nothing is due on this order', 'amountINR'));
-		const refusal = checkRequestAmount(order.balance, input.amountINR);
+		// A request made for the rest of another (`from`: a wallet part-payment on the pay page) keeps that link's own
+		// figures; one staff type is whole rupees unless it asks for all that is due (the whole-rupee rule).
+		const refusal = checkRequestAmount(order.balance, input.amountINR, from === null);
 		if (refusal) {
 			throw new ConflictException(
-				codedRefusal(
-					refusal === 'nothingDue' ? 'nothing_due' : 'more_than_due',
-					'Ask for no more than is due',
-					'amountINR',
-					{
-						dueINR: order.balance.dueINR,
-					},
-				),
+				refusal === 'wholeRupees'
+					? codedRefusal('whole_rupees', 'Ask for whole rupees, or for all that is due', 'amountINR', {
+							dueINR: order.balance.dueINR,
+						})
+					: codedRefusal(
+							refusal === 'nothingDue' ? 'nothing_due' : 'more_than_due',
+							'Ask for no more than is due',
+							'amountINR',
+							{
+								dueINR: order.balance.dueINR,
+							},
+						),
 			);
 		}
 		const gateway = input.currency.toUpperCase() === 'INR' ? 'ccavenue' : 'paypal';

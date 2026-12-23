@@ -21,7 +21,9 @@ import {
 	invoiceBuyerName,
 	invoicedPieces,
 	buildInvoiceLines,
+	closingInvoiceTotals,
 	type CompanyRepository,
+	type CreditNoteRepository,
 	decideInvoiceAddress,
 	defaultStockLocation,
 	exportDetails,
@@ -29,9 +31,12 @@ import {
 	gstStateCodeOf,
 	gstStateName,
 	type InvoiceLineInput,
+	type InvoiceTotals,
 	isExport,
 	invoicePosting,
 	istDay,
+	noteMoney,
+	orderMoney,
 	termsOn,
 	type LocationRepository,
 	type ProductRepository,
@@ -46,6 +51,7 @@ import {
 
 import {
 	COMPANY_REPOSITORY,
+	CREDIT_NOTE_REPOSITORY,
 	LOCATION_REPOSITORY,
 	PRODUCT_REPOSITORY,
 	SHIPPING_RULE_REPOSITORY,
@@ -130,6 +136,10 @@ export class InvoicesService {
 		@Optional()
 		@Inject(AccountHoldService)
 		private readonly accountHold: Pick<AccountHoldService, 'invoiced'> | null = null,
+		/** The whole-rupee rule: the last invoice of an order reads the credit notes that cancelled invoiced pieces. */
+		@Optional()
+		@Inject(CREDIT_NOTE_REPOSITORY)
+		private readonly creditNotes: Pick<CreditNoteRepository, 'listForOrder'> | null = null,
 	) {
 		this.gst = new GstLocations(locations, shop, company);
 	}
@@ -437,6 +447,42 @@ export class InvoicesService {
 		return issued.find((i) => !i.shipmentId) ?? issued.at(-1) ?? null;
 	}
 
+	/**
+	 * The whole-rupee rule (owner, 19 Dec 2026; Order to Invoice brief, approved 22 Dec 2026: "the second invoice’s
+	 * Round off takes the difference, always under ₹1"). The invoice that decides the last pieces of an order placed
+	 * under the rule closes the order to the rupee: it comes to what the order's invoices must come to together (the
+	 * order money rule's `invoicesINR`, from the order as it stands with its left-out pieces) less the invoices issued
+	 * before it. Every other invoice, and every invoice of an order from before the rule, rounds its own total. Read
+	 * inside the caller's transaction, one read after the other.
+	 */
+	private async closing(
+		order: Order,
+		shipped: readonly { lineId: string; quantity: number }[],
+		earlier: readonly TaxInvoice[],
+		totals: InvoiceTotals,
+		extraDeliveryINR: number,
+	): Promise<InvoiceTotals> {
+		if (!order.wholeRupees) return totals;
+		const invoiced = invoicedPieces([...earlier, { status: 'issued' as const, lines: shipped }]);
+		if (undecidedLines(order, invoiced).length) return totals;
+		const notes = (await this.creditNotes?.listForOrder(order.id)) ?? [];
+		const { invoicesINR } = orderMoney({
+			cancelled: false,
+			wholeRupees: true,
+			lines: order.lines,
+			couponINR: order.balance?.couponINR ?? 0,
+			// The delivery charge as the first invoice bills it; a split's extra charge is on its own paper.
+			shippingINR: order.shipping?.chargeINR ?? 0,
+			payments: [],
+			creditNotes: notes.map((note) => noteMoney(note)),
+		});
+		const paise = (amount: number) => Math.round(amount * 100);
+		// An extra delivery charge billed on a tax invoice (the older dispatch way) is on top of the order's own delivery.
+		const extras = earlier.reduce((sum, invoice) => sum + paise(invoice.extraDeliveryINR), paise(extraDeliveryINR));
+		const before = earlier.reduce((sum, invoice) => sum + paise(invoice.totalINR), 0);
+		return closingInvoiceTotals(totals, (paise(invoicesINR) + extras - before) / 100);
+	}
+
 	private async issue(
 		order: Order,
 		lineIds: readonly string[],
@@ -503,6 +549,7 @@ export class InvoicesService {
 			const sku = inputs.find((l) => l.lineId === problem.lineId)?.sku;
 			throw new BadRequestException(accountsRefusal(`invoice_problem:${problem.problem}${sku ? `:${sku}` : ''}`));
 		}
+		const totals = await this.closing(order, shipped, earlier, built.totals, extraDeliveryINR);
 		const id = `ti_${randomUUID()}`;
 		const number = await this.numbers.issue(
 			'taxInvoice',
@@ -520,7 +567,7 @@ export class InvoicesService {
 				date,
 				narration: `Tax invoice ${number} · order ${order.orderNumber}`,
 				lines: invoicePosting({
-					totals: built.totals,
+					totals,
 					advanceINR: await this.books.advanceHeldINR(order.id),
 					costINR,
 				}).map((row) => ({ ledger: { role: row.role }, locationId: location.id, ...row })),
@@ -563,7 +610,7 @@ export class InvoicesService {
 			placeOfSupply,
 			interState,
 			lines: built.lines,
-			...built.totals,
+			...totals,
 			extraDeliveryINR,
 			ratesPendingCa: true,
 			billOfSupply: composition,

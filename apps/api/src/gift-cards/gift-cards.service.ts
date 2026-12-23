@@ -693,15 +693,27 @@ export class GiftCardsService {
 		const discounts = all.filter((draw) => draw.lotKind === 'promotional');
 		let payment: OrderPayment | null = null;
 		if (sold.length) {
+			const paymentId = `pay_${randomUUID()}`;
 			payment = giftCardPayment({
-				id: `pay_${randomUUID()}`,
+				id: paymentId,
 				order,
 				share: {
 					takesINR: rupees(sold.reduce((sum, d) => sum + paise(d.amountINR), 0)),
 					takes: share.soldTakes,
 				},
 				draws: sold,
-				receiptNumber: await this.numbers.issue('receipt', { date: now }, context),
+				// N4: which paper a gift card's money takes when it is used is one entry of core `MONEY_PAPERS`; a voucher
+				// is counted by the GST registration of the place the order ships from, else the home registration.
+				receiptNumber: await this.numbers.issue(
+					{ money: 'giftCardSpend' },
+					{
+						date: now,
+						locationId: order.shipsFromLocationId ?? null,
+						holder: { kind: 'payment', id: paymentId },
+						by: null,
+					},
+					context,
+				),
 				ledgerId: await this.outstandingLedger(),
 				receivedOn: istDay(now),
 				recordedBy: null,

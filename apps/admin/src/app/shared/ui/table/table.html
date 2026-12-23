@@ -254,7 +254,8 @@
 </div>
 } @if (topbar()) {
 <div class="show-box">
-	<div class="selection-box">
+	<!-- On a phone a page's filters go under "Show", at the screen's width, instead of being squeezed beside it. -->
+	<div class="selection-box flex-md-nowrap flex-wrap">
 		<label>{{ 'show' | transloco }} :</label>
 		@if (isBrowser) {
 		<select2
@@ -386,13 +387,20 @@
 <!-- A line about what the list is showing, between the search row and the rows (orders brief ol04). -->
 <ng-content select="[tableNote]"></ng-content>
 <div>
-	<div class="table-responsive datatable-wrapper border-table">
+	<div
+		class="table-responsive datatable-wrapper border-table"
+		[class.d-none]="tableConfig?.cards"
+		[class.d-xl-block]="tableConfig?.cards"
+	>
 		@if (loader.status() && loading()) {
 		<div class="table-loader">
 			<span>{{ 'please_wait' | transloco }}...</span>
 		</div>
 		}
-		<table class="all-package theme-table no-footer table">
+		<table
+			class="all-package theme-table no-footer table"
+			[class.table-fit]="tableConfig?.fit"
+		>
 			<thead>
 				<tr>
 					@if (hasCheckbox) {
@@ -540,35 +548,7 @@
 					</td>
 					} @if (tableConfig?.rowActions?.length) {
 					<td>
-						<ul id="actions">
-							@if (columnData['system_reserve'] === '1') {
-							<a
-								[title]="'locked_item' | transloco"
-								href="javascript:void(0)"
-							>
-								<i [class]="'ri-lock-line'"></i>
-							</a>
-							} @else { @for ( action of tableConfig?.rowActions; track action) { @if
-							((columnData['status'] === 'deleted') === !!action.deletedRows && (!action.rowStatuses ||
-							action.rowStatuses.includes(columnData['status']))) {
-							<ng-container *hasPermission="action.permission">
-								<li>
-									<a
-										[title]="action.label | transloco"
-										href="javascript:void(0)"
-										[attr.aria-label]="action.label | transloco"
-										(click)="action?.actionToPerform === 'delete' 
-                                                                ? DeleteModal().openModal('delete', columnData) 
-                                                                : action.confirm
-                                                                ? ConfirmationModal().openModal(action.actionToPerform, columnData)
-                                                                : onActionClicked(action?.actionToPerform.toString(), columnData)"
-									>
-										<i [class]="action?.icon"></i>
-									</a>
-								</li>
-							</ng-container>
-							} } }
-						</ul>
+						<ng-container *ngTemplateOutlet="rowActions; context: { $implicit: columnData }" />
 					</td>
 					}
 				</tr>
@@ -587,6 +567,48 @@
 			</tbody>
 		</table>
 	</div>
+	@if (tableConfig?.cards) {
+	<!-- Below desktop width each row is a small card, as the people list draws them: the first column is its name. -->
+	<div
+		class="d-xl-none row g-2 text-start"
+		id="table_cards"
+	>
+		@for (columnData of tableConfig?.data; track columnData.id) {
+		<div class="col-md-6 col-12">
+			<div
+				class="h-100 rounded border p-2"
+				[class.table-danger]="columnData.rowTone === 'danger'"
+			>
+				<div class="d-flex justify-content-between align-items-start gap-2">
+					<div
+						class="cursor-pointer"
+						[title]="'view' | transloco"
+						[innerHtml]="columnData[cardName]"
+						(click)="onRowClicked(columnData)"
+					></div>
+					@if (tableConfig?.rowActions?.length) {
+					<ng-container *ngTemplateOutlet="rowActions; context: { $implicit: columnData, card: true }" />
+					}
+				</div>
+				<div class="row row-cols-3 small gx-2 gy-2 mt-0">
+					@for (columnHead of cardColumns; track columnHead) {
+					<div class="col">
+						<span class="text-muted d-block">{{ columnHead?.title | transloco }}</span>
+						<div [innerHtml]="columnData[columnHead?.dataField.toString()]"></div>
+					</div>
+					}
+				</div>
+			</div>
+		</div>
+		} @empty {
+		<div class="col-12">
+			<div class="no-data-added">
+				<h4>{{ 'no_records_found' | transloco }}</h4>
+			</div>
+		</div>
+		}
+	</div>
+	}
 </div>
 @if (pagination()) {
 <nav class="custom-pagination">
@@ -608,3 +630,41 @@
 	#confirmationModal
 	(confirmed)="onActionClicked($event?.actionToPerform, $event?.data, $event?.value)"
 />
+<!-- A row's actions: the last cell of its table row, and the corner of its card. -->
+<ng-template
+	#rowActions
+	let-columnData
+	let-card="card"
+>
+	<ul
+		id="actions"
+		[class.mb-0]="card"
+	>
+		@if (columnData['system_reserve'] === '1') {
+		<a
+			[title]="'locked_item' | transloco"
+			href="javascript:void(0)"
+		>
+			<i [class]="'ri-lock-line'"></i>
+		</a>
+		} @else { @for ( action of tableConfig?.rowActions; track action) { @if ((columnData['status'] === 'deleted')
+		=== !!action.deletedRows && (!action.rowStatuses || action.rowStatuses.includes(columnData['status']))) {
+		<ng-container *hasPermission="action.permission">
+			<li>
+				<a
+					[title]="action.label | transloco"
+					href="javascript:void(0)"
+					[attr.aria-label]="action.label | transloco"
+					(click)="action?.actionToPerform === 'delete' 
+                                                                ? DeleteModal().openModal('delete', columnData) 
+                                                                : action.confirm
+                                                                ? ConfirmationModal().openModal(action.actionToPerform, columnData)
+                                                                : onActionClicked(action?.actionToPerform.toString(), columnData)"
+				>
+					<i [class]="action?.icon"></i>
+				</a>
+			</li>
+		</ng-container>
+		} } }
+	</ul>
+</ng-template>

@@ -14,6 +14,15 @@ export interface ITableConfig<T extends IBaseRow = IBaseRow> {
 	actionsWidth?: number;
 	/** False hides the table's own bulk Delete, for a page whose own bulk actions include it. */
 	bulkDelete?: boolean;
+	/** Columns sized to what they hold, headings on one line (the theme's `table-fit`), instead of equal widths. */
+	fit?: boolean;
+	/**
+	 * Below desktop width (1200) each row is drawn as a small card instead of a table that scrolls sideways: the first
+	 * column is the card's name, the row actions sit in its corner, and every other column is a label with its value.
+	 * For tables whose columns are all text or markup (no switch, image, price, date or rating column) and that have no
+	 * tick boxes.
+	 */
+	cards?: boolean;
 }
 
 /** A ticked row as the selection chips and the picked list show it. */

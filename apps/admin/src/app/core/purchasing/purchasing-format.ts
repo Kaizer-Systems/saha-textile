@@ -107,13 +107,15 @@ export function itemCell(input: {
 	title: string;
 	sku: string;
 	optionsLabel?: string | null;
-	note?: string | null;
+	/** A line under the SKU, or several: each is drawn on its own line. */
+	note?: string | readonly string[] | null;
 }): string {
 	const image = input.imageUrl
 		? `<img src="${escapeHtml(input.imageUrl)}" alt="" width="40" height="52" class="rounded" style="object-fit:cover">`
 		: `<div class="user-round" style="width:40px;height:52px"><h4>${escapeHtml(input.title.charAt(0).toUpperCase() || '•')}</h4></div>`;
 	const options = input.optionsLabel ? ` · ${escapeHtml(input.optionsLabel)}` : '';
-	const note = input.note ? `<div class="small text-muted">${escapeHtml(input.note)}</div>` : '';
+	const notes = typeof input.note === 'string' ? [input.note] : (input.note ?? []);
+	const note = notes.map((line) => `<div class="small text-muted">${escapeHtml(line)}</div>`).join('');
 	return `<div class="d-flex align-items-center gap-2 text-start">${image}<div><h6 class="mb-0">${escapeHtml(input.title)}</h6><small class="text-muted">${escapeHtml(input.sku)}${options}</small>${note}</div></div>`;
 }
 

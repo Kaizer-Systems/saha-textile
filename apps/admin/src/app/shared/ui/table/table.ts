@@ -1,4 +1,4 @@
-import { isPlatformBrowser } from '@angular/common';
+import { NgTemplateOutlet, isPlatformBrowser } from '@angular/common';
 import {
 	Component,
 	DOCUMENT,
@@ -89,6 +89,7 @@ const STORE_PREFIX = 'saha-textile:table-picks:';
 		NgbRating,
 		NgbDropdownModule,
 		HasPermissionDirective,
+		NgTemplateOutlet,
 		Pagination,
 		DeleteModal,
 		ConfirmationModal,
@@ -119,6 +120,13 @@ export class Table<T extends IBaseRow = IBaseRow> {
 	}
 	get tableConfig(): ITableConfig<T> {
 		return this.config;
+	}
+	/** With `cards`: the column that names a row's card (the first), and the columns drawn under it. */
+	get cardName(): string {
+		return String(this.config?.columns?.[0]?.dataField ?? '');
+	}
+	get cardColumns(): ITableColumn[] {
+		return (this.config?.columns ?? []).slice(1);
 	}
 	// TODO: Skipped for migration because:
 	//  Your application code writes to the input. This prevents migration.

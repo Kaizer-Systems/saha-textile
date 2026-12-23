@@ -3,7 +3,7 @@ title: Live CA questionnaire
 description: How the portal's live questionnaire works, where its questions and answers come from, how people sign in, and how to run it on the Mac.
 status: implemented
 audience: [operator, frontend, backend]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 source_of_truth:
     - apps/portal-answers
     - apps/developer-portal/src/components/CaQuestionnaire
@@ -80,7 +80,7 @@ pnpm portal:answers seed <answers.json>
 
 ## On the tools server
 
-The program ships with the portal. **Deploy tools · start · portal** builds or finds two images for the commit, the portal and `saha-textile-portal-answers` (`docker/developer-portal/answers.Dockerfile`, which writes the questions file at build time from the same round pages). It writes the answers program's settings from `/tools` into `env/answers.env` (`PORTAL_ACCESS_TEAM`, `PORTAL_ACCESS_AUD`, `PORTAL_ANSWERS_PEOPLE`, each checked) and ships them with the portal's files. On the server, `receive-console.sh portal start` checks every line, makes `portal-answers/` on the Release Console's DigitalOcean volume, owned by the program's user, and starts the portal, the program and the tunnel connector together. The portal's Nginx passes `/live/` to the program by name, unbuffered for the live updates. The portal serves its pages while the program is down; the page then says the answers can't be reached.
+The program ships with the portal. **Deploy tools · start · portal** builds or finds two images for the commit, the portal and `saha-textile-portal-answers` (`docker/developer-portal/answers.Dockerfile`, which writes the questions file at build time from the same round pages). It writes the answers program's settings from `/tools` into `env/answers.env` (`PORTAL_ACCESS_TEAM`, `PORTAL_ACCESS_AUD`, `PORTAL_ANSWERS_PEOPLE`, each checked) and ships them with the portal's files. On the server, `receive-console.sh portal start` checks every line, makes `portal-answers/` on the Release Console's DigitalOcean volume, owned by the program's user, and starts the portal, the program and the tunnel connector together. The portal's Nginx passes `/live/` to the program by name, unbuffered for the live updates. The portal serves its pages while the program is down; the page then says the answers can't be reached, within a second, since Nginx waits at most a second for Docker's DNS (`resolver_timeout 1s`; its own default is 30).
 
 To move the answers from the Mac to the server once it runs there:
 

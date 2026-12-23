@@ -3591,3 +3591,15 @@ DC/ delivery challan within one GSTIN, or the TI/ branch tax invoice between two
   the DC/ series must run unbroken, so its number is taken only at dispatch; a transfer between GSTINs gets a TI/, never
   a DC/. Transfer back (B7-ED5) is an ordinary new transfer with its own TR/ number and, on dispatch, its own DC/ or TI/.
 - The DC/ counter is shared with purchase returns and kept per sending GSTIN. Nothing changes in code or screens.
+
+## Owner decision (2026-12-23) — purchase-return notes get their own series, and a full numbering cross-check
+
+After the "Fix both" change put purchase-return debit notes in the per-GST-number DN series, the owner was told a sales
+debit note (reported in GSTR-1) and the note sent to a supplier on a purchase return are different papers, and chose
+"Their own series (Recommended)" for purchase-return notes (this replaces that part of "Fix both"; sales debit notes keep
+DN). On restarting old counters the owner asked why, given production starts clean, so they are left as they are, and
+asked for "a full cross check of how and how these series are being maintained and whether they are financially and
+operationally accurate or not ... make sure which one is which one is the rule to comply with, and what is currently
+built in the code and what needs to be corrected". The cross-check (read-only): https://claude.ai/artifact/4YWZdmrxmewxeyKLrTRnGG
+and `.claude/audit-findings-brief/numbering-check/`. Words in `.claude/audit-findings-brief/REQUEST.md`.
+

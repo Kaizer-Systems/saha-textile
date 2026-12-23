@@ -68,7 +68,8 @@ export function reportProblems(
 			...FIRST_USE_ROLES,
 			...[...chart.groups, ...chart.ledgers].flatMap((holder) => rolesOf(holder)),
 		]);
-		const known = { role: roles, group: groups, ledger: ledgers };
+		// A catch-all names the group whose unread ledgers it takes.
+		const known = { role: roles, group: groups, ledger: ledgers, rest: groups };
 		for (const source of sources)
 			if (!known[source.kind].has(source.key)) problems.add(`template_report_source:${source.key}:${kind}`);
 	}
@@ -112,8 +113,12 @@ function sourceGroups(source: ReportSource, books: ReportBooks): AccountGroup[] 
 	return source.kind === 'role' ? books.groups.filter((group) => rolesOf(group).includes(source.key)) : [];
 }
 
-/** The ledgers a source adds up in this company's books, or null when the books have nothing by that key. */
+/**
+ * The ledgers a source adds up in this company's books, or null when the books have nothing by that key. A catch-all
+ * (`rest`) adds up nothing by itself: what it takes depends on every other line (`restOf`).
+ */
 function ledgersOf(source: ReportSource, books: ReportBooks): Ledger[] | null {
+	if (source.kind === 'rest') return null;
 	const under = (roots: readonly AccountGroup[]): Ledger[] => {
 		const ids = groupsUnder(roots, books);
 		return books.ledgers.filter((ledger) => ids.has(ledger.groupId));
@@ -223,6 +228,7 @@ export function reportRows(
 	for (const line of content.lines) {
 		const found = own.get(line.key) ?? new Map<string, Ledger>();
 		for (const source of line.sources) {
+			if (source.kind === 'rest') continue;
 			const ledgers = ledgersOf(source, books);
 			// A role made at first use (FIRST_USE_ROLES) that no ledger plays yet holds nothing: it is not missing.
 			if (!ledgers && !(source.kind === 'role' && FIRST_USE_ROLES.has(source.key)))
@@ -234,6 +240,38 @@ export function reportRows(
 			for (const ledger of ledgersOf(source, books) ?? []) found.delete(ledger.id);
 		own.set(line.key, found);
 	}
+	// A-25: each heading's catch-all takes the ledgers under its group that no line reads by name, role or group, in
+	// the layout's order (a ledger two catch-alls reach goes to the first). They are named in the line's note.
+	// A line that adds up the whole year's profit (it reads every income and expense ledger the report reads) is a
+	// total, not a place a ledger is shown: what only it reads is still the catch-all's to take.
+	const caught = new Set<string>();
+	const inProfit = new Set(
+		[...own.values()].flatMap((found) =>
+			[...found.values()].filter((ledger) => PERIOD.has(ledger.nature)).map((ledger) => ledger.id),
+		),
+	);
+	const addsUpProfit = (found: Map<string, Ledger>) =>
+		inProfit.size > 0 && [...inProfit].every((id) => found.has(id));
+	const claimed = new Set(
+		[...own.values()].filter((found) => !addsUpProfit(found)).flatMap((found) => [...found.keys()]),
+	);
+	for (const line of content.lines)
+		for (const source of line.sources) {
+			if (source.kind !== 'rest') continue;
+			const roots = books.groups.filter((group) => group.systemKey === source.key);
+			if (!roots.length) {
+				problems.add(`report_source_unknown:${source.kind}:${source.key}`);
+				continue;
+			}
+			const under = groupsUnder(roots, books);
+			const left = new Set((line.except ?? []).flatMap((s) => (ledgersOf(s, books) ?? []).map((l) => l.id)));
+			for (const ledger of books.ledgers)
+				if (under.has(ledger.groupId) && !claimed.has(ledger.id) && !left.has(ledger.id)) {
+					(own.get(line.key) as Map<string, Ledger>).set(ledger.id, ledger);
+					claimed.add(ledger.id);
+					caught.add(ledger.id);
+				}
+		}
 	// Brief 26 B13: a report that holds balance-sheet ledgers holds them all. One with a balance that no line reads (a
 	// ledger made straight under Current liabilities, say) is named, so the statement never silently fails to balance.
 	const read = new Set([...own.values()].flatMap((found) => [...found.keys()]));
@@ -305,15 +343,18 @@ export function reportRows(
 			side,
 			thisYearPaise: shown(sum(thisYear, away.thisYear)),
 			lastYearPaise: lastYear ? shown(sum(lastYear, away.lastYear)) : null,
-			ledgers: content.notes
-				? noted.map((ledger) => ({
-						id: ledger.id,
-						name: ledger.name,
-						overdraft: overdrafts.includes(ledger.id),
-						thisYearPaise: inLine(ledger, thisYear, away.thisYear),
-						lastYearPaise: lastYear ? inLine(ledger, lastYear, away.lastYear) : null,
-					}))
-				: [],
+			// A-25: what a catch-all caught is always named, one ledger a row, so a misplaced ledger is seen; a debit
+			// balance caught under liabilities (or a credit one under assets) shows there with its sign, never netted.
+			ledgers: noted
+				.filter((ledger) => content.notes || caught.has(ledger.id))
+				.map((ledger) => ({
+					id: ledger.id,
+					name: ledger.name,
+					overdraft: overdrafts.includes(ledger.id),
+					...(caught.has(ledger.id) ? { caught: true } : {}),
+					thisYearPaise: inLine(ledger, thisYear, away.thisYear),
+					lastYearPaise: lastYear ? inLine(ledger, lastYear, away.lastYear) : null,
+				})),
 		};
 	});
 	return { rows, problems: [...problems] };

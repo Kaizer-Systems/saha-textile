@@ -93,6 +93,11 @@ export interface StatementDocument {
 	footer: string;
 	landscape: boolean;
 	fileName: string;
+	/**
+	 * A-25: the statement has a problem (a ledger on no line, the two sides apart, a source the books lack), so the PDF
+	 * and the workbook say so above the figures, naming the ledgers: it is never printed as if final. Null when clean.
+	 */
+	draft: string | null;
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -253,6 +258,37 @@ export function partnersTable(s: FinancialStatement): PartnersTable | null {
 }
 
 /** A balance sheet or a profit and loss account as the documents draw it, with or without its notes. */
+/** The names a kind of statement problem carries (`report_ledger_left_out:<name>`), in the order found. */
+const namedIn = (problems: readonly string[], code: string): string[] =>
+	problems.filter((p) => p.startsWith(`${code}:`)).map((p) => p.slice(code.length + 1));
+
+/**
+ * A-25: the words printed above a statement that has ANY problem, or null for a clean one. A ledger on no line and a
+ * ledger in the profit but on no line above it are named; a source the books lack is named by its key; two sides
+ * apart with nothing named still say so.
+ */
+export function draftMark(s: Pick<FinancialStatement, 'kind' | 'problems' | 'checks'>): string | null {
+	const apart = s.checks.some((check) => check.kind === 'unbalanced');
+	if (!s.problems.length && !apart) return null;
+	const leftOut = namedIn(s.problems, 'report_ledger_left_out');
+	const notItemised = namedIn(s.problems, 'report_ledger_not_itemised');
+	const unknown = namedIn(s.problems, 'report_source_unknown').map((key) => key.replace(':', ' '));
+	const named = new Set([
+		...leftOut.map((n) => `report_ledger_left_out:${n}`),
+		...notItemised.map((n) => `report_ledger_not_itemised:${n}`),
+		...s.problems.filter((p) => p.startsWith('report_source_unknown:')),
+	]);
+	const other = s.problems.filter((p) => !named.has(p));
+	const said = [
+		leftOut.length ? `on no line: ${leftOut.join(', ')}` : '',
+		notItemised.length ? `in the profit but on no line above it: ${notItemised.join(', ')}` : '',
+		unknown.length ? `the layout reads what these books do not have: ${unknown.join(', ')}` : '',
+		other.length ? other.join(', ') : '',
+	].filter(Boolean);
+	const head = s.kind === 'balanceSheet' || apart ? 'Draft: does not balance' : 'Draft: not final';
+	return said.length ? `${head} (${said.join('; ')})` : head;
+}
+
 export function statementDocument(s: FinancialStatement, withNotes: boolean): StatementDocument {
 	const sheet = s.kind === 'balanceSheet';
 	const fy = financialYear(s.from, s.to, s.financialYear);
@@ -272,6 +308,7 @@ export function statementDocument(s: FinancialStatement, withNotes: boolean): St
 		...(s.compare ? [column(s.compare.from, s.compare.to, 'yearBefore')] : []),
 	];
 	const blank = s.compare?.blank && s.booksStartOn;
+	const draft = draftMark(s);
 	const where = s.location ? ` · ${s.location.name} only` : '';
 	const [unit, sheetUnit] = !blank
 		? ['All amounts in ₹', 'All amounts in ₹']
@@ -290,7 +327,8 @@ export function statementDocument(s: FinancialStatement, withNotes: boolean): St
 		sheet: sheet ? 'Balance sheet' : 'Profit and loss',
 		title: sheet ? `BALANCE SHEET AS AT ${longDay(s.to).toUpperCase()}` : `${name} ${span}`.toUpperCase(),
 		unit: `${unit}${where}`,
-		sheetUnit: `${sheetUnit}${where}`,
+		// The workbook carries the draft mark in its unit line, above the figures.
+		sheetUnit: `${draft ? `${draft} · ` : ''}${sheetUnit}${where}`,
 		columns,
 		noted: withNotes,
 		rows: s.lines.map((line) => ({
@@ -322,6 +360,7 @@ export function statementDocument(s: FinancialStatement, withNotes: boolean): St
 		}${where}`,
 		landscape: false,
 		fileName: `${sheet ? 'balance-sheet' : 'profit-and-loss'}-${fileDay(s.from, s.to)}`,
+		draft,
 	};
 }
 
@@ -371,6 +410,7 @@ export function byLocationDocument(r: PlByLocation, company: StatementCompany, w
 		footer: `${company.tradeName} · Profit and loss by location, ${fy ?? `${shortDay(r.from)} – ${shortDay(r.to)}`}`,
 		landscape: r.locations.length > 4,
 		fileName: `pl-by-location-${fileDay(r.from, r.to)}`,
+		draft: null,
 	};
 }
 
@@ -520,7 +560,8 @@ export function statementHtml(
 				case 'companyHeader':
 					return header(doc, block);
 				case 'statementTitle':
-					return titled(doc.title, doc.unit);
+					// A-25: a statement with a problem says so above its figures, naming the ledgers.
+					return `${titled(doc.title, doc.unit)}${doc.draft ? `<div class="unit"><b>${e(doc.draft)}</b></div>` : ''}`;
 				case 'statementTable':
 					return table(
 						doc,

@@ -55,8 +55,9 @@ const ownPosting = (part: BookPart, undo: VoucherSourceRule['undo']): VoucherSou
  * - stockAdjustment: reverse (purchasing/stock-adjustment-pages.ts), but not a count's own rows
  * - stockTransfer: cancelled in transit (transfers/transfers.service.ts undo)
  * - payroll, payrollPay, bonus: owed (payroll/payroll.service.ts); statutoryPayment: owed (payroll/statutory-payments.ts)
- * - gstSetOff, gstChallan, compositionTax: Undo the set-off (gst/gst-set-off.service.ts undo)
- * - isdDistribution: owed (gst/gst-set-off.service.ts); gstLapsedCredit: owed (gst/gst-lapsed-credit.service.ts)
+ * - gstSetOff, gstChallan, compositionTax, isdDistribution: owed (gst/gst-set-off.service.ts; the return's draft must
+ *   let the set-off be posted again under a new key once undone)
+ * - gstLapsedCredit: owed (gst/gst-lapsed-credit.service.ts)
  * - tdsChallan: owed (ledger/tds.service.ts)
  * - yearClose, profitShare: posted again (ledger/year-close.ts postClosing); import: undone (ledger/books-import.ts)
  */

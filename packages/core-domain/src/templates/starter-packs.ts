@@ -862,6 +862,50 @@ const contingentVersion = (sheet: ReportTemplateContent, title: string) => ({
 const CONTINGENT = 'Contingent liabilities';
 const CONTINGENT_SCH3 = 'Contingent liabilities and commitments (to the extent not provided for)';
 
+/**
+ * Version 7 of a balance sheet (audit A-25, 23 Dec 2026): the statement balances whatever ledgers the books hold.
+ * Until now a line listed the ledgers and groups it reads, so every ledger made later straight under a heading (the
+ * wallet, the clearings, Gift cards outstanding, one an accountant adds) needed a new version by hand, and until then
+ * was on no line. Each heading's "Other" line now also takes, as a catch-all (`rest`), every ledger under its heading
+ * that no other line reads: other current liabilities under Current liabilities, the borrowings line under Loans,
+ * other current assets under Current assets. The line's note names each such ledger. Versions 1 to 6 stay.
+ */
+const rest = (...keys: string[]): ReportSource[] => keys.map((key) => ({ kind: 'rest', key }));
+const CATCH_ALL: Readonly<Record<string, string>> = {
+	other_current_liabilities: 'current_liabilities',
+	borrowings: 'loans_liability',
+	long_term_borrowings: 'loans_liability',
+	other_current_assets: 'current_assets',
+};
+export function withCatchAlls(sheet: ReportTemplateContent): ReportTemplateContent {
+	return {
+		...sheet,
+		lines: sheet.lines.map((l) => {
+			const heading = CATCH_ALL[l.key];
+			return heading ? { ...l, sources: [...l.sources, ...rest(heading)] } : l;
+		}),
+	};
+}
+const CATCH_ALL_LINE =
+	'Each heading\'s "Other" line also takes every ledger under the heading that no other line reads (Gift cards outstanding and any ledger made later), named one by one in its note, so the balance sheet balances whatever ledgers the books hold (audit A-25, 23 Dec 2026); to be confirmed by the CA.';
+const catchAllVersion = (sheet: ReportTemplateContent, title: string) => ({
+	content: withCatchAlls(contingentVersion(sheet, title).content),
+	source: CATCH_ALL_LINE,
+	validFrom: '2026-12-23',
+});
+
+/**
+ * Version 4 of the company statement of profit and loss (audit A-25): Other expenses also take, as a catch-all, every
+ * ledger under Indirect expenses that no other line reads (input tax not claimable, sales commission, any expense
+ * ledger made later), named in the line's note; the lines above it keep what they read. Versions 1 to 3 stay.
+ */
+export const SCHEDULE_III_PROFIT_AND_LOSS_V4: ReportTemplateContent = {
+	...SCHEDULE_III_PROFIT_AND_LOSS_V3,
+	lines: SCHEDULE_III_PROFIT_AND_LOSS_V3.lines.map((l) =>
+		l.key === 'other_expenses' ? { ...l, sources: [...l.sources, ...rest('indirect_expenses')] } : l,
+	),
+};
+
 /** The report templates the starter library ships, with the kinds each is for and its source. */
 export const STARTER_REPORTS: {
 	code: string;
@@ -892,6 +936,7 @@ export const STARTER_REPORTS: {
 			gatewaysVersion(NCE_BALANCE_SHEET_PROPRIETORSHIP),
 			methodsVersion(NCE_BALANCE_SHEET_PROPRIETORSHIP),
 			contingentVersion(NCE_BALANCE_SHEET_PROPRIETORSHIP, CONTINGENT),
+			catchAllVersion(NCE_BALANCE_SHEET_PROPRIETORSHIP, CONTINGENT),
 		],
 	},
 	{
@@ -906,6 +951,7 @@ export const STARTER_REPORTS: {
 			gatewaysVersion(NCE_BALANCE_SHEET_FIRM),
 			methodsVersion(NCE_BALANCE_SHEET_FIRM),
 			contingentVersion(NCE_BALANCE_SHEET_FIRM, CONTINGENT),
+			catchAllVersion(NCE_BALANCE_SHEET_FIRM, CONTINGENT),
 		],
 	},
 	{
@@ -934,6 +980,7 @@ export const STARTER_REPORTS: {
 			gatewaysVersion(LLP_BALANCE_SHEET),
 			methodsVersion(LLP_BALANCE_SHEET),
 			contingentVersion(LLP_BALANCE_SHEET, CONTINGENT),
+			catchAllVersion(LLP_BALANCE_SHEET, CONTINGENT),
 		],
 	},
 	{
@@ -958,6 +1005,7 @@ export const STARTER_REPORTS: {
 			gatewaysVersion(SCHEDULE_III_BALANCE_SHEET),
 			methodsVersion(SCHEDULE_III_BALANCE_SHEET),
 			contingentVersion(SCHEDULE_III_BALANCE_SHEET, CONTINGENT_SCH3),
+			catchAllVersion(SCHEDULE_III_BALANCE_SHEET, CONTINGENT_SCH3),
 		],
 	},
 	{
@@ -976,6 +1024,11 @@ export const STARTER_REPORTS: {
 				content: SCHEDULE_III_PROFIT_AND_LOSS_V3,
 				source: `Adds income tax for earlier years under tax expense, a Prior-period items line for GST and TDS of earlier periods, and interest on taxes, late fees and penalties under other expenses (E9, 19 Dec 2026). ${SCHEDULE_III}`,
 				validFrom: '2026-12-19',
+			},
+			{
+				content: SCHEDULE_III_PROFIT_AND_LOSS_V4,
+				source: `Other expenses also take every ledger under Indirect expenses that no other line reads, named one by one in the note, so an expense ledger made later is never in the profit and on no line above it (audit A-25, 23 Dec 2026). ${SCHEDULE_III}`,
+				validFrom: '2026-12-23',
 			},
 		],
 	},

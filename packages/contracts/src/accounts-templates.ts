@@ -288,8 +288,13 @@ export const TaxRuleSetContent = z.object({
 });
 export type TaxRuleSetContent = z.infer<typeof TaxRuleSetContent>;
 
-/** What a report line adds up: the ledgers playing a role, every ledger under a group, or one ledger, by key. */
-export const ReportSource = z.object({ kind: z.enum(['role', 'group', 'ledger']), key: Key });
+/**
+ * What a report line adds up: the ledgers playing a role, every ledger under a group, or one ledger, by key. `rest`
+ * (audit A-25) is a heading's catch-all, by the group's key: every ledger under that group that no other source of the
+ * layout reads, so a ledger made later straight under Current liabilities (gift cards, a ledger an accountant adds)
+ * lands on the heading's "Other" line instead of on no line at all. The line's note names each ledger it caught.
+ */
+export const ReportSource = z.object({ kind: z.enum(['role', 'group', 'ledger', 'rest']), key: Key });
 export type ReportSource = z.infer<typeof ReportSource>;
 
 /**
@@ -625,7 +630,15 @@ export const ReportPreviewRow = PreviewFigure.extend({
 	 * its ledger, and a cash or bank ledger overdrawn on a column's day is counted on the bank overdraft line instead
 	 * (`overdraft`), with nothing on its own line for that column.
 	 */
-	ledgers: z.array(PreviewFigure.extend({ id: Id, name: z.string(), overdraft: z.boolean().default(false) })),
+	ledgers: z.array(
+		PreviewFigure.extend({
+			id: Id,
+			name: z.string(),
+			overdraft: z.boolean().default(false),
+			/** A-25: the line's catch-all (`rest`) caught this ledger; such ledgers are listed whatever the notes setting. */
+			caught: z.boolean().optional(),
+		}),
+	),
 });
 export type ReportPreviewRow = z.infer<typeof ReportPreviewRow>;
 

@@ -1,6 +1,6 @@
 import { Component, TemplateRef, effect, inject, signal, viewChild } from '@angular/core';
 
-import { TranslocoModule } from '@jsverse/transloco';
+import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
@@ -45,6 +45,7 @@ export class Review {
 	private readonly modals = inject(NgbModal);
 	private readonly queryClient = inject(QueryClient);
 	private readonly notifications = inject(NotificationService);
+	private readonly transloco = inject(TranslocoService);
 
 	private readonly params = signal<Params>({});
 	readonly reviewsQuery = injectModerationReviewsQuery(() => this.params());
@@ -116,11 +117,11 @@ export class Review {
 		try {
 			await firstValueFrom(this.gateway.moderate(row.id, action.actionToPerform));
 			this.notifications.showSuccess(
-				action.actionToPerform === 'approve' ? 'Review approved.' : 'Review rejected.',
+				this.transloco.translate(action.actionToPerform === 'approve' ? 'review_approved' : 'review_rejected'),
 			);
 			await this.queryClient.invalidateQueries({ queryKey: ['moderation-reviews'] });
 		} catch {
-			this.notifications.showError('The review could not be moderated.');
+			this.notifications.showError(this.transloco.translate('review_moderation_failed'));
 		}
 	}
 }

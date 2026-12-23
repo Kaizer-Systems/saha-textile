@@ -603,6 +603,7 @@ describe('Review moderation', () => {
 				{ provide: NgbModal, useValue: modal },
 				{ provide: QueryClient, useValue: queries },
 				{ provide: NotificationService, useValue: notification },
+				{ provide: TranslocoService, useValue: { translate: (key: string) => key } },
 			],
 			'/review',
 			'<ng-template #photosModal></ng-template>',
@@ -663,9 +664,9 @@ describe('Review moderation', () => {
 		const { page, gateway, queries, notification } = setup();
 		await page.onActionClicked({ actionToPerform: 'approve', data: { id: 'r1' } } as never);
 		expect(gateway.moderate).toHaveBeenCalledWith('r1', 'approve');
-		expect(notification.showSuccess).toHaveBeenLastCalledWith('Review approved.');
+		expect(notification.showSuccess).toHaveBeenLastCalledWith('review_approved');
 		await page.onActionClicked({ actionToPerform: 'reject', data: { id: 'r1' } } as never);
-		expect(notification.showSuccess).toHaveBeenLastCalledWith('Review rejected.');
+		expect(notification.showSuccess).toHaveBeenLastCalledWith('review_rejected');
 		expect(queries.invalidateQueries).toHaveBeenCalledTimes(2);
 	});
 
@@ -673,7 +674,7 @@ describe('Review moderation', () => {
 		const { page, gateway, notification } = setup();
 		gateway.moderate.mockReturnValue(throwError(() => new Error('down')) as never);
 		await page.onActionClicked({ actionToPerform: 'approve', data: { id: 'r1' } } as never);
-		expect(notification.showError).toHaveBeenCalledOnce();
+		expect(notification.showError).toHaveBeenCalledExactlyOnceWith('review_moderation_failed');
 	});
 });
 

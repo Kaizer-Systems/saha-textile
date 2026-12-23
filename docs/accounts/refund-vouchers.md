@@ -36,7 +36,7 @@ Money paid for an order that is cancelled before anything was invoiced is an adv
 
 ## How a refund is made: the intent, the gateway, the answer
 
-Since 23 December 2026 every refund voucher is made in three steps, so a refund can never be paid twice or lose its record.
+Every refund voucher is made in three steps, so a refund can never be paid twice or lose its record.
 
 1. **The intent.** In one transaction with the order's own change (the cancel, the pieces cancelled, the held money claimed, a gift card given back), each payment's refund is saved as a voucher with status **To send** (`to_send`). The voucher carries the key of its refund event (`eventKey`), and the database keeps one voucher per payment and event. In the same transaction the payment's refund cap is raised by a guarded update: what refunds have claimed of a payment never goes above the amount paid (`refundClaimedINR` on the payment; a plain save never writes it). If any part fails, nothing happened: the order is not cancelled and no voucher exists.
 2. **The gateway.** Only then is each voucher sent, one at a time. A gateway refund is asked for with the voucher's own id as its reference, so asking again cannot refund twice. Money that needs no gateway (bank transfer, UPI, cash, card machine, wallet, gift card, set-off) is posted.
@@ -67,7 +67,7 @@ A voucher that is not Refunded says where it stopped, and is resumed from its ow
 
 ### At a release
 
-Migration `0037-refund-voucher-per-event` drops the old one-voucher-per-payment index by name, gives earlier vouchers the key `legacy:<id>` and gives payments already refunded their cap. The release step **Refunds tie with payments** (`refund-money-check`) lists, and never changes, orders whose refunds add up to more than was paid, payments refunded with no voucher, and cancelled orders still holding a payment with no voucher. Each is a warning row in Governance › Audit (`refund.money_check`).
+Migration `0037-refund-voucher-per-event` builds the unique key of one voucher per payment and refund event. It drops the index that held a payment to a single voucher, gives a voucher that has no event key `legacy:<id>`, and gives each payment that has refunds its cap. It is safe to run twice. The release step **Refunds tie with payments** (`refund-money-check`) lists, and never changes, orders whose refunds add up to more than was paid, payments refunded with no voucher, and cancelled orders still holding a payment with no voucher. Each is a warning row in Governance › Audit (`refund.money_check`).
 
 ## Cancel and refund
 
@@ -94,26 +94,25 @@ The popup sends one instruction per payment: `refund: { how: 'each', payments: [
 - every rupee payment it gives money back to has an instruction (`refund_payment_way_missing`);
 - a gateway refund only for money a gateway took with its reference (`refund_payment_not_by_gateway`), a card machine refund only for a card payment (`refund_card_machine_not_card`), UPI back only for UPI money (`refund_upi_not_upi`);
 - UPI is paid from a bank (`refund_upi_needs_bank`), cash from a cash ledger (`refund_cash_needs_cash_ledger`), a bank transfer from a cash or bank ledger (`refund_needs_cash_or_bank`);
-- the wallet needs the buyer's request and a customer account, as before.
+- the wallet needs the buyer's request (`refund_wallet_needs_buyer_request`) and a customer account (`refund_wallet_needs_customer`).
 
-Then each payment goes back its own way, each with its own voucher in its own transaction, so a gateway refund already made is never undone by a later one. An order paid online and by hand is refunded both ways in one Cancel and refund. The older single `how` (`gateway`, `bank_transfer`, `wallet`, `gift_card`) still works for every payment at once.
+Then each payment goes back its own way, each with its own voucher in its own transaction, so a gateway refund already made is never undone by a later one. An order paid online and by hand is refunded both ways in one Cancel and refund. A single `how` (`gateway`, `bank_transfer`, `wallet`, `gift_card`) in place of `each` sends every payment back one way.
 
 "What this changes" lists the order (cancelled, held pieces free to sell), the gift card balance, the customer wallet, the payment (a gateway refund, money paid back by hand or on the card machine, or both), the refund voucher against its receipt, and the cancellation and refund message to the customer.
 
-The cancel itself is the order's own Cancelled step, unchanged (stock released, the customer told). A paid order that already has an issued tax invoice is refused (`refund_after_invoice_needs_credit_note`).
+The cancel itself is the order's own Cancelled step: stock is released and the customer is told. A paid order that already has an issued tax invoice is refused (`refund_after_invoice_needs_credit_note`).
 
 ## When a refund does not go through
 
 The API answers Cancel and refund with one voucher per payment. When every voucher went through (Refunded, or Kept for a
-set-off) the popup closes and the order page says "Status updated", as before. When any did not (the gateway refused
-it, or has not answered), the order is still cancelled, and the popup stays open on what happened (brief "Refunds, fees
-and draft entries" B7-RF3, approved 22 Dec 2026):
+set-off) the popup closes and the order page says "Status updated". When any did not (the gateway refused it, or has
+not answered), the order is still cancelled, and the popup stays open on what happened:
 
 - **The amber alert** at the top: "Order cancelled. One refund went through; one was refused.", where each refund went
   and the gateway's words ("The gateway refused the online ₹3,250: “Invalid reference number”."), what is still due and
   to whom, and the next steps.
-- **The status chooser, reason, note and comment are gone**: they are saved. The Paid · Receipt · Invoice row stays.
-- **Refunds**: the same table, its last column now **Result**. Each voucher has its pill (Refunded, Failed: try again in
+- **The status chooser, reason, note and comment are not shown**: they are saved. The Paid · Receipt · Invoice row stays.
+- **Refunds**: the same table, with **Result** as its last column. Each voucher has its pill (Refunded, Failed: try again in
   red, or Waiting for the gateway in amber) and what happened ("RF/26-27/000017 · back to the card", "RF/26-27/000018 ·
   the gateway said “…”."). One not gone through adds "₹3,250 is still due." and an **Open RF/…** link, which closes the
   popup and opens the voucher. Back shows what actually went back (0.00 on a refused row). Under it: "Gone back: ₹1,750
@@ -144,7 +143,7 @@ the link is used.
   The total still reads "Total paid · INR gateway" once money has gone back (Part refunded, Refunded).
 - **Documents**: a refused refund voucher's "Failed: try again" is red.
 
-The API keeps this right, not only the screen. A cancelled order owes nothing: its balance (`paidINR`, `refundedINR`,
+These figures are the API's own, not the screen's. A cancelled order owes nothing: its balance (`paidINR`, `refundedINR`,
 `dueINR` 0, `paidAheadINR` 0) is worked out from its payments when it is cancelled, and again in the same transaction
 each time a refund voucher's money goes back (refunded or set off), so Try again and Pay by bank transfer move it too.
 Its payment status follows once money has gone back (Part refunded, Refunded). The order's detail carries `refundsDue`:
@@ -163,7 +162,7 @@ with each request.
 | Tax on the advance | None: an advance for goods carries no GST                                                                                                                                                        |
 | Can be cancelled   | No. A voucher is made with the refund and never edited, deleted or cancelled                                                                                                                     |
 
-A failed or waiting voucher offers **Try again** (the gateway is asked again with the same reference, so it can never refund twice) and **Pay by bank transfer** (from a cash or bank ledger, with its UTR). The page shows the edit log (issue, the gateway's answer, retries, payment by hand, prints) and what it changed.
+A voucher that has not gone through offers the actions of its status ([A voucher that stopped](#a-voucher-that-stopped)): the gateway is asked again with the same reference, so it can never refund twice, and **Pay by bank transfer** pays from a cash or bank ledger, with its UTR. The page shows the edit log (issue, the gateway's answer, retries, payment by hand, prints) and what it changed.
 
 A refused voucher shows **Gateway’s answer**: “Refused: “Invalid reference number”” (red) after How. Its edit log keeps
 the gateway's words as the Why of the refusal row, and of a retry the gateway refused again (the API writes them in the
@@ -231,7 +230,7 @@ The shop refunds a payment by itself in two cases: the pieces sold out before th
 - status from the gateway's answer: Refunded (and posted, as above), Waiting for the gateway, or Failed;
 - one per payment: asking again returns the voucher already made.
 
-A voucher that can't be made (no location to keep it at, or the books refuse the posting) never undoes the refund: the payment is flagged for staff (`refundVoucherNotMade`) on the order. A waiting or failed voucher offers Try again and Pay by bank transfer, as any other.
+A voucher that can't be made (no location to keep it at, or the books refuse the posting) never undoes the refund: the payment is flagged for staff (`refundVoucherNotMade`) on the order. A waiting or failed voucher offers the same actions as any other.
 
 ## Set-off against unpaid invoices
 
@@ -259,4 +258,4 @@ Refusals: `nothing_to_refund`, `refund_after_invoice_needs_credit_note`, `refund
 
 ## Collection
 
-`refundVouchers`: one per refunded payment (unique `paymentId`), RF numbers unique. The order's Documents card lists them with view and print.
+`refundVouchers`: one per payment and refund event (unique `paymentId` with `eventKey`); an RF number is unique within its GST registration. The order's Documents card lists them with view and print.

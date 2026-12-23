@@ -22,7 +22,7 @@ source_of_truth:
 
 # Tax invoices
 
-A tax invoice is issued once an order's pieces have been checked, before they leave: each place the order goes from checks its pieces on a stock-out note, and that note becomes the place's one tax invoice, for the good pieces only (Order to Invoice brief, approved 22 Dec 2026). A line is never invoiced twice. The invoice is its own document (`taxInvoices`), never edited: a credit note corrects it.
+A tax invoice is issued once an order's pieces have been checked, before they leave: each place the order goes from checks its pieces on a stock-out note, and that note becomes the place's one tax invoice, for the good pieces only. A line is never invoiced twice. The invoice is its own document (`taxInvoices`), never edited: a credit note corrects it.
 
 Issuing is switched by **Settings › Features › Tax invoices at dispatch** (`tax_invoices`, off by default). While it is off, Shipped works without invoices.
 
@@ -35,13 +35,13 @@ Issuing is switched by **Settings › Features › Tax invoices at dispatch** (`
 | Generate e-way bill or e-invoice on a packed order | The portal needs the invoice's number, so the invoice is issued first (`issueBeforeDispatch`), with no parcel yet. Pressing Generate again reuses it.                                   |
 | Mark shipped after that                            | The waiting invoice is tied to the parcel (`linkShipment`) instead of a second one being issued.                                                                                        |
 
-An order that isn't packed yet gets no invoice from Generate; its e-document is recorded against the order.
+An order that isn't packed gets no invoice from Generate; its e-document is recorded against the order.
 
 ## Numbers
 
 Numbers come from the `taxInvoice` series of Settings › Document numbering (`TI/26-27/000001`), with one counter per GST registration: the counter is `doc:taxInvoice@<gstRegistrationId>`. A number is unique within its GSTIN.
 
-The registration is the one the ships-from location falls under by the rule every part of the books reads (`GstLocations.registrationOf`, see [GST returns](./gst-returns.md#which-gstin-a-location-belongs-to)): the location's own registration (Settings › Locations), else the home registration, the one holding the shop's GSTIN, for a location in that registration's State. A location in another State with no registration of its own falls under none by that rule; until the owner decides audit V-02 (refuse business there, or require a link on every location) its sales are still billed under the home registration, so nothing new is refused. A counter quote reads the same registration, so a store under a composition GSTIN quotes no tax, as its invoice issues none (review P2).
+The registration is the one the ships-from location falls under by the rule every part of the books reads (`GstLocations.registrationOf`, see [GST returns](./gst-returns.md#which-gstin-a-location-belongs-to)): the location's own registration (Settings › Locations), else the home registration, the one holding the shop's GSTIN, for a location in that registration's State. A location in another State with no registration of its own falls under none by that rule; its documents are issued and numbered under the home registration (`GstLocations.registrationIdAt`), so its sales are not refused. A counter quote reads the same registration, so a store under a composition GSTIN quotes no tax, as its invoice issues none.
 
 ## Lines and tax
 
@@ -70,9 +70,9 @@ An order placed under the whole-rupee rule ([Checkout](../business-flows/checkou
 - With one invoice, the invoice rounds the same lines the order rounded, and comes to the order's total.
 - With several (an order that leaves from two shops), each invoice but the last rounds itself. The invoice that decides the order's last pieces comes to what the order's invoices must come to together, less the invoices before it. Its Round off row takes the difference, which is always under ₹1. Two shops at ₹100.49 each on an order paid as ₹201 are invoiced ₹100 and ₹101.
 - "What the invoices must come to together" is the order money rule's `invoicesINR`: goods less coupons and left-out pieces, plus delivery, rounded to the rupee. `InvoicesService` reads it inside the invoice's own transaction.
-- An invoice is never moved more than a rupee from its own rounding. When the figures it is given would ask for more (an order from before the rule, an older parcel invoice), it rounds itself.
+- An invoice is never moved more than a rupee from its own rounding. When the figures it is given would ask for more (an order not placed under the whole-rupee rule, a parcel invoice that rounded itself), it rounds itself.
 
-An order placed before the rule is never closed this way: each of its invoices rounds itself, as before.
+An order not placed under the whole-rupee rule is never closed this way: each of its invoices rounds itself.
 
 ### Pieces and metres
 
@@ -113,10 +113,10 @@ The invoice posts one voucher in the same transaction (`invoicePosting`, idempot
 
 ## One invoice in several parcels: delivery challans
 
-When the pieces of one tax invoice leave in more than one parcel (staff split the order into parcels, or a piece follows later), each parcel travels with a **delivery challan** (Rule 55) that names the invoice (Order to Invoice brief, pictures 17 and 23, approved 22 Dec 2026). One invoice in one parcel gets none; a two-place order has one invoice per place, and parcels are counted per invoice.
+When the pieces of one tax invoice leave in more than one parcel (staff split the order into parcels, or a piece follows later), each parcel travels with a **delivery challan** (Rule 55) that names the invoice. One invoice in one parcel gets none; a two-place order has one invoice per place, and parcels are counted per invoice.
 
 - **When**: in the parcel's own Shipped transaction (`AdminOrdersService.shipParcel`, from Mark shipped or Add another parcel), after its invoice is issued or tied to it. A parcel needs a challan for an invoice when it carries some of the invoice's pieces and either an earlier parcel already carried some, or pieces of the invoice remain after it (`ParcelChallansService.issue`).
-- **Number**: from the `deliveryChallan` series (`DC/26-27/000001`) of the invoice's GSTIN, the place the parcel leaves from (counter `DC@<gstRegistrationId>`), dated the day the parcel left. Stock transfers and purchase returns take their challan numbers from the same counter (one DC series, owner 23 Dec 2026), so a DC number never repeats under one GSTIN in a financial year.
+- **Number**: from the `deliveryChallan` series (`DC/26-27/000001`) of the invoice's GSTIN, the place the parcel leaves from (counter `DC@<gstRegistrationId>`), dated the day the parcel left. Stock transfers and purchase returns take their challan numbers from the same counter, so a DC number never repeats under one GSTIN in a financial year.
 - **"Parcel n of N"**: n is the parcel's place among the invoice's parcels; N is the parcels gone, this one, and one more when pieces of the invoice remain. It is worked out when the challan is issued and kept as issued.
 - **Its share, to the paisa** (core `parcelChallanPlan`): each figure of each invoice line (taxable value, CGST, SGST, IGST) is shared by pieces, cumulatively: the pieces sent so far get the figure × pieces sent ÷ the line's quantity, rounded, and the parcel takes what its own pieces add. So the challans of a line add up exactly to the line, and the parcel with the last pieces takes any paisa left. The invoice's delivery charge goes with its first parcel. All the challans of an invoice add up to the invoice before its round off.
 - **Kept on the parcel** (`Shipment.challans`): the invoice's number and date, the place and GSTIN, the courier and AWB, the consignee (the buyer's delivery address) and the rows. All of it is kept as issued on purpose.
@@ -152,7 +152,7 @@ Generate e-way bill opens the by-hand popup and names the invoice to enter on th
 
 An issued invoice isn't cancelled from here. Every correction is a credit note, which quotes the invoice.
 
-Since 23 Dec 2026 an invoiced order that no parcel has taken is cancelled with Cancel and refund, which issues a "not sent" credit note for each invoice in the same transaction (kind `not_sent`): every piece and the delivery charge, with the pieces back in stock at the cost the invoice recorded. Pieces cancelled while they wait for a parcel get the same note without the delivery charge. The invoice itself stands; it is never edited or cancelled. See [Cancelling after the invoice](/business-flows/admin-ordering-and-zones#cancelling-after-the-invoice).
+An invoiced order that no parcel has taken is cancelled with Cancel and refund, which issues a "not sent" credit note for each invoice in the same transaction (kind `not_sent`): every piece and the delivery charge, with the pieces back in stock at the cost the invoice recorded. Pieces cancelled while they wait for a parcel get the same note without the delivery charge. The invoice itself stands; it is never edited or cancelled. See [Cancelling after the invoice](/business-flows/admin-ordering-and-zones#cancelling-after-the-invoice).
 
 An order line is on one issued tax invoice only. The invoice step refuses a line that is already billed, and a unique key on issued invoices (order and line) is built by the release step "One tax invoice per order line" once no line is on two invoices; lines that are get listed for the accountant.
 

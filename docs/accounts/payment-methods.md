@@ -55,7 +55,7 @@ A UPI or QR code, a card machine or a courier can't take a payment until it, or 
 
 `GET /admin/payment-methods/choices?screen=&locationId=` gives a screen its methods (switched-off rows and rows used elsewhere left out, rows without a bank greyed) and each method's instruments.
 
-| Screen                          | What changes                                                                                                                                                                                                                                                            |
+| Screen                          | How the method is picked                                                                                                                                                                                                                                                |
 | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Counter › Take payment          | One row per method taken at the store's counter, with a **Which** column for the machine or QR code.                                                                                                                                                                    |
 | Orders › Record payment         | The method list, then a field named by kind (Paid to, Machine, Into, Courier) before the reference.                                                                                                                                                                     |
@@ -87,6 +87,6 @@ Settlements › Import payout file lists the card machine providers and couriers
 
 ## In the books
 
-Each level that holds its own bank gets its own clearing ledger (role `payment_method_clearing_<row>`, also `payment_method_clearing`) inside **Money on its way to the bank**, a group under current assets added by version 9 of the shared chart. Gateway clearings are made there too once the books have the group. Version 5 of each balance sheet lists the group ledger by ledger under other current assets, and finds a method clearing made before the update by its shared role. The shared UPI and card clearing and Payment gateway clearing stay for payments taken before.
+Each level that holds its own bank gets its own clearing ledger (role `payment_method_clearing_<row>`, also `payment_method_clearing`) inside **Money on its way to the bank**, a group under current assets that comes with version 9 of the shared chart. Gateway clearings are made there too once the books have the group. Version 5 of each balance sheet lists the group ledger by ledger under other current assets, and finds a method clearing made while the books lacked the group by its shared role. The shared UPI and card clearing and Payment gateway clearing hold the payments that carry no method row.
 
 Where money lands shows the UPI, bank transfer and courier rows as words: each method's own setting decides.

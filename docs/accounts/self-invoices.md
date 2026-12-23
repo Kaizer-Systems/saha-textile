@@ -21,7 +21,7 @@ source_of_truth:
 
 # Self-invoices and payment vouchers
 
-Some purchases put the GST on the buyer: shop rent from a landlord without GST registration, goods transport, an advocate's fees. For these we make a self-invoice within the days CGST Rule 47A allows after receiving the supply and a payment voucher when we pay (Rule 52). The days are RS-GST's `self_invoice_days` in force on the day received (30, from 1 November 2024; before that no limit), never a figure in code: the API gives each self-invoice its last day (`dueBy`, also on the form for the day received), and the screens show the clock from it. Finished goods bought from an unregistered seller are not reverse charge.
+Some purchases put the GST on the buyer: shop rent from a landlord without GST registration, goods transport, an advocate's fees. For these the business makes a self-invoice within the days CGST Rule 47A allows after receiving the supply, and a payment voucher when it pays (Rule 52). The days are RS-GST's `self_invoice_days` in force on the day received (30, from 1 November 2024; before that no limit), never a figure in code: the API gives each self-invoice its last day (`dueBy`, also on the form for the day received), and the screens show the clock from it. Finished goods bought from an unregistered seller are not reverse charge.
 
 ## The reverse-charge list
 
@@ -72,10 +72,10 @@ is paid and cancelled instead, and the supplier's statement leaves it out.
 
 Every payment to a supplier gets a paper, made with the payment and never edited. Which paper follows what the payment is (`MONEY_PAPERS` in `packages/core-domain/src/orders/numbering.ts`):
 
-- A payment under reverse charge (of a self-invoice, or of an expense bill on which we pay the GST ourselves) gets a **payment voucher** (`PV/26-27/000007`), the GST paper of s.31(3)(g) and Rule 52. It is numbered in the series of the GST registration the self-invoice is made under.
+- A payment under reverse charge (of a self-invoice, or of an expense bill on which the business pays the GST itself) gets a **payment voucher** (`PV/26-27/000007`), the GST paper of s.31(3)(g) and Rule 52. It is numbered in the series of the GST registration the self-invoice is made under.
 - Every other payment to a supplier (a stock bill, an ordinary expense bill, an advance) gets a **supplier payment** (`SP/26-27/000007`), which is not a GST paper and is counted for the company.
 
-Each record keeps the paper it was issued on (`paper`) and the registration that counted its number (`gstRegistrationId`). A paper issued before the split keeps its `PV/…` number. Accounts › Payment vouchers lists both.
+Each record keeps the paper it was issued on (`paper`) and the registration that counted its number (`gstRegistrationId`). A supplier payment that was issued a `PV/…` number keeps it. Accounts › Payment vouchers lists both.
 
 A self-invoice is numbered in the Self-invoice series of the GST registration it is made under: the one its **Received at** location falls under by the one location rule (its own, else the home registration). Received at is the location that received the service; for rent, the location of the building. A new self-invoice must name it (`location_needed` otherwise), the person must work there, and its State decides CGST and SGST or IGST. A self-invoice made by posting a bill from abroad follows the bill's location the same way.
 

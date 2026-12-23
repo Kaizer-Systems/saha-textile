@@ -1,7 +1,7 @@
 /* ============================================================================
  * NEXT-GEN-UI · Request Flight Simulator
  * ----------------------------------------------------------------------------
- * A photon steps through one request (POST /orders) across the six boundaries.
+ * A photon steps through one request (POST /storefront/checkout/place) across the six boundaries.
  * A "Current execution ↔ Ratified target" toggle reveals GHOST stages. Request
  * correlation, error envelopes, cart ownership, and the order+cart transaction
  * are real. Idempotency and atomic inventory/payment/audit side effects remain

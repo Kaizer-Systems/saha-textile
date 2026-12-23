@@ -159,7 +159,7 @@ const journeys: Journey[] = [
 		status: 'scaffolded',
 		summary: 'Create a durable order and separate payment attempt without exposing gateway secrets to Angular.',
 		current:
-			'POST /orders saves the order and removes the cart in one transaction. Idempotency, stock, payment attempts and provider adapters do not exist.',
+			'POST /storefront/checkout/place saves the order under an idempotency key, holds its stock for 15 minutes and starts a payment attempt: CCAvenue for INR, PayPal for other currencies. The payment attempt is saved after the order’s transaction.',
 		target: 'The server selects CCAvenue for INR and PayPal for other currencies. One atomic write snapshots order lines, prices, exchange rate, tax, promotions, shipping and the payment attempt.',
 		recovery:
 			'An idempotency key prevents duplicate orders. Failed, cancelled, pending and delayed payments stay distinct and recoverable.',
@@ -171,7 +171,8 @@ const journeys: Journey[] = [
 			'Verify callback/webhook and transition status',
 		],
 		sources: [
-			'apps/api/src/orders',
+			'apps/api/src/shop-checkout',
+			'packages/contracts/src/checkout.ts',
 			'packages/contracts/src/order.ts',
 			'packages/core-domain/src/ports/payment-gateway.port.ts',
 			'docs/engineering-live-context/saha-textile-technical-knowledgebase.mdx',

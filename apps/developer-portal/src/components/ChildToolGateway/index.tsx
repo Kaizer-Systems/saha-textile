@@ -488,7 +488,7 @@ function RequestWormholeScene() {
 					<div className={styles.requestOrigin}>
 						<span>REQUEST</span>
 						<strong>POST</strong>
-						<code>/orders</code>
+						<code>/admin/orders</code>
 						<small>JSON · APPLICATION CONTRACT</small>
 					</div>
 				}
@@ -1065,7 +1065,7 @@ function RequestWormholeTransition({ persona }: { persona: GatewayPersona }) {
 						<div className={styles.operationPacket}>
 							<span>REQUEST</span>
 							<strong>POST</strong>
-							<code>/orders</code>
+							<code>/admin/orders</code>
 							<i>JSON BODY</i>
 						</div>
 					}
@@ -1082,13 +1082,13 @@ function RequestWormholeTransition({ persona }: { persona: GatewayPersona }) {
 					<div className={styles.flightOperation}>
 						<strong>OPERATIONS</strong>
 						<span>Orders</span>
-						<b>POST /orders</b>
-						<span>GET /orders/:id</span>
+						<b>POST /admin/orders</b>
+						<span>GET /admin/orders/:id</span>
 					</div>
 					<div className={styles.flightRequest}>
 						<strong>TEST REQUEST</strong>
-						<span>POST /orders</span>
-						<code>{'{ "items": […], "currency": "INR" }'}</code>
+						<span>POST /admin/orders</span>
+						<code>{'{ "cart": {…}, "idempotencyKey": "…" }'}</code>
 						<small>AUTH · CSRF · RBAC VERIFIED</small>
 						<b>SEND REQUEST →</b>
 					</div>
@@ -1096,7 +1096,7 @@ function RequestWormholeTransition({ persona }: { persona: GatewayPersona }) {
 						<strong>RESPONSE</strong>
 						<b>201 CREATED</b>
 						<span>128 ms</span>
-						<code>{'{ "orderId": "…", "status": "created" }'}</code>
+						<code>{'{ "order": { "orderNumber": "…" }, … }'}</code>
 					</div>
 				</div>
 			</div>

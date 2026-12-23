@@ -6,8 +6,6 @@
 		"apps/api/src/shop-checkout/shop-checkout.service.ts",
 		"apps/api/src/shop-checkout/shop-payments.service.ts",
 		"apps/api/src/admin-orders/order-stock.ts",
-		"apps/api/src/orders/orders.controller.ts",
-		"apps/api/src/orders/orders.service.ts",
 		"apps/api/src/auth/session.guard.ts",
 		"apps/api/src/auth/ownership.ts",
 		"apps/api/src/common/csrf.guard.ts",
@@ -20,8 +18,7 @@
 		"packages/adapters-db-mongo/src/transaction-manager.ts",
 		"packages/adapters-db-mongo/test/transaction.test.ts",
 		"packages/adapters-db-mongo/test/order-cart-transaction.test.ts",
-		"apps/api/src/cart/cart.service.ts",
-		"packages/adapters-db-mongo/src/repositories/order.repository.ts",
+		"apps/api/src/shop-checkout",
 		"docs/engineering-live-context/api-db-development-roadmap-with-pending-decision-gates.mdx"
 	],
 	"method": "POST",
@@ -98,7 +95,7 @@
 			"sublabel": "Unit of work",
 			"kind": "real",
 			"file": "apps/api/src/shop-checkout/shop-checkout.service.ts",
-			"current": "`TransactionManagerPort.withTransaction` wraps these steps: take the order number from the document numbers, choose the place the order goes from (`OrderStock.route`), keep the pieces in stock there (`OrderStock.reserve`, a 15 minute hold), create the order with its idempotency key, and pay the gift card and wallet shares. A failure rolls all of them back. A random order number that meets one already given is drawn again, up to four more times.",
+			"current": "`TransactionManagerPort.withTransaction` wraps these steps: take the order number from the document numbers, choose the place the order goes from (`OrderStock.route`), keep the pieces in stock there (`OrderStock.reserve`, a 15 minute hold), create the order with its idempotency key, and pay the gift card and wallet shares. A failure rolls all of them back. When the order number meets one already given, the whole save runs again, up to four more times, and takes a number again: the two random formats draw new digits. A counting format is not moved past the number that clashed.",
 			"target": "Bring the payment attempt record inside the same transaction; today it is saved just after it."
 		},
 		{
@@ -106,8 +103,8 @@
 			"label": "Port + Adapter",
 			"sublabel": "Order repository → Mongo",
 			"kind": "real",
-			"file": "packages/adapters-db-mongo/src/repositories/order.repository.ts",
-			"current": "`MongoOrderRepository.create` saves the order with the transaction context passed in, and maps it to the domain `Order`. A duplicate key raises `DuplicateOrderKeyError` for the number or the idempotency key.",
+			"file": "packages/adapters-db-mongo/src/repositories/orders-build.repository.ts",
+			"current": "`MongoAdminOrderRepository.create` saves the order with the transaction context passed in, and maps it to the domain `Order`. A duplicate key raises `DuplicateOrderKeyError` for the number or the idempotency key.",
 			"target": "Keep repositories accepting the opaque transaction context only through their ports."
 		},
 		{

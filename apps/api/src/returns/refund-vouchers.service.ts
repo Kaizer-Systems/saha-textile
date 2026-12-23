@@ -209,7 +209,7 @@ export class RefundVouchersService {
 		// OD11 Q2: invoiced pieces cancelled before they left are credited with a price-adjustment note.
 		@Optional()
 		@Inject(ReturnsService)
-		private readonly creditNotes: Pick<ReturnsService, 'priceAdjustment'> | null = null,
+		private readonly creditNotes: Pick<ReturnsService, 'priceAdjustment' | 'notSent' | 'issue'> | null = null,
 		// Owner, 29 Nov: PayPal payments (and the wallet's own share) go back to the customer's wallet, never through PayPal.
 		@Optional() @Inject(WalletService) private readonly wallet: Pick<WalletService, 'move'> | null = null,
 		// Delivery charges brief SC6: a live payment link asking more than the order still owes is cancelled.
@@ -281,15 +281,23 @@ export class RefundVouchersService {
 	}
 
 	/**
-	 * C1: cancel a paid order that has no tax invoice yet, and give its money back with a voucher for each payment.
+	 * C1: cancel a paid order none of which has left, and give its money back with a voucher for each payment.
 	 * The cancel, the vouchers "to send" and the payments' caps are one transaction; the vouchers are then sent one by one.
 	 * A-74: bought gift cards that can still be undone are undone in that transaction and refunded with the rest; a card
 	 * someone has added or spent is kept, and its money is not refunded.
+	 *
+	 * OS-04 (audit verdict, 23 Dec 2026; owner: "after the invoice, always a credit note"): an order whose tax invoice
+	 * is made but which no parcel has taken is cancelled here too. In the cancel's own transaction each of its invoices
+	 * gets a "not sent" credit note for every piece still on it, with its delivery charge, issued at once: the goods go
+	 * back into stock at the cost the invoice recorded. The note's money goes back from the note (Refund now, the credit
+	 * note's own refund path); only what no note covers gets refund vouchers here. The result names the notes.
 	 */
 	async cancelAndRefund(orderId: string, write: CancelAndRefundWrite, actor: Actor, now = new Date()) {
 		const before = await this.order(orderId);
-		const invoiced = (await this.invoices.listForOrder(orderId)).some((i) => i.status === 'issued');
-		if (invoiced) throw new ConflictException(accountsRefusal('refund_after_invoice_needs_credit_note'));
+		const invoices = (await this.invoices.listForOrder(orderId)).filter((i) => i.status === 'issued');
+		// A set-off is worked out on the order's payments; with a credit note in the way it is made from the note.
+		if (invoices.length && (write.refund.how === 'set_off' || !this.creditNotes))
+			throw new ConflictException(accountsRefusal('refund_after_invoice_needs_credit_note'));
 		// A payment part given back already (pieces cancelled, OD11 Q2) gives back only what is left.
 		const paid = this.open(await this.adminOrders.moneyOf(before));
 		if (!paid.length) throw new ConflictException(accountsRefusal('nothing_to_refund'));
@@ -333,6 +341,27 @@ export class RefundVouchersService {
 			// The intent: in the cancel's own transaction, after its gift cards are undone. What goes back is what the
 			// cancelled order owes back by the rule (all it holds, less a gift card it can no longer take back).
 			async (context, cancelled) => {
+				// OS-04: the credit notes first, so their money counts as on its way back and gets no voucher.
+				for (const invoice of invoices) {
+					const note = await (this.creditNotes as Pick<ReturnsService, 'notSent'>).notSent(
+						orderId,
+						{
+							invoiceId: invoice.id,
+							// Every piece still on the invoice: the note's own rule takes off what earlier notes credited.
+							pieces: invoice.lines.map((line) => ({ lineId: line.lineId, quantity: line.quantity })),
+							delivery: true,
+							refundTo: 'original_payment',
+						},
+						actor.id,
+						now,
+					);
+					await (this.creditNotes as Pick<ReturnsService, 'issue'>).issue(
+						note.id,
+						note.version,
+						actor.id,
+						now,
+					);
+				}
 				const worked = await this.adminOrders.moneyOf(cancelled);
 				const shares = this.shares(worked, toPaise(worked.money.toRefundINR));
 				let owedPaise = setOff ? toPaise(setOff.owedINR) : 0;
@@ -369,6 +398,7 @@ export class RefundVouchersService {
 				}
 				made = await this.saveIntents(cancelled, intents, actor, now, context);
 			},
+			{ withCreditNote: invoices.length > 0 },
 		);
 		// B10-PROMO: the order's promotional gift card money went back to its cards in the cancel's own step.
 		return this.sendAll(made, actor.id, now);
@@ -684,9 +714,14 @@ export class RefundVouchersService {
 	}
 
 	/**
-	 * OD11 Q2: pieces still waiting for a parcel are cancelled through the order's own step (back on sale, the balance
-	 * worked out again). Pieces already on a tax invoice get a price-adjustment credit note draft, refunded from it once
-	 * issued; the rest of what was paid ahead comes back now with refund vouchers, payment by payment.
+	 * OD11 Q2: pieces still waiting for a parcel are cancelled through the order's own step (the balance worked out
+	 * again); what was paid ahead for pieces on no invoice comes back now with refund vouchers, payment by payment.
+	 *
+	 * OS-03 (audit verdict, 23 Dec 2026): a piece its stock-out note's tax invoice already sold gets a "not sent" credit
+	 * note, issued in the cancel's own transaction: the piece goes back into stock at the place it was sold from, at the
+	 * cost the invoice recorded (Dr Stock in hand, Cr Cost of goods sold), and its money goes back from the note
+	 * (Refund now). A piece an older invoice billed before its parcel was sold (an order from before stock-out notes) is
+	 * still kept for the order: the cancel lets go of it and it gets a price-adjustment draft, as before.
 	 */
 	async cancelWaitingPieces(
 		orderId: string,
@@ -708,12 +743,20 @@ export class RefundVouchersService {
 		await this.refuseFor(paid, asked, before);
 		// Money to give back needs a location to keep its voucher at: refused before any piece is cancelled.
 		if (paid.length) await this.locationOf(before);
-		// Pieces already on a tax invoice are credited at what the buyer paid for each (after the line's coupon share),
-		// with one note per invoice (review A2, A4). NA-30: each line says how many pieces it cancels.
+		// OS-03: pieces the invoice sold out of stock (nothing is kept for the order any more), by invoice.
+		const soldPieces = write.pieces.flatMap((piece) => {
+			const line = before.lines.find((row) => row.lineId === piece.lineId);
+			const invoiceId = invoiceOf.get(piece.lineId);
+			return line && invoiceId && !line.held
+				? [{ invoiceId, lineId: piece.lineId, quantity: piece.quantity }]
+				: [];
+		});
+		// Pieces on an older invoice and still kept for the order are credited at what the buyer paid for each (after the
+		// line's coupon share), with one note per invoice (review A2, A4). NA-30: each line says how many pieces it cancels.
 		const credit = write.pieces.flatMap((piece) => {
 			const line = before.lines.find((row) => row.lineId === piece.lineId);
 			const invoiceId = invoiceOf.get(piece.lineId);
-			return line && invoiceId
+			return line && invoiceId && line.held
 				? [
 						{
 							invoiceId,
@@ -730,6 +773,25 @@ export class RefundVouchersService {
 		// with the payments' caps, and the order's money is worked out. A second press on the same revision changes nothing.
 		await this.adminOrders.cancelWaiting(orderId, write, actor, now, async (context, shrunk) => {
 			notes.length = 0;
+			// OS-03: issued at once, so the pieces are back in stock and out of Cost of goods sold with the cancel.
+			for (const invoiceId of new Set(soldPieces.map((row) => row.invoiceId)))
+				if (this.creditNotes) {
+					const note = await this.creditNotes.notSent(
+						orderId,
+						{
+							invoiceId,
+							pieces: soldPieces
+								.filter((row) => row.invoiceId === invoiceId)
+								.map(({ lineId, quantity }) => ({ lineId, quantity })),
+							// A parcel has left: the delivery was supplied.
+							delivery: false,
+							refundTo: 'original_payment',
+						},
+						actor.id,
+						now,
+					);
+					notes.push(await this.creditNotes.issue(note.id, note.version, actor.id, now));
+				}
 			for (const invoiceId of new Set(credit.map((row) => row.invoiceId)))
 				if (this.creditNotes)
 					notes.push(
@@ -844,8 +906,11 @@ export class RefundVouchersService {
 					now,
 					context,
 				);
-				// B10-PROMO: pieces left out were never supplied, so, as on a cancel, their promotional share goes back to
-				// its cards. The pieces stay on the order's lines, so their value is kept with it.
+				// OS-18 (audit verdict, 23 Dec 2026): the promotional share of pieces left out goes back to its cards when
+				// the stock-out note is decided, whatever happens to the held money. An order whose note was decided before
+				// that (no give-back on record for left-out pieces) still gets it here, once.
+				if ((fresh.promoBacks ?? []).some((back) => back.reason === 'pieces_left_out' && !back.undoneAt))
+					return undefined;
 				const { valuePaise } = promoMeasure(fresh.lines, leftOutPieces(fresh.lines));
 				return this.promoBack(
 					fresh,

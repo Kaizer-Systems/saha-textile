@@ -77,6 +77,9 @@ import {
 	refundLookup,
 	notePromoBack,
 	noteTotals,
+	NOT_SENT_REASON,
+	notSentLines,
+	takesPiecesOffOrder,
 	oppositePosting,
 	type OrderPaymentRepository,
 	type OrderReturnRepository,
@@ -361,7 +364,7 @@ export class ReturnsService {
 		// draft still counts: the pieces are off the order already) takes them out of what was bought.
 		const cancelled = piecesGoneBefore(
 			(await this.notes.listForOrder(orderId)).filter(
-				(note) => note.kind === 'price_adjustment' && note.status !== 'cancelled' && !note.debitNoteId,
+				(note) => takesPiecesOffOrder(note) && note.status !== 'cancelled' && !note.debitNoteId,
 			),
 		);
 		return {
@@ -672,7 +675,11 @@ export class ReturnsService {
 		actorId: string | null,
 		now: Date,
 	): Promise<CreditNote> {
-		const all = input.kind === 'price_adjustment' ? lines : [...lines, deliveryShareLine(invoice)];
+		// A "not sent" note brings its own delivery line when the delivery was never supplied (OS-04).
+		const all =
+			input.kind === 'price_adjustment' || input.kind === 'not_sent'
+				? lines
+				: [...lines, deliveryShareLine(invoice)];
 		return CreditNote.parse({
 			id: `cn_${randomUUID()}`,
 			status: 'draft',
@@ -799,6 +806,58 @@ export class ReturnsService {
 		this.refuseIfProblems(note, invoice, await this.credited(invoice.id, null), istDay(now));
 		await this.notes.insert(note);
 		await this.log(actorId, 'creditNote.draft', 'creditNote', note.id, { kind: 'price_adjustment' });
+		return note;
+	}
+
+	/**
+	 * OS-03, OS-04 (audit verdict, 23 Dec 2026; owner: "after the invoice, always a credit note"): the credit note for
+	 * pieces on a tax invoice that were cancelled before any parcel took them, drafted inside the caller's transaction
+	 * (the cancel's own step, which issues it at once with `issue`). A piece the invoice sold out of stock goes back in
+	 * at the cost the invoice recorded; `delivery` credits the invoice's delivery charge in full, for an order none of
+	 * which has left. One note per invoice.
+	 */
+	async notSent(
+		orderId: string,
+		write: {
+			invoiceId: string;
+			pieces: readonly { lineId: string; quantity: number }[];
+			delivery: boolean;
+			refundTo: RefundTo;
+		},
+		actorId: string | null,
+		now = new Date(),
+	): Promise<CreditNote> {
+		const invoice = await this.invoice(write.invoiceId);
+		if (invoice.orderId !== orderId || invoice.status !== 'issued')
+			throw new BadRequestException(accountsRefusal('credit_note_problem:nothing_to_credit'));
+		const order = await this.order(orderId);
+		refuseAccountWithoutBusiness(write.refundTo, order);
+		const credited = await this.credited(invoice.id, null);
+		const deliveryBefore = (await this.notes.listForInvoice(invoice.id))
+			.filter(inForce)
+			.flatMap((note) => note.lines.filter((line) => line.delivery))
+			.reduce((sum, line) => sum + Math.round(line.totalINR * 100), 0);
+		const lines = notSentLines(
+			invoice,
+			write.pieces.map((piece) => {
+				const line = order.lines.find((row) => row.lineId === piece.lineId);
+				// Sold by its stock-out note's invoice (nothing is kept for the order any more), at the cost recorded.
+				return { ...piece, sold: !!line && !line.held, unitCostINR: line?.unitCostINR ?? null };
+			}),
+			credited.pieces,
+			credited.taken,
+			{ credit: write.delivery, creditedBeforeINR: deliveryBefore / 100 },
+		);
+		const note = await this.draft(
+			invoice,
+			{ kind: 'not_sent', reason: NOT_SENT_REASON, refundTo: write.refundTo, returnId: null, shipmentId: null },
+			lines,
+			actorId,
+			now,
+		);
+		this.refuseIfProblems(note, invoice, credited, istDay(now));
+		await this.notes.insert(note);
+		await this.log(actorId, 'creditNote.draft', 'creditNote', note.id, { kind: 'not_sent' });
 		return note;
 	}
 
@@ -1487,13 +1546,12 @@ export class ReturnsService {
 		if (!this.giftCards || leftPaise <= 0 || !notePromoBack(note)) return;
 		const goods = note.lines.filter((line) => !line.delivery);
 		// A price note for cancelled pieces lowers their lines by what was paid for them; a goods note names its pieces.
-		const valuePaise =
-			note.kind === 'price_adjustment'
-				? goods.reduce((sum, line) => sum + Math.round(line.totalINR * 100), 0)
-				: promoMeasure(
-						order.lines,
-						goods.map((line) => ({ lineId: line.lineId, quantity: line.quantity })),
-					).valuePaise;
+		const valuePaise = takesPiecesOffOrder(note)
+			? goods.reduce((sum, line) => sum + Math.round(line.totalINR * 100), 0)
+			: promoMeasure(
+					order.lines,
+					goods.map((line) => ({ lineId: line.lineId, quantity: line.quantity })),
+				).valuePaise;
 		const sharePaise = promoShareOf({ leftPaise, carryingPaise: promoCarryingPaise(order), valuePaise });
 		if (sharePaise <= 0) return;
 		const round = refundUndos(note);

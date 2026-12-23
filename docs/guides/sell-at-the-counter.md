@@ -26,7 +26,7 @@ This guide is for the person at the till. It covers a sale, an exchange or retur
 
 ## Who does this and what they need
 
-The **Counter staff** role holds everything a sale needs. A person with another role needs these permissions, shown here as the Roles screen names them:
+The **Counter staff** role holds what a sale and an exchange need, with the two exceptions named under the table. A person with another role needs these permissions, shown here as the Roles screen names them:
 
 | To do this                                       | Permission on the Roles screen                              | Code                         |
 | ------------------------------------------------ | ----------------------------------------------------------- | ---------------------------- |
@@ -43,7 +43,7 @@ Three more things must be true:
 - The shop has a cash box of the kind **Day sheet** (set in **Settings › Cash boxes**). A shop without one never shows the counter switch.
 - You are on the shop's payroll, or a colleague who is can be named as the salesman. Every counter bill names one.
 
-The Counter staff role does not hold **Give money back**. A person with that role can make an exchange where the buyer pays the difference or the values are equal. An exchange that hands cash back needs someone who holds the permission.
+The Counter staff role holds neither **Give money back** nor **Add businesses**. A person with that role can make an exchange where the buyer pays the difference or the values are equal; an exchange that hands cash back needs someone who holds the permission. A business that is not on file is added by someone who may add businesses, such as a Store manager.
 
 ## Before the first sale of the day: open the cash sheet
 
@@ -185,4 +185,5 @@ A cashier sees the cashier's copy, which leaves out the cash amount and the net.
 - [Tax invoices](../accounts/tax-invoices.md): what the invoice carries and how it is numbered.
 - [Returns and credit notes](../accounts/returns-and-credit-notes.md): the credit note an exchange makes.
 - [Sales commission](../accounts/sales-commission.md): what naming a salesman leads to.
+- [Locations](../admin/locations.md): shops, their cash boxes, and working at a location or only looking at it.
 - [Users, roles and audit](../admin/users-roles-and-audit.md): roles, permissions and the locations a person works at.

@@ -27,7 +27,7 @@ This guide covers making the order, choosing how it is paid, sending a payment r
 
 ## Who does this and what they need
 
-The **Counter staff** and **Store manager** roles can do every step except those marked. Permissions are shown as the Roles screen names them.
+The **Counter staff** and **Store manager** roles can do every step, with the exceptions named under the table. Permissions are shown as the Roles screen names them.
 
 | To do this                                              | Permission on the Roles screen                   | Code               |
 | ------------------------------------------------------- | ------------------------------------------------ | ------------------ |
@@ -41,7 +41,7 @@ The **Counter staff** and **Store manager** roles can do every step except those
 | Add an Indian invoice address to an order sent abroad   | Orders › Add the invoice address                 | `order.address`    |
 | Allow one order over a business's credit limit          | Customers › Allow an order over the credit limit | `business.approve` |
 
-The Counter staff role does not hold the last permission. The **Customer support** role can send payment requests and add the invoice address on an existing order, and cannot create an order or record a payment.
+Two rows are exceptions. The Counter staff role does not hold **Add businesses**. Neither role holds **Allow an order over the credit limit**: with the starting roles it stays with the Administrator until it is given to someone as an extra permission. The **Customer support** role can send payment requests and add the invoice address on an existing order, and cannot create an order or record a payment.
 
 ## Step 1: Choose the buyer and fill the cart
 
@@ -160,11 +160,11 @@ For money sent from abroad by bank, the pop-up's **From abroad** tab asks for th
 An open order suits a buyer who chooses pieces over several days. Its page shows "Open order since …", the pieces held, and a **Balance** card with **Goods so far**, what is paid and **Due now**.
 
 - **Add pieces** opens Create order for this order. Add to the cart and press **Add to order …**. The pieces are held from the moment they are added.
-- The bin icon on a line removes those pieces and frees them.
+- The remove button on a line (**Remove these pieces**) takes those pieces off the order and frees them.
 - **Record payment** and **Request online payment** work at any time. An online request can only be for the amount due.
 - **Close the order** stops adding pieces. The pop-up works out the shipping for one parcel and shows **Order total**, **Paid so far** and **Due to close**. Under **Then**, choose to request the amount online, to close and take the shipping by hand later, or, for a business, to put the amount on its account. Press **Close the order**.
 
-A closed order that is paid, or on account, becomes Placed and carries on to packing. One that still waits for money becomes Awaiting payment.
+A closed order that is paid, or on account, carries on to packing. One that still waits for money becomes Awaiting payment.
 
 ## What the order page tells you to do
 
@@ -197,7 +197,9 @@ The same orders are counted under **Needs attention** at the top of **Orders ›
 
 ## Behind this guide
 
-- [Admin ordering and zones](../business-flows/admin-ordering-and-zones.md): the rules of Create order, zones and business buyers.
+- [Create order](../admin/create-order.md): the buyer, the product cards, the cart, the checkout and every payment card.
+- [Orders list and order page](../admin/orders-list-and-order-page.md): the order page card by card, payments typed by hand and payment requests.
+- [Admin ordering and zones](../business-flows/admin-ordering-and-zones.md): how ordering in the admin fits together, with zones and business buyers.
 - [Checkout](../business-flows/checkout.md): how an order is priced, whole rupees and the stock hold.
 - [Payment and order lifecycle](../business-flows/payment-and-order-lifecycle.md): order statuses and what moves an order between them.
 - [Payment methods](../accounts/payment-methods.md): which ways of paying are offered where, and the bank behind each.

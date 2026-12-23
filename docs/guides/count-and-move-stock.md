@@ -22,7 +22,7 @@ Nothing here is ever edited or deleted afterwards. A mistake is put right by a n
 
 ## Who does this and what they need
 
-The **Godown and packing** role holds everything below except approving write-offs. The **Store manager** role holds all of it. Permissions are shown as the Roles screen names them, all under **Stock**.
+The **Godown and packing** role holds everything below except approving write-offs and seeing cost. The **Store manager** role holds everything except seeing cost. Permissions are shown as the Roles screen names them, all under **Stock**.
 
 | To do this                                                | Permission                          | Code                 |
 | --------------------------------------------------------- | ----------------------------------- | -------------------- |
@@ -191,5 +191,6 @@ The good pieces join the receiving location's stock at the cost they left with. 
 - [Stock transfers](../accounts/transfers.md): the steps, the documents and the postings of a transfer.
 - [E-invoice and e-way bill](../gst-edocs/overview.md): when a moving consignment needs an e-way bill.
 - [General ledger](../accounts/general-ledger.md): the entries a write-off and a transfer make.
+- [Locations](../admin/locations.md): warehouses and stores, and working at a location or only looking at it.
 - [Users, roles and audit](../admin/users-roles-and-audit.md): where a person works, and the audit trail.
 - [Receive a purchase and pay the supplier](./receive-a-purchase-and-pay-the-supplier.md): how stock comes in.

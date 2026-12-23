@@ -187,6 +187,7 @@ A sent return can be withdrawn with **Cancel this return**, which puts its stock
 ## Behind this guide
 
 - [Purchases and stock](../admin/purchases-and-stock.md): numbering, supplier bill numbers, quantities and money, settings and who sees which purchase.
+- [TDS](../accounts/tds.md): the sections and limits behind **Deduct TDS**, and paying the tax deducted.
 - [Expense bills](../accounts/expense-bills.md): bills for services and expenses, which are not goods for resale.
 - [General ledger](../accounts/general-ledger.md): the entries a posted purchase and a payment make.
 - [Banks](../accounts/banks.md): the bank ledgers a payment is made from.

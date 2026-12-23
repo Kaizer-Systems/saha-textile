@@ -94,7 +94,7 @@ When every piece on a note is marked, **Make the tax invoice** switches on for a
     | **Refund it by bank transfer**      | The money is paid to the buyer's bank account.                                                                   |
     | **Use it for a different item**     | Opens Create order for the same buyer with the amount already paid.                                              |
 
-    Giving money back needs Orders › Edit orders and Orders › Give money back (`order.edit`, `refund.action`). Without them the money is held, and someone who holds them gives it back later from the **Held** card on the order.
+    Giving money back needs Orders › See orders and Orders › Give money back (`order.index`, `refund.action`). The wallet and a different item are offered only for a buyer with an account, and a different item also needs Orders › Create order. Without the permissions the only choice is to hold the money, and someone who holds them gives it back later from the **Held** card on the order.
 
 4. Read **What this changes** and press **Make the tax invoice**.
 
@@ -111,10 +111,10 @@ An order that goes from two places gets one tax invoice from each. When the last
 
 The **E-invoice and e-way bill** card appears on an order that needs either document. A badge says how the shop makes them: **Connected** (sent to the government system by the software) or **By hand** (made on the government portal and typed in).
 
-| Document       | Needed for                                                                                       | Button                  |
-| -------------- | ------------------------------------------------------------------------------------------------ | ----------------------- |
-| **E-invoice**  | A business's order, while e-invoices are switched on in **Settings › E-invoice and e-way bill**. | **Generate e-invoice**  |
-| **E-way bill** | Goods at or above the value the GST rules set for the journey.                                   | **Generate e-way bill** |
+| Document       | Needed for                                                                                                                            | Button                  |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
+| **E-invoice**  | A business's order, once the shop's GSTIN is e-invoice enabled (**Settings › E-invoice and e-way bill**, **E-invoice enabled from**). | **Generate e-invoice**  |
+| **E-way bill** | Goods at or above the value the GST rules set for the journey.                                                                        | **Generate e-way bill** |
 
 With a connection, the button makes the document and fills in its number. By hand, it opens a pop-up:
 
@@ -188,6 +188,9 @@ A parcel can also be corrected here: its courier, tracking number and link can c
 
 ## Behind this guide
 
+- [Order fulfilment](../business-flows/order-fulfilment.md): the path of a paid order to a delivered parcel, with the rules behind every step of this guide.
+- [Order routing](../admin/order-routing.md): how the location an order ships from is chosen, and Assign location.
+- [Orders list and order page](../admin/orders-list-and-order-page.md): the order page card by card.
 - [Payment and order lifecycle](../business-flows/payment-and-order-lifecycle.md): the order statuses and what moves an order between them.
 - [Tax invoices](../accounts/tax-invoices.md): what the invoice carries, its number and its posting.
 - [Returns and credit notes](../accounts/returns-and-credit-notes.md): credit notes, debit notes and the supplementary invoice for an extra delivery charge.
@@ -195,4 +198,5 @@ A parcel can also be corrected here: its courier, tracking number and link can c
 - [E-invoice and e-way bill](../gst-edocs/overview.md): the two paths and their settings.
 - [Shipping](../admin/shipping.md): shipping rules and couriers.
 - [Purchases and stock](../admin/purchases-and-stock.md): held stock and stock by location.
+- [Locations](../admin/locations.md): working at a location or only looking at it.
 - [Users, roles and audit](../admin/users-roles-and-audit.md): roles, permissions and where a person works.

@@ -39,6 +39,7 @@ import {
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
+import { codedRefusal } from '../common/coded-refusal';
 import { AccessService, type PersonAccess, refuseGrant } from '../access/access.service';
 import { EXTRA_PERMISSION_REPOSITORY } from '../access/access.tokens';
 import { StaffIdService } from '../access/staff-id.service';
@@ -132,7 +133,10 @@ export class AdminInviteService {
 		// An existing operator account is not re-invited: changing an established user's role
 		// is a different, separately audited operation.
 		const existing = await this.authUsers.findAuthStateByIdentifier(emailNormalized);
-		if (existing) throw new BadRequestException('An account already exists for that address');
+		if (existing)
+			throw new BadRequestException(
+				codedRefusal('account_exists', 'An account already exists for that address', 'email'),
+			);
 
 		// Checked before the ID is claimed, so a refused invitation does not use a number up; checked again inside
 		// the transaction, on what is true at that moment.
@@ -261,7 +265,9 @@ export class AdminInviteService {
 			return await this.transactions.withTransaction(work);
 		} catch (error) {
 			if (error instanceof InvitePendingError && error.emailNormalized === emailNormalized)
-				throw new BadRequestException('An invitation is already pending for that address');
+				throw new BadRequestException(
+					codedRefusal('invite_pending', 'An invitation is already pending for that address', 'email'),
+				);
 			throw error;
 		}
 	}
@@ -358,7 +364,8 @@ export class AdminInviteService {
 				staffId: invite.staffId,
 				firstName,
 				surname,
-				displayName: `${firstName} ${surname}`,
+				// A person with a one-word name has no surname: no trailing space.
+				displayName: `${firstName} ${surname}`.trim(),
 				// The level comes from the role (Users and Roles Q4), as the role has it now.
 				role: granted.role.baseRole,
 				status: 'active',
@@ -490,7 +497,9 @@ export class AdminInviteService {
 		if (places) {
 			// Setting where a person works needs its own permission, as on Edit user.
 			if (!inviter.permissions.includes('location.edit'))
-				throw new ForbiddenException('You may not set where people work');
+				throw new ForbiddenException(
+					codedRefusal('places_not_yours', 'You may not set where people work', 'places'),
+				);
 			const refused = await this.placesRefused(inviter, places, context);
 			if (refused) refuseGrant(refused);
 		}
@@ -511,7 +520,8 @@ export class AdminInviteService {
 		invite: AdminInvite,
 		context: TransactionContext,
 	): Promise<{ role: Role; extras: PermissionCode[] } | null> {
-		if (!invite.roleId || !invite.firstName || !invite.surname || !invite.staffId) return null;
+		// An empty surname is a person with a one-word name; a missing one is an invitation from before the build.
+		if (!invite.roleId || !invite.firstName || invite.surname == null || !invite.staffId) return null;
 		const inviter = await this.access.of(invite.invitedByUserId, context);
 		if (!inviter || inviter.status !== 'active') return null;
 		const role = await this.roles.findById(invite.roleId, context);

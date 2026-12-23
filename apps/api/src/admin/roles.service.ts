@@ -18,6 +18,7 @@ import {
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
+import { codedRefusal } from '../common/coded-refusal';
 import { AccessService, refuseGrant } from '../access/access.service';
 import { domainRefusal } from '../auth/domain-refusal';
 import {
@@ -87,7 +88,9 @@ export class RolesService {
 			// Read inside the transaction so the caller gets `409 conflict` in words. The unique index on the key is still
 			// what decides when two requests make the same key together: the second one's insert is refused.
 			if (await this.roles.findByKey(request.key, context)) {
-				throw new ConflictException('A role with that key already exists');
+				throw new ConflictException(
+					codedRefusal('role_key_taken', 'A role with that key already exists', 'key'),
+				);
 			}
 			const created = await this.roles.create(role, context);
 			await this.audit.append(

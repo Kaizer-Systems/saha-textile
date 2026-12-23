@@ -84,7 +84,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1278 routes in 54 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1279 routes in 54 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -265,6 +265,7 @@ Every route needs an admin session and the named permission. Effective permissio
 | Method   | Route                                | Access                   | Purpose                                                                                |
 | -------- | ------------------------------------ | ------------------------ | -------------------------------------------------------------------------------------- |
 | `GET`    | `/admin/users`                       | `admin_user.index`       | Paginated operator directory                                                           |
+| `GET`    | `/admin/users/givable`               | `admin_user_role.assign` | The roles and extra permissions the signed-in person may give, by the grant rules      |
 | `GET`    | `/admin/users/roles-above-tier`      | `admin_user.index`       | Roles held above the person’s own tier, which grant nothing (F-02, read-only)          |
 | `GET`    | `/admin/users/without-staff-id`      | `admin_user.index`       | Accounts still waiting for a first name and surname, so for their staff ID             |
 | `GET`    | `/admin/users/:userId/authority`     | `admin_user.index`       | The role, extras, places and the resolved permission set of one person                 |

@@ -113,6 +113,11 @@ export type AdminUser = AdminUserProfile;
 export const AdminMeResponse = z.object({
 	user: AdminUserProfile,
 	permissions: z.array(z.string()).default([]),
+	/**
+	 * Whether the person is an Administrator: the Administrator role on an active account, by the server's one
+	 * resolver. The screens read it here (never from the level, which a Store manager shares).
+	 */
+	administrator: z.boolean().default(false),
 	session: SessionInfo,
 	/**
 	 * Owner lock (12 Dec 2026, no year written in code): the company's books year, Settings › Company's "Financial year
@@ -163,7 +168,11 @@ export type AdminPasswordResetRequest = z.infer<typeof AdminPasswordResetRequest
 export const AdminInviteRequest = z.object({
 	email: z.email(),
 	firstName: z.string().trim().min(1).max(60),
-	surname: z.string().trim().min(1).max(60),
+	/**
+	 * May be empty: a person with a one-word name has no surname. The staff ID is then made from the one name (its
+	 * first four letters, filled with `x` when it has fewer).
+	 */
+	surname: z.string().trim().max(60).default(''),
 	roleId: Id,
 	/** Validated against the canonical registry, so an unknown or mistyped code is refused here. */
 	extras: PermissionGrant.optional(),

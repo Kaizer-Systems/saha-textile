@@ -547,13 +547,14 @@ export class AdminAuthController {
 
 		// Worked out by the one resolver the session guard uses (role plus extras), read again here so a route reached
 		// while locked answers the same. The screens gate on exactly what the server enforces.
-		const { permissions } = await this.access.resolve(authState);
+		const { permissions, administrator } = await this.access.resolve(authState);
 		// The books year: Settings › Company's start month (its own default until saved), never read from permissions.
 		const startMonth = yearStartMonthOf((await this.company?.getProfile()) ?? null);
 
 		return {
 			user: await this.auth.publicAdminUser(principal.userId),
 			permissions,
+			administrator,
 			financialYear: { startMonth, current: financialYearOfDay(istDay(new Date()), startMonth) },
 			session: {
 				audience: 'admin',

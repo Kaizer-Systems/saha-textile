@@ -241,7 +241,8 @@ export async function giveStaffIdsToAccounts(): Promise<string> {
 	let given = 0;
 	for (const person of people) {
 		const letters =
-			person.firstName?.trim() && person.surname?.trim()
+			// A surname saved as empty is a person with a one-word name; one never typed (null) still waits.
+			person.firstName?.trim() && person.surname != null
 				? staffIdLetters(person.firstName, person.surname)
 				: null;
 		if (!letters) {

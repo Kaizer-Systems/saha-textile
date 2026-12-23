@@ -577,6 +577,8 @@
 	"ur_refused_location_unknown": "লোকেশনগুলোর একটা নেই, অথবা বন্ধ করা আছে।",
 	"ur_refused_home_location_not_worked_at": "মূল লোকেশন এমন একটা হতে হবে যেখানে তিনি কাজ করেন।",
 	"ur_refused_place_marked_twice": "একটা লোকেশন \"এখানে কাজ করেন\" বা \"শুধু দেখতে পারেন\", দুটো একসঙ্গে নয়।",
+	"ur_refused_role_key_taken": "এই নামে একটি রোল আগে থেকেই আছে। অন্য নাম দিন।",
+	"ur_refused_location_switch_refused": "ওই লোকেশন আপনাকে দেওয়া হয়নি।",
 	"ur_refused_account_exists": "এই ইমেলে আগে থেকেই একটা অ্যাকাউন্ট আছে।",
 	"ur_refused_invite_pending": "এই ইমেলে একটা আমন্ত্রণ আগে থেকেই অপেক্ষায় আছে। ব্যবহারকারী তালিকা থেকে সেটা আবার পাঠান বা ফিরিয়ে নিন।",
 	"ur_refused_own_account": "নিজের অ্যাকাউন্ট নিজে বন্ধ করতে পারবেন না।",

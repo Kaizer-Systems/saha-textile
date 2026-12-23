@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { ForbiddenException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import {
+	type AdminGivableResponse,
 	type AdminUser,
 	type AdminUserAuthorityResponse,
 	type AdminUserAuthState,
@@ -13,6 +14,7 @@ import {
 	type AdminUserStatus,
 	type AuditLog,
 	type PermissionCode,
+	PERMISSION_CODES,
 	PERMISSIONS_NOT_IN_USE,
 	type Role,
 } from '@saha-textile/contracts';
@@ -37,6 +39,7 @@ import {
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
+import { codedRefusal } from '../common/coded-refusal';
 import { AccessService, type PersonAccess, refuseGrant } from '../access/access.service';
 import { EXTRA_PERMISSION_REPOSITORY } from '../access/access.tokens';
 import { StaffIdService } from '../access/staff-id.service';
@@ -148,6 +151,22 @@ export class AdminUsersService {
 				places: placesOf(places.get(user.id)),
 			})),
 		};
+	}
+
+	/**
+	 * What the signed-in person may give: the roles and the extra permissions that pass the same core grant rules the
+	 * server applies when one is given (`mayGiveRole`, `mayGivePermissions`). For the role list of Add user and Edit
+	 * user and the Extra permissions pop-up, so giving roles does not need the right to see the Roles pages.
+	 */
+	async givable(actorUserId: string): Promise<AdminGivableResponse> {
+		const actor = await this.access.of(actorUserId);
+		if (!actor || actor.status !== 'active') return { roles: [], extras: [], administrator: false };
+		const giver = this.access.giver(actor);
+		const roles = (await this.roles.listAll()).filter((role) => mayGiveRole(giver, role) === null);
+		const extras = PERMISSION_CODES.filter(
+			(code) => mayGivePermissions(giver, [code], PERMISSIONS_NOT_IN_USE) === null,
+		);
+		return { roles, extras, administrator: actor.administrator };
 	}
 
 	/** Accounts still waiting for a first name and surname, so for their staff ID (Users and Roles R3). */
@@ -442,7 +461,7 @@ export class AdminUsersService {
 		// Self-disabling is the one action from which an operator cannot recover through this
 		// surface: the very next request would fail the account-active check.
 		if (actorUserId === targetUserId && status !== 'active') {
-			throw new ForbiddenException('You cannot disable your own account');
+			throw new ForbiddenException(codedRefusal('own_account', 'You cannot disable your own account', 'status'));
 		}
 		const changed = await this.transactions.withTransaction(async (context) => {
 			const { actor, target } = await this.parties(actorUserId, targetUserId, context);
@@ -498,7 +517,8 @@ export class AdminUsersService {
 		name: { firstName: string; surname: string },
 		requestId: string | null,
 	): Promise<AdminUserAuthorityResponse> {
-		const displayName = `${name.firstName} ${name.surname}`;
+		// A person with a one-word name has no surname: no trailing space.
+		const displayName = `${name.firstName} ${name.surname}`.trim();
 		const waitsForId = await this.transactions.withTransaction(async (context) => {
 			const { actor, target } = await this.parties(actorUserId, targetUserId, context);
 			this.allow(mayActOnPerson(this.access.giver(actor), this.held(target)));

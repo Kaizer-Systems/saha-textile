@@ -5,6 +5,7 @@ import { AdminRole, AdminUserId, AdminUserStatus } from './admin-role';
 import { Id, IsoDateTime, MAX_PAGE_SIZE, paginated } from './common';
 import { EveryPlace } from './locations';
 import { PermissionCode, PermissionGrant } from './permission';
+import { Role } from './role';
 
 /**
  * Grant a role to an operator (`POST /admin/users/:userId/roles`).
@@ -159,5 +160,25 @@ export const PersonName = z.string().trim().min(1).max(60);
  * Set a person's first name and surname (`PATCH /admin/users/:userId/name`; audit B-22). The staff ID is made from
  * them the first time and never changes after.
  */
-export const AdminUserNameRequest = z.object({ firstName: PersonName, surname: PersonName });
+/** The surname may be empty: a person with a one-word name has none, and their staff ID is made from the one name. */
+export const AdminUserNameRequest = z.object({
+	firstName: PersonName,
+	surname: z.string().trim().max(60).default(''),
+});
 export type AdminUserNameRequest = z.infer<typeof AdminUserNameRequest>;
+
+/**
+ * What the signed-in person may give to someone else (`GET /admin/users/givable`; Users and Roles: you can give only
+ * what you hold). Add user and Edit user read it for the role list and the Extra permissions pop-up, so a person who
+ * may give roles needs no right to see the Roles pages. Worked out by the same core grant rules the server applies
+ * when the role or the extra is given, so the list and the refusal cannot disagree.
+ */
+export const AdminGivableResponse = z.object({
+	/** The roles this person may give: within their level, holding nothing they do not hold themselves. */
+	roles: z.array(Role),
+	/** The permissions this person may give as extras: the ones they hold that are in use. */
+	extras: PermissionGrant,
+	/** An Administrator may give any role and any permission in use. */
+	administrator: z.boolean(),
+});
+export type AdminGivableResponse = z.infer<typeof AdminGivableResponse>;

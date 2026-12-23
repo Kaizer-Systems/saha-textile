@@ -3,6 +3,7 @@ import {
 	Controller,
 	Delete,
 	Get,
+	Header,
 	Param,
 	Patch,
 	Post,
@@ -13,6 +14,7 @@ import {
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
+	type AdminGivableResponse,
 	type AdminUser,
 	type AdminUserAuthorityResponse,
 	type AdminUserListResponse,
@@ -58,6 +60,17 @@ export class AdminUsersController {
 	@ApiOperation({ operationId: 'listAdminUsers', summary: 'Paginated operator directory' })
 	list(@Query(new ZodValidationPipe(AdminUserListQuery)) query: AdminUserListQuery): Promise<AdminUserListResponse> {
 		return this.users.list(query);
+	}
+
+	@Get('givable')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('admin_user_role.assign')
+	@ApiOperation({
+		operationId: 'listGivableRolesAndExtras',
+		summary: 'The roles and extra permissions the signed-in person may give, by the grant rules',
+	})
+	givable(@Principal() principal: AuthenticatedPrincipal): Promise<AdminGivableResponse> {
+		return this.users.givable(principal.userId);
 	}
 
 	@Get('roles-above-tier')

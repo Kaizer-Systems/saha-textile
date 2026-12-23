@@ -663,8 +663,9 @@ export const TEMPLATES = [
 		c: 30,
 		group: 'Orders',
 		isNew: true,
+		// The three subjects share their ending, written once: MSG91 takes at most 255 characters (SUBJECT_MAX).
 		subject:
-			'{{#if is_overdue}}Overdue: {{amount}} for Saha Textile invoice {{invoice_number}}{{else}}{{#if is_due_today}}Due today: {{amount}} for Saha Textile invoice {{invoice_number}}{{else}}Reminder: {{amount}} due on {{due_date}} for Saha Textile invoice {{invoice_number}}{{/if}}{{/if}}',
+			'{{#if is_overdue}}Overdue: {{amount}} for{{else}}{{#if is_due_today}}Due today: {{amount}} for{{else}}Reminder: {{amount}} due on {{due_date}} for{{/if}}{{/if}} Saha Textile invoice {{invoice_number}}',
 		title: 'Payment reminder from Saha Textile',
 		preheader: 'A reminder about an invoice on credit. A copy of the invoice is attached.',
 		variables: {

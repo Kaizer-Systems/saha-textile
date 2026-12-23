@@ -27,6 +27,8 @@ export const registeredName = (key) => `saha_textile_email_${key}`;
 const ADDRESSES = ['shop_origin', 'logo_url', 'seal_url'];
 const TEXTS = ['legal_name', 'gstin', 'shop_address'];
 const HTTPS = /^https:\/\/[^\s"'<>]+$/;
+/** The longest subject MSG91's template editor takes ("Maximum length is 255.", seen 24 Dec 2026), Handlebars included. */
+export const SUBJECT_MAX = 255;
 const isText = (value) => typeof value === 'string' && value.trim() !== '';
 const isStore = (store) => isText(store?.name) && isText(store?.address);
 const escape = (text) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;');
@@ -91,6 +93,11 @@ export function registrable(values) {
 				problems: [
 					...checkTemplate(template.name, html),
 					...checkTemplate(`${template.name} subject`, template.subject),
+					...(template.subject.length > SUBJECT_MAX
+						? [
+								`${template.name} subject: ${template.subject.length} characters, more than the ${SUBJECT_MAX} MSG91 takes`,
+							]
+						: []),
 					...unfilled.map((mark) => `${template.name}: ${mark} has no value`),
 				],
 			};

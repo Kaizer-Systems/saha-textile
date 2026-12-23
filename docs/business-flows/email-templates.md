@@ -109,6 +109,7 @@ The email reads "Someone asked to change the mobile number on your Saha Textile 
 - No scripts, forms, iframes or background images; every image is a PNG or JPG at an absolute address, with alt text.
 - Transactional emails carry no promotion and no unsubscribe link; marketing emails (the newsletter and shop event announcements) carry one and go only to people who agreed.
 - A marketing email says in fixed words what it is and why the reader gets it. MSG91 refuses a marketing template whose body holds little more than variables (“Content Insufficient: Kindly add some more static content to clarify the use-case of the template.”). `newsletter_issue` and `shop_event_announcement` therefore open with a fixed name and line (`masthead` in `templates.mjs`: “The Saha Textile newsletter”, “News from Saha Textile”) and end with a fixed line saying who gets the email and pointing to the Unsubscribe link in the footer.
+- A subject is at most 255 characters, Handlebars included (`SUBJECT_MAX` in `register.mjs`): MSG91's template editor refuses a longer one. A subject with several wordings writes their shared words once, after the `{{/if}}`, as `payment_reminder` does.
 - A 25-line order confirmation stays well under Gmail's ~102 KB clipping limit.
 
 ## Codes: first in the subject, tap-to-select

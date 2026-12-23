@@ -15,6 +15,7 @@ import {
 	tokenValues,
 } from '../src/index.mjs';
 import { layout, totals } from '../src/layout.mjs';
+import { SUBJECT_MAX } from '../src/register.mjs';
 
 /** The production values file, exactly as the build reads it. */
 const PRODUCTION = JSON.parse(readFileSync(new URL('../values/production.json', import.meta.url), 'utf8'));
@@ -56,6 +57,11 @@ describe('the 30 MSG91 email templates', () => {
 				'payment_reminder',
 			]),
 		);
+	});
+
+	it('keeps every subject within the 255 characters MSG91 takes', () => {
+		for (const template of TEMPLATES)
+			expect(template.subject.length, template.name).toBeLessThanOrEqual(SUBJECT_MAX);
 	});
 
 	it('passes MSG91’s Handlebars subset and our email rules, subjects included', () => {

@@ -1,5 +1,6 @@
 import { COLLECTION_NAMES } from './collection-names';
 import { ACCOUNT_STAFF_ID_KEY } from './models/admin-user.model';
+import { BOOKS_IMPORT_KEY } from './models/bank.model';
 import { COMMISSION_ENTRY_KEY } from './models/commission.model';
 import { MESSAGE_CHANNEL_KEY } from './models/governance.model';
 import { HELD_OFFER_SMS_KEY } from './models/held-offer-sms.model';
@@ -9,6 +10,7 @@ import {
 	ORDER_PARCEL_NUMBER_KEY,
 	ORDER_REQUEST_NUMBER_KEY,
 	SOLD_CARD_LINE_KEY,
+	TDS_CHALLAN_KEY,
 } from './models/guarded-indexes';
 import { CONSENT_CUSTOMER_KEY, CONSENT_GUEST_KEY, CONSENT_REQUEST_KEY } from './models/marketing-consent.model';
 import { WELCOME_COUPON_KEY } from './models/orders-build.model';
@@ -221,6 +223,19 @@ export const ONCE_PER: readonly OncePerRule[] = [
 		rule: 'one TDS deduction per source document',
 		collection: COLLECTION_NAMES.TdsDeduction,
 		key: { 'source.type': 1, 'source.id': 1 },
+	},
+	{
+		rule: 'one standing TDS challan per month, section and CIN (undone ones no longer count)',
+		collection: TDS_CHALLAN_KEY.collection,
+		key: TDS_CHALLAN_KEY.key,
+		partialFilterExpression: TDS_CHALLAN_KEY.partialFilterExpression,
+		guarded: true,
+	},
+	{
+		rule: 'one standing books import per set of opening balances, start day and location (undone ones no longer count)',
+		collection: COLLECTION_NAMES.BooksImport,
+		key: BOOKS_IMPORT_KEY.key,
+		partialFilterExpression: BOOKS_IMPORT_KEY.partialFilterExpression,
 	},
 	{ rule: 'one payroll run per month', collection: COLLECTION_NAMES.PayrollRun, key: { month: 1 } },
 	{

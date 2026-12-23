@@ -208,5 +208,22 @@ export const StatutoryFilingModel = payrollModel('StatutoryFiling', COLLECTION_N
 export const StatutoryPaymentModel = payrollModel('StatutoryPayment', COLLECTION_NAMES.StatutoryPayment);
 export const PayrollAdvanceModel = payrollModel('PayrollAdvance', COLLECTION_NAMES.PayrollAdvance);
 export const YearCloseModel = payrollModel('YearClose', COLLECTION_NAMES.YearClose);
-export const BooksImportModel = payrollModel('BooksImport', COLLECTION_NAMES.BooksImport);
+/**
+ * The same opening balances are brought in once: one standing import per `balancesKey` (what was brought in, the day
+ * the books start and the location, as the API names it). An undone import no longer counts, and an import saved
+ * before the key was kept carries none, so it is never in the index.
+ */
+export const BOOKS_IMPORT_KEY = {
+	key: { balancesKey: 1 },
+	partialFilterExpression: { balancesKey: { $type: 'string' }, undoneAt: null },
+} as const;
+const BooksImportSchema = new Schema<AggregateDoc>(
+	{ _id: { type: String, required: true } },
+	{ ...loose, collection: COLLECTION_NAMES.BooksImport },
+);
+BooksImportSchema.index(BOOKS_IMPORT_KEY.key, {
+	unique: true,
+	partialFilterExpression: BOOKS_IMPORT_KEY.partialFilterExpression,
+});
+export const BooksImportModel = reuse('BooksImport', BooksImportSchema);
 export const ExpenseBillModel = payrollModel('ExpenseBill', COLLECTION_NAMES.ExpenseBill);

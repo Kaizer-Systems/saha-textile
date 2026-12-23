@@ -11,13 +11,23 @@ export type ImportSource = z.infer<typeof ImportSource>;
 export const ImportStart = z.enum(['year_start', 'date']);
 export type ImportStart = z.infer<typeof ImportStart>;
 
+/** The most characters of a file one import reads. */
+export const IMPORT_TEXT_MAX_CHARS = 5_000_000;
+/**
+ * The most bytes a request of the import routes may carry: the file's text at its longest as JSON (a character of
+ * ordinary text is up to three bytes; a quote or a line break is written as two), with room for the person's choices.
+ * The API sets it on those routes alone, so the text's own limit above is what a person is refused by, and every
+ * other route keeps the API's ordinary limit.
+ */
+export const IMPORT_BODY_MAX_BYTES = 16 * 1024 * 1024;
+
 /** W1: the file read, and the day the books start (balances are as at the day before). */
 export const ImportInput = z.object({
 	source: ImportSource,
 	start: ImportStart.default('year_start'),
 	startOn: IsoDate,
 	fileName: z.string().trim().max(200).default(''),
-	text: z.string().min(1).max(5_000_000),
+	text: z.string().min(1).max(IMPORT_TEXT_MAX_CHARS),
 });
 export type ImportInput = z.infer<typeof ImportInput>;
 export type ImportInputValue = z.input<typeof ImportInput>;
@@ -78,6 +88,13 @@ export const BooksImport = z.object({
 	createdAt: IsoDateTime,
 	undoneAt: IsoDateTime.nullable().default(null),
 	undoneBy: Id.nullable().default(null),
+	/**
+	 * What was brought in, as one short name: the day the books start, the location and every ledger's opening balance
+	 * (core `importBalancesText`, hashed by the API). Written once with the import and never changed: the same
+	 * balances stand once, so a second click or the same file again brings in nothing more. Absent on an import saved
+	 * before the name was kept.
+	 */
+	balancesKey: z.string().max(80).optional(),
 });
 export type BooksImport = z.infer<typeof BooksImport>;
 

@@ -84,7 +84,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1293 routes in 54 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1294 routes in 54 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -1380,6 +1380,7 @@ The books: accounts, journals, periods, imports, year close, account templates a
 | `POST` | `/admin/accounts/tds/challans`                  | `accounts.edit`                      | Record a challan paying a month’s TDS                                                        |
 | `POST` | `/admin/accounts/tds/challans/:id/undo`         | `accounts.edit`                      | Undo a challan recorded wrongly: its entry is turned round and its deductions are free again |
 | `GET`  | `/admin/accounts/tds/26q`                       | `accounts.index`                     | A quarter’s deductions for the 26Q                                                           |
+| `GET`  | `/admin/accounts/tds/quarters`                  | `accounts.index`                     | The TDS return periods of this income-tax year and the one before, each with its days        |
 | `GET`  | `/admin/accounts/tds/receivable`                | `accounts.index`                     | TDS customers deducted from us                                                               |
 | `POST` | `/admin/accounts/tds/receivable/import`         | `accounts.edit`                      | Tick "In 26AS" from a 26AS or AIS file                                                       |
 | `POST` | `/admin/accounts/tds/receivable/:id/26as`       | `accounts.edit`                      | Tick that a deduction shows in our 26AS                                                      |

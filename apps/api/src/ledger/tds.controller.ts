@@ -89,6 +89,18 @@ export class TdsController {
 		return this.tds.quarter(query.quarter);
 	}
 
+	@NotPlaceBound('the TDS return periods are rule data of the whole company')
+	@Get('quarters')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('accounts.index')
+	@ApiOperation({
+		operationId: 'tdsQuarters',
+		summary: 'The TDS return periods of this income-tax year and the one before, each with its days',
+	})
+	quarters() {
+		return this.tds.quarters();
+	}
+
 	@EveryPlaceOnly('see')
 	@Get('receivable')
 	@Header('Cache-Control', 'no-store')

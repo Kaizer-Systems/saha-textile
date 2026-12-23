@@ -1,8 +1,9 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 import {
 	BadRequestException,
 	Body,
+	ConflictException,
 	Controller,
 	Get,
 	Header,
@@ -13,8 +14,17 @@ import {
 	Post,
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import { BooksImport, ImportBringIn, ImportInput, VoucherKind, type ImportPreview } from '@saha-textile/contracts';
+import { RouteConfig } from '@nestjs/platform-fastify';
 import {
+	BooksImport,
+	IMPORT_BODY_MAX_BYTES,
+	ImportBringIn,
+	ImportInput,
+	VoucherKind,
+	type ImportPreview,
+} from '@saha-textile/contracts';
+import {
+	importBalancesText,
 	importCheck,
 	matchLedgers,
 	openingLines,
@@ -65,10 +75,17 @@ export function applyChoices(matches: readonly LedgerMatch[], choices: ImportBri
 }
 
 /**
+ * The import routes read a whole file as text, so they alone take a larger request than the API's ordinary limit
+ * (`bodyLimitFromRouteConfig` in the API's start-up reads this off the route).
+ */
+const IMPORT_ROUTE = { bodyLimit: IMPORT_BODY_MAX_BYTES };
+
+/**
  * Bring your books in (accounts brief I1, W1–W3): a TallyPrime masters export or a trial balance in our template read
  * into ledgers, matched to ours, checked, then brought in as one opening journal dated the day before the books start,
  * with the new ledgers made first. Nothing is saved until "Bring in"; the import can be undone (super admin) until
- * the next entry is posted.
+ * the next entry is posted. The same balances (for the same start day and location) stand once: a second click, a
+ * retry or the same file again is refused while the first import stands, and is taken again after its undo.
  */
 @Injectable()
 export class BooksImportService {
@@ -126,6 +143,13 @@ export class BooksImportService {
 		if (!preview.balanced) throw refuse('import_not_balanced');
 		if (!preview.debitPaise) throw refuse('import_nothing_to_bring');
 		if (!(await this.locations.get(write.locationId))) throw refuse('location_unknown');
+		// Once only: what this import brings in, named by a hash of its start day, location and balances. An import
+		// that stands with the same name already brought these balances in.
+		const balancesKey = createHash('sha256')
+			.update(importBalancesText(rows, write.startOn, write.locationId))
+			.digest('hex');
+		if ((await this.store.list()).some((kept) => !kept.undoneAt && kept.balancesKey === balancesKey))
+			throw new ConflictException(accountsRefusal('import_already_brought_in'));
 		const by = principal?.userId ?? null;
 		const vouchersAtImport = await this.voucherCount();
 		const made: string[] = [];
@@ -151,41 +175,52 @@ export class BooksImportService {
 			ids,
 			matches.map((m) => m.how === 'party'),
 		);
-		const voucher = await this.transactions.withTransaction((context) =>
-			this.ledger.post(
-				{
-					kind: 'journal',
-					date: dayBefore(write.startOn),
-					narration: `Opening balances brought in${write.fileName ? ` from ${write.fileName}` : ''}`,
-					source: { type: 'import', id, number: null },
-					idempotencyKey: `booksImport:${id}`,
-					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
-					lines: lines.map(({ ledgerId, ...rest }) => ({
-						ledger: { id: ledgerId },
-						locationId: write.locationId,
-						...rest,
-					})),
-				},
-				context,
-				by,
-			),
-		);
-		const entry: BooksImport & { vouchersAtImport: number } = {
-			id,
-			source: write.source,
-			fileName: write.fileName,
-			startOn: write.startOn,
-			locationId: write.locationId,
-			voucherId: voucher.id,
-			ledgersMade: made,
-			debitPaise: preview.debitPaise,
-			createdBy: by,
-			createdAt: now.toISOString(),
-			undoneAt: null,
-			undoneBy: null,
-			vouchersAtImport,
-		};
-		await this.store.save(entry);
+		// The opening journal and the import's own record stand together or not at all: the record carries the once-only
+		// key, so when two are sent at the same moment the second's save is refused and its journal leaves with it.
+		const entry = await this.transactions
+			.withTransaction(async (context) => {
+				const voucher = await this.ledger.post(
+					{
+						kind: 'journal',
+						date: dayBefore(write.startOn),
+						narration: `Opening balances brought in${write.fileName ? ` from ${write.fileName}` : ''}`,
+						source: { type: 'import', id, number: null },
+						idempotencyKey: `booksImport:${id}`,
+						mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
+						lines: lines.map(({ ledgerId, ...rest }) => ({
+							ledger: { id: ledgerId },
+							locationId: write.locationId,
+							...rest,
+						})),
+					},
+					context,
+					by,
+				);
+				const kept: BooksImport & { vouchersAtImport: number } = {
+					id,
+					source: write.source,
+					fileName: write.fileName,
+					startOn: write.startOn,
+					locationId: write.locationId,
+					voucherId: voucher.id,
+					ledgersMade: made,
+					debitPaise: preview.debitPaise,
+					createdBy: by,
+					createdAt: now.toISOString(),
+					undoneAt: null,
+					undoneBy: null,
+					// Written once here with the import and never changed after.
+					balancesKey,
+					vouchersAtImport,
+				};
+				await this.store.save(kept, context);
+				return kept;
+			})
+			.catch((error: unknown) => {
+				if (error instanceof Error && error.message === 'import_already_brought_in')
+					throw new ConflictException(accountsRefusal('import_already_brought_in'));
+				throw error;
+			});
 		await this.log('accounts.import', by, id, { source: write.source, ledgers: rows.length, made: made.length });
 		return entry;
 	}
@@ -249,6 +284,7 @@ export class BooksImportController {
 
 	@EveryPlaceOnly('act')
 	@Post('check')
+	@RouteConfig(IMPORT_ROUTE)
 	@RequirePermissions('accounts.post')
 	@ApiOperation({
 		operationId: 'booksImportCheck',
@@ -260,6 +296,7 @@ export class BooksImportController {
 
 	@EveryPlaceOnly('act')
 	@Post()
+	@RouteConfig(IMPORT_ROUTE)
 	@RequirePermissions('accounts.post')
 	@ApiOperation({ operationId: 'booksImportBringIn', summary: 'Bring the books in as one opening journal (W3)' })
 	bringIn(

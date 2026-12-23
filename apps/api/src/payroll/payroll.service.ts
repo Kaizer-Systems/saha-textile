@@ -81,10 +81,8 @@ import {
 	type PayrollRunRepository,
 	type SalaryStructure,
 	type StatutoryFilingRepository,
-	type TdsRepository,
 	type TransactionManagerPort,
 	istDay,
-	salaryTdsCode,
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
@@ -99,11 +97,11 @@ import {
 	LOCATION_REPOSITORY,
 	PAYROLL_RUN_REPOSITORY,
 	STATUTORY_FILING_REPOSITORY,
-	TDS_REPOSITORY,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { LedgerService } from '../ledger/ledger.service';
+import { TdsService } from '../ledger/tds.service';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 import { AttendanceDaysService } from './attendance-days';
 import { isCashOrBank } from './money-ledger';
@@ -341,8 +339,8 @@ export class PayrollService {
 		@Inject(STATUTORY_FILING_REPOSITORY)
 		private readonly statutory: Pick<StatutoryFilingRepository, 'list' | 'payments'> | null = null,
 		@Optional()
-		@Inject(TDS_REPOSITORY)
-		private readonly tdsStore: Pick<TdsRepository, 'challans'> | null = null,
+		@Inject(TdsService)
+		private readonly salaryTds: Pick<TdsService, 'salaryTdsPaid'> | null = null,
 	) {}
 
 	switchedOff(): Promise<Set<SwitchedScheme>> {
@@ -1119,14 +1117,10 @@ export class PayrollService {
 		if (run.status !== 'posted') throw refuse('payroll_wrong_step');
 		const later = (await this.runs.list()).find((other) => other.month > month && other.status !== 'draft');
 		if (later) throw new BadRequestException(accountsRefusal('payroll_undo_later_run', { month: later.month }));
-		const [filings, payments, challans] = await Promise.all([
-			this.statutory?.list() ?? [],
-			this.statutory?.payments() ?? [],
-			this.tdsStore?.challans() ?? [],
-		]);
+		const [filings, payments] = await Promise.all([this.statutory?.list() ?? [], this.statutory?.payments() ?? []]);
 		if ([...filings, ...payments].some((kept) => kept.period === month)) throw refuse('payroll_undo_statutory');
-		if (challans.some((c) => !c.undone && c.month === month && c.code === salaryTdsCode(month)))
-			throw refuse('payroll_undo_tds_paid');
+		// The section salary TDS goes under is rule data (RS-TDS): the TDS service reads it and answers for the month.
+		if (await this.salaryTds?.salaryTdsPaid(month)) throw refuse('payroll_undo_tds_paid');
 		const key = run.postRun ? `payroll:${month}:${run.postRun}` : `payroll:${month}`;
 		const on = write.on ?? istDay(now);
 		const hold = await this.ledger.undoHold([key], on, istDay(now));

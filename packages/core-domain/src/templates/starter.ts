@@ -31,6 +31,7 @@ import {
 	LIMITS_V3,
 	STOCK_COUNT_DEFAULTS,
 	TDS_SECTIONS_V2,
+	TDS_SECTIONS_V3,
 } from './law-packs';
 import { CASH_LEDGERS, PETTY_GROUP } from '../cash/cash-rules';
 import { BANK_LEDGERS } from '../bank/bank-rules';
@@ -474,6 +475,12 @@ export function starterTemplates(now: string): AccountsTemplate[] {
 				TDS_SECTIONS_V2,
 				"Each section's deductor classes and test (an individual deducts only above the preceding year's turnover), the years from 2021-22, 194A, 194-I on plant, 194M, 194-IB, and 206AA, 206AB, 206CCA and 206C(1H) with their end dates (audit MC-01, F-01); to be confirmed by the CA.",
 				PUBLISHED_ON,
+			),
+			version(
+				3,
+				TDS_SECTIONS_V3,
+				'Adds the section salary TDS is deducted under in each Act (TDS payable’s salary row and its challan), and the interest on TDS deducted or paid late (1961 s.201(1A) and its successor); to be confirmed by the CA.',
+				'2026-12-24',
 			),
 		]),
 		template('RS-LIMITS', 'taxRules', 'Limits', { all: true, kinds: [] }, [

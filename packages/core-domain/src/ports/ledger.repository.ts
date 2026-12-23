@@ -189,7 +189,12 @@ export interface YearCloseRecord {
 export interface BooksImportRepository {
 	list(): Promise<(BooksImport & { vouchersAtImport: number })[]>;
 	get(id: string): Promise<(BooksImport & { vouchersAtImport: number }) | null>;
-	save(entry: BooksImport & { vouchersAtImport: number }): Promise<void>;
+	/**
+	 * Saves an import (a new one, or one being marked undone), in the caller's transaction when given. The same
+	 * opening balances stand once (`balancesKey`): a second standing import of them is refused with
+	 * `import_already_brought_in`, whatever the caller read before.
+	 */
+	save(entry: BooksImport & { vouchersAtImport: number }, context?: TransactionContext): Promise<void>;
 }
 
 export interface YearCloseRepository {

@@ -341,6 +341,91 @@ export const TDS_SECTIONS_V2: TaxRuleSetContent = {
 };
 
 /* ---------------------------------------------------------------------------------------------- */
+/* RS-TDS v3: the section salary TDS is deducted under, and the interest on TDS deducted or paid late */
+/* ---------------------------------------------------------------------------------------------- */
+
+/** The day the Income-tax Act 1961 came into force: salary TDS under it has no earlier day. */
+const ACT_1961_FROM = '1962-04-01';
+/** The day the two interest rates on late TDS have stood since (Finance Act 2010). */
+const INTEREST_RATES_FROM = '2010-07-01';
+
+/** The section payroll deducts tax from salary under, by the Act in force for the salary's month. */
+const salarySection = (code: string, from: string, to: string | null, source: string): TaxRuleEntry =>
+	entry({
+		key: 'salary',
+		name: 'Salary (the tax is worked out by payroll’s own rule versions; Form 24Q)',
+		code,
+		from,
+		to,
+		testedOn: 'document_date',
+		tds: terms({ effect: 'salary', form: '24Q' }),
+		source,
+	});
+
+/** Interest on TDS, for every month or part of a month of the delay; never offered as a section. */
+const lateInterest = (
+	key: string,
+	name: string,
+	ratePercent: number,
+	code: string,
+	from: string,
+	to: string | null,
+	source: string,
+): TaxRuleEntry =>
+	entry({
+		key,
+		name,
+		code,
+		ratePercent,
+		from,
+		to,
+		testedOn: 'period_of_delay',
+		tds: terms({ effect: 'interest' }),
+		source,
+	});
+
+const LATE_PAID = 'Interest on TDS paid late: a month or part of a month, from the day deducted to the day paid';
+const LATE_DEDUCTED =
+	'Interest on TDS deducted late: a month or part of a month, from the day it was deductible to the day deducted';
+const INTEREST_1961 = `Income-tax Act 1961 s.201(1A) (rates from 1 July 2010, Finance Act 2010); ${CA}`;
+const INTEREST_2025 = `Income-tax Act 2025, the section succeeding 1961 s.201(1A); section, rate and how a month is counted ${CA}`;
+
+/**
+ * RS-TDS v3: v2's entries, the section salary TDS goes under in each Act (TDS payable's salary row and its challan
+ * are named by it), and the two interest rates on TDS deducted or paid late. A person types the interest a challan
+ * paid; the rate is here for the words beside it and for the CA. Every value waits for the CA like the rest.
+ */
+export const TDS_SECTIONS_V3: TaxRuleSetContent = {
+	kind: 'taxRules',
+	list: 'tds',
+	entries: [
+		...TDS_SECTIONS_V2.entries,
+		salarySection('192', ACT_1961_FROM, ACT_1961_END, `Income-tax Act 1961 s.192; ${CA}`),
+		salarySection('392', ACT_2025_FROM, null, `Income-tax Act 2025 s.392 (salary); section number ${CA}`),
+		lateInterest(
+			'interest_late_payment',
+			LATE_PAID,
+			1.5,
+			'201(1A)',
+			INTEREST_RATES_FROM,
+			ACT_1961_END,
+			INTEREST_1961,
+		),
+		lateInterest('interest_late_payment', LATE_PAID, 1.5, '201(1A)', ACT_2025_FROM, null, INTEREST_2025),
+		lateInterest(
+			'interest_late_deduction',
+			LATE_DEDUCTED,
+			1,
+			'201(1A)',
+			INTEREST_RATES_FROM,
+			ACT_1961_END,
+			INTEREST_1961,
+		),
+		lateInterest('interest_late_deduction', LATE_DEDUCTED, 1, '201(1A)', ACT_2025_FROM, null, INTEREST_2025),
+	],
+};
+
+/* ---------------------------------------------------------------------------------------------- */
 /* RS-LIMITS v3 (F-01): the 1961 Act's rows for FY 2025-26 and earlier, and the TDS turnover tests   */
 /* ---------------------------------------------------------------------------------------------- */
 

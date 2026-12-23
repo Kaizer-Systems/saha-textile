@@ -78,10 +78,13 @@ export type DeductorTest = z.infer<typeof DeductorTest>;
 /**
  * MC-01: a TDS or TCS entry's terms (RS-TDS). `deduct` is a section a payment deducts under (offered as a choice);
  * `collect` is tax collected on a sale (206C(1H)); `higher_rate` raises the rate for a payee (206AA without a PAN,
- * 206AB and 206CCA for a non-filer) and is never offered as a section.
+ * 206AB and 206CCA for a non-filer) and is never offered as a section. `salary` is the section payroll deducts tax
+ * from salary under (its `code` names salary TDS on TDS payable and its challans; the tax itself is payroll's own
+ * rule versions' slabs); `interest` is the interest on tax deducted or paid late, a month or part of a month
+ * (`ratePercent`). Neither is offered as a section of a payment.
  */
 export const TdsTerms = z.object({
-	effect: z.enum(['deduct', 'collect', 'higher_rate']).default('deduct'),
+	effect: z.enum(['deduct', 'collect', 'higher_rate', 'salary', 'interest']).default('deduct'),
 	/** The deductor classes the entry is for; null = every class. */
 	deductors: z.array(DeductorClass).min(1).max(3).nullable().default(null),
 	test: DeductorTest.default({ test: 'always' }),

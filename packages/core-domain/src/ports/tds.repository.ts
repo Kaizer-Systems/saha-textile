@@ -15,6 +15,10 @@ export interface TdsRepository {
 	): Promise<TdsDeduction | null>;
 	/** Marks the deduction of a reversed or cancelled payment. */
 	markReversed(id: string, context?: TransactionContext): Promise<void>;
+	/**
+	 * Keeps a challan. One stands once for its month, section and CIN as compared (`cinKey`): a second one is refused
+	 * with `tds_challan_already_recorded`, whatever the caller read before.
+	 */
 	insertChallan(challan: TdsChallan, context?: TransactionContext): Promise<void>;
 	/** Audit 2, C-12: the challan that paid these deductions (only those not tied to one yet). */
 	tieChallan(deductionIds: readonly string[], challanId: string, context?: TransactionContext): Promise<void>;

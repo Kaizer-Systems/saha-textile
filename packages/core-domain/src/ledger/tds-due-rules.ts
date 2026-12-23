@@ -84,6 +84,16 @@ export function tdsReturnPeriod(entries: readonly TaxRuleEntry[], month: string)
 }
 
 /**
+ * The first and last days of the TDS return period a day falls in (a quarter under today's rules), by the TDS-RETURN
+ * rules in force for its month; null when no rule covers the month.
+ */
+export function tdsReturnPeriodDays(entries: readonly TaxRuleEntry[], day: string): [string, string] | null {
+	const period = tdsReturnPeriod(entries, day.slice(0, 7));
+	if (!period) return null;
+	return [`${period.from}-01`, `${period.to}-${String(lastDay(period.to)).padStart(2, '0')}`];
+}
+
+/**
  * The return periods of a run of months (a financial year's), in order, each with its months: how Form 16 splits the
  * year's TDS and which months a 26Q quarter holds. Null when a month has no rule.
  */

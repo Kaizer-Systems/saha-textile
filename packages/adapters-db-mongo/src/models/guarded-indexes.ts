@@ -56,11 +56,26 @@ export const ORDER_REQUEST_NUMBER_KEY: GuardedIndex = {
 	partialFilterExpression: { number: { $type: 'string' } },
 };
 
+/**
+ * A TDS challan stands once for its month, section and CIN (the CIN as it is compared: `cinKey`, core
+ * `challanCinKey`). One that was undone no longer counts, so a challan recorded wrongly can be recorded again after
+ * its undo. Two clicks, a retry or two copies of the API end with one challan and one payment entry: the second
+ * insert is refused by this key and its entry leaves with its transaction. Release step 0056 fills `cinKey` on the
+ * challans recorded before it was kept and builds the key once no month and section holds a CIN twice.
+ */
+export const TDS_CHALLAN_KEY: GuardedIndex = {
+	collection: COLLECTION_NAMES.TdsChallan,
+	name: 'tds_challan_month_section_cin',
+	key: { month: 1, code: 1, cinKey: 1 },
+	partialFilterExpression: { cinKey: { $type: 'string' }, undone: null },
+};
+
 export const GUARDED_INDEXES: readonly GuardedIndex[] = [
 	SOLD_CARD_LINE_KEY,
 	INVOICED_LINE_KEY,
 	ORDER_PARCEL_NUMBER_KEY,
 	ORDER_REQUEST_NUMBER_KEY,
+	TDS_CHALLAN_KEY,
 ];
 
 /** The guarded index names of one collection. */

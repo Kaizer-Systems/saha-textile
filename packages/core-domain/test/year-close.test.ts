@@ -270,7 +270,7 @@ describe('the closing voucher', () => {
 
 describe('the financial year', () => {
 	it('runs from 1 April to 31 March, month by month', () => {
-		expect(yearSpan('2026-27')).toEqual({
+		expect(yearSpan('2026-27', 4)).toEqual({
 			from: '2026-04-01',
 			to: '2027-03-31',
 			months: [

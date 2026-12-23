@@ -5,11 +5,13 @@ import {
 	MongoCompanyRepository,
 	MongoLawUpdatesRepository,
 	MongoPeriodLockRepository,
+	MongoTdsRepository,
 	MongoTemplateInstallRepository,
 } from '@saha-textile/adapters-db-mongo';
 import { ReleaseId } from '@saha-textile/contracts';
 import type { ReleaseStep, RuleUseSource } from '@saha-textile/core-domain';
 
+import { tdsRuleUseSource } from '../ledger/tds-rule-uses';
 import { AccountsTemplatesService } from './accounts-templates.service';
 import { RuleUseRegistry } from './rule-use-registry';
 import { actionWords, type ReleaseAction, TemplateInstallsService } from './template-installs.service';
@@ -54,10 +56,18 @@ export function templateInstallsStep(
 
 /**
  * RI: the rule-use sources the release step reads: the same documents each area registers with `RuleUseRegistry` in the
- * API. None yet: no area keeps rule references, so a law update that changes days already past waits as `unlisted`.
+ * API. The TDS sections (RS-TDS) are reported by the deductions that read them, so a newer version of that set is
+ * installed by the release when it changes none of them. A rule set no source names still waits as `unlisted` when a
+ * newer version changes days already past: its readers keep no rule references yet.
  */
 export function releaseRuleUseSources(): RuleUseSource[] {
-	return [];
+	// The sources read the company's installed versions through their own reader, with no registry behind it.
+	const templates = new AccountsTemplatesService(
+		new MongoAccountsTemplateRepository(),
+		new MongoTemplateInstallRepository(),
+		new MongoCompanyRepository(),
+	);
+	return [tdsRuleUseSource(new MongoTdsRepository(), templates)];
 }
 
 /** The step wired to the API's own database: the release runs it with no API around it. */

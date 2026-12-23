@@ -55,7 +55,14 @@ export class MongoTdsRepository implements TdsRepository {
 
 	async insertChallan(challan: TdsChallan, context?: TransactionContext): Promise<void> {
 		const { id, ...rest } = challan;
-		await TdsChallanModel.create([{ _id: id, ...rest }], { session: sessionFrom(context) });
+		try {
+			await TdsChallanModel.create([{ _id: id, ...rest }], { session: sessionFrom(context) });
+		} catch (error) {
+			// The once-only key: a challan already stands for this month, section and CIN (`TDS_CHALLAN_KEY`).
+			if ((error as { code?: number }).code === 11000)
+				throw new Error('tds_challan_already_recorded', { cause: error });
+			throw error;
+		}
 	}
 
 	async tieChallan(deductionIds: readonly string[], challanId: string, context?: TransactionContext): Promise<void> {

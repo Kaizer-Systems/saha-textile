@@ -1,17 +1,26 @@
 import { randomUUID } from 'node:crypto';
 
-import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import {
+	BadRequestException,
+	ConflictException,
+	Inject,
+	Injectable,
+	NotFoundException,
+	Optional,
+} from '@nestjs/common';
 import {
 	TdsChallan,
 	TdsChallanWrite,
 	TdsQuoteQuery,
 	type DocumentUndo,
 	type PaymentVoucher,
+	type RuleEntryRef,
 	type TaxRuleEntry,
 	type TdsChoice,
 	type TdsDeduction,
 	type TdsOnPayment,
 	type TdsPayableRow,
+	type TdsQuarter,
 	type TdsQuote,
 	type TdsReceivable,
 	type TdsStatementImport,
@@ -26,22 +35,27 @@ import {
 	tdsEntriesOf,
 	turnoverOf,
 	type ChoiceFacts,
+	addDays,
+	challanCinKey,
 	deductionsToTie,
 	defaultStockLocation,
-	financialYearMonths,
-	financialYearOf,
-	financialYearStart,
+	incomeTaxYearOf,
 	istDay,
 	matchTdsStatement,
+	monthsOfYear,
 	panOf,
+	salaryTdsCode,
 	salaryTdsDeductions,
 	tdsChallanPosting,
 	tdsChoiceFor,
 	tdsChoices,
 	tdsDueOn,
 	tdsNeedsTan,
+	tdsOwedPaise,
 	tdsPayableRows,
 	tdsQuote,
+	tdsReturnPeriod,
+	tdsReturnPeriodDays,
 	tdsReturnPeriods,
 	readTdsStatement,
 	type CompanyRepository,
@@ -55,6 +69,7 @@ import {
 } from '@saha-textile/core-domain';
 
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
+import { RuleUseRegistry } from '../accounts-templates/rule-use-registry';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { isBank } from '../cash/cash-books';
 import {
@@ -69,27 +84,32 @@ import {
 import { accountsRefusal } from './accounts-refusal';
 import { EditLogService } from './edit-log';
 import { LedgerService } from './ledger.service';
+import { tdsRuleUseSource } from './tds-rule-uses';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 /** The key of RS-TDS's no-PAN rate entry (206AA): a data key, the rate itself is the entry's. */
 const NO_PAN_RATE = 'no_pan_rate'; // law-values:allow a rule set's entry key, not a rate
+/** The TDS sections rule set, and the rule set income tax's year is read from (`income_tax_year_start`). */
+const TDS_SECTIONS_SET = 'RS-TDS';
+const LAW_YEARS_SET = 'RS-YEARS';
+/** Every day there is: the open ends of a read that is not about a period. */
+const EVERY_DAY = ['1900-01-01', '9999-12-31'] as const;
 
 /**
- * The first and last days of the quarter a day falls in; the financial year's quarters (April to June…) are the
- * calendar's, so a statement's deductions are matched against all of their quarters'.
+ * The first and last days of the TDS return period (a quarter under today's rules) a day falls in, read from the TDS
+ * return rules (RS-TDS-DUE) in force for its month, so a statement's deductions are matched against all of their
+ * periods'. Null when no rule covers the month: no quarter is assumed here.
  */
-export function quarterBounds(day: string): [string, string] {
-	const year = Number(day.slice(0, 4));
-	const first = Number(day.slice(5, 7)) - ((Number(day.slice(5, 7)) - 1) % 3);
-	const last = first + 2;
-	const pad = (n: number) => String(n).padStart(2, '0');
-	return [`${year}-${pad(first)}-01`, `${year}-${pad(last)}-${new Date(Date.UTC(year, last, 0)).getUTCDate()}`];
+export function quarterBounds(day: string, rules: readonly TaxRuleEntry[]): [string, string] | null {
+	return tdsReturnPeriodDays(rules, day);
 }
 
 /** TDS worked out for a payment, before it is kept. */
 export interface TdsWorked {
 	choice: TdsChoice;
 	quote: Omit<TdsQuote, 'paidThisYearINR' | 'paidThisMonthINR'>;
+	/** The RS-TDS entry the section was read from, which the deduction keeps as issued. */
+	rule?: RuleEntryRef | null;
 	supplierId: string;
 	partyName: string;
 	partyPan: string;
@@ -110,7 +130,10 @@ export class TdsService {
 		@Inject(SUPPLIER_REPOSITORY) private readonly suppliers: Pick<SupplierRepository, 'findById'>,
 		@Inject(PAYMENT_VOUCHER_REPOSITORY) private readonly vouchers: Pick<PaymentVoucherRepository, 'forSupplier'>,
 		@Inject(AccountsTemplatesService)
-		private readonly templates: Pick<AccountsTemplatesService, 'ruleSetEntries' | 'kind' | 'tdsSectionsOn'>,
+		private readonly templates: Pick<
+			AccountsTemplatesService,
+			'ruleSetEntries' | 'kind' | 'tdsSectionsOn' | 'installedRuleSet'
+		>,
 		@Inject(LedgerService)
 		private readonly ledger: Pick<LedgerService, 'post' | 'chart' | 'ensureRoleLedger' | 'undoHold' | 'undoByKeys'>,
 		@Inject(TRANSACTION_MANAGER) private readonly tx: TransactionManagerPort,
@@ -120,7 +143,16 @@ export class TdsService {
 		@Inject(PAYROLL_RUN_REPOSITORY) private readonly payroll: Pick<PayrollRunRepository, 'list'>,
 		/** V-06 (audit, 12 Dec 2026): the company's TAN, which a challan and the quote's warning read. */
 		@Inject(COMPANY_REPOSITORY) private readonly company: Pick<CompanyRepository, 'getProfile'>,
-	) {}
+		/** Where a newer version of the TDS sections finds the deductions that read it; last so older callers work. */
+		@Optional()
+		@Inject(RuleUseRegistry)
+		ruleUses: Pick<RuleUseRegistry, 'register'> | null = null,
+	) {
+		// The TDS sections' documents are reported to the rule-use registry once, as this copy is built: what a newer
+		// version of RS-TDS would change is then listed from the deductions themselves (the release step registers the
+		// same source for itself). The registry is each copy's own list of readers and never changes afterwards.
+		ruleUses?.register(tdsRuleUseSource(this.store, this.templates));
+	}
 
 	/** V-06: whether the company has a TAN to deduct, pay and certify under. */
 	private async hasTan(): Promise<boolean> {
@@ -143,9 +175,12 @@ export class TdsService {
 	private async facts(day: string, sections: Awaited<ReturnType<TdsService['sections']>>): Promise<ChoiceFacts> {
 		const kind = await this.templates.kind();
 		const scope = { kind, deductor: kindEffects(kind).tdsDeductorClass };
-		const noPan = tdsEntriesOf(await this.templates.ruleSetEntries('RS-TDS'), 'higher_rate', day, scope).find(
-			(entry) => entry.key === NO_PAN_RATE,
-		);
+		const noPan = tdsEntriesOf(
+			await this.templates.ruleSetEntries(TDS_SECTIONS_SET),
+			'higher_rate',
+			day,
+			scope,
+		).find((entry) => entry.key === NO_PAN_RATE);
 		const duty = new Map(sections.map((section) => [section.entry.key, section.duty]));
 		return { noPanRatePercent: noPan?.ratePercent ?? null, dutyOf: (key) => duty.get(key) };
 	}
@@ -188,9 +223,42 @@ export class TdsService {
 		};
 	}
 
-	/** What was paid to the supplier so far this financial year, and this month, before this day (TDS included). */
-	private async paidSoFar(supplierId: string, day: string): Promise<{ year: number; month: number }> {
-		const from = financialYearStart(day);
+	/**
+	 * Income tax's year a day falls in (its first and last day), from the law years rule set installed (RS-YEARS
+	 * `income_tax_year_start`, read by the day itself). Refused when no entry is in force: no month is assumed here.
+	 */
+	private async incomeTaxYear(day: string): Promise<{ label: string; from: string; to: string }> {
+		const year = incomeTaxYearOf(await this.templates.ruleSetEntries(LAW_YEARS_SET), day);
+		if (!year) throw refuse('income_tax_year_not_installed');
+		return year;
+	}
+
+	/**
+	 * The section each month's salary TDS goes under: the TDS sections rule set's `salary` entry in force for the
+	 * month (RS-TDS). Refused when a month has none: the section is never named here.
+	 */
+	private async salaryCodeOf(): Promise<(month: string) => string> {
+		const entries = await this.templates.ruleSetEntries(TDS_SECTIONS_SET);
+		return (month) => {
+			const code = salaryTdsCode(entries, month);
+			if (code === null) throw refuse('tds_salary_section_not_installed');
+			return code;
+		};
+	}
+
+	/**
+	 * Whether a challan that stands paid a month's salary TDS (payroll asks before it undoes a posted run). The
+	 * section is the rule set's for the month; with none installed the question is refused, never answered "no".
+	 */
+	async salaryTdsPaid(month: string): Promise<boolean> {
+		const challans = (await this.store.challans()).filter((c) => !c.undone && c.month === month);
+		if (!challans.length) return false;
+		const code = (await this.salaryCodeOf())(month);
+		return challans.some((c) => c.code === code);
+	}
+
+	/** What was paid to the supplier so far this income-tax year, and this month, before this day (TDS included). */
+	private async paidSoFar(supplierId: string, day: string, from: string): Promise<{ year: number; month: number }> {
 		const paid = (await this.vouchers.forSupplier(supplierId)).filter(
 			(v) => v.status === 'paid' && v.date >= from && v.date <= day,
 		);
@@ -211,14 +279,16 @@ export class TdsService {
 			await this.facts(day, sections),
 		);
 		if (!choice) throw refuse('tds_section_unknown');
+		const rule = sections.find((section) => section.entry.key === tds.key)?.ref ?? null;
 		const supplier = await this.suppliers.findById(supplierId);
 		if (!supplier) throw refuse('tds_supplier_unknown');
 		const pan = panOf(supplier);
 		// Owner lock: a payee without a PAN pays the rate the rules give (206AA); with no such rule installed, none is guessed.
 		if (!pan && choice.noPanRatePercent == null) throw refuse('tds_no_pan_rate_not_installed');
-		const paid = await this.paidSoFar(supplierId, day);
+		const year = await this.incomeTaxYear(day);
+		const paid = await this.paidSoFar(supplierId, day, year.from);
 		// MC-01, 194-IB: deducted once, in the income-tax year's last month or with the tenancy's last payment.
-		const yearEnd = financialYearMonths(financialYearOf(day.slice(0, 7))).at(-1) === day.slice(0, 7);
+		const yearEnd = year.to.slice(0, 7) === day.slice(0, 7);
 		const quote = tdsQuote(choice, {
 			baseINR: tds.baseINR,
 			noPan: !pan,
@@ -229,6 +299,7 @@ export class TdsService {
 		return {
 			choice,
 			quote,
+			rule,
 			supplierId,
 			partyName: supplier.legalName,
 			partyPan: pan,
@@ -271,11 +342,9 @@ export class TdsService {
 	 * 194M, 194-IB or 194-IA), for the "apply for a TAN" due day; null when there is none.
 	 */
 	async tanDutySince(): Promise<string | null> {
-		const [deductions, runs] = await Promise.all([
-			this.store.deductions('2000-01-01', '9999-12-31'),
-			this.payroll.list(),
-		]);
-		const months: string[] = salaryTdsDeductions(runs).map((d) => d.date.slice(0, 7));
+		const [deductions, runs] = await Promise.all([this.store.deductions(...EVERY_DAY), this.payroll.list()]);
+		// Only the months are read here, so a month with no salary section installed still counts.
+		const months: string[] = salaryTdsDeductions(runs, () => '').map((d) => d.date.slice(0, 7));
 		for (const d of deductions.filter((x) => !x.reversed))
 			if (tdsNeedsTan(await this.entryOf(d.key, d.date))) months.push(d.date.slice(0, 7));
 		return months.sort()[0] ?? null;
@@ -306,6 +375,9 @@ export class TdsService {
 			source,
 			challanId: null,
 			reversed: false,
+			// Kept as issued on purpose: the rule set's version and entry the section was read from on the day; a
+			// later version never changes it, and `tdsRuleUseSource` lists what one would change from here.
+			...(worked.rule ? { rule: worked.rule } : {}),
 			createdAt: new Date().toISOString(),
 			createdBy: by,
 		};
@@ -353,16 +425,20 @@ export class TdsService {
 		if (found && !found.reversed) await this.store.markReversed(found.id, context);
 	}
 
-	/** B3: each month and section, due date and challans; salary TDS (392, or 192 before April 2026) as its own section. */
+	/**
+	 * B3: each month and section, due date and challans; salary TDS as its own section, the one the TDS sections rule
+	 * set names for each month (RS-TDS `salary`).
+	 */
 	async payable(): Promise<TdsPayableRow[]> {
-		const [deductions, recorded, runs] = await Promise.all([
-			this.store.deductions('2000-01-01', '9999-12-31'),
+		const [deductions, recorded, runs, salaryCode] = await Promise.all([
+			this.store.deductions(...EVERY_DAY),
 			this.store.challans(),
 			this.payroll.list(),
+			this.salaryCodeOf(),
 		]);
 		// NB-01: a challan that was undone pays nothing.
 		const challans = recorded.filter((c) => !c.undone);
-		const all = [...deductions, ...salaryTdsDeductions(runs)];
+		const all = [...deductions, ...salaryTdsDeductions(runs, salaryCode)];
 		// Owner lock (12 Dec 2026): each month's due day is the TDS due-date rule in force for that month (every
 		// installed entry read, each applying by its own dates to the period it is for).
 		const rules = await this.templates.ruleSetEntries(TDS_DUE_RULE_SET);
@@ -376,9 +452,40 @@ export class TdsService {
 	}
 
 	/**
+	 * The answer to a challan sent again (a second click, a retry, a second copy of the API): the one that stands for
+	 * its month, section and CIN when it says the same, and a refusal when it says something else (another amount,
+	 * day, bank or interest): that one is undone first, never recorded over.
+	 */
+	private sameChallan(standing: TdsChallan, write: TdsChallanWrite): TdsChallan {
+		const paise = (inr: number | undefined) => Math.round((inr ?? 0) * 100);
+		const same =
+			paise(standing.amountINR) === paise(write.amountINR) &&
+			paise(standing.interestINR) === paise(write.interestINR) &&
+			standing.paidOn === write.paidOn &&
+			standing.paidFromLedgerId === write.paidFromLedgerId;
+		if (!same) throw new ConflictException(accountsRefusal('tds_challan_already_recorded'));
+		return standing;
+	}
+
+	/** The challan that stands (not undone) for a month, section and CIN, by the key it is compared with. */
+	private async standingChallan(write: Pick<TdsChallanWrite, 'month' | 'code' | 'cin'>): Promise<TdsChallan | null> {
+		const cinKey = challanCinKey(write.cin);
+		return (
+			(await this.store.challans()).find(
+				(c) => !c.undone && c.month === write.month && c.code === write.code && challanCinKey(c.cin) === cinKey,
+			) ?? null
+		);
+	}
+
+	/**
 	 * B3: a challan paid: TDS payable against the bank, booked where the stock is kept by default. V-06: no challan
 	 * without the company's TAN (a challan quotes it). Audit 2 DT-04: never dated after today. C-12: the month's
 	 * deductions it pays are tied to it, for the 26Q.
+	 *
+	 * Once only: a challan stands once for its month, section and CIN (`once-per.ts`; the CIN compared as core
+	 * `challanCinKey` reads it). The same challan sent again answers with the one recorded and posts nothing; two sent
+	 * at the same moment end with one, because the second's insert is refused by the key and its entry leaves with
+	 * its transaction. Never for more than the month and section still owe (`tds_challan_over_due`).
 	 */
 	async challan(
 		write: TdsChallanWrite,
@@ -386,11 +493,25 @@ export class TdsService {
 		now = new Date(),
 	): Promise<TdsChallan> {
 		if (write.paidOn > istDay(now)) throw refuse('paid_in_future');
-		const [month, recorded] = await Promise.all([
+		const standing = await this.standingChallan(write);
+		if (standing) return this.sameChallan(standing, write);
+		const [month, recorded, runs, salaryCode] = await Promise.all([
 			this.store.deductions(`${write.month}-01`, `${write.month}-31`),
 			this.store.challans(),
+			this.payroll.list(),
+			this.salaryCodeOf(),
 		]);
 		const challans = recorded.filter((c) => !c.undone);
+		// What the month and section still owe: its deductions and the month's salary TDS, less the challans that stand.
+		const salary = salaryTdsDeductions(
+			runs.filter((run) => run.month === write.month),
+			salaryCode,
+		);
+		const owedPaise = tdsOwedPaise([...month, ...salary], challans, write.month, write.code);
+		if (Math.round(write.amountINR * 100) > owedPaise)
+			throw new BadRequestException(
+				accountsRefusal('tds_challan_over_due', { owedINR: Math.max(0, owedPaise) / 100 }),
+			);
 		// V-06: a challan quotes the company's TAN, unless every deduction it pays is under a section paid by PAN (194M,
 		// 194-IB, 194-IA on Forms 26QD, 26QC, 26QB), which needs none; salary TDS always does.
 		const paying = month.filter((d) => d.code === write.code && !d.reversed);
@@ -407,35 +528,50 @@ export class TdsService {
 		const interest = interestPaise
 			? { id: await this.ledger.ensureRoleLedger(late.role, late.name, late.group, by), paise: interestPaise }
 			: null;
-		const challan = await this.tx.withTransaction(async (context) => {
-			const voucher = await this.ledger.post(
-				{
-					kind: 'payment',
-					date: write.paidOn,
-					narration: `TDS ${write.code} for ${write.month} · challan ${write.cin}`,
-					lines: tdsChallanPosting(write.amountINR, { id: write.paidFromLedgerId }, interest).map((line) => ({
-						...line,
-						locationId,
-					})),
-					source: { type: 'tdsChallan', id, number: write.cin },
-					idempotencyKey: `tdsChallan:${id}`,
-					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
-				},
-				context,
-				by,
-			);
-			const made = TdsChallan.parse({
-				...write,
-				id,
-				voucherId: voucher.id,
-				createdAt: new Date().toISOString(),
-				createdBy: by,
+		const record = () =>
+			this.tx.withTransaction(async (context) => {
+				const voucher = await this.ledger.post(
+					{
+						kind: 'payment',
+						date: write.paidOn,
+						narration: `TDS ${write.code} for ${write.month} · challan ${write.cin}`,
+						lines: tdsChallanPosting(write.amountINR, { id: write.paidFromLedgerId }, interest).map(
+							(line) => ({ ...line, locationId }),
+						),
+						source: { type: 'tdsChallan', id, number: write.cin },
+						idempotencyKey: `tdsChallan:${id}`,
+						mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
+					},
+					context,
+					by,
+				);
+				const made = TdsChallan.parse({
+					...write,
+					id,
+					// The CIN as it is compared, written here once with the challan and never changed after (the
+					// challan's CIN is not edited: a wrong one is undone and recorded again).
+					cinKey: challanCinKey(write.cin),
+					voucherId: voucher.id,
+					createdAt: new Date().toISOString(),
+					createdBy: by,
+				});
+				// The once-only key refuses a second challan for the month, section and CIN; the entry above leaves
+				// with this transaction then.
+				await this.store.insertChallan(made, context);
+				const tie = deductionsToTie(month, [...challans, made], write.month, write.code);
+				if (tie.length) await this.store.tieChallan(tie, id, context);
+				return made;
 			});
-			await this.store.insertChallan(made, context);
-			const tie = deductionsToTie(month, [...challans, made], write.month, write.code);
-			if (tie.length) await this.store.tieChallan(tie, id, context);
-			return made;
-		});
+		let challan: TdsChallan;
+		try {
+			challan = await record();
+		} catch (error) {
+			if (!(error instanceof Error) || error.message !== 'tds_challan_already_recorded') throw error;
+			// Another click or copy recorded it at the same moment: theirs stands, and this call recorded nothing.
+			const theirs = await this.standingChallan(write);
+			if (!theirs) throw new ConflictException(accountsRefusal('tds_challan_already_recorded'));
+			return this.sameChallan(theirs, write);
+		}
 		await this.log.append(by, 'tds.challan.record', 'tdsChallan', id, [
 			{ field: 'amount', before: null, after: write.amountINR },
 		]);
@@ -484,18 +620,47 @@ export class TdsService {
 	}
 
 	/**
-	 * B3: a quarter's deductions, for the CA's 26Q: `2026-Q3` is the third return period of the financial year starting
-	 * in 2026, its months read from the TDS return rules (RS-TDS-DUE) in force for each (owner lock: no quarters in code).
+	 * B3: a quarter's deductions, for the CA's 26Q: `2026-Q3` is the third return period of the income-tax year starting
+	 * in 2026 (RS-YEARS), its months read from the TDS return rules (RS-TDS-DUE) in force for each (owner lock: no
+	 * quarters and no year in code).
 	 */
 	async quarter(quarter: string): Promise<TdsDeduction[]> {
 		const [start, index] = quarter.split('-Q').map(Number) as [number, number];
-		const months = financialYearMonths(financialYearOf(`${start}-12`));
-		const periods = tdsReturnPeriods(await this.templates.ruleSetEntries(TDS_DUE_RULE_SET), months);
+		// The income-tax year that starts in a calendar year holds that year's last day, whatever month it starts in.
+		const year = await this.incomeTaxYear(`${start}-12-31`);
+		const periods = tdsReturnPeriods(await this.templates.ruleSetEntries(TDS_DUE_RULE_SET), monthsOfYear(year));
 		if (!periods) throw refuse('tds_due_dates_not_installed');
 		const period = periods[index - 1];
 		if (!period) throw refuse('tds_quarter_unknown');
 		const rows = await this.store.deductions(`${period.from}-01`, `${period.to}-31`);
 		return rows.filter((d) => !d.reversed);
+	}
+
+	/**
+	 * The return periods the TDS page offers: those of the income-tax year today falls in and of the year before it,
+	 * newest first, each named as the 26Q working takes it (`2026-Q3`) with its first and last day. The year is the law
+	 * years rule set's and the periods the TDS return rules', so the screen keeps no quarter of its own.
+	 */
+	async quarters(now = new Date()): Promise<TdsQuarter[]> {
+		const today = istDay(now);
+		const rules = await this.templates.ruleSetEntries(TDS_DUE_RULE_SET);
+		const thisYear = await this.incomeTaxYear(today);
+		const out: TdsQuarter[] = [];
+		for (const year of [thisYear, await this.incomeTaxYear(addDays(thisYear.from, -1))]) {
+			const periods = tdsReturnPeriods(rules, monthsOfYear(year));
+			if (!periods) throw refuse('tds_due_dates_not_installed');
+			const named = periods.map((period, index) => {
+				const [from, to] = tdsReturnPeriodDays(rules, `${period.to}-01`) as [string, string];
+				return {
+					quarter: `${year.from.slice(0, 4)}-Q${index + 1}`,
+					from,
+					to,
+					current: from <= today && today <= to,
+				};
+			});
+			out.push(...named.reverse());
+		}
+		return out;
 	}
 
 	/** Revision 10, H7: Accounts › TDS › Deducted from us: what customers deducted in the period, and the 26AS tick. */
@@ -515,13 +680,17 @@ export class TdsService {
 		const read = readTdsStatement(write.content);
 		if (typeof read === 'string') throw refuse(read);
 		const days = read.rows.map((row) => row.date).sort();
-		const receivables = days.length
-			? await this.store.receivables(
-					quarterBounds(days[0] as string)[0],
-					quarterBounds(days[days.length - 1] as string)[1],
-				)
-			: [];
-		const { ticked, missed } = matchTdsStatement(receivables, read.rows);
+		// The return periods (quarters under today's rules) the file's days fall in, from the TDS return rules.
+		const rules = await this.templates.ruleSetEntries(TDS_DUE_RULE_SET);
+		const first = days.length ? quarterBounds(days[0] as string, rules) : null;
+		const last = days.length ? quarterBounds(days[days.length - 1] as string, rules) : null;
+		if (days.length && (!first || !last)) throw refuse('tds_due_dates_not_installed');
+		const receivables = first && last ? await this.store.receivables(first[0], last[1]) : [];
+		const { ticked, missed } = matchTdsStatement(
+			receivables,
+			read.rows,
+			(day) => tdsReturnPeriod(rules, day.slice(0, 7))?.to ?? null,
+		);
 		const today = istDay(now);
 		for (const tick of ticked) await this.store.markIn26as(tick.receivableId, true, today);
 		await this.log.append(by, 'tds.receivable.import', 'tdsReceivable', write.fileName, [], {

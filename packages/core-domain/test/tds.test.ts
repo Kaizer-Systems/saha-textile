@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+	challanCinKey,
 	financialYearStart,
+	monthsOfYear,
 	panOf,
 	salaryTdsCode,
 	salaryTdsDeductions,
@@ -11,10 +13,13 @@ import {
 	tdsChoices,
 	tdsDueOn,
 	tdsNeedsTan,
+	tdsOwedPaise,
 	tdsPayableRows,
 	tdsQuote,
+	LAW_YEARS,
 	TDS_DUE_DATES,
 	TDS_SECTIONS_V2,
+	TDS_SECTIONS_V3,
 	tdsEntriesOf,
 } from '../src';
 
@@ -176,9 +181,9 @@ describe('postings, due dates and quarters (B2, B3)', () => {
 			tdsDueOn(DUE, 'TDS-PAYMENT', '2027-03'),
 		]).toEqual(['2026-12-07', '2027-01-07', '2027-04-30']);
 		expect([
-			financialYearStart('2026-11-28'),
-			financialYearStart('2027-02-01'),
-			financialYearStart('2027-04-01'),
+			financialYearStart('2026-11-28', LAW_YEARS.entries),
+			financialYearStart('2027-02-01', LAW_YEARS.entries),
+			financialYearStart('2027-04-01', LAW_YEARS.entries),
 		]).toEqual(['2026-04-01', '2026-04-01', '2027-04-01']);
 	});
 
@@ -220,22 +225,25 @@ describe('salary TDS on TDS payable (REQUEST-37)', () => {
 	});
 
 	it('names section 392 from April 2026 and 192 before it', () => {
-		expect(salaryTdsCode('2026-03')).toBe('192');
-		expect(salaryTdsCode('2026-04')).toBe('392');
-		expect(salaryTdsCode('2027-01')).toBe('392');
+		expect(salaryTdsCode(TDS_SECTIONS_V3.entries, '2026-03')).toBe('192');
+		expect(salaryTdsCode(TDS_SECTIONS_V3.entries, '2026-04')).toBe('392');
+		expect(salaryTdsCode(TDS_SECTIONS_V3.entries, '2027-01')).toBe('392');
 	});
 
 	it('takes each posted or paid run’s TDS as one deduction of its month, leaving out drafts, approvals and nothing', () => {
-		const deductions = salaryTdsDeductions([
-			run('2026-03', 'paid', [1_200_00, 300_50]),
-			run('2026-09', 'posted', [7_345_00, 0]),
-			run('2026-10', 'approved', [7_345_00]),
-			run('2026-11', 'draft', [7_345_00]),
-			run('2026-08', 'paid', [0, 0]),
-		]);
+		const deductions = salaryTdsDeductions(
+			[
+				run('2026-03', 'paid', [1_200_00, 300_50]),
+				run('2026-09', 'posted', [7_345_00, 0]),
+				run('2026-10', 'approved', [7_345_00]),
+				run('2026-11', 'draft', [7_345_00]),
+				run('2026-08', 'paid', [0, 0]),
+			],
+			(month) => salaryTdsCode(TDS_SECTIONS_V3.entries, month) as string,
+		);
 		expect(deductions).toEqual([
-			{ date: '2026-03-01', code: '192', amountINR: 1_500.5, reversed: false },
-			{ date: '2026-09-01', code: '392', amountINR: 7_345, reversed: false },
+			{ date: '2026-03-01', amountINR: 1_500.5, reversed: false, code: '192' },
+			{ date: '2026-09-01', amountINR: 7_345, reversed: false, code: '392' },
 		]);
 		expect(
 			tdsPayableRows(
@@ -254,5 +262,70 @@ describe('salary TDS on TDS payable (REQUEST-37)', () => {
 			},
 			{ month: '2026-03', code: '192', deductedINR: 1_500.5, dueOn: '2026-04-30', paidINR: 0, challans: [] },
 		]);
+	});
+});
+
+describe('what a month and section still owe, and a challan’s compare key (money arithmetic)', () => {
+	const deductions = [
+		{ date: '2026-11-03', code: '194C', amountINR: 1_695.5, reversed: false },
+		{ date: '2026-11-20', code: '194C', amountINR: 300.25, reversed: false },
+		{ date: '2026-11-21', code: '194C', amountINR: 999, reversed: true },
+		{ date: '2026-11-07', code: '194J', amountINR: 100, reversed: false },
+		{ date: '2026-10-05', code: '194C', amountINR: 5_000, reversed: false },
+	];
+	const challan = (month: string, code: string, amountINR: number, undone = false) => ({
+		month,
+		code,
+		amountINR,
+		undone: undone
+			? { on: '2026-12-08', reason: 'wrong', at: '2026-12-08T05:00:00.000Z', by: null, voucherId: null }
+			: null,
+	});
+
+	it('is the deductions that stand less the challans that stand, to the paisa', () => {
+		const rows: [ReturnType<typeof challan>[], string, string, number][] = [
+			// nothing paid: both deductions that stand, the reversed one left out
+			[[], '2026-11', '194C', 199_575],
+			// part paid
+			[[challan('2026-11', '194C', 1_000)], '2026-11', '194C', 99_575],
+			// paid in full by two challans
+			[[challan('2026-11', '194C', 1_695.5), challan('2026-11', '194C', 300.25)], '2026-11', '194C', 0],
+			// an undone challan pays nothing
+			[[challan('2026-11', '194C', 1_995.75, true)], '2026-11', '194C', 199_575],
+			// another section's and another month's challans are not this row's
+			[[challan('2026-11', '194J', 100), challan('2026-10', '194C', 5_000)], '2026-11', '194C', 199_575],
+			// a section with nothing deducted owes nothing
+			[[], '2026-11', '194Q', 0],
+			// paid by more than it owes reads below nothing (a reversal after the challan)
+			[[challan('2026-11', '194J', 250)], '2026-11', '194J', -15_000],
+		];
+		for (const [challans, month, code, owed] of rows)
+			expect(tdsOwedPaise(deductions, challans, month, code)).toBe(owed);
+	});
+
+	it('compares a CIN by its letters and digits in capitals, so spaces, dashes and small letters make no second challan', () => {
+		expect(
+			['0510308 07122026 12345', '0510308-07122026-12345', ' 05103080712202612345 ', 'ab-12 cd'].map(
+				challanCinKey,
+			),
+		).toEqual(['05103080712202612345', '05103080712202612345', '05103080712202612345', 'AB12CD']);
+	});
+
+	it('lists a law year’s twelve months from its first day, whatever month it starts in', () => {
+		expect(monthsOfYear({ from: '2026-04-01' })).toEqual([
+			'2026-04',
+			'2026-05',
+			'2026-06',
+			'2026-07',
+			'2026-08',
+			'2026-09',
+			'2026-10',
+			'2026-11',
+			'2026-12',
+			'2027-01',
+			'2027-02',
+			'2027-03',
+		]);
+		expect(monthsOfYear({ from: '2026-01-01' }).at(-1)).toBe('2026-12');
 	});
 });

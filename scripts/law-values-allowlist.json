@@ -86,41 +86,6 @@
 			"reason": "open start of a list or report date range: it filters, decides nothing"
 		},
 		{
-			"path": "apps/api/src/ledger/accounts-overview.ts",
-			"line": 170,
-			"kind": "date",
-			"text": "from: '2017-07-01',",
-			"reason": "open start of a list date range at the start of GST (1 Jul 2017): it filters, decides nothing; could become the books-start date (builder Y)"
-		},
-		{
-			"path": "apps/api/src/ledger/accounts-overview.ts",
-			"line": 179,
-			"kind": "date",
-			"text": "from: '2017-07-01',",
-			"reason": "open start of a list date range at the start of GST (1 Jul 2017): it filters, decides nothing; could become the books-start date (builder Y)"
-		},
-		{
-			"path": "apps/api/src/ledger/accounts-overview.ts",
-			"line": 201,
-			"kind": "date",
-			"text": "AccountsListQuery.parse({ from: '2017-07-01', to: today, chip: entry.chip, pageSize: 1 }),",
-			"reason": "open start of a list date range at the start of GST (1 Jul 2017): it filters, decides nothing; could become the books-start date (builder Y)"
-		},
-		{
-			"path": "apps/api/src/ledger/tds.service.ts",
-			"line": 193,
-			"kind": "date",
-			"text": "this.store.deductions('2000-01-01', '9999-12-31'),",
-			"reason": "open start of a list or report date range: it filters, decides nothing"
-		},
-		{
-			"path": "apps/api/src/ledger/tds.service.ts",
-			"line": 275,
-			"kind": "date",
-			"text": "this.store.deductions('2000-01-01', '9999-12-31'),",
-			"reason": "open start of a list or report date range: it filters, decides nothing"
-		},
-		{
 			"path": "apps/api/src/payroll/payroll-rules.service.ts",
 			"line": 94,
 			"kind": "date",

@@ -362,14 +362,13 @@ export function closingStale(posted: readonly ClosingLine[], wanted: readonly Cl
 	return false;
 }
 
-/** The financial year a label names: its first and last day and its twelve months (`2026-27`). */
-export function yearSpan(label: string): { from: string; to: string; months: string[] } {
-	const start = Number(label.slice(0, 4));
-	const months = Array.from({ length: 12 }, (_, i) => {
-		const month = ((3 + i) % 12) + 1;
-		return `${month >= 4 ? start : start + 1}-${String(month).padStart(2, '0')}`;
-	});
-	return { from: `${start}-04-01`, to: `${start + 1}-03-31`, months };
+/**
+ * The financial year a label names: its first and last day and its twelve months (`2026-27`), for a year that starts
+ * on the 1st of `startMonth`: the company's own setting, never a month assumed here (the same answer as
+ * `financialYearSpan`, kept under the name older callers use).
+ */
+export function yearSpan(label: string, startMonth: number): { from: string; to: string; months: string[] } {
+	return financialYearSpan(label, startMonth);
 }
 
 /**

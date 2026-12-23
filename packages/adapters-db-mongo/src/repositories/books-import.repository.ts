@@ -1,8 +1,9 @@
 import { BooksImport } from '@saha-textile/contracts';
-import type { BooksImportRepository } from '@saha-textile/core-domain';
+import type { BooksImportRepository, TransactionContext } from '@saha-textile/core-domain';
 
 import { BooksImportModel } from '../models/bank.model';
 import type { AggregateDoc } from '../models/purchasing.model';
+import { sessionFrom } from '../transaction-manager';
 
 type Stored = BooksImport & { vouchersAtImport: number };
 
@@ -23,8 +24,19 @@ export class MongoBooksImportRepository implements BooksImportRepository {
 		return doc ? fromDoc(doc) : null;
 	}
 
-	async save(entry: Stored): Promise<void> {
+	async save(entry: Stored, context?: TransactionContext): Promise<void> {
 		const { id, ...rest } = entry;
-		await BooksImportModel.updateOne({ _id: id }, { $set: rest }, { upsert: true }).exec();
+		try {
+			await BooksImportModel.updateOne(
+				{ _id: id },
+				{ $set: rest },
+				{ upsert: true, session: sessionFrom(context) },
+			).exec();
+		} catch (error) {
+			// The once-only key: the same balances already stand, brought in by another import (`BOOKS_IMPORT_KEY`).
+			if ((error as { code?: number }).code === 11000)
+				throw new Error('import_already_brought_in', { cause: error });
+			throw error;
+		}
 	}
 }

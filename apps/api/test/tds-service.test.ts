@@ -860,7 +860,11 @@ describe('TDS customers deducted from us (brief 26 revision 10, H7)', () => {
 	});
 
 	it('takes a quarter as the calendar’s three months, February’s end in a leap year too', () => {
-		expect(['2026-04-01', '2026-06-30', '2026-11-12', '2027-01-31', '2028-03-15'].map(quarterBounds)).toEqual([
+		expect(
+			['2026-04-01', '2026-06-30', '2026-11-12', '2027-01-31', '2028-03-15'].map((day) =>
+				quarterBounds(day, TDS_DUE_DATES.entries),
+			),
+		).toEqual([
 			['2026-04-01', '2026-06-30'],
 			['2026-04-01', '2026-06-30'],
 			['2026-10-01', '2026-12-31'],

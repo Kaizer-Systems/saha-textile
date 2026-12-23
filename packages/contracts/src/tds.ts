@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { RuleEntryRef } from './accounts-templates';
 import { EnteredINR, Id, IsoDateTime, PriceINR } from './common';
 import { DocumentUndone, YearMonth } from './ledger';
 import { IsoDate } from './purchasing';
@@ -101,6 +102,13 @@ export const TdsDeduction = z.object({
 	}),
 	challanId: Id.nullable().default(null),
 	reversed: z.boolean().default(false),
+	/**
+	 * The TDS sections entry (RS-TDS) the deduction was worked out under: the rule set's version and the entry in it.
+	 * Kept as issued on purpose: a later version of the rule set never changes what a deduction recorded, and what a
+	 * newer version would change is listed from here before anyone installs it. Absent on a deduction kept before the
+	 * reference was (its entry is then read from the installed version by its key, code and day).
+	 */
+	rule: RuleEntryRef.nullable().optional(),
 	createdAt: IsoDateTime,
 	createdBy: Id.nullable(),
 });
@@ -117,8 +125,8 @@ export const TdsChallanWrite = z.object({
 	cin: z.string().trim().min(5).max(40),
 	paidFromLedgerId: Id,
 	/**
-	 * F-19 / V-06 (audit, 12 Dec 2026): interest paid on the same challan for paying late (s.201(1A) of the 1961 Act,
-	 * 1.5% a month or part of a month from the day deducted); it goes to its own expense ledger, not TDS payable.
+	 * F-19 / V-06 (audit, 12 Dec 2026): interest paid on the same challan for paying late (the rate is the TDS sections
+	 * rule set's `interest` entry in force); it goes to its own expense ledger, not TDS payable.
 	 */
 	interestINR: EnteredINR.optional(),
 });
@@ -126,6 +134,13 @@ export type TdsChallanWrite = z.infer<typeof TdsChallanWrite>;
 
 export const TdsChallan = TdsChallanWrite.extend({
 	id: Id,
+	/**
+	 * The CIN as it is compared (core `challanCinKey`: letters and digits only, capitals), written with the challan and
+	 * never changed after: a challan stands once for its month, section and this key (`once-per.ts`), so a second
+	 * click, a retry or a second copy of the API records nothing more. Absent on a challan recorded before the key was
+	 * kept, until release step 0056 fills it.
+	 */
+	cinKey: z.string().max(40).optional(),
 	voucherId: Id,
 	createdAt: IsoDateTime,
 	createdBy: Id.nullable(),
@@ -156,9 +171,26 @@ export const TdsPayableRow = z.object({
 });
 export type TdsPayableRow = z.infer<typeof TdsPayableRow>;
 
-/** B3: the 26Q working of a quarter (`2026-Q3` is October to December): each deduction, for the CA's return. */
-export const Tds26qQuery = z.object({ quarter: z.string().regex(/^\d{4}-Q[1-4]$/) });
+/**
+ * B3: the 26Q working of a return period: each deduction, for the CA's return. `2026-Q3` is the third return period of
+ * the income-tax year that starts in 2026; which months that is comes from the TDS return rules (RS-TDS-DUE), so the
+ * number runs as far as a year has periods.
+ */
+export const Tds26qQuery = z.object({ quarter: z.string().regex(/^\d{4}-Q([1-9]|1[0-2])$/) });
 export type Tds26qQuery = z.infer<typeof Tds26qQuery>;
+
+/**
+ * A TDS return period as the TDS page offers it: its name for the 26Q working, its first and last day, and whether
+ * today falls in it. The API reads the year from the law years rule set (RS-YEARS) and the periods from the TDS return
+ * rules (RS-TDS-DUE); the screen keeps neither.
+ */
+export const TdsQuarter = z.object({
+	quarter: z.string(),
+	from: IsoDate,
+	to: IsoDate,
+	current: z.boolean(),
+});
+export type TdsQuarter = z.infer<typeof TdsQuarter>;
 
 /** B2: the day a payment is made, for the sections in force then. */
 export const TdsDayQuery = z.object({ day: IsoDate });

@@ -1,6 +1,7 @@
 import type { DataMigration } from '@saha-textile/core-domain';
 
 import { chargeOnAccountOrdersFromInvoices } from '../migrations/account-hold-catch-up';
+import { keepChallansAndImportsOnce } from '../migrations/accounts-once-keys';
 import { convertBundlesToLevels, seedBundlePriceMethods, showProductsOnShop } from '../migrations/bundles-v2';
 import { seedDocumentFormatsStep } from '../migrations/document-formats';
 import { listEmailPicturesAtFirstHome } from '../migrations/email-pictures-first-home';
@@ -415,6 +416,13 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'The books’ locks (audit NB-16, 23 Dec 2026): every voucher line carries the GST registration its location falls under, and a filed return locks by that stamp. Lines saved before were stamped with the location’s own link only, so a location with no link of its own, which the returns count under the home registration of its State, had no stamp and a filed return did not lock its vouchers. Each such line, and its voucher’s own copy of it, takes the registration the one rule gives its location. No amount, date, ledger or number changes; a line that has a stamp keeps it; a line of a filed month gains only the missing stamp, and those months are named in the answer for the accountant. Safe to run twice: a second run finds no empty stamp to fill',
 		half: 'expand',
 		up: () => stampLinesWithTheirRegistration(),
+	},
+	{
+		id: '0056-accounts-once-keys',
+		description:
+			'Accounts (24 Dec 2026): a TDS challan stands once for its month, section and CIN, and the same opening balances are brought in once, each by a unique key, so a second click, a retry or a second copy of the API makes nothing more. Each challan recorded before takes the CIN as it is compared (letters and digits, capitals) from its own CIN, which is never edited afterwards. The standing challans are then read: a month and section holding a CIN twice was recorded twice and paid TDS payable from the bank twice; those are named for a person, who undoes the extra one on Accounts › TDS payable, and the key waits; otherwise the key is built by name. Standing books imports with the same start day, location and total are listed for a person, who undoes the extra one on Accounts › Import. No challan, import, voucher or amount is changed or undone here, in a filed month or any other. Safe to run twice: a challan with its key, and a key in place, are left alone; a key that waited is tried again; the listing only reads',
+		half: 'expand',
+		up: () => keepChallansAndImportsOnce(),
 	},
 	{
 		id: '0058-invoice-credit-due-days',

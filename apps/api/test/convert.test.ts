@@ -208,8 +208,8 @@ describe('the preview', () => {
 			profile: { kind: 'proprietorship', legalName: 'K.R. Marketing', booksStartOn: '2026-04-01' },
 		});
 		expect((await begun.service.preview(query, owner)).months).toHaveLength(7);
-		expect(lockFrom('2026-10-31', null)).toBe('2025-04-01');
-		expect(lockFrom('2026-10-31', '2024-04-01')).toBe('2025-04-01');
+		expect(lockFrom('2026-10-31', null, 4)).toBe('2025-04-01');
+		expect(lockFrom('2026-10-31', '2024-04-01', 4)).toBe('2025-04-01');
 		const same = await setup().service.preview({ kind: 'proprietorship', lastDay: '2026-10-30' }, owner);
 		expect(same.problems).toEqual(['convert_same_kind', 'convert_last_day_not_month_end']);
 	});

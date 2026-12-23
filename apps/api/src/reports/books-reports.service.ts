@@ -233,18 +233,27 @@ export class BooksReportsService {
 		return new Set((await this.assignments.listActiveForRole(role.id)).map((a) => a.userId));
 	}
 
-	/** U8: the books' changes in the period, by chip, searched, one page at a time; counts per chip. */
-	async auditReport(query: AuditReportQuery): Promise<AuditReport> {
+	/**
+	 * Every change to the books in a period, as the audit report's rows (unsorted), and whether that is all of them:
+	 * the audit log is read up to `MAX_AUDIT` entries of the period, so `complete` is false when the period holds more.
+	 * A caller that must hand over the whole period (the edit log export) refuses rather than hand over a part.
+	 */
+	async auditRows(period: { from: string; to: string }): Promise<{ rows: AuditReportRow[]; complete: boolean }> {
 		const entries = [];
+		let complete = true;
 		for (let page = 1; ; page += 1) {
 			const found = await this.audit.list({
-				from: istStart(query.from),
-				to: istEnd(query.to),
+				from: istStart(period.from),
+				to: istEnd(period.to),
 				page,
 				pageSize: 200,
 			});
 			entries.push(...found.items.filter(isBooksAudit));
-			if (page * 200 >= found.total || !found.items.length || page * 200 >= MAX_AUDIT) break;
+			if (page * 200 >= found.total || !found.items.length) break;
+			if (page * 200 >= MAX_AUDIT) {
+				complete = false;
+				break;
+			}
 		}
 		const supers = await this.superAdmins();
 		const names = new Map<string, string>();
@@ -273,6 +282,12 @@ export class BooksReportsService {
 				categories: auditCategories(e, supers),
 			});
 		}
+		return { rows, complete };
+	}
+
+	/** U8: the books' changes in the period, by chip, searched, one page at a time; counts per chip. */
+	async auditReport(query: AuditReportQuery): Promise<AuditReport> {
+		const { rows } = await this.auditRows(query);
 		const words = query.q?.toLowerCase();
 		const searched = words
 			? rows.filter((r) =>

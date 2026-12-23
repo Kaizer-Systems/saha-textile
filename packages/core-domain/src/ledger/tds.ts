@@ -9,7 +9,8 @@ import type {
 	TdsQuote,
 } from '@saha-textile/contracts';
 
-import { financialYearMonths, financialYearOf } from '../payroll/income-tax';
+import { incomeTaxYearOf } from '../templates/law-values';
+import { entriesInForce } from '../templates/rule-lookup';
 
 /**
  * Brief 26 B2, B3: TDS on payments to suppliers. The sections come from the TDS sections rule set (RS-TDS) in force;
@@ -130,34 +131,76 @@ export function tdsQuote(
 }
 
 /**
- * The first day of the financial year a day falls in (its first month as `financialYearMonths` reads the year): from it
- * a section's yearly limit is counted.
+ * The first day of income tax's year a day falls in, from which a section's yearly limit is counted: the year is the
+ * law years rule set's (RS-YEARS `income_tax_year_start`, read by the day itself), never a month written here. Null
+ * when no entry is in force on the day.
  */
-export function financialYearStart(day: string): string {
-	return `${financialYearMonths(financialYearOf(day.slice(0, 7)))[0] as string}-01`;
+export function financialYearStart(day: string, years: readonly TaxRuleEntry[]): string | null {
+	return incomeTaxYearOf(years, day)?.from ?? null;
 }
 
-/** Salary TDS's section: 392 of the Income-tax Act 2025 from April 2026, 192 of the 1961 Act before it. */
-export function salaryTdsCode(month: string): string {
-	return month >= '2026-04' ? '392' : '192';
+/** The twelve months of a law year, in order, from its first day (`incomeTaxYearOf`'s answer). */
+export function monthsOfYear(year: { from: string }): string[] {
+	const [y, m] = year.from.split('-').map(Number) as [number, number];
+	return Array.from({ length: 12 }, (_, i) => new Date(Date.UTC(y, m - 1 + i, 1)).toISOString().slice(0, 7));
+}
+
+/**
+ * The section salary TDS of a month goes under: the code of the TDS sections rule set's `salary` entry (RS-TDS) in
+ * force on the month's first day, the day a run's salary TDS is dated. Null when no such entry is installed: the caller
+ * refuses rather than name a section itself.
+ */
+export function salaryTdsCode(entries: readonly TaxRuleEntry[], month: string): string | null {
+	const entry = entriesInForce(entries, `${month}-01`).find((each) => each.tds?.effect === 'salary');
+	return entry ? entry.code : null;
 }
 
 /**
  * REQUEST-37: each posted payroll run's TDS as one deduction of its month, so TDS payable lists salary TDS beside the
- * payments' and its challan is recorded the same way (a draft or merely approved run has posted nothing yet).
+ * payments' and its challan is recorded the same way (a draft or merely approved run has posted nothing yet). The
+ * section each month goes under is the caller's (`salaryTdsCode` on the rule set it has installed).
  */
 export function salaryTdsDeductions(
 	runs: readonly Pick<PayrollRun, 'month' | 'status' | 'rows'>[],
+	codeOf: (month: string) => string,
 ): Pick<TdsDeduction, 'date' | 'code' | 'amountINR' | 'reversed'>[] {
 	return runs
 		.filter((run) => run.status === 'posted' || run.status === 'paid')
 		.map((run) => ({
 			date: `${run.month}-01`,
-			code: salaryTdsCode(run.month),
 			amountINR: run.rows.reduce((sum, row) => sum + row.tdsPaise, 0) / 100,
 			reversed: false,
 		}))
-		.filter((deduction) => deduction.amountINR > 0);
+		.filter((deduction) => deduction.amountINR > 0)
+		.map((deduction) => ({ ...deduction, code: codeOf(deduction.date.slice(0, 7)) }));
+}
+
+/**
+ * A challan identification number as it is compared: its letters and digits in capitals, so the same challan typed
+ * with spaces, dashes or small letters is the same challan. A challan stands once for its month, section and this key.
+ */
+export function challanCinKey(cin: string): string {
+	return cin.toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+
+/**
+ * What a month and section still owe, in paise: the TDS deducted (reversed deductions left out) less the challans that
+ * stand (undone ones left out). A challan is never recorded for more than this.
+ */
+export function tdsOwedPaise(
+	deductions: readonly Pick<TdsDeduction, 'date' | 'code' | 'amountINR' | 'reversed'>[],
+	challans: readonly Pick<TdsChallan, 'month' | 'code' | 'amountINR' | 'undone'>[],
+	month: string,
+	code: string,
+): number {
+	const paise = (inr: number) => Math.round(inr * 100);
+	const deducted = deductions
+		.filter((d) => !d.reversed && d.code === code && d.date.slice(0, 7) === month)
+		.reduce((sum, d) => sum + paise(d.amountINR), 0);
+	const paid = challans
+		.filter((c) => !c.undone && c.code === code && c.month === month)
+		.reduce((sum, c) => sum + paise(c.amountINR), 0);
+	return deducted - paid;
 }
 
 /**

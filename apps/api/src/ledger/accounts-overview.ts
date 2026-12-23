@@ -10,6 +10,7 @@ import {
 } from '@saha-textile/contracts';
 import {
 	dueFromRules,
+	financialYearOfDay,
 	istDay,
 	overviewFigures,
 	returnsFor,
@@ -28,6 +29,7 @@ import {
 
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
+import { yearStartMonthOf } from '../common/company-year';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import {
 	ACCOUNTS_LISTS_READER,
@@ -74,6 +76,9 @@ const WAITING: ReadonlyArray<{ kind: OverviewWaiting['kind']; tab: AccountsListT
 	{ kind: 'refundsFailed', tab: 'refundVouchers', chip: 'failed' },
 ];
 
+/** The open start of "every day the books have had" (a day before any books): a read that is not about a period. */
+const EVERY_DAY_FROM = '1900-01-01';
+
 const shiftDays = (day: string, days: number) =>
 	new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 
@@ -109,7 +114,7 @@ export class AccountsOverviewService {
 		private readonly templates: Pick<AccountsTemplatesService, 'ruleSetEntries'> | null = null,
 		@Optional()
 		@Inject(COMPANY_REPOSITORY)
-		private readonly company: Pick<CompanyRepository, 'listRegistrations'> | null = null,
+		private readonly company: Pick<CompanyRepository, 'listRegistrations' | 'getProfile'> | null = null,
 	) {}
 
 	/**
@@ -141,8 +146,8 @@ export class AccountsOverviewService {
 		const today = istDay(now);
 		const month = query.month ?? today.slice(0, 7);
 		const monthEnd = dayBefore(nextMonthStart(month));
-		const [y, m] = today.split('-').map(Number) as [number, number];
-		const yearStart = `${m >= 4 ? y : y - 1}-04-01`;
+		// The year's profit is the books year's, which starts in the company's own month (Settings › Company).
+		const yearStart = financialYearOfDay(today, yearStartMonthOf((await this.company?.getProfile()) ?? null)).from;
 		const balances = (day: string) => this.ledger.balances(day, principal);
 		const [chart, atToday, atMonthEnd, monthBefore, yearBefore, locks, drafts, waiting, cash, banks] =
 			await Promise.all([
@@ -205,7 +210,7 @@ export class AccountsOverviewService {
 		const [boxes, sheets, claims] = await Promise.all([
 			this.cash.boxes(),
 			this.cash.listSheets({
-				from: '2017-07-01',
+				from: EVERY_DAY_FROM,
 				to: today,
 				chip: 'difference',
 				locationIds: null,
@@ -214,7 +219,7 @@ export class AccountsOverviewService {
 				pageSize: 1,
 			}),
 			this.cash.listClaims({
-				from: '2017-07-01',
+				from: EVERY_DAY_FROM,
 				to: today,
 				chip: 'waiting',
 				search: '',
@@ -236,7 +241,7 @@ export class AccountsOverviewService {
 			WAITING.map(async (entry) => {
 				const page = await this.reader.list(
 					entry.tab,
-					AccountsListQuery.parse({ from: '2017-07-01', to: today, chip: entry.chip, pageSize: 1 }),
+					AccountsListQuery.parse({ from: EVERY_DAY_FROM, to: today, chip: entry.chip, pageSize: 1 }),
 					today,
 				);
 				return { kind: entry.kind, count: page.total };

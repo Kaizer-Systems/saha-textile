@@ -48,6 +48,7 @@ import {
 	type StockReadRepository,
 } from '@saha-textile/core-domain';
 
+import { codedRefusal } from '../common/coded-refusal';
 import { AccessService } from '../access/access.service';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import {
@@ -450,7 +451,6 @@ export class LocationsService {
 		const superAdmin = await this.isSuperAdmin(principal);
 		const all = await this.repo.list();
 		const pick = (l: Location) => ({ id: l.id, name: l.name, shortCode: l.shortCode });
-		const current = scope.current ? all.find((l) => l.id === scope.current) : null;
 		const maySeeAll = superAdmin || everyPlaceOf(user) === 'work';
 		const choices = all.filter((l) => l.active && scope.ids.includes(l.id)).map(pick);
 		// Users and Roles round 3: the locations the person can only look at, for the pill to list with an eye.
@@ -459,26 +459,35 @@ export class LocationsService {
 			activeIds: all.filter((l) => l.active).map((l) => l.id),
 		});
 		const lookOnly = all.filter((l) => l.active && !scope.ids.includes(l.id) && placeIn(reach.see, l.id)).map(pick);
+		// What the pill shows is the person's own choice among the locations they may see, Works here or Can only look;
+		// no choice is "All my locations" (someone with a single location is simply at it). The pill only narrows what
+		// the screens show: `scope.current`, which a few defaults still read, never leaves the Works here locations.
+		const seen = [...choices, ...lookOnly];
+		const chosen = seen.find((l) => l.id === user?.currentLocationId) ?? (seen.length === 1 ? seen[0] : null);
 		return {
-			current: current ? pick(current) : null,
-			allLocations: scope.all && !scope.current,
+			current: chosen ?? null,
+			allLocations: !chosen,
 			choices,
 			// §3 (brief "Locations, refunds and money from abroad", 2026-12-07): the rest, listed greyed with a lock.
 			elsewhere: all.filter((l) => l.active && !scope.ids.includes(l.id) && !placeIn(reach.see, l.id)).map(pick),
 			lookOnly,
 			// "May switch" is no longer a rule a person is given (round 3): the pill moves for anyone with two or more
 			// locations, and what the server allows comes from the Works here and Can only look marks alone.
-			maySwitch: maySeeAll || choices.length > 1,
+			maySwitch: maySeeAll || seen.length > 1,
 			maySeeAll,
+			homeLocationId: user?.homeLocationId ?? null,
 		};
 	}
 
 	async setChip(principal: AuthenticatedPrincipal | undefined, locationId: string | null): Promise<LocationChip> {
 		if (!principal) throw new ForbiddenException('location_switch_refused');
 		const chip = await this.chip(principal);
-		if (locationId === null && !chip.maySeeAll) throw new ForbiddenException('location_all_refused');
-		if (locationId !== null && !chip.choices.some((c) => c.id === locationId))
-			throw new ForbiddenException('location_switch_refused');
+		// The pill only narrows what the screens show, so anyone may put it on "All my locations" (null) or on any
+		// location they may see, a Can only look one included. A location with no access is not theirs to pick.
+		if (locationId !== null && ![...chip.choices, ...(chip.lookOnly ?? [])].some((c) => c.id === locationId))
+			throw new ForbiddenException(
+				codedRefusal('location_switch_refused', 'That location is not one of yours.', 'locationId'),
+			);
 		// Only the pill's choice is written. Rewriting the whole record from the copy read above could put back
 		// locations an Administrator took away in between.
 		await this.repo.setChip(principal.userId, locationId, new Date().toISOString());

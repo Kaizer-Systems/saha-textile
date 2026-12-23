@@ -197,6 +197,8 @@ export const LocationChip = z.object({
 	/** Whether the pill can move: the person has two or more locations, or every location. */
 	maySwitch: z.boolean(),
 	maySeeAll: z.boolean(),
+	/** The person's Home location, for the pill to mark; null when they have none. */
+	homeLocationId: Id.nullable().optional(),
 });
 export type LocationChip = z.infer<typeof LocationChip>;
 

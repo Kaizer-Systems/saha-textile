@@ -1,0 +1,176 @@
+import { HttpClient } from '@angular/common/http';
+import { inject, Injectable } from '@angular/core';
+
+import { firstValueFrom } from 'rxjs';
+
+import { runtimeConfig } from '@core/config/runtime-config';
+import { apiProblem } from '@core/purchasing/purchasing-format';
+
+import { QUIET } from '../purchasing/purchasing.gateway';
+
+import type {
+	LocationStockQuery,
+	LocationStockView,
+	StockTransfer,
+	TransferBackWrite,
+	TransferCancelWrite,
+	TransferDecisionWrite,
+	TransferEWayBillWrite,
+	TransferList,
+	TransferListQuery,
+	TransferPackWrite,
+	TransferReceiveWrite,
+	TransferRequestWrite,
+	TransferUndoChecks,
+	TransferUndoWrite,
+	TransferView,
+} from '@saha-textile/contracts';
+import type { Observable } from 'rxjs';
+
+export const TRANSFER_KEYS = {
+	all: ['transfers'] as const,
+	stock: (query: Partial<LocationStockQuery>) => ['transfers', 'stock', query] as const,
+	list: (query: Partial<TransferListQuery>) => ['transfers', 'list', query] as const,
+	one: (id: string) => ['transfers', 'one', id] as const,
+};
+
+/** Stock transfers between locations (accounts brief N1–N8). */
+@Injectable({ providedIn: 'root' })
+export class TransfersGateway {
+	private readonly http = inject(HttpClient);
+	private readonly api = (path = '') => `${runtimeConfig.apiUrl}/admin/transfers${path}`;
+	private readonly id = (value: string) => `/${encodeURIComponent(value)}`;
+
+	stock(query: Partial<LocationStockQuery>): Observable<LocationStockView> {
+		return this.http.get<LocationStockView>(this.api('/stock'), { params: { ...query } });
+	}
+
+	list(query: Partial<TransferListQuery>): Observable<TransferList> {
+		return this.http.get<TransferList>(this.api(), { params: { ...query } });
+	}
+
+	one(id: string): Observable<TransferView> {
+		return this.http.get<TransferView>(this.api(this.id(id)));
+	}
+
+	request(write: TransferRequestWrite): Observable<StockTransfer> {
+		return this.http.post<StockTransfer>(this.api(), write);
+	}
+
+	/**
+	 * Part 7 (locations brief §8 and §8b): one request per sending store, all sent at once. Each answers on its own: a
+	 * refused one comes back with its reason (in the popup's own words, no toast) and the others still go.
+	 */
+	async requestEach(
+		writes: readonly TransferRequestWrite[],
+	): Promise<Array<{ write: TransferRequestWrite; sent: StockTransfer | null; problem: string | null }>> {
+		const answers = await Promise.allSettled(
+			writes.map((write) => firstValueFrom(this.http.post<StockTransfer>(this.api(), write, QUIET))),
+		);
+		return answers.map((answer, index) => ({
+			write: writes[index] as TransferRequestWrite,
+			sent: answer.status === 'fulfilled' ? answer.value : null,
+			problem: answer.status === 'rejected' ? apiProblem(answer.reason, 'cash_failed') : null,
+		}));
+	}
+
+	/** Revision 6, C1: the sender sends without being asked; the pieces are kept and packing starts. */
+	send(write: TransferRequestWrite): Observable<StockTransfer> {
+		return this.http.post<StockTransfer>(this.api('/send'), write);
+	}
+
+	decide(id: string, write: TransferDecisionWrite): Observable<StockTransfer> {
+		return this.http.post<StockTransfer>(this.api(`${this.id(id)}/decide`), write);
+	}
+
+	pack(id: string, write: TransferPackWrite): Observable<StockTransfer> {
+		return this.http.post<StockTransfer>(this.api(`${this.id(id)}/pack`), write);
+	}
+
+	/** EW6C: a new e-way bill for goods on their way with none; the pop-up words its own refusals. */
+	eWayBill(id: string, write: TransferEWayBillWrite): Observable<StockTransfer> {
+		return this.http.post<StockTransfer>(this.api(`${this.id(id)}/e-way-bill`), write, QUIET);
+	}
+
+	receive(id: string, write: TransferReceiveWrite): Observable<StockTransfer> {
+		return this.http.post<StockTransfer>(this.api(`${this.id(id)}/receive`), write);
+	}
+
+	cancel(id: string, write: TransferCancelWrite): Observable<StockTransfer> {
+		return this.http.post<StockTransfer>(this.api(`${this.id(id)}/cancel`), write);
+	}
+
+	/** B7-ED5: what cancelling a transfer in transit checks, for the day the books would date it. */
+	undoChecks(id: string, on: string): Observable<TransferUndoChecks> {
+		return this.http.get<TransferUndoChecks>(this.api(`${this.id(id)}/undo`), { params: { on } });
+	}
+
+	/** B7-ED5: cancel it in transit; the pop-up words its own refusals. */
+	undo(id: string, write: TransferUndoWrite): Observable<StockTransfer> {
+		return this.http.post<StockTransfer>(this.api(`${this.id(id)}/undo`), write, QUIET);
+	}
+
+	/** B7-ED5 Transfer back: a new transfer the other way; the pop-up words its own refusals. */
+	back(id: string, write: TransferBackWrite): Observable<StockTransfer> {
+		return this.http.post<StockTransfer>(this.api(`${this.id(id)}/back`), write, QUIET);
+	}
+
+	/** The delivery challan, or the branch invoice to another GSTIN (N7, N8). */
+	print(id: string): Observable<Blob> {
+		return this.http.get(this.api(`${this.id(id)}/print`), { responseType: 'blob' });
+	}
+}
+
+/** Refusals the transfer screens word themselves; a line names its SKU, Dispatch names what keeps it off. */
+const TRANSFER_CODES = new Set([
+	'transfer_not_found',
+	'transfer_same_location',
+	'transfer_item_unknown',
+	'transfer_order_unknown',
+	'transfer_not_waiting',
+	'transfer_reason_needed',
+	'transfer_already_left',
+	'transfer_not_packing',
+	'transfer_not_in_transit',
+	// EW6C: a bill in place is changed with Update vehicle, Extend or Cancel.
+	'transfer_eway_bill_active',
+	'transfer_changed',
+	'location_unknown',
+	// REQUEST-37: goods leaving the State need a GST registration at each end.
+	'transfer_sender_unregistered',
+	'transfer_receiver_unregistered',
+	// Part 7 (§8b): Needed by is today up to 30 days ahead.
+	'transfer_needed_by_range',
+	// B7-ED5: cancelling in transit and Transfer back, refused here as in the pop-ups.
+	'transfer_undo_received',
+	'transfer_undo_branch_invoice',
+	'transfer_undo_eway_live',
+	'transfer_undo_eway_too_old',
+	'transfer_undo_date_range',
+	'transfer_undo_date_needed',
+	'transfer_undo_books_locked',
+	'transfer_back_not_received',
+	'transfer_back_nothing',
+]);
+
+export function transferProblemKey(message: string): { key: string; params: Record<string, string> } {
+	if (TRANSFER_CODES.has(message)) return { key: `tr_problem_${message}`, params: {} };
+	if (message === 'location_out_of_scope') return { key: 'cash_problem_location_out_of_scope', params: {} };
+	const [code, what = ''] = message.split(':');
+	if (code === 'transfer_cannot_dispatch') return { key: 'tr_problem_cannot_dispatch', params: { what } };
+	// EW6C: a new bill's dates, in the packing check's own words (eway_bill_dates_wrong, eway_bill_ended).
+	if (code === 'transfer_eway_bill') return { key: `tr_check_eway_${what.replace('eway_bill_', '')}`, params: {} };
+	if (
+		code === 'transfer_not_enough_stock' ||
+		code === 'cost_layers_missing' ||
+		code === 'transfer_hsn_missing' ||
+		code === 'transfer_hsn_rate_missing' ||
+		code === 'transfer_count_missing' ||
+		code === 'transfer_count_wrong' ||
+		code === 'transfer_back_too_many'
+	)
+		return { key: `tr_problem_${code}`, params: { sku: what } };
+	if (code === 'voucher_problem' && what === 'role_not_mapped')
+		return { key: 'cash_problem_role', params: { role: message.split(':')[2] ?? '' } };
+	return { key: 'cash_failed', params: { code: message } };
+}

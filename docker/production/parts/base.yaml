@@ -1,0 +1,27 @@
+#: Layout part "base" (README.md in this folder): the header, the shared x-hardened settings and the network. Every server starts with it.
+#: Lines starting "#:" are notes for this file only; everything else is copied into each server's compose file.
+# =============================================================================
+#  Staging and production stack. One file for both; release.env sets the rest.
+#
+#  Nothing here is started by hand: bin/deploy.sh runs it, from one release folder.
+#  Each release keeps its own secrets and public config, so a rollback gets back
+#  the settings it ran with. Images come by digest from private GHCR. Only the edge publishes a port, and the DigitalOcean Cloud
+#  Firewall limits that port to Cloudflare. Docker's published ports bypass UFW.
+#
+#  See docs/engineering-live-context/production-deployment-plan.mdx.
+# =============================================================================
+
+x-hardened: &hardened
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+  logging:
+    driver: local
+
+networks:
+  private:
+    ipam:
+      config:
+        # Fixed, because the edge tells inside callers from outside ones by this range.
+        - subnet: ${PRIVATE_SUBNET:-172.30.0.0/24}
+          gateway: ${PRIVATE_GATEWAY:-172.30.0.1}

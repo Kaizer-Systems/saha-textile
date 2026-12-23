@@ -1,0 +1,113 @@
+<div class="select-top-panel">
+	<div>
+		<input
+			type="text"
+			class="form-control"
+			placeholder="{{ 'search_your_files' | transloco }}"
+			[formControl]="term"
+		/>
+	</div>
+	<select2
+		class="custom-select min-w-cls keep-case"
+		[data]="sortOptions()"
+		[value]="filter.sort"
+		(update)="onMediaChange($event)"
+	/>
+</div>
+<div class="content-section select-file-section ratio2_3 custom-box-loader py-0">
+	@if (loading) {
+	<div class="box-loader">
+		<app-loader [loaderClass]="'custom-loader-wrapper'" />
+	</div>
+	} @else { @if ((attachment$ | async)?.data?.length) {
+	<div
+		class="row row-cols-xxl-6 row-cols-xl-5 row-cols-lg-4 row-cols-sm-3 row-cols-2 g-sm-3 g-2 media-library-sec ratio_square"
+	>
+		@for (attachment of (attachment$ | async)?.data; track attachment.id; let i = $index) {
+		<div>
+			<div class="library-box">
+				<input
+					type="{{ !multiple() ? 'radio' : 'checkbox' }}"
+					name="attachment"
+					[value]="attachment?.id"
+					class="media-checkbox"
+					id="attachment-{{ attachment?.id }}"
+					(change)="selectImage($event, attachment, url())"
+				/>
+				<label for="attachment-{{ attachment?.id }}">
+					<div class="ratio ratio-1x1">
+						<img
+							[src]="attachment.original_url"
+							class="img-fluid"
+							alt="attachment"
+						/>
+					</div>
+				</label>
+				@if (deleteAction() && (canEdit() || canDelete())) {
+				<div
+					ngbDropdown
+					class="dropdown"
+				>
+					<a
+						[title]="'more_actions' | transloco"
+						href="javascript:void(0)"
+						ngbDropdownToggle
+						[attr.aria-label]="'more_actions' | transloco"
+					>
+						<i class="ri-more-fill"></i>
+					</a>
+					<ul
+						ngbDropdownMenu
+						class="dropdown-menu dropdown-menu-end"
+					>
+						@if (canEdit()) {
+						<a
+							ngbDropdownItem
+							class="d-flex align-items-center"
+							(click)="editDetails(attachment)"
+						>
+							<i class="ri-edit-line me-2"></i>
+							{{ 'edit_details' | transloco }}
+						</a>
+						} @if (canDelete()) {
+						<a
+							ngbDropdownItem
+							class="d-flex align-items-center"
+							(click)="DeleteModal().openModal('delete', attachment)"
+						>
+							<i class="ri-delete-bin-line me-2"></i>
+							{{ 'delete' | transloco }}
+						</a>
+						}
+					</ul>
+				</div>
+				}
+			</div>
+		</div>
+		}
+	</div>
+	} } @if ((attachment$ | async)?.data?.length) {
+	<nav class="custom-pagination">
+		<app-pagination
+			[total]="totalItems"
+			[currentPage]="filter['page']"
+			[pageSize]="filter['paginate']"
+			(setPage)="setPaginate($event)"
+		/>
+	</nav>
+	} @if (!(attachment$ | async)?.data?.length && !loading) {
+	<app-no-data
+		[image]="'assets/svg/no-media.svg'"
+		[text]="'No Media Found'"
+	/>
+	}
+</div>
+<app-delete-modal
+	#deleteModal
+	[message]="'media_deleted_message'"
+	(deleteItem)="onActionClicked($event.actionToPerform,$event.data)"
+/>
+<app-media-details-modal
+	#detailsModal
+	(saved)="refresh()"
+/>

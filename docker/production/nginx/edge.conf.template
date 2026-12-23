@@ -1,0 +1,512 @@
+# Origin Nginx for staging and production. The official image fills in the ${...} values at
+# start; plain $variables stay for Nginx. Security headers sit at server level on purpose: an
+# add_header in a location would silently cancel every one inherited from above.
+
+client_max_body_size 2m;   # media bytes go straight to Spaces, never through here
+server_tokens off;
+
+# Compression on the way out. The official image has no Brotli module (it would need our own Nginx
+# build), so this is gzip; Cloudflare gives browsers Brotli itself. A response the app already
+# compressed (the API compresses its own) passes through as it is.
+gzip on;
+gzip_comp_level 5;
+gzip_min_length 1024;
+gzip_proxied any;
+gzip_vary on;
+gzip_types text/plain text/css text/xml application/javascript application/json application/xml
+	application/manifest+json application/rss+xml image/svg+xml font/ttf font/otf;
+
+# Docker's DNS, read again every second: each part's copies are found by name (the upstreams
+# below), so a copy that starts or stops joins or leaves within a second, with no reload.
+resolver 127.0.0.11 valid=1s ipv6=off;
+
+# A plain request sends no Connection header, so the connection to the copy stays open for the
+# next request (upstream keep-alive); only a WebSocket upgrade asks for one.
+map $http_upgrade $connection_upgrade { default upgrade; '' ''; }
+
+# --- Each public part's copies (droplet brief R2-A) ------------------------------------------
+# One upstream per part. Its servers are in an include file the server writes, not in this file:
+# snippets/upstreams/<service>.conf names the part's copies, by the service's Docker name in normal
+# running (every copy Docker knows under it, re-read every second), or one line per copy while a
+# deploy, a restart or the scaler takes one out of traffic (`down`; then a graceful reload).
+# snippets/upstreams/<service>-backup.conf is for copies on other servers, as `backup`, used only
+# when no copy here can answer (empty until servers share parts). bin/lib.sh writes both.
+# Each request goes to the copy with the fewest open requests; a copy that fails three times in 10
+# seconds is skipped for the next 10; idle connections to the copies are kept and reused, and each
+# part lets go of an idle one before the app itself would close it.
+upstream storefront {
+	zone storefront 256k;
+	least_conn;
+	include /etc/nginx/snippets/upstreams/storefront.conf;
+	include /etc/nginx/snippets/upstreams/storefront-backup.conf;
+	keepalive 32;
+	# The shop's server closes an idle connection after 5 seconds (Node's default).
+	keepalive_timeout 4s;
+}
+upstream api {
+	zone api 256k;
+	least_conn;
+	include /etc/nginx/snippets/upstreams/api.conf;
+	include /etc/nginx/snippets/upstreams/api-backup.conf;
+	keepalive 32;
+	# The API (Fastify) keeps an idle connection for 72 seconds.
+	keepalive_timeout 30s;
+}
+upstream admin {
+	zone admin 64k;
+	least_conn;
+	include /etc/nginx/snippets/upstreams/admin.conf;
+	include /etc/nginx/snippets/upstreams/admin-backup.conf;
+	keepalive 8;
+	# The admin's Nginx keeps an idle connection for 75 seconds.
+	keepalive_timeout 30s;
+}
+
+# PUT and DELETE save, but Nginx counts them as safe to send twice and would resend one after it
+# reached a copy that then failed. They go to one copy only (the API's @api_once below). POST and
+# PATCH (payments, orders, most saves) Nginx itself never resends once they reached a copy.
+map $request_method $api_send_once {
+	default 0;
+	PUT     1;
+	DELETE  1;
+}
+
+# A read (GET or HEAD) whose last try never connected is asked once more, from the list as it is then. Nginx gives up
+# a request's other tries when a part's list changes while one of them waits, and a list changes exactly when a copy
+# dies (its address leaves within a second), so without this the read that met the dead copy got the error. Nothing
+# that saves is ever asked again here, and a read that reached a copy is not either (proxy_next_upstream has it).
+map "$request_method:$upstream_connect_time" $read_never_connected {
+	volatile;
+	default                    0;
+	"~^(GET|HEAD):(.*[,:] )?-$" 1;
+}
+map $read_never_connected $storefront_failed {
+	1       @storefront_again;
+	default @storefront_unavailable;
+}
+map $read_never_connected $api_failed {
+	1       @api_again;
+	default @api_unavailable;
+}
+map $read_never_connected $auth_failed {
+	1       @auth_again;
+	default @api_unavailable;
+}
+
+# --- The anonymous-page micro-cache (droplet brief SC2) --------------------------------------
+# Shop pages for visitors who are not signed in, kept for a minute, so a crowd on one page is
+# drawn once a minute instead of once per visitor. Only GET and HEAD are ever answered from it.
+# What the app marks private or no-store, or answers with a cookie, is never kept (Nginx's own
+# rules, left on). The key holds the address (its language path and query), the colour mode the
+# page is drawn in (st_theme), and the currency cookie (selectedCurrency: today the shop keeps the
+# currency in the browser's storage and draws every page in the default currency, so this part
+# stays empty until a cookie carries it).
+proxy_cache_path /var/cache/nginx/pages levels=1:2 keys_zone=pages:10m max_size=256m inactive=10m
+	use_temp_path=off;
+map $cookie_st_theme $page_theme {
+	default light;
+	dark    dark;
+}
+# Signed in: the API's session cookies (host-only on the API's host today, so the shop's host
+# never sees them; checked all the same), or a Page Builder preview session.
+map "$cookie_st_access$cookie_st_refresh$cookie_st_preview" $page_signed_in {
+	default 1;
+	""      0;
+}
+map $uri $page_preview {
+	default 0;
+	"~/__preview(/|$)" 1;
+}
+map "$page_signed_in$page_preview" $page_cache_skip {
+	default 1;
+	"00"    0;
+}
+
+# Two kinds of caller reach this listener: Cloudflare from outside, and the storefront's server
+# from inside. The gateway address is what Docker shows for a published port, so it is outside.
+geo $from_inside {
+	default        0;
+	${PRIVATE_SUBNET}  1;
+	${PRIVATE_GATEWAY} 0;
+}
+
+# Who may connect from outside, and where the visitor's address comes from: behind Cloudflare
+# (edge-cloudflare.conf) or not (edge-public.conf), chosen by EDGE_TLS.
+include /etc/nginx/snippets/edge-${EDGE_TLS}.conf;
+
+# Which "back in a moment" page to show: the address decides for the storefront (`/bn/` is
+# Bengali), and the browser's language decides where the address cannot.
+map $http_accept_language $fallback_language {
+	default en;
+	~*^bn   bn;
+}
+# The Page Builder's preview pages (/{locale}/__preview/…) may be framed by the admin only; every other shop page
+# by nobody. A map, because an add_header in a location would drop the server's other security headers.
+map $uri $storefront_frame_ancestors {
+	default "'none'";
+	# Quoted: Nginx reads an unquoted `{` as the start of a block.
+	"~^/[a-z]{2,3}(-[a-z]{2})?/__preview/" "https://${ADMIN_HOST}";
+}
+
+map $uri $storefront_fallback_language {
+	default          $fallback_language;
+	~^/bn(/|$)       bn;
+	~^/en(/|$)       en;
+}
+
+# The pages refresh every 15 seconds and must never be cached; their stylesheet and pictures may be.
+map $uri $fallback_expires {
+	default    1h;
+	~\.html$  -1;
+}
+
+# Only a 503 says when to try again; an empty value sends no header. Set per server rather than
+# per location, because an add_header in a location would drop the server's security headers.
+map $status $retry_after {
+	default "";
+	503     15;
+}
+
+# Where the visitor came from, as a host name only (the Release Console's Search engines screen
+# counts "page not found" by referrer). The path and query never reach the log: with
+# strict-origin-when-cross-origin a link inside the site sends its full address, which can carry
+# a sign-in or reset token. Any user:password@ part is dropped too.
+map $http_referer $referer_host {
+	default "";
+	"~*^https?://(?:[^/?#@]*@)?(?<referer_name>[^/?#:]+)" $referer_name;
+}
+
+# The build of the shop or admin that sent the request (header x-client-build, the Release Console's
+# Client versions screen): a short source-tree hash, with -app from the installed app. Anything
+# else is logged as "", so the header can never carry other text into the log.
+map $http_x_client_build $client_build {
+	default "";
+	"~^[a-z0-9]{7,40}(-app)?$" $http_x_client_build;
+}
+
+# --- Secrets in addresses stay out of the request log (owner, 2026-11-21) ---------------------
+# Keep this block identical in docker/stack/nginx/edge.conf and docker/production/nginx/
+# edge.conf.template; apps/api/src/infra/log-masking.ts masks the API's own log the same way, and a
+# test there keeps the three in step. A one-time token, code or key keeps its place in the address
+# but its value becomes a placeholder named after it (`/en/pay/{{token}}`,
+# `?token={{token}}&lang=en`), so the address keeps its shape and nothing logged can be replayed.
+# 1. The payment link carries its token as a path segment: /<locale>/pay/<token>,
+#    /storefront/pay/<token>, and inside another address's query when the shop looks a path up
+#    (/catalog/seo-route?path=/pay/<token>), plain or URL-encoded. Two passes: path and query.
+map $request_uri $log_uri_pay {
+	default $request_uri;
+	"~*^(?<log_p1_head>.*?(?:/|%2F)pay(?:/|%2F))(?!\{\{)[^/?&#%]+(?<log_p1_tail>.*)$" "${log_p1_head}{{token}}${log_p1_tail}";
+}
+map $log_uri_pay $log_uri_path {
+	default $log_uri_pay;
+	"~*^(?<log_p2_head>.*?(?:/|%2F)pay(?:/|%2F))(?!\{\{)[^/?&#%]+(?<log_p2_tail>.*)$" "${log_p2_head}{{token}}${log_p2_tail}";
+}
+# 2. Each secret query value becomes {{its name}}, one per pass; four passes cover any real link.
+map $log_uri_path $log_uri_1 {
+	default $log_uri_path;
+	"~*^(?<log_a_head>[^?]*\?(?:[^#]*&)?)(?<log_a_name>token|code|state|key|secret|signature|sig|password|passwd|pin|otp|access_token|refresh_token|id_token|client_secret|csrf_token|api_key|apikey|auth|authkey|session|payerid)=(?!\{\{)[^&#]*(?<log_a_tail>.*)$" "${log_a_head}${log_a_name}={{${log_a_name}}}${log_a_tail}";
+}
+map $log_uri_1 $log_uri_2 {
+	default $log_uri_1;
+	"~*^(?<log_b_head>[^?]*\?(?:[^#]*&)?)(?<log_b_name>token|code|state|key|secret|signature|sig|password|passwd|pin|otp|access_token|refresh_token|id_token|client_secret|csrf_token|api_key|apikey|auth|authkey|session|payerid)=(?!\{\{)[^&#]*(?<log_b_tail>.*)$" "${log_b_head}${log_b_name}={{${log_b_name}}}${log_b_tail}";
+}
+map $log_uri_2 $log_uri_3 {
+	default $log_uri_2;
+	"~*^(?<log_c_head>[^?]*\?(?:[^#]*&)?)(?<log_c_name>token|code|state|key|secret|signature|sig|password|passwd|pin|otp|access_token|refresh_token|id_token|client_secret|csrf_token|api_key|apikey|auth|authkey|session|payerid)=(?!\{\{)[^&#]*(?<log_c_tail>.*)$" "${log_c_head}${log_c_name}={{${log_c_name}}}${log_c_tail}";
+}
+map $log_uri_3 $log_uri_4 {
+	default $log_uri_3;
+	"~*^(?<log_d_head>[^?]*\?(?:[^#]*&)?)(?<log_d_name>token|code|state|key|secret|signature|sig|password|passwd|pin|otp|access_token|refresh_token|id_token|client_secret|csrf_token|api_key|apikey|auth|authkey|session|payerid)=(?!\{\{)[^&#]*(?<log_d_tail>.*)$" "${log_d_head}${log_d_name}={{${log_d_name}}}${log_d_tail}";
+}
+# 3. A secret no pass could place (a fifth one, an odd spelling) hides the whole query instead.
+map $log_uri_4 $log_uri {
+	default $log_uri_4;
+	"~*^(?<log_s_path>[^?]*)\?(?:[^#]*&)?(?:token|code|state|key|secret|signature|sig|password|passwd|pin|otp|access_token|refresh_token|id_token|client_secret|csrf_token|api_key|apikey|auth|authkey|session|payerid)=(?!\{\{)" "${log_s_path}?{{query}}";
+}
+# --- end of the address masking --------------------------------------------------------------
+
+# One JSON line per request, read by the Release Console's agent. request_id is the id this
+# edge gave the request and passed on in X-Request-ID, so the app's log lines for the same
+# request carry it too. The agent masks emails and phone numbers in the address before it
+# keeps anything for 30 days; Docker keeps only its own 100 MB per container.
+# Which copy answered: `upstream` is the copy's address on the private network (one per try,
+# comma-separated, when a refused copy was skipped), with `upstream_status` and
+# `upstream_connect_seconds` per try. `edge_cache` is the micro-cache's answer (HIT, MISS,
+# BYPASS, EXPIRED, UPDATING; empty where there is no cache); `cache` stays Cloudflare's.
+log_format edge escape=json '{"time":"$time_iso8601","kind":"edge","request_id":"$request_id",'
+	'"ip":"$client_ip","method":"$request_method","uri":"$log_uri","status":$status,'
+	'"bytes":$body_bytes_sent,"seconds":$request_time,"upstream_seconds":"$upstream_response_time",'
+	'"upstream":"$upstream_addr","upstream_status":"$upstream_status",'
+	'"upstream_connect_seconds":"$upstream_connect_time","edge_cache":"$upstream_cache_status",'
+	'"host":"$host","country":"$http_cf_ipcountry","cf_ray":"$http_cf_ray","cache":"$http_cf_cache_status",'
+	'"referer_host":"$referer_host","client_build":"$client_build","user_agent":"$http_user_agent"}';
+# Set inside each server block below: at this level it would sit beside the nginx image's default
+# `main` log, and every request would be written twice in two formats.
+
+# The server's scaler reads one more, short line per request that reached a copy (scaler design §2): the part (the
+# upstream's name), the copy, its time and status. snippets/scaler-log.conf sends it over UDP syslog to the scaler's
+# fixed address, the last of the private network, when the server runs a scaler; otherwise that file is empty. A
+# micro-cache hit reached no copy and sends nothing, so the shop's figures are the copies' own; a datagram lost only
+# thins the sample, and the edge loads whether or not the scaler is there.
+map $upstream_addr $upstream_used {
+	""      0;
+	default 1;
+}
+log_format edge_upstream escape=json '{"part":"$proxy_host","copy":"$upstream_addr","seconds":"$upstream_response_time","upstream_status":"$upstream_status","status":$status}';
+
+# Cloudflare's free rule is one coarse layer, and the API has its own limits behind this.
+limit_req_zone $client_ip zone=sign_in:10m rate=30r/m;
+limit_req_status 429;
+
+server {
+	access_log /var/log/nginx/access.log edge;
+	include /etc/nginx/snippets/scaler-log.conf;
+	listen ${EDGE_PORT} ssl;
+	http2 on;
+	server_name ${STOREFRONT_HOST};
+	include /etc/nginx/snippets/tls-${EDGE_TLS}.conf;
+	if ($origin_refused) { return 403; }
+
+	add_header Strict-Transport-Security "max-age=31536000" always;
+	add_header Retry-After $retry_after always;
+	add_header X-Content-Type-Options nosniff always;
+	add_header Referrer-Policy strict-origin-when-cross-origin always;
+	add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()" always;
+	add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' https://accounts.google.com https://connect.facebook.net https://www.youtube.com; style-src 'self' 'unsafe-inline' https://accounts.google.com https://cdnjs.cloudflare.com; font-src 'self' data: https://cdnjs.cloudflare.com; img-src 'self' data: blob: https://${CDN_HOST} https://cdnjs.cloudflare.com https://*.googleusercontent.com https://i.ytimg.com https://*.fbcdn.net; media-src 'self' https://${CDN_HOST}; connect-src 'self' https://${API_HOST} https://${CDN_HOST} https://accounts.google.com https://*.facebook.com; frame-src https://accounts.google.com https://*.facebook.com https://www.youtube.com https://www.youtube-nocookie.com https://www.google.com; form-action 'self' https://${CCAVENUE_HOST}; base-uri 'self'; object-src 'none'; frame-ancestors $storefront_frame_ancestors" always;
+	# The micro-cache's answer for this request (HIT, MISS, BYPASS, …); no header where none was asked.
+	add_header X-Edge-Cache $upstream_cache_status always;
+
+	# The apps' own routes between their servers (the shop's server to the API's /internal/…) never come in from here:
+	# they are reached on the private network only.
+	location ^~ /internal/ {
+		return 404;
+	}
+
+	# Served here, never by the storefront container: its server sends public files at their
+	# build-time size, so a longer config.json is cut off and the app falls back to localhost.
+	location = /config.json {
+		alias /etc/nginx/public/storefront.config.json;
+		default_type application/json;
+		expires -1;
+	}
+
+	# Shown only when no storefront copy answers: a reboot or a crash, never a deploy.
+	error_page 502 503 504 =503 /__fallback/$storefront_fallback_language.html;
+	# Anything but a page read reaches @storefront_send_once through an error page (418); an error there still shows
+	# the back-in-a-moment page.
+	recursive_error_pages on;
+	location /__fallback/ {
+		alias /etc/nginx/fallback/storefront/;
+		expires $fallback_expires;
+	}
+
+	location / {
+		# An error_page here replaces the server's: a read whose try never connected is asked once more
+		# (@storefront_again), and anything else that fails shows the back-in-a-moment page.
+		error_page 418 = @storefront_send_once;
+		error_page 502 503 504 = $storefront_failed;
+		if ($request_method !~ ^(GET|HEAD)$) { return 418; }
+		include /etc/nginx/snippets/proxy.conf;
+		# A page read only: a copy whose page queue is full answers 503 (no-store, never cached), and the next copy is
+		# asked, within the same three tries and 10 s. Such a copy is skipped for a while after three of them.
+		proxy_next_upstream error timeout http_503;
+		# A page that takes longer than this to draw is not coming.
+		proxy_read_timeout 30s;
+		# The page comes uncompressed, so the cache keeps one copy and gzip above packs it per visitor.
+		proxy_set_header Accept-Encoding "";
+		proxy_cache pages;
+		proxy_cache_key "$host$request_uri|$page_theme|$cookie_selectedCurrency";
+		proxy_cache_valid 200 301 302 60s;
+		proxy_cache_valid 404 10s;
+		proxy_cache_bypass $page_cache_skip;
+		proxy_no_cache $page_cache_skip;
+		# One copy draws a missing page while the others wait for it, and a page that has just run out is
+		# served to others while one request draws it again. Never while no copy can answer: a page past its
+		# minute may hold old prices and stock, so an outage shows the back-in-a-moment page (owner,
+		# 2026-12-19). So no background update either: it would hand every visitor the old page at once and
+		# redraw it out of sight, outage or not.
+		proxy_cache_lock on;
+		proxy_cache_lock_timeout 5s;
+		proxy_cache_use_stale updating;
+		proxy_pass http://storefront;
+	}
+	# A page read asked once more, from the list as it is now ($read_never_connected); never cached.
+	location @storefront_again {
+		error_page 502 503 504 =503 /__fallback/$storefront_fallback_language.html;
+		include /etc/nginx/snippets/proxy.conf;
+		proxy_next_upstream error timeout http_503;
+		proxy_read_timeout 30s;
+		proxy_set_header Accept-Encoding "";
+		proxy_pass http://storefront;
+	}
+	location @storefront_unavailable {
+		error_page 503 /__fallback/$storefront_fallback_language.html;
+		return 503;
+	}
+	# Anything but GET and HEAD: never asked of a second copy for an answer the first one gave.
+	location @storefront_send_once {
+		include /etc/nginx/snippets/proxy.conf;
+		proxy_read_timeout 30s;
+		proxy_pass http://storefront;
+	}
+}
+
+server {
+	access_log /var/log/nginx/access.log edge;
+	include /etc/nginx/snippets/scaler-log.conf;
+	listen ${EDGE_PORT} ssl;
+	http2 on;
+	server_name ${ADMIN_HOST};
+	include /etc/nginx/snippets/tls-${EDGE_TLS}.conf;
+	if ($origin_refused) { return 403; }
+
+	add_header Strict-Transport-Security "max-age=31536000" always;
+	add_header Retry-After $retry_after always;
+	add_header X-Content-Type-Options nosniff always;
+	add_header Referrer-Policy strict-origin-when-cross-origin always;
+	add_header X-Frame-Options DENY always;
+	add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()" always;
+	# connect-src: the API, the bucket (browser uploads) and its CDN (the Insights order globe's map files).
+	add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob: https://${CDN_HOST}; media-src 'self' https://${CDN_HOST}; connect-src 'self' https://${API_HOST} https://${SPACES_HOST} https://${CDN_HOST}; base-uri 'self'; object-src 'none'; frame-ancestors 'none'" always;
+
+	location ^~ /internal/ {
+		return 404;
+	}
+
+	error_page 502 503 504 =503 /__fallback/$fallback_language.html;
+	location /__fallback/ {
+		alias /etc/nginx/fallback/admin/;
+		expires $fallback_expires;
+	}
+
+	location / {
+		include /etc/nginx/snippets/proxy.conf;
+		proxy_read_timeout 30s;
+		proxy_pass http://admin;
+	}
+}
+
+server {
+	access_log /var/log/nginx/access.log edge;
+	include /etc/nginx/snippets/scaler-log.conf;
+	listen ${EDGE_PORT} ssl;
+	http2 on;
+	server_name ${API_HOST};
+	include /etc/nginx/snippets/tls-${EDGE_TLS}.conf;
+	if ($origin_refused) { return 403; }
+
+	# The API's routes for the shop's server (/internal/…) are reached on the private network only, at http://api:4000.
+	location ^~ /internal/ {
+		return 404;
+	}
+
+	# Dependency names are for the deploy, not the internet.
+	location = /health/ready {
+		if ($from_inside = 0) { return 404; }
+		include /etc/nginx/snippets/proxy.conf;
+		proxy_pass http://api;
+	}
+
+	add_header Retry-After $retry_after always;
+
+	# A customer returning from CCAvenue while the API cannot answer sees the storefront's payment
+	# page, never a technical error. Everything else gets a short JSON 503 the apps understand.
+	error_page 502 503 504 =503 @api_unavailable;
+	# PUT and DELETE reach @api_once and @auth_once through an error page (418); an error there still
+	# gets the JSON 503.
+	recursive_error_pages on;
+	location @api_unavailable {
+		default_type application/json;
+		return 503 '{"error":"temporarily_unavailable"}';
+	}
+
+	location = ${PAYMENT_RETURN_PATH} {
+		error_page 502 503 504 =503 /__fallback/payment-$fallback_language.html;
+		include /etc/nginx/snippets/proxy.conf;
+		proxy_pass http://api;
+	}
+
+	location /__fallback/ {
+		alias /etc/nginx/fallback/storefront/;
+		expires $fallback_expires;
+	}
+
+	# An error_page in a location replaces the server's, so each one below names the JSON 503 again.
+	location /auth/ {
+		error_page 418 = @auth_once;
+		error_page 502 503 504 = $auth_failed;
+		if ($api_send_once) { return 418; }
+		limit_req zone=sign_in burst=20 nodelay;
+		include /etc/nginx/snippets/proxy.conf;
+		proxy_read_timeout 30s;
+		proxy_pass http://api;
+	}
+	# A read asked once more, from the list as it is now ($read_never_connected); already counted by sign_in.
+	location @auth_again {
+		error_page 502 503 504 =503 @api_unavailable;
+		include /etc/nginx/snippets/proxy.conf;
+		proxy_read_timeout 30s;
+		proxy_pass http://api;
+	}
+	location @auth_once {
+		limit_req zone=sign_in burst=20 nodelay;
+		include /etc/nginx/snippets/proxy.conf;
+		proxy_read_timeout 30s;
+		proxy_next_upstream off;
+		proxy_pass http://api;
+	}
+
+	location / {
+		error_page 418 = @api_once;
+		error_page 502 503 504 = $api_failed;
+		if ($api_send_once) { return 418; }
+		include /etc/nginx/snippets/proxy.conf;
+		proxy_read_timeout 60s;
+		proxy_pass http://api;
+	}
+	# A read asked once more, from the list as it is now ($read_never_connected).
+	location @api_again {
+		error_page 502 503 504 =503 @api_unavailable;
+		include /etc/nginx/snippets/proxy.conf;
+		proxy_read_timeout 60s;
+		proxy_pass http://api;
+	}
+	# A PUT or DELETE goes to one copy and is never sent again, even when that copy refused it.
+	location @api_once {
+		include /etc/nginx/snippets/proxy.conf;
+		proxy_read_timeout 60s;
+		proxy_next_upstream off;
+		proxy_pass http://api;
+	}
+}
+
+# Nginx's own counters (open connections, requests so far) for the server agent: on the private
+# network and inside the container only, never published. Which copy answered each request is in
+# the request log above; this page has the edge's totals.
+server {
+	listen 8090;
+	access_log off;
+	allow 127.0.0.1;
+	allow ${PRIVATE_SUBNET};
+	deny all;
+	location = /edge-status {
+		stub_status;
+	}
+	location / {
+		return 404;
+	}
+}
+
+# With several servers: each part's readiness through this edge's own list of copies (its own first, the others'
+# as backup), for the watchers on the other servers, on the private address only (snippets/private-health.conf,
+# written by bin/lib.sh; empty with one server).
+include /etc/nginx/snippets/private-health.conf;
+
+# Anything else: refuse rather than guess.
+server {
+	access_log /var/log/nginx/access.log edge;
+	listen ${EDGE_PORT} ssl default_server;
+	server_name _;
+	include /etc/nginx/snippets/tls-${EDGE_TLS}.conf;
+	return 421;
+}

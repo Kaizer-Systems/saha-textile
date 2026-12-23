@@ -1,0 +1,623 @@
+import {
+	CreditNoteModel,
+	MongoAdminOrderRepository,
+	MongoCreditNoteRepository,
+	MongoOrderPaymentRepository,
+	MongoRefundVoucherRepository,
+	MongoTransactionManager,
+	OrderModel,
+	PaymentModel,
+	RefundVoucherModel,
+	buildMongoConfig,
+	connectMongo,
+	disconnectMongo,
+	getMongoose,
+} from '@saha-textile/adapters-db-mongo';
+import { CreditNote, Order, type OrderPayment, OrderSettings, type RefundVoucher } from '@saha-textile/contracts';
+import { NOT_CONNECTED_EINVOICE, NOT_CONNECTED_EWAYBILL } from '@saha-textile/core-domain';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
+import { AdminOrdersService } from '../src/admin-orders/admin-orders.service';
+import { RefundVouchersService } from '../src/returns/refund-vouchers.service';
+import { ReturnsService } from '../src/returns/returns.service';
+
+/**
+ * Refunds raced on the real replica set (audit verdict, 23 Dec 2026: RR-01, RR-02, RR-03, RR-05, RR-16, A-76, OS-07).
+ * Each "copy" is its own pair of services over the same test database, started together outside any session. The
+ * orders, payments, refund vouchers and credit notes are the real Mongo repositories with their real indexes and
+ * transactions; the gateway and the books are counted stand-ins, so a second refund would show.
+ *
+ * A double press, a retry and two API copies each end in exactly one refund per event:
+ * - Cancel and refund pressed twice: one cancel, one voucher per payment, the gateway asked once per voucher;
+ * - a second refund on the same payment (pieces cancelled twice) is saved and paid: the old one-voucher-per-payment
+ *   index would have refused it after the gateway paid (RR-01);
+ * - Cancel pieces pressed twice on the same revision: one voucher, one refund;
+ * - the held-money give-back pressed twice: one give-back; and the payment's cap refuses more than was paid;
+ * - Pay by bank transfer against a waiting voucher is refused; two bank transfers on a refused voucher post once;
+ * - a credit note's Refund now pressed twice: one gateway refund, one entry; and it never takes more of a payment than
+ *   the payment's cap has left.
+ *
+ *   node scripts/secrets/test-login.mjs run saha_textile_test -- pnpm --filter @saha-textile/api exec vitest run test/refund-races-replica-set.test.ts
+ */
+process.env.MONGODB_DB_NAME = 'saha_textile_it_refund_races';
+
+function hasMongoEnv(): boolean {
+	if (process.env.RUN_DB_IT !== '1') return false;
+	try {
+		buildMongoConfig();
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+const NOW = new Date('2026-12-23T05:00:00.000Z');
+const actor = { id: 'adm_1', name: 'Owner' };
+const address = {
+	fullName: 'Priya Sharma',
+	line1: '10 Sample Street',
+	city: 'Kolkata',
+	state: 'West Bengal',
+	postalCode: '700016',
+	country: 'IN',
+};
+const line = (lineId: string, quantity: number, extra: object = {}) => ({
+	lineId,
+	productId: `p_${lineId}`,
+	title: { en: 'Maroon Temple Border Semi Crepe Saree' },
+	sku: `ST-${lineId}`,
+	quantity,
+	unitPriceINR: 1_850,
+	unitPricePaid: 1_850,
+	lineTotalINR: 1_850 * quantity,
+	lineTotalPaid: 1_850 * quantity,
+	...extra,
+});
+const makeOrder = (over: Record<string, unknown> = {}) =>
+	Order.parse({
+		id: 'ord_1',
+		orderNumber: 'ST-2612-000064',
+		currency: 'INR',
+		lines: [line('a', 3)],
+		subtotalINR: 5_550,
+		subtotalPaid: 5_550,
+		totalINR: 5_550,
+		totalPaid: 5_550,
+		status: 'processing',
+		paymentStatus: 'paid',
+		channel: 'admin',
+		buyer: { kind: 'person', customerId: 'cus_1', name: 'Priya Sharma' },
+		addresses: { billing: address, delivery: address },
+		shipsFromLocationId: 'loc_bar',
+		balance: {
+			goodsINR: 5_550,
+			couponINR: 0,
+			shippingINR: 0,
+			totalINR: 5_550,
+			paidINR: 5_550,
+			dueINR: 0,
+			paidAheadINR: 0,
+		},
+		createdAt: '2026-12-20T05:00:00.000Z',
+		...over,
+	});
+const payment = (id: string, method: string, amountINR: number, over: Partial<OrderPayment> = {}): OrderPayment =>
+	({
+		id,
+		orderId: 'ord_1',
+		method,
+		state: 'received',
+		amountINR,
+		currency: 'INR',
+		amount: amountINR,
+		reference: `REF-${id}`,
+		gateway:
+			method === 'gateway'
+				? { id: 'ccavenue', attemptId: `att_${id}`, reference: `11000000${id.length}027`, requestId: null }
+				: null,
+		paypal: null,
+		collector: null,
+		collectedBy: null,
+		receivedOn: '2026-12-20',
+		receiptNumber: `RC/26-27/${id}`,
+		note: null,
+		proofMediaId: null,
+		recordedBy: 'adm_1',
+		recordedAt: '2026-12-20T05:00:00.000Z',
+		...over,
+	}) as OrderPayment;
+
+const cancelWrite = (revision: number) =>
+	({
+		comment: null,
+		cancel: { reason: 'outOfStock', note: null },
+		revision,
+		refund: { how: 'gateway' },
+	}) as never;
+
+describe.skipIf(!hasMongoEnv())('refunds, raced by two API copies on the replica set', () => {
+	const orders = new MongoAdminOrderRepository();
+	const payments = new MongoOrderPaymentRepository();
+	const vouchers = new MongoRefundVoucherRepository();
+	const notes = new MongoCreditNoteRepository();
+	const models = [OrderModel, PaymentModel, RefundVoucherModel, CreditNoteModel] as unknown as Array<{
+		deleteMany(filter: object): Promise<unknown>;
+		syncIndexes(): Promise<unknown>;
+	}>;
+
+	/** What the stand-ins saw, shared by every copy of one test: the gateway's refunds and the books' entries. */
+	let gateway: { refunds: Map<string, number>; asked: number; outcome: 'accepted' | 'refused' | 'silent' };
+	let books: Map<string, unknown>;
+	let numbers: number;
+
+	/** One API copy: its own AdminOrdersService and RefundVouchersService on the shared database. */
+	function copy(shipments: unknown[] = []) {
+		const tx = new MongoTransactionManager();
+		const adminArgs: unknown[] = [
+			orders,
+			payments,
+			{ listByOrder: async () => [] },
+			{ listByOrder: async () => shipments, courierNames: async () => [], save: async (s: unknown) => s },
+			{ get: async () => OrderSettings.parse({}) },
+			{ findById: async () => null },
+			{ balance: async () => 0, append: async () => undefined, list: async () => ({ rows: [] }) },
+			NOT_CONNECTED_EINVOICE,
+			NOT_CONNECTED_EWAYBILL,
+			{ childNumber: async () => 'x', issue: async () => 'y' },
+			{ check: async (input: object) => input },
+			tx,
+			{ release: async () => undefined, sell: async () => new Map() },
+			...Array<null>(10).fill(null),
+			{ listForOrder: async () => [] },
+			...Array<null>(6).fill(null),
+			vouchers,
+			null,
+			null,
+			null,
+			notes,
+		];
+		const admin = new (AdminOrdersService as unknown as new (...parts: unknown[]) => AdminOrdersService)(
+			...adminArgs,
+		);
+		const port = {
+			gateway: 'ccavenue',
+			refundPayment: async (input: { refundReference: string; amountMinor: number }) => {
+				gateway.asked += 1;
+				// A real gateway takes a moment, which is when a second copy would slip in.
+				await new Promise((resolve) => setTimeout(resolve, 15));
+				if (gateway.outcome === 'silent') throw new Error('no answer');
+				if (gateway.outcome === 'refused')
+					return { outcome: 'refused', refundReference: input.refundReference, refusalReason: 'No funds' };
+				if (gateway.refunds.has(input.refundReference))
+					return { outcome: 'duplicate', refundReference: input.refundReference, refusalReason: null };
+				gateway.refunds.set(input.refundReference, input.amountMinor);
+				return { outcome: 'accepted', refundReference: input.refundReference, refusalReason: null };
+			},
+			fetchRefunds: async () =>
+				[...gateway.refunds].map(([refundReference, amountMinor]) => ({
+					refundReference,
+					amountMinor,
+					state: 'completed',
+					auditRecord: {},
+				})),
+		};
+		const refunds = new RefundVouchersService(
+			admin,
+			orders,
+			payments,
+			{ listForOrder: async () => [] } as never,
+			vouchers,
+			{ list: async () => [{ id: 'loc_bar' }] } as never,
+			{ inr: port, paypal: null } as never,
+			tx,
+			{ issue: async () => `RF/26-27/${String(++numbers).padStart(6, '0')}` } as never,
+			{
+				// The books keep one entry per key, as the ledger's own idempotency key does.
+				post: async (entry: { idempotencyKey: string }) => {
+					if (!books.has(entry.idempotencyKey)) books.set(entry.idempotencyKey, entry);
+					return { id: `jv_${entry.idempotencyKey}` };
+				},
+				ensureRoleLedger: async () => 'led_role',
+				chart: async () => ({
+					ledgers: [{ id: 'led_hdfc', groupId: 'g_bank' }],
+					groups: [{ id: 'g_bank', systemKey: 'bank_accounts', parentId: null }],
+				}),
+			} as never,
+			{ append: async () => undefined } as never,
+		);
+		const returnsArgs: unknown[] = [
+			orders,
+			{ listByOrder: async () => [] },
+			{ listForOrder: async () => [], get: async () => null },
+			{ get: async () => null, listForOrder: async () => [], save: async () => undefined },
+			notes,
+			{ listForOrder: async () => [] },
+			{ move: async () => undefined, consumeLayer: async () => undefined },
+			{ createLayer: async () => undefined },
+			{ save: async () => undefined, findById: async () => null },
+			{ listForProduct: async () => [] },
+			{ get: async () => ({}) },
+			{ list: async () => [] },
+			{ list: async () => [] },
+			{ append: async () => undefined },
+			tx,
+			{ issue: async () => 'CN/26-27/000001' },
+			{
+				post: async (entry: { idempotencyKey: string }) => {
+					if (!books.has(entry.idempotencyKey)) books.set(entry.idempotencyKey, entry);
+					return { id: `jv_${entry.idempotencyKey}`, number: 'JV/1' };
+				},
+				ensureRoleLedger: async () => 'led_role',
+				chart: async () => ({ ledgers: [], groups: [] }),
+			},
+			payments,
+			{ append: async () => undefined },
+			vouchers,
+			{ inr: port, paypal: null },
+			null,
+			null,
+			null,
+			null,
+			null,
+			null,
+			admin,
+		];
+		const creditNotes = new (ReturnsService as unknown as new (...parts: unknown[]) => ReturnsService)(
+			...returnsArgs,
+		);
+		return { admin, refunds, creditNotes };
+	}
+
+	const stored = async () => (await orders.findById('ord_1')) as Order;
+	const allVouchers = (): Promise<RefundVoucher[]> => vouchers.listForOrder('ord_1');
+	const paidBack = () => [...gateway.refunds.values()].reduce((sum, minor) => sum + minor, 0) / 100;
+
+	beforeAll(async () => {
+		await connectMongo();
+		await getMongoose().connection.db?.dropDatabase();
+		await Promise.all(models.map((model) => model.syncIndexes()));
+	}, 180_000);
+
+	beforeEach(async () => {
+		await Promise.all(models.map((model) => model.deleteMany({})));
+		gateway = { refunds: new Map(), asked: 0, outcome: 'accepted' };
+		books = new Map();
+		numbers = 0;
+		vi.restoreAllMocks();
+	});
+
+	afterAll(async () => {
+		await getMongoose().connection.db?.dropDatabase();
+		await disconnectMongo();
+	}, 180_000);
+
+	it('Cancel and refund pressed twice at once: one cancel, one voucher, one refund of the whole payment', async () => {
+		await orders.create(makeOrder(), null);
+		await payments.save(payment('pay_gw', 'gateway', 5_550));
+		const results = await raceAtOnce(2, () => copy().refunds.cancelAndRefund('ord_1', cancelWrite(0), actor, NOW));
+		expect(results.filter((result) => result.ok)).toHaveLength(1);
+		const made = await allVouchers();
+		expect(made.map((v) => [v.paymentId, v.amountINR, v.status, v.eventKey])).toEqual([
+			['pay_gw', 5_550, 'refunded', 'cancel:ord_1'],
+		]);
+		expect(gateway.asked).toBe(1);
+		expect(paidBack()).toBe(5_550);
+		expect(books.size).toBe(1);
+		const order = await stored();
+		expect(order.status).toBe('cancelled');
+		expect(order.balance).toMatchObject({ paidINR: 5_550, refundedINR: 5_550, dueINR: 0, paidAheadINR: 0 });
+		expect(order.paymentStatus).toBe('refunded');
+		expect(await payments.findById('pay_gw')).toMatchObject({ state: 'refunded', refundClaimedINR: 5_550 });
+		// Pressed again afterwards: refused, and nothing more is asked of the gateway.
+		await expect(
+			copy().refunds.cancelAndRefund('ord_1', cancelWrite(order.revision), actor, NOW),
+		).rejects.toThrow();
+		expect(gateway.asked).toBe(1);
+	});
+
+	it('Cancel and refund pressed twice from pop-ups that say where they opened: the second is told the order is Cancelled', async () => {
+		// Owner, 23 Dec 2026: the pop-up sends `from`, the status it was opened on; a tab left open is refused by name.
+		await orders.create(makeOrder(), null);
+		await payments.save(payment('pay_gw', 'gateway', 5_550));
+		const write = { ...(cancelWrite(0) as object), from: 'processing' } as never;
+		const moved = {
+			response: {
+				issues: [expect.objectContaining({ code: 'order_status_changed', params: { status: 'cancelled' } })],
+			},
+		};
+		const results = await raceAtOnce(2, () => copy().refunds.cancelAndRefund('ord_1', write, actor, NOW));
+		expect(results.filter((result) => result.ok)).toHaveLength(1);
+		expect(results.find((result) => !result.ok)?.error).toMatchObject(moved);
+		expect((await allVouchers()).map((v) => [v.paymentId, v.amountINR, v.status])).toEqual([
+			['pay_gw', 5_550, 'refunded'],
+		]);
+		expect(gateway.asked).toBe(1);
+		expect(paidBack()).toBe(5_550);
+		const order = await stored();
+		expect(order.status).toBe('cancelled');
+		expect(order.history.filter((entry) => entry.kind === 'status')).toHaveLength(1);
+		// The tab left open presses again: refused by name before anything is read of its money, nothing asked.
+		await expect(copy().refunds.cancelAndRefund('ord_1', write, actor, NOW)).rejects.toMatchObject(moved);
+		expect(gateway.asked).toBe(1);
+		expect(await allVouchers()).toHaveLength(1);
+	});
+
+	it('the gateway failing after the cancel leaves a voucher that resumes: asked again, never a second voucher', async () => {
+		await orders.create(makeOrder(), null);
+		await payments.save(payment('pay_gw', 'gateway', 5_550));
+		gateway.outcome = 'silent';
+		const [first] = await copy().refunds.cancelAndRefund('ord_1', cancelWrite(0), actor, NOW);
+		expect(first).toMatchObject({ status: 'waiting_for_gateway', amountINR: 5_550 });
+		expect((await stored()).status).toBe('cancelled');
+		// Pay by bank transfer while the gateway has not answered: it holds no such refund, so the lookup lets it through
+		// only because it was really asked; with the gateway silent on the lookup too, it is refused.
+		const silent = copy();
+		vi.spyOn(silent.refunds as unknown as { lookup: () => Promise<string> }, 'lookup').mockResolvedValue('unknown');
+		await expect(
+			silent.refunds.byHand(first!.id, { ledgerId: 'led_hdfc', reference: 'UTR-0001' }, actor.id, NOW),
+		).rejects.toMatchObject({ response: { issues: [{ code: 'refund_voucher_gateway_unanswered' }] } });
+		expect(books.size).toBe(0);
+		// The gateway is back: two copies press "Ask the gateway again" together.
+		gateway.outcome = 'accepted';
+		const again = await raceAtOnce(2, () => copy().refunds.retry(first!.id, actor.id, NOW));
+		expect(again.filter((result) => result.ok).length).toBeGreaterThanOrEqual(1);
+		expect(await allVouchers()).toHaveLength(1);
+		expect((await allVouchers())[0]).toMatchObject({ id: first!.id, status: 'refunded' });
+		expect(gateway.refunds.size).toBe(1);
+		expect(paidBack()).toBe(5_550);
+		expect(books.size).toBe(1);
+		expect(await payments.findById('pay_gw')).toMatchObject({ state: 'refunded' });
+		// And now a bank transfer is refused: the money has gone back.
+		await expect(
+			copy().refunds.byHand(first!.id, { ledgerId: 'led_hdfc', reference: 'UTR-0001' }, actor.id, NOW),
+		).rejects.toMatchObject({ response: { issues: [{ code: 'refund_voucher_already_refunded' }] } });
+	});
+
+	it('two bank transfers against one refused voucher: one is recorded, the books post once', async () => {
+		await orders.create(makeOrder(), null);
+		await payments.save(payment('pay_gw', 'gateway', 5_550));
+		gateway.outcome = 'refused';
+		const [refused] = await copy().refunds.cancelAndRefund('ord_1', cancelWrite(0), actor, NOW);
+		expect(refused).toMatchObject({ status: 'failed', refusal: 'No funds' });
+		const results = await raceAtOnce(2, (index) =>
+			copy().refunds.byHand(refused!.id, { ledgerId: 'led_hdfc', reference: `UTR-000${index}` }, actor.id, NOW),
+		);
+		expect(results.filter((result) => result.ok)).toHaveLength(1);
+		const [voucher] = await allVouchers();
+		expect(voucher).toMatchObject({
+			how: 'bank_transfer',
+			status: 'refunded',
+			gatewayReference: refused!.reference,
+		});
+		expect(books.size).toBe(1);
+		expect(gateway.refunds.size).toBe(0);
+		expect(await payments.findById('pay_gw')).toMatchObject({ state: 'refunded', refundClaimedINR: 5_550 });
+	});
+
+	it('Cancel pieces twice: the second voucher on the same payment is saved and paid, each press once (RR-01, RR-05)', async () => {
+		const shipped = [
+			{
+				id: 'shp_1',
+				orderId: 'ord_1',
+				number: 'P1',
+				pieces: [{ lineId: 'a', quantity: 1 }],
+				extraDeliveryINR: 0,
+				status: 'shipped',
+			},
+		];
+		await orders.create(makeOrder({ status: 'shipped' }), null);
+		await payments.save(payment('pay_gw', 'gateway', 5_550));
+		const press = (revision: number) =>
+			copy(shipped).refunds.cancelWaitingPieces(
+				'ord_1',
+				{ ...(cancelWrite(revision) as object), pieces: [{ lineId: 'a', quantity: 1 }] } as never,
+				actor,
+				NOW,
+			);
+		// The first press, twice at once on the same revision: one cancel, one voucher.
+		const first = await raceAtOnce(2, () => press(0));
+		expect(first.filter((result) => result.ok)).toHaveLength(1);
+		expect((await allVouchers()).map((v) => [v.amountINR, v.status])).toEqual([[1_850, 'refunded']]);
+		// The second press cancels the other waiting piece: a second voucher on the same payment, for that piece only.
+		const second = await press((await stored()).revision);
+		expect(second.vouchers.map((v) => [v.amountINR, v.status])).toEqual([[1_850, 'refunded']]);
+		const made = await allVouchers();
+		expect(made).toHaveLength(2);
+		expect(new Set(made.map((v) => v.eventKey)).size).toBe(2);
+		expect(gateway.refunds.size).toBe(2);
+		expect(paidBack()).toBe(3_700);
+		const order = await stored();
+		expect(order.lines[0]?.quantity).toBe(1);
+		expect(order.balance).toMatchObject({ paidINR: 5_550, refundedINR: 3_700, dueINR: 0, paidAheadINR: 0 });
+		expect(await payments.findById('pay_gw')).toMatchObject({
+			state: 'received',
+			refundedINR: 3_700,
+			refundClaimedINR: 3_700,
+		});
+	});
+
+	it('held money given back twice at once: one give-back for what the rule says is held (OS-07)', async () => {
+		const held = { amountINR: 9_999, since: '2026-12-22T00:52:00.000Z', choice: 'hold', settledAt: null };
+		await orders.create(
+			makeOrder({
+				status: 'packed',
+				lines: [
+					line('a', 3, {
+						leftOut: [
+							{
+								quantity: 1,
+								reason: 'damaged',
+								comment: '',
+								noteNumber: 'SO1',
+								at: NOW.toISOString(),
+								by: null,
+								photoAssetIds: [],
+								replacedByOrderNumber: null,
+							},
+						],
+					}),
+				],
+				moneyLeft: held,
+			}),
+			null,
+		);
+		await payments.save(payment('pay_gw', 'gateway', 5_550));
+		const write = { revision: 0, refund: { how: 'gateway' } } as never;
+		const results = await raceAtOnce(2, () => copy().refunds.giveBackLeft('ord_1', write, actor, NOW));
+		expect(results.filter((result) => result.ok)).toHaveLength(1);
+		// The stored amount was wrong on purpose: what goes back is the left-out piece, by the rule.
+		expect((await allVouchers()).map((v) => [v.amountINR, v.reason, v.status])).toEqual([
+			[1_850, 'pieces_left_out', 'refunded'],
+		]);
+		expect(paidBack()).toBe(1_850);
+		const order = await stored();
+		expect(order.moneyLeft).toMatchObject({ amountINR: 1_850, settledAt: NOW.toISOString() });
+		expect(order.history.at(-1)).toMatchObject({ kind: 'moneyLeft', detail: { amountINR: 1_850 } });
+		expect(order.balance).toMatchObject({ refundedINR: 1_850, dueINR: 0, paidAheadINR: 0 });
+		// Nothing is held any more: a third press is refused.
+		await expect(
+			copy().refunds.giveBackLeft(
+				'ord_1',
+				{ revision: order.revision, refund: { how: 'gateway' } } as never,
+				actor,
+				NOW,
+			),
+		).rejects.toMatchObject({ response: { issues: [{ code: 'money_left_none' }] } });
+	});
+
+	it('the payment’s cap is the database’s: two claims at once never take more than was paid', async () => {
+		await payments.save(payment('pay_gw', 'gateway', 5_550));
+		const tx = new MongoTransactionManager();
+		const results = await raceAtOnce(4, () =>
+			tx.withTransaction((context) => payments.claimRefund('pay_gw', 185_000, context)),
+		);
+		// Three pieces' worth fits; the fourth claim finds nothing left.
+		expect(results.filter((result) => result.ok && result.value).length).toBe(3);
+		expect(await payments.findById('pay_gw')).toMatchObject({ refundClaimedINR: 5_550 });
+		// A plain save of the payment never writes the cap back.
+		await payments.save({ ...payment('pay_gw', 'gateway', 5_550), refundClaimedINR: 0 });
+		expect(await payments.findById('pay_gw')).toMatchObject({ refundClaimedINR: 5_550 });
+		await tx.withTransaction((context) => payments.releaseRefund('pay_gw', 185_000, context));
+		expect(await payments.findById('pay_gw')).toMatchObject({ refundClaimedINR: 3_700 });
+	});
+	describe('a credit note’s Refund now', () => {
+		const issued = (over: Record<string, unknown> = {}) =>
+			CreditNote.parse({
+				id: 'cn_1',
+				number: 'CN/26-27/000001',
+				status: 'issued',
+				kind: 'goods_returned',
+				date: '2026-12-23',
+				invoiceId: 'ti_1',
+				invoiceNumber: 'TI/26-27/000145',
+				invoiceDate: '2026-12-21',
+				gstRegistrationId: 'reg_wb',
+				gstin: '19DBYPS6736R1ZZ',
+				locationId: 'loc_bar',
+				orderId: 'ord_1',
+				orderNumber: 'ST-2612-000064',
+				buyer: { name: 'Priya Sharma', gstin: null, address: 'Kolkata', stateCode: '19' },
+				placeOfSupply: '19',
+				interState: false,
+				reason: 'Damaged on arrival',
+				refundTo: 'original_payment',
+				lines: [
+					{
+						lineId: 'a',
+						sku: 'ST-a',
+						title: 'Maroon Temple Border Semi Crepe Saree',
+						hsn: '5007',
+						quantity: 1,
+						unitPriceINR: 1_850,
+						ratePercent: 5,
+						taxableINR: 1_761.9,
+						cgstINR: 44.05,
+						sgstINR: 44.05,
+						totalINR: 1_850,
+					},
+				],
+				taxableINR: 1_761.9,
+				cgstINR: 44.05,
+				sgstINR: 44.05,
+				igstINR: 0,
+				roundOffINR: 0,
+				totalINR: 1_850,
+				deadline: '2027-11-30',
+				refund: { status: 'due' },
+				createdAt: NOW.toISOString(),
+				...over,
+			});
+
+		it('pressed twice at once: the gateway is asked once, the note is paid once, the payment is claimed once', async () => {
+			await orders.create(makeOrder({ status: 'delivered' }), null);
+			await payments.save(payment('pay_gw', 'gateway', 5_550));
+			await notes.insert(issued());
+			const results = await raceAtOnce(2, () =>
+				copy().creditNotes.refund('cn_1', { how: 'gateway' }, actor.id, NOW),
+			);
+			expect(results.filter((result) => result.ok)).toHaveLength(1);
+			expect(gateway.asked).toBe(1);
+			expect(paidBack()).toBe(1_850);
+			const note = await notes.get('cn_1');
+			expect(note?.refund).toMatchObject({ status: 'paid', method: 'gateway', amount: 1_850 });
+			expect(note?.refund?.sending ?? null).toBeNull();
+			expect(note?.refund?.claims).toEqual([
+				{ paymentId: 'pay_gw', paise: 185_000, gatewayReference: expect.any(String) },
+			]);
+			expect(await payments.findById('pay_gw')).toMatchObject({ refundClaimedINR: 1_850 });
+			expect([...books.keys()]).toEqual(['creditNoteRefund:cn_1']);
+			// The order's summary followed in the refund's own transaction: worth one piece less, that money gone back.
+			expect((await stored()).balance).toMatchObject({
+				creditedINR: 1_850,
+				refundedINR: 1_850,
+				dueINR: 0,
+				paidAheadINR: 0,
+			});
+			// Pressed again: nothing is due on it any more.
+			await expect(copy().creditNotes.refund('cn_1', { how: 'gateway' }, actor.id, NOW)).rejects.toMatchObject({
+				response: { issues: [{ code: 'credit_note_refund_not_due' }] },
+			});
+			expect(gateway.asked).toBe(1);
+		});
+
+		it('never takes more of a payment than its cap has left: refused before the gateway is asked', async () => {
+			await orders.create(makeOrder({ status: 'delivered' }), null);
+			await payments.save(payment('pay_gw', 'gateway', 5_550));
+			// Another refund already holds ₹4,000 of this payment.
+			await new MongoTransactionManager().withTransaction((context) =>
+				payments.claimRefund('pay_gw', 400_000, context),
+			);
+			await notes.insert(issued());
+			await expect(copy().creditNotes.refund('cn_1', { how: 'gateway' }, actor.id, NOW)).rejects.toMatchObject({
+				response: { issues: [{ code: 'credit_note_refund_more_than_payment' }] },
+			});
+			expect(gateway.asked).toBe(0);
+			expect((await notes.get('cn_1'))?.refund).toMatchObject({ status: 'due' });
+			expect(await payments.findById('pay_gw')).toMatchObject({ refundClaimedINR: 4_000 });
+		});
+
+		it('a refusal gives the claim back; an order never paid has nothing to refund (A-58)', async () => {
+			await orders.create(makeOrder({ status: 'delivered' }), null);
+			await payments.save(payment('pay_gw', 'gateway', 5_550));
+			await notes.insert(issued());
+			gateway.outcome = 'refused';
+			await expect(copy().creditNotes.refund('cn_1', { how: 'gateway' }, actor.id, NOW)).rejects.toThrow(
+				'credit_note_refund_refused',
+			);
+			expect((await notes.get('cn_1'))?.refund?.sending ?? null).toBeNull();
+			expect((await payments.findById('pay_gw'))?.refundClaimedINR ?? 0).toBe(0);
+			// The same note on an order nobody paid: its credit lowers what is due, and nothing is paid out.
+			await PaymentModel.deleteMany({});
+			await expect(
+				copy().creditNotes.refund(
+					'cn_1',
+					{ how: 'by_hand', method: 'bank_transfer', ledgerId: 'led_hdfc', reference: 'UTR-0009' },
+					actor.id,
+					NOW,
+				),
+			).rejects.toMatchObject({ response: { issues: [{ code: 'credit_note_refund_nothing_received' }] } });
+			expect(books.size).toBe(0);
+		});
+	});
+});

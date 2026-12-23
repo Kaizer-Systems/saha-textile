@@ -1,0 +1,111 @@
+<form
+	class="theme-form theme-form-2 mega-form"
+	[formGroup]="form"
+	(ngSubmit)="submit()"
+>
+	<app-language-switch
+		[locales]="locales"
+		[active]="fields.locale()"
+		[gaps]="gaps()"
+		(changed)="switchLanguage($event)"
+		(gapChosen)="openLanguageGap($event)"
+	/>
+	<app-form-fields
+		[label]="'title'"
+		[for]="'title'"
+		[required]="true"
+	>
+		<input
+			class="form-control"
+			type="text"
+			placeholder="{{ 'enter_title' | transloco }}"
+			name="title"
+			formControlName="title"
+			(change)="refreshMissing()"
+		/>
+		@if (!onSourceLanguage) {
+		<p class="help-text mb-0">{{ 'english_guide' | transloco: { text: fields.source('title') } }}</p>
+		} @if (form.controls['title'].touched && form.controls['title'].errors?.['required']) {
+		<div class="invalid-feedback">{{ 'title_is_required' | transloco }}</div>
+		}
+	</app-form-fields>
+	<app-form-fields
+		[label]="'description'"
+		[for]="'description'"
+		[required]="true"
+	>
+		<textarea
+			class="form-control"
+			placeholder="{{ 'enter_description' | transloco }}"
+			formControlName="description"
+			rows="3"
+			(change)="refreshMissing()"
+		></textarea>
+		@if (!onSourceLanguage) {
+		<p class="help-text mb-0">{{ 'english_guide' | transloco: { text: fields.source('description') } }}</p>
+		} @if (form.controls['description'].touched && form.controls['description'].errors?.['required']) {
+		<div class="invalid-feedback">{{ 'description_is_required' | transloco }}</div>
+		}
+	</app-form-fields>
+	<app-form-fields
+		[label]="'scope'"
+		[for]="'scope'"
+	>
+		<select2
+			class="custom-select d-block"
+			id="scope"
+			[data]="scopes"
+			formControlName="scope"
+		/>
+	</app-form-fields>
+	@if (form.value.scope === 'category' || form.value.scope === 'mixed') {
+	<app-form-fields
+		[label]="'categories'"
+		[for]="'categoryIds'"
+	>
+		<app-advanced-dropdown
+			[position]="'bottom'"
+			[selectedOption]="selectedCategories()"
+			[options]="categoryOptions()"
+			[subArrayKey]="'subcategories'"
+			[id]="'categoryIds'"
+			(selectedItem)="selectCategories($event)"
+		/>
+		<p class="help-text">{{ 'faq_category_scope_help' | transloco }}</p>
+	</app-form-fields>
+	} @if (form.value.scope === 'product' || form.value.scope === 'mixed') {
+	<app-form-fields
+		[label]="'products'"
+		[for]="'productIds'"
+	>
+		<select2
+			class="custom-select"
+			id="productIds"
+			formControlName="productIds"
+			[data]="productOptions()"
+			[multiple]="true"
+			[customSearchEnabled]="true"
+			[placeholder]="'select_product' | transloco"
+			noResultMessage="{{ 'no_data_found' | transloco }}"
+			(search)="searchProducts($event)"
+		/>
+	</app-form-fields>
+	}
+	<app-form-fields
+		[label]="'status'"
+		[for]="'status'"
+		[required]="false"
+	>
+		<div class="form-check form-switch ps-0">
+			<label class="switch">
+				<input
+					type="checkbox"
+					id="status"
+					formControlName="status"
+				/>
+				<span class="switch-state"></span>
+			</label>
+		</div>
+	</app-form-fields>
+	<app-button [id]="'faq_btn'">{{ (type() === 'create' ? 'save_faq' : 'update_faq') | transloco }}</app-button>
+</form>

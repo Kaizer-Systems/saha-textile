@@ -1,0 +1,243 @@
+{
+	"about": "Known law-looking literals in shipping source, 12 Dec 2026 (scripts/check-law-values.mjs). Entries marked LAW are law values still in code: move each into dated rule data and delete its entry. Others are not law and stay. The line number is for reading only; matching uses path, kind and line text.",
+	"entries": [
+		{
+			"path": "apps/admin/src/app/features/accounts/payment-vouchers-list.ts",
+			"line": 49,
+			"kind": "date",
+			"text": "from: this.range().from ?? '2017-07-01',",
+			"reason": "open start of a list date range at the start of GST (1 Jul 2017): it filters, decides nothing; could become the books-start date (builder Y)"
+		},
+		{
+			"path": "apps/admin/src/app/features/accounts/self-invoices-list.ts",
+			"line": 47,
+			"kind": "date",
+			"text": "from: this.range().from ?? '2017-07-01',",
+			"reason": "open start of a list date range at the start of GST (1 Jul 2017): it filters, decides nothing; could become the books-start date (builder Y)"
+		},
+		{
+			"path": "apps/admin/src/app/features/accounts/vouchers-list.ts",
+			"line": 58,
+			"kind": "date",
+			"text": "from: this.range().from ?? '2000-01-01',",
+			"reason": "open start of a list or report date range: it filters, decides nothing"
+		},
+		{
+			"path": "apps/admin/src/app/features/cash/petty-popup.ts",
+			"line": 20,
+			"kind": "rate",
+			"text": "export const PETTY_RATES = [5, 12, 18, 28, 40] as const;",
+			"reason": "LAW: the admin keeps its own GST rate list; read it from the API rule data (builder G, owner lock item 4)"
+		},
+		{
+			"path": "apps/admin/src/app/features/payroll/payroll-rules-page.ts",
+			"line": 1078,
+			"kind": "date",
+			"text": "readonly tryJoined = signal('2026-08-12');",
+			"reason": "the sample joining date of the payroll rules \"Try it\" box (builder T)"
+		},
+		{
+			"path": "apps/admin/src/app/features/stock/opening-stock.ts",
+			"line": 161,
+			"kind": "date",
+			"text": "['ST-BAN-0412', '2', '8200', '2026-03-14', ''],",
+			"reason": "a sample row of the opening stock sheet template"
+		},
+		{
+			"path": "apps/api/src/banks/banks.service.ts",
+			"line": 156,
+			"kind": "date",
+			"text": "from: '2020-01-01',",
+			"reason": "open start of a list or report date range: it filters, decides nothing"
+		},
+		{
+			"path": "apps/api/src/banks/reconcile.service.ts",
+			"line": 66,
+			"kind": "date",
+			"text": "const BUILT_IN_SINCE = '2026-11-24T00:00:00.000Z';",
+			"reason": "when the built-in matching rules shipped: a product date, not law"
+		},
+		{
+			"path": "apps/api/src/counter/counter-exchange.service.ts",
+			"line": 75,
+			"kind": "date",
+			"text": "from: '2000-01-01',",
+			"reason": "open start of a list or report date range: it filters, decides nothing"
+		},
+		{
+			"path": "apps/api/src/insights/insights-customer-map.service.ts",
+			"line": 15,
+			"kind": "limit",
+			"text": "export const CUSTOMER_MAP_LIMIT = 200_000;",
+			"reason": "a row, size or time cap, not money"
+		},
+		{
+			"path": "apps/api/src/insights/insights-report-sources.ts",
+			"line": 18,
+			"kind": "limit",
+			"text": "export const REPORT_LINE_LIMIT = 50_000;",
+			"reason": "a row, size or time cap, not money"
+		},
+		{
+			"path": "apps/api/src/invoicing/invoices.service.ts",
+			"line": 226,
+			"kind": "date",
+			"text": "from: '2000-01-01',",
+			"reason": "open start of a list or report date range: it filters, decides nothing"
+		},
+		{
+			"path": "apps/api/src/ledger/accounts-overview.ts",
+			"line": 170,
+			"kind": "date",
+			"text": "from: '2017-07-01',",
+			"reason": "open start of a list date range at the start of GST (1 Jul 2017): it filters, decides nothing; could become the books-start date (builder Y)"
+		},
+		{
+			"path": "apps/api/src/ledger/accounts-overview.ts",
+			"line": 179,
+			"kind": "date",
+			"text": "from: '2017-07-01',",
+			"reason": "open start of a list date range at the start of GST (1 Jul 2017): it filters, decides nothing; could become the books-start date (builder Y)"
+		},
+		{
+			"path": "apps/api/src/ledger/accounts-overview.ts",
+			"line": 201,
+			"kind": "date",
+			"text": "AccountsListQuery.parse({ from: '2017-07-01', to: today, chip: entry.chip, pageSize: 1 }),",
+			"reason": "open start of a list date range at the start of GST (1 Jul 2017): it filters, decides nothing; could become the books-start date (builder Y)"
+		},
+		{
+			"path": "apps/api/src/ledger/tds.service.ts",
+			"line": 193,
+			"kind": "date",
+			"text": "this.store.deductions('2000-01-01', '9999-12-31'),",
+			"reason": "open start of a list or report date range: it filters, decides nothing"
+		},
+		{
+			"path": "apps/api/src/ledger/tds.service.ts",
+			"line": 275,
+			"kind": "date",
+			"text": "this.store.deductions('2000-01-01', '9999-12-31'),",
+			"reason": "open start of a list or report date range: it filters, decides nothing"
+		},
+		{
+			"path": "apps/api/src/payroll/payroll-rules.service.ts",
+			"line": 94,
+			"kind": "date",
+			"text": "createdAt: '2026-04-01T00:00:00.000Z',",
+			"reason": "LAW-ADJACENT: the built-in payroll rule version dates (builder T: payroll rule versions)"
+		},
+		{
+			"path": "apps/api/src/payroll/payroll-rules.service.ts",
+			"line": 98,
+			"kind": "date",
+			"text": "export const BUILT_IN_RULES_START = '2025-04-01';",
+			"reason": "LAW-ADJACENT: the built-in payroll rule version dates (builder T: payroll rule versions)"
+		},
+		{
+			"path": "apps/api/src/payroll/worklist.ts",
+			"line": 237,
+			"kind": "date",
+			"text": "private static readonly SINCE = '2020-01-01';",
+			"reason": "open start of a list or report date range: it filters, decides nothing"
+		},
+		{
+			"path": "apps/api/src/reports/books-reports.service.ts",
+			"line": 61,
+			"kind": "date",
+			"text": "const BOOKS_BEGIN = '2000-01-01';",
+			"reason": "open start of a list or report date range: it filters, decides nothing"
+		},
+		{
+			"path": "apps/api/src/reports/report-builder.service.ts",
+			"line": 66,
+			"kind": "limit",
+			"text": "export const RUN_LIMIT = 5_000;",
+			"reason": "a row, size or time cap, not money"
+		},
+		{
+			"path": "apps/api/src/reports/report-builder.service.ts",
+			"line": 135,
+			"kind": "date",
+			"text": "createdAt: '2026-11-26T00:00:00.000Z',",
+			"reason": "when a built-in record of ours was made: a product date, not law"
+		},
+		{
+			"path": "apps/api/src/reports/report-builder.service.ts",
+			"line": 136,
+			"kind": "date",
+			"text": "updatedAt: '2026-11-26T00:00:00.000Z',",
+			"reason": "when a built-in record of ours was made: a product date, not law"
+		},
+		{
+			"path": "apps/storefront/src/app/core/consent/cookie-catalogue.ts",
+			"line": 9,
+			"kind": "date",
+			"text": "export const COOKIE_POLICY_VERSION = '2026-12-01';",
+			"reason": "the cookie policy version (privacy notice date), not tax law"
+		},
+		{
+			"path": "apps/storefront/src/server/plugins/critical-css.ts",
+			"line": 35,
+			"kind": "limit",
+			"text": "export const WARM_HOME_LIMIT_MS = 60_000;",
+			"reason": "a row, size or time cap, not money"
+		},
+		{
+			"path": "packages/adapters-db-mongo/src/repositories/insights.repository.ts",
+			"line": 182,
+			"kind": "limit",
+			"text": "const STOCK_FACT_LIMIT = 200_000;",
+			"reason": "a row, size or time cap, not money"
+		},
+		{
+			"path": "packages/adapters-db-mongo/src/repositories/insights.repository.ts",
+			"line": 183,
+			"kind": "limit",
+			"text": "const PURCHASE_FACT_LIMIT = 50_000;",
+			"reason": "a row, size or time cap, not money"
+		},
+		{
+			"path": "packages/core-domain/src/assets/depreciation-rules.ts",
+			"line": 33,
+			"kind": "date",
+			"text": "from: '2014-04-01',",
+			"reason": "LAW: Companies Act 2013 Schedule II from 1 Apr 2014; move into dated rule data (builder K)"
+		},
+		{
+			"path": "packages/core-domain/src/orders/numbering.ts",
+			"line": 166,
+			"kind": "date",
+			"text": "const sample = new Date('2026-11-15T06:30:00Z');",
+			"reason": "the sample instant a number format preview shows"
+		},
+		{
+			"path": "packages/core-domain/src/payroll/bonus.ts",
+			"line": 36,
+			"kind": "date",
+			"text": "export const CODE_ON_WAGES_FROM = '2025-11-21';",
+			"reason": "LAW: Code on Wages commencement; move into payroll rule data (builder T)"
+		},
+		{
+			"path": "packages/core-domain/src/payroll/leave.ts",
+			"line": 280,
+			"kind": "state",
+			"text": "{ stateCode: '19', label: 'West Bengal', types: WEST_BENGAL_LEAVE },",
+			"reason": "West Bengal's leave starting set (LV-D2), copied into a payroll-rules version; starting data (builder T)"
+		},
+		{
+			"path": "packages/core-domain/src/payroll/payroll-rules.ts",
+			"line": 38,
+			"kind": "date",
+			"text": "from: '2026-04-01',",
+			"reason": "LAW-ADJACENT: the built-in payroll rule version dates (builder T: payroll rule versions)"
+		},
+		{
+			"path": "packages/core-domain/src/payroll/payroll-statutory.ts",
+			"line": 40,
+			"kind": "date",
+			"text": "from: '2026-04-01',",
+			"reason": "LAW-ADJACENT: the built-in payroll rule version dates (builder T: payroll rule versions)"
+		}
+	]
+}

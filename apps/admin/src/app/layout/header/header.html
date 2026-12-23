@@ -1,0 +1,64 @@
+<div
+	class="header-wrapper m-0"
+	[class.skeleton-header]="navServices.sidebarLoading"
+>
+	<div class="header-logo-wrapper p-0">
+		<div
+			class="toggle-sidebar"
+			checked="checked"
+		>
+			<i
+				[title]="'toggle_menu' | transloco"
+				(click)="sidebarToggle()"
+				class="ri-apps-line status_toggle middle sidebar-toggle"
+			></i>
+			<a [routerLink]="['/dashboard']">
+				@if (brand.data()?.admin?.seal; as seal) {
+				<img
+					[src]="seal.url"
+					[attr.srcset]="seal.srcset"
+					sizes="40px"
+					class="img-fluid"
+					width="40"
+					height="40"
+					[alt]="brand.data()?.shopName"
+				/>
+				} @else {
+				<h2>{{ brand.data()?.shopName }}</h2>
+				}
+			</a>
+		</div>
+	</div>
+	<app-search />
+	<div class="nav-right right-header p-0">
+		<!-- Add Product and Add Order moved to the floating "+" (layout/quick-add, Admin Quick Add brief). -->
+		<div class="header-btns d-none d-lg-flex">
+			<app-location-chip />
+		</div>
+		<ul class="nav-menus">
+			<!-- Below desktop width the location pill is its short form here: the pin and the location's short code. -->
+			<li class="d-lg-none">
+				<app-location-chip [compact]="true" />
+			</li>
+			<li>
+				<span
+					[title]="'search' | transloco"
+					class="header-search"
+					(click)="clickHeaderOnMobile()"
+				>
+					<i class="ri-search-line"></i>
+				</span>
+			</li>
+			<li>
+				<app-languages />
+			</li>
+			<li>
+				<app-notification />
+			</li>
+			<li>
+				<app-mode />
+			</li>
+			<app-profile />
+		</ul>
+	</div>
+</div>

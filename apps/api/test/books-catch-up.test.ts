@@ -1,0 +1,399 @@
+import { Logger } from '@nestjs/common';
+import { describe, expect, it, vi } from 'vitest';
+
+import { BooksCatchUpController, BooksCatchUpService } from '../src/ledger/books-catch-up';
+
+/** "Post them": documents saved before the books took them, each on its own date, once (AP3, AP-D3). */
+
+type Row = Record<string, unknown>;
+const at = '2026-11-10T05:00:00.000Z';
+
+function setup(
+	options: { superAdmin?: boolean; posted?: string[]; failing?: Record<string, string>; notSetUp?: boolean } = {},
+) {
+	const posted = new Set(options.posted ?? []);
+	const calls: string[] = [];
+	const record =
+		(name: string) =>
+		async (...args: unknown[]) => {
+			const id = String((args[0] as Row)['id']);
+			if (options.failing?.[id]) throw new Error(options.failing[id]);
+			calls.push(`${name}:${id}`);
+			return null;
+		};
+	const books = {
+		paymentReceived: vi.fn(record('receipt')),
+		purchaseEntryPosted: vi.fn(record('entry')),
+		supplierPaid: vi.fn(record('payment')),
+		purchaseReturnSent: vi.fn(record('return')),
+		purchaseReturnSettled: vi.fn(
+			async (doc: Row, settlement: Row) => void calls.push(`refund:${String(settlement['id'])}`),
+		),
+		businessReceipt: vi.fn(record('business')),
+	};
+	const orders = [
+		{ id: 'ord_1', orderNumber: 'ST-1' },
+		{ id: 'ord_2', orderNumber: 'ST-2' },
+		{ id: 'ord_3', orderNumber: 'ST-3' },
+	];
+	const payments: Record<string, Row[]> = {
+		ord_1: [
+			{
+				id: 'pay_1',
+				method: 'gateway',
+				state: 'received',
+				receivedOn: '2026-11-03',
+				receiptNumber: 'RC/1',
+				recordedAt: at,
+			},
+			{ id: 'pay_2', method: 'onAccount', state: 'received', receivedOn: '2026-11-03', recordedAt: at },
+			{ id: 'pay_3', method: 'upi', state: 'pending', receivedOn: null, recordedAt: at },
+		],
+		ord_2: [
+			{
+				id: 'pay_4',
+				method: 'bankTransfer',
+				state: 'received',
+				receivedOn: null,
+				receiptNumber: null,
+				recordedAt: at,
+			},
+		],
+		ord_3: [
+			{ id: 'pay_5', method: 'cashOnDelivery', state: 'received', receivedOn: '2026-11-01', recordedAt: at },
+			// Refunded later: the money still came in, so its receipt is owed to the books too.
+			{
+				id: 'pay_6',
+				method: 'gateway',
+				state: 'refunded',
+				receivedOn: '2026-11-29',
+				receiptNumber: 'RC/6',
+				recordedAt: at,
+			},
+		],
+	};
+	const entries = [
+		{
+			id: 'pe_1',
+			number: 'PE/1',
+			status: 'posted',
+			postedAt: '2026-11-02T05:00:00.000Z',
+			updatedAt: at,
+			itcClaimable: true,
+		},
+		{ id: 'pe_2', number: 'PE/2', status: 'posted', postedAt: null, updatedAt: at, itcClaimable: false },
+		{ id: 'pe_3', number: 'PE/3', status: 'void', postedAt: at, updatedAt: at },
+	];
+	const supplierPayments: Record<string, Row[]> = {
+		pe_1: [
+			{ id: 'sp_1', paidOn: '2026-11-04', reversedAt: null },
+			{ id: 'sp_2', paidOn: '2026-11-04', reversedAt: at },
+		],
+	};
+	const returns: Record<string, Row[]> = {
+		pe_1: [
+			{ id: 'prt_0', status: 'draft', settlements: [] },
+			// B7-ED5: a cancelled return is never posted late.
+			{ id: 'prt_9', status: 'cancelled', settlements: [] },
+			{
+				id: 'prt_1',
+				number: 'DN/1',
+				status: 'settled',
+				sentAt: '2026-11-05T05:00:00.000Z',
+				updatedAt: at,
+				settlements: [
+					{ id: 'prs_1', how: 'refund', date: '2026-11-06' },
+					{ id: 'prs_2', how: 'credit_note', date: '2026-11-06' },
+				],
+			},
+		],
+		pe_2: [{ id: 'prt_2', number: 'DN/2', status: 'sent', sentAt: null, updatedAt: at, settlements: [] }],
+	};
+	const accountRows: Record<string, Row[]> = {
+		biz_1: [
+			{
+				kind: 'receipt',
+				documentId: 'rcpt_1',
+				documentNumber: 'RC/2',
+				note: 'bankTransfer · NEFT 1',
+				amountINR: -500,
+				at,
+			},
+			{ kind: 'tdsDeducted', documentId: 'rcpt_1', documentNumber: 'RC/2', note: '194Q', amountINR: -5, at },
+			{ kind: 'invoice', documentId: 'inv_1', documentNumber: 'X', note: null, amountINR: 500, at },
+			{ kind: 'receipt', documentId: 'rcpt_2', documentNumber: null, note: null, amountINR: -50, at },
+		],
+		biz_2: [],
+	};
+	const service = new BooksCatchUpService(
+		{
+			isSuperAdmin: async () => options.superAdmin ?? true,
+			voucherByKey: async (key: string) => (posted.has(key) ? { id: key } : null),
+		} as never,
+		books as never,
+		{
+			// Two pages: the first full, then the rest.
+			list: async (query: { page: number; pageSize: number }) => ({
+				orders: query.page === 1 ? orders.slice(0, 2) : orders.slice(2),
+				total: orders.length,
+			}),
+		} as never,
+		{ listByOrder: async (id: string) => payments[id] ?? [] } as never,
+		{ list: async () => ({ items: entries, total: entries.length, counts: {} }) } as never,
+		{ forEntry: async (id: string) => supplierPayments[id] ?? [] } as never,
+		{ forEntry: async (id: string) => returns[id] ?? [] } as never,
+		{
+			list: async (query: { page: number }) => ({
+				// A short page that says more exist ends the paging all the same.
+				items:
+					query.page === 1
+						? [
+								{ id: 'biz_1', legalName: 'Ganguly Stores' },
+								{ id: 'biz_2', legalName: 'Das' },
+							]
+						: [],
+				total: 5,
+				counts: {},
+			}),
+		} as never,
+		{
+			list: async (id: string) => ({
+				rows: accountRows[id] ?? [],
+				total: (accountRows[id] ?? []).length,
+				openingINR: 0,
+			}),
+		} as never,
+		{ withTransaction: <T>(work: (context: object) => Promise<T>) => work({}) } as never,
+		{ booksSetUp: async () => !options.notSetUp } as never,
+	);
+	return { service, books, calls };
+}
+
+const owner = { userId: 'adm_owner' } as never;
+
+describe('documents saved before the books took them', () => {
+	it('is for the super admin only', async () => {
+		const { service } = setup({ superAdmin: false });
+		await expect(service.summary(owner)).rejects.toMatchObject({
+			response: { issues: [expect.objectContaining({ message: 'catch_up_super_admin_only' })] },
+		});
+		await expect(service.run(undefined)).rejects.toThrow();
+		await expect(setup({ notSetUp: true }).service.run(owner)).rejects.toMatchObject({
+			response: { issues: [expect.objectContaining({ message: 'books_not_set_up' })] },
+		});
+	});
+
+	it('counts what has no voucher yet, by kind, leaving out what moves no money or nets to nothing', async () => {
+		const { service } = setup({ posted: ['receipt:pay_5', 'purchaseEntry:pe_2'] });
+		expect(await service.summary(owner)).toEqual({
+			waiting: {
+				receipts: 3,
+				purchaseEntries: 1,
+				supplierPayments: 1,
+				purchaseReturns: 2,
+				returnRefunds: 1,
+				businessReceipts: 2,
+			},
+		});
+	});
+
+	it('posts each on its own date, oldest first, and lists what the books refused with why', async () => {
+		const { service, books, calls } = setup({ failing: { pay_1: 'voucher_problem:period_locked' } });
+		const result = await service.run(owner);
+		expect(result.posted).toEqual({
+			receipts: 3,
+			purchaseEntries: 2,
+			supplierPayments: 1,
+			purchaseReturns: 2,
+			returnRefunds: 1,
+			businessReceipts: 1,
+		});
+		expect(result.skipped).toEqual([
+			{ kind: 'receipts', number: 'RC/1', date: '2026-11-03', reason: 'voucher_problem:period_locked' },
+			{ kind: 'businessReceipts', number: null, date: '2026-11-10', reason: 'receipt_method_unknown' },
+		]);
+		expect(calls.slice(0, 3)).toEqual(['receipt:pay_5', 'entry:pe_1', 'payment:sp_1']);
+		expect(calls).toContain('receipt:pay_6');
+		expect(books.paymentReceived).toHaveBeenCalledWith(
+			expect.objectContaining({ id: 'pay_4' }),
+			expect.objectContaining({ orderNumber: 'ST-2' }),
+			{},
+			'adm_owner',
+			{ keepCustomerPayment: false },
+		);
+		expect(books.purchaseReturnSent).toHaveBeenCalledWith(
+			expect.objectContaining({ id: 'prt_2' }),
+			false,
+			{},
+			'adm_owner',
+		);
+		expect(books.businessReceipt).toHaveBeenCalledWith(
+			{ id: 'rcpt_1', number: 'RC/2', businessName: 'Ganguly Stores' },
+			// F-15: with the TDS the customer deducted, from the receipt's TDS row.
+			{
+				method: 'bankTransfer',
+				amountINR: 500,
+				receivedOn: '2026-11-10',
+				tdsDeducted: { amountINR: 5, section: '194Q' },
+			},
+			{},
+			'adm_owner',
+		);
+	});
+
+	it('posts with no one named when the books let an unnamed caller through', async () => {
+		const { service, books } = setup();
+		await service.run(undefined);
+		expect(books.purchaseEntryPosted).toHaveBeenCalledWith(expect.objectContaining({ id: 'pe_1' }), {}, null);
+	});
+
+	it('answers through its routes', async () => {
+		const { service } = setup({ posted: [] });
+		const routes = new BooksCatchUpController(service);
+		expect((await routes.summary(owner)).waiting.receipts).toBe(4);
+		expect((await routes.run(owner)).skipped).toHaveLength(1);
+	});
+});
+
+describe('the F-15 release step: receipts "Post them" posted without the TDS leg (review P11)', () => {
+	const TDS_LEDGER = 'led_tds_receivable';
+	const receiptVoucher = (lines: { ledgerId: string; debitPaise: number; creditPaise: number }[]) => ({
+		date: '2026-04-20',
+		lines: lines.map((line) => ({ ...line, locationId: 'loc_shop' })),
+	});
+	function release(
+		options: {
+			notSetUp?: boolean;
+			noTdsLedger?: boolean;
+			vouchers?: Record<string, unknown>;
+			refuse?: Record<string, string>;
+		} = {},
+	) {
+		const vouchers: Record<string, unknown> = options.vouchers ?? {
+			// Posted by "Post them" before the leg: cash only.
+			'businessReceipt:rcpt_old': receiptVoucher([
+				{ ledgerId: 'led_bank', debitPaise: 99_000, creditPaise: 0 },
+				{ ledgerId: 'led_debtors', debitPaise: 0, creditPaise: 99_000 },
+			]),
+			// Posted with its leg: nothing to add.
+			'businessReceipt:rcpt_new': receiptVoucher([
+				{ ledgerId: 'led_bank', debitPaise: 49_500, creditPaise: 0 },
+				{ ledgerId: TDS_LEDGER, debitPaise: 500, creditPaise: 0 },
+				{ ledgerId: 'led_debtors', debitPaise: 0, creditPaise: 50_000 },
+			]),
+			// Its leg was added by an earlier run.
+			'businessReceipt:rcpt_done': receiptVoucher([{ ledgerId: 'led_bank', debitPaise: 1, creditPaise: 0 }]),
+			'businessReceipt:rcpt_done:tds': { id: 'jv_done' },
+			// In a locked month: the books refuse it.
+			'businessReceipt:rcpt_locked': receiptVoucher([{ ledgerId: 'led_bank', debitPaise: 1, creditPaise: 0 }]),
+		};
+		const rows: Record<string, Row[]> = {
+			biz_1: [
+				{ kind: 'receipt', documentId: 'rcpt_old', documentNumber: 'RC/7', amountINR: -990, at },
+				{ kind: 'tdsDeducted', documentId: 'rcpt_old', documentNumber: 'RC/7', amountINR: -10, at },
+				{ kind: 'tdsDeducted', documentId: 'rcpt_new', documentNumber: 'RC/8', amountINR: -5, at },
+				{ kind: 'tdsDeducted', documentId: 'rcpt_done', documentNumber: 'RC/9', amountINR: -1, at },
+				// Not posted yet: "Post them" posts it with its leg.
+				{ kind: 'tdsDeducted', documentId: 'rcpt_waiting', documentNumber: 'RC/10', amountINR: -2, at },
+			],
+			biz_2: [{ kind: 'tdsDeducted', documentId: 'rcpt_locked', documentNumber: 'RC/11', amountINR: -3, at }],
+		};
+		const post = vi.fn(async (request: Row, _context: unknown, _by: string | null) => {
+			const why = options.refuse?.[String(request['idempotencyKey'])];
+			if (why) throw new Error(why);
+			return { id: 'jv_leg' };
+		});
+		const ensureRoleLedger = vi.fn(async () => TDS_LEDGER);
+		const ledger = {
+			chart: async () => ({
+				groups: [],
+				ledgers: options.noTdsLedger ? [] : [{ id: TDS_LEDGER, systemKey: 'tds_receivable', active: true }],
+			}),
+			voucherByKey: async (key: string) => vouchers[key] ?? null,
+			post,
+			ensureRoleLedger,
+		};
+		const service = new BooksCatchUpService(
+			ledger as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{
+				list: async (query: { page: number }) => ({
+					items:
+						query.page === 1
+							? [
+									{ id: 'biz_1', legalName: 'Ganguly Stores' },
+									{ id: 'biz_2', legalName: 'Das Sarees' },
+								]
+							: [],
+					total: 2,
+				}),
+			} as never,
+			{
+				list: async (id: string) => ({ rows: rows[id] ?? [], total: (rows[id] ?? []).length, openingINR: 0 }),
+			} as never,
+			{ withTransaction: <T>(work: (context: object) => Promise<T>) => work({ session: 'tx' }) } as never,
+			{ booksSetUp: async () => !options.notSetUp } as never,
+		);
+		return { service, post, ensureRoleLedger };
+	}
+
+	it('posts the missing leg on the receipt’s own day and place, once, and lists what the books refuse', async () => {
+		const { service, post, ensureRoleLedger } = release({
+			refuse: { 'businessReceipt:rcpt_locked:tds': 'voucher_problem:period_locked' },
+		});
+		const result = await service.releaseReceiptTdsLegs();
+		expect(result).toEqual({
+			posted: ['RC/7'],
+			held: [{ number: 'RC/11', date: '2026-04-20', reason: 'voucher_problem:period_locked' }],
+		});
+		expect(post).toHaveBeenCalledWith(
+			{
+				date: '2026-04-20',
+				narration: 'TDS deducted by Ganguly Stores on receipt RC/7, left out of its voucher (audit F-15)',
+				lines: [
+					{ ledger: { id: TDS_LEDGER }, debitPaise: 1_000, locationId: 'loc_shop' },
+					{ ledger: { role: 'debtors_control' }, creditPaise: 1_000, locationId: 'loc_shop' },
+				],
+				source: { type: 'businessReceipt', id: 'rcpt_old', number: 'RC/7' },
+				idempotencyKey: 'businessReceipt:rcpt_old:tds',
+			},
+			{ session: 'tx' },
+			null,
+		);
+		expect(ensureRoleLedger).toHaveBeenCalledWith('tds_receivable', 'TDS receivable', 'loans_and_advances', null);
+	});
+
+	it('finds every receipt lacking the leg while no TDS receivable ledger exists yet, and nothing before the books', async () => {
+		const none = release({ noTdsLedger: true });
+		expect((await none.service.releaseReceiptTdsLegs()).posted).toEqual(['RC/7', 'RC/8', 'RC/11']);
+		const before = release({ notSetUp: true });
+		expect(await before.service.releaseReceiptTdsLegs()).toEqual({ posted: [], held: [] });
+		expect(before.post).not.toHaveBeenCalled();
+	});
+
+	it('runs at every start and logs what it posted and what waits, never stopping the start', async () => {
+		const logged = release({ refuse: { 'businessReceipt:rcpt_locked:tds': 'voucher_problem:gst_filed' } });
+		const log = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+		const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+		const error = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+		await logged.service.postMissingTdsLegsAtStart();
+		expect(log).toHaveBeenCalledWith('F-15: the TDS leg posted for receipts RC/7');
+		expect(warn).toHaveBeenCalledWith(
+			'F-15: receipt RC/11 of 2026-04-20 has no TDS leg in the books and was not posted: voucher_problem:gst_filed',
+		);
+		log.mockClear();
+		// Nothing to do: nothing logged.
+		await release({ vouchers: {} }).service.postMissingTdsLegsAtStart();
+		expect(log).not.toHaveBeenCalled();
+		const broken = release();
+		vi.spyOn(broken.service, 'releaseReceiptTdsLegs').mockRejectedValue(new Error('database down'));
+		await broken.service.postMissingTdsLegsAtStart();
+		expect(error).toHaveBeenCalledWith("F-15: receipts' TDS legs not checked: database down");
+		vi.restoreAllMocks();
+	});
+});

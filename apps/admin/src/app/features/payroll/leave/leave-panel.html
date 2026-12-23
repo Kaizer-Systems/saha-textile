@@ -1,0 +1,31 @@
+<!-- Section 15 (L A): the leave form in a panel, as P14 and P14b draw it. -->
+@if (opened(); as o) {
+<div class="offcanvas-header border-bottom">
+	<h5
+		class="offcanvas-title"
+		id="lv_panel_title"
+	>
+		{{ title() | transloco: o.titleParams ?? {} }}
+	</h5>
+	<button
+		type="button"
+		class="btn-close"
+		[title]="'close' | transloco"
+		[attr.aria-label]="'close' | transloco"
+		(click)="active.dismiss()"
+	></button>
+</div>
+<div class="offcanvas-body">
+	<app-leave-form
+		variant="panel"
+		[mode]="o.mode"
+		[(employeeId)]="employeeId"
+		[picker]="o.picker"
+		[note]="o.note"
+		[start]="o.days"
+		[withReason]="o.withReason"
+		(done)="active.close()"
+		(cancelled)="active.dismiss()"
+	/>
+</div>
+}

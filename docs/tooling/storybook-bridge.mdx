@@ -1,0 +1,33 @@
+---
+title: Angular Storybook
+slug: /tools/storybook
+description: Entry page for the generated Angular Storybook.
+status: implemented
+audience: [beginner, frontend]
+last_verified: '2026-12-23'
+wide: true
+hide_table_of_contents: true
+source_of_truth:
+    - apps/developer-portal-storybook
+    - apps/developer-portal-storybook/scripts/check-component-coverage.mjs
+    - apps/developer-portal/src/components/ChildToolGateway
+    - scripts/serve-developer-portal-persistent.mjs
+---
+
+import { ChildToolGateway } from '@site/src/components/ChildToolGateway';
+
+<ChildToolGateway
+	toolName="Angular Storybook"
+	target="/storybook/"
+	eyebrow="Component Forge · Angular renderer"
+	title="Explore the Angular components."
+	description="Browse storefront, admin and shared components rendered by the real Angular code."
+	launchLabel="Open Storybook"
+	symbol="component-forge"
+/>
+
+This page opens Storybook, the component reference. One Angular renderer serves storefront, admin and shared stories, with the portal's visual theme.
+
+Stories sit under three top-level contexts, **Storefront**, **Admin** and **Shared**, and inside each by kind, such as Foundation, Layout, Navigation, Forms, Commerce, Media, Popups, Feedback and Skeletons. A component with several states, such as the social sign-in buttons with their provider states, has one story per state. Loading stories, under Feedback and Skeletons, are permanent: they show the loading UI itself. Route and page orchestration belongs to integration and Playwright tests.
+
+Every reusable shop and admin component needs a story: the build runs `scripts/check-component-coverage.mjs` first and fails when one has none. See [Generated surfaces](/tooling/generated-surfaces-and-runtime) for the rule and the commands.

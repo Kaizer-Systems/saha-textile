@@ -1,0 +1,44 @@
+.measurements-form {
+	padding: 16px;
+	border: 1px solid var(--st-border);
+	border-radius: 8px;
+	background-color: var(--st-surface-subtle);
+	margin-bottom: 18px;
+
+	// The in / cm switch sits on the title row, saving a row (owner, 21 Nov, brief rev 4 P9).
+	.measurements-head {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		flex-wrap: wrap;
+		gap: 8px 12px;
+		margin-bottom: 14px;
+
+		.measurements-title {
+			margin-bottom: 0;
+		}
+
+		.select-package {
+			margin: 0;
+		}
+	}
+
+	.measurements-title {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		font-size: 15px;
+		font-weight: 600;
+		margin-bottom: 14px;
+	}
+
+	.form-label {
+		font-size: 13px;
+		margin-bottom: 4px;
+	}
+
+	.measurements-note {
+		margin: 12px 0 0;
+		font-size: 12px;
+	}
+}

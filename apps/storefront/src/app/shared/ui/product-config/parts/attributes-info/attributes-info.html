@@ -1,0 +1,16 @@
+@if (attributes().length) {
+<div class="attributes-info product-package">
+	<div class="product-title">
+		<h2 class="h4">{{ 'attributes' | transloco }}</h2>
+	</div>
+	<ul class="attributes-pill-list">
+		@for (attr of attributes(); track attr.code) {
+		<li class="attributes-pill">
+			<i class="{{ attr.icon || 'ri-price-tag-3-line' }}"></i>
+			<span class="attr-label">{{ attr.label }}:</span>
+			<span class="attr-value">{{ attr.value }}</span>
+		</li>
+		}
+	</ul>
+</div>
+}

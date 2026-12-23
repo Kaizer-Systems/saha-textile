@@ -1,0 +1,128 @@
+import { computed, inject, type Signal } from '@angular/core';
+
+import { injectQuery } from '@tanstack/angular-query-experimental';
+import { firstValueFrom } from 'rxjs';
+
+import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
+import { apiIssues } from '@core/purchasing/purchasing-format';
+
+/**
+ * The place guard's refusals, each with its words: a change at a location the person can only look at (403), and a
+ * new record that names no location (400). Any screen's refusal reader asks this first.
+ */
+const PLACE_REFUSAL_WORDS: Readonly<Record<string, string>> = {
+	location_out_of_scope: 'location_problem_location_out_of_scope',
+	location_needed: 'location_problem_location_needed',
+};
+
+/** The word key of a failed call the place guard refused, by the code of its first issue; null for anything else. */
+export function placeRefusalKey(error: unknown): string | null {
+	const code = apiIssues(error)[0]?.code ?? '';
+	return PLACE_REFUSAL_WORDS[code] ?? null;
+}
+
+/** A location as the header pill's answer names it. */
+export interface ReachLocation {
+	id: string;
+	name: string;
+	shortCode: string;
+}
+
+/** The location, or the locations, a record belongs to (a split order or a transfer has several). */
+export type RecordLocations = string | null | undefined | readonly (string | null | undefined)[];
+
+/**
+ * An order's own locations, for `appRecordAt` and `lookOnly`: where it ships from, and each line's own when the
+ * order is split between locations. The same list the server's place guard judges an order by (core `placesOf`,
+ * which no browser entry of core carries); the server decides, this only keeps a refusal from being offered.
+ */
+export function orderLocations(
+	order:
+		| { shipsFromLocationId?: string | null; lines: readonly { fromLocationId?: string | null }[] }
+		| null
+		| undefined,
+): string[] {
+	if (!order) return [];
+	const places = order.shipsFromLocationId ? [order.shipsFromLocationId] : [];
+	for (const line of order.lines)
+		if (line.fromLocationId && !places.includes(line.fromLocationId)) places.push(line.fromLocationId);
+	return places;
+}
+
+/** `act`: Works here at one of the record's locations. `actEvery`: at every one of them (cancelling a whole order). */
+export type ReachNeed = 'act' | 'actEvery';
+
+/**
+ * Where the signed-in person works and where they can only look (Users and Roles round 3), for a screen to grey
+ * what the server would refuse with `location_out_of_scope` and to ask for a location where the server would
+ * answer `location_needed`.
+ *
+ * It keeps no rule of its own. The lists are the server's answer for the header pill (`GET /admin/me/location`,
+ * open to every signed-in person and already read by the header): `choices` are the locations the person works at
+ * (every active one for an Administrator or "works at every location"), `lookOnly` the ones they can only look at.
+ * The pill's own choice never decides what may be done: a record is judged by its own locations.
+ */
+export interface SignedInReach {
+	/** False until the pill's answer has come back. Nothing is greyed before it is known; the server still decides. */
+	ready: Signal<boolean>;
+	/** The locations the person works at: where a new record may be made. */
+	worksAt: Signal<readonly ReachLocation[]>;
+	/** The locations the person can only look at. */
+	looksAt: Signal<readonly ReachLocation[]>;
+	/** The pill's location; null on "All my locations". */
+	current: Signal<ReachLocation | null>;
+	/**
+	 * The location a new record is made at when its form has not been asked yet: the pill's, when the person works
+	 * there, else their only Works here location. Null when one must be picked (the pill on "All my locations" or on
+	 * a look-only location, with two or more to choose from).
+	 */
+	startAt: Signal<string | null>;
+	/** A form that makes a record at a location must ask which: the person works at two or more. */
+	mustPick: Signal<boolean>;
+	/**
+	 * True when the person may look at the record and may not make this change: none of its locations (for
+	 * `actEvery`, not every one) is a Works here location. A record with no location yet is changed by anyone who
+	 * works somewhere, as the server's rule has it.
+	 */
+	lookOnly(at: RecordLocations, need?: ReachNeed): boolean;
+	/** The name of a location of the person's, for words; an empty text when it is not one of theirs. */
+	nameOf(id: string | null | undefined): string;
+}
+
+export function injectLocationReach(): SignedInReach {
+	const gateway = inject(LocationsGateway);
+	const chip = injectQuery(() => ({
+		queryKey: LOCATION_KEYS.chip,
+		queryFn: () => firstValueFrom(gateway.chip()),
+	}));
+	const worksAt = computed<readonly ReachLocation[]>(() => chip.data()?.choices ?? []);
+	const looksAt = computed<readonly ReachLocation[]>(() => chip.data()?.lookOnly ?? []);
+	const works = computed(() => new Set(worksAt().map((l) => l.id)));
+	const current = computed(() => chip.data()?.current ?? null);
+	const startAt = computed(() => {
+		const at = current();
+		if (at && works().has(at.id)) return at.id;
+		const only = worksAt();
+		return only.length === 1 ? (only[0]?.id ?? null) : null;
+	});
+	const ready = computed(() => !!chip.data());
+	return {
+		ready,
+		worksAt,
+		looksAt,
+		current,
+		startAt,
+		mustPick: computed(() => ready() && worksAt().length > 1),
+		lookOnly(at, need = 'act') {
+			if (!ready()) return false;
+			const list = (Array.isArray(at) ? at : [at]) as readonly (string | null | undefined)[];
+			const places = list.length ? list : [null];
+			const acts = (id: string | null | undefined) => (id ? works().has(id) : works().size > 0);
+			return need === 'actEvery' ? !places.every(acts) : !places.some(acts);
+		},
+		nameOf(id) {
+			if (!id) return '';
+			return [...worksAt(), ...looksAt()].find((l) => l.id === id)?.name ?? '';
+		},
+	};
+}

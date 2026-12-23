@@ -1,0 +1,45 @@
+<!-- Consent brief (approved 23 Dec 2026): the customer tabs' content area, the admin table and status pills. -->
+<p class="text-muted mb-3">{{ 'cofr_intro' | transloco }}</p>
+<div class="row g-3">
+	@for (card of cards(); track card.channel) {
+	<div class="col-md-6">
+		<div class="rounded-3 h-100 border p-3">
+			<div class="d-flex align-items-center justify-content-between mb-1 gap-2">
+				<h6 class="fw-semibold mb-0">{{ card.title }}</h6>
+				<div [class]="'status-' + card.pill.kind">
+					<span>{{ card.pill.label }}</span>
+				</div>
+			</div>
+			<p
+				class="small text-muted"
+				[class.mb-3]="card.canStop"
+				[class.mb-0]="!card.canStop"
+			>
+				{{ card.line }}
+			</p>
+			@if (card.canStop) {
+			<button
+				*hasPermission="'customer.update'"
+				type="button"
+				class="btn btn-outline btn-sm"
+				[id]="'cofr_stop_' + card.channel"
+				(click)="openStop(card.channel)"
+			>
+				{{ 'cofr_stop_button' | transloco }}
+			</button>
+			}
+		</div>
+	</div>
+	}
+</div>
+<div class="title-header mt-4">
+	<div class="d-flex align-items-center">
+		<h5>{{ 'cofr_history' | transloco }}</h5>
+	</div>
+</div>
+<app-table
+	[topbar]="false"
+	[tableConfig]="historyTable()"
+	(tableChanged)="onHistoryChange($event)"
+/>
+<p class="small text-muted mt-2 mb-0">{{ 'cofr_history_note' | transloco }}</p>

@@ -1,0 +1,11 @@
+# Scenario 3 · API with the database (Servers Anywhere brief A1): the API reaches the database by name on its own
+# server, with no network hop.
+version: 1
+environment: production
+servers:
+  web-1: { region: blr1, size: s-2vcpu-4gb, parts: [shop, admin] }
+  core-1: { region: blr1, size: s-4vcpu-8gb, parts: [api, worker, mongo, redis, search], volume: 100 }
+copies:
+  api: 2
+  shop: 2
+accepted: []

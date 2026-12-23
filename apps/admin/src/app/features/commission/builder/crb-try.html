@@ -1,0 +1,187 @@
+<div class="card">
+	<div class="card-body">
+		<div class="title-header">
+			<div class="d-flex align-items-center">
+				<h5>{{ 'scm_try_title' | transloco }}</h5>
+			</div>
+		</div>
+		<div class="row g-2 mb-3">
+			<div class="col-6">
+				<label class="form-label small mb-1">{{ 'scm_col_shop' | transloco }}</label>
+				<select2
+					class="custom-select keep-case"
+					id="scm_try_shop"
+					[data]="shops()"
+					[value]="locationId()"
+					(update)="setShop($any($event.value) ?? '')"
+				/>
+			</div>
+			<div class="col-6">
+				<label
+					class="form-label small mb-1"
+					for="scm_try_date"
+				>
+					{{ 'scm_try_sale_date' | transloco }}
+				</label>
+				<input
+					class="form-control"
+					id="scm_try_date"
+					type="date"
+					[ngModel]="saleDate()"
+					(ngModelChange)="saleDate.set($event)"
+				/>
+			</div>
+		</div>
+		@if (canPickSalesman() && locationId()) {
+		<div class="mb-3">
+			<app-counter-sold-by
+				[locationId]="locationId()"
+				[help]="false"
+				[salesman]="salesman()"
+				(salesmanChange)="salesman.set($event)"
+			/>
+		</div>
+		}
+		<p class="help-text mb-2">{{ 'scm_try_salesman_help' | transloco }}</p>
+		<input
+			#searchBox
+			class="form-control mb-2"
+			id="scm_try_search"
+			type="search"
+			autocomplete="off"
+			[placeholder]="'ship_try_add_product' | transloco"
+			[attr.aria-label]="'ship_try_add_product' | transloco"
+			(input)="search(searchBox.value)"
+		/>
+		@if (results().length) {
+		<div class="list-group mb-2">
+			@for (row of results(); track row.id) {
+			<button
+				type="button"
+				class="list-group-item list-group-item-action"
+				(click)="pick(row, searchBox)"
+			>
+				{{ row.title }}
+				<small class="text-muted">{{ row.sku }}</small>
+			</button>
+			}
+		</div>
+		}
+		<ul
+			class="list-unstyled small mb-2"
+			id="scm_try_lines"
+		>
+			@for (line of lines(); track line.productId; let i = $index) { @let v = view(i);
+			<li class="d-flex justify-content-between border-bottom gap-2 py-2">
+				<div>
+					<b>{{ v?.title ?? line.title }} @if (v) { · {{ money(v.sellingPriceINR) }} }</b>
+					×
+					<input
+						numbersOnly
+						class="form-control d-inline-block text-end"
+						style="width: 64px"
+						type="number"
+						min="1"
+						max="99"
+						[attr.aria-label]="'quantity' | transloco"
+						[ngModel]="line.quantity"
+						(ngModelChange)="setQuantity(i, $event)"
+					/>
+					@if (v) {
+					<div class="text-muted">{{ subline(v) }}</div>
+					}
+				</div>
+				<div class="text-end text-nowrap">
+					<b>{{ v ? money(v.amountINR) : '' }}</b>
+					<a
+						href="javascript:void(0)"
+						class="ms-1"
+						[title]="'remove' | transloco"
+						[attr.aria-label]="'remove' | transloco"
+						(click)="removeLine(i)"
+					>
+						<i class="ri-close-line"></i>
+					</a>
+					@if (v) {
+					<div class="text-muted">{{ paidWords(v) }}</div>
+					}
+				</div>
+			</li>
+			} @empty {
+			<li class="text-muted">{{ 'scm_try_empty' | transloco }}</li>
+			}
+		</ul>
+		@if (problem(); as key) {
+		<div class="small text-danger mb-2">{{ key | transloco }}</div>
+		} @if (lines().length && pending()) {
+		<p
+			class="small text-muted mb-0"
+			id="scm_try_result"
+		>
+			{{ 'scm_try_pending' | transloco }}
+		</p>
+		} @else if (lines().length && blocked()) {
+		<div
+			class="srb-result"
+			id="scm_try_result"
+		>
+			<span>{{ 'scm_try_blocked' | transloco }}</span>
+			<strong>—</strong>
+		</div>
+		} @else if (outcome(); as result) {
+		<div
+			class="srb-result"
+			id="scm_try_result"
+		>
+			<span>
+				{{ 'scm_try_total' | transloco }} @if (result.status === 'noResult') {
+				<small class="d-block text-danger">{{ 'ship_try_no_result' | transloco }}</small>
+				} @if (!result.inForce) {
+				<small class="d-block text-muted">{{ 'scm_try_not_in_force' | transloco }}</small>
+				} @for (a of result.adjustments; track a.adjustId) {
+				<small class="d-block text-muted">
+					{{ 'scm_try_adjusted' | transloco: { from: money(a.fromINR), to: money(a.toINR) } }}
+				</small>
+				}
+			</span>
+			<strong>{{ money(result.totalINR) }}</strong>
+		</div>
+		} @if (!readOnly() && lines().length && outcome()) {
+		<div class="d-flex align-items-center mt-3 flex-wrap gap-2">
+			@if (naming()) {
+			<input
+				class="form-control w-auto"
+				id="scm_try_sale_name"
+				maxlength="80"
+				[placeholder]="'scm_test_sale_name' | transloco"
+				[attr.aria-label]="'scm_test_sale_name' | transloco"
+				[ngModel]="saleName()"
+				(ngModelChange)="saleName.set($event)"
+				(keydown.enter)="keep()"
+			/>
+			<button
+				type="button"
+				class="btn btn-theme btn-sm"
+				[disabled]="!saleName().trim()"
+				(click)="keep()"
+			>
+				{{ 'save' | transloco }}
+			</button>
+			} @else {
+			<button
+				type="button"
+				class="btn btn-outline btn-sm"
+				id="scm_try_keep"
+				(click)="naming.set(true)"
+			>
+				<i
+					class="ri-bookmark-line me-1"
+					aria-hidden="true"
+				></i>
+				{{ 'scm_save_test_sale' | transloco }}
+			</button>
+			}
+		</div>
+		}
+	</div>
+</div>

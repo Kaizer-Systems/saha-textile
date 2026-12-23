@@ -1,0 +1,21 @@
+# The server agent image's own ignore file (BuildKit uses it instead of the root
+# .dockerignore for this Dockerfile): only the agent and the contracts it uses.
+*
+
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!turbo.json
+!tsconfig.base.json
+
+!apps/release-console-agent/
+!packages/release-console-contracts/
+
+**/node_modules
+**/dist
+**/build
+**/*.tsbuildinfo
+**/.turbo
+**/coverage
+**/.env
+**/.env.*

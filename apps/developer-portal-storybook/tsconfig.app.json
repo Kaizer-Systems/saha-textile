@@ -1,0 +1,25 @@
+{
+	"extends": "./tsconfig.json",
+	"compilerOptions": {
+		"outDir": "./dist/angular-ts",
+		"types": []
+	},
+	"files": [],
+	"include": [
+		".storybook/preview.ts",
+		".storybook/preview-experience.ts",
+		".storybook/decorators/**/*.ts",
+		"src/**/*.ts",
+		"../storefront/src/app/core/state/auth.store.ts",
+		"../admin/src/app/core/state/auth.store.ts",
+		"../admin/src/app/core/state/cart/**/*.ts",
+		"../admin/src/app/shared/directives/out-side-directive.ts",
+		"../admin/src/app/shared/data/menu.ts",
+		"../admin/src/app/shared/pipes/**/*.ts",
+		"../admin/src/app/core/brand/theme-mode.ts",
+		"../admin/src/app/core/config/runtime-config.ts",
+		"../admin/src/app/data-access/services/error.service.ts",
+		"../admin/src/app/data-access/services/logging.service.ts"
+	],
+	"exclude": ["src/main.ts", "../admin/src/app/core/state/cart/cart.effects.ts", "../admin/src/**/*.spec.ts"]
+}

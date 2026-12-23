@@ -1,0 +1,163 @@
+name: Traffic
+
+# Takes one copy of a part out of the edge's traffic on one server, or puts it back (scaler design §3; the Release
+# Console's Copies tab, Take out and Put back). Started by hand from this form, or by the Release Console, which fills
+# the request with its own id so it follows and approves only this run. Each GitHub environment holds a required
+# reviewer, so production waits for the owner's approval.
+#
+# The server is one of this commit's layout's servers (docker/production/layouts/<environment>.yaml; without one, the
+# environment's one server), reached as a deploy reaches it (scripts/deploy/traffic-copy.sh). Its deploy user runs only
+# `traffic <copy> out|in` of it, after the environment's change lock and under the server's own: refused while a
+# release is being deployed there or another change runs, and refused when the copy's part would be left with none
+# taking traffic (docker/production/bin/receive-release.sh, bin/traffic.sh). A copy taken out stays out through every
+# deploy, restart and scale until it is put back.
+#
+# The repository is public, so anyone signed in can read these logs. Every step prints its name and pass or fail
+# only: never a host, an address, a value or the reason.
+#
+# The environment needs, as variables: INFISICAL_IDENTITY_ID; and as secrets: CF_ACCESS_CLIENT_ID and
+# CF_ACCESS_CLIENT_SECRET (the Cloudflare Access service token). An environment whose one server predates
+# /servers/<name> may keep the variables SERVER_SSH_HOST and SERVER_SSH_KNOWN_HOSTS and the secret DEPLOY_SSH_KEY,
+# as the deploy does.
+
+run-name: >-
+  Traffic ${{ inputs.environment }} · ${{ inputs.copy }} ${{ inputs.direction }} on ${{ inputs.server }}${{
+  inputs.request && format(' · request {0}', inputs.request) || '' }} · ${{ github.ref_name }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Where
+        type: choice
+        options: [production, staging, development]
+        required: true
+      server:
+        description: The server, as the layout names it
+        type: string
+        required: true
+      copy:
+        description: The copy, as Docker names it (saha-textile-api-2)
+        type: string
+        required: true
+      direction:
+        description: Out of traffic, or back in
+        type: choice
+        options: [out, in]
+        required: true
+      reason:
+        description: Why (kept in the activity log)
+        type: string
+        required: true
+      request:
+        description: 'For the Release Console only: its own id for this change. Leave empty when starting here.'
+        type: string
+        default: ''
+        required: false
+
+# One traffic change at a time per environment; a newer run waits, it never cancels one already approved.
+concurrency:
+  group: traffic-${{ inputs.environment }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  traffic:
+    # The Release Console finds this job by its name.
+    name: Traffic on ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    # Once approved: a few minutes at most (a copy put back is checked ready first).
+    timeout-minutes: 15
+    environment: ${{ inputs.environment }}
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      TIER: ${{ inputs.environment }}
+      SERVER: ${{ inputs.server }}
+      COPY: ${{ inputs.copy }}
+      DIRECTION: ${{ inputs.direction }}
+      WHY: ${{ inputs.reason }}
+      REQUEST: ${{ inputs.request }}
+      WHO: ${{ github.actor }}
+    steps:
+      - name: Folders on this runner
+        run: echo "SSH_DIR=$RUNNER_TEMP/ssh" >> "$GITHUB_ENV"
+
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - name: Setup Node
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .nvmrc
+
+      - name: Check the change
+        env:
+          IDENTITY: ${{ vars.INFISICAL_IDENTITY_ID }}
+          ACCESS_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          ACCESS_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: |
+          missing=''
+          for name in IDENTITY ACCESS_ID ACCESS_SECRET; do
+            [ -n "${!name}" ] || missing="$missing $name"
+          done
+          [ -z "$missing" ] || { echo "FAILED: this environment is missing:$missing (docker/production/README.md, A new server)." >&2; exit 1; }
+          [[ "$SERVER" =~ ^[a-z](-?[a-z0-9])*$ ]] || { echo 'FAILED: name the server as the layout names it.' >&2; exit 1; }
+          [[ "$COPY" =~ ^[a-z][a-z0-9-]{1,62}$ ]] || { echo 'FAILED: name the copy as Docker names it.' >&2; exit 1; }
+          [[ "$DIRECTION" =~ ^(out|in)$ ]] || { echo 'FAILED: say out or in.' >&2; exit 1; }
+          (( ${#WHY} >= 3 && ${#WHY} <= 200 )) && [[ "$WHY" != *[[:cntrl:]]* ]] ||
+            { echo 'FAILED: say why in one line of 3 to 200 characters.' >&2; exit 1; }
+          [[ -z "$REQUEST" || "$REQUEST" =~ ^[0-9a-f]{12}$ ]] ||
+            { echo "FAILED: the request is the Release Console's own 12-character id." >&2; exit 1; }
+
+      - name: Install the Infisical CLI
+        run: bash scripts/deploy/install-infisical.sh
+
+      - name: Sign in to Infisical as this environment's deploy identity
+        run: node scripts/secrets/github-login.mjs "${{ vars.INFISICAL_IDENTITY_ID }}"
+
+      - name: Install cloudflared
+        run: |
+          curl -fsSL https://pkg.cloudflare.com/cloudflare-main.gpg | sudo tee /usr/share/keyrings/cloudflare-main.gpg >/dev/null
+          printf 'Types: deb\nURIs: https://pkg.cloudflare.com/cloudflared\nSuites: any\nComponents: main\nSigned-By: /usr/share/keyrings/cloudflare-main.gpg\n' |
+            sudo tee /etc/apt/sources.list.d/cloudflared.sources >/dev/null
+          sudo apt-get update -qq >/dev/null && sudo apt-get install -y -qq cloudflared >/dev/null
+
+      # The one-server settings, as the deploy job writes them (a server made before /servers/<name> held them).
+      - name: Open the way to the server
+        if: vars.SERVER_SSH_HOST != ''
+        env:
+          SSH_HOST: ${{ vars.SERVER_SSH_HOST }}
+          KNOWN_HOSTS: ${{ vars.SERVER_SSH_KNOWN_HOSTS }}
+          DEPLOY_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          ACCESS_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          ACCESS_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: |
+          umask 077
+          mkdir -p "$SSH_DIR"
+          printf '%s\n' "$DEPLOY_KEY" > "$SSH_DIR/deploy_key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$SSH_DIR/known_hosts"
+          {
+            echo 'Host server'
+            echo "  HostName $SSH_HOST"
+            echo '  User deploy'
+            echo "  IdentityFile $SSH_DIR/deploy_key"
+            echo '  IdentitiesOnly yes'
+            echo "  UserKnownHostsFile $SSH_DIR/known_hosts"
+            echo '  StrictHostKeyChecking yes'
+            echo '  LogLevel ERROR'
+            echo "  ProxyCommand cloudflared access ssh --hostname %h --service-token-id $ACCESS_ID --service-token-secret $ACCESS_SECRET"
+          } > "$SSH_DIR/config"
+
+      - name: Change the copy's traffic on its server
+        env:
+          ACCESS_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          ACCESS_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: WORK="$RUNNER_TEMP/layout" bash scripts/deploy/traffic-copy.sh "$TIER" "$SERVER" "$COPY" "$DIRECTION"
+
+      - name: Remove the keys from the runner
+        if: always()
+        run: rm -rf "$SSH_DIR" "$RUNNER_TEMP/layout"

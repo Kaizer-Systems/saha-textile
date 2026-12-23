@@ -1,0 +1,28 @@
+<!-- The page's own text style (.ckeditor-content) and the theme's table, as the brief's picture shows. -->
+<div class="ckeditor-content">
+	<h4>
+		<strong>{{ 'cookie_list' | transloco }}</strong>
+	</h4>
+	<div class="table-responsive">
+		<table class="table">
+			<thead>
+				<tr>
+					<th>{{ 'name' | transloco }}</th>
+					<th>{{ 'cookie_col_what' | transloco }}</th>
+					<th>{{ 'category' | transloco }}</th>
+					<th>{{ 'cookie_col_kept' | transloco }}</th>
+				</tr>
+			</thead>
+			<tbody>
+				@for (row of rows; track row.name) {
+				<tr>
+					<td><code>{{ row.name }}</code></td>
+					<td>{{ row.purpose | transloco }}</td>
+					<td>{{ row.category | transloco }}</td>
+					<td>{{ row.keptFor | transloco }}</td>
+				</tr>
+				}
+			</tbody>
+		</table>
+	</div>
+</div>

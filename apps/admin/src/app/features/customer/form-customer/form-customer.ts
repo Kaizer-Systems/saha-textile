@@ -1,0 +1,877 @@
+import { AsyncPipe, isPlatformBrowser } from '@angular/common';
+import { Component, PLATFORM_ID, computed, effect, inject, input, signal, TemplateRef, viewChild } from '@angular/core';
+import { toObservable } from '@angular/core/rxjs-interop';
+import {
+	AbstractControl,
+	FormArray,
+	FormBuilder,
+	FormControl,
+	FormGroup,
+	ReactiveFormsModule,
+	ValidationErrors,
+	Validators,
+} from '@angular/forms';
+import { ActivatedRoute, Router } from '@angular/router';
+
+import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { injectMutation, injectQueryClient } from '@tanstack/angular-query-experimental';
+import { Select2Data, Select2, Select2UpdateEvent } from 'ng-select2-component';
+import { Observable, lastValueFrom } from 'rxjs';
+
+import {
+	AdminCustomersGateway,
+	type CustomerAddress,
+	type NotificationChannel,
+} from '@core/admin-customers/admin-customers.gateway';
+import { CustomerAddressBookGateway } from '@core/admin-customers/customer-address-book.gateway';
+import { ORDER_STATUS_PILL } from '@core/orders/order-format';
+import { escapeHtml, pill, rupees, shortDateTime } from '@core/purchasing/purchasing-format';
+import { tablePage } from '@core/purchasing/purchasing.gateway';
+import { Params } from '@data-access/interfaces/core.interface';
+import { ITableClickedAction, ITableConfig } from '@data-access/interfaces/table.interface';
+import { injectAdminCustomerOrdersQuery, injectAdminCustomerQuery } from '@data-access/queries/admin-customers.queries';
+import { injectCountriesQuery } from '@data-access/queries/country.queries';
+import { injectStatesQuery } from '@data-access/queries/state.queries';
+import { NotificationService } from '@data-access/services/notification.service';
+import * as data from '@shared/data/country-code';
+import { TitleCaseDirective } from '@shared/directives/title-case.directive';
+import { Button } from '@shared/ui/button/button';
+import { FormFields } from '@shared/ui/form-fields/form-fields';
+import { DeleteModal } from '@shared/ui/modal/delete-modal/delete-modal';
+import { Table } from '@shared/ui/table/table';
+
+import {
+	addressCardLine,
+	CustomerAddressPopup,
+	type CustomerAddressRow,
+	phoneTextOf,
+	postalLabelKeyOf,
+} from './customer-address-popup';
+import { CustomerOffers } from './customer-offers';
+
+import type { OrderStatus, SavedAddressWrite } from '@saha-textile/contracts';
+
+export type CustomerTab = 'details' | 'addresses' | 'orders' | 'offers' | 'security';
+
+/** One row of the customer's Orders tab. Values are escaped: they are drawn as HTML. */
+export interface CustomerOrderRow {
+	id: string;
+	number: string;
+	date: string;
+	status: string;
+	total: string;
+}
+
+function atLeastOneChannel(group: AbstractControl): ValidationErrors | null {
+	const email = group.get('channelEmail')?.value;
+	const sms = group.get('channelSms')?.value;
+	const whatsapp = group.get('channelWhatsapp')?.value;
+	return email || sms || whatsapp ? null : { channelsRequired: true };
+}
+
+function channelsMatchContact(group: AbstractControl): ValidationErrors | null {
+	const email = String(group.get('email')?.value ?? '').trim();
+	const phone = String(group.get('phone')?.value ?? '').trim();
+	const channelEmail = !!group.get('channelEmail')?.value;
+	const channelSms = !!group.get('channelSms')?.value;
+	const channelWhatsapp = !!group.get('channelWhatsapp')?.value;
+
+	if (channelEmail && !email) return { emailRequiredForChannel: true };
+	if ((channelSms || channelWhatsapp) && !phone) return { phoneRequiredForChannel: true };
+	return null;
+}
+
+@Component({
+	selector: 'app-form-customer',
+	templateUrl: './form-customer.html',
+	styleUrls: ['./form-customer.scss'],
+	imports: [
+		ReactiveFormsModule,
+		FormFields,
+		Select2,
+		Button,
+		TranslocoModule,
+		DeleteModal,
+		AsyncPipe,
+		Table,
+		TitleCaseDirective,
+		CustomerOffers,
+	],
+})
+export class FormCustomer {
+	private readonly route = inject(ActivatedRoute);
+	private readonly router = inject(Router);
+	private readonly formBuilder = inject(FormBuilder);
+	private readonly gateway = inject(AdminCustomersGateway);
+	private readonly queryClient = injectQueryClient();
+	private readonly modalService = inject(NgbModal);
+	private readonly notificationService = inject(NotificationService);
+	private readonly transloco = inject(TranslocoService);
+	private readonly countriesQuery = injectCountriesQuery();
+	private readonly statesQuery = injectStatesQuery();
+
+	readonly type = input<string>(undefined);
+
+	readonly customerId = signal<string | null>(null);
+	private readonly customerQuery = injectAdminCustomerQuery(() => this.customerId());
+	/** Country id for the Add Address modal state filter. */
+	private readonly modalCountryId = signal<number | null>(null);
+
+	readonly statusOptions = [
+		{ label: 'Pending', value: 'pending' },
+		{ label: 'Active', value: 'active' },
+		{ label: 'Disabled', value: 'disabled' },
+		{ label: 'Locked', value: 'locked' },
+	];
+
+	readonly codes = data.countryCodes;
+	readonly isBrowser: boolean;
+
+	public form: FormGroup;
+	public activationForm: FormGroup;
+	public addressForm: FormGroup;
+	public readonly addressForms: FormArray<FormGroup>;
+
+	readonly AddAddressModal = viewChild<TemplateRef<string>>('addAddressModal');
+	readonly DeleteModal = viewChild<DeleteModal>('deleteModal');
+
+	private readonly draftAddresses = signal<CustomerAddress[]>([]);
+
+	/** Brief ad04: a saved customer's page is in tabs; a new customer is one page. */
+	readonly tab = signal<CustomerTab>('details');
+	readonly tabs = computed(() => [
+		{ key: 'details' as const, label: 'cust_tab_details' },
+		{ key: 'addresses' as const, label: 'cust_tab_addresses' },
+		{ key: 'orders' as const, label: 'cust_tab_orders' },
+		// Consent brief (23 Dec 2026): offers by email and SMS, between Orders and Login and security.
+		{ key: 'offers' as const, label: 'cust_tab_offers' },
+		...(this.canResendActivation() ? [{ key: 'security' as const, label: 'cust_tab_security' }] : []),
+	]);
+	private readonly ordersParams = signal<Params>({});
+	private readonly ordersQuery = injectAdminCustomerOrdersQuery(
+		() => (this.type() === 'edit' && this.tab() === 'orders' ? this.customerId() : null),
+		() => {
+			const page = tablePage(this.ordersParams());
+			return { page: page.page, pageSize: page.pageSize, ...(page.q ? { q: page.q } : {}) };
+		},
+	);
+	readonly ordersTable = computed<ITableConfig<CustomerOrderRow>>(() => {
+		const data = this.ordersQuery.data();
+		return {
+			columns: [
+				{ title: 'ord_col_order', dataField: 'number' },
+				{ title: 'ord_col_date', dataField: 'date' },
+				{ title: 'ord_col_status', dataField: 'status' },
+				{ title: 'ord_col_total', dataField: 'total', align: 'end' },
+			],
+			data: (data?.items ?? []).map((order) => this.orderRow(order)),
+			total: data?.meta.total ?? 0,
+		};
+	});
+	private readonly addressBook = inject(CustomerAddressBookGateway);
+	/**
+	 * Addresses added through the address popup before the customer is saved: kept as typed, and saved
+	 * through the checked address-book route once the customer exists (brief ad04–ad05).
+	 */
+	private readonly draftWrites = new Map<string, SavedAddressWrite>();
+	private syncSignature = '';
+
+	readonly customer = computed(() => this.customerQuery.data() ?? null);
+	readonly addresses = computed<CustomerAddress[]>(() => {
+		if (this.type() === 'create') return this.draftAddresses();
+		return this.customer()?.addresses ?? [];
+	});
+	readonly canResendActivation = computed(() => {
+		const status = this.customer()?.status;
+		return status === 'pending' || status === 'disabled' || status === 'locked';
+	});
+
+	countries$: Observable<Select2Data> = toObservable(
+		computed(
+			() => this.countriesQuery.data()?.map((country) => ({ label: country.name, value: country.id })) ?? [],
+		),
+	);
+	modalStates$: Observable<Select2Data> = toObservable(computed(() => this.filterStates(this.modalCountryId())));
+
+	private readonly createMutation = injectMutation(() => ({
+		mutationFn: async (vars: {
+			displayName: string;
+			email: string;
+			phone: string;
+			status: 'pending' | 'active' | 'disabled' | 'locked';
+			activationChannels: NotificationChannel[];
+			draftAddresses: Array<{
+				label?: string;
+				fullName: string;
+				line1: string;
+				line2?: string;
+				city: string;
+				state: string;
+				postalCode: string;
+				country: string;
+				phone: string;
+				isDefault: boolean;
+				checked: SavedAddressWrite | null;
+			}>;
+		}) => {
+			const customer = await lastValueFrom(
+				this.gateway.create({
+					displayName: vars.displayName,
+					email: vars.email,
+					phone: vars.phone,
+					status: vars.status,
+					activationChannels: vars.activationChannels,
+				}),
+			);
+			for (const { checked, ...address } of vars.draftAddresses) {
+				await lastValueFrom(
+					checked
+						? this.addressBook.save(customer.id, null, checked)
+						: this.gateway.addAddress(customer.id, address),
+				);
+			}
+			return customer;
+		},
+		onSuccess: (customer) => {
+			this.draftAddresses.set([]);
+			void this.queryClient.invalidateQueries({ queryKey: ['admin-customers'] });
+			void this.router.navigateByUrl(`/customer/edit/${customer.id}`);
+		},
+	}));
+
+	private readonly updateMutation = injectMutation(() => ({
+		mutationFn: (vars: {
+			customerId: string;
+			displayName: string;
+			email: string;
+			phone: string;
+			status: 'pending' | 'active' | 'disabled' | 'locked';
+		}) =>
+			lastValueFrom(
+				this.gateway.update(vars.customerId, {
+					displayName: vars.displayName,
+					email: vars.email,
+					phone: vars.phone,
+					status: vars.status,
+				}),
+			),
+		onSuccess: () => {
+			void this.queryClient.invalidateQueries({ queryKey: ['admin-customers'] });
+			void this.queryClient.invalidateQueries({ queryKey: ['admin-customer', this.customerId()] });
+		},
+	}));
+
+	private readonly resendMutation = injectMutation(() => ({
+		mutationFn: (vars: { customerId: string; activationChannels: NotificationChannel[] }) =>
+			lastValueFrom(
+				this.gateway.resendActivation(vars.customerId, { activationChannels: vars.activationChannels }),
+			),
+		onSuccess: () => {
+			void this.queryClient.invalidateQueries({ queryKey: ['admin-customer', this.customerId()] });
+		},
+	}));
+
+	private readonly addAddressMutation = injectMutation(() => ({
+		mutationFn: (vars: {
+			customerId: string;
+			label?: string;
+			fullName: string;
+			line1: string;
+			line2?: string;
+			city: string;
+			state: string;
+			postalCode: string;
+			country: string;
+			phone: string;
+			isDefault: boolean;
+		}) => {
+			const { customerId, ...input } = vars;
+			return lastValueFrom(this.gateway.addAddress(customerId, input));
+		},
+		onSuccess: () => {
+			void this.queryClient.invalidateQueries({ queryKey: ['admin-customer', this.customerId()] });
+			this.resetAddressForm();
+			this.modalService.dismissAll();
+		},
+	}));
+
+	private readonly updateAddressMutation = injectMutation(() => ({
+		mutationFn: (vars: {
+			customerId: string;
+			addressId: string;
+			label?: string;
+			fullName: string;
+			line1: string;
+			line2?: string;
+			city: string;
+			state: string;
+			postalCode: string;
+			country: string;
+			phone: string;
+			isDefault: boolean;
+		}) => {
+			const { customerId, addressId, ...input } = vars;
+			return lastValueFrom(this.gateway.updateAddress(customerId, addressId, input));
+		},
+		onSuccess: () => {
+			void this.queryClient.invalidateQueries({ queryKey: ['admin-customer', this.customerId()] });
+		},
+	}));
+
+	private readonly deleteAddressMutation = injectMutation(() => ({
+		mutationFn: (vars: { customerId: string; addressId: string }) =>
+			lastValueFrom(this.gateway.deleteAddress(vars.customerId, vars.addressId)),
+		onSuccess: () => {
+			void this.queryClient.invalidateQueries({ queryKey: ['admin-customer', this.customerId()] });
+			this.notificationService.showSuccess(this.transloco.translate('address_deleted_successfully'));
+		},
+	}));
+
+	constructor() {
+		const platformId = inject(PLATFORM_ID);
+		this.isBrowser = isPlatformBrowser(platformId);
+		this.addressForms = this.formBuilder.array<FormGroup>([]);
+
+		this.form = this.formBuilder.group(
+			{
+				displayName: new FormControl('', [Validators.required]),
+				email: new FormControl('', [Validators.required, Validators.email]),
+				country_code: new FormControl('91', [Validators.required]),
+				phone: new FormControl('', [Validators.required, Validators.pattern(/^[0-9]*$/)]),
+				status: new FormControl('pending', [Validators.required]),
+				channelEmail: new FormControl(true),
+				channelSms: new FormControl(false),
+				channelWhatsapp: new FormControl(false),
+			},
+			{ validators: [atLeastOneChannel, channelsMatchContact] },
+		);
+
+		this.activationForm = this.formBuilder.group(
+			{
+				channelEmail: new FormControl(true),
+				channelSms: new FormControl(false),
+				channelWhatsapp: new FormControl(false),
+			},
+			{ validators: [atLeastOneChannel] },
+		);
+
+		this.addressForm = this.buildAddressGroup();
+
+		effect(
+			() => {
+				const id = this.route.snapshot.paramMap.get('id');
+				if (id) this.customerId.set(id);
+			},
+			{ allowSignalWrites: true },
+		);
+
+		effect(() => {
+			if (this.type() !== 'edit') return;
+			const customer = this.customer();
+			if (!customer) return;
+
+			const parsed = this.splitPhone(customer.phone ?? '');
+			this.form.patchValue({
+				displayName: customer.displayName ?? '',
+				email: customer.email ?? '',
+				country_code: parsed.countryCode,
+				phone: parsed.localPhone,
+				status: customer.status === 'deleted' ? 'disabled' : customer.status,
+			});
+			this.form.get('channelEmail')?.clearValidators();
+			this.form.get('channelSms')?.clearValidators();
+			this.form.get('channelWhatsapp')?.clearValidators();
+			this.form.setValidators(null);
+			this.form.updateValueAndValidity({ emitEvent: false });
+		});
+
+		effect(() => {
+			const rows = this.addresses();
+			// Wait for country catalogue so ISO → id hydration works.
+			if (!this.countriesQuery.data()?.length && rows.some((row) => row.country)) return;
+			const signature = rows
+				.map(
+					(row) =>
+						`${row.id}|${row.isDefault}|${row.label ?? ''}|${row.fullName}|${row.line1}|${row.line2 ?? ''}|${row.city}|${row.state ?? ''}|${row.postalCode}|${row.country}|${row.phone ?? ''}`,
+				)
+				.join(';;');
+			if (signature === this.syncSignature) return;
+			this.syncSignature = signature;
+			this.rebuildAddressForms(rows);
+		});
+	}
+
+	addressGroupAt(index: number): FormGroup {
+		return this.addressForms.at(index);
+	}
+
+	statesForGroup(group: FormGroup): Select2Data {
+		const countryId = group.get('country_id')?.value;
+		return this.filterStates(countryId ? Number(countryId) : null);
+	}
+
+	private filterStates(countryId?: number | null): Select2Data {
+		const states = this.statesQuery.data() ?? [];
+		const filtered = countryId ? states.filter((element) => Number(element.country_id) === countryId) : states;
+		return filtered.map((st) => ({ label: st.name, value: st.id, country_id: st.country_id })) as Select2Data;
+	}
+
+	private resolveCountryId(isoOrName: string | undefined): number | null {
+		if (!isoOrName) return null;
+		const countries = this.countriesQuery.data() ?? [];
+		const needle = isoOrName.trim().toUpperCase();
+		const byIso = countries.find((c) => c.iso_3166_2?.toUpperCase() === needle);
+		if (byIso) return byIso.id;
+		const byName = countries.find((c) => c.name.toLowerCase() === isoOrName.trim().toLowerCase());
+		return byName?.id ?? null;
+	}
+
+	private resolveStateId(countryId: number | null, stateName: string | undefined): number | null {
+		if (!countryId || !stateName) return null;
+		const states = this.statesQuery.data() ?? [];
+		const match = states.find(
+			(st) => Number(st.country_id) === countryId && st.name.toLowerCase() === stateName.trim().toLowerCase(),
+		);
+		return match?.id ?? null;
+	}
+
+	private isoForCountryId(countryId: unknown): string {
+		const id = Number(countryId);
+		const country = (this.countriesQuery.data() ?? []).find((c) => c.id === id);
+		return country?.iso_3166_2?.trim() || 'IN';
+	}
+
+	private nameForStateId(stateId: unknown): string | undefined {
+		if (stateId === '' || stateId === null || stateId === undefined) return undefined;
+		const id = Number(stateId);
+		const state = (this.statesQuery.data() ?? []).find((st) => st.id === id);
+		return state?.name;
+	}
+
+	private buildAddressGroup(seed?: CustomerAddress): FormGroup {
+		const parsed = this.splitPhone(seed?.phone ?? '');
+		const countryId = this.resolveCountryId(seed?.country) ?? this.resolveCountryId('IN');
+		const stateId = this.resolveStateId(countryId, seed?.state);
+		return this.formBuilder.group({
+			id: new FormControl(seed?.id ?? ''),
+			label: new FormControl(seed?.label ?? ''),
+			fullName: new FormControl(seed?.fullName ?? '', [Validators.required]),
+			line1: new FormControl(seed?.line1 ?? '', [Validators.required]),
+			line2: new FormControl(seed?.line2 ?? ''),
+			city: new FormControl(seed?.city ?? '', [Validators.required]),
+			country_id: new FormControl(countryId ?? '', [Validators.required]),
+			state_id: new FormControl(stateId ?? '', [Validators.required]),
+			postalCode: new FormControl(seed?.postalCode ?? '', [Validators.required]),
+			country_code: new FormControl(parsed.countryCode, [Validators.required]),
+			phone: new FormControl(parsed.localPhone, [Validators.required, Validators.pattern(/^[0-9]*$/)]),
+			isDefault: new FormControl(seed?.isDefault ?? false),
+		});
+	}
+
+	private rebuildAddressForms(rows: CustomerAddress[]) {
+		this.addressForms.clear();
+		for (const row of rows) {
+			this.addressForms.push(this.buildAddressGroup(row));
+		}
+	}
+
+	private splitPhone(phone: string): { countryCode: string; localPhone: string } {
+		let countryCode = '91';
+		let localPhone = phone.replace(/\D/g, '');
+		if (phone.startsWith('+')) {
+			for (const item of this.codes) {
+				const dial = (item.data as { code: string }).code.replace(/\s/g, '');
+				if (!phone.startsWith(dial)) continue;
+				countryCode = String(item.value);
+				localPhone = phone.slice(dial.length).replace(/\D/g, '');
+				break;
+			}
+		}
+		return { countryCode, localPhone };
+	}
+
+	private selectedChannels(source: FormGroup): NotificationChannel[] {
+		const channels: NotificationChannel[] = [];
+		if (source.get('channelEmail')?.value) channels.push('email');
+		if (source.get('channelSms')?.value) channels.push('sms');
+		if (source.get('channelWhatsapp')?.value) channels.push('whatsapp');
+		return channels;
+	}
+
+	private composePhone(countryCode: string, phone: string): string | undefined {
+		const digits = phone.trim();
+		if (!digits) return undefined;
+		let dial = `+${countryCode}`;
+		for (const item of this.codes) {
+			if (String(item.value) !== String(countryCode)) continue;
+			dial = (item.data as { code: string }).code.replace(/\s/g, '');
+			break;
+		}
+		return `${dial}${digits}`;
+	}
+
+	private payloadFromAddressGroup(group: FormGroup) {
+		const phone = this.composePhone(
+			String(group.get('country_code')?.value ?? '91'),
+			String(group.get('phone')?.value ?? ''),
+		);
+		const label = String(group.get('label')?.value ?? '').trim();
+		const line2 = String(group.get('line2')?.value ?? '').trim();
+		const stateName = this.nameForStateId(group.get('state_id')?.value);
+		return {
+			label: label || undefined,
+			fullName: String(group.get('fullName')?.value ?? '').trim(),
+			line1: String(group.get('line1')?.value ?? '').trim(),
+			line2: line2 || undefined,
+			city: String(group.get('city')?.value ?? '').trim(),
+			state: stateName ?? '',
+			postalCode: String(group.get('postalCode')?.value ?? '').trim(),
+			country: this.isoForCountryId(group.get('country_id')?.value),
+			phone: phone ?? '',
+			isDefault: !!group.get('isDefault')?.value,
+		};
+	}
+
+	submit() {
+		this.form.markAllAsTouched();
+		if (!this.form.valid) return;
+
+		const displayName = String(this.form.get('displayName')?.value ?? '').trim();
+		const email = String(this.form.get('email')?.value ?? '').trim();
+		const phone = this.composePhone(
+			String(this.form.get('country_code')?.value ?? '91'),
+			String(this.form.get('phone')?.value ?? ''),
+		);
+		if (!phone) return;
+		const status = this.form.get('status')?.value as 'pending' | 'active' | 'disabled' | 'locked';
+
+		if (this.type() === 'create') {
+			this.createMutation.mutate({
+				displayName,
+				email,
+				phone,
+				status,
+				activationChannels: this.selectedChannels(this.form),
+				draftAddresses: this.draftAddresses().map((address) => ({
+					label: address.label,
+					fullName: address.fullName,
+					line1: address.line1,
+					line2: address.line2,
+					city: address.city,
+					state: address.state,
+					postalCode: address.postalCode,
+					country: address.country,
+					phone: address.phone,
+					isDefault: address.isDefault,
+					checked: this.draftWrites.get(address.id) ?? null,
+				})),
+			});
+			return;
+		}
+
+		const id = this.customerId();
+		if (!id) return;
+		this.updateMutation.mutate({
+			customerId: id,
+			displayName,
+			email,
+			phone,
+			status,
+		});
+	}
+
+	resendActivation() {
+		this.activationForm.markAllAsTouched();
+		if (!this.activationForm.valid) return;
+		const id = this.customerId();
+		if (!id) return;
+
+		const channels = this.selectedChannels(this.activationForm);
+		const email = String(this.form.get('email')?.value ?? '').trim();
+		const phone = String(this.form.get('phone')?.value ?? '').trim();
+		if (channels.includes('email') && !email) {
+			this.activationForm.setErrors({ emailRequiredForChannel: true });
+			return;
+		}
+		if ((channels.includes('sms') || channels.includes('whatsapp')) && !phone) {
+			this.activationForm.setErrors({ phoneRequiredForChannel: true });
+			return;
+		}
+
+		this.resendMutation.mutate({ customerId: id, activationChannels: channels });
+	}
+
+	/**
+	 * Add or edit a named address in the address popup (brief ad04–ad05), with the country rules.
+	 * The theme's own add-address modal below stays in the template, unused (cleanup list).
+	 */
+	openAddressModal(row?: CustomerAddressRow) {
+		const ref = this.modalService.open(CustomerAddressPopup, {
+			ariaLabelledBy: 'customer_address_popup_title',
+			centered: true,
+			windowClass: 'theme-modal modal-lg',
+		});
+		(ref.componentInstance as CustomerAddressPopup).start({
+			customerId: this.type() === 'create' ? null : this.customerId(),
+			customerName: String(this.form.get('displayName')?.value ?? '').trim(),
+			...(row ? { row } : {}),
+			firstAddress: this.addresses().length === 0,
+		});
+		ref.result.then(
+			(body: SavedAddressWrite) => this.addressPopupSaved(body, row),
+			() => undefined,
+		);
+	}
+
+	private addressPopupSaved(body: SavedAddressWrite, row?: CustomerAddressRow) {
+		if (this.type() !== 'create') {
+			this.notificationService.showSuccess(this.transloco.translate('cust_address_saved'));
+			void this.queryClient.invalidateQueries({ queryKey: ['admin-customer', this.customerId()] });
+			return;
+		}
+		const id = row?.id ?? `draft_${crypto.randomUUID()}`;
+		const shown: CustomerAddress = {
+			id,
+			label: body.label,
+			fullName: body.fullName,
+			line1: body.line1,
+			...(body.line2 ? { line2: body.line2 } : {}),
+			city: body.city,
+			state: body.state ?? '',
+			postalCode: body.postalCode,
+			country: body.countryCode,
+			phone: `+${body.mobile.countryCallingCode} ${body.mobile.number}`,
+			isDefault: body.isDefault || this.draftAddresses().length === 0,
+		};
+		this.draftWrites.set(id, { ...body, isDefault: shown.isDefault });
+		this.draftAddresses.update((rows) => {
+			const others = rows
+				.filter((existing) => existing.id !== id)
+				.map((existing) => (shown.isDefault ? { ...existing, isDefault: false } : existing));
+			const at = rows.findIndex((existing) => existing.id === id);
+			if (at < 0) return [...others, shown];
+			others.splice(at, 0, shown);
+			return others;
+		});
+	}
+
+	/** The theme's add-address modal, kept for the end-of-project cleanup; nothing opens it now. */
+	openThemeAddressModal() {
+		const tpl = this.AddAddressModal();
+		if (!tpl) return;
+		this.modalCountryId.set(
+			this.addressForm.get('country_id')?.value ? Number(this.addressForm.get('country_id')?.value) : null,
+		);
+		this.modalService.open(tpl, {
+			ariaLabelledBy: 'address-add-Modal',
+			centered: true,
+			windowClass: 'theme-modal modal-lg',
+		});
+	}
+
+	modalCountryChange(event: Select2UpdateEvent) {
+		if (event?.value) {
+			this.modalCountryId.set(Number(event.value));
+			this.addressForm.controls['state_id'].setValue('');
+		}
+	}
+
+	addressCountryChange(index: number, event: Select2UpdateEvent) {
+		const group = this.addressGroupAt(index);
+		if (event?.value) {
+			group.patchValue({ country_id: event.value, state_id: '' });
+		}
+	}
+
+	private resetAddressForm() {
+		const indiaId = this.resolveCountryId('IN');
+		this.modalCountryId.set(indiaId);
+		this.addressForm.reset({
+			id: '',
+			label: '',
+			fullName: '',
+			line1: '',
+			line2: '',
+			city: '',
+			country_id: indiaId ?? '',
+			state_id: '',
+			postalCode: '',
+			country_code: '91',
+			phone: '',
+			isDefault: false,
+		});
+	}
+
+	submitAddress() {
+		this.addressForm.markAllAsTouched();
+		if (!this.addressForm.valid) return;
+
+		const payload = this.payloadFromAddressGroup(this.addressForm);
+
+		if (this.type() === 'create') {
+			const draftId = `draft_${crypto.randomUUID()}`;
+			this.draftAddresses.update((rows) => {
+				const next = [...rows];
+				if (payload.isDefault) {
+					for (let i = 0; i < next.length; i++) {
+						next[i] = { ...next[i]!, isDefault: false };
+					}
+				}
+				next.push({
+					id: draftId,
+					...payload,
+					isDefault: payload.isDefault || next.length === 0,
+				});
+				return next;
+			});
+			this.resetAddressForm();
+			this.modalService.dismissAll();
+			return;
+		}
+
+		const id = this.customerId();
+		if (!id) return;
+
+		this.addAddressMutation.mutate({
+			customerId: id,
+			...payload,
+		});
+	}
+
+	saveAddressAt(index: number) {
+		const group = this.addressGroupAt(index);
+		group.markAllAsTouched();
+		if (!group.valid) return;
+
+		const payload = this.payloadFromAddressGroup(group);
+		const addressId = String(group.get('id')?.value ?? '');
+
+		if (this.type() === 'create') {
+			// Edited in the inline fields: the popup's checked copy no longer matches what is shown.
+			this.draftWrites.delete(addressId);
+			this.draftAddresses.update((rows) =>
+				rows.map((row) => {
+					if (row.id !== addressId) {
+						return payload.isDefault ? { ...row, isDefault: false } : row;
+					}
+					return { ...row, ...payload, id: addressId };
+				}),
+			);
+			return;
+		}
+
+		const customerId = this.customerId();
+		if (!customerId || !addressId) return;
+		this.updateAddressMutation.mutate({
+			customerId,
+			addressId,
+			...payload,
+		});
+	}
+
+	onDefaultToggle(index: number, event: Event) {
+		const checked = (event.target as HTMLInputElement).checked;
+		for (let i = 0; i < this.addressForms.length; i++) {
+			this.addressForms
+				.at(i)
+				.get('isDefault')
+				?.setValue(checked && i === index, { emitEvent: false });
+		}
+		// Persist the toggled row (and exclusive clearing of siblings via isDefault flags).
+		this.saveAddressAt(index);
+	}
+
+	/** The address as one line on its card (brief ad04): street, area, landmark, city, State, country. */
+	addressLine(row: CustomerAddressRow): string {
+		return addressCardLine(row, this.transloco.getActiveLang());
+	}
+
+	/** What the country calls its postal code: PIN code in India, Postcode in the UK, ZIP code in the US. */
+	postalLabelKey(row: CustomerAddressRow): string {
+		return postalLabelKeyOf(row);
+	}
+
+	phoneText(row: CustomerAddressRow): string {
+		return phoneTextOf(row);
+	}
+
+	/** The card's radio: this address becomes the default delivery address. */
+	makeDefaultAddress(row: CustomerAddressRow) {
+		if (row.isDefault) return;
+		if (this.type() === 'create') {
+			this.draftAddresses.update((rows) =>
+				rows.map((existing) => ({ ...existing, isDefault: existing.id === row.id })),
+			);
+			for (const [id, write] of this.draftWrites)
+				this.draftWrites.set(id, { ...write, isDefault: id === row.id });
+			return;
+		}
+		const customerId = this.customerId();
+		if (!customerId) return;
+		void lastValueFrom(this.gateway.updateAddress(customerId, row.id, { isDefault: true })).then(
+			() => {
+				this.notificationService.showSuccess(this.transloco.translate('cust_address_saved'));
+				void this.queryClient.invalidateQueries({ queryKey: ['admin-customer', customerId] });
+			},
+			() => this.notificationService.showError(this.transloco.translate('cust_address_not_saved')),
+		);
+	}
+
+	confirmDeleteRow(row: CustomerAddressRow) {
+		void this.DeleteModal()?.openModal('delete', { id: row.id });
+	}
+
+	private orderRow(order: {
+		id: string;
+		orderNumber: string;
+		status: string;
+		totalAmount: number;
+		createdAt: string;
+	}) {
+		const status = order.status as OrderStatus;
+		const known = status in ORDER_STATUS_PILL;
+		return {
+			id: order.id,
+			number: `<b>${escapeHtml(order.orderNumber)}</b>`,
+			date: escapeHtml(shortDateTime(order.createdAt)),
+			status: known
+				? pill(ORDER_STATUS_PILL[status], this.transloco.translate(`ord_status_${status}`))
+				: escapeHtml(order.status),
+			total: escapeHtml(rupees(order.totalAmount)),
+		};
+	}
+
+	onOrdersTableChange(data?: Params) {
+		this.ordersParams.set({ ...data });
+	}
+
+	openOrder(row: CustomerOrderRow) {
+		void this.router.navigateByUrl(`/order/details/${encodeURIComponent(row.id)}`);
+	}
+
+	confirmDeleteAddress(index: number) {
+		const group = this.addressGroupAt(index);
+		const addressId = String(group.get('id')?.value ?? '');
+		if (!addressId) return;
+		void this.DeleteModal()?.openModal('delete', { id: addressId, index });
+	}
+
+	onDeleteConfirmed(action: ITableClickedAction) {
+		if (action.actionToPerform !== 'delete') return;
+		const data = action.data as { id?: string; index?: number } | undefined;
+		const addressId = String(data?.id ?? '');
+		if (!addressId) return;
+
+		if (this.type() === 'create') {
+			this.draftWrites.delete(addressId);
+			this.draftAddresses.update((rows) => rows.filter((row) => row.id !== addressId));
+			this.notificationService.showSuccess(this.transloco.translate('address_deleted_successfully'));
+			return;
+		}
+
+		const customerId = this.customerId();
+		if (!customerId) return;
+		this.deleteAddressMutation.mutate({ customerId, addressId });
+	}
+}

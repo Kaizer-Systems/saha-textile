@@ -1,0 +1,25 @@
+{
+	"compilerOptions": {
+		"module": "ES2022",
+		"moduleResolution": "bundler",
+		"target": "ES2023",
+		"lib": ["ES2023"],
+		"outDir": "./dist/esm",
+		"rootDir": "./src/catalog",
+		"strict": true,
+		"skipLibCheck": true,
+		"declaration": false,
+		"sourceMap": false
+	},
+	"files": [
+		"src/catalog/legacy-resolve.ts",
+		"src/catalog/listing.ts",
+		"src/catalog/ist-time.ts",
+		"src/catalog/languages.ts",
+		"src/catalog/media-files.ts",
+		"src/catalog/media-placeholder.ts",
+		"src/catalog/photo-header.ts",
+		"src/catalog/set-price.ts",
+		"src/catalog/title-case.ts"
+	]
+}

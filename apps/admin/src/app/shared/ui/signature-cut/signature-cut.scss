@@ -1,0 +1,185 @@
+// The signature picker (payroll documents brief PD6): a copy of the swatch cut's parts under its own prefix, with a
+// wide box over a picture that moves and zooms. The frame is a photo viewer, dark in both themes; the stamp is paper.
+.sgc-nothing {
+	margin: 0 0 10px;
+	color: var(--admin-muted);
+	font-size: 13px;
+}
+
+.sgc-grid {
+	display: grid;
+	grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+	gap: 24px;
+
+	@media (max-width: 767px) {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}
+
+.sgc-stage {
+	position: relative;
+	aspect-ratio: 4 / 3;
+	overflow: hidden;
+	border-radius: 8px;
+	background: #1d2326;
+	cursor: move;
+	touch-action: none;
+	user-select: none;
+
+	canvas {
+		position: absolute;
+		inset: 0;
+		width: 100%;
+		height: 100%;
+	}
+
+	&:focus-visible {
+		outline: 2px solid var(--theme-color);
+		outline-offset: 2px;
+	}
+
+	&.is-box,
+	&.is-box .sgc-box {
+		cursor: grabbing;
+	}
+
+	&.is-picture .sgc-box {
+		cursor: move;
+	}
+}
+
+// The box: bright, with everything outside it dimmed by its own shadow (as the swatch cut's square).
+.sgc-box {
+	position: absolute;
+	left: 0;
+	top: 0;
+	border: 2px solid #fff;
+	border-radius: 4px;
+	box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.55);
+	cursor: grab;
+}
+
+.sgc-tag,
+.sgc-hint {
+	position: absolute;
+	color: #fff;
+	background: rgba(0, 0, 0, 0.6);
+	pointer-events: none;
+	font-size: 11px;
+}
+
+.sgc-tag {
+	right: 4px;
+	bottom: 4px;
+	padding: 1px 6px;
+	border-radius: 4px;
+	font-weight: 600;
+}
+
+.sgc-hint {
+	left: 8px;
+	bottom: 8px;
+	max-width: calc(100% - 16px);
+	padding: 3px 9px;
+	border-radius: 999px;
+}
+
+.sgc-zoom {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin-top: 12px;
+
+	.form-range {
+		flex: 1;
+	}
+}
+
+.sgc-zoom-step {
+	padding: 2px 6px;
+	line-height: 1;
+}
+
+.sgc-zoom-value {
+	min-width: 3em;
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+}
+
+.sgc-help {
+	margin: 8px 0 0;
+	color: var(--admin-muted);
+	font-size: 13px;
+
+	&.is-soft {
+		color: var(--admin-warn);
+		font-weight: 600;
+	}
+}
+
+.sgc-side-title {
+	margin: 0 0 6px;
+	font-size: 14px;
+	font-weight: 600;
+
+	&:not(:first-child) {
+		margin-top: 16px;
+	}
+}
+
+// Clear shows as squares, as image editors show it.
+.sgc-cut {
+	display: block;
+	width: 100%;
+	height: auto;
+	border: 1px solid var(--bs-border-color);
+	border-radius: 6px;
+	background: conic-gradient(#e6e6e6 25%, #fff 0 50%, #e6e6e6 0 75%, #fff 0) 0 0 / 14px 14px;
+}
+
+.sgc-paper {
+	display: grid;
+	gap: 8px;
+	padding: 14px 16px 16px;
+	border: 1px solid var(--bs-border-color);
+	border-radius: 6px;
+	background: #fff;
+	color: #1b1b1b;
+	font-size: 12px;
+}
+
+.sgc-sk {
+	display: block;
+	width: 82%;
+	height: 7px;
+	border-radius: 4px;
+	background: #e7e7e7;
+
+	&.is-short {
+		width: 64%;
+	}
+}
+
+.sgc-sign {
+	display: grid;
+	justify-self: end;
+	justify-items: center;
+	width: min(100%, 200px);
+	margin-top: 10px;
+	text-align: center;
+
+	canvas {
+		width: 180px;
+		max-width: 100%;
+		height: auto;
+		aspect-ratio: 3 / 1;
+		margin-bottom: -5px;
+	}
+}
+
+.sgc-line {
+	width: 100%;
+	padding-top: 3px;
+	border-top: 1px solid #333;
+	font-weight: 600;
+}

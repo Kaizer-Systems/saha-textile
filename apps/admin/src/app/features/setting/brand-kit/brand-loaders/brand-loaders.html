@@ -1,0 +1,167 @@
+<!--
+	Brand Kit › Loading animations (loader brief version 3, approved 1 Dec 2026). Built from the Brand Kit's own
+	pieces: the picture tiles of app-image-upload (image-select-list, a dark tile for the dark file), the form-switch
+	the page uses for its other switches, the admin's round choice and select2 multi-select.
+-->
+<div class="table-responsive">
+	<table class="mb-2 table align-middle">
+		<thead>
+			<tr>
+				<th>{{ 'loader_light' | transloco }}</th>
+				<th>{{ 'loader_dark' | transloco }}</th>
+				<th>{{ 'name' | transloco }}</th>
+				<th>{{ 'active' | transloco }}</th>
+				<th>{{ 'loader_shown_on' | transloco }}</th>
+				<th>{{ 'default' | transloco }}</th>
+				<th></th>
+			</tr>
+		</thead>
+		<tbody>
+			@for (loader of loaders(); track loader.id) {
+			<tr [id]="'loader_row_' + loader.id">
+				<td>
+					<ul class="image-select-list mb-0">
+						<li>
+							@if (urlOf(loader.lightKey); as url) {
+							<img
+								[src]="url"
+								[alt]="loader.name"
+								class="img-fluid"
+							/>
+							}
+						</li>
+					</ul>
+				</td>
+				<td>
+					<ul class="image-select-list mb-0">
+						<li class="bg-dark">
+							@if (urlOf(loader.darkKey); as url) {
+							<img
+								[src]="url"
+								[alt]="loader.name"
+								class="img-fluid"
+							/>
+							}
+						</li>
+					</ul>
+				</td>
+				<td class="fw-semibold">{{ loader.name }}</td>
+				<td>
+					<!-- roles-form: the Brand Kit's own switch size and alignment, reused as is. -->
+					<div class="roles-form">
+						<div class="form-check form-switch m-0">
+							<input
+								class="checkbox_animated form-check-input"
+								type="checkbox"
+								[id]="'loader_active_' + loader.id"
+								[attr.aria-label]="'active' | transloco"
+								[checked]="loader.active"
+								(change)="setActive(loader.id, $any($event.target).checked)"
+							/>
+						</div>
+					</div>
+				</td>
+				<td class="w-50">
+					<select2
+						class="custom-select"
+						[id]="'loader_screens_' + loader.id"
+						[data]="screenOptions()"
+						[multiple]="true"
+						[value]="loader.screens"
+						[placeholder]="'loader_choose_screens' | transloco"
+						(update)="setScreens(loader.id, $event)"
+					/>
+				</td>
+				<td>
+					<input
+						class="form-check-input"
+						type="radio"
+						name="loader_default"
+						[id]="'loader_default_' + loader.id"
+						[attr.aria-label]="'default' | transloco"
+						[disabled]="!loader.active"
+						[checked]="loader.isDefault"
+						(change)="setDefault(loader.id)"
+					/>
+				</td>
+				<td>
+					<a
+						href="javascript:void(0)"
+						class="text-danger"
+						[id]="'loader_remove_' + loader.id"
+						[title]="'remove' | transloco"
+						(click)="remove(loader.id)"
+					>
+						<i class="ri-delete-bin-line"></i>
+					</a>
+				</td>
+			</tr>
+			}
+		</tbody>
+	</table>
+</div>
+
+<h5 class="fw-semibold mb-2">{{ 'loader_add' | transloco }}</h5>
+<div class="d-flex align-items-end flex-wrap gap-3">
+	<div>
+		<label
+			class="form-label mb-1"
+			for="loader_new_name"
+		>
+			{{ 'name' | transloco }}
+		</label>
+		<input
+			class="form-control"
+			id="loader_new_name"
+			maxlength="60"
+			[value]="name()"
+			(input)="name.set($any($event.target).value)"
+		/>
+	</div>
+	@for (side of ['light', 'dark']; track side) {
+	<div>
+		<p class="help-text mb-1">{{ (side === 'light' ? 'loader_light_file' : 'loader_dark_file') | transloco }}</p>
+		<ul class="image-select-list mb-0 cursor-pointer">
+			<li
+				[class.bg-dark]="side === 'dark'"
+				[class.choosefile-input]="!files[$any(side)]()"
+			>
+				<label
+					class="d-flex align-items-center justify-content-center m-0 h-100 w-100 cursor-pointer"
+					[for]="'loader_new_' + side"
+					[title]="(side === 'light' ? 'loader_light_file' : 'loader_dark_file') | transloco"
+				>
+					@if (files[$any(side)](); as key) { @if (urlOf(key); as url) {
+					<img
+						[src]="url"
+						alt=""
+						class="img-fluid"
+					/>
+					} } @else if (uploading() === side) {
+					<span class="spinner-border spinner-border-sm"></span>
+					} @else {
+					<i class="ri-add-line"></i>
+					}
+				</label>
+				<input
+					class="d-none"
+					type="file"
+					accept=".svg,.webp,image/svg+xml,image/webp"
+					[id]="'loader_new_' + side"
+					(change)="choose($any(side), $event)"
+				/>
+			</li>
+		</ul>
+	</div>
+	}
+	<button
+		type="button"
+		class="btn btn-theme"
+		id="loader_add_btn"
+		[disabled]="!canAdd()"
+		(click)="add()"
+	>
+		{{ 'add' | transloco }}
+	</button>
+</div>
+<p class="help-text mt-2 mb-0">{{ 'loader_help' | transloco }}</p>

@@ -1,0 +1,63 @@
+# The developer portal image's own ignore file (BuildKit uses it instead of the root .dockerignore, which leaves
+# the portal and docs out of the shop's images). The portal shows the whole repository's documentation and checks
+# each page's sources exist, so it gets every tracked file those pages cite, and the git history: the source
+# validator's freshness check, Docusaurus's "last updated" lines and the database catalogue's changes since the last
+# release all read it. The history stays in the build stage; the image holds the built site only. Never anything
+# that holds keys, never installed modules or build output. Editor and tool folders (.cursor, .vscode) and the
+# superseded project-context stay out: git sees them as missing, which no page minds.
+*
+
+!.git/
+!.gitignore
+!.dockerignore
+!.editorconfig
+!.env.mcp.example
+!.nvmrc
+!.prettierignore
+!.prettierrc
+!.release-console.json
+!AGENTS.md
+!README.md
+!eslint.config.mjs
+!package.json
+!playwright.config.ts
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!tsconfig.base.json
+!turbo.json
+
+!apps/
+!packages/
+!docs/
+!scripts/
+!e2e/
+!docker/
+!.github/
+
+# Never sent: installed modules, build output, caches, local data and anything that holds keys.
+**/node_modules
+**/dist
+**/build
+**/coverage
+**/*.tsbuildinfo
+**/.angular
+**/.nitro
+**/.turbo
+**/.docusaurus
+**/.generated
+**/storybook-static
+**/*.db
+**/*.db-wal
+**/*.db-shm
+**/.env
+**/.env.*
+!**/.env.example
+**/*.pem
+**/*.key
+docker/dev-secrets
+docker/stack/env
+docker/release-console/env
+docker/release-console/runner.log
+docker/release-console-agent/env
+docker/developer-portal/env
+docker/developer-portal/tls

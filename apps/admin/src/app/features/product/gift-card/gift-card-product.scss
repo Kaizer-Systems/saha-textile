@@ -1,0 +1,23 @@
+// Products › Gift card (picture gh-admin-occasions): the design thumbnails under an occasion and the dashed tile that
+// adds one; everything else is the theme's table, switches and buttons.
+.gh-designs {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	align-items: center;
+}
+
+.gh-thumb {
+	width: 96px;
+	cursor: pointer;
+}
+
+.gh-add-tile {
+	width: 96px;
+	aspect-ratio: 2048 / 1292;
+	border: 1.5px dashed var(--admin-muted);
+	border-radius: 6px;
+	background: transparent;
+	color: var(--admin-muted);
+	font-size: 20px;
+}

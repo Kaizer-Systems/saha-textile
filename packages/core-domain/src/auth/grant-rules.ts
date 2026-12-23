@@ -1,0 +1,130 @@
+import type { AdminRole, Role } from '@saha-textile/contracts';
+
+import { SUPER_ADMIN_ROLE_KEY } from '../media/library';
+import { isWithinTier } from './effective-permissions';
+
+/**
+ * The grant rules (Users and Roles, approved 22 Dec 2026, with the review of 23 Dec). One set of rules for every
+ * way authority is handed out: giving a role, giving an extra permission, making or editing a role, sending and
+ * accepting an invitation, and setting where a person works.
+ *
+ *   - you can give only what you hold yourself;
+ *   - never a role above your own level;
+ *   - an Administrator can give anything;
+ *   - a permission nothing uses yet is given by nobody;
+ *   - you cannot change, strip or switch off a person who holds more than you do;
+ *   - the last active Administrator is never removed, switched off or demoted.
+ *
+ * Pure: the API reads the facts, these functions decide, and the same answer is given wherever the question is
+ * asked. Each returns the first reason for refusing, or null.
+ */
+
+/** The person doing the giving, as worked out by `resolveEffectivePermissions` and `isAdministrator`. */
+export interface Giver {
+	administrator: boolean;
+	/** The giver's own level. */
+	level: AdminRole;
+	/** Everything the giver holds: role plus extras. */
+	permissions: ReadonlySet<string> | readonly string[];
+}
+
+export type GrantRefusal =
+	/** A permission the giver does not hold. */
+	| 'grant_beyond_own'
+	/** A role above the giver's own level. */
+	| 'grant_above_own_level'
+	/** A permission no screen or server check uses yet. */
+	| 'permission_not_in_use'
+	/** The Administrator role, by someone who is not an Administrator. */
+	| 'administrator_role_by_administrator_only'
+	/** A system role cannot be edited or deleted. */
+	| 'system_role_closed'
+	/** The person holds more than the one acting on them. */
+	| 'person_above_you'
+	/** It would leave no active Administrator. */
+	| 'last_administrator';
+
+const holds = (giver: Giver, code: string): boolean =>
+	giver.permissions instanceof Set
+		? giver.permissions.has(code)
+		: (giver.permissions as readonly string[]).includes(code);
+
+/** Giving permissions one by one (extras, or the permissions added to a role). */
+export function mayGivePermissions(
+	giver: Giver,
+	codes: readonly string[],
+	notInUse: readonly string[],
+): GrantRefusal | null {
+	if (codes.some((code) => notInUse.includes(code))) return 'permission_not_in_use';
+	if (giver.administrator) return null;
+	return codes.every((code) => holds(giver, code)) ? null : 'grant_beyond_own';
+}
+
+/** Whether a role is the system Administrator role. */
+export const isAdministratorRole = (role: Pick<Role, 'key' | 'isSystem'>): boolean =>
+	role.isSystem && role.key === SUPER_ADMIN_ROLE_KEY;
+
+/**
+ * Giving a role to a person, on Edit user or with an invitation. The role's level must be within the giver's own and
+ * every permission in it must be one the giver holds. The Administrator role carries steps no permission names, so
+ * only an Administrator gives it. Not-in-use codes inside an older role are not a reason to refuse: they open
+ * nothing, and the release step takes them out.
+ */
+export function mayGiveRole(
+	giver: Giver,
+	role: Pick<Role, 'key' | 'isSystem' | 'baseRole' | 'permissions'>,
+): GrantRefusal | null {
+	if (giver.administrator) return null;
+	if (isAdministratorRole(role)) return 'administrator_role_by_administrator_only';
+	if (!isWithinTier(role.baseRole, giver.level)) return 'grant_above_own_level';
+	return role.permissions.every((code) => holds(giver, code)) ? null : 'grant_beyond_own';
+}
+
+/**
+ * Making a role, or changing one. The permissions ADDED must be ones the giver holds, in use, and the role's level
+ * within the giver's; taking permissions off a role is not held back. System roles stay closed. `before` is null for
+ * a new role.
+ */
+export function mayWriteRole(
+	giver: Giver,
+	before: Pick<Role, 'isSystem' | 'permissions'> | null,
+	after: Pick<Role, 'baseRole' | 'permissions'>,
+	notInUse: readonly string[],
+): GrantRefusal | null {
+	if (before?.isSystem) return 'system_role_closed';
+	if (!giver.administrator && !isWithinTier(after.baseRole, giver.level)) return 'grant_above_own_level';
+	const had = new Set<string>(before?.permissions ?? []);
+	return mayGivePermissions(
+		giver,
+		after.permissions.filter((code) => !had.has(code)),
+		notInUse,
+	);
+}
+
+/** A person someone is about to change: what they hold now. */
+export interface PersonHeld {
+	administrator: boolean;
+	level: AdminRole;
+	permissions: readonly string[];
+}
+
+/**
+ * Changing a person: their role, an extra taken away, their name, their places, switching them off. Refused when the
+ * person holds more than the one acting: a higher level, or any permission the actor lacks. An Administrator may
+ * change anyone; nobody else changes an Administrator.
+ */
+export function mayActOnPerson(actor: Giver, person: PersonHeld): GrantRefusal | null {
+	if (actor.administrator) return null;
+	if (person.administrator) return 'person_above_you';
+	if (!isWithinTier(person.level, actor.level)) return 'person_above_you';
+	return person.permissions.every((code) => holds(actor, code)) ? null : 'person_above_you';
+}
+
+/**
+ * The last-Administrator rule. `activeAdministratorIds` are the ACTIVE accounts that hold the Administrator role,
+ * read inside the same transaction that makes the change; `leaving` is the account about to stop being one (its role
+ * changes or it is switched off). Refused when nobody would be left.
+ */
+export function wouldLeaveNoAdministrator(activeAdministratorIds: readonly string[], leaving: string): boolean {
+	return !activeAdministratorIds.some((id) => id !== leaving);
+}

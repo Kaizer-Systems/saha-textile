@@ -1,0 +1,25 @@
+<app-page-wrapper
+	[gridClass]="'col-sm-12'"
+	[title]="'users'"
+>
+	<div
+		class="d-flex flex-wrap gap-2"
+		*hasPermission="'admin_user.create'"
+		button
+	>
+		<a
+			[routerLink]="['/admin-user/create']"
+			class="align-items-center btn btn-theme"
+		>
+			<i class="ri-add-line"></i>
+			{{ 'add_user' | transloco }}
+		</a>
+	</div>
+	<app-table
+		[tableConfig]="tableConfig()"
+		[hasCheckbox]="false"
+		(tableChanged)="onTableChange($event)"
+		(rowClicked)="edit($event)"
+		(action)="onActionClicked($event)"
+	/>
+</app-page-wrapper>

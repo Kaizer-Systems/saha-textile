@@ -1,0 +1,306 @@
+import { COLLECTION_NAMES } from './collection-names';
+import { ACCOUNT_STAFF_ID_KEY } from './models/admin-user.model';
+import { COMMISSION_ENTRY_KEY } from './models/commission.model';
+import { MESSAGE_CHANNEL_KEY } from './models/governance.model';
+import { HELD_OFFER_SMS_KEY } from './models/held-offer-sms.model';
+import { ISSUED_NUMBER_KEY } from './models/issued-number.model';
+import {
+	INVOICED_LINE_KEY,
+	ORDER_PARCEL_NUMBER_KEY,
+	ORDER_REQUEST_NUMBER_KEY,
+	SOLD_CARD_LINE_KEY,
+} from './models/guarded-indexes';
+import { CONSENT_CUSTOMER_KEY, CONSENT_GUEST_KEY, CONSENT_REQUEST_KEY } from './models/marketing-consent.model';
+import { WELCOME_COUPON_KEY } from './models/orders-build.model';
+import { LIVE_EXTRA_KEY } from './models/rbac.model';
+import { REFUND_VOUCHER_EVENT_KEY, REFUND_VOUCHER_NUMBER_KEY } from './models/returns.model';
+import { HAS_NUMBER, REGISTRATION_NUMBER_KEY } from './models/self-invoices.model';
+import { OPEN_NOTE_KEY } from './models/stock-out-note.model';
+
+/**
+ * "Once per" rules (NCOPY-DESIGN §3.2): every rule of the form "one card per order line", "one coupon use per order",
+ * "one draft per rent day" is a unique index, so two copies racing end with one row and a duplicate-key answer the code
+ * treats as "already done". A claim or a lease can lapse while a slow holder still works; the index cannot.
+ *
+ * New "once per" code adds its line here. `test/once-per.unit.test.ts` checks each line against the schemas' declared
+ * indexes (and the guarded ones), and `test/once-per-indexes.test.ts` against the indexes a test database really holds.
+ * A rule keyed by `_id` (a job lease per job name, a change signal per topic) is unique by nature and needs no line.
+ */
+export interface OncePerRule {
+	/** The rule in words. */
+	rule: string;
+	collection: string;
+	/** The unique key, in index order. */
+	key: Readonly<Record<string, 1 | -1>>;
+	/** Only the rows the rule is about, when not every row is (rows with a key, live cards). */
+	partialFilterExpression?: Readonly<Record<string, unknown>>;
+	/** Built by its own release step once the data allows it, never declared on the schema (`guarded-indexes.ts`). */
+	guarded?: boolean;
+}
+
+const hasString = (field: string) => ({ [field]: { $type: 'string' } });
+
+export const ONCE_PER: readonly OncePerRule[] = [
+	{
+		rule: 'one live sold gift card per order line (MC-11, N-07)',
+		collection: SOLD_CARD_LINE_KEY.collection,
+		key: SOLD_CARD_LINE_KEY.key,
+		partialFilterExpression: SOLD_CARD_LINE_KEY.partialFilterExpression,
+		guarded: true,
+	},
+	{
+		rule: 'one issued tax invoice per order line (OS-05, audit verdict 23 Dec 2026)',
+		collection: INVOICED_LINE_KEY.collection,
+		key: INVOICED_LINE_KEY.key,
+		partialFilterExpression: INVOICED_LINE_KEY.partialFilterExpression,
+		guarded: true,
+	},
+	{
+		rule: 'one open stock-out note per order and place (Order to Invoice brief)',
+		collection: COLLECTION_NAMES.StockOutNote,
+		key: OPEN_NOTE_KEY.key,
+		partialFilterExpression: OPEN_NOTE_KEY.partialFilterExpression,
+	},
+	{
+		rule: 'one commission entry per sale line and step, salesman change, or credit note and entry (Salesman and commission brief)',
+		collection: COLLECTION_NAMES.CommissionEntry,
+		key: COMMISSION_ENTRY_KEY.key,
+	},
+	{
+		rule: 'one issued document number per series, scope, year and count (numbering review, 23 Dec 2026)',
+		collection: COLLECTION_NAMES.IssuedNumber,
+		key: ISSUED_NUMBER_KEY.key,
+	},
+	{
+		rule: 'one parcel per order and parcel number (numbering review, 23 Dec 2026, N8)',
+		collection: ORDER_PARCEL_NUMBER_KEY.collection,
+		key: ORDER_PARCEL_NUMBER_KEY.key,
+		partialFilterExpression: ORDER_PARCEL_NUMBER_KEY.partialFilterExpression,
+		guarded: true,
+	},
+	{
+		rule: 'one payment request per order and request number (numbering review, 23 Dec 2026, N8)',
+		collection: ORDER_REQUEST_NUMBER_KEY.collection,
+		key: ORDER_REQUEST_NUMBER_KEY.key,
+		partialFilterExpression: ORDER_REQUEST_NUMBER_KEY.partialFilterExpression,
+		guarded: true,
+	},
+	{
+		rule: 'one fixed asset per tag (FA-0001; numbering review, 23 Dec 2026, N8: the key was there, unlisted)',
+		collection: COLLECTION_NAMES.FixedAsset,
+		key: { tag: 1 },
+	},
+	{
+		rule: 'one live extra permission per person and permission (Users and Roles, 23 Dec 2026)',
+		collection: COLLECTION_NAMES.AdminUserExtraPermission,
+		key: LIVE_EXTRA_KEY.key,
+		partialFilterExpression: LIVE_EXTRA_KEY.partialFilterExpression,
+	},
+	{
+		// The reservation that gives IDs out (`staffIdReservations`) is keyed by `_id`, unique by nature.
+		rule: 'one account per staff ID (Users and Roles round 2)',
+		collection: COLLECTION_NAMES.AdminUser,
+		key: ACCOUNT_STAFF_ID_KEY.key,
+		partialFilterExpression: ACCOUNT_STAFF_ID_KEY.partialFilterExpression,
+	},
+	{
+		rule: 'one coupon use per coupon and order (MC-12, N-08)',
+		collection: COLLECTION_NAMES.CouponUse,
+		key: { couponId: 1, orderId: 1 },
+	},
+	{
+		rule: 'one payment per gateway reference',
+		collection: COLLECTION_NAMES.Payment,
+		key: { gatewayKey: 1 },
+		partialFilterExpression: hasString('gatewayKey'),
+	},
+	{
+		rule: 'one stored Contact Us message per imported Gmail message (N-01)',
+		collection: COLLECTION_NAMES.ContactMessage,
+		key: { gmailMessageId: 1 },
+		partialFilterExpression: hasString('gmailMessageId'),
+	},
+	{
+		rule: 'one voucher draft per key, such as a recurring entry and its day (N-02)',
+		collection: COLLECTION_NAMES.VoucherDraft,
+		key: { key: 1 },
+		partialFilterExpression: hasString('key'),
+	},
+	{
+		rule: 'one journal voucher per idempotency key',
+		collection: COLLECTION_NAMES.JournalVoucher,
+		key: { idempotencyKey: 1 },
+		partialFilterExpression: hasString('idempotencyKey'),
+	},
+	{
+		// Only waiting requests are kept (owner, 23 Dec 2026): the email removes one, so a later tap starts a new one.
+		rule: 'one WAITING back-in-stock alert per customer and item',
+		collection: COLLECTION_NAMES.StockAlert,
+		key: { customerId: 1, variantId: 1 },
+	},
+	{
+		rule: 'one message template per message and channel (templates brief question f, 23 Dec 2026)',
+		collection: COLLECTION_NAMES.NotificationTemplate,
+		key: MESSAGE_CHANNEL_KEY,
+	},
+	{
+		rule: 'one marketing consent record per customer (consent brief, 23 Dec 2026)',
+		collection: COLLECTION_NAMES.MarketingConsent,
+		key: CONSENT_CUSTOMER_KEY.key,
+		partialFilterExpression: CONSENT_CUSTOMER_KEY.partialFilterExpression,
+	},
+	{
+		rule: 'one marketing consent record per guest email',
+		collection: COLLECTION_NAMES.MarketingConsent,
+		key: CONSENT_GUEST_KEY.key,
+		partialFilterExpression: CONSENT_GUEST_KEY.partialFilterExpression,
+	},
+	{
+		rule: 'one consent history row per request (a double tap or a retry writes one)',
+		collection: COLLECTION_NAMES.MarketingConsentEvent,
+		key: CONSENT_REQUEST_KEY.key,
+		partialFilterExpression: CONSENT_REQUEST_KEY.partialFilterExpression,
+	},
+	{ rule: 'one terms row per request', collection: COLLECTION_NAMES.TermsAcceptance, key: { requestKey: 1 } },
+	{
+		rule: 'at most one welcome coupon among coupons not deleted',
+		collection: COLLECTION_NAMES.Coupon,
+		key: WELCOME_COUPON_KEY.key,
+		partialFilterExpression: WELCOME_COUPON_KEY.partialFilterExpression,
+	},
+	{
+		rule: 'one message per idempotency key (MSG91 outbox)',
+		collection: COLLECTION_NAMES.MessageOutbox,
+		key: { idempotencyKey: 1 },
+		partialFilterExpression: hasString('idempotencyKey'),
+	},
+	{
+		rule: 'one held offer SMS per send key, so it is held once and sent at most once (owner, 23 Dec 2026)',
+		collection: COLLECTION_NAMES.HeldOfferSms,
+		key: HELD_OFFER_SMS_KEY,
+	},
+	{ rule: 'one wallet entry per key', collection: COLLECTION_NAMES.WalletEntry, key: { key: 1 } },
+	{ rule: 'one gift card ledger entry per key', collection: COLLECTION_NAMES.GiftCardEntry, key: { key: 1 } },
+	{
+		rule: 'one refund voucher per payment and refund event (this cancel, this press of Cancel pieces, this held-money give-back, this gift card given back, this automatic refund); how much may be refunded on a payment is its own guarded cap (claimRefund)',
+		collection: COLLECTION_NAMES.RefundVoucher,
+		key: REFUND_VOUCHER_EVENT_KEY,
+	},
+	{
+		rule: 'one refund voucher number per GST registration (numbering review N4; the register of issued numbers guards the series itself)',
+		collection: COLLECTION_NAMES.RefundVoucher,
+		key: REFUND_VOUCHER_NUMBER_KEY,
+	},
+	{
+		rule: 'one payment voucher number per GST registration, and one supplier payment number in the company (numbering review N4)',
+		collection: COLLECTION_NAMES.PaymentVoucher,
+		key: REGISTRATION_NUMBER_KEY,
+	},
+	{
+		rule: 'one self-invoice number per GST registration, once issued (numbering review N4)',
+		collection: COLLECTION_NAMES.SelfInvoice,
+		key: REGISTRATION_NUMBER_KEY,
+		partialFilterExpression: HAS_NUMBER,
+	},
+	{
+		rule: 'one PayPal refund per PayPal transaction',
+		collection: COLLECTION_NAMES.PaypalRefund,
+		key: { transactionId: 1 },
+	},
+	{
+		rule: 'one PayPal dispute draft per gateway case',
+		collection: COLLECTION_NAMES.PaymentDispute,
+		key: { gateway: 1, caseId: 1 },
+	},
+	{
+		rule: 'one cash sheet line per voucher and cash box',
+		collection: COLLECTION_NAMES.CashSheetLine,
+		key: { voucherId: 1, boxId: 1 },
+	},
+	{
+		rule: 'one TDS deduction per source document',
+		collection: COLLECTION_NAMES.TdsDeduction,
+		key: { 'source.type': 1, 'source.id': 1 },
+	},
+	{ rule: 'one payroll run per month', collection: COLLECTION_NAMES.PayrollRun, key: { month: 1 } },
+	{
+		rule: 'one active e-invoice or e-way bill per document',
+		collection: COLLECTION_NAMES.EDocument,
+		key: { kind: 1, documentId: 1 },
+		partialFilterExpression: { status: 'active' },
+	},
+	{ rule: 'one order per order number', collection: COLLECTION_NAMES.Order, key: { orderNumber: 1 } },
+	{ rule: 'one opening stock sheet per request', collection: COLLECTION_NAMES.OpeningStock, key: { requestKey: 1 } },
+	{
+		rule: 'one bank statement line per account and line key',
+		collection: COLLECTION_NAMES.BankLine,
+		key: { bankAccountId: 1, key: 1 },
+	},
+];
+
+/** One index as MongoDB lists it (`collection.indexes()`) or a schema declares it. */
+export interface IndexShape {
+	key: Readonly<Record<string, unknown>>;
+	unique?: boolean;
+	partialFilterExpression?: Readonly<Record<string, unknown>>;
+}
+
+/** JSON with object keys sorted, so two filters written in a different order compare equal. */
+function canonical(value: unknown): string {
+	if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
+	if (value && typeof value === 'object') {
+		const entries = Object.entries(value).sort(([a], [b]) => a.localeCompare(b));
+		return `{${entries.map(([name, inner]) => `${JSON.stringify(name)}:${canonical(inner)}`).join(',')}}`;
+	}
+	return JSON.stringify(value);
+}
+
+/** Whether an index enforces a rule: unique, the same key in the same order, and the same partial filter. */
+export function enforces(index: IndexShape, rule: OncePerRule): boolean {
+	return (
+		index.unique === true &&
+		JSON.stringify(Object.entries(index.key)) === JSON.stringify(Object.entries(rule.key)) &&
+		canonical(index.partialFilterExpression ?? null) === canonical(rule.partialFilterExpression ?? null)
+	);
+}
+
+/** The rules no index of their collection enforces. */
+export function missingOncePer(
+	rules: readonly OncePerRule[],
+	indexesOf: (collection: string) => readonly IndexShape[],
+): OncePerRule[] {
+	return rules.filter((rule) => !indexesOf(rule.collection).some((index) => enforces(index, rule)));
+}
+
+/** A model as far as its declared indexes go: Mongoose's `Model` fits. */
+export interface ModelIndexes {
+	collection: { collectionName: string };
+	schema: { indexes(): ReadonlyArray<readonly [Record<string, unknown>, Record<string, unknown>?]> };
+}
+
+/** The indexes the schemas declare, by collection, plus the guarded ones their release steps build. */
+export function declaredIndexes(
+	models: readonly ModelIndexes[],
+	guarded: readonly {
+		collection: string;
+		key: Readonly<Record<string, unknown>>;
+		partialFilterExpression: Readonly<Record<string, unknown>>;
+	}[] = [],
+): (collection: string) => IndexShape[] {
+	const byCollection = new Map<string, IndexShape[]>();
+	const add = (collection: string, index: IndexShape) =>
+		byCollection.set(collection, [...(byCollection.get(collection) ?? []), index]);
+	for (const model of models) {
+		for (const [key, options] of model.schema.indexes()) {
+			add(model.collection.collectionName, {
+				key,
+				unique: options?.['unique'] === true,
+				partialFilterExpression: options?.['partialFilterExpression'] as IndexShape['partialFilterExpression'],
+			});
+		}
+	}
+	for (const index of guarded) {
+		add(index.collection, { key: index.key, unique: true, partialFilterExpression: index.partialFilterExpression });
+	}
+	return (collection) => byCollection.get(collection) ?? [];
+}

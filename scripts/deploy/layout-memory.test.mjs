@@ -1,0 +1,321 @@
+/**
+ * Copies for every part (droplet brief R2-C) and memory fitted to each server (SC2, load test L-01, L-07): the counts a
+ * layout may write, the compose file's copies, each container's ceiling from the server's size, and a layout whose
+ * parts and copies do not fit refused before it runs.
+ */
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import test from 'node:test';
+
+import { renderCompose } from './layout/compose.mjs';
+import { defaultLayout, emitLayout, loadLayout, validateLayout } from './layout/layout.mjs';
+import {
+	FIXED_MB,
+	MEMORY_SIZES,
+	amount,
+	cpusOfSize,
+	describeMemory,
+	layoutMemory,
+	serverMemory,
+	sizeRow,
+} from './layout/memory.mjs';
+import { PARTS, copiesOf } from './layout/parts.mjs';
+import { buildPlan, describePlan } from './layout/plan.mjs';
+import { ROOT } from './plan-layout.mjs';
+
+const PART_FILES = join(ROOT, 'docker/production/parts');
+const part = (name) => readFileSync(join(PART_FILES, `${name}.yaml`), 'utf8');
+/** A layout file's object with one server. */
+const one = (server, copies) => ({
+	version: 1,
+	environment: 'production',
+	servers: { 'one-1': { region: 'blr1', ...server } },
+	...(copies ? { copies } : {}),
+});
+const FULL = ['mongo', 'redis', 'search', 'api', 'worker', 'shop', 'admin'];
+const problems = (raw) => validateLayout(raw).problems.join('\n');
+
+test('copies for every part: each within its own counts, today at today’s counts', () => {
+	const { layout } = validateLayout(
+		one({ size: 'g-8vcpu-32gb', parts: FULL }, { admin: 2, worker: 2, api: 2, shop: 1, mongo: 1, portal: 1 }),
+	);
+	assert.ok(layout);
+	assert.deepEqual(layout.copies, { api: 2, shop: 1, admin: 2, worker: 2, mongo: 1, portal: 1 });
+	assert.equal(copiesOf(layout.copies, 'redis'), 1);
+	assert.equal(copiesOf({}, 'shop'), 2);
+	// The file as the console writes it: the API and the shop first, then the others in the parts' order.
+	assert.match(
+		emitLayout(layout),
+		/\ncopies:\n {2}api: 2\n {2}shop: 1\n {2}mongo: 1\n {2}worker: 2\n {2}admin: 2\n {2}portal: 1\n/,
+	);
+	const refusals = [
+		[{ edge: 1 }, 'copies: leave edge out; every server that serves a public host runs one edge.'],
+		[{ worker: 5 }, 'copies.worker must be a whole number from 1 to 4.'],
+		[{ admin: 0 }, 'copies.admin must be a whole number from 1 to 4.'],
+		[{ mongo: 2 }, 'copies.mongo must be 1, 3 or 5.'],
+		[{ search: 4 }, 'copies.search must be a whole number from 1 to 3.'],
+		[{ worker: '2' }, 'copies.worker must be a whole number from 1 to 4.'],
+		[{ console: 2 }, 'copies.console is always 1: the Release Console keeps its own database, so it runs once.'],
+		[{ portal: 3 }, 'copies.portal is always 1: the developer portal is a tool, not customer traffic.'],
+	];
+	for (const [copies, words] of refusals)
+		assert.equal(problems(one({ size: 's-4vcpu-8gb', parts: FULL }, copies)), words);
+	// The database's copies are its members: the file takes 3 or 5, and the plan check counts their servers.
+	assert.equal(problems(one({ size: 's-4vcpu-8gb', parts: FULL }, { mongo: 3 })), '');
+	// So are the search copies, one per server (F-MEILI).
+	assert.equal(problems(one({ size: 's-4vcpu-8gb', parts: FULL }, { search: 2 })), '');
+	// And Redis's standbys, with three Sentinels the plan places (redis-copies counts the servers).
+	assert.equal(problems(one({ size: 's-4vcpu-8gb', parts: FULL }, { redis: 2 })), '');
+	assert.equal(PARTS.edge.copies.fixed, 'every server that serves a public host runs one edge');
+});
+
+test('the compose file runs each part’s copies; the worker reports ready and stops within its grace', () => {
+	const layout = /** @type {import('./layout/layout.mjs').Layout} */ (
+		validateLayout(one({ size: 'g-8vcpu-32gb', parts: FULL }, { admin: 2, worker: 3, shop: 4, api: 3 })).layout
+	);
+	const plan = buildPlan(layout);
+	const compose = renderCompose(plan.servers[0], { copies: layout.copies, root: ROOT });
+	const scale = (service) => new RegExp(`\\n {2}${service}:\\n[\\s\\S]*?\\n {4}scale: (\\d+)\\n`).exec(compose)?.[1];
+	assert.deepEqual(['api', 'worker', 'storefront', 'admin'].map(scale), ['3', '3', '4', '2']);
+	assert.match(
+		compose,
+		/\n {2}worker:\n[\s\S]*?stop_grace_period: 90s\n[\s\S]*?test: \['CMD-SHELL', 'wget -qO- http:\/\/127\.0\.0\.1:4001\/health\/ready >\/dev\/null \|\| exit 1'\]/,
+	);
+	assert.doesNotMatch(compose, /disable: true/);
+	// The shop's own drain ends within 30 s, inside its 35 s grace.
+	assert.match(
+		compose,
+		/\n {2}storefront:\n[\s\S]*?NITRO_SHUTDOWN_TIMEOUT: '30000'\n[\s\S]*?stop_grace_period: 35s\n/,
+	);
+	for (const [service, grace] of [
+		['mongo', '60s'],
+		['redis', '30s'],
+		['meilisearch', '30s'],
+		['api', '35s'],
+		['storefront', '35s'],
+		['admin', '10s'],
+		['edge', '30s'],
+	])
+		assert.match(compose, new RegExp(`\\n {2}${service}:\\n[\\s\\S]*?stop_grace_period: ${grace}\\n`), service);
+	// A change of copies is a change the plan names.
+	const previous = defaultLayout('production');
+	const changes = buildPlan(layout, { previous }).changes.filter((change) => change.kind === 'copies');
+	assert.deepEqual(
+		changes.map((change) => change.words),
+		['shop: 2 → 4 copies.', 'admin: 1 → 2 copies.', 'api: 2 → 3 copies.', 'worker: 1 → 3 copies.'],
+	);
+});
+
+test('memory fitted to today’s servers: production on 8 GB, staging and development on 4 GB, tools on 1 GB', () => {
+	const [production] = layoutMemory(defaultLayout('production'));
+	assert.equal(production.fits, true);
+	// The scaler's 96 MB come out of search's figure beside the apps (lead, 19 Dec): MongoDB keeps its load-tested
+	// 2.25 GB and 1.5 GB cache, and no app copy changes.
+	assert.deepEqual(production.settings, {
+		MONGO_MEMORY: '2304m',
+		MONGO_CACHE_GB: '1.5',
+		REDIS_MEMORY: '256m',
+		REDIS_MAXMEMORY: '192mb',
+		SEARCH_MEMORY: '416m',
+		SEARCH_INDEXING_BYTES: String(208 * 1024 * 1024),
+		API_MEMORY: '512m',
+		WORKER_MEMORY: '1024m',
+		WORKER_CPUS: '2',
+		SHOP_MEMORY: '640m',
+		SHOP_HEAP_MB: '384',
+	});
+	assert.equal(
+		describeMemory(production),
+		// Counted at the scaling maximum (3 shop, 3 API copies: production scales them from the first day).
+		'mongo 2.25 GB (cache 1.5 GB), redis 256 MB, search 416 MB, api 3 × 512 MB, worker 1 GB, shop 3 × 640 MB (heap 384 MB), admin 64 MB, edge 128 MB, scaler 96 MB: 7.56 GB of 7.56 GB',
+	);
+	for (const environment of ['staging', 'development']) {
+		const [memory] = layoutMemory(defaultLayout(environment));
+		assert.equal(memory.fits, true, environment);
+		assert.equal(memory.settings.MONGO_CACHE_GB, '0.5');
+		assert.equal(memory.settings.WORKER_CPUS, '1');
+		// The ceilings add up to the memory, and never more.
+		assert.equal(
+			memory.ceilings.reduce((sum, item) => sum + item.mb * item.copies, 0),
+			memory.usableMb,
+		);
+	}
+	const [tools] = layoutMemory(defaultLayout('tools'));
+	assert.equal(tools.fits, true);
+	assert.deepEqual(tools.settings, {});
+	assert.match(
+		describePlan(buildPlan(defaultLayout('production')), { today: 'x' }).join('\n'),
+		/\n {4}memory: mongo 2\.25 GB[\s\S]*\n {4}scaling: shop 2 to 3 \(on\), api 2 to 3 \(on\)/,
+	);
+});
+
+test('the part files read every fitted ceiling from release.env, with production’s figures as the default', () => {
+	const [production] = layoutMemory(defaultLayout('production'));
+	const text = ['mongo', 'redis', 'search', 'api', 'worker', 'shop'].map(part).join('\n');
+	for (const [name, value] of Object.entries(production.settings)) {
+		assert.ok(text.includes(`\${${name}:-${value}}`), `${name} defaults to ${value} in the part files`);
+	}
+	// The same lines in today's compose file (a test elsewhere keeps it word for word).
+	const compose = readFileSync(join(ROOT, 'docker/production/compose.yaml'), 'utf8');
+	for (const name of Object.keys(production.settings)) assert.ok(compose.includes(`\${${name}:-`), name);
+	// The fixed ceilings are the part files' own.
+	const limit = (name, service) =>
+		new RegExp(`\\n {2}${service}:\\n[\\s\\S]*?mem_limit: (?:\\$\\{CONSOLE_MEMORY:-)?(\\d+)m`).exec(
+			part(name),
+		)?.[1];
+	assert.deepEqual(
+		{
+			admin: limit('admin', 'admin'),
+			edge: limit('edge', 'edge'),
+			link: limit('link', 'link'),
+			portal: limit('portal', 'portal'),
+			'portal-tunnel': limit('portal', 'portal-tunnel'),
+			console: limit('console', 'console'),
+			'console-tunnel': limit('console', 'console-tunnel'),
+			scaler: limit('scaler', 'scaler'),
+			'redis-sentinel': limit('sentinel', 'redis-sentinel'),
+		},
+		Object.fromEntries(Object.entries(FIXED_MB).map(([name, mb]) => [name, String(mb)])),
+	);
+});
+
+test('a layout whose parts and copies do not fit is refused before it runs, with the figures', () => {
+	// The whole stack on 4 GB has room for 2 shop and 2 API copies, not 3; on 8 GB for 3 and 3, not 4. Production's
+	// shop and API scale from the first day up to 3, so they are counted at 3.
+	const staging = (copies) => ({ ...one({ size: 's-2vcpu-4gb', parts: FULL }, copies), environment: 'staging' });
+	assert.equal(
+		problems(staging({ shop: 3 })),
+		'Server one-1 (s-2vcpu-4gb) cannot hold its parts with these copies: admin 64 MB, edge 128 MB, scaler 96 MB, mongo 1 GB, redis 192 MB, search 224 MB, api 2 × 384 MB, worker 576 MB, shop 3 × 384 MB need 4.13 GB, and it has 3.75 GB once 256 MB is kept for the system. Run fewer copies, move a part, or give it a bigger size.',
+	);
+	assert.equal(
+		problems(one({ size: 's-2vcpu-4gb', parts: FULL })),
+		'Server one-1 (s-2vcpu-4gb) cannot hold its parts with these copies: admin 64 MB, edge 128 MB, scaler 96 MB, mongo 1 GB, redis 192 MB, search 224 MB, api 3 × 384 MB, worker 576 MB, shop 3 × 384 MB need 4.5 GB, and it has 3.75 GB once 256 MB is kept for the system. Run fewer copies, move a part, or give it a bigger size. Counted at its scaling maximum: api 3, shop 3 (scaling.parts).',
+	);
+	assert.equal(
+		problems({
+			...one({ size: 's-2vcpu-4gb', parts: FULL }),
+			scaling: { parts: { shop: { mode: 'off' }, api: { mode: 'watch' } } },
+		}),
+		'',
+	);
+	assert.equal(problems(one({ size: 's-4vcpu-8gb', parts: FULL }, { shop: 3 })), '');
+	assert.match(
+		problems(one({ size: 's-2vcpu-4gb', parts: FULL }, { admin: 2, worker: 2 })),
+		/: admin 2 × 64 MB, edge 128 MB,[\s\S]*worker 2 × 576 MB/,
+	);
+	assert.match(problems(one({ size: 's-4vcpu-8gb', parts: FULL }, { shop: 4 })), /cannot hold its parts/);
+	assert.equal(problems(one({ size: 's-4vcpu-8gb', parts: FULL }, { shop: 3, api: 3 })), '');
+	assert.match(problems(one({ size: 's-4vcpu-8gb', parts: FULL }, { shop: 3, api: 4 })), /cannot hold its parts/);
+	// A size that names no memory cannot be fitted.
+	assert.equal(
+		problems(one({ size: 'c-2', parts: ['shop'] })),
+		"Server one-1: its size c-2 names no memory (write one such as s-4vcpu-8gb), so its parts' memory cannot be fitted.",
+	);
+	// Data parts alone on too small a server; the fixed parts alone (console and shop on 1 GB).
+	assert.match(
+		problems(one({ size: 's-1vcpu-512mb-10gb', parts: ['console'] })),
+		/console 512 MB, console-tunnel 128 MB/,
+	);
+	// The live release's layout is read as it ran.
+	assert.ok(validateLayout(one({ size: 's-2vcpu-4gb', parts: FULL }, { shop: 3 }), { fit: false }).layout);
+	// Every example layout fits.
+	for (const name of ['apart', 'grouped', 'api-with-database', 'one-server']) {
+		const { layout, problems: found } = loadLayout({
+			root: ROOT,
+			environment: 'production',
+			file: join(ROOT, 'docker/production/layouts/examples', `${name}.yaml`),
+		});
+		assert.deepEqual(found, [], name);
+		assert.ok(layout, name);
+	}
+	// A plan made from a layout that was never fitted says so for the server.
+	const unfitted = /** @type {import('./layout/layout.mjs').Layout} */ (
+		validateLayout(one({ size: 's-2vcpu-4gb', parts: FULL }, { shop: 3 }), { fit: false }).layout
+	);
+	assert.match(
+		describePlan(buildPlan(unfitted), { today: 'x' }).join('\n'),
+		/\n {4}memory: Server one-1 \(s-2vcpu-4gb\) cannot hold/,
+	);
+});
+
+test('a server of its own: data parts share all of it; app parts grow, to twice their figure at most', () => {
+	const db = serverMemory(
+		{ name: 'db-1', size: 's-4vcpu-8gb', parts: ['mongo', 'redis', 'search'] },
+		{ copies: {}, edge: false, link: true },
+	);
+	assert.equal(db.fits, true);
+	// 8 GB less 448 MB for the system and 64 MB for the link, shared 2304 : 256 : 512.
+	assert.deepEqual(
+		db.ceilings.map((item) => [item.service, item.mb]),
+		[
+			['mongo', 5760],
+			['redis', 640],
+			['meilisearch', 1280],
+			['link', 64],
+		],
+	);
+	assert.equal(db.settings.MONGO_CACHE_GB, '3.75');
+	const web = serverMemory(
+		{ name: 'web-1', size: 's-2vcpu-4gb', parts: ['shop'] },
+		{ copies: { shop: 2 }, edge: true, link: false },
+	);
+	assert.deepEqual(
+		web.ceilings.map((item) => [item.service, item.copies, item.mb]),
+		[
+			['storefront', 2, 768],
+			['edge', 1, 128],
+		],
+	);
+	assert.equal(web.settings.SHOP_HEAP_MB, '448');
+	// The worker on its own server takes all its CPUs, shared by its copies, half a CPU at least.
+	const jobs = serverMemory(
+		{ name: 'jobs-1', size: 's-4vcpu-8gb', parts: ['worker'] },
+		{ copies: { worker: 3 }, edge: false, link: true },
+	);
+	assert.equal(jobs.settings.WORKER_CPUS, '1');
+	const small = serverMemory(
+		{ name: 'jobs-2', size: 's-1vcpu-2gb', parts: ['worker'] },
+		{ copies: { worker: 3 }, edge: false, link: true },
+	);
+	assert.equal(small.settings.WORKER_CPUS, '0.5');
+	const unnamed = serverMemory(
+		{ name: 'jobs-3', size: 'g-8gb', parts: ['worker', 'api'] },
+		{ copies: {}, edge: true, link: false },
+	);
+	assert.equal(unnamed.settings.WORKER_CPUS, '0.5');
+	// The database alone on the smallest server: all of it, its cache two thirds in quarter GB steps; below its
+	// figure it does not fit.
+	const small1 = serverMemory(
+		{ name: 'db-2', size: 's-1vcpu-1gb', parts: ['mongo'] },
+		{ copies: {}, edge: false, link: false },
+	);
+	assert.deepEqual([small1.ceilings[0].mb, small1.settings.MONGO_CACHE_GB], [832, '0.5']);
+	const tiny = serverMemory(
+		{ name: 'db-3', size: 's-1vcpu-512mb-10gb', parts: ['mongo'] },
+		{ copies: {}, edge: false, link: false },
+	);
+	assert.equal(tiny.fits, false);
+	assert.match(tiny.problem ?? '', /mongo 384 MB need 384 MB, and it has 320 MB/);
+	// No parts but fixed ones: nothing to fit.
+	assert.deepEqual(
+		serverMemory({ name: 't', size: 's-1vcpu-1gb', parts: ['portal'] }, { copies: {}, edge: false, link: false })
+			.settings,
+		{},
+	);
+});
+
+test('the table: sizes, vCPUs and amounts', () => {
+	assert.equal(sizeRow(512).gb, 1);
+	assert.equal(sizeRow(4096).gb, 4);
+	assert.equal(sizeRow(6144).gb, 4);
+	assert.equal(sizeRow(32768).gb, 16);
+	assert.deepEqual(
+		MEMORY_SIZES.map((row) => row.gb),
+		[1, 2, 4, 8, 16],
+	);
+	assert.equal(cpusOfSize('s-4vcpu-8gb'), 4);
+	assert.equal(cpusOfSize('c-2'), null);
+	assert.equal(amount(736), '736 MB');
+	assert.equal(amount(2560), '2.5 GB');
+});

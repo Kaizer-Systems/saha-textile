@@ -1,0 +1,132 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+	ActivateCustomerRequest,
+	CONSENT_WORDINGS,
+	ConsentWordingKey,
+	CouponFields,
+	CouponListQuery,
+	CouponWrite,
+	FinaliseSignupRequest,
+	MarketingConsentEvent,
+	PasswordResetToken,
+	consentWording,
+} from '../src/index';
+
+describe('consent wordings', () => {
+	it('gives the newest words, or the version named, in either language', () => {
+		expect(consentWording('offers_box', 'en')).toEqual({
+			key: 'offers_box',
+			date: '2026-12-23',
+			locale: 'en',
+			text: 'Send me offers by email and SMS.',
+		});
+		expect(consentWording('offers_box', 'bn', '2026-12-23')?.text).toBe('ইমেল ও SMS-এ অফার পাঠান।');
+		expect(consentWording('offers_box', 'en', '2020-01-01')).toBeNull();
+	});
+
+	it('has English and Bengali for every key', () => {
+		for (const key of ConsentWordingKey.options) {
+			for (const version of CONSENT_WORDINGS[key]) {
+				expect(version.text.en.length).toBeGreaterThan(0);
+				expect(version.text.bn.length).toBeGreaterThan(0);
+			}
+		}
+	});
+
+	it('falls back to English for a version without Bengali', () => {
+		const versions = CONSENT_WORDINGS.undo as unknown as Array<{ date: string; text: Record<string, string> }>;
+		versions.push({ date: '2030-01-01', text: { en: 'Undo', bn: '' } });
+		try {
+			expect(consentWording('undo', 'bn', '2030-01-01')?.text).toBe('Undo');
+		} finally {
+			versions.pop();
+		}
+	});
+});
+
+describe('consent rows', () => {
+	it('names one or both channels', () => {
+		const row = {
+			id: 'mce_1',
+			consentId: 'mc_1',
+			channels: ['email'],
+			action: 'off',
+			source: 'email_link',
+			destinations: { email: 'a@x.in' },
+			at: '2026-12-23T06:00:00.000Z',
+		};
+		expect(MarketingConsentEvent.parse(row)).toMatchObject({
+			destinations: { sms: null },
+			wording: null,
+			admin: null,
+		});
+		expect(MarketingConsentEvent.safeParse({ ...row, channels: [] }).success).toBe(false);
+	});
+});
+
+describe('sign-up and activation take the boxes', () => {
+	it('needs the terms box at sign-up; the offers box is optional and off', () => {
+		expect(FinaliseSignupRequest.safeParse({}).success).toBe(false);
+		expect(FinaliseSignupRequest.parse({ termsAccepted: true })).toMatchObject({ offers: false });
+	});
+
+	it('takes an optional password only when typed twice the same', () => {
+		const base = { token: 't', termsAccepted: true };
+		expect(ActivateCustomerRequest.parse(base)).toMatchObject({ offers: false });
+		expect(
+			ActivateCustomerRequest.safeParse({ ...base, password: 'a-long-password-1', passwordConfirm: 'x' }).success,
+		).toBe(false);
+		expect(
+			ActivateCustomerRequest.safeParse({
+				...base,
+				password: 'a-long-password-1',
+				passwordConfirm: 'a-long-password-1',
+			}).success,
+		).toBe(true);
+		expect(ActivateCustomerRequest.safeParse({ ...base, termsAccepted: false }).success).toBe(false);
+	});
+
+	it('marks a link row as a reset unless it says otherwise', () => {
+		const row = PasswordResetToken.parse({
+			id: 'prt_1',
+			userId: 'cus_1',
+			tokenHash: 'h',
+			audience: 'storefront',
+			createdAt: '2026-12-23T06:00:00.000Z',
+			expiresAt: '2026-12-24T06:00:00.000Z',
+		});
+		expect(row).toMatchObject({ purpose: 'password_reset', channel: null, usableUntil: null });
+	});
+});
+
+describe('coupon offer limits', () => {
+	const fields = { code: 'NEWS15', title: 'News', kind: 'percentOff', value: 15 };
+
+	it('defaults to no limit and not the welcome coupon', () => {
+		expect(CouponFields.parse(fields)).toMatchObject({
+			newsletterWelcome: false,
+			onlyForOffersBy: { email: false, sms: false },
+		});
+	});
+
+	it('refuses the limit with chosen businesses', () => {
+		const result = CouponWrite.safeParse({
+			...fields,
+			audience: { kind: 'businesses', businessIds: ['b1'] },
+			onlyForOffersBy: { email: true, sms: false },
+		});
+		expect(result.success).toBe(false);
+		expect(result.error?.issues[0]?.message).toBe('offers_not_for_businesses');
+		expect(
+			CouponWrite.safeParse({ ...fields, audience: { kind: 'businesses', businessIds: ['b1'] } }).success,
+		).toBe(true);
+		expect(CouponWrite.safeParse({ ...fields, onlyForOffersBy: { email: false, sms: true } }).success).toBe(true);
+	});
+
+	it('lets the list ask for the welcome coupon only', () => {
+		expect(CouponListQuery.parse({ welcome: 'true' }).welcome).toBe(true);
+		expect(CouponListQuery.parse({ welcome: 'false' }).welcome).toBe(false);
+		expect(CouponListQuery.parse({}).welcome).toBeUndefined();
+	});
+});

@@ -1,0 +1,51 @@
+---
+title: Payments
+slug: /payments
+wide: true
+description: Gateway roles for INR and international checkout, and where each provider reference lives.
+status: implemented
+audience: [beginner, backend, operator]
+last_verified: '2026-12-23'
+search_keywords: payments CCAvenue Razorpay PayPal HDFC VAS clearing
+source_of_truth:
+    - packages/core-domain/src/ports/payment-gateway.port.ts
+    - packages/core-domain/src/payments/decide-payment-result.ts
+    - packages/adapters-payments/src
+    - apps/api/src/shop-checkout
+    - apps/api/src/admin-orders/payment-requests.service.ts
+    - packages/core-domain/src/ledger/gateway-clearing.ts
+    - apps/api/src/fx/payment-routing.service.ts
+    - apps/api/src/disputes
+    - docs/business-flows/payment-and-order-lifecycle.md
+    - docs/business-flows/wallet-and-disputes.md
+---
+
+import { PaymentClearing } from '@site/src/components/PaymentClearing';
+
+# Payments
+
+This section holds provider reference material for payment gateways. The business rules for orders, attempts and callbacks are on [Payment and order lifecycle](/business-flows/payment-and-order-lifecycle).
+
+## Gateway roles
+
+Currency selects a gateway role. INR uses the Indian online gateway role, and any other enabled currency uses PayPal. **Settings › Online payment gateways** (`GET` and `POST /admin/payments/routing`) chooses the active INR gateway and switches PayPal on.
+
+Each gateway takes new payments only when its keys are set on the server and a bank is chosen under **Pays into**. Each gateway's money waits in its own clearing ledger (CCAvenue clearing, PayPal clearing), and each payment records what it should bring into a payout. PayPal refunds go to the customer's wallet, and PayPal disputes are recorded on the order; both are on [Customer wallet, refund rules and payment disputes](/business-flows/wallet-and-disputes).
+
+<PaymentClearing />
+
+## The payment port
+
+`PaymentGatewayPort` defines `createPayment`, `verifyCallback`, `fetchPaymentStatus`, `refundPayment` and `fetchRefunds`. The CCAvenue and PayPal adapters in `packages/adapters-payments` implement it, and `decidePaymentResult` is the one rule for what a gateway's answers do to a stored attempt. The shop checkout's Pay, its return page and the gateways' callbacks, the admin's payment requests and **Check payment status** use the adapters; see [Admin ordering, zones and payments](/business-flows/admin-ordering-and-zones#paying-at-the-shop).
+
+In both adapters, `fetchRefunds` asks the gateway itself for a payment's refunds. An empty list means the gateway holds none; a gateway that can't be asked is an error, never an empty list. The timed job `refund-reask-round` asks again about a rupee refund still waiting for its gateway's answer: it reads that list before asking for the refund again under the same reference ([Returns, refunds and notifications](/business-flows/returns-refunds-and-notifications)).
+
+## Gateway pages
+
+Every gateway page has two sections: **1. Company-provided documentation**, a faithful reference from the vendor's own kit, and **2. Endpoints we use**, the calls this project makes, with samples and where each one is used.
+
+1. [CCAvenue](/payments/ccavenue): the INR gateway role, provided through HDFC Bank.
+2. [Razorpay](/payments/razorpay): the second INR gateway id; no adapter exists.
+3. [PayPal](/payments/paypal): the non-INR role.
+
+The [Gateway simulator](/payments/gateway-simulator) plays CCAvenue and PayPal for local stacks and end-to-end tests.

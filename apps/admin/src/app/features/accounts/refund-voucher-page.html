@@ -1,0 +1,198 @@
+<app-page-wrapper
+	[gridClass]="'col-sm-12'"
+	[title]="'rf_title'"
+>
+	@if (voucher.data(); as v) {
+	<div class="d-flex align-items-start justify-content-between mb-3 flex-wrap gap-2">
+		<div>
+			<h5 class="mb-1">
+				{{ v.number }}
+				<div
+					class="d-inline-block ms-2"
+					[class.status-success]="v.status === 'refunded'"
+					[class.status-pending]="v.status === 'waiting_for_gateway' || v.status === 'to_send'"
+					[class.status-danger]="v.status === 'failed'"
+				>
+					<span>{{ 'rf_status_' + v.status | transloco }}</span>
+				</div>
+			</h5>
+			<small class="text-muted">{{ 'rf_title_line' | transloco: { date: day(v.date), payee: v.payee } }}</small>
+		</div>
+		<div class="d-flex flex-wrap gap-2">
+			<button
+				type="button"
+				class="btn btn-outline"
+				id="rf_print"
+				[disabled]="busy()"
+				(click)="print()"
+			>
+				<i class="ri-printer-line"></i>
+				{{ 'inv_print' | transloco }}
+			</button>
+			@if (actions().includes('send') || actions().includes('ask_gateway')) {
+			<button
+				[appActsAt]="v.locationId"
+				type="button"
+				class="btn btn-theme"
+				id="rf_retry"
+				[disabled]="busy()"
+				(click)="retry()"
+			>
+				<i class="ri-refresh-line"></i>
+				{{ resumeWords() | transloco }}
+			</button>
+			} @if (actions().includes('pay_by_bank')) {
+			<button
+				[appActsAt]="v.locationId"
+				type="button"
+				class="btn btn-outline"
+				id="rf_by_hand_open"
+				[disabled]="busy()"
+				(click)="openByHand()"
+			>
+				{{ 'rf_pay_by_bank' | transloco }}
+			</button>
+			}
+		</div>
+	</div>
+	<div class="row g-3">
+		<div class="col-xl-8">
+			<div class="card">
+				<div class="card-body">
+					<div class="title-header">
+						<h5>{{ 'details' | transloco }}</h5>
+					</div>
+					<div class="row g-3 small">
+						<div class="col-md-3 col-6">
+							<span class="text-muted d-block">{{ 'rf_against_receipt' | transloco }}</span>
+							<b>
+								{{ v.receiptNumber ?? '—' }} @if (v.receiptDate) { {{ 'rf_of_date' | transloco: { date:
+								day(v.receiptDate) } }} }
+							</b>
+						</div>
+						<div class="col-md-3 col-6">
+							<span class="text-muted d-block">{{ 'rf_order' | transloco }}</span>
+							<a [routerLink]="['/order/details', v.orderId]">
+								<b>{{ v.orderNumber }}</b>
+							</a>
+						</div>
+						<div class="col-md-3 col-6">
+							<span class="text-muted d-block">{{ 'rf_paid_to' | transloco }}</span>
+							<b>{{ v.payee }}</b>
+						</div>
+						<div class="col-md-3 col-6">
+							<span class="text-muted d-block">{{ 'doc_amount' | transloco }}</span>
+							<b>{{ inr(v.amountINR) }}</b>
+						</div>
+						<div class="col-md-3 col-6">
+							<span class="text-muted d-block">{{ 'rf_how' | transloco }}</span>
+							<b>{{ 'rf_how_' + v.how | transloco }} · {{ v.reference }}</b>
+							@for (line of promoLines().how; track $index) {
+							<!-- B10-PROMO screens: promotional balance back on its card, as the print names it. -->
+							<span class="text-muted d-block">{{ line }}</span>
+							}
+						</div>
+						@if (v.refusal) {
+						<!-- B7-RF3 (picture r7-rf3-voucher): the gateway's own words when it refused. -->
+						<div class="col-md-3 col-6">
+							<span class="text-muted d-block">{{ 'rf_gateway_answer' | transloco }}</span>
+							<b class="text-danger">{{ 'rf_gateway_refused' | transloco: { reason: v.refusal } }}</b>
+						</div>
+						} @if (v.stoppedWhy; as why) {
+						<!-- Why our own step stopped the last time it was sent, in the server's words. -->
+						<div class="col-md-3 col-6">
+							<span class="text-muted d-block">{{ 'rf_stopped_why' | transloco }}</span>
+							<b class="text-danger">{{ stoppedWords(why) }}</b>
+						</div>
+						} @if (v.buyerAsked; as a) {
+						<!-- Owner, 7 Dec 2026: rupee money paid to the wallet because the buyer asked, with their words. -->
+						<div class="col-md-3 col-6">
+							<span class="text-muted d-block">{{ 'rf_asked_how' | transloco }}</span>
+							<b>{{ 'rf_asked_how_' + a.how | transloco }}</b>
+						</div>
+						<div class="col-md-6 col-12">
+							<span class="text-muted d-block">{{ 'rf_asked_words' | transloco }}</span>
+							<b>“{{ a.words }}”</b>
+						</div>
+						}
+						<div class="col-md-3 col-6">
+							<span class="text-muted d-block">{{ 'ret_why' | transloco }}</span>
+							<b>{{ 'rf_reason_' + v.reason | transloco }}</b>
+						</div>
+						<div class="col-md-3 col-6">
+							<span class="text-muted d-block">{{ 'rf_tax_on_advance' | transloco }}</span>
+							<b>{{ 'rf_tax_on_advance_none' | transloco }}</b>
+						</div>
+						<div class="col-md-3 col-6">
+							<span class="text-muted d-block">{{ 'rf_can_cancel' | transloco }}</span>
+							<b>
+								{{ (v.status === 'refunded' ? 'rf_can_cancel_no_gone' : 'rf_can_cancel_no_retry') |
+								transloco }}
+							</b>
+						</div>
+					</div>
+				</div>
+			</div>
+			<div class="card">
+				<div class="card-body">
+					<div class="title-header">
+						<h5>{{ 'vh_history' | transloco }}</h5>
+					</div>
+					<!-- B9-HIST (owner, 23 Dec 2026): the History the voucher page shows, in place of the Edit log table. -->
+					<app-history-list [steps]="history()" />
+					<p class="help-text mt-2 mb-0">{{ 'log_caption' | transloco }}</p>
+				</div>
+			</div>
+		</div>
+		<div class="col-xl-4">
+			<div class="card">
+				<div class="card-body">
+					<div class="title-header">
+						<h5>{{ 'cn_what_changed' | transloco }}</h5>
+					</div>
+					@let icon = v.status === 'refunded' ? 'ri-checkbox-circle-line text-success' : 'ri-time-line
+					text-warning';
+					<ul class="list-unstyled small mb-0">
+						<li class="d-flex border-bottom gap-2 py-2">
+							<i [class]="icon"></i>
+							<div>
+								<b>{{ 'rf_receipt_n' | transloco: { number: v.receiptNumber ?? '—' } }}</b>
+								<span class="d-block">{{ receiptChange(v) }}</span>
+							</div>
+						</li>
+						<li class="d-flex border-bottom gap-2 py-2">
+							<i class="ri-checkbox-circle-line text-success"></i>
+							<div>
+								<b>{{ 'rf_change_order_title' | transloco }}</b>
+								<span class="d-block">
+									@if (order.data(); as o) { {{ 'ord_status_' + o.order.status | transloco }} } @else
+									{ — }
+								</span>
+							</div>
+						</li>
+						@for (line of promoLines().changed; track $index) {
+						<!-- B10-PROMO screens: the order's promotional gift card money, back on its card in the same cancel. -->
+						<li class="d-flex border-bottom gap-2 py-2">
+							<i
+								[class]="line.ended ? 'ri-close-circle-line text-danger' : 'ri-checkbox-circle-line text-success'"
+							></i>
+							<div>
+								<b>{{ 'rf_how_gift_card' | transloco }}</b>
+								<span class="d-block">{{ line.text }}</span>
+							</div>
+						</li>
+						}
+						<li class="d-flex gap-2 py-2">
+							<i class="ri-checkbox-circle-line text-success"></i>
+							<div>
+								<b>{{ 'cn_effect_stock_title' | transloco }}</b>
+								<span class="d-block">{{ 'rf_changed_stock' | transloco: { count: pieces() } }}</span>
+							</div>
+						</li>
+					</ul>
+				</div>
+			</div>
+		</div>
+	</div>
+	}
+</app-page-wrapper>

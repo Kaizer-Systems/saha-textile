@@ -1,0 +1,326 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import {
+	BullMqMediaJobQueue,
+	MEDIA_QUEUE_NAME,
+	MEDIA_SCHEDULES,
+	startMediaWorker,
+	type MediaJobHandlers,
+} from '../src/index.js';
+
+const { queueCalls, queueApi, workerCalls, workerOn } = vi.hoisted(() => ({
+	queueCalls: [] as unknown[][],
+	queueApi: {
+		add: vi.fn(async () => undefined),
+		getJob: vi.fn(async (_id: string): Promise<unknown> => undefined),
+		upsertJobScheduler: vi.fn(async () => undefined),
+		count: vi.fn(async () => 0),
+		getWorkersCount: vi.fn(async () => 2),
+		close: vi.fn(async () => undefined),
+	},
+	workerCalls: [] as unknown[][],
+	workerOn: vi.fn(),
+}));
+
+vi.mock('bullmq', () => ({
+	Queue: class {
+		add = queueApi.add;
+		getJob = queueApi.getJob;
+		upsertJobScheduler = queueApi.upsertJobScheduler;
+		count = queueApi.count;
+		getWorkersCount = queueApi.getWorkersCount;
+		close = queueApi.close;
+		constructor(...args: unknown[]) {
+			queueCalls.push(args);
+		}
+	},
+	Worker: class {
+		on = workerOn;
+		constructor(...args: unknown[]) {
+			workerCalls.push(args);
+		}
+	},
+}));
+
+const connection = { host: '127.0.0.1', port: 6379, db: 3 };
+
+beforeEach(() => {
+	queueCalls.length = 0;
+	workerCalls.length = 0;
+	vi.clearAllMocks();
+});
+
+describe('BullMqMediaJobQueue', () => {
+	it('opens no connection until the queue is used, then reuses one', async () => {
+		const queue = new BullMqMediaJobQueue(connection);
+		expect(queueCalls).toHaveLength(0);
+		await queue.ping();
+		await queue.ping();
+		expect(queueCalls).toHaveLength(1);
+		expect(queueCalls[0]?.[0]).toBe(MEDIA_QUEUE_NAME);
+		expect(queueCalls[0]?.[1]).toMatchObject({
+			connection: { host: '127.0.0.1', port: 6379, db: 3, maxRetriesPerRequest: null },
+		});
+		expect((queueCalls[0]?.[1] as { connection: object }).connection).not.toHaveProperty('password');
+	});
+
+	it('passes the Redis password only when there is one', async () => {
+		await new BullMqMediaJobQueue({ ...connection, password: 'test-redis-value' }).ping();
+		expect(queueCalls[0]?.[1]).toMatchObject({ connection: { password: 'test-redis-value' } });
+	});
+
+	it('collapses repeat work on one asset with a stable job id', async () => {
+		const queue = new BullMqMediaJobQueue(connection);
+		await queue.enqueue({ type: 'process', assetId: 'a1' });
+		await queue.enqueue({ type: 'reprocess', assetId: 'a1', reason: 'ladder' });
+		expect(queueApi.add).toHaveBeenNthCalledWith(1, 'process', expect.anything(), { jobId: 'process-a1' });
+		expect(queueApi.add).toHaveBeenNthCalledWith(2, 'reprocess', expect.anything(), {
+			jobId: 'reprocess-a1-ladder',
+		});
+	});
+
+	it('clears a finished or failed reprocess of the same picture, and leaves a waiting one to absorb the new request', async () => {
+		const queue = new BullMqMediaJobQueue(connection);
+		const job = (completed: boolean, failed: boolean) => ({
+			isCompleted: async () => completed,
+			isFailed: async () => failed,
+			remove: vi.fn(async () => undefined),
+		});
+		for (const [earlier, removed] of [
+			[job(true, false), true],
+			[job(false, true), true],
+			[job(false, false), false],
+		] as const) {
+			queueApi.getJob.mockResolvedValueOnce(earlier);
+			await queue.enqueue({ type: 'reprocess', assetId: 'a2', reason: 'manual' });
+			expect(queueApi.getJob).toHaveBeenLastCalledWith('reprocess-a2-manual');
+			expect(earlier.remove).toHaveBeenCalledTimes(removed ? 1 : 0);
+		}
+	});
+
+	it('leaves other jobs without an id and honours a delay', async () => {
+		const queue = new BullMqMediaJobQueue(connection);
+		const job = { type: 'purge' as const, urls: ['https://cdn.test/a.webp'] };
+		await queue.enqueue(job);
+		await queue.enqueue(job, { delayMs: 500 });
+		expect(queueApi.add).toHaveBeenNthCalledWith(1, 'purge', job, {});
+		expect(queueApi.add).toHaveBeenNthCalledWith(2, 'purge', job, { delay: 500 });
+	});
+
+	it('keeps one warm per page and switch moment, delayed to just after it (Page Builder FX-8)', async () => {
+		const queue = new BullMqMediaJobQueue(connection);
+		const job = { type: 'page-warm' as const, pageType: 'home', at: '2026-11-18T04:30:00.000Z' };
+		await queue.enqueue(job, { delayMs: 60_000 });
+		expect(queueApi.add).toHaveBeenLastCalledWith('page-warm', job, {
+			jobId: `page-warm-home-${Date.parse(job.at)}`,
+			delay: 60_000,
+		});
+	});
+
+	it('registers every recurring job', async () => {
+		await new BullMqMediaJobQueue(connection).registerSchedules();
+		expect(queueApi.upsertJobScheduler.mock.calls.map((call: unknown[]) => call[0])).toEqual([
+			'media-gc',
+			'youtube-refresh',
+			'reprocess-stale',
+			'stock-alerts',
+			'product-videos-check',
+			'search-outbox',
+			'search-check',
+			'trash-purge',
+			'upload-sweep',
+			'cut-sweep',
+			'kept-files-sweep',
+			'spaces-check',
+			'zip-sweep',
+			'weekly-insight',
+			'page-go-live-waiting',
+			'page-builder-nightly',
+			'fx-fetch-due',
+			'insights-refresh',
+			'insights-nightly',
+		]);
+		expect(queueApi.upsertJobScheduler).toHaveBeenNthCalledWith(
+			1,
+			'media-gc',
+			{ pattern: '30 3 * * *', tz: 'Asia/Kolkata' },
+			{ name: 'gc', data: { type: 'gc' } },
+		);
+		expect(queueApi.upsertJobScheduler).toHaveBeenNthCalledWith(
+			6,
+			'search-outbox',
+			{ every: 30_000 },
+			{ name: 'search-outbox', data: { type: 'search-outbox' } },
+		);
+		expect(MEDIA_SCHEDULES.map((schedule) => schedule.scheduler)).toEqual(
+			queueApi.upsertJobScheduler.mock.calls.map((call: unknown[]) => call[0]),
+		);
+	});
+
+	it('runs every interval JOB_SPEED times faster, keeping clock times, and refuses a speed that cannot work', async () => {
+		await new BullMqMediaJobQueue(connection).registerSchedules({ speed: 60 });
+		const asked = new Map(queueApi.upsertJobScheduler.mock.calls.map((call: unknown[]) => [call[0], call[1]]));
+		expect(asked.get('search-outbox')).toEqual({ every: 500 });
+		expect(asked.get('insights-refresh')).toEqual({ every: 2_000 });
+		expect(asked.get('media-gc')).toEqual({ pattern: '30 3 * * *', tz: 'Asia/Kolkata' });
+		vi.clearAllMocks();
+		await new BullMqMediaJobQueue(connection).registerSchedules({ speed: 3_600 });
+		expect(queueApi.upsertJobScheduler).toHaveBeenCalledWith('search-outbox', { every: 8 }, expect.anything());
+		await expect(new BullMqMediaJobQueue(connection).registerSchedules({ speed: 0 })).rejects.toThrow();
+		await expect(new BullMqMediaJobQueue(connection).registerSchedules({ speed: 1.5 })).rejects.toThrow();
+	});
+
+	it('reports Redis as down when a queue read fails', async () => {
+		const queue = new BullMqMediaJobQueue(connection);
+		expect(await queue.ping()).toBe(true);
+		queueApi.count.mockRejectedValueOnce(new Error('connection refused'));
+		expect(await queue.ping()).toBe(false);
+	});
+
+	it('counts workers', async () => {
+		expect(await new BullMqMediaJobQueue(connection).workerCount()).toBe(2);
+	});
+
+	it('closes the open queue, and closing twice is harmless', async () => {
+		const queue = new BullMqMediaJobQueue(connection);
+		await queue.close();
+		expect(queueApi.close).not.toHaveBeenCalled();
+		await queue.ping();
+		await queue.close();
+		await queue.close();
+		expect(queueApi.close).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe('BullMqMediaJobQueue keys and the safety net', () => {
+	const held = (state: string, over: Record<string, unknown> = {}) => ({
+		isCompleted: async () => state === 'completed',
+		isFailed: async () => state === 'failed',
+		isActive: async () => state === 'active',
+		getState: async () => state,
+		remove: vi.fn(async () => undefined),
+		timestamp: Date.parse('2026-12-16T09:00:00.000Z'),
+		...over,
+	});
+
+	it('keys Replaces, cuts and .zip downloads by their record', async () => {
+		const queue = new BullMqMediaJobQueue(connection);
+		await queue.enqueue({ type: 'replace', assetId: 'a1' });
+		await queue.enqueue({ type: 'cut', assetId: 'c1' });
+		await queue.enqueue({ type: 'zip', zipId: 'z1' });
+		expect(queueApi.add.mock.calls.map((call: unknown[]) => call[2])).toEqual([
+			{ jobId: 'replace-a1' },
+			{ jobId: 'cut-c1' },
+			{ jobId: 'zip-z1' },
+		]);
+		expect(queueApi.getJob.mock.calls).toEqual([['replace-a1'], ['cut-c1']]);
+	});
+
+	it('clears a finished Replace or cut so the next one runs, and lets a waiting one absorb the request', async () => {
+		const queue = new BullMqMediaJobQueue(connection);
+		const done = held('completed');
+		queueApi.getJob.mockResolvedValueOnce(done).mockResolvedValueOnce(held('waiting'));
+		await queue.enqueue({ type: 'replace', assetId: 'a1' });
+		await queue.enqueue({ type: 'cut', assetId: 'c1' });
+		expect(done.remove).toHaveBeenCalledTimes(1);
+		expect(queueApi.add).toHaveBeenLastCalledWith('cut', { type: 'cut', assetId: 'c1' }, { jobId: 'cut-c1' });
+	});
+
+	it('runs a cut asked for during its running cut after it, under its own id', async () => {
+		vi.spyOn(Date, 'now').mockReturnValueOnce(1_700_000_000_000);
+		const queue = new BullMqMediaJobQueue(connection);
+		queueApi.getJob.mockResolvedValueOnce(held('active')).mockResolvedValueOnce(held('active'));
+		await queue.enqueue({ type: 'cut', assetId: 'c1' });
+		expect(queueApi.add).toHaveBeenLastCalledWith(
+			'cut',
+			{ type: 'cut', assetId: 'c1' },
+			{ jobId: 'cut-c1-1700000000000' },
+		);
+		// A running Replace is never doubled: the API refuses a second Replace while one is in progress.
+		await queue.enqueue({ type: 'replace', assetId: 'a1' });
+		expect(queueApi.add).toHaveBeenLastCalledWith(
+			'replace',
+			{ type: 'replace', assetId: 'a1' },
+			{ jobId: 'replace-a1' },
+		);
+	});
+
+	it('tells the safety net what the queue holds under a job’s key', async () => {
+		const queue = new BullMqMediaJobQueue(connection);
+		const job = { type: 'process' as const, assetId: 'a1' };
+		expect(await queue.jobState(job)).toEqual({ state: 'missing' });
+		expect(queueApi.getJob).toHaveBeenLastCalledWith('process-a1');
+		for (const state of ['waiting', 'delayed', 'active', 'prioritized', 'waiting-children']) {
+			queueApi.getJob.mockResolvedValueOnce(held(state));
+			expect(await queue.jobState(job)).toEqual({ state: 'live' });
+		}
+		queueApi.getJob.mockResolvedValueOnce(held('unknown'));
+		expect(await queue.jobState(job)).toEqual({ state: 'missing' });
+		queueApi.getJob.mockResolvedValueOnce(
+			held('completed', { finishedOn: Date.parse('2026-12-16T09:30:00.000Z') }),
+		);
+		expect(await queue.jobState(job)).toEqual({ state: 'finished', finishedAt: '2026-12-16T09:30:00.000Z' });
+		queueApi.getJob.mockResolvedValueOnce(held('failed'));
+		expect(await queue.jobState(job)).toEqual({ state: 'finished', finishedAt: '2026-12-16T09:00:00.000Z' });
+	});
+
+	it('queues a job again under its key, clearing a finished one first', async () => {
+		const queue = new BullMqMediaJobQueue(connection);
+		const failed = held('failed');
+		queueApi.getJob.mockResolvedValueOnce(failed);
+		await queue.remake({ type: 'process', assetId: 'a1' });
+		expect(failed.remove).toHaveBeenCalledTimes(1);
+		expect(queueApi.add).toHaveBeenLastCalledWith(
+			'process',
+			{ type: 'process', assetId: 'a1' },
+			{ jobId: 'process-a1' },
+		);
+		await queue.remake({ type: 'zip', zipId: 'z1' });
+		expect(queueApi.add).toHaveBeenLastCalledWith('zip', { type: 'zip', zipId: 'z1' }, { jobId: 'zip-z1' });
+	});
+
+	it('refuses to look for a job that has no key', async () => {
+		const queue = new BullMqMediaJobQueue(connection);
+		const purge = { type: 'purge' as const, urls: [] };
+		await expect(queue.jobState(purge)).rejects.toThrow('A purge job has no key');
+		await expect(queue.remake(purge)).rejects.toThrow('A purge job has no key');
+	});
+});
+
+describe('startMediaWorker', () => {
+	const handlers = { gc: vi.fn(async () => 'collected') } as unknown as MediaJobHandlers;
+
+	it('routes each job to the handler for its type', async () => {
+		startMediaWorker({ connection, handlers, concurrency: 2 });
+		const processor = workerCalls[0]?.[1] as (job: { data: { type: string } }) => Promise<unknown>;
+		expect(await processor({ data: { type: 'gc' } })).toBe('collected');
+		expect(workerCalls[0]?.[2]).toMatchObject({ concurrency: 2 });
+	});
+
+	it('listens for failures only when asked', () => {
+		startMediaWorker({ connection, handlers, concurrency: 1 });
+		expect(workerOn).not.toHaveBeenCalled();
+		const onFailed = vi.fn();
+		startMediaWorker({ connection, handlers, concurrency: 1, onFailed });
+		expect(workerOn).toHaveBeenCalledWith('failed', onFailed);
+	});
+});
+
+describe('BullMqMediaJobQueue.isReachable', () => {
+	const queue = () => new BullMqMediaJobQueue({ host: 'redis', port: 6379, db: 0 });
+
+	it('is true when Redis answers', async () => {
+		queueApi.count.mockResolvedValueOnce(0);
+		await expect(queue().isReachable()).resolves.toBe(true);
+	});
+
+	it('is false on a failed connection', async () => {
+		queueApi.count.mockRejectedValueOnce(new Error('down'));
+		await expect(queue().isReachable()).resolves.toBe(false);
+	});
+
+	it('gives up when Redis never answers', async () => {
+		queueApi.count.mockReturnValueOnce(new Promise(() => undefined));
+		await expect(queue().isReachable(5)).resolves.toBe(false);
+	});
+});

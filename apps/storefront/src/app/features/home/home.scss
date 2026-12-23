@@ -1,0 +1,178 @@
+// Custom home page styles.
+
+// Hero carousel — Denver full-width banner, auto-advancing with manual controls.
+// ngx-owl-carousel-o builds its controls dynamically (outside this component's view
+// encapsulation) as .owl-prev / .owl-next buttons directly inside .owl-carousel-inner
+// (no .owl-nav wrapper) and a .owl-dots list. We reach them with ::ng-deep, scoped to
+// the hero via the unique .home-slider-carousel wrapper so nothing leaks elsewhere.
+:host ::ng-deep .home-slider-carousel {
+	position: relative;
+
+	// Side arrows, vertically centred and overlaid on the banner.
+	.owl-prev,
+	.owl-next {
+		position: absolute !important;
+		top: 50%;
+		transform: translateY(-50%);
+		margin: 0 !important;
+		width: 44px;
+		height: 44px;
+		display: flex !important;
+		align-items: center;
+		justify-content: center;
+		border-radius: 50% !important;
+		background: rgba(255, 255, 255, 0.9) !important;
+		color: var(--theme-color) !important;
+		box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18);
+		transition: background 0.2s ease;
+		z-index: 2;
+
+		&:hover {
+			background: #fff !important;
+		}
+
+		span {
+			display: none; // owl's default "‹ / ›" text glyph
+		}
+
+		i {
+			font-size: 24px;
+			line-height: 1;
+		}
+	}
+
+	.owl-prev {
+		left: 20px;
+	}
+	.owl-next {
+		right: 20px;
+	}
+
+	// Slide headings read exactly as typed in admin. The theme capitalises every word of a
+	// heading, which turns "woven in Varanasi" into "Woven In Varanasi".
+	.home-detail h2 {
+		text-transform: none;
+	}
+
+	// The slide text starts clear of the arrows: 20 px edge, 44 px arrow, 20 px gap. Phones
+	// have no arrows (people swipe, and the dots stay), so they keep the theme's spacing.
+	@media (min-width: 768px) {
+		.home-detail {
+			padding-inline: 84px;
+		}
+	}
+
+	@media (max-width: 767.98px) {
+		.owl-prev,
+		.owl-next {
+			display: none !important;
+		}
+	}
+
+	// Bottom dots, centred and overlaid on the banner. Each dot is a 24 px tap area (WCAG 2.5.8 target size,
+	// accessibility decision D5, 17 Nov 2026) with the dot drawn in its middle: the dots look the same, and since two
+	// tap areas may not overlap, the dots sit 24 px apart (the gap between two small dots grows from 8 to 15 px). The
+	// row sits 7.5 px lower so each dot stays where it was.
+	.owl-dots {
+		position: absolute;
+		left: 0;
+		right: 0;
+		bottom: 10.5px;
+		margin: 0;
+		display: flex;
+		justify-content: center;
+		gap: 0;
+		z-index: 2;
+
+		.owl-dot {
+			display: inline-flex;
+			align-items: center;
+			justify-content: center;
+			min-width: 24px;
+			min-height: 24px;
+
+			span {
+				width: 9px;
+				height: 9px;
+				margin: 0;
+				background: rgba(255, 255, 255, 0.65);
+				transition: all 0.2s ease;
+			}
+
+			&.active span {
+				width: 24px;
+				border-radius: 6px;
+				background: #fff;
+			}
+		}
+	}
+}
+
+// First paint of the carousels. The server has no width to measure, so owl writes an empty stage
+// width and `NaNpx` slide widths, and the slides stack. These rules lay out one row until the
+// browser sets real widths, when `width: px` stops matching and they switch off by themselves.
+// The counts mirror the owl options in shared/data/owl-carousel.ts. Owl measures the carousel,
+// not the window, so these are container queries.
+:host ::ng-deep {
+	.product-box-slider,
+	.slider-3-blog {
+		container-type: inline-size;
+	}
+
+	.owl-stage[style*='width: px'] {
+		display: flex;
+
+		> .owl-item {
+			min-width: 0;
+
+			&.cloned {
+				display: none;
+			}
+		}
+	}
+
+	.home-slider-carousel .owl-stage[style*='width: px'] > .owl-item,
+	.slider-3-blog .owl-stage[style*='width: px'] > .owl-item {
+		flex: 0 0 100%;
+	}
+
+	.product-box-slider .owl-stage[style*='width: px'] > .owl-item {
+		flex: 0 0 calc((100% + 16px) / 2 - 16px);
+	}
+
+	@container (min-width: 560px) {
+		.product-box-slider .owl-stage[style*='width: px'] > .owl-item {
+			flex-basis: calc((100% + 16px) / 3 - 16px);
+		}
+	}
+
+	@container (min-width: 580px) {
+		.slider-3-blog .owl-stage[style*='width: px'] > .owl-item {
+			flex-basis: calc((100% + 16px) / 2 - 16px);
+		}
+	}
+
+	@container (min-width: 760px) {
+		.product-box-slider .owl-stage[style*='width: px'] > .owl-item {
+			flex-basis: calc((100% + 16px) / 4 - 16px);
+		}
+	}
+
+	@container (min-width: 980px) {
+		.product-box-slider .owl-stage[style*='width: px'] > .owl-item {
+			flex-basis: calc((100% + 24px) / 5 - 24px);
+		}
+	}
+
+	@container (min-width: 1050px) {
+		.slider-3-blog .owl-stage[style*='width: px'] > .owl-item {
+			flex-basis: calc((100% + 20px) / 3 - 20px);
+		}
+	}
+
+	@container (min-width: 1180px) {
+		.product-box-slider .owl-stage[style*='width: px'] > .owl-item {
+			flex-basis: calc((100% + 24px) / 6 - 24px);
+		}
+	}
+}

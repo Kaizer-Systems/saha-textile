@@ -1,0 +1,182 @@
+<!--
+	Admin banners (owner log § Media → Banners): a real <picture>, never a CSS background, so
+	the browser downloads one right-sized file and the hero can be the LCP image. The art is
+	chosen by viewport width — phone below 768 px and held upright, tablet to 1199 px, then
+	desktop; a phone on its side gets the wide art, not a tall picture taller than its screen — and the
+	box takes the chosen image's shape, so baked-in text is never cropped. Live text uses the
+	theme's own `.home-detail` overlay. Its heading is second-level: a page has one main heading,
+	and a carousel repeats its slides.
+-->
+@if (image()?.resolved; as banner) {
+<ng-template #bannerArt>
+	<picture>
+		@if (banner.images.phone) {
+		<source
+			media="(max-width: 767px) and (orientation: portrait)"
+			[attr.srcset]="srcset(banner.images.phone)"
+			sizes="100vw"
+			[attr.width]="banner.images.phone.width"
+			[attr.height]="banner.images.phone.height"
+		/>
+		} @if (banner.images.tablet) {
+		<source
+			media="(max-width: 1199px)"
+			[attr.srcset]="srcset(banner.images.tablet)"
+			[attr.sizes]="sizes()"
+			[attr.width]="banner.images.tablet.width"
+			[attr.height]="banner.images.tablet.height"
+		/>
+		}
+		<img
+			[src]="src(banner.images.desktop)"
+			[attr.srcset]="srcset(banner.images.desktop)"
+			[attr.sizes]="sizes()"
+			[attr.width]="banner.images.desktop.width"
+			[attr.height]="banner.images.desktop.height"
+			[attr.loading]="priority() || isHeroMain(banner) ? 'eager' : 'lazy'"
+			[attr.fetchpriority]="priority() || isHeroMain(banner) ? 'high' : null"
+			[style.background-color]="banner.images.desktop.dominantColor"
+			decoding="async"
+			class="img-fluid h-auto w-100"
+			[alt]="banner.alt"
+		/>
+	</picture>
+	@if (!banner.containsText && banner.heading) {
+	<div class="home-detail p-center-left">
+		<div>
+			@if (banner.subheading) {
+			<div class="h6 ls-expanded text-uppercase">{{ banner.subheading }}</div>
+			}
+			<h2>{{ banner.heading }}</h2>
+			@if (banner.ctaLabel) {
+			<span class="btn btn-animation mt-xxl-4 mt-2">{{ banner.ctaLabel }}</span>
+			}
+		</div>
+	</div>
+	}
+</ng-template>
+<div
+	class="position-relative h-100"
+	[ngClass]="class()"
+>
+	@if (banner.link?.external) {
+	<a
+		[href]="banner.link?.href"
+		target="_blank"
+		rel="noopener"
+		class="d-block"
+	>
+		<ng-container [ngTemplateOutlet]="bannerArt" />
+	</a>
+	} @else if (banner.link) {
+	<a
+		[routerLink]="banner.link.href"
+		class="d-block"
+	>
+		<ng-container [ngTemplateOutlet]="bannerArt" />
+	</a>
+	} @else {
+	<ng-container [ngTemplateOutlet]="bannerArt" />
+	}
+</div>
+} @else { @if (image()?.redirect_link?.link_type === 'external_url') {
+<a
+	href="{{ image()?.redirect_link?.link }}"
+	target="_blank"
+	class="banner-contain d-block h-100"
+>
+	@if (bgImage()) {
+	<div
+		class="bg-size h-100"
+		[ngClass]="class()"
+		[style.background-image]="'url(' + image()?.image_url + ')'"
+	></div>
+	} @if (!bgImage()) {
+	<img
+		src="{{ image()?.image_url }}"
+		class="bg-img h-100 w-100"
+		[alt]="image()?.alt ?? ''"
+	/>
+	}
+</a>
+} @else { @if (image()?.redirect_link?.link_type === 'collection') {
+<a
+	[routerLink]="['/collections']"
+	[queryParams]="{ category: image()?.redirect_link?.link }"
+>
+	@if (bgImage()) {
+	<div
+		class="bg-size h-100"
+		[ngClass]="class()"
+		[style.background-image]="'url(' + image()?.image_url + ')'"
+	></div>
+	} @if (!bgImage()) {
+	<img
+		src="{{ image()?.image_url }}"
+		class="bg-img h-100 w-100"
+		[alt]="image()?.alt ?? ''"
+	/>
+	}
+</a>
+} @else { @if (image()?.redirect_link?.link_type === 'product') {
+<a [routerLink]="['/product/', image()?.redirect_link?.link]">
+	@if (bgImage()) {
+	<div
+		class="bg-size h-100"
+		[ngClass]="class()"
+		[style.background-image]="'url(' + image()?.image_url + ')'"
+	></div>
+	} @if (!bgImage()) {
+	<img
+		src="{{ image()?.image_url }}"
+		class="bg-img h-100 w-100"
+		[alt]="image()?.alt ?? ''"
+	/>
+	}
+</a>
+} @else { @if (bgImage()) {
+<div
+	class="bg-size h-100"
+	[ngClass]="class()"
+	[style.background-image]="'url(' + image()?.image_url + ')'"
+></div>
+} @if (!bgImage()) {
+<img
+	src="{{ image()?.image_url }}"
+	class="bg-img h-100 w-100"
+	[alt]="image()?.alt ?? ''"
+/>
+} } } }
+<ng-template #product>
+	@if (image()?.redirect_link?.link_type === 'product') {
+	<a [routerLink]="['/product/', image()?.redirect_link?.link]">
+		@if (bgImage()) {
+		<div
+			class="bg-size h-100"
+			[ngClass]="class()"
+			[style.background-image]="'url(' + image()?.image_url + ')'"
+		></div>
+		} @if (!bgImage()) {
+		<img
+			src="{{ image()?.image_url }}"
+			class="bg-img h-100 w-100"
+			[alt]="image()?.alt ?? ''"
+		/>
+		}
+	</a>
+	} @else { @if (bgImage()) {
+	<div
+		class="bg-size h-100"
+		[ngClass]="class()"
+		[style.background-image]="'url(' + image()?.image_url + ')'"
+	></div>
+	} @if (!bgImage()) {
+	<img
+		src="{{ image()?.image_url }}"
+		class="bg-img h-100 w-100"
+		[alt]="image()?.alt ?? ''"
+	/>
+	} }
+</ng-template>
+
+}

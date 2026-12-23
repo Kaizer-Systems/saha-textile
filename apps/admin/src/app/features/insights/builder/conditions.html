@@ -1,0 +1,86 @@
+<div class="d-flex align-items-center mb-2 flex-wrap gap-2">
+	<span>{{ 'report_keep_rows' | transloco }}</span>
+	<select2
+		class="custom-select"
+		[data]="matchOptions()"
+		[value]="value().match"
+		[title]="'report_keep_rows' | transloco"
+		(update)="pickMatch($event.value)"
+	/>
+	<span>{{ 'report_of' | transloco }}</span>
+	@if (depth() > 1) {
+	<button
+		type="button"
+		class="btn btn-sm btn-outline ms-auto"
+		[title]="'report_remove_group' | transloco"
+		(click)="removed.emit()"
+	>
+		<i class="ri-delete-bin-line"></i>
+	</button>
+	}
+</div>
+@for (condition of value().filters; track $index; let at = $index) {
+<div class="d-flex align-items-center mb-2 flex-wrap gap-2">
+	<select2
+		class="custom-select min-w-cls"
+		[data]="fieldOptions()"
+		[value]="condition.field"
+		[title]="'report_filter_field' | transloco"
+		(update)="pickField(at, $event.value)"
+	/>
+	<select2
+		class="custom-select"
+		[data]="opOptions()[kindOf(condition.field)]"
+		[value]="condition.op"
+		[title]="'report_filter_op' | transloco"
+		(update)="pickOp(at, $event.value)"
+	/>
+	@if (!noValue(condition.op)) {
+	<input
+		class="form-control w-auto flex-grow-1"
+		[attr.aria-label]="'report_filter_values' | transloco"
+		[placeholder]="(listy(condition.op) ? 'report_values_commas' : 'report_value') | transloco"
+		[value]="condition.values.join(', ')"
+		(input)="typed(at, $any($event.target).value)"
+	/>
+	}
+	<button
+		type="button"
+		class="ins-tool"
+		[title]="'report_remove_filter' | transloco"
+		(click)="removeCondition(at)"
+	>
+		<i class="ri-close-line"></i>
+	</button>
+</div>
+} @for (inner of value().groups ?? []; track $index; let at = $index) {
+<div class="ms-3 mb-2 rounded border p-2">
+	<app-ins-conditions
+		[fields]="fields()"
+		[value]="inner"
+		[depth]="depth() + 1"
+		(changed)="setGroup(at, $event)"
+		(removed)="removeGroup(at)"
+	/>
+</div>
+}
+<div class="d-flex mb-2 gap-2">
+	<button
+		type="button"
+		class="btn btn-sm btn-outline"
+		(click)="addCondition()"
+	>
+		<i class="ri-add-line"></i>
+		{{ 'report_add_filter' | transloco }}
+	</button>
+	@if (canNest()) {
+	<button
+		type="button"
+		class="btn btn-sm btn-outline"
+		(click)="addGroup()"
+	>
+		<i class="ri-add-line"></i>
+		{{ 'report_add_group' | transloco }}
+	</button>
+	}
+</div>

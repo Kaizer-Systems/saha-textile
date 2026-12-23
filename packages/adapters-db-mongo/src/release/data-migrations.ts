@@ -1,0 +1,412 @@
+import type { DataMigration } from '@saha-textile/core-domain';
+
+import { chargeOnAccountOrdersFromInvoices } from '../migrations/account-hold-catch-up';
+import { convertBundlesToLevels, seedBundlePriceMethods, showProductsOnShop } from '../migrations/bundles-v2';
+import { seedDocumentFormatsStep } from '../migrations/document-formats';
+import { fillEmailTemplateIds } from '../migrations/email-template-ids';
+import { writeLaunchCurrencySymbols } from '../migrations/fx-launch-symbols';
+import { seedLegalPages } from '../migrations/legal-pages';
+import { splitMessageTemplatesByChannel } from '../migrations/message-templates-per-channel';
+import { addNewsletterConfirmTemplate } from '../migrations/newsletter-confirm-template';
+import { fillNewsletterConfirmTemplateId } from '../migrations/newsletter-confirm-template-id';
+import { setOwnerOrderNumberFormat } from '../migrations/order-number-format';
+import { prepareOrdersBusinessesAndZones } from '../migrations/orders-businesses-zones';
+import { giveMailboxAccessRights } from '../migrations/mailbox-rights';
+import { upgradeDocumentFormatsForSignatures } from '../migrations/document-formats-signatures';
+import { addPaymentVoucherTdsFields } from '../migrations/payment-voucher-tds-fields';
+import { givePayrollExpenseRoles } from '../migrations/payroll-expense-roles';
+import {
+	addCardWidth600,
+	addProfileSizes,
+	addSwatchV2Width360,
+	raiseProfileUploadLimit,
+	seedProfilesAndNameVersions,
+	widenProfileTypes,
+} from '../migrations/media-versions';
+import { keyPurchaseBillsByYear } from '../migrations/purchase-bill-years';
+import { placePurchasesAtDefaultLocation } from '../migrations/purchases-at-location';
+import { addReceiptTdsRows } from '../migrations/receipt-tds-rows';
+import { refundVouchersPerEvent } from '../migrations/refund-voucher-per-event';
+import { replaceResubmittedSmsTemplateIds } from '../migrations/resubmitted-sms-template-ids';
+import { fillRegisterOfIssuedNumbers } from '../migrations/issued-numbers-fill';
+import { keepPurchaseNumberSeries } from '../migrations/purchase-number-series';
+import { givePurchaseReturnsTheirOwnSeries } from '../migrations/purchase-return-note-series';
+import { countVouchersPerRegistration } from '../migrations/vouchers-per-registration';
+import { seedPremadeShippingRuleSets } from '../migrations/shipping-premade';
+import { seedPremadeCommissionRuleSets } from '../migrations/commission-premade';
+import { addSalesmanToStarterTaxInvoices } from '../migrations/tax-invoice-salesman-line';
+import { fitStarterTemplateSources } from '../migrations/starter-template-sources';
+import { printDocumentsAtTheirLocation } from '../migrations/documents-own-location';
+import { listNumberSeriesThatRepeat } from '../migrations/number-series-that-repeat';
+import { keepOrderChildNumbersOnce } from '../migrations/order-child-number-keys';
+import { moveStatementsIntoFormats } from '../migrations/statement-formats';
+import { stampLinesWithTheirRegistration } from '../migrations/line-registration-stamps';
+import { keepOnlyWaitingStockAlerts } from '../migrations/stock-alerts-waiting-only';
+import { seedTodaysHomePage } from '../migrations/todays-home-page';
+import { carryStepsMovedByThePlaceGuard } from '../migrations/users-and-roles-moves';
+import { fillVariantPictureVersions } from '../migrations/variant-picture-version';
+import { preparePeopleForUsersAndRoles, prepareRolesForUsersAndRoles } from '../migrations/users-and-roles';
+import { updateWalletRefundPolicy } from '../migrations/wallet-refund-policy';
+import { keepStoreStockOffTheWebsite } from '../migrations/website-stock';
+
+/**
+ * Every data migration, in id order. The release-steps runner applies each one once per
+ * database and records it in `releaseMigrations`.
+ *
+ * Rules for adding one:
+ * - id `NNNN-short-name`, next number, never renamed after release;
+ * - `expand` first (add the new shape, keep the old, so a rollback still reads the data), then a
+ *   later release's `contract` removes the old shape;
+ * - `up()` must be safe on a database where it already ran, and says how many records it touched.
+ *
+ * The scripts that ran by hand before this ledger existed (`align:collections`,
+ * `split:admin-users`, `rename:admin-user-permissions`, `extract:credentials`,
+ * `migrate:french-to-bengali`, `align:filter-values`, `ratings:recompute`) are not listed: no
+ * deployed database exists yet and the first one is built by first-run setup, so none of them
+ * has a server database to convert.
+ */
+export const DATA_MIGRATIONS: readonly DataMigration[] = [
+	{
+		id: '0001-media-profiles-and-versions',
+		description:
+			'Image profiles (media step 2): the starting profiles, and every photo’s files named under the version they already are; nothing is remade',
+		half: 'expand',
+		up: () => seedProfilesAndNameVersions(),
+	},
+	{
+		id: '0002-media-profile-sizes',
+		description:
+			'Image profiles (media step 2c): each stored profile gets its sizes and quality, so Settings can edit them',
+		half: 'expand',
+		up: () => addProfileSizes(),
+	},
+	{
+		id: '0003-legal-pages',
+		description:
+			'Legal pages (Legal Pages brief): the four pages, exactly as the shop showed them, written once into the database; a stored page is never overwritten',
+		half: 'expand',
+		up: () => seedLegalPages(),
+	},
+	{
+		id: '0004-media-photo-types',
+		description:
+			'Photo types (media step 5): built-in image profiles still taking only JPEG and PNG take every type the worker reads; a list an admin changed stays',
+		half: 'expand',
+		up: () => widenProfileTypes(),
+	},
+	{
+		id: '0005-page-builder-todays-home',
+		description:
+			'Page Builder (step 2): Home’s first layout, “Today’s home page”, made from today’s live home banners and fixed sections and put on Home’s schedule; the shop keeps its fixed home page until the builder’s renderer is switched on',
+		half: 'expand',
+		up: () => seedTodaysHomePage(),
+	},
+	{
+		id: '0006-media-card-600',
+		description:
+			'Product-card size (shop speed round 4): built-in image profiles still on the seeded card sizes gain a 600 px size and a new version, so "Bring older versions up to date" adds it to existing photos; sizes an admin changed stay',
+		half: 'expand',
+		up: () => addCardWidth600(),
+	},
+	{
+		id: '0007-mailbox-rights',
+		description:
+			'Mailbox rights (admin Inbox upgrade): each access row gets its seven-right list; Read stays Read, Read-and-send becomes Read, Send, Organise and Bin; nobody gains Delete forever, Labels or Settings',
+		half: 'expand',
+		up: () => giveMailboxAccessRights(),
+	},
+	{
+		id: '0008-shipping-premade-rule-sets',
+		description:
+			'Shipping rule sets (shipping rules brief): the seven locked pre-made rule sets, each with an active version 1, written once; a stored one is never overwritten; zone settings are left for Shipping › Overview',
+		half: 'expand',
+		up: () => seedPremadeShippingRuleSets(),
+	},
+	{
+		id: '0009-fx-launch-currency-symbols',
+		description:
+			'Exchange rates (shipping rules brief fx01): the launch currencies written as the brief writes them (US$, C$, A$, S$, NZ$); only a stored bare "$" changes',
+		half: 'expand',
+		up: () => writeLaunchCurrencySymbols(),
+	},
+	{
+		id: '0010-orders-businesses-zones-numbering',
+		description:
+			'Orders and checkout (brief approved 2026-11-20): every supplier becomes a business with the supplier role (same record); the RETAIL zone is written; document numbers start from the accepted table, keeping the format of any purchases series that already issued numbers',
+		half: 'expand',
+		up: () => prepareOrdersBusinessesAndZones(),
+	},
+	{
+		id: '0011-order-number-format',
+		description:
+			'Order numbers (OD18 Final, 2026-11-20): a numbering setting still on the interim ST-#####-##### shape moves to ST-YYMM-NNNNNN; a format staff chose is kept',
+		half: 'expand',
+		up: () => setOwnerOrderNumberFormat(),
+	},
+	{
+		id: '0012-media-swatch-v2-360',
+		description:
+			'Image V2 swatch (product page brief section 8): built-in image profiles still on the seeded 120 and 240 px Image V2 swatch sizes gain 360 px and a new version, so "Bring older versions up to date" adds it to existing photos; sizes an admin changed stay',
+		half: 'expand',
+		up: () => addSwatchV2Width360(),
+	},
+	{
+		id: '0013-bundle-price-methods',
+		description:
+			'Bundle price methods (bundle builder brief, approved 2026-11-22): the five methods shown in the brief (One fixed price, Pieces added up, Pieces % off, Pieces ₹ off, Buy more save more) written once; a method stored under the same code is never overwritten',
+		half: 'expand',
+		up: () => seedBundlePriceMethods(),
+	},
+	{
+		id: '0014-bundles-to-levels',
+		description:
+			'Bundles (bundle builder brief): each bundle in the old Bundle tab shape gains levels, extras and a price method; fixed kits become one level per piece, choice groups one choice level, optional components extras; the old fields stay for a rollback',
+		half: 'expand',
+		up: () => convertBundlesToLevels(),
+	},
+	{
+		id: '0015-products-show-on-shop',
+		description:
+			'Show on shop (bundle builder brief D5): products saved before the switch existed get it on, so nothing leaves the shop',
+		half: 'expand',
+		up: () => showProductsOnShop(),
+	},
+	{
+		id: '0016-document-formats',
+		description:
+			'Document formats (bundle builder brief F): our "Saha Textile standard" format for all 17 documents, switched on, and the tax invoice\'s Compact and Counter receipt, switched off',
+		half: 'expand',
+		up: () => seedDocumentFormatsStep(),
+	},
+	{
+		id: '0017-payment-voucher-tds-fields',
+		description:
+			'Payment voucher prints (brief 26 revision 6, C4): every payment voucher format gains Bill amount and TDS deducted above the amount paid; they print only when TDS was deducted',
+		half: 'expand',
+		up: () => addPaymentVoucherTdsFields(),
+	},
+	{
+		id: '0018-payroll-expense-roles',
+		description:
+			"Company profit and loss (owner, 29 Nov 2026): payroll's expense ledgers made before now gain their roles, so the statement lists them under employee benefits and other expenses",
+		half: 'expand',
+		up: () => givePayrollExpenseRoles(),
+	},
+	{
+		id: '0019-wallet-refund-policy',
+		description:
+			"Wallet brief P1, P2 (approved 29 and 30 Nov 2026): the refund page and the shipping page's part for orders abroad say how refunds work now, PayPal-paid orders back to the wallet with the 6% mark-up kept on a cancel by choice; a page staff have edited is left as they wrote it",
+		half: 'expand',
+		up: () => updateWalletRefundPolicy(),
+	},
+	{
+		id: '0020-document-formats-signatures',
+		description:
+			'Payroll documents brief (approved 2 Dec 2026): saved document formats gain the heading’s phone and email ticks, the payslip’s income tax rows, the computer-made line, the letter’s own words and the return note’s signature block',
+		half: 'expand',
+		up: () => upgradeDocumentFormatsForSignatures(),
+	},
+	{
+		id: '0021-media-upload-100-mb',
+		description:
+			'Photo uploads (owner, 2 Dec 2026): the starting image profiles still on the 25 MB upload limit take 100 MB, so a full-size JPEG at quality 100 uploads as it is; a limit an admin changed, and profiles an admin made, stay',
+		half: 'expand',
+		up: () => raiseProfileUploadLimit(),
+	},
+	{
+		id: '0022-purchases-at-a-location',
+		description:
+			'Purchases at a location (brief "Locations, refunds and money from abroad" §1, decision 2, approved 7 Dec 2026): purchase orders, entries and returns made before it get the default stock location, where their stock is already counted, and so does the default deliver-to; an old order keeps its Deliver to text for the print',
+		half: 'expand',
+		up: () => placePurchasesAtDefaultLocation(),
+	},
+	{
+		id: '0023-website-stock-ships-online',
+		description:
+			'Stock for the website (brief "Locations, refunds and money from abroad" §2, decision 4 Option A, approved 7 Dec 2026): stock with no location yet goes to the default stock location, and each variant keeps its free stock at locations that do not ship online orders off the website; the products that change are queued for search',
+		half: 'expand',
+		up: () => keepStoreStockOffTheWebsite(),
+	},
+	{
+		id: '0024-statements-in-document-formats',
+		description:
+			'Statements in the Document formats builder (brief "Locations, refunds and money from abroad" §9, 9.1, approved 7 Dec 2026): every saved format makes a PDF, and the profit and loss account, the balance sheet and P&L by location get our starter formats, one PDF and one Excel each, switched on',
+		half: 'expand',
+		up: () => moveStatementsIntoFormats(),
+	},
+	{
+		id: '0025-documents-at-their-own-location',
+		description:
+			'Every document prints its own location (brief "Locations, refunds and money from abroad" §9b, 9.2, approved 7 Dec 2026): saved formats get the seller lines (location, GST registration, company) in place of their one seller tick and a jurisdiction tick in the footer; each location keeps its details as they are now as its first version, so documents issued before print as they did',
+		half: 'expand',
+		up: () => printDocumentsAtTheirLocation(),
+	},
+	{
+		id: '0026-receipt-tds-rows',
+		description:
+			"Business receipts with TDS (audit F-15, 12 Dec 2026): each receipt where the customer deducted TDS gets the row that takes the TDS off the customer's account, as the receipt's voucher already took it off Debtors, so the account and its statement stop showing it as owed",
+		half: 'expand',
+		up: () => addReceiptTdsRows(),
+	},
+	{
+		id: '0027-variant-picture-version',
+		description:
+			'Variant pictures (audit 2 A-32, approved 12 Dec 2026): a variant picture set before 17 Nov 2026 gets its version key as "no version chosen", the value a picture saved today without a chosen version stores, so the admin product page opens for it; a version that is set is never changed',
+		half: 'expand',
+		up: () => fillVariantPictureVersions(),
+	},
+	{
+		id: '0028-purchase-bills-by-financial-year',
+		description:
+			"Same supplier bill (MC-03, approved 12 Dec 2026; CGST rule 46(b)): each purchase entry saved before gets the first day of its bill date's financial year, by the company's financial year setting, so a supplier that numbers from 1 again each year is no longer refused as a duplicate; the database-indexes step swaps the unique key to supplier, bill number and year",
+		half: 'expand',
+		up: () => keyPurchaseBillsByYear(),
+	},
+	{
+		id: '0029-starter-template-sources-fit',
+		description:
+			"Accounts templates (19 Dec 2026): a starter version saved with a source or notes longer than a template keeps (CH-COMMON v13's first source) takes the shipped starter's own words, so the library, the chart and postings read again",
+		half: 'expand',
+		up: () => fitStarterTemplateSources(),
+	},
+	{
+		id: '0030-email-template-ids',
+		description:
+			'MSG91 email template IDs (owner, 22 Dec 2026): each email message template with no ID yet is sent as `saha_textile_email_<key>`, the name its template is registered under at MSG91; an ID already set is kept',
+		half: 'expand',
+		up: () => fillEmailTemplateIds(),
+	},
+	{
+		id: '0031-message-templates-per-channel',
+		description:
+			'Message templates per channel (templates brief question f, approved 23 Dec 2026): a message can have an SMS row and an email row (unique on message and channel in place of message alone); an MSG91 ID typed into the old "MSG91 Flow ID (SMS)" field moves to the MSG91 SMS template ID; every message gets the rows it lacks with the IDs registered on the DLT portal and at MSG91 on 23 Dec. Safe to run twice: rows are added only where missing, only empty IDs are filled, and a stored status or value is never changed',
+		half: 'expand',
+		up: () => splitMessageTemplatesByChannel(),
+	},
+	{
+		id: '0032-stock-alerts-waiting-only',
+		description:
+			'Back in stock (owner, 23 Dec 2026: "once that check is met and reminder is sent, the entry is removed from that list"): each back-in-stock request already emailed moves from the waiting list to the sent list, which keeps only its product, variant and dates for the Insights demand count, so its customer can ask for the item again; the empty "notified" date leaves the waiting requests. Safe to run twice: a request already moved keeps its sent row, and nothing is left to move or tidy',
+		half: 'expand',
+		up: () => keepOnlyWaitingStockAlerts(),
+	},
+	{
+		id: '0033-newsletter-confirm-template',
+		description:
+			'Marketing consent (consent brief, approved 23 Dec 2026): the email row of the newsletter’s "confirm your email" message for guests, as a draft with no MSG91 template ID until that template is registered. Safe to run twice: a row already there keeps everything set',
+		half: 'expand',
+		up: () => addNewsletterConfirmTemplate(),
+	},
+	{
+		id: '0034-newsletter-confirm-template-id',
+		description:
+			'Marketing consent: the newsletter confirmation email row added by 0033 takes the MSG91 template registered for it on 23 Dec 2026 (saha_textile_email_newsletter_confirm, waiting for approval), and a draft becomes "pending approval"; staff mark it approved once MSG91 approves. Safe to run twice: only a row whose ID is still empty changes, and a status staff chose is kept',
+		half: 'expand',
+		up: () => fillNewsletterConfirmTemplateId(),
+	},
+	{
+		id: '0035-commission-premade-rule-sets',
+		description:
+			'Salesman and commission (brief decided 23 Dec 2026, picture b1): the locked pre-made commission rule sets, each with an active version 1, written once; a stored one is never overwritten; Sales commission stays off until someone with payroll.post turns it on',
+		half: 'expand',
+		up: () => seedPremadeCommissionRuleSets(),
+	},
+	{
+		id: '0036-tax-invoice-salesman-line',
+		description:
+			'Salesman and commission (R3-3): our three tax invoice formats (standard, compact, counter receipt) gain the Salesman line in Document details, ticked, after Order date; it prints on counter bills and is left out on others. A format that has it is left alone',
+		half: 'expand',
+		up: () => addSalesmanToStarterTaxInvoices(),
+	},
+	{
+		id: '0037-refund-voucher-per-event',
+		description:
+			'Refunds (audit verdict, 23 Dec 2026: RR-01, A-76): one refund voucher per payment and refund event. Drops the old one-voucher-per-payment index by name, gives every earlier voucher its own event key (legacy:<id>), builds the new unique key, and gives each payment already refunded its refund cap (what its vouchers add up to, never above the amount paid). Safe to run twice: a voucher with a key and a payment with a cap are left alone',
+		half: 'expand',
+		up: () => refundVouchersPerEvent(),
+	},
+	{
+		id: '0038-purchase-number-series',
+		description:
+			'Document numbers (numbering review, 23 Dec 2026, N2): purchase entries, purchase orders, opening stock and stock counts are numbered from Settings › Document numbering’s series by the one allocator, on the counters they always used. A series that has issued numbers takes the format it issued them with (from the purchase settings, which are no longer read) and is locked; one that has issued none and still holds the first table’s digits (PO 4, PE 5, SC 3) takes six. Safe to run twice: a locked series is left alone',
+		half: 'expand',
+		up: () => keepPurchaseNumberSeries(),
+	},
+	{
+		id: '0039-issued-numbers-register',
+		description:
+			'Document numbers (numbering review, 23 Dec 2026, N1): the register of issued numbers is filled from every paper numbered before it existed (invoices, notes, vouchers, receipts, challans on parcels, transfers and purchase returns, purchase papers, journals, payslips and the rest), one line per number, so a series carries on above its papers. Changes no paper, no counter and no line already there, and lists every number found on two papers for a person to look at. Safe to run twice: a line already there is left as it is',
+		half: 'expand',
+		up: () => fillRegisterOfIssuedNumbers(),
+	},
+	{
+		id: '0041-resubmitted-sms-template-ids',
+		description:
+			'MSG91 templates (owner, 23 Dec 2026): the five SMS the DLT portal rejected as promotional and that were re-submitted the same day with new words (gift card received, gift card reminder, question answered, back in stock, account activation) take their new DLT template IDs. Only an SMS row still holding its own rejected ID changes; status and the MSG91 SMS template ID stay. Safe to run twice: a row with the new ID, or with an ID staff set, is left alone',
+		half: 'expand',
+		up: () => replaceResubmittedSmsTemplateIds(),
+	},
+	{
+		id: '0043-users-and-roles-roles',
+		description:
+			'Users and Roles (approved 22 Dec 2026; the two approvals of 23 Dec): each role made before keeps its steps as permissions are split (a role holding "Change order status", "Edit orders", "Edit products", a books permission, "Close and lock months" or "Edit media" gains the permissions split from it, once, marked on the role); permissions nothing uses yet leave every role but the system ones; the starting roles (Store manager, Accountant, Auditor, Counter staff, Godown and packing, Purchases, Content and marketing, Customer support) are added by key only where no role has that key. Nobody loses a step. Safe to run twice: a marked role gains nothing more, and a role that exists is never touched',
+		half: 'expand',
+		up: () => prepareRolesForUsersAndRoles(),
+	},
+	{
+		id: '0044-users-and-roles-people',
+		description:
+			"Users and Roles: a permission list held on a person becomes extras; a person with exactly one role takes that role's level, only ever downwards (people with no role, several, or a role above their level are listed and left as they are); accounts with a first name and surname get their staff ID through the one reservation, and the rest are listed as waiting; invitations sent before the build, which carry no role, are withdrawn with an audit row and listed to send again. Nobody gains or loses access. Safe to run twice: each write is conditional on what it changes",
+		half: 'expand',
+		up: () => preparePeopleForUsersAndRoles(),
+	},
+	{
+		id: '0045-on-account-orders-charged-from-invoices',
+		description:
+			'Order to Invoice (audit verdict, 23 Dec 2026: OS-09): an order on account is charged to its business from its tax invoices, and its own account row is only a hold against the credit limit. Every on-account order invoiced before that rule gets its rows now: for each issued tax invoice the hold let go of and the invoice charged (due from the invoice day plus the credit days), and an order every piece of which is on an invoice or left out lets go of what it still holds, so a piece left out is no longer owed. Rows are only added; no posted document and no earlier row changes. Safe to run twice: each row has its invoice’s (or order’s) own id and is written only when missing',
+		half: 'expand',
+		up: () => chargeOnAccountOrdersFromInvoices(),
+	},
+	{
+		id: '0047-users-and-roles-moved-steps',
+		description:
+			'Users and Roles on the server, the place guard and the new permissions (23 Dec 2026): steps that moved onto another permission are carried to the roles made before, once, marked on the role, by the same step as migration 0043: a role holding "Edit orders" gains "Make e-invoices and e-way bills" (an order\'s e-invoice and e-way bill), one holding the cash sheet gains "Create order" and "Returns and exchanges" (a counter sale and a counter exchange), one holding "Add products" gains "Change prices" (a new product\'s price). It then lists the roles that hold "Edit customers" or the cash sheet without "Give money back", which a gift card\'s money back and a counter exchange that hands money back now also ask for: that permission is never given by a release step. Nobody else loses a step. Safe to run twice: a marked role gains nothing more, and the list only reads',
+		half: 'expand',
+		up: () => carryStepsMovedByThePlaceGuard(),
+	},
+	{
+		id: '0048-purchase-return-note-series',
+		description:
+			'Document numbers (numbering review, 23 Dec 2026, N3; owner: "Their own series"): a purchase return is sent on its own paper, the Purchase return note, in its own PR series which the company counts. Every return already sent is marked as issued on the Debit note paper, so it keeps its DN number and its Debit note print; every saved Purchase return note format gains the supplier’s bill and each line’s HSN, taxable value, GST rate and tax (no return ever printed on it before); the PR series takes six digits while it still holds the first table’s four and has issued nothing. No number, date or amount of a sent return changes. Safe to run twice: a return that says its paper, a format that has the fields and a series on six digits are left alone',
+		half: 'expand',
+		up: () => givePurchaseReturnsTheirOwnSeries(),
+	},
+	{
+		id: '0049-vouchers-per-registration',
+		description:
+			'Document numbers (numbering review, 23 Dec 2026, N4; audit A-02): a receipt voucher, a refund voucher, a payment voucher under reverse charge and a self-invoice are counted by each GST registration for itself. Refund vouchers and payment vouchers made before keep the registration they were issued under (and a payment voucher its paper); one number per registration replaces the unique rule on the number alone on refund vouchers, payment vouchers and self-invoices (the new index first, the old one dropped by name after); each registration’s counter of each moved series is raised, year by year, to the company’s counter and to the highest number the register holds for the company, so no number of the year is printed again, with one registration as with several; and issued self-invoices under a registration other than their location’s are listed for a person, never changed. Must run before the release that counts vouchers by registration issues its first one (it is an expand step). Safe to run twice: a paper that has its registration, an index already there and a counter already raised are left alone',
+		half: 'expand',
+		up: () => countVouchersPerRegistration(),
+	},
+	{
+		id: '0053-number-series-that-repeat',
+		description:
+			'Document numbers (numbering review, 23 Dec 2026, N6; audit GL-3): lists every series saved to start again each year with no year in its number that has already issued a number. Such a series is locked on that format and its first number of the next year would repeat this year’s, which the register of issued numbers refuses, so the owner is told before the year turns. Nothing is changed: no format, lock, counter or paper. Safe to run twice: it only reads',
+		half: 'expand',
+		up: () => listNumberSeriesThatRepeat(),
+	},
+	{
+		id: '0054-order-child-number-keys',
+		description:
+			'Document numbers (numbering review, 23 Dec 2026, N8): a parcel number and a payment request number (the order number with /P1, /Q1) are given once within their order, by a unique key on the order and the number, on parcels and on payment requests. Each collection is read first: an order holding a number twice is named for a person and that key waits (nothing is renumbered); otherwise the key is built by name. Safe to run twice: a key in place is left alone, and a key that waited is tried again',
+		half: 'expand',
+		up: () => keepOrderChildNumbersOnce(),
+	},
+	{
+		id: '0055-line-registration-stamps',
+		description:
+			'The books’ locks (audit NB-16, 23 Dec 2026): every voucher line carries the GST registration its location falls under, and a filed return locks by that stamp. Lines saved before were stamped with the location’s own link only, so a location with no link of its own, which the returns count under the home registration of its State, had no stamp and a filed return did not lock its vouchers. Each such line, and its voucher’s own copy of it, takes the registration the one rule gives its location. No amount, date, ledger or number changes; a line that has a stamp keeps it; a line of a filed month gains only the missing stamp, and those months are named in the answer for the accountant. Safe to run twice: a second run finds no empty stamp to fill',
+		half: 'expand',
+		up: () => stampLinesWithTheirRegistration(),
+	},
+];

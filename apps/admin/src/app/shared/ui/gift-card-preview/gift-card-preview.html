@@ -1,0 +1,90 @@
+<div
+	class="gc-card"
+	[class.gc-card-plain]="plain()"
+	[class.gc-card-dark]="!plain() && textTone() === 'dark'"
+	[class.gc-card-right]="wordsSide() === 'right'"
+	role="img"
+	[attr.aria-label]="('gc_card_label' | transloco: { amount: amount(), occasion: occasion(), name: to() })"
+>
+	@if (localArt(); as art) {
+	<img
+		class="gc-card-art"
+		[src]="art"
+		alt=""
+	/>
+	} @else if (!plain()) {
+	<picture>
+		<source
+			type="image/avif"
+			[attr.srcset]="srcset('avif')"
+			sizes="(max-width: 600px) 100vw, 640px"
+		/>
+		<source
+			type="image/webp"
+			[attr.srcset]="srcset('webp')"
+			sizes="(max-width: 600px) 100vw, 640px"
+		/>
+		<img
+			class="gc-card-art"
+			[src]="fallback()"
+			alt=""
+			loading="lazy"
+		/>
+	</picture>
+	}
+	<div
+		class="gc-face"
+		aria-hidden="true"
+	>
+		<span class="gc-face-label">
+			@if (logo(); as logo) {
+			<img
+				[src]="logo.url"
+				[attr.srcset]="logo.srcset"
+				sizes="300px"
+				alt=""
+			/>
+			} @else {
+			<b>{{ shopName() }}</b>
+			}
+		</span>
+		<span class="gc-face-title">{{ 'gc_face_title' | transloco }}</span>
+		<span class="gc-face-amount">{{ amount() }}</span>
+		@if (to() || sender()) {
+		<span class="gc-face-names">
+			@if (to()) { {{ 'gc_card_for' | transloco }}
+			<b>{{ to() }}</b>
+			} @if (to() && sender()) {
+			<span class="gc-face-dot">·</span>
+			} @if (sender()) { {{ 'gc_face_from' | transloco: { name: sender() } }} }
+		</span>
+		}
+	</div>
+	<div
+		class="gc-band"
+		aria-hidden="true"
+	>
+		<span>
+			<small>{{ 'gc_face_code' | transloco }}</small>
+			<span class="gc-band-code">{{ shownCode() }}</span>
+		</span>
+		<span class="gc-band-valid">
+			{{ 'gc_face_valid' | transloco }}
+			<b>{{ until() | date: 'MMM y' }}</b>
+		</span>
+	</div>
+	@if (safeZones()) {
+	<div
+		class="gc-zones"
+		aria-hidden="true"
+	>
+		<span class="gc-zone gc-zone-safe">{{ 'gd_zone_safe' | transloco }}</span>
+		<span class="gc-zone gc-zone-mark">{{ 'gd_zone_mark' | transloco }}</span>
+		<span class="gc-zone gc-zone-text">{{ 'gd_zone_text' | transloco }}</span>
+		<span class="gc-zone gc-zone-art">{{ 'gd_zone_art' | transloco }}</span>
+		<span class="gc-zone gc-zone-code">{{ 'gd_zone_code' | transloco }}</span>
+		<span class="gc-zone-corners">{{ 'gd_zone_corners' | transloco }}</span>
+		<span class="gc-zone-size">{{ 'gd_zone_size' | transloco }}</span>
+	</div>
+	}
+</div>

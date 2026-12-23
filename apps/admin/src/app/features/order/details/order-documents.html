@@ -1,0 +1,118 @@
+@if (documents().length) {
+<div class="card">
+	<div class="card-body">
+		<div class="title-header">
+			<h5>{{ 'doc_card_title' | transloco }}</h5>
+		</div>
+		<div class="d-none d-md-block table-responsive datatable-wrapper border-table">
+			<table class="all-package theme-table no-footer table">
+				<thead>
+					<tr>
+						<th class="text-start">{{ 'doc_document' | transloco }}</th>
+						<th>{{ 'doc_number' | transloco }}</th>
+						<th>{{ 'date' | transloco }}</th>
+						<th class="text-end">{{ 'doc_amount' | transloco }}</th>
+						<th></th>
+					</tr>
+				</thead>
+				<tbody>
+					@for (doc of documents(); track doc.kind + doc.id) {
+					<tr>
+						<td class="text-start">{{ 'doc_kind_' + doc.kind | transloco }}</td>
+						<td class="text-nowrap">
+							<ng-container *ngTemplateOutlet="number; context: { $implicit: doc }" />
+						</td>
+						<td class="text-nowrap">{{ doc.date ? day(doc.date) : '—' }}</td>
+						<td class="text-end text-nowrap">{{ doc.amountINR === null ? '—' : inr(doc.amountINR) }}</td>
+						<td>
+							<ng-container *ngTemplateOutlet="actions; context: { $implicit: doc }" />
+						</td>
+					</tr>
+					}
+				</tbody>
+			</table>
+		</div>
+		<!-- Order to Invoice brief, picture 17: on a phone each document is a small card. -->
+		<div class="d-md-none">
+			@for (doc of documents(); track doc.kind + doc.id) {
+			<div class="mb-2 rounded border p-2">
+				<div class="d-flex justify-content-between align-items-start gap-2">
+					<span>{{ 'doc_kind_' + doc.kind | transloco }}</span>
+					<ng-container *ngTemplateOutlet="actions; context: { $implicit: doc }" />
+				</div>
+				<div class="row small g-2 mt-0">
+					<div class="col-5">
+						<span class="d-block text-muted">{{ 'doc_number' | transloco }}</span>
+						<ng-container *ngTemplateOutlet="number; context: { $implicit: doc }" />
+					</div>
+					<div class="col-4">
+						<span class="d-block text-muted">{{ 'date' | transloco }}</span>
+						{{ doc.date ? day(doc.date) : '—' }}
+					</div>
+					<div class="col-3">
+						<span class="d-block text-muted">{{ 'doc_amount' | transloco }}</span>
+						{{ doc.amountINR === null ? '—' : inr(doc.amountINR) }}
+					</div>
+				</div>
+			</div>
+			}
+		</div>
+	</div>
+</div>
+}
+
+<ng-template
+	#number
+	let-doc
+>
+	{{ doc.number ?? ('doc_draft' | transloco) }} @if (doc.status && doc.number) {
+	<!-- B7-RF3: a refund voucher the gateway refused reads "Failed: try again" in red. -->
+	<small
+		class="d-block"
+		[class.text-danger]="refused(doc)"
+		[class.text-muted]="!refused(doc)"
+	>
+		{{ statusKey(doc) | transloco }}
+	</small>
+	}
+</ng-template>
+
+<ng-template
+	#actions
+	let-doc
+>
+	<ul class="d-flex justify-content-end mb-0 gap-2">
+		@if (link(doc); as to) {
+		<li>
+			<a
+				[routerLink]="to"
+				[title]="'view' | transloco"
+			>
+				<i class="ri-eye-line"></i>
+			</a>
+		</li>
+		} @else if (opensAsPdf(doc)) {
+		<li>
+			<a
+				href="javascript:void(0)"
+				[title]="'view' | transloco"
+				[class.disabled]="busy()"
+				(click)="print(doc)"
+			>
+				<i class="ri-eye-line"></i>
+			</a>
+		</li>
+		} @if (printable(doc)) {
+		<li>
+			<a
+				href="javascript:void(0)"
+				[title]="'inv_print' | transloco"
+				[class.disabled]="busy()"
+				(click)="print(doc)"
+			>
+				<i class="ri-printer-line"></i>
+			</a>
+		</li>
+		}
+	</ul>
+</ng-template>

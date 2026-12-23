@@ -1,0 +1,1020 @@
+#!/usr/bin/env bash
+# Shared by the deploy, rollback, backup and restore scripts.
+#
+# The repository is public, so GitHub Actions logs are readable by any signed-in user. Everything
+# here prints step names and pass or fail only: never an address, a host, a key or container logs.
+set -euo pipefail
+
+SAHA_TEXTILE_ROOT="${SAHA_TEXTILE_ROOT:-/opt/saha-textile}"
+export SAHA_TEXTILE_ROOT
+COMPOSE_PROJECT="${COMPOSE_PROJECT:-saha-textile}"
+
+say() { printf '%s\n' "$*"; }
+die() {
+	printf 'FAILED: %s\n' "$*" >&2
+	exit 1
+}
+
+# Runs Compose for one release folder, with that release's image digests and hostnames.
+compose_for() {
+	local release="$1"
+	shift
+	docker compose --project-name "$COMPOSE_PROJECT" --project-directory "$release" \
+		--env-file "$release/release.env" --file "$release/compose.yaml" "$@"
+}
+
+# Reads one value from a release.env without running it as shell.
+release_value() {
+	sed -n "s/^$2=//p" "$1/release.env" | tail -n 1
+}
+
+# Runs a command in one running copy of a service. Compose's own `exec` picks copy number 1, which
+# a side-by-side swap has usually replaced.
+exec_one() {
+	local release="$1" service="$2" container
+	shift 2
+	container="$(compose_for "$release" ps --quiet "$service" | head -n 1)"
+	[[ -n "$container" ]] || die "No running $service container."
+	docker exec -i "$container" "$@"
+}
+
+ops() {
+	local release="$1"
+	shift
+	compose_for "$release" --profile ops run --rm --no-deps -T ops "$@"
+}
+
+# ---- The edge's lists of copies (droplet brief R2-A) ---------------------------------------------
+# Each public part's upstream in edge.conf.template reads its servers from snippets/upstreams/<service>.conf. In
+# normal running the file names the service by its Docker name, so every copy Docker knows under it takes traffic and
+# a copy that starts or stops joins or leaves within a second. While a deploy or a restart takes copies out of
+# traffic, the file names each copy by its container's name, the leaving ones `down`, and the edge reloads gracefully:
+# requests in flight finish, new ones go to the others. <service>-backup.conf is for other servers' copies (as
+# `backup`), written by a later step; it starts empty. The edge mounts snippets/ as a folder, so it sees the files
+# without a restart.
+EDGE_UPSTREAMS="$SAHA_TEXTILE_ROOT/edge/snippets/upstreams"
+# The same lists for the link (several servers only; its settings include them).
+LINK_UPSTREAMS="$SAHA_TEXTILE_ROOT/link/upstreams"
+# A copy that fails three times in 10 seconds is skipped for the next 10.
+UPSTREAM_CHECKS='max_fails=3 fail_timeout=10s'
+# The services the edge fronts, with the port each listens on.
+EDGE_SERVICES='storefront:4200 api:4000 admin:8080'
+
+# The port the edge reaches <service> on, or nothing for a service it does not front.
+edge_port() {
+	local entry
+	for entry in $EDGE_SERVICES; do
+		[[ "${entry%%:*}" == "$1" ]] && printf '%s' "${entry#*:}"
+	done
+	return 0
+}
+
+# ---- Copies held out of traffic (scaler design §3) -----------------------------------------------------------
+# status/traffic.json, written only by bin/traffic.sh: each copy out of traffic by its container's name, with its
+# service, who took it out (the scaler, or a person's login), why and since when. Every list of copies honours it, so a
+# copy taken out stays out through a deploy's, a restart's or a scale's list until bin/traffic.sh puts it back. An
+# entry whose container no longer exists is dropped.
+TRAFFIC_STATUS="$SAHA_TEXTILE_ROOT/status/traffic.json"
+# Each service's ready address inside its copy (the scaler checks the same over the private network).
+READY_ROUTES='storefront:4200/health/ready api:4000/health/ready admin:8080/ worker:4001/health/ready'
+
+# The names of <service>'s running copies, in number order.
+running_copies() {
+	docker ps --filter "label=com.docker.compose.project=$COMPOSE_PROJECT" \
+		--filter "label=com.docker.compose.service=$1" --format '{{.Names}}' | sort -V
+}
+
+# The copies held out, one per line: "<name> <service>" (and the file pruned of containers that are gone).
+traffic_held() {
+	[[ -s "$TRAFFIC_STATUS" ]] || return 0
+	python3 - "$TRAFFIC_STATUS" "$(docker ps --all --filter "label=com.docker.compose.project=$COMPOSE_PROJECT" \
+		--format '{{.Names}}' | tr '\n' ' ')" <<'PYTHON'
+import json, os, sys
+path, existing = sys.argv[1], set(sys.argv[2].split())
+try:
+    with open(path) as old:
+        status = json.load(old)
+except (OSError, ValueError):
+    status = {}
+if not isinstance(status, dict):
+    status = {}
+held = status.get('copies') if isinstance(status.get('copies'), dict) else {}
+kept = {name: entry for name, entry in held.items() if name in existing and isinstance(entry, dict)}
+if kept != status.get('copies'):
+    status['copies'] = kept
+    with open(path + '.new', 'w') as new:
+        json.dump(status, new, indent=2)
+        new.write('\n')
+    os.chmod(path + '.new', 0o644)
+    os.replace(path + '.new', path)
+for name in sorted(kept):
+    print(name, kept[name].get('service', ''))
+PYTHON
+}
+
+# Records <name> of <service> as out of traffic: by <who>, <kind> (failing: the scaler brings it back once healthy;
+# held: only a person does), <why>.
+traffic_record() {
+	install -d -m 0755 "$(dirname "$TRAFFIC_STATUS")"
+	python3 - "$TRAFFIC_STATUS" "$@" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" <<'PYTHON'
+import json, os, sys
+path, name, service, who, kind, why, since = sys.argv[1:]
+try:
+    with open(path) as old:
+        status = json.load(old)
+except (OSError, ValueError):
+    status = {}
+if not isinstance(status, dict):
+    status = {}
+if not isinstance(status.get('copies'), dict):
+    status['copies'] = {}
+status['copies'][name] = {'service': service, 'by': who, 'kind': kind, 'reason': why, 'since': since}
+with open(path + '.new', 'w') as new:
+    json.dump(status, new, indent=2)
+    new.write('\n')
+os.chmod(path + '.new', 0o644)
+os.replace(path + '.new', path)
+PYTHON
+}
+
+# Puts <name> back: its entry goes.
+traffic_forget() {
+	[[ -s "$TRAFFIC_STATUS" ]] || return 0
+	python3 - "$TRAFFIC_STATUS" "$1" <<'PYTHON'
+import json, os, sys
+path, name = sys.argv[1:]
+try:
+    with open(path) as old:
+        status = json.load(old)
+except (OSError, ValueError):
+    status = {}
+if not isinstance(status, dict) or not isinstance(status.get('copies'), dict):
+    status = {'copies': {}}
+status['copies'].pop(name, None)
+with open(path + '.new', 'w') as new:
+    json.dump(status, new, indent=2)
+    new.write('\n')
+os.chmod(path + '.new', 0o644)
+os.replace(path + '.new', path)
+PYTHON
+}
+
+# True when <container> of <service> answers its ready address from inside.
+copy_ready() {
+	local entry route=''
+	for entry in $READY_ROUTES; do
+		[[ "${entry%%:*}" == "$2" ]] && route="${entry#*:}"
+	done
+	[[ -n "$route" ]] && docker exec "$1" wget -q -O /dev/null -T 2 "http://127.0.0.1:$route" >/dev/null 2>&1
+}
+
+# Writes <service>'s list: with no copy named, by the service's name; else one line per copy, `name` taking traffic,
+# `name:down` taken out. A copy held out (status/traffic.json) is `down` whatever the caller says, and while any copy
+# of the service is held the list names every running copy instead of the service. Replaced in one move, so the edge
+# never reads half a file.
+write_upstream() {
+	local service="$1" port file copy name held
+	shift
+	port="$(edge_port "$service")"
+	[[ -n "$port" ]] || return 0
+	held=" $(traffic_held | awk -v service="$service" '$2 == service { print $1 }' | tr '\n' ' ')"
+	if (($# == 0)) && [[ -n "${held// /}" ]]; then
+		for name in $(running_copies "$service"); do set -- "$@" "$name"; done
+	fi
+	install -d -m 0755 "$EDGE_UPSTREAMS"
+	file="$EDGE_UPSTREAMS/$service.conf"
+	{
+		printf '# The edge'"'"'s copies of %s, written by bin/lib.sh; a deploy writes it again.\n' "$service"
+		(($# > 0)) || printf 'server %s:%s resolve %s;\n' "$service" "$port" "$UPSTREAM_CHECKS"
+		for copy in "$@"; do
+			name="${copy%:down}"
+			if [[ "$copy" == *:down || "$held" == *" $name "* ]]; then
+				printf 'server %s:%s resolve down;\n' "$name" "$port"
+			else
+				printf 'server %s:%s resolve %s;\n' "$name" "$port" "$UPSTREAM_CHECKS"
+			fi
+		done
+	} >"$file.new"
+	chmod 0644 "$file.new"
+	# The link takes the same list for the other servers' connections to these copies (several servers only), so a
+	# copy taken out of traffic, or stopping within its grace, gets none from them either.
+	install -d -m 0755 "$LINK_UPSTREAMS"
+	cp "$file.new" "$LINK_UPSTREAMS/$service.conf.new" && mv "$LINK_UPSTREAMS/$service.conf.new" "$LINK_UPSTREAMS/$service.conf"
+	mv "$file.new" "$file"
+	file="$EDGE_UPSTREAMS/$service-backup.conf"
+	[[ -e "$file" ]] || { : >"$file" && chmod 0644 "$file"; }
+}
+
+# True when <release> runs an edge on this server and the edge fronts <service>.
+fronted() {
+	[[ -n "$(edge_port "$2")" && "$(release_services "$1")" == *" edge "* ]]
+}
+
+# A container's own name (saha-textile-api-3), which Docker's DNS answers to on the private network.
+container_name() {
+	docker inspect --format '{{.Name}}' "$1" | sed 's|^/||'
+}
+
+# Reloads the edge gracefully when it runs here and its live settings read the lists. Until the first release with
+# them is live, the edge finds the copies its own way and there is nothing to reload. A refused reload keeps the
+# list the edge has, so a swap goes on as before.
+reload_edge() {
+	local release="$1"
+	# The link, when it runs and reads the lists too.
+	if grep -qF 'upstreams/' "$SAHA_TEXTILE_ROOT/link/nginx.conf" 2>/dev/null &&
+		[[ -n "$(compose_for "$release" ps --quiet link 2>/dev/null)" ]]; then
+		compose_for "$release" exec -T link sh -c \
+			'nginx -t -q -c /etc/nginx/link/nginx.conf && nginx -s reload -c /etc/nginx/link/nginx.conf' >/dev/null 2>&1 ||
+			warn 'The link did not take its new list of copies; it keeps the one it has.'
+	fi
+	grep -qF 'snippets/upstreams/' "$SAHA_TEXTILE_ROOT/edge/templates/default.conf.template" 2>/dev/null || return 0
+	[[ -n "$(compose_for "$release" ps --quiet edge 2>/dev/null)" ]] || return 0
+	compose_for "$release" exec -T edge sh -c 'nginx -t -q && nginx -s reload' >/dev/null 2>&1 ||
+		warn 'The edge did not take its new list of copies; it keeps the one it has.'
+}
+
+# Takes <leaving> (container ids, short or long) out of the edge's traffic for <service>, every other running copy
+# kept in; nothing when the edge does not front it here, or when no other copy would be left to answer (a copy held
+# out of traffic answers nothing).
+take_out_of_traffic() {
+	local release="$1" service="$2" leaving=' ' copy name names=() others=0 held
+	fronted "$release" "$service" || return 0
+	held=" $(traffic_held | awk '{ print $1 }' | tr '\n' ' ')"
+	for copy in $3; do leaving+="$(container_name "$copy") "; done
+	for copy in $(compose_for "$release" ps --quiet "$service"); do
+		name="$(container_name "$copy")"
+		if [[ "$leaving" == *" $name "* ]]; then
+			names+=("$name:down")
+		else
+			names+=("$name")
+			[[ "$held" == *" $name "* ]] || others=$((others + 1))
+		fi
+	done
+	((others > 0)) || return 0
+	write_upstream "$service" "${names[@]}"
+	reload_edge "$release"
+}
+
+# Back to the list by name: every copy Docker knows takes traffic again.
+back_in_traffic() {
+	fronted "$1" "$2" || return 0
+	write_upstream "$2"
+	reload_edge "$1"
+}
+
+# ---- Side-by-side swaps -----------------------------------------------------------------------
+# A deploy starts the new copies next to the old ones and waits until they are ready. The edge then stops sending new
+# requests to the old copies, which stop gently within their own grace (each part's stop_grace_period): they finish
+# what they hold first. No visitor sees a gap and no request is dropped. A new container that never gets ready is
+# removed, and the old one keeps serving.
+
+# Ready, not only alive: the API answers /health/ready (its database reachable, and not draining), and the shop its own
+# /health/ready (it has drawn its first page and is not stopping; a full page queue never makes it unready). Other
+# services are ready once their own health check passes.
+ready_check() {
+	case "$2" in
+	api) docker exec "$1" wget -q -O /dev/null -T 5 http://127.0.0.1:4000/health/ready >/dev/null 2>&1 ;;
+	storefront) docker exec "$1" wget -q -O /dev/null -T 5 http://127.0.0.1:4200/health/ready >/dev/null 2>&1 ;;
+	*) return 0 ;;
+	esac
+}
+
+# Waits for a container's health check (and for <service>'s readiness), or for it to be running when the image has
+# none.
+wait_ready() {
+	local container="$1" service="${2:-}" deadline=$((SECONDS + ${HEALTH_TIMEOUT:-180})) state
+	while ((SECONDS < deadline)); do
+		state="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$container" 2>/dev/null || echo gone)"
+		case "$state" in
+		healthy) ready_check "$container" "$service" && return 0 ;;
+		# Only an image without a health check reports plain `running`; one with a check says `starting`.
+		running) sleep 2 && return 0 ;;
+		unhealthy | exited | dead | gone) return 1 ;;
+		esac
+		sleep 1
+	done
+	return 1
+}
+
+# ---- How many copies run (droplet brief SC4) ---------------------------------------------------------------
+# A change of copies without a deploy (bin/scale.sh: a person through the Scale workflow, later the server's scaler) is
+# recorded in status/scale.json. A deploy keeps that count, never fewer than the layout's own count for the part
+# (layout/scaling.env, written by the deploy from the layout's copies), so a raised `copies:` reaches a running server
+# and a scale made since the last deploy survives the next one.
+SCALE_STATUS="$SAHA_TEXTILE_ROOT/status/scale.json"
+
+# One setting of a release's layout/scaling.env, or nothing (a release from before it).
+scaling_value() {
+	[[ -f "$1/layout/scaling.env" ]] || return 0
+	sed -n "s/^$2=//p" "$1/layout/scaling.env" | tail -n 1
+}
+
+# The count recorded for <service> by the last scale, or nothing.
+scale_recorded() {
+	[[ -s "$SCALE_STATUS" ]] || return 0
+	python3 - "$SCALE_STATUS" "$1" <<'PYTHON' 2>/dev/null || true
+import json, sys
+try:
+    copies = json.load(open(sys.argv[1])).get('services', {}).get(sys.argv[2], {}).get('copies')
+except Exception:
+    copies = None
+if isinstance(copies, int) and 1 <= copies <= 4:
+    print(copies)
+PYTHON
+}
+
+# How many copies of <service> a deploy runs: the count recorded by the last scale, else the <running> count, and never
+# fewer than the layout's own count. Nothing for a service no layout counts and that runs none (a first start).
+swap_target() {
+	local release="$1" service="$2" running="$3" target standing
+	target="$(scale_recorded "$service")"
+	target="${target:-$running}"
+	standing="$(scaling_value "$release" "STANDING_$(printf '%s' "$service" | tr '[:lower:]' '[:upper:]')")"
+	if [[ -n "$standing" ]] && ((standing > target)); then target="$standing"; fi
+	((target > 0)) && printf '%s' "$target"
+	return 0
+}
+
+# Works for any number of copies, the worker's too: the new copies run beside the old ones, then the old ones go. As
+# many new copies start as swap_target says, so the count is the one recorded, or the layout's own when higher.
+swap_in() {
+	local release="$1" service="$2" old new count target container
+	old="$(compose_for "$release" ps --quiet "$service")"
+	count="$(printf '%s' "$old" | grep -c . || true)"
+	target="$(swap_target "$release" "$service" "$count")"
+	if [[ -z "$old" ]]; then
+		compose_for "$release" up --detach --no-deps --wait --wait-timeout "${HEALTH_TIMEOUT:-180}" \
+			${target:+--scale "$service=$target"} "$service" >/dev/null
+		return
+	fi
+	compose_for "$release" up --detach --no-deps --no-recreate --scale "$service=$((count + target))" "$service" >/dev/null 2>&1
+	new="$(compose_for "$release" ps --quiet "$service" | grep -v -x -F "$old" || true)"
+	for container in $new; do
+		if ! wait_ready "$container" "$service"; then
+			for container in $new; do docker rm --force "$container" >/dev/null 2>&1; done
+			return 1
+		fi
+	done
+	[[ -n "$new" ]] || return 1
+	take_out_of_traffic "$release" "$service" "$old"
+	# Nginx re-reads Docker's DNS every second; give it time to send traffic to the new copies.
+	sleep 3
+	for container in $old; do
+		# No --time: the container's own grace, from its stop_grace_period.
+		docker stop "$container" >/dev/null
+		docker rm "$container" >/dev/null
+	done
+	back_in_traffic "$release" "$service"
+}
+
+# The edge reads its config from a fixed folder, so a new release reloads it instead of restarting.
+# Only a change of hostnames or ports, which live in the container's environment, recreates it.
+# Every list of copies goes back to by name: whatever a deploy, restart or scaler left, the copies running now are the
+# release's.
+sync_edge() {
+	local release="$1" edge="$SAHA_TEXTILE_ROOT/edge" fingerprint entry
+	mkdir -p "$edge/templates" "$edge/snippets" "$edge/public" "$edge/fallback"
+	for entry in $EDGE_SERVICES; do write_upstream "${entry%%:*}"; done
+	# The other servers' copies of the public parts this server runs, as backup (R3-E d): used only when none of this
+	# server's own copies can answer. Empty for a part on this server only.
+	for entry in $EDGE_SERVICES; do : >"$EDGE_UPSTREAMS/${entry%%:*}-backup.conf"; done
+	for entry in $(layout_value "$release" EDGE_BACKUPS); do
+		printf 'server %s resolve backup %s;\n' "${entry#*:}" "$UPSTREAM_CHECKS" >"$EDGE_UPSTREAMS/${entry%%:*}-backup.conf"
+	done
+	# One more line per request that reached a copy, to the server's scaler (scaler design §2); none without a scaler.
+	if [[ "$(release_services "$release")" == *" scaler "* ]]; then
+		printf 'access_log syslog:server=%s:5514,tag=edge_upstream,nohostname edge_upstream if=$upstream_used;\n' \
+			"$(release_value "$release" PRIVATE_SCALER_ADDRESS)" >"$edge/snippets/scaler-log.conf"
+	else
+		: >"$edge/snippets/scaler-log.conf"
+	fi
+	# The private health listener (several servers only): /ready/<part> through the part's own upstream, 404 else.
+	if [[ -n "$(layout_value "$release" PRIVATE_IP)" ]]; then
+		cat >"$edge/snippets/private-health.conf" <<'NGINX'
+server {
+	listen 8091;
+	access_log off;
+	proxy_http_version 1.1;
+	proxy_set_header Connection "";
+	proxy_connect_timeout 2s;
+	proxy_read_timeout 5s;
+	location = /ready/shop {
+		proxy_pass http://storefront/health/ready;
+	}
+	location = /ready/api {
+		proxy_pass http://api/health/ready;
+	}
+	location = /ready/admin {
+		proxy_pass http://admin/;
+	}
+	location / {
+		return 404;
+	}
+}
+NGINX
+	else
+		: >"$edge/snippets/private-health.conf"
+	fi
+	cp "$release/nginx/edge.conf.template" "$edge/templates/default.conf.template"
+	cp "$release"/nginx/proxy.conf "$release"/nginx/tls-*.conf "$release"/nginx/edge-*.conf "$edge/snippets/"
+	cp "$release/public/storefront.config.json" "$edge/public/storefront.config.json"
+	fingerprint="$(grep -E '^(EDGE_|STOREFRONT_HOST|ADMIN_HOST|API_HOST|CDN_HOST|SPACES_HOST|CCAVENUE_HOST|PAYMENT_RETURN_PATH|PRIVATE_)' "$release/release.env" | sort | cksum)"
+	if [[ -n "$(compose_for "$release" ps --quiet edge)" && "$(cat "$edge/env.fingerprint" 2>/dev/null)" == "$fingerprint" ]]; then
+		compose_for "$release" exec -T edge sh -c \
+			'/docker-entrypoint.d/20-envsubst-on-templates.sh >/dev/null && nginx -t -q && nginx -s reload 2>/dev/null'
+	else
+		compose_for "$release" up --detach --no-deps --force-recreate edge >/dev/null
+		printf '%s\n' "$fingerprint" >"$edge/env.fingerprint"
+	fi
+}
+
+# The services a release's compose file runs on this server, one line: " api worker edge " (with spaces round
+# each, so a test can look for " name "). A layout gives each server only its own parts (layouts/README.md).
+release_services() {
+	printf ' %s ' "$(compose_for "$1" config --services 2>/dev/null | tr '\n' ' ')"
+}
+
+# Every app container is replaced on every deploy, even with the same image, because Compose does
+# not notice a changed secret file and a rotated secret must reach the running apps. Only the apps this
+# release runs here: every one with a single server, this server's own with a layout. `no-edge` leaves the
+# edge for its own wave (deploy-wave.sh).
+swap_apps() {
+	local release="$1" edge="${2:-edge}" service services
+	services="$(release_services "$release")"
+	# The worker too (droplet brief F-DRAIN): its new copy starts taking jobs before the old one stops, and the old
+	# one finishes the jobs it holds within its grace instead of being cut off mid-way.
+	for service in api storefront admin portal worker; do
+		[[ "$services" == *" $service "* ]] || continue
+		swap_in "$release" "$service" || return 1
+	done
+	# The console keeps its own database, so it never runs twice side by side; the tunnels follow what they serve. The
+	# scaler holds a fixed address, so it is replaced, never doubled.
+	for service in console console-tunnel portal-tunnel scaler; do
+		[[ "$services" == *" $service "* ]] || continue
+		compose_for "$release" up --detach --no-deps --force-recreate "$service" >/dev/null
+	done
+	if [[ "$edge" == edge && "$services" == *" edge "* ]]; then sync_edge "$release"; fi
+}
+
+# ---- Layouts: parts on several servers (Servers Anywhere brief A) --------------------------------------
+# A layout's release carries layout/server.env (scripts/deploy/layout/split.mjs): this server's name, its
+# parts and services, its private address when other servers reach it here, its data volume. A release
+# without it is the one-server arrangement, which runs exactly as before.
+
+# One value of layout/server.env, or nothing.
+layout_value() {
+	[[ -f "$1/layout/server.env" ]] || return 0
+	sed -n "s/^$2=//p" "$1/layout/server.env" | tail -n 1
+}
+
+# The link (Nginx, TLS both ways) reads its files from the server's own folder, like the edge, so a new
+# release replaces them and reloads it. A release with no link/ has nothing to do here.
+sync_link() {
+	local release="$1" link="$SAHA_TEXTILE_ROOT/link" name
+	[[ -f "$release/link/nginx.conf" ]] || return 0
+	install -d -m 0755 "$link"
+	install -d -m 0700 "$link/certs"
+	install -m 0644 "$release/link/nginx.conf" "$link/nginx.conf"
+	for name in ca.pem link.pem; do install -m 0644 "$release/link/certs/$name" "$link/certs/$name"; done
+	install -m 0600 "$release/link/certs/link.key" "$link/certs/link.key"
+	# The lists of copies the link's settings include, by the part's name until a change writes them (write_upstream).
+	for name in $EDGE_SERVICES; do
+		[[ -f "$LINK_UPSTREAMS/${name%%:*}.conf" ]] || write_upstream "${name%%:*}"
+	done
+	compose_for "$release" up --detach --no-deps link >/dev/null
+	compose_for "$release" exec -T link sh -c \
+		'nginx -t -q -c /etc/nginx/link/nginx.conf && nginx -s reload -c /etc/nginx/link/nginx.conf 2>/dev/null'
+	say 'Link up to date'
+}
+
+# Stops what <leaving> ran here that <target> does not: a part that moved to another server, or every part of
+# a server that left the layout. Data services are stopped, never removed, so their data and container stay
+# for move-part.sh's undo; everything else is removed.
+retire_extra() {
+	local leaving="$1" target="$2" keep service containers
+	keep="$(release_services "$target")"
+	for service in $(compose_for "$leaving" config --services 2>/dev/null); do
+		[[ "$keep" == *" $service "* ]] && continue
+		containers="$(compose_for "$leaving" ps --all --quiet "$service")"
+		[[ -n "$containers" ]] || continue
+		# shellcheck disable=SC2086 # one container id per word; each stops within its own grace
+		docker stop $containers >/dev/null
+		case "$service" in
+		mongo | redis | meilisearch) ;;
+		# shellcheck disable=SC2086
+		*) docker rm $containers >/dev/null ;;
+		esac
+		say "Stopped $service: this server no longer runs it"
+	done
+}
+
+# The API's search key on a search server: made from its fixed id (SEARCH_KEY_UID, in layout/server.env with several
+# servers, in release.env with one), so its value is the one the deploy worked out for the API servers (split.mjs),
+# every search copy with the same master key accepts it, and this server sends nothing back. Nothing for a release
+# that names no id (one made before it).
+search_key_uid() {
+	local uid
+	uid="$(layout_value "$1" SEARCH_KEY_UID)"
+	[[ -n "$uid" ]] || uid="$(release_value "$1" SEARCH_KEY_UID)"
+	printf '%s' "$uid"
+}
+
+ensure_layout_search_key() {
+	local release="$1" uid
+	uid="$(search_key_uid "$release")"
+	[[ -n "$uid" ]] || return 0
+	say 'Making sure the API search key is there'
+	compose_for "$release" exec -T -e KEY_UID="$uid" meilisearch sh -c '
+		master="$(sed -n "s/^master_key *= *\"\(.*\)\"/\1/p" /run/secrets/meilisearch.toml)"
+		keys="http://127.0.0.1:${SEARCH_PORT:-7700}/keys"
+		code="$(curl -s -o /dev/null -w "%{http_code}" -H "Authorization: Bearer $master" "$keys/$KEY_UID")"
+		[ "$code" = 200 ] && exit 0
+		curl -fsS -o /dev/null -X POST -H "Authorization: Bearer $master" -H "Content-Type: application/json" \
+			--data "{\"uid\":\"$KEY_UID\",\"name\":\"Saha Textile API\",\"actions\":[\"*\"],\"indexes\":[\"*\"],\"expiresAt\":null}" \
+			"$keys"'
+}
+
+# ---- The data services' own secrets ---------------------------------------------------------
+# MongoDB, Redis and Meilisearch outlive every release and read these files from the server's own
+# folder (compose.yaml). A release may change them only when it was started with rotation; each
+# change is made on the running service, so nothing restarts unless a new keyfile is to be used now.
+
+DATA_SECRET_FILES='mongo-keyfile mongo-root-username mongo-root-password mongo-app-password mongo-monitor-password redis-password meilisearch.toml'
+DATA_SECRETS="$SAHA_TEXTILE_ROOT/data-secrets"
+# The order changes are made in: the administrator first, because every later step logs in with it.
+ROTATION_ORDER='mongo-root-password mongo-app-password mongo-monitor-password redis-password meilisearch.toml mongo-keyfile'
+
+# ---- Who may read each secret file ----------------------------------------------------------------
+# Compose mounts a secret as the file itself (outside swarm its uid and mode settings do nothing), and the scaler its
+# settings file the same way, so the container meets the host's owner and mode. Each file belongs to the user its
+# container runs as and is readable by that user alone (0400): the API's settings to the node image's user (the API and
+# the worker run as it), the scaler's settings (env/scaler.env) to the scaler's user, the database's files to MongoDB's
+# user (its image reads MONGO_INITDB_ROOT_*_FILE after dropping to it), a tunnel's token to cloudflared's (it runs as
+# distroless's nonroot user), and every other file to root (Redis, its Sentinels and search run as root; Docker itself
+# reads the env files; env/rotation.env is for root alone). Root in a container still reads them all.
+# secret-owners.test.mjs checks these users against the images.
+NODE_UID=1000
+MONGO_UID=999
+TUNNEL_UID=65532
+
+# The owner of the secret file <name>.
+secret_owner() {
+	case "$1" in
+	api.env) printf '%s' "$NODE_UID" ;;
+	scaler.env) printf '%s' "$SCALER_UID" ;;
+	mongo-*) printf '%s' "$MONGO_UID" ;;
+	*-tunnel-token) printf '%s' "$TUNNEL_UID" ;;
+	*) printf '0' ;;
+	esac
+}
+
+# Gives every file in each <folder> to its owner, readable by it alone: a release's secrets/ and env/ before any of
+# its containers starts, and data-secrets/. A file rewritten in place later keeps both. Only root can give a file away,
+# and a server's deploy always runs as root; the production proof runs as the Mac's own user, so it checks
+# secret_owner against each running container's user instead (scripts/production-proof.sh).
+own_secrets() {
+	local folder file owner
+	[[ "$(id -u)" == 0 ]] || return 0
+	for folder in "$@"; do
+		[[ -d "$folder" ]] || continue
+		for file in "$folder"/*; do
+			[[ -f "$file" ]] || continue
+			owner="$(secret_owner "${file##*/}")"
+			chown "$owner:$owner" "$file" && chmod 0400 "$file" || die "${file##*/} could not be given to its reader."
+		done
+	done
+}
+
+# The names whose file in <release>/secrets differs from the server's copy (a missing copy is not a change).
+data_secrets_changed() {
+	local release="$1" name out=''
+	for name in $DATA_SECRET_FILES; do
+		[[ -e "$DATA_SECRETS/$name" ]] || continue
+		cmp -s "$release/secrets/$name" "$DATA_SECRETS/$name" || out+=" $name"
+	done
+	printf '%s' "${out# }"
+}
+
+# Rewrites a server copy in place: each data service mounts its file as a single file and keeps its inode.
+put_data_secret() {
+	cat "$1" >"$DATA_SECRETS/$2"
+}
+
+# Sets the administrator's password to the server's copy, logging in with the one in <file>. Already
+# set (a repeated step) is fine. The passwords pass through standard input and files, never a log.
+change_root_password() {
+	local release="$1" current="$2"
+	exec_one "$release" mongo sh -c '
+		read -r current || [ -n "$current" ]
+		user="$(cat /run/secrets/mongo-root-username)"
+		target="$(cat /run/secrets/mongo-root-password)"
+		ping="db.adminCommand({ ping: 1 }).ok"
+		port="${MONGO_PORT:-27017}"
+		mongosh --quiet --port "$port" -u "$user" -p "$target" --authenticationDatabase admin admin --eval "$ping" >/dev/null 2>&1 && exit 0
+		mongosh --quiet --port "$port" -u "$user" -p "$current" --authenticationDatabase admin admin --eval \
+			"db.changeUserPassword(\"$user\", require(\"fs\").readFileSync(\"/run/secrets/mongo-root-password\", \"utf8\").replace(/\\n+\$/, \"\"))" >/dev/null
+	' <"$current"
+}
+
+# Sets Redis's password to the server's copy on the running server, logging in with the one in <file>.
+# Clients already signed in stay signed in; the file is read again at the next start.
+change_redis_password() {
+	local release="$1" current="$2"
+	exec_one "$release" redis sh -c '
+		read -r current || [ -n "$current" ]
+		target="$(cat /run/secrets/redis-password)"
+		port="${REDIS_PORT:-6379}"
+		REDISCLI_AUTH="$target" redis-cli -p "$port" --no-auth-warning ping 2>/dev/null | grep -q PONG && exit 0
+		# A standby logs in to the main with the same password (masterauth), so both change together.
+		printf "%s" "$target" | REDISCLI_AUTH="$current" redis-cli -p "$port" --no-auth-warning -x CONFIG SET masterauth >/dev/null &&
+		printf "%s" "$target" | REDISCLI_AUTH="$current" redis-cli -p "$port" --no-auth-warning -x CONFIG SET requirepass | grep -q OK
+	' <"$current"
+}
+
+# Restarts one data service and waits until it is healthy again.
+restart_data_service() {
+	local release="$1" service="$2" container
+	container="$(compose_for "$release" ps --quiet "$service" | head -n 1)"
+	[[ -n "$container" ]] || return 1
+	docker restart "$container" >/dev/null
+	wait_ready "$container"
+}
+
+# Makes the running data services use <release>'s files for <names>, keeping the server's old copies
+# in <before> (private) so a failure can put them back. <restart> 1 restarts MongoDB for a new keyfile;
+# otherwise the keyfile is used from MongoDB's next start (a single member checks it against no one). A database of
+# several members always changes its keyfile in two rolling restarts: both keys first, then the new one alone.
+rotate_data_secrets() {
+	local release="$1" before="$2" restart="$3" names=" $4 " name
+	install -d -m 0700 "$before"
+	for name in $ROTATION_ORDER; do
+		[[ "$names" == *" $name "* ]] || continue
+		cp -p "$DATA_SECRETS/$name" "$before/$name"
+		put_data_secret "$release/secrets/$name" "$name"
+		case "$name" in
+		mongo-root-password) change_root_password "$release" "$before/$name" || {
+			say 'The database administrator password could not be changed.'
+			return 1
+		} ;;
+		redis-password) change_redis_password "$release" "$before/$name" || {
+			say 'The Redis password could not be changed.'
+			return 1
+		} ;;
+		meilisearch.toml) restart_data_service "$release" meilisearch || {
+			say 'Search did not come back with its new key.'
+			return 1
+		} ;;
+		mongo-keyfile) if in_member_set "$release"; then
+			# Both keys until every member has restarted with them (this wave's last member, then the live step).
+			two_key_keyfile "$before/$name" "$release/secrets/$name" >"$DATA_SECRETS/$name"
+			touch "$release/.keyfile-two"
+		elif [[ "$restart" == 1 ]]; then
+			restart_data_service "$release" mongo || {
+				say 'The database did not come back with its new keyfile.'
+				return 1
+			}
+		fi ;;
+		esac
+		# The app and monitor passwords are set by ensure_database, which runs next.
+		say "data-secrets/$name changed"
+	done
+}
+
+# Puts back every server copy rotate_data_secrets changed, and the running services with them.
+# It tries every step even when one fails, then says which needs a hand over SSH.
+restore_data_secrets() {
+	local release="$1" before="$2" name failed=''
+	[[ -d "$before" ]] || return 0
+	for name in $ROTATION_ORDER; do
+		[[ -e "$before/$name" ]] || continue
+		put_data_secret "$before/$name" "$name"
+		case "$name" in
+		mongo-root-password) (change_root_password "$release" "$release/secrets/$name") || failed+=" $name" ;;
+		redis-password) (change_redis_password "$release" "$release/secrets/$name") || failed+=" $name" ;;
+		meilisearch.toml) (restart_data_service "$release" meilisearch) || failed+=" $name" ;;
+		esac
+		say "data-secrets/$name put back"
+	done
+	if [[ -e "$before/mongo-app-password" || -e "$before/mongo-monitor-password" ]]; then
+		(ensure_database "$release") || failed+=' mongo-app-password'
+	fi
+	rm -rf "$before"
+	[[ -z "$failed" ]] || say "FAILED to put back:$failed. Use SSH."
+}
+
+# ---- The database's members (F-MONGO-SET; owner pick R3-C a) ---------------------------------------------
+# bin/mongo-members.js does the work in mongosh; these pass it its settings from the release's layout/server.env.
+# A database of one member is named mongo:27017 on a single server. In a layout each member carries its server's own
+# name and its port (MONGO_MEMBER_HOST, <server>.mongo.<environment>.internal:<27017 + its place among the members>),
+# which its container answers to and the other servers reach through the link. MONGO_MEMBERS lists every member in
+# the layout's order (empty for one member) and MONGO_NEVER_LEADS those that never become the primary.
+
+# The members of a database of several members, one per line; nothing for one member.
+database_members() {
+	layout_value "$1" MONGO_MEMBERS | tr ',' '\n' | sed '/^$/d'
+}
+
+# True when <release> runs a member of a database of several members.
+in_member_set() {
+	[[ "$(database_members "$1" | sed -n '2p')" != '' ]]
+}
+
+# True when this server's member is the last the layout lists: its wave adds the last member and removes the ones
+# the layout dropped, and it restarts every member for a new keyfile once each holds it.
+last_member() {
+	[[ "$(database_members "$1" | tail -n 1)" == "$(layout_value "$1" MONGO_MEMBER_HOST)" ]]
+}
+
+# mongosh with the administrator's login, the script on standard input, its own output kept off the log (its errors
+# are not: they name members and steps only).
+MONGO_SCRIPT='umask 077
+cat >/tmp/members.js
+mongosh --quiet --port "${MONGO_PORT:-27017}" --username "$(cat /run/secrets/mongo-root-username)" \
+	--password "$(cat /run/secrets/mongo-root-password)" --authenticationDatabase admin admin /tmp/members.js >/dev/null
+status=$?
+rm -f /tmp/members.js
+exit $status'
+
+# Safe to repeat. Starts the replica set once (on the layout's first member only), adds this server's member to it
+# and waits until it has copied the data, sets the members' priorities, removes members the layout dropped (from the
+# last member's wave), then sets the app user's password from the server's copy and the Release Console's read-only
+# monitor login when its password is set (Release Path brief Q9): server figures, index use and the slow-query log;
+# it can read no shop data and write nothing. A one-member set whose name differs (a move, or a first layout) is
+# renamed, by force when the member cannot find itself under its old name.
+ensure_database() {
+	local release="$1" database user settings="$1/secrets/api.env" member
+	say 'Preparing the database'
+	[[ -f "$settings" ]] || settings="$release/secrets/data.env"
+	database="$(sed -n 's/^MONGODB_DB_NAME=//p' "$settings")"
+	user="$(sed -n 's/^MONGODB_USERNAME=//p' "$settings")"
+	member="$(layout_value "$release" MONGO_MEMBER_HOST)"
+	compose_for "$release" exec -T -e MODE=prepare -e APP_DATABASE="$database" -e APP_USER="$user" \
+		-e MEMBER="${member:-mongo:27017}" -e MEMBERS="$(layout_value "$release" MONGO_MEMBERS)" \
+		-e NEVER_LEADS="$(layout_value "$release" MONGO_NEVER_LEADS)" mongo sh -c "$MONGO_SCRIPT" \
+		<"$release/bin/mongo-members.js"
+}
+
+# Restarts every member of the database once, one at a time, for a new keyfile: secondaries first, then the primary
+# steps down and restarts. From a one-off container of the database's image (no database of its own, the same
+# secrets), so restarting this server's own member never stops it; each member comes back by itself.
+roll_database() {
+	local release="$1"
+	say 'Restarting the database members one at a time for the keyfile'
+	compose_for "$release" run --rm --no-deps -T --entrypoint sh -e MODE=roll \
+		-e MEMBER="$(layout_value "$release" MONGO_MEMBER_HOST)" -e MEMBERS="$(layout_value "$release" MONGO_MEMBERS)" \
+		mongo -c 'umask 077
+cat >/tmp/members.js
+mongosh --quiet --nodb /tmp/members.js >/dev/null' <"$release/bin/mongo-members.js"
+}
+
+# The keyfile a database of several members uses while its key changes: the old key and the new one (MongoDB accepts
+# either and tries both), so members restarted with it still reach members that have not been (MongoDB's own
+# procedure for rotating a replica set's keyfile). <old> and <new> are single-key files.
+two_key_keyfile() {
+	printf -- "- '%s'\n- '%s'\n" "$(tr -d '[:space:]' <"$1")" "$(tr -d '[:space:]' <"$2")"
+}
+
+# ---- The server's scaler (scaler design §1, §2) -----------------------------------------------------------
+# Its folder: host/ (root writes, the scaler reads: layout.json, the live release's layout/scaling.json), requests/ and
+# out/ (the scaler writes as its own user, root and the agent read). The host helper is a systemd unit whose script is
+# the live release's own bin/scaler-host.sh; first-boot.yaml installs it, and a server made before it gets it here.
+SCALER_ROOT="$SAHA_TEXTILE_ROOT/scaler"
+# The scaler runs as the node image's own user.
+SCALER_UID=1000
+SCALER_HOST_UNIT="${SCALER_HOST_UNIT:-/etc/systemd/system/saha-textile-scaler-host.service}"
+
+# The unit's text, as first-boot.yaml writes it (a test keeps the two in step).
+scaler_host_unit() {
+	cat <<'UNIT'
+[Unit]
+Description=Saha Textile scaler host helper
+After=docker.service
+Requires=docker.service
+[Service]
+ExecStart=/bin/bash /opt/saha-textile/current/bin/scaler-host.sh
+Restart=always
+RestartSec=30
+[Install]
+WantedBy=multi-user.target
+UNIT
+}
+
+# The scaler follows <release>, once it is live: its rules, and the host helper started again on the release's own
+# script. Its settings file was given to its user before it started (own_secrets, in deploy.sh and the stage wave).
+# Never fails a deploy: a problem is one WARNING line.
+sync_scaler() {
+	local release="$1"
+	[[ "$(release_value "$release" DEPLOY_ENV)" != local ]] || return 0
+	# status/ too: the scaler reads who is out and the last scale there (read only).
+	mkdir -p "$SCALER_ROOT/host" "$SCALER_ROOT/requests" "$SCALER_ROOT/out" "$SAHA_TEXTILE_ROOT/status"
+	chmod 0755 "$SCALER_ROOT" "$SCALER_ROOT/host" "$SCALER_ROOT/requests" "$SCALER_ROOT/out"
+	chown "$SCALER_UID:$SCALER_UID" "$SCALER_ROOT/requests" "$SCALER_ROOT/out" 2>/dev/null ||
+		warn 'The scaler cannot write its requests: give scaler/requests and scaler/out to its user over SSH.'
+	if [[ -f "$release/layout/scaling.json" ]]; then
+		install -m 0644 "$release/layout/scaling.json" "$SCALER_ROOT/host/layout.json.new" &&
+			mv "$SCALER_ROOT/host/layout.json.new" "$SCALER_ROOT/host/layout.json"
+	else
+		rm -f "$SCALER_ROOT/host/layout.json"
+	fi
+	command -v systemctl >/dev/null 2>&1 || return 0
+	if [[ -f "$release/bin/scaler-host.sh" ]] && ! cmp -s <(scaler_host_unit) "$SCALER_HOST_UNIT"; then
+		scaler_host_unit >"$SCALER_HOST_UNIT" && systemctl daemon-reload && systemctl enable saha-textile-scaler-host.service >/dev/null 2>&1 ||
+			warn 'The scaler host helper could not be installed: install it over SSH.'
+	fi
+	systemctl try-restart saha-textile-scaler-host.service >/dev/null 2>&1 || true
+	[[ ! -f "$release/bin/scaler-host.sh" ]] || systemctl start saha-textile-scaler-host.service >/dev/null 2>&1 || true
+	return 0
+}
+
+# ---- The reboot rule (F-REBOOT) ------------------------------------------------------------------------------
+# The server's timer runs /usr/local/sbin/saha-textile-reboot-check every 10 minutes, which hands the decision to the
+# live release's bin/reboot-check.sh (its slot from the layout, the database's other members healthy, a primary stepped
+# down and the app copies stopped first). first-boot.yaml installs both; a server made before them gets them here (a
+# test keeps the two in step).
+REBOOT_CHECK="${REBOOT_CHECK:-/usr/local/sbin/saha-textile-reboot-check}"
+REBOOT_TIMER="${REBOOT_TIMER:-/etc/systemd/system/saha-textile-reboot-check.timer}"
+
+reboot_check_script() {
+	cat <<'SCRIPT'
+#!/bin/sh
+# A reboot that has waited 7 days: the live release decides when (its bin/reboot-check.sh).
+release="$(readlink -f /opt/saha-textile/current 2>/dev/null)"
+if [ -n "$release" ] && [ -f "$release/bin/reboot-check.sh" ]; then
+  exec bash "$release/bin/reboot-check.sh" "$release"
+fi
+flag=/var/run/reboot-required
+[ -f "$flag" ] || exit 0
+age=$(( $(date +%s) - $(stat -c %Y "$flag") ))
+[ "$age" -ge 604800 ] && exec /sbin/shutdown -r now 'Saha Textile: a pending reboot waited 7 days'
+exit 0
+SCRIPT
+}
+
+reboot_check_timer() {
+	cat <<'UNIT'
+[Unit]
+Description=Reboot check every 10 minutes (each server reboots in its own slot from 04:00 IST)
+[Timer]
+OnCalendar=*:0/10
+Persistent=false
+[Install]
+WantedBy=timers.target
+UNIT
+}
+
+# The reboot rule follows <release>, once it is live. Never fails a deploy: a problem is one WARNING line.
+sync_reboot() {
+	local release="$1"
+	[[ "$(release_value "$release" DEPLOY_ENV)" != local && -f "$release/bin/reboot-check.sh" ]] || return 0
+	if ! cmp -s <(reboot_check_script) "$REBOOT_CHECK"; then
+		{ reboot_check_script >"$REBOOT_CHECK.new" && chmod 0755 "$REBOOT_CHECK.new" && mv "$REBOOT_CHECK.new" "$REBOOT_CHECK"; } ||
+			warn 'The reboot check could not be brought up to date: install it over SSH.'
+	fi
+	if ! cmp -s <(reboot_check_timer) "$REBOOT_TIMER"; then
+		reboot_check_timer >"$REBOOT_TIMER" || warn 'The reboot timer could not be brought up to date: install it over SSH.'
+		command -v systemctl >/dev/null 2>&1 || return 0
+		systemctl daemon-reload >/dev/null 2>&1 && systemctl restart saha-textile-reboot-check.timer >/dev/null 2>&1 ||
+			warn 'The reboot timer could not be restarted: restart it over SSH.'
+	fi
+	return 0
+}
+
+# ---- The Release Console's server agent ------------------------------------------------------
+# Servers Anywhere brief D1, owner decision E2 A: a release carries agent/ (compose.yaml, the agent's Compose
+# part as it is, and env/agent.env, which it mounts) and AGENT_IMAGE only when Infisical holds the server's
+# /servers/<server>/AGENT_KEY (scripts/secrets/agent.mjs).
+# Once a release is live (deploy.sh) or back (rollback.sh) the agent follows it: started or updated from its
+# agent/, or, when it has none, an agent still running is stopped and removed (its key may have been
+# revoked). Nothing here ever fails a deploy or a rollback: a problem is one WARNING line on standard error
+# that names settings only, and the shop stays live. Never on this computer (DEPLOY_ENV=local).
+
+# Beside the stack's own project: saha-textile → saha-textile-release-console-agent.
+AGENT_PROJECT="${COMPOSE_PROJECT}-release-console-agent"
+AGENT_SOCKET="${AGENT_SOCKET:-/var/run/docker.sock}"
+# The six settings of agent/env/agent.env, each exactly once; the last two may be empty (no Access in front).
+AGENT_SETTINGS='CONSOLE_URL AGENT_SERVER AGENT_ENVIRONMENT AGENT_KEY CF_ACCESS_CLIENT_ID CF_ACCESS_CLIENT_SECRET'
+
+warn() { printf 'WARNING: %s\n' "$*" >&2; }
+
+# Runs a command for at most AGENT_TIMEOUT seconds (300) where `timeout` exists, so a stuck pull never
+# holds a finished deploy.
+bounded() {
+	if command -v timeout >/dev/null 2>&1; then timeout "${AGENT_TIMEOUT:-300}" "$@"; else "$@"; fi
+}
+
+agent_value() { sed -n "s/^$2=//p" "$1" | tail -n 1; }
+
+# What is wrong with <release>/agent, in words that name settings only; nothing when it is usable.
+agent_problem() {
+	local release="$1" file="$1/agent/env/agent.env" deploy_env name
+	deploy_env="$(release_value "$release" DEPLOY_ENV)"
+	if [[ "$deploy_env" == local ]]; then
+		printf 'an agent is for a server, not a release on this computer'
+		return 0
+	fi
+	if [[ ! -f "$file" || ! -s "$file" ]]; then
+		printf 'agent/env/agent.env is missing or empty'
+		return 0
+	fi
+	if [[ -n "$(find "$file" -prune -perm -004)" ]]; then
+		printf 'agent/env/agent.env may be read by everyone'
+		return 0
+	fi
+	if [[ ! -s "$release/agent/compose.yaml" ]]; then
+		printf 'agent/compose.yaml is missing or empty'
+		return 0
+	fi
+	if [[ ! "$(release_value "$release" AGENT_IMAGE)" =~ @sha256:[0-9a-f]{64}$ ]]; then
+		printf 'AGENT_IMAGE in release.env is not pinned by digest'
+		return 0
+	fi
+	if grep -vqE "^(#.*|(${AGENT_SETTINGS// /|})=.*)?$" "$file"; then
+		printf 'agent/env/agent.env holds a line that is not one of its six settings'
+		return 0
+	fi
+	for name in $AGENT_SETTINGS; do
+		if [[ "$(grep -c "^$name=" "$file")" != 1 ]]; then
+			printf 'agent/env/agent.env must hold %s once' "$name"
+			return 0
+		fi
+	done
+	for name in CONSOLE_URL AGENT_SERVER AGENT_ENVIRONMENT AGENT_KEY; do
+		if [[ -z "$(agent_value "$file" "$name")" ]]; then
+			printf '%s has no value in agent/env/agent.env' "$name"
+			return 0
+		fi
+	done
+	if [[ "$(agent_value "$file" CONSOLE_URL)" != https://* ]]; then
+		printf 'CONSOLE_URL in agent/env/agent.env must start with https://'
+	elif [[ "$(agent_value "$file" AGENT_ENVIRONMENT)" != "$deploy_env" ]]; then
+		printf 'AGENT_ENVIRONMENT in agent/env/agent.env must be DEPLOY_ENV from release.env'
+	elif [[ ! "$(agent_value "$file" AGENT_SERVER)" =~ ^[a-z0-9][a-z0-9._-]{0,62}$ ]]; then
+		printf 'AGENT_SERVER in agent/env/agent.env is not a server name the console takes'
+	elif [[ -n "$(agent_value "$file" CF_ACCESS_CLIENT_ID)" && -z "$(agent_value "$file" CF_ACCESS_CLIENT_SECRET)" ]] ||
+		[[ -z "$(agent_value "$file" CF_ACCESS_CLIENT_ID)" && -n "$(agent_value "$file" CF_ACCESS_CLIENT_SECRET)" ]]; then
+		printf 'CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET in agent/env/agent.env go together'
+	fi
+}
+
+# The release checks (deploy.sh, --check-only too): a release's agent folder, when it has one. A problem is
+# a warning, never a refusal: the release goes ahead and the agent is left out.
+check_agent() {
+	local release="$1" problem
+	[[ -e "$release/agent" ]] || return 0
+	problem="$(agent_problem "$release")"
+	if [[ -n "$problem" ]]; then
+		warn "The server agent in this release cannot be started: $problem. The release goes ahead without it."
+	else
+		say 'Server agent: in this release'
+	fi
+}
+
+# Stops and removes the agent's container, if one runs. Its empty disk-probe volume stays.
+stop_agent() {
+	local containers
+	containers="$(docker ps --all --quiet --filter "label=com.docker.compose.project=$AGENT_PROJECT")" || return 1
+	[[ -n "$containers" ]] || return 0
+	# shellcheck disable=SC2086 # one container id per word
+	docker rm --force $containers >/dev/null 2>&1 || return 1
+	docker network rm "${AGENT_PROJECT}_default" >/dev/null 2>&1 || true
+	say 'Server agent: none in this release, so the one running was stopped and removed'
+}
+
+# Starts or updates the agent from <release>/agent, its Compose part run from that folder (so it mounts
+# env/agent.env there): its image by digest (from disk when it is there, so a rollback needs no registry
+# sign-in), DOCKER_GID read from the socket. The agent runs as `node` in that group only, so its settings file
+# becomes that group's to read (0640); the release folders (0700) keep everyone else out. Compose's own
+# output stays off the log.
+start_agent() {
+	local release="$1" folder="$1/agent" gid image
+	gid="$(stat -c %g "$AGENT_SOCKET" 2>/dev/null || stat -f %g "$AGENT_SOCKET" 2>/dev/null)" || return 1
+	[[ "$gid" =~ ^[0-9]+$ ]] || return 1
+	image="$(release_value "$release" AGENT_IMAGE)"
+	chgrp "$gid" "$folder/env/agent.env" || return 1
+	chmod 0640 "$folder/env/agent.env" || return 1
+	if ! docker image inspect "$image" >/dev/null 2>&1; then
+		bounded docker pull --quiet "$image" >/dev/null 2>&1 || return 1
+	fi
+	bounded env AGENT_IMAGE="$image" DOCKER_GID="$gid" docker compose \
+		--project-name "$AGENT_PROJECT" --project-directory "$folder" --file "$folder/compose.yaml" \
+		up --detach --no-build --pull never --remove-orphans --wait --wait-timeout 60 >/dev/null 2>&1
+}
+
+# The agent follows <release>, once it is live. Always answers 0.
+sync_agent() {
+	local release="$1" problem
+	[[ "$(release_value "$release" DEPLOY_ENV)" != local ]] || return 0
+	if [[ ! -e "$release/agent" ]]; then
+		stop_agent || warn 'The server agent still running could not be stopped: stop it over SSH. The release is live all the same.'
+		return 0
+	fi
+	problem="$(agent_problem "$release")"
+	if [[ -n "$problem" ]]; then
+		warn "The server agent was not started: $problem. The release is live all the same."
+	elif start_agent "$release"; then
+		say 'Server agent started or updated'
+	else
+		warn 'The server agent did not start: read its log over SSH. The release is live all the same.'
+	fi
+	return 0
+}

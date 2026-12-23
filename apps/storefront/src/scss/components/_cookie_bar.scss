@@ -1,0 +1,629 @@
+/**=====================
+     Cookie Bar scss
+==========================**/
+.cookie-bar-box {
+	background: $white;
+	position: fixed;
+	bottom: 10px;
+	right: 10px;
+	border-radius: calc(8px + (20 - 8) * ((100vw - 320px) / (1920 - 320)));
+	max-width: 370px;
+	overflow: hidden;
+	z-index: 2;
+	box-shadow:
+		0 0.25rem 0.5rem rgba($title-color, 0.05),
+		0 24px 35px rgba($title-color, 0.1);
+	transition: all 0.3s ease-in-out;
+
+	body.rtl & {
+		right: unset;
+		left: 10px;
+	}
+
+	@include mq-max(xs) {
+		max-width: 100%;
+		right: 0;
+		margin: 0 10px;
+
+		body.rtl & {
+			right: unset;
+			left: 0;
+		}
+	}
+
+	&.hide {
+		opacity: 0;
+		bottom: -350px;
+	}
+
+	.cookie-box {
+		padding: calc(13px + (30 - 13) * ((100vw - 320px) / (1920 - 320)));
+		text-align: center;
+
+		.cookie-image {
+			@include flex_common;
+
+			img {
+				@include pseudowh($width: calc(15px + (25 - 15) * ((100vw - 320px) / (1920 - 320))), $height: auto);
+				margin-right: 10px;
+
+				body.rtl & {
+					margin-right: unset;
+					margin-left: 10px;
+				}
+			}
+		}
+
+		.cookie-contain {
+			margin-top: calc(10px + (16 - 10) * ((100vw - 320px) / (1920 - 320)));
+
+			h2 {
+				margin-bottom: calc(7px + (10 - 7) * ((100vw - 320px) / (1920 - 320)));
+				font-size: calc(18px + (22 - 18) * ((100vw - 320px) / (1920 - 320)));
+				font-weight: 700;
+			}
+
+			h5 {
+				font-size: calc(14px + (18 - 14) * ((100vw - 320px) / (1920 - 320)));
+				margin: 0 auto;
+				line-height: 1.3;
+			}
+		}
+	}
+
+	.button-group {
+		display: flex;
+		margin: 0;
+		flex-wrap: wrap;
+
+		button {
+			white-space: unset;
+			width: 50%;
+			font-weight: 700;
+			border-radius: 0;
+			-webkit-line-clamp: 1;
+			-webkit-box-orient: vertical;
+			display: -webkit-box;
+			overflow: hidden;
+			height: auto;
+
+			&.privacy-button {
+				background-color: $light-gray;
+			}
+
+			&.ok-button {
+				background-color: var(--theme-color);
+				color: $white;
+			}
+		}
+	}
+}
+
+.cookie-bar-box-2 {
+	position: fixed;
+	bottom: 10px;
+	right: 10px;
+	background-color: #eadfd8;
+	max-width: 400px;
+	padding: 20px;
+	border-radius: 20px;
+	text-align: center;
+
+	.cookie-bar-image {
+		@include flex_common;
+		@include pseudowh($width: 47px, $height: 47px);
+		background-color: #ded4cd;
+		border-radius: 100%;
+		margin: 0 auto 13px;
+
+		i {
+			font-size: 26px;
+			height: auto;
+			color: #2c3249;
+		}
+	}
+
+	.cookie-bar-detail {
+		h4 {
+			line-height: 1.5;
+			color: #2c3249;
+		}
+
+		.cookie-button-group {
+			@include flex_common;
+			margin-top: 10px;
+			flex-wrap: nowrap;
+			gap: 12px;
+
+			.allow-button {
+				background-color: rgba(44, 50, 73, 0.16);
+				padding: 11px 17px;
+				border: 1px solid #2c3249;
+				border-radius: 50px 15px 15px 50px;
+				font-size: 14px;
+				font-weight: 600;
+			}
+
+			.decline-button {
+				background-color: rgba(44, 50, 73, 0.16);
+				padding: 11px 17px;
+				border-radius: 15px 50px 50px 15px;
+				font-size: 14px;
+				font-weight: 600;
+			}
+		}
+	}
+}
+
+/**=====================
+     Cookie box additions
+==========================**/
+// The theme sizes `.btn` and this box from the screen width with no upper limit, while the box
+// keeps a fixed width, so wide screens ran out of room for the labels. Everything below is in
+// rem, so it follows the shopper's browser text size, and stops growing past laptop sizes.
+.cookie-bar-box {
+	--cookie-side: 10px;
+	--cookie-floor: 10px;
+	z-index: 1040;
+	width: min(calc(100vw - 2 * var(--cookie-side)), 23.125rem);
+	max-width: none;
+	max-height: calc(100dvh - var(--cookie-floor) - 10px);
+	overflow-y: auto;
+	border-radius: clamp(8px, 1.2vw, 20px);
+
+	.cookie-box {
+		padding: clamp(0.8125rem, 1.6vw, 1.625rem);
+
+		.cookie-image {
+			img {
+				width: clamp(0.9375rem, 1.4vw, 1.5625rem);
+			}
+
+			h2 {
+				font-size: clamp(1.25rem, 1.8vw, 1.75rem);
+			}
+		}
+
+		.cookie-contain {
+			margin-top: clamp(0.625rem, 1vw, 1rem);
+
+			h5 {
+				font-size: clamp(0.875rem, 1vw, 1rem);
+			}
+
+			a {
+				color: var(--theme-color);
+				text-decoration: underline;
+			}
+		}
+	}
+
+	// Equal columns, as many as the longest label fits on one line, otherwise one button per row.
+	// `--cookie-label-chars` is that label's length, so a new language needs no change here.
+	.button-group {
+		display: grid;
+		grid-template-columns: repeat(
+			auto-fit,
+			minmax(min(100%, calc(var(--cookie-label-chars, 14) * 0.62em + 1.5rem)), 1fr)
+		);
+		gap: 1px;
+		font-size: clamp(0.875rem, 1vw, 1rem);
+
+		button {
+			display: flex;
+			width: auto;
+			min-height: 3rem;
+			padding: 0.5rem 0.75rem;
+			font-size: inherit;
+			line-height: 1.25;
+			white-space: normal;
+			overflow: visible;
+
+			&.cookie-choose-button {
+				grid-column: 1 / -1;
+				border-top: 1px solid #e6e6e6;
+				background: $white;
+			}
+		}
+	}
+
+	// The bottom menu shows below md; the box sits above it.
+	@media (max-width: 767.98px) {
+		--cookie-floor: calc(81px + env(safe-area-inset-bottom));
+		bottom: var(--cookie-floor);
+	}
+}
+
+/**=====================
+     Cookie settings rows, shared
+==========================**/
+// A titled row with a line and a switch: the cookie settings popup's categories, and Account › Notifications' offer
+// switches (consent brief, approved 23 Dec 2026: "the cookie settings' row and switch rules move out of the cookie
+// popup's nesting into a shared rule, so the account can use them. The cookie popup looks the same").
+.cookie-group {
+	padding: clamp(14px, 2vw, 18px);
+	border: 1px solid #e6e9ec;
+	border-radius: 12px;
+
+	h4 {
+		margin: 0 0 2px;
+		font-size: 1.0625rem;
+		font-weight: 600;
+	}
+}
+
+.cookie-group-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: 8px 16px;
+
+	> div {
+		flex: 1 1 12rem;
+		min-width: 0;
+	}
+
+	p {
+		margin: 0;
+		font-size: 0.9375rem;
+		line-height: 1.45;
+		color: #4a5568;
+	}
+}
+
+.cookie-switch {
+	flex: none;
+	min-height: 0;
+	padding: 0;
+
+	.form-check-input {
+		float: none;
+		width: 46px;
+		height: 26px;
+		margin: 0;
+		cursor: pointer;
+
+		&:checked {
+			border-color: var(--theme-color);
+			background-color: var(--theme-color);
+		}
+	}
+}
+
+/**=====================
+     Cookie settings popup
+==========================**/
+.cookie-settings-modal {
+	--cookie-gap: clamp(14px, 2.4vw, 20px);
+	--cookie-edge: clamp(16px, 3vw, 28px);
+}
+
+.theme-modal .modal-dialog.cookie-settings {
+	display: flex;
+	align-items: center;
+	width: min(720px, calc(100vw - 32px));
+	max-width: none;
+	height: 100dvh;
+	margin: 0 auto;
+	padding: clamp(12px, 3vh, 32px) 0;
+
+	.modal-content {
+		display: flex;
+		flex-direction: column;
+		width: 100%;
+		max-height: 100%;
+		padding: 0;
+		overflow: hidden;
+		border: 0;
+		border-radius: 16px;
+	}
+
+	.modal-content .modal-header {
+		display: flex;
+		flex: none;
+		align-items: flex-start;
+		justify-content: space-between;
+		gap: 16px;
+		margin: 0;
+		padding: var(--cookie-edge) var(--cookie-edge) var(--cookie-gap);
+		border-bottom: 1px solid #eceff1;
+
+		h3 {
+			margin: 0 0 4px;
+			font-size: clamp(1.25rem, 2.4vw, 1.5rem);
+			font-weight: 700;
+		}
+
+		p {
+			margin: 0;
+			padding: 0;
+			font-size: 0.9375rem;
+			line-height: 1.5;
+			color: #4a5568;
+		}
+
+		a {
+			color: var(--theme-color);
+			text-decoration: underline;
+		}
+
+		.btn-close {
+			position: static;
+			display: grid;
+			flex: none;
+			place-items: center;
+			width: 40px;
+			height: 40px;
+			min-width: 40px;
+			margin: 0;
+			padding: 0;
+			border-radius: 50%;
+			background: #f2f4f6;
+			box-shadow: none;
+			opacity: 1;
+			transform: none;
+
+			i {
+				font-size: 20px;
+				line-height: 1;
+				color: #222;
+			}
+		}
+	}
+
+	.modal-content .modal-body {
+		display: grid;
+		flex: 1 1 auto;
+		align-content: start;
+		gap: 12px;
+		min-height: 0;
+		overflow-y: auto;
+		padding: var(--cookie-gap) var(--cookie-edge);
+	}
+
+	// The modal's own `.modal .modal-body p` (14px, 20px under) outranks the shared row rule above, so the rows'
+	// line keeps its size and spacing here, as before the move.
+	.cookie-group-head p {
+		margin: 0;
+		font-size: 0.9375rem;
+	}
+
+	.cookie-state {
+		flex: none;
+		padding-top: 2px;
+		font-size: 0.875rem;
+		font-weight: 600;
+		color: var(--theme-color);
+	}
+
+	.cookie-effect {
+		display: flex;
+		gap: 6px;
+		margin: 8px 0 0;
+		font-size: 0.875rem;
+		line-height: 1.4;
+		color: #8a5a00;
+
+		i {
+			margin-top: 1px;
+		}
+	}
+
+	.cookie-more {
+		display: inline-flex;
+		align-items: center;
+		gap: 2px;
+		min-height: 32px;
+		margin: 4px 0 -4px;
+		padding: 6px 0;
+		border: 0;
+		background: none;
+		font-size: 0.875rem;
+		font-weight: 600;
+		color: var(--theme-color);
+	}
+
+	.cookie-list {
+		display: grid;
+		margin: 6px 0 0;
+		padding: 0;
+		list-style: none;
+
+		li {
+			display: grid;
+			grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.5fr) minmax(0, 0.8fr);
+			gap: 12px;
+			width: 100%;
+			padding: 10px 0;
+			border-top: 1px solid #eef0f2;
+			font-size: 0.875rem;
+			line-height: 1.4;
+		}
+
+		strong {
+			font-weight: 600;
+			overflow-wrap: anywhere;
+		}
+
+		span {
+			color: #4a5568;
+		}
+
+		small {
+			font-size: 0.875rem;
+			color: #6b7280;
+		}
+	}
+
+	.cookie-group-quiet {
+		border-color: #f0f2f4;
+		background: #f8f9fa;
+	}
+
+	.cookie-empty {
+		display: grid;
+		gap: 10px;
+		margin: 0;
+		padding: 0;
+		list-style: none;
+
+		li {
+			display: flex;
+			flex-wrap: wrap;
+			align-items: baseline;
+			justify-content: space-between;
+			gap: 4px 12px;
+			width: 100%;
+			font-size: 0.875rem;
+
+			> div {
+				flex: 1 1 12rem;
+				min-width: 0;
+			}
+		}
+
+		strong {
+			margin-right: 8px;
+			font-size: 0.9375rem;
+			font-weight: 600;
+		}
+
+		span {
+			color: #6b7280;
+		}
+
+		em {
+			flex: none;
+			font-style: normal;
+			font-weight: 600;
+			color: #6b7280;
+		}
+	}
+
+	.cookie-note {
+		margin: 12px 0 0;
+		font-size: 0.84375rem;
+		line-height: 1.5;
+		color: #6b7280;
+	}
+
+	// Equal buttons, each wide enough for the longest label on one line. All three share a row when
+	// they fit; otherwise Save takes its own row above the two that mirror the cookie box.
+	.modal-content .cookie-actions {
+		--cookie-button: calc(var(--cookie-label-chars, 14) * 0.62em + 1.5rem);
+		display: flex;
+		flex: none;
+		flex-wrap: wrap;
+		gap: 10px;
+		margin: 0;
+		padding: var(--cookie-gap) var(--cookie-edge) calc(var(--cookie-gap) + env(safe-area-inset-bottom));
+		border-top: 1px solid #eceff1;
+		background: $white;
+		box-shadow: 0 -6px 16px rgba(0, 0, 0, 0.04);
+		font-size: 0.9375rem;
+
+		.btn {
+			flex: 1 1 var(--cookie-button);
+			max-width: 100%;
+			min-height: 3rem;
+			margin: 0;
+			padding: 0.5rem 0.75rem;
+			border-radius: 10px;
+			font-size: inherit;
+			font-weight: 700;
+			line-height: 1.2;
+			white-space: normal;
+		}
+
+		.cookie-solid {
+			border: 1.5px solid var(--theme-color);
+			background: var(--theme-color);
+			color: $white;
+		}
+
+		.cookie-save {
+			flex-basis: max(var(--cookie-button), calc((3 * var(--cookie-button) + 20px - 100%) * 999));
+			border: 1.5px solid var(--theme-color);
+			background: $white;
+			color: var(--theme-color);
+		}
+	}
+
+	@media (max-width: 575.98px) {
+		align-items: flex-end;
+		width: 100%;
+		padding: 0;
+
+		.modal-content {
+			max-height: 92dvh;
+			border-radius: 18px 18px 0 0;
+		}
+
+		.cookie-list li {
+			grid-template-columns: 1fr auto;
+			gap: 2px 12px;
+
+			strong {
+				grid-column: 1;
+			}
+
+			small {
+				grid-column: 2;
+				grid-row: 1;
+				text-align: right;
+			}
+
+			span {
+				grid-column: 1 / -1;
+			}
+		}
+
+		.cookie-empty li {
+			align-items: flex-start;
+
+			> div {
+				display: grid;
+			}
+		}
+	}
+
+	// In rem, so large browser text counts as a short screen. With so little height the buttons
+	// stop being fixed: the whole popup scrolls, so the text keeps room to be read.
+	@media (max-height: 30rem) {
+		align-items: stretch;
+		padding: 0;
+
+		.modal-content {
+			max-height: 100dvh;
+			overflow-y: auto;
+			border-radius: 0;
+		}
+
+		.modal-content .modal-body {
+			flex: none;
+			overflow: visible;
+		}
+
+		.modal-content .modal-header {
+			padding-block: 12px;
+		}
+
+		.modal-content .cookie-actions .btn {
+			min-height: 2.625rem;
+		}
+	}
+}
+
+// The bottom menu used to push the page 14 px wider than a 320 px phone.
+.mobile-menu {
+	right: 0;
+	left: 0;
+	width: auto;
+	max-width: 100%;
+	overflow: hidden;
+
+	ul {
+		max-width: 100%;
+	}
+}

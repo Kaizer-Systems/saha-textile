@@ -1,0 +1,350 @@
+import {
+	type AuditLog,
+	CompanyProfile,
+	CompanyProfileWrite,
+	type FeatureSwitches,
+	type GstRegistration,
+	type JournalVoucher,
+} from '@saha-textile/contracts';
+import { LAW_YEARS, StaleVersionError, type CompanyRepository } from '@saha-textile/core-domain';
+import { describe, expect, it, vi } from 'vitest';
+
+import { CompanyController } from '../src/company/company.controller';
+import { CompanyService } from '../src/company/company.service';
+
+/**
+ * DT-03 books start (never empty; a proposed day set at once and confirmed once; never after the earliest posted
+ * document; earlier only for the super admin) and MC-01's yearly turnover record (owner-approved 12 Dec 2026).
+ */
+
+class MemoryCompany implements CompanyRepository {
+	profile: CompanyProfile | null = null;
+	raceWith: CompanyProfile | null = null;
+	async getProfile() {
+		return this.profile;
+	}
+	async saveProfile(p: CompanyProfile, expected: string | null) {
+		if (this.raceWith) {
+			this.profile = this.raceWith;
+			this.raceWith = null;
+			throw new StaleVersionError('company_profile', 'company', { version: 0, updatedAt: '', updatedBy: null });
+		}
+		if ((this.profile?.updatedAt ?? null) !== expected) throw new Error('stale');
+		this.profile = p;
+	}
+	async listRegistrations(): Promise<GstRegistration[]> {
+		return [];
+	}
+	async getRegistration() {
+		return null;
+	}
+	async findRegistrationByGstin() {
+		return null;
+	}
+	async saveRegistration() {}
+	async getFeatures(): Promise<FeatureSwitches | null> {
+		return null;
+	}
+	async saveFeatures() {}
+}
+
+/** The ledger's vouchers, newest first, as `listVouchers` pages them. */
+const ledger = (vouchers: Pick<JournalVoucher, 'date' | 'kind'>[]) => ({
+	listVouchers: async (q: { kinds: readonly string[]; page: number; pageSize: number }) => {
+		const rows = vouchers
+			.filter((v) => q.kinds.includes(v.kind))
+			.sort((a, b) => b.date.localeCompare(a.date)) as JournalVoucher[];
+		return { items: rows.slice((q.page - 1) * q.pageSize, q.page * q.pageSize), total: rows.length };
+	},
+});
+const roles = { findByKey: async (key: string) => (key === 'administrator' ? { id: 'role_admin' } : null) } as never;
+const assignments = {
+	findActive: async (userId: string) => (userId === 'usr_super' ? { id: 'asg' } : null),
+} as never;
+const templates = (years = LAW_YEARS.entries) =>
+	({
+		booksSetUp: async () => false,
+		ruleSetEntries: async (code: string) => (code === 'RS-YEARS' ? years : []),
+	}) as never;
+const setup = (vouchers: Pick<JournalVoucher, 'date' | 'kind'>[] = [], saved: Partial<CompanyProfile> | null = {}) => {
+	const repo = new MemoryCompany();
+	repo.profile =
+		saved === null
+			? null
+			: CompanyProfile.parse({
+					kind: 'proprietorship',
+					proprietor: { name: 'K R', pan: 'AAAPK1234K' },
+					updatedAt: '2026-12-01T00:00:00.000Z',
+					...saved,
+				});
+	const rows: AuditLog[] = [];
+	const audit = { append: async (row: AuditLog) => (rows.push(row), row) };
+	const service = new CompanyService(
+		repo,
+		{ get: async () => null, save: async () => undefined },
+		templates(),
+		audit,
+		ledger(vouchers),
+		roles,
+		assignments,
+	);
+	return { repo, rows, service };
+};
+
+describe('the books start day (DT-03)', () => {
+	it('proposes the day after the opening balances, and sets it at once for a posting, logged', async () => {
+		const { service, repo, rows } = setup([
+			{ date: '2025-03-31', kind: 'opening' },
+			{ date: '2025-04-03', kind: 'document' },
+			{ date: '2025-05-10', kind: 'payment' },
+		]);
+		expect(await service.booksStart()).toEqual({
+			booksStartOn: null,
+			confirmedAt: null,
+			proposed: '2025-04-01',
+			basis: 'opening_balances',
+			earliestEntryOn: '2025-04-03',
+			openingBalancesOn: '2025-03-31',
+		});
+		expect(await service.booksStartFor('2025-06-01')).toBe('2025-04-01');
+		expect(repo.profile?.booksStartOn).toBe('2025-04-01');
+		expect(repo.profile?.booksStartConfirmedAt).toBeUndefined();
+		expect(rows.map((r) => [r.action, r.actorUserId])).toEqual([['company.books_start.set', null]]);
+		// Once set, it is read straight from the profile.
+		expect(await service.booksStartFor('2027-01-01')).toBe('2025-04-01');
+		expect((await service.booksStart()).basis).toBe('set');
+	});
+
+	it('else the first day of the earliest entry’s month; on empty books the posting’s month, kept from then on', async () => {
+		expect(await setup([{ date: '2025-07-19', kind: 'journal' }]).service.booksStartFor('2026-01-05')).toBe(
+			'2025-07-01',
+		);
+		const empty = setup();
+		expect(await empty.service.booksStartFor('2026-01-05')).toBe('2026-01-01');
+		expect(empty.repo.profile?.booksStartOn).toBe('2026-01-01');
+		// Before Settings › Company is first saved the day is worked out, not stored.
+		const fresh = setup([], null);
+		expect(await fresh.service.booksStartFor('2026-01-05')).toBe('2026-01-01');
+		expect(fresh.repo.profile).toBeNull();
+		expect(await fresh.service.booksStart()).toMatchObject({ booksStartOn: null, proposed: null, basis: 'none' });
+	});
+
+	it('takes another instance’s day when it set one first, and says so when the profile changed otherwise', async () => {
+		const raced = setup([{ date: '2025-07-19', kind: 'journal' }]);
+		raced.repo.raceWith = { ...(raced.repo.profile as CompanyProfile), booksStartOn: '2025-04-01' };
+		expect(await raced.service.booksStartFor('2026-01-05')).toBe('2025-04-01');
+		const changed = setup([{ date: '2025-07-19', kind: 'journal' }]);
+		changed.repo.raceWith = { ...(changed.repo.profile as CompanyProfile), legalName: 'Other' };
+		await expect(changed.service.booksStartFor('2026-01-05')).rejects.toMatchObject({
+			response: { message: 'company_profile_changed' },
+		});
+	});
+
+	it('sets the proposed day at start-up once (the release step), and logs a failure without stopping the start', async () => {
+		const { service, repo } = setup([{ date: '2025-08-02', kind: 'receipt' }]);
+		await service.settleBooksStartAtStart();
+		expect(repo.profile?.booksStartOn).toBe('2025-08-01');
+		expect(await service.settleBooksStart()).toBe('2025-08-01');
+		expect(await setup().service.settleBooksStart()).toBeNull();
+		expect(await setup([], null).service.settleBooksStart()).toBeNull();
+		const broken = setup();
+		vi.spyOn(broken.repo, 'getProfile').mockRejectedValueOnce(new Error('down'));
+		const logged = vi.spyOn(
+			(broken.service as unknown as { logger: { error: (m: string) => void } }).logger,
+			'error',
+		);
+		logged.mockImplementation(() => undefined);
+		await broken.service.settleBooksStartAtStart();
+		expect(logged).toHaveBeenCalledWith('books start not settled: down');
+	});
+
+	it('is confirmed by a person; never after the earliest posted document; earlier only by the super admin', async () => {
+		const { service, repo, rows } = setup([{ date: '2025-04-10', kind: 'document' }], {
+			booksStartOn: '2025-04-01',
+		});
+		const updatedAt = () => repo.profile?.updatedAt ?? null;
+		await expect(service.confirmBooksStart('2025-04-01', 'usr_m', false, updatedAt())).rejects.toThrow(
+			'company_edit_needed',
+		);
+		await expect(service.confirmBooksStart('2025-04-11', 'usr_m', true, updatedAt())).rejects.toMatchObject({
+			response: { message: 'books_start_after_first_entry' },
+		});
+		await expect(service.confirmBooksStart('2024-04-01', 'usr_m', true, updatedAt())).rejects.toMatchObject({
+			response: { message: 'books_start_earlier_super_admin' },
+		});
+		const state = await service.confirmBooksStart('2025-04-01', 'usr_m', true, updatedAt());
+		expect(state).toMatchObject({ booksStartOn: '2025-04-01', basis: 'set' });
+		expect(repo.profile?.booksStartConfirmedBy).toBe('usr_m');
+		expect((await service.confirmBooksStart('2024-04-01', 'usr_super', true, updatedAt())).booksStartOn).toBe(
+			'2024-04-01',
+		);
+		expect(rows.map((r) => r.action)).toEqual(['company.books_start.confirm', 'company.books_start.confirm']);
+		await expect(
+			setup([], null).service.confirmBooksStart('2025-04-01', 'usr_m', true, null),
+		).rejects.toMatchObject({
+			response: { message: 'company_profile_needed' },
+		});
+	});
+
+	it('keeps, proposes or changes the day on a profile save, under the same rules', async () => {
+		const { service, repo } = setup([{ date: '2025-05-02', kind: 'document' }], { booksStartOn: null });
+		const write = (over: Partial<CompanyProfileWrite> = {}) =>
+			CompanyProfileWrite.parse({ ...repo.profile, ...over });
+		// Left out on a company with entries: the proposed day is set.
+		await service.saveProfile(write({ booksStartOn: null }), 'usr_m', true, repo.profile?.updatedAt ?? null);
+		expect(repo.profile).toMatchObject({ booksStartOn: '2025-05-01' });
+		expect(repo.profile?.booksStartConfirmedAt).toBeUndefined();
+		// Left out again: the stored day stays.
+		await service.saveProfile(write({ booksStartOn: null }), 'usr_m', true, repo.profile?.updatedAt ?? null);
+		expect(repo.profile?.booksStartOn).toBe('2025-05-01');
+		// Changed by a person: checked and confirmed.
+		await expect(
+			service.saveProfile(write({ booksStartOn: '2025-06-01' }), 'usr_m', true, repo.profile?.updatedAt ?? null),
+		).rejects.toMatchObject({ response: { message: 'books_start_after_first_entry' } });
+		await service.saveProfile(
+			write({ booksStartOn: '2025-05-02' }),
+			'usr_m',
+			true,
+			repo.profile?.updatedAt ?? null,
+		);
+		expect(repo.profile).toMatchObject({ booksStartOn: '2025-05-02', booksStartConfirmedBy: 'usr_m' });
+		// The same day again is no change; the yearly turnovers survive a save.
+		repo.profile = CompanyProfile.parse({
+			...repo.profile,
+			yearTurnovers: [{ financialYear: '2024-25', businessINR: 1, confirmedAt: '2026-04-02T00:00:00.000Z' }],
+		});
+		await service.saveProfile(
+			write({ booksStartOn: '2025-05-02' }),
+			'usr_other',
+			true,
+			repo.profile?.updatedAt ?? null,
+		);
+		expect(repo.profile).toMatchObject({ booksStartConfirmedBy: 'usr_m' });
+		expect(repo.profile?.yearTurnovers).toHaveLength(1);
+		// A first save on empty books keeps no day yet (the first posting sets it).
+		const empty = setup([], null);
+		await empty.service.saveProfile(
+			CompanyProfileWrite.parse({ kind: 'proprietorship', proprietor: { name: 'K R', pan: 'AAAPK1234K' } }),
+			'usr_m',
+			true,
+			null,
+		);
+		expect(empty.repo.profile?.booksStartOn).toBeNull();
+	});
+
+	it('refuses a company’s books year in another month than the law’s (RS-YEARS), not a proprietor’s', async () => {
+		const company = setup([], null);
+		const write = CompanyProfileWrite.parse({
+			kind: 'private_limited',
+			cin: 'U17100WB2020PTC123456',
+			directors: [
+				{ id: 'd1', name: 'A', din: '00000001', since: '2020-01-01' },
+				{ id: 'd2', name: 'B', din: '00000002', since: '2020-01-01' },
+			],
+			financialYearStartMonth: 1,
+		});
+		await expect(company.service.saveProfile(write, 'usr_m', true, null)).rejects.toMatchObject({
+			response: { message: 'books_year_fixed_by_law' },
+		});
+		await company.service.saveProfile({ ...write, financialYearStartMonth: 4 }, 'usr_m', true, null);
+		const proprietor = setup([], null);
+		await proprietor.service.saveProfile(
+			CompanyProfileWrite.parse({
+				kind: 'proprietorship',
+				proprietor: { name: 'K R', pan: 'AAAPK1234K' },
+				financialYearStartMonth: 1,
+			}),
+			'usr_m',
+			true,
+			null,
+		);
+		expect(proprietor.repo.profile?.financialYearStartMonth).toBe(1);
+	});
+
+	it('knows the super admin by the Administrator role only, and nobody without the role stores', async () => {
+		const { service } = setup();
+		expect(await service.isSuperAdmin('usr_super')).toBe(true);
+		expect(await service.isSuperAdmin('usr_m')).toBe(false);
+		expect(await service.isSuperAdmin(null)).toBe(false);
+		const bare = new CompanyService(new MemoryCompany(), {} as never, templates(), {
+			append: async (r: AuditLog) => r,
+		});
+		expect(await bare.isSuperAdmin('usr_super')).toBe(false);
+		expect(await bare.booksStart()).toMatchObject({ earliestEntryOn: null, openingBalancesOn: null });
+		const noRole = new CompanyService(
+			new MemoryCompany(),
+			{} as never,
+			templates(),
+			{ append: async (r: AuditLog) => r },
+			null,
+			{ findByKey: async () => null } as never,
+			assignments,
+		);
+		expect(await noRole.isSuperAdmin('usr_super')).toBe(false);
+	});
+});
+
+describe('last year’s turnover for the whole PAN (MC-01)', () => {
+	it('is confirmed by a person, one figure a year, and read for the year before a day', async () => {
+		const { service, repo, rows } = setup();
+		const write = {
+			financialYear: '2025-26',
+			businessINR: 9_500_000,
+			professionINR: 0,
+			note: '',
+			expectedUpdatedAt: null,
+		};
+		await expect(service.confirmTurnover(write, 'usr_m', false)).rejects.toThrow('company_edit_needed');
+		const years = await service.confirmTurnover(
+			{ ...write, expectedUpdatedAt: repo.profile?.updatedAt ?? null },
+			'usr_m',
+			true,
+		);
+		expect(years).toEqual([
+			expect.objectContaining({ financialYear: '2025-26', businessINR: 9_500_000, confirmedBy: 'usr_m' }),
+		]);
+		expect(await service.turnoverFor('2025-26')).toMatchObject({ businessINR: 9_500_000 });
+		expect(await service.turnoverFor('2024-25')).toBeNull();
+		expect(await service.turnoverStatus('2026-04-01')).toMatchObject({
+			financialYear: '2025-26',
+			record: { businessINR: 9_500_000 },
+		});
+		expect((await service.turnoverStatus('2026-03-31')).record).toBeNull();
+		expect(rows.map((r) => r.action)).toEqual(['company.turnover.confirm']);
+		const none = setup([], null).service;
+		expect(await none.turnoverFor('2025-26')).toBeNull();
+		expect(await none.turnoverStatus('2026-04-01')).toEqual({ financialYear: '2025-26', record: null, years: [] });
+		await expect(none.confirmTurnover(write, 'usr_m', true)).rejects.toMatchObject({
+			response: { message: 'company_profile_needed' },
+		});
+	});
+});
+
+describe('the routes (Settings › Company)', () => {
+	const owner = { userId: 'usr_m', permissions: ['company.edit'] } as never;
+	it('reads and confirms the books start and the turnover', async () => {
+		const { service, repo } = setup([{ date: '2025-04-03', kind: 'document' }]);
+		const routes = new CompanyController(service);
+		expect((await routes.booksStart()).proposed).toBe('2025-04-01');
+		expect(
+			(
+				await routes.confirmBooksStart(
+					{ booksStartOn: '2025-04-01', expectedUpdatedAt: repo.profile?.updatedAt ?? null },
+					owner,
+				)
+			).booksStartOn,
+		).toBe('2025-04-01');
+		const write = {
+			financialYear: '2025-26',
+			businessINR: 1,
+			professionINR: 0,
+			note: '',
+			expectedUpdatedAt: repo.profile?.updatedAt ?? null,
+		};
+		expect(await routes.confirmTurnover(write, owner)).toHaveLength(1);
+		expect((await routes.turnover({ day: '2026-05-01' })).record?.businessINR).toBe(1);
+		expect((await routes.turnover({})).financialYear).toMatch(/^\d{4}-\d{2}$/);
+		expect((await routes.profile()).kind).toBe('proprietorship');
+		expect(await routes.registrations()).toEqual([]);
+	});
+});

@@ -1,0 +1,212 @@
+---
+title: Checkout, Pricing, Tax, Currency, and Shipping
+wide: true
+description: The shop checkout's server quote, addresses, shipping line, coupons, currency and gateway choice, Pay, and the popups after a payment that didn't go through.
+status: scaffolded
+audience: [beginner, frontend, backend, operator]
+last_verified: '2026-12-23'
+source_of_truth:
+    - apps/storefront/src/app/features/shop/checkout
+    - apps/api/src/shop-checkout
+    - apps/api/src/cart
+    - apps/api/src/currency
+    - packages/contracts/src/checkout.ts
+    - packages/contracts/src/order.ts
+    - packages/contracts/src/shipping.ts
+    - packages/core-domain/src/orders/coupon-engine.ts
+    - apps/api/src/shop-checkout/shop-checkout.controller.ts
+    - apps/api/src/shop-checkout/pay-page-wallet.controller.ts
+    - apps/api/src/fx/payment-routing.service.ts
+    - packages/contracts/src/wallet.ts
+    - apps/api/src/shop-checkout/shop-payments.service.ts
+    - packages/adapters-db-mongo/src/release/coupon-counts.ts
+---
+
+# Checkout, pricing, tax, currency, and shipping
+
+Checkout is the server-owned step between a cart and a payment attempt. The API prices every step; the shop shows the answer and never rebuilds a total from product cards, local cart state or display prices.
+
+## Preconditions
+
+- The shopper is signed in. Guest checkout is not offered: `/checkout` sends a guest to sign in and back.
+- The cart is the shopper's own server cart (`POST /storefront/checkout/quote` reads it from the session).
+- The delivery address is complete; billing is the same as delivery unless the shopper unticks it.
+- The chosen currency is one the shop offers.
+
+## The page
+
+The page is built from the theme's checkout markup (`checkout-section-2`, `checkout-detail-box`, `delivery-address-box`, `pos-detail-card`, `summary-total`, the coupon box):
+
+1. **Delivery address**: a saved address (the default starts chosen) or a new one with the country rules. The country sets the State list, the phone code and what the postal code is called; in India the PIN code fills the city and State. **Save to my addresses** starts ticked, with **Name this address**.
+2. **Billing address**: **Same as delivery address**, or a saved or new one.
+3. **Address in India (optional)**: only when both addresses are abroad and the shop sends orders abroad with an Indian invoice address. Every field is optional; only a complete address is used. The shop's words never mention invoices or GST.
+4. **Your gift cards and wallet**: the gift card balance first, then the wallet when it holds a balance, and a field to add a gift card code; see [Paying with the wallet](#paying-with-the-wallet).
+5. **Summary**: each line with its MRP note or coupon share, the shipping line with its reason, applied coupons with **Remove**, the total, and **Pay** naming the amount.
+
+## Buying as a business
+
+The quote and Pay take a `buyer`: `{ kind: 'personal' }` (the default when `buyer` is omitted) or `{ kind: 'business', businessName, gstin, taxId }`.
+
+| Billing address | What a business may give                                                                                                                                                                        | Refused with                                                 |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| In India        | Business name and, optionally, a GSTIN. The GSTIN's shape, State code and check digit are checked by the contract (`Gstin`); its first two digits must be the billing address's GST State code. | `buyer_gstin_state_mismatch`, `buyer_tax_id_in_home_country` |
+| Abroad          | Business name and, optionally, the business's own tax ID (3–40 characters). It is printed on the invoice; it gives no GST input credit.                                                         | `buyer_gstin_abroad`                                         |
+
+The refusal comes back on the path `buyer` (core `businessBuyer`). The order keeps `buyer.businessName`, `buyer.gstin` and `buyer.taxId`; the order stays a person's order (`kind: 'person'`), so nothing of the admin's business accounts (credit, zones) applies. Its tax invoice bills the business by name (core `invoiceBuyerName`), prints `GSTIN …` or `Tax ID …` under it, and a GSTIN makes the invoice a B2B row in GSTR-1.
+
+At the shop checkout the choice is its own step, **Buying as**, under Billing address, with Personal chosen at first. Business shows a business name (required; each word starts with a capital when the field is left) and one optional number: **GSTIN** when the billing address is in India, **Tax ID** anywhere else. Changing the billing country clears the number. The page checks the GSTIN's shape, State code and check digit as it is typed, and whether its State is the billing address's State. While any of these is wrong, or the name is empty, the message shows under the fields and Pay stays off; the page keeps pricing the order as Personal until the details can go. Going back to Personal keeps what was typed, but sends nothing of it.
+
+After the order, the shop's order page shows the business as the last row of its Delivery card ("Business: name · GSTIN …", or "· Tax ID …" abroad), and the order confirmation email has a matching "Business" row under Payment and Delivering to (`business_line`, empty for a personal order, so the row stays out).
+
+## Calculation sequence
+
+```mermaid
+sequenceDiagram
+    actor Shopper
+    participant SF as Shop checkout
+    participant API as POST /storefront/checkout/quote
+    participant Cart as Cart and catalogue
+    participant Ship as Shipping rule sets
+    participant Coupon as Coupon engine
+    participant FX as Currency service
+
+    Shopper->>SF: Address, currency, coupon codes
+    SF->>API: CheckoutRequest
+    API->>Cart: Revalidate lines and canonical INR prices (sale events applied)
+    API->>Ship: Zone from the delivery country, then the zone's rule set
+    API->>Coupon: Coupons in INR, in their fixed order
+    API->>FX: Convert from INR at the active rate, plus the PayPal markup
+    API-->>SF: CheckoutQuote (lines, shipping, coupons, totals, notes, payBlocked)
+```
+
+The quote runs again whenever the address, currency or coupons change.
+
+## Amount ownership
+
+| Amount                    | Source                                      | Kept on the order                          |
+| ------------------------- | ------------------------------------------- | ------------------------------------------ |
+| Product and variant price | Canonical INR catalogue row and sale events | INR and paid-currency unit and line totals |
+| Coupons                   | Coupon engine in `core-domain`              | Each coupon, its lines and its INR amount  |
+| Shipping                  | The zone's shipping rule set                | Charge, reason, rule set and version       |
+| Exchange rate             | The active rate source                      | Rate, source and the markup                |
+| Tax                       | GST is included in the price                | None at checkout                           |
+| Round off                 | The whole-rupee rule in `core-domain`       | `wholeRupees`, and `balance.roundOffINR`   |
+
+## Whole rupees
+
+What a buyer is asked to pay is a whole rupee. The rule is written once, in `core-domain` (`orders/whole-rupees.ts`), and every checkout calls it: the shop's, Create order's and the counter's.
+
+| Step                  | Rule                                                                                                                                                                                                                                                  |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The exact total       | Goods less coupons plus delivery, in paise. Gift cards bought in the same bag are added after the rounding, as they are                                                                                                                               |
+| Rounding              | Under 50 paise goes down, 50 paise and over goes up. ₹1,784.25 is asked as ₹1,784; ₹11,547.90 as ₹11,548                                                                                                                                              |
+| The Round off row     | The quote carries the paise added or taken off (`totals.roundOffINR`). The summary shows them as **Round off**, above the total, only when there are any                                                                                              |
+| The order             | It is saved with `wholeRupees: true`. From then on the order money rule keeps its total whole through every change: a line added to an open order, a piece left out or cancelled, an extra delivery charge. An order without the flag keeps its paise |
+| Wallet and gift cards | A balance pays whole rupees unless it covers everything that is due, so what is left for the gateway is a whole rupee. A wallet of ₹120.37 takes ₹120; the 37 paise stay in the wallet. Promotional gift card money is a discount in whole rupees     |
+| Another currency      | The rupee total is rounded; the PayPal amount is converted from it and charged to the cent. Those checkouts show no Round off row                                                                                                                     |
+| The books             | The receipt credits what was paid, a whole rupee. The tax invoice posts the paise to the Rounding off ledger ([Tax invoices](../accounts/tax-invoices.md#round-off-and-the-last-invoice-of-an-order))                                                 |
+
+## Currency and gateway
+
+Product prices are always INR. A sale event's price replaces the regular price while the event runs ([Launch and sale events](./events.md)).
+
+- **Rupees** go through the INR gateway at the INR price.
+- **Any other currency** goes through PayPal. The whole payment, shipping included, is converted at the active rate and then raised by the PayPal markup (6% for every currency but rupees, changed only by the super admin):
+
+```text
+amount = round2(amountINR × rateFromINR × (1 + markupPercent / 100))
+```
+
+- Prices follow the active rate source as it updates; a payment keeps the rate that priced it.
+- **One list everywhere:** `GET /currency` returns each enabled currency with `shopRateFromINR`, the stored rate with the markup on top (₹ as it is). The top bar's currency picker lists exactly these, and every price on the shop is shown at that rate, so a price seen while browsing is the price the checkout charges. A choice saved in the browser takes today's rate when the list arrives, and one the shop has stopped selling falls back to ₹.
+- A shopper billed in India who pays in another currency sees a quiet **Paying from India? Pay in ₹ instead** note (`payFromIndiaInRupees`). It never blocks Pay.
+- A shopper billed abroad who picks ₹ while the INR gateway doesn't take cards issued abroad (an order setting) gets the currency picker with the billing country's currency first (`currencyPicker.first`). The picker opens only while the shop sells another currency: with rupees alone (PayPal's keys missing) there is nothing to choose, so it stays shut and the shopper can try paying in rupees.
+
+## Shipping
+
+The delivery country picks the zone: India is domestic, anywhere else international. The currency never changes the zone. Each zone's rule set prices the cart and explains itself; the shop turns that explanation into the reason line ("1 discounted piece × ₹100 · full-price pieces ship free", "Sent abroad: first piece, then 2 more"). A piece that can't go to the delivery country is named under its line with **Remove**. See [Shipping rules](./shipping-rules.md).
+
+## Coupons
+
+The shopper types a code into the coupon box; up to five codes go with the quote. The coupon engine applies them in a fixed order (% first, then ₹ off, then free delivery), each on what is left and never below ₹0. Sale pieces are left out unless the coupon includes them, and only coupons switched to combine are used together. A refused code says why in plain words (`couponRefusals`).
+
+A coupon marked "only for customers who get our offers by" email or SMS is checked against the shopper's own offer switches, read from their consent record when the code is applied and again at Pay; with both channels ticked, either switch is enough. Without one, the code is refused as `needsOffers` ("isn't valid for your account"). See [Marketing consent](./marketing-consent.md).
+
+## When Pay stays off
+
+`payBlocked` names the reason, and Pay's own label says it in place of the amount:
+
+| `payBlocked`               | Pay reads                           | Also on the page                                                                                                                                                                 |
+| -------------------------- | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cartEmpty`                | Your bag is empty                   |                                                                                                                                                                                  |
+| `lineProblem`              | Check the pieces marked above       | The line's reason in the cart page's words, in red                                                                                                                               |
+| `pieceCannotShip`          | Remove the piece that can't be sent | The line's reason with **Remove**                                                                                                                                                |
+| `deliveryAbroadNotOffered` | We deliver only within India        |                                                                                                                                                                                  |
+| `noGateway`                | Pay and the amount, off             | In the Payment box, in place of the payment help: "Online payment isn't open yet. Your bag is saved: please come back soon, or write to us at the address below and we'll help." |
+
+**Without the gateway keys.** `noGateway` means the gateway for the order's currency has no keys in this environment: CCAvenue for rupees, PayPal for every other currency. While PayPal's keys are missing, `GET /currency` lists rupees only, so the header's currency chooser leaves out the foreign currencies and a choice saved earlier falls back to rupees; a shopper abroad meets the notice before paying, not a refusal after. There is no cash on delivery, so no order can be paid without the keys. For staff, Accounts › Worklist › Setup to finish lists "Online payment: the CCAvenue keys are not set for this environment" and the PayPal row.
+
+**Without a bank to pay into.** Keys alone don't open a gateway: Settings › Payment method needs **Pays into**, the bank account the gateway settles into (`PaymentRoutingSettings.paysInto`, one list per gateway, each change from its own day). Until one is chosen the gateway shows as not taking new payments, **Takes new payments** can't be switched on (`pay_bank_needed`), the quote says `noGateway` and Pay is refused (`pay_blocked`, reason `noGateway`) exactly as without keys, and Setup to finish lists "Online payment: choose the bank account CCAvenue pays into" (check `gateway_bank_missing`). Its **Open**, like the rows for missing keys, lands on Settings › Payment method at that gateway's tab (`/setting?tab=payment_method&gateway=ccavenue`). The API asks `PaymentRoutingService.gatewayReady(id)`: keys set and a bank chosen.
+
+A line marked for `lineProblem` is one the cart reports as unavailable, out of stock, or below the shortest cut for fabric; "only a few left" lowers the quantity and doesn't stop Pay.
+
+## Paying with the wallet
+
+When the shopper's wallet holds a balance, the quote carries `wallet`: the balance (`balanceINR`), what it takes off this order (`takesINR`, and `takes` in the order's currency), what is left to pay (`toPay`), and any rupees an open PayPal dispute holds (`heldINR`, with the orders named in `holds`). Only the balance less the hold can be used. In the **Your gift cards and wallet** step, **Use my wallet** starts ticked and the shopper may untick it (`useWallet`). In another currency the step shows the rupee amount at today's rate.
+
+The same step holds the gift card balance (`giftCards` in the quote, `useGiftCards` in the request, ticked at first). It is taken off before the wallet, from the cards that expire first, and is switched off while a gift card is in the bag. See [Gift cards](./gift-cards.md).
+
+Pay sends what the screen showed (`expected`: the total, what the wallet takes and what the gift cards take). When the server's figures differ because the rate moved, nothing is charged and the call answers `checkout_amount_changed` with the new figures, which the shop shows in a popup. An order the wallet covers in full is placed without a gateway and opens on its paid view. The wallet's share is a payment of its own, never a discount. The rules for the wallet are in [Customer wallet, refund rules and payment disputes](/business-flows/wallet-and-disputes).
+
+## Pay and the return
+
+**Pay** (`POST /storefront/checkout/place`, with an idempotency key) saves the order from the same figures the quote showed, chooses the place or places it goes from, holds its pieces there for 15 minutes and hands the browser to the gateway. A line of a made-to-order product is marked `madeToOrder` on the order as the cart read the product's switch at that moment; no stock is held for it, and a later change to the switch leaves the order as it was sold. The gateway comes back to `/checkout/payment-return?attempt=…`, which asks the API to confirm the attempt (`POST /storefront/checkout/attempts/:attemptId/confirm`). The server's status enquiry decides; the browser's word is never taken.
+
+| Result                  | What the shopper sees                                                                                                            |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `paid`                  | The return page: the order is placed, with **See your order**.                                                                   |
+| `pending`               | The return page: the bank hasn't answered; the pieces stay held.                                                                 |
+| `refunded`              | The return page: a piece sold before the payment arrived, and the payment was refunded in full.                                  |
+| `failed` or `cancelled` | Back on the checkout (the return page is replaced in the history), with the popup below or a "didn't go through" line above Pay. |
+
+The return page hands the outcome to the checkout in the browser's history state, never in the URL, and the checkout clears it before opening the popup, so a reload or **Back** never opens it again.
+
+### After the order is placed
+
+More than one caller can settle a payment at the same moment. CCAvenue sends its return and its server notice together by design, and every API copy runs the payment round. The payment is recorded once, by its gateway reference. The steps that follow placing run once per order: the ordered pieces leave the bag, each coupon is counted, the gift cards are issued, and Order confirmed is sent. The settler whose conditional write sets the order's `placedEffectsAt` runs them; every other stops there. A wallet-paid order follows the same rule.
+
+A coupon's use is counted with its use row (one per coupon and order) written first and the count raised in the same transaction. A use already counted for the order changes nothing, and a coupon that reached its limit meanwhile writes nothing. The `coupon-counts` release step sets any coupon's stored count back to its use rows ([Release steps](../deployment/release-steps.md#gift-cards-and-coupon-counts)).
+
+### The currency popups
+
+Both are the shop's confirmation modal (`theme-modal`, `icon-box`, `button-box`) over the checkout:
+
+- **Please choose your currency** (after PayPal returns without a completed payment): ₹ first for shoppers billed in India, each row naming how it pays ("Card, UPI, net banking" or "PayPal"); **Close** and **Continue in ₹**.
+- **Switch to your region's currency** (the INR gateway refused a card from abroad): no ₹, the billing country's currency first and marked "From your billing address"; **Try another card** and **Continue in £**. It opens only while the shop sells another currency; with rupees alone (PayPal's keys missing) the shopper gets the line above Pay saying the payment didn't go through.
+
+The popups list ₹, £, US$ and € where the shop offers them; **More currencies** adds the shop's other currencies, named by the browser in the page's language. **Continue** sets the shop's currency, so the checkout quotes again in it.
+
+## Correction matrix
+
+| Failure                   | Response                                              |
+| ------------------------- | ----------------------------------------------------- |
+| Piece can't go there      | Named under the line with **Remove**; Pay stays off   |
+| Coupon can't apply        | Kept off the total, with the reason                   |
+| Address invalid           | One message per field, from the country rules         |
+| Payment didn't go through | Back to the checkout with the popup or the retry line |
+
+## Limitations
+
+- The checkout shows no tax lines: GST is included in the price.
+- The business details typed at checkout are not remembered for the next order.
+- There is no live GSTIN name lookup; the contract checks only the GSTIN's shape, State code and check digit.
+- The checkout does not call `GET /promotions/active` or `POST /promotions/validate`; its coupons come from the quote.
+
+## Debugging checkpoints
+
+1. Confirm the shopper is signed in and the server cart holds the lines.
+2. Read the quote response before the page: `payBlocked`, `shipping.reason`, `coupons` and `couponRefusals`.
+3. Check canonical INR inputs before converted values.
+4. Check the currency's stored rate and the markup.
+5. Check the zone's rule set and its version.
+6. After a gateway return, read the attempt (`GET /storefront/checkout/attempts/:attemptId`) before the page.

@@ -1,0 +1,144 @@
+<form
+	class="theme-form theme-form-2 mega-form"
+	[formGroup]="form"
+	(ngSubmit)="submit()"
+>
+	<app-form-fields
+		[label]="'email'"
+		[for]="'email'"
+		[required]="true"
+	>
+		<input
+			class="form-control"
+			type="email"
+			placeholder="{{ 'enter_email' | transloco }}"
+			name="email"
+			formControlName="email"
+		/>
+		@if (form.controls['email'].touched && form.controls['email'].errors?.['required']) {
+		<div class="invalid-feedback">{{ 'email_is_required' | transloco }}</div>
+		} @if (form.controls['email'].touched && form.controls['email'].errors?.['email']) {
+		<div class="invalid-feedback">{{ 'enter_valid_email' | transloco }}</div>
+		}
+	</app-form-fields>
+	@if (type() === 'create') {
+	<app-form-fields
+		[label]="'ur_first_name'"
+		[for]="'first_name'"
+		[required]="true"
+	>
+		<input
+			class="form-control"
+			type="text"
+			id="first_name"
+			name="firstName"
+			formControlName="firstName"
+		/>
+		@if (form.controls['firstName'].touched && form.controls['firstName'].invalid) {
+		<div class="invalid-feedback">{{ 'ur_first_name_needed' | transloco }}</div>
+		}
+	</app-form-fields>
+	<app-form-fields
+		[label]="'ur_surname'"
+		[for]="'surname'"
+		[required]="true"
+	>
+		<input
+			class="form-control"
+			type="text"
+			id="surname"
+			name="surname"
+			formControlName="surname"
+		/>
+		@if (form.controls['surname'].touched && form.controls['surname'].invalid) {
+		<div class="invalid-feedback">{{ 'ur_surname_needed' | transloco }}</div>
+		}
+	</app-form-fields>
+	<app-form-fields
+		[label]="'role'"
+		[for]="'role'"
+		[required]="true"
+	>
+		@if(isBrowser) {
+		<select2
+			class="custom-select"
+			[data]="roleOptions()"
+			[placeholder]="'select_role' | transloco"
+			formControlName="role"
+			noResultMessage="{{ 'no_data_found' | transloco }}"
+		/>
+		} @if (form.controls['role'].touched && form.controls['role'].errors?.['required']) {
+		<div class="invalid-feedback">{{ 'role_is_required' | transloco }}</div>
+		}
+	</app-form-fields>
+	} @if (type() === 'edit') {
+	<app-form-fields
+		[label]="'status'"
+		[for]="'status'"
+		[required]="false"
+	>
+		<div class="form-check form-switch ps-0">
+			<label class="switch">
+				<input
+					type="checkbox"
+					id="status"
+					formControlName="status"
+				/>
+				<span class="switch-state"></span>
+			</label>
+		</div>
+	</app-form-fields>
+	}
+	<app-button [id]="'user_btn'">{{ (type() === 'create' ? 'save_user' : 'update_user') | transloco }}</app-button>
+</form>
+
+@if (type() === 'edit') {
+<form
+	class="theme-form theme-form-2 mega-form mt-4"
+	[formGroup]="roleAssignForm"
+	(ngSubmit)="assignRole()"
+>
+	<h4 class="fw-semibold mb-3">{{ 'roles' | transloco }}</h4>
+
+	@if (assignedRoles().length === 0) {
+	<p class="text-content">{{ 'no_data_found' | transloco }}</p>
+	} @else {
+	<ul class="list-unstyled mb-4">
+		@for (role of assignedRoles(); track role.roleId) {
+		<li class="d-flex align-items-center justify-content-between mb-2 flex-wrap gap-2">
+			<span class="text-content">{{ role.label }} ({{ role.key }})</span>
+			<button
+				type="button"
+				class="btn btn-outline-primary btn-sm"
+				*hasPermission="'admin_user_role.revoke'"
+				(click)="revokeRole(role.roleId)"
+			>
+				<i class="ri-delete-bin-line"></i>
+				{{ 'delete' | transloco }}
+			</button>
+		</li>
+		}
+	</ul>
+	}
+
+	<div *hasPermission="'admin_user_role.assign'">
+		<app-form-fields
+			[label]="'role'"
+			[for]="'assign_role_id'"
+			[required]="true"
+		>
+			@if (isBrowser) {
+			<select2
+				class="custom-select"
+				[data]="assignableRoleOptions()"
+				[placeholder]="'select_role' | transloco"
+				formControlName="roleId"
+				noResultMessage="{{ 'no_data_found' | transloco }}"
+			/>
+			}
+		</app-form-fields>
+		<!-- A person holds one role: the one picked replaces the one held, in one step on the server. -->
+		<app-button [id]="'assign_role_btn'">{{ 'ur_change_role' | transloco }}</app-button>
+	</div>
+</form>
+}

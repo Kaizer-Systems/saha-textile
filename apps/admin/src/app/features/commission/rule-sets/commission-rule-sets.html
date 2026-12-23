@@ -1,0 +1,238 @@
+<app-page-wrapper
+	[gridClass]="'col-sm-12'"
+	[title]="'scm_rule_sets_title'"
+>
+	<div
+		button
+		class="d-flex flex-wrap gap-2"
+	>
+		<a
+			class="align-items-center btn btn-outline d-flex"
+			id="scm_to_where"
+			[routerLink]="['/setting/commission-rules/where']"
+		>
+			{{ 'scm_where_title' | transloco }}
+		</a>
+		@if (canDraft()) {
+		<a
+			class="align-items-center btn btn-theme d-flex"
+			id="scm_new_rule_set"
+			[routerLink]="['/setting/commission-rules/new']"
+		>
+			<i
+				class="ri-add-line"
+				aria-hidden="true"
+			></i>
+			{{ 'ship_new_rule_set' | transloco }}
+		</a>
+		}
+	</div>
+	@if (off()) {
+	<!-- R3-6: the menus stay while Sales commission is off, each page saying so. -->
+	<div
+		class="alert alert-warning d-flex align-items-start gap-2"
+		role="status"
+		id="scm_off_line"
+	>
+		<i
+			class="ri-information-line mt-1"
+			aria-hidden="true"
+		></i>
+		<div>
+			{{ 'scm_off_line_rules' | transloco }}
+			<a
+				class="fw-bold ms-1"
+				[routerLink]="['/setting/commission-rules/where']"
+			>
+				{{ 'scm_where_title' | transloco }}
+			</a>
+		</div>
+	</div>
+	}
+	<div class="d-flex mb-3 flex-wrap gap-2">
+		@for (item of filters; track item) {
+		<button
+			type="button"
+			class="align-items-center btn btn-sm d-flex"
+			[class.btn-theme]="filter() === item"
+			[class.btn-outline]="filter() !== item"
+			[attr.aria-pressed]="filter() === item"
+			(click)="filter.set(item)"
+		>
+			{{ 'ship_filter_' + item | transloco: { count: count(item) } }}
+		</button>
+		}
+	</div>
+	@if (query.isPending()) {
+	<div class="table-loader">
+		<span>{{ 'please_wait' | transloco }}...</span>
+	</div>
+	}
+	<div
+		class="d-none d-lg-block table-responsive datatable-wrapper border-table"
+		id="scm_rule_sets"
+	>
+		<table class="all-package theme-table no-footer table">
+			<thead>
+				<tr>
+					<th>{{ 'name' | transloco }}</th>
+					<th>{{ 'ship_used_for' | transloco }}</th>
+					<th>{{ 'ship_kind' | transloco }}</th>
+					<th>{{ 'ship_where_it_applies' | transloco }}</th>
+					<th>{{ 'status' | transloco }}</th>
+					<th>{{ 'ship_edited' | transloco }}</th>
+					<th>{{ 'actions' | transloco }}</th>
+				</tr>
+			</thead>
+			<tbody>
+				@for (row of rows(); track row.ruleSet.id) {
+				<tr [attr.data-rule-set-id]="row.ruleSet.id">
+					<td>
+						<b>{{ nameKey(row.ruleSet) ? (nameKey(row.ruleSet)! | transloco) : row.ruleSet.name }}</b>
+					</td>
+					<td>{{ 'scm_use_' + row.ruleSet.use | transloco }}</td>
+					<td>{{ 'ship_kind_' + row.ruleSet.kind | transloco }}</td>
+					<td>
+						@for (line of whereUsed(row); track $index) {
+						<div>{{ line }}</div>
+						} @empty { — }
+					</td>
+					<td>
+						<ng-container
+							[ngTemplateOutlet]="status"
+							[ngTemplateOutletContext]="{ row }"
+						/>
+					</td>
+					<td>{{ edited(row) }}</td>
+					<td>
+						<ng-container
+							[ngTemplateOutlet]="actions"
+							[ngTemplateOutletContext]="{ row }"
+						/>
+					</td>
+				</tr>
+				} @empty { @if (!query.isPending()) {
+				<tr>
+					<td
+						colspan="7"
+						class="text-muted"
+					>
+						{{ 'ship_no_rule_sets' | transloco }}
+					</td>
+				</tr>
+				} }
+			</tbody>
+		</table>
+	</div>
+	<!-- Below desktop width each rule set is a small card, two to a row on a tablet (picture b1). -->
+	<div class="row g-2 d-lg-none text-start">
+		@for (row of rows(); track row.ruleSet.id) {
+		<div class="col-md-6 col-12">
+			<div class="h-100 rounded border p-2">
+				<div class="d-flex align-items-start justify-content-between gap-2">
+					<div class="fw-medium">
+						{{ nameKey(row.ruleSet) ? (nameKey(row.ruleSet)! | transloco) : row.ruleSet.name }}
+					</div>
+					<div class="text-nowrap">
+						<ng-container
+							[ngTemplateOutlet]="actions"
+							[ngTemplateOutletContext]="{ row }"
+						/>
+					</div>
+				</div>
+				<div class="row row-cols-3 small gx-2 gy-2 mt-0">
+					<div class="col">
+						<span class="d-block text-muted">{{ 'ship_used_for' | transloco }}</span>
+						{{ 'scm_use_' + row.ruleSet.use | transloco }}
+					</div>
+					<div class="col">
+						<span class="d-block text-muted">{{ 'ship_kind' | transloco }}</span>
+						{{ 'ship_kind_' + row.ruleSet.kind | transloco }}
+					</div>
+					<div class="col">
+						<span class="d-block text-muted">{{ 'ship_where_it_applies' | transloco }}</span>
+						@for (line of whereUsed(row); track $index) {
+						<div>{{ line }}</div>
+						} @empty { — }
+					</div>
+					<div class="col">
+						<span class="d-block text-muted">{{ 'status' | transloco }}</span>
+						<ng-container
+							[ngTemplateOutlet]="status"
+							[ngTemplateOutletContext]="{ row }"
+						/>
+					</div>
+					<div class="col">
+						<span class="d-block text-muted">{{ 'ship_edited' | transloco }}</span>
+						{{ edited(row) }}
+					</div>
+				</div>
+			</div>
+		</div>
+		} @empty { @if (!query.isPending()) {
+		<p class="text-muted mb-0">{{ 'ship_no_rule_sets' | transloco }}</p>
+		} }
+	</div>
+</app-page-wrapper>
+
+<ng-template
+	#status
+	let-row="row"
+>
+	@if (row.ruleSet.activeVersion === null) {
+	<div class="status-awaiting_for_approval">
+		<span>{{ 'ship_draft' | transloco }}</span>
+	</div>
+	} @else if (inUse(row)) {
+	<div class="status-success">
+		<span>{{ 'ship_active_version' | transloco: { version: row.ruleSet.activeVersion } }}</span>
+	</div>
+	} @else {
+	<div class="status-pending">
+		<span>{{ 'ship_not_used' | transloco }}</span>
+	</div>
+	}
+</ng-template>
+
+<ng-template
+	#actions
+	let-row="row"
+>
+	<ul id="actions">
+		<li>
+			<a
+				[routerLink]="['/setting/commission-rules', row.ruleSet.id]"
+				[class.text-success]="edits(row)"
+				[title]="(edits(row) ? 'edit' : 'ship_view') | transloco"
+				[attr.aria-label]="(edits(row) ? 'edit' : 'ship_view') | transloco"
+			>
+				<i [class]="edits(row) ? 'ri-pencil-line' : 'ri-eye-line'"></i>
+			</a>
+		</li>
+		@if (canDraft()) {
+		<li>
+			<a
+				href="javascript:void(0)"
+				[title]="'ship_make_copy' | transloco"
+				[attr.aria-label]="'ship_make_copy' | transloco"
+				(click)="copy(row)"
+			>
+				<i class="ri-file-copy-line"></i>
+			</a>
+		</li>
+		} @if (row.ruleSet.kind === 'own' && canPost()) {
+		<li>
+			<a
+				href="javascript:void(0)"
+				class="text-danger"
+				[class.opacity-50]="inUse(row)"
+				[title]="(inUse(row) ? 'ship_err_rule_set_in_use' : 'delete') | transloco"
+				[attr.aria-label]="'delete' | transloco"
+				(click)="remove(row)"
+			>
+				<i class="ri-delete-bin-line"></i>
+			</a>
+		</li>
+		}
+	</ul>
+</ng-template>

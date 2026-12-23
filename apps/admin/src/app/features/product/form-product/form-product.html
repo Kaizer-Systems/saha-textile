@@ -1,0 +1,2250 @@
+<form
+	class="theme-form theme-form-2 mega-form"
+	[formGroup]="form"
+	(ngSubmit)="submit()"
+>
+	<!-- Save as draft (brief § 7): Bootstrap's own alerts, as the missing-language notice and the Inbox use. -->
+	@if (draft(); as open) { @if (open.kind === 'edit') {
+	<div
+		class="alert alert-warning d-flex align-items-center justify-content-between flex-wrap gap-2"
+		id="product_draft_banner"
+		role="status"
+	>
+		<span>
+			<strong>{{ 'draft_of_changes' | transloco }}</strong>
+			· {{ 'draft_started' | transloco: { when: (open.createdAt | date: 'd MMM, h:mm a') } }} · {{
+			'draft_fields_changed' | transloco: { count: changes().size } }}
+			<span class="d-block">{{ 'draft_shop_unchanged' | transloco }}</span>
+		</span>
+		<button
+			type="button"
+			class="btn btn-outline btn-sm"
+			id="product_draft_discard"
+			(click)="discardDraft()"
+		>
+			{{ 'draft_discard' | transloco }}
+		</button>
+	</div>
+	} @else {
+	<p
+		class="help-text"
+		id="product_draft_saved"
+	>
+		{{ 'draft_label' | transloco }} · {{ 'draft_last_saved' | transloco: { when: (open.savedAt | date: 'h:mm a') }
+		}}
+	</p>
+	} } @else if (waitingDraft(); as waiting) {
+	<div
+		class="alert alert-info d-flex align-items-center justify-content-between flex-wrap gap-2"
+		id="product_draft_waiting"
+		role="status"
+	>
+		@if (waiting.mine) {
+		<span>
+			{{ 'draft_you_have' | transloco: { when: (waiting.updatedAt | date: 'd MMM, h:mm a'), count: waiting.changed
+			} }}
+		</span>
+		<span class="d-flex gap-2">
+			<button
+				type="button"
+				class="btn btn-outline btn-sm"
+				(click)="discardDraft()"
+			>
+				{{ 'draft_discard' | transloco }}
+			</button>
+			<button
+				type="button"
+				class="btn btn-theme btn-sm"
+				id="product_draft_continue"
+				(click)="continueDraft()"
+			>
+				{{ 'draft_continue' | transloco }}
+			</button>
+		</span>
+		} @else {
+		<span>{{ 'draft_someone_has' | transloco: { when: (waiting.updatedAt | date: 'd MMM') } }}</span>
+		}
+	</div>
+	}
+	<app-language-switch
+		[locales]="locales"
+		[active]="fields.locale()"
+		[gaps]="gaps()"
+		(changed)="switchLanguage($event)"
+		(gapChosen)="openLanguageGap($event)"
+	/>
+	<div class="vertical-tabs">
+		<div class="row">
+			<div class="col-xl-3 col-lg-4">
+				<ul
+					ngbNav
+					#nav="ngbNav"
+					[(activeId)]="active"
+					class="nav-pills"
+					orientation="vertical"
+				>
+					<li
+						ngbNavItem="general"
+						id="general"
+						[class.is-invalid]="tabError === 'general'"
+					>
+						<a ngbNavLink>
+							<i class="ri-settings-line"></i>
+							{{ 'general' | transloco }} @if (changedTabs().has('general')) {
+							<span
+								class="bg-warning rounded-circle ms-auto p-1"
+								[title]="'draft_tab_changed' | transloco"
+							></span>
+							}
+						</a>
+						<ng-template ngbNavContent>
+							<div
+								class="tab"
+								tab="general"
+							>
+								<app-form-fields
+									[labelClass]="'form-label-title col-sm-3 mb-0'"
+									[gridClass]="'col-sm-9'"
+									[label]="'name'"
+									[for]="'name'"
+									[required]="true"
+								>
+									<input
+										class="form-control"
+										id="name"
+										type="text"
+										placeholder="{{ 'enter_product_name' | transloco }}"
+										formControlName="name"
+									/>
+									@if (fields.source('name'); as guide) {
+									<p class="help-text">{{ 'english_guide' | transloco: { text: guide } }}</p>
+									} @if (form.controls['name'].touched && form.controls['name'].errors?.['required'])
+									{
+									<div class="invalid-feedback">{{ 'name_is_required' | transloco }}</div>
+									}
+								</app-form-fields>
+								<app-form-fields
+									[labelClass]="'form-label-title col-sm-3 mb-0'"
+									[gridClass]="'col-sm-9'"
+									[label]="'short_description'"
+									[for]="'short_description'"
+									[required]="false"
+								>
+									<textarea
+										class="form-control"
+										id="sort_description"
+										placeholder="{{ 'enter_short_description' | transloco }}"
+										rows="3"
+										formControlName="short_description"
+									></textarea>
+									<p class="help-text">{{ '*Maximum length should be 300 characters.' }}</p>
+									@if (fields.source('short_description'); as guide) {
+									<p class="help-text">{{ 'english_guide' | transloco: { text: guide } }}</p>
+									}
+								</app-form-fields>
+								<app-form-fields
+									[labelClass]="'form-label-title col-sm-3 mb-0'"
+									[gridClass]="'col-sm-9'"
+									[label]="'description'"
+									[for]="'description'"
+									[required]="false"
+								>
+									<div class="custom-editor">
+										@if(isBrowser) {
+										<ngx-editor-menu [editor]="editor" />
+										<ngx-editor
+											[editor]="editor"
+											[ngModel]="html"
+											[placeholder]="'Type here...'"
+											formControlName="description"
+										/>
+										} @if (fields.source('description'); as guide) {
+										<p class="help-text">{{ 'english_guide' | transloco: { text: guide } }}</p>
+										}
+									</div>
+								</app-form-fields>
+							</div>
+						</ng-template>
+					</li>
+					@if (form.controls['type'].value === 'bundle') {
+					<li
+						ngbNavItem="bundle"
+						id="bundle"
+					>
+						<a ngbNavLink>
+							<i class="ri-stack-line"></i>
+							{{ 'bundle' | transloco }} @if (changedTabs().has('bundle')) {
+							<span
+								class="bg-warning rounded-circle ms-auto p-1"
+								[title]="'draft_tab_changed' | transloco"
+							></span>
+							}
+						</a>
+						<ng-template ngbNavContent>
+							<div
+								class="tab"
+								tab="bundle"
+							>
+								<app-product-bundle
+									[productId]="catalogProduct?.id ?? null"
+									[name]="form.controls['name'].value ?? ''"
+									[busy]="openingBuilder()"
+									(open)="openBuilder()"
+								/>
+							</div>
+						</ng-template>
+					</li>
+					}
+					<li
+						ngbNavItem="inventory"
+						id="inventory"
+						[class.is-invalid]="tabError === 'inventory'"
+					>
+						<a ngbNavLink>
+							<i class="ri-file-list-line"></i>
+							{{ 'inventory' | transloco }} @if (changedTabs().has('inventory')) {
+							<span
+								class="bg-warning rounded-circle ms-auto p-1"
+								[title]="'draft_tab_changed' | transloco"
+							></span>
+							}
+						</a>
+						<ng-template ngbNavContent>
+							<div
+								class="tab"
+								tab="inventory"
+							>
+								<app-form-fields
+									[labelClass]="'form-label-title col-sm-3 mb-0'"
+									[gridClass]="'col-sm-9'"
+									[label]="'type'"
+									[for]="'type'"
+									[required]="true"
+								>
+									@if(isBrowser) {
+									<select2
+										class="custom-select"
+										[placeholder]="'select_type' | transloco "
+										[data]="productType.length ? productType : []"
+										noResultMessage="{{ 'no_data_found' | transloco }}"
+										formControlName="type"
+									/>
+									} @if (form.controls['type'].touched && form.controls['type'].errors?.['required'])
+									{
+									<div class="invalid-feedback">{{ 'type_is_required' | transloco }}</div>
+									}
+								</app-form-fields>
+								@if (form.controls['type'].value !== 'bundle') {
+								<app-form-fields
+									[labelClass]="'form-label-title col-sm-3 mb-0'"
+									[gridClass]="'col-sm-9'"
+									[label]="'sold_by'"
+									[for]="'sold_by'"
+								>
+									<select
+										class="form-select"
+										id="sold_by"
+										[disabled]="soldByLocked()"
+										(change)="setSoldBy($any($event.target).value)"
+									>
+										<option
+											value="piece"
+											[selected]="soldBy() === 'piece'"
+										>
+											{{ 'sold_by_piece' | transloco }}
+										</option>
+										<option
+											value="metre"
+											[selected]="soldBy() === 'metre'"
+										>
+											{{ 'sold_by_metre' | transloco }}
+										</option>
+									</select>
+									<p class="help-text">
+										{{ (soldByLocked() ? 'sold_by_locked_help' : 'sold_by_help') | transloco }}
+									</p>
+								</app-form-fields>
+								} @if (soldBy() === 'metre' && form.controls['type'].value !== 'bundle') {
+								<app-form-fields
+									[labelClass]="'form-label-title col-sm-3 mb-0'"
+									[gridClass]="'col-sm-9'"
+									[label]="'shortest_cut'"
+									[for]="'shortest_cut'"
+									[required]="true"
+								>
+									<div class="input-group">
+										<input
+											class="form-control"
+											id="shortest_cut"
+											inputmode="decimal"
+											[class.is-invalid]="metreError() === 'metre_cut_invalid'"
+											[value]="metreCut()"
+											(input)="metreCut.set($any($event.target).value)"
+										/>
+										<span class="input-group-text">{{ 'unit_m' | transloco }}</span>
+									</div>
+									<p class="help-text">{{ 'shortest_cut_help' | transloco }}</p>
+								</app-form-fields>
+								<app-form-fields
+									[labelClass]="'form-label-title col-sm-3 mb-0'"
+									[gridClass]="'col-sm-9'"
+									[label]="'quick_lengths'"
+									[for]="'quick_length_0'"
+								>
+									<div class="d-flex align-items-center flex-wrap gap-2">
+										@for (row of quickLengths(); track $index; let i = $index) {
+										<div
+											class="input-group"
+											style="width: 290px"
+										>
+											<input
+												class="form-control"
+												inputmode="decimal"
+												[id]="'quick_length_' + i"
+												[attr.aria-label]="'quick_length_metres' | transloco"
+												[value]="row.length"
+												(input)="setQuickLength(i, 'length', $any($event.target).value)"
+											/>
+											<span class="input-group-text">{{ 'unit_m' | transloco }}</span>
+											<input
+												class="form-control"
+												maxlength="24"
+												[attr.aria-label]="'quick_length_label' | transloco"
+												[placeholder]="row.label['en'] ?? ''"
+												[value]="row.label[fields.locale()] ?? ''"
+												(input)="setQuickLength(i, 'label', $any($event.target).value)"
+											/>
+											<button
+												type="button"
+												class="btn btn-outline"
+												[title]="'remove_quick_length' | transloco"
+												[attr.aria-label]="'remove_quick_length' | transloco"
+												(click)="removeQuickLength(i)"
+											>
+												<i class="ri-close-line"></i>
+											</button>
+										</div>
+										} @if (quickLengths().length < 4) {
+										<button
+											class="btn btn-outline btn-sm"
+											type="button"
+											id="add_quick_length"
+											(click)="addQuickLength()"
+										>
+											<i class="ri-add-line"></i>
+											{{ 'add' | transloco }}
+										</button>
+										}
+									</div>
+									<p class="help-text">{{ 'quick_lengths_help' | transloco }}</p>
+								</app-form-fields>
+								<app-form-fields
+									[labelClass]="'form-label-title col-sm-3 mb-0'"
+									[gridClass]="'col-sm-9'"
+									[label]="'cloth_width'"
+									[for]="'cloth_width'"
+								>
+									<div class="input-group">
+										<input
+											class="form-control"
+											id="cloth_width"
+											inputmode="decimal"
+											[class.is-invalid]="metreError() === 'metre_width_invalid'"
+											[value]="metreWidth()"
+											(input)="metreWidth.set($any($event.target).value)"
+										/>
+										<span class="input-group-text">{{ 'unit_in' | transloco }}</span>
+									</div>
+									<p class="help-text">{{ 'cloth_width_help' | transloco }}</p>
+								</app-form-fields>
+								<app-form-fields
+									[labelClass]="'form-label-title col-sm-3 mb-0'"
+									[gridClass]="'col-sm-9'"
+									[label]="'weight_per_metre'"
+									[for]="'weight_per_metre'"
+									[required]="true"
+								>
+									<div class="input-group">
+										<input
+											class="form-control"
+											id="weight_per_metre"
+											inputmode="numeric"
+											[class.is-invalid]="metreError() === 'metre_weight_invalid'"
+											[value]="metreWeight()"
+											(input)="metreWeight.set($any($event.target).value)"
+										/>
+										<span class="input-group-text">{{ 'unit_g' | transloco }}</span>
+									</div>
+									<p class="help-text">{{ 'weight_per_metre_help' | transloco }}</p>
+								</app-form-fields>
+								@if (metreError(); as problem) {
+								<div
+									class="alert alert-warning"
+									role="alert"
+									id="metre_error"
+								>
+									{{ problem | transloco }}
+								</div>
+								} } @if (showsLengths()) {
+								<app-form-fields
+									[labelClass]="'form-label-title col-sm-3 mb-0'"
+									[gridClass]="'col-sm-9'"
+									[label]="'saree_length'"
+									[for]="'saree_length_m'"
+									[required]="false"
+								>
+									<input
+										class="form-control"
+										id="saree_length_m"
+										type="number"
+										min="0"
+										step="0.1"
+										formControlName="saree_length_m"
+									/>
+									<p class="help-text">{{ 'saree_length_help' | transloco }}</p>
+								</app-form-fields>
+								<app-form-fields
+									[labelClass]="'form-label-title col-sm-3 mb-0'"
+									[gridClass]="'col-sm-9'"
+									[label]="'blouse_piece'"
+									[for]="'blouse_piece_m'"
+									[required]="false"
+								>
+									<input
+										class="form-control"
+										id="blouse_piece_m"
+										type="number"
+										min="0"
+										step="0.1"
+										formControlName="blouse_piece_m"
+									/>
+									<p class="help-text">{{ 'blouse_piece_help' | transloco }}</p>
+								</app-form-fields>
+								}
+								<app-form-fields
+									[labelClass]="'form-label-title col-sm-3 mb-0'"
+									[gridClass]="'col-sm-9'"
+									[label]="'weight'"
+									[for]="'weight'"
+									[required]="false"
+								>
+									<input
+										class="form-control"
+										id="weight"
+										type="number"
+										placeholder="Enter weight Gms (e.g 100)"
+										formControlName="weight"
+									/>
+									<p class="help-text">{{ '*Specify the weight of this product in Gms.' }}</p>
+								</app-form-fields>
+								@if (form.controls['type'].value === 'simple' && !catalogProduct) {
+								<app-form-fields
+									[labelClass]="'form-label-title col-sm-3 mb-0'"
+									[gridClass]="'col-sm-9'"
+									[label]="'stock_status'"
+									[for]="'stock_status'"
+									[required]="true"
+								>
+									@if(isBrowser) {
+									<select2
+										class="custom-select"
+										[placeholder]="'select_stock_status' | transloco"
+										[data]="stocks.length ? stocks : []"
+										noResultMessage="{{ 'no_data_found' | transloco }}"
+										formControlName="stock_status"
+									/>
+									} @if (form.controls['stock_status'].touched &&
+									form.controls['stock_status'].errors?.['required']) {
+									<div class="invalid-feedback">{{ 'stock_is_required' | transloco }}</div>
+									}
+								</app-form-fields>
+								}
+
+								<app-form-fields
+									[labelClass]="'form-label-title col-sm-3 mb-0'"
+									[gridClass]="'col-sm-9'"
+									[label]="'sku'"
+									[for]="'sku'"
+									[required]="true"
+								>
+									<input
+										class="form-control"
+										id="sku"
+										type="text"
+										placeholder="{{ 'enter_sku' | transloco }}"
+										formControlName="sku"
+									/>
+									@if (form.controls['sku'].touched && form.controls['sku'].errors?.['required']) {
+									<div class="invalid-feedback">{{ 'sku_is_required' | transloco}}</div>
+									}
+								</app-form-fields>
+								@if (form.controls['type'].value !== 'bundle') {
+								<app-form-fields
+									[labelClass]="'form-label-title col-sm-3 mb-0'"
+									[gridClass]="'col-sm-9'"
+									[label]="'stock'"
+									[for]="'stock_figures'"
+								>
+									@if (catalogProduct) {
+									<div
+										class="d-flex align-items-center flex-wrap gap-3"
+										id="stock_figures"
+									>
+										<span>
+											<strong>{{ qty(totals().onHand) }}</strong>
+											{{ 'fig_on_hand' | transloco }}
+										</span>
+										<span class="text-muted">·</span>
+										<span>{{ qty(totals().held) }} {{ 'fig_held' | transloco }}</span>
+										<span class="text-muted">·</span>
+										<span>
+											<strong>{{ qty(totals().free) }}</strong>
+											{{ 'fig_free_to_sell' | transloco }}
+										</span>
+										@if (catalogProduct.variants.length === 1) {
+										<span class="d-flex ms-auto flex-wrap gap-2">
+											<a
+												class="btn btn-outline btn-sm"
+												target="_blank"
+												*hasPermission="'stock.index'"
+												[routerLink]="['/stock/items', catalogProduct.variants[0]?.id]"
+											>
+												<i class="ri-history-line me-1"></i>
+												{{ 'stock_history' | transloco }}
+											</a>
+											<button
+												type="button"
+												class="btn btn-outline btn-sm"
+												*hasPermission="'stock.adjust'"
+												(click)="adjustStock(catalogProduct.variants[0]?.id ?? '')"
+											>
+												<i class="ri-equalizer-line me-1"></i>
+												{{ 'adjust' | transloco }}
+											</button>
+											<a
+												class="btn btn-theme btn-sm"
+												target="_blank"
+												*hasPermission="'purchase.create'"
+												[routerLink]="['/purchase-entries', 'create']"
+												[queryParams]="{ variant: catalogProduct.variants[0]?.id }"
+											>
+												<i class="ri-inbox-archive-line me-1"></i>
+												{{ 'receive_stock' | transloco }}
+											</a>
+										</span>
+										}
+									</div>
+									<p class="help-text">
+										{{ (catalogProduct.variants.length === 1 ? 'stock_moves_help' :
+										'stock_moves_help_variants') | transloco }}
+									</p>
+									} @else {
+									<p class="mb-0">{{ 'stock_after_save' | transloco }}</p>
+									}
+								</app-form-fields>
+								@if (catalogProduct) {
+								<app-form-fields
+									[labelClass]="'form-label-title col-sm-3 mb-0'"
+									[gridClass]="'col-sm-9'"
+									[label]="'stock_status'"
+									[for]="'stock_status_shown'"
+								>
+									<input
+										class="form-control"
+										id="stock_status_shown"
+										type="text"
+										readonly
+										[value]="stockStatus() | transloco"
+									/>
+									<p class="help-text">{{ 'stock_status_help' | transloco }}</p>
+								</app-form-fields>
+								} } @if (typedStockBox && form.controls['type'].value === 'simple' && !catalogProduct) {
+								<app-form-fields
+									[labelClass]="'form-label-title col-sm-3 mb-0'"
+									[gridClass]="'col-sm-9'"
+									[label]="'stock_quantity'"
+									[for]="'quantity'"
+									[required]="true"
+								>
+									<input
+										class="form-control"
+										id="quantity"
+										type="number"
+										placeholder="{{ 'enter_quantity' | transloco }}"
+										formControlName="quantity"
+									/>
+									@if (form.controls['quantity'].touched &&
+									form.controls['quantity'].errors?.['required']) {
+									<div class="invalid-feedback">{{ 'quantity_is_required' | transloco }}</div>
+									}
+								</app-form-fields>
+								} @if (form.controls['type'].value === 'simple' && !catalogProduct) {
+								<app-form-fields
+									[labelClass]="'form-label-title col-sm-3 mb-0'"
+									[gridClass]="'col-sm-9'"
+									[label]="'price'"
+									[for]="'price'"
+									[required]="true"
+								>
+									<div class="input-group">
+										<span class="input-group-text">₹</span>
+										<input
+											class="form-control"
+											id="price"
+											type="number"
+											placeholder="{{ 'enter_price' | transloco }}"
+											formControlName="price"
+										/>
+									</div>
+									@if (form.controls['price'].touched && form.controls['price'].errors?.['required'])
+									{
+									<div class="invalid-feedback">{{ 'price_is_required' | transloco }}</div>
+									} @if (form.controls['price'].touched &&
+									form.controls['price'].errors?.['invalidPrice']) {
+									<div class="invalid-feedback">{{ 'please_enter_a_valid_price' | transloco }}</div>
+									}
+								</app-form-fields>
+								} @if (form.controls['type'].value === 'simple' && !catalogProduct) {
+								<app-form-fields
+									[labelClass]="'form-label-title col-sm-3 mb-0'"
+									[gridClass]="'col-sm-9'"
+									[label]="'discount'"
+									[for]="'discount_value'"
+									[required]="false"
+								>
+									<div class="input-group">
+										<input
+											class="form-control"
+											id="discount_value"
+											type="number"
+											min="0"
+											max="100"
+											oninput="
+												if (value > 100) value = 100;
+												if (value < 0) value = 0;
+											"
+											placeholder="{{ 'enter_discount' | transloco }}"
+											formControlName="discount"
+										/>
+										<span class="input-group-text">%</span>
+									</div>
+								</app-form-fields>
+								}
+
+								<div>
+									<app-form-fields
+										[labelClass]="'form-label-title col-sm-3 mb-0'"
+										[gridClass]="'col-sm-9'"
+										[label]="'Sale Start Date'"
+										[for]="'sale_starts_at'"
+										[required]="false"
+									>
+										<div class="dp-hidden position-absolute custom-dp-dropdown">
+											<div class="input-group">
+												<input
+													name="datepicker"
+													class="form-control"
+													ngbDatepicker
+													#datepicker="ngbDatepicker"
+													[autoClose]="'outside'"
+													(dateSelect)="onDateSelection($event)"
+													[displayMonths]="2"
+													[dayTemplate]="t"
+													outsideDays="hidden"
+													[startDate]="fromDate!"
+													tabindex="-1"
+													readonly
+												/>
+												<ng-template
+													#t
+													let-date
+													let-focused="focused"
+												>
+													<span
+														class="custom-day"
+														[class.focused]="focused"
+														[class.range]="isRange(date)"
+														[class.faded]="isHovered(date) || isInside(date)"
+														(mouseenter)="hoveredDate = date"
+														(mouseleave)="hoveredDate = null"
+													>
+														{{ date.day }}
+													</span>
+												</ng-template>
+											</div>
+										</div>
+										<div class="input-group custom-dt-picker">
+											<input
+												#dpFromDate
+												class="form-control"
+												placeholder="yyyy-mm-dd"
+												name="dpFromDate"
+												[value]="formatter.format(fromDate)"
+												(input)="fromDate = validateInput(fromDate, dpFromDate.value)"
+												readonly
+											/>
+											<button
+												[title]="'pick_date' | transloco"
+												class="btn btn-outline-secondary"
+												(click)="datepicker.toggle()"
+												type="button"
+											>
+												<i class="ri-calendar-line"></i>
+											</button>
+										</div>
+										@if (form.controls['sale_starts_at'].touched &&
+										form.controls['sale_starts_at'].errors?.['required']) {
+										<div class="invalid-feedback">{{ 'start_date_is_required' | transloco }}</div>
+										}
+									</app-form-fields>
+									<app-form-fields
+										[labelClass]="'form-label-title col-sm-3 mb-0'"
+										[gridClass]="'col-sm-9'"
+										[label]="'Sale End Date'"
+										[for]="'sale_expired_at'"
+										[required]="false"
+									>
+										<div class="input-group custom-dt-picker">
+											<input
+												#dpToDate
+												class="form-control"
+												placeholder="yyyy-mm-dd"
+												name="dpToDate"
+												[value]="formatter.format(toDate)"
+												(input)="toDate = validateInput(toDate, dpToDate.value)"
+												readonly
+											/>
+											<button
+												[title]="'pick_date' | transloco"
+												class="btn btn-outline-secondary"
+												(click)="datepicker.toggle()"
+												type="button"
+											>
+												<i class="ri-calendar-line"></i>
+											</button>
+										</div>
+										@if (form.controls['sale_expired_at'].touched &&
+										form.controls['sale_expired_at'].errors?.['required']) {
+										<div class="invalid-feedback">{{ 'end_date_is_required' | transloco }}</div>
+										}
+									</app-form-fields>
+								</div>
+								@if (form.controls['type'].value !== 'bundle') {
+								<app-option-groups
+									[(groups)]="optionGroups"
+									[(templateCode)]="addonTemplateCode"
+									[(tiles)]="tiles"
+									[photos]="swatchPhotos()"
+									[versions]="images().versions ?? {}"
+									[templates]="addonTemplates()"
+									[savedAxes]="savedAxes()"
+									[definitions]="definitions()"
+									[locale]="fields.locale()"
+								/>
+								} @if (form.controls['type'].value === 'classified' || catalogProduct) {
+								<div class="variant-box border-top">
+									@if (variationControl.controls.length) {
+									<div class="shipping-accordion variant-accordion">
+										<app-form-fields
+											[labelClass]="'form-label-title col-sm-3 mb-0'"
+											[gridClass]="'col-sm-9'"
+											[label]="'made_to_order'"
+											[for]="'made_to_order'"
+										>
+											<div class="form-check form-switch ps-0">
+												<label class="switch">
+													<input
+														type="checkbox"
+														id="made_to_order"
+														formControlName="made_to_order"
+														[attr.disabled]="madeToOrderAllowed ? null : true"
+													/>
+													<span class="switch-state"></span>
+												</label>
+											</div>
+											@if (!madeToOrderAllowed) {
+											<p class="help-text">{{ 'made_to_order_live_only' | transloco }}</p>
+											}
+										</app-form-fields>
+										<app-form-fields
+											[labelClass]="'form-label-title col-sm-3 mb-0'"
+											[gridClass]="'col-sm-9'"
+											[label]="'low_stock_threshold'"
+											[for]="'low_stock_threshold'"
+										>
+											<div class="input-group">
+												<input
+													class="form-control"
+													id="low_stock_threshold"
+													type="number"
+													min="0"
+													[attr.step]="soldBy() === 'metre' ? 0.1 : 1"
+													formControlName="low_stock_threshold"
+												/>
+												@if (soldBy() === 'metre') {
+												<span class="input-group-text">{{ 'unit_m' | transloco }}</span>
+												}
+											</div>
+											<p class="help-text">{{ 'low_stock_level_help' | transloco }}</p>
+										</app-form-fields>
+										<app-form-fields
+											[labelClass]="'form-label-title col-sm-3 mb-0'"
+											[gridClass]="'col-sm-9'"
+											[label]="'pinned_badges'"
+											[for]="'pinned_badges'"
+										>
+											@if(isBrowser) {
+											<select2
+												class="custom-select"
+												id="pinned_badges"
+												[data]="badgeOptions"
+												[multiple]="true"
+												[placeholder]="'pinned_badges' | transloco"
+												noResultMessage="{{ 'no_data_found' | transloco }}"
+												formControlName="pinned_badges"
+											/>
+											}
+										</app-form-fields>
+										<app-form-fields
+											[labelClass]="'form-label-title col-sm-3 mb-0'"
+											[gridClass]="'col-sm-9'"
+											[label]="'hidden_badges'"
+											[for]="'hidden_badges'"
+										>
+											@if(isBrowser) {
+											<select2
+												class="custom-select"
+												id="hidden_badges"
+												[data]="badgeOptions"
+												[multiple]="true"
+												[placeholder]="'hidden_badges' | transloco"
+												noResultMessage="{{ 'no_data_found' | transloco }}"
+												formControlName="hidden_badges"
+											/>
+											}
+										</app-form-fields>
+										<app-form-fields
+											[labelClass]="'form-label-title col-sm-3 mb-0'"
+											[gridClass]="'col-sm-9'"
+											[label]="'addon_price'"
+											[for]="'addon_price_inr'"
+										>
+											<input
+												class="form-control"
+												id="addon_price_inr"
+												type="number"
+												formControlName="addon_price_inr"
+											/>
+										</app-form-fields>
+										<h3 class="form-label-title mb-2">{{ 'variants' | transloco }}</h3>
+										<ng-container formArrayName="variations">
+											<div ngbAccordion>
+												@for (variation of variationControl?.controls; track variation ; let i =
+												$index ) {
+												<div
+													ngbAccordionItem
+													[collapsed]="false"
+													formGroupName="{{ i }}"
+												>
+													<div ngbAccordionHeader>
+														<button ngbAccordionButton>
+															{{ variation.get('variation_name')?.value }}
+														</button>
+													</div>
+													<div ngbAccordionCollapse>
+														<div ngbAccordionBody>
+															<ng-template>
+																<app-form-fields
+																	[labelClass]="'form-label-title col-sm-3 mb-0'"
+																	[gridClass]="'col-sm-9'"
+																	[label]="'name' | transloco"
+																	[for]="'variation_name'+i"
+																>
+																	<input
+																		class="form-control"
+																		[id]="'variation_name'+i"
+																		type="text"
+																		formControlName="name"
+																	/>
+																</app-form-fields>
+																<app-form-fields
+																	[labelClass]="'form-label-title col-sm-3 mb-0'"
+																	[gridClass]="'col-sm-9'"
+																	[label]="'sku'"
+																	[for]="'sku'+i"
+																	[required]="true"
+																>
+																	<input
+																		class="form-control"
+																		[id]="'sku'+i"
+																		type="text"
+																		formControlName="sku"
+																	/>
+																	@if (catalogProduct?.published) {
+																	<p class="help-text">
+																		{{ 'sku_frozen' | transloco }}
+																	</p>
+																	} @if (variation.get('sku')?.touched &&
+																	variation.get('sku')?.errors?.['required']) {
+																	<div class="invalid-feedback">
+																		{{ 'sku_is_required' | transloco }}
+																	</div>
+																	}
+																</app-form-fields>
+																<app-form-fields
+																	[labelClass]="'form-label-title col-sm-3 mb-0'"
+																	[gridClass]="'col-sm-9'"
+																	[label]="'mrp'"
+																	[for]="'mrp'+i"
+																>
+																	<div class="input-group">
+																		<span class="input-group-text">₹</span>
+																		<input
+																			class="form-control"
+																			[id]="'mrp'+i"
+																			type="number"
+																			min="0"
+																			formControlName="mrp"
+																		/>
+																	</div>
+																</app-form-fields>
+																<app-form-fields
+																	[labelClass]="'form-label-title col-sm-3 mb-0'"
+																	[gridClass]="'col-sm-9'"
+																	[label]="'selling_price'"
+																	[for]="'price'+i"
+																	[required]="true"
+																>
+																	<div class="input-group">
+																		<span class="input-group-text">₹</span>
+																		<input
+																			class="form-control"
+																			[id]="'price'+i"
+																			type="number"
+																			min="0"
+																			formControlName="price"
+																		/>
+																		<input
+																			class="form-control"
+																			[id]="'discount_value'+i"
+																			type="number"
+																			min="0"
+																			max="100"
+																			[attr.placeholder]="'or_percent_off' | transloco"
+																			formControlName="discount"
+																			(input)="applyPercent(variation)"
+																		/>
+																		<span class="input-group-text">%</span>
+																	</div>
+																	@if (percentPreview(variation); as preview) {
+																	<p class="help-text">
+																		{{ 'price_preview' | transloco: { price:
+																		(preview.price | currencySymbol), percent:
+																		preview.percent } }}
+																	</p>
+																	} @if (variation.errors?.['sellingAboveMrp']) {
+																	<div class="invalid-feedback">
+																		{{ 'selling_above_mrp' | transloco }}
+																	</div>
+																	} @if (variation.get('price')?.touched &&
+																	variation.get('price')?.errors?.['required']) {
+																	<div class="invalid-feedback">
+																		{{ 'price_is_required' | transloco }}
+																	</div>
+																	} @if (variation.get('price')?.touched &&
+																	variation.get('price')?.errors?.['invalidPrice']) {
+																	<div class="invalid-feedback">
+																		{{ 'please_enter_a_valid_price' | transloco }}
+																	</div>
+																	}
+																</app-form-fields>
+																@if (variantFigures(variation.get('id')?.value); as
+																figures) {
+																<app-form-fields
+																	[labelClass]="'form-label-title col-sm-3 mb-0'"
+																	[gridClass]="'col-sm-9'"
+																	[label]="'stock'"
+																	[for]="'stock_figures'+i"
+																>
+																	<div
+																		class="d-flex align-items-center flex-wrap gap-3"
+																		[id]="'stock_figures'+i"
+																	>
+																		<span>
+																			<strong>{{ qty(figures.onHand) }}</strong>
+																			{{ 'fig_on_hand' | transloco }}
+																		</span>
+																		<span class="text-muted">·</span>
+																		<span>
+																			{{ qty(figures.held) }} {{ 'fig_held' |
+																			transloco }}
+																		</span>
+																		<span class="text-muted">·</span>
+																		<span>
+																			<strong>{{ qty(figures.free) }}</strong>
+																			{{ 'fig_free_to_sell' | transloco }}
+																		</span>
+																		<span class="d-flex ms-auto flex-wrap gap-2">
+																			<a
+																				class="btn btn-outline btn-sm"
+																				target="_blank"
+																				*hasPermission="'stock.index'"
+																				[routerLink]="['/stock/items', variation.get('id')?.value]"
+																			>
+																				<i class="ri-history-line me-1"></i>
+																				{{ 'stock_history' | transloco }}
+																			</a>
+																			<button
+																				type="button"
+																				class="btn btn-outline btn-sm"
+																				*hasPermission="'stock.adjust'"
+																				(click)="adjustStock(variation.get('id')?.value)"
+																			>
+																				<i class="ri-equalizer-line me-1"></i>
+																				{{ 'adjust' | transloco }}
+																			</button>
+																			<a
+																				class="btn btn-theme btn-sm"
+																				target="_blank"
+																				*hasPermission="'purchase.create'"
+																				[routerLink]="['/purchase-entries', 'create']"
+																				[queryParams]="{ variant: variation.get('id')?.value }"
+																			>
+																				<i
+																					class="ri-inbox-archive-line me-1"
+																				></i>
+																				{{ 'receive_stock' | transloco }}
+																			</a>
+																		</span>
+																	</div>
+																</app-form-fields>
+																} @if (typedStockBox) {
+																<app-form-fields
+																	[labelClass]="'form-label-title col-sm-3 mb-0'"
+																	[gridClass]="'col-sm-9'"
+																	[label]="'stock_quantity' | transloco"
+																	[for]="'quantity'+i"
+																	[required]="true"
+																>
+																	<input
+																		class="form-control"
+																		[id]="'quantity'+i"
+																		type="number"
+																		formControlName="quantity"
+																	/>
+																	@if (variation.get('quantity')?.touched &&
+																	variation.get('quantity')?.errors?.['required']) {
+																	<div class="invalid-feedback">
+																		{{ 'quantity_is_required' | transloco }}
+																	</div>
+																	}
+																</app-form-fields>
+																}
+																<app-form-fields
+																	[labelClass]="'form-label-title col-sm-3 mb-0'"
+																	[gridClass]="'col-sm-9'"
+																	[label]="'weight_grams'"
+																	[for]="'weight_grams'+i"
+																>
+																	<input
+																		class="form-control"
+																		[id]="'weight_grams'+i"
+																		type="number"
+																		formControlName="weight_grams"
+																		[attr.placeholder]="fromProduct('weight')"
+																	/>
+																</app-form-fields>
+																<app-form-fields
+																	[labelClass]="'form-label-title col-sm-3 mb-0'"
+																	[gridClass]="'col-sm-9'"
+																	[label]="'length_cm'"
+																	[for]="'length_cm'+i"
+																>
+																	<input
+																		class="form-control"
+																		[id]="'length_cm'+i"
+																		type="number"
+																		formControlName="length_cm"
+																		[attr.placeholder]="fromProduct('length_cm')"
+																	/>
+																</app-form-fields>
+																<app-form-fields
+																	[labelClass]="'form-label-title col-sm-3 mb-0'"
+																	[gridClass]="'col-sm-9'"
+																	[label]="'width_cm'"
+																	[for]="'width_cm'+i"
+																>
+																	<input
+																		class="form-control"
+																		[id]="'width_cm'+i"
+																		type="number"
+																		formControlName="width_cm"
+																		[attr.placeholder]="fromProduct('width_cm')"
+																	/>
+																</app-form-fields>
+																<app-form-fields
+																	[labelClass]="'form-label-title col-sm-3 mb-0'"
+																	[gridClass]="'col-sm-9'"
+																	[label]="'height_cm'"
+																	[for]="'height_cm'+i"
+																>
+																	<input
+																		class="form-control"
+																		[id]="'height_cm'+i"
+																		type="number"
+																		formControlName="height_cm"
+																		[attr.placeholder]="fromProduct('height_cm')"
+																	/>
+																</app-form-fields>
+																<app-form-fields
+																	[labelClass]="'form-label-title col-sm-3 mb-0'"
+																	[gridClass]="'col-sm-9'"
+																	[label]="'barcode'"
+																	[for]="'barcode'+i"
+																>
+																	<input
+																		class="form-control"
+																		[id]="'barcode'+i"
+																		type="text"
+																		formControlName="barcode"
+																	/>
+																</app-form-fields>
+																<app-form-fields
+																	[labelClass]="'form-label-title col-sm-3 mb-0'"
+																	[gridClass]="'col-sm-9'"
+																	[label]="'hsn'"
+																	[for]="'hsn'+i"
+																>
+																	<input
+																		class="form-control"
+																		[id]="'hsn'+i"
+																		type="text"
+																		formControlName="hsn"
+																		[attr.placeholder]="fromProduct('hsn_code')"
+																	/>
+																</app-form-fields>
+																<app-form-fields
+																	[labelClass]="'form-label-title col-sm-3 mb-0'"
+																	[gridClass]="'col-sm-9'"
+																	[label]="'availability'"
+																	[for]="'availability'+i"
+																	[required]="true"
+																>
+																	@if(isBrowser) {
+																	<select2
+																		class="custom-select"
+																		[data]="availabilityOptions"
+																		noResultMessage="{{ 'no_data_found' | transloco }}"
+																		formControlName="availability"
+																	/>
+																	}
+																</app-form-fields>
+																<app-form-fields
+																	[labelClass]="'form-label-title col-sm-3 mb-0'"
+																	[gridClass]="'col-sm-9'"
+																	[label]="'image'"
+																	[for]="'variation_image_id'+i"
+																>
+																	<app-image-upload
+																		[pickTitle]="'fm_pick_title_variant'"
+																		[multipleImage]="false"
+																		[image]="pictureTile(variantImages().get(variation.get('id')?.value))"
+																		(selectedFiles)="selectVariationImage($event, i)"
+																	/>
+																</app-form-fields>
+															</ng-template>
+														</div>
+													</div>
+												</div>
+												}
+											</div>
+										</ng-container>
+									</div>
+									}
+								</div>
+								}
+							</div>
+						</ng-template>
+					</li>
+					<li
+						ngbNavItem="setup"
+						[class.d-none]="isBundle()"
+						id="setup"
+						[class.is-invalid]="tabError === 'setup'"
+					>
+						<a ngbNavLink>
+							<i class="ri-tools-line"></i>
+							{{ 'setup' | transloco }} @if (changedTabs().has('setup')) {
+							<span
+								class="bg-warning rounded-circle ms-auto p-1"
+								[title]="'draft_tab_changed' | transloco"
+							></span>
+							}
+						</a>
+						<ng-template ngbNavContent>
+							<div
+								class="tab"
+								tab="setup"
+							>
+								<app-form-fields
+									[labelClass]="'form-label-title col-sm-3 mb-0'"
+									[gridClass]="'col-sm-9'"
+									[label]="'tags'"
+									[for]="'tags'"
+									[required]="false"
+								>
+									<app-advanced-dropdown
+										[position]="'bottom'"
+										[selectedOption]="selectedTags"
+										[options]="tagsQuery.data()?.data?.length ? tagsQuery.data()?.data : []"
+										(selectedItem)="selectTagItem($event)"
+									/>
+								</app-form-fields>
+								<app-form-fields
+									[labelClass]="'form-label-title col-sm-3 mb-0'"
+									[gridClass]="'col-sm-9'"
+									[label]="'categories'"
+									[for]="'categories'"
+									[required]="true"
+								>
+									<app-advanced-dropdown
+										[position]="'bottom'"
+										[selectedOption]="selectedCategories"
+										[options]="(category$ | async)?.data?.length ? (category$ | async )?.data : []"
+										[subArrayKey]="'subcategories'"
+										[id]="'categories'"
+										(selectedItem)="selectCategoryItem($event)"
+									/>
+									@if (form.controls['categories'].touched &&
+									form.controls['categories'].errors?.['required']) {
+									<div class="invalid-feedback">{{ 'categories_is_required' | transloco }}</div>
+									}
+									<p class="help-text">{{ 'main_category_help' | transloco }}</p>
+								</app-form-fields>
+								<app-form-fields
+									[labelClass]="'form-label-title col-sm-3 mb-0'"
+									[gridClass]="'col-sm-9'"
+									[label]="'hsn'"
+									[for]="'hsn_code'"
+									[required]="false"
+								>
+									<input
+										class="form-control"
+										id="hsn_code"
+										type="text"
+										inputmode="numeric"
+										maxlength="8"
+										formControlName="hsn_code"
+										[class.border-warning]="!!hsnChangedFrom()"
+										[class.is-invalid]="form.controls['hsn_code'].invalid"
+									/>
+									@if (form.controls['hsn_code'].invalid) {
+									<div class="invalid-feedback d-block">{{ 'hsn_digits' | transloco }}</div>
+									} @if (mainCategory(); as main) { @if (main.hsnCode &&
+									form.controls['hsn_code'].value === main.hsnCode) {
+									<p class="help-text">
+										{{ 'hsn_from_category' | transloco: { category: main.name, code: main.hsnCode }
+										}}@if (hsnChangedFrom(); as from) { {{ 'hsn_changed_from' | transloco: { code:
+										from } }} }
+									</p>
+									} @else if (main.hsnCode) {
+									<p class="help-text">
+										{{ 'hsn_own_code' | transloco: { category: main.name, code: main.hsnCode } }}@if
+										(hsnChangedFrom(); as from) { {{ 'hsn_changed_from' | transloco: { code: from }
+										}} }
+									</p>
+									} }
+								</app-form-fields>
+								<app-form-fields
+									[labelClass]="'form-label-title col-sm-3 mb-0'"
+									[gridClass]="'col-sm-9'"
+									[label]="'can_be_returned'"
+									[for]="'can_be_returned'"
+								>
+									<!-- H2 (owner 2026-11-18): the theme's switch, moved from the Status tab. It shows what applies:
+									     the main category's answer until staff flip it, then this product's own (null = follow). -->
+									@let main = mainCategory();
+									<div class="form-check form-switch ps-0">
+										<label class="switch">
+											<input
+												type="checkbox"
+												id="can_be_returned"
+												[checked]="returnableNow()"
+												(change)="setReturnable($any($event.target).checked)"
+											/>
+											<span class="switch-state"></span>
+										</label>
+										<p
+											class="help-text"
+											id="can_be_returned_note"
+										>
+											<!-- One span: the theme lays the switch's note out as a row, so the link sits under the words. -->
+											<span>
+												@if (returnableChoice() === '') { @if (main) { {{ (main.returnable ?
+												'returnable_follows_yes' : 'returnable_follows_no') | transloco: {
+												category: main.name } }} } @else { {{ 'returnable_follows_none' |
+												transloco }} } } @else { @if (main) { {{ (main.returnable ?
+												'returnable_set_cat_yes' : 'returnable_set_cat_no') | transloco: {
+												category: main.name } }} } @else { {{ 'returnable_set_none' | transloco
+												}} }
+												<br />
+												<a
+													href="javascript:void(0)"
+													class="theme-color text-decoration-underline fw-semibold"
+													id="returnable_follow_again"
+													(click)="returnableChoice.set('')"
+												>
+													{{ main ? ('returnable_follow_again' | transloco: { category:
+													main.name }) : ('returnable_follow_again_none' | transloco) }}
+												</a>
+												}
+											</span>
+										</p>
+									</div>
+								</app-form-fields>
+
+								<app-form-fields
+									[labelClass]="'form-label-title col-sm-3 mb-0'"
+									[gridClass]="'col-sm-9'"
+									[label]="'related_products' | transloco"
+									[for]="'related_product_id'"
+									[required]="false"
+								>
+									@if(isBrowser) {
+									<select2
+										class="custom-select"
+										[templates]="template"
+										[data]="(products$ | async)?.length ? (products$ | async) : []"
+										[placeholder]="'select_product' | transloco"
+										formControlName="related_products"
+										noResultMessage="{{ 'no_data_found' | transloco }}"
+										[customSearchEnabled]="true"
+										(close)="productDropdown($event)"
+										(search)="searchProduct($event)"
+										[multiple]="true"
+									>
+										<ng-template
+											#template
+											let-data="data"
+										>
+											<div class="image">
+												<img
+													[src]="data.image"
+													[class]="'img-fluid selection-image'"
+													alt="img"
+												/>
+											</div>
+											{{ data.name }}
+										</ng-template>
+									</select2>
+									}
+									<p class="help-text">{{ 'related_products_help' | transloco }}</p>
+								</app-form-fields>
+								<app-form-fields
+									[labelClass]="'form-label-title col-sm-3 mb-0'"
+									[gridClass]="'col-sm-9'"
+									[label]="'up_sell_products'"
+									[for]="'upsell_products'"
+									[required]="false"
+								>
+									@if(isBrowser) {
+									<select2
+										class="custom-select"
+										[data]="(products$ | async)?.length ? (products$ | async) : []"
+										[placeholder]="'select_product' | transloco"
+										formControlName="upsell_products"
+										[multiple]="true"
+									/>
+									}
+								</app-form-fields>
+
+								<app-form-fields
+									[labelClass]="'form-label-title col-sm-3 mb-0'"
+									[gridClass]="'col-sm-9'"
+									[label]="'cross_sell_products'"
+									[for]="'cross_sell_products'"
+									[required]="false"
+								>
+									@if(isBrowser) {
+									<select2
+										class="custom-select"
+										[templates]="template"
+										[data]="collectionProduct?.length ? collectionProduct : []"
+										[placeholder]="'select_product' | transloco"
+										formControlName="cross_sell_products"
+										noResultMessage="{{ 'no_data_found' | transloco }}"
+										[customSearchEnabled]="true"
+										(close)="productDropdown($event)"
+										(search)="searchProduct($event)"
+										[multiple]="true"
+									>
+										<ng-template
+											#template
+											let-data="data"
+										>
+											<div class="image">
+												<img
+													[src]="data.image"
+													[class]="'img-fluid selection-image'"
+													alt="img"
+												/>
+											</div>
+											{{ data.name }}
+										</ng-template>
+									</select2>
+									}
+									<p class="help-text">
+										{{ '*Choose a maximum of 3 products for effective cross-selling display.' }}
+									</p>
+								</app-form-fields>
+
+								<!-- Free with this product (brief P8.0–P8.8): the same search multi-select; hidden products can be picked. -->
+								<app-form-fields
+									[labelClass]="'form-label-title col-sm-3 mb-0'"
+									[gridClass]="'col-sm-9'"
+									[label]="'free_with_this_product'"
+									[for]="'free_with_products'"
+									[required]="false"
+								>
+									@if(isBrowser) {
+									<select2
+										class="custom-select"
+										[data]="freeWithData()"
+										[placeholder]="'select_product' | transloco"
+										formControlName="free_with_products"
+										noResultMessage="{{ 'no_data_found' | transloco }}"
+										[customSearchEnabled]="true"
+										(close)="productDropdown($event)"
+										(search)="searchProduct($event)"
+										[multiple]="true"
+									/>
+									} @let freeCount = (form.controls['free_with_products'].value ?? []).length; @if
+									(freeCount === 1) {
+									<div class="d-flex mt-2 gap-3">
+										<label class="form-check">
+											<input
+												class="form-check-input"
+												type="radio"
+												[value]="true"
+												formControlName="free_required"
+											/>
+											{{ 'free_always_gets' | transloco }}
+										</label>
+										<label class="form-check">
+											<input
+												class="form-check-input"
+												type="radio"
+												[value]="false"
+												formControlName="free_required"
+											/>
+											{{ 'free_may_take' | transloco }}
+										</label>
+									</div>
+									} @else if (freeCount > 1) {
+									<!-- Two or more items: what the shopper gets (P8.3–P8.8). -->
+									<div class="card mt-2">
+										<div class="card-body row g-2 align-items-end">
+											<div class="col-md-5">
+												<label class="form-label-title">
+													{{ 'free_shopper_gets' | transloco }}
+												</label>
+												<select
+													class="form-select"
+													formControlName="free_take"
+												>
+													<option value="all">{{ 'free_take_all' | transloco }}</option>
+													<option value="exactly">
+														{{ 'free_take_exactly' | transloco }}
+													</option>
+													<option value="upto">{{ 'free_take_upto' | transloco }}</option>
+													<option value="between">
+														{{ 'free_take_between' | transloco }}
+													</option>
+												</select>
+											</div>
+											@if (form.controls['free_take'].value === 'between') {
+											<div class="col-md-2">
+												<label class="form-label-title">
+													{{ 'free_at_least' | transloco }}
+												</label>
+												<input
+													class="form-control"
+													type="number"
+													min="0"
+													[max]="freeCount"
+													formControlName="free_from"
+												/>
+											</div>
+											} @if (form.controls['free_take'].value !== 'all') {
+											<div class="col-md-2">
+												<label class="form-label-title">
+													{{ 'free_how_many' | transloco }}
+												</label>
+												<input
+													class="form-control"
+													type="number"
+													min="1"
+													[max]="freeCount"
+													formControlName="free_count"
+												/>
+											</div>
+											}
+											<div class="col-md-3 form-check form-switch ps-0">
+												<label class="switch">
+													<input
+														type="checkbox"
+														formControlName="free_required"
+													/>
+													<span class="switch-state"></span>
+												</label>
+												<span class="ms-1">{{ 'free_required' | transloco }}</span>
+											</div>
+										</div>
+									</div>
+									} @if (freeCount > 0) {
+									<!-- P8.1: each free item's quantity and its size or colour, as in the bundle builder's item table. -->
+									<div class="table-responsive mt-2">
+										<table class="all-package theme-table no-footer table">
+											<thead>
+												<tr>
+													<th>{{ 'product' | transloco }}</th>
+													<th>{{ 'quantity' | transloco }}</th>
+													<th>{{ 'bundle_item_size' | transloco }}</th>
+												</tr>
+											</thead>
+											<tbody>
+												@for (freeId of form.controls['free_with_products'].value ?? []; track
+												freeId) { @let freeInfo = freeItemInfo().get(freeId); @let freeSet =
+												freeSetting(freeId);
+												<tr>
+													<td>
+														{{ freeInfo?.title ?? freeId }}
+														<small class="help-text d-block">{{ freeInfo?.sku }}</small>
+													</td>
+													<td>
+														<input
+															class="form-control form-control-sm"
+															type="number"
+															min="1"
+															max="20"
+															style="width: 80px"
+															[value]="freeSet.quantity"
+															[attr.aria-label]="'quantity' | transloco"
+															(change)="setFreeQuantity(freeId, $any($event.target).value)"
+														/>
+													</td>
+													<td>
+														@if (freeInfo?.variants?.length) {
+														<select
+															class="form-select form-select-sm"
+															[attr.aria-label]="'bundle_item_size' | transloco"
+															(change)="setFreeVariant(freeId, $any($event.target).value)"
+														>
+															<option
+																value=""
+																[selected]="freeSet.variantId === null"
+															>
+																{{ 'bundle_shopper_chooses' | transloco }}
+															</option>
+															@for (v of freeInfo?.variants ?? []; track v.id) {
+															<option
+																[value]="v.id"
+																[selected]="v.id === freeSet.variantId"
+															>
+																{{ v.label }}
+															</option>
+															}
+														</select>
+														} @else { — }
+													</td>
+												</tr>
+												}
+											</tbody>
+										</table>
+									</div>
+									}
+									<p class="help-text">{{ 'free_with_help' | transloco }}</p>
+								</app-form-fields>
+							</div>
+						</ng-template>
+					</li>
+					<li
+						ngbNavItem="images"
+						[class.d-none]="isBundle()"
+						id="images"
+						[class.is-invalid]="tabError === 'images'"
+					>
+						<a ngbNavLink>
+							<i class="ri-image-line"></i>
+							{{ 'images' | transloco }} @if (changedTabs().has('images')) {
+							<span
+								class="bg-warning rounded-circle ms-auto p-1"
+								[title]="'draft_tab_changed' | transloco"
+							></span>
+							}
+						</a>
+						<ng-template ngbNavContent>
+							<div
+								class="tab"
+								tab="images"
+							>
+								<app-product-images
+									[(value)]="images"
+									[(tiles)]="tiles"
+									[(sizes)]="imageSizes"
+									[combinations]="combinations()"
+									[locale]="fields.locale()"
+								/>
+								<app-form-fields
+									[labelClass]="'form-label-title col-sm-3 mb-0'"
+									[gridClass]="'col-sm-9'"
+									[label]="'product_videos'"
+									[for]="'product_video_input'"
+									[required]="false"
+								>
+									<app-youtube-videos-field [control]="$any(form.controls['videos'])" />
+								</app-form-fields>
+							</div>
+						</ng-template>
+					</li>
+					<li
+						ngbNavItem="seo"
+						[class.d-none]="isBundle()"
+						id="seo"
+						[class.is-invalid]="tabError === 'seo'"
+					>
+						<a ngbNavLink>
+							<i class="ri-earth-line"></i>
+							{{ 'seo' | transloco }} @if (changedTabs().has('seo')) {
+							<span
+								class="bg-warning rounded-circle ms-auto p-1"
+								[title]="'draft_tab_changed' | transloco"
+							></span>
+							}
+						</a>
+						<ng-template ngbNavContent>
+							<div
+								class="tab"
+								tab="seo"
+							>
+								<app-form-fields
+									[labelClass]="'form-label-title col-sm-3 mb-0'"
+									[gridClass]="'col-sm-9'"
+									[label]="'url_slug'"
+									[for]="'slug'"
+									[required]="false"
+								>
+									<input
+										class="form-control"
+										id="slug"
+										type="text"
+										formControlName="slug"
+									/>
+									<p class="help-text">{{ 'url_slug_help' | transloco }}</p>
+									@if (form.controls['slug'].errors?.['pattern']) {
+									<div class="invalid-feedback d-block">{{ 'url_slug_invalid' | transloco }}</div>
+									}
+								</app-form-fields>
+								<app-form-fields
+									[labelClass]="'form-label-title col-sm-3 mb-0'"
+									[gridClass]="'col-sm-9'"
+									[label]="'meta_title'"
+									[for]="'meta_title'"
+									[required]="false"
+								>
+									<input
+										class="form-control"
+										id="meta_title"
+										type="text"
+										placeholder="{{'enter_meta_title' | transloco }}"
+										formControlName="meta_title"
+									/>
+									@if (fields.source('meta_title'); as guide) {
+									<p class="help-text">{{ 'english_guide' | transloco: { text: guide } }}</p>
+									}
+								</app-form-fields>
+								<app-form-fields
+									[labelClass]="'form-label-title col-sm-3 mb-0'"
+									[gridClass]="'col-sm-9'"
+									[label]="'meta_description'"
+									[for]="'meta_desc'"
+									[required]="false"
+								>
+									<textarea
+										class="form-control"
+										id="meta_desc"
+										placeholder="{{ 'enter_meta_description' | transloco }}"
+										rows="3"
+										formControlName="meta_description"
+									></textarea>
+									@if (fields.source('meta_description'); as guide) {
+									<p class="help-text">{{ 'english_guide' | transloco: { text: guide } }}</p>
+									}
+								</app-form-fields>
+								<app-form-fields
+									[labelClass]="'form-label-title col-sm-3 mb-0'"
+									[gridClass]="'col-sm-9'"
+									[label]="'meta_image'"
+									[for]="'meta_image'"
+									[required]="false"
+								>
+									<app-image-upload
+										[profile]="null"
+										[pickTitle]="'fm_pick_title_share'"
+										[multipleImage]="false"
+										[image]="pictureTile(images().shareImage)"
+										(selectedFiles)="selectMetaImage($event)"
+									/>
+								</app-form-fields>
+							</div>
+						</ng-template>
+					</li>
+					<li
+						ngbNavItem="faq"
+						[class.d-none]="isBundle()"
+						id="faq"
+						[class.is-invalid]="tabError === 'faq'"
+					>
+						<a ngbNavLink>
+							<i class="ri-question-answer-line"></i>
+							{{ 'faqs' | transloco }} @if (changedTabs().has('faq')) {
+							<span
+								class="bg-warning rounded-circle ms-auto p-1"
+								[title]="'draft_tab_changed' | transloco"
+							></span>
+							}
+						</a>
+						<ng-template ngbNavContent>
+							<div
+								class="tab"
+								tab="faq"
+							>
+								<app-product-faq
+									[(value)]="faq"
+									[locale]="fields.locale()"
+								/>
+							</div>
+						</ng-template>
+					</li>
+					<li
+						ngbNavItem="shipping"
+						[class.d-none]="isBundle()"
+						id="shipping"
+						[class.is-invalid]="tabError === 'shipping'"
+					>
+						<a ngbNavLink>
+							<i class="ri-truck-line"></i>
+							{{ 'shipping_&_tax' | transloco }} @if (changedTabs().has('shipping')) {
+							<span
+								class="bg-warning rounded-circle ms-auto p-1"
+								[title]="'draft_tab_changed' | transloco"
+							></span>
+							}
+						</a>
+						<ng-template ngbNavContent>
+							<div
+								class="tab"
+								tab="shipping"
+							>
+								<app-form-fields
+									[labelClass]="'form-label-title col-sm-3 mb-0'"
+									[gridClass]="'col-sm-9'"
+									[label]="'free_shipping'"
+									[for]="'free_shipping'"
+									[required]="false"
+								>
+									<div class="form-check form-switch ps-0">
+										<label class="switch">
+											<input
+												type="checkbox"
+												id="free_shipping"
+												formControlName="is_free_shipping"
+											/>
+											<span class="switch-state"></span>
+										</label>
+									</div>
+									<p class="help-text">{{ 'ship_free_shipping_help' | transloco }}</p>
+								</app-form-fields>
+								<app-form-fields
+									[labelClass]="'form-label-title col-sm-3 mb-0'"
+									[gridClass]="'col-sm-9'"
+									[label]="'tax'"
+									[for]="'tax'"
+									[required]="true"
+								>
+									@if(isBrowser) {
+									<select2
+										class="custom-select"
+										[placeholder]="'select_tax' | transloco "
+										[data]="taxes().length ? taxes() : []"
+										formControlName="tax_id"
+										[id]="'tax_id'"
+										noResultMessage="{{ 'no_data_found' | transloco }}"
+										resettable
+									/>
+									} @if (form.controls['tax_id'].touched &&
+									form.controls['tax_id'].errors?.['required']) {
+									<div class="invalid-feedback">{{ 'tax_is_required' | transloco }}</div>
+									}
+								</app-form-fields>
+								<h5 class="mt-4 mb-3">{{ 'ship_product_charges' | transloco }}</h5>
+								@for (kind of chargeKinds; track kind) { @let own = ownCharges()[kind]; @let inherited =
+								inheritedCharge(kind);
+								<app-form-fields
+									[labelClass]="'form-label-title col-sm-3 mb-0'"
+									[gridClass]="'col-sm-9'"
+									[label]="'ship_charge_' + kind"
+									[for]="'ship_follow_' + kind"
+									[required]="false"
+								>
+									<div class="d-flex align-items-center flex-wrap gap-3">
+										<div class="form-check form-switch ps-0">
+											<label class="switch">
+												<input
+													type="checkbox"
+													[id]="'ship_follow_' + kind"
+													[checked]="own === null"
+													(change)="followCategoryCharge(kind, $any($event.target).checked)"
+												/>
+												<span class="switch-state"></span>
+											</label>
+										</div>
+										@if (own === null) {
+										<span class="small">
+											{{ (inherited.fromCategory !== null ? 'ship_use_category_value' :
+											inherited.amountINR !== null ? 'ship_use_shop_default' :
+											'ship_use_shop_value') | transloco: { category: inherited.fromCategory ?? ''
+											} }}
+										</span>
+										@if (inherited.amountINR !== null) {
+										<span class="text-muted">{{ rupees(inherited.amountINR) }}</span>
+										} } @else {
+										<span class="small">{{ 'ship_own_value' | transloco }}</span>
+										<div
+											class="input-group flex-nowrap"
+											style="width: 150px"
+										>
+											<span class="input-group-text">₹</span>
+											<input
+												class="form-control"
+												type="number"
+												min="0"
+												step="1"
+												[attr.aria-label]="'ship_charge_' + kind | transloco"
+												[value]="own"
+												(input)="setOwnCharge(kind, $any($event.target).value)"
+											/>
+										</div>
+										}
+									</div>
+								</app-form-fields>
+								}
+								<h5 class="mt-4 mb-3">{{ 'ship_weight_and_box' | transloco }}</h5>
+								<app-form-fields
+									[labelClass]="'form-label-title col-sm-3 mb-0'"
+									[gridClass]="'col-sm-9'"
+									[label]="'weight'"
+									[for]="'ship_weight'"
+									[required]="false"
+								>
+									<div
+										class="input-group flex-nowrap"
+										style="width: 200px"
+									>
+										<input
+											class="form-control"
+											id="ship_weight"
+											type="number"
+											min="0"
+											formControlName="weight"
+										/>
+										<span class="input-group-text">g</span>
+									</div>
+									<p class="help-text">{{ 'ship_weight_also_inventory' | transloco }}</p>
+								</app-form-fields>
+								<app-form-fields
+									[labelClass]="'form-label-title col-sm-3 mb-0'"
+									[gridClass]="'col-sm-9'"
+									[label]="'ship_box_lwh'"
+									[for]="'length_cm'"
+									[required]="false"
+								>
+									<div class="d-flex align-items-center flex-wrap gap-2">
+										@for (side of ['length_cm', 'width_cm', 'height_cm']; track side; let last =
+										$last) {
+										<input
+											class="form-control"
+											style="width: 90px"
+											type="number"
+											min="0"
+											[id]="side"
+											[formControlName]="side"
+											[attr.aria-label]="side | transloco"
+										/>
+										@if (!last) {
+										<span>×</span>
+										} }
+										<span>cm</span>
+										@if (shippingWeights(); as weights) { @if (weights.volumetric !== null) {
+										<span
+											class="small text-muted ms-2"
+											id="ship_weights"
+										>
+											{{ 'ship_weights_line' | transloco: { volumetric:
+											weights.volumetric.toLocaleString('en-IN'), chargeable: (weights.chargeable
+											?? 0).toLocaleString('en-IN') } }}
+										</span>
+										} }
+									</div>
+								</app-form-fields>
+								<app-form-fields
+									[labelClass]="'form-label-title col-sm-3 mb-0'"
+									[gridClass]="'col-sm-9'"
+									[label]="'ship_product_rules'"
+									[required]="false"
+								>
+									@if (zoneExceptions().length) {
+									<div class="d-flex flex-column gap-1 pt-1">
+										@for (item of zoneExceptions(); track item.zone) {
+										<span>
+											{{ 'ship_zone_' + item.zone | transloco }}:
+											<span [class.text-danger]="item.choice.kind === 'cantShip'">
+												{{ exceptionLabel(item.choice) }}
+											</span>
+											({{ 'ship_exception_tag' | transloco }}) ·
+											<a [routerLink]="['/shipping/where-rules-apply']">
+												{{ 'ship_change' | transloco }}
+											</a>
+										</span>
+										}
+									</div>
+									} @else {
+									<span class="pt-1">
+										{{ 'ship_product_rules_text' | transloco }}
+										<a [routerLink]="['/shipping/where-rules-apply']">
+											{{ 'ship_where_rules_apply' | transloco }}
+										</a>
+									</span>
+									}
+								</app-form-fields>
+								<app-form-fields
+									[labelClass]="'form-label-title col-sm-3 mb-0'"
+									[gridClass]="'col-sm-9'"
+									[label]="'estimated_delivery_text'"
+									[for]="'estimated_delivery_text'"
+									[required]="false"
+								>
+									<input
+										class="form-control"
+										id="estimated_delivery_text"
+										type="text"
+										placeholder="{{'enter_estimated_delivery_text' | transloco }}"
+										formControlName="estimated_delivery_text"
+									/>
+									@if (fields.source('estimated_delivery_text')) {
+									<p class="help-text mb-0">
+										{{ 'english_guide' | transloco: { text: fields.source('estimated_delivery_text')
+										} }}
+									</p>
+									} @if (form.controls['estimated_delivery_text'].errors?.['leadTimeRequired']) {
+									<div class="invalid-feedback">{{ 'lead_time_is_required' | transloco }}</div>
+									}
+									<p class="help-text">
+										{{ '*Specify delivery text e.g Your order is likely to reach you within 5 to 10
+										days.' }}
+									</p>
+								</app-form-fields>
+								<app-form-fields
+									[labelClass]="'form-label-title col-sm-3 mb-0'"
+									[gridClass]="'col-sm-9'"
+									[label]="'return_policy_text'"
+									[for]="'return_policy_text'"
+									[required]="false"
+								>
+									<input
+										class="form-control"
+										id="return_policy_text"
+										type="text"
+										placeholder="{{ 'enter_return_policy_text' | transloco }}"
+										formControlName="return_policy_text"
+									/>
+									<p class="help-text">
+										{{ '*Specify return text e.g Hassle free 7, 15 and 30 days return might be
+										available.' }}
+									</p>
+								</app-form-fields>
+							</div>
+						</ng-template>
+					</li>
+					<li
+						ngbNavItem="status"
+						[class.d-none]="isBundle()"
+						id="status"
+						[class.is-invalid]="tabError === 'status'"
+					>
+						<a ngbNavLink>
+							<i class="ri-checkbox-circle-line"></i>
+							{{ 'status' | transloco }} @if (changedTabs().has('status')) {
+							<span
+								class="bg-warning rounded-circle ms-auto p-1"
+								[title]="'draft_tab_changed' | transloco"
+							></span>
+							}
+						</a>
+						<ng-template ngbNavContent>
+							<div
+								class="tab"
+								tab="status"
+							>
+								<!-- Show on shop (brief P9, D5): live and stocked, but kept off the shop when off. -->
+								<app-form-fields
+									[labelClass]="'form-label-title col-sm-3 mb-0'"
+									[gridClass]="'col-sm-9'"
+									[label]="'show_on_shop'"
+									[for]="'product_show_on_shop'"
+									[required]="false"
+								>
+									<div class="form-check form-switch ps-0">
+										<label class="switch">
+											<input
+												type="checkbox"
+												id="product_show_on_shop"
+												formControlName="show_on_shop"
+											/>
+											<span class="switch-state"></span>
+										</label>
+										<p class="help-text">{{ 'show_on_shop_help' | transloco }}</p>
+									</div>
+								</app-form-fields>
+								<app-form-fields
+									[labelClass]="'form-label-title col-sm-3 mb-0'"
+									[gridClass]="'col-sm-9'"
+									[label]="'featured'"
+									[for]="'product_featured'"
+									[required]="false"
+								>
+									<div class="form-check form-switch ps-0">
+										<label class="switch">
+											<input
+												type="checkbox"
+												id="product_featured"
+												formControlName="is_featured"
+											/>
+											<span class="switch-state"></span>
+										</label>
+										<p class="help-text">
+											{{ '*Enabling this option will display a Featured tag on the product.' }}
+										</p>
+									</div>
+								</app-form-fields>
+								<app-form-fields
+									[labelClass]="'form-label-title col-sm-3 mb-0'"
+									[gridClass]="'col-sm-9'"
+									[label]="'safe_checkout'"
+									[for]="'safe_checkout'"
+									[required]="false"
+								>
+									<div class="form-check form-switch ps-0">
+										<label class="switch">
+											<input
+												type="checkbox"
+												id="safe_checkout"
+												formControlName="safe_checkout"
+											/>
+											<span class="switch-state"></span>
+										</label>
+										<p class="help-text">
+											{{ '*A safe checkout image will appear on the product page. Modify the image
+											in the theme options.' }}
+										</p>
+									</div>
+								</app-form-fields>
+								<app-form-fields
+									[labelClass]="'form-label-title col-sm-3 mb-0'"
+									[gridClass]="'col-sm-9'"
+									[label]="'secure_checkout'"
+									[for]="'secure_checkout'"
+									[required]="false"
+								>
+									<div class="form-check form-switch ps-0">
+										<label class="switch">
+											<input
+												type="checkbox"
+												id="secure_checkout"
+												formControlName="secure_checkout"
+											/>
+											<span class="switch-state"></span>
+										</label>
+										<p class="help-text">
+											{{ '*A secure checkout image will appear on the product page. Modify the
+											image in the theme options.' }}
+										</p>
+									</div>
+								</app-form-fields>
+								<app-form-fields
+									[labelClass]="'form-label-title col-sm-3 mb-0'"
+									[gridClass]="'col-sm-9'"
+									[label]="'social_share'"
+									[for]="'social_share'"
+									[required]="false"
+								>
+									<div class="form-check form-switch ps-0">
+										<label class="switch">
+											<input
+												type="checkbox"
+												id="social_share"
+												formControlName="social_share"
+											/>
+											<span class="switch-state"></span>
+										</label>
+										<p class="help-text">
+											{{ '*Enable this option to allow users to share the product on social media
+											platforms.' }}
+										</p>
+									</div>
+								</app-form-fields>
+								<app-form-fields
+									[labelClass]="'form-label-title col-sm-3 mb-0'"
+									[gridClass]="'col-sm-9'"
+									[label]="'encourage_order'"
+									[for]="'encourage_order'"
+									[required]="false"
+								>
+									<div class="form-check form-switch ps-0">
+										<label class="switch">
+											<input
+												type="checkbox"
+												id="encourage_order"
+												formControlName="encourage_order"
+											/>
+											<span class="switch-state"></span>
+										</label>
+										<p class="help-text">
+											{{ '*A random order count between 1 and 100 will be displayed to motivate
+											user purchases.' }}
+										</p>
+									</div>
+								</app-form-fields>
+								<app-form-fields
+									[labelClass]="'form-label-title col-sm-3 mb-0'"
+									[gridClass]="'col-sm-9'"
+									[label]="'encourage_view'"
+									[for]="'encourage_view'"
+									[required]="false"
+								>
+									<div class="form-check form-switch ps-0">
+										<label class="switch">
+											<input
+												type="checkbox"
+												id="encourage_view"
+												formControlName="encourage_view"
+											/>
+											<span class="switch-state"></span>
+										</label>
+										<p class="help-text">
+											{{ '*this feature encourages users to view products by presenting engaging
+											content or prompts.' }}
+										</p>
+									</div>
+								</app-form-fields>
+								@if (goLiveGaps().length) {
+								<div class="alert alert-danger">
+									<strong>{{ 'go_live_blocked' | transloco }}</strong>
+									<ul class="mt-2 mb-0">
+										@for (gap of goLiveGaps(); track $index; let index = $index) {
+										<li>
+											<a
+												class="alert-link cursor-pointer"
+												(click)="openGap(gap)"
+											>
+												{{ gapLabels()[index] }}
+											</a>
+										</li>
+										}
+									</ul>
+								</div>
+								} @if (catalogProduct && catalogProduct.status !== 'live' && catalogProduct.status !==
+								'discontinued') {
+								<button
+									type="button"
+									id="go_live_btn"
+									class="btn btn-theme mb-4"
+									(click)="goLive()"
+								>
+									{{ 'go_live' | transloco }}
+								</button>
+								}
+								<app-form-fields
+									[labelClass]="'form-label-title col-sm-3 mb-0'"
+									[gridClass]="'col-sm-9'"
+									[label]="'status'"
+									[for]="'status'"
+									[required]="true"
+								>
+									@if(isBrowser) {
+									<select2
+										class="custom-select"
+										id="status"
+										[data]="statusOptions"
+										[placeholder]="'select_status' | transloco"
+										noResultMessage="{{ 'no_data_found' | transloco }}"
+										formControlName="status"
+									/>
+									}
+								</app-form-fields>
+								@if (isDiscontinuing) {
+								<app-form-fields
+									[labelClass]="'form-label-title col-sm-3 mb-0'"
+									[gridClass]="'col-sm-9'"
+									[label]="'replacement'"
+									[for]="'replacement_path'"
+									[required]="false"
+								>
+									@if(isBrowser) {
+									<select2
+										class="custom-select"
+										id="replacement_path"
+										[data]="replacementTargets"
+										[placeholder]="'replacement' | transloco"
+										noResultMessage="{{ 'no_data_found' | transloco }}"
+										formControlName="replacement_path"
+										resettable
+									/>
+									}
+									<p class="help-text">{{ 'replacement_help' | transloco }}</p>
+								</app-form-fields>
+								}
+							</div>
+						</ng-template>
+					</li>
+				</ul>
+			</div>
+			<div class="col-xl-7 col-lg-8">
+				<div [ngbNavOutlet]="nav"></div>
+			</div>
+		</div>
+		<div class="d-flex justify-content-end flex-wrap gap-2">
+			@if (type() !== 'create' && nextProductId()) {
+			<app-button
+				[id]="'product_next_btn'"
+				[class]="'btn btn-secondary'"
+				[type]="'button'"
+				(click)="saveAndNext()"
+			>
+				{{ 'save_and_next' | transloco }}
+			</app-button>
+			}
+			<app-button
+				[id]="'product_draft_btn'"
+				[class]="'btn btn-secondary'"
+				[type]="'button'"
+				(click)="saveDraft()"
+			>
+				{{ 'save_as_draft' | transloco }}
+			</app-button>
+			<app-button [id]="'product_btn'">
+				{{ (type() === 'create' ? 'save_product' : 'update_product') | transloco }}
+			</app-button>
+		</div>
+	</div>
+</form>

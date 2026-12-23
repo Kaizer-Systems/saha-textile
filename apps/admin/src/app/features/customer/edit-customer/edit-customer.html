@@ -1,0 +1,14 @@
+<app-page-wrapper>
+	<app-form-customer [type]="'edit'" />
+</app-page-wrapper>
+<!-- Wallet brief W8/W19: the customer's wallet, a card of its own under their details. -->
+<div class="container-fluid">
+	<div class="row">
+		<div class="col-sm-12">
+			<!-- Order to Invoice round 4 (picture 29): money held for the customer, above the wallet, only while held. -->
+			<app-customer-money-held [owner]="owner()" />
+			<app-customer-wallet [owner]="owner()" />
+			<app-customer-owed [owner]="owner()" />
+		</div>
+	</div>
+</div>

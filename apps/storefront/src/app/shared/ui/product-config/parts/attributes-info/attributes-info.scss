@@ -1,0 +1,54 @@
+.attributes-info {
+	.attributes-pill-list {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 10px;
+		margin: 0;
+		padding: 0;
+		list-style: none;
+
+		.attributes-pill {
+			display: inline-flex;
+			align-items: center;
+			gap: 6px;
+			padding: 8px 14px;
+			border: 1px solid var(--st-border);
+			border-radius: 6px;
+			background-color: var(--st-surface-soft);
+			font-size: 14px;
+			line-height: 1;
+
+			// A fixed box: before the icon font arrives the fallback glyph is narrower, and the
+			// wider pills used to wrap onto a new row and shift the buy box (CLS 0.034).
+			i {
+				flex: none;
+				width: 1em;
+				text-align: center;
+				color: var(--st-accent-text);
+				font-size: 16px;
+			}
+
+			.attr-label {
+				color: var(--st-text-body);
+			}
+
+			.attr-value {
+				font-weight: 600;
+				color: var(--st-accent-text);
+			}
+		}
+	}
+
+	.attributes-note {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		margin-top: 10px;
+		margin-bottom: 0;
+		font-size: 13px;
+
+		i {
+			font-size: 15px;
+		}
+	}
+}

@@ -5,10 +5,18 @@
 	"tasks": {
 		"build": {
 			"dependsOn": ["^build"],
-			"outputs": ["dist/**", ".next/**", "!.next/cache/**"]
+			"env": ["BUILD_ID"],
+			"outputs": ["dist/**", "!**/.angular/cache/**", "!**/.nitro/**"]
+		},
+		"styles": {
+			"outputs": [
+				"src/scss/app.gen.css",
+				"public/assets/css/theme-dark.gen.css",
+				"public/assets/scss/app.gen.css"
+			]
 		},
 		"lint": {
-			"dependsOn": ["^build"]
+			"dependsOn": ["^build", "styles"]
 		},
 		"typecheck": {
 			"dependsOn": ["^build"]

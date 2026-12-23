@@ -1,0 +1,48 @@
+import { Module } from '@nestjs/common';
+
+import { AccountsTemplatesModule } from '../accounts-templates/accounts-templates.module';
+import { CompanyModule } from '../company/company.module';
+import { DocumentsModule } from '../documents/documents.module';
+import { STATEMENT_PRINTER } from '../documents/statement-printer';
+import { InsightsModule } from '../insights/insights.module';
+import { LedgerModule } from '../ledger/ledger.module';
+import { LocationsModule } from '../locations/locations.module';
+
+import { ReportBuilderController } from './report-builder.controller';
+import { ReportBuilderService } from './report-builder.service';
+import { BooksExportController, BooksExportService, TrialBalanceController } from './books-export';
+import { CaroStockController, CaroStockService } from './caro-stock';
+import { CustomerMoneyController } from './customer-money.controller';
+import { CustomerMoneyService } from './customer-money.service';
+import { TaxAuditQuantitiesController, TaxAuditQuantitiesService } from './tax-audit-quantities';
+import { BooksReportsService } from './books-reports.service';
+import { StatementFilesService } from './statement-files.service';
+import { StatementsController } from './statements.controller';
+import { StatementsService } from './statements.service';
+
+/** Reports (accounts brief U, V): statements, and the report library and builder. */
+@Module({
+	imports: [LedgerModule, AccountsTemplatesModule, CompanyModule, LocationsModule, InsightsModule, DocumentsModule],
+	controllers: [
+		StatementsController,
+		ReportBuilderController,
+		BooksExportController,
+		TrialBalanceController,
+		CaroStockController,
+		TaxAuditQuantitiesController,
+		CustomerMoneyController,
+	],
+	providers: [
+		StatementsService,
+		StatementFilesService,
+		// §9: the builder's preview of a statement's format draws the real statement.
+		{ provide: STATEMENT_PRINTER, useExisting: StatementFilesService },
+		ReportBuilderService,
+		BooksReportsService,
+		BooksExportService,
+		CaroStockService,
+		TaxAuditQuantitiesService,
+		CustomerMoneyService,
+	],
+})
+export class ReportsModule {}

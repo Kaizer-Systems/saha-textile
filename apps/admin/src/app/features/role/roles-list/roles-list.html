@@ -1,0 +1,250 @@
+<div class="container-fluid">
+	<div class="row">
+		<div class="col-sm-12">
+			<div class="card">
+				<div class="card-body">
+					<div class="title-header">
+						<div class="d-flex align-items-center">
+							<h5>{{ 'roles' | transloco }}</h5>
+						</div>
+						@if (canCreate()) {
+						<a
+							[routerLink]="['/role/create']"
+							class="align-items-center btn btn-theme d-flex"
+							id="roles_add"
+						>
+							<i class="ri-add-line"></i>
+							{{ 'add_role' | transloco }}
+						</a>
+						}
+					</div>
+					<div class="show-box">
+						<div class="selection-box"></div>
+						<div class="table-search">
+							<label
+								for="roles_search"
+								class="form-label"
+							>
+								{{ 'search' | transloco }} :
+							</label>
+							<input
+								type="search"
+								class="form-control"
+								id="roles_search"
+								[value]="search()"
+								(input)="search.set($any($event.target).value)"
+							/>
+						</div>
+					</div>
+
+					@if (rolesQuery.isError()) {
+					<div
+						class="alert alert-warning"
+						role="status"
+					>
+						{{ 'ur_roles_failed' | transloco }}
+					</div>
+					}
+
+					<!-- A table on a tablet and a desktop. -->
+					<div class="d-none d-md-block table-responsive datatable-wrapper border-table">
+						<table
+							class="all-package theme-table no-footer table"
+							id="roles_table"
+						>
+							<thead>
+								<tr>
+									<th class="text-start">{{ 'role' | transloco }}</th>
+									<th>{{ 'ur_level' | transloco }}</th>
+									<th>{{ 'ur_people' | transloco }}</th>
+									<th>{{ 'Permissions' | transloco }}</th>
+									<th>{{ 'ur_changed' | transloco }}</th>
+									<th>{{ 'actions' | transloco }}</th>
+								</tr>
+							</thead>
+							<tbody>
+								@for (line of lines(); track line.role.id) {
+								<tr>
+									<td><ng-container *ngTemplateOutlet="about; context: { $implicit: line }" /></td>
+									<td>
+										{{ (line.role.baseRole === 'admin' ? 'ur_level_word_admin' :
+										'ur_level_word_staff') | transloco }}
+									</td>
+									<td><ng-container *ngTemplateOutlet="people; context: { $implicit: line }" /></td>
+									<td>
+										<span class="text-nowrap">
+											{{ 'ur_n_of_m' | transloco: { n: line.role.permissions.length, m: total } }}
+										</span>
+									</td>
+									<td><ng-container *ngTemplateOutlet="changed; context: { $implicit: line }" /></td>
+									<td><ng-container *ngTemplateOutlet="actions; context: { $implicit: line }" /></td>
+								</tr>
+								} @empty {
+								<tr>
+									<td colspan="6">
+										<div class="no-data-added">
+											<h4>
+												{{ (rolesQuery.isPending() ? 'please_wait' : 'no_records_found') |
+												transloco }}
+											</h4>
+										</div>
+									</td>
+								</tr>
+								}
+							</tbody>
+						</table>
+					</div>
+
+					<!-- Small cards on a phone. -->
+					<div
+						class="d-md-none"
+						id="roles_cards"
+					>
+						@for (line of lines(); track line.role.id) {
+						<div class="mb-2 rounded border p-2">
+							<div class="d-flex justify-content-between align-items-start gap-2">
+								<ng-container *ngTemplateOutlet="about; context: { $implicit: line }" />
+								<ng-container *ngTemplateOutlet="actions; context: { $implicit: line }" />
+							</div>
+							<div class="d-flex small mt-2 flex-wrap gap-3">
+								<div>
+									<span class="text-muted d-block">{{ 'ur_level' | transloco }}</span>
+									{{ (line.role.baseRole === 'admin' ? 'ur_level_word_admin' : 'ur_level_word_staff')
+									| transloco }}
+								</div>
+								<div>
+									<span class="text-muted d-block">{{ 'ur_people' | transloco }}</span>
+									<ng-container *ngTemplateOutlet="people; context: { $implicit: line }" />
+								</div>
+								<div>
+									<span class="text-muted d-block">{{ 'Permissions' | transloco }}</span>
+									{{ 'ur_n_of_m' | transloco: { n: line.role.permissions.length, m: total } }}
+								</div>
+								<div>
+									<span class="text-muted d-block">{{ 'ur_changed' | transloco }}</span>
+									<ng-container *ngTemplateOutlet="changed; context: { $implicit: line }" />
+								</div>
+							</div>
+						</div>
+						} @empty {
+						<div class="no-data-added">
+							<h4>{{ (rolesQuery.isPending() ? 'please_wait' : 'no_records_found') | transloco }}</h4>
+						</div>
+						}
+					</div>
+				</div>
+			</div>
+		</div>
+	</div>
+</div>
+
+<ng-template
+	#about
+	let-line
+>
+	<div class="text-start">
+		<b>{{ line.role.label }}</b>
+		@if (line.role.isSystem) {
+		<span class="badge bg-light text-dark border">
+			<i
+				class="ri-lock-line"
+				aria-hidden="true"
+			></i>
+			{{ 'ur_role_built_in' | transloco }}
+		</span>
+		} @if (line.role.description) {
+		<small class="d-block text-muted">{{ line.role.description }}</small>
+		}
+	</div>
+</ng-template>
+
+<ng-template
+	#people
+	let-line
+>
+	@if (line.people === null) { — } @else {
+	<a
+		[routerLink]="['/admin-user']"
+		[queryParams]="{ role: line.role.id }"
+		[title]="'ur_role_people_open' | transloco"
+	>
+		{{ line.people }}
+	</a>
+	}
+</ng-template>
+
+<ng-template
+	#changed
+	let-line
+>
+	@if (line.role.isSystem) { {{ 'ur_role_built_in' | transloco }} } @else {
+	<span class="text-nowrap">{{ line.role.updatedAt | date: 'd MMM y' }}</span>
+	}
+</ng-template>
+
+<ng-template
+	#actions
+	let-line
+>
+	<ul
+		id="actions"
+		class="mb-0"
+	>
+		<li>
+			@if (line.role.isSystem || !canUpdate()) {
+			<a
+				[routerLink]="['/role/edit', line.role.id]"
+				[title]="'ur_role_see' | transloco"
+				[attr.aria-label]="'ur_role_see' | transloco"
+			>
+				<i class="ri-eye-line"></i>
+			</a>
+			} @else {
+			<a
+				[routerLink]="['/role/edit', line.role.id]"
+				[title]="'edit' | transloco"
+				[attr.aria-label]="'edit' | transloco"
+			>
+				<i class="ri-pencil-line"></i>
+			</a>
+			}
+		</li>
+		@if (canCreate()) {
+		<li>
+			<a
+				[routerLink]="['/role/create']"
+				[queryParams]="{ from: line.role.id }"
+				[title]="'ur_role_copy' | transloco"
+				[attr.aria-label]="'ur_role_copy' | transloco"
+			>
+				<i class="ri-file-copy-line"></i>
+			</a>
+		</li>
+		} @if (canDelete()) {
+		<li>
+			@if (deleteBlock(line); as why) {
+			<a
+				href="javascript:void(0)"
+				class="text-muted opacity-50"
+				[title]="why"
+				[attr.aria-label]="why"
+				aria-disabled="true"
+			>
+				<i class="ri-delete-bin-line"></i>
+			</a>
+			} @else {
+			<a
+				href="javascript:void(0)"
+				[title]="'delete' | transloco"
+				[attr.aria-label]="'delete' | transloco"
+				(click)="askDelete(line)"
+			>
+				<i class="ri-delete-bin-line"></i>
+			</a>
+			}
+		</li>
+		}
+	</ul>
+</ng-template>
+
+<app-delete-modal (deleteItem)="remove($event)" />

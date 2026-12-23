@@ -1,0 +1,77 @@
+import { Module } from '@nestjs/common';
+
+import { AccountsTemplatesModule } from '../accounts-templates/accounts-templates.module';
+import { AuthModule } from '../auth/auth.module';
+import { BlogModule } from '../blog/blog.module';
+import { AdminAddonTemplatesController } from './admin-addon-templates.controller';
+import { AdminBundleBuilderController, AdminBundlePriceMethodsController } from './bundles/admin-bundles.controller';
+import { BundleAdminService } from './bundles/bundle-admin.service';
+import { AdminFaqController, AdminQuestionsController, FaqController, QuestionsController } from './content.controller';
+import { AdminProductsController } from './admin-products.controller';
+import { AdminProductDraftsController } from './admin-product-drafts.controller';
+import { ProductBulkService } from './product-bulk.service';
+import { ProductDraftsService } from './product-drafts.service';
+import { AdminRedirectsController } from './admin-redirects.controller';
+import { AdminSearchTermsController, AdminStorefrontSettingsController } from './admin-search-terms.controller';
+import { AdminTaxonomyController } from './admin-taxonomy.controller';
+import { CatalogPublicService } from './catalog-public.service';
+import { CatalogRateLimit } from './catalog-rate-limit';
+import { CatalogSearchController } from './catalog-search.controller';
+import { CatalogService } from './catalog.service';
+import { CategoriesController } from './categories.controller';
+import { ContentService } from './content.service';
+import { LegacyAddressesService } from './legacy-addresses.service';
+import { ProductBuilderService } from './product-builder.service';
+import { ProductsController } from './products.controller';
+import { RecentPurchasesService } from './recent-purchases.service';
+import { SearchInsightsService } from './search-insights.service';
+import { SearchTermsService } from './search-terms.service';
+import { SearchVocabularyService } from './search-vocabulary.service';
+import { StockAlertsController } from './stock-alerts.controller';
+import { StorefrontCatalogController } from './storefront-catalog.controller';
+import { ShareSettingsService } from './share-settings.service';
+import { TaxonomyService } from './taxonomy.service';
+
+@Module({
+	// AccountsTemplatesModule: the bundle checks' GST bands from RS-HSN-RATES (owner lock 12 Dec 2026).
+	imports: [AuthModule, BlogModule, AccountsTemplatesModule],
+	controllers: [
+		ProductsController,
+		CategoriesController,
+		AdminRedirectsController,
+		AdminSearchTermsController,
+		AdminStorefrontSettingsController,
+		AdminProductsController,
+		AdminBundleBuilderController,
+		AdminBundlePriceMethodsController,
+		AdminProductDraftsController,
+		AdminTaxonomyController,
+		AdminAddonTemplatesController,
+		StorefrontCatalogController,
+		StockAlertsController,
+		CatalogSearchController,
+		FaqController,
+		AdminFaqController,
+		QuestionsController,
+		AdminQuestionsController,
+	],
+	providers: [
+		ProductBuilderService,
+		BundleAdminService,
+		ProductBulkService,
+		ProductDraftsService,
+		TaxonomyService,
+		CatalogService,
+		CatalogPublicService,
+		CatalogRateLimit,
+		ContentService,
+		LegacyAddressesService,
+		RecentPurchasesService,
+		SearchInsightsService,
+		SearchTermsService,
+		SearchVocabularyService,
+		ShareSettingsService,
+	],
+	exports: [CatalogPublicService, CatalogRateLimit, CatalogService, ProductBuilderService],
+})
+export class CatalogModule {}

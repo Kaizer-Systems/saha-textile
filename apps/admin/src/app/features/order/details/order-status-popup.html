@@ -1,0 +1,823 @@
+@let d = detail();
+<div class="modal-header">
+	<h2 id="order_status_popup_title">
+		@if (mode() === 'parcel') { {{ 'ord_parcel_add_title' | transloco }} } @else if (mode() === 'updateParcel') { {{
+		(parcelItemsOf() === 1 ? 'ord_parcel_update_title_one' : 'ord_parcel_update_title') | transloco: { number:
+		parcel()?.number, count: parcelItemsOf() } }} } @else if (mode() === 'cancelPieces') { {{
+		'ord_cancel_pieces_title' | transloco }} } @else if (cancelView()) { {{ 'ord_cancel_order_title' | transloco: {
+		number: detail()?.order?.orderNumber } }} } @else { {{ 'ord_update_status' | transloco }} }
+	</h2>
+	<button
+		type="button"
+		class="btn btn-close"
+		[title]="'close' | transloco"
+		(click)="answered() ? closeResult() : modal.dismiss()"
+	>
+		<i class="ri-close-line"></i>
+	</button>
+</div>
+<div class="modal-body theme-form theme-form-2">
+	@if (alert(); as a) {
+	<!-- B7-RF3 (picture r7-rf3-result): the order is cancelled; what went back, what the gateway said, what is still due. -->
+	<div
+		class="alert alert-warning d-flex align-items-start gap-2"
+		role="alert"
+	>
+		<i class="ri-error-warning-line mt-1"></i>
+		<div>
+			<b>{{ a.title }}</b>
+			<span class="d-block">{{ a.detail }}</span>
+			<span class="d-block mt-1">{{ a.next }}</span>
+		</div>
+	</div>
+	} @if (unpaidExtra(); as unpaid) {
+	<!-- Delivery charges brief SC5: the parcel the extra charge is for, sent before it is paid, with one tick. -->
+	<div
+		class="alert alert-warning d-flex align-items-start gap-2"
+		role="alert"
+	>
+		<i class="ri-error-warning-line mt-1"></i>
+		<div>
+			<b>{{ 'ord_extra_unpaid' | transloco: { amount: rupees(unpaid.amountINR) } }}</b>
+			@if (unpaid.linkOn) { {{ 'ord_extra_unpaid_link' | transloco: { date: unpaid.linkOn } }} }
+			<div class="form-check mt-2 mb-0">
+				<input
+					class="form-check-input"
+					type="checkbox"
+					id="parcel_send_anyway"
+					[ngModel]="sendAnyway()"
+					(ngModelChange)="sendAnyway.set($event)"
+				/>
+				<label
+					class="form-check-label"
+					for="parcel_send_anyway"
+				>
+					{{ 'ord_extra_send_anyway' | transloco: { amount: rupees(unpaid.amountINR) } }}
+				</label>
+			</div>
+		</div>
+	</div>
+	} @if (d) { @if (mode() === 'status' && !answered()) {
+	<p class="small text-muted mb-3">
+		{{ 'ord_status_now' | transloco: { status: ('ord_status_' + d.order.status | transloco) } }}
+	</p>
+	@if (options().length) {
+	<!-- Owner, 23 Dec 2026: the steps as the admin's theme dropdown; a step it can't take is greyed, its reason below. -->
+	<label
+		class="form-label"
+		id="order_status_label"
+	>
+		{{ 'ord_new_status' | transloco }}
+	</label>
+	<div class="mb-3">
+		<select2
+			class="custom-select keep-case d-block"
+			id="order_status_to"
+			ariaLabelledby="order_status_label"
+			[data]="statusData()"
+			[value]="to() ?? ''"
+			[disabled]="reading() || busy()"
+			[placeholder]="'ord_choose_status' | transloco"
+			[noResultMessage]="'no_data_found' | transloco"
+			[templates]="{ option: stepOption, templateSelection: stepPicked }"
+			(update)="pickStatus($event)"
+		>
+			<ng-template
+				#stepOption
+				let-data="data"
+				let-label="label"
+			>
+				<div class="select2-label-content">
+					<span [class.opacity-50]="data.blocked">{{ label }}</span>
+					@if (data.note) {
+					<small
+						class="d-block text-wrap"
+						[class.text-danger]="data.blocked"
+						[class.opacity-75]="!data.blocked"
+					>
+						{{ data.note }}
+					</small>
+					}
+				</div>
+			</ng-template>
+			<ng-template
+				#stepPicked
+				let-label="label"
+			>
+				{{ label }}
+			</ng-template>
+		</select2>
+	</div>
+	} } @if (mode() === 'updateParcel' && parcelOptions().length) {
+	<!-- OD11 A4: the parcel's own next steps, as the theme dropdown; left empty, its status stays as it is. -->
+	<label
+		class="form-label"
+		id="parcel_status_label"
+	>
+		{{ 'ord_parcel_status_label' | transloco }}
+	</label>
+	<div class="mb-3">
+		<select2
+			class="custom-select keep-case d-block"
+			id="parcel_status_to"
+			ariaLabelledby="parcel_status_label"
+			[data]="parcelData()"
+			[value]="parcelTo() ?? ''"
+			[disabled]="reading() || busy()"
+			[placeholder]="'ord_choose_status' | transloco"
+			[noResultMessage]="'no_data_found' | transloco"
+			[templates]="{ option: parcelStep, templateSelection: parcelPicked }"
+			(update)="pickParcelTo($event)"
+			resettable
+		>
+			<ng-template
+				#parcelStep
+				let-data="data"
+				let-label="label"
+			>
+				<div class="select2-label-content">
+					<span [class.opacity-50]="data.blocked">{{ label }}</span>
+					@if (data.note) {
+					<small class="d-block text-danger text-wrap">{{ data.note }}</small>
+					}
+				</div>
+			</ng-template>
+			<ng-template
+				#parcelPicked
+				let-label="label"
+			>
+				{{ label }}
+			</ng-template>
+		</select2>
+	</div>
+	} @if (shipping() || mode() === 'updateParcel') {
+	<label class="form-label">{{ 'ord_ship_with' | transloco }}</label>
+	<div class="row g-2 mb-3">
+		<div class="col-sm-6">
+			<div class="rounded border p-2">
+				<div class="form-check">
+					<input
+						class="form-check-input"
+						type="radio"
+						id="ship_manual"
+						checked
+					/>
+					<label
+						class="form-check-label"
+						for="ship_manual"
+					>
+						<b>{{ 'ord_ship_manual' | transloco }}</b>
+						<span class="d-block small text-muted">{{ 'ord_ship_manual_help' | transloco }}</span>
+					</label>
+				</div>
+			</div>
+		</div>
+		<div class="col-sm-6">
+			<div class="rounded border p-2 opacity-50">
+				<div class="form-check">
+					<input
+						class="form-check-input"
+						type="radio"
+						id="ship_provider"
+						disabled
+					/>
+					<label
+						class="form-check-label"
+						for="ship_provider"
+					>
+						<b>{{ 'ord_ship_provider' | transloco }}</b>
+						<span class="d-block small text-muted">{{ 'ord_ship_provider_help' | transloco }}</span>
+					</label>
+				</div>
+			</div>
+		</div>
+	</div>
+	<div class="row g-3 mb-3">
+		<div class="col-md-6">
+			<label
+				class="form-label"
+				for="ship_courier"
+			>
+				{{ 'ord_courier' | transloco }}
+			</label>
+			<input
+				class="form-control"
+				id="ship_courier"
+				maxlength="80"
+				list="ship_courier_used"
+				autocomplete="off"
+				appTitleCase
+				[disabled]="reading()"
+				[ngModel]="courierName()"
+				(ngModelChange)="courierName.set($event)"
+			/>
+			<datalist id="ship_courier_used">
+				@for (name of detail()?.courierNames ?? []; track name) {
+				<option [value]="name"></option>
+				}
+			</datalist>
+			<p class="help-text mb-0">{{ 'ord_courier_help' | transloco }}</p>
+		</div>
+		<div class="col-md-6">
+			<label
+				class="form-label"
+				for="ship_tracking"
+			>
+				{{ 'ord_tracking_number' | transloco }}
+			</label>
+			<input
+				class="form-control"
+				id="ship_tracking"
+				maxlength="60"
+				[disabled]="reading()"
+				[ngModel]="trackingNumber()"
+				(ngModelChange)="trackingNumber.set($event)"
+			/>
+		</div>
+		<div [class]="shipping() ? 'col-md-8' : 'col-12'">
+			<label
+				class="form-label"
+				for="ship_link"
+			>
+				{{ 'ord_tracking_link' | transloco }}
+				<span class="text-muted">({{ 'optional' | transloco }})</span>
+			</label>
+			<input
+				class="form-control"
+				id="ship_link"
+				type="url"
+				placeholder="https://"
+				[disabled]="reading()"
+				[ngModel]="trackingUrl()"
+				(ngModelChange)="trackingUrl.set($event)"
+			/>
+			@if (!shipping()) {
+			<p class="help-text mb-0">{{ 'ord_parcel_courier_help' | transloco }}</p>
+			}
+		</div>
+		@if (shipping()) {
+		<div class="col-md-4">
+			<label
+				class="form-label"
+				for="ship_on"
+			>
+				{{ 'ord_shipped_on' | transloco }}
+			</label>
+			<input
+				class="form-control"
+				id="ship_on"
+				type="date"
+				[max]="today"
+				[ngModel]="shippedOn()"
+				(ngModelChange)="shippedOn.set($event)"
+			/>
+		</div>
+		}
+	</div>
+	@if (exporting()) {
+	<!-- Decision 7: only while export is on, for a parcel going abroad (brief picture new-shipment-export). -->
+	<div
+		class="mb-3 rounded border p-3"
+		id="ship_export"
+	>
+		<h6 class="mb-3">{{ 'ord_export' | transloco }}</h6>
+		<div class="row align-items-center mb-3">
+			<label
+				class="form-label-title col-sm-4 mb-0"
+				for="ship_bill_number"
+			>
+				{{ 'ord_export_bill' | transloco }}
+				<span class="theme-color required-dot ms-2">*</span>
+			</label>
+			<div class="col-sm-8">
+				<div class="row g-2">
+					<div class="col">
+						<input
+							class="form-control"
+							id="ship_bill_number"
+							maxlength="20"
+							autocomplete="off"
+							[ngModel]="billNumber()"
+							(ngModelChange)="billNumber.set($event)"
+						/>
+					</div>
+					<div class="col">
+						<input
+							class="form-control"
+							id="ship_bill_date"
+							type="date"
+							[max]="today"
+							[title]="'ord_export_bill_date' | transloco"
+							[ngModel]="billDate()"
+							(ngModelChange)="billDate.set($event)"
+						/>
+					</div>
+				</div>
+				<p class="help-text">{{ 'ord_export_bill_help' | transloco }}</p>
+			</div>
+		</div>
+		<div class="row align-items-center mb-3">
+			<label
+				class="form-label-title col-sm-4 mb-0"
+				for="ship_port"
+			>
+				{{ 'ord_export_port' | transloco }}
+				<span class="theme-color required-dot ms-2">*</span>
+			</label>
+			<div class="col-sm-8">
+				<input
+					class="form-control"
+					id="ship_port"
+					maxlength="6"
+					autocomplete="off"
+					[ngModel]="portCode()"
+					(ngModelChange)="portCode.set($event)"
+				/>
+				<p class="help-text">{{ 'ord_export_port_help' | transloco }}</p>
+			</div>
+		</div>
+	</div>
+	} } @if (choosingPieces()) {
+	<!-- OD11 A1–A3: the Start a return popup's quantity table; every piece still here is filled in (one parcel). -->
+	<label class="form-label">{{ (shipping() ? 'ord_parcel_pieces' : 'ord_cancel_pieces_label') | transloco }}</label>
+	<div class="table-responsive datatable-wrapper border-table mb-2">
+		<table class="all-package theme-table no-footer table">
+			<thead>
+				<tr>
+					<th>{{ 'ord_col_item' | transloco }}</th>
+					<th class="text-center">{{ 'ord_parcel_on_order' | transloco }}</th>
+					<th class="text-center">{{ 'ord_parcel_earlier' | transloco }}</th>
+					<th>{{ (shipping() ? 'ord_parcel_in_this' : 'ord_cancel_now') | transloco }}</th>
+				</tr>
+			</thead>
+			<tbody>
+				@for (row of pieceRows(); track row.lineId) {
+				<tr>
+					<td>
+						<div class="d-flex align-items-center gap-2">
+							@if (row.imageUrl) {
+							<img
+								class="rounded"
+								width="40"
+								height="52"
+								alt=""
+								[src]="row.imageUrl"
+							/>
+							}
+							<div>
+								{{ row.title }}
+								<small class="d-block text-muted">{{ row.sku }}</small>
+							</div>
+						</div>
+					</td>
+					<td class="text-center">{{ row.onOrder }}</td>
+					<td class="text-center">{{ row.earlier || '—' }}</td>
+					<td>
+						<input
+							class="form-control form-control-sm"
+							type="number"
+							numbersOnly
+							min="0"
+							[max]="row.left"
+							[id]="'parcel_count_' + row.lineId"
+							[attr.aria-label]="(shipping() ? 'ord_parcel_in_this' : 'ord_cancel_now') | transloco"
+							[disabled]="!row.left"
+							[ngModel]="counts()[row.lineId] ?? row.left"
+							(ngModelChange)="setCount(row.lineId, $event)"
+						/>
+						<small class="text-muted">{{ 'ord_parcel_of_left' | transloco: { count: row.left } }}</small>
+					</td>
+				</tr>
+				}
+			</tbody>
+		</table>
+	</div>
+	<p class="help-text">
+		{{ (shipping() ? 'ord_parcel_pieces_help' : 'ord_cancel_pieces_help') | transloco: { amount: rupees(backValue())
+		} }}
+	</p>
+	@if (shipping() && split()) {
+	<div class="row g-3 mb-3">
+		<div class="col-md-5">
+			<label
+				class="form-label"
+				for="parcel_extra"
+			>
+				{{ 'ord_parcel_extra_charge' | transloco }}
+			</label>
+			<input
+				class="form-control"
+				id="parcel_extra"
+				type="number"
+				numbersOnly="2"
+				min="0"
+				step="1"
+				[ngModel]="extraINR()"
+				(ngModelChange)="extraINR.set($event)"
+			/>
+			<p class="help-text mb-0">{{ 'ord_parcel_extra_charge_help' | transloco }}</p>
+		</div>
+	</div>
+	} } @if (delivering()) {
+	<div class="row g-3 mb-3">
+		<div class="col-md-5">
+			<label
+				class="form-label"
+				for="delivered_on"
+			>
+				{{ 'ord_delivered_on' | transloco }}
+			</label>
+			<input
+				class="form-control"
+				id="delivered_on"
+				type="date"
+				[max]="today"
+				[ngModel]="deliveredOn()"
+				(ngModelChange)="deliveredOn.set($event)"
+			/>
+		</div>
+		<div class="col-md-7">
+			<label
+				class="form-label"
+				for="delivered_by"
+			>
+				{{ 'ord_proof_of_delivery' | transloco }}
+				<span class="text-muted">({{ 'optional' | transloco }})</span>
+			</label>
+			<input
+				class="form-control"
+				id="delivered_by"
+				maxlength="120"
+				[placeholder]="'ord_proof_placeholder' | transloco"
+				[ngModel]="receivedBy()"
+				(ngModelChange)="receivedBy.set($event)"
+			/>
+		</div>
+	</div>
+	} @if (cancelling()) {
+	<div class="row g-3 mb-3">
+		@if (!answered()) {
+		<div class="col-12">
+			<label
+				class="form-label"
+				for="cancel_reason"
+			>
+				{{ 'ord_cancel_reason' | transloco }}
+			</label>
+			<select
+				class="form-select"
+				id="cancel_reason"
+				[ngModel]="cancelReason()"
+				(ngModelChange)="cancelReason.set($event)"
+			>
+				@for (reason of cancelReasons; track reason) {
+				<option [value]="reason">{{ 'ord_cancel_' + reason | transloco }}</option>
+				}
+			</select>
+			@if (walletRefund()?.paypal) {
+			<p class="help-text mb-0">
+				{{ 'rf_markup_reason_help' | transloco: { percent: walletRefund()?.percent } }}
+			</p>
+			}
+		</div>
+		<div class="col-12">
+			<label
+				class="form-label"
+				for="cancel_note"
+			>
+				{{ 'ord_note' | transloco }}
+				<span class="text-muted">({{ 'optional' | transloco }})</span>
+			</label>
+			<input
+				class="form-control"
+				id="cancel_note"
+				maxlength="500"
+				[ngModel]="cancelNote()"
+				(ngModelChange)="cancelNote.set($event)"
+			/>
+		</div>
+		} @if (refundsOnCancel()) { @let r = refunding();
+		<!-- C1 (accounts brief): a paid order not yet invoiced is refunded with a refund voucher. -->
+		@if (mode() === 'status') {
+		<div class="col-12">
+			<div class="row g-2 small">
+				<div class="col-md-4">
+					<span class="text-muted d-block">{{ 'rf_paid' | transloco }}</span>
+					<b>{{ paidText() }}</b>
+				</div>
+				<div class="col-md-4">
+					<span class="text-muted d-block">{{ 'rf_receipt' | transloco }}</span>
+					<b>{{ r.receipts }}</b>
+				</div>
+				<div class="col-md-4">
+					<span class="text-muted d-block">{{ 'rf_invoice' | transloco }}</span>
+					<b>{{ 'rf_invoice_none' | transloco }}</b>
+				</div>
+			</div>
+		</div>
+		}
+		<div class="col-12">
+			@if (answered()) {
+			<!-- B7-RF3: the same table, each row's Result once answered, and what went back under it. -->
+			<p class="form-label mb-1">{{ 'rf_res_refunds' | transloco }}</p>
+			@if (resultTable(); as tbl) {
+			<app-refund-ways-table
+				prefix="rf"
+				[table]="tbl"
+				[results]="resultRows()"
+				(openVoucher)="openVoucher($event)"
+			/>
+			} } @else { @if (setOffShown()) { @if (setOffView(); as v) {
+			<!-- Wallet brief W24: what the business still owes, and where the paid money goes. -->
+			<app-set-off-choice
+				[view]="v"
+				[amountINR]="r.paidINR"
+				[wallet]="!!walletRefund()?.only"
+				[walletINR]="walletRefund()?.backINR ?? null"
+				[(setOff)]="setOffPick"
+			/>
+			} @if (settingOff() && setOffPlan().restINR > 0) {
+			<p class="form-label mt-3 mb-1">
+				{{ (walletRefund()?.only ? 'so_rest_wallet' : 'so_rest_how') | transloco: { rest:
+				rupees(setOffPlan().restINR) } }}
+			</p>
+			} } @if (payoutShown()) { @if (!setOffShown()) {
+			<p class="form-label mb-1">
+				{{ walletRefund()?.only ? ('rf_refund' | transloco) : ('rf_refund_amount' | transloco: { amount:
+				refundAmount() }) }}
+			</p>
+			} @if (refundTable(); as tbl) {
+			<!-- Brief "Refunds, fees and draft entries" §1 (R1–R4): one row per payment, each back its own way. -->
+			<app-refund-ways-table
+				prefix="rf"
+				[table]="tbl"
+				[cashLedgers]="cashLedgers()"
+				[bankLedgers]="bankLedgers()"
+				[walletAskable]="walletAskable()"
+				[(choices)]="rowChoices"
+			/>
+			} } }
+		</div>
+		@if (answered()) {
+		<!-- B7-RF3: "What happened" in place of "What this changes", each row done or still waiting. -->
+		<div class="col-12">
+			<p class="form-label mb-1">{{ 'rf_res_what_happened' | transloco }}</p>
+			<ul class="list-unstyled small mb-0">
+				@for (row of happened(); track $index) {
+				<li
+					class="d-flex gap-2 py-2"
+					[class.border-bottom]="!$last"
+				>
+					<i [class]="row.done ? 'ri-checkbox-circle-line text-success' : 'ri-time-line text-warning'"></i>
+					<div>
+						<b>{{ row.title }}</b>
+						<span class="d-block">{{ row.text }}</span>
+					</div>
+				</li>
+				}
+			</ul>
+		</div>
+		} @else if (mode() === 'status') {
+		<div class="col-12">
+			<p class="form-label mb-1">{{ 'cn_cancel_changes' | transloco }}</p>
+			<ul class="list-unstyled small mb-0">
+				<li class="d-flex border-bottom gap-2 py-2">
+					<i class="ri-file-list-3-line"></i>
+					<div>
+						<b>{{ 'rf_change_order_title' | transloco }}</b>
+						<span class="d-block">{{ 'rf_change_order' | transloco }}</span>
+					</div>
+				</li>
+				@if (settingOff()) {
+				<!-- W24: the paid advance moves onto the unpaid invoices on a kept refund voucher. -->
+				<li class="d-flex border-bottom gap-2 py-2">
+					<i class="ri-file-text-line"></i>
+					<div>
+						<b>{{ 'rf_change_voucher_title' | transloco }}</b>
+						<span class="d-block">
+							{{ (setOffPlan().restINR > 0 ? 'so_change_advance_rest' : 'so_change_advance') | transloco:
+							{ off: rupees(setOffPlan().offINR), rest: rupees(setOffPlan().restINR) } }}
+						</span>
+					</div>
+				</li>
+				<li class="d-flex border-bottom gap-2 py-2">
+					<i class="ri-file-list-3-line"></i>
+					<div>
+						<b>{{ 'so_change_invoices_title' | transloco }}</b>
+						<span class="d-block">{{ setOffInvoices() }}</span>
+					</div>
+				</li>
+				<li class="d-flex gap-2 py-2">
+					<i class="ri-mail-line"></i>
+					<div>
+						<b>{{ 'rf_change_customer_title' | transloco }}</b>
+						<span class="d-block">{{ 'so_change_customer_cancel' | transloco }}</span>
+					</div>
+				</li>
+				} @else { @if (giftCardRefund(); as g) { @if (g.backINR > 0 || !g.keptINR) {
+				<li class="d-flex border-bottom gap-2 py-2">
+					<i class="ri-gift-line"></i>
+					<div>
+						<b>{{ 'rf_how_gift_card' | transloco }}</b>
+						<span class="d-block">
+							{{ 'rf_change_gift_card' | transloco: { amount: rupees(g.backINR) } }}
+						</span>
+					</div>
+				</li>
+				} @if (g.keptINR > 0) {
+				<!-- Round 10: promotional gift card money makes no new lot; this says so instead of promising one. -->
+				<li class="d-flex border-bottom gap-2 py-2">
+					<i class="ri-gift-line"></i>
+					<div>
+						<b>{{ 'rf_how_gift_card' | transloco }}</b>
+						<span class="d-block">
+							{{ 'rf_change_gift_card_kept' | transloco: { amount: rupees(g.keptINR), cards: g.cards } }}
+						</span>
+					</div>
+				</li>
+				} } @for (line of promoChanges(); track $index) {
+				<!-- B10-PROMO screens: the order's promotional gift card money, back to its card in the cancel's own step. -->
+				<li class="d-flex border-bottom gap-2 py-2">
+					<i class="ri-gift-line"></i>
+					<div>
+						<b>{{ 'rf_how_gift_card' | transloco }}</b>
+						<span class="d-block">{{ line }}</span>
+					</div>
+				</li>
+				} @if (toWalletLine()) {
+				<li class="d-flex border-bottom gap-2 py-2">
+					<i class="ri-wallet-3-line"></i>
+					<div>
+						<b>{{ 'rf_change_wallet_title' | transloco }}</b>
+						<span class="d-block">
+							{{ (walletRefund()?.markupINR ? 'rf_change_wallet_markup' : 'rf_change_wallet') | transloco:
+							{ amount: rupees(toWalletAskedINR()), number: d?.order?.orderNumber, markup:
+							rupees(walletRefund()?.markupINR ?? 0) } }}
+						</span>
+					</div>
+				</li>
+				} @for (line of paymentLines(); track line) {
+				<li class="d-flex border-bottom gap-2 py-2">
+					<i class="ri-bank-card-line"></i>
+					<div>
+						<b>{{ 'rf_change_payment_title' | transloco }}</b>
+						<span class="d-block">{{ line | transloco }}</span>
+					</div>
+				</li>
+				}
+				<li class="d-flex border-bottom gap-2 py-2">
+					<i class="ri-file-text-line"></i>
+					<div>
+						<b>{{ 'rf_change_voucher_title' | transloco }}</b>
+						<span class="d-block">
+							{{ (allToWallet() ? (walletRefund()?.markupINR ? 'rf_change_voucher_wallet_markup' :
+							'rf_change_voucher_wallet') : 'rf_change_voucher') | transloco: { receipt: r.receipts,
+							markup: rupees(walletRefund()?.markupINR ?? 0) } }}
+						</span>
+					</div>
+				</li>
+				<li class="d-flex gap-2 py-2">
+					<i class="ri-mail-line"></i>
+					<div>
+						<b>{{ 'rf_change_customer_title' | transloco }}</b>
+						<span class="d-block">
+							{{ (allToWallet() ? 'rf_change_customer_wallet' : 'rf_change_customer') | transloco }}
+						</span>
+					</div>
+				</li>
+				}
+			</ul>
+		</div>
+		} } @else if (cancelView(); as view) {
+		<!-- st05: what cancelling does, before it is confirmed. -->
+		<ul class="list-unstyled small mb-0">
+			@if (view.refund) {
+			<li class="mb-1">
+				<span class="text-muted">{{ 'ord_cancel_refund' | transloco }}:</span>
+				{{ view.refund }}
+			</li>
+			} @if (view.creditNote) {
+			<!-- OS-04: after the invoice, the cancel makes a credit note; the money goes back from it. -->
+			<li class="mb-1">{{ 'ord_cancel_with_credit_note' | transloco }}</li>
+			}
+			<li class="mb-1">
+				<span class="text-muted">{{ 'ord_cancel_stock' | transloco }}:</span>
+				{{ view.stock }}
+			</li>
+			<li class="mb-1">
+				<span class="text-muted">{{ 'ord_cancel_told_label' | transloco }}:</span>
+				{{ view.told }}
+			</li>
+		</ul>
+		}
+	</div>
+	} @if (!answered()) {
+	<div class="mb-3">
+		<label
+			class="form-label"
+			for="status_comment"
+		>
+			{{ 'ord_comment' | transloco }}
+			<span class="text-muted">({{ 'ord_comment_staff_only' | transloco }})</span>
+		</label>
+		<textarea
+			class="form-control"
+			id="status_comment"
+			rows="2"
+			maxlength="1000"
+			[placeholder]="'ord_comment_placeholder' | transloco"
+			[ngModel]="comment()"
+			(ngModelChange)="comment.set($event)"
+		></textarea>
+	</div>
+	} @if (droppedExtra().length) {
+	<!-- Delivery charges brief SC6: the split's extra delivery charge goes with the last pieces still waiting. -->
+	<div class="mt-3">
+		<p class="form-label mb-1">{{ 'ord_extra_drop_title' | transloco }}</p>
+		<ul class="list-unstyled small mb-0">
+			@for (extra of droppedExtra(); track extra.parcel) {
+			<li class="d-flex border-bottom gap-2 py-2">
+				<i class="ri-truck-line"></i>
+				<div>
+					<b>
+						{{ 'ord_extra_drop_for' | transloco: { amount: rupees(extra.amountINR), parcel: extra.parcel }
+						}}
+					</b>
+					<span class="d-block">{{ 'ord_extra_drop_line' | transloco: { parcel: extra.parcel } }}</span>
+				</div>
+			</li>
+			}
+		</ul>
+	</div>
+	} @if (toldLine(); as told) {
+	<p class="small mb-0">
+		<i class="ri-notification-3-line"></i>
+		{{ told }}
+	</p>
+	} @if (error(); as problem) {
+	<div
+		class="alert alert-warning d-flex align-items-start mt-3 mb-0 gap-2"
+		role="alert"
+	>
+		<i class="ri-error-warning-line mt-1"></i>
+		<div>{{ problem }}</div>
+	</div>
+	} }
+</div>
+<div class="modal-footer">
+	<div class="left-part"></div>
+	<div class="right-part d-flex gap-2">
+		@if (answered()) {
+		<!-- B7-RF3: Close · Pay by bank transfer · Try again, acting on the first refund not gone through. -->
+		<button
+			type="button"
+			class="btn btn-outline"
+			(click)="closeResult()"
+		>
+			{{ 'close' | transloco }}
+		</button>
+		@if (openCan('pay_by_bank')) {
+		<!-- Only once the gateway has answered that it made no refund: never on an unanswered one (owner, 23 Dec 2026). -->
+		<button
+			type="button"
+			class="btn btn-outline"
+			[disabled]="busy()"
+			(click)="payByBank()"
+		>
+			{{ 'rf_pay_by_bank' | transloco }}
+		</button>
+		} @if (openCan('send') || openCan('ask_gateway')) {
+		<button
+			type="button"
+			class="btn btn-theme"
+			[disabled]="busy()"
+			(click)="retryOpen()"
+		>
+			<i class="ri-refresh-line"></i>
+			{{ openResumeWords() | transloco }}
+		</button>
+		} } @else {
+		<button
+			type="button"
+			class="btn btn-outline"
+			(click)="modal.dismiss()"
+		>
+			{{ (cancelView() ? 'ord_keep_the_order' : 'cancel') | transloco }}
+		</button>
+		<button
+			type="button"
+			class="btn"
+			[class.btn-theme]="!cancelling()"
+			[class.btn-danger]="cancelling()"
+			[disabled]="!canSave()"
+			(click)="save()"
+		>
+			@if (mode() === 'cancelPieces') { {{ 'ret_cancel_pieces' | transloco }} } @else if (mode() ===
+			'updateParcel') { {{ parcelButton() }} } @else if (mode() === 'parcel') { {{ 'ord_parcel_send' | transloco:
+			{ parcel: nextParcel() } }} } @else if (cancelView(); as view) { {{ view.button }} } @else if (chosen(); as
+			option) { {{ 'ord_mark_as' | transloco: { status: ('ord_status_' + option.to | transloco) } }} } @else { {{
+			'ord_choose_status' | transloco }} }
+		</button>
+		}
+	</div>
+</div>

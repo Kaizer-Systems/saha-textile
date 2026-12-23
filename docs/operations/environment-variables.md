@@ -355,20 +355,21 @@ The storefront and the admin read no environment. Each loads `/config.json` at s
 
 ### From Infisical, folder `/deployment`
 
-| Name                  | Purpose                                                                                                  | Deploy without it?               |
-| --------------------- | -------------------------------------------------------------------------------------------------------- | -------------------------------- |
-| `STOREFRONT_HOST`     | The shop's public host                                                                                   | No                               |
-| `SITE_URL`            | The shop's public address. Its host must be `STOREFRONT_HOST`                                            | No                               |
-| `ADMIN_HOST`          | The admin's public host                                                                                  | No                               |
-| `ADMIN_URL`           | The admin's public address. Its host must be `ADMIN_HOST`                                                | No                               |
-| `API_HOST`            | The API's public host                                                                                    | No                               |
-| `API_URL`             | The API's public address. Its host must be `API_HOST`                                                    | No                               |
-| `CDN_HOST`            | The media CDN's host, allowed by the apps' content security policy. Must be the host of `SPACES_CDN_URL` | No                               |
-| `SPACES_HOST`         | The storage endpoint's host, for browser uploads. Must be the host of `SPACES_ENDPOINT` when that is set | No                               |
-| `CCAVENUE_HOST`       | The one host the shop's forms may post to. Must be the host of `CCAVENUE_BASE_URL`                       | No                               |
-| `PAYMENT_RETURN_PATH` | The path of the payment return, which gets its own page while the API is down                            | Yes; `/payments/ccavenue/return` |
-| `EDGE_TLS`            | `cloudflare` (an origin certificate and origin pulls) or `public` (a public certificate)                 | Yes; `cloudflare`                |
-| `ACME_EMAIL`          | The contact address for the public certificate                                                           | Yes, unless `EDGE_TLS=public`    |
+| Name                   | Purpose                                                                                                                               | Deploy without it?               |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| `STOREFRONT_HOST`      | The shop's public host                                                                                                                | No                               |
+| `SITE_URL`             | The shop's public address. Its host must be `STOREFRONT_HOST`                                                                         | No                               |
+| `ADMIN_HOST`           | The admin's public host                                                                                                               | No                               |
+| `ADMIN_URL`            | The admin's public address. Its host must be `ADMIN_HOST`                                                                             | No                               |
+| `API_HOST`             | The API's public host                                                                                                                 | No                               |
+| `API_URL`              | The API's public address. Its host must be `API_HOST`                                                                                 | No                               |
+| `CDN_HOST`             | The media CDN's host, allowed by the apps' content security policy. Must be the host of `SPACES_CDN_URL`                              | No                               |
+| `SPACES_HOST`          | The storage endpoint's host, for browser uploads. Must be the host of `SPACES_ENDPOINT` when that is set                              | No                               |
+| `CCAVENUE_HOST`        | The one host the shop's forms may post to. Must be the host of `CCAVENUE_BASE_URL`                                                    | No                               |
+| `PAYMENT_RETURN_PATH`  | The path of the payment return, which gets its own page while the API is down                                                         | Yes; `/payments/ccavenue/return` |
+| `EDGE_TLS`             | `cloudflare` (an origin certificate and origin pulls) or `public` (a public certificate)                                              | Yes; `cloudflare`                |
+| `ACME_EMAIL`           | The contact address for the public certificate                                                                                        | Yes, unless `EDGE_TLS=public`    |
+| `BACKUP_MAX_AGE_HOURS` | How old, in whole hours, a production server's newest backup of the database may be before the server reports it like a failed backup | Yes; `30`                        |
 
 ### Written by the release and the layout
 

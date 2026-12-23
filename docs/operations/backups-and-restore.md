@@ -112,6 +112,22 @@ A server with nothing to save prints that and leaves `status/last-backup` as it 
 
 The line of why is the script's own `FAILED:` line, or the step it stopped in.
 
+### A backup that is old, or was never made
+
+A backup that never runs writes no failure: a timer that is off, a unit that was never installed, a script that stops before its first line. So each server also watches the age of its backup. The server's ten-minute timer (the one that runs `bin/reboot-check.sh`, a different timer from the backup's) runs `bin/backup-check.sh`, and a backup that is too old is reported through `status/last-backup-failed`, so it raises the same alert.
+
+| Rule             | Detail                                                                                                                                                                                                                                                              |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Where it runs    | In production, on a server that runs MongoDB or Redis: where the nightly backup runs                                                                                                                                                                                |
+| Too old          | Older than `BACKUP_MAX_AGE_HOURS` in `release.env` (Infisical `/deployment`), in whole hours; 30 when unset, which is a nightly backup and six hours for it to be late                                                                                              |
+| What is measured | The server's own `status/last-backup` first. A server that saves nothing itself (a member whose turn it is not, a Redis standby) asks the bucket for the newest copy of the database and keeps the answer in `status/last-backup-seen`, so it asks about once a day |
+| Never made       | A server with no backup anywhere is late once it has been watched for longer than the limit (`status/backup-watch-since`)                                                                                                                                           |
+| The report       | `<time> No backup of the database in the last <hours> hours (BACKUP_MAX_AGE_HOURS): the newest is <stamp>.`, or `none has been made.`, and `The backup bucket could not be read.` when it could not                                                                 |
+| How often        | Once a day while it stays old. A failure written less than a day ago is left as it is                                                                                                                                                                               |
+| When it clears   | The check removes its own report once a backup is recent again. The nightly script removes its own                                                                                                                                                                  |
+
+The check runs on the server it watches, so it cannot report a server that is off or whose timers have all stopped.
+
 ## Take a backup by hand
 
 Who: an operator with the server's admin login.

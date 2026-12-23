@@ -2,8 +2,8 @@
 # The server's own reboot, once a pending one has waited 7 days (F-REBOOT): bin/reboot-check.sh <release-folder>
 #
 # Run every 10 minutes by the server's timer (/usr/local/sbin/saha-textile-reboot-check, first-boot.yaml and lib.sh's
-# sync_reboot), it does nothing unless security patches have asked for a reboot 7 days ago or more, and it is this
-# server's slot: REBOOT_SLOT minutes after 04:00 IST (22:30 UTC), from the layout (layout/server.env; 20 minutes apart
+# sync_reboot), it first looks at the age of this server's backup (bin/backup-check.sh), and then does nothing unless
+# security patches have asked for a reboot 7 days ago or more, and it is this server's slot: REBOOT_SLOT minutes after 04:00 IST (22:30 UTC), from the layout (layout/server.env; 20 minutes apart
 # in the layout's order, so no two servers reboot together), for 20 minutes. With one server the slot is 04:00 IST.
 #
 # A server that runs a member of a database of several members reboots only while every other member is healthy (a
@@ -12,6 +12,10 @@
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 RELEASE="${1:?Usage: reboot-check.sh <release-folder>}"
+
+# The same ten-minute timer is this server's watch on the age of its backup (bin/backup-check.sh): a backup that is
+# too old, or was never made, is reported the way a failed one is. Whatever it finds, the reboot rule below goes on.
+bash "$(dirname "${BASH_SOURCE[0]}")/backup-check.sh" "$RELEASE" || true
 FLAG="${REBOOT_FLAG:-/var/run/reboot-required}"
 WAIT_DAYS=7
 SLOT_MINUTES=20

@@ -122,7 +122,7 @@ terms row and, when ticked, both offer switches. Staff-created accounts always s
   mark in one transaction. It is offered while the coupon is on, inside its dates and not used up.
 - `onlyForOffersBy`: Email and SMS ticks; the code works only for a person whose ticked switch is on, read live when the
   code is applied and again at Pay (both checkouts rebuild the quote); both ticked, either is enough; never for a
-  business. The refusal is `needsOffers` ("{{code}} isn't valid for your account.").
+  business. The refusal is `needsOffers` (`{{code}} isn't valid for your account.`).
 
 ## The shop screens
 

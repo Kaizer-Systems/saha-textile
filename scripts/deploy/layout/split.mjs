@@ -71,6 +71,21 @@ export function searchKeyFor(toml, uid) {
 }
 
 /**
+ * The size a server's memory was fitted to, as release.env names it: the layout's size for the server, and that
+ * size's memory. Nothing for a size that names no memory (the plan has already stopped on it).
+ * @param {{ size: string, memoryMb: number | null }} memory
+ * @returns {Array<[string, string]>}
+ */
+export function plannedSize(memory) {
+	return memory.memoryMb === null
+		? []
+		: [
+				['SERVER_SIZE', memory.size],
+				['SERVER_MEMORY_MB', String(memory.memoryMb)],
+			];
+}
+
+/**
  * @typedef {{ ca: string, cert: string, key: string }} LinkCertificate
  * @typedef {{ image: string | undefined, settings: Map<string, string> | null, keys: Record<string, Map<string, string> | null>,
  *   source: string }} AgentInput
@@ -250,6 +265,9 @@ export function writeServerRelease({
 		...searchSettings,
 		// The ceilings Compose reads for this server's parts (the part files' ${MONGO_MEMORY:-…} and the rest).
 		...Object.entries(/** @type {import('./memory.mjs').ServerMemory} */ (server.memory).settings),
+		// The size those ceilings were fitted to. The deploy compares it with the machine itself before anything
+		// starts (bin/lib.sh check_server_size): a server smaller than its layout plans for would start, then swap.
+		...plannedSize(/** @type {import('./memory.mjs').ServerMemory} */ (server.memory)),
 		...scalerSettings,
 	]);
 	writeFileSync(

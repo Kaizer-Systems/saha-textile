@@ -28,6 +28,26 @@ release_value() {
 	sed -n "s/^$2=//p" "$1/release.env" | tail -n 1
 }
 
+# The machine against the size its layout plans it at. A layout fits every part's memory to the size it names for the
+# server (SERVER_SIZE and SERVER_MEMORY_MB in release.env, scripts/deploy/layout/split.mjs), never to the machine: a
+# server made smaller than that and not resized yet would take the larger arrangement, start, and then swap or lose
+# its parts under load. So a deploy stops here, before anything starts or changes, and says both ways out. A machine
+# reports a little less than its plan's name (the kernel keeps its own share): nine tenths of the plan counts as the
+# plan. A release with no planned size has nothing to compare.
+# Read in place of /proc by the tests (bin/scale.sh reads the same folder).
+PROC_ROOT="${PROC_ROOT:-/proc}"
+check_server_size() {
+	local release="$1" planned size have
+	planned="$(release_value "$release" SERVER_MEMORY_MB)"
+	[[ "$planned" =~ ^[0-9]+$ ]] || return 0
+	size="$(release_value "$release" SERVER_SIZE)"
+	have="$(sed -n 's/^MemTotal:[[:space:]]*\([0-9][0-9]*\) kB$/\1/p' "$PROC_ROOT/meminfo" 2>/dev/null | head -n 1)" || true
+	[[ -n "$have" ]] || die "This server's memory could not be read ($PROC_ROOT/meminfo), so it cannot be held to its layout's size ($size)."
+	have=$((have / 1024))
+	((have * 10 >= planned * 9)) && return 0
+	die "This server has $have MB of memory and its layout plans it at $size ($planned MB), so its parts' memory would not fit. Resize the server to $size before deploying (pnpm server:plan -- $(release_value "$release" DEPLOY_ENV) lists the step), or give the environment a layout that names this server's real size."
+}
+
 # Runs a command in one running copy of a service. Compose's own `exec` picks copy number 1, which
 # a side-by-side swap has usually replaced.
 exec_one() {

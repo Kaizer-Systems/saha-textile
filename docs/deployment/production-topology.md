@@ -111,6 +111,8 @@ Meilisearch. Product photos live in Spaces, not on the droplet.
 
 Production is created at the 2 vCPU, 4 GiB size and then resized, CPU and RAM only, to 4 vCPU and 8 GiB. DigitalOcean can undo a resize that leaves the disk alone, but a disk never shrinks, so the 80 GiB disk keeps both plans open. A server that a layout file runs at that size starts the same way: Create droplet offers the smaller plan and says it is resized before the deploy.
 
+A deploy holds the machine to the size its layout plans it at. The layout fits every part's memory to the size it names for the server and writes that size into the server's `release.env` (`SERVER_SIZE`, `SERVER_MEMORY_MB`). On the server, before anything is pulled or started, the deploy reads the machine's own memory and stops when it is less than nine tenths of the plan (a machine reports a little less than its plan's name). The message names both ways out: resize the server to the planned size, or give the environment a layout that names the server's real size. So a production server still at its smaller created size is refused until it is resized.
+
 The Release Console's create screen reads the sizes and prices live from DigitalOcean.
 
 ## Cloudflare

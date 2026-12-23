@@ -135,6 +135,8 @@ local_data_services() {
 
 wave_stage() {
 	check_layout_release
+	# The machine is as large as the layout planned it (lib.sh), before this server pulls or starts anything.
+	check_server_size "$RELEASE"
 	# Each secret and settings file its reader's alone before any wave starts a container: the release arrives root's
 	# (receive-release.sh unpacks it as root).
 	own_secrets "$SECRETS" "$RELEASE/env"

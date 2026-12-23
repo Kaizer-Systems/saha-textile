@@ -385,16 +385,17 @@ The storefront and the admin read no environment. Each loads `/config.json` at s
 
 Compose gives every container a memory ceiling and every data service a port. Each has a default in `docker/production/compose.yaml`, and a layout writes values fitted to each server's size into that server's `release.env`.
 
-| Names                                                      | Purpose                                                                              | Default                          |
-| ---------------------------------------------------------- | ------------------------------------------------------------------------------------ | -------------------------------- |
-| `API_MEMORY`, `WORKER_MEMORY`, `SHOP_MEMORY`               | The app containers' memory ceilings                                                  | `512m`, `1024m`, `640m`          |
-| `WORKER_CPUS`, `SHOP_HEAP_MB`                              | The worker's CPUs and the shop's heap limit                                          | `2`, `384`                       |
-| `MONGO_MEMORY`, `MONGO_CACHE_GB`                           | MongoDB's ceiling and its cache                                                      | `2304m`, `1.5`                   |
-| `REDIS_MEMORY`, `REDIS_MAXMEMORY`                          | Redis's ceiling and its own limit                                                    | `256m`, `192mb`                  |
-| `SEARCH_MEMORY`, `SEARCH_INDEXING_BYTES`                   | Meilisearch's ceiling and its indexing memory                                        | `416m`, `218103808`              |
-| `MONGO_PORT`, `REDIS_PORT`, `SEARCH_PORT`, `SENTINEL_PORT` | Each data service's port                                                             | `27017`, `6379`, `7700`, `26379` |
-| `PRIVATE_SUBNET`, `PRIVATE_GATEWAY`                        | The private Docker network, by which the edge tells inside callers from outside ones | `172.30.0.0/24`, `172.30.0.1`    |
-| `EDGE_BIND`                                                | The address the edge's port is published on                                          | `0.0.0.0`                        |
+| Names                                                      | Purpose                                                                                                    | Default                          |
+| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| `API_MEMORY`, `WORKER_MEMORY`, `SHOP_MEMORY`               | The app containers' memory ceilings                                                                        | `512m`, `1024m`, `640m`          |
+| `WORKER_CPUS`, `SHOP_HEAP_MB`                              | The worker's CPUs and the shop's heap limit                                                                | `2`, `384`                       |
+| `MONGO_MEMORY`, `MONGO_CACHE_GB`                           | MongoDB's ceiling and its cache                                                                            | `2304m`, `1.5`                   |
+| `REDIS_MEMORY`, `REDIS_MAXMEMORY`                          | Redis's ceiling and its own limit                                                                          | `256m`, `192mb`                  |
+| `SEARCH_MEMORY`, `SEARCH_INDEXING_BYTES`                   | Meilisearch's ceiling and its indexing memory                                                              | `416m`, `218103808`              |
+| `SERVER_SIZE`, `SERVER_MEMORY_MB`                          | The size the layout fitted this server's memory to. A deploy stops on a machine with less memory than this | Written by the layout            |
+| `MONGO_PORT`, `REDIS_PORT`, `SEARCH_PORT`, `SENTINEL_PORT` | Each data service's port                                                                                   | `27017`, `6379`, `7700`, `26379` |
+| `PRIVATE_SUBNET`, `PRIVATE_GATEWAY`                        | The private Docker network, by which the edge tells inside callers from outside ones                       | `172.30.0.0/24`, `172.30.0.1`    |
+| `EDGE_BIND`                                                | The address the edge's port is published on                                                                | `0.0.0.0`                        |
 
 ## Backups
 

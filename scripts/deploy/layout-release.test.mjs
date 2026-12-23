@@ -123,14 +123,14 @@ test("one server: the whole release, today's compose file, the layout recorded, 
 		readFileSync(join(ROOT, 'docker/production/compose.yaml'), 'utf8'),
 	);
 	// The release's own settings, the search copy's port and its key's fixed id, then the memory fitted to this
-	// server's size (memory.mjs).
+	// server's size (memory.mjs), then that size itself, which the deploy holds the machine to.
 	assert.equal(
 		readFileSync(join(out, 'release.env'), 'utf8'),
 		`${readFileSync(join(release, 'release.env'), 'utf8')}SEARCH_PORT=7700\nSEARCH_KEY_UID=${plan.searchKeyUid}\n${Object.entries(
 			/** @type {import('./layout/memory.mjs').ServerMemory} */ (plan.servers[0].memory).settings,
 		)
 			.map(([name, value]) => `${name}=${value}\n`)
-			.join('')}`,
+			.join('')}SERVER_SIZE=s-4vcpu-8gb\nSERVER_MEMORY_MB=8192\n`,
 	);
 	assert.match(readFileSync(join(out, 'release.env'), 'utf8'), /^MONGO_CACHE_GB=1\.5$/m);
 	// One server too: the API's search key is the fixed id's (F-MEILI); nothing else of its settings changes.

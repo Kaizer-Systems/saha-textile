@@ -177,7 +177,10 @@ limit without a second look: under a CPU quota its CSS worker's low priority sto
 
 **A count that does not fit is refused** when the file is read: the plan says which parts need how much against what
 the server has, for example the whole stack on 4 GB with 3 shop copies, or a scaling maximum the server has no room
-for. The size is the layout's: after a resize, write the new size in the file so the memory is fitted again. A change of copies changes only the API's,
+for. The size is the layout's: after a resize, write the new size in the file so the memory is fitted again. The
+deploy holds the machine to it: each server's `release.env` carries the size its memory was fitted to (`SERVER_SIZE`,
+`SERVER_MEMORY_MB`), and a deploy stops, before it pulls or starts anything, on a machine with less memory than nine
+tenths of that (`check_server_size` in `bin/lib.sh`), naming the resize and the layout change that would let it go on. A change of copies changes only the API's,
 worker's and shop's ceilings, which are swapped anyway; a change of the server's size changes the database's too, which
 restarts MongoDB once, on the next deploy. The live release's layout is read as it ran, so a later change to the table
 never makes it unreadable.

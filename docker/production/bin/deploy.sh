@@ -487,6 +487,8 @@ if [[ "$CHECK_ONLY" == 1 ]]; then
 	exit 0
 fi
 check_inputs
+# The machine is as large as the layout planned it (lib.sh): checked on the server, so not by --check-only.
+check_server_size "$RELEASE"
 # Each secret and settings file its reader's alone before any container starts: the release arrives root's
 # (receive-release.sh unpacks it as root).
 own_secrets "$SECRETS" "$RELEASE/env"

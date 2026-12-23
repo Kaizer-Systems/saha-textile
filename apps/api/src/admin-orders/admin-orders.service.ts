@@ -53,6 +53,9 @@ import {
 	disputeMoney,
 	giftCardUndoneOnCancel,
 	invoicedPieces,
+	lineTrail,
+	paymentCameIn,
+	replacedByOrders,
 	invoicedTotalINR,
 	invoicesAfterShippedOn,
 	leftOutOf,
@@ -846,13 +849,15 @@ export class AdminOrdersService implements OnModuleInit {
 			this.shipments.courierNames(20),
 			this.moneyStaff(id),
 		]);
-		const machine = machineOrder(order, shipments, await this.machineFacts(id));
+		const facts = await this.machineFacts(id);
+		const machine = machineOrder(order, shipments, facts);
 		const rules = machineSettings(
 			settings,
 			await this.eInvoiceEnabled(),
 			await this.eWayBillLimit(order, istDay(now)),
 		);
 		const exporting = await this.exportFacts(order);
+		const moneyUsed = await this.moneyUsed(order);
 		const giftCardRefunds = giftCardRefundPreviews(payments, istDay(now));
 		const refundsDue = await this.refundsDue(id);
 		// The page shows the order money rule's own figures, worked out at this read: no stored copy is trusted, so an
@@ -912,7 +917,39 @@ export class AdminOrdersService implements OnModuleInit {
 			...(exporting.shipment ? { exportShipment: true } : {}),
 			// B7-RF3: refunds still owed (refused or unanswered); absent when there are none.
 			...(refundsDue.length ? { refundsDue } : {}),
+			// Picture 5: each line's rows (a line with pieces left out is two), from the one rule the buyer's page reads too.
+			lineTrail: lineTrail(order, facts.invoiced ?? new Map()),
+			...(moneyUsed.length ? { replacedBy: replacedByOrders(order) } : {}),
+			...(moneyUsed.length ? { moneyUsed } : {}),
 		};
+	}
+
+	/**
+	 * Picture 5, "Money left over": where this order's held money went when the buyer chose another item. The amount
+	 * and day are this order's own record; the other order's items, total and what else came in on it are read from
+	 * that order now (never copied here), so they follow a later change to it. An order that can no longer be read
+	 * keeps its entry with its number and amount alone.
+	 */
+	private async moneyUsed(order: Order): Promise<NonNullable<AdminOrderDetail['moneyUsed']>> {
+		const used: NonNullable<AdminOrderDetail['moneyUsed']> = [];
+		for (const use of order.moneyLeft?.usedOn ?? []) {
+			const other = await this.orders.findById(use.orderId);
+			const payments = other ? await this.payments.listByOrder(other.id) : [];
+			const more = payments.filter((payment) => payment.method !== 'heldMoney' && paymentCameIn(payment.state));
+			used.push({
+				orderId: use.orderId,
+				orderNumber: use.orderNumber,
+				amountINR: use.amountINR,
+				at: use.at,
+				items: (other?.lines ?? [])
+					.filter((line) => !line.parentLineId)
+					.map((line) => line.title['en'] ?? Object.values(line.title)[0] ?? line.sku),
+				totalINR: other?.totalINR ?? use.amountINR,
+				morePaidINR: round2(more.reduce((sum, payment) => sum + payment.amountINR, 0)),
+				morePaid: more.map(({ state, method, gateway }) => ({ state, method, gateway })),
+			});
+		}
+		return used;
 	}
 
 	/**

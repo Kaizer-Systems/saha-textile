@@ -16,6 +16,7 @@ export * from './shipments';
 export * from './business-buyer';
 export * from './places';
 export * from './stock-out-notes';
+export * from './line-trail';
 export * from './parcel-challans';
 export * from './account-hold';
 export * from './shipped-on';

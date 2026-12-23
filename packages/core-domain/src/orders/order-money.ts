@@ -27,6 +27,9 @@ import { fromPaise, toPaise } from '../purchasing/money';
 /** Payment states whose money came in. */
 const CAME_IN: ReadonlySet<PaymentRecordState> = new Set(['received', 'partRefunded', 'refunded']);
 
+/** A payment whose money came in, whether or not some of it has gone back since. */
+export const paymentCameIn = (state: PaymentRecordState): boolean => CAME_IN.has(state);
+
 export type MoneyLine = Pick<OrderLine, 'lineTotalINR' | 'quantity'> & {
 	couponINR?: number;
 	/** Pieces a stock-out note left out: they stay on the line, never invoiced or sent. */

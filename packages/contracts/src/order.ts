@@ -138,6 +138,32 @@ export const OrderLinePieceOutcome = z.object({
 });
 export type OrderLinePieceOutcome = z.infer<typeof OrderLinePieceOutcome>;
 
+/**
+ * "Nothing is lost from an order" (Order to Invoice brief, pictures 5 and 6, approved 22 Dec 2026): one row of an order
+ * line as the order page shows it. A line with pieces left out is two rows, the pieces that go ("2 of 3 ordered") and
+ * the pieces left out (crossed out, with why); the ordered quantity stays on both. Worked out by core-domain
+ * `lineTrail` at each read and never stored: the line itself keeps its quantity and its `leftOut` and `swapped` records.
+ */
+export const OrderLineTrailRow = z.object({
+	/** The order line's id (an older line without one: its SKU). */
+	lineId: z.string(),
+	part: z.enum(['going', 'left_out']),
+	/** Pieces on this row. */
+	quantity: z.number().int().positive(),
+	/** The line's ordered quantity when it is shown in two rows; null for a whole line. */
+	ofOrdered: z.number().int().positive().nullable(),
+	/** The row's share of the line's totals before coupons; a line's two rows add up to the line's totals to the paisa. */
+	totalINR: PriceINR,
+	totalPaid: z.number().nonnegative(),
+	/** A left-out row: each check that left pieces out. */
+	leftOut: z.array(OrderLinePieceOutcome),
+	/** A going row: pieces sent in place of ones that couldn't go. */
+	swapped: z.array(OrderLinePieceOutcome),
+	/** A going row: the line is on an issued tax invoice (sold; waiting to ship until a parcel takes its pieces). */
+	invoiced: z.boolean(),
+});
+export type OrderLineTrailRow = z.infer<typeof OrderLineTrailRow>;
+
 /** A snapshot of a sold line — prices in INR and in the order's currency. */
 export const OrderLine = z.object({
 	/** Stable id within the order (payments, coupons, shipments and returns name lines by it). */

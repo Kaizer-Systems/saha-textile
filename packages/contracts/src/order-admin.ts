@@ -7,7 +7,7 @@ import { BundleChoice } from './product-bundle';
 import { EnteredINR, Id, IsoDateTime, PriceINR } from './common';
 import { CheckoutWallet } from './checkout';
 import { AppliedCoupon } from './coupon';
-import { Order, OrderChannel, OrderPaymentStatus, OrderStatus, PaymentGateway } from './order';
+import { Order, OrderChannel, OrderLineTrailRow, OrderPaymentStatus, OrderStatus, PaymentGateway } from './order';
 import { EWayBillNumber } from './edocs';
 import { GiftCardRefundLot } from './gift-cards';
 import {
@@ -941,6 +941,38 @@ export const AdminOrderDetail = z.object({
 				refusal: z.string().nullable(),
 				/** What may be done to it now (send, ask the gateway again, pay by bank); older clients may ignore it. */
 				actions: z.array(z.enum(['send', 'ask_gateway', 'pay_by_bank'])).default([]),
+			}),
+		)
+		.optional(),
+	/**
+	 * Order to Invoice brief, picture 5 ("Nothing is lost from an order"): every line's rows, in line order, from
+	 * core-domain `lineTrail` (a line with pieces left out is two rows). Worked out at each read from the lines and the
+	 * issued tax invoices, never stored; older clients may ignore it and draw the lines whole.
+	 */
+	lineTrail: z.array(OrderLineTrailRow).optional(),
+	/**
+	 * Picture 5, "Replaced by ST-…": the buyer's other orders this order's held money was used on, each once, in the
+	 * order the money went (core-domain `replacedByOrders`, read from `moneyLeft.usedOn`); shown on each left-out row.
+	 */
+	replacedBy: z.array(z.object({ orderId: Id, orderNumber: z.string() })).optional(),
+	/**
+	 * Picture 5, "Money left over": where held money of this order went when the buyer chose another item, one entry
+	 * per use, oldest first. The amount and day are this order's own record (`moneyLeft.usedOn`); the other order's
+	 * items, total and what else was paid on it are read from that order at each request, never copied here.
+	 */
+	moneyUsed: z
+		.array(
+			z.object({
+				orderId: Id,
+				orderNumber: z.string(),
+				amountINR: PriceINR,
+				at: IsoDateTime,
+				/** The other order's own lines by name (a set by its own name, not its pieces). */
+				items: z.array(z.string()),
+				totalINR: PriceINR,
+				/** What came in on the other order beyond the held money, and those payments (for "paid by UPI"). */
+				morePaidINR: PriceINR,
+				morePaid: z.array(OrderPayment.pick({ state: true, method: true, gateway: true })),
 			}),
 		)
 		.optional(),

@@ -90,7 +90,7 @@ import { LedgerService } from '../ledger/ledger.service';
 import { WalletService } from '../wallet/wallet.service';
 import { PaymentMethodsService } from '../payment-methods/payment-methods.service';
 import { BooksPostingService } from '../ledger/books-posting';
-import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
+import { DocumentNumbersService, isOrderNumberClash } from '../orders-setup/document-numbers.service';
 import { ZonePricingService } from '../orders-setup/zone-pricing.service';
 import { DEFAULT_SHIPPING_SETTINGS, ShippingAdminService } from '../shipping/shipping-admin.service';
 import { AdminCartService } from './admin-cart.service';
@@ -801,7 +801,11 @@ export class AdminOrderCreateService {
 				if (placed.status === 'placed') await this.notices?.send(placed, ['order_confirmed']);
 				return placed;
 			} catch (error) {
-				if (error instanceof DuplicateOrderKeyError && error.key === 'orderNumber' && attempt < 4) continue;
+				if (isOrderNumberClash(error) && attempt < 4) {
+					// B-24: the next try takes another number (a counting format's counter is moved past this one).
+					await this.numbers.skipOrderNumber(now);
+					continue;
+				}
 				if (error instanceof DuplicateOrderKeyError && error.key === 'idempotencyKey') {
 					const first = await this.orders.findByIdempotencyKey(input.idempotencyKey);
 					if (first) return first;

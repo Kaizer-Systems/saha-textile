@@ -80,22 +80,28 @@ Two roles are seeded and cannot be edited or deleted through the admin:
 
 They are written by `pnpm --filter @saha-textile/adapters-db-mongo seed:system-roles`, which is safe to repeat and is the way a code added to the registry reaches the Administrator role. The command is not part of application start.
 
-## Add User and All Users
+## Users, Add User and Edit user
 
-| Screen        | Route                  | Permission          |
-| ------------- | ---------------------- | ------------------- |
-| **All Users** | `/admin-user`          | `admin_user.index`  |
-| **Add User**  | `/admin-user/create`   | `admin_user.create` |
-| Edit user     | `/admin-user/edit/:id` | `admin_user.update` |
+| Screen                   | Route                    | Permission                                                                                          |
+| ------------------------ | ------------------------ | --------------------------------------------------------------------------------------------------- |
+| **Users**                | `/admin-user`            | `admin_user.index`                                                                                  |
+| **Add User**             | `/admin-user/create`     | `admin_user.create` (sending also needs `admin_user_role.assign`)                                   |
+| **Edit User**            | `/admin-user/edit/:id`   | any one of `admin_user.update`, `admin_user_role.assign`, `admin_user_role.revoke`, `location.edit` |
+| **What a person can do** | `/admin-user/access/:id` | `admin_user.index`                                                                                  |
 
-**All Users** lists **Name**, **Email**, **Role** (the coarse role), **Created At** and a **Status** switch. The switch sets the account to `active` or `disabled`. The row action **Edit** opens the edit page.
+A route asks its permission through the page guard (`apps/admin/src/app/core/guards/permission.guard.ts`): a list means any one of them, and a person without it lands on the **Access Denied** page (`/error/403`).
 
-**Add User** asks for **Email** and **Role** (**Staff** or **Admin**), then **Save User**. It does not create the account directly: it sends an invitation (`POST /auth/admin/invites`, `admin_user.create`). The invitation link exists only in the email; the API never returns the token. The invited person accepts it at `POST /auth/admin/invites/accept` and sets their own credentials. Pending invitations are listed at `GET /auth/admin/invites` and revoked at `DELETE /auth/admin/invites/:id`, both under `admin_user.create`. Invitations are stored in `adminInvites`.
+**Users** (`features/user/people`) lists each person with **Name** and email, **Staff ID**, **Role** (the role's name, the level it gives under it, and `+n extra` when the person holds extra permissions), **Works at** (the Works here locations, `All locations` for an Administrator or someone who works at every location, and a line with an eye for look-only locations), **Last signed in** and a **Status** switch. The boxes above the list filter by role, location and status (**Everyone**, **Active**, **Switched off**, **Invited**), and the search looks in names, emails and staff IDs; all four are the server's filters. People invited and not joined yet are listed after the others, marked **Invited**, with **Send the invite again** and **Withdraw the invite**. Below desktop width each row is a small card. The pencil opens Edit user; the shield opens the page of what the person can do.
 
-The edit page (**Update User**) shows the email and coarse role read only and a status switch. Below it:
+Switching a person off ends their sessions. The server refuses it for one's own account and for the last active Administrator, and the screen shows the reason.
 
-- **Roles** lists the roles the user holds, each with **Delete**, and a picker with **Add** for roles the user does not hold yet. Granting needs `admin_user_role.assign`; taking one away needs `admin_user_role.revoke`. A note explains how to give one permission to one person: make a small role that holds only that code and add it to the user.
-- **Locations** (see below).
+**Add User** (`features/user/person-page`, mode `add`) asks for **Email**, **First name**, **Surname**, one **Role**, optional **Extra permissions** and **Locations**, and **Send invite**. The four letters of the **Staff ID** show as the names are typed (`staffIdLetters` in core); the number is given when the invitation is sent. The role list holds only the roles the signed-in person may give (`mayGiveRole` in core), and under it the page lists what the chosen role gives, module by module. **Add extra permissions** opens a popup of every permission by module: a permission the role already gives is ticked and greyed, one not in use yet is greyed, and one the signed-in person does not hold cannot be ticked. The page sends one invitation (`POST /auth/admin/invites`) that carries the role, the extras and the locations; the account exists only once the person accepts.
+
+**Edit User** is the same page for someone who has joined. The email and the **Staff ID** are read only. **Save changes** runs each part as its own request, in this order, and stops at the first refusal with the server's reason in words: names (`PATCH /admin/users/:id/name`), role (`PUT /admin/users/:id/role`), locations (`PUT /admin/locations/users/:id`), status (`PATCH /admin/users/:id/status`). Extras show who gave each and when; the cross takes one away at once (`DELETE /admin/users/:id/extras/:code`), and the popup gives new ones at once (`POST /admin/users/:id/extras`). An account that has no staff ID yet gets one when its names are saved.
+
+**What a person can do** (`features/user/person-access`) is read only and comes from `GET /admin/users/:id/authority`: each module with what the person can do and which of it is an extra, where they work and can only look, whether they see their own cash sheet and attendance or everyone's, whether cost is shown, and the steps only an Administrator has.
+
+Refusals are shown in English or Bengali by their code (`core/admin-users/refusals.ts`, keys `ur_refused_<code>`).
 
 An account has one of four statuses: `active`, `pending`, `disabled` or `locked`. A non-active account cannot receive new sessions.
 
@@ -145,7 +151,7 @@ Each person has a staff ID: the first two letters of the surname, the first two 
 
 ### Locations
 
-The **Locations** card on the edit page sets where the user works. The server now keeps, for each person:
+The **Locations** card on Add User and Edit User (`features/user/person-places`) sets where the person works. The server keeps, for each person:
 
 - **Works here** locations (`worksAt`) and **Can only look** locations (`looksAt`); anything else is no access;
 - **Home**, one of the Works here locations (the first one when none is picked);
@@ -155,21 +161,25 @@ What the server allows comes from these marks alone (`placeReach` in `packages/c
 
 `PUT /admin/locations/users/:userId` (`location.edit`) is a grant. You can give Works here only at a location you work at, Can only look only at a location you can see, and "looks at every location" only if you see every location. Only an Administrator gives "works at every location". Taking a location away is always allowed. Each change writes an audit row with the places before and after, in the same transaction. Refusals: `places_beyond_own`, `works_everywhere_by_administrator_only`, `location_unknown`, `home_location_not_worked_at`, `place_marked_twice`.
 
-The card drawn before this build still works: it sends `maySeeAll`, which the server reads as "works at every location".
+The card offers only what the signed-in person may give: **Works here** at locations they work at, **Can only look** at locations they can see, **Works at every location** when they are an Administrator. What the person already has can always stay. It never sends `maySwitch` or `maySeeAll`.
+
+The header's location pill lists the Works here locations, then the look-only ones with an eye. A look-only location is listed and cannot be picked, because `PUT /admin/me/location` does not move the pill there yet. Below desktop width the pill shows as a pin with the location's short code.
 
 Record routes do not check Can only look yet. Until the place guard is built, checks written earlier read `locationScope`, which holds only the Works here locations, so a look-only location is neither listed nor acted at.
 
-## Role
+## Roles
 
-| Screen                                    | Route            | Permission    |
-| ----------------------------------------- | ---------------- | ------------- |
-| **Role** list                             | `/role`          | `role.index`  |
-| **Add Role** button, **Create Role** page | `/role/create`   | `role.create` |
-| **Edit Role**                             | `/role/edit/:id` | `role.update` |
+| Screen                       | Route            | Permission    |
+| ---------------------------- | ---------------- | ------------- |
+| **Roles** list               | `/role`          | `role.index`  |
+| **Add Role**                 | `/role/create`   | `role.create` |
+| **Edit Role** (or read only) | `/role/edit/:id` | `role.index`  |
 
-The list shows **Name** and **Created At**. System roles open nothing: their edit and delete actions do nothing, and the API answers `409` ("System roles cannot be edited" or "deleted").
+The list (`features/role/roles-list`) shows each role's name and description, **Level**, **People** (how many hold it; the number opens Users on that role), **Permissions** (how many of the registry's codes) and **Changed**. A built-in role is marked **Built in**, opens read only and can be copied. **Copy as a new role** opens Add Role with that role's ticks. **Delete** is greyed, with the reason on hover, for a built-in role and for a role people hold.
 
-The role form has **Name**, **Key**, **Role** (base role, **Staff** or **Admin**), **Description** and the **Permissions** list. The key is built from the name (`Catalog Editor` becomes `catalog-editor`) until it is typed over, and must be lowercase letters, digits and hyphens starting with a letter. The key and the base role are fixed once the role is saved. The permission list groups codes by resource, each group with an **All** box. Ticking any action of a resource ticks its `index` action too. Some purchasing, stock, page-builder and shop-detail groups carry their own labels; other groups show the registry's names.
+The role page (`features/role/role-page`) has **Name**, **Description**, **Level** (**Staff** or **Admin**, fixed once saved) and, on Add Role, **Start from**. A new role's key is made from its name (`Catalog Editor` becomes `catalog-editor`); if that key is taken, a number is put after it. Under **What this role can do** every permission is shown in plain words in 19 modules (`core/admin-roles/permission-modules.ts`; words `perm_module_<key>`, `perm_name_<code>`, `perm_covers_<code>`). Each module shows how many of its permissions are ticked and has a switch for all of them. Permissions marked **Needs care** move money, delete or hand out authority. A permission that is **Not in use yet** cannot be ticked. A permission the editor does not hold cannot be added; one already on the role can be taken off. Ticking any action of a group also ticks its See permission, and taking See off takes the group off. A permission the registry gains before the module list is updated shows in a last group under its code.
+
+A role opens read only for a built-in role and for someone without `role.update`. Saving a role that people hold first shows who holds it and each permission added or removed.
 
 | Method and path           | Permission     | Behaviour                                                      |
 | ------------------------- | -------------- | -------------------------------------------------------------- |
@@ -211,5 +221,8 @@ The answer leaves out the hashed IP address and user agent. Entries live in `aud
 
 ## Limitations
 
-- The Users, Add user, Edit user and Role screens are still the ones drawn before the Users and Roles build. Add user sends an email and a level, which the server no longer accepts; the screens are redrawn in a later step.
+- Add User asks for a surname: the invitation shape refuses an empty one, so a one-word name cannot be invited yet.
+- The role list on Add User and Edit User needs `role.index`; no route lists only the roles a person may give.
+- The pill cannot show "All my locations" for a person without every location, and cannot move to a look-only location: the server refuses both until the place guard is built.
+- The older components (`features/user/user.ts`, `form-user`, `user-locations`, `features/role/role.ts`, `form-role`, `permissions`) are no longer routed to and stay in the tree.
 - The module filter lists fixed names. Actions whose first part is not in the list, such as the `admin.user.role.*` actions written when roles are granted or revoked, show only when no module is chosen.

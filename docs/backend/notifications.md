@@ -264,6 +264,7 @@ Another provider is a new adapter package that implements `NotificationPort` and
 
 ## Related pages
 
+- [Notification settings](../admin/notifications-settings.md): the two settings screens as staff use them.
 - [Communications](../admin/communications.md): the switches by message and the rules for changing one.
 - [Email templates for MSG91](../business-flows/email-templates.md): the templates, their variables and how they are registered.
 - [Marketing consent](../business-flows/marketing-consent.md): who gets an offer, and the unsubscribe links.

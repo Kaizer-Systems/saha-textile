@@ -380,6 +380,7 @@ The [route inventory](../api/route-inventory) lists every route with its permiss
 ## Related pages
 
 - [Media page](../admin/media-page.md), [Image profiles](../admin/image-profiles.md) and [Swatch cuts](../admin/swatch-cuts.md): the admin screens.
+- [Videos](../admin/videos.md): the YouTube feed and product videos in the admin.
 - [Queues and the worker](./queues-and-worker.md): the queues, leases, the safety net and the drain on stop.
 - [Sharing and brand](../storefront/sharing-and-brand.md): the link preview, the story card and the Brand Kit strip.
 - [Core domain, pricing, and ports](./core-domain-and-ports.md#media-pipeline): the seeded profiles and the rule functions by name.

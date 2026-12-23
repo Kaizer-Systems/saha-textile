@@ -223,7 +223,7 @@ Three workflows use it:
 | Release Console                       | `pnpm check:console`, only when the console or shared set-up changed       | Its lint, types, tests or build fail                                             |
 | Layouts                               | `node scripts/deploy/layout-check.mjs plans` and `links`                   | A layout file does not plan cleanly, or a server-to-server link fails `nginx -t` |
 
-CI does not deploy. [Engineering standards](../governance/engineering-standards.md#the-lint-guards-one-by-one) explains each guard of the first job.
+CI does not deploy. [Engineering standards](../governance/engineering-standards.md#the-lint-guards-one-by-one) explains each guard of the first job, and [GitHub workflows](../reference/workflows.md) lists every workflow with what starts it.
 
 ### The same checks on a developer's machine
 

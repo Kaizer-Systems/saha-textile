@@ -25,6 +25,7 @@ Reference pages answer a question of the form "what is the name of…" or "what 
 | [Repository scripts](./scripts.md)                              | A file under `scripts/` or one of the server's own scripts: what it does and what runs it                |
 | [GitHub workflows](./workflows.md)                              | A workflow: what starts it, what its form asks, where it waits for approval                              |
 | [Environment variables](../operations/environment-variables.md) | A setting by name: its purpose, default, reader, and whether a deploy may run without it                 |
+| [Glossary](./glossary.md)                                       | A word the project uses in its own sense: its meaning and the page that owns it                          |
 
 ## References written from the code
 

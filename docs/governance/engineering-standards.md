@@ -99,7 +99,7 @@ No value the law sets is written in code: time limits, tax rates and rate lists,
 - The admin keeps no copy of a rate or a rule list; it reads them from the API.
 - A change in the law is a change of data, never of code.
 
-`pnpm check:law-values` fails on a State code, an ISO date, a rate or a money limit written as a literal in shipping source. [Maintenance](../maintenance/overview.md#law-values) describes what it reads and its allowlist; [Payroll rules](../accounts/payroll-rules.md) is one worked example of rule data.
+`pnpm check:law-values` fails on a State code, an ISO date, a rate or a money limit written as a literal in shipping source. [Tax rule sets](../accounts/tax-rule-sets.md) explains the rule data and how a rule is looked up, [Maintenance](../maintenance/overview.md#law-values) describes what the guard reads and its allowlist, and [Payroll rules](../accounts/payroll-rules.md) is a second worked example of rule data.
 
 ## A copied value says how it follows its source
 
@@ -164,7 +164,7 @@ Feature and screen state lives in `@ngrx/signals` stores. Classic `@ngrx/store` 
 
 ## Secrets and configuration
 
-No secret is written in code, in a log line or in a browser bundle. Secrets reach the API and the worker as run-time settings on the server. The Angular apps receive only non-secret configuration, read at run time, so one build serves every environment. The source repository is public, which makes this rule absolute: a committed secret is a published one. Every setting the API reads has a place in the secrets inventory; `pnpm check:infisical-names` fails when the two disagree.
+No secret is written in code, in a log line or in a browser bundle. Secrets reach the API and the worker as run-time settings on the server. The Angular apps receive only non-secret configuration, read at run time, so one build serves every environment. The source repository is public, which makes this rule absolute: a committed secret is a published one. Every setting the API reads has a place in the secrets inventory; `pnpm check:infisical-names` fails when the two disagree. [Secrets and configuration](../operations/secrets-and-configuration.md) describes where each setting comes from.
 
 ## Tests, coverage and documentation
 
@@ -235,6 +235,8 @@ An allowlist entry is deleted with the change that makes it unnecessary; `node s
 
 ## Related pages
 
+- [Glossary](../reference/glossary.md): the project's own words.
+- [Commands](../reference/commands.md): every `pnpm` command by task.
 - [Monorepo map](../architecture/monorepo-map.md): what each workspace is.
 - [Testing and coverage](../backend/testing-and-coverage.md): the test layers and what CI runs.
 - [Maintenance](../maintenance/overview.md): upgrades, schema changes, adding a permission.

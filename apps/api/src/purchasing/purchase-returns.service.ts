@@ -45,6 +45,7 @@ import {
 } from '../infra/tokens';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { BooksPostingService } from '../ledger/books-posting';
+import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 import { PurchaseLocations } from './purchase-locations';
 import { PurchasingSupport, missing, refuse } from './purchasing-support';
 
@@ -93,6 +94,8 @@ export class PurchaseReturnsService {
 		private readonly books: BooksPostingService,
 		/** Sent from (§1, 2026-12-07): the pieces leave one of the business's locations. */
 		@Inject(PurchaseLocations) private readonly places: PurchaseLocations,
+		/** One DC series (owner, 23 Dec 2026): the challan takes the number transfers and parcels take. */
+		@Inject(DocumentNumbersService) private readonly documentNumbers: Pick<DocumentNumbersService, 'issue'>,
 		@Optional() @Inject(SEARCH_OUTBOX) private readonly searchOutbox: SearchOutboxRepository | null = null,
 	) {}
 
@@ -100,6 +103,15 @@ export class PurchaseReturnsService {
 		const doc = await this.returns.findById(id);
 		if (!doc) throw missing('Purchase return');
 		return doc;
+	}
+
+	/**
+	 * One DC series: the GST registration whose Delivery challan series numbers a return's challan, the one the location
+	 * it is sent from falls under (none recorded: the default stock location); null with none (the unscoped counter).
+	 */
+	private async challanSeries(locationId: string | null): Promise<string | null> {
+		const from = locationId ?? (await this.places.defaultId());
+		return from ? this.places.registrationIdAt({ id: from }) : null;
 	}
 
 	private async postedEntry(id: string): Promise<PurchaseEntry> {
@@ -416,6 +428,11 @@ export class PurchaseReturnsService {
 		const hold = doc.holdId ? await this.holds.findById(doc.holdId) : null;
 		const layers = movesStock(doc) ? await this.stock.layersForEntry(doc.purchaseEntryId) : [];
 		const now = new Date().toISOString();
+		// One DC series (owner, 23 Dec 2026, "One DC series"): the challan's number comes from Settings › Document
+		// numbering's Delivery challan series of the GST registration the pieces leave under (counter DC@<registration>),
+		// the counter order parcels and stock transfers take, so no DC number repeats under one GSTIN in a year. The
+		// purchase settings' own challan format is no longer read; numbers issued before keep theirs.
+		const challanSeries = doc.kind === 'return_goods' ? await this.challanSeries(fresh.locationId) : null;
 
 		const sent = await this.support
 			.guardStale(() =>
@@ -430,10 +447,12 @@ export class PurchaseReturnsService {
 					);
 					const challanNumber =
 						doc.kind === 'return_goods'
-							? formatDocumentNumber(
-									settings.numberFormats.deliveryChallan,
-									fiscalYear,
-									await this.numbers.next('DC', fiscalYear, context),
+							? await this.documentNumbers.issue(
+									'deliveryChallan',
+									context,
+									// The challan's year is the debit note's: both are numbered on the day the return is sent.
+									new Date(`${today}T12:00:00+05:30`),
+									challanSeries ?? undefined,
 								)
 							: null;
 					if (movesStock(doc)) {

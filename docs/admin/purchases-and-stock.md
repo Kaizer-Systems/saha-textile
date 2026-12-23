@@ -4,7 +4,7 @@ wide: true
 description: Suppliers, purchase orders, purchase entries, purchase returns, stock with held pieces and approvals, counts, opening stock, reports, the settings pages (purchases and shop details), the product and category form rules, and fabric sold by the metre in the admin, the API and the shop.
 status: implemented
 audience: [beginner, frontend, backend]
-last_verified: '2026-12-11'
+last_verified: '2026-12-23'
 source_of_truth:
     - packages/contracts/src/purchasing.ts
     - packages/contracts/src/shop-details.ts
@@ -63,6 +63,8 @@ The Stock menu group and its Approvals item show how many requests wait. The bel
 ## Numbers
 
 Internal numbers come from `numberCounters`, one counter per series and financial year, allocated inside the posting transaction: `PE/26-27/000014` (purchase entry, on posting), `PO/…` (purchase order, on creation), `OS/…` (opening stock, on posting), `SC/…` (stock count, on start) and `SA/…` (a stock adjustment, when it is applied, never while it waits). The financial year follows the India date and resets on 1 April. Formats live in `InventorySettings.numberFormats`; the defaults for every document series are in `packages/contracts/src/document-numbering.ts`.
+
+A purchase return sent with goods takes a debit note number (`DN/…`) and a delivery challan number. The challan's number comes from the **Delivery challan** series of Settings › Document numbering, counted per GST registration (`DocumentNumbersService.issue('deliveryChallan', …)`, counter `DC@<gstRegistrationId>`): the registration the Sent from location falls under (its own, else the home registration; none recorded: the default stock location's). It is the counter stock transfers and order parcels take, so no `DC/…` number repeats under one GSTIN in a financial year (owner, 23 Dec 2026, "One DC series"). Challans numbered before keep their numbers. `InventorySettings.numberFormats.deliveryChallan` is no longer read; it stays so saved settings still read (end-of-project clean-up list).
 
 ## Supplier bill numbers
 

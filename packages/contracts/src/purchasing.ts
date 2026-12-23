@@ -1197,6 +1197,11 @@ export const NumberFormats = z.object({
 	openingStock: z.string().default('OS/{fy}/{seq6}'),
 	stockCount: z.string().default('SC/{fy}/{seq6}'),
 	debitNote: z.string().default('DN/{fy}/{seq6}'),
+	/**
+	 * No longer read (owner, 23 Dec 2026, "One DC series"): a purchase return's challan is numbered in Settings ›
+	 * Document numbering's Delivery challan series, as transfers and order parcels are. Kept so saved settings still read
+	 * (on the end-of-project clean-up list).
+	 */
 	deliveryChallan: z.string().default('DC/{fy}/{seq6}'),
 });
 export type NumberFormats = z.infer<typeof NumberFormats>;

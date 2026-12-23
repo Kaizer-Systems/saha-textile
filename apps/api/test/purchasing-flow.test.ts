@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
 import {
 	AdminUser,
+	DEFAULT_DOCUMENT_NUMBERING,
 	PERMISSION_CODES,
 	type PurchaseEntry,
 	type PurchaseEntryWrite,
@@ -49,6 +50,7 @@ import { gstinCheckCharacter } from '@saha-textile/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import type { AuthenticatedPrincipal } from '../src/auth/session.guard';
+import { DocumentNumbersService } from '../src/orders-setup/document-numbers.service';
 import { InventorySettingsService } from '../src/purchasing/inventory-settings.service';
 import { OpeningStockService } from '../src/purchasing/opening-stock.service';
 import { PurchaseEntriesService } from '../src/purchasing/purchase-entries.service';
@@ -250,6 +252,11 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 		null,
 		null,
 	);
+	// One DC series (owner, 23 Dec 2026): a return's challan is numbered in Settings › Document numbering's series.
+	const documentNumbers = new DocumentNumbersService(
+		{ get: async () => DEFAULT_DOCUMENT_NUMBERING, lock: async () => undefined } as never,
+		repos.numbers,
+	);
 	const returns = new PurchaseReturnsService(
 		repos.returns,
 		repos.entries,
@@ -260,6 +267,7 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 		support,
 		noBooks,
 		places,
+		documentNumbers,
 		outbox,
 	);
 	const writer = new StockWriter(repos.read, repos.movement, repos.layers, repos.holds, outbox, null, {

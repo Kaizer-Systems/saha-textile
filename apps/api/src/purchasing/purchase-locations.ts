@@ -152,9 +152,17 @@ export class PurchaseLocations {
 		return held(scope.current) ?? first ?? defaultStockLocation(places);
 	}
 
+	/**
+	 * V-02 (P2): the id of the registration a location falls under (see the class note), or null with none. A purchase
+	 * return's delivery challan is numbered in that registration's series (owner, 23 Dec 2026: one DC series).
+	 */
+	async registrationIdAt(location: Pick<Location, 'id'>): Promise<string | null> {
+		return (await this.gst.registrationOf(location.id)) ?? (await this.gst.home())?.id ?? null;
+	}
+
 	/** V-02 (P2): the registration goods received at a location fall under (see the class note), or null with none. */
 	private async registrationAt(location: Pick<Location, 'id'>): Promise<GstRegistration | null> {
-		const id = (await this.gst.registrationOf(location.id)) ?? (await this.gst.home())?.id ?? null;
+		const id = await this.registrationIdAt(location);
 		return id ? this.company.getRegistration(id) : null;
 	}
 

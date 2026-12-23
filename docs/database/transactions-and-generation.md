@@ -4,7 +4,7 @@ wide: true
 description: How atomic writes work, and how the database catalogue is generated.
 status: implemented
 audience: [beginner, backend, operator]
-last_verified: '2026-12-05'
+last_verified: '2026-12-23'
 source_of_truth:
     - packages/adapters-db-mongo/src
     - packages/adapters-db-mongo/scripts/generate-catalogue.ts
@@ -111,6 +111,7 @@ Document numbers come from `DocumentNumbersService`, with the format of each ser
 - `sequences` holds one counter per series and period, with `_id` `<series>:<period>`. The period is the financial year for a series that resets each year, and `all` otherwise. A series can also keep a separate counter per GST registration.
 - `NumberAllocatorPort.next` takes the next number inside the caller's transaction, so a draft or a failed save never uses a number up. `peek` shows the next number without taking it.
 - The first number a series issues locks its format.
+- Delivery challans are one series per GST registration (`DC@<gstRegistrationId>`): order parcels, stock transfers and purchase returns all take their `DC/…` number from it, so none repeats under one GSTIN in a financial year (owner, 23 Dec 2026).
 - Order numbers use `ST-YYMM-NNNNNN` by default: the IST year and month, then random digits. Uniqueness is the order's unique index, and the caller retries on a clash. Sequenced and random-group formats exist too. Parcel, return and payment-request numbers are children of the order number.
 - Business periods use India financial-year boundaries in IST. Stored timestamps are UTC.
 - Accounting and order history is never deleted to keep numbering gapless. A document is cancelled or voided with an audit state.

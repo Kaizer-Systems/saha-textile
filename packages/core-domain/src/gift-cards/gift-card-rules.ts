@@ -418,6 +418,21 @@ export function buyerRefundAllowed(
 	return now.getTime() - Date.parse(card.createdAt) <= BUYER_REFUND_DAYS * 86_400_000;
 }
 
+/**
+ * A-74 (lead's decision, 23 Dec 2026): what becomes of a bought gift card when its order is cancelled. A card nobody
+ * has added and none of whose money has been spent is undone and its money goes back with the order's refund, whatever
+ * its age (the buyer's own 7 days are for a refund they ask for on a live order, `buyerRefundAllowed`). A card someone
+ * has added, or with any of its money gone, stays with its holder: the cancelled order stays worth that card and its
+ * money is not refunded. A card already given back is not given back twice; only a sold card has a sale to undo.
+ * A blocked card nobody has added is undone too: no one holds it, and its order is gone.
+ */
+export function giftCardUndoneOnCancel(
+	card: Pick<GiftCard, 'kind' | 'heldBy' | 'refundedAt' | 'orderId' | 'amountINR' | 'leftINR'>,
+): boolean {
+	if (card.kind !== 'sold' || !card.orderId || card.refundedAt || card.heldBy) return false;
+	return paise(card.leftINR) >= paise(card.amountINR);
+}
+
 /* ------------------------------------------------------------------ adding a code */
 
 /** 5 wrong codes in an hour make adding wait 15 minutes from the fifth. */

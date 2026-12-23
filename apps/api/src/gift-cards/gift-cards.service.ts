@@ -53,6 +53,7 @@ import {
 	type TransactionManagerPort,
 	addingPausedUntil,
 	buyerRefundAllowed,
+	giftCardUndoneOnCancel,
 	cardExpiresOn,
 	cardStatus,
 	drawLots,
@@ -1425,12 +1426,31 @@ export class GiftCardsService {
 	}
 
 	/**
-	 * Decision 3 (a): a sold card back to its buyer within 7 days while nobody has added it. The card is refunded (its lot
-	 * emptied, its sale journal undone) and the order no longer counts it; the caller pays the money back.
+	 * A sold card's sale undone: the card is refunded (its lot emptied, its sale journal undone) and the order no longer
+	 * counts it; the caller pays the money back. Two rules, each the caller's reason (`why`):
+	 * - `buyer_asked` (decision 3 (a)): the buyer wants the money back on a live order: within 7 days, while nobody has
+	 *   added the card (`buyerRefundAllowed`).
+	 * - `order_cancelled` (A-74, lead's decision of 23 Dec 2026): the card's order is being cancelled: any card nobody
+	 *   has added or spent, whatever its age (`giftCardUndoneOnCancel`); a card added or spent stays with its holder.
+	 * The card is read in the caller's transaction, so the rule is judged on the card as that transaction sees it.
 	 */
-	async undoSale(id: string, actor: Actor, context: TransactionContext, now: Date): Promise<GiftCard> {
+	async undoSale(
+		id: string,
+		actor: Actor,
+		context: TransactionContext,
+		now: Date,
+		why: 'buyer_asked' | 'order_cancelled' = 'buyer_asked',
+	): Promise<GiftCard> {
 		const card = await this.card(id, context);
-		if (!buyerRefundAllowed(card, now))
+		if (why === 'order_cancelled' && !giftCardUndoneOnCancel(card))
+			throw new ConflictException(
+				codedRefusal(
+					'gift_card_kept_on_cancel',
+					'Someone has added or spent this card: it stays with its holder',
+					'id',
+				),
+			);
+		if (why === 'buyer_asked' && !buyerRefundAllowed(card, now))
 			throw new ConflictException(
 				codedRefusal('gift_card_refund_not_allowed', 'Only within 7 days, before anyone adds it', 'id'),
 			);
@@ -1461,6 +1481,7 @@ export class GiftCardsService {
 				document: voucher ? { type: 'journalVoucher', id: voucher.id, number: voucher.number } : null,
 				voucherNumber: voucher?.number ?? null,
 				party: card.boughtBy?.name ?? null,
+				...(why === 'order_cancelled' ? { note: 'Order cancelled' } : {}),
 				by: actor.id,
 				key: `card:${id}:refunded_to_buyer`,
 				at,
@@ -1473,7 +1494,7 @@ export class GiftCardsService {
 			giftCards: giftCardLines(order).map((line) => (line.cardId === id ? { ...line, refundedAt: at } : line)),
 		};
 		await this.orders.update(next, order.revision, context);
-		await this.log.append(actor.id, 'giftCard.refund_to_buyer', 'giftCard', id, [], { last4: card.last4 });
+		await this.log.append(actor.id, 'giftCard.refund_to_buyer', 'giftCard', id, [], { last4: card.last4, why });
 		return saved;
 	}
 

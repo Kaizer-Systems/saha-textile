@@ -107,7 +107,11 @@ export class PettyService {
 			// Closed since the checks: nothing is paid from a closed till.
 			const sheet = await this.repo.openSheet(box.id, context);
 			if (!sheet) throw new ConflictException(accountsRefusal('cash_sheet_not_open'));
-			const number = await this.numbers.issue('pettyExpense', { date: now }, context);
+			const number = await this.numbers.issue(
+				'pettyExpense',
+				{ date: now, holder: { kind: 'pettyExpense', id }, by: access.userId },
+				context,
+			);
 			const voucher = await this.cash.post(
 				{
 					date: today,

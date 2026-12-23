@@ -82,7 +82,11 @@ export class ClaimsService {
 		const claim = await this.tx.withTransaction(async (context) => {
 			const row: ExpenseClaim = {
 				id,
-				number: await this.numbers.issue('expenseClaim', { date: now }, context),
+				number: await this.numbers.issue(
+					'expenseClaim',
+					{ date: now, holder: { kind: 'expenseClaim', id }, by: access.userId },
+					context,
+				),
 				staffUserId,
 				staffName,
 				locationId: write.locationId,

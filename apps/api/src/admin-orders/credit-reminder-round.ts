@@ -29,9 +29,6 @@ export const CREDIT_REMINDER_LEASE_MS = 20 * 60_000;
 const PAGE = 100;
 /** At most this many pages a round, the earliest due first; the rest wait for the next round. */
 const PAGES = 20;
-/** Reminders go out in the day, India time: from this hour up to (not including) the last. */
-const SENDING_HOURS = { from: 9, to: 20 };
-
 /** The hour of the day in India. */
 const indiaHour = (now: Date): number => new Date(now.getTime() + 5.5 * 3_600_000).getUTCHours();
 
@@ -47,8 +44,9 @@ const REFUSALS: Readonly<Record<Exclude<ReminderOutcome, 'sent'>, [code: string,
  * The timed round of payment reminders, and "Send a reminder now" (Order to Invoice brief, picture 18: "by email 3 days
  * before, on the day, 7 days after, then every 7 days until it is paid").
  *
- * The round (`credit-reminder-round`, one API copy at a time under its lease, through the lease registry) reads the
- * issued invoices on credit that are due within the days before, and for each asks core which reminder falls today
+ * The round (`credit-reminder-round`, one API copy at a time under its lease, through the lease registry) reads,
+ * within the store's sending hours, the issued invoices on credit that are due within the days before, and for each
+ * asks core which reminder falls today
  * (`reminderOn`). What is still due on the invoice is the order money rule's figure, read then; an invoice with nothing
  * left due is marked settled and not read again. Each reminder is claimed on its invoice before its email goes
  * (`CreditRemindersService.send`), so a lapsed lease, a second copy or a retry sends it once. While the message is
@@ -100,13 +98,16 @@ export class CreditReminderRound implements OnModuleInit {
 
 	/**
 	 * One round. A failure on one invoice never stops the rest; the round stops between invoices when it is told to.
-	 * Outside the sending hours, or with the message switched off, it does nothing.
+	 * Outside the store's sending hours (`creditReminders.sendFromHour` to `sendUntilHour`), or with the message
+	 * switched off, it does nothing.
 	 */
 	async sweep(now = new Date(), signal?: AbortSignal): Promise<{ sent: number; settled: number }> {
-		const hour = indiaHour(now);
-		if (hour < SENDING_HOURS.from || hour >= SENDING_HOURS.to) return { sent: 0, settled: 0 };
-		if (!(await this.reminders.messageOn())) return { sent: 0, settled: 0 };
+		// The sending hours are the store's own setting (India time), like the reminder days.
 		const { creditReminders } = await this.settings.get();
+		const hour = indiaHour(now);
+		if (hour < creditReminders.sendFromHour || hour >= creditReminders.sendUntilHour)
+			return { sent: 0, settled: 0 };
+		if (!(await this.reminders.messageOn())) return { sent: 0, settled: 0 };
 		const today = istDay(now);
 		const dueBy = istDay(new Date(now.getTime() + creditReminders.daysBefore * 86_400_000));
 		let sent = 0;

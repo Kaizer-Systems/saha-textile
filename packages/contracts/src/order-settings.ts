@@ -78,16 +78,20 @@ export const OrderSettings = z.object({
 	/**
 	 * Payment reminders for a tax invoice on credit (Order to Invoice brief: "by email 3 days before, on the day, 7
 	 * days after, then every 7 days until it is paid. You can change the days"). `daysBefore` 0 sends none before the
-	 * due day. The message itself is switched in Settings › Communications ("Payment reminder", off until switched
-	 * on). No screen yet, like `paymentLinkDays`: changed through the order settings API.
+	 * due day. `sendFromHour` and `sendUntilHour`: the hours of the day, India time, between which the timed round
+	 * sends them (from the first, up to and not including the second). The message itself is switched in Settings ›
+	 * Communications ("Payment reminder", off until switched on). No screen yet, like `paymentLinkDays`: changed
+	 * through the order settings API. Every figure here is a starting value kept in the settings, never in code.
 	 */
 	creditReminders: z
 		.object({
-			daysBefore: z.number().int().min(0).max(60),
-			daysAfter: z.number().int().min(1).max(60),
-			repeatEveryDays: z.number().int().min(1).max(60),
+			daysBefore: z.number().int().min(0).max(60).default(3),
+			daysAfter: z.number().int().min(1).max(60).default(7),
+			repeatEveryDays: z.number().int().min(1).max(60).default(7),
+			sendFromHour: z.number().int().min(0).max(23).default(9),
+			sendUntilHour: z.number().int().min(1).max(24).default(20),
 		})
-		.default({ daysBefore: 3, daysAfter: 7, repeatEveryDays: 7 }),
+		.default({ daysBefore: 3, daysAfter: 7, repeatEveryDays: 7, sendFromHour: 9, sendUntilHour: 20 }),
 	/** A refund with no answer from its gateway this many days after its voucher was made goes on the Worklist. */
 	refundWaitingWorklistAfterDays: z.number().int().min(1).max(60).default(3),
 	/** "Out for delivery" shows only when a connected courier reports it. */

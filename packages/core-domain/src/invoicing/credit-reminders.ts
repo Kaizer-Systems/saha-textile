@@ -10,7 +10,7 @@ import { fromPaise, toPaise } from '../purchasing/money';
  *
  * The days are the store's own setting (`OrderSettings.creditReminders`), never written here.
  */
-export type ReminderDays = OrderSettings['creditReminders'];
+export type ReminderDays = Pick<OrderSettings['creditReminders'], 'daysBefore' | 'daysAfter' | 'repeatEveryDays'>;
 
 /** The day the money is due: the invoice's date plus the business's credit days of that day. */
 export function invoiceDueOn(invoiceDate: string, creditDays: number): string {

@@ -1,6 +1,6 @@
 {
 	"schemaVersion": 1,
-	"lastVerified": "2026-12-07",
+	"lastVerified": "2026-12-23",
 	"sourceOfTruth": [
 		"apps/api/src/shop-checkout/shop-checkout.controller.ts",
 		"apps/api/src/shop-checkout/shop-checkout.service.ts",
@@ -80,7 +80,7 @@
 			"sublabel": "ShopCheckoutService.place",
 			"kind": "real",
 			"file": "apps/api/src/shop-checkout/shop-checkout.service.ts",
-			"current": "`build` re-prices the cart from the live catalogue: addresses, buyer details, shipping from the rule sets, coupons, currency and the customer wallet. It refuses with a coded 409 when Pay is off (`pay_blocked`) or when the total differs from what the shopper saw (`checkout_amount_changed`).",
+			"current": "`build` re-prices the cart from the live catalogue: addresses, buyer details, shipping from the rule sets, coupons, currency, gift cards and the customer wallet. It refuses with a coded 409 when Pay is off (`pay_blocked`) or when the total differs from what the shopper saw (`checkout_amount_changed`).",
 			"target": "Keep the quote and the place step on the same pricing code, so they cannot disagree."
 		},
 		{
@@ -98,7 +98,7 @@
 			"sublabel": "Unit of work",
 			"kind": "real",
 			"file": "apps/api/src/shop-checkout/shop-checkout.service.ts",
-			"current": "`TransactionManagerPort.withTransaction` wraps four steps: take the order number from the document numbers, keep the pieces in stock (`OrderStock.reserve`, a 15 minute hold), create the order with its idempotency key, and spend the wallet share. A failure rolls all of them back. A duplicate order number retries up to four times.",
+			"current": "`TransactionManagerPort.withTransaction` wraps these steps: take the order number from the document numbers, choose the place the order goes from (`OrderStock.route`), keep the pieces in stock there (`OrderStock.reserve`, a 15 minute hold), create the order with its idempotency key, and pay the gift card and wallet shares. A failure rolls all of them back. A random order number that meets one already given is drawn again, up to four more times.",
 			"target": "Bring the payment attempt record inside the same transaction; today it is saved just after it."
 		},
 		{
@@ -116,7 +116,7 @@
 			"sublabel": "Payment · stock · wallet",
 			"kind": "real",
 			"file": "apps/api/src/shop-checkout/shop-payments.service.ts",
-			"current": "After the transaction, `ShopPaymentsService.start` creates a payment attempt and asks the INR or PayPal gateway port for a handoff (a redirect or a form post). When the wallet already pays the whole order, `placedByWallet` places it at once and no gateway is called.",
+			"current": "After the transaction, `ShopPaymentsService.start` creates a payment attempt and asks the INR or PayPal gateway port for a handoff (a redirect or a form post). When the gift card and wallet shares already pay the whole order, `placedByWallet` places it at once and no gateway is called.",
 			"target": "Write an immutable audit event for each stage and move the attempt into the order transaction."
 		},
 		{
@@ -126,7 +126,7 @@
 			"kind": "real",
 			"file": "docker/mongo/docker-compose.yml",
 			"current": "The order, its stock movements and the payment attempt land in the self-hosted single-node replica set.",
-			"target": "The order, number, stock hold and wallet share commit together, or none do."
+			"target": "The order, number, stock hold and the gift card and wallet shares commit together, or none do."
 		},
 		{
 			"id": "error-response",

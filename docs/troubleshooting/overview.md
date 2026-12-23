@@ -3,13 +3,16 @@ title: Troubleshooting Overview
 description: Common local problems and how to fix them.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-05'
+last_verified: '2026-12-23'
 source_of_truth:
     - docs/getting-started/local-development.md
     - scripts/secrets/pull.mjs
     - scripts/secrets/test-login.mjs
     - e2e/database.ts
     - scripts/validate-developer-portal.mjs
+    - apps/developer-portal/plugins/portal-data/compiler.js
+    - apps/api/src/invite-local-admin.ts
+    - scripts/serve-developer-portal-persistent.mjs
 ---
 
 # Troubleshooting overview
@@ -41,6 +44,7 @@ This page lists common local problems and how to fix them. For failures in busin
 | Server rendering fails on TLS                 | Node does not trust the local certificate                           | Start with `NODE_OPTIONS=--use-system-ca`                                                                                                                       |
 | The browser calls `localhost` in the stack    | `/config.json` did not parse                                        | Check that Nginx serves the file                                                                                                                                |
 | No code arrives locally                       | The console provider logs instead of sending                        | Set `OTP_LOCAL_FIXED_CODE`                                                                                                                                      |
+| `invite:local-admin` finds no Administrator   | The invitation is sent in the name of an active Administrator       | Run `pnpm --filter @saha-textile/api bootstrap:first-admin -- --email <address>` first                                                                          |
 | Database tests time out in setup hooks        | Too many index builds on a fresh database                           | Connect with `autoIndex: false` and sync only the file's own indexes                                                                                            |
 
 ## Installable app
@@ -65,8 +69,10 @@ This page lists common local problems and how to fix them. For failures in busin
 
 ## Portal
 
-| Symptom                               | Likely cause                           | Fix                                                                        |
-| ------------------------------------- | -------------------------------------- | -------------------------------------------------------------------------- |
-| "was verified … before newer sources" | A declared source changed              | Review the page, then update `last_verified`                               |
-| "Schema Nebula must expose"           | A model was added or removed           | Update `docs/_data/instruments/schema-nebula.json` and the compiler counts |
-| Storybook port error                  | The environment blocks local listening | Run outside the sandbox                                                    |
+| Symptom                                         | Likely cause                                                | Fix                                                                                                                                                            |
+| ----------------------------------------------- | ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| "was verified … before newer sources"           | A declared source changed                                   | Review the page, then update `last_verified`                                                                                                                   |
+| "Schema Nebula must expose"                     | A model was added or removed                                | Update `docs/_data/instruments/schema-nebula.json` and the compiler counts                                                                                     |
+| Storybook port error                            | The environment blocks local listening                      | Run outside the sandbox                                                                                                                                        |
+| "last_verified must equal"                      | An instrument page's date differs from its data             | Set one date on the six instrument pages, `docs/_data/portal-manifest.json`, the files in `docs/_data/instruments/` and the snapshot in `project-progress.mdx` |
+| The live questionnaire cannot reach its answers | The answers program is not running, so `/live/` answers 502 | Run `pnpm portal:answers`                                                                                                                                      |

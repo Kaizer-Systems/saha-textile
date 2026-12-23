@@ -656,20 +656,20 @@ function ObservatoryArt({ mode }: { mode: 'live' | 'launch' }) {
 }
 
 /** The collections that light up across the sky in the launch: real field and index counts, as the catalogue counts
- * them (5 Dec 2026). They are written here by hand, so a model change means updating them. */
+ * them (23 Dec 2026). They are written here by hand, so a model change means updating them. */
 const OBSERVED_COLLECTIONS = [
-	{ name: 'orders', facts: '31 fields · 16 indexes', x: 600, y: 61 },
+	{ name: 'orders', facts: '35 fields · 17 indexes', x: 600, y: 61 },
 	{ name: 'customers', facts: '21 fields · 6 indexes', x: 618, y: 162 },
 	{ name: 'payments', facts: '7 fields · 3 indexes', x: 930, y: 84 },
 	{ name: 'products', facts: '57 fields · 11 indexes', x: 772, y: 52 },
-	{ name: 'shipments', facts: '6 fields · 4 indexes', x: 944, y: 176 },
+	{ name: 'shipments', facts: '7 fields · 5 indexes', x: 944, y: 176 },
 	{ name: 'categories', facts: '24 fields · 4 indexes', x: 782, y: 238 },
-	{ name: 'productVariants', facts: '24 fields · 5 indexes', x: 760, y: 150 },
-	{ name: 'inventoryLedger', facts: '19 fields · 3 indexes', x: 590, y: 252 },
-	{ name: 'purchaseInvoices', facts: '13 fields · 7 indexes', x: 920, y: 264 },
+	{ name: 'productVariants', facts: '27 fields · 5 indexes', x: 760, y: 150 },
+	{ name: 'inventoryLedger', facts: '20 fields · 3 indexes', x: 590, y: 252 },
+	{ name: 'purchaseInvoices', facts: '14 fields · 7 indexes', x: 920, y: 264 },
 	{ name: 'reviews', facts: '13 fields · 6 indexes', x: 612, y: 334 },
-	{ name: 'coupons', facts: '11 fields · 2 indexes', x: 766, y: 322 },
-	{ name: 'mediaAssets', facts: '40 fields · 12 indexes', x: 948, y: 342 },
+	{ name: 'coupons', facts: '12 fields · 3 indexes', x: 766, y: 322 },
+	{ name: 'mediaAssets', facts: '40 fields · 14 indexes', x: 948, y: 342 },
 ] as const;
 
 /** Each collection after the first links to the nearest one already lit, so the lines read as a constellation. */
@@ -690,11 +690,11 @@ function SchemaObservatoryScene() {
 	const stars = [
 		{ x: 166, y: 65, name: 'products', facts: '57 fields · 11 indexes' },
 		{ x: 244, y: 38, name: 'categories', facts: '24 fields · 4 indexes' },
-		{ x: 326, y: 76, name: 'orders', facts: '31 fields · 16 indexes' },
+		{ x: 326, y: 76, name: 'orders', facts: '35 fields · 17 indexes' },
 		{ x: 350, y: 154, name: 'payments', facts: '7 fields · 3 indexes' },
-		{ x: 280, y: 218, name: 'shipments', facts: '6 fields · 4 indexes' },
+		{ x: 280, y: 218, name: 'shipments', facts: '7 fields · 5 indexes' },
 		{ x: 190, y: 208, name: 'customers', facts: '21 fields · 6 indexes' },
-		{ x: 132, y: 138, name: 'productVariants', facts: '24 fields · 5 indexes' },
+		{ x: 132, y: 138, name: 'productVariants', facts: '27 fields · 5 indexes' },
 	];
 
 	return (
@@ -1174,7 +1174,7 @@ function SchemaObservatoryTransition({ persona }: { persona: GatewayPersona }) {
 						)}
 					</div>
 					<div className={styles.catalogueModel}>
-						<small>ORDERS · 31 FIELDS · 16 INDEXES</small>
+						<small>ORDERS · 35 FIELDS · 17 INDEXES</small>
 						<strong>orders</strong>
 						{[
 							['orderNumber', 'String · required'],

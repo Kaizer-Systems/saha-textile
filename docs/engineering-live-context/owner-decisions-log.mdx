@@ -2168,6 +2168,10 @@ words in the orders brief's notes). Closed here: the order row of `DEC-NUMBERING
   restarts and the whole string is the order's id; it is unique once separators are removed (`ST2611482190`, the SMS
   form), and search accepts both forms. Parcels, returns and payment requests hang off it (`/P1`, `/R1`, `/Q1`). The
   format stays a setting.
+- Resolved implementation gates `G-NUM-ORDER` and `G-NUM-PI` (marked 2026-12-23, when the portal's gate record was
+  brought in step): the order number above and the document-number table accepted in the round before (tax invoice,
+  purchase entry and every other row; purchase entries `PE/` from the purchases round, P7) are the answers those two
+  gates waited for. No new decision is recorded by this line.
 - **`DEC-B2B-ZONES` — zone prices are written by each owner in a rule builder** ("can we have this as configurable with
   conditions and variables in the zone creation/setup screen in the same query builder as of the zone's rules builder?
   so that each owner can make their own rules"). The zone builder reuses the shipping rule builder's blocks (if /

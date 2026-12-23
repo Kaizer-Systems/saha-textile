@@ -1,8 +1,8 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import { COOKIE_POLICY_VERSION } from '../apps/storefront/src/app/core/consent/cookie-catalogue';
-import { withDatabase } from './database';
-import { ADMIN, API_URL, SHOP } from './support';
+import { AdminApi, ensureShopMakesTaxInvoices, giveHsnAndCost, UPI_METHOD } from './business-setup';
+import { ADMIN, ADMIN_STATE, API_URL, SHOP } from './support';
 
 /**
  * Split shipments on the real screens (owner OD11, picture brief approved 28 Nov): an order of two pieces ships
@@ -37,11 +37,22 @@ async function typeInPicker(page: Page, text: string): Promise<void> {
 
 const popup = (page: Page) => page.locator('.modal-content');
 
+/**
+ * One step picked from a pop-up's theme dropdown (the order's steps, or one parcel's): the pop-up reads the order
+ * afresh, then lists the steps with nothing picked (owner, 23 Dec 2026). The list opens over the page, outside the
+ * pop-up; a step that can't be taken is greyed there and can't be picked.
+ */
+async function pick(page: Page, steps: Locator, status: string): Promise<void> {
+	await steps.locator('.select2-selection').click();
+	const step = page.locator('.select2-results__option', { hasText: new RegExp(`^\\s*${status}`) });
+	await expect(step).not.toHaveAttribute('aria-disabled', 'true');
+	await step.click();
+	await expect(steps.locator('.select2-selection__rendered')).toContainText(status);
+}
+
 async function moveTo(page: Page, status: string): Promise<void> {
 	await page.getByRole('button', { name: /Update status/i }).click();
-	await popup(page)
-		.locator('.dropdown-item', { hasText: new RegExp(`^\\s*${status}`) })
-		.click();
+	await pick(page, popup(page).locator('#order_status_to'), status);
 	await popup(page)
 		.locator('.modal-footer .btn', { hasText: new RegExp(`Mark as ${status}`, 'i') })
 		.click();
@@ -50,6 +61,17 @@ async function moveTo(page: Page, status: string): Promise<void> {
 
 test.describe('Split shipments (OD11)', () => {
 	test.describe.configure({ mode: 'serial' });
+
+	// The checkout offers the shop's own payment methods where the payment is taken (UPI needs its bank), and an order
+	// is Packed by its stock-out note's tax invoice.
+	test.beforeAll(async ({ browser }) => {
+		const context = await browser.newContext({ storageState: ADMIN_STATE });
+		try {
+			await ensureShopMakesTaxInvoices(new AdminApi(context.request));
+		} finally {
+			await context.close();
+		}
+	});
 
 	test('ships two pieces in two parcels and shows each on the admin and shop order pages', async ({
 		page,
@@ -71,52 +93,40 @@ test.describe('Split shipments (OD11)', () => {
 		await expect(page.locator('.cart-listing li')).toHaveCount(2);
 		await page.locator('a.payment-btn', { hasText: /checkout/i }).click();
 		await expect(page.locator('.delivery-address-box').first()).toBeVisible();
-		await page.locator('#pay_upi').check();
+		await page.locator(`#pay_${UPI_METHOD}`).check();
 		await page.locator('#pay_ref_ck').fill('402112345678');
 		await page.locator('button.payment-btn').click();
 		await expect(page).toHaveURL(/\/order\/details\//);
 		const orderNumber = ((await page.locator('body').innerText()).match(/ST-\d{4}-\d{6}/) ?? [''])[0];
-		// Demo stock is seeded with no cost, and a piece with no recorded cost is never shipped at ₹0: these two get
-		// a cost as if bought (test data in this database only).
+		// The demo catalogue has no HSN codes and its stock no cost; a tax invoice needs both, so these two products get
+		// them as if set up and bought (test data in this database only).
 		const orderId = new URL(page.url()).pathname.split('/').at(-1) ?? '';
 		const detail = (await (await page.request.get(`${API_URL}/admin/orders/${orderId}`)).json()) as {
 			order: { lines: { productId: string }[] };
 		};
-		await withDatabase(async (db) => {
-			const productIds = detail.order.lines.map((line) => line.productId);
-			const variants = await db
-				.collection('productVariants')
-				.find({ productId: { $in: productIds } })
-				.toArray();
-			expect(variants.length).toBeGreaterThan(0);
-			await db.collection('inventoryCostLayers').insertMany(
-				variants.map((variant) => ({
-					_id: `layer_od11_${run}_${String(variant['_id'])}`,
-					variantId: String(variant['_id']),
-					sourceType: 'purchase_invoice',
-					sourceNumber: `OD11-TEST-${run}`,
-					unitCostINR: 4_200,
-					quantityReceived: 20,
-					quantityRemaining: 20,
-					receivedAt: new Date('2026-11-01T00:00:00.000Z'),
-				})) as never[],
-			);
-		});
+		await giveHsnAndCost(
+			detail.order.lines.map((line) => line.productId),
+			`od11_${run}`,
+		);
 		await moveTo(page, 'Processing');
-		// Every piece is ticked on the Pack list, one at a time (each tick saves and redraws the list).
-		const boxes = page.getByRole('checkbox', { name: /^Packed: / });
-		await expect(boxes).toHaveCount(2);
+		// Each piece is checked on the stock-out note, one at a time (each mark saves and redraws the note); the note's
+		// tax invoice then makes the order Packed.
+		const note = page.locator('[id^="sn_"]');
+		const good = note.locator('table').getByRole('radio', { name: 'Good' });
+		await expect(good).toHaveCount(2);
 		for (let i = 0; i < 2; i += 1) {
-			await boxes.nth(i).check();
-			await expect(page.getByText(`${i + 1} of 2 ticked`)).toBeVisible();
+			await good.nth(i).check();
+			await expect(note).toContainText(`${i + 1} of 2 checked: ${i + 1} good, 0 can’t go.`);
 		}
-		await moveTo(page, 'Packed');
+		await note.getByRole('button', { name: 'Make the tax invoice' }).click();
+		await expect(popup(page)).toContainText(`Make the tax invoice · ${orderNumber}`);
+		await popup(page).locator('#mi_go').click();
+		await expect(popup(page)).toHaveCount(0);
+		await expect(page.locator('body')).toContainText(/Tax invoice · TI\/\S+ made from SN\//);
 
 		// A1: every piece still here is filled in; A2: lowering one splits the order and shows the ₹0 charge.
 		await page.getByRole('button', { name: /Update status/i }).click();
-		await popup(page)
-			.locator('.dropdown-item', { hasText: /^\s*Shipped/ })
-			.click();
+		await pick(page, popup(page).locator('#order_status_to'), 'Shipped');
 		const counts = popup(page).locator('input[id^="parcel_count_"]');
 		await expect(counts).toHaveCount(2);
 		await expect(popup(page)).toContainText('Pieces in this parcel');
@@ -177,12 +187,8 @@ test.describe('Split shipments (OD11)', () => {
 		await page.getByTitle('Update this parcel').first().click();
 		await expect(popup(page)).toContainText('This parcel’s status');
 		await shot(page, 'a4-update-parcel', false);
-		// Delivered is chosen unless staff may set Out for delivery (the setting), which then comes first.
-		const footer = popup(page).locator('.modal-footer .btn').last();
-		if (!/Mark P1 delivered/i.test(await footer.innerText()))
-			await popup(page)
-				.locator('.dropdown-item', { hasText: /^\s*Delivered/ })
-				.click();
+		// Nothing is picked as the pop-up opens (left empty, the parcel's status stays): Delivered is picked.
+		await pick(page, popup(page).locator('#parcel_status_to'), 'Delivered');
 		await popup(page)
 			.locator('.modal-footer .btn', { hasText: /Mark P1 delivered/i })
 			.click();
@@ -234,10 +240,7 @@ test.describe('Split shipments (OD11)', () => {
 
 		// The last parcel delivered makes the order Delivered by itself.
 		await page.getByTitle('Update this parcel').first().click();
-		if (!/Mark P2 delivered/i.test(await popup(page).locator('.modal-footer .btn').last().innerText()))
-			await popup(page)
-				.locator('.dropdown-item', { hasText: /^\s*Delivered/ })
-				.click();
+		await pick(page, popup(page).locator('#parcel_status_to'), 'Delivered');
 		await popup(page)
 			.locator('.modal-footer .btn', { hasText: /Mark P2 delivered/i })
 			.click();

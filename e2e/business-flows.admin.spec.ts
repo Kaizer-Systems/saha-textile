@@ -5,6 +5,7 @@ import {
 	ensurePounds,
 	ensureSahaTextileShipping,
 	ensureShopDetails,
+	gstinFor,
 	type Json,
 } from './business-setup';
 import { withDatabase } from './database';
@@ -88,19 +89,6 @@ async function variantOf(productId: string): Promise<{ id: string; sku: string }
 		if (!row) throw new Error(`No variant for ${productId}`);
 		return { id: String(row['_id']), sku: String(row['sku']) };
 	});
-}
-
-/** A valid GSTIN for this run (state, PAN with this run's digits, entity, Z, then the check character). */
-const ALPHABET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
-function gstin(state: string, letters: string): string {
-	const digits = String(Date.now() + letters.length).slice(-4);
-	const body = `${state}${letters}${digits}C1Z`;
-	let total = 0;
-	for (const [index, char] of [...body].entries()) {
-		const value = ALPHABET.indexOf(char) * ((index % 2) + 1);
-		total += Math.floor(value / 36) + (value % 36);
-	}
-	return body + ALPHABET[(36 - (total % 36)) % 36];
 }
 
 const key = (label: string) => `e2e-${label}-${run}-${Math.random().toString(36).slice(2, 10)}`;
@@ -225,7 +213,7 @@ test.describe('The whole business, end to end', () => {
 		await ensurePounds();
 		await ensureSahaTextileShipping(api, run);
 		// Purchases wait for the shop's GSTIN (MC-05): a warehouse first, then Shop details, when they are missing.
-		await ensureShopDetails(api, gstin('19', 'AAPFS'));
+		await ensureShopDetails(api, gstinFor('19', 'AAPFS'));
 	});
 
 	test('buying: a purchase order, goods received and checked, posted with its cost, paid, and a damaged piece returned', async ({
@@ -242,7 +230,7 @@ test.describe('The whole business, end to end', () => {
 			legalName: `Banaras Weavers ${word(run)} Pvt Ltd`,
 			shortName: 'Banaras Weavers',
 			kind: 'regular',
-			gstin: gstin('09', 'AAACB'),
+			gstin: gstinFor('09', 'AAACB'),
 			pan: null,
 			stateCode: '09',
 			address: { line: 'Madanpura', city: 'Varanasi', pin: '221001' },
@@ -791,7 +779,7 @@ test.describe('The whole business, end to end', () => {
 			tradeName: 'Bose Boutique',
 			businessType: 'llp',
 			kind: 'regular',
-			gstin: gstin('19', 'AABCB'),
+			gstin: gstinFor('19', 'AABCB'),
 			pan: null,
 			stateCode: '19',
 			registeredAddress: { line: '12 Gariahat Road', city: 'Kolkata', pin: '700019' },
@@ -960,7 +948,9 @@ test.describe('The whole business, end to end', () => {
 			.locator('.nav-tabs a, .nav-tabs button', { hasText: /As customer/ })
 			.first()
 			.click();
-		await expect(page.locator('body')).toContainText(/Receipt · RC\//);
+		// A business paying into its account gets a money receipt, numbered in the MR series: it is against what the
+		// business owes, not an advance, so not a GST receipt voucher (RC) (core numbering: MONEY_PAPERS.businessAccount).
+		await expect(page.locator('body')).toContainText(/Receipt · MR\//);
 		await expect(page.locator('body')).toContainText('₹5,000');
 		// Past its limit after the approved one-off: ₹0 available, never a negative amount.
 		await expect(page.locator('body')).toContainText('₹0 available');

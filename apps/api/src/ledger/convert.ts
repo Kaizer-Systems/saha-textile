@@ -279,6 +279,7 @@ export class ConvertService {
 							narration: `Opening balances after converting to ${write.kind}`,
 							source: { type: 'convert', id: `convert:${write.lastDay}` },
 							idempotencyKey: `convert:${write.lastDay}`,
+							mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
 							lines: lines.map((line) => ({
 								ledger: { id: line.ledgerId },
 								locationId: line.locationId,

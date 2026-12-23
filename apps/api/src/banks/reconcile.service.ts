@@ -872,6 +872,7 @@ export class ReconcileService implements OnModuleInit {
 					narration,
 					source: { type: 'bankLine', id: line.id, number: null },
 					idempotencyKey: key,
+					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
 					lines: lines.map((l, i) => ({
 						// As drafted, a line keeps the role it was drafted by, so an unmapped role is named when refused.
 						ledger: options.lines ? { id: l.ledgerId } : (plan.refs[i] as LedgerRef),

@@ -933,6 +933,8 @@ export class PaymentDisputesService {
 				lines: lines.map((line) => ({ ...line, locationId: record.locationId })),
 				source: { type, id: record.id, number: record.caseId },
 				idempotencyKey: `paymentDispute:${record.id}:${step}`,
+				// No person is waiting on this posting: when its month is shut it moves to the first open day by itself.
+				late: 'automatic',
 			},
 			context,
 			actorId,

@@ -1263,6 +1263,8 @@ export class RefundVouchersService {
 				).map((line) => ({ ...line, locationId: voucher.locationId })),
 				source: { type: 'refundVoucher', id: voucher.id, number: voucher.number },
 				idempotencyKey: `refundVoucher:${voucher.id}`,
+				// No person is waiting on this posting: when its month is shut it moves to the first open day by itself.
+				late: 'automatic',
 			},
 			context,
 			actorId,

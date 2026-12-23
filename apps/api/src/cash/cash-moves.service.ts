@@ -153,6 +153,7 @@ export class CashMovesService {
 					})),
 					source: { type: 'cashMove', id: request.id, number: request.slip || null },
 					idempotencyKey: `cashMove:${request.id}`,
+					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
 				},
 				context,
 				access.userId,

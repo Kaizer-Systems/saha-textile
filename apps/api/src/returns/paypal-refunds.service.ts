@@ -136,6 +136,8 @@ export class PaypalRefundsService {
 					}).map((line) => ({ ...line, locationId: owed.locationId })),
 					source: { type: 'paypalRefund', id, number: write.transactionId },
 					idempotencyKey: `paypalRefund:${write.against.type}:${write.against.id}`,
+					// No person is waiting on this posting: when its month is shut it moves to the first open day by itself.
+					late: 'automatic',
 				},
 				context,
 				actorId,

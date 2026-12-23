@@ -159,6 +159,7 @@ export class StatutoryPaymentsService {
 						}).map((line) => ({ ...line, locationId })),
 						source: { type: 'statutoryPayment', id: key, number: write.reference },
 						idempotencyKey: postingKey,
+						mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
 					},
 					context,
 					by,
@@ -273,6 +274,7 @@ export class StatutoryPaymentsService {
 				{ on, reason: `${NAME[payment.kind]} payment ${payment.reference} undone: ${write.reason}` },
 				context,
 				by,
+				!!principal?.permissions.includes('accounts.lock'),
 			);
 			const taken = await this.filings.undoPayment(
 				payment,

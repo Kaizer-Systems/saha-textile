@@ -272,6 +272,7 @@ export class FeeInvoicesService {
 							).map((line) => ({ ...line, locationId: at.id })),
 							source: { type: 'feeInvoice', id: invoice.id, number: invoice.number },
 							idempotencyKey: matchKey(invoice, 'adjustment'),
+							mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
 						},
 						context,
 						by,
@@ -294,6 +295,7 @@ export class FeeInvoicesService {
 							),
 							source: { type: 'feeInvoice', id: invoice.id, number: invoice.number },
 							idempotencyKey: matchKey(invoice, 'bank'),
+							mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
 						},
 						context,
 						by,
@@ -352,6 +354,7 @@ export class FeeInvoicesService {
 				{ on, reason: `Fee invoice ${invoice.number} unmatched: ${write.reason}` },
 				context,
 				by,
+				!!principal?.permissions.includes('accounts.lock'),
 			);
 			const saved: FeeInvoice = {
 				...invoice,

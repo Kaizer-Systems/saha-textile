@@ -1486,6 +1486,7 @@ export class ReturnsService {
 					),
 					source: { type: 'creditNoteCancel', id: note.id, number: note.number },
 					idempotencyKey: `creditNoteCancel:${note.id}`,
+					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
 				},
 				context,
 				actorId,
@@ -2155,6 +2156,8 @@ export class ReturnsService {
 				],
 				source: { type: 'creditNoteRefund', id: note.id, number: note.number },
 				idempotencyKey: `creditNoteRefund:${note.id}:giftCard${refundRound(note)}`,
+				// No person is waiting on this posting: when its month is shut it moves to the first open day by itself.
+				late: 'automatic',
 			},
 			context,
 			actorId,
@@ -2549,6 +2552,8 @@ export class ReturnsService {
 								],
 					source: { type: 'creditNoteRefund', id: note.id, number: note.number },
 					idempotencyKey: `creditNoteRefund:${note.id}${refundRound(note)}`,
+					// No person is waiting on this posting: when its month is shut it moves to the first open day by itself.
+					late: 'automatic',
 				},
 				context,
 				actorId,
@@ -2562,6 +2567,8 @@ export class ReturnsService {
 							lines: walletLines(walletPaise, note.locationId),
 							source: { type: 'creditNoteRefund', id: note.id, number: note.number },
 							idempotencyKey: `creditNoteRefund:${note.id}:wallet${refundRound(note)}`,
+							// No person is waiting on this posting: when its month is shut it moves to the first open day by itself.
+							late: 'automatic',
 						},
 						context,
 						actorId,
@@ -2808,6 +2815,8 @@ export class ReturnsService {
 						idempotencyKey: index
 							? `creditNoteRefund:${note.id}:${part.paymentId}${refundRound(note)}`
 							: `creditNoteRefund:${note.id}${refundRound(note)}`,
+						// No person is waiting on this posting: when its month is shut it moves to the first open day by itself.
+						late: 'automatic',
 					},
 					context,
 					actorId,
@@ -2844,6 +2853,8 @@ export class ReturnsService {
 								],
 								source: { type: 'creditNoteRefund', id: note.id, number: note.number },
 								idempotencyKey: `creditNoteRefund:${note.id}:wallet${refundRound(note)}`,
+								// No person is waiting on this posting: when its month is shut it moves to the first open day by itself.
+								late: 'automatic',
 							},
 							context,
 							actorId,

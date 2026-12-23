@@ -175,6 +175,7 @@ export class GstSetOffService {
 							narration: `Composition tax on the quarter's turnover, ${what}`,
 							source: { type: 'compositionTax', id: draft.id, number: null },
 							idempotencyKey: postingKey('compositionTax', draft),
+							mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
 							lines: lines(expense),
 						},
 						context,
@@ -189,6 +190,7 @@ export class GstSetOffService {
 							narration: `GST set-off, ${what} (s.49, rule 88A)`,
 							source: { type: 'gstSetOff', id: draft.id, number: null },
 							idempotencyKey: postingKey('gstSetOff', draft),
+							mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
 							lines: lines(journal),
 						},
 						context,
@@ -203,6 +205,7 @@ export class GstSetOffService {
 							narration: `GST challan ${write.challan} (PMT-06), ${what}`,
 							source: { type: 'gstChallan', id: draft.id, number: write.challan },
 							idempotencyKey: postingKey('gstChallan', draft),
+							mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
 							lines: [
 								...lines(challan),
 								{ ledger: { id: bank.ledgerId }, locationId, creditPaise: cashPaise },
@@ -281,7 +284,13 @@ export class GstSetOffService {
 		if (hold) throw refuse(hold);
 		const by = principal?.userId ?? null;
 		const reversal = await this.transactions.withTransaction((context) =>
-			this.ledger.undoByKeys(keys, { on, reason: write.reason }, context, by),
+			this.ledger.undoByKeys(
+				keys,
+				{ on, reason: write.reason },
+				context,
+				by,
+				!!principal?.permissions.includes('accounts.lock'),
+			),
 		);
 		try {
 			return await this.drafts.save(
@@ -346,6 +355,7 @@ export class GstSetOffService {
 					narration: `ISD distribution, GSTR-6 ${draft.month} · ${draft.gstin} (rule 39)`,
 					source: { type: 'isdDistribution', id: draft.id, number: null },
 					idempotencyKey: postingKey('isdDistribution', draft),
+					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
 					lines,
 				},
 				context,

@@ -419,6 +419,7 @@ export class TdsService {
 					})),
 					source: { type: 'tdsChallan', id, number: write.cin },
 					idempotencyKey: `tdsChallan:${id}`,
+					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
 				},
 				context,
 				by,
@@ -463,7 +464,13 @@ export class TdsService {
 		if (hold) throw refuse(hold);
 		const by = principal?.userId ?? null;
 		const undone = await this.tx.withTransaction(async (context) => {
-			const reversal = await this.ledger.undoByKeys([key], { on, reason: write.reason }, context, by);
+			const reversal = await this.ledger.undoByKeys(
+				[key],
+				{ on, reason: write.reason },
+				context,
+				by,
+				!!principal?.permissions.includes('accounts.lock'),
+			);
 			return this.store.undoChallan(
 				id,
 				{ on, reason: write.reason, at: now.toISOString(), by, voucherId: reversal?.id ?? null },

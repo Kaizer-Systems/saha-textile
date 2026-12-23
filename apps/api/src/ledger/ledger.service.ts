@@ -1261,12 +1261,14 @@ export class LedgerService {
 		write: { date: string; reason: string; idempotencyKey: string },
 		context: TransactionContext,
 		by: string | null,
+		/** A-22: the signed-in person undoing the document may post into a month closed for staff. */
+		mayPostWhenClosed = false,
 	): Promise<JournalVoucher | null> {
 		const original = await this.books.findVoucherByKey(documentKey, context);
 		if (!original) return null;
 		const reversal = original.reversedById
 			? await this.books.getVoucher(original.reversedById)
-			: await this.reverseForDocument(original.id, write, context, by);
+			: await this.reverseForDocument(original.id, write, context, by, mayPostWhenClosed);
 		const claim = await this.books.findVoucherByKey(claimKey(documentKey), context);
 		if (claim && !claim.reversedById)
 			await this.reverseForDocument(
@@ -1278,6 +1280,7 @@ export class LedgerService {
 				},
 				context,
 				by,
+				mayPostWhenClosed,
 			);
 		return reversal;
 	}
@@ -1326,6 +1329,8 @@ export class LedgerService {
 		write: { on: string; reason: string },
 		context: TransactionContext,
 		by: string | null,
+		/** A-22: the signed-in person undoing the document may post into a month closed for staff. */
+		mayPostWhenClosed = false,
 	): Promise<JournalVoucher | null> {
 		let last: JournalVoucher | null = null;
 		for (const key of keys)
@@ -1335,6 +1340,7 @@ export class LedgerService {
 					{ date: write.on, reason: write.reason, idempotencyKey: `${key}:undo` },
 					context,
 					by,
+					mayPostWhenClosed,
 				)) ?? last;
 		return last;
 	}

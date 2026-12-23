@@ -242,6 +242,7 @@ export class GstLapsedCreditService {
 					narration: `Input tax time-barred (s.16(4)): ${row.supplierName} bill ${row.billNumber} of ${row.billDate}, claim ended ${row.endsOn}`,
 					source: { type: 'gstLapsedCredit', id: row.billId, number: row.number || null },
 					idempotencyKey: keyOf(row.kind, row.billId),
+					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
 					lines: lapsedCreditPosting(row.tax).map(({ role, ...amounts }) => ({
 						ledger: role === LAPSED_CREDIT_LEDGER.role ? { id: ledgerId } : { role },
 						locationId: row.locationId,

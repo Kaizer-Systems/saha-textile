@@ -190,6 +190,7 @@ export class PayrollAdvancesService {
 					narration: `Paid over to ${employee.name} for ${month}, to recover: ${write.note}`,
 					source: { type: 'payrollOverpayment', id, number: null },
 					idempotencyKey: `payrollOverpayment:${id}`,
+					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
 					lines: [
 						{ ledger: { id: staffAdvance }, locationId, debitPaise: amount },
 						{ ledger: { id: salaries }, locationId, creditPaise: amount },
@@ -265,6 +266,7 @@ export class PayrollAdvancesService {
 					narration: `${employee.name}: salary paid over ${money ? 'received back' : 'written off'} · ${write.reason}`,
 					source: { type: 'payrollOverpaymentSettle', id, number: null },
 					idempotencyKey: `payrollOverpaymentSettle:${id}`,
+					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
 					lines: [
 						{ ledger: { id: other }, locationId: employee.locationId, debitPaise: amount },
 						{ ledger: { id: staffAdvance }, locationId: employee.locationId, creditPaise: amount },
@@ -314,6 +316,7 @@ export class PayrollAdvancesService {
 					narration: `Advance to ${employee.name}`,
 					source: { type: 'payrollAdvance', id, number: null },
 					idempotencyKey: `payrollAdvance:${id}`,
+					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
 					lines: [
 						{ ledger: { id: staffAdvance }, locationId: employee.locationId, debitPaise: amount },
 						{ ledger: { id: write.ledgerId }, locationId: employee.locationId, creditPaise: amount },

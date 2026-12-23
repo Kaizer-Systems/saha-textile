@@ -524,6 +524,9 @@ export class AssetsService {
 					narration: `Depreciation for ${month}`,
 					source: { type: 'depreciation', id: month, number: null },
 					idempotencyKey: `depreciation:${month}`,
+					// No person is waiting on this posting: when its month is shut it moves to the first open day by itself.
+					late: 'automatic',
+					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
 					lines: [...byLocation.entries()].flatMap(([locationId, amount]) => [
 						{ ledger: { id: expense }, locationId, debitPaise: amount },
 						{ ledger: { id: accumulated }, locationId, creditPaise: amount },

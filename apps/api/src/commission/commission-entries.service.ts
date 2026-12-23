@@ -230,6 +230,8 @@ export class CommissionEntriesService {
 				narration: at.narration,
 				source: at.source,
 				idempotencyKey: at.key,
+				// No person is waiting on this posting: when its month is shut it moves to the first open day by itself.
+				late: 'automatic',
 				lines: [
 					{ ledger: { id: debit }, locationId: at.locationId, debitPaise: paise },
 					{ ledger: { id: credit }, locationId: at.locationId, creditPaise: paise },

@@ -159,6 +159,7 @@ export class BooksImportService {
 					narration: `Opening balances brought in${write.fileName ? ` from ${write.fileName}` : ''}`,
 					source: { type: 'import', id, number: null },
 					idempotencyKey: `booksImport:${id}`,
+					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
 					lines: lines.map(({ ledgerId, ...rest }) => ({
 						ledger: { id: ledgerId },
 						locationId: write.locationId,

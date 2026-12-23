@@ -669,6 +669,9 @@ export class SettlementsService {
 								narration: `${write.provider} payout ${payout.payoutReference}`,
 								source: { type: 'settlement', id, number: payout.payoutReference },
 								idempotencyKey: `settlement:${write.kind}:${write.provider}:${payout.payoutReference}`,
+								// No person is waiting on this posting: when its month is shut it moves to the first open day by itself.
+								late: 'automatic',
+								mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
 								lines: settlementRows(
 									write.kind,
 									payout,

@@ -318,6 +318,8 @@ export class BooksCatchUpService implements OnModuleInit {
 							).map((line) => ({ ...line, locationId: missing.locationId })),
 							source: { type: 'businessReceipt', id: missing.documentId, number: missing.number },
 							idempotencyKey: `businessReceipt:${missing.documentId}:tds`,
+							// No person is waiting on this posting: when its month is shut it moves to the first open day by itself.
+							late: 'automatic',
 						},
 						context,
 						null,

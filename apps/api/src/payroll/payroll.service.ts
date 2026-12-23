@@ -696,7 +696,10 @@ export class PayrollService {
 					date: write.paidOn,
 					narration: `Bonus for ${year}`,
 					source: { type: 'bonus', id: year, number: null },
+					// A month's payroll is dated by rule (its last day): when that month is shut it moves to the first open day by itself.
+					late: 'automatic',
 					idempotencyKey: `bonusPay:${year}`,
+					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
 					lines,
 				},
 				context,
@@ -1100,6 +1103,7 @@ export class PayrollService {
 				{ on, reason: `Payroll for ${month} undone: ${write.reason}` },
 				context,
 				by,
+				!!principal?.permissions.includes('accounts.lock'),
 			);
 			// What the posting recovered from each advance is owed again (the posting took it off in its transaction).
 			for (const row of run.rows) {
@@ -1310,7 +1314,10 @@ export class PayrollService {
 						date: monthEnd(month),
 						narration: `Payroll for ${month}`,
 						source: { type: 'payroll', id: run.id, number: null },
+						// A month's payroll is dated by rule (its last day): when that month is shut it moves to the first open day by itself.
+						late: 'automatic',
 						idempotencyKey: run.postRun ? `payroll:${month}:${run.postRun}` : `payroll:${month}`,
+						mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
 						lines,
 					},
 					context,
@@ -1351,6 +1358,7 @@ export class PayrollService {
 					narration: `Salaries paid for ${month}`,
 					source: { type: 'payrollPay', id: run.id, number: null },
 					idempotencyKey: `payrollPay:${month}`,
+					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
 					lines: [
 						{ ledger: { id: payable }, locationId: location, debitPaise: total },
 						{ ledger: { id: write.bankLedgerId as string }, locationId: location, creditPaise: total },

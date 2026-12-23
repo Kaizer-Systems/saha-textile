@@ -677,6 +677,7 @@ export class ExpenseBillsService {
 					})),
 					source: { type: 'paymentVoucher', id: voucherId, number },
 					idempotencyKey: `paymentVoucher:${voucherId}`,
+					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
 				},
 				context,
 				by,
@@ -782,6 +783,7 @@ export class ExpenseBillsService {
 					}).map(({ narration: _n, ...line }) => line),
 					source: { type: 'expenseBillCreditNote', id: noteId, number: write.number },
 					idempotencyKey: `expenseBillCreditNote:${noteId}`,
+					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
 				},
 				context,
 				by,
@@ -849,6 +851,7 @@ export class ExpenseBillsService {
 				{ on, reason: `Credit note ${note.number} undone: ${write.reason}` },
 				context,
 				by,
+				!!principal?.permissions.includes('accounts.lock'),
 			);
 			return this.saved(
 				{

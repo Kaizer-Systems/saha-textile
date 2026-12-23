@@ -9,8 +9,8 @@ import { Select2 } from 'ng-select2-component';
 import { lastValueFrom } from 'rxjs';
 
 import { AdminUsersGateway, type AdminUserRoleSummary } from '@core/admin-users/admin-users.gateway';
+import { refusalKey } from '@core/admin-users/refusals';
 import { AdminAuthGateway } from '@core/auth/auth-gateway';
-import { apiIssues } from '@core/purchasing/purchasing-format';
 import {
 	injectAdminUsersQuery,
 	injectAdminUserAuthorityQuery,
@@ -46,10 +46,13 @@ export class FormAdminUser {
 	private readonly usersQuery = injectAdminUsersQuery(() => ({}));
 	private readonly rolesQuery = injectRolesForInviteQuery();
 
-	readonly coarseRoles = [
-		{ label: 'Staff', value: 'staff' },
-		{ label: 'Admin', value: 'admin' },
-	];
+	/**
+	 * The roles to pick from (Users and Roles Q1 and Q4): a person holds one role and their level comes from it, so
+	 * the Staff / Admin box this was is gone. The server refuses a role the inviter may not give.
+	 */
+	readonly roleOptions = computed(() =>
+		(this.rolesQuery.data()?.items ?? []).map((role) => ({ label: role.label, value: role.id })),
+	);
 
 	readonly assignedRoles = computed<AdminUserRoleSummary[]>(() => this.authorityQuery.data()?.roles ?? []);
 
@@ -65,7 +68,7 @@ export class FormAdminUser {
 	public isBrowser: boolean;
 
 	private readonly inviteMutation = injectMutation(() => ({
-		mutationFn: (vars: { email: string; role: 'staff' | 'admin' }) =>
+		mutationFn: (vars: { email: string; firstName: string; surname: string; roleId: string }) =>
 			lastValueFrom(this.authGateway.createInvite(vars)),
 		onSuccess: () => {
 			void this.queryClient.invalidateQueries({ queryKey: ['admin-users'] });
@@ -89,13 +92,11 @@ export class FormAdminUser {
 			void this.queryClient.invalidateQueries({ queryKey: ['admin-user-authority', this.userId()] });
 			this.roleAssignForm.reset({ roleId: null });
 		},
-		// Audit F-02: a role above the person's tier is refused by its code, said in words; anything else as it came.
-		onError: (error: unknown) =>
-			this.notifier.showError(
-				apiIssues(error)[0]?.code === 'role_above_user_tier'
-					? this.transloco.translate('role_above_user_tier')
-					: this.errors.getClientErrorMessage(error),
-			),
+		// A refused role change says why in words (the grant rules, the last Administrator); anything else as it came.
+		onError: (error: unknown) => {
+			const key = refusalKey(error);
+			this.notifier.showError(key ? this.transloco.translate(key) : this.errors.getClientErrorMessage(error));
+		},
 	}));
 
 	private readonly revokeRoleMutation = injectMutation(() => ({
@@ -112,7 +113,10 @@ export class FormAdminUser {
 
 		this.form = this.formBuilder.group({
 			email: new FormControl('', [Validators.required, Validators.email]),
-			role: new FormControl('staff', [Validators.required]),
+			// The staff ID is made from the two names when the invitation is sent.
+			firstName: new FormControl('', [Validators.required, Validators.maxLength(60)]),
+			surname: new FormControl('', [Validators.required, Validators.maxLength(60)]),
+			role: new FormControl<string | null>(null, [Validators.required]),
 			status: new FormControl(true),
 		});
 
@@ -139,11 +143,11 @@ export class FormAdminUser {
 				if (authority && user) {
 					this.form.patchValue({
 						email: user.email,
-						role: user.role,
 						status: user.status === 'active',
 					});
 					this.form.get('email')?.disable();
-					this.form.get('role')?.disable();
+					// Editing changes the role below, in one step, and the names on their own route.
+					for (const name of ['firstName', 'surname', 'role']) this.form.get(name)?.disable();
 				}
 			}
 		});
@@ -155,9 +159,13 @@ export class FormAdminUser {
 		if (!this.form.valid) return;
 
 		if (this.type() === 'create') {
-			const email = this.form.get('email')?.value as string;
-			const role = this.form.get('role')?.value as 'staff' | 'admin';
-			this.inviteMutation.mutate({ email, role });
+			const raw = this.form.getRawValue() as { email: string; firstName: string; surname: string; role: string };
+			this.inviteMutation.mutate({
+				email: raw.email,
+				firstName: raw.firstName.trim(),
+				surname: raw.surname.trim(),
+				roleId: raw.role,
+			});
 		} else if (this.type() === 'edit') {
 			const id = this.userId();
 			if (!id) return;

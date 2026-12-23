@@ -21,6 +21,39 @@
 		<div class="invalid-feedback">{{ 'enter_valid_email' | transloco }}</div>
 		}
 	</app-form-fields>
+	@if (type() === 'create') {
+	<app-form-fields
+		[label]="'ur_first_name'"
+		[for]="'first_name'"
+		[required]="true"
+	>
+		<input
+			class="form-control"
+			type="text"
+			id="first_name"
+			name="firstName"
+			formControlName="firstName"
+		/>
+		@if (form.controls['firstName'].touched && form.controls['firstName'].invalid) {
+		<div class="invalid-feedback">{{ 'ur_first_name_needed' | transloco }}</div>
+		}
+	</app-form-fields>
+	<app-form-fields
+		[label]="'ur_surname'"
+		[for]="'surname'"
+		[required]="true"
+	>
+		<input
+			class="form-control"
+			type="text"
+			id="surname"
+			name="surname"
+			formControlName="surname"
+		/>
+		@if (form.controls['surname'].touched && form.controls['surname'].invalid) {
+		<div class="invalid-feedback">{{ 'ur_surname_needed' | transloco }}</div>
+		}
+	</app-form-fields>
 	<app-form-fields
 		[label]="'role'"
 		[for]="'role'"
@@ -29,7 +62,7 @@
 		@if(isBrowser) {
 		<select2
 			class="custom-select"
-			[data]="coarseRoles"
+			[data]="roleOptions()"
 			[placeholder]="'select_role' | transloco"
 			formControlName="role"
 			noResultMessage="{{ 'no_data_found' | transloco }}"
@@ -38,7 +71,7 @@
 		<div class="invalid-feedback">{{ 'role_is_required' | transloco }}</div>
 		}
 	</app-form-fields>
-	@if (type() === 'edit') {
+	} @if (type() === 'edit') {
 	<app-form-fields
 		[label]="'status'"
 		[for]="'status'"
@@ -104,22 +137,8 @@
 			/>
 			}
 		</app-form-fields>
-		<app-button [id]="'assign_role_btn'">{{ 'add' | transloco }}</app-button>
-	</div>
-	<!-- X05: one permission for one person is a small role holding only it, added here. -->
-	<div
-		class="alert alert-info d-flex align-items-start mt-4 mb-0 gap-2"
-		role="note"
-		id="one_permission_note"
-	>
-		<i
-			class="ri-information-line"
-			aria-hidden="true"
-		></i>
-		<span>
-			<strong>{{ 'one_permission_title' | transloco }}</strong>
-			{{ 'one_permission_body' | transloco }}
-		</span>
+		<!-- A person holds one role: the one picked replaces the one held, in one step on the server. -->
+		<app-button [id]="'assign_role_btn'">{{ 'ur_change_role' | transloco }}</app-button>
 	</div>
 </form>
 }

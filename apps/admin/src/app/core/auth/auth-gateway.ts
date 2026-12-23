@@ -1,6 +1,7 @@
 import { Observable, of } from 'rxjs';
 
 import type { CompanyYear } from '@core/accounts/company-year';
+import type { AdminInviteRequest } from '@saha-textile/contracts';
 
 /**
  * The admin application's authentication boundary.
@@ -121,12 +122,13 @@ export interface AdminPasswordChangeInput {
 	newPassword: string;
 }
 
-/** Privileged invite issue — lives on the auth surface, not `/admin/users`. */
-export interface AdminInviteInput {
-	email: string;
-	role: 'staff' | 'admin';
-	permissions?: string[];
-}
+/**
+ * An invitation as the server takes it since the Users and Roles build (`POST /auth/admin/invites`): the person's
+ * names (their staff ID is made from them), their one role, and optionally extras and locations. The older
+ * `{ email, role }` body is refused.
+ */
+export type AdminInviteInput = Pick<AdminInviteRequest, 'email' | 'firstName' | 'surname' | 'roleId'> &
+	Partial<Pick<AdminInviteRequest, 'extras' | 'places'>>;
 
 /** Redeems an invitation. `pin` and `preferredLoginMethod` travel together or not at all. */
 export interface AdminInviteAcceptInput {

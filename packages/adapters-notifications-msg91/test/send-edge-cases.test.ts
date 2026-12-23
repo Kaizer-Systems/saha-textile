@@ -309,6 +309,23 @@ describe('SMS template variables', () => {
 		expect(sentBody(fetchImpl)).not.toHaveProperty('sender');
 	});
 
+	it('sends SAHAT with an Indian number and no sender with a foreign one, send by send (owner, 24 Dec 2026)', async () => {
+		const { adapter, fetchImpl } = build({
+			found: template({ key: 'order_shipped', channel: 'sms', msg91SmsTemplateId: 'flow_1' }),
+			senderId: 'SAHAT',
+		});
+		await adapter.send(message({ channel: 'sms', templateKey: 'order_shipped', destination: '+447700900123' }));
+		await adapter.send(message({ channel: 'sms', templateKey: 'order_shipped', destination: '+919830000000' }));
+		const bodies = (fetchImpl.mock.calls as unknown as Array<[string, RequestInit]>).map(
+			([, init]) => JSON.parse(String(init.body)) as Record<string, unknown>,
+		);
+		expect(bodies.map((body) => body['sender'])).toEqual([undefined, 'SAHAT']);
+		expect(bodies.map((body) => (body['recipients'] as Array<{ mobiles: string }>)[0]?.mobiles)).toEqual([
+			'447700900123',
+			'919830000000',
+		]);
+	});
+
 	it('decides per send: the SMS with a link asks for a short link, the next one without a link does not', async () => {
 		const { adapter, fetchImpl } = build({
 			found: template({ key: 'order_shipped', channel: 'sms', msg91SmsTemplateId: 'flow_1' }),

@@ -3,7 +3,7 @@ title: Payroll runs and payslips
 description: A month's payroll run from the locked attendance to the paid payslip - how each person's pay is worked out, editing payslips and their checks, Approve, Post, Mark paid, what posts to the books, Sales commission in a run, and the payslip documents.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 search_keywords: payroll run prepare draft approve publish post mark paid payslip edit payslip checks blocking gross net pf esi professional tax tds advance recovery arrears extra day pay journal salary payable payroll voucher payslip number PS series sales commission take back keep figures payroll-drafts
 source_of_truth:
     - packages/contracts/src/payroll.ts
@@ -193,6 +193,16 @@ A person refused keeps the refusal on their result and the others go on. A draft
 ### What Approve does
 
 In one transaction the run claims its Sales commission and becomes `approved` with who approved it and when. If two people approve at once, the run saved over its own version decides, and the loser's commission claims roll back with it.
+
+### Undoing a posting
+
+**Undo posting** on a posted run (`POST /admin/payroll/runs/:month/posting/undo`, `payroll.post`, with a reason, over the run's version) is for a run posted wrongly. Its entry can't be edited or reversed on Accounts › Vouchers.
+
+- The run's journal is turned round by a linked reversal, dated today unless another day is sent.
+- Each advance the posting recovered is owed again.
+- The run goes back to **approved** with its `postRun` moved on, so the next Post is a new entry that still posts once.
+
+It is refused once the run is paid (`payroll_undo_paid`): salaries that have left the bank are put right in the next month's run. It is also refused while something stands on the run: a later month's run that is approved, posted or paid (`payroll_undo_later_run`), a statutory return of the month filed or paid (`payroll_undo_statutory`), or a challan that paid the month's salary TDS (`payroll_undo_tds_paid`). Undo that payment or challan first. An approved run cannot be sent back to draft: its figures are corrected in the next run.
 
 ### What Post writes
 

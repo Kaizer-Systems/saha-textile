@@ -197,6 +197,40 @@ Each month is open, closed for staff or locked, separately for each part of the 
 
 Every posting meets the same three checks: a locked month refuses it (`period_locked`), a month closed for staff refuses anyone without `accounts.lock` (`period_closed_for_staff`), and a filed return refuses a voucher that carries its GST lines (`gst_filed`).
 
+### How a document's entry is undone
+
+An entry a document posted is never edited or reversed on its own voucher page (`voucher_posted_by_document`). The one table `VOUCHER_SOURCES` (`packages/core-domain/src/ledger/voucher-sources.ts`) says, for each such source, which way its entry is undone (`way`), and the voucher page shows the sentence for the last two:
+
+| Way             | Meaning                                                               | Sources                                                                                                                                                                                                                                                                                                                                         |
+| --------------- | --------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `undo`          | The document's own undo turns the entry round                         | Credit note, credit-note refund, gift card sale, purchase entry, purchase return, supplier payment, expense bill and its credit note, fee invoice, self-invoice, payment voucher, stock adjustment, transfer, payroll run, statutory payment, GST set-off, challan, composition tax and ISD distribution, TDS challan, year close, books import |
+| `next_document` | Never undone; the next document of its kind corrects it               | Tax invoice, debit note, a credit note's cancel entry, refund voucher, salaries paid                                                                                                                                                                                                                                                            |
+| `owed`          | Its undo is not built; the entry is locked on the voucher page anyway | Order payment, a stock count's input tax, bonus run, lapsed credit                                                                                                                                                                                                                                                                              |
+
+Every undo runs through `LedgerService.reverseByKey`: a reversal linked to the entry, the entry marked reversed, keyed `<key>:undo` so a second run posts nothing. It is dated today unless a day is sent (`DocumentUndo`: `{ reason, on? }`), and takes a reason of at least 3 characters. One check answers what stops any of them (`LedgerService.undoHold`):
+
+| Code                     | Meaning                                                                                             |
+| ------------------------ | --------------------------------------------------------------------------------------------------- |
+| `undo_in_future`         | The undo is dated after today                                                                       |
+| `undo_bank_matched`      | An accepted bank statement line is matched to the entry: unmatch the line first                     |
+| `undo_cash_sheet_closed` | The entry moved a cash box on a day whose cash sheet is closed                                      |
+| `undo_gst_filed`         | The entry carries GST lines of a month whose return is filed. The next document corrects it instead |
+
+A document posted again after its undo carries a run number in its keys (`postingRun` on a GST return's draft, `matchRun` on a fee invoice, `postRun` on a payroll run), so it is a new entry that still posts once. The undos of 24 December 2026:
+
+| Document                 | Route                                                     | Also refused                                                                                                                |
+| ------------------------ | --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| TDS challan              | `POST /admin/accounts/tds/challans/:id/undo`              |                                                                                                                             |
+| A GST return's postings  | `POST /admin/accounts/gst/returns/:id/postings/undo`      | Once the return is marked filed (`gst_postings_filed`); a PMT-06 deposit the quarter's GSTR-3B set off (`gst_deposit_used`) |
+| A supplier's credit note | `POST /admin/expense-bills/:id/credit-notes/:noteId/undo` |                                                                                                                             |
+| A fee invoice's match    | `POST /admin/accounts/fee-invoices/:id/unmatch`           | While the expense bill it made is posted (`fee_invoice_bill_stands`)                                                        |
+| A statutory payment      | `POST /admin/payroll/statutory/:kind/:period/paid/undo`   |                                                                                                                             |
+| A posted payroll run     | `POST /admin/payroll/runs/:month/posting/undo`            | Once paid (`payroll_undo_paid`); a later run, a statutory return of the month, or a challan for its salary TDS stands on it |
+
+### Who is waiting on a posting
+
+Every caller of `LedgerService.post` says what it is. A person's document passes the signed-in person's right to post into a month closed for staff (`mayPostWhenClosed`, read from the session). A posting nobody is waiting on passes `late: 'automatic'`: a gateway's refund answer, a PayPal refund, a payment dispute, commission, a settlement import, a month's payroll and a bonus run, a depreciation run. When its month is shut it moves to the first open day by itself, with its true day in the narration. Sales documents are dated the day they are issued and are never late. A service that is handed a person's id only, not the session (a credit note's courier claim and refund undo, transfers, government corrections), posts as before: refused in a shut month with the day to offer.
+
 ### A late document
 
 A document dated in a month that is shut, or whose return is filed, is placed by one rule, `lateDocumentPlan`: the books keep its true day while the month is open for its part; input tax caught by a filed return waits on **GST input awaiting claim** until the first month whose return is not filed; and only when the month itself is shut does the voucher post on the first open day, which a person accepts by sending `bookOn` back. See [Late documents](./periods-and-locks.md#late-documents).

@@ -3,7 +3,7 @@ title: Expense bills
 description: Bills from registered suppliers for services and expenses (rent, software, fees) booked with their GST credit, paid by payment voucher, and counted in supplier statements, rule 37, GSTR-2B and GSTR-6.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 search_keywords: credit note debit note fixed asset equipment laptop advance recharge prepaid expenses used this month set against advance Shiprocket MSG91 expense bill service bill rent software CA fees courier SAC import of services supplier abroad foreign currency USD exchange rate input tax credit ITC blocked 17(5) composition reverse charge self-invoice payment voucher supplier statement rule 37 180 days GSTR-2B IMS GSTR-6 ISD
 source_of_truth:
     - packages/contracts/src/expense-bills.ts
@@ -123,6 +123,8 @@ voucher is the bill's own posting for those lines the other way round: the expen
 input tax go down at the billed location, and Sundry creditors is debited. The bill keeps the note in `creditNotes`,
 and `creditedINR` lowers what is owed everywhere (the supplier page, unpaid bills, Pay). On a paid bill the supplier
 then owes us. A bill with a credit note can't be cancelled. A credit note on a recharge line, or cancelling a recharge bill, is refused when it would take back more of Prepaid expenses than the supplier's uses leave (`expense_bill_prepaid_used`); what is still prepaid counts their credit notes. GSTR-3B takes the credit back through 2B's credit note row.
+
+**Undo** beside a credit note (`POST /admin/expense-bills/:id/credit-notes/:noteId/undo`, `accounts.edit`, over the bill's version) is for a note recorded wrongly. Its entry is turned round and the note moves from `creditNotes` to `creditNotesUndone` with its mark, so nothing that reads the bill's notes counts it: what is owed, the 2B match, the returns, prepaid use. It is refused once the note's month's GST return is filed (`undo_gst_filed`): the supplier's next note or bill corrects it.
 
 **Record their debit note** opens a new expense bill linked to the first (`againstBillId`, a posted bill of the same
 supplier): their extra charge is a further bill with its own number and date. Stock bills keep their own purchase

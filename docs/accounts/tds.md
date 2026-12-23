@@ -3,7 +3,7 @@ title: TDS
 description: Tax deducted at source on payments to suppliers from dated rule data, TDS payable by month and section, challans, the 26Q working, TDS that customers deduct from what they pay, and the 26AS and AIS files that confirm it.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 search_keywords: TDS tax deducted at source section 194C 194J 194H 194-I 194A 194Q 194M 194-IB 194-IA 194T 393 206AA no PAN deductor turnover TAN challan CIN TDS payable 26Q 24Q quarter TDS receivable deducted from us 26AS AIS TRACES import interest on late statutory payments RS-TDS RS-TDS-DUE RS-LIMITS
 source_of_truth:
     - packages/contracts/src/tds.ts
@@ -176,6 +176,16 @@ The API then:
 5. writes `tds.challan.record` to the edit log.
 
 Interest paid on the same challan for paying late is sent as `interestINR`. It is debited to **Interest on late statutory payments** (role `late_payment_interest`, under Indirect expenses, made at first use) and the bank pays both sums.
+
+### Undoing a challan
+
+A challan recorded wrongly is undone on Accounts › **TDS payable**: **Undo** beside the challan, with a reason (`POST /admin/accounts/tds/challans/:id/undo`, `accounts.edit`). Its voucher can't be edited or reversed on Accounts › Vouchers.
+
+1. The payment is turned round by a linked reversal, dated today unless another day is sent, keyed so a second press posts nothing.
+2. The challan takes its `undone` mark (who, when, why and the reversing entry), only while nobody has undone it. An undone challan pays nothing and stays on record.
+3. The deductions tied to it are free again, so the month shows as due and the right challan can be recorded.
+
+It is refused when an accepted bank line is matched to the payment (`undo_bank_matched`), when dated after today (`undo_in_future`) and before the challan's own day. The edit log keeps `tds.challan.undo`.
 
 ### Deducting before the company has a TAN
 

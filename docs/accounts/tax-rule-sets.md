@@ -1,9 +1,9 @@
 ---
 title: Tax rule sets
-description: 'Legal values kept as dated rule data: what a rule set and an entry are, the rule sets that ship, how an entry is looked up by a document''s own date, how a law change becomes a data change, and the guard that keeps law values out of code.'
+description: "Legal values kept as dated rule data: what a rule set and an entry are, the rule sets that ship, how an entry is looked up by a document's own date, how a law change becomes a data change, and the guard that keeps law values out of code."
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 search_keywords: tax rule set rule data law values dated entries from to source CA review RS-RCM RS-TDS RS-LIMITS RS-TDS-DUE RS-DUE RS-GST RS-HSN-RATES RS-STOCK RS-CARO RS-YEARS RS-LABOUR RS-DOC-FIELDS RS-GSTR1-DOCS entry in force testedOn time of supply invoice date scope kind deductor State overlap rule entry reference impact law change check law-values allowlist
 source_of_truth:
     - packages/contracts/src/accounts-templates.ts
@@ -259,12 +259,12 @@ One rule per return and scheme: `gstr1_monthly`, `gstr1_qrmp`, `gstr3b_monthly`,
 
 ### RS-STOCK, RS-CARO, RS-YEARS, RS-LABOUR
 
-| Set         | Keys                                                                                                                                                                                                                     |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `RS-STOCK`  | `count_window` (the year-end count's window), `count_roll_days` (how far a full count may be worked back or forward). A company's own setting overrides both.                                                            |
-| `RS-CARO`   | `caro_not_applicable`, `caro_private_paid_up_reserves`, `caro_private_borrowings`, `caro_private_revenue`, `small_company_paid_up`, `small_company_turnover`, `caro_inventory_discrepancy`, `caro_working_capital_limit` |
-| `RS-YEARS`  | `income_tax_year_start`, `gst_financial_year_start`, `company_books_year_start` (each a `month`), `code_on_wages_in_force`                                                                                               |
-| `RS-LABOUR` | `wage_payment_days`, `leaver_dues_working_days`, `bonus_payment_months`, `youngest_working_age`, `adolescent_age_upto`                                                                                                   |
+| Set         | Keys                                                                                                                                                                                                                                                                               |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `RS-STOCK`  | `count_window` (the year-end count's window), `count_roll_days` (how far a full count may be worked back or forward). A company's own setting overrides both.                                                                                                                      |
+| `RS-CARO`   | `caro_not_applicable`, `caro_private_paid_up_reserves`, `caro_private_borrowings`, `caro_private_revenue`, `small_company_paid_up`, `small_company_turnover`, `caro_inventory_discrepancy`, `caro_working_capital_limit`                                                           |
+| `RS-YEARS`  | `income_tax_year_start`, `gst_financial_year_start`, `company_books_year_start` (each a `month`), `code_on_wages_in_force`, and from version 2 `year_reopen_request_days` (the days a request to reopen a closed year waits before it lapses: the company's own rule, not a law's) |
+| `RS-LABOUR` | `wage_payment_days`, `leaver_dues_working_days`, `bonus_payment_months`, `youngest_working_age`, `adolescent_age_upto`                                                                                                                                                             |
 
 Payroll's slabs and rates are not in `RS-LABOUR`. They live in payroll's own dated rule versions ([Payroll rules](./payroll-rules.md)).
 

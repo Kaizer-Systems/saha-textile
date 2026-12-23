@@ -154,7 +154,7 @@ When no month up to today's can take the voucher, the posting is refused by the 
 | Made by a person                                                   | It is refused with the reason and the first open day in `issues[0].params.bookOn`. Sending the same request with `bookOn` set to that day posts it there. |
 | Dated by rule (a year's closing entries on the year's last day)    | It never moves.                                                                                                                                           |
 
-`bookOn` is accepted in the body of `POST /admin/expense-bills/:id/post` and in a purchase entry's post request.
+`bookOn` is accepted in the body of `POST /admin/expense-bills/:id/post` and in a purchase entry's post request. Both screens ask **Book it on <day>?** when the refusal carries a day, and post again with it; a person who says no leaves the bill a draft.
 
 ### Worked example
 
@@ -298,7 +298,7 @@ The requests, the approval, the finalised mark and the year's history are in [Ye
 
 ## Limitations
 
-- No admin screen sends `bookOn`. A person whose bill is refused for a shut month sees the refusal; posting on the first open day is available through the API.
+- The **Book it on <day>?** question is asked on the expense bill and on the purchase entry's post pop-up. Receipts, payments and hand journals are dated by the day the person types, and are refused in a shut month with the plain reason.
 - The **Lock a month** pop-up sets one month at a time.
 - The grid's **GSTR-3B** column marks GSTR-3B only.
 - A filing has no undo.

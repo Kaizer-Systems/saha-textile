@@ -3,7 +3,7 @@ title: Statutory returns and tax
 description: How payroll works out provident fund, ESI, professional tax, the labour welfare fund, gratuity and bonus, income tax under both regimes and the month's TDS, and the returns that follow - portal files, due days, marking filed, paying, and Form 16 Part B.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 search_keywords: provident fund pf eps edli ecr esi esic professional tax labour welfare fund lwf gratuity provision statutory bonus code on wages income tax new regime old regime declaration proof hra 80c section 126 home loan tds 24q form 16 part b statutory returns due date challan trrn mark filed paid late contributions 36(1)(va) statutory dues tan
 source_of_truth:
     - packages/contracts/src/payroll.ts
@@ -266,6 +266,10 @@ Rules of a payment:
 - Salary TDS is refused here (`statutory_tds_paid_by_challan`): it is paid on TDS payable.
 
 The returns list then shows, per monthly return, what its challans paid so far (`paidPaise`), the day they reached its amount (`paidOn`), the last challan (`paymentReference`) and whether that day was after the due day (`paidLate`).
+
+### Undoing a payment
+
+A payment recorded wrongly is undone on **Statutory returns**: **Undo** beside "Paid: <reference>", with a reason (`POST /admin/payroll/statutory/:kind/:period/paid/undo` with `{ reference, stateCode, reason }`, `payroll.post`). The payment's entry is turned round; the payment leaves the payments that count and is kept with its mark; and the filing the payment itself made by being recorded goes back with it, while a return marked filed by hand stays filed. The same challan can then be recorded again: its entry posts under the next key (`statutoryPayment:<key>:1`). It is refused while a bank line is matched to the payment (`undo_bank_matched`).
 
 ### Employees' contributions paid late
 

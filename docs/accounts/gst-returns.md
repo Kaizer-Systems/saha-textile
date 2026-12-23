@@ -3,7 +3,7 @@ title: GST returns
 description: How each GSTIN's returns are prepared from the books, approved, filed and locked, for monthly, quarterly (QRMP), composition and input service distributor registrations.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 search_keywords: gst returns gstr-1 gstr-3b gstr-2b gstr-9 iff pmt-06 qrmp quarterly composition cmp-08 gstr-4 bill of supply isd input service distributor gstr-6 gstr-6a due dates set-off challan cash ledger lock arn rule 37 tds table 5 exempt nil non-gst negative liability branch invoice location gstin
 source_of_truth:
     - packages/contracts/src/gst-returns.ts
@@ -175,6 +175,21 @@ The GST financial year (April to March under the entry in force) is the RS-YEARS
 `gst_financial_year_start`: s.16(4) and s.34(2) count from its end, GSTR-9 and GSTR-4 are prepared for its last month,
 and bills are matched within it. A return for a year no entry gives is refused (`gst_year_not_in_rules`).
 
+## A bill booked late
+
+A bill dated in a month whose GSTR-3B is filed posts on its true day with its input tax on **GST input awaiting claim**; a second voucher (`<key>:claim`) moves the tax to the input ledgers on the first day of the first unfiled month ([Late documents](./periods-and-locks.md#late-documents)). That voucher's month is the return the credit belongs to, whatever the bill's own date. `LateInputClaims` (`apps/api/src/gst/late-input-claims.ts`) reads the standing claims from the waiting ledger's own lines, and every reader uses it:
+
+- **GSTR-3B.** The claims dated in the period add to table 4A(5) (`lateClaims`), for a bill inside the window section 16(4) still allows by the bill's own date. The quarter's return adds its months' claims.
+- **2B.** A bill claimed this way claims nothing through 2B in any month (`claimFrom2b(rows, claimedLate)`), on the 2B page and in the return, so its credit counts once.
+- **GSTR-9.** The year's credit by month counts the bill on its claim's day.
+- **Credit lost.** The bill reads as claimed in the month of its claim voucher.
+
+A filed month is not worked out again, so the credit never lands there. A claim turned round by its bill's cancel no longer counts.
+
+## Undoing a return's postings
+
+**Undo the postings** on a return whose set-off, challan payment, composition tax or ISD distribution is posted (`POST /admin/accounts/gst/returns/:id/postings/undo`, `accounts.post`, with a reason, over the draft's version) turns every standing entry round and clears the draft's vouchers and challan, so the return can be posted again; the next posting's keys carry the draft's `postingRun`. It is refused once the return is marked filed (`gst_postings_filed`: a filed return is corrected in the next return), while the quarter's GSTR-3B has set off a PMT-06 deposit (`gst_deposit_used`), and while a bank line is matched to the challan's payment (`undo_bank_matched`).
+
 ## Credit lost under section 16(4)
 
 Credit the books took on a bill is lost when the bill was never claimed in a GSTR-3B filed by the day its claim ended
@@ -183,7 +198,7 @@ a GSTR-3B filed after that day. `GET /admin/accounts/gst/lapsed-credit?gstRegist
 entries and expense bills (claimable tax only) at the GSTIN's locations, from the books start or for one GST year,
 with the day the claim ended, why (`not_claimed`, `claimed_late`), the return period and filing day of a late claim,
 and each year's total. A claim is read from the GSTIN's imported 2Bs (the first month an accepted line matched the
-bill) and the filing of that period's GSTR-3B.
+bill) and the filing of that period's GSTR-3B; a bill booked late is claimed in the month of its claim voucher.
 
 `POST /admin/accounts/gst/lapsed-credit` writes one bill's lost credit off, once (a second call gives the same
 journal): debit "Input tax not claimable (time-barred)" (role `input_tax_time_barred`, indirect expenses), credit the

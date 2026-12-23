@@ -16,7 +16,7 @@ The portal offers one reading route per role. Each route gives an ordered readin
 <section className="portalSurfaceNotice">
 	<div>
 		<span className="portalStatusPill" data-status="implemented">Guided mode</span>
-		<h2>Prefer a guided tour?</h2>
+		<h2>Take the guided tour</h2>
 	</div>
 	<p>First Flight presents these four routes as an interactive tour with checkpoints on each page.</p>
 	<a href="/getting-started/first-flight">Open First Flight</a>
@@ -47,7 +47,7 @@ The portal offers one reading route per role. Each route gives an ordered readin
 
 ## The universal first five minutes
 
-Whatever your role:
+Whichever route you take, start every page the same way:
 
 1. Read the status label and source list at the top of the page.
 2. Check that the **Verified** date suits the risk of your work.

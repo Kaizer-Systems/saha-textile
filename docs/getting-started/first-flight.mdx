@@ -37,6 +37,8 @@ To start a tour:
 3. Expand any checkpoint to see why it matters and which documentation source will open.
 4. Select **Begin guided flight** to start the guide, or open one checkpoint directly.
 
+Opening a checkpoint from its details is ordinary navigation, without the guide. Select **Begin guided flight** for the guide and its ordered controls.
+
 If you explicitly enable **Remember this role on this device**, the primary action changes to the furthest saved checkpoint, or to **Review Mission Debrief** after a saved completion. Without that setting, a tour writes no progress.
 
 Every route and heading target is checked during the portal build. Renaming or removing a destination without updating `docs/_data/instruments/first-flight.json` fails validation.
@@ -80,12 +82,10 @@ Mission Debrief records only that you reached the final checkpoint. Without devi
 
 The debrief is an accessible modal. Background interaction is blocked, focus stays inside the dialog, <kbd>Esc</kbd> exits, and it works without motion or colour cues.
 
-Opening a checkpoint from its details is ordinary navigation. Select **Begin guided flight** when you want the guide and ordered controls.
-
 ## Privacy and control
 
 First Flight stores only optional, resettable progress on your device. It sends no telemetry and makes no application API calls. If browser storage is blocked, the guide works for the session and reports that saving is unavailable. If a saved record is invalid, First Flight ignores it and offers a reset.
 
 ## When to skip the tour
 
-You can skip First Flight and use [Choose your path](/getting-started/choose-your-path). This suits you if you already know the area, need one exact reference, or prefer to explore freely.
+First Flight is optional. Use [Choose your path](/getting-started/choose-your-path) instead when you already know the area, need one exact reference, or prefer to explore freely.

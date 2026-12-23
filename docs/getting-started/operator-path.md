@@ -17,7 +17,19 @@ Use this path for runtime readiness, deployment, rollback, monitoring, backup, r
 
 ## Scope
 
-The local stack runs the production images on a developer machine. `pnpm production:proof` runs the staging and production stack, with its deploy, rollback, backup and restore scripts, on one machine. `pnpm split-server:proof` runs the production images on three stand-in servers on one machine, with its drills. Hosted environments are deployed with the `deploy.yml` workflow, started from GitHub or the [Release Console](/tooling/release-console). Three more workflows change a running environment without a deploy, started the same way: `scale.yml` sets how many copies of a part run on a server, `traffic.yml` takes one copy out of the edge's traffic or puts it back, and `rotation.yml` takes one server's address out of Cloudflare's DNS or puts it back. The pages below state which procedures are available and which are planned.
+Operations run from commands on one machine and from workflows on the hosted environments.
+
+| Entry point               | What it does                                                                                                 |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| The local stack           | Runs the production images on a developer machine                                                            |
+| `pnpm production:proof`   | Runs the staging and production stack, with its deploy, rollback, backup and restore scripts, on one machine |
+| `pnpm split-server:proof` | Runs the production images on three stand-in servers on one machine, with its drills                         |
+| `deploy.yml`              | Deploys a hosted environment                                                                                 |
+| `scale.yml`               | Sets how many copies of a part run on a server                                                               |
+| `traffic.yml`             | Takes one copy out of the edge's traffic or puts it back                                                     |
+| `rotation.yml`            | Takes one server's address out of Cloudflare's DNS or puts it back                                           |
+
+The four workflows are started from GitHub or the [Release Console](/tooling/release-console). `scale.yml`, `traffic.yml` and `rotation.yml` change a running environment without a deploy. The pages below state which procedures are available and which are planned.
 
 ## Read in this order
 

@@ -83,7 +83,7 @@ pnpm turbo run lint typecheck test
 
 Each script documents its allow marker or allowlist file for deliberate exceptions. Run the root lint command before you finish a change.
 
-`pnpm typecheck` compiles each app's code with `ngc` and then its test files with `tsconfig.spec.json`, so a test written against an old shape fails the check even though Vitest, which strips types, still runs it.
+`pnpm typecheck` compiles each app's code with `ngc` and then its test files with `tsconfig.spec.json`, so a test whose types disagree with the code fails the check even though Vitest, which strips types, still runs it.
 
 ## Other commands
 
@@ -168,6 +168,8 @@ pnpm secrets:pull
 
 Without access to the Infisical project, copy the template and fill it by hand instead: `cp apps/api/.env.example apps/api/.env`.
 
+Local defaults target the Docker MongoDB replica set below, `console` notifications (no real sends), and CORS for the storefront (`:4200`), admin (`:4300`), and persistent developer portal (`127.0.0.1:3457` / `localhost:3457`) so approved Scalar Test Requests can reach the local API.
+
 ### Local logins for MongoDB, Redis and search
 
 The machine's own MongoDB, Redis and search server use real logins, in the same shape as a droplet's. `pnpm secrets:setup-local` makes them once:
@@ -183,15 +185,9 @@ The search server (the full stack's Meilisearch on port 7700, which `pnpm dev` a
 
 #### The test login
 
-Test runners work on databases of their own (`saha_textile_e2e`, `saha_textile_it`, `saha_textile_test` and names derived from them), which the app login cannot reach. They log in with the machine's test login, `saha_textile_tests`, whose password `pnpm secrets:setup-local` makes once in `docker/dev-secrets/mongo-test-password`. MongoDB grants rights per database, not per name prefix, so this login can read, write and drop any database on the machine; each runner still refuses a database that is not a test database. The test login exists only on a developer machine, never in Infisical or on a droplet. Worktrees read the main folder's file.
+Test runners work on databases of their own (`saha_textile_e2e`, `saha_textile_it`, `saha_textile_test` and names derived from them), which the app login cannot reach. They log in with the machine's test login, `saha_textile_tests`, whose password `pnpm secrets:setup-local` makes once in `docker/dev-secrets/mongo-test-password`. MongoDB grants rights per database, not per name prefix, so this login can read, write and drop any database on the machine; each runner still refuses a database that is not a test database. The test login exists only on a developer machine, never in Infisical or on a droplet. Worktrees read the main folder's file. Without the file, as on CI, the address carries no login.
 
-- `pnpm coverage`, `pnpm e2e`, `pnpm e2e:stack` and `pnpm e2e:session-rotation` use it on their own.
-
-#### End-to-end tests
-
-`pnpm e2e` runs the Playwright suite against a running shop (`E2E_BASE_URL`, default `https://localhost:4200`) and the API on port 4000. `pnpm e2e:stack` builds production apps, serves them on their own ports and runs the suite against a throwaway database. Both write to `saha_textile_e2e`, or to the database named in `E2E_DATABASE`, which must end in `_e2e` so a mistyped value can never reach the working database. Set `E2E_DATABASE` for a run on its own ports with a database of its own. The stack also uses its own search index, `products_e2e`. Playwright needs the installed Chrome.
-
-- An opt-in database suite runs through `scripts/secrets/test-login.mjs run`, which gives the command the test address, `MONGODB_DB_NAME` and `RUN_DB_IT=1`, and accepts only a test database name:
+`pnpm coverage`, `pnpm e2e`, `pnpm e2e:stack` and `pnpm e2e:session-rotation` use the test login on their own. An opt-in database suite runs through `scripts/secrets/test-login.mjs run`, which gives the command the test address, `MONGODB_DB_NAME` and `RUN_DB_IT=1`, and accepts only a test database name:
 
 ```bash
 node scripts/secrets/test-login.mjs run saha_textile_test -- pnpm --filter @saha-textile/adapters-db-mongo test
@@ -199,9 +195,9 @@ node scripts/secrets/test-login.mjs run saha_textile_test -- pnpm --filter @saha
 
 Two guards keep the working database out of reach. The Mongo adapter's test setup refuses `RUN_DB_IT=1` on any database that is not a test database, and the adapter itself refuses the test login on any other database; an address without `MONGODB_DB_NAME` opens the database the address names, never `saha_textile_local`. `node scripts/secrets/test-login.mjs <database>` prints the address alone, into a pipe only, for a tool that needs it.
 
-Without the file, as on CI, the address carries no login.
+#### End-to-end tests
 
-Local defaults target the Docker MongoDB replica set below, `console` notifications (no real sends), and CORS for the storefront (`:4200`), admin (`:4300`), and persistent developer portal (`127.0.0.1:3457` / `localhost:3457`) so approved Scalar Test Requests can reach the local API.
+`pnpm e2e` runs the Playwright suite against a running shop (`E2E_BASE_URL`, default `https://localhost:4200`) and the API on port 4000. `pnpm e2e:stack` builds production apps, serves them on their own ports and runs the suite against a throwaway database. Both write to `saha_textile_e2e`, or to the database named in `E2E_DATABASE`, which must end in `_e2e` so a mistyped value can never reach the working database. Set `E2E_DATABASE` for a run on its own ports with a database of its own. The stack also uses its own search index, `products_e2e`. Playwright needs the installed Chrome.
 
 ### Local MongoDB (Docker replica set)
 
@@ -214,7 +210,7 @@ pnpm mongo:down     # stop (data volume kept)
 pnpm mongo:wipe     # stop + DELETE the data volume (destructive)
 ```
 
-An older local database can hold data under Mongoose-default collection names such as `authsessions` and `inventoryledgers`. Move it to the declared names once:
+A local database that holds data under Mongoose-default collection names, such as `authsessions` and `inventoryledgers`, is moved to the declared names once:
 
 ```bash
 pnpm mongo:align-collections -- --dry-run   # report only; changes nothing
@@ -223,7 +219,7 @@ pnpm mongo:align-collections                # rename legacy collections to the d
 
 The migration is idempotent. It refuses to merge when both the legacy and declared collections hold data, and it does not run at application startup.
 
-The host URI is `mongodb://127.0.0.1:27017/saha_textile_local?replicaSet=rs0&directConnection=true`. If a native `mongod` already owns port `27017`, set `MONGO_HOST_PORT` in a gitignored `docker/mongo/.env` and mirror it in `apps/api/.env` (`MONGODB_PORT`) — only the host-side port changes.
+The host URI is `mongodb://127.0.0.1:27017/saha_textile_local?replicaSet=rs0&directConnection=true`. If a native `mongod` already owns port `27017`, set `MONGO_HOST_PORT` in a gitignored `docker/mongo/.env` and mirror it in `apps/api/.env` (`MONGODB_PORT`). Only the host-side port changes.
 
 ### Angular runtime config
 
@@ -242,11 +238,11 @@ pnpm --filter @saha-textile/api set:local-credentials -- --i-am-local --audience
 pnpm --filter @saha-textile/api invite:local-admin -- --i-am-local --email you@example.com [--role staff|admin | --role-key store-manager]
 ```
 
-`invite:local-admin` runs the real invite service, with the same token, hash and audit record, and prints the accept link once (`--admin-url` overrides the default `https://localhost:4300`). It exists because an invite link only ever travels in the `admin_invite` email, and locally there is no MSG91. The invitation gives a role and follows the grant rules: it is sent in the name of an active Administrator in the local database, so create one first with `pnpm --filter @saha-textile/api bootstrap:first-admin -- --email you@example.com`. `--role staff` gives the system Staff role, `--role admin` the Administrator role, and `--role-key` any other role by its key. `--first-name` and `--surname` set the names the staff ID is made from. It also refuses databases whose names do not end in `_local`.
+`invite:local-admin` runs the real invite service, with the same token, hash and audit record, and prints the accept link once (`--admin-url` overrides the default `https://localhost:4300`). An invite link travels only in the `admin_invite` email, and a local machine has no MSG91 to send it, so this tool is the local way to invite an admin. The invitation gives a role and follows the grant rules: it is sent in the name of an active Administrator in the local database, so create one first with `pnpm --filter @saha-textile/api bootstrap:first-admin -- --email you@example.com`. `--role staff` gives the system Staff role, `--role admin` the Administrator role, and `--role-key` any other role by its key. `--first-name` and `--surname` set the names the staff ID is made from. It also refuses databases whose names do not end in `_local`.
 
-`seed:local-auth-accounts` writes one account per sign-in shape. `reset:local-customer` returns a real Google or Facebook account to "never signed up" (soft delete plus unlinking its identities) between test rounds. `set:local-credentials` sets a known password, and for admins optionally a PIN, using the API's own argon2 hasher.
+`seed:local-auth-accounts` writes one account per sign-in shape. `reset:local-customer` returns a real Google or Facebook account to "never signed up" (soft delete plus unlinking its identities) between test runs. `set:local-credentials` sets a known password, and for admins optionally a PIN, using the API's own argon2 hasher.
 
-Social sign-in needs real provider accounts and a browser that allows the provider popups. Automated browser panes usually block these popups, so test provider flows in an ordinary Chrome window. The storefront's server-side rendering calls the API over the local TLS certificate. Start it with `NODE_OPTIONS=--use-system-ca` so Node trusts the mkcert authority that `pnpm setup:local-https` installed.
+Social sign-in needs real provider accounts and a browser that allows the provider popups. Automated browsers usually block these popups, so test provider flows in an ordinary Chrome window. The storefront's server-side rendering calls the API over the local TLS certificate. Start it with `NODE_OPTIONS=--use-system-ca` so Node trusts the mkcert authority that `pnpm setup:local-https` installed.
 
 ### Local catalogue and search
 

@@ -21,10 +21,10 @@ The portal contains:
 - Business journeys for shoppers and operators.
 - Guides for the storefront, admin application, API and database.
 - Provider reference material for payments.
-- Tooling pages for the Release Console, the generated references and the live CA questionnaire.
+- Tooling pages for the Release Console, the generated references and the live questionnaire for the chartered accountant (CA).
 - Generated references for components, TypeScript types, HTTP operations and database models.
 
-Engineering Live Context is a separate section. It holds the project roadmap, the decision log, the progress record and the CA questionnaire rounds, with **Questions for our CA** as their live page.
+Engineering Live Context is a separate section. It holds the project roadmap, the decision log, the progress record and the CA questionnaires, with **Questions for our CA** as their live page.
 
 ## Generated references
 
@@ -41,7 +41,7 @@ The command palette (⌘K) searches every page. Its index is generated from page
 
 The complete portal runs on a local server that accepts loopback connections only and requires a local username and password. See [Developer portal commands](/getting-started/local-development#developer-portal-commands). These credentials belong to the portal server and are unrelated to storefront or admin accounts. The local server passes requests under `/live/` to the answers program of the [live CA questionnaire](/tooling/live-ca-questionnaire), when that program runs on the same machine.
 
-The portal can also run from its own image, on a server or this Mac, where it is reached only through a Cloudflare tunnel with Cloudflare Access over the whole host. See [Developer portal](/deployment/overview#developer-portal) in the deployment overview.
+The portal can also run from its own image, on a server or on a developer's Mac, where it is reached only through a Cloudflare tunnel with Cloudflare Access over the whole host. See [Developer portal](/deployment/overview#developer-portal) in the deployment overview.
 
 ## Resolving conflicts
 

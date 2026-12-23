@@ -606,9 +606,11 @@ export class SelfInvoicesService {
 	}
 
 	/**
-	 * D4 (decision D5): a purchase entry's payment, recorded by the purchases page's own step unchanged, then given its
-	 * paper. Purchase bills don't post to the books, so neither does it. N4: a payment of a stock bill is not under
-	 * reverse charge, so the paper is a supplier payment (SP/), counted for the company, at the entry's own location.
+	 * D4 (decision D5): a purchase entry's payment, recorded by the purchases page's own step, and its paper, issued
+	 * in that step's own transaction (numbering review, 23 Dec 2026): either both are saved or neither, so a payment
+	 * is never left without its paper and a double click that loses the entry's version makes no paper. Purchase bills
+	 * don't post to the books, so neither does it. N4: a payment of a stock bill is not under reverse charge, so the
+	 * paper is a supplier payment (SP/), counted for the company, at the entry's own location.
 	 */
 	async payPurchaseEntry(
 		entryId: string,
@@ -617,12 +619,9 @@ export class SelfInvoicesService {
 		now = new Date(),
 	) {
 		const actor = actorOf(principal);
-		const before = new Set((await this.purchases.paymentsFor(entryId)).map((p) => p.id));
-		const entry = await this.purchases.recordPayment(entryId, write, actor);
-		const payment = (await this.purchases.paymentsFor(entryId)).find((p) => !before.has(p.id));
-		if (!payment) throw new ConflictException(accountsRefusal('payment_not_recorded'));
-		const supplier = await this.suppliers.findById(entry.supplierId);
-		const voucher = await this.tx.withTransaction(async (context) => {
+		const papers: PaymentVoucher[] = [];
+		const paid = await this.purchases.recordPayment(entryId, write, actor, async (payment, entry, context) => {
+			const supplier = await this.suppliers.findById(entry.supplierId);
 			const voucherId = `pv_${randomUUID()}`;
 			const issued = await this.numbers.issueMoney(
 				{ money: 'supplierBill' },
@@ -660,13 +659,16 @@ export class SelfInvoicesService {
 				createdBy: actor,
 			});
 			await this.vouchers.insert(made, context);
-			return made;
+			// The transaction may be run again after a passing fault: the paper of the run that is kept is the last one.
+			papers.push(made);
 		});
+		const voucher = papers.at(-1);
+		if (!voucher) throw new ConflictException(accountsRefusal('payment_not_recorded'));
 		await this.log.append(actor, 'paymentVoucher.issue', 'paymentVoucher', voucher.id, [], {
 			number: voucher.number,
-			against: entry.number,
+			against: paid.number,
 		});
-		return { entry, voucher };
+		return { entry: paid, voucher };
 	}
 
 	/**

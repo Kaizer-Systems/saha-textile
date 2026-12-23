@@ -50,6 +50,7 @@ import {
 	supplierItemName,
 	rateNotInForce,
 	rateNotInForceWords,
+	type TransactionContext,
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
@@ -936,7 +937,18 @@ export class PurchaseEntriesService {
 		return this.payments.forEntry(id);
 	}
 
-	async recordPayment(id: string, write: SupplierPaymentWrite, actor: string | null): Promise<PurchaseEntry> {
+	/**
+	 * Records a payment of a posted entry. `withPayment` is work the caller needs done in the payment's own
+	 * transaction, given the payment as saved and the entry it pays: the payment's paper is issued there (numbering
+	 * review, 23 Dec 2026: the payment and its paper were two steps, so a paper that failed left a payment with none).
+	 * If it fails, the payment is not saved either.
+	 */
+	async recordPayment(
+		id: string,
+		write: SupplierPaymentWrite,
+		actor: string | null,
+		withPayment?: (payment: SupplierPayment, entry: PurchaseEntry, context: TransactionContext) => Promise<void>,
+	): Promise<PurchaseEntry> {
 		const entry = await this.load(id);
 		if (entry.status !== 'posted') throw refuse('wrong_status', 'Payments are recorded against a posted entry.');
 		const left = entryOutstanding(entry);
@@ -1012,6 +1024,7 @@ export class PurchaseEntriesService {
 					},
 					context,
 				);
+				await withPayment?.(payment, entry, context);
 				return { ...next, version };
 			}),
 		);

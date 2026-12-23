@@ -9,18 +9,28 @@ import { SandboxConfigError, sandboxModeProblems } from './sandbox-mode';
  *
  * `z.coerce.boolean()` cannot be used: it applies JavaScript truthiness, under which the
  * string `'false'` is `true` — so an operator disabling a flag would silently enable it.
+ *
+ * Unset (and blank, which `withoutBlankSettings` makes unset) is the fallback. `true`, `1`, `false` and `0` are
+ * read in any letter case. Anything else refuses to start: a flag written `yes` or `on` is never quietly taken
+ * as off, which for an opt-out flag such as COOKIE_SECURE would be the unsafe value.
  */
-const boolStringWithDefault = (fallback: 'true' | 'false') =>
+const boolStringWithDefault = (name: string, fallback: 'true' | 'false') =>
 	z
 		.string()
-		.default(fallback)
-		.transform((v) => v === 'true' || v === '1');
+		.optional()
+		.transform((given, ctx) => {
+			const value = (given ?? fallback).trim().toLowerCase();
+			if (value === 'true' || value === '1') return true;
+			if (value === 'false' || value === '0') return false;
+			ctx.addIssue({ code: 'custom', message: `${name} must be true or false` });
+			return z.NEVER;
+		});
 
 /** Opt-IN flag: absent means off. */
-const boolString = boolStringWithDefault('false');
+const boolString = (name: string) => boolStringWithDefault(name, 'false');
 
 /** Opt-OUT flag: absent means on, so a forgotten variable fails closed rather than open. */
-const secureBoolString = boolStringWithDefault('true');
+const secureBoolString = (name: string) => boolStringWithDefault(name, 'true');
 
 /** An absolute URL. `URL.canParse` rather than a regex: the platform already owns this grammar. */
 const AbsoluteUrl = z
@@ -138,7 +148,7 @@ const ConfigSchema = z.object({
 		),
 	// Behind Cloudflare → Nginx in deploys: trust the proxy chain and read the
 	// real client IP from CLIENT_IP_HEADER (cf-connecting-ip) for rate-limit/audit.
-	trustProxy: boolString,
+	trustProxy: boolString('TRUST_PROXY'),
 	clientIpHeader: z.string().optional(),
 	/** Pino level for request/application logs. `silent` is used by tests. */
 	logLevel: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
@@ -198,7 +208,7 @@ const ConfigSchema = z.object({
 		 * production Nginx does that, and the API speaks plain HTTP behind it while the
 		 * browser is still on HTTPS. Only the browser-facing scheme matters here.
 		 */
-		secure: secureBoolString,
+		secure: secureBoolString('COOKIE_SECURE'),
 	}),
 	/**
 	 * Optional TLS for the API's own listener — local development only.
@@ -206,10 +216,30 @@ const ConfigSchema = z.object({
 	 * Absent in deploys, where Nginx terminates TLS. Both must be set or neither; a
 	 * half-configured pair is a configuration error rather than a silent downgrade.
 	 */
-	tls: z.object({
-		certFile: z.string().optional(),
-		keyFile: z.string().optional(),
-	}),
+	tls: z
+		.object({
+			certFile: z.string().optional(),
+			keyFile: z.string().optional(),
+		})
+		.superRefine((tls, ctx) => {
+			// One half alone would leave the listener on plain HTTP while its settings ask for HTTPS.
+			if (tls.certFile && !tls.keyFile)
+				ctx.addIssue({
+					code: 'custom',
+					path: ['keyFile'],
+					message:
+						'TLS_CERT_FILE is set and TLS_KEY_FILE is missing: the API will not serve plain HTTP in its place. ' +
+						'Set TLS_KEY_FILE to the private key file as well, or unset TLS_CERT_FILE.',
+				});
+			if (tls.keyFile && !tls.certFile)
+				ctx.addIssue({
+					code: 'custom',
+					path: ['certFile'],
+					message:
+						'TLS_KEY_FILE is set and TLS_CERT_FILE is missing: the API will not serve plain HTTP in its place. ' +
+						'Set TLS_CERT_FILE to the certificate file as well, or unset TLS_KEY_FILE.',
+				});
+		}),
 	// MSG91 is the primary provider behind NotificationPort (SMS/WhatsApp/Email).
 	// `console` logs instead of sending (local/test). Email fallback adapters are
 	// optional and never primary.
@@ -565,7 +595,7 @@ const ConfigSchema = z.object({
 	media: z
 		.object({
 			workerConcurrency: z.coerce.number().int().min(1).max(8).default(2),
-			gcLive: boolString,
+			gcLive: boolString('MEDIA_GC_LIVE'),
 			cloudflareZoneId: z.string().min(1).optional(),
 			cloudflarePurgeToken: z.string().min(1).optional(),
 			youtubeApiKey: z.string().min(1).optional(),
@@ -622,7 +652,8 @@ export const APP_CONFIG = Symbol('APP_CONFIG');
  * once (`DeploymentConfigError`). Both happen before anything connects or listens, so a strict
  * deployment that is misconfigured never serves a request.
  */
-export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
+export function loadConfig(given: NodeJS.ProcessEnv = process.env): AppConfig {
+	const env = withoutBlankSettings(given);
 	const config = parseConfig(env);
 	// Before the deployment rules, and on every machine: a sandbox that could reach live data never starts.
 	const sandbox = sandboxModeProblems(config, env);
@@ -630,6 +661,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
 	const problems = deploymentHardeningProblems(config, env);
 	if (problems.length > 0) throw new DeploymentConfigError(problems);
 	return config;
+}
+
+/**
+ * Blank means unset, for every setting at once: a name left empty in a settings file (`COOKIE_SECURE=`), or holding
+ * only spaces, is taken out before anything is parsed, so it gets the same value and the same rules as a name that
+ * is not there. No setting can skip the rule by how it is read below, and an opt-out flag left blank keeps its safe
+ * value. A value with text keeps its text as written.
+ */
+export function withoutBlankSettings(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+	return Object.fromEntries(Object.entries(env).filter(([, value]) => value !== undefined && value.trim() !== ''));
 }
 
 function parseConfig(env: NodeJS.ProcessEnv): AppConfig {

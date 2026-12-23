@@ -67,7 +67,8 @@ const REDACTED_LOG_PATHS = [
  * read only when `TLS_CERT_FILE`/`TLS_KEY_FILE` are set, and its absence is not an error.
  *
  * Never falls back to a generated or bundled certificate: a server that silently serves TLS
- * nobody verified is worse than one that serves none.
+ * nobody verified is worse than one that serves none. One half of the pair without the other never
+ * reaches here: the configuration refuses it, naming the missing half (`app-config.ts`, `tls`).
  */
 function readTlsMaterial(config: AppConfig): { key: Buffer; cert: Buffer } | null {
 	if (!config.tls.certFile || !config.tls.keyFile) return null;

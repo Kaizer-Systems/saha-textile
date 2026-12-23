@@ -41,7 +41,7 @@ The **Deploy without it?** column answers for a server (`development`, `staging`
 | Set for you       | Compose, the release or the deploy writes it. It is never stored in Infisical                                                |
 | Never on a server | For a developer machine or a test run. The renderer leaves it out of every release                                           |
 
-A blank entry in Infisical is the same as no entry: the renderer leaves blank names out of every file it writes. The API validates every setting once at start with zod. On a server it then applies the checks under [What a server refuses](#what-a-server-refuses) and exits with the whole list of problems, naming settings and never values.
+A blank entry in Infisical is the same as no entry: the renderer leaves blank names out of every file it writes. The API applies the same rule to whatever file it is given: a name left empty (`COOKIE_SECURE=`) or holding only spaces is taken out before anything is read (`withoutBlankSettings` in `app-config.ts`), so it gets the default and the rules of a name that is not there. A flag (`COOKIE_SECURE`, `TRUST_PROXY`, `MEDIA_GC_LIVE`) reads `true`, `1`, `false` and `0` in any letter case and refuses to start on any other word, so `yes` or `on` is never taken as off. The API validates every setting once at start with zod. On a server it then applies the checks under [What a server refuses](#what-a-server-refuses) and exits with the whole list of problems, naming settings and never values.
 
 ## API and worker
 
@@ -265,8 +265,8 @@ The renderer leaves these out of every release.
 | Name                   | Purpose                                                                                                                   |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------- |
 | `OTP_LOCAL_FIXED_CODE` | A fixed six-digit code issued in place of a random one. Refused in a production build and with any provider but `console` |
-| `TLS_CERT_FILE`        | The API's own certificate for local HTTPS. Without both files the API listens over plain HTTP                             |
-| `TLS_KEY_FILE`         | Its key                                                                                                                   |
+| `TLS_CERT_FILE`        | The API's own certificate for local HTTPS. With neither file set the API listens over plain HTTP                          |
+| `TLS_KEY_FILE`         | Its key. With one of the two set and the other missing the API refuses to start and names the missing one                 |
 | `GEO_DATA_DIR`         | A local folder of country, State, phone and PIN data, read in place of the bucket's `geo/` files                          |
 | `JOB_SPEED`            | Divides every timed job's interval (1 to 3600). The two-copies test run sets it so that rounds collide                    |
 

@@ -186,7 +186,7 @@ The builder adds nothing before the first paint. What the page does to keep layo
 
 - The header's cart and account load their code after the first paint, and the count still follows the cart.
 - Search loads with the page rather than on the first tap, so the box takes the cursor and lists its full suggestions at once (`e2e/search.spec.ts`).
-- বাংলা pages preload their Bengali text font (`core/i18n/locale-fonts.ts`), so the cookie box's heading stays still when it arrives. The preload adds about 106 KB to a phone's simulated first load.
+- বাংলা pages preload their Bengali text font (`core/i18n/locale-fonts.ts`), so the cookie box's heading stays still when it arrives.
 - The video cards' date and title use the blog card's heading markup (`p.h6`, `h3.h5`), so headings stay in order.
 
 ## Limitations

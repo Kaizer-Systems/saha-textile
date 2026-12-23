@@ -33,6 +33,21 @@ export class OrderService {
 		);
 	}
 
+	/**
+	 * A tax invoice of one of the shopper's own orders, read with the session so it can be saved (Order to Invoice
+	 * brief, pictures 6 and 10: "the invoice to download").
+	 */
+	invoiceFile(orderNumber: string, invoiceId: string): Observable<Blob> {
+		return from(runtimeConfigReady).pipe(
+			switchMap(() =>
+				this.http.get(
+					`${runtimeConfig.apiUrl}/orders/mine/${encodeURIComponent(orderNumber)}/invoices/${encodeURIComponent(invoiceId)}/pdf`,
+					{ ...this.withCookies, responseType: 'blob' },
+				),
+			),
+		);
+	}
+
 	/** One of the shopper's own orders by its number (E05). */
 	one(orderNumber: string): Observable<ShopOrderView> {
 		return from(runtimeConfigReady).pipe(

@@ -146,6 +146,18 @@ Money held for a buyer shows in three places beside the order's own **Held** car
 
 A fifth choice, counting held money against what a business buyer owes on unpaid invoices, waits for the CA's answer (round 4 question W1.10); until then held money has its four choices.
 
+### Nothing is lost from an order
+
+A piece a stock-out note left out never disappears from its order (pictures 5 and 6 of the Order to Invoice brief, approved 22 December 2026). The order line keeps its quantity and its `leftOut` and `swapped` records; what the screens draw is worked out from them at each read by one rule, core-domain `lineTrail`:
+
+- **A line with pieces left out is two rows.** The pieces that go ("2 of 3 ordered") and the pieces left out, crossed out, with the reason from the note. A line left out whole is one crossed-out row. The left-out row takes its share of the line total rounded half up to the paisa and the other row takes the rest, so the two rows add up to the line total exactly, in rupees and in the currency paid. The row totals are before coupons, as every line total in the items table is; the Summary's "Left out" is the order money rule's figure, after coupons.
+- **The admin's order page** reads the rows from `GET /admin/orders/:id` (`lineTrail`). A row on an issued tax invoice whose order has no parcel yet reads "Waiting to ship". A swapped piece says "Piece swapped: the first was stained" under its status. The left-out row carries "Replaced by ST-…" for each of the buyer's other orders the held money was used on (`replacedBy`, read from `moneyLeft.usedOn`, the record the money itself keeps).
+- **The Summary** shows "Moved to another order" with the amount the buyer used on another item.
+- **The "Money left over" card** appears once held money has been used on another order. It names the amount, the order (a link), the day, the buyer, what that order holds and comes to, and what more was paid on it and how (`moneyUsed`; the other order's facts are read from that order at each request, never copied).
+- **History is a list.** Each row says when and who above, then what happened, then a chip for each message that went to the customer. It holds what the four-column table held and fits a phone.
+- **The buyer's order page** on the website shows the same rows (`GET /orders/mine/:orderNumber`, `lines[].trail`): "1 of 3 couldn't be sent: damaged" and "Replaced by order ST-… at your choice". The buyer is told why in three plain words at most (damaged, stained, not available); staff's own comment, the photos and the note's number stay in the admin. The Summary gains "Couldn't be sent" and ends on "On your invoice". A "Your money" card says what was paid, what the invoice is, and where the rest went: to another of their orders, to their wallet, refunded, or still held for them.
+- **The buyer's tax invoices.** Every tax invoice in force is listed on the buyer's order page with a Download link. An order from two shops has two and says why. `GET /orders/mine/:orderNumber/invoices/:invoiceId/pdf` takes a storefront session only, checks that the order is the signed-in shopper's own and that the invoice is one of that order's invoices in force, and answers "not found" otherwise. It prints the "original for recipient" copy through `InvoicePdfService`, the same step the admin's print uses, so the buyer's copy is the paper in the books.
+
 ## Creating an order
 
 The cart on Create order is priced exactly as the shop prices it; for a business on a live zone the zone prices the piece itself and add-ons such as stitching keep their listed price. The currency can be switched at any time: amounts convert at the stored rate plus the PayPal markup, while payments taken by hand stay in rupees at rupee prices.

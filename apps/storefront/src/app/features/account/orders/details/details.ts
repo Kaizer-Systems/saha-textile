@@ -1,20 +1,22 @@
-import { DatePipe } from '@angular/common';
-import { Component, computed, inject } from '@angular/core';
+import { DatePipe, NgTemplateOutlet } from '@angular/common';
+import { Component, computed, inject, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, RouterModule } from '@angular/router';
 
 import { TranslocoModule } from '@jsverse/transloco';
-import { map } from 'rxjs';
+import { firstValueFrom, map } from 'rxjs';
 
 import { orderGiftWords } from '@core/gift-cards/gift-card-words';
 import { ACTIVE_LOCALE } from '@core/i18n/active-locale';
 import { injectMyOrderQuery } from '@data-access/queries/order.queries';
+import { OrderService } from '@data-access/services/order.service';
 import { ORDER_STEPS, orderStepRank } from '@shared/ui/order-progress/order-steps';
 
 import { orderSaved } from '../order-lines/order-line-groups';
 import { OrderLines } from '../order-lines/order-lines';
 import { orderMoney, orderPill } from '../order-money';
 import { isSplit, parcelBlocks, splitFact, wherePieces } from '../order-parcels';
+import { lineParts, notSentKey, piecesNotSent } from '../order-trail';
 
 import type { OrderStatus, ShopOrderLine, ShopOrderView } from '@saha-textile/contracts';
 
@@ -71,7 +73,7 @@ export function dueSentences(order: ShopOrderView): DueSentence[] {
 	selector: 'app-order-details',
 	templateUrl: './details.html',
 	styleUrls: ['./details.scss'],
-	imports: [DatePipe, TranslocoModule, OrderLines],
+	imports: [DatePipe, NgTemplateOutlet, RouterModule, TranslocoModule, OrderLines],
 })
 export class OrderDetails {
 	private readonly route = inject(ActivatedRoute);
@@ -161,6 +163,54 @@ export class OrderDetails {
 	/** A phone number as a dialable link: digits and the leading plus only. */
 	telOf(phone: string): string {
 		return phone.replace(/[^\d+]/g, '');
+	}
+
+	/** Order to Invoice brief, picture 6: a line's rows (two when some of its pieces couldn't be sent). */
+	readonly parts = lineParts;
+	readonly notSentKey = notSentKey;
+	/** Pieces that couldn't be sent, and the pieces that go (the parcel chip counts only those). */
+	readonly notSentPieces = computed(() => piecesNotSent(this.order()?.lines ?? []));
+	readonly sentPieces = computed(() => (this.order()?.pieces ?? 0) - this.notSentPieces());
+
+	/**
+	 * Picture 10: "Together they come to what you paid" is said only when it is so: a rupee order, nothing left out,
+	 * and the invoices adding up to what was paid.
+	 */
+	readonly invoicesAreAllPaid = computed(() => {
+		const order = this.order();
+		return (
+			!!order &&
+			!order.notSent &&
+			order.currency === 'INR' &&
+			order.paid !== null &&
+			order.paid === order.invoicedINR
+		);
+	});
+
+	private readonly orders = inject(OrderService);
+	/** The invoice being fetched (its link waits), and whether the last download failed. */
+	readonly downloading = signal<string | null>(null);
+	readonly downloadFailed = signal(false);
+
+	/** Pictures 6 and 10: saves one of the order's tax invoices as a PDF, read with the shopper's own session. */
+	async download(invoice: { id: string; number: string }): Promise<void> {
+		const order = this.order();
+		if (!order || this.downloading()) return;
+		this.downloading.set(invoice.id);
+		this.downloadFailed.set(false);
+		try {
+			const file = await firstValueFrom(this.orders.invoiceFile(order.orderNumber, invoice.id));
+			const url = URL.createObjectURL(file);
+			const link = document.createElement('a');
+			link.href = url;
+			link.download = `${invoice.number.replace(/\//g, '-')}.pdf`;
+			link.click();
+			URL.revokeObjectURL(url);
+		} catch {
+			this.downloadFailed.set(true);
+		} finally {
+			this.downloading.set(null);
+		}
 	}
 
 	/** Lines of their own and free items: the parcel's item count. */

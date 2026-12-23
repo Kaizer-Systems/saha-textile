@@ -1,10 +1,12 @@
 @let o = order();
 <ul class="st-order-lines">
-	@for (group of groups(); track group.line.lineId) { @let line = group.line;
+	<!-- Picture 6: a line with pieces that couldn't be sent is two cards, what is sent and what couldn't be. -->
+	@for (group of groups(); track group.line.lineId) { @let line = group.line; @for (part of parts(line); track
+	part.key) {
 	<li
 		class="st-order-line"
 		[class.is-set]="line.role === 'bundle'"
-		[class.has-kids]="group.children.length > 0"
+		[class.has-kids]="$first && group.children.length > 0"
 	>
 		<div class="st-order-line-main">
 			<img
@@ -21,7 +23,23 @@
 				<span class="st-piece-chip is-set">{{ 'cart_set_chip' | transloco }}</span>
 				}
 				<h6 class="st-order-line-name">{{ line.title }}</h6>
-				@if (where()[line.lineId]; as parts) {
+				@if (part.left) {
+				<small class="d-block text-danger fw-normal">
+					{{ notSentKey(part) | transloco: { count: part.quantity, of: part.ofOrdered, why: part.reason ?
+					('my_order_why_' + part.reason | transloco) : '' } }}
+				</small>
+				@for (other of replacedBy(); track other) {
+				<small class="d-block fw-normal">
+					{{ 'my_order_replaced_by_lead' | transloco }}
+					<a
+						class="text-nowrap"
+						[routerLink]="['/account/order/details', other]"
+					>
+						{{ other }}
+					</a>
+					{{ 'my_order_replaced_by_rest' | transloco }}
+				</small>
+				} } @if (where()[line.lineId]; as parts) {
 				<!-- OD11 S1–S2: which parcel holds the piece. -->
 				<span class="st-piece-chip">
 					@for (part of parts; track $index) { {{ part.key | transloco: part.params }}@if (!$last) { · } }
@@ -60,10 +78,14 @@
 			</div>
 		</div>
 		<div class="st-order-line-money">
-			<span>{{ money(line.unitPrice, o.currency) }} × {{ line.quantity }}</span>
-			<b>{{ money(line.lineTotal, o.currency) }}</b>
+			<span>{{ money(line.unitPrice, o.currency) }} × {{ part.quantity }}</span>
+			@if (part.left) {
+			<b><s class="text-muted">{{ money(part.total, o.currency) }}</s></b>
+			} @else {
+			<b>{{ money(part.total, o.currency) }}</b>
+			}
 		</div>
-		@if (group.children.length) {
+		@if ($first && group.children.length) {
 		<ol class="st-order-kids">
 			@for (child of group.children; track child.line.lineId) { @let kid = child.line;
 			<li
@@ -112,5 +134,5 @@
 		</ol>
 		}
 	</li>
-	}
+	} }
 </ul>

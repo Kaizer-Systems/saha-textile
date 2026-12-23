@@ -1,8 +1,10 @@
 import { Component, computed, input } from '@angular/core';
+import { RouterModule } from '@angular/router';
 
 import { TranslocoModule } from '@jsverse/transloco';
 
 import { orderMoney } from '../order-money';
+import { lineParts, notSentKey } from '../order-trail';
 import { orderLineGroups } from './order-line-groups';
 
 import type { Phrase } from '../order-parcels';
@@ -18,7 +20,7 @@ import type { ShopOrderView } from '@saha-textile/contracts';
 	selector: 'app-order-lines',
 	templateUrl: './order-lines.html',
 	styleUrls: ['./order-lines.scss'],
-	imports: [TranslocoModule],
+	imports: [TranslocoModule, RouterModule],
 })
 export class OrderLines {
 	readonly order = input.required<ShopOrderView>();
@@ -27,4 +29,9 @@ export class OrderLines {
 
 	readonly groups = computed(() => orderLineGroups(this.order().lines));
 	readonly money = orderMoney;
+	/** Picture 6: a line's rows (two when some of its pieces couldn't be sent), and the words under the second. */
+	readonly parts = lineParts;
+	readonly notSentKey = notSentKey;
+	/** The buyer's other orders that took the place of the pieces that couldn't be sent. */
+	readonly replacedBy = computed(() => this.order().notSent?.replacedBy ?? []);
 }

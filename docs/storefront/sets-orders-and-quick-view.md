@@ -76,6 +76,15 @@ adds that the link went by email and SMS, or by email alone for a £ or $ link, 
 
 An order that was never paid and was cancelled shows **Cancelled because it wasn’t paid. Nothing was charged.**
 
+### Pieces that couldn't be sent, and the tax invoices
+
+Since the Order to Invoice flow (pictures 6 and 10 of its brief, approved 22 December 2026) the page also shows what became of every piece and every rupee:
+
+- A line with pieces that couldn't be sent is drawn as two rows (two cards on phones and tablets): the pieces being sent, and the pieces that couldn't be, with the total crossed out, "1 of 3 couldn't be sent: damaged" and, when the shopper chose another item with the money, "Replaced by order ST-… at your choice" linking to that order. The rows come from the server (`lines[].trail`); `order-trail.ts` only lays them out.
+- The facts line says "2 items · 4 pieces" and the parcel chip counts only the pieces being sent.
+- The Summary gains "Couldn't be sent" and, once the invoice is made, ends on "On your invoice" (in rupees, as a tax invoice always is).
+- A card under Delivery lists every tax invoice in force with a Download link (`GET /orders/mine/:number/invoices/:invoiceId/pdf`, read with the session and saved as a file). It is headed "Tax invoices"; an order from two shops says why it has two. When pieces couldn't be sent it is headed "Your money" and first says what was paid, what the invoice is, and where the rest went (`notSent`): to another of the shopper's orders, to their wallet, refunded, or still held for them.
+
 ## Limitations
 
 - The status steps panel scrolls sideways on narrow phones.

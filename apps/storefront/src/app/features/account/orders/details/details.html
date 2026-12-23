@@ -57,15 +57,17 @@
 						aria-hidden="true"
 					></i>
 					{{ (itemCount() === 1 ? 'my_order_item_count_one' : 'my_order_item_count') | transloco: { count:
-					itemCount() } }}
+					itemCount() } }}@if (notSentPieces()) {
+					<!-- Picture 6: with pieces that couldn't be sent, the pieces ordered are said beside the items. -->
+					· {{ 'my_order_piece_count' | transloco: { count: o.pieces } }} }
 				</span>
 				<span class="st-piece-chip">
 					<i
 						class="ri-archive-line"
 						aria-hidden="true"
 					></i>
-					@if (splitFact(); as fact) { {{ fact.key | transloco: fact.params }} } @else { {{ (o.pieces === 1 ?
-					'my_order_one_parcel_one' : 'my_order_one_parcel') | transloco: { count: o.pieces } }} }
+					@if (splitFact(); as fact) { {{ fact.key | transloco: fact.params }} } @else { {{ (sentPieces() ===
+					1 ? 'my_order_one_parcel_one' : 'my_order_one_parcel') | transloco: { count: sentPieces() } }} }
 				</span>
 				@if (o.freeItems) {
 				<span class="st-piece-chip is-free">
@@ -174,7 +176,9 @@
 				<!-- What was bought, as a tree (E05): a set's line, then its pieces, their free items and its extras. -->
 				<table class="product-table my-order-lines table">
 					<tbody>
-						@for (line of o.lines; track line.lineId) { @let depth = depthOf(line);
+						<!-- Picture 6: a line with pieces that couldn't be sent is two rows, what is sent and what couldn't be. -->
+						@for (line of o.lines; track line.lineId) { @let depth = depthOf(line); @for (part of
+						parts(line); track part.key) {
 						<tr
 							[class.mo-group]="line.role === 'bundle' || (!depth && childCounts(line).free > 0)"
 							[class.mo-child]="depth > 0"
@@ -197,9 +201,25 @@
 								<span>@if (line.role === 'piece') { {{ pieceNumber(line) }}. }{{ line.title }}</span>
 								} @else {
 								<h6>{{ line.title }}</h6>
-								} @if (where()[line.lineId]; as parts) {
+								} @if (part.left) {
+								<small class="d-block text-danger fw-normal">
+									{{ notSentKey(part) | transloco: { count: part.quantity, of: part.ofOrdered, why:
+									part.reason ? ('my_order_why_' + part.reason | transloco) : '' } }}
+								</small>
+								@for (other of o.notSent?.replacedBy ?? []; track other) {
+								<small class="d-block fw-normal">
+									{{ 'my_order_replaced_by_lead' | transloco }}
+									<a
+										class="text-nowrap"
+										[routerLink]="['/account/order/details', other]"
+									>
+										{{ other }}
+									</a>
+									{{ 'my_order_replaced_by_rest' | transloco }}
+								</small>
+								} } @else if (where()[line.lineId]; as places) {
 								<span class="st-piece-chip mt-1">
-									@for (part of parts; track $index) { {{ part.key | transloco: part.params }}@if
+									@for (place of places; track $index) { {{ place.key | transloco: place.params }}@if
 									(!$last) { · } }
 								</span>
 								} @if (line.role === 'bundle' && line.set) { @let counts = childCounts(line);
@@ -241,20 +261,23 @@
 							</td>
 							<td>
 								@if (depth) {
-								<small class="text-content">× {{ line.quantity }}</small>
+								<small class="text-content">× {{ part.quantity }}</small>
 								} @else {
 								<h6 class="text-content">{{ 'quantity' | transloco }}</h6>
-								<h6>{{ line.quantity }}</h6>
+								<h6>{{ part.quantity }}</h6>
 								}
 							</td>
 							<td>
 								@if (!depth) {
 								<h6 class="text-content">{{ 'total' | transloco }}</h6>
-								<h6>{{ money(line.lineTotal, o.currency) }}</h6>
-								}
+								@if (part.left) {
+								<h6><s class="text-muted">{{ money(part.total, o.currency) }}</s></h6>
+								} @else {
+								<h6>{{ money(part.total, o.currency) }}</h6>
+								} }
 							</td>
 						</tr>
-						}
+						} }
 					</tbody>
 				</table>
 			</div>
@@ -271,7 +294,13 @@
 								{{ 'my_order_items' | transloco }}
 								<span>{{ money(o.goods, o.currency) }}</span>
 							</li>
-							@if (o.freeItems) {
+							@if (o.notSent; as gone) {
+							<!-- Picture 6: what the pieces that couldn't be sent came to comes off. -->
+							<li>
+								{{ 'my_order_not_sent_row' | transloco }}
+								<span>− {{ money(gone.amount, o.currency) }}</span>
+							</li>
+							} @if (o.freeItems) {
 							<li class="text-success">
 								{{ 'my_order_free_items' | transloco: { count: o.freeItems } }}
 								<span>{{ money(0, o.currency) }}</span>
@@ -291,11 +320,18 @@
 								{{ 'my_order_extra_delivery' | transloco: { n: extra.parcel } }}
 								<span>{{ money(extra.amount, o.currency) }}</span>
 							</li>
-							}
+							} @if (o.notSent && o.invoicedINR !== undefined) {
+							<!-- Picture 6: once the invoice is made the order ends on what it states (always in rupees). -->
+							<li class="st-order-total">
+								{{ 'my_order_on_invoice' | transloco }}
+								<span>{{ money(o.invoicedINR, 'INR') }}</span>
+							</li>
+							} @else {
 							<li class="st-order-total">
 								{{ 'my_order_total_incl_gst' | transloco }}
 								<span>{{ money(total(), o.currency) }}</span>
 							</li>
+							}
 						</ul>
 						@if (gift().paid.length) {
 						<!-- Gift cards: what the gift card balance paid, and from which cards. -->
@@ -419,10 +455,131 @@
 					</ul>
 				</div>
 			</div>
+			<ng-container *ngTemplateOutlet="papers; context: { o }" />
+		</div>
+		} @else {
+		<div class="col-12">
+			<ng-container *ngTemplateOutlet="papers; context: { o }" />
 		</div>
 		}
 	</div>
 </div>
+<!-- Pictures 6 and 10: the buyer's tax invoices to download; with pieces that couldn't be sent, first what was paid,
+	 what the invoice is, and where the rest went. -->
+<ng-template
+	#papers
+	let-o="o"
+>
+	@if (o.invoices?.length || o.notSent) {
+	<div
+		class="card"
+		id="my_order_papers"
+	>
+		<div class="card-body">
+			<h3 class="fw-semibold mb-3">
+				{{ (o.notSent ? 'my_order_your_money' : 'my_order_tax_invoices') | transloco }}
+			</h3>
+			<ul class="st-order-delivery">
+				@if (o.notSent; as gone) { @if (o.paid !== null && o.invoicedINR !== undefined) {
+				<li class="d-flex align-items-start gap-2">
+					<i
+						class="ri-wallet-3-line"
+						aria-hidden="true"
+					></i>
+					<div>
+						{{ 'my_order_you_paid' | transloco }}
+						<b>{{ money(o.paid, o.currency) }}</b>
+						{{ 'my_order_your_invoice_is' | transloco }}
+						<b>{{ money(o.invoicedINR, 'INR') }}</b>
+					</div>
+				</li>
+				} @for (use of gone.usedOn; track $index) {
+				<li class="d-flex align-items-start gap-2">
+					<i
+						class="ri-arrow-right-line"
+						aria-hidden="true"
+					></i>
+					<div>
+						{{ 'my_order_left_went_the' | transloco }}
+						<b>{{ money(use.amount, o.currency) }}</b>
+						{{ 'my_order_left_went_to' | transloco }}
+						<a
+							class="text-nowrap"
+							[routerLink]="['/account/order/details', use.orderNumber]"
+						>
+							{{ use.orderNumber }}
+						</a>
+						{{ 'my_order_left_went_on' | transloco: { date: (use.at | date: 'd MMM') } }}
+					</div>
+				</li>
+				} @for (back of gone.givenBack; track $index) {
+				<li class="d-flex align-items-start gap-2">
+					<i
+						class="ri-arrow-go-back-line"
+						aria-hidden="true"
+					></i>
+					<div>
+						<b>{{ money(back.amount, o.currency) }}</b>
+						{{ 'my_order_left_back_' + back.how | transloco: { date: (back.at | date: 'd MMM') } }}
+					</div>
+				</li>
+				} @if (gone.held > 0) {
+				<li class="d-flex align-items-start gap-2">
+					<i
+						class="ri-time-line"
+						aria-hidden="true"
+					></i>
+					<div>
+						<b>{{ money(gone.held, o.currency) }}</b>
+						{{ 'my_order_left_held' | transloco }}
+					</div>
+				</li>
+				} } @for (invoice of o.invoices ?? []; track invoice.id) {
+				<li class="d-flex align-items-start gap-2">
+					<i
+						class="ri-file-text-line"
+						aria-hidden="true"
+					></i>
+					<div>
+						@if (o.notSent) {
+						<b class="text-nowrap">{{ invoice.number }}</b>
+						· {{ money(invoice.totalINR, 'INR') }} } @else {
+						<b>{{ invoice.number }}</b>
+						<div>
+							{{ invoice.items.join(', ') }}
+							<span class="text-nowrap">· {{ money(invoice.totalINR, 'INR') }}</span>
+						</div>
+						}
+						<a
+							href="javascript:void(0)"
+							class="fw-bold text-decoration-underline d-block"
+							[attr.aria-busy]="downloading() === invoice.id"
+							(click)="download(invoice)"
+						>
+							{{ 'my_order_download' | transloco }}
+						</a>
+					</div>
+				</li>
+				}
+			</ul>
+			@if (downloadFailed()) {
+			<p
+				class="st-order-note mt-2 mb-0"
+				role="alert"
+			>
+				{{ 'my_order_download_failed' | transloco }}
+			</p>
+			} @if ((o.invoiceShops ?? 0) > 1) {
+			<p class="text-content mt-3 mb-0">
+				{{ (o.invoiceShops === 2 && o.invoices?.length === 2 ? 'my_order_two_shops' : 'my_order_many_shops') |
+				transloco: { shops: o.invoiceShops, count: o.invoices?.length } }} @if (invoicesAreAllPaid()) { {{
+				'my_order_invoices_sum' | transloco }} }
+			</p>
+			}
+		</div>
+	</div>
+	}
+</ng-template>
 } @else if (missing()) {
 <p class="text-content">{{ 'my_order_not_found' | transloco }}</p>
 }

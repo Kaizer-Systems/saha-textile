@@ -159,7 +159,7 @@ How charges, rule sets and exceptions resolve is on [Shipping](./shipping.md).
 
 ## Options and variants
 
-Option groups are added on the Inventory tab from the attributes defined under **Products › Attributes**. A product may use an attribute once. Each group has:
+Option groups are added on the Inventory tab from the attributes defined under [Products › Attributes](./attributes.md). A product may use an attribute once. Each group has:
 
 | Field             | Meaning                                                                                                                                                                   |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

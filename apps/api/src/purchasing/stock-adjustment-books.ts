@@ -5,6 +5,7 @@ import type {
 	AdjustmentPreview,
 	AdjustmentRequest,
 	InventoryReasonCode,
+	NumberHolder,
 } from '@saha-textile/contracts';
 import {
 	adjustmentInputTaxINR,
@@ -63,8 +64,13 @@ export class StockAdjustmentBooks {
 	}
 
 	/** Inside the posting's transaction, before the stock moves: its SA number (the stock ledger row carries it). */
-	number(context: TransactionContext, at = new Date()): Promise<string> {
-		return this.numbers.issue('stockAdjustment', { date: at }, context);
+	number(
+		context: TransactionContext,
+		at = new Date(),
+		/** The record the number is for and the person, for the register of issued numbers, where the caller has them. */
+		of: { holder?: NumberHolder; by?: string | null } = {},
+	): Promise<string> {
+		return this.numbers.issue('stockAdjustment', { date: at, ...of }, context);
 	}
 
 	/** Inside the same transaction, once the stock has moved: the voucher, and the fields the adjustment keeps. */
@@ -109,7 +115,11 @@ export class StockAdjustmentBooks {
 		actor: string | null,
 		at = new Date(),
 	): Promise<{ number: string; journalNumber: string | null }> {
-		const number = await this.numbers.issue('stockAdjustment', { date: at }, context);
+		const number = await this.numbers.issue(
+			'stockAdjustment',
+			{ date: at, holder: { kind: 'stockAdjustment', id: reversalId }, by: actor },
+			context,
+		);
 		const journalNumber = await this.books.stockAdjustmentReversed(
 			{
 				id: original.id,

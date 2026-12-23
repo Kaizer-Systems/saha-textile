@@ -623,7 +623,9 @@ export class StockCountsService {
 		const posted = await this.support
 			.inTransaction(async (context) => {
 				// The stock adjustment number is taken first, so the stock rows and the vouchers carry it.
-				const adjustmentNumber = books ? await books.number(context, booksAt) : null;
+				const adjustmentNumber = books
+					? await books.number(context, booksAt, { holder: { kind: 'stockCount', id: fresh.id }, by: actor })
+					: null;
 				// §1: the vouchers are booked where the stock was corrected.
 				const correctedAt = await this.writer.placeOf(fresh.locationId);
 				// Audit R-04: the layers each shortage drew, so its input tax goes back at the rates they came in at.

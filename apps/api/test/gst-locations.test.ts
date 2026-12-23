@@ -88,6 +88,21 @@ describe('a GSTIN’s locations (audit V-02)', () => {
 		expect(await more.places.registrationOf('loc_guwahati')).toBeNull();
 	});
 
+	it('names the registration a location’s documents are numbered under: its own, else the home registration', async () => {
+		const guwahati = { ...LOCATIONS[1], id: 'loc_guwahati', stateCode: '18' };
+		const { places } = build({ gstin: '19DBYPS6736R1ZZ', locations: [...LOCATIONS, guwahati] });
+		expect(await places.registrationIdAt('loc_agartala')).toBe('reg_tr');
+		expect(await places.registrationIdAt('loc_hindustan_park')).toBe('reg_wb');
+		// Until the owner decides V-02, a store in another State with no registration of its own, and a location no
+		// longer listed, take the home registration's series too.
+		expect(await places.registrationIdAt('loc_guwahati')).toBe('reg_wb');
+		expect(await places.registrationIdAt('loc_gone')).toBe('reg_wb');
+		// Without a home registration only a location's own link counts.
+		const bare = build();
+		expect(await bare.places.registrationIdAt('loc_agartala')).toBe('reg_tr');
+		expect(await bare.places.registrationIdAt('loc_hindustan_park')).toBeNull();
+	});
+
 	it('is provided and exported by the GST module', () => {
 		expect(Reflect.getMetadata('providers', GstModule)).toContain(GstLocations);
 		expect(Reflect.getMetadata('exports', GstModule)).toContain(GstLocations);

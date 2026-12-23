@@ -12,7 +12,6 @@ import type {
 	ReturnableLine,
 } from '@saha-textile/contracts';
 import {
-	type NumberAllocatorPort,
 	type PurchaseEntryRepository,
 	type PurchaseReturnRepository,
 	roundMoney,
@@ -25,8 +24,6 @@ import {
 	computeReturnTotals,
 	describeUnits,
 	entryPaymentStatus,
-	fiscalYearOf,
-	formatDocumentNumber,
 	formatQuantity,
 	formatRupees,
 	freeToReturn,
@@ -35,7 +32,6 @@ import {
 } from '@saha-textile/core-domain';
 
 import {
-	NUMBER_ALLOCATOR,
 	PURCHASE_ENTRY_REPOSITORY,
 	PURCHASE_RETURN_REPOSITORY,
 	SEARCH_OUTBOX,
@@ -89,12 +85,14 @@ export class PurchaseReturnsService {
 		@Inject(STOCK_READ_REPOSITORY) private readonly stock: StockReadRepository,
 		@Inject(STOCK_HOLD_REPOSITORY) private readonly holds: StockHoldRepository,
 		@Inject(STOCK_MOVEMENT) private readonly movement: StockMovementPort,
-		@Inject(NUMBER_ALLOCATOR) private readonly numbers: NumberAllocatorPort,
 		private readonly support: PurchasingSupport,
 		private readonly books: BooksPostingService,
 		/** Sent from (§1, 2026-12-07): the pieces leave one of the business's locations. */
 		@Inject(PurchaseLocations) private readonly places: PurchaseLocations,
-		/** One DC series (owner, 23 Dec 2026): the challan takes the number transfers and parcels take. */
+		/**
+		 * One DC series, then one DN series (owner, 23 Dec 2026): the challan takes the number transfers and parcels take,
+		 * the debit note the number an order's debit notes take.
+		 */
 		@Inject(DocumentNumbersService) private readonly documentNumbers: Pick<DocumentNumbersService, 'issue'>,
 		@Optional() @Inject(SEARCH_OUTBOX) private readonly searchOutbox: SearchOutboxRepository | null = null,
 	) {}
@@ -106,10 +104,11 @@ export class PurchaseReturnsService {
 	}
 
 	/**
-	 * One DC series: the GST registration whose Delivery challan series numbers a return's challan, the one the location
-	 * it is sent from falls under (none recorded: the default stock location); null with none (the unscoped counter).
+	 * One DC series and one DN series: the GST registration whose Debit note and Delivery challan series number a
+	 * return's documents, the one the location it is sent from falls under (none recorded: the default stock location);
+	 * null with none (each series' counter of no registration).
 	 */
-	private async challanSeries(locationId: string | null): Promise<string | null> {
+	private async seriesOf(locationId: string | null): Promise<string | null> {
 		const from = locationId ?? (await this.places.defaultId());
 		return from ? this.places.registrationIdAt({ id: from }) : null;
 	}
@@ -424,15 +423,17 @@ export class PurchaseReturnsService {
 		const today = this.support.today();
 		const closed = booksClosedProblem([today], settings.booksClosedUpTo);
 		if (closed) throw refuse(closed.code, closed.detail);
-		const fiscalYear = fiscalYearOf(today);
 		const hold = doc.holdId ? await this.holds.findById(doc.holdId) : null;
 		const layers = movesStock(doc) ? await this.stock.layersForEntry(doc.purchaseEntryId) : [];
 		const now = new Date().toISOString();
-		// One DC series (owner, 23 Dec 2026, "One DC series"): the challan's number comes from Settings › Document
-		// numbering's Delivery challan series of the GST registration the pieces leave under (counter DC@<registration>),
-		// the counter order parcels and stock transfers take, so no DC number repeats under one GSTIN in a year. The
-		// purchase settings' own challan format is no longer read; numbers issued before keep theirs.
-		const challanSeries = doc.kind === 'return_goods' ? await this.challanSeries(fresh.locationId) : null;
+		// One DC series and one DN series (owner, 23 Dec 2026, "One DC series", then "Fix both"): the debit note's number
+		// comes from Settings › Document numbering's Debit note series and the challan's from its Delivery challan series,
+		// each counted for the GST registration the return is sent under (counters DN@<registration>, DC@<registration>):
+		// the counters an order's debit notes, order parcels and stock transfers take, so no DN or DC number repeats under
+		// one GSTIN in a year. The purchase settings' own formats are no longer read; numbers issued before keep theirs.
+		const series = (await this.seriesOf(fresh.locationId)) ?? undefined;
+		// Both are numbered on the day the return is sent, so they share its financial year.
+		const sentOn = new Date(`${today}T12:00:00+05:30`);
 
 		const sent = await this.support
 			.guardStale(() =>
@@ -440,20 +441,10 @@ export class PurchaseReturnsService {
 					if ((await this.returns.claimSendKey(body.requestKey, doc.id, context)) === 'seen') {
 						throw refuse('send_in_progress', 'This return is being sent already. Reload in a moment.');
 					}
-					const number = formatDocumentNumber(
-						settings.numberFormats.debitNote,
-						fiscalYear,
-						await this.numbers.next('DN', fiscalYear, context),
-					);
+					const number = await this.documentNumbers.issue('debitNote', context, sentOn, series);
 					const challanNumber =
 						doc.kind === 'return_goods'
-							? await this.documentNumbers.issue(
-									'deliveryChallan',
-									context,
-									// The challan's year is the debit note's: both are numbered on the day the return is sent.
-									new Date(`${today}T12:00:00+05:30`),
-									challanSeries ?? undefined,
-								)
+							? await this.documentNumbers.issue('deliveryChallan', context, sentOn, series)
 							: null;
 					if (movesStock(doc)) {
 						for (const line of fresh.lines) {

@@ -153,11 +153,12 @@ export class PurchaseLocations {
 	}
 
 	/**
-	 * V-02 (P2): the id of the registration a location falls under (see the class note), or null with none. A purchase
-	 * return's delivery challan is numbered in that registration's series (owner, 23 Dec 2026: one DC series).
+	 * V-02 (P2): the id of the registration a location falls under (see the class note), or null with none
+	 * (`GstLocations.registrationIdAt`). A purchase return's debit note and delivery challan are numbered in that
+	 * registration's series (owner, 23 Dec 2026: one DC series, then one DN series).
 	 */
 	async registrationIdAt(location: Pick<Location, 'id'>): Promise<string | null> {
-		return (await this.gst.registrationOf(location.id)) ?? (await this.gst.home())?.id ?? null;
+		return this.gst.registrationIdAt(location.id);
 	}
 
 	/** V-02 (P2): the registration goods received at a location fall under (see the class note), or null with none. */

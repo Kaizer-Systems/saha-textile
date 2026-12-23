@@ -55,4 +55,17 @@ export class GstLocations {
 		const location = all.find((l) => l.id === locationId);
 		return location ? registrationOfLocation(location, home) : null;
 	}
+
+	/**
+	 * The registration a location's documents are issued and numbered under: the one it falls under by
+	 * `registrationOf`, else the home registration (a location in another State with no registration of its own, or
+	 * one no longer listed, until the owner decides V-02), else null with no home. Sales invoices, purchases, a purchase
+	 * return's debit note and challan and a stock transfer's challan all take it, so each GSTIN keeps one series of each
+	 * document (owner, 23 Dec 2026: one DC series, one DN series).
+	 */
+	async registrationIdAt(locationId: string): Promise<string | null> {
+		const [all, home] = await Promise.all([this.locations.list(), this.home()]);
+		const location = all.find((l) => l.id === locationId);
+		return (location ? registrationOfLocation(location, home) : null) ?? home?.id ?? null;
+	}
 }

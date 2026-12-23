@@ -128,10 +128,13 @@ function setup(o: Options = {}) {
 	const listed: unknown[] = [];
 	let layerReads = 0;
 	const books = { purchaseReturnSent: vi.fn(async () => null), purchaseReturnSettled: vi.fn(async () => null) };
-	// Every counter a number is taken from, with its period (one DC series: the challan's is DC@<registration>).
+	// Every counter a number is taken from, with its period (one DN and one DC series: DN@ and DC@<registration>).
 	const counters: string[] = [];
 	const allocator = {
-		next: async (series: string, period: string) => (counters.push(`${series}:${period}`), series === 'DN' ? 3 : 9),
+		next: async (series: string, period: string) => (
+			counters.push(`${series}:${period}`),
+			series.startsWith('DN') ? 3 : 9
+		),
 	};
 	const documentNumbers = new DocumentNumbersService(
 		{ get: async () => DEFAULT_DOCUMENT_NUMBERING, lock: async () => undefined } as never,
@@ -179,7 +182,6 @@ function setup(o: Options = {}) {
 			},
 			locationStock: async () => o.split ?? [],
 		} as never,
-		allocator as never,
 		{
 			settings: async () => settings,
 			today: () => TODAY,
@@ -322,9 +324,9 @@ describe('Sent from (§1, 7 Dec 2026)', () => {
 		).toEqual(['location_required']);
 	});
 
-	it('numbers the challan in the Delivery challan series of the GSTIN the pieces leave under (one DC series)', async () => {
+	it('numbers the debit note and the challan in the series of the GSTIN the return is sent under (one DN and one DC series)', async () => {
 		const send = { courier: null, docket: null, requestKey: 'send-key-0001' } as never;
-		// Agartala has its own registration: its challans are counted under it.
+		// Agartala has its own registration: its debit notes and challans are counted under it.
 		const tripura = setup({
 			entries: [entryOf({ locationId: 'loc_aga' })],
 			returns: [returnOf({ locationId: 'loc_aga' })],
@@ -332,26 +334,35 @@ describe('Sent from (§1, 7 Dec 2026)', () => {
 			places: places(),
 		});
 		const sent = (await tripura.service.send('pr_1', send, null)) as unknown as Row;
-		expect(sent['challanNumber']).toBe('DC/26-27/000009');
-		expect(tripura.counters).toEqual(['DN:2026-27', 'DC@gst_tripura:2026-27']);
-		// The main warehouse has none of its own and falls under the home registration (Shop details' GSTIN).
+		expect(sent).toMatchObject({ number: 'DN/26-27/000003', challanNumber: 'DC/26-27/000009' });
+		expect(tripura.counters).toEqual(['DN@gst_tripura:2026-27', 'DC@gst_tripura:2026-27']);
+		// The main warehouse has none of its own and falls under the home registration (Shop details' GSTIN): the
+		// counters an order's debit notes and parcels under that GSTIN take.
 		const home = setup({
 			returns: [returnOf({ locationId: 'loc_main' })],
 			layers: atMain,
 			places: places({ home: HOME }),
 		});
 		await home.service.send('pr_1', send, null);
-		expect(home.counters.at(-1)).toBe('DC@gst_home:2026-27');
+		expect(home.counters).toEqual(['DN@gst_home:2026-27', 'DC@gst_home:2026-27']);
+		// A short-supply claim has a debit note and no challan, in the same GSTIN's series.
+		const claim = setup({
+			returns: [returnOf({ kind: 'short_supply', reason: 'short_supplied', locationId: 'loc_main' })],
+			entries: [entryOf({ lines: [entryLine({ missing: 3 })] })],
+			places: places({ home: HOME }),
+		});
+		expect(((await claim.service.send('pr_1', send, null)) as unknown as Row)['challanNumber']).toBeNull();
+		expect(claim.counters).toEqual(['DN@gst_home:2026-27']);
 		// Goods-check pieces recorded before locations leave from the default stock location; with no location that
-		// holds stock, the challan takes the series' counter of no registration.
+		// holds stock, both take their series' counter of no registration.
 		const checked = (places: PurchaseLocations) =>
 			setup({ returns: [returnOf({ origin: 'goods_check', locationId: null })], places });
 		const atDefault = checked(places({ home: HOME }));
 		await atDefault.service.send('pr_1', send, null);
-		expect(atDefault.counters.at(-1)).toBe('DC@gst_home:2026-27');
+		expect(atDefault.counters).toEqual(['DN@gst_home:2026-27', 'DC@gst_home:2026-27']);
 		const nowhere = checked(purchasePlaces({ locations: [] }));
 		await nowhere.service.send('pr_1', send, null);
-		expect(nowhere.counters.at(-1)).toBe('DC:2026-27');
+		expect(nowhere.counters).toEqual(['DN:2026-27', 'DC:2026-27']);
 	});
 
 	it('takes the pieces out of stock at the location it is sent from', async () => {
@@ -619,8 +630,8 @@ describe('sending a debit note', () => {
 			holds: [{ id: 'hold_1', status: 'open', variantId: 'v1', quantity: 2 }],
 		});
 		const sent = (await service.send('pr_1', send(), 'adm_b')) as unknown as Row;
-		// One DC series (owner, 23 Dec 2026): the challan's number is the Delivery challan series' of no registration here
-		// (the main warehouse has none, and no home GSTIN is saved), the debit note's its own.
+		// One DN and one DC series (owner, 23 Dec 2026): both numbers are their series' of no registration here (the main
+		// warehouse has none, and no home GSTIN is saved).
 		expect(counters).toEqual(['DN:2026-27', 'DC:2026-27']);
 		expect(sent).toMatchObject({
 			status: 'sent',

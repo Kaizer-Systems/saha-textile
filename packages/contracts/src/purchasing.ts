@@ -1196,6 +1196,11 @@ export const NumberFormats = z.object({
 	purchaseOrder: z.string().default('PO/{fy}/{seq6}'),
 	openingStock: z.string().default('OS/{fy}/{seq6}'),
 	stockCount: z.string().default('SC/{fy}/{seq6}'),
+	/**
+	 * No longer read (owner, 23 Dec 2026, "Fix both"): a purchase return's debit note is numbered in Settings › Document
+	 * numbering's Debit note series, counted per GST registration as an order's debit notes are. Kept so saved settings
+	 * still read (on the end-of-project clean-up list).
+	 */
 	debitNote: z.string().default('DN/{fy}/{seq6}'),
 	/**
 	 * No longer read (owner, 23 Dec 2026, "One DC series"): a purchase return's challan is numbered in Settings ›

@@ -252,7 +252,8 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 		null,
 		null,
 	);
-	// One DC series (owner, 23 Dec 2026): a return's challan is numbered in Settings › Document numbering's series.
+	// One DC and one DN series (owner, 23 Dec 2026): a return's debit note and challan are numbered in Settings ›
+	// Document numbering's series.
 	const documentNumbers = new DocumentNumbersService(
 		{ get: async () => DEFAULT_DOCUMENT_NUMBERING, lock: async () => undefined } as never,
 		repos.numbers,
@@ -263,7 +264,6 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 		repos.read,
 		repos.holds,
 		repos.movement,
-		repos.numbers,
 		support,
 		noBooks,
 		places,

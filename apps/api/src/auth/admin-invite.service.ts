@@ -74,7 +74,7 @@ class InvitationVoid extends Error {
 /** The places an invitation carries, in the one shape the grant rule and the save read. */
 const placesOf = (write: NonNullable<AdminInviteRequest['places']>): PlacesWrite => ({
 	worksAt: write.worksAt,
-	looksAt: write.looksAt,
+	looksAt: write.looksAt ?? [],
 	homeLocationId: homeOf(write),
 	// The older "may see all" spelling reads as "works at every location" when the new choice is not sent.
 	everyPlace: write.everyPlace ?? (write.maySeeAll ? 'work' : 'none'),
@@ -119,8 +119,8 @@ export class AdminInviteService {
 	 * read cannot yield a usable invite. The staff ID is claimed first, through the reservation invitations and
 	 * accounts share, so the email can show it and the account takes exactly that ID on acceptance.
 	 *
-	 * An invitation still waiting for the same address is withdrawn in the same transaction that writes this one
-	 * ("send again" ends the old link in the same step), each with its audit row.
+	 * One invitation waits per address. A live one is refused in words, so pressing Send twice sends one email (sending
+	 * again is `resend`); an expired one is withdrawn, with its audit row, in the transaction that writes this one.
 	 */
 	async create(input: {
 		request: AdminInviteRequest;
@@ -299,6 +299,10 @@ export class AdminInviteService {
 	async accept(request: AdminInviteAcceptRequest): Promise<AdminUser> {
 		assertPasswordAcceptable(request.password);
 		if (request.pin) assertPinAcceptable(request.pin);
+		// A link the server never issued is turned away before any password is hashed: the route is public, and hashing
+		// is the slow part. The link is still used up only inside the transaction below.
+		const known = await this.auth.findByHash(request.token, (hash) => this.invites.findByTokenHash(hash));
+		if (!known) throw new UnauthorizedException('Invalid or expired invitation');
 		const passwordHash = await this.auth.hashPassword(request.password);
 		const pinHash = request.pin ? await this.auth.hashPassword(request.pin) : null;
 

@@ -68,7 +68,9 @@ export class PeoplePlacesService {
 			const before = await this.locations.adminUserLocations(userId, context);
 			const after: PlacesWrite = {
 				worksAt: write.worksAt,
-				looksAt: write.looksAt,
+				// A card that does not send look-only locations (the one drawn before round 3) leaves them as they are; a
+				// location it now marks Works here stops being look-only.
+				looksAt: write.looksAt ?? (before?.looksAt ?? []).filter((id) => !write.worksAt.includes(id)),
 				homeLocationId: homeOf(write),
 				// The Works at card drawn before round 3 sends "may see all": true reads as "works at every location". A
 				// card that sends neither leaves the answer as it is.

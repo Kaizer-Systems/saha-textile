@@ -170,13 +170,16 @@ export type AdminUserLocations = z.infer<typeof AdminUserLocations>;
 export const AdminUserLocationsWrite = z
 	.object({
 		worksAt: z.array(Id).max(200).default([]),
-		looksAt: z.array(Id).max(200).default([]),
+		/** Not sent (the card drawn before round 3): the look-only locations stay as they are, less any now worked at. */
+		looksAt: z.array(Id).max(200).optional(),
 		homeLocationId: Id.nullable().default(null),
 		everyPlace: EveryPlace.optional(),
 		maySwitch: z.boolean().optional(),
 		maySeeAll: z.boolean().optional(),
 	})
-	.refine((value) => !value.looksAt.some((id) => value.worksAt.includes(id)), { message: 'place_marked_twice' });
+	.refine((value) => !(value.looksAt ?? []).some((id) => value.worksAt.includes(id)), {
+		message: 'place_marked_twice',
+	});
 export type AdminUserLocationsWrite = z.infer<typeof AdminUserLocationsWrite>;
 
 /** The location chip (L2, L3): what the signed-in user is looking at and what they may pick. */
@@ -190,7 +193,7 @@ export const LocationChip = z.object({
 	 */
 	elsewhere: z.array(z.object({ id: Id, name: z.string(), shortCode: z.string() })).default([]),
 	/** Users and Roles round 3: the locations the person can only look at (the pill lists them with an eye). */
-	lookOnly: z.array(z.object({ id: Id, name: z.string(), shortCode: z.string() })).default([]),
+	lookOnly: z.array(z.object({ id: Id, name: z.string(), shortCode: z.string() })).optional(),
 	/** Whether the pill can move: the person has two or more locations, or every location. */
 	maySwitch: z.boolean(),
 	maySeeAll: z.boolean(),

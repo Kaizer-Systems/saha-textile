@@ -138,6 +138,17 @@ The script needs the `/backup` settings in the live release. With them blank, as
 
 `bin/restore.sh <backup-stamp> <age-identity-file>` replaces the shop's database with one backup and then rebuilds the search index. It changes data, so it refuses to run unless `CONFIRM_REPLACE_DATA=yes` is set.
 
+It runs on a server that runs MongoDB, whatever else that server runs:
+
+| The server                        | What the script does                                                                                                                                     |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Runs MongoDB and the API          | Reads the database's name from `secrets/api.env`, restores, and rebuilds the search index through its own API copy                                       |
+| A layout's data-only server       | Reads the name from `secrets/data.env`, restores, and ends by naming the command that rebuilds search on a server that runs the API: `restore.sh search` |
+| A member of a database of several | Restores through the set, by its members, so the write goes to the primary wherever it is and reaches every member from there                            |
+| Runs no MongoDB                   | Refuses, before the backup is read                                                                                                                       |
+
+`bin/restore.sh search` rebuilds the search index from the database and replaces no data, so it asks for no confirmation. It runs on a server that runs the API and refuses elsewhere. The script also refuses a release that names no database: the restore loads only the collections of the database it is given by name.
+
 ### Before you begin
 
 - The server's admin login.
@@ -164,7 +175,12 @@ The script needs the `/backup` settings in the live release. With them blank, as
     sudo CONFIRM_REPLACE_DATA=yes /opt/saha-textile/current/bin/restore.sh <backup-stamp> /root/backup-identity.txt
     ```
 
-5. Expect `Restoring MongoDB`, `Rebuilding the search index` and `Restore finished`.
+5. Expect `Restoring MongoDB`, `Rebuilding the search index` and `Restore finished`. On a data-only server expect `Restoring MongoDB` and `Restore finished: the database is back.`, then run the rebuild on a server that runs the API:
+
+    ```bash
+    sudo /opt/saha-textile/current/bin/restore.sh search
+    ```
+
 6. Delete the key file. The private key never stays on a server.
 7. Check the shop: open the storefront, sign in to the admin, and open an order placed before the backup.
 
@@ -174,7 +190,7 @@ The script needs the `/backup` settings in the live release. With them blank, as
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | The shop's collections | Each is dropped and loaded from the backup                                                                                                                         |
 | Database users         | Unchanged. The server keeps its own administrator, app and monitor logins                                                                                          |
-| The search index       | Rebuilt from the restored database                                                                                                                                 |
+| The search index       | Rebuilt from the restored database, by this server's API copy or by `restore.sh search` on a server that runs one                                                  |
 | Redis                  | Unchanged. Its backup file is kept for recovery by hand; scheduled jobs register themselves again at a start                                                       |
 | The media bucket       | Unchanged. A file uploaded after the backup stays in the bucket with no row that names it                                                                          |
 | Sessions               | As they were at the backup: they are rows of the database                                                                                                          |
@@ -230,7 +246,8 @@ On its own server the console snapshots its data volume once a day and keeps the
 
 ## Limitations
 
-- `bin/restore.sh` reads the database's name from the release's `secrets/api.env` and rebuilds search through the server's own API container, so it runs on a server that runs MongoDB and the API together. A layout that puts MongoDB on a server of its own has no restore script for that server.
+- After a restore on a data-only server the search index shows the products as they were until `restore.sh search` has run on a server that runs the API.
+- The restore through a database of several members is covered by the script's test with a stand-in for the database's container; the restore drill runs it against one member.
 - `bin/restore.sh` does not stop the API or the worker while the database is replaced.
 - No script restores Redis.
 - No scheduled job copies the media bucket.

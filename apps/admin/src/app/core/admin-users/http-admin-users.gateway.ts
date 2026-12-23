@@ -10,6 +10,7 @@ import { QUIET_ERRORS } from '@core/interceptors/global-error-handler.intercepto
 import {
 	AdminUsersGateway,
 	type AdminUserAuthority,
+	type Givable,
 	type InviteToSend,
 	type PendingInvite,
 	type PeoplePage,
@@ -29,6 +30,7 @@ const ROUTES = {
 	assignRole: (userId: string) => `/admin/users/${userId}/roles`,
 	revokeRole: (userId: string, roleId: string) => `/admin/users/${userId}/roles/${roleId}`,
 	roles: '/admin/roles',
+	givable: '/admin/users/givable',
 	role: (userId: string) => `/admin/users/${userId}/role`,
 	extras: (userId: string) => `/admin/users/${userId}/extras`,
 	extra: (userId: string, code: string) => `/admin/users/${userId}/extras/${encodeURIComponent(code)}`,
@@ -142,6 +144,10 @@ export class HttpAdminUsersGateway extends AdminUsersGateway {
 		return this.http
 			.get<{ items: RoleWithPermissions[] }>(this.url(ROUTES.roles), QUIET)
 			.pipe(map((body) => body.items ?? []));
+	}
+
+	override givable(): Observable<Givable> {
+		return this.http.get<Givable>(this.url(ROUTES.givable), QUIET);
 	}
 
 	override invites(): Observable<PendingInvite[]> {

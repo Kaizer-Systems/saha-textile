@@ -4,7 +4,7 @@ import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
-import { mayGivePermissions, mayGiveRole, staffIdLetters } from '@saha-textile/core-domain';
+import { staffIdLetters } from '@saha-textile/core-domain';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2UpdateEvent } from 'ng-select2-component';
 import { firstValueFrom, map } from 'rxjs';
@@ -55,8 +55,10 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
  * staff ID, their one role with what it gives, a few extra permissions just for them, and their locations.
  *
  * - **One role.** The level comes from the role, so there is no Staff / Admin box. The list holds only the roles the
- *   signed-in person may give, by the same rule the server applies (core `mayGiveRole`); the role a person already
- *   holds stays listed.
+ *   signed-in person may give, as the server itself lists them (`GET /admin/users/givable`, worked out by core's
+ *   grant rules); the role a person already holds stays listed. The same read says which extras may be ticked.
+ * - **A one-word name.** The surname may be left empty; the staff ID is then made from the one name, filled with
+ *   "x" when it has fewer than four English letters.
  * - **Extras only add.** They are picked module by module in a popup. What the role gives is ticked and greyed;
  *   a permission not in use yet, or one the giver does not hold, cannot be ticked.
  * - **Add user** sends one invitation carrying everything; nothing exists until the person accepts.
@@ -96,6 +98,17 @@ export class PersonPage {
 	readonly canTakeAway = this.can('admin_user_role.revoke');
 	readonly canInvite = computed(() => this.auth.permissions().includes('admin_user.create') && this.canGive());
 
+	/**
+	 * What the signed-in person may give, as the server's grant rules work it out (`GET /admin/users/givable`): the
+	 * role list and the extras the pop-up lets them tick. It asks for "Give roles and extras" alone, so an inviter
+	 * needs no right to see the Roles pages.
+	 */
+	readonly givableQuery = injectQuery(() => ({
+		queryKey: ['admin-users', 'givable'],
+		queryFn: () => firstValueFrom(this.gateway.givable()),
+		enabled: this.canGive(),
+	}));
+	/** Every role, for the name and permissions of a role the person already holds and the reader may not give. */
 	readonly rolesQuery = injectQuery(() => ({
 		queryKey: ['admin-roles', 'with-permissions'],
 		queryFn: () => firstValueFrom(this.gateway.roles()),
@@ -126,16 +139,24 @@ export class PersonPage {
 	readonly opened = signal<string[]>([]);
 
 	readonly ownAccount = computed(() => !!this.userId() && this.userId() === this.giver().userId);
-	readonly roles = computed<RoleWithPermissions[]>(() => this.rolesQuery.data() ?? []);
+	/** The roles the reader may give, then any other role they may read (a held role's name and permissions). */
+	readonly roles = computed<RoleWithPermissions[]>(() => {
+		const givable = this.givableQuery.data()?.roles ?? [];
+		const known = new Set(givable.map((role) => role.id));
+		return [...givable, ...(this.rolesQuery.data() ?? []).filter((role) => !known.has(role.id))];
+	});
 	/** The role the person holds on the server now (Edit user). */
 	readonly heldRoleId = computed(() => this.person()?.roles[0]?.roleId ?? null);
-	/** The roles the signed-in person may give, and the one already held. */
+	/** The roles the signed-in person may give (the server's own list), and the one already held. */
 	readonly roleOptions = computed(() => {
-		const giver = this.giver();
-		return this.roles()
-			.filter((role) => role.id === this.heldRoleId() || mayGiveRole(giver, role) === null)
-			.map((role) => ({ label: role.label, value: role.id }));
+		const options = (this.givableQuery.data()?.roles ?? []).map((role) => ({ label: role.label, value: role.id }));
+		const held = this.person()?.roles[0];
+		if (held && !options.some((option) => option.value === held.roleId))
+			options.push({ label: held.label, value: held.roleId });
+		return options;
 	});
+	/** The extras the reader may give: the permissions they hold that are in use (every one, for an Administrator). */
+	private readonly givableExtras = computed(() => new Set<string>(this.givableQuery.data()?.extras ?? []));
 	readonly role = computed(() => this.roles().find((role) => role.id === this.roleId()) ?? null);
 	readonly roleGives = computed(() => byModule(this.role()?.permissions ?? []));
 	readonly roleCodes = computed(() => new Set<string>(this.role()?.permissions ?? []));
@@ -168,7 +189,6 @@ export class PersonPage {
 
 	readonly emailBad = computed(() => !EMAIL.test(this.email().trim()));
 	readonly firstBad = computed(() => !this.firstName().trim());
-	readonly surnameBad = computed(() => !this.surname().trim());
 	readonly roleBad = computed(() => !this.roleId());
 
 	/** Cash, in the summary: everyone's sheets, their own only, or none, read from the ticks. */
@@ -182,7 +202,7 @@ export class PersonPage {
 
 	/** The popup's modules: every permission once, with why each can or cannot be ticked. */
 	readonly popupModules = computed(() => {
-		const giver = this.giver();
+		const mayGive = this.givableExtras();
 		const words = this.find().trim().toLowerCase();
 		const inRole = this.roleCodes();
 		const held = this.person() ? this.extraCodes() : new Set<string>(this.draftExtras());
@@ -196,7 +216,7 @@ export class PersonPage {
 					inRole: inRole.has(code),
 					held: held.has(code) && !inRole.has(code),
 					notInUse: notInUse(code),
-					notYours: !notInUse(code) && mayGivePermissions(giver, [code], []) !== null,
+					notYours: !notInUse(code) && !mayGive.has(code),
 				}))
 				.filter((tick) => !(this.hideGiven() && tick.inRole))
 				.filter((tick) => {
@@ -309,7 +329,7 @@ export class PersonPage {
 
 	async send(): Promise<void> {
 		this.touched.set(true);
-		if (this.emailBad() || this.firstBad() || this.surnameBad() || this.roleBad() || !this.canInvite()) return;
+		if (this.emailBad() || this.firstBad() || this.roleBad() || !this.canInvite()) return;
 		if (this.busy()) return;
 		this.busy.set(true);
 		try {
@@ -353,7 +373,8 @@ export class PersonPage {
 		const first = this.firstName().trim();
 		const last = this.surname().trim();
 		const nameChanged = first !== (person.firstName ?? '') || last !== (person.surname ?? '');
-		if (nameChanged && (!first || !last)) return;
+		// A one-word name is a name: the surname may be empty (the staff ID is then made from the one name).
+		if (nameChanged && !first) return;
 		// What was asked for, read before the first step: each answer from the server refills the boxes.
 		const roleId = this.roleId();
 		const status = this.active() ? 'active' : 'disabled';

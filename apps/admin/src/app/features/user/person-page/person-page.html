@@ -72,7 +72,6 @@
 								for="person_surname"
 							>
 								{{ 'ur_surname' | transloco }}
-								<span class="theme-color required-dot ms-2">*</span>
 							</label>
 							<div class="col-sm-9 col-xxl-10">
 								<input
@@ -84,9 +83,7 @@
 									[disabled]="mode() === 'edit' && !canName()"
 									(input)="surname.set($any($event.target).value)"
 								/>
-								@if (touched() && surnameBad()) {
-								<div class="invalid-feedback d-block">{{ 'ur_surname_needed' | transloco }}</div>
-								}
+								<small class="help-text d-block mt-1">{{ 'ur_surname_optional' | transloco }}</small>
 							</div>
 						</div>
 						<div class="align-items-center g-2 row mb-4">
@@ -170,8 +167,8 @@
 					<div class="title-header">
 						<h5>{{ 'role' | transloco }}</h5>
 					</div>
-					@if (!canSeeRoles()) {
-					<p class="text-muted mb-0">{{ 'ur_role_needs_see_roles' | transloco }}</p>
+					@if (!canGive()) {
+					<p class="text-muted mb-0">{{ 'ur_role_needs_give' | transloco }}</p>
 					} @else {
 					<div class="theme-form theme-form-2 mega-form">
 						<div class="align-items-center g-2 row mb-4">

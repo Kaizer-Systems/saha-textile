@@ -7,16 +7,14 @@ import { firstValueFrom } from 'rxjs';
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 
-import { AdminUsersGateway } from './admin-users.gateway';
-
 /**
  * The signed-in person as a giver of access (Users and Roles, the grant rules): what they hold, their level, whether
  * they are an Administrator, and where they may look and act. The Users and Roles screens put it through the SAME
  * pure rules the server applies (`mayGiveRole`, `mayGivePermissions`, `placesRefusal` in core), so a screen offers
  * only what the server will accept. The server still decides: this only keeps a refusal from being offered.
  *
- * "Administrator" is not in the session's own answer, so it is read from the person's own authority. That read
- * needs "See users", which every Administrator holds; someone without it is not an Administrator.
+ * "Administrator" is the sign-in answer's own word (`/auth/admin/me`, the server's one resolver), kept with the
+ * session; it is never read from the level, which a Store manager shares, and needs no right to see users.
  */
 export interface SignedInGiver extends Giver {
 	userId: string;
@@ -28,17 +26,10 @@ export interface SignedInGiver extends Giver {
 
 export function injectGiver(): Signal<SignedInGiver> {
 	const auth = inject(AuthStore);
-	const users = inject(AdminUsersGateway);
 	const locations = inject(LocationsGateway);
 	const userId = computed(() => auth.user()?.id ?? '');
-	const mayReadPeople = computed(() => auth.permissions().includes('admin_user.index'));
 	const mayReadLocations = computed(() => auth.permissions().includes('setting.index'));
 
-	const own = injectQuery(() => ({
-		queryKey: ['admin-user-authority', userId(), 'own'],
-		queryFn: () => firstValueFrom(users.person(userId())),
-		enabled: !!userId() && mayReadPeople(),
-	}));
 	const ownPlaces = injectQuery(() => ({
 		queryKey: LOCATION_KEYS.user(userId()),
 		queryFn: () => firstValueFrom(locations.adminUserLocations(userId())),
@@ -51,7 +42,7 @@ export function injectGiver(): Signal<SignedInGiver> {
 	}));
 
 	return computed<SignedInGiver>(() => {
-		const administrator = mayReadPeople() ? own.data()?.administrator === true : false;
+		const administrator = auth.administrator();
 		const places = ownPlaces.data();
 		const list = allLocations.data();
 		const reach =
@@ -64,7 +55,7 @@ export function injectGiver(): Signal<SignedInGiver> {
 			level: auth.user()?.role === 'admin' ? 'admin' : 'staff',
 			permissions: auth.permissions(),
 			reach,
-			ready: (!mayReadPeople() || !own.isPending()) && (!mayReadLocations() || reach !== null),
+			ready: !mayReadLocations() || reach !== null,
 		};
 	});
 }

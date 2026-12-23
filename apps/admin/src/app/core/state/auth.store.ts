@@ -38,6 +38,11 @@ interface AuthStateModel {
 	status: AdminSessionStatus;
 	user: AdminUser | null;
 	permissions: string[];
+	/**
+	 * The sign-in answer's `administrator`: the Administrator role on an active account, as the server resolves it. For
+	 * shaping the screens only (what a giver may give, where they reach); the API decides every request itself.
+	 */
+	administrator: boolean;
 	/** Transloco key for the last failure, cleared on the next attempt. Never a raw sentence. */
 	error: string | null;
 	pending: boolean;
@@ -49,6 +54,7 @@ const INITIAL: AuthStateModel = {
 	status: 'unknown',
 	user: null,
 	permissions: [],
+	administrator: false,
 	error: null,
 	pending: false,
 	sessionLocked: false,
@@ -110,6 +116,7 @@ export const AuthStore = signalStore(
 					status: 'anonymous',
 					user: null,
 					permissions: [],
+					administrator: false,
 					error,
 					pending: false,
 					sessionLocked: false,
@@ -131,6 +138,7 @@ export const AuthStore = signalStore(
 					status: 'authenticated',
 					user: me.user,
 					permissions: me.permissions,
+					administrator: me.administrator === true,
 					error: null,
 					pending: false,
 					sessionLocked: me.session?.locked === true,

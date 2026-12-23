@@ -2,8 +2,10 @@ import { apiIssues } from '@core/purchasing/purchasing-format';
 
 /**
  * The refusals of the Users and Roles routes that travel as a stable code in `issues[].code` (the grant rules, the
- * last Administrator, a role still held, an invitation that no longer stands, the staff ID and the locations). Each
- * has its own words, `ur_refused_<code>`, in English and Bengali.
+ * last Administrator, a role still held, an invitation that no longer stands, the staff ID, the locations, an email
+ * that already has an account or an invitation, one's own account, a role name already used, the header pill). Each
+ * has its own words, `ur_refused_<code>`, in English and Bengali. Every one is found by its code, never by its
+ * sentence.
  */
 export const USER_ROLE_REFUSALS = [
 	'grant_beyond_own',
@@ -22,18 +24,14 @@ export const USER_ROLE_REFUSALS = [
 	'location_unknown',
 	'home_location_not_worked_at',
 	'place_marked_twice',
+	// Coded since 23 Dec 2026 (they were matched on the server's English sentence before).
+	'account_exists',
+	'invite_pending',
+	'places_not_yours',
+	'own_account',
+	'role_key_taken',
+	'location_switch_refused',
 ] as const;
-
-/**
- * Four refusals the server words without a code. They are matched on the server's own sentence, so each still reads
- * in the reader's language; a sentence the server changes falls back to the server's words.
- */
-const UNCODED: Readonly<Record<string, string>> = {
-	'An account already exists for that address': 'ur_refused_account_exists',
-	'An invitation is already pending for that address': 'ur_refused_invite_pending',
-	'You cannot disable your own account': 'ur_refused_own_account',
-	'You may not set where people work': 'ur_refused_places_not_yours',
-};
 
 /**
  * The translation key for a refused request, or null when the server's own words should be shown as they came.
@@ -42,6 +40,10 @@ const UNCODED: Readonly<Record<string, string>> = {
 export function refusalKey(error: unknown): string | null {
 	const first = apiIssues(error)[0];
 	if (!first) return null;
-	if ((USER_ROLE_REFUSALS as readonly string[]).includes(first.code)) return `ur_refused_${first.code}`;
-	return UNCODED[first.code] ?? UNCODED[first.message] ?? null;
+	return (USER_ROLE_REFUSALS as readonly string[]).includes(first.code) ? `ur_refused_${first.code}` : null;
+}
+
+/** The code of a refused request's first issue; an empty text when the server sent none. */
+export function refusalCode(error: unknown): string {
+	return apiIssues(error)[0]?.code ?? '';
 }

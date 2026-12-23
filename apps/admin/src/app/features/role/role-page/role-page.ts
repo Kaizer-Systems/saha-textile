@@ -1,4 +1,3 @@
-import { HttpErrorResponse } from '@angular/common/http';
 import { Component, TemplateRef, computed, effect, inject, input, signal, untracked, viewChild } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
@@ -25,7 +24,7 @@ import {
 } from '@core/admin-roles/permission-modules';
 import { AdminUsersGateway, type RoleWithPermissions } from '@core/admin-users/admin-users.gateway';
 import { injectGiver } from '@core/admin-users/giver';
-import { refusalKey } from '@core/admin-users/refusals';
+import { refusalCode, refusalKey } from '@core/admin-users/refusals';
 import { AuthStore } from '@core/state/auth.store';
 import { ErrorService } from '@data-access/services/error.service';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -392,8 +391,8 @@ export class RolePage {
 				);
 				return;
 			} catch (error) {
-				const taken = error instanceof HttpErrorResponse && error.status === 409;
-				if (!taken || attempt >= KEY_TRIES) throw error;
+				// Only "that key is taken" is worth another key; any other refusal is shown as it came.
+				if (refusalCode(error) !== 'role_key_taken' || attempt >= KEY_TRIES) throw error;
 			}
 		}
 	}

@@ -45,6 +45,11 @@ export interface AdminMe {
 	user: AdminUser;
 	/** Server-authoritative grants. Used to shape the UI only; the API re-checks each call. */
 	permissions: string[];
+	/**
+	 * Whether the person is an Administrator, by the server's one resolver (never read from the level, which a Store
+	 * manager shares). Absent from an older API copy: read as not one.
+	 */
+	administrator?: boolean;
 	session: AdminSessionInfo;
 	/** The company's books year (owner lock, 12 Dec 2026): every financial-year preset and group reads it. */
 	financialYear: CompanyYear;

@@ -559,6 +559,7 @@
 	"ur_first_name": "First name",
 	"ur_surname": "Surname",
 	"ur_first_name_needed": "Type the first name.",
+	"ur_surname_optional": "Leave empty for a one-word name.",
 	"ur_surname_needed": "Type the surname.",
 	"ur_change_role": "Change role",
 	"ur_refused_grant_beyond_own": "You can give only the permissions you hold yourself.",
@@ -16746,5 +16747,7 @@
 	"ur_sign_in_name_needed": "Type your email or staff ID.",
 	"ur_pin_failed_use_password": "If your PIN is locked, or you have not signed in on this device before, sign in with your password.",
 	"ur_account_created_staff_id": "Your account is ready. Your staff ID is {{staffId}}: sign in with it or your email.",
-	"ur_pill_look_only": "Looking only: you can't make changes at {{name}}"
+	"ur_pill_look_only": "Looking only: you can't make changes at {{name}}",
+	"ur_staff_id_how": "Two letters of the surname and two of the first name, then a number: Das + Rahul = dara. A one-word name gives its first four letters, and a name with fewer than four letters is filled with x. They can sign in with it or their email.",
+	"ur_role_needs_give": "Picking a role needs “Give a role or extra permissions”. Ask an Administrator."
 }

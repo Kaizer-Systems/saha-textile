@@ -1,6 +1,7 @@
 import { Observable } from 'rxjs';
 
 import type {
+	AdminGivableResponse,
 	AdminInviteRequest,
 	AdminInviteView,
 	AdminUserAuthorityResponse,
@@ -23,6 +24,8 @@ export type InviteToSend = Pick<AdminInviteRequest, 'email' | 'firstName' | 'sur
 };
 export type PendingInvite = AdminInviteView;
 export type RoleWithPermissions = Role;
+/** The roles and extra permissions the signed-in person may give, as the server's own grant rules work them out. */
+export type Givable = AdminGivableResponse;
 
 export interface AdminUserListItem {
 	id: string;
@@ -127,6 +130,12 @@ export abstract class AdminUsersGateway {
 
 	/** Every role with its permissions (needs "See roles"). */
 	abstract roles(): Observable<RoleWithPermissions[]>;
+
+	/**
+	 * What the signed-in person may give: the roles and the extra permissions (needs "Give roles and extras", and no
+	 * right to see the Roles pages). Add user and Edit user offer exactly these.
+	 */
+	abstract givable(): Observable<Givable>;
 
 	abstract invites(): Observable<PendingInvite[]>;
 

@@ -18,17 +18,28 @@ import type { PermissionCode } from '@saha-textile/contracts';
  */
 export const SIGNED_IN = 'signed_in';
 
+/** Every one of these permissions, as a server route that names several asks (`@RequirePermissions('a', 'b')`). */
+export interface EveryPermission {
+	readonly every: readonly PermissionCode[];
+}
+
 /**
  * What a route asks of the person opening it: one permission, a list of which ANY ONE is enough (as the menu's
- * `acl_permission`), or `SIGNED_IN`.
+ * `acl_permission`), `{ every: [...] }` when ALL are needed (as the menu's `permission` list), or `SIGNED_IN`.
  */
-export type RoutePermission = PermissionCode | readonly PermissionCode[] | typeof SIGNED_IN;
+export type RoutePermission = PermissionCode | readonly PermissionCode[] | EveryPermission | typeof SIGNED_IN;
 
 /**
  * A route's `data` entry for its permission. Written through this helper so a mistyped code fails the typecheck:
  * `data: asks('order.index')`, or `data: { kind: 'eInvoice', ...asks('order.index') }` beside other data.
  */
 export const asks = (permission: RoutePermission): { permission: RoutePermission } => ({ permission });
+
+/**
+ * The same for a page whose own save asks the server for every one of several permissions: without all of them
+ * the page could only be filled in and refused, so it does not open. `data: asksEvery('product.edit', 'product.price')`.
+ */
+export const asksEvery = (...every: PermissionCode[]): { permission: RoutePermission } => asks({ every });
 
 /**
  * Opening a page by its address without its permission shows the admin's No access page (Users and Roles brief, "Fixed
@@ -66,11 +77,17 @@ export class PermissionGuard implements CanActivate, CanActivateChild {
 		return this.holds(route.data?.['permission']) ? true : this.router.createUrlTree(['/error/403']);
 	}
 
-	/** Nothing asked (or anything that is not a code, a list or `SIGNED_IN`) is refused: the guard fails closed. */
+	/**
+	 * Nothing asked (or anything that is not a code, a list, an `every` list or `SIGNED_IN`) is refused: the guard
+	 * fails closed, and an empty list of either kind opens nothing.
+	 */
 	private holds(asked: unknown): boolean {
 		if (asked === SIGNED_IN) return this.authStore.isAuthenticated();
 		const held = this.authStore.permissions();
-		if (typeof asked === 'string') return held.includes(asked);
-		return Array.isArray(asked) && asked.some((code: unknown) => typeof code === 'string' && held.includes(code));
+		const has = (code: unknown) => typeof code === 'string' && held.includes(code);
+		if (typeof asked === 'string') return has(asked);
+		if (Array.isArray(asked)) return asked.some(has);
+		const every = (asked as { every?: unknown } | null | undefined)?.every;
+		return Array.isArray(every) && every.length > 0 && every.every(has);
 	}
 }

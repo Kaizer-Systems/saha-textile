@@ -14,10 +14,12 @@ import {
 	SOURCE_LOCALE,
 } from '@core/i18n/localized-fields';
 import { injectMissingLanguage, keepMissing } from '@core/i18n/missing-language';
+import { AuthStore } from '@core/state/auth.store';
 import { Params } from '@data-access/interfaces/core.interface';
 import { ITableClickedAction, ITableConfig } from '@data-access/interfaces/table.interface';
 import { AddonTemplateRow, AddonTemplateService } from '@data-access/services/addon-template.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { Button } from '@shared/ui/button/button';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
 import { LanguageSwitch } from '@shared/ui/language-switch/language-switch';
@@ -38,10 +40,14 @@ const codeOf = (text: string): string =>
 
 const number = (text: string): number | null => (text.trim() === '' ? null : Number(text));
 
+/** What saving a template asks on the server: `POST /admin/catalog/addon-templates` names both. */
+const SAVE_NEEDS = ['product.edit', 'product.price'];
+
 @Component({
 	selector: 'app-addon-template',
 	templateUrl: './addon-template.html',
 	imports: [
+		HasPermissionDirective,
 		MissingLanguageNotice,
 		PageWrapper,
 		ReactiveFormsModule,
@@ -64,6 +70,10 @@ export class AddonTemplate {
 	private api = inject(AddonTemplateService);
 	private fb = inject(FormBuilder);
 	private router = inject(Router);
+	private auth = inject(AuthStore);
+	readonly saveNeeds = SAVE_NEEDS;
+	/** Add and Edit are offered only to someone the server lets save. */
+	readonly maySave = computed(() => SAVE_NEEDS.every((code) => this.auth.permissions().includes(code)));
 	readonly formOnly = signal(this.router.url.includes('/create') || this.router.url.includes('/edit/'));
 
 	readonly rows = signal<AddonTemplateRow[]>([]);
@@ -107,7 +117,8 @@ export class AddonTemplate {
 			{ title: 'price', dataField: 'priceINR' },
 		],
 		rowActions: [
-			{ label: 'edit', actionToPerform: 'edit', icon: 'ri-pencil-line', permission: 'product.edit' },
+			// Saving a template asks the server for both (it carries a price); removing one asks Edit products alone.
+			{ label: 'edit', actionToPerform: 'edit', icon: 'ri-pencil-line', permission: SAVE_NEEDS },
 			{ label: 'delete', actionToPerform: 'delete', icon: 'ri-delete-bin-line', permission: 'product.edit' },
 		],
 		data: [],
@@ -234,7 +245,9 @@ export class AddonTemplate {
 		return this.router.url.includes('/addon-template') ? '/addon-template' : '/measurement';
 	}
 
+	/** Opens a template's form, for someone who may save it; a row press does nothing for anyone else. */
 	edit(row: AddonTemplateRow) {
+		if (!this.maySave()) return;
 		void this.router.navigate([this.section, 'edit', encodeURIComponent(row.code)]);
 	}
 

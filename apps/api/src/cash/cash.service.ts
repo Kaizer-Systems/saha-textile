@@ -76,6 +76,7 @@ import { defineJob, ScheduledJobs } from '../infra/cluster/scheduled-jobs';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { EditLogService } from '../ledger/edit-log';
 import { LedgerService } from '../ledger/ledger.service';
+import { mayPostWhenClosed } from '../ledger/may-post';
 import { LocationsService } from '../locations/locations.service';
 import { cashGroup, ledgersUnder, personName } from './cash-books';
 
@@ -654,6 +655,8 @@ export class CashService implements OnModuleInit {
 			kind: 'journal' | 'payment' | 'receipt' | 'contra';
 			by: string | null;
 			context: TransactionContext;
+			/** A-22: the signed-in person may post into a month closed for staff (a sheet settled after its day). */
+			mayPostWhenClosed?: boolean;
 		},
 	): Promise<JournalVoucher> {
 		return this.ledger.post(
@@ -664,6 +667,7 @@ export class CashService implements OnModuleInit {
 				lines: posting.lines.map((line) => ({ ...line, locationId: box.locationId })),
 				source: meta.source,
 				idempotencyKey: meta.key,
+				mayPostWhenClosed: !!meta.mayPostWhenClosed,
 			},
 			meta.context,
 			meta.by,
@@ -887,6 +891,7 @@ export class CashService implements OnModuleInit {
 						kind: 'journal',
 						by: access.userId,
 						context,
+						mayPostWhenClosed: mayPostWhenClosed(principal),
 					})
 				: null;
 			const next: CashSheet = {

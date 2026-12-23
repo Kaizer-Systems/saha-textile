@@ -38,6 +38,7 @@ import {
 } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { LedgerService } from '../ledger/ledger.service';
+import { mayPostWhenClosed } from '../ledger/may-post';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 const paise = (inr: number) => Math.round(inr * 100);
@@ -308,7 +309,17 @@ export class AssetsService {
 		// next tag, so neither is refused and no tag is given twice. A tag is not a GST number, so it may skip one.
 		for (let attempt = 1; ; attempt++) {
 			try {
-				return await this.createTagged(id, write, fields, acquisition, opening, assetLedgerId, by, now);
+				return await this.createTagged(
+					id,
+					write,
+					fields,
+					acquisition,
+					opening,
+					assetLedgerId,
+					by,
+					now,
+					mayPostWhenClosed(principal),
+				);
 			} catch (error) {
 				if (!(error instanceof Error && error.message === 'fixed_asset_tag_taken')) throw error;
 				if (attempt === TAG_ATTEMPTS) throw new ConflictException(accountsRefusal('fixed_asset_changed'));
@@ -326,6 +337,8 @@ export class AssetsService {
 		assetLedgerId: string,
 		by: string | null,
 		now: Date,
+		/** A-22: the signed-in person may post into a month closed for staff. */
+		mayPost = false,
 	): Promise<FixedAsset> {
 		const tag = `FA-${String((await this.assets.count()) + 1).padStart(4, '0')}`;
 		return this.transactions.withTransaction(async (context) => {
@@ -338,6 +351,7 @@ export class AssetsService {
 								narration: `Fixed asset ${tag} · ${write.name}`,
 								source: { type: 'fixedAsset', id, number: tag },
 								idempotencyKey: `fixedAsset:${id}`,
+								mayPostWhenClosed: mayPost,
 								lines: [
 									{
 										ledger: { id: assetLedgerId },

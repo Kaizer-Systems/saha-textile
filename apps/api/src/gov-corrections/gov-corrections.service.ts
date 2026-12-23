@@ -73,6 +73,7 @@ import {
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { EditLogService } from '../ledger/edit-log';
 import { LedgerService } from '../ledger/ledger.service';
+import { mayPostWhenClosed } from '../ledger/may-post';
 import { LocationsService } from '../locations/locations.service';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 
@@ -398,6 +399,8 @@ export class GovCorrectionsService {
 		step: { date: string; narration: string; key: string; lines: readonly GovCorrectionPostingLine[] },
 		context: TransactionContext,
 		actor: string | null,
+		/** A-22: the signed-in person may post into a month closed for staff. */
+		mayPost = false,
 	): Promise<{ voucher: JournalVoucher; lines: GovCorrectionLine[] }> {
 		const voucher = await this.ledger.post(
 			{
@@ -412,6 +415,7 @@ export class GovCorrectionsService {
 				})),
 				source: { type: ENTITY, id: correction.id, number: correction.number },
 				idempotencyKey: `${ENTITY}:${correction.id}:${step.key}`,
+				mayPostWhenClosed: mayPost,
 			},
 			context,
 			actor,
@@ -461,6 +465,7 @@ export class GovCorrectionsService {
 				{ date: write.paidOn, narration, key: paymentId, lines },
 				context,
 				actor,
+				mayPostWhenClosed(principal),
 			);
 			const payment: GovCorrectionPayment = {
 				id: paymentId,
@@ -539,6 +544,7 @@ export class GovCorrectionsService {
 						{ date: write.decidedOn, narration, key: 'decision', lines },
 						context,
 						actor,
+						mayPostWhenClosed(principal),
 					)
 				: null;
 			const decision: GovCorrectionDecision = {

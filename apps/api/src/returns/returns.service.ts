@@ -1015,6 +1015,8 @@ export class ReturnsService {
 		write: CourierClaimWrite,
 		actorId: string | null,
 		now = new Date(),
+		/** A-22: the signed-in person may post into a month closed for staff (from the session, never from the id). */
+		mayPostWhenClosed = false,
 	): Promise<CreditNote> {
 		const note = await this.creditNote(id);
 		if (note.kind !== 'lost_in_transit' || note.status !== 'issued')
@@ -1038,6 +1040,7 @@ export class ReturnsService {
 					],
 					source: { type: 'courierClaim', id: note.id, number: note.number },
 					idempotencyKey: `courierClaim:${note.id}`,
+					mayPostWhenClosed,
 				},
 				context,
 				actorId,
@@ -1647,18 +1650,28 @@ export class ReturnsService {
 	 * can't be taken back, only money coming back recorded). A gift card share or a set-off isn't undone here. Either
 	 * needs the books open for the day.
 	 */
-	async refundUndoChecks(id: string, on: string | undefined, now = new Date()): Promise<CreditNoteRefundUndoChecks> {
+	async refundUndoChecks(
+		id: string,
+		on: string | undefined,
+		now = new Date(),
+		/** A-22: the person asking may post into a month closed for staff, so "Books for <day>" is answered for them. */
+		mayPostWhenClosed = false,
+	): Promise<CreditNoteRefundUndoChecks> {
 		const note = await this.creditNote(id);
-		return this.undoChecksFor(note, on ?? istDay(now));
+		return this.undoChecksFor(note, on ?? istDay(now), mayPostWhenClosed);
 	}
 
-	private async undoChecksFor(note: CreditNote, on: string): Promise<CreditNoteRefundUndoChecks> {
+	private async undoChecksFor(
+		note: CreditNote,
+		on: string,
+		mayPostWhenClosed = false,
+	): Promise<CreditNoteRefundUndoChecks> {
 		const refund = note.refund;
 		const paid = refund?.status === 'paid';
 		const made = refund ? this.refundMakeup(refund) : { ways: [], walletINR: 0, voucherIds: [] };
 		const [holds, booksOpen] = await Promise.all([
 			this.ledger.entryHolds(made.voucherIds),
-			this.ledger.dayOpenFor(on, 'creditNoteRefund', note.gstRegistrationId),
+			this.ledger.dayOpenFor(on, 'creditNoteRefund', note.gstRegistrationId, mayPostWhenClosed),
 		]);
 		let walletShortINR = 0;
 		if (made.walletINR > 0) {
@@ -1724,6 +1737,8 @@ export class ReturnsService {
 		write: CreditNoteRefundUndoWrite,
 		actorId: string | null,
 		now = new Date(),
+		/** A-22: the signed-in person may post into a month closed for staff (from the session, never from the id). */
+		mayPostWhenClosed = false,
 	): Promise<CreditNote> {
 		const note = await this.creditNote(id);
 		const today = istDay(now);
@@ -1735,7 +1750,7 @@ export class ReturnsService {
 		const paidOn = istDay(new Date(refund.paidAt ?? note.issuedAt ?? note.createdAt));
 		if (on < paidOn || on > today)
 			throw new BadRequestException(accountsRefusal('credit_note_refund_undo_date_range'));
-		const checks = await this.undoChecksFor(note, on);
+		const checks = await this.undoChecksFor(note, on, mayPostWhenClosed);
 		if (!checks.offered.includes(write.how)) {
 			const why = checks.debitNote
 				? 'debit_note'
@@ -1781,6 +1796,7 @@ export class ReturnsService {
 						},
 						context,
 						actorId,
+						mayPostWhenClosed,
 					);
 					posted.push({ id: reversal.id, number: reversal.number });
 				}
@@ -1842,6 +1858,7 @@ export class ReturnsService {
 						],
 						source: { type: 'creditNoteRefund', id: note.id, number: note.number },
 						idempotencyKey: `creditNoteRefund:${note.id}:back~${round}`,
+						mayPostWhenClosed,
 					},
 					context,
 					actorId,

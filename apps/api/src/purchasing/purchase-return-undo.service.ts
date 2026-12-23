@@ -35,6 +35,7 @@ import {
 	STOCK_READ_REPOSITORY,
 } from '../infra/tokens';
 import { LedgerService } from '../ledger/ledger.service';
+import { mayPostWhenClosed } from '../ledger/may-post';
 import { PurchaseLocations } from './purchase-locations';
 import { PurchasingSupport, missing, refuse } from './purchasing-support';
 
@@ -90,10 +91,15 @@ export class PurchaseReturnUndoService {
 	}
 
 	/** The pop-up's checks for the day the books would date the undo. */
-	async checks(id: string, on: string | undefined): Promise<PurchaseReturnUndoChecks> {
+	async checks(
+		id: string,
+		on: string | undefined,
+		/** A-22: the person asking may post into a month closed for staff, so "Books for <day>" is answered for them. */
+		mayPost = false,
+	): Promise<PurchaseReturnUndoChecks> {
 		const doc = await this.load(id);
 		const [entry, layers] = await Promise.all([this.entries.findById(doc.purchaseEntryId), this.layerOf(doc)]);
-		return this.checksFor(doc, entry, layers, on ?? this.support.today());
+		return this.checksFor(doc, entry, layers, on ?? this.support.today(), mayPost);
 	}
 
 	private async checksFor(
@@ -101,6 +107,7 @@ export class PurchaseReturnUndoService {
 		entry: PurchaseEntry | null,
 		layers: Map<string, Layer>,
 		on: string,
+		mayPost = false,
 	): Promise<PurchaseReturnUndoChecks> {
 		const voucher = await this.ledger.voucherByKey(`purchaseReturn:${doc.id}`);
 		const settings = await this.support.settings();
@@ -108,7 +115,7 @@ export class PurchaseReturnUndoService {
 		const registration = voucher?.lines[0]?.gstRegistrationId ?? null;
 		const booksOpen =
 			!booksClosedProblem([on], settings.booksClosedUpTo) &&
-			(await this.ledger.dayOpenFor(on, 'purchaseReturn', registration));
+			(await this.ledger.dayOpenFor(on, 'purchaseReturn', registration, mayPost));
 		const settled = doc.status === 'settled' || doc.settledINR > 0 || doc.settlements.length > 0;
 		const layerFound = !movedStock(doc) || doc.lines.every((line) => layers.has(line.lineId));
 		return {
@@ -151,7 +158,7 @@ export class PurchaseReturnUndoService {
 		const entry = await this.entries.findById(doc.purchaseEntryId);
 		if (!entry) throw missing('Purchase entry');
 		const layers = await this.layerOf(doc);
-		const checks = await this.checksFor(doc, entry, layers, on);
+		const checks = await this.checksFor(doc, entry, layers, on, mayPostWhenClosed(principal));
 		if (checks.settled)
 			throw refuse(
 				'purchase_return_undo_settled',
@@ -185,6 +192,7 @@ export class PurchaseReturnUndoService {
 							{ date: on, reason: write.reason, idempotencyKey: `purchaseReturn:${doc.id}:cancel` },
 							context,
 							actor,
+							mayPostWhenClosed(principal),
 						)
 					: null;
 				const next: PurchaseReturn = {

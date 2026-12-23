@@ -20,6 +20,7 @@ import type { FastifyReply } from 'fastify';
 import { z } from 'zod';
 
 import { Principal } from '../auth/ownership';
+import { mayPostWhenClosed } from '../ledger/may-post';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { creditNoteData, debitNoteData, debitNoteFormat, returnNoteData } from '../documents/credit-note-print';
@@ -392,8 +393,9 @@ export class CreditNotesController {
 	refundUndoChecks(
 		@Param('id') id: string,
 		@Query(new ZodValidationPipe(CreditNoteRefundUndoQuery)) query: CreditNoteRefundUndoQuery,
+		@Principal() principal?: AuthenticatedPrincipal,
 	) {
-		return this.returns.refundUndoChecks(id, query.on);
+		return this.returns.refundUndoChecks(id, query.on, new Date(), mayPostWhenClosed(principal));
 	}
 
 	@AtPlace('creditNote', 'act')
@@ -409,7 +411,7 @@ export class CreditNotesController {
 		@Body(new ZodValidationPipe(CreditNoteRefundUndoWrite)) body: CreditNoteRefundUndoWrite,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
-		return this.returns.undoRefund(id, body, principal?.userId ?? null);
+		return this.returns.undoRefund(id, body, principal?.userId ?? null, new Date(), mayPostWhenClosed(principal));
 	}
 
 	@AtPlace('creditNote', 'act')
@@ -422,7 +424,7 @@ export class CreditNotesController {
 		@Body(new ZodValidationPipe(CourierClaimWrite)) body: CourierClaimWrite,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
-		return this.returns.courierClaim(id, body, principal?.userId ?? null);
+		return this.returns.courierClaim(id, body, principal?.userId ?? null, new Date(), mayPostWhenClosed(principal));
 	}
 
 	@AtPlace('creditNote', 'act')

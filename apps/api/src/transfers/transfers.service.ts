@@ -90,6 +90,7 @@ import {
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { seeListOr, seesPlace } from '../locations/location-reach.guard';
 import { LedgerService } from '../ledger/ledger.service';
+import { mayPostWhenClosed } from '../ledger/may-post';
 import { LocationsService } from '../locations/locations.service';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 import { transferDocument } from './transfer-print';
@@ -497,7 +498,13 @@ export class TransfersService implements OnModuleInit {
 	 * received there, one GSTIN (a branch invoice's undo needs a credit note against it, which no document makes yet),
 	 * no live e-way bill (cancel it first; past its cancel window it can't be undone), and the books open that day.
 	 */
-	private async checksFor(transfer: StockTransfer, on: string, now: Date): Promise<TransferUndoChecks> {
+	private async checksFor(
+		transfer: StockTransfer,
+		on: string,
+		now: Date,
+		/** A-22: the person asking may post into a month closed for staff. */
+		mayPost = false,
+	): Promise<TransferUndoChecks> {
 		const received =
 			transfer.status === 'received' ||
 			transfer.status === 'received_short' ||
@@ -510,7 +517,7 @@ export class TransfersService implements OnModuleInit {
 				? 'live'
 				: 'too_old';
 		const [booksOpen, dispatch] = await Promise.all([
-			this.ledger.dayOpenFor(on, 'stockTransfer'),
+			this.ledger.dayOpenFor(on, 'stockTransfer', null, mayPost),
 			this.ledger.voucherByKey(`stockTransfer:${transfer.id}:dispatch`),
 		]);
 		return {
@@ -538,7 +545,7 @@ export class TransfersService implements OnModuleInit {
 		const transfer = await this.get(id);
 		if (!this.inReach(scope, transfer.fromLocationId))
 			throw new ForbiddenException(accountsRefusal('location_out_of_scope'));
-		return this.checksFor(transfer, on ?? istDay(now), now);
+		return this.checksFor(transfer, on ?? istDay(now), now, mayPostWhenClosed(principal));
 	}
 
 	/**
@@ -566,7 +573,7 @@ export class TransfersService implements OnModuleInit {
 			if (transfer.status === 'received' || transfer.status === 'received_short')
 				throw conflict('transfer_undo_received');
 			if (transfer.status !== 'in_transit') throw conflict('transfer_not_in_transit');
-			const checks = await this.checksFor(transfer, on, now);
+			const checks = await this.checksFor(transfer, on, now, mayPostWhenClosed(principal));
 			if (checks.received) throw conflict('transfer_undo_received');
 			if (checks.crossGstin) throw refuse('transfer_undo_branch_invoice');
 			if (checks.eway === 'live') throw refuse('transfer_undo_eway_live');
@@ -612,6 +619,7 @@ export class TransfersService implements OnModuleInit {
 						{ date: on, reason: write.reason, idempotencyKey: `stockTransfer:${transfer.id}:undo` },
 						context,
 						scope.userId,
+						mayPostWhenClosed(principal),
 					)
 				: null;
 			const next: StockTransfer = {

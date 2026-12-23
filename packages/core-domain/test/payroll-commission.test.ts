@@ -7,6 +7,7 @@ import {
 	SALES_COMMISSION_COUNTS_2026,
 	NO_EDITS,
 	commissionGratuityPaise,
+	grossFor,
 	headsPaid,
 	keptLinesOf,
 	monthPay,
@@ -178,5 +179,30 @@ describe('Sales commission on an edited payslip (PE2 with d3)', () => {
 
 	it('reads what the salary heads paid without the commission or its share of the PF wages', () => {
 		expect(headsPaid(row)).toEqual({ paise: rs(18_000), pfWagesPaise: rs(9_000) });
+	});
+});
+
+describe('a payroll row’s gross as each scheme reads it', () => {
+	const row = (counts = reading) => ({ grossPaise: rs(18_000) + 4571, commission: { earnedPaise: 4571, counts } });
+
+	it('is salary for TDS and in the professional tax gross, and outside the ESI wages, by the built-in reading', () => {
+		expect(grossFor('tds', row())).toBe(rs(18_000) + 4571);
+		expect(grossFor('pt', row())).toBe(rs(18_000) + 4571);
+		expect(grossFor('esi', row())).toBe(rs(18_000));
+	});
+
+	it('follows the rules’ flags, and keeps ESI wages at half of all the pay or more', () => {
+		const other = { ...reading, tds: false, pt: false, esi: true };
+		expect([grossFor('tds', row(other)), grossFor('pt', row(other)), grossFor('esi', row(other))]).toEqual([
+			rs(18_000),
+			rs(18_000),
+			rs(18_000) + 4571,
+		]);
+		// ₹1,000 of pay and ₹3,000 of commission: wages are never under half of the ₹4,000.
+		expect(
+			grossFor('esi', { grossPaise: rs(4_000), commission: { earnedPaise: rs(3_000), counts: reading } }),
+		).toBe(rs(2_000));
+		// No commission on the row: the gross as it is.
+		expect(grossFor('esi', { grossPaise: rs(18_000) })).toBe(rs(18_000));
 	});
 });

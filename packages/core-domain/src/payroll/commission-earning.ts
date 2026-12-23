@@ -36,6 +36,25 @@ export function wagesWithCommission(
 	return halfPayAddBack ? Math.max(wagesPaise, rupee(Math.ceil((totalPayPaise + commissionPaise) / 2))) : wagesPaise;
 }
 
+/**
+ * A payroll row's gross as one scheme reads it, with its Sales commission counted the way the payroll rules of its
+ * month say (kept on the row): what TDS is salary on, what professional tax is worked on, and the wages ESI was
+ * contributed on. The statutory files and the year's tax read these, so the wages a return shows are the wages its
+ * contribution was worked on. A row with no commission reads as its gross.
+ */
+export function grossFor(
+	scheme: 'tds' | 'pt' | 'esi',
+	row: { grossPaise: number; commission?: { earnedPaise: number; counts: CommissionEarningCounts } },
+): number {
+	const earned = row.commission?.earnedPaise ?? 0;
+	if (!row.commission || earned <= 0 || row.commission.counts[scheme]) return row.grossPaise;
+	const without = row.grossPaise - earned;
+	// ESI: left out of the wages, except that wages are never under half of all the pay.
+	return scheme === 'esi'
+		? wagesWithCommission(without, without, earned, false, row.commission.counts.halfPayAddBack)
+		: without;
+}
+
 /** The month's gratuity provision on commission, when the rules count it as gratuity wages; nothing otherwise. */
 export function commissionGratuityPaise(
 	commissionPaise: number,

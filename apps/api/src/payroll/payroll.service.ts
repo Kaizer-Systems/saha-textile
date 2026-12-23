@@ -44,6 +44,7 @@ import {
 	employedOn,
 	financialYearOf,
 	gratuityProvision,
+	grossFor,
 	monthPay,
 	monthlyTds,
 	monthsAfter,
@@ -193,8 +194,7 @@ export function yearToDate(runs: readonly PayrollRun[], employeeId: string): Yea
 	const out: YearToDate = { grossPaise: 0, tdsPaise: 0, pfPaise: 0, ptPaise: 0, hraPaise: 0, basicDaPaise: 0 };
 	for (const row of runs.flatMap((r) => r.rows).filter((r) => r.employeeId === employeeId)) {
 		// Sales commission is salary for TDS only when the payroll rules of its month count it (CA X1.2).
-		const notSalary = row.commission && !row.commission.counts.tds ? row.commission.earnedPaise : 0;
-		out.grossPaise += row.grossPaise - notSalary;
+		out.grossPaise += grossFor('tds', row);
 		out.tdsPaise += row.tdsPaise;
 		out.pfPaise += row.pfEmployeePaise;
 		out.ptPaise += row.ptPaise;

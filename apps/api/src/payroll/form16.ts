@@ -15,6 +15,7 @@ import {
 	TDS_DUE_RULE_SET,
 	financialYearMonths,
 	financialYearOf,
+	grossFor,
 	tdsReturnPeriods,
 	type CompanyRepository,
 	type EmployeeRepository,
@@ -100,7 +101,7 @@ export class Form16Service {
 		const last = rowOf(runs.find((r) => r.month === ready.lastMonth) as PayrollRun);
 		const heads = last.headsPaise ?? {};
 		const month = {
-			grossPaise: last.grossPaise,
+			grossPaise: grossFor('tds', last),
 			pfPaise: last.pfEmployeePaise,
 			ptPaise: last.ptPaise,
 			hraPaise: heads['hra'] ?? 0,

@@ -25,6 +25,7 @@ import {
 	ecrFile,
 	financialYearOf,
 	esicFile,
+	grossFor,
 	ifscBank,
 	payslipHeads,
 	rupeesInWords,
@@ -446,7 +447,8 @@ export class PayrollReturnsService {
 							r.name,
 							run.month,
 							run.paidOn ?? '',
-							whole(r.grossPaise),
+							// Salary as the month's rules count it (Sales commission only when they say so).
+							whole(grossFor('tds', r)),
 							whole(r.tdsPaise),
 						]),
 				);
@@ -497,7 +499,8 @@ export class PayrollReturnsService {
 								ipNumber: who(r)?.esiNumber ?? '',
 								name: r.name,
 								paidDays: r.paidDays,
-								grossPaise: r.grossPaise,
+								// The wages the contribution was worked on: Sales commission only as the rules count it.
+								grossPaise: grossFor('esi', r),
 								leftOn: leftOn && leftOn >= start ? leftOn : null,
 							};
 						}),
@@ -518,7 +521,7 @@ export class PayrollReturnsService {
 					['Employee', 'PAN', 'Gross salary', 'Professional tax'],
 					inState
 						.filter((r) => r.ptPaise > 0)
-						.map((r) => [r.name, who(r)?.pan ?? '', whole(r.grossPaise), whole(r.ptPaise)]),
+						.map((r) => [r.name, who(r)?.pan ?? '', whole(grossFor('pt', r)), whole(r.ptPaise)]),
 				),
 			};
 		return {

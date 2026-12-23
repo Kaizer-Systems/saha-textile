@@ -24,6 +24,7 @@ import { OrderClosePopup, type CloseOutcome } from './order-close-popup';
 import { OrderDisputePopup, type DisputePopupMode } from './order-dispute-popup';
 import { OrderDisputes, type DisputeAction } from './order-disputes';
 import { OrderEDocPopup } from './order-edoc-popup';
+import { HISTORY_WORDS, flowHistoryLine } from './order-history-words';
 import { INVOICE_CONFIRMED_HOW, OrderInvoiceAddressPopup } from './order-invoice-address-popup';
 import { OrderInvoicesCard } from './order-invoices';
 import { leftOutINR } from './order-left-out';
@@ -545,10 +546,14 @@ export class Details {
 					method: method ? t(`ord_method_${method}`) : '',
 				});
 			} else {
-				text = t('ord_history_payment');
+				text = t(HISTORY_WORDS.payment);
 			}
 		} else {
-			text = t(`ord_history_${entry.kind}`);
+			// OA-01: the Order to Invoice steps and the salesman change say what happened; every other kind has its plain
+			// words in a map over the contract's own list, so none can print a raw code.
+			const flow = flowHistoryLine(entry, { t, rupees, lineTitle: (id) => this.lineTitle(id) });
+			lead = flow?.lead ?? null;
+			text = flow ? flow.text : t(HISTORY_WORDS[entry.kind]);
 		}
 		const order = this.order();
 		const by =

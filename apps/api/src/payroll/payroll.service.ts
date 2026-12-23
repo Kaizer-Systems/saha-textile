@@ -1248,7 +1248,15 @@ export class PayrollService {
 					...row,
 					payslipNo:
 						row.payslipNo ??
-						(await this.numbers.issue('payslip', { date: write.paidOn as string }, context)),
+						(await this.numbers.issue(
+							'payslip',
+							{
+								date: write.paidOn as string,
+								holder: { kind: 'payslip', id: `${run.id}:${row.employeeId}` },
+								by,
+							},
+							context,
+						)),
 				});
 			return this.save(
 				{

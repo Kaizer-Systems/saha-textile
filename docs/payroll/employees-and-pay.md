@@ -239,7 +239,7 @@ A month already run is never worked out again. When a joining or leaving day is 
 
 Payroll › Advances and loans has a second tab, **Paid over**, that lists them: the person, the month, the days paid and the days employed, the net paid and what is recorded for recovery.
 
-- **Record for recovery** (`payroll.post`) on a row not yet recorded takes the amount paid over, what each later month recovers, and a note. The form opens on the month's net pay for the days paid beyond the days employed, to the whole rupee; the real figure is typed over it. For someone who has left there is no monthly recovery to set.
+- **Record for recovery** (`payroll.post`) on a row with nothing recorded takes the amount paid over, what each later month recovers, and a note. The form opens on the month's net pay for the days paid beyond the days employed, to the whole rupee; the real figure is typed over it. For someone who has left there is no monthly recovery to set.
 - **Receive back or write off** (`payroll.post`) appears for someone who has left and still owes: **Received back** with the day and the cash or bank account it came into, or **Written off**, each with its reason.
 
 | Route                                                 | Permission      | What it does                                                                                                                                                                             |

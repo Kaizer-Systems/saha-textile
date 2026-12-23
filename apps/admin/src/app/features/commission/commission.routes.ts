@@ -18,4 +18,8 @@ export default [
 		path: 'where',
 		loadComponent: () => import('./where/where-commission-applies').then((m) => m.WhereCommissionApplies),
 	},
+	{
+		path: ':id',
+		loadComponent: () => import('./builder/commission-rule-builder').then((m) => m.CommissionRuleBuilder),
+	},
 ] satisfies Routes;

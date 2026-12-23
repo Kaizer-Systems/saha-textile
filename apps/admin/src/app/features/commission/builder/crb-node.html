@@ -1,0 +1,433 @@
+@let current = node(); @if (current === null) {
+<div
+	class="srb-line"
+	[attr.data-slot-id]="slotId()"
+>
+	@if (readOnly()) {
+	<span class="small text-muted">{{ 'ship_slot_empty' | transloco }}</span>
+	} @else {
+	<div
+		ngbDropdown
+		container="body"
+	>
+		<button
+			type="button"
+			class="btn btn-outline btn-sm srb-add"
+			[class.srb-err]="errorIds().has(slotId())"
+			ngbDropdownToggle
+		>
+			<i
+				class="ri-add-line me-1"
+				aria-hidden="true"
+			></i>
+			{{ 'ship_add_block' | transloco }}
+		</button>
+		<div
+			ngbDropdownMenu
+			class="srb-menu"
+			style="width: min(600px, 92vw); column-count: 2; column-gap: 16px"
+		>
+			@for (group of menu; track group.group) {
+			<h6
+				class="dropdown-header"
+				style="break-after: avoid"
+			>
+				{{ (group.group === 'decisions' ? 'ship_menu_decisions' : 'scm_menu_results') | transloco }}
+			</h6>
+			@for (kind of group.kinds; track kind) {
+			<button
+				ngbDropdownItem
+				type="button"
+				style="break-inside: avoid"
+				[attr.data-add-kind]="kind"
+				(click)="add(kind)"
+			>
+				{{ 'scm_block_' + kind | transloco }}
+				<small>{{ 'scm_block_' + kind + '_help' | transloco }}</small>
+			</button>
+			} }
+		</div>
+	</div>
+	} @if (errorIds().has(slotId())) {
+	<span class="small text-danger">
+		<i
+			class="ri-error-warning-line"
+			aria-hidden="true"
+		></i>
+		{{ 'ship_slot_empty_error' | transloco }}
+	</span>
+	}
+</div>
+} @else { @switch (current.kind) { @case ('if') { @let n = asIf(current);
+<div [attr.data-block-id]="n.id">
+	<app-crb-group
+		[group]="n.when"
+		[readOnly]="readOnly()"
+		[errorIds]="errorIds()"
+		[lists]="lists()"
+		[controls]="false"
+		(groupChange)="patchIf(n, { when: $event })"
+	/>
+	<div class="srb-branch">
+		<app-crb-node
+			[node]="n.then"
+			[readOnly]="readOnly()"
+			[errorIds]="errorIds()"
+			[lists]="lists()"
+			[slotId]="n.id"
+			(nodeChange)="patchIf(n, { then: $event })"
+		/>
+	</div>
+	<div class="srb-line">
+		<span class="srb-kw else">{{ 'ship_kw_otherwise' | transloco }}</span>
+		@if (!readOnly()) {
+		<a
+			href="javascript:void(0)"
+			class="small text-danger ms-auto"
+			[title]="'ship_remove_block' | transloco"
+			[attr.aria-label]="'ship_remove_block' | transloco"
+			(click)="remove()"
+		>
+			<i class="ri-delete-bin-line"></i>
+		</a>
+		}
+	</div>
+	<div class="srb-branch">
+		<app-crb-node
+			[node]="n.otherwise"
+			[readOnly]="readOnly()"
+			[errorIds]="errorIds()"
+			[lists]="lists()"
+			[slotId]="n.id"
+			(nodeChange)="patchIf(n, { otherwise: $event })"
+		/>
+	</div>
+	@if (!readOnly()) {
+	<div class="srb-line">
+		<div
+			ngbDropdown
+			container="body"
+		>
+			<button
+				type="button"
+				class="btn btn-outline btn-sm srb-add"
+				ngbDropdownToggle
+			>
+				<i
+					class="ri-add-line me-1"
+					aria-hidden="true"
+				></i>
+				{{ 'ship_add_condition' | transloco }}
+			</button>
+			<div ngbDropdownMenu>
+				<button
+					ngbDropdownItem
+					type="button"
+					(click)="addCondition(n)"
+				>
+					{{ 'ship_add_one_condition' | transloco }}
+				</button>
+				<button
+					ngbDropdownItem
+					type="button"
+					(click)="addGroup(n)"
+				>
+					{{ (n.when.join === 'all' ? 'ship_add_any_group' : 'ship_add_all_group') | transloco }}
+				</button>
+			</div>
+		</div>
+		@if (n.when.items.length > 1) {
+		<select2
+			class="custom-select keep-case"
+			style="width: 230px"
+			[data]="joinOptions()"
+			[value]="n.when.join"
+			[attr.aria-label]="'ship_join' | transloco"
+			(update)="setJoin(n, $any($event.value))"
+		/>
+		}
+	</div>
+	}
+</div>
+} @case ('bands') { @let n = asBands(current); @let unit = bandUnit(n);
+<div [attr.data-block-id]="n.id">
+	<div class="srb-line">
+		<span class="srb-kw if">{{ 'ship_kw_choose_by' | transloco }}</span>
+		<select2
+			class="custom-select keep-case"
+			style="width: 290px"
+			[class.srb-err]="errorIds().has(n.id)"
+			[data]="bandFieldOptions()"
+			[value]="n.field ?? ''"
+			[placeholder]="'ship_choose' | transloco"
+			[disabled]="readOnly()"
+			[attr.aria-label]="'ship_band_field' | transloco"
+			(update)="patchBands(n, { field: $any($event.value) || null })"
+		/>
+		@if (!readOnly()) {
+		<a
+			href="javascript:void(0)"
+			class="small text-danger ms-auto"
+			[title]="'ship_remove_block' | transloco"
+			[attr.aria-label]="'ship_remove_block' | transloco"
+			(click)="remove()"
+		>
+			<i class="ri-delete-bin-line"></i>
+		</a>
+		}
+	</div>
+	<!-- Picture c1, mark 3: the slabs. A band that earns a plain percentage is one row: from, to, rate, when paid. -->
+	<div class="table-responsive datatable-wrapper border-table mb-2">
+		<table class="all-package theme-table no-footer mb-0 table">
+			<thead>
+				<tr>
+					<th>{{ 'ship_band_from_col' | transloco: { unit } }}</th>
+					<th>{{ 'ship_band_to_col' | transloco: { unit } }}</th>
+					<th>{{ 'scm_band_rate_col' | transloco }}</th>
+					<th>{{ 'scm_band_paid_col' | transloco }}</th>
+					<th></th>
+				</tr>
+			</thead>
+			<tbody>
+				@for (band of n.bands; track band.id; let b = $index) { @let rate = rateOf(band.then);
+				<tr
+					[attr.data-block-id]="band.id"
+					[class.table-danger]="errorIds().has(band.id)"
+				>
+					<td>
+						<input
+							numbersOnly="2"
+							class="form-control"
+							style="width: 114px"
+							type="number"
+							min="0"
+							[class.srb-err]="errorIds().has(band.id)"
+							[attr.aria-label]="'ship_band_from' | transloco"
+							[readonly]="readOnly()"
+							[ngModel]="band.from"
+							(ngModelChange)="patchBand(n, b, { from: numberOrNull($event) })"
+						/>
+					</td>
+					<td>
+						<input
+							numbersOnly="2"
+							class="form-control"
+							style="width: 114px"
+							type="number"
+							min="0"
+							[placeholder]="'ship_band_and_above' | transloco"
+							[attr.aria-label]="'ship_band_to' | transloco"
+							[readonly]="readOnly()"
+							[ngModel]="band.to"
+							(ngModelChange)="patchBand(n, b, { to: numberOrNull($event) })"
+						/>
+					</td>
+					@if (rate) {
+					<td>
+						<div
+							class="input-group flex-nowrap"
+							style="width: 118px"
+						>
+							<input
+								numbersOnly="2"
+								class="form-control text-end"
+								type="number"
+								min="0"
+								max="100"
+								[class.srb-err]="errorIds().has(band.then?.id ?? '')"
+								[attr.aria-label]="'scm_band_rate_col' | transloco"
+								[readonly]="readOnly()"
+								[ngModel]="rate.percent"
+								(ngModelChange)="setBandRate(n, b, { percent: numberOrNull($event) })"
+							/>
+							<span class="input-group-text">%</span>
+						</div>
+					</td>
+					<td>
+						<div class="d-flex align-items-center flex-wrap gap-2">
+							<select2
+								class="custom-select keep-case"
+								style="width: 190px"
+								[data]="payShort()"
+								[value]="payChoice(rate.pay)"
+								[disabled]="readOnly()"
+								[attr.aria-label]="'scm_band_paid_col' | transloco"
+								(update)="setBandRate(n, b, { pay: payOf($any($event.value), rate.pay) })"
+							/>
+							@if (payChoice(rate.pay) === 'days') {
+							<input
+								numbersOnly
+								class="form-control text-end"
+								style="width: 80px"
+								type="number"
+								min="1"
+								[class.srb-err]="errorIds().has(band.then?.id ?? '')"
+								[attr.aria-label]="'scm_pay_days' | transloco"
+								[readonly]="readOnly()"
+								[ngModel]="rate.pay.after === 'days' ? rate.pay.days : null"
+								(ngModelChange)="setBandRate(n, b, { pay: { after: 'days', days: daysOrNull($event) } })"
+							/>
+							<span class="small text-muted">{{ 'scm_pay_days' | transloco }}</span>
+							}
+						</div>
+					</td>
+					} @else {
+					<td colspan="2">
+						<app-crb-node
+							[node]="band.then"
+							[readOnly]="readOnly()"
+							[errorIds]="errorIds()"
+							[lists]="lists()"
+							[slotId]="band.id"
+							(nodeChange)="patchBand(n, b, { then: $event })"
+						/>
+					</td>
+					}
+					<td class="text-end">
+						@if (!readOnly() && n.bands.length > 1) {
+						<a
+							href="javascript:void(0)"
+							class="text-danger"
+							[title]="'ship_remove_band' | transloco"
+							[attr.aria-label]="'ship_remove_band' | transloco"
+							(click)="removeBand(n, b)"
+						>
+							<i class="ri-delete-bin-line"></i>
+						</a>
+						}
+					</td>
+				</tr>
+				}
+			</tbody>
+		</table>
+	</div>
+	<p class="help-text mb-2">{{ 'ship_band_to_help' | transloco }}</p>
+	@if (!readOnly()) {
+	<div class="srb-line">
+		<button
+			type="button"
+			class="btn btn-outline btn-sm srb-add"
+			(click)="addBand(n)"
+		>
+			<i
+				class="ri-add-line me-1"
+				aria-hidden="true"
+			></i>
+			{{ 'ship_add_band' | transloco }}
+		</button>
+	</div>
+	}
+	<div class="srb-line">
+		<span class="srb-kw else">{{ 'ship_kw_otherwise' | transloco }}</span>
+	</div>
+	<div class="srb-branch">
+		<app-crb-node
+			[node]="n.otherwise"
+			[readOnly]="readOnly()"
+			[errorIds]="errorIds()"
+			[lists]="lists()"
+			[slotId]="n.id"
+			(nodeChange)="patchBands(n, { otherwise: $event })"
+		/>
+	</div>
+</div>
+} @case ('result') { @let n = asResult(current); @let r = asAny(n.result); @let pay = payOfResult(n.result);
+<!-- Picture c1, mark 4: what the branch earns, and when it is paid. -->
+<div
+	class="srb-line"
+	[attr.data-block-id]="n.id"
+>
+	<span class="srb-kw then">{{ 'ship_kw_then' | transloco }}</span>
+	<select2
+		class="custom-select keep-case"
+		style="width: 170px"
+		[data]="kindOptions()"
+		[value]="n.result.kind"
+		[disabled]="readOnly()"
+		[attr.aria-label]="'scm_result_kind' | transloco"
+		(update)="setKind(n, $any($event.value))"
+	/>
+	@if (n.result.kind === 'percent') {
+	<div
+		class="input-group flex-nowrap"
+		style="width: 118px"
+	>
+		<input
+			numbersOnly="2"
+			class="form-control text-end"
+			type="number"
+			min="0"
+			max="100"
+			[class.srb-err]="errorIds().has(n.id) && r['percent'] === null"
+			[attr.aria-label]="'scm_result_percent' | transloco"
+			[readonly]="readOnly()"
+			[ngModel]="r['percent']"
+			(ngModelChange)="patchResult(n, { percent: numberOrNull($event) })"
+		/>
+		<span class="input-group-text">%</span>
+	</div>
+	<span>{{ 'scm_of_taxable' | transloco }}</span>
+	} @if (n.result.kind === 'amount') {
+	<div
+		class="input-group flex-nowrap"
+		style="width: 150px"
+	>
+		<span class="input-group-text">₹</span>
+		<input
+			numbersOnly="2"
+			class="form-control text-end"
+			type="number"
+			min="0"
+			[class.srb-err]="errorIds().has(n.id) && r['amount'] === null"
+			[attr.aria-label]="'amount' | transloco"
+			[readonly]="readOnly()"
+			[ngModel]="r['amount']"
+			(ngModelChange)="patchResult(n, { amount: numberOrNull($event) })"
+		/>
+	</div>
+	<select2
+		class="custom-select keep-case"
+		style="width: 150px"
+		[data]="perOptions()"
+		[value]="$any(r['per'])"
+		[disabled]="readOnly()"
+		[attr.aria-label]="'scm_per' | transloco"
+		(update)="patchResult(n, { per: $any($event.value) })"
+	/>
+	} @if (pay) {
+	<select2
+		class="custom-select keep-case"
+		style="width: 250px"
+		[data]="payLong()"
+		[value]="payChoice(pay)"
+		[disabled]="readOnly()"
+		[attr.aria-label]="'scm_band_paid_col' | transloco"
+		(update)="patchResult(n, { pay: payOf($any($event.value), pay) })"
+	/>
+	@if (payChoice(pay) === 'days') {
+	<input
+		numbersOnly
+		class="form-control text-end"
+		style="width: 80px"
+		type="number"
+		min="1"
+		[class.srb-err]="errorIds().has(n.id) && pay.after === 'days' && pay.days === null"
+		[attr.aria-label]="'scm_pay_days' | transloco"
+		[readonly]="readOnly()"
+		[ngModel]="pay.after === 'days' ? pay.days : null"
+		(ngModelChange)="patchResult(n, { pay: { after: 'days', days: daysOrNull($event) } })"
+	/>
+	<span class="small text-muted">{{ 'scm_pay_days' | transloco }}</span>
+	} } @if (!readOnly()) {
+	<a
+		href="javascript:void(0)"
+		class="small text-danger ms-auto"
+		[title]="'ship_remove_block' | transloco"
+		[attr.aria-label]="'ship_remove_block' | transloco"
+		(click)="remove()"
+	>
+		<i class="ri-delete-bin-line"></i>
+	</a>
+	}
+</div>
+} } }

@@ -5,11 +5,14 @@
  * deploy identity github-deploy-tools (INFISICAL_TOKEN, scripts/secrets/github-login.mjs), reading the tools project,
  * saha-textile-tools · prod · /tools (serve.mjs readFromInfisical):
  *
- *   node scripts/portal/portal-release.mjs files --image ghcr.io/<owner>/saha-textile-developer-portal@sha256:… --out <dir>
+ *   node scripts/portal/portal-release.mjs files --image ghcr.io/<owner>/saha-textile-developer-portal@sha256:… \
+ *       --answers-image ghcr.io/<owner>/saha-textile-portal-answers@sha256:… --out <dir>
  *       The folder the job ships over SSH to the tools server's receive-console.sh (`portal start`):
  *         compose.yaml       docker/developer-portal/compose.yaml, as it is
- *         compose.env        PORTAL_IMAGE, pinned by digest
+ *         compose.env        PORTAL_IMAGE and PORTAL_ANSWERS_IMAGE, each pinned by digest
  *         env/tunnel-token   the portal tunnel's token, one line (0600; the server makes it cloudflared's own, 0400)
+ *         env/answers.env    the live CA questionnaire's answers program: PORTAL_ACCESS_TEAM, PORTAL_ACCESS_AUD and
+ *                            PORTAL_ANSWERS_PEOPLE from /tools, each checked (0600; 0400 on the server)
  *
  *   node scripts/portal/portal-release.mjs gate
  *       The release check: `pnpm portal:gate` (access-gate.mjs) with only its four names from /tools
@@ -35,9 +38,15 @@ export const GATE_NAMES = [
 	'PORTAL_ACCESS_TEAM',
 ];
 const IMAGE = /^ghcr\.io\/[a-z0-9-]+\/saha-textile-developer-portal@sha256:[0-9a-f]{64}$/;
+const ANSWERS_IMAGE = /^ghcr\.io\/[a-z0-9-]+\/saha-textile-portal-answers@sha256:[0-9a-f]{64}$/;
+/** The answers program's own names from /tools (apps/portal-answers settings), and no other. */
+export const ANSWERS_NAMES = ['PORTAL_ACCESS_TEAM', 'PORTAL_ACCESS_AUD', 'PORTAL_ANSWERS_PEOPLE'];
+const TEAM = /^[a-z0-9-]+$/;
+const AUD = /^[0-9a-f]{64}$/;
+const PERSON = /^[^\s=,@]+@[^\s=,@]+=(developer|owner|ca)$/;
 const TOKEN = /^[A-Za-z0-9+/=_-]{40,}$/;
 const USAGE =
-	'Use: portal-release.mjs files --image <ghcr.io/…/saha-textile-developer-portal@sha256:…> --out <dir> | gate';
+	'Use: portal-release.mjs files --image <ghcr.io/…/saha-textile-developer-portal@sha256:…> --answers-image <ghcr.io/…/saha-textile-portal-answers@sha256:…> --out <dir> | gate';
 
 export class PortalReleaseError extends Error {}
 
@@ -47,26 +56,63 @@ export class PortalReleaseError extends Error {}
  * @param {string} image
  * @param {{ folder: string, name: string }} token  where access.json says the tunnel's token is
  */
-export function portalFiles(values, image, token) {
+export function portalFiles(values, image, token, answersImage) {
 	if (!IMAGE.test(image)) throw new PortalReleaseError('The image must be the portal image pinned by digest.');
+	if (!ANSWERS_IMAGE.test(answersImage))
+		throw new PortalReleaseError('The answers image must be the answers program image pinned by digest.');
 	const value = values.get(token.name)?.trim() ?? '';
 	if (!value) throw new PortalReleaseError(`Infisical ${token.folder} is missing ${token.name}.`);
 	if (!TOKEN.test(value)) throw new PortalReleaseError(`${token.name} is not a tunnel token.`);
-	return { composeEnv: `PORTAL_IMAGE=${image}\n`, tunnelToken: `${value}\n` };
+	return {
+		composeEnv: `PORTAL_IMAGE=${image}\nPORTAL_ANSWERS_IMAGE=${answersImage}\n`,
+		tunnelToken: `${value}\n`,
+		answersEnv: answersSettings(values, token.folder),
+	};
+}
+
+/**
+ * The answers program's settings file, each name checked and never quoted back: the Access team (its name alone),
+ * the Access application's audience tag, and who answers (`email=role`, comma-separated, roles developer, owner, ca).
+ * @param {Map<string, string>} values  /tools
+ * @param {string} folder  for the messages
+ */
+export function answersSettings(values, folder) {
+	const read = (name) => values.get(name)?.trim() ?? '';
+	const missing = ANSWERS_NAMES.filter((name) => !read(name));
+	if (missing.length) throw new PortalReleaseError(`Infisical ${folder} is missing ${missing.join(', ')}.`);
+	if (!TEAM.test(read('PORTAL_ACCESS_TEAM')))
+		throw new PortalReleaseError('PORTAL_ACCESS_TEAM is not an Access team name.');
+	if (!AUD.test(read('PORTAL_ACCESS_AUD')))
+		throw new PortalReleaseError('PORTAL_ACCESS_AUD is not an Access application tag.');
+	const people = read('PORTAL_ANSWERS_PEOPLE').split(',');
+	if (!people.every((person) => PERSON.test(person.trim())))
+		throw new PortalReleaseError(
+			'PORTAL_ANSWERS_PEOPLE must be email=role pairs, comma-separated (developer, owner, ca).',
+		);
+	const peopleLine = people.map((person) => person.trim()).join(',');
+	return `PORTAL_ACCESS_TEAM=${read('PORTAL_ACCESS_TEAM')}\nPORTAL_ACCESS_AUD=${read('PORTAL_ACCESS_AUD')}\nPORTAL_ANSWERS_PEOPLE=${peopleLine}\n`;
 }
 
 /**
  * Writes the folder.
- * @param {{ image: string, out: string, root?: string, config?: ReturnType<typeof loadAccessConfig>, read?: (folder: string) => Map<string, string> }} options
+ * @param {{ image: string, answersImage: string, out: string, root?: string, config?: ReturnType<typeof loadAccessConfig>, read?: (folder: string) => Map<string, string> }} options
  */
-export function writePortalRelease({ image, out, root = ROOT, config = loadAccessConfig(), read = readFromInfisical }) {
+export function writePortalRelease({
+	image,
+	answersImage,
+	out,
+	root = ROOT,
+	config = loadAccessConfig(),
+	read = readFromInfisical,
+}) {
 	const token = config.tunnel.token;
-	const files = portalFiles(read(token.folder.slice(1)), image, token);
+	const files = portalFiles(read(token.folder.slice(1)), image, token, answersImage);
 	mkdirSync(join(out, 'env'), { recursive: true, mode: 0o700 });
 	copyFileSync(join(root, 'docker/developer-portal/compose.yaml'), join(out, 'compose.yaml'));
 	writeFileSync(join(out, 'compose.env'), files.composeEnv, { mode: 0o600 });
 	writeFileSync(join(out, 'env/tunnel-token'), files.tunnelToken, { mode: 0o600 });
-	return ['compose.yaml', 'compose.env', 'env/tunnel-token'];
+	writeFileSync(join(out, 'env/answers.env'), files.answersEnv, { mode: 0o600 });
+	return ['compose.yaml', 'compose.env', 'env/tunnel-token', 'env/answers.env'];
 }
 
 /** How long the release check waits for the portal's tunnel connector to register: 18 tries, 5 s apart. */
@@ -130,7 +176,7 @@ export async function releaseCheck({
 	return gate([], { env, print });
 }
 
-/** `files --image <ref> --out <dir>` or `gate`. */
+/** `files --image <ref> --answers-image <ref> --out <dir>` or `gate`. */
 export function parseArgs(argv) {
 	const [command, ...rest] = argv.filter((arg) => arg !== '--');
 	if (command === 'gate' && rest.length === 0) return { command };
@@ -139,9 +185,10 @@ export function parseArgs(argv) {
 		return i >= 0 ? rest[i + 1] : undefined;
 	};
 	const image = at('--image');
+	const answersImage = at('--answers-image');
 	const out = at('--out');
-	if (command !== 'files' || !image || !out) throw new PortalReleaseError(USAGE);
-	return { command, image, out: resolve(out) };
+	if (command !== 'files' || !image || !answersImage || !out) throw new PortalReleaseError(USAGE);
+	return { command, image, answersImage, out: resolve(out) };
 }
 
 /** Runs one command; resolves to the exit code. */

@@ -12,6 +12,9 @@
  *     pages carry the robots noindex tag.
  *  4. That token opens none of the other hosts (releaseGate.otherHosts): it is the portal's alone.
  *  5. Straight to the server's address, every port in releaseGate.originPorts refuses or drops the connection.
+ *  6. The live CA questionnaire's answers (/live/): without access, Cloudflare Access's sign-in; with the link
+ *     checker's token, the portal passes the request on and the answers program refuses it (401 or 403), because a
+ *     service token names no person on its list. No answers ever reach a token.
  *
  *   node scripts/portal/access-gate.mjs [--site <built site>] [--team <zero trust team>] [--base <url>]
  *     environment: PORTAL_LINK_CHECK_CLIENT_ID, PORTAL_LINK_CHECK_CLIENT_SECRET (the token, from Infisical /tools),
@@ -235,6 +238,22 @@ export async function runGate({
 		const fingerprint = fingerprintOf(texts.get('/'));
 		const pass = refused && !fromPortal(answer) && !leaks(answer, fingerprint);
 		note('made-up token', 'home page', pass, describe(answer, team));
+	}
+
+	// 6. The answers program: Access in front of it, and its own refusal for a token that names no person.
+	{
+		const anonymous = await get(`${origin}/live/state`, {});
+		note(
+			'answers',
+			'anonymous',
+			isAccessSignIn(anonymous, team) && !fromPortal(anonymous),
+			describe(anonymous, team),
+		);
+		if (withToken) {
+			const answer = await get(`${origin}/live/state`, withToken);
+			const pass = fromPortal(answer) && (answer.status === 401 || answer.status === 403);
+			note('answers', 'service token', pass, pass ? `refused (${answer.status})` : describe(answer, team));
+		}
 	}
 
 	// 4. The token is the portal's alone.

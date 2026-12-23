@@ -7,9 +7,13 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import {
+	ANSWERS_DATA,
+	ANSWERS_ENV_FILE,
 	argsOf,
 	buildIdOf,
+	fetchAnswersEnv,
 	fetchToken,
+	LOCAL_ANSWERS_IMAGE,
 	LOCAL_IMAGE,
 	planOf,
 	readFromInfisical,
@@ -23,12 +27,14 @@ const script = join(here, 'serve.mjs');
 const PART = join(here, '..', '..', 'docker', 'developer-portal');
 
 test('reads the command; up is the default', () => {
-	assert.deepEqual(argsOf([]), { command: 'up', tunnel: false, image: undefined });
-	assert.deepEqual(argsOf(['--', 'up', '--tunnel', '--image', 'ghcr.io/x/y@sha256:1']), {
+	assert.deepEqual(argsOf([]), { command: 'up', tunnel: false, image: undefined, answersImage: undefined });
+	assert.deepEqual(argsOf(['--', 'up', '--tunnel', '--image', 'ghcr.io/x/y@sha256:1', '--answers-image', 'a']), {
 		command: 'up',
 		tunnel: true,
 		image: 'ghcr.io/x/y@sha256:1',
+		answersImage: 'a',
 	});
+	assert.throws(() => argsOf(['up', '--answers-image']), /--answers-image names an image/);
 	assert.equal(argsOf(['build']).command, 'build');
 	assert.throws(() => argsOf(['start']), /Usage/);
 	assert.throws(() => argsOf(['up', '--image']), /--image names an image/);
@@ -71,14 +77,31 @@ test('the build stamp is the source tree, or local without git', () => {
 test('what each command runs', () => {
 	const compose = ['compose', '-f', join(PART, 'compose.yaml')];
 	const local = [...compose, '-f', join(PART, 'local.compose.yaml')];
+	const env = {
+		PORTAL_IMAGE: LOCAL_IMAGE,
+		PORTAL_ANSWERS_IMAGE: LOCAL_ANSWERS_IMAGE,
+		PORTAL_ANSWERS_DATA_PATH: ANSWERS_DATA,
+	};
+	assert.match(ANSWERS_DATA, /Library\/Application Support\/Portal Answers$/);
 	assert.deepEqual(planOf({ command: 'up', tunnel: false }), [
-		[[...local, 'up', '--detach', '--wait', 'portal'], { PORTAL_IMAGE: LOCAL_IMAGE }],
+		[[...local, 'up', '--detach', '--wait', 'portal'], env],
 	]);
-	assert.deepEqual(planOf({ command: 'up', tunnel: true, image: 'img' }), [
-		[[...compose, 'up', '--detach', '--wait'], { PORTAL_IMAGE: 'img' }],
+	assert.deepEqual(planOf({ command: 'up', tunnel: true, image: 'img', answersImage: 'ans' }), [
+		[[...compose, 'up', '--detach', '--wait'], { ...env, PORTAL_IMAGE: 'img', PORTAL_ANSWERS_IMAGE: 'ans' }],
 	]);
-	assert.deepEqual(planOf({ command: 'down' }), [[[...local, 'down'], { PORTAL_IMAGE: LOCAL_IMAGE }]]);
-	assert.deepEqual(planOf({ command: 'status' }), [[[...compose, 'ps'], { PORTAL_IMAGE: LOCAL_IMAGE }]]);
+	assert.deepEqual(planOf({ command: 'down' }), [[[...local, 'down'], env]]);
+	assert.deepEqual(planOf({ command: 'status' }), [[[...compose, 'ps'], env]]);
+	const answersBuild = planOf({ command: 'build' })[1][0];
+	assert.deepEqual(answersBuild, [
+		'build',
+		'-f',
+		join(PART, 'answers.Dockerfile'),
+		'--target',
+		'portal-answers',
+		'-t',
+		LOCAL_ANSWERS_IMAGE,
+		join(PART, '..', '..'),
+	]);
 	const [[build]] = planOf({ command: 'build' }, { buildId: 'abc' });
 	assert.deepEqual(build.slice(0, 6), ['build', '-f', join(PART, 'Dockerfile'), '--target', 'portal', '--build-arg']);
 	assert.ok(build.includes('BUILD_ID=abc'));
@@ -112,27 +135,50 @@ test('up --tunnel: only with a token; an image given is used as it is', () => {
 	const { calls, run } = docker();
 	const print = (line) => printed.push(line);
 	const fetched = [];
-	const there = { run, print, exists: () => true, tokenFetch: () => assert.fail('the file is there') };
-	assert.equal(serve(['up', '--tunnel', '--image', 'img'], { ...there, tokenCheck: () => 'No token.' }), 1);
+	const made = [];
+	const there = {
+		run,
+		print,
+		exists: () => true,
+		tokenFetch: () => assert.fail('the file is there'),
+		answersFetch: () => assert.fail('the file is there'),
+		makeFolder: (folder) => made.push(folder),
+	};
+	const both = ['up', '--tunnel', '--image', 'img', '--answers-image', 'ans'];
+	assert.equal(serve(both, { ...there, tokenCheck: () => 'No token.' }), 1);
 	assert.deepEqual(printed, ['No token.']);
 	assert.equal(calls.length, 0);
-	assert.equal(serve(['up', '--tunnel', '--image', 'img'], { ...there, tokenCheck: () => null }), 0);
-	assert.equal(calls.length, 1, 'no image check for a given image');
+	assert.deepEqual(made, [], 'nothing made before the token is right');
+	assert.equal(serve(both, { ...there, tokenCheck: () => null }), 0);
+	assert.equal(calls.length, 1, 'no image check for given images');
+	assert.deepEqual(made, [ANSWERS_DATA]);
 	assert.ok(calls[0].args.includes('up') && !calls[0].args.includes('portal'));
 	assert.match(printed.at(-1), /https:\/\/docs\.sahatextile\.com from this Mac/);
 
-	// No token file yet: read once from Infisical, then checked like any other.
-	const missing = { run, print, exists: () => false, tokenCheck: () => null };
+	// No token or answers settings yet: read once from Infisical, then checked like any other.
+	const missing = { run, print, exists: () => false, tokenCheck: () => null, makeFolder: () => {} };
 	assert.equal(
-		serve(['up', '--tunnel', '--image', 'img'], { ...missing, tokenFetch: (file) => fetched.push(file) }),
+		serve(both, {
+			...missing,
+			tokenFetch: (file) => fetched.push(file),
+			answersFetch: (file) => fetched.push(file),
+		}),
 		0,
 	);
-	assert.deepEqual(fetched, [TOKEN_FILE]);
+	assert.deepEqual(fetched, [TOKEN_FILE, ANSWERS_ENV_FILE]);
 	const refused = () => {
 		throw new Error('Infisical could not read /tools.');
 	};
-	assert.equal(serve(['up', '--tunnel', '--image', 'img'], { ...missing, tokenFetch: refused }), 1);
+	assert.equal(serve(both, { ...missing, tokenFetch: refused }), 1);
 	assert.equal(printed.at(-1), 'Infisical could not read /tools.');
+	assert.equal(serve(both, { ...missing, tokenFetch: () => {}, answersFetch: refused }), 1);
+	// With the tunnel and no answers image given, the local one must be built too.
+	const noAnswers = docker({ [`inspect ${LOCAL_ANSWERS_IMAGE}`]: { status: 1 } });
+	assert.equal(
+		serve(['up', '--tunnel', '--image', 'img'], { ...there, run: noAnswers.run, tokenCheck: () => null }),
+		1,
+	);
+	assert.match(printed.at(-1), /No saha-textile-portal-answers:local on this Mac yet/);
 });
 
 test("the token comes from the local project's folder that access.json names, written 0400", () => {
@@ -169,6 +215,31 @@ test("the token comes from the local project's folder that access.json names, wr
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
+});
+
+test('the answers settings come from /tools, checked, written 0400', () => {
+	const written = [];
+	const values = new Map([
+		['PORTAL_ACCESS_TEAM', 'saha-textile'],
+		['PORTAL_ACCESS_AUD', 'a1'.repeat(32)],
+		['PORTAL_ANSWERS_PEOPLE', 'dev@example.test=developer'],
+	]);
+	fetchAnswersEnv('/x/answers.env', {
+		read: (folder) => (assert.equal(folder, 'tools'), values),
+		write: (file, text, mode) => written.push([file, text, mode]),
+	});
+	assert.deepEqual(written, [
+		[
+			'/x/answers.env',
+			`PORTAL_ACCESS_TEAM=saha-textile\nPORTAL_ACCESS_AUD=${'a1'.repeat(32)}\nPORTAL_ANSWERS_PEOPLE=dev@example.test=developer\n`,
+			0o400,
+		],
+	]);
+	assert.throws(
+		() => fetchAnswersEnv('/x', { read: () => new Map(), write: () => assert.fail() }),
+		/missing PORTAL_ACCESS_TEAM/,
+	);
+	assert.equal(ANSWERS_ENV_FILE, join(PART, 'env', 'answers.env'));
 });
 
 test('up without a built image says how to build one', () => {

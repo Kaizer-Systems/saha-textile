@@ -69,3 +69,21 @@ test('both keep the guides for admin staff on their own volume, read-only (brief
 	assert.match(PART, /secrets:\n {2}portal-tunnel-token:\n {4}file: \.\/secrets\/portal-tunnel-token\n/);
 	assert.match(COMPOSE, /secrets:\n {2}portal-tunnel-token:\n {4}file: \.\/env\/tunnel-token\n/);
 });
+
+test('the answers program runs from the portal’s own compose file only: one copy on purpose, its data on its volume', () => {
+	const own = settingsOf(COMPOSE, 'portal-answers');
+	assert.match(own.image, /^\$\{PORTAL_ANSWERS_IMAGE:\?/);
+	assert.equal(own.env_file, '\n- path: ./env/answers.env\nrequired: false');
+	assert.equal(own.volumes, '\n- portal_answers:/data');
+	assert.equal(own.read_only, 'true');
+	assert.equal(own.cap_drop, '\n- ALL');
+	assert.equal(own.security_opt, '\n- no-new-privileges:true');
+	assert.match(own.networks, /^\[portal\]$/);
+	// On the tools server the folder sits on the console's DigitalOcean volume, made by receive-console.sh.
+	assert.match(
+		COMPOSE,
+		/ {2}portal_answers:\n {4}name: saha_textile_developer_portal_answers\n {4}driver: local\n {4}driver_opts:\n {6}type: none\n {6}o: bind\n {6}device: \$\{PORTAL_ANSWERS_DATA_PATH:-\/mnt\/saha_textile_release_console_data\/portal-answers\}\n/,
+	);
+	// The layout part never carries it: the answers move with `pnpm portal:answers send`, not with the part.
+	assert.doesNotMatch(PART, /portal-answers|portal_answers/);
+});

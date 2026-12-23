@@ -5,18 +5,22 @@
  *
  *   pnpm portal:serve                       the image at http://127.0.0.1:8081, this Mac only (same as `up`)
  *   pnpm portal:serve -- build              build the image here: saha-textile-developer-portal:local
- *   pnpm portal:serve -- up [--tunnel] [--image <ref>]
+ *   pnpm portal:serve -- up [--tunnel] [--image <ref>] [--answers-image <ref>]
  *                                           --tunnel: docs.sahatextile.com answers from this Mac through the
  *                                           portal's tunnel and Access; no port is published then. The token is
  *                                           docker/developer-portal/env/tunnel-token, read once from Infisical
  *                                           (saha-textile-tools · prod, the folder access.json names) with your own
  *                                           login when it is not there yet. Stop the server's copy first: two
- *                                           connectors share the address.
+ *                                           connectors share the address. The live CA questionnaire's answers
+ *                                           program runs beside it, on ~/Library/Application Support/Portal Answers
+ *                                           (stop `pnpm portal:answers` first: one program per answers file), with
+ *                                           env/answers.env read the same way from /tools.
  *   pnpm portal:serve -- down               stop it (the guides volume stays)
  *   pnpm portal:serve -- status
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -24,13 +28,19 @@ import { replaceFile } from '../secrets/files.mjs';
 import { exportFolder } from '../secrets/infisical.mjs';
 import { loadInventory, toolsProject } from '../secrets/inventory.mjs';
 import { loadAccessConfig } from './access-config.mjs';
+import { answersSettings } from './portal-release.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const PART = join(ROOT, 'docker', 'developer-portal');
 export const LOCAL_IMAGE = 'saha-textile-developer-portal:local';
 export const TOKEN_FILE = join(PART, 'env', 'tunnel-token');
+export const LOCAL_ANSWERS_IMAGE = 'saha-textile-portal-answers:local';
+export const ANSWERS_ENV_FILE = join(PART, 'env', 'answers.env');
+/** The answers program's data folder on the Mac, the one `pnpm portal:answers` uses. */
+export const ANSWERS_DATA = join(homedir(), 'Library', 'Application Support', 'Portal Answers');
 
-const USAGE = 'Usage: pnpm portal:serve -- [build | up [--tunnel] [--image <ref>] | down | status]';
+const USAGE =
+	'Usage: pnpm portal:serve -- [build | up [--tunnel] [--image <ref>] [--answers-image <ref>] | down | status]';
 
 /** The command and its options. */
 export function argsOf(argv) {
@@ -39,7 +49,10 @@ export function argsOf(argv) {
 	const index = rest.indexOf('--image');
 	const image = index >= 0 ? rest[index + 1] : undefined;
 	if (index >= 0 && !image) throw new Error('--image names an image.');
-	return { command, tunnel: rest.includes('--tunnel'), image };
+	const at = rest.indexOf('--answers-image');
+	const answersImage = at >= 0 ? rest[at + 1] : undefined;
+	if (at >= 0 && !answersImage) throw new Error('--answers-image names an image.');
+	return { command, tunnel: rest.includes('--tunnel'), image, answersImage };
 }
 
 /** The tunnel's token must be a non-empty file readable by this user only (`0400` or `0600`). */
@@ -76,6 +89,14 @@ export function fetchToken(file, { config = loadAccessConfig(), read = readFromI
 	write(file, `${token}\n`, 0o400);
 }
 
+/**
+ * Writes the answers program's settings from Infisical /tools into `file` (`0400`), with the owner's own CLI login,
+ * checked as a release checks them (portal-release.mjs answersSettings). No value is printed.
+ */
+export function fetchAnswersEnv(file, { read = readFromInfisical, write = replaceFile } = {}) {
+	write(file, answersSettings(read('tools'), '/tools'), 0o400);
+}
+
 /** The source tree's short hash, as the published images are stamped; `local` without git. */
 export function buildIdOf(run = spawnSync) {
 	const result = run('git', ['rev-parse', 'HEAD^{tree}'], { cwd: ROOT, encoding: 'utf8' });
@@ -83,10 +104,14 @@ export function buildIdOf(run = spawnSync) {
 }
 
 /** The docker commands one request runs, in order (each `[args, env]`). */
-export function planOf({ command, tunnel, image }, { buildId = 'local' } = {}) {
+export function planOf({ command, tunnel, image, answersImage }, { buildId = 'local' } = {}) {
 	const compose = ['compose', '-f', join(PART, 'compose.yaml')];
 	const local = [...compose, '-f', join(PART, 'local.compose.yaml')];
-	const env = { PORTAL_IMAGE: image ?? LOCAL_IMAGE };
+	const env = {
+		PORTAL_IMAGE: image ?? LOCAL_IMAGE,
+		PORTAL_ANSWERS_IMAGE: answersImage ?? LOCAL_ANSWERS_IMAGE,
+		PORTAL_ANSWERS_DATA_PATH: ANSWERS_DATA,
+	};
 	if (command === 'build') {
 		return [
 			[
@@ -100,6 +125,19 @@ export function planOf({ command, tunnel, image }, { buildId = 'local' } = {}) {
 					`BUILD_ID=${buildId}`,
 					'-t',
 					LOCAL_IMAGE,
+					ROOT,
+				],
+				{},
+			],
+			[
+				[
+					'build',
+					'-f',
+					join(PART, 'answers.Dockerfile'),
+					'--target',
+					'portal-answers',
+					'-t',
+					LOCAL_ANSWERS_IMAGE,
 					ROOT,
 				],
 				{},
@@ -121,6 +159,8 @@ export function serve(
 		print = console.log,
 		tokenCheck = tokenProblem,
 		tokenFetch = fetchToken,
+		answersFetch = fetchAnswersEnv,
+		makeFolder = (folder) => mkdirSync(folder, { recursive: true, mode: 0o700 }),
 		exists = existsSync,
 	} = {},
 ) {
@@ -130,6 +170,8 @@ export function serve(
 		try {
 			if (!exists(TOKEN_FILE)) tokenFetch(TOKEN_FILE);
 			problem = tokenCheck();
+			if (!problem && !exists(ANSWERS_ENV_FILE)) answersFetch(ANSWERS_ENV_FILE);
+			if (!problem) makeFolder(ANSWERS_DATA);
 		} catch (error) {
 			problem = error.message;
 		}
@@ -138,10 +180,15 @@ export function serve(
 			return 1;
 		}
 	}
-	if (args.command === 'up' && !args.image) {
-		const found = run('docker', ['image', 'inspect', LOCAL_IMAGE], { stdio: 'ignore' });
+	const wanted = [
+		[args.image, LOCAL_IMAGE],
+		[args.tunnel ? args.answersImage : 'not started', LOCAL_ANSWERS_IMAGE],
+	];
+	for (const [given, local] of args.command === 'up' ? wanted : []) {
+		if (given) continue;
+		const found = run('docker', ['image', 'inspect', local], { stdio: 'ignore' });
 		if (found.status !== 0) {
-			print(`No ${LOCAL_IMAGE} on this Mac yet: build it with pnpm portal:serve -- build (or pass --image).`);
+			print(`No ${local} on this Mac yet: build it with pnpm portal:serve -- build (or pass the image).`);
 			return 1;
 		}
 	}

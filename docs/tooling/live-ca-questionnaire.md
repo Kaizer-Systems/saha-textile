@@ -13,6 +13,15 @@ source_of_truth:
     - scripts/ca-questionnaire/live-links.json
     - scripts/serve-developer-portal-persistent.mjs
     - docs/engineering-live-context/questions-for-our-ca.mdx
+    - docker/developer-portal/answers.Dockerfile
+    - docker/developer-portal/compose.yaml
+    - docker/developer-portal/nginx/portal.conf
+    - docker/developer-portal/cloudflare/access.json
+    - scripts/portal/portal-release.mjs
+    - scripts/portal/access-gate.mjs
+    - scripts/portal/serve.mjs
+    - docker/release-console/bin/receive-console.sh
+    - .github/workflows/deploy-tools.yml
 ---
 
 # Live CA questionnaire
@@ -45,7 +54,11 @@ The questions are never typed twice. The plugin reads the round pages in `docs/e
 
 ## Signing in
 
-The page is part of the private portal. The answers program trusts only the signed-in person that Cloudflare Access names: it checks the Access token on every request (`PORTAL_ACCESS_TEAM`, `PORTAL_ACCESS_AUD`), and maps the email to the developer, the owner or the CA with `PORTAL_ANSWERS_PEOPLE`. An email not on that list is refused. The developer signs in to the portal as for any other page. The owner and the CA sign in with a code Cloudflare emails them, through an Access policy for their two addresses only, removed when the answers are done. Emails are never shown on the page or sent to it: the page sees only "the developer", "the owner" or "the CA".
+The page is part of the private portal. The answers program trusts only the signed-in person that Cloudflare Access names: it checks the Access token on every request (`PORTAL_ACCESS_TEAM`, `PORTAL_ACCESS_AUD`), and maps the email to the developer, the owner or the CA with `PORTAL_ANSWERS_PEOPLE`. An email not on that list, or a service token, which names no person, is refused. Emails are never shown on the page or sent to it: the page sees only "the developer", "the owner" or "the CA".
+
+- **The developer** signs in to the portal as for any other page: the developers' Access group, from an enrolled device.
+- **The owner and the CA** sign in with the code Cloudflare emails them, without an enrolled device, through their own Access group, `saha-textile-ca-questionnaire`, and its policy in `docker/developer-portal/cloudflare/access.json` (`pnpm portal:access` prints the steps). That policy is marked temporary: delete it, the group and their two entries in `PORTAL_ANSWERS_PEOPLE` once the questionnaire is answered.
+- **The release gate** checks it on every portal release: without access, `/live/` gets Cloudflare's sign-in; with the link checker's service token it reaches the portal and the program refuses it.
 
 ## Storage
 
@@ -65,7 +78,21 @@ pnpm portal:answers seed <answers.json>
 
 `pnpm portal:persistent` serves the built portal on `127.0.0.1:3457` and passes `/live/` to the program (`PORTAL_ANSWERS_URL` names another loopback address). To work on the page with the Docusaurus dev server on another port, start the program with `PORTAL_ANSWERS_DEV_ORIGIN` set to that server's origin and the dev server with `PORTAL_ANSWERS_BASE=http://127.0.0.1:8090/live`.
 
+## On the tools server
+
+The program ships with the portal. **Deploy tools · start · portal** builds or finds two images for the commit, the portal and `saha-textile-portal-answers` (`docker/developer-portal/answers.Dockerfile`, which writes the questions file at build time from the same round pages). It writes the answers program's settings from `/tools` into `env/answers.env` (`PORTAL_ACCESS_TEAM`, `PORTAL_ACCESS_AUD`, `PORTAL_ANSWERS_PEOPLE`, each checked) and ships them with the portal's files. On the server, `receive-console.sh portal start` checks every line, makes `portal-answers/` on the Release Console's DigitalOcean volume, owned by the program's user, and starts the portal, the program and the tunnel connector together. The portal's Nginx passes `/live/` to the program by name, unbuffered for the live updates. The portal still serves its pages while the program is down; the page then says the answers can't be reached.
+
+To move the answers from the Mac to the server once it runs there:
+
+```bash
+pnpm portal:answers send https://docs.sahatextile.com
+```
+
+This reads the Mac's answers file and sends it, with your own Access sign-in (`cloudflared access curl`), to the server's program, which takes it only while it holds no answers yet. Stop answering on the Mac after that: the server's copy is the one.
+
+On the Mac, `pnpm portal:serve -- up --tunnel` runs the same compose file, with the program on the Mac's own answers folder. Stop `pnpm portal:answers` first: one program per answers file.
+
 ## Limitations
 
-- The tools server's Nginx route, the program's container and its volume are part of the portal's server deployment and are added with it. Until then the page works on the Mac.
-- The program keeps its data on its own disk, so it runs as one copy. That is deliberate for a questionnaire that ends; it is not a pattern for the shop's services.
+- The program keeps its data on the tools server's volume, so it runs as one copy. That is deliberate for a questionnaire that ends; it is not a pattern for the shop's services.
+- `pnpm portal:persistent` builds only once the portal's checker passes, so while it fails, the page is tried with the dev server: the launch entries `portal-answers` and `dev-portal-caq`.

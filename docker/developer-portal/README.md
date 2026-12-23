@@ -58,29 +58,35 @@ docker build -f docker/developer-portal/Dockerfile --target portal \
 
 ## The Compose part
 
-`compose.yaml` is the layout part named `portal`: the `portal` service and its tunnel's connector, `portal-tunnel`
-(`cloudflare/cloudflared:2026.11.1`, pinned). Neither publishes a port. `local.compose.yaml` adds
-`127.0.0.1:8081` on this Mac only, for `pnpm portal:serve`.
+`compose.yaml` is the layout part named `portal`: the `portal` service, the live CA questionnaire's answers program
+`portal-answers` (apps/portal-answers, `answers.Dockerfile`), and the tunnel's connector, `portal-tunnel`
+(`cloudflare/cloudflared:2026.11.1`, pinned). None publishes a port. `local.compose.yaml` adds `127.0.0.1:8081` on
+this Mac only, for `pnpm portal:serve`. The answers program is reached only through the portal's Nginx at `/live/`;
+its SQLite file sits on the volume `portal_answers`, which on the tools server is `portal-answers/` on the Release
+Console's DigitalOcean volume (made by `receive-console.sh`, owned by uid 1000) and on the Mac
+`~/Library/Application Support/Portal Answers`. It runs as one copy on purpose, so it stays out of the layout part.
 
 Files beside it, never in git:
 
-| File                  | Holds                                                               | Mode                                          |
-| --------------------- | ------------------------------------------------------------------- | --------------------------------------------- |
-| `env/tunnel-token`    | The portal tunnel's token, one line                                 | owned by `65532` (cloudflared's user), `0400` |
-| `tls/internal-ca.pem` | Staging's internal certificate authority, only for an https sandbox | readable                                      |
+| File                  | Holds                                                                                    | Mode                                          |
+| --------------------- | ---------------------------------------------------------------------------------------- | --------------------------------------------- |
+| `env/tunnel-token`    | The portal tunnel's token, one line                                                      | owned by `65532` (cloudflared's user), `0400` |
+| `env/answers.env`     | The answers program's `PORTAL_ACCESS_TEAM`, `PORTAL_ACCESS_AUD`, `PORTAL_ANSWERS_PEOPLE` | `0400`                                        |
+| `tls/internal-ca.pem` | Staging's internal certificate authority, only for an https sandbox                      | readable                                      |
 
 On its server, the tools environment's deploy does it: **Actions → Deploy tools → Run workflow**, part `portal`,
 action `start` (or the same with `stop`). It finds this commit's image by its tree tag (building it when GHCR has
-none), writes `compose.yaml`, `compose.env` (the image pinned by digest) and `env/tunnel-token` from `/tools`
+none, and the same for the answers program's image), writes `compose.yaml`, `compose.env` (both images pinned by
+digest), `env/tunnel-token` and `env/answers.env` from `/tools`
 (`scripts/portal/portal-release.mjs files`), ships them over the tools server's SSH tunnel to its deploy user's one
 command (`docker/release-console/bin/receive-console.sh`, header `portal start`), which installs them in
-`/opt/saha-textile-developer-portal` and starts both services. Then the release gate below runs
+`/opt/saha-textile-developer-portal` and starts the three services. Then the release gate below runs
 (`scripts/portal/portal-release.mjs gate`, `pnpm portal:gate` with its four `/tools` names). A release counts only
 when every check passes; when one fails, the job stops the portal again and fails, so an unchecked portal never
 stays up.
 
-`docker/production/parts/portal.yaml` gives a layout server the same two services with the same settings and the
-same guides volume; `scripts/portal/portal-part.test.mjs` keeps the two files in step.
+`docker/production/parts/portal.yaml` gives a layout server the same portal and connector with the same settings and
+the same guides volume, without the answers program; `scripts/portal/portal-part.test.mjs` keeps the two files in step.
 
 By hand, on a server:
 
@@ -91,11 +97,12 @@ PORTAL_IMAGE=ghcr.io/<owner>/saha-textile-developer-portal@sha256:… \
   docker compose -f compose.yaml up --detach --wait
 ```
 
-On this Mac, `pnpm portal:serve -- up --tunnel` reads the token once from Infisical with your own login
-(saha-textile-tools · prod, the folder `cloudflare/access.json` names) into `env/tunnel-token` (`0400`), then starts
-both services from the same file.
+On this Mac, `pnpm portal:serve -- up --tunnel` reads the token and the answers program's settings once from
+Infisical with your own login (saha-textile-tools · prod, the folder `cloudflare/access.json` names) into
+`env/tunnel-token` and `env/answers.env` (`0400`), then starts the three services from the same file
+(`pnpm portal:serve -- build` builds both local images). Stop `pnpm portal:answers` first: one program per answers file.
 
-Sized for the tools server: the portal is capped at 64 MB, the connector at 128 MB.
+Sized for the tools server: the portal is capped at 64 MB, the answers program and the connector at 128 MB each.
 
 ## Cloudflare Tunnel and Access
 

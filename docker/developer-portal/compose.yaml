@@ -14,6 +14,8 @@
 #
 # Files beside it, never in git:
 #   env/tunnel-token   the portal tunnel's token, one line (owned by 65532, cloudflared's own user, 0400)
+#   env/answers.env    the live CA questionnaire's answers program: PORTAL_ACCESS_TEAM, PORTAL_ACCESS_AUD and
+#                      PORTAL_ANSWERS_PEOPLE (who answers, by email), from Infisical /tools (0400)
 #   tls/               staging's internal certificate authority as internal-ca.pem, only when the API sandbox is
 #                      reached over https (40-portal-sandbox.sh); may be empty
 name: saha-textile-developer-portal
@@ -36,6 +38,35 @@ services:
     cap_drop:
       - ALL
     mem_limit: 64m
+    cpus: 0.5
+    logging:
+      driver: local
+      options:
+        max-size: 5m
+
+  # The live CA questionnaire's answers program (apps/portal-answers): answers, history and comments in one SQLite
+  # file on its own volume, reached only through the portal's Nginx at /live/. Cloudflare Access covers the host in
+  # front, and the program checks the Access token again on every request against PORTAL_ACCESS_AUD and maps the
+  # email to a role with PORTAL_ANSWERS_PEOPLE. One copy on purpose (the developer's "Use a SQLite file"): it stays
+  # out of the layout part (docker/production/parts/portal.yaml), and its data moves with `pnpm portal:answers send`.
+  portal-answers:
+    image: ${PORTAL_ANSWERS_IMAGE:?PORTAL_ANSWERS_IMAGE names the answers program image, pinned by digest}
+    container_name: saha-textile-developer-portal-answers
+    restart: unless-stopped
+    networks: [portal]
+    # Optional to Compose so a local look without the tunnel (only the portal) loads without it; the server's
+    # receive-console.sh insists on it, and the program refuses to start without its Access settings.
+    env_file:
+      - path: ./env/answers.env
+        required: false
+    volumes:
+      - portal_answers:/data
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 128m
     cpus: 0.5
     logging:
       driver: local
@@ -76,3 +107,13 @@ secrets:
 volumes:
   portal_guides:
     name: saha_textile_developer_portal_guides
+  # The answers' SQLite file. On the tools server it sits on the Release Console's DigitalOcean volume (snapshotted
+  # every day), so the droplet can be rebuilt without losing it; receive-console.sh makes the folder, owned by the
+  # image's user (1000). On the Mac, `pnpm portal:serve` points it at ~/Library/Application Support/Portal Answers.
+  portal_answers:
+    name: saha_textile_developer_portal_answers
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ${PORTAL_ANSWERS_DATA_PATH:-/mnt/saha_textile_release_console_data/portal-answers}

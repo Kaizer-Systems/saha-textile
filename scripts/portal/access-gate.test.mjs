@@ -59,6 +59,8 @@ function portalAnswer(path, { robots = true, files = FILES } = {}) {
 	const headers = { [ORIGIN_HEADER]: 'origin' };
 	if (robots) headers['x-robots-tag'] = 'noindex, nofollow, noarchive';
 	if (path === '/portal-probes.json') return { status: 200, headers, body: JSON.stringify(PROBES) };
+	// The answers program behind it: a service token names nobody on its list.
+	if (path === '/live/state') return { status: 403, headers, body: '{"error":"not_on_list"}' };
 	if (path in files) return { status: 200, headers, body: files[path] };
 	return { status: 404, headers, body: 'Not found' };
 }
@@ -128,6 +130,8 @@ test('the whole gate passes against a portal behind Access done right', async ()
 				'anonymous · OpenAPI document: Cloudflare Access sign-in',
 				'anonymous · guides index: Cloudflare Access sign-in',
 				'made-up token · home page: 403',
+				'answers · anonymous: Cloudflare Access sign-in',
+				'answers · service token: refused (403)',
 				'token scope · console.example.test: Cloudflare Access sign-in',
 				'origin · port 22: timeout',
 				'origin · port 8081: refused',
@@ -151,6 +155,9 @@ test('fails every way a portal can leak', async () => {
 			}
 			if (anonymous && path === '/docs/deep')
 				return { status: 302, headers: { location: 'https://x.test/login' }, body: '' };
+			if (anonymous && path === '/live/state') return portalAnswer(path); // the answers reached past Access
+			if (!anonymous && path === '/live/state')
+				return { status: 200, headers: { [ORIGIN_HEADER]: 'origin' }, body: '{"answers":{}}' }; // a token reads them
 			if (request.headers['cf-access-client-id'] && request.headers['cf-access-client-id'] !== ID) {
 				return portalAnswer(path); // any token at all gets in
 			}
@@ -185,6 +192,8 @@ test('fails every way a portal can leak', async () => {
 			'anonymous · search index': 'content returned (200 from the portal itself)',
 			'anonymous · OpenAPI document': 'content returned (403)',
 			'made-up token · home page': '200 from the portal itself',
+			'answers · anonymous': '403 from the portal itself',
+			'answers · service token': '200 from the portal itself',
 			'token scope · console.example.test': '200',
 			'origin · port 8081': 'open to anyone',
 		});

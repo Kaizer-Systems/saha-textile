@@ -13,10 +13,14 @@
 #   stop                both stop (the console moved to the Mac: `pnpm console:move`, then `pnpm console:tunnel
 #                       start` there); the data stays on the volume for the next start.
 #   portal start        then <GHCR user>, <GHCR token> and the portal's folder as a gzip tar: compose.yaml
-#                       (docker/developer-portal/compose.yaml), compose.env (PORTAL_IMAGE pinned by digest),
-#                       env/tunnel-token (scripts/portal/portal-release.mjs). The portal and its tunnel's connector
-#                       start in /opt/saha-textile-developer-portal; the guides stay on their own volume.
-#   portal stop         both stop (the portal moved to the Mac, or its release check failed); the guides stay.
+#                       (docker/developer-portal/compose.yaml), compose.env (PORTAL_IMAGE and PORTAL_ANSWERS_IMAGE,
+#                       each pinned by digest), env/tunnel-token, env/answers.env (the live CA questionnaire's
+#                       answers program: its Access team, audience tag and people; scripts/portal/portal-release.mjs).
+#                       The portal, the answers program and the tunnel's connector start in
+#                       /opt/saha-textile-developer-portal; the guides stay on their own volume, and the answers on
+#                       the console's DigitalOcean volume (portal-answers/, owned by the program's user).
+#   portal stop         all stop (the portal moved to the Mac, or its release check failed); the guides and the
+#                       answers stay.
 #
 # It prints step names and pass or fail only: never an address, a key or container logs.
 set -euo pipefail
@@ -29,6 +33,8 @@ DATA="${CONSOLE_DATA_MOUNT:-/mnt/saha_textile_release_console_data}"
 TUNNEL_UID="${CONSOLE_TUNNEL_UID:-65532}"
 # The console runs as its image's `node` user, which must read its key file.
 CONSOLE_UID="${CONSOLE_APP_UID:-1000}"
+# The answers program runs as its image's `node` user too, which owns its data folder.
+ANSWERS_UID="${PORTAL_ANSWERS_UID:-1000}"
 say() { printf '%s\n' "$*"; }
 die() {
 	printf 'FAILED: %s\n' "$*" >&2
@@ -38,7 +44,7 @@ die() {
 [[ "$(id -u)" == 0 ]] || die 'Run through sudo: the console folder is root-only.'
 
 compose() { docker compose --project-directory "$ROOT" --env-file "$ROOT/compose.env" -f "$ROOT/server.compose.yaml" "$@"; }
-portal_compose() { docker compose --project-directory "$PORTAL_ROOT" --env-file "$PORTAL_ROOT/compose.env" -f "$PORTAL_ROOT/compose.yaml" "$@"; }
+portal_compose() { PORTAL_ANSWERS_DATA_PATH="$DATA/portal-answers" docker compose --project-directory "$PORTAL_ROOT" --env-file "$PORTAL_ROOT/compose.env" -f "$PORTAL_ROOT/compose.yaml" "$@"; }
 
 # The developer portal (brief B): its own folder, its own compose file, no data but the guides' named volume.
 portal() {
@@ -46,7 +52,7 @@ portal() {
 		[[ -f "$PORTAL_ROOT/compose.yaml" ]] || die 'Nothing to stop: the portal was never started here.'
 		say 'Stopping the portal and its tunnel connector'
 		portal_compose down >/dev/null 2>&1 || die 'docker compose could not stop them.'
-		say 'Stopped. The guides stay on their volume.'
+		say 'Stopped. The guides stay on their volume, and the answers on theirs.'
 		return
 	fi
 	[[ "$1" == start ]] || die 'The header is not valid.'
@@ -60,16 +66,25 @@ portal() {
 	trap "rm -rf '$incoming'; docker logout ghcr.io >/dev/null 2>&1 || true" EXIT
 	say 'Receiving the portal files'
 	tar -xzf - -C "$incoming" --no-same-owner || die 'The files did not arrive whole.'
-	for name in compose.yaml compose.env env/tunnel-token; do
+	for name in compose.yaml compose.env env/tunnel-token env/answers.env; do
 		[[ -s "$incoming/$name" && ! -L "$incoming/$name" ]] || die "The files have no $name."
 	done
-	extra="$(cd "$incoming" && find . ! -type d ! -path ./compose.yaml ! -path ./compose.env ! -path ./env/tunnel-token | head -1)"
+	extra="$(cd "$incoming" && find . ! -type d ! -path ./compose.yaml ! -path ./compose.env ! -path ./env/tunnel-token ! -path ./env/answers.env | head -1)"
 	[[ -z "$extra" ]] || die 'The files hold something that is not the portal’s.'
-	if grep -Eqv '^(PORTAL_IMAGE=ghcr\.io/[a-z0-9-]+/saha-textile-developer-portal@sha256:[0-9a-f]{64})?$' "$incoming/compose.env"; then
+	if grep -Eqv '^(PORTAL_IMAGE=ghcr\.io/[a-z0-9-]+/saha-textile-developer-portal@sha256:[0-9a-f]{64}|PORTAL_ANSWERS_IMAGE=ghcr\.io/[a-z0-9-]+/saha-textile-portal-answers@sha256:[0-9a-f]{64})?$' "$incoming/compose.env"; then
 		die 'compose.env holds a line that is not the portal image.'
 	fi
 	grep -q '^PORTAL_IMAGE=' "$incoming/compose.env" || die 'compose.env names no portal image.'
+	grep -q '^PORTAL_ANSWERS_IMAGE=' "$incoming/compose.env" || die 'compose.env names no answers program image.'
 	[[ "$(wc -l <"$incoming/env/tunnel-token" | tr -d ' ')" == 1 ]] || die 'The tunnel token must be one line.'
+	# The answers program's three names only, each one plain word: no quotes, spaces or shell characters.
+	if grep -Eqv '^(PORTAL_ACCESS_TEAM=[a-z0-9-]+|PORTAL_ACCESS_AUD=[0-9a-f]{64}|PORTAL_ANSWERS_PEOPLE=[A-Za-z0-9._%+@=,-]+)$' "$incoming/env/answers.env"; then
+		die 'answers.env holds a line that is not the answers program’s.'
+	fi
+	for name in PORTAL_ACCESS_TEAM PORTAL_ACCESS_AUD PORTAL_ANSWERS_PEOPLE; do
+		grep -q "^$name=" "$incoming/env/answers.env" || die "answers.env names no $name."
+	done
+	mountpoint -q "$DATA" || die 'The console’s data volume is not mounted, so the answers have nowhere safe to live.'
 
 	say 'Installing them'
 	install -d -m 0755 "$PORTAL_ROOT" "$PORTAL_ROOT/tls"
@@ -78,6 +93,9 @@ portal() {
 	install -m 0600 "$incoming/compose.env" "$PORTAL_ROOT/compose.env"
 	install -m 0400 "$incoming/env/tunnel-token" "$PORTAL_ROOT/env/tunnel-token"
 	chown "$TUNNEL_UID" "$PORTAL_ROOT/env/tunnel-token"
+	install -m 0400 "$incoming/env/answers.env" "$PORTAL_ROOT/env/answers.env"
+	install -d -m 0700 "$DATA/portal-answers"
+	chown "$ANSWERS_UID:$ANSWERS_UID" "$DATA/portal-answers"
 
 	say 'Signing in to GHCR for the pull'
 	printf '%s' "$token" | docker login ghcr.io --username "$user" --password-stdin >/dev/null 2>&1 ||
@@ -85,10 +103,10 @@ portal() {
 	unset token
 	say 'Pulling the portal image'
 	portal_compose pull --quiet >/dev/null 2>&1 || die 'The portal image could not be pulled.'
-	say 'Starting the portal and its tunnel connector'
+	say 'Starting the portal, the answers program and the tunnel connector'
 	portal_compose up --detach --wait --remove-orphans >/dev/null 2>&1 ||
 		die 'The portal did not start healthy (on the server: docker compose ps, then its logs).'
-	say 'The portal runs on its server; its tunnel connector is connected.'
+	say 'The portal runs on its server, with its answers program; its tunnel connector is connected.'
 }
 
 # ---- The tools server's own agent (owner, 7 Dec 2026, msg 53 decision 8) ------------------------------------------

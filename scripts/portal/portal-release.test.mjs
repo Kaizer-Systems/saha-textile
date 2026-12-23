@@ -7,8 +7,10 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import {
+	ANSWERS_NAMES,
 	GATE_NAMES,
 	PortalReleaseError,
+	answersSettings,
 	cli,
 	parseArgs,
 	portalFiles,
@@ -23,19 +25,64 @@ const RECEIVE = join(ROOT, 'docker/release-console/bin/receive-console.sh');
 const IMAGE = `ghcr.io/kaizer-systems/saha-textile-developer-portal@sha256:${'b'.repeat(64)}`;
 const TOKEN = 'eyJh'.padEnd(80, 'P');
 const WHERE = { folder: '/tools', name: 'PORTAL_TUNNEL_TOKEN' };
+const ANSWERS = `ghcr.io/kaizer-systems/saha-textile-portal-answers@sha256:${'d'.repeat(64)}`;
+const AUD = 'a1'.repeat(32);
+const PEOPLE = 'dev@example.test=developer, owner@example.test=owner,ca@example.test=ca';
+const ANSWERS_ENV = `PORTAL_ACCESS_TEAM=saha-textile\nPORTAL_ACCESS_AUD=${AUD}\nPORTAL_ANSWERS_PEOPLE=dev@example.test=developer,owner@example.test=owner,ca@example.test=ca\n`;
+const TOOLS = [
+	['PORTAL_TUNNEL_TOKEN', TOKEN],
+	['PORTAL_ACCESS_TEAM', 'saha-textile'],
+	['PORTAL_ACCESS_AUD', AUD],
+	['PORTAL_ANSWERS_PEOPLE', PEOPLE],
+];
 
-test('the portal folder: the image pinned by digest and the tunnel token alone, each checked', () => {
-	const files = portalFiles(new Map([['PORTAL_TUNNEL_TOKEN', ` ${TOKEN}\n`]]), IMAGE, WHERE);
-	assert.deepEqual(files, { composeEnv: `PORTAL_IMAGE=${IMAGE}\n`, tunnelToken: `${TOKEN}\n` });
+test('the portal folder: both images pinned by digest, the tunnel token and the answers settings, each checked', () => {
+	const values = new Map(TOOLS);
+	values.set('PORTAL_TUNNEL_TOKEN', ` ${TOKEN}\n`);
+	const files = portalFiles(values, IMAGE, WHERE, ANSWERS);
+	assert.deepEqual(files, {
+		composeEnv: `PORTAL_IMAGE=${IMAGE}\nPORTAL_ANSWERS_IMAGE=${ANSWERS}\n`,
+		tunnelToken: `${TOKEN}\n`,
+		answersEnv: ANSWERS_ENV,
+	});
 	assert.throws(
-		() => portalFiles(new Map(), 'ghcr.io/x/saha-textile-developer-portal:latest', WHERE),
-		/pinned by digest/,
+		() => portalFiles(new Map(), 'ghcr.io/x/saha-textile-developer-portal:latest', WHERE, ANSWERS),
+		/portal image pinned by digest/,
 	);
-	assert.throws(() => portalFiles(new Map(), IMAGE, WHERE), /Infisical \/tools is missing PORTAL_TUNNEL_TOKEN/);
 	assert.throws(
-		() => portalFiles(new Map([['PORTAL_TUNNEL_TOKEN', 'short']]), IMAGE, WHERE),
+		() => portalFiles(new Map(), IMAGE, WHERE, `${ANSWERS.split('@')[0]}:latest`),
+		/answers program image/,
+	);
+	assert.throws(() => portalFiles(new Map(), IMAGE, WHERE, IMAGE), /answers program image/);
+	assert.throws(
+		() => portalFiles(new Map(), IMAGE, WHERE, ANSWERS),
+		/Infisical \/tools is missing PORTAL_TUNNEL_TOKEN/,
+	);
+	assert.throws(
+		() => portalFiles(new Map([['PORTAL_TUNNEL_TOKEN', 'short']]), IMAGE, WHERE, ANSWERS),
 		/PORTAL_TUNNEL_TOKEN is not a tunnel token/,
 	);
+});
+
+test('the answers settings: the three names only, checked, never quoted back', () => {
+	assert.deepEqual(ANSWERS_NAMES, ['PORTAL_ACCESS_TEAM', 'PORTAL_ACCESS_AUD', 'PORTAL_ANSWERS_PEOPLE']);
+	assert.equal(answersSettings(new Map(TOOLS), '/tools'), ANSWERS_ENV);
+	const without = (name, value) => {
+		const values = new Map(TOOLS);
+		if (value === undefined) values.delete(name);
+		else values.set(name, value);
+		return () => answersSettings(values, '/tools');
+	};
+	assert.throws(without('PORTAL_ACCESS_AUD'), /Infisical \/tools is missing PORTAL_ACCESS_AUD\./);
+	assert.throws(without('PORTAL_ANSWERS_PEOPLE', '  '), /missing PORTAL_ANSWERS_PEOPLE/);
+	assert.throws(without('PORTAL_ACCESS_TEAM', 'Saha Textile'), /not an Access team name/);
+	assert.throws(without('PORTAL_ACCESS_AUD', 'short'), /not an Access application tag/);
+	for (const people of ['dev@example.test', 'dev@example.test=admin', 'a b@example.test=ca', 'x=ca'])
+		assert.throws(without('PORTAL_ANSWERS_PEOPLE', people), (error) => {
+			assert.match(error.message, /email=role pairs/);
+			assert.doesNotMatch(error.message, /example/);
+			return true;
+		});
 });
 
 test('writes the folder the deploy ships, private files 0600, from the folder access.json names', () => {
@@ -44,20 +91,25 @@ test('writes the folder the deploy ships, private files 0600, from the folder ac
 		const asked = [];
 		const names = writePortalRelease({
 			image: IMAGE,
+			answersImage: ANSWERS,
 			out,
 			read: (folder) => {
 				asked.push(folder);
-				return new Map([['PORTAL_TUNNEL_TOKEN', TOKEN]]);
+				return new Map(TOOLS);
 			},
 		});
-		assert.deepEqual(names, ['compose.yaml', 'compose.env', 'env/tunnel-token']);
+		assert.deepEqual(names, ['compose.yaml', 'compose.env', 'env/tunnel-token', 'env/answers.env']);
 		assert.deepEqual(asked, ['tools']);
 		assert.equal(
 			readFileSync(join(out, 'compose.yaml'), 'utf8'),
 			readFileSync(join(ROOT, 'docker/developer-portal/compose.yaml'), 'utf8'),
 		);
-		assert.equal(readFileSync(join(out, 'compose.env'), 'utf8'), `PORTAL_IMAGE=${IMAGE}\n`);
-		for (const file of ['compose.env', 'env/tunnel-token'])
+		assert.equal(
+			readFileSync(join(out, 'compose.env'), 'utf8'),
+			`PORTAL_IMAGE=${IMAGE}\nPORTAL_ANSWERS_IMAGE=${ANSWERS}\n`,
+		);
+		assert.equal(readFileSync(join(out, 'env/answers.env'), 'utf8'), ANSWERS_ENV);
+		for (const file of ['compose.env', 'env/tunnel-token', 'env/answers.env'])
 			assert.equal(statSync(join(out, file)).mode & 0o777, 0o600, file);
 	} finally {
 		rmSync(out, { recursive: true, force: true });
@@ -167,18 +219,32 @@ test('waits, bounded, for the portal’s tunnel connector before the release che
 
 test('reads its two commands and says how to use it otherwise', async () => {
 	assert.deepEqual(parseArgs(['--', 'gate']), { command: 'gate' });
-	assert.deepEqual(parseArgs(['files', '--image', IMAGE, '--out', 'x']), {
+	assert.deepEqual(parseArgs(['files', '--image', IMAGE, '--answers-image', ANSWERS, '--out', 'x']), {
 		command: 'files',
 		image: IMAGE,
+		answersImage: ANSWERS,
 		out: join(process.cwd(), 'x'),
 	});
-	for (const argv of [[], ['gate', 'now'], ['files', '--image', IMAGE], ['files', '--out', 'x'], ['start']])
+	for (const argv of [
+		[],
+		['gate', 'now'],
+		['files', '--image', IMAGE],
+		['files', '--out', 'x'],
+		['files', '--image', IMAGE, '--out', 'x'],
+		['start'],
+	])
 		assert.throws(() => parseArgs(argv), /Use: portal-release\.mjs files/);
 	const said = [];
 	const print = (line) => said.push(line);
 	assert.equal(await cli(['gate'], { check: async () => true, print }), 0);
 	assert.equal(await cli(['gate'], { check: async () => false, print }), 1);
-	assert.equal(await cli(['files', '--image', IMAGE, '--out', 'x'], { write: () => ['compose.yaml'], print }), 0);
+	assert.equal(
+		await cli(['files', '--image', IMAGE, '--answers-image', ANSWERS, '--out', 'x'], {
+			write: () => ['compose.yaml'],
+			print,
+		}),
+		0,
+	);
 	assert.equal(said.pop(), 'Portal release written: compose.yaml.');
 	assert.equal(await cli(['nothing'], { print }), 1);
 	assert.match(String(said.pop()), /^Use: /);
@@ -200,7 +266,7 @@ test('reads its two commands and says how to use it otherwise', async () => {
 /**
  * Runs receive-console.sh as root would, with stand-in docker, id and chown, on the portal's files, in `dir`.
  */
-function receive(dir, header, { files = {}, failOn = '' } = {}) {
+function receive(dir, header, { files = {}, failOn = '', mounted = true } = {}) {
 	const bin = join(dir, 'bin');
 	const root = join(dir, 'portal');
 	const sent = join(dir, 'sent');
@@ -215,14 +281,18 @@ function receive(dir, header, { files = {}, failOn = '' } = {}) {
 	};
 	stub('id', 'echo 0');
 	stub('chown', 'exit 0');
+	stub('mountpoint', mounted ? 'exit 0' : 'exit 1');
+	const data = join(dir, 'data');
+	mkdirSync(data, { recursive: true });
 	stub(
 		'docker',
 		`echo "$@" >> '${log}'; case "$*" in *'${failOn || 'never-fails'}'*) exit 1 ;; esac; [ "$1" = login ] && cat >/dev/null; exit 0`,
 	);
 	const wanted = {
 		'compose.yaml': 'services: {}\n',
-		'compose.env': `PORTAL_IMAGE=${IMAGE}\n`,
+		'compose.env': `PORTAL_IMAGE=${IMAGE}\nPORTAL_ANSWERS_IMAGE=${ANSWERS}\n`,
 		'env/tunnel-token': `${TOKEN}\n`,
+		'env/answers.env': ANSWERS_ENV,
 		...files,
 	};
 	for (const [name, text] of Object.entries(wanted)) {
@@ -238,6 +308,7 @@ function receive(dir, header, { files = {}, failOn = '' } = {}) {
 			PATH: `${bin}:/usr/bin:/bin:/usr/sbin:/sbin`,
 			CONSOLE_SERVER_ROOT: join(dir, 'console'),
 			PORTAL_SERVER_ROOT: root,
+			CONSOLE_DATA_MOUNT: data,
 			CONSOLE_TUNNEL_UID: String(process.getuid?.() ?? 0),
 		},
 	});
@@ -262,13 +333,16 @@ test('the tools server starts and stops the portal from its own folder, root-onl
 		assert.match(r.stdout, /The portal runs on its server/);
 		assert.equal(r.mode('compose.env'), 0o600);
 		assert.equal(r.mode('env/tunnel-token'), 0o400);
+		assert.equal(r.mode('env/answers.env'), 0o400);
+		assert.equal(statSync(join(dir, 'data', 'portal-answers')).mode & 0o777, 0o700, 'the answers folder, private');
+		assert.match(r.stdout, /with its answers program/);
 		assert.equal(r.mode('compose.yaml'), 0o644);
 		assert.ok(statSync(join(dir, 'portal', 'tls')).isDirectory(), 'tls/ is there for the sandbox certificate');
 		assert.ok(r.calls[0]?.startsWith('login ghcr.io --username kaizer-bot --password-stdin'));
 		assert.ok(r.calls.some((c) => c.includes(`-f ${join(dir, 'portal')}/compose.yaml pull --quiet`)));
 		assert.ok(r.calls.some((c) => c.endsWith('up --detach --wait --remove-orphans')));
 		assert.ok(r.calls.at(-1)?.startsWith('logout ghcr.io'));
-		assert.doesNotMatch(r.stdout + r.stderr, /ghs_token|eyJh/);
+		assert.doesNotMatch(r.stdout + r.stderr, /ghs_token|eyJh|example\.test/);
 		const stopped = receive(dir, 'portal stop\n');
 		assert.equal(stopped.status, 0, stopped.stderr);
 		assert.ok(stopped.calls[0]?.endsWith('down'));
@@ -302,6 +376,20 @@ test('the tools server refuses anything that is not the portal’s files, and sa
 			/not the portal image/,
 		);
 		refused(start, { files: { 'compose.env': '\n' } }, /names no portal image/);
+		refused(start, { files: { 'compose.env': `PORTAL_IMAGE=${IMAGE}\n` } }, /names no answers program image/);
+		refused(start, { files: { 'env/answers.env': null } }, /have no env\/answers\.env/);
+		refused(start, { files: { 'env/answers.env': `${ANSWERS_ENV}DOCKER_HOST=x\n` } }, /not the answers program’s/);
+		refused(
+			start,
+			{ files: { 'env/answers.env': 'PORTAL_ANSWERS_PEOPLE=a@b.c=ca$(id)\n' } },
+			/not the answers program’s/,
+		);
+		refused(
+			start,
+			{ files: { 'env/answers.env': `PORTAL_ACCESS_TEAM=saha-textile\nPORTAL_ACCESS_AUD=${AUD}\n` } },
+			/names no PORTAL_ANSWERS_PEOPLE/,
+		);
+		refused(start, { mounted: false }, /data volume is not mounted/);
 		refused(start, { files: { 'env/tunnel-token': 'a\nb\n' } }, /one line/);
 		refused(start, { failOn: 'login' }, /GHCR refused/);
 		refused(start, { failOn: 'pull' }, /could not be pulled/);

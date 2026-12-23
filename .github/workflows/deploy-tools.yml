@@ -16,8 +16,10 @@ name: Deploy tools
 #
 # With part: portal, the developer portal instead (brief B: "each merge to dev can deploy the portal through the tools
 # environment"; publish-images.yml publishes its image on every merge to dev):
-#   start   this commit's portal image (built here when GHCR has none for its code), docker/developer-portal/
-#           compose.yaml and the portal tunnel's token from /tools, shipped the same way (scripts/portal/
+#   start   this commit's portal image and the live CA questionnaire's answers program image (each built here when
+#           GHCR has none for its code), docker/developer-portal/compose.yaml, the portal tunnel's token and the
+#           answers program's settings (PORTAL_ACCESS_TEAM, PORTAL_ACCESS_AUD, PORTAL_ANSWERS_PEOPLE) from /tools,
+#           shipped the same way (scripts/portal/
 #           portal-release.mjs, receive-console.sh `portal start`); then the release check, `pnpm portal:gate`
 #           (scripts/portal/access-gate.mjs) with its four /tools names: anonymous reads get Access's sign-in, a
 #           made-up token nothing, the link checker's token the portal and nothing else, and no port answers on the
@@ -76,6 +78,8 @@ jobs:
       ref: ${{ steps.pinned.outputs.ref }}
       # The tools server's own agent image, pinned; empty when there is none (the agent is then left out).
       agent: ${{ steps.agent.outputs.ref }}
+      # With the portal: the answers program's image, pinned (apps/portal-answers).
+      answers: ${{ steps.answers.outputs.ref }}
     env:
       # The part's image, as publish-images.yml names and builds it.
       IMAGE_NAME: ${{ inputs.part == 'portal' && 'saha-textile-developer-portal' || 'saha-textile-release-console' }}
@@ -169,6 +173,27 @@ jobs:
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo 'WARNING: no agent image, so the tools server runs no agent.' >&2; exit 1; }
           echo "ref=$IMAGE@$digest" >> "$GITHUB_OUTPUT"
 
+      # With the portal, the live CA questionnaire's answers program: this commit's image, found in GHCR or built here
+      # from docker/developer-portal/answers.Dockerfile with the same tags publish-images.yml gives it. Unlike the
+      # agent it is required: the portal's page reaches it at /live/, so a portal release without it fails here.
+      - name: The answers program's image
+        id: answers
+        if: inputs.part == 'portal'
+        env:
+          IMAGE: ghcr.io/${{ steps.tree.outputs.owner }}/saha-textile-portal-answers
+          TREE: ${{ steps.tree.outputs.hash }}
+        run: |
+          digest="$(docker buildx imagetools inspect "$IMAGE:tree-$TREE" --format '{{ .Manifest.Digest }}' 2>/dev/null || true)"
+          if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            docker buildx build --file docker/developer-portal/answers.Dockerfile --target portal-answers --push --quiet \
+              --tag "$IMAGE:sha-$GITHUB_SHA" --tag "$IMAGE:tree-$TREE" \
+              --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+              --label "org.opencontainers.image.revision=$GITHUB_SHA" . >/dev/null
+            digest="$(docker buildx imagetools inspect "$IMAGE:tree-$TREE" --format '{{ .Manifest.Digest }}')"
+          fi
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo 'FAILED: the answers program image is not in GHCR.' >&2; exit 1; }
+          echo "ref=$IMAGE@$digest" >> "$GITHUB_OUTPUT"
+
   deploy:
     name: ${{ inputs.action == 'stop' && 'Stop' || 'Start' }} the ${{ inputs.part }} on its server
     needs: image
@@ -244,10 +269,11 @@ jobs:
         if: env.ACTION == 'start' && env.PART == 'portal'
         env:
           IMAGE: ${{ needs.image.outputs.ref }}
+          ANSWERS_IMAGE: ${{ needs.image.outputs.answers }}
         run: |
           umask 077
           # It names the files it wrote (or what is missing), never a value.
-          node scripts/portal/portal-release.mjs files --image "$IMAGE" --out "$RELEASE_DIR"
+          node scripts/portal/portal-release.mjs files --image "$IMAGE" --answers-image "$ANSWERS_IMAGE" --out "$RELEASE_DIR"
 
       - name: Install cloudflared
         run: |

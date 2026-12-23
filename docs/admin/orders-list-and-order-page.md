@@ -1,0 +1,270 @@
+---
+title: Orders List and Order Page
+description: Orders › All orders with its tiles, filters and search, and the order page card by card, covering items, the status pop-up, payments typed by hand, payment requests and the pay link, shipments, documents, the summary, held money, the buyer and the invoice address, with the routes, permissions and refusals behind them.
+status: implemented
+audience: [backend, frontend, operator]
+last_verified: '2026-12-23'
+search_keywords: orders list all orders needs attention awaiting payment to pack part shipped part delivered order page update status record payment request online payment payment link pay page check payment status cancel request invoice address history summary held money left over buyer card comment order.index order.payment order.send
+source_of_truth:
+    - packages/contracts/src/order-admin.ts
+    - packages/contracts/src/order-payment.ts
+    - packages/contracts/src/order.ts
+    - packages/core-domain/src/orders/status-machine.ts
+    - packages/core-domain/src/orders/line-trail.ts
+    - packages/core-domain/src/orders/order-money.ts
+    - apps/api/src/admin-orders/admin-orders.controller.ts
+    - apps/api/src/admin-orders/admin-orders.service.ts
+    - apps/api/src/admin-orders/payment-requests.service.ts
+    - apps/api/src/admin-orders/payment-request-sweep.ts
+    - apps/api/src/admin-orders/money-held.controller.ts
+    - apps/api/src/admin-orders/pay-page.controller.ts
+    - apps/api/src/documents/order-documents.controller.ts
+    - apps/admin/src/app/features/order/order.ts
+    - apps/admin/src/app/features/order/details
+---
+
+# Orders list and order page
+
+**Orders › All orders** lists every order: those shoppers placed on the website, those staff made on Create order, and counter bills. A row opens the order page, where staff follow the order from payment to delivery. Both need **See orders** (`order.index`); each action on the page needs its own permission and, for an order with a location, that the person works there.
+
+## The orders list
+
+`/order` reads `GET /admin/orders`. A person sees the orders of the locations they may see, Can only look locations included; an order with no location shows to anyone who has at least one.
+
+### Tiles
+
+| Tile                       | Counts                                                   |
+| -------------------------- | -------------------------------------------------------- |
+| **Needs attention**        | Orders waiting on staff, with what the count is made of. |
+| **Awaiting payment**       | Orders saved and waiting for the customer's money.       |
+| **To pack**                | Placed and Processing orders.                            |
+| **Shipped, not delivered** | Orders with a parcel on its way.                         |
+
+### Filters and search
+
+- **Status chips** with counts: All, Needs attention, Open orders, Awaiting payment, Placed, Processing, Packed, Shipped, Part shipped, Part delivered, Delivered, Cancelled. Part shipped lists shipped orders with pieces still at the shop; Part delivered lists shipped orders with a parcel delivered and the rest on the way or at the shop. Both also show under Shipped.
+- **Payment**: Any payment, Unpaid, Link sent, Pending at the bank, Paid, Part paid, Paid ahead, Due on delivery, On account, Refunded, Part refunded.
+- **Buyer**: All buyers, Shop customers, Businesses. **Channel**: Shop and admin, From the shop, Made in admin.
+- **A date range** on the order date, in India days, both ends included.
+- **Search** looks through order numbers (with or without hyphens, as a number reads in an SMS), buyer names, emails, phone numbers, tracking numbers and payment references. It matches the start of each and searches every page.
+
+15 orders show to a page (`pageSize` up to 100).
+
+### Columns
+
+| View                | Columns                                                       |
+| ------------------- | ------------------------------------------------------------- |
+| Most filters        | Order, Date, Buyer, Ship to, Total, Payment, Status           |
+| **Needs attention** | Order, Date, Buyer, Why it needs you, Status                  |
+| **Open orders**     | Order, Open since, Buyer, Pieces, Goods so far, Paid, Balance |
+
+Under the payment chip a second line says how the order is paid: the live request ("Link sent · PayPal · until 27 Nov"), the last payment ("UPI · ref 432198765012"), "Due on delivery · Cash on delivery" or "On account · Due 20 Dec". An order in several parcels, or with pieces waiting for one, shows "1 of 2 parcels shipped · 2 of 21 items". A row waiting for its invoice address is red.
+
+### Why an order needs attention
+
+| Reason                 | The order                                                                                      |
+| ---------------------- | ---------------------------------------------------------------------------------------------- |
+| `invoiceAddressNeeded` | Has billing and delivery outside India and no complete Indian invoice address.                 |
+| `requestExpiredUnpaid` | Awaits payment, and its last payment request ran out unpaid.                                   |
+| `pendingAtBank`        | Has a payment the bank has left pending.                                                       |
+| `paymentReview`        | Has a gateway answer that does not add up, or a refund the gateway has not confirmed.          |
+| `openTooLong`          | Is an open order older than the reminder in the order settings (`openOrders.remindAfterDays`). |
+
+### Links that narrow the list
+
+An address can narrow the list: `/order?from=…&to=…&productId=…&state=…&kindId=…&country=…&city=…&postalCode=…&label=…`. Insights uses it for **Show these orders** and the order globe's **Open all in Orders**. The list shows a note with what is picked ("Orders from 1 Dec to 23 Dec · only orders with …") and **Show all orders** clears it.
+
+## The order page
+
+`/order/details/:id` reads everything in one request, `GET /admin/orders/:id` (`AdminOrderDetail`), and the cards that have their own data read theirs. The money figures on the page are worked out by the order money rule at each read, never taken from a stored copy.
+
+### The page from top to bottom
+
+| Part                                                        | Shows                                                                                                                                                           |
+| ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Alerts                                                      | An open PayPal dispute, **Invoice address needed** with **Add invoice address**, **Payment to check**, and the open-order banner.                               |
+| Title                                                       | "Order ST-… · placed 22 Dec 2026", the status, **Update status** and **Add comment**.                                                                           |
+| Items                                                       | Each line with its picture, options, price, quantity, total and **Line status**; a set with its pieces beneath it.                                              |
+| **Ships from**                                              | Where the order goes from, with **Confirm** and **Change**. See [Order routing](./order-routing.md#the-ships-from-card).                                        |
+| Stock-out notes                                             | One per place, to check each piece and make the tax invoice. See [Order fulfilment](../business-flows/order-fulfilment.md#step-2-the-stock-out-note).           |
+| **Shipping charge**                                         | The charge, the rule set that priced it and its reason; a split's extra delivery charge with "due" or "paid".                                                   |
+| **Payments**                                                | Each payment, the payment request, **Record payment** and **Request online payment**.                                                                           |
+| Tax invoices                                                | One card for each invoice: "Issued 22 Dec 2026 · Barasat warehouse · 2 pieces · ₹4,600", with **Print** and, for someone with `accounts.index`, **Accounting**. |
+| **Returns and credit notes**                                | Returns, credit notes and debit notes of the order. See [Returns and credit notes](../accounts/returns-and-credit-notes.md).                                    |
+| **E-invoice and e-way bill**                                | Shown when the order needs one. See [E-invoices and e-way bills](../gst-edocs/overview.md).                                                                     |
+| **Shipments**                                               | Each parcel with its courier, tracking, days, delivery challan and items; **Send another parcel**.                                                              |
+| **History**                                                 | Every change, comment and message, newest last.                                                                                                                 |
+| Side: **Balance**                                           | On an open order: pieces so far, goods so far, shipping, paid and due now.                                                                                      |
+| Side: **Summary**                                           | Subtotal, coupons, left out, shipping, GST, Round off, On the invoice, the total and what is paid, refunded, held or still due.                                 |
+| Side: **Documents**                                         | The tax invoices, delivery challans, the supplementary invoice and the stock-out notes, each with **View** or **Print**.                                        |
+| Side: **Held**, **Money left over**                         | Money held for the buyer, and where held money went.                                                                                                            |
+| Side: **Salesman**                                          | On a counter bill: who sold it, with **Change**.                                                                                                                |
+| Side: **Buyer**                                             | The buyer, contact, delivery, billing and invoice addresses, who created the order and where.                                                                   |
+| Side: **Currency**, **Credit**, **Currency and rates kept** | The order's currency; a business's credit; the rate the order was priced at and PayPal's own figures.                                                           |
+
+On a phone the items, the note's pieces, Ships from, parcels and documents are drawn as small cards.
+
+### Items and line status
+
+Each line shows what became of its pieces, from the rows `lineTrail` works out on the server:
+
+- a line with pieces left out is two rows, "2 of 3 ordered" and the left-out pieces crossed out with the reason;
+- a row on an issued tax invoice whose order has no parcel reads **Waiting to ship**;
+- a swapped piece says so under its status ("Piece swapped: the first was stained");
+- a left-out row carries "Replaced by ST-…" for each of the buyer's other orders the held money was used on;
+- once parcels exist, a line says which parcel holds its pieces and how many still wait.
+
+Admin order lines keep their options, their add-ons (stitching at the price charged) and measurements in the same shape shop orders keep them.
+
+### Update status
+
+**Update status** lists the order's steps. Nothing is picked when the pop-up opens, and the pop-up reads the order again from the server first, so a tab left open shows the order as it stands.
+
+- A step the order cannot take is greyed, with its reason as a second line ("Make the tax invoice from the stock-out note first").
+- A step the person has no permission for is greyed too. Each step carries the permission its route asks: `order.update` for Processing and Packed, `order.ship` for Shipped, Out for delivery and Delivered, `order.cancel` for Cancelled.
+- **Shipped** asks **Ship with**, the courier, the tracking number, a tracking link, **Shipped on**, the pieces in the parcel and an extra delivery charge for splitting.
+- **Delivered** asks **Delivered on**, and optionally who received it and a proof reference.
+- **Cancelled** asks a reason: The customer asked, Out of stock, Payment not received, Fraud suspected, or Something else. A cancel that gives money back opens **Cancel and refund**; with a tax invoice made it reads **Cancel with a credit note**.
+
+The pop-up for one parcel lists that parcel's own steps the same way. Left empty, the parcel keeps its status and only its courier details are saved. The rules of every step, the refusal a stale tab gets and the parcel routes are in [Order fulfilment](../business-flows/order-fulfilment.md).
+
+### Comments
+
+**Add comment** (`order.edit`) adds a staff-only comment to the History with the person's name (`POST /admin/orders/:id/comments`).
+
+## Payments
+
+### A payment typed by hand
+
+**Record payment** (`order.payment`) records money that arrived outside a gateway: UPI, card, bank transfer or cash on delivery (`ManualPaymentMethod`), each with the reference the customer gave, in rupees.
+
+1. The pop-up opens with the amount due (`GET /admin/orders/:id/payments/prefill`). Change it to what came in.
+2. Pick the method from the rows of Settings › Payment methods, then the machine, QR code or bank account, and the place the payment was taken at. The payment keeps those names. A card always needs a method from that list.
+3. Less than the amount due leaves the rest due. More is taken only with **Take the extra as an advance, kept on this order for later**; it shows as "paid ahead".
+4. A bank transfer that has not arrived is saved as pending. **Mark received** records the UTR from the bank statement when it arrives (`POST …/payments/:paymentId/received`).
+
+Each received payment gets a receipt number and **Print receipt**. Payments waiting to arrive count against the amount due, so two waiting transfers cannot both take all of it. The order's balance and payment status are worked out again from every payment after each change, and an order waiting for its money is placed once it is paid.
+
+The **From abroad** tab records a bank transfer from outside India with the bank's rate, the charges and the FIRA or FIRC number; it is offered while the shop exports ([Money from abroad and export details](../business-flows/payment-and-order-lifecycle.md#money-from-abroad-and-export-details)).
+
+### A payment request
+
+**Request online payment** (`order.send`) asks the gateway to send its own request for no more than is due: rupees through the INR gateway, other currencies through PayPal, priced at that day's rate with the markup.
+
+- **The preview first.** The pop-up asks `GET /admin/orders/:id/requests/preview`: the amount due, the gateway the chosen currency goes to, the rate with the markup, who the gateway sends the request to, and why it cannot go (`method_off`, `nothing_due`, `currency_unknown`, `gateway_not_configured`, `no_contact`, `whole_rupees`, `more_than_due`).
+- **Whole rupees.** A request for all that is due asks for exactly that. A part amount typed by staff must be whole rupees.
+- **How long it lasts.** A rupee request lasts the days staff pick: 1, 3, 7, 14 or 30. A request in another currency keeps one price for `foreignLinkHours` (24 unless changed) from the moment it is sent; the pop-up shows the hours.
+- **A buyer billed in India asked in another currency** is warned, with **Switch to ₹**: PayPal India takes only payers outside India.
+- **One request at a time.** A new request replaces and cancels the old one. **Request again** on an ended request shows the old request's rate and total beside the new one.
+
+The Payments card then shows the request with:
+
+| Control                            | What it does                                                                                                                                                                                               |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Our link**, **Copy link**        | `/pay/<token>` on the shop, for chats. It always shows the order's live request, or the paid page, or the expired page with **Call us** and **Email us**. The token is random and only its hash is stored. |
+| **Check payment status**           | Asks the gateway and records each captured payment once (`order.payment`).                                                                                                                                 |
+| **Send as SMS**, **Send as email** | Sends the shop's own message about the request, only when pressed. SMS goes only to Indian mobile numbers. The exact message is previewed first.                                                           |
+| **Cancel request**                 | Cancels it at the gateway; the link stops working.                                                                                                                                                         |
+
+When a request runs out, the timed job `payment-request-round` marks it expired and the order shows "Link expired, unpaid". The job runs every minute on one API copy at a time, under a lease. A PayPal request is asked about once first: paid, the payment is recorded; open, PayPal's request is cancelled without an email; still processing or unreadable, it is left for the next pass. A payment that lands later is recorded, never refused.
+
+**Cancel request** first claims the request with one conditional write, held for 60 seconds on the database's clock (`PAYMENT_REQUEST_CANCEL_CLAIM_MS`). The same cancel sent to two API copies at once asks the gateway once, and the other copy answers `request_not_active`. A cancel the gateway refuses gives the claim back.
+
+A request in pounds or dollars keeps the rate it was sent at: when the shopper pays part from their wallet on the pay page, the wallet's part and the rest are priced at that rate, so the figures add up to the link's amount.
+
+## Shipping charge, shipments and documents
+
+- **Shipping charge** names the rule set and version that priced the delivery; they are kept on the order and later versions never change it. A split's extra charge shows with the parcel it was asked for and, once billed, "Billed on supplementary invoice DN/…, for tax invoice TI/…".
+- **Shipments** shows "2 of 5 items shipped · 1 of 5 delivered", each parcel with **Update this parcel**, its delivery challan with a print icon and "its share ₹…", and the pieces still waiting for a parcel.
+- **Documents** lists the order's papers. The packing slip (`GET /admin/orders/:id/packing-slip`) shows only for an order packed without stock-out notes.
+
+## Summary and held money
+
+The **Summary** shows what the order comes to and where its money stands. "Left out" is the order money rule's figure, after coupons; "On the invoice" is what the issued tax invoices state. One coupon is named in its row ("Coupon FESTIVE5"); several read "Coupons". A split's extra delivery charge is its own **Extra delivery** row. With more than one money paper, each tax invoice and supplementary invoice is listed by number with its amount and what they come to together ("On both invoices", "On both papers").
+
+The **Held** card shows money held for the buyer after pieces were left out, with the ways to give it back. They are offered to someone with `order.index` and `refund.action`; the wallet and **Use it for another item** also need the buyer to have an account, and the second needs `order.create`. A guest's money can only be refunded the way they paid or by bank transfer. The **Money left over** card appears once held money was used on another order: the amount, the order it went to, the day, and what more was paid there. The rules are in [Order fulfilment](../business-flows/order-fulfilment.md#money-for-pieces-left-out).
+
+The same held money shows on the customer's page and a business account's page as a "Held: ₹…" card, read from `GET /admin/customers/:id/money-held` and `GET /admin/businesses/:id/money-held`.
+
+## The buyer and the invoice address
+
+The **Buyer** card shows the name (a business with its GSTIN, or "invoice in their own name"), email, phone, the delivery and billing addresses, an address in India given at checkout, the invoice address, who created the order and the channel.
+
+An order whose billing and delivery addresses are both outside India, with no complete Indian address, shows **Invoice address needed** to staff only and cannot be packed. **Add invoice address** (`order.address`) takes the name, street, city, State and 6-digit PIN code in India; a full PIN fills the State and the city from India Post's directory, and the server checks the address. How it was confirmed (a phone call, an email, a chat message, in person) is kept in the History.
+
+Once a tax invoice of the order is issued, the invoice keeps the address it printed and the order's invoice address is locked: the card reads "Locked: tax invoice TI/… was issued with this address. Correct it with a credit note and a new invoice." and `PUT /admin/orders/:id/invoice-address` answers `invoice_address_after_invoice`.
+
+## History
+
+The History is a list: when and who, then what happened, then a chip for each message that went to the customer. It records the order being created, each status step with its details, comments, payments and payment requests, lines added or removed, the invoice address, e-documents, parcels, coupons, disputes, where the order goes from, pieces left out or swapped, each tax invoice, held money given back or used, and a salesman changed. Its words are a map over the contract's own list of history kinds, so a kind without words does not compile.
+
+## How the page stays right
+
+- **Every save names the revision it read.** A save over an older revision is refused (`stale_revision`, or `order_changed` on the stock-out note, give-back and Assign location steps), and the screen reads the order again before the person can act again.
+- **A pop-up stays open while its request runs**, and the page reads the order again however the pop-up closes.
+- **Buttons follow permissions and locations.** The page says the order's locations once (`appRecordAt`), and every action is greyed, with the reason on hover, for someone who can only look at them. A cancel needs every one of the order's locations.
+- **A refusal says why**, in the server's own coded reason worded by the admin in English and Bengali.
+
+## API
+
+Routes on one order check the order's own locations: `see` to read, `act` to change.
+
+| Method and path                                               | Permission                                     | What it does                                           |
+| ------------------------------------------------------------- | ---------------------------------------------- | ------------------------------------------------------ |
+| `GET /admin/orders`                                           | `order.index`                                  | The list with its counts and tiles (`OrderListQuery`). |
+| `GET /admin/orders/:id`                                       | `order.index`                                  | Everything the order page shows.                       |
+| `POST /admin/orders/:id/status`                               | `order.update`, `order.ship` or `order.cancel` | One step on the status machine.                        |
+| `POST /admin/orders/:id/comments`                             | `order.edit`                                   | Add a staff comment.                                   |
+| `PUT /admin/orders/:id/invoice-address`                       | `order.address`                                | Add the Indian invoice address.                        |
+| `GET /admin/orders/:id/payments/prefill`                      | `order.payment`                                | The amount Record payment opens with.                  |
+| `POST /admin/orders/:id/payments`                             | `order.payment`                                | Record a payment typed by hand.                        |
+| `POST /admin/orders/:id/payments/:paymentId/received`         | `order.payment`                                | Mark a waiting bank transfer received.                 |
+| `GET /admin/orders/:id/payments/:paymentId/receipt`           | `order.index`                                  | The receipt voucher as a PDF.                          |
+| `GET /admin/orders/:id/requests/preview`                      | `order.send`                                   | What a payment request would be, and why it cannot go. |
+| `POST /admin/orders/:id/requests`                             | `order.send`                                   | Ask the gateway to send its payment request.           |
+| `POST /admin/orders/:id/requests/:requestId/check`            | `order.payment`                                | Check payment status with the gateway.                 |
+| `POST /admin/orders/:id/requests/:requestId/cancel`           | `order.send`                                   | Cancel the request.                                    |
+| `GET /admin/orders/:id/requests/:requestId/message`           | `order.send`                                   | The exact SMS or email before it is sent.              |
+| `POST /admin/orders/:id/requests/:requestId/send`             | `order.send`                                   | Send the shop's own SMS or email about the request.    |
+| `POST /admin/orders/:id/e-invoice/raise`, `PUT …/e-invoice`   | `edocs.generate`                               | Generate the e-invoice, or type its IRN by hand.       |
+| `POST /admin/orders/:id/e-way-bill/raise`, `PUT …/e-way-bill` | `edocs.generate`                               | Generate the e-way bill, or type it by hand.           |
+| `GET /admin/orders/:id/wallet-entries`                        | `order.index`                                  | The order's wallet entries.                            |
+| `GET /admin/orders/:id/packing-slip`                          | `order.index`                                  | The pack list as a PDF.                                |
+| `PATCH /admin/orders/:orderId/salesman`                       | `order.edit`                                   | Change a counter bill's salesman.                      |
+| `GET /admin/customers/:id/money-held`                         | `customer.index`, `order.index`                | A customer's orders holding money.                     |
+| `GET /admin/businesses/:id/money-held`                        | `business.index`, `order.index`                | A business account's orders holding money.             |
+| `GET /storefront/pay/:token`                                  | Public                                         | What the pay page shows for a payment link.            |
+
+The routes for stock-out notes, invoices, parcels, cancels and held money are in [Order fulfilment](../business-flows/order-fulfilment.md#api); Ships from in [Order routing](./order-routing.md#api); open orders in [Create order](./create-order.md#api).
+
+## Refusals
+
+| Code                                                                        | Status        | Meaning                                                                                                            |
+| --------------------------------------------------------------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `order_missing`                                                             | 404           | The order does not exist, or is outside the person's locations.                                                    |
+| `status_step_not_allowed`                                                   | 403           | The person lacks the permission the chosen step needs; `params.permission` names it.                               |
+| `method_off`                                                                | 409           | The payment method, or payment links, are switched off.                                                            |
+| `order_cancelled`                                                           | 409           | A payment cannot be recorded on a cancelled order.                                                                 |
+| `payment_over_balance`                                                      | 409           | More than is due: mark it as an advance.                                                                           |
+| `payment_missing`, `payment_not_pending`                                    | 404, 409      | The payment does not exist, or is not waiting.                                                                     |
+| `abroad_export_off`, `abroad_bank_transfer_only`, `abroad_nothing_credited` | 409, 400, 400 | Money from abroad is taken only while export is on, only as a bank transfer, and only when something was credited. |
+| `nothing_due`, `more_than_due`, `whole_rupees`                              | 409           | A request needs an amount due, no more than is due, and whole rupees for a part amount.                            |
+| `gateway_not_configured`                                                    | 409           | The gateway for the currency is not set up.                                                                        |
+| `no_contact`                                                                | 409           | The billing contact has no email or mobile.                                                                        |
+| `request_missing`, `request_not_active`                                     | 404, 409      | The request does not exist, or has ended.                                                                          |
+| `message_unavailable`                                                       | 409           | The SMS or email cannot be sent; `params` says why.                                                                |
+| `no_addresses`, `invoice_address_india`, `invoice_address_after_invoice`    | 409, 400, 409 | The order has no addresses, the invoice address is not in India, or a tax invoice is issued.                       |
+| `stale_revision`                                                            | 409           | Someone else changed the order first.                                                                              |
+| `location_out_of_scope`                                                     | 403           | The person can only look at the order's location.                                                                  |
+
+## Limitations
+
+- No courier is connected, so **A connected courier** in the Shipped pop-up offers none and parcels are booked outside the software.
+- The reminder for open orders (`openOrders.remindAfterDays`) is set through the order settings API; there is no settings screen for it.
+
+## Related pages
+
+- [Admin ordering, zones and payments](../business-flows/admin-ordering-and-zones.md): the overview, the customer messages and the order settings.
+- [Create order](./create-order.md), [Order routing](./order-routing.md), [Order fulfilment](../business-flows/order-fulfilment.md).
+- [Customer wallet, refund rules and payment disputes](../business-flows/wallet-and-disputes.md).
+- [Payment methods](../accounts/payment-methods.md) and [Refund vouchers](../accounts/refund-vouchers.md).

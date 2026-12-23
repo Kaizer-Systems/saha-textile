@@ -17,12 +17,13 @@ source_of_truth:
     - apps/api/src/admin-orders/admin-orders.controller.ts
     - packages/contracts/src/business.ts
     - packages/contracts/src/price-zone.ts
+    - packages/core-domain/src/orders/zone-pricing.ts
     - packages/adapters-db-mongo/src/repositories/orders-build.repository.ts
 ---
 
 # Admin › Businesses and zones
 
-**Customers › Businesses** and **Customers › Zones** are the pages for business customers: companies and shops that buy from Saha Textile, often on credit and at their own prices, and suppliers that sell to it. Individual shoppers are covered in [Customers](./customers). The pricing rules a zone holds, and how orders use them, are in [Admin ordering, zones and payments](/business-flows/admin-ordering-and-zones). This page covers the screens and the API for staff and developers.
+**Customers › Businesses** and **Customers › Zones** are the pages for business customers: companies and shops that buy from Saha Textile, often on credit and at their own prices, and suppliers that sell to it. Individual shoppers are covered in [Customers](./customers). How a zone prices a piece is under [How a zone prices a piece](#how-a-zone-prices-a-piece); how orders use zones is in [Create order](./create-order.md) and [Admin ordering, zones and payments](/business-flows/admin-ordering-and-zones). This page covers the screens and the API for staff and developers.
 
 ## Businesses
 
@@ -113,6 +114,24 @@ A rule sets:
 - limits: **At least pieces per line**, **From** and **Until**.
 
 **In plain words** writes the rules out as sentences. **Try it** prices real products with the rules as they are on screen, saved or not, line by line, with the rule that decided each price and a flag **below the purchase cost**. **Save** keeps a draft, **Save and go live** puts the zone in use and **Back to draft** takes it out.
+
+### How a zone prices a piece
+
+`zonePriceFor` in `packages/core-domain/src/orders/zone-pricing.ts` is the one rule. The API prices every card, cart line and order line with it, and **Try it** runs the same rule on unsaved rules.
+
+- **Tiers are fixed.** Product rules are tried first, then category rules, then all-products rules. Within a tier the first enabled rule that matches wins, in the order staff drag the rules into. A rule matches by what it is for, its dates, its minimum quantity per line and its conditions.
+- **What a rule can look at:** the regular selling price (never touched by sales), the sale price in force (empty when no sale runs), whether the piece is on sale, MRP, purchase cost, quantity, metres for cloth sold by the metre, the product, its categories and the value of the whole order.
+- **How a rule prices:** a flat price (with optional prices per SKU), a percentage or a rupee amount off a base (the regular selling price, the sale price or regular, or MRP), a percentage above purchase cost, a price per metre, quantity steps, order value steps, the lower or the higher of two to four formulas, or no price. Each rule can round up to ₹10 or to an amount ending in 9, keep a floor and a ceiling, run between two dates, need a minimum quantity per line, and be switched off.
+- **RETAIL** has no rules: its businesses pay the sale price in force, else the regular price. A zone that is not live prices the same way.
+- **No price.** A product no rule prices shows "Price not set for this zone". Its card on Create order is greyed and cannot be picked, and a cart line without a price is refused.
+- **GST.** Zone prices include GST, as shop prices do.
+- **Purchase cost.** A price below the purchase cost is flagged. Writing or trying a rule that reads the purchase cost needs `stock.cost`, so a rule never reveals a cost; placing an order with a zone price below cost needs it too.
+- **Stitching and add-ons.** A rule prices the piece. Its **Also apply to stitching and add-ons** switch (off by default) carries the rule's percentage off or rupees off to each add-on as well, never below ₹0. A flat price, a price per variant, a price per metre and a percentage above cost price the piece only, so the switch is greyed for them with the reason. Inside quantity steps or the lower or higher of several formulas, the formula that set the piece's price decides. **In plain words** says what stitching and add-ons pay, and **Try it** shows it on every line (`addOns:percentOff:<n>` or `addOns:amountOff:<n>` in the trace).
+- **Coupons.** A coupon applies to a zone-priced line only when the coupon's **Usable on zone prices** switch is on. It applies to sets like any product, spread over the set's paying pieces, while its **Sets (bundles)** switch is on (the default); off leaves every set out, with the reason `setLeftOut`.
+
+An order keeps the zone, its version, the rule that priced each line and whether that rule also priced the line's add-ons (`pricing.addOnsZonePriced`), so a later version of the zone never changes it.
+
+### Zone routes
 
 | Method and path                | Permission           | Behaviour                                                                       |
 | ------------------------------ | -------------------- | ------------------------------------------------------------------------------- |

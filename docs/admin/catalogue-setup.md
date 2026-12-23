@@ -27,7 +27,7 @@ source_of_truth:
 
 # Admin › Catalogue setup
 
-Under **Products** in the sidebar, three pages set up the catalogue around the products themselves: **Categories**, **Add-on templates** (also reachable as **Measurements**) and **Redirects**. This page is for staff who organise the catalogue and for developers changing these screens or their API. Product forms are described in [Product bulk actions and drafts](./product-bulk-actions-and-drafts); shipping charges on a category are described in [Shipping](./shipping).
+Under **Products** in the sidebar, three pages set up the catalogue around the products themselves: **Categories**, **Add-on templates** (also reachable as **Measurements**) and **Redirects**. This page is for staff who organise the catalogue and for developers who change these screens or their API. Product forms are described in [Product bulk actions and drafts](./product-bulk-actions-and-drafts); shipping charges on a category are described in [Shipping](./shipping).
 
 ## Categories
 
@@ -56,7 +56,7 @@ Changing a saved category's HSN asks **Also update the products?**. The answer c
 
 `POST /admin/catalog/categories` creates and `POST /admin/catalog/categories/:id` updates. In one transaction the API writes the category and syncs its placements. After the commit, every address that changed because of a move or a slug rename gets a 301 redirect from the old path to the new one (reason `category_move`), so old links keep working. The save is audited as `catalog.category.save`, with the HSN and returnable changes in its details.
 
-A product's shop search entry holds the names of its categories, so a change to a category's name in any language refreshes the search entries of every product filed under it (any status): the products join the search change queue in the save's own transaction, as a product save does, and are sent to search at once after the commit; whatever search refuses waits in the queue for the worker.
+A product's shop search entry holds the names of its categories, so a change to a category's name in any language refreshes the search entry of every product filed under it, whatever its status. The products join the search change queue in the save's own transaction, as a product save does, and are sent to search straight after the commit; whatever search refuses waits in the queue for the worker.
 
 `DELETE /admin/catalog/categories/:id` is refused while the category has child categories ("Move or delete its child categories first") or products ("Move its products to another category first").
 
@@ -102,7 +102,7 @@ A product points at its template with `addonTemplateCode`. The customer's measur
 | `302`  | Moved for now                           | Required |
 | `410`  | Gone; the page was withdrawn on purpose | None     |
 
-The reason of a hand-made row is `manual`. The system writes rows too: `slug_change` when a product's slug changes (a blog post's slug change writes one as well), `category_move` when a category moves or its slug changes, `product_archived` when a product is discontinued, and `legacy_woo` for addresses carried over from the old shop. A row with reason `slug_change`, `category_move`, `product_archived` or `category_archived` keeps its path when edited; only where it leads can change. The Release Console's search-engine screen can open **Create** with `?source=/missing/path` to start from a page that was not found.
+The reason of a hand-made row is `manual`. The system writes rows too: `slug_change` when a product's slug changes (a blog post's slug change writes one as well), `category_move` when a category moves or its slug changes, `product_archived` when a product is discontinued, and `legacy_woo` for addresses of the earlier WooCommerce shop. A row with reason `slug_change`, `category_move`, `product_archived` or `category_archived` keeps its path when edited; only where it leads can change. The Release Console's search-engine screen can open **Create** with `?source=/missing/path` to start from a page that was not found.
 
 Saving is by source path, so editing a row replaces it. Rows that pointed at the saved path are repointed, which keeps every old address one hop from its page. A redirect that would loop is refused ("That redirect would loop"), and the screen shows its own message for a rejected save.
 
@@ -116,5 +116,5 @@ Rows live in `seoRedirects`. The contract is `SeoRedirectWrite` in `seo-redirect
 
 ## Limitations
 
-- **Tags** (`/tag`, `tag.index`) lists product tags from the static file `public/assets/data/tag.json`; creating, editing and deleting product tags calls no API. The create page asks for `tag.create` and the edit page for `tag.edit`. Blog tags are real and are managed under Blog (`/admin/blog/tags`).
+- **Tags** (`/tag`, `tag.index`) lists product tags from the static file `public/assets/data/tag.json`; creating, editing and deleting product tags calls no API. The create page asks for `tag.create` and the edit page for `tag.edit`. Blog tags are stored through the API and are managed under Blog (`/admin/blog/tags`).
 - Add-on templates and redirects are guarded by the product permissions (`product.index`, `product.edit` and, for saving a template, `product.price`), not by codes of their own.

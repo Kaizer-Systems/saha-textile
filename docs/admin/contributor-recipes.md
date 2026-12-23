@@ -15,6 +15,8 @@ source_of_truth:
 
 # Admin contributor recipes
 
+These recipes give the steps for the common changes to the admin application: a feature family, a list, a form, an action wired to the API, permission-aware controls and a component story. Each one follows the conventions in [Forms, tables and CRUD](./forms-tables-and-crud) and [Routing and shell](./routing-and-shell).
+
 ## Recipe: add a feature family
 
 1. Create the feature directory and local `feature.routes.ts`.
@@ -32,7 +34,7 @@ source_of_truth:
 2. Create a service reader and query function.
 3. Configure columns and row actions in the feature.
 4. Feed table changes back into the query-parameter signal.
-5. Render pending, error, empty, and populated states intentionally.
+5. Render the pending, error, empty and populated states, each on purpose.
 6. Treat row-action visibility as UX only; enforce permissions on the API.
 
 ## Recipe: add a create/edit form
@@ -56,16 +58,16 @@ Find the method that has no effect, reads JSON or only navigates. Then:
 4. Add confirmation for destructive or high-impact actions.
 5. Add pending/success/failure states.
 6. Reconcile cache data.
-7. Remove the old comments and JSON assumptions.
-8. Update the portal status once tests pass.
+7. Remove the comments and code that assumed the JSON file.
+8. Update the page's status in the portal once the tests pass.
 
 The customer recycle bin shows the pattern. The default list hides deleted customers, and a header `select2` filter switches to the deleted view with a Restore row action. Declare such an action with `deletedRows: true` on `ITableAction`, so the shared table shows it only on deleted rows. `confirm: true` routes it through the confirmation modal, and `deleteMessage` replaces the modal's "deleted permanently" text for a soft delete. Keep the table config in a signal (`tableConfig.set(...)` from the query effect), because this application is zoneless and a field write from an effect does not re-render.
 
 ## Recipe: phone dial with country flags
 
 1. Reuse `shared/data/country-code.ts` dial options (HTML labels with `.iti-flag` classes).
-2. Point flag sprites at local `/assets/images/flags/flags.png` (and `@2x`); do not invent a parallel flag asset.
-3. Prefer shared form-field / select2 templates already used on CRM and checkout address forms.
+2. Point flag sprites at local `/assets/images/flags/flags.png` (and `@2x`); do not add a second flag asset.
+3. Use the shared form-field and select2 templates of the CRM and checkout address forms.
 
 ## Recipe: capitalise names and addresses
 
@@ -81,7 +83,7 @@ Leave it off PIN code, email, GSTIN and phone fields. The shop has the same dire
 2. Decide whether unavailable actions are hidden or disabled with explanation.
 3. Use the shared `hasPermission` directive (`shared/directives/has-permission.directive.ts`) for a button or a block, and `data: asks('<code>')` on the route for a whole page (see [Routing and shell](./routing-and-shell#guard-behaviour)).
 4. Where the action changes a record that belongs to a location, put `appActsAt` on the button with the record's location, or `appRecordAt` once on the page or card and a bare `appActsAt` on each action (`shared/directives/acts-at.directive.ts`). At a location the person can only look at, the action is dimmed, names the reason on hover and does nothing when pressed.
-5. Send the request normally when invoked.
+5. Send the request as usual when the action is invoked.
 6. Require the API to authorize actor, action, and resource.
 7. Handle 403 without treating it as a generic system failure.
 
@@ -90,7 +92,7 @@ Leave it off PIN code, email, GSTIN and phone fields. The shop has the same dire
 1. Add the story under `apps/developer-portal-storybook/src/admin` and import the real Angular component from `apps/admin`; the single Storybook workspace owns the tool dependency.
 2. Use an `Admin/...` title so it stays under the single renderer's admin branch.
 3. Declare `parameters.application: 'admin'` so the admin decorator and isolated admin application stylesheet are active.
-4. Model useful loading, empty, success, permission, validation, and failure states rather than only a polished default.
+4. Model the loading, empty, success, permission, validation and failure states, not only the default.
 5. Add required Angular providers through story/application configuration; do not replace an Angular component with a React imitation.
 6. Verify the story in the shared light and dark portal themes.
 

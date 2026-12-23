@@ -1,7 +1,7 @@
 ---
 title: Products › Bundles and orders with sets
 wide: true
-description: How a set is built in the bundle builder, priced by a price method and its own rules, stocked from its pieces, sold through the shop and staff orders as a tree, and packed with the Pack list.
+description: How a set is built in the bundle builder, priced by a price method and its own rules, stocked from its pieces, sold through the shop and staff orders as a tree, and packed piece by piece.
 status: implemented
 audience: [beginner, frontend, backend, operator]
 last_verified: '2026-12-23'
@@ -39,7 +39,7 @@ Reading needs `product.index` and saving a set needs `product.edit`. A save that
 
 ## Free with this product
 
-Any product (not only a set) can carry free items: **Products › Edit › Setup › Free with this product** picks them with the same search multi-select as Cross Sell, hidden products included (`Product.freeWith`, contracts `free-with.ts`). A table under the picker sets each item's **Quantity** (1–20) and **Size or colour**: one fixed size, or "Shopper chooses" when the product has sizes. One item is "Always gets it" or "May take it"; two or more open a box for all of them or a choice (exactly, up to, or between, and whether choosing is required). The shop shows them as ticked rows or picture tiles, the cart lists them at ₹0 under their product with the pinned size, and Add to cart waits for a required choice.
+Any product, set or not, can carry free items: **Products › Edit › Setup › Free with this product** picks them with the same search multi-select as Cross Sell, hidden products included (`Product.freeWith`, contracts `free-with.ts`). A table under the picker sets each item's **Quantity** (1–20) and **Size or colour**: one fixed size, or "Shopper chooses" when the product has sizes. One item is "Always gets it" or "May take it"; two or more open a box for all of them or a choice (exactly, up to, or between, and whether choosing is required). The shop shows them as ticked rows or picture tiles, the cart lists them at ₹0 under their product with the pinned size, and Add to cart waits for a required choice.
 
 ## Shares
 
@@ -51,6 +51,10 @@ Checkout and staff orders expand a set into one order line for the set (`role: b
 
 On **Orders › Create order**, a set's card shows "N sets possible" and **Configure**, which opens a pop-up to pick each level's pieces, sizes and extras and shows the set price before **Add to order**. The cart lists the set's pieces beneath it. An order made at a location counts the pieces' free stock in every location; the shop counts only the stock offered on the website.
 
-## The Pack list
+## Packing
 
-For orders holding a set or free items, the order page shows every physical piece flat with where it came from; ticks are saved (`PUT /admin/orders/:id/pack-ticks`) and **Mark packed** waits until every piece is ticked (the status machine refuses Packed with `packListIncomplete`). **Print pack list** prints the packing slip on its document format — see [Document formats](./document-formats.md).
+A set's own order line is not a physical piece. Its pieces, their free items and its extras are, as are products and their free items: `packLines` in core `orders/pack-list.ts` lays an order out flat this way.
+
+The order page checks each piece on the order's stock-out notes, one note per place the order goes from; see [Admin ordering, zones and payments](/business-flows/admin-ordering-and-zones). While tax invoices are off, the API keeps a Pack list for a Placed or Processing order: `PUT /admin/orders/:id/pack-ticks` (`order.check`) ticks or unticks one piece, and the status machine refuses Packed with `packListIncomplete` until every piece is ticked. With tax invoices on, the route answers `pack_closed` and the order is Packed by its invoices.
+
+The packing slip (`GET /admin/orders/:id/packing-slip`, `order.index`) prints every piece flat with a tick box and where it came from, without prices, on its document format; see [Document formats](./document-formats.md).

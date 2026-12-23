@@ -68,7 +68,7 @@ A screen belongs to only one active loader at a time. The schema rejects a secon
 
 ## Admin theme colour
 
-**Admin theme colour** (`adminThemeColor`) is the one colour every admin screen is drawn in, the sidebar included. `applyThemeColor()` in `core/brand/theme-color.ts` sets the CSS variable `--theme-color` on the page root and, in the same step, `--theme-deep`, the darker shade of it that carries white words (the fill of the toasts). The shade is worked out from the colour each time and never stored. It keeps the last colour in this browser so the next start paints in it without a flash of the default.
+**Admin theme colour** (`adminThemeColor`) is the one colour every admin screen is drawn in, the sidebar included. `applyThemeColor()` in `core/brand/theme-color.ts` sets the CSS variable `--theme-color` on the page root and, in the same step, `--theme-deep`, the darker shade of it that carries white words (the fill of the toasts). The shade is worked out from the colour each time and never stored. The function also keeps the colour in the browser, so the next start paints in it without a flash of the default.
 
 Picking a colour previews it at once. Leaving the page without saving puts the saved colour back.
 
@@ -84,7 +84,7 @@ Charts read the colour at run time through `themeColor()`.
 
 ## Saving
 
-Save sends the whole value. The API refuses any picture that has no ready logo or browser icon version (`not_a_brand_image`), drops stored versions of pictures the kit does not point at, then stores the value and drops the shop's view of the kit that each API copy keeps in memory: the save bumps the change record `brand`, and every copy builds the view again on its next read. A new computer logo redraws the logo strip on existing product link previews in the background. Every screen reading `['brand']` reloads after a save.
+Save sends the whole value. The API refuses any picture that has no ready logo or browser icon version (`not_a_brand_image`), drops stored versions of pictures the kit does not point at, then stores the value. Each API copy keeps the shop's view of the kit in memory: the save bumps the change record `brand`, and every copy builds its view again on its next read. A changed computer logo redraws the logo strip on existing product link previews in the background. Every screen reading `['brand']` reloads after a save.
 
 ## Limitations
 

@@ -24,7 +24,7 @@ Reading needs `setting.index`; changing a switch needs `setting.edit`. The route
 
 ## The list of messages
 
-`COMMUNICATION_USES` in `packages/contracts/src/communication-use.ts` holds twenty-four messages: nine in **account and security**, eleven in **orders** (including an item on backorder, an item sold out before payment with the order refunded, payment requests and receipts, shipping, delivery, cancellation, refunds and the tax invoice), two in **shop updates** (`question_answered`, `back_in_stock`) and two in **marketing** (`sale_launch_announcement`, `newsletter`). The list is fixed in code because each row is a message the code actually sends; the admin only switches channels on and off. Each cell has:
+`COMMUNICATION_USES` in `packages/contracts/src/communication-use.ts` holds twenty-four messages: nine in **account and security**, eleven in **orders** (including an item on backorder, an item sold out before payment with the order refunded, payment requests and receipts, shipping, delivery, cancellation, refunds and the tax invoice), two in **shop updates** (`question_answered`, `back_in_stock`) and two in **marketing** (`sale_launch_announcement`, `newsletter`). The list is fixed in code because each row is a message the code sends; the admin only switches channels on and off. Each cell has:
 
 | Field       | Meaning                                                                                   |
 | ----------- | ----------------------------------------------------------------------------------------- |
@@ -37,7 +37,7 @@ The red (`danger`) cells are email verification and staff invitation by SMS or W
 
 ## Stored state
 
-`communicationSwitches` holds one row per message and channel that an operator changed, with `_id` `<use>.<channel>`, the new state, who changed it and when. A missing row means the recommended start state, so a new database behaves like the table above without seeding. A red or unavailable cell reads as off whatever a row says: the lock is part of the rule, not of the data.
+`communicationSwitches` holds one row per message and channel that an operator changed, with `_id` `<use>.<channel>`, the new state, who changed it and when. A missing row means the recommended start state, so an empty database behaves like the table above without seeding. A red or unavailable cell reads as off whatever a row says: the lock is part of the rule, not of the data.
 
 ## Rules for a change
 
@@ -73,7 +73,7 @@ A refusal is a domain refusal: `400` with one issue whose `path` is `request` an
 | `order_cancelled`, `refund_processed`          | `order_cancelled`, `refund_processed`  |
 | `tax_invoice`                                  | `tax_invoice`                          |
 
-`buildNotificationPort` gives the gate to both senders, in the API and in the worker. The MSG91 sender checks the channel kill switch from Notification settings first, which still wins, then the gate; a message switched off is recorded in the outbox as `suppressed_use_disabled` and MSG91 is never called. The console sender used in development logs the same decision and returns the same status. A template not in the table is never gated. A job that sends many messages of one kind (the back-in-stock run) asks `stoppedNow` first, which reads the same two switches, the plan's remaining room and a disabled template without sending anything.
+`buildNotificationPort` gives the gate to both senders, in the API and in the worker. The MSG91 sender checks the channel kill switch from Notification settings first, which takes precedence, then the gate; a message switched off is recorded in the outbox as `suppressed_use_disabled` and MSG91 is never called. The console sender used in development logs the same decision and returns the same status. A template not in the table is never gated. A job that sends many messages of one kind (the back-in-stock run) asks `stoppedNow` first, which reads the same two switches, the plan's remaining room and a disabled template without sending anything.
 
 A message whose files cannot go (a file on a channel other than email, too many files or too large) is recorded as `failed` before any switch is read. The template is looked up by message and channel (`findByKey(templateKey, channel)`), so a message with an email row and an SMS row sends on each from its own row. A marketing message goes only when the person's own offer switch for that channel is on for exactly that address (a customer's consent record by their id, a guest's by the email); without it the send is recorded as `suppressed_no_consent`. WhatsApp has no offer switch, so a marketing WhatsApp message never goes, and a promotional SMS outside the allowed hours is stopped the same way.
 

@@ -18,7 +18,7 @@ import { ApplicationAtlas } from '@site/src/components/ApplicationAtlas';
 
 # Admin application atlas
 
-Filter the atlas before you work on an operator workflow. A complete-looking screen can still be disconnected from the backend.
+The atlas maps the admin application's capability areas and shows how far each one is connected to the backend. Filter it before working on an operator workflow: a screen can look complete while its actions call no API.
 
 <ApplicationAtlas application="admin" />
 
@@ -58,7 +58,7 @@ The atlas component keeps its own list of capability areas in `apps/developer-po
 
 ## What scaffolded means here
 
-For admin feature families marked scaffolded, the screen is present and the backend is partial:
+In an admin feature family marked scaffolded, the screen is present and the backend is partial:
 
 - A lazy route exists.
 - A standalone component and template exist.
@@ -80,4 +80,4 @@ An admin workflow is complete when:
 5. The UI handles pending, success, validation, conflict, failure and retry states.
 6. Audit requirements are met.
 7. Tests cover the critical operator path.
-8. Portal pages are updated.
+8. The portal pages describe the workflow as it works.

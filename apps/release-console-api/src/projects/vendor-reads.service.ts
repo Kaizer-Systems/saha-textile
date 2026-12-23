@@ -83,7 +83,7 @@ export class VendorReadsService {
 		if (!token)
 			return {
 				state: 'not-connected',
-				message: `Add ${name} in Infisical (saha-textile-local · dev · /release-console) with the same value as this environment's OPS_TOKEN, then run pnpm console:env.`,
+				message: `Add ${name} in Infisical (saha-textile-local · dev · /release-console) with the same value as this environment's OPS_CONSOLE_TOKEN (its /api folder), then run pnpm console:env.`,
 			};
 		const schema = job ? opsTimedJobRunsSchema : OPS_SCHEMAS[kind];
 		const path = `${kind}${job ? `/${encodeURIComponent(job)}` : ''}`;

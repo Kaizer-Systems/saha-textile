@@ -22,6 +22,7 @@ import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { Returns } from '../common/returns.decorator';
 import { API_TAGS } from '../openapi-tags';
 import { LanguagesService } from './languages.service';
+import { NotPlaceBound } from '../locations/place.decorator';
 
 const requestIdOf = (request: FastifyRequest): string | null => (typeof request.id === 'string' ? request.id : null);
 const codePipe = new ZodValidationPipe(LocaleCode);
@@ -53,6 +54,7 @@ export class LanguagesController {
  */
 @ApiTags(API_TAGS.languages)
 @Audience('admin')
+@NotPlaceBound('languages and their words are the whole company’s')
 @Controller('admin/languages')
 export class AdminLanguagesController {
 	constructor(private readonly languages: LanguagesService) {}

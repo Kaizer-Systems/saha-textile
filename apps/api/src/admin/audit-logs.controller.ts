@@ -6,6 +6,7 @@ import { Audience, RequirePermissions } from '../auth/session.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { AuditLogsService } from './audit-logs.service';
+import { NotPlaceBound } from '../locations/place.decorator';
 
 /**
  * The audit trail, readable at last.
@@ -32,6 +33,7 @@ import { AuditLogsService } from './audit-logs.service';
  */
 @ApiTags(API_TAGS.staff)
 @Audience('admin')
+@NotPlaceBound('the audit trail is one for the whole company, behind its own permission')
 @Controller('admin/audit-logs')
 export class AuditLogsController {
 	constructor(private readonly auditLogs: AuditLogsService) {}

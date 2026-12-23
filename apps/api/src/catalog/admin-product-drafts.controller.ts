@@ -7,6 +7,7 @@ import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../au
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { ProductDraftsService } from './product-drafts.service';
+import { NotPlaceBound } from '../locations/place.decorator';
 
 /**
  * Products › Drafts (product bulk actions brief § 7): unfinished product-form work. Reading needs the
@@ -15,6 +16,7 @@ import { ProductDraftsService } from './product-drafts.service';
  */
 @ApiTags(API_TAGS.catalog)
 @Audience('admin')
+@NotPlaceBound('product drafts belong to the catalogue, the same at every location')
 @Controller('admin/catalog/product-drafts')
 export class AdminProductDraftsController {
 	constructor(private readonly drafts: ProductDraftsService) {}

@@ -4,6 +4,7 @@ import { type PermissionListResponse, describePermissions } from '@saha-textile/
 
 import { Audience, RequirePermissions } from '../auth/session.guard';
 import { API_TAGS } from '../openapi-tags';
+import { NotPlaceBound } from '../locations/place.decorator';
 
 /**
  * The permission registry, published so a grant screen can render it.
@@ -18,6 +19,7 @@ import { API_TAGS } from '../openapi-tags';
  */
 @ApiTags(API_TAGS.staff)
 @Audience('admin')
+@NotPlaceBound('the list of permissions the product knows')
 @Controller('admin/permissions')
 export class PermissionsController {
 	@Get()

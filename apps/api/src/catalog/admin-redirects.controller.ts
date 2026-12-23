@@ -7,9 +7,11 @@ import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../au
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { CatalogService } from './catalog.service';
+import { NotPlaceBound } from '../locations/place.decorator';
 
 @ApiTags(API_TAGS.catalog)
 @Audience('admin')
+@NotPlaceBound('redirects belong to the shop’s addresses, the same for every location')
 @Controller('admin/catalog/redirects')
 export class AdminRedirectsController {
 	constructor(private readonly catalog: CatalogService) {}

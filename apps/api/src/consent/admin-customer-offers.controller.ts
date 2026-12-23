@@ -13,6 +13,7 @@ import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { ADMIN_USER_REPOSITORY } from '../infra/tokens';
 import { API_TAGS } from '../openapi-tags';
 import { MarketingConsentService } from './marketing-consent.service';
+import { NotPlaceBound } from '../locations/place.decorator';
 
 /**
  * Admin › Customer › Offers (consent brief, approved 23 Dec 2026): each channel's state and the history, which nobody
@@ -21,6 +22,7 @@ import { MarketingConsentService } from './marketing-consent.service';
  */
 @ApiTags(API_TAGS.customers)
 @Audience('admin')
+@NotPlaceBound('a customer’s consent to offers: customers belong to the company, not to a location')
 @Controller('admin/customers/:customerId/offers')
 export class AdminCustomerOffersController {
 	constructor(

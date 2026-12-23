@@ -51,6 +51,7 @@ import { CouponsService } from './coupons.service';
 import { OrderSettingsService } from './order-settings.service';
 import { ZonePricingService } from './zone-pricing.service';
 import { ZonesService } from './zones.service';
+import { NotPlaceBound } from '../locations/place.decorator';
 
 const actor = (principal: AuthenticatedPrincipal | undefined) => principal?.userId ?? null;
 const has = (principal: AuthenticatedPrincipal | undefined, code: string) =>
@@ -59,6 +60,7 @@ const has = (principal: AuthenticatedPrincipal | undefined, code: string) =>
 /** Admin › Coupons (brief cp01–cp05; owner 2026-11-20: ticks, bulk Delete / Turn on / Turn off, row switch). */
 @ApiTags(API_TAGS.promotions)
 @Audience('admin')
+@NotPlaceBound('coupons are the same at every location')
 @Controller('admin/coupons')
 export class AdminCouponsController {
 	constructor(private readonly coupons: CouponsService) {}
@@ -143,6 +145,7 @@ export class AdminCouponsController {
 /** Customers › Zones (`DEC-B2B-ZONES`). */
 @ApiTags(API_TAGS.shipping)
 @Audience('admin')
+@NotPlaceBound('price zones are the same at every location')
 @Controller('admin/zones')
 export class AdminZonesController {
 	constructor(
@@ -232,6 +235,7 @@ export class AdminZonesController {
 /** Settings › Orders: named order settings and document number formats. */
 @ApiTags(API_TAGS.settings)
 @Audience('admin')
+@NotPlaceBound('order settings and document numbering are settings of the whole company')
 @Controller('admin/order-settings')
 export class AdminOrderSettingsController {
 	constructor(private readonly settings: OrderSettingsService) {}
@@ -296,6 +300,7 @@ export class AdminOrderSettingsController {
 /** Customers › Businesses (brief bz01–bz06, so01–so04): customers and suppliers in one record, two accounts. */
 @ApiTags(API_TAGS.customers)
 @Audience('admin')
+@NotPlaceBound('a business’s account, ledger and set-offs are with the company, whichever location shipped its orders')
 @Controller('admin/businesses')
 export class AdminBusinessesController {
 	constructor(

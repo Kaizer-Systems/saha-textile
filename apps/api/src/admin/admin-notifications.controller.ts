@@ -18,6 +18,7 @@ import { type AuthenticatedPrincipal, Audience, RequirePermissions } from '../au
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { AdminNotificationsService } from './admin-notifications.service';
+import { NotPlaceBound } from '../locations/place.decorator';
 
 const requestIdOf = (request: FastifyRequest): string | null => (typeof request.id === 'string' ? request.id : null);
 
@@ -28,6 +29,7 @@ const requestIdOf = (request: FastifyRequest): string | null => (typeof request.
  */
 @ApiTags(API_TAGS.staff)
 @Audience('admin')
+@NotPlaceBound('message templates and notification settings are the whole company’s')
 @Controller('admin/notifications')
 export class AdminNotificationsController {
 	constructor(private readonly notifications: AdminNotificationsService) {}

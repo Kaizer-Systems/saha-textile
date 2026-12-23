@@ -24,6 +24,7 @@ import { Audience, Public, RequirePermissions, type AuthenticatedPrincipal } fro
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { MailboxesAdminService } from './mailboxes-admin.service';
+import { NotPlaceBound } from '../locations/place.decorator';
 
 const me = (principal: AuthenticatedPrincipal | undefined): string => {
 	if (!principal) throw new UnauthorizedException();
@@ -37,6 +38,7 @@ const me = (principal: AuthenticatedPrincipal | undefined): string => {
  */
 @ApiTags(API_TAGS.mailboxes)
 @Audience('admin')
+@NotPlaceBound('mailboxes are shared by the rights each mailbox gives, not by location')
 @Controller('admin/mailboxes')
 export class AdminMailboxesController {
 	constructor(private readonly mailboxes: MailboxesAdminService) {}

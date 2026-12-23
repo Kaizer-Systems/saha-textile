@@ -13,10 +13,12 @@ import { Audience, type AuthenticatedPrincipal, RequirePermissions } from '../au
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { InsightsStoreService } from './insights-store.service';
+import { EveryPlaceOnly } from '../locations/place.decorator';
 
 /** Settings › Insights, day notes, saved charts and boards (Business Insights brief B1, B2, X10). */
 @ApiTags(API_TAGS.insights)
 @Audience('admin')
+@EveryPlaceOnly('see')
 @Controller('admin/insights')
 export class InsightsStoreController {
 	constructor(private readonly store: InsightsStoreService) {}

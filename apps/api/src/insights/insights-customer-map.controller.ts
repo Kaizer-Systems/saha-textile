@@ -7,6 +7,7 @@ import { Audience, type AuthenticatedPrincipal, RequirePermissions } from '../au
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { InsightsCustomerMapService } from './insights-customer-map.service';
+import { EveryPlaceOnly } from '../locations/place.decorator';
 
 /**
  * The customer map of Insights (Customers tab). Needs `insights.index` and the Customers tab; figures
@@ -14,6 +15,7 @@ import { InsightsCustomerMapService } from './insights-customer-map.service';
  */
 @ApiTags(API_TAGS.insights)
 @Audience('admin')
+@EveryPlaceOnly('see')
 @Controller('admin/insights')
 export class InsightsCustomerMapController {
 	constructor(

@@ -66,7 +66,11 @@ export interface DashboardRepository {
 	/** Purchased orders by the location they ship from. */
 	salesByLocation(range: DashboardRange): Promise<DashboardLocationSales[]>;
 	/** Newest first, in any status. */
-	recentOrders(limit: number): Promise<Order[]>;
+	/**
+	 * The newest orders, at some locations: absent or null is every location; an EMPTY list is none (audit IB-1). An
+	 * order with no location yet is shown to anyone who has at least one.
+	 */
+	recentOrders(limit: number, locationIds?: readonly string[] | null): Promise<Order[]>;
 	topProducts(range: DashboardRange, limit: number): Promise<DashboardProductSales[]>;
 	/** Every customer except deleted accounts. */
 	customerCount(): Promise<number>;

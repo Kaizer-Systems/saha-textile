@@ -7,6 +7,7 @@ import { Audience, type AuthenticatedPrincipal, RequirePermissions } from '../au
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { InsightsGlobeService } from './insights-globe.service';
+import { EveryPlaceOnly } from '../locations/place.decorator';
 
 /**
  * The order globe on the Insights dashboard. Counts need `insights.index` and the Overview tab; a place's
@@ -14,6 +15,7 @@ import { InsightsGlobeService } from './insights-globe.service';
  */
 @ApiTags(API_TAGS.insights)
 @Audience('admin')
+@EveryPlaceOnly('see')
 @Controller('admin/insights/globe')
 export class InsightsGlobeController {
 	constructor(

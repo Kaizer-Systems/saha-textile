@@ -133,8 +133,9 @@ export class AdminDashboardService {
 		return DashboardSalesByStoreResponse.parse({ ...range, stores });
 	}
 
-	async recentOrders(): Promise<DashboardRecentOrdersResponse> {
-		const orders = await this.dashboard.recentOrders(DASHBOARD_LIST_LIMITS.recentOrders);
+	/** `locationIds`: only the orders of these locations (null: every location; an empty list: none). */
+	async recentOrders(locationIds: readonly string[] | null = null): Promise<DashboardRecentOrdersResponse> {
+		const orders = await this.dashboard.recentOrders(DASHBOARD_LIST_LIMITS.recentOrders, locationIds);
 		const items = await Promise.all(
 			orders.map(async (order) => ({
 				id: order.id,

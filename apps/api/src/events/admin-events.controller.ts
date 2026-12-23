@@ -10,6 +10,7 @@ import { ADMIN_USER_REPOSITORY } from '../infra/tokens';
 import { API_TAGS } from '../openapi-tags';
 import { EventProductsService } from './event-products.service';
 import { EventsAdminService } from './events-admin.service';
+import { NotPlaceBound } from '../locations/place.decorator';
 
 const actor = (principal: AuthenticatedPrincipal | undefined) => principal?.userId ?? null;
 
@@ -19,6 +20,7 @@ const actor = (principal: AuthenticatedPrincipal | undefined) => principal?.user
  */
 @ApiTags(API_TAGS.events)
 @Audience('admin')
+@NotPlaceBound('launches and sale events are the shop’s, the same for every location')
 @Controller('admin/events')
 export class AdminEventsController {
 	constructor(

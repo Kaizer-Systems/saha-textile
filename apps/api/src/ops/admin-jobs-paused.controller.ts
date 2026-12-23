@@ -6,6 +6,7 @@ import { JobsPausedService } from './jobs-paused.service';
 import { AllowWhileLocked, Audience } from '../auth/session.guard';
 import { Returns } from '../common/returns.decorator';
 import { API_TAGS } from '../openapi-tags';
+import { NotPlaceBound } from '../locations/place.decorator';
 
 /**
  * The admin's read of the "background jobs paused" notice (round-7 brief part F, Q4 A), polled by the banner on every
@@ -14,6 +15,7 @@ import { API_TAGS } from '../openapi-tags';
 @ApiTags(API_TAGS.staff)
 @Audience('admin')
 @AllowWhileLocked()
+@NotPlaceBound('whether background jobs are paused is one fact about the whole system')
 @Controller('admin/jobs-paused')
 export class AdminJobsPausedController {
 	constructor(private readonly notice: JobsPausedService) {}

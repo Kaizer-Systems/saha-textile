@@ -13,6 +13,7 @@ import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../au
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { BlogAdminService } from './blog-admin.service';
+import { NotPlaceBound } from '../locations/place.decorator';
 
 const actor = (principal: AuthenticatedPrincipal | undefined) => principal?.userId ?? null;
 
@@ -22,6 +23,7 @@ const actor = (principal: AuthenticatedPrincipal | undefined) => principal?.user
  */
 @ApiTags(API_TAGS.blog)
 @Audience('admin')
+@NotPlaceBound('the blog is the shop’s, the same for every location')
 @Controller('admin/blog')
 export class AdminBlogController {
 	constructor(private readonly blog: BlogAdminService) {}

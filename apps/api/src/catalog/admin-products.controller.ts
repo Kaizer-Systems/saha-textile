@@ -17,9 +17,12 @@ import { API_TAGS } from '../openapi-tags';
 import { CatalogService } from './catalog.service';
 import { ProductBuilderService } from './product-builder.service';
 import { ProductBulkService } from './product-bulk.service';
+import { NotPlaceBound } from '../locations/place.decorator';
+import { priceNotAllowed, productRightsOf } from './product-rights';
 
 @ApiTags(API_TAGS.catalog)
 @Audience('admin')
+@NotPlaceBound('products belong to the catalogue, the same at every location; stock by location has its own routes')
 @Controller('admin/catalog/products')
 export class AdminProductsController {
 	constructor(
@@ -63,6 +66,8 @@ export class AdminProductsController {
 		@Body(new ZodValidationPipe(ProductCreate)) body: ProductCreate,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	) {
+		// Field rule (ROLES-A change 5): a new product's price is a price; without Change prices it starts at 0.
+		if (body.basePriceINR > 0 && !productRightsOf(principal).price) throw priceNotAllowed('basePriceINR');
 		return this.builder.create(body, principal?.userId ?? null);
 	}
 
@@ -72,7 +77,8 @@ export class AdminProductsController {
 	@Post('bulk/go-live')
 	@HttpCode(200)
 	@Header('Cache-Control', 'no-store')
-	@RequirePermissions('product.edit')
+	// Users and Roles round 2: putting products live or taking them off the shop has its own permission.
+	@RequirePermissions('product.publish')
 	@ApiOperation({
 		operationId: 'bulkGoLiveProducts',
 		summary: 'Go Live for many products, each checked as on the form',
@@ -87,7 +93,7 @@ export class AdminProductsController {
 	@Post('bulk/take-off')
 	@HttpCode(200)
 	@Header('Cache-Control', 'no-store')
-	@RequirePermissions('product.edit')
+	@RequirePermissions('product.publish')
 	@ApiOperation({ operationId: 'bulkTakeOffProducts', summary: 'Take live products off the shop' })
 	bulkTakeOff(
 		@Body(new ZodValidationPipe(ProductBulkWrite)) body: ProductBulkWrite,
@@ -99,7 +105,7 @@ export class AdminProductsController {
 	@Post('bulk/discontinue')
 	@HttpCode(200)
 	@Header('Cache-Control', 'no-store')
-	@RequirePermissions('product.edit')
+	@RequirePermissions('product.publish')
 	@ApiOperation({
 		operationId: 'bulkDiscontinueProducts',
 		summary: 'Discontinue many products, one redirect for all',
@@ -141,7 +147,7 @@ export class AdminProductsController {
 	@Post(':idOrSlug/go-live')
 	@HttpCode(200)
 	@Header('Cache-Control', 'no-store')
-	@RequirePermissions('product.edit')
+	@RequirePermissions('product.publish')
 	@ApiOperation({
 		operationId: 'goLiveProduct',
 		summary: 'Put a product on sale, or list what stops it. The form and the list both call this',
@@ -172,7 +178,7 @@ export class AdminProductsController {
 
 	@Post(':idOrSlug/discontinue')
 	@Header('Cache-Control', 'no-store')
-	@RequirePermissions('product.edit')
+	@RequirePermissions('product.publish')
 	@ApiOperation({ operationId: 'discontinueProduct', summary: 'Discontinue a product and write its redirect' })
 	discontinue(
 		@Param('idOrSlug') idOrSlug: string,
@@ -191,6 +197,7 @@ export class AdminProductsController {
 		@Body(new ZodValidationPipe(ProductMerchandisingWrite)) body: ProductMerchandisingWrite,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	) {
-		return this.catalog.updateMerchandising(idOrSlug, body, principal?.userId ?? null);
+		// The save asks for Edit products; its prices and its live state are checked field by field inside.
+		return this.catalog.updateMerchandising(idOrSlug, body, principal?.userId ?? null, productRightsOf(principal));
 	}
 }

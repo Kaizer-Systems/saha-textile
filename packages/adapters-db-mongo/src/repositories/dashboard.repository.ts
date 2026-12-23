@@ -90,8 +90,20 @@ export class MongoDashboardRepository implements DashboardRepository {
 		]).exec();
 	}
 
-	async recentOrders(limit: number): Promise<Order[]> {
-		const docs = await OrderModel.find().sort({ createdAt: -1 }).limit(limit).lean<OrderDoc[]>().exec();
+	async recentOrders(limit: number, locationIds?: readonly string[] | null): Promise<Order[]> {
+		if (locationIds && !locationIds.length) return [];
+		const ids = locationIds ? [...locationIds] : null;
+		// An order split between locations is each location's order; one with no location yet is everyone's.
+		const filter = ids
+			? {
+					$or: [
+						{ shipsFromLocationId: { $in: ids } },
+						{ 'lines.fromLocationId': { $in: ids } },
+						{ shipsFromLocationId: null },
+					],
+				}
+			: {};
+		const docs = await OrderModel.find(filter).sort({ createdAt: -1 }).limit(limit).lean<OrderDoc[]>().exec();
 		return docs.map(toOrder);
 	}
 

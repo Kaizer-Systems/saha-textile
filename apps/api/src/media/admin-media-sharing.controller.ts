@@ -19,6 +19,7 @@ import { API_TAGS } from '../openapi-tags';
 import { actor } from './admin-media-library.controller';
 import { MediaSharingService } from './media-sharing.service';
 import { MediaStorageService } from './media-storage.service';
+import { NotPlaceBound } from '../locations/place.decorator';
 
 /**
  * The Media page's share links (R4-5) and storage box (R4-7). Links are made and changed with
@@ -27,6 +28,7 @@ import { MediaStorageService } from './media-storage.service';
  */
 @ApiTags(API_TAGS.media)
 @Audience('admin')
+@NotPlaceBound('share links belong to media files, which are the whole company’s')
 @Controller('admin/media/library')
 export class AdminMediaSharingController {
 	constructor(
@@ -43,7 +45,8 @@ export class AdminMediaSharingController {
 	}
 
 	@Post('files/:id/links')
-	@RequirePermissions('attachment.edit')
+	// Users and Roles round 2: a link anyone outside can open has its own permission.
+	@RequirePermissions('attachment.share')
 	@ApiOperation({
 		operationId: 'createMediaShareLink',
 		summary: 'Make a link: 1 hour to never, anyone or admins only, optional password; the code shows once',
@@ -57,7 +60,7 @@ export class AdminMediaSharingController {
 	}
 
 	@Patch('links/:linkId')
-	@RequirePermissions('attachment.edit')
+	@RequirePermissions('attachment.share')
 	@ApiOperation({ operationId: 'updateMediaShareLink', summary: 'Stop a link for good, or give it a new end' })
 	updateLink(
 		@Param('linkId') linkId: string,

@@ -37,10 +37,12 @@ import { checkAppLink } from './app-link-check';
 import { BrandService } from './brand.service';
 import { ContentBlocksService } from './content-blocks.service';
 import { YouTubeService } from './youtube.service';
+import { NotPlaceBound } from '../locations/place.decorator';
 
 /** Banners, the home hero layout, and YouTube settings (admin). */
 @ApiTags(API_TAGS.media)
 @Audience('admin')
+@NotPlaceBound('the shop’s content blocks are the same for every location')
 @Controller('admin')
 export class AdminContentController {
 	constructor(

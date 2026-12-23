@@ -14,12 +14,14 @@ import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { SearchTermsService } from './search-terms.service';
 import { ShareSettingsService } from './share-settings.service';
+import { NotPlaceBound } from '../locations/place.decorator';
 
 const actor = (principal: AuthenticatedPrincipal | undefined) => principal?.userId ?? null;
 
 /** Products › Search words. */
 @ApiTags(API_TAGS.catalog)
 @Audience('admin')
+@NotPlaceBound('search words belong to the shop, the same for every location')
 @Controller('admin/search-terms')
 export class AdminSearchTermsController {
 	constructor(private readonly terms: SearchTermsService) {}
@@ -86,6 +88,7 @@ export class AdminSearchTermsController {
 /** Store front › Storefront settings. One route per group; Search is the first. */
 @ApiTags(API_TAGS.settings)
 @Audience('admin')
+@NotPlaceBound('shop front settings are one for the whole company')
 @Controller('admin/storefront-settings')
 export class AdminStorefrontSettingsController {
 	constructor(

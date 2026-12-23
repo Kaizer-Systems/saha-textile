@@ -8,10 +8,13 @@ import { ZodValidationPipe } from '../../common/zod-validation.pipe';
 import { API_TAGS } from '../../openapi-tags';
 import { ProductBuilderService } from '../product-builder.service';
 import { BundleAdminService } from './bundle-admin.service';
+import { NotPlaceBound } from '../../locations/place.decorator';
+import { productRightsOf } from '../product-rights';
 
 /** The bundle builder page (bundle builder brief, approved 2026-11-22; V1 option 1). */
 @ApiTags(API_TAGS.catalog)
 @Audience('admin')
+@NotPlaceBound('bundles belong to the catalogue, the same at every location')
 @Controller('admin/catalog/products/:idOrSlug/bundle')
 export class AdminBundleBuilderController {
 	constructor(
@@ -57,7 +60,12 @@ export class AdminBundleBuilderController {
 		@Body(new ZodValidationPipe(ProductBundleWrite)) body: ProductBundleWrite,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	) {
-		const saved = await this.builder.saveBundle(idOrSlug, body, principal?.userId ?? null);
+		const saved = await this.builder.saveBundle(
+			idOrSlug,
+			body,
+			principal?.userId ?? null,
+			productRightsOf(principal),
+		);
 		await this.bundles.syncPhotos(saved.productId);
 		return this.bundles.view(idOrSlug);
 	}
@@ -78,6 +86,7 @@ export class AdminBundleBuilderController {
 /** Products › Bundle price methods: the "Set price is" list, made in the method builder (owner, 22 Nov 2026). */
 @ApiTags(API_TAGS.catalog)
 @Audience('admin')
+@NotPlaceBound('bundle price methods belong to the catalogue, the same at every location')
 @Controller('admin/catalog/bundle-price-methods')
 export class AdminBundlePriceMethodsController {
 	constructor(private readonly bundles: BundleAdminService) {}
@@ -103,7 +112,8 @@ export class AdminBundlePriceMethodsController {
 
 	@Post()
 	@HttpCode(200)
-	@RequirePermissions('product.edit')
+	// Users and Roles round 2: a bundle price method decides what a set costs, so it needs Change prices too.
+	@RequirePermissions('product.edit', 'product.price')
 	@ApiOperation({ operationId: 'createBundlePriceMethod', summary: 'Add a price method' })
 	create(
 		@Body(new ZodValidationPipe(BundlePriceMethodWrite)) body: BundlePriceMethodWrite,
@@ -114,7 +124,8 @@ export class AdminBundlePriceMethodsController {
 
 	@Put(':id')
 	@HttpCode(200)
-	@RequirePermissions('product.edit')
+	// Users and Roles round 2: a bundle price method decides what a set costs, so it needs Change prices too.
+	@RequirePermissions('product.edit', 'product.price')
 	@ApiOperation({
 		operationId: 'updateBundlePriceMethod',
 		summary: 'Save a price method; bundles using it price by the new version',
@@ -129,7 +140,8 @@ export class AdminBundlePriceMethodsController {
 
 	@Delete(':id')
 	@HttpCode(204)
-	@RequirePermissions('product.edit')
+	// Users and Roles round 2: a bundle price method decides what a set costs, so it needs Change prices too.
+	@RequirePermissions('product.edit', 'product.price')
 	@ApiOperation({ operationId: 'deleteBundlePriceMethod', summary: 'Remove a price method no bundle uses' })
 	remove(@Param('id') id: string, @Principal() principal: AuthenticatedPrincipal | undefined) {
 		return this.bundles.deleteMethod(id, principal?.userId ?? null);

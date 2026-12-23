@@ -39,6 +39,7 @@ import { API_TAGS } from '../openapi-tags';
 import { InboxService } from './inbox.service';
 import { MailboxSettingsService } from './mailbox-settings.service';
 import { SavedRepliesService } from './saved-replies.service';
+import { NotPlaceBound } from '../locations/place.decorator';
 
 const me = (principal: AuthenticatedPrincipal | undefined): string => {
 	if (!principal) throw new UnauthorizedException();
@@ -48,6 +49,7 @@ const me = (principal: AuthenticatedPrincipal | undefined): string => {
 /** The Inbox (`mailbox.use`), limited further by each person's own access per mailbox. */
 @ApiTags(API_TAGS.mailboxes)
 @Audience('admin')
+@NotPlaceBound('mailboxes are shared by the rights each mailbox gives, not by location')
 @Controller('admin/inbox')
 export class AdminInboxController {
 	constructor(

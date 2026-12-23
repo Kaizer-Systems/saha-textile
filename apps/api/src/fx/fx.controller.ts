@@ -8,6 +8,7 @@ import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { FxAdminService } from './fx-admin.service';
 import { PaymentRoutingService } from './payment-routing.service';
+import { NotPlaceBound } from '../locations/place.decorator';
 
 const actor = (principal: AuthenticatedPrincipal | undefined) => principal?.userId ?? null;
 
@@ -17,6 +18,7 @@ const actor = (principal: AuthenticatedPrincipal | undefined) => principal?.user
  */
 @ApiTags(API_TAGS.currency)
 @Audience('admin')
+@NotPlaceBound('currencies and rates are one setting for the whole company')
 @Controller('admin/fx')
 export class AdminFxController {
 	constructor(private readonly fx: FxAdminService) {}
@@ -73,6 +75,7 @@ export class AdminFxController {
 /** Settings › Payment method (brief pay01): reading needs `setting.index`; saving `setting.edit`. */
 @ApiTags(API_TAGS.currency)
 @Audience('admin')
+@NotPlaceBound('which gateway takes which currency is one setting for the whole company')
 @Controller('admin/payments/routing')
 export class AdminPaymentRoutingController {
 	constructor(private readonly routing: PaymentRoutingService) {}

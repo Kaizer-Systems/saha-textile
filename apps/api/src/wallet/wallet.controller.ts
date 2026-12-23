@@ -7,6 +7,7 @@ import { type AuthenticatedPrincipal, Audience, RequirePermissions } from '../au
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { WalletService } from './wallet.service';
+import { AtPlace, NotPlaceBound } from '../locations/place.decorator';
 
 /** The signed-in shopper's own wallet (My account › Wallet). The customer is the session; no id in the route. */
 @ApiTags(API_TAGS.storefrontAccount)
@@ -32,6 +33,7 @@ export class StorefrontWalletController {
 /** A customer's wallet on their admin page: read only; it moves only through refunds and orders. */
 @ApiTags(API_TAGS.customers)
 @Audience('admin')
+@NotPlaceBound('a customer’s wallet is with the company, not a location')
 @Controller('admin/customers')
 export class AdminWalletController {
 	constructor(private readonly wallet: WalletService) {}
@@ -57,6 +59,7 @@ export class AdminWalletController {
  */
 @ApiTags(API_TAGS.customers)
 @Audience('admin')
+@NotPlaceBound('a business’s wallet is with the company, not a location')
 @Controller('admin/businesses')
 export class AdminBusinessWalletController {
 	constructor(private readonly wallet: WalletService) {}
@@ -86,6 +89,7 @@ export class AdminBusinessWalletController {
 export class AdminOrderWalletController {
 	constructor(private readonly wallet: WalletService) {}
 
+	@AtPlace('order', 'see')
 	@Get(':id/wallet-entries')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('order.index')

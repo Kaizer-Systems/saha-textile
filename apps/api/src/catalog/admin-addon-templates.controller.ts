@@ -7,9 +7,11 @@ import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../au
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { CatalogService } from './catalog.service';
+import { NotPlaceBound } from '../locations/place.decorator';
 
 @ApiTags(API_TAGS.catalog)
 @Audience('admin')
+@NotPlaceBound('add-on templates belong to the catalogue, the same at every location')
 @Controller('admin/catalog/addon-templates')
 export class AdminAddonTemplatesController {
 	constructor(private readonly catalog: CatalogService) {}
@@ -22,7 +24,8 @@ export class AdminAddonTemplatesController {
 	}
 
 	@Post()
-	@RequirePermissions('product.edit')
+	// Users and Roles round 2: an add-on option carries its price, so saving one needs Change prices too.
+	@RequirePermissions('product.edit', 'product.price')
 	@ApiOperation({ operationId: 'saveAddonTemplate', summary: 'Save an add-on template option' })
 	save(
 		@Body(new ZodValidationPipe(AddonTemplateWrite)) body: AddonTemplateWrite,

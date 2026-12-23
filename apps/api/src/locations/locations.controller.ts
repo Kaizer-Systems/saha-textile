@@ -34,6 +34,7 @@ import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { Returns } from '../common/returns.decorator';
 import { API_TAGS } from '../openapi-tags';
 import { LocationsService } from './locations.service';
+import { NotPlaceBound, PlaceNamed } from './place.decorator';
 
 const by = (principal: AuthenticatedPrincipal | undefined): string | null => principal?.userId ?? null;
 
@@ -47,6 +48,7 @@ export class LocationsController {
 		private readonly places: PeoplePlacesService,
 	) {}
 
+	@NotPlaceBound('the list of the company’s locations, behind See Settings pages')
 	@Get()
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('setting.index')
@@ -58,6 +60,7 @@ export class LocationsController {
 		return this.locations.list(principal);
 	}
 
+	@PlaceNamed('see', 'params', 'id')
 	@Get(':id/page')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('setting.index')
@@ -70,6 +73,7 @@ export class LocationsController {
 		return this.locations.page(id, principal);
 	}
 
+	@PlaceNamed('see', 'params', 'id')
 	@Get(':id/stock')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('setting.index')
@@ -83,6 +87,7 @@ export class LocationsController {
 		return this.locations.stockHere(id, query, principal);
 	}
 
+	@NotPlaceBound('adding a location is a setting of the whole company, behind Edit locations')
 	@Post()
 	@RequirePermissions('location.edit')
 	@Returns(Location, 201)
@@ -94,6 +99,7 @@ export class LocationsController {
 		return this.locations.create(body, by(principal));
 	}
 
+	@NotPlaceBound('a location’s own details are a setting of the whole company, behind Edit locations')
 	@Put(':id')
 	@RequirePermissions('location.edit')
 	@Returns(Location)
@@ -106,6 +112,7 @@ export class LocationsController {
 		return this.locations.update(id, body, by(principal));
 	}
 
+	@NotPlaceBound('switching a location on or off is a setting of the whole company, behind Edit locations')
 	@Post(':id/active')
 	@HttpCode(200)
 	@RequirePermissions('location.edit')
@@ -122,6 +129,7 @@ export class LocationsController {
 		return this.locations.setActive(id, body.active, by(principal));
 	}
 
+	@NotPlaceBound('where a person works: reading it is behind See Settings pages')
 	@Get('users/:userId')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('setting.index')
@@ -136,6 +144,7 @@ export class LocationsController {
 	 * locations the giver has; "works at every location" by an Administrator only; never on a person who holds more)
 	 * and writes the audit row in the same transaction.
 	 */
+	@NotPlaceBound('setting where a person works is a grant, judged by the grant rules (only locations the giver has)')
 	@Put('users/:userId')
 	@RequirePermissions('location.edit')
 	@Returns(AdminUserLocations)
@@ -158,6 +167,7 @@ export class LocationsController {
 /** The header's location chip for the signed-in user (L2, L3): open to every admin user. */
 @ApiTags(API_TAGS.stock)
 @Audience('admin')
+@NotPlaceBound('the reader’s own header pill: it narrows what the screens show and decides nothing on the server')
 @Controller('admin/me/location')
 export class MyLocationController {
 	constructor(private readonly locations: LocationsService) {}

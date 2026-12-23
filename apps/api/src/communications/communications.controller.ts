@@ -8,6 +8,7 @@ import { type AuthenticatedPrincipal, Audience, RequirePermissions } from '../au
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { CommunicationsService } from './communications.service';
+import { NotPlaceBound } from '../locations/place.decorator';
 
 const requestIdOf = (request: FastifyRequest): string | null => (typeof request.id === 'string' ? request.id : null);
 
@@ -17,6 +18,7 @@ const requestIdOf = (request: FastifyRequest): string | null => (typeof request.
  */
 @ApiTags(API_TAGS.settings)
 @Audience('admin')
+@NotPlaceBound('which messages are sent is one setting for the whole company')
 @Controller('admin/communications')
 export class CommunicationsController {
 	constructor(private readonly communications: CommunicationsService) {}

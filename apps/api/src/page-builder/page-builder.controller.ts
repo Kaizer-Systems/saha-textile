@@ -43,6 +43,7 @@ import { PageBlocksService } from './page-blocks.service';
 import { PageGoLiveService } from './page-go-live.service';
 import { PagePreviewService } from './page-preview.service';
 import { PageBuilderService } from './page-builder.service';
+import { NotPlaceBound } from '../locations/place.decorator';
 
 /**
  * Store Front › Page Builder (brief PG-1, PG-2, B). Read with Store Front access (`theme_option.index`); drafts are
@@ -51,6 +52,7 @@ import { PageBuilderService } from './page-builder.service';
  */
 @ApiTags(API_TAGS.media)
 @Audience('admin')
+@NotPlaceBound('the shop’s pages are the same for every location')
 @Controller('admin/page-builder')
 export class AdminPageBuilderController {
 	constructor(private readonly builder: PageBuilderService) {}
@@ -194,6 +196,7 @@ export class AdminPageBuilderController {
 /** Go Live, schedules, History, Put back, safe mode, Ask for review and the bell (Page Builder build step 7). */
 @ApiTags(API_TAGS.media)
 @Audience('admin')
+@NotPlaceBound('putting a shop page live is the same for every location')
 @Controller('admin/page-builder')
 export class AdminPageGoLiveController {
 	constructor(
@@ -380,6 +383,7 @@ export class AdminPageGoLiveController {
 /** Saved blocks (Page Builder SG-5, P7): sections kept on their own, reused as copies or linked. */
 @ApiTags(API_TAGS.media)
 @Audience('admin')
+@NotPlaceBound('the shop’s saved blocks are the same for every location')
 @Controller('admin/page-builder/blocks')
 export class AdminPageBlocksController {
 	constructor(private readonly blocks: PageBlocksService) {}
@@ -428,6 +432,7 @@ export class AdminPageBlocksController {
 /** Preview (Page Builder step 6, FX-5): a one-time code, swapped by the shop's server for a session. */
 @ApiTags(API_TAGS.media)
 @Audience('admin')
+@NotPlaceBound('previews a shop page, the same for every location')
 @Controller('admin/page-builder/layouts')
 export class AdminPagePreviewController {
 	constructor(private readonly preview: PagePreviewService) {}
@@ -449,6 +454,7 @@ export class AdminPagePreviewController {
 /** The bundle builder's live preview: a code for /__preview/bundle (bundle builder brief, 2026-11-22). */
 @ApiTags(API_TAGS.media)
 @Audience('admin')
+@NotPlaceBound('previews a bundle page of the shop, the same for every location')
 @Controller('admin/page-builder/bundles')
 export class AdminBundlePreviewController {
 	constructor(private readonly preview: PagePreviewService) {}

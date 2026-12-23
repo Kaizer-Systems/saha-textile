@@ -15,6 +15,7 @@ import { Returns } from '../common/returns.decorator';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { SandboxService } from './sandbox.service';
+import { NotPlaceBound } from '../locations/place.decorator';
 
 /**
  * The sandbox's own routes (portal brief A5, sandbox brief S2–S4), for the bar above the API
@@ -23,6 +24,7 @@ import { SandboxService } from './sandbox.service';
  * its checks unchanged.
  */
 @ApiTags(API_TAGS.operations)
+@NotPlaceBound('resets the demo data of a sandbox; never present in production')
 @Controller('sandbox')
 export class SandboxController {
 	constructor(private readonly sandbox: SandboxService) {}

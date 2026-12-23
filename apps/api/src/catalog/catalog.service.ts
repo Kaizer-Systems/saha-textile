@@ -58,6 +58,7 @@ import {
 import { randomUUID } from 'node:crypto';
 
 import { productReadModel, skuView } from './catalog-read-model';
+import { priceNotAllowed, type ProductRights, publishNotAllowed } from './product-rights';
 import { applyProductContent, syncVariantRows } from './product-content';
 import type { BundleReader } from './bundles/bundle-reader';
 import type { BundleStockService } from './bundles/bundle-stock.service';
@@ -598,8 +599,23 @@ export class CatalogService {
 	 * Saves the admin product form. Status is live or disabled; discontinuing is its own
 	 * action. A published product keeps its SKUs, and every variant row is written.
 	 */
-	async updateMerchandising(idOrSlug: string, body: ProductMerchandisingWrite, actorUserId: string | null = null) {
+	async updateMerchandising(
+		idOrSlug: string,
+		body: ProductMerchandisingWrite,
+		actorUserId: string | null = null,
+		/** The person's price and publish rights (the route passes them; a job or a script passes none and is not checked). */
+		rights?: ProductRights,
+	) {
 		const product = await this.getProduct(idOrSlug, 'admin');
+		// Field rule: taking a product off the shop, or hiding it, needs Put products live or take them off.
+		if (rights && !rights.publish) {
+			if (body.status !== product.status && product.status !== 'draft') throw publishNotAllowed('status');
+			if (body.showOnShop !== undefined && body.showOnShop !== product.showOnShop)
+				throw publishNotAllowed('showOnShop');
+		}
+		// Field rule: the add-on price needs Change prices (each variant's prices are checked below, row by row).
+		if (rights && !rights.price && body.addonPriceINR !== (product.addonPriceINR ?? null))
+			throw priceNotAllowed('addonPriceINR');
 		if (product.status === 'discontinued') {
 			throw new BadRequestException('A discontinued product cannot be edited here');
 		}
@@ -643,6 +659,14 @@ export class CatalogService {
 				throw new BadRequestException(`A published variant keeps its SKU: ${row.sku}`);
 			}
 			const discounted = write.mrpINR !== null && write.sellingINR < write.mrpINR;
+			// Field rule: a variant's prices as they would be saved, against the stored row.
+			if (
+				rights &&
+				!rights.price &&
+				((write.mrpINR ?? write.sellingINR) !== row.priceINR ||
+					(discounted ? write.sellingINR : null) !== (row.salePriceINR ?? null))
+			)
+				throw priceNotAllowed('variants');
 			return {
 				...row,
 				sku: write.sku,

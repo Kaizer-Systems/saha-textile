@@ -28,6 +28,7 @@ import { API_TAGS } from '../openapi-tags';
 import { GiftCardCatalogueService } from './gift-card-catalogue.service';
 import { GiftCardPicturesService } from './gift-card-pictures.service';
 import { type Actor, GiftCardsService } from './gift-cards.service';
+import { NotPlaceBound } from '../locations/place.decorator';
 
 const actorOf = (principal: AuthenticatedPrincipal | undefined): Actor => ({
 	id: principal?.userId ?? null,
@@ -41,6 +42,7 @@ const actorOf = (principal: AuthenticatedPrincipal | undefined): Actor => ({
  */
 @ApiTags(API_TAGS.customers)
 @Audience('admin')
+@NotPlaceBound('a gift card belongs to its buyer and is sold by the company, not by a location')
 @Controller('admin/gift-cards')
 export class AdminGiftCardsController {
 	constructor(
@@ -128,6 +130,7 @@ export class AdminGiftCardsController {
  */
 @ApiTags(API_TAGS.customers)
 @Audience('admin')
+@NotPlaceBound('gift card designs belong to the catalogue, the same at every location')
 @Controller('admin/gift-card-designs')
 export class AdminGiftCardDesignsController {
 	constructor(

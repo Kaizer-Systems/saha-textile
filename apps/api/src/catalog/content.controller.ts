@@ -11,6 +11,7 @@ import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { CatalogRateLimit } from './catalog-rate-limit';
 import { ContentService } from './content.service';
+import { NotPlaceBound } from '../locations/place.decorator';
 
 @ApiTags(API_TAGS.catalog)
 @Controller('catalog/faq')
@@ -28,6 +29,7 @@ export class FaqController {
 
 @ApiTags(API_TAGS.catalog)
 @Audience('admin')
+@NotPlaceBound('FAQs belong to the shop’s pages, the same for every location')
 @Controller('admin/catalog/faq')
 export class AdminFaqController {
 	constructor(private readonly content: ContentService) {}
@@ -98,6 +100,7 @@ export class QuestionsController {
 
 @ApiTags(API_TAGS.catalog)
 @Audience('admin')
+@NotPlaceBound('shoppers’ questions belong to products, not to a location')
 @Controller('admin/catalog/questions')
 export class AdminQuestionsController {
 	constructor(private readonly content: ContentService) {}

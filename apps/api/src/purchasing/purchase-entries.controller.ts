@@ -106,7 +106,8 @@ export class PurchaseItemsController {
 	@NotPlaceBound('makes a draft product: products belong to the company, not to a location')
 	@Post('draft-product')
 	@HttpCode(200)
-	@RequirePermissions('purchase.create', 'product.create')
+	// ROLES-A change 5: the draft product made from a purchase line carries a selling price, so it is a writer of a price.
+	@RequirePermissions('purchase.create', 'product.create', 'product.price')
 	@ApiOperation({
 		operationId: 'createDraftProductFromLine',
 		summary: 'Make a draft product for a new design on the bill',

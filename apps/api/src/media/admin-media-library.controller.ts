@@ -71,6 +71,7 @@ import { MediaLibraryService } from './media-library.service';
 import { EmailPicturesService } from './email-pictures.service';
 import { MediaReplaceService } from './media-replace.service';
 import { MediaZipsService } from './media-zips.service';
+import { NotPlaceBound } from '../locations/place.decorator';
 
 export const actor = (principal: AuthenticatedPrincipal | undefined): string => {
 	if (!principal) throw new UnauthorizedException('Authentication required');
@@ -84,6 +85,7 @@ export const actor = (principal: AuthenticatedPrincipal | undefined): string => 
  */
 @ApiTags(API_TAGS.media)
 @Audience('admin')
+@NotPlaceBound('the media library is one for the whole company')
 @Controller('admin/media/library')
 export class AdminMediaLibraryController {
 	constructor(

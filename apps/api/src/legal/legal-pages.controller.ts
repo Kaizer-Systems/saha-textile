@@ -12,10 +12,12 @@ import { type AuthenticatedPrincipal, Audience, Public, RequirePermissions } fro
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { LegalPagesService } from './legal-pages.service';
+import { NotPlaceBound } from '../locations/place.decorator';
 
 /** Admin › Pages (Legal Pages brief): the four legal pages, read with `page.index`, saved with `page.edit`. */
 @ApiTags(API_TAGS.blog)
 @Audience('admin')
+@NotPlaceBound('legal pages are the shop’s, the same for every location')
 @Controller('admin/pages')
 export class AdminLegalPagesController {
 	constructor(private readonly pages: LegalPagesService) {}

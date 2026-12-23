@@ -32,6 +32,7 @@ import { type AuthenticatedPrincipal, Audience, RequirePermissions } from '../au
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { AdminUsersService } from './admin-users.service';
+import { NotPlaceBound } from '../locations/place.decorator';
 
 /**
  * Operator administration — directory, authority, and offboarding.
@@ -47,6 +48,7 @@ import { AdminUsersService } from './admin-users.service';
  */
 @ApiTags(API_TAGS.staff)
 @Audience('admin')
+@NotPlaceBound('people and their access: who may change whom follows the grant rules, not a location')
 @Controller('admin/users')
 export class AdminUsersController {
 	constructor(private readonly users: AdminUsersService) {}

@@ -18,6 +18,7 @@ import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { FEATURE_USE } from '../infra/tokens';
 import { API_TAGS } from '../openapi-tags';
 import { CompanyService } from './company.service';
+import { NotPlaceBound } from '../locations/place.decorator';
 
 const canEdit = (principal: AuthenticatedPrincipal | undefined): boolean =>
 	!!principal?.permissions.includes('company.edit');
@@ -32,6 +33,7 @@ const newGstId = () => `gst_${randomUUID()}`;
  */
 @ApiTags(API_TAGS.settings)
 @Audience('admin')
+@NotPlaceBound('the company’s own details, registrations and features')
 @Controller('admin/company')
 export class CompanyController {
 	constructor(

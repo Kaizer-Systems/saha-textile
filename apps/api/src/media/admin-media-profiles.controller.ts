@@ -15,10 +15,12 @@ import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { MediaProfilesService } from './media-profiles.service';
 import { MediaReplaceService } from './media-replace.service';
+import { NotPlaceBound } from '../locations/place.decorator';
 
 /** Settings › Image profiles (media build step 2, Media brief F01–F03). */
 @ApiTags(API_TAGS.media)
 @Audience('admin')
+@NotPlaceBound('image profiles are one setting for the whole company')
 @Controller('admin/media/profiles')
 export class AdminMediaProfilesController {
 	constructor(

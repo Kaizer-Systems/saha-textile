@@ -17,6 +17,7 @@ import { API_TAGS } from '../openapi-tags';
 import { InsightsSalesService } from './insights-sales.service';
 import { InsightsSourceService } from './insights-source.service';
 import { InsightsStockService } from './insights-stock.service';
+import { EveryPlaceOnly } from '../locations/place.decorator';
 
 const range = new ZodValidationPipe(InsightQuery);
 
@@ -27,6 +28,7 @@ const range = new ZodValidationPipe(InsightQuery);
  */
 @ApiTags(API_TAGS.insights)
 @Audience('admin')
+@EveryPlaceOnly('see')
 @Controller('admin/insights')
 export class InsightsController {
 	constructor(

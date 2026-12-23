@@ -33,6 +33,7 @@ import {
 	PRODUCT_REPOSITORY,
 	PRODUCT_VARIANT_REPOSITORY,
 } from '../infra/tokens';
+import { priceNotAllowed, type ProductRights } from './product-rights';
 
 export const slugFrom = (title: string): string =>
 	title
@@ -212,7 +213,13 @@ export class ProductBuilderService {
 	 * a bundle (DEC-BUNDLE-NESTING), every item must exist, and the price method must exist. The worked-out stock is
 	 * saved with it, and the set follows its product's status.
 	 */
-	async saveBundle(idOrSlug: string, body: BundleWrite, actorUserId: string | null) {
+	async saveBundle(
+		idOrSlug: string,
+		body: BundleWrite,
+		actorUserId: string | null,
+		/** The person's price right (the route passes it; a script passes none and is not checked). */
+		rights?: ProductRights,
+	) {
 		const bundles = this.requireBundles();
 		const product = await this.catalog.getProduct(idOrSlug, 'admin');
 		if (product.type !== 'bundle') throw new BadRequestException('Only a bundle product has a bundle');
@@ -230,6 +237,10 @@ export class ProductBuilderService {
 			throw new BadRequestException('Choose how the set is priced');
 		}
 		const existing = await bundles.findByProductId(product.id, 'admin');
+		// Field rule (ROLES-A change 5): how a set is priced is a price. Without Change prices the pricing must come
+		// back as stored (a new bundle's first pricing needs the permission).
+		if (rights && !rights.price && JSON.stringify(body.pricing) !== JSON.stringify(existing?.pricing ?? null))
+			throw priceNotAllowed('pricing');
 		const next = ProductBundle.parse({
 			...body,
 			id: existing?.id ?? `bnd_${randomUUID()}`,

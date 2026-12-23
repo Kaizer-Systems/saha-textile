@@ -190,6 +190,8 @@ export const PERMISSION_SPLITS: readonly PermissionSplit[] = [
 	// till keeps both. Money back on an exchange also asks for "Give money back", which no split gives: the release
 	// step lists the roles that lack it (migration 0047), because giving money back is the owner's to hand out.
 	{ id: '2026-12-cash-count-counter', from: ['cash.count'], gains: ['order.create', 'order.return'] },
+	// A new product's price, and the draft product made from a purchase line, asked only for "Add products".
+	{ id: '2026-12-product-create-price', from: ['product.create'], gains: ['product.price'] },
 ];
 
 /**

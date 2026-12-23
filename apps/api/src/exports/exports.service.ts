@@ -20,6 +20,7 @@ import { DocumentsModule } from '../documents/documents.module';
 import { ADMIN_USER_REPOSITORY, AUDIT_LOG_REPOSITORY, DOCUMENT_RENDERER } from '../infra/tokens';
 import { API_TAGS } from '../openapi-tags';
 import { escapeHtml as e } from '../purchasing/purchase-order-document';
+import { NotPlaceBound } from '../locations/place.decorator';
 
 type Cell = string | number | null;
 /** A byte-order mark: Excel reads a UTF-8 CSV's Bengali names only with it. */
@@ -206,6 +207,7 @@ export class ExportsService {
 
 @ApiTags(API_TAGS.staff)
 @Audience('admin')
+@NotPlaceBound('turns the rows the screen already shows into a file; it reads nothing itself')
 @Controller('admin/exports')
 export class ExportsController {
 	constructor(private readonly exports: ExportsService) {}

@@ -71,6 +71,7 @@ import {
 } from './session.guard';
 import { isAdminSessionLocked, SessionService } from './session.service';
 import { API_TAGS } from '../openapi-tags';
+import { NotPlaceBound } from '../locations/place.decorator';
 
 /**
  * Admin authentication.
@@ -90,6 +91,7 @@ const ADMIN_RECOVERY_ACCEPTED: GenericAcceptedResponse = {
 };
 
 @ApiTags(API_TAGS.auth)
+@NotPlaceBound('a person’s own sign-in, sessions, PIN and profile, and invitations, which follow the grant rules')
 @Controller('auth/admin')
 @Audience('admin')
 export class AdminAuthController {

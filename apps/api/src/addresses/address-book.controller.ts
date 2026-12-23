@@ -9,6 +9,7 @@ import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { CUSTOMER_REPOSITORY } from '../infra/tokens';
 import { API_TAGS } from '../openapi-tags';
 import { AddressBookService } from './address-book.service';
+import { NotPlaceBound } from '../locations/place.decorator';
 
 /**
  * Shop › My account › Saved addresses, with the country rules (`DEC-ADDRESS`; brief shop14–shop16).
@@ -52,6 +53,7 @@ export class StorefrontAddressBookController {
 
 /** Admin › Customers › a customer's addresses (brief ad04–ad05): the same form and rules for staff. */
 @ApiTags(API_TAGS.customers)
+@NotPlaceBound('a customer’s address book: customers belong to the company, not to a location')
 @Controller('admin/customers/:customerId/address-book')
 @Audience('admin')
 export class AdminCustomerAddressBookController {

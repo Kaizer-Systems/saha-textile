@@ -33,6 +33,7 @@ import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { Returns } from '../common/returns.decorator';
 import { API_TAGS } from '../openapi-tags';
 import { ShippingAdminService } from './shipping-admin.service';
+import { NotPlaceBound } from '../locations/place.decorator';
 
 const actor = (principal: AuthenticatedPrincipal | undefined) => principal?.userId ?? null;
 
@@ -54,6 +55,7 @@ const revisionOf = (raw: string | undefined): number => {
  */
 @ApiTags(API_TAGS.shipping)
 @Audience('admin')
+@NotPlaceBound('shipping rule sets are one setting for the whole company')
 @Controller('admin/shipping')
 export class AdminShippingController {
 	constructor(private readonly shipping: ShippingAdminService) {}

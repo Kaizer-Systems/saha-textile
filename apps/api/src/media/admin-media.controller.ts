@@ -17,10 +17,12 @@ import { type AuthenticatedPrincipal, Audience, RequirePermissions } from '../au
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { MediaService } from './media.service';
+import { NotPlaceBound } from '../locations/place.decorator';
 
 /** The admin media library (owner log § Media). Operators only. */
 @ApiTags(API_TAGS.media)
 @Audience('admin')
+@NotPlaceBound('uploads go to the media library, which is one for the whole company')
 @Controller('admin/media')
 export class AdminMediaController {
 	constructor(private readonly media: MediaService) {}

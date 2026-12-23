@@ -46,7 +46,7 @@ import { NotPlaceBound } from '../locations/place.decorator';
  */
 @ApiTags(API_TAGS.staff)
 @Audience('admin')
-@NotPlaceBound('which ledger plays which part in the books is one setting for the whole company')
+@NotPlaceBound('roles are the whole company’s; changing one follows the grant rules')
 @Controller('admin/roles')
 export class RolesController {
 	constructor(private readonly roles: RolesService) {}

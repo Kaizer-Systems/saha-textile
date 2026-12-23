@@ -15,10 +15,13 @@ import {
 	type DashboardTopProductsResponse,
 } from '@saha-textile/contracts';
 
-import { Audience, RequirePermissions } from '../auth/session.guard';
+import { Principal } from '../auth/ownership';
+import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { AdminDashboardService } from './admin-dashboard.service';
+import { seeList } from '../locations/location-reach.guard';
+import { EveryPlaceOnly, NotPlaceBound, WithinReach } from '../locations/place.decorator';
 
 /**
  * Data for the widgets on the admin home page.
@@ -33,6 +36,7 @@ import { AdminDashboardService } from './admin-dashboard.service';
 export class AdminDashboardController {
 	constructor(private readonly dashboard: AdminDashboardService) {}
 
+	@EveryPlaceOnly('see')
 	@Get('revenue')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('dashboard.revenue')
@@ -43,6 +47,7 @@ export class AdminDashboardController {
 		return this.dashboard.revenue(query);
 	}
 
+	@EveryPlaceOnly('see')
 	@Get('revenue/monthly')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('dashboard.revenue')
@@ -56,6 +61,7 @@ export class AdminDashboardController {
 		return this.dashboard.monthlyRevenue(query);
 	}
 
+	@EveryPlaceOnly('see')
 	@Get('sales-by-store')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('dashboard.revenue')
@@ -64,6 +70,7 @@ export class AdminDashboardController {
 		return this.dashboard.salesByStore();
 	}
 
+	@EveryPlaceOnly('see')
 	@Get('orders')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('dashboard.orders')
@@ -74,14 +81,17 @@ export class AdminDashboardController {
 		return this.dashboard.orders(query);
 	}
 
+	@WithinReach('see')
 	@Get('orders/recent')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('dashboard.orders')
 	@ApiOperation({ operationId: 'getDashboardRecentOrders', summary: 'The newest orders' })
-	recentOrders(): Promise<DashboardRecentOrdersResponse> {
-		return this.dashboard.recentOrders();
+	recentOrders(@Principal() principal?: AuthenticatedPrincipal): Promise<DashboardRecentOrdersResponse> {
+		// A list of records: the orders of the locations the person may see.
+		return this.dashboard.recentOrders(seeList(principal));
 	}
 
+	@NotPlaceBound('the count of customers: customers belong to the company, not to a location')
 	@Get('customers')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('dashboard.customers')
@@ -90,6 +100,7 @@ export class AdminDashboardController {
 		return this.dashboard.customerCount();
 	}
 
+	@EveryPlaceOnly('see')
 	@Get('top-products')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('dashboard.top_products')
@@ -100,6 +111,9 @@ export class AdminDashboardController {
 		return this.dashboard.topProducts(query);
 	}
 
+	@NotPlaceBound(
+		'the lowest stock across the company: quantities are open to anyone who may see stock (owner, 7 Dec 2026)',
+	)
 	@Get('stock')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('dashboard.stock')
@@ -110,6 +124,7 @@ export class AdminDashboardController {
 		return this.dashboard.stock(query);
 	}
 
+	@NotPlaceBound('the newest product reviews: reviews belong to products, not to a location')
 	@Get('reviews')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('dashboard.reviews')

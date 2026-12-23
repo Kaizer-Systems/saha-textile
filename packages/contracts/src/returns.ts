@@ -176,6 +176,17 @@ export const CreditNoteRefundPart = z.object({
 });
 export type CreditNoteRefundPart = z.infer<typeof CreditNoteRefundPart>;
 
+/**
+ * A credit note refund's claim on one payment: how much, and, for a part sent through the payment's gateway, our own
+ * refund reference there (and the gateway's reference of the payment), so the gateway can be asked what became of it.
+ */
+export const CreditNoteRefundClaim = z.object({
+	paymentId: Id,
+	paise: z.number().int().positive(),
+	gatewayReference: z.string().nullable().default(null),
+});
+export type CreditNoteRefundClaim = z.infer<typeof CreditNoteRefundClaim>;
+
 export const CreditNoteRefund = z.object({
 	status: z.enum(['due', 'paid', 'kept']),
 	paidAt: IsoDateTime.nullable().default(null),
@@ -233,6 +244,21 @@ export const CreditNoteRefund = z.object({
 	 * way for its own share, each with its own voucher. The fields above name the first; left out when it went one way.
 	 */
 	parts: z.array(CreditNoteRefundPart).optional(),
+	/**
+	 * Audit verdict, 23 Dec 2026 (A-38, A-50, A-76): what this refund has claimed of the order's payments, each by the
+	 * payment's guarded update. Kept on a paid refund so its undo gives exactly these back.
+	 */
+	claims: z.array(CreditNoteRefundClaim).optional(),
+	/**
+	 * A refund that was started and has not finished: its intent, saved with its claims before any gateway is asked.
+	 * `write` is the request that started it, so a retry finishes the same refund with the same references; a different
+	 * request is taken only once the gateway has said it made none of this one. Cleared when the refund is paid or
+	 * the gateway refuses it.
+	 */
+	sending: z
+		.object({ at: IsoDateTime, by: Id.nullable(), write: z.unknown(), claims: z.array(CreditNoteRefundClaim) })
+		.nullable()
+		.optional(),
 	/**
 	 * B7-ED5 (owner, 22 Dec 2026): each paid refund undone, oldest first. `never_left`: its entries reversed (`voucherIds`);
 	 * `came_back`: the money recorded coming back into `ledgerId` (the entry in `voucherIds`), the refund's own entry

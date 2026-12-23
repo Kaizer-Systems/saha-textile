@@ -135,18 +135,24 @@ const voucherPaise = (voucher: MoneyVoucher): number => toPaise(voucher.amountIN
 /** A voucher whose money has left the order: paid back, or set off against what the buyer owed elsewhere. */
 const settled = (voucher: MoneyVoucher): boolean => voucher.status === 'refunded' || voucher.status === 'kept';
 
-/** A credit note as the rule reads it. Older notes for cancelled pieces are known by their reason. */
+/**
+ * A credit note as the rule reads it. Older notes for cancelled pieces are known by their reason. A note "kept on the
+ * account" is settled only for a buyer who has an account (a business); for a person nothing was kept anywhere, so its
+ * refund is still due (F-17).
+ */
 export function noteMoney(
 	note: Pick<CreditNote, 'status' | 'kind' | 'reason' | 'debitNoteId' | 'totalINR' | 'refund'> & {
 		lines: readonly { piecesCancelled?: number }[];
 	},
+	buyerHasAccount = true,
 ): MoneyNote {
+	const refund = note.refund?.status ?? null;
 	return {
 		status: note.status,
 		undone: !!note.debitNoteId,
 		piecesCancelled: note.kind === 'price_adjustment' && cancelsPieces(note),
 		totalINR: note.totalINR,
-		refund: note.refund?.status ?? null,
+		refund: refund === 'kept' && !note.refund?.method && !buyerHasAccount ? 'due' : refund,
 	};
 }
 

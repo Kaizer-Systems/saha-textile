@@ -836,7 +836,7 @@ export class AdminOrdersService implements OnModuleInit {
 			giftCardsINR: orderGiftCardsINR(order.giftCards),
 			payments,
 			refundVouchers: vouchers,
-			creditNotes: notes.map(noteMoney),
+			creditNotes: notes.map((note) => noteMoney(note, !!order.buyer?.businessId)),
 			disputesLost: disputes.flatMap(disputeMoney),
 			heldUsedINR: round2((order.moneyLeft?.usedOn ?? []).reduce((sum, used) => sum + used.amountINR, 0)),
 		});

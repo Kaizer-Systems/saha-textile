@@ -1,5 +1,5 @@
 ---
-title: Readiness, Observability, and Verification
+title: Readiness, observability, and verification
 wide: true
 description: Health endpoints, logging, metrics, test layers and the backend definition of done.
 status: implemented
@@ -148,14 +148,41 @@ Playwright uses the installed Chrome. Set `E2E_BASE_URL` to test a production bu
 
 The MongoDB integration tests share one replica set, so `packages/adapters-db-mongo/vitest.config.mts` runs the test files one at a time when `RUN_DB_IT=1` (up to four at once without it) and gives setup hooks 30 seconds. A file that needs a database of its own connects with `connectMongo({ dbName, autoIndex: false })` and builds only the indexes it uses with `Model.syncIndexes()`. Building every model's indexes on a fresh database queues about 180 index builds, MongoDB runs three at a time, and the other files then time out in their setup hooks. A query that reads a whole collection belongs in such a file, or filters to its own records, because other files write to the shared test database at the same time.
 
-The Playwright projects are `desktop` and `phone` for the shop, and `admin` for files matching `admin.spec.ts`. The `admin` project signs in once through `admin-setup` and reuses that session. Two admin files run after the rest in projects of their own: `admin-shop-details` (it empties the shop's details to test a first fill) and `admin-visual` (the light and dark comparison, once nothing else is changing data). With `E2E_API_COPIES` set, a `races` project sends its requests to both API copies. `pnpm e2e:stack` builds the apps, seeds `saha_textile_e2e`, creates a throwaway administrator, runs the suite and stops everything. Pass `--keep` to leave the stack running, or a spec path and `--project` to run one file.
+The Playwright projects are `desktop` and `phone` for the shop, and `admin` for files matching `admin.spec.ts`. The `admin` project signs in once through `admin-setup` and reuses that session. Some admin files run after the rest in projects of their own: `admin-shop-details` (it empties the shop's details to test a first fill), `admin-tax-invoices` (the order specs that switch Tax invoices on, after which an order is Packed only by its stock-out note's tax invoice) and `admin-visual` (the light and dark comparison, once nothing else is changing data). With `E2E_API_COPIES` set, a `races` project sends its requests to both API copies. `pnpm e2e:stack` builds the apps, seeds `saha_textile_e2e`, creates a throwaway administrator, runs the suite and stops everything. Pass `--keep` to leave the stack running, or a spec path and `--project` to run one file.
 
-The stack's default addresses are the API on `https://localhost:4000`, the shop on `https://localhost:4200` and the admin on `https://localhost:4300`. `E2E_API_URL`, `E2E_BASE_URL` and `E2E_ADMIN_URL` point the tests at another copy, so a second stack (for example from a worktree) can run beside the local servers:
+The stack's default addresses are the API on `https://localhost:4000`, the shop on `https://localhost:4200` and the admin on `https://localhost:4300`. Each is a setting of `pnpm e2e:stack`, so a whole run in any mode can stand beside local servers:
 
-1. Build with `NODE_ENV=production pnpm build:product-apps`, and change the ports in the built `config.json` files (`apps/storefront/dist/analog/public`, `dist/client`, `dist/ssr` and `apps/admin/dist`). Change only the digits and keep each file the same length: the shop's server sends the length recorded at build time, and a longer file corrupts the next reply on a reused connection.
-2. Seed a database of its own and create the test administrator as `pnpm e2e:stack` does. Its name must end in `_e2e`, for example `saha_textile_mywork_e2e`.
-3. Start the API with `PORT` and `CORS_ALLOWED_ORIGINS` for the new shop and admin origins, the shop with `PORT` and `SAHA_TEXTILE_PUBLIC_CONFIG`, `node e2e/stack/tls-proxy.mjs <key> <cert> <shop port> <https port>` in front of it, and the admin with `vite preview --port`.
-4. Run `pnpm exec playwright test` with the three addresses, `E2E_DATABASE` set to that database's name, `E2E_ADMIN_EMAIL` and `E2E_ADMIN_PASSWORD`.
+| Setting                      | Names                                            | Unset                    |
+| ---------------------------- | ------------------------------------------------ | ------------------------ |
+| `E2E_API_URL`                | The API, or the front of its copies              | `https://localhost:4000` |
+| `E2E_BASE_URL`               | The shop as a browser reaches it (the TLS proxy) | `https://localhost:4200` |
+| `E2E_ADMIN_URL`              | The admin                                        | `https://localhost:4300` |
+| `E2E_STOREFRONT_PORT`        | The shop's server behind the proxy               | `4210`                   |
+| `E2E_API_COPY_PORTS`         | With `--two-copies`, each API copy's port        | `4101,4102`              |
+| `E2E_STOREFRONT_COPY_PORTS`  | With `--two-copies`, each storefront copy's port | `4211,4212`              |
+| `E2E_GATEWAY_SIMULATOR_PORT` | The gateway round's simulator                    | `4736`                   |
+| `E2E_DATABASE`               | The database, ending in `_e2e`                   | `saha_textile_e2e`       |
+| `E2E_SEARCH_INDEX`           | The search index, ending in `_e2e`               | `products_e2e`           |
+
+An address is always `https://localhost:<port>`, and two parts given the same port stop the run before anything is built. The built apps follow the settings without a rebuild:
+
+- The API listens on its port and answers the run's shop and admin: in its CORS list the local shop and admin give way to the run's own.
+- Each storefront copy gets the public settings its server side reads (`SAHA_TEXTILE_PUBLIC_CONFIG`) and the admin that may frame its previews (`ADMIN_ORIGIN`).
+- The TLS proxy answers the shop's `/config.json` itself, as the edge does on a server. The shop's own server sends the built file at the length recorded at build time, so it cannot be handed another.
+- The built admin's `config.json` is written when it names other addresses.
+- The gateways' and the mailbox's return addresses use the run's API and admin.
+- Playwright is handed the three addresses and the database name.
+
+Run a second stack from a checkout of its own, such as a worktree: the build writes each app's `dist`, which is what local servers started from the same folder serve. Give it its own database and search index, and its own Redis, so its queues never meet another stack's workers:
+
+```bash
+E2E_API_URL=https://localhost:4100 E2E_BASE_URL=https://localhost:4260 E2E_ADMIN_URL=https://localhost:4310 \
+E2E_STOREFRONT_PORT=4270 E2E_API_COPY_PORTS=4121,4122 E2E_STOREFRONT_COPY_PORTS=4271,4272 \
+E2E_GATEWAY_SIMULATOR_PORT=4746 E2E_DATABASE=saha_textile_mywork_e2e E2E_SEARCH_INDEX=products_mywork_e2e \
+pnpm e2e:stack -- --two-copies
+```
+
+A worker's health port is fixed at 4001; a worker that finds it taken goes on without its health answers.
 
 `E2E_DATABASE` names the database that the tests write their test data to through `e2e/database.ts`, and that `pnpm e2e:stack` seeds and starts its API on. Unset, it is `saha_textile_e2e`. Both refuse a name that does not end in `_e2e`, so a mistyped setting cannot reach the working database. The lock that keeps Home steady during a run (`e2e/home-lock.ts`) is named after the same database, so a second stack never waits for the first one. Without the setting, a second stack's tests would write to the shared `saha_textile_e2e` while its pages came from its own database.
 

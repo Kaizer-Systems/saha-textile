@@ -157,6 +157,7 @@ const fakeCustomerAuth = {
 	markEmailVerified: notImplemented,
 	markPhoneVerified: notImplemented,
 	setStatus: notImplemented,
+	activatePending: notImplemented,
 	bumpTokenVersion: notImplemented,
 	recordSuccessfulLogin: notImplemented,
 } as CustomerAuthRepository;

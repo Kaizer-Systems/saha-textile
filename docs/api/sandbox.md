@@ -1,5 +1,5 @@
 ---
-title: API Sandbox
+title: API sandbox
 wide: true
 description: The separate copy of the API on demo data that the portal's API reference sends to, how it signs people in, what it never sends, and how its demo data resets.
 status: implemented

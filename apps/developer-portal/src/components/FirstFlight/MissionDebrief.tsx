@@ -124,10 +124,10 @@ export function MissionDebrief({
 
 				<div className={styles.debriefHero}>
 					<span>Final checkpoint reached</span>
-					<h2 id="first-flight-debrief-title">Your guided route is ready for handoff.</h2>
+					<h2 id="first-flight-debrief-title">The guided route is complete.</h2>
 					<p id="first-flight-debrief-description">
-						This closes the current reading route. It does not prove that every checkpoint was studied, or
-						grant implementation approval, production readiness, or mastery of the linked surfaces.
+						This closes the reading route. It does not show that every checkpoint was studied, and it grants
+						no approval to change or release the linked areas.
 					</p>
 				</div>
 
@@ -164,7 +164,7 @@ export function MissionDebrief({
 					</section>
 
 					<section className={styles.debriefEvidence}>
-						<span>Evidence encountered</span>
+						<span>Page statuses on this route</span>
 						<div className={styles.debriefStatusMix}>
 							{lifecycleMix.map(([status, count]) => (
 								<span
@@ -176,8 +176,8 @@ export function MissionDebrief({
 							))}
 						</div>
 						<p>
-							Re-check lifecycle status and provenance whenever you return: documentation and runtime
-							evidence can advance after this local record was created.
+							Re-check each page’s status and verification date whenever you return: the pages and the
+							code can change after this local record is created.
 						</p>
 					</section>
 				</div>

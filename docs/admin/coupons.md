@@ -1,5 +1,5 @@
 ---
-title: Admin › Coupons
+title: Coupons
 wide: true
 description: The Coupons list, the six-tab coupon builder with its Check it preview, who may use a coupon, how coupons combine, and the API behind them.
 status: implemented
@@ -16,7 +16,7 @@ source_of_truth:
     - packages/adapters-db-mongo/src/collection-names.ts
 ---
 
-# Admin › Coupons
+# Coupons
 
 **Coupons** (`/coupon`) in the sidebar is where staff make the discount codes shoppers type at checkout and staff apply on admin orders. How the coupon engine prices a cart is described in [Checkout](/business-flows/checkout); how zones treat coupons is in [Admin ordering, zones and payments](/business-flows/admin-ordering-and-zones). This page covers the screens and the API, for staff who make coupons and for developers who change them.
 

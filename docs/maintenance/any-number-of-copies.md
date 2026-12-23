@@ -1,5 +1,5 @@
 ---
-title: Any Number of Copies
+title: Any number of copies
 description: The guard rails that keep code right with any number of copies of each part, on one server or many.
 status: implemented
 audience: [backend, frontend, operator]
@@ -163,6 +163,8 @@ pnpm e2e:stack -- --two-copies
 | Shared keys     | A throwaway `SHOP_SERVER_TOKEN` for the API and the shop (shared critical CSS), `OPS_TOKEN`, and `EDOC_KEYS_KEY` when unset |
 | After the suite | The gateway round (both copies on the gateway simulator), the races, then the duplicate checks                              |
 
+The ports are the ones a run uses unless its settings name others (`E2E_API_COPY_PORTS`, `E2E_STOREFRONT_COPY_PORTS`
+and the rest, listed in [Readiness, observability, and verification](../backend/readiness-testing-and-observability.md#test-layers)).
 The shop's server reaches the API on the stack's own address (`ST_API_INTERNAL_URL`), one copy or two. After the stack,
 the job runs the two-server search copies test (`RUN_SEARCH_COPIES_IT`) against a second Meilisearch service on 7701.
 

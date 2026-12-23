@@ -1,5 +1,5 @@
 ---
-title: Languages
+title: Languages and Bengali text
 description: How the shop and the admin get one list of languages from the API, how languages are named, listed and counted, and the rules for Bengali text, names and numbers.
 status: implemented
 audience: [frontend, backend, operator]
@@ -21,7 +21,7 @@ source_of_truth:
     - apps/api/src/languages/language-store.ts
 ---
 
-# Languages
+# Languages and Bengali text
 
 The live languages are English (`en`) and বাংলা (`bn`); Settings › Languages adds others. English is the default and the fallback. French (`fr`) is not one of the platform's languages and is not to be added. Two live languages keep the multi-language code paths in use.
 
@@ -39,7 +39,7 @@ Product and category addresses stay in English letters in both languages. Only t
 
 ## One list of languages
 
-Settings › Languages decides which languages exist, separately for the admin and the shop; see [Settings › Languages](../admin/languages.md). The API keeps the stored list in memory and serves it:
+Settings › Languages decides which languages exist, separately for the admin and the shop; see [Language settings](../admin/languages.md). The API keeps the stored list in memory and serves it:
 
 - `GET /storefront/languages` (public, cached for a minute, outside the shared rate limit) answers `{ "default": "en", "active": [...], "admin": [...], "redirect": [...] }` (contracts' `ActiveLocaleConfig`): the languages the shop shows, the languages staff may use the admin in, and the languages whose addresses answer 301 to English.
 - `GET /admin/languages` gives every signed-in admin the working list, drafts included.
@@ -124,7 +124,7 @@ A new account records the language of the page it was created on (`preferredLoca
 
 ## Type on Bengali pages
 
-The font stack is Public Sans, then Noto Sans Bengali, so Latin letters and digits keep the shop's font. Both fonts are served from the apps' own addresses; see [Styles, Dark Mode and Fonts](../storefront/styles-and-fonts.md). One style block for `:lang(bn)` turns off letter spacing, gives headings, buttons and labels taller lines so vowel signs are not clipped, and makes capital-letter labels semibold. The admin sets the page language when its switcher changes, so the same block applies there.
+The font stack is Public Sans, then Noto Sans Bengali, so Latin letters and digits keep the shop's font. Both fonts are served from the apps' own addresses; see [Styles, dark mode and fonts](../storefront/styles-and-fonts.md). One style block for `:lang(bn)` turns off letter spacing, gives headings, buttons and labels taller lines so vowel signs are not clipped, and makes capital-letter labels semibold. The admin sets the page language when its switcher changes, so the same block applies there.
 
 ## Moving stored French to Bengali
 

@@ -1,5 +1,5 @@
 ---
-title: Shipping Rule Sets
+title: Shipping rule sets
 wide: true
 description: How shipping is priced by rule sets built in the admin rule builder, which rule set applies to each line, and how the invoice address and payment gateway are chosen.
 status: scaffolded

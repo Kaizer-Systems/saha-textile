@@ -51,6 +51,24 @@ export class AdminApi {
 	}
 }
 
+/** Today in India, as the API dates a payment and the bank a method pays into. */
+export const indianToday = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+
+/** A valid GSTIN for this run (state, PAN with this run's digits, entity, Z, then the check character). */
+const ALPHABET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+export function gstinFor(state: string, letters: string): string {
+	const digits = String(Date.now() + letters.length).slice(-4);
+	const body = `${state}${letters}${digits}C1Z`;
+	let total = 0;
+	for (const [index, char] of [...body].entries()) {
+		const value = ALPHABET.indexOf(char) * ((index % 2) + 1);
+		total += Math.floor(value / 36) + (value % 36);
+	}
+	return body + ALPHABET[(36 - (total % 36)) % 36];
+}
+
+const listOf = (rows: Json[] | { items: Json[] }): Json[] => (Array.isArray(rows) ? rows : rows.items);
+
 /** The owner's shop sells in eight currencies; the seeded test database has ₹ and US$ only. */
 export async function ensurePounds(): Promise<void> {
 	await withDatabase(async (db) => {
@@ -108,6 +126,142 @@ export async function ensureShopDetails(api: AdminApi, gstin: string): Promise<v
 		phone: '',
 		email: '',
 		expectedUpdatedAt: shop.updatedAt,
+	});
+}
+
+/** The seeded UPI method of Settings › Payment methods (apps/api/src/payment-methods: SEEDS). */
+export const UPI_METHOD = 'pm_upi';
+
+/**
+ * A shop where staff can take UPI on Create order's checkout and on Record payment. Those screens list the methods of
+ * Settings › Payment methods for the place the payment is taken at, and someone with a single location is simply at
+ * it (the header pill, 23 Dec 2026), so the cards are the shop's own methods and UPI is greyed, "Needs a bank in
+ * Settings › Payment methods", until it pays into one. So, each step checked first and safe on two workers at once:
+ * the warehouse and Shop details (`ensureShopDetails`), the books, a bank account, and UPI paying into it from today.
+ */
+export async function ensureShopTakesUpi(api: AdminApi): Promise<void> {
+	await ensureShopDetails(api, gstinFor('19', 'AAPFS'));
+	const chart = await api.ok<{ groups: unknown[] }>('GET', '/admin/accounts/chart');
+	if (!chart.groups.length) {
+		const books = await api.try('POST', '/admin/accounts/templates/set-up-books');
+		expect([200, 409], JSON.stringify(books.body)).toContain(books.status);
+	}
+	const bankNamed = async () =>
+		listOf(await api.ok<Json[] | { items: Json[] }>('GET', '/admin/accounts/banks')).find(
+			(row) => row['shortName'] === 'Gateway bank e2e',
+		);
+	let bank = await bankNamed();
+	if (!bank) {
+		// Another worker may be adding the same account: whichever saves first, one is there after.
+		await api.try('POST', '/admin/accounts/banks', {
+			kind: 'current',
+			ifsc: 'HDFC0001234',
+			bankName: 'HDFC Bank',
+			holder: 'K.R. Marketing',
+			number: '50200012345678',
+			shortName: 'Gateway bank e2e',
+		});
+		bank = await bankNamed();
+	}
+	expect(bank?.id, 'the bank UPI pays into').toBeTruthy();
+	type Methods = { rows: Array<{ id: string; version: number; paysInto: unknown[] }> };
+	const upi = async () => {
+		const row = (await api.ok<Methods>('GET', '/admin/payment-methods')).rows.find((r) => r.id === UPI_METHOD);
+		if (!row) throw new Error('Settings › Payment methods has no UPI row');
+		return row;
+	};
+	const row = await upi();
+	if (row.paysInto.length) return;
+	// A second worker's save over the same version is refused; the bank is there either way.
+	await api.try('POST', `/admin/payment-methods/${UPI_METHOD}/bank`, {
+		bankAccountId: bank?.id,
+		from: indianToday(),
+		version: row.version,
+	});
+	expect((await upi()).paysInto.length, 'UPI pays into a bank').toBeGreaterThan(0);
+}
+
+/**
+ * A shop that moves an order along as the Order to Invoice flow does: each piece is checked on its stock-out note, the
+ * note's tax invoice makes the order Packed, and the parcel leaves after. For that the shop has what `ensureShopTakesUpi`
+ * gives, a GST registration (the shop's own GSTIN) that the warehouse online orders go from is linked to, and Tax
+ * invoices on in Settings › Features. With that switch on, Packed comes only from a note's tax invoice, so the specs
+ * that need it run in their own project after the admin specs that pack through the API with it off.
+ */
+export async function ensureShopMakesTaxInvoices(api: AdminApi): Promise<void> {
+	await ensureShopTakesUpi(api);
+	const shop = await api.ok<{ gstin: string | null }>('GET', '/admin/settings/shop-details');
+	const registrations = async () =>
+		listOf(await api.ok<Json[] | { items: Json[] }>('GET', '/admin/company/registrations'));
+	let registration = (await registrations())[0];
+	if (!registration) {
+		await api.ok('POST', '/admin/company/registrations', {
+			gstin: shop.gstin,
+			legalName: 'Saha Textile',
+			tradeName: 'Saha Textile',
+			terms: { from: '2025-04-01', kind: 'regular', scheme: 'monthly' },
+		});
+		registration = (await registrations())[0];
+	}
+	expect(registration?.id, 'the shop’s GST registration').toBeTruthy();
+	const warehouse = listOf(await api.ok<Json[] | { items: Json[] }>('GET', '/admin/locations')).find(
+		(row) => row['warehouse'] && row['shipsOnline'],
+	);
+	if (!warehouse) throw new Error('No warehouse that ships online orders');
+	if (!warehouse['gstRegistrationId']) {
+		// The list's row carries figures of its own beside the location's fields; the save takes the fields.
+		const {
+			id,
+			createdAt: _made,
+			updatedAt,
+			updatedBy: _by,
+			people: _people,
+			needsBank: _bank,
+			stockValuePaise: _value,
+			isDefault: _default,
+			lookOnly: _look,
+			...fields
+		} = warehouse;
+		await api.ok('PUT', `/admin/locations/${id}`, {
+			...fields,
+			gstRegistrationId: registration?.id,
+			expectedUpdatedAt: updatedAt,
+		});
+	}
+	type Features = { rows: Array<{ key: string; on: boolean }>; updatedAt: string | null };
+	const features = await api.ok<Features>('GET', '/admin/company/features');
+	if (features.rows.find((row) => row.key === 'tax_invoices')?.on) return;
+	const on = Object.fromEntries(features.rows.map((row) => [row.key, row.on || row.key === 'tax_invoices']));
+	await api.ok('PUT', '/admin/company/features', { on, expectedUpdatedAt: features.updatedAt });
+}
+
+/**
+ * Test data in this database only, for the products of one order: an HSN code where a product has none (the demo
+ * catalogue is seeded without; a tax invoice is refused for a piece with no HSN code), and for each variant a cost as
+ * if bought, since demo stock is seeded with no cost and a piece with no recorded cost is never sold at ₹0.
+ */
+export async function giveHsnAndCost(productIds: readonly string[], tag: string): Promise<void> {
+	await withDatabase(async (db) => {
+		await db
+			.collection('products')
+			.updateMany({ _id: { $in: productIds as never[] }, hsnCode: null }, { $set: { hsnCode: '5007' } });
+		const variants = await db
+			.collection('productVariants')
+			.find({ productId: { $in: productIds } })
+			.toArray();
+		expect(variants.length).toBeGreaterThan(0);
+		await db.collection('inventoryCostLayers').insertMany(
+			variants.map((variant) => ({
+				_id: `layer_${tag}_${String(variant['_id'])}`,
+				variantId: String(variant['_id']),
+				sourceType: 'purchase_invoice',
+				sourceNumber: `${tag}`.toUpperCase(),
+				unitCostINR: 4_200,
+				quantityReceived: 20,
+				quantityRemaining: 20,
+				receivedAt: new Date('2026-11-01T00:00:00.000Z'),
+			})) as never[],
+		);
 	});
 }
 

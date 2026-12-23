@@ -82,7 +82,7 @@
 			"deps": ["B", "E", "F"],
 			"blockingGates": [],
 			"summary": "Server-priced cart, the shop checkout (`/storefront/checkout/*`), orders with stock holds and gift card and wallet shares, shipping rules, the INR (CCAvenue) and PayPal gateway adapters, and admin orders. Order numbers use the `ST-YYMM-NNNNNN` format.",
-			"dod": "Pricing is server-side, ownership and idempotency tests pass, and gateway callbacks are authenticated. The admin customer Orders-tab paging fix is open."
+			"dod": "Pricing is server-side, ownership and idempotency tests pass, and gateway callbacks are authenticated. Paging on the admin customer's Orders tab is open."
 		},
 		{
 			"id": "H",

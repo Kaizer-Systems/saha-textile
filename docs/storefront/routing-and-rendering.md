@@ -1,5 +1,5 @@
 ---
-title: Storefront Routing and Rendering
+title: Storefront routing and rendering
 wide: true
 description: How AnalogJS file routes, route metadata, dynamic SSR, and browser-only code fit together.
 status: implemented
@@ -133,17 +133,22 @@ Every page is served under its language, `/en/…` or `/bn/…`, including priva
 
 **Server rendering is in the page's language.** The same initializer loads that locale's dictionary before the first render and sets `<html lang>`. A dictionary that fails to load does not fail the render; the page falls back to Transloco's missing-key handling.
 
-**Redirects run before rendering** (`src/server/middleware/locale.ts`, rules in `localeRedirectFor()` in `core/i18n/locale.ts`, shared with the app):
+**Redirects run before rendering** (`src/server/middleware/locale.ts`). The middleware asks `storefrontAddress()` (`core/i18n/legacy-address.ts`), which applies the rules in this order: a switched-off language, the two short links, the old-address rules (`resolveLegacyAddress` in core), then the locale rules (`localeRedirectFor()` in `core/i18n/locale.ts`, shared with the app).
 
 | Request                                                                | Answer                                                                                           |
 | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
 | `/`                                                                    | `302` to the `st_locale` choice, else `/en/`; `Cache-Control: private, no-store`, `Vary: Cookie` |
 | `/en`, `/bn`                                                           | `301` to `/en/`, `/bn/` (one home address)                                                       |
-| Any unprefixed page, e.g. `/cart`                                      | `301` to `/en/cart`, query kept                                                                  |
-| `/de/…` (unsupported language)                                         | Treated as unprefixed: `301` to `/en/de/…`                                                       |
+| A page under a switched-off language                                   | `301` to the same page under `/en`, kept by caches for an hour                                   |
+| `/s/<code>` (a share link), `/pay/<token>` (a payment link)            | `302` to the same address under the `st_locale` choice, else `/en`                               |
+| An address with a row in `seoRedirects`                                | The row's answer: `301` or `302` to its target, or `410`                                         |
+| An unprefixed live page, e.g. `/cart`                                  | `301` to `/en/cart`, with the query kept                                                         |
+| An unprefixed address that is not a live page, e.g. `/de/cart`         | `410`: the gone page is drawn in English with `X-Robots-Tag: noindex`                            |
 | Assets, `/api/*`, `/_analog/*`, dev internals, files with an extension | Untouched                                                                                        |
 
-There is no redirect on browser language or IP. Old addresses are resolved first, from `seoRedirects`, and then the locale rules apply.
+A live page is one of the shop's own fixed addresses (`LIVE_EXACT` and the prefixes beside it in `legacy-address.ts`) or a product or collection path the API lists as live. An address under a language the shop does not have, such as `/de/…`, is read as unprefixed, so it is gone unless a redirect row names it. A fixed page missing from that list is gone at its unprefixed address even though it opens under `/en/` and `/bn/`: add a page to the list when it is added to the shop ([Old-address redirects](./seo-and-structured-data.md#old-address-redirects)).
+
+There is no redirect on browser language or IP.
 
 **Both lists come from the API, and a request waits for the first copy.** The middleware keeps two lists in memory:
 
@@ -154,7 +159,7 @@ Until each list has loaded once, every request starts a load, or joins the one i
 
 **The switcher is a set of real links** (`layout/header/widgets/language`): each option links to the same page under the other prefix, so choosing a language is a full navigation the server renders. Clicking records the choice in the `st_locale` cookie, the only input `/` reads.
 
-**Head tags** (`LocaleSeo`, `core/i18n/locale-seo.ts`): every public page gets a canonical in its own language plus reciprocal `hreflang` for each locale, and an `x-default` naming the English version of the same page. Every page carries `og:locale`, and a public page also lists its other languages as `og:locale:alternate`. Each navigation clears the previous page's title, description, share picture and robots tag before the new page sets its own, and a page with a trail adds schema.org `BreadcrumbList` data. Private paths (`/account`, `/auth`, `/cart`, `/checkout`, `/wishlist`, `/compare`, `/search`, `/maintenance`, `/s`, `/offers`) get `noindex,follow` and no alternates. A page that knows its canonical better calls `setCanonicalPath()`: the collection page does, so an extra-placement category points everything at its home path. Not-found pages (the catch-all and `/404`, where an unknown product slug also lands) export `routeMeta = notFoundRouteMeta`: they get the same `noindex` treatment, and the server answers them with HTTP `404` instead of a `200` page claiming itself as canonical. A retired address renders the gone page with HTTP `410`, decided from the old-address catalogue described above, which the middleware reads from the API at `serverApiUrl()`.
+**Head tags** (`LocaleSeo`, `core/i18n/locale-seo.ts`): every public page gets a canonical in its own language plus reciprocal `hreflang` for each locale, and an `x-default` naming the English version of the same page. Every page carries `og:locale`, and a public page also lists its other languages as `og:locale:alternate`. Each navigation clears the previous page's title, description, share picture and robots tag before the new page sets its own, and a page with a trail adds schema.org `BreadcrumbList` data. Private paths (`/account`, `/auth`, `/cart`, `/checkout`, `/wishlist`, `/compare`, `/search`, `/maintenance`, `/s`, `/offers`) get `noindex,follow` and no alternates. A page that knows its canonical better calls `setCanonicalPath()`: the collection page does, so an extra-placement category points everything at its home path. Not-found pages (the catch-all and `/404`, where an unknown product slug also lands) export `routeMeta = notFoundRouteMeta`: they get the same `noindex` treatment, and the server answers them with HTTP `404` instead of a `200` page claiming itself as canonical. A retired address renders the gone page with HTTP `410`, decided from the old-address catalogue described above, which the middleware reads from the API at `serverApiUrl()`. [SEO and structured data](./seo-and-structured-data.md) lists the tags, titles, robots rules and structured data page by page.
 
 Analog loads `src/server/middleware/*.ts` **without compiling TypeScript** in development, so a type annotation or `import type` there crashes the server. Middleware files hold valid JavaScript only.
 

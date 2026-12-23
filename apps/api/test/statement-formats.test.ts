@@ -76,6 +76,7 @@ const doc = (over: Partial<StatementDocument> = {}): StatementDocument => ({
 	footer: 'K.R. Marketing · Profit and loss account, FY 2026-27',
 	landscape: false,
 	fileName: 'profit-and-loss-2026-04-01-to-2027-03-31',
+	draft: null,
 	...over,
 });
 

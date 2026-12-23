@@ -152,15 +152,15 @@ with each request.
 
 ## The voucher
 
-| Field              | Detail                                                                                                                                                                                           |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Number             | `RF/26-27/000003` (the RF series in Settings › Document numbers)                                                                                                                                 |
-| Date               | The refund's date                                                                                                                                                                                |
-| Against receipt    | The payment's RC number and date                                                                                                                                                                 |
-| How                | Gateway refund (our own reference), Card machine refund (the machine's refund reference), UPI or Bank transfer (its UTR), Cash (its receipt or note), Shop wallet, Gift card balance, or Set off |
-| Status             | Refunded · Waiting for the gateway (no answer yet) · Failed: try again (the gateway refused)                                                                                                     |
-| Tax on the advance | None: an advance for goods carries no GST                                                                                                                                                        |
-| Can be cancelled   | No. A voucher is made with the refund and never edited, deleted or cancelled                                                                                                                     |
+| Field              | Detail                                                                                                                                                                                                                                          |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Number             | `RF/26-27/000003` (the RF series in Settings › Document numbers)                                                                                                                                                                                |
+| Date               | The refund's date                                                                                                                                                                                                                               |
+| Against receipt    | The payment's RC number and date                                                                                                                                                                                                                |
+| How                | Gateway refund (our own reference), Card machine refund (the machine's refund reference), UPI or Bank transfer (its UTR), Cash (its receipt or note), Shop wallet, Gift card balance, or Set off                                                |
+| Status             | To send (`to_send`) · Waiting for the gateway (`waiting_for_gateway`, no answer yet) · Failed: try again (`failed`, the gateway refused) · Refunded (`refunded`) · Set off (`kept`: the money settled unpaid invoices and nothing was paid out) |
+| Tax on the advance | None: an advance for goods carries no GST                                                                                                                                                                                                       |
+| Can be cancelled   | No. A voucher is made with the refund and never edited, deleted or cancelled                                                                                                                                                                    |
 
 A voucher that has not gone through offers the actions of its status ([A voucher that stopped](#a-voucher-that-stopped)): the gateway is asked again with the same reference, so it can never refund twice, and **Pay by bank transfer** pays from a cash or bank ledger, with its UTR. The page shows the edit log (issue, the gateway's answer, retries, payment by hand, prints) and what it changed.
 
@@ -242,17 +242,23 @@ A business account that buys on account can have a refund set off against what i
 - **Re-checked at save.** The unpaid invoices and the PayPal switch are read again when the refund is saved. If the account owes less and no way back was given for the rest, the save is refused (`set_off_rest_needed`).
 - **Anything over what is owed** goes back the usual way: the gateway, by hand, or the wallet for PayPal money.
 - **Credit note.** The note is already on the customer's account, so nothing new is posted. All of it set off leaves the note's refund **Kept** (method `set_off`); part of it records `setOffINR` and refunds the rest.
-- **Cancel before any invoice.** Each payment's share is a voucher with how `set_off` and status **Kept**: nothing is printed as paid and no gateway is asked. It posts Dr Customer advances, Cr Sundry debtors under `refundVoucher:<id>`, in the same transaction as the shares, so a later invoice never takes the advance again. The cancellation email names only the money paid back.
+- **Cancel before any invoice.** Each payment's share is a voucher with how `set_off` and status `kept`, shown as **Set off**: nothing is printed as paid and no gateway is asked. It posts Dr Customer advances, Cr Sundry debtors under `refundVoucher:<id>`, in the same transaction as the shares, so a later invoice never takes the advance again. The cancellation email names only the money paid back.
 
 ## API
 
-| Method | Path                                                    | Permission                       |
-| ------ | ------------------------------------------------------- | -------------------------------- |
-| POST   | `/admin/orders/:id/cancel-and-refund`                   | `order.edit` and `refund.action` |
-| GET    | `/admin/orders/:id/set-off`                             | `refund.action`                  |
-| GET    | `/admin/accounts/refund-vouchers/:id`, `…/log`, `…/pdf` | `accounts.index`                 |
-| POST   | `/admin/accounts/refund-vouchers/:id/retry`             | `refund.action`                  |
-| POST   | `/admin/accounts/refund-vouchers/:id/by-hand`           | `refund.action`                  |
+| Method | Path                                          | Permission                         | What                                                                        |
+| ------ | --------------------------------------------- | ---------------------------------- | --------------------------------------------------------------------------- |
+| POST   | `/admin/orders/:id/cancel-and-refund`         | `order.cancel` and `refund.action` | Cancel a paid order before its invoice, and refund it                       |
+| POST   | `/admin/orders/:id/cancel-waiting-pieces`     | `order.cancel` and `refund.action` | Cancel pieces still waiting for a parcel once one has left, and refund them |
+| POST   | `/admin/orders/:id/money-left/refund`         | `order.index` and `refund.action`  | Give back money held for pieces a stock-out note left out                   |
+| GET    | `/admin/orders/:id/set-off`                   | `refund.action`                    | Unpaid invoices a refund of this order could settle                         |
+| GET    | `/admin/accounts/refund-vouchers/:id`         | `accounts.index` or `order.index`  | One refund voucher                                                          |
+| GET    | `/admin/accounts/refund-vouchers/:id/log`     | `accounts.index` or `order.index`  | Its edit log                                                                |
+| GET    | `/admin/accounts/refund-vouchers/:id/pdf`     | `accounts.index` or `order.index`  | The voucher as a PDF                                                        |
+| POST   | `/admin/accounts/refund-vouchers/:id/retry`   | `refund.action`                    | Send a voucher still to send, or ask its gateway again (same reference)     |
+| POST   | `/admin/accounts/refund-vouchers/:id/by-hand` | `refund.action`                    | Pay a refund the gateway did not make by bank transfer                      |
+
+Every route that sends money back asks `refund.action` (Give money back). Cancelling also asks `order.cancel`; giving back held money asks only that the person can see the order. A voucher, its log and its PDF open with either the books (`accounts.index`) or the orders (`order.index`), so the person who made a refund from the order page can read its voucher.
 
 Refusals: `nothing_to_refund`, `refund_after_invoice_needs_credit_note`, `refund_payment_way_missing`, `refund_payment_not_by_gateway`, `refund_card_machine_not_card`, `refund_upi_not_upi`, `refund_upi_needs_bank`, `refund_cash_needs_cash_ledger`, `refund_needs_cash_or_bank`, `refund_needs_a_location`, `refund_voucher_already_refunded`, `refund_voucher_not_by_gateway`, `refund_voucher_changed`. Set-off: `set_off_unavailable`, `set_off_paypal_off`, `set_off_nothing_owed`, `set_off_rest_needed`, `set_off_not_for_pieces`.
 

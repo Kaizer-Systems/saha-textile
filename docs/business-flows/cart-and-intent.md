@@ -1,7 +1,7 @@
 ---
-title: Cart, Pending Intent, and Offline Reconciliation
+title: Cart, sign-in return and offline behaviour
 wide: true
-description: Guest and customer carts, the merge at sign-in, the return to the page a guard stopped, cart lifetimes, and the cart page without a connection.
+description: Guest and customer carts, the merge at sign-in, the return to the page a guard stopped, the Notify me request kept across sign-in, cart lifetimes, and the cart page without a connection.
 status: scaffolded
 audience: [beginner, frontend, backend, operator]
 last_verified: '2026-12-23'
@@ -11,13 +11,15 @@ source_of_truth:
     - apps/api/src/auth/storefront-auth.controller.ts
     - apps/storefront/src/app/core/guards/auth.guard.ts
     - apps/storefront/src/app/core/state/wishlist/wishlist.store.ts
+    - apps/storefront/src/app/core/catalog/notify-intent.ts
+    - apps/storefront/src/app/features/auth/login/login.ts
     - packages/contracts/src/cart.ts
     - docs/engineering-live-context/codex-auth-architecture-db-and-request-plan.mdx
 ---
 
-# Cart, pending intent, and offline reconciliation
+# Cart, sign-in return and offline behaviour
 
-A cart belongs to a guest or to a signed-in customer. This page covers how each is held and priced, how a guest cart joins an account at sign-in, how a visitor who must sign in returns to the page they were on, and what the cart page does without a connection.
+A cart belongs to a guest or to a signed-in customer. This page covers how each is held and priced, how a guest cart joins an account at sign-in, how a visitor who must sign in returns to the page they were on, the one action that is kept and finished after sign-in (Notify me), and what the cart page does without a connection.
 
 The server cart is authoritative. The API holds it with guest or user ownership and prices every line from the live catalogue on each read. The storefront writes it through `/cart/current`. Classic NgRx keeps a browser copy (`ngrx_cart` in `localStorage`: the lines and the total) for drawing the page before the API answers.
 
@@ -35,12 +37,13 @@ The cart is found from the session or the httpOnly `st_guest` cookie, never from
 
 ## Time and ownership model
 
-| Record                 | Owner                    | Lifetime                                            | Purpose                              |
-| ---------------------- | ------------------------ | --------------------------------------------------- | ------------------------------------ |
-| Guest cart             | Opaque `st_guest` cookie | 30 days; every change restarts the cookie's 30 days | Guest shopping continuity            |
-| User cart              | Signed-in customer       | Kept until the order is placed, which consumes it   | Cross-device cart                    |
-| Sign-in return address | The browser session      | Until sign-in completes                             | Return to the page the guard stopped |
-| Guest wishlist         | `st_wishlist` cookie     | Browser session; at most 50 product ids             | Hearts before sign-in                |
+| Record                 | Owner                                  | Lifetime                                            | Purpose                                     |
+| ---------------------- | -------------------------------------- | --------------------------------------------------- | ------------------------------------------- |
+| Guest cart             | Opaque `st_guest` cookie               | 30 days; every change restarts the cookie's 30 days | Guest shopping continuity                   |
+| User cart              | Signed-in customer                     | Kept until the order is placed, which consumes it   | Cross-device cart                           |
+| Sign-in return address | The browser session                    | Until sign-in completes                             | Return to the page the guard stopped        |
+| Guest wishlist         | `st_wishlist` cookie                   | Browser session; at most 50 product ids             | Hearts before sign-in                       |
+| Notify me request      | `st_notify_intent` in `sessionStorage` | 30 minutes, or until the sign-in page uses it       | A guest's Notify me, finished after sign-in |
 
 The guest cart stores only a hash of the cookie value (`guestToken`). After the token key is changed, the previous key is also accepted for 30 days; a cart found under it is stored again under the current key.
 
@@ -89,10 +92,15 @@ The same cart is read again at checkout, where the API prices and validates ever
 
 ## Account-bound actions
 
-| Action              | Guest behaviour                           | After sign-in                                                    |
-| ------------------- | ----------------------------------------- | ---------------------------------------------------------------- |
-| Wishlist            | Saved in the `st_wishlist` session cookie | The guest list merges into the account and the cookie is cleared |
-| Proceed to checkout | The guard asks for sign-in                | The shopper returns to checkout with the merged cart             |
+| Action              | Guest behaviour                                                                                              | After sign-in                                                               |
+| ------------------- | ------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------- |
+| Wishlist            | Saved in the `st_wishlist` session cookie                                                                    | The guest list merges into the account and the cookie is cleared            |
+| Proceed to checkout | The guard asks for sign-in                                                                                   | The shopper returns to checkout with the merged cart                        |
+| Notify me           | The product and variant are kept in `sessionStorage` (`st_notify_intent`) and the shopper is sent to sign in | The sign-in page asks for the stock alert itself, then sends the shopper on |
+
+### Notify me across sign-in
+
+**Notify me** on a product that is out of stock needs an account. For a guest, the product page keeps the product's slug and the chosen variant's SKU in `sessionStorage` under `st_notify_intent` (`core/catalog/notify-intent.ts`) and opens the sign-in page. When the sign-in page completes a sign-in, by password or by one-time code, it reads the kept request, removes it, and posts it to `POST /catalog/products/:slug/stock-alerts` before it sends the shopper on. A request older than 30 minutes is ignored. The request lives in the tab's session storage, so it does not survive closing the tab, and only the sign-in page reads it: a shopper who signs up or signs in with Google or Facebook presses Notify me again on the product page.
 
 ## Without a connection
 
@@ -101,7 +109,7 @@ The cart page follows the browser's connection (`OnlineStatus`). Offline, it dra
 ## Limitations
 
 - Save-for-later does not exist.
-- A guest's account-bound action is not recorded and replayed after sign-in. The guard returns the shopper to the address they were on, and the action is taken again there.
+- Notify me is the only guest action finished after sign-in, and only by the sign-in page (password or one-time code). Any other account-bound action is taken again on the page the guard returns the shopper to.
 - Cart changes are not queued offline; a change needs a connection.
 - Merged quantities are not capped at available stock; a line over stock reads `limited`.
 

@@ -1,5 +1,5 @@
 ---
-title: Deployment Overview
+title: Deployment overview
 description: How the platform is packaged and configured for deployment.
 status: implemented
 audience: [operator, backend]
@@ -21,17 +21,20 @@ source_of_truth:
 
 # Deployment overview
 
-This page describes how Saha Textile is packaged and configured for deployment: the four images, the local production-shaped stack, the production stack and the settings model. Code moves `dev → staging → main` with normal merge commits, and `staging` and `main` require signed commits. A merge into `staging` publishes images to private GHCR packages, and a manual run of the deploy workflow (or the Release Console) puts a commit on a server by digest.
+This section describes how Saha Textile is packaged, released and hosted. It is for the people who release the platform and look after its servers, and for developers who change an image, the deploy scripts or a release step. Code moves `dev → staging → main` with normal merge commits, and `staging` and `main` require signed commits. A merge into `staging` publishes images to private GHCR packages, and a manual run of the deploy workflow (or the Release Console) puts a commit on a server by digest.
 
-| Page                                                         | Covers                                                                |
-| ------------------------------------------------------------ | --------------------------------------------------------------------- |
-| [Release pipeline](/deployment/release-pipeline)             | Branches, CI, image publishing and promotion by digest                |
-| [Hosting topology](/deployment/production-topology)          | The droplet, services, Cloudflare, Nginx and server hardening         |
-| [Deploy and recovery](/deployment/deploy-and-recovery)       | Side-by-side deploys, rollback, secrets, backups, restore, monitoring |
-| [Compose and Kubernetes](/deployment/compose-and-kubernetes) | How the Compose deployment compares with Kubernetes, and when to move |
-| [Release steps](/deployment/release-steps)                   | The refreshes every release runs before the apps switch               |
-| [Server scaler](/deployment/server-scaler)                   | The small program on each server that adds and removes app copies     |
-| [Release Console](/tooling/release-console)                  | The dashboard that deploys, rolls back and watches each environment   |
+This page gives the model the other pages build on: the four images, the local production-shaped stack, the production stack and the settings model.
+
+## Pages in this section
+
+| Page                                                         | What it answers                                                                                       |
+| ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
+| [Release pipeline](/deployment/release-pipeline)             | How a change moves from a branch to production, and how production runs the images staging tested     |
+| [Hosting topology](/deployment/production-topology)          | What runs on a server, how traffic passes Cloudflare and Nginx, and which control sits at each layer  |
+| [Deploy and recovery](/deployment/deploy-and-recovery)       | How a side-by-side deploy, a rollback and a first run work, and what monitoring watches               |
+| [Release steps](/deployment/release-steps)                   | Which checks and refreshes every release runs before the apps switch, and how to run them locally     |
+| [Server scaler](/deployment/server-scaler)                   | How the program on each server adds and removes app copies and keeps unhealthy servers out of traffic |
+| [Compose and Kubernetes](/deployment/compose-and-kubernetes) | How the Compose deployment compares with Kubernetes, and when a move makes sense                      |
 
 ## Applications and images
 
@@ -129,3 +132,10 @@ The repository is public. Private deployment does not make committed source priv
 
 - `pnpm production:proof` runs the stack on one machine with stand-ins for GHCR, Spaces and Cloudflare's certificates. It does not exercise a real droplet.
 - The API image has no pnpm or tsx, so package scripts cannot run inside it. Use the compiled `dist` entry points.
+
+## Where to go next
+
+- [Operations overview](/operations/overview): the operational tools, the background jobs and the runbooks for secrets and backups.
+- [Release Console](/tooling/release-console): the dashboard that deploys, rolls back and watches each environment.
+- [Commands](/reference/commands), [GitHub workflows](/reference/workflows) and [Environment variables](/operations/environment-variables): the names to look up during a release.
+- [Troubleshooting overview](/troubleshooting/overview): symptoms and fixes.

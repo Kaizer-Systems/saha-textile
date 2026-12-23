@@ -1,5 +1,5 @@
 ---
-title: Admin Search
+title: Admin search
 wide: true
 description: How the header search finds admin pages, tabs and Brand Kit sections, how results are matched and ranked, and how to add a new page to it.
 status: implemented
@@ -15,7 +15,7 @@ source_of_truth:
 
 # Admin search
 
-The search box in the admin header finds places in the admin: menu pages, the tabs inside Storefront settings, and the sections of the Brand Kit. It runs entirely in the browser. The admin has more than a hundred places, so a list built from the menu answers instantly and needs no API call. Product search is separate and runs on Meilisearch; see [Storefront Search](../storefront/search.md).
+The search box in the admin header finds places in the admin: menu pages, the tabs inside Storefront settings, and the sections of the Brand Kit. It runs entirely in the browser. The admin has more than a hundred places, so a list built from the menu answers instantly and needs no API call. Product search is separate and runs on Meilisearch; see [Storefront search](../storefront/search.md).
 
 ## What it lists
 

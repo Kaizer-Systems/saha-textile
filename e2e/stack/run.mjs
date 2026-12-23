@@ -20,10 +20,34 @@
  *                                      may be left waiting (scripts/test-support/plug-puller.mjs)
  *
  * Everything lands in `saha_textile_e2e` (or the database `E2E_DATABASE` names, which must end in
- * `_e2e`) and the `products_e2e` search index, never in the working database. The test
+ * `_e2e`) and the `products_e2e` search index (or the one `E2E_SEARCH_INDEX` names, which must end the same
+ * way), never in the working database. The test
  * administrator is created fresh on every run and its generated password passes to Playwright
  * through the environment. `--serve` prints it, because the only reason to serve is to sign in
  * by hand; it dies with that throwaway database.
+ *
+ * Where the stack listens is a setting too, so a whole run in any mode can stand beside servers already running on
+ * this computer. Each part is `https://localhost:<port>`; unset, a run uses the ports of the local servers, as CI does:
+ *
+ *   E2E_API_URL                  the API (or its copies' front)                       https://localhost:4000
+ *   E2E_BASE_URL                 the shop, as a browser reaches it (the TLS proxy)    https://localhost:4200
+ *   E2E_ADMIN_URL                the admin                                            https://localhost:4300
+ *   E2E_STOREFRONT_PORT          the shop's server behind the proxy                   4210
+ *   E2E_API_COPY_PORTS           --two-copies: each API copy's own port               4101,4102
+ *   E2E_STOREFRONT_COPY_PORTS    --two-copies: each storefront copy's own port        4211,4212
+ *   E2E_GATEWAY_SIMULATOR_PORT   the gateway round's simulator                        4736
+ *
+ * The built apps follow them without a rebuild: the API's own port and CORS list, the shop server's injected public
+ * settings and the `/config.json` the TLS proxy answers (as the edge does on a server), the built admin's
+ * `config.json`, the gateways' and the mailbox's return addresses, and the three addresses Playwright reads
+ * (e2e/support.ts). A run on ports of its own belongs in a checkout of its own (a worktree) with a database and a
+ * search index of its own: the build writes each app's `dist`, which is what local servers started from this folder
+ * serve.
+ *
+ *   E2E_API_URL=https://localhost:4100 E2E_BASE_URL=https://localhost:4260 E2E_ADMIN_URL=https://localhost:4310 \
+ *   E2E_STOREFRONT_PORT=4270 E2E_API_COPY_PORTS=4121,4122 E2E_STOREFRONT_COPY_PORTS=4271,4272 \
+ *   E2E_GATEWAY_SIMULATOR_PORT=4746 E2E_DATABASE=saha_textile_own_e2e E2E_SEARCH_INDEX=products_own_e2e \
+ *   pnpm e2e:stack -- --two-copies
  *
  * The specs that pay at a gateway (GATEWAY_SPECS) run once more at the end, in the gateway round: the API restarts on
  * CCAvenue's and PayPal's test settings with the gateway simulator's test-only redirect (packages/gateway-simulator),
@@ -33,7 +57,7 @@
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -44,15 +68,42 @@ import { pullPlugs } from '../../scripts/test-support/plug-puller.mjs';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const DATABASE = process.env.E2E_DATABASE ?? 'saha_textile_e2e';
 if (!DATABASE.endsWith('_e2e')) throw new Error(`E2E_DATABASE must end in _e2e: ${DATABASE}`);
-const SEARCH_INDEX = 'products_e2e';
+const SEARCH_INDEX = process.env.E2E_SEARCH_INDEX || 'products_e2e';
+if (!SEARCH_INDEX.endsWith('_e2e')) throw new Error(`E2E_SEARCH_INDEX must end in _e2e: ${SEARCH_INDEX}`);
 const ADMIN_EMAIL = 'e2e-admin@example.test';
-const API_ORIGIN = 'https://localhost:4000';
+
+/** The local servers' own addresses, which a run uses unless its settings name others (and which CI uses). */
+const LOCAL_SHOP_ORIGIN = 'https://localhost:4200';
+const LOCAL_ADMIN_ORIGIN = 'https://localhost:4300';
+
+/** One part's address from its setting: always this computer over HTTPS, so only the port is a choice. */
+function originFrom(name, usual) {
+	const origin = process.env[name] || usual;
+	if (!/^https:\/\/localhost:\d{2,5}$/.test(origin))
+		throw new Error(`${name} must be https://localhost:<port>: ${origin}`);
+	return origin;
+}
+
+/** `count` ports from a comma-separated setting. */
+function portsFrom(name, usual, count) {
+	const ports = (process.env[name] || usual).split(',').map((port) => port.trim());
+	if (ports.length !== count || !ports.every((port) => /^\d{2,5}$/.test(port)))
+		throw new Error(
+			`${name} must be ${count === 1 ? 'a port' : `${count} ports with a comma between`}: ${process.env[name]}`,
+		);
+	return ports;
+}
+
+const portOf = (origin) => new URL(origin).port;
+
+const API_ORIGIN = originFrom('E2E_API_URL', 'https://localhost:4000');
 /** The shop's own address in the stack: the TLS proxy in front of the storefront (or its copies' front). */
-const SHOP_ORIGIN = 'https://localhost:4200';
-const STOREFRONT_PORT = '4210';
+const SHOP_ORIGIN = originFrom('E2E_BASE_URL', LOCAL_SHOP_ORIGIN);
+const ADMIN_ORIGIN = originFrom('E2E_ADMIN_URL', LOCAL_ADMIN_ORIGIN);
+const [STOREFRONT_PORT] = portsFrom('E2E_STOREFRONT_PORT', '4210', 1);
 const GATEWAY_SPECS = ['e2e/gift-cards.admin.spec.ts'];
 /** The gateway simulator for the gateway round (4734, its default, is often taken by a local audit stack). */
-const GATEWAY_SIMULATOR = 'http://127.0.0.1:4736';
+const GATEWAY_SIMULATOR = `http://127.0.0.1:${portsFrom('E2E_GATEWAY_SIMULATOR_PORT', '4736', 1)[0]}`;
 
 const args = process.argv.slice(2).filter((arg) => arg !== '--');
 const keep = args.includes('--keep');
@@ -63,10 +114,21 @@ const pullThePlug = args.includes('--pull-the-plug');
 if (pullThePlug && !twoCopies) throw new Error('--pull-the-plug needs --two-copies: a part with one copy just stops.');
 const OWN_FLAGS = new Set(['--keep', '--serve', '--speed', '--two-copies', '--pull-the-plug']);
 const playwrightArgs = args.filter((arg) => !OWN_FLAGS.has(arg));
-/** With --two-copies: each API copy's own HTTPS port behind 4000, each storefront copy's behind STOREFRONT_PORT. */
-const API_COPY_PORTS = ['4101', '4102'];
-const STOREFRONT_COPY_PORTS = ['4211', '4212'];
+/** With --two-copies: each API copy's own HTTPS port behind the API's, each storefront copy's behind STOREFRONT_PORT. */
+const API_COPY_PORTS = portsFrom('E2E_API_COPY_PORTS', '4101,4102', 2);
+const STOREFRONT_COPY_PORTS = portsFrom('E2E_STOREFRONT_COPY_PORTS', '4211,4212', 2);
 const API_COPIES = API_COPY_PORTS.map((port) => `https://localhost:${port}`);
+
+const listening = [
+	portOf(API_ORIGIN),
+	portOf(SHOP_ORIGIN),
+	portOf(ADMIN_ORIGIN),
+	STOREFRONT_PORT,
+	new URL(GATEWAY_SIMULATOR).port,
+	...(twoCopies ? [...API_COPY_PORTS, ...STOREFRONT_COPY_PORTS] : []),
+];
+if (new Set(listening).size !== listening.length)
+	throw new Error(`Two parts of the stack were given the same port: ${listening.join(', ')}`);
 
 const envFile = resolve(ROOT, 'apps/api/.env');
 if (existsSync(envFile)) process.loadEnvFile(envFile);
@@ -80,6 +142,15 @@ const DATABASE_URI = testDatabaseUri({
 	database: DATABASE,
 });
 
+/** The browser origins the stack's API answers: the listed ones, the local shop and admin replaced by the run's own. */
+function corsOrigins(listed) {
+	const others = (listed ?? '')
+		.split(',')
+		.map((origin) => origin.trim())
+		.filter((origin) => origin && origin !== LOCAL_SHOP_ORIGIN && origin !== LOCAL_ADMIN_ORIGIN);
+	return [...new Set([SHOP_ORIGIN, ADMIN_ORIGIN, ...others])].join(',');
+}
+
 const env = {
 	...process.env,
 	MONGODB_DB_NAME: DATABASE,
@@ -87,6 +158,10 @@ const env = {
 	MONGODB_USERNAME: '',
 	MONGODB_PASSWORD: '',
 	MEILISEARCH_INDEX: SEARCH_INDEX,
+	// The API listens where the run says (each copy on its own port, with --two-copies) and answers the run's own shop
+	// and admin: the settings file's list, with the local shop's and admin's places taken by this run's.
+	PORT: portOf(API_ORIGIN),
+	CORS_ALLOWED_ORIGINS: corsOrigins(process.env.CORS_ALLOWED_ORIGINS),
 	OTP_LOCAL_FIXED_CODE: process.env.OTP_LOCAL_FIXED_CODE || '123456',
 	NOTIFICATION_PROVIDER: 'console',
 	// Every browser in the run shares one address, so the per-address limit would refuse real
@@ -223,7 +298,7 @@ let apiLabel = 'API';
 let apiExtra = {};
 let apiCopies = [];
 
-/** The API (or, with --two-copies, each copy on its own port behind the front on 4000); the running processes. */
+/** The API (or, with --two-copies, each copy on its own port behind the front on the API's); the running processes. */
 function startApis(label, extra = {}) {
 	if (!twoCopies)
 		return [start(label, 'node', ['dist/main.js'], { cwd: resolve(ROOT, 'apps/api'), env: { ...env, ...extra } })];
@@ -242,9 +317,34 @@ function startApis(label, extra = {}) {
 	return apiCopies.map((copy) => copy.child);
 }
 
+/**
+ * The public settings each built app reads at its start, with this run's addresses. Nothing is rebuilt for them: on a
+ * server the edge answers `/config.json` and the shop's server gets the same JSON injected, and so it is here.
+ */
+function publicConfig(builtFile, addresses) {
+	const built = JSON.parse(readFileSync(resolve(ROOT, builtFile), 'utf8'));
+	return `${JSON.stringify({ ...built, ...addresses }, null, '\t')}\n`;
+}
+
+/** The shop's `/config.json`, answered by the TLS proxy: the storefront's own server would cut it to the built size. */
+const shopConfig = publicConfig('apps/storefront/dist/analog/public/config.json', {
+	apiUrl: API_ORIGIN,
+	siteUrl: SHOP_ORIGIN,
+});
+/** What every storefront copy is started with: the same public settings for its server side, and the admin that may frame its previews. */
+const storefrontEnv = {
+	SAHA_TEXTILE_PUBLIC_CONFIG: JSON.stringify({ apiUrl: API_ORIGIN, siteUrl: SHOP_ORIGIN }),
+	ADMIN_ORIGIN,
+};
+// The admin is served from its build folder as it is, so its file there is the one that has to name this run.
+const adminConfigFile = 'apps/admin/dist/config.json';
+const adminConfig = publicConfig(adminConfigFile, { apiUrl: API_ORIGIN, adminUrl: ADMIN_ORIGIN, siteUrl: SHOP_ORIGIN });
+if (readFileSync(resolve(ROOT, adminConfigFile), 'utf8') !== adminConfig)
+	writeFileSync(resolve(ROOT, adminConfigFile), adminConfig);
+
 let apis = startApis('API');
 if (twoCopies) {
-	start('API copies front', 'node', ['e2e/stack/copies-proxy.mjs', '4000', ...API_COPY_PORTS]);
+	start('API copies front', 'node', ['e2e/stack/copies-proxy.mjs', portOf(API_ORIGIN), ...API_COPY_PORTS]);
 	for (const index of [1, 2])
 		copyOf(`Worker, copy ${index}`, () =>
 			start(`Worker, copy ${index}`, 'node', ['dist/worker.js'], { cwd: resolve(ROOT, 'apps/api') }),
@@ -253,7 +353,7 @@ if (twoCopies) {
 		copyOf(`Storefront, copy ${index + 1}`, () =>
 			start(`Storefront, copy ${index + 1}`, 'node', ['dist/analog/server/index.mjs'], {
 				cwd: resolve(ROOT, 'apps/storefront'),
-				env: { ...env, PORT: port },
+				env: { ...env, ...storefrontEnv, PORT: port },
 			}),
 		),
 	);
@@ -261,7 +361,7 @@ if (twoCopies) {
 } else {
 	start('Storefront', 'node', ['dist/analog/server/index.mjs'], {
 		cwd: resolve(ROOT, 'apps/storefront'),
-		env: { ...env, PORT: STOREFRONT_PORT },
+		env: { ...env, ...storefrontEnv, PORT: STOREFRONT_PORT },
 	});
 }
 start('TLS proxy', 'node', [
@@ -269,16 +369,21 @@ start('TLS proxy', 'node', [
 	'certs/localhost-key.pem',
 	'certs/localhost-cert.pem',
 	STOREFRONT_PORT,
+	portOf(SHOP_ORIGIN),
+	shopConfig,
 ]);
-start('Admin', 'pnpm', ['exec', 'vite', 'preview', '--host', 'localhost', '--port', '4300', '--strictPort'], {
-	cwd: resolve(ROOT, 'apps/admin'),
-});
+start(
+	'Admin',
+	'pnpm',
+	['exec', 'vite', 'preview', '--host', 'localhost', '--port', portOf(ADMIN_ORIGIN), '--strictPort'],
+	{ cwd: resolve(ROOT, 'apps/admin') },
+);
 
 process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
 await waitFor('API', `${API_ORIGIN}/health`);
 for (const copy of twoCopies ? API_COPIES : []) await waitFor('API copy', `${copy}/health`);
 await waitFor('Storefront', `${SHOP_ORIGIN}/en`);
-await waitFor('Admin', 'https://localhost:4300/');
+await waitFor('Admin', `${ADMIN_ORIGIN}/`);
 delete process.env.NODE_TLS_REJECT_UNAUTHORIZED;
 
 const playwrightEnv = {
@@ -286,6 +391,11 @@ const playwrightEnv = {
 	E2E_PRODUCTION_BUILDS: '1',
 	E2E_ADMIN_EMAIL: ADMIN_EMAIL,
 	E2E_ADMIN_PASSWORD: adminPassword,
+	// Where the specs find each part (e2e/support.ts, playwright.config.ts) and which database they prepare rows in.
+	E2E_API_URL: API_ORIGIN,
+	E2E_BASE_URL: SHOP_ORIGIN,
+	E2E_ADMIN_URL: ADMIN_ORIGIN,
+	E2E_DATABASE: DATABASE,
 	...(twoCopies ? { E2E_API_COPIES: API_COPIES.join(',') } : {}),
 };
 
@@ -351,7 +461,7 @@ async function apisOnTheSimulator() {
 	apis = startApis('API on the gateway simulator', {
 		...apiSettingsFor(LOCAL_TEST_KEYS, `${API_ORIGIN}/payments/ccavenue/return`),
 		// Its Gmail too, so the Contact Us race has a mailbox to count in.
-		...mailSettingsFor(API_ORIGIN, 'https://localhost:4300'),
+		...mailSettingsFor(API_ORIGIN, ADMIN_ORIGIN),
 		NODE_OPTIONS: `${env.NODE_OPTIONS} ${preloadOption(GATEWAY_SIMULATOR)}`,
 	});
 	process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';

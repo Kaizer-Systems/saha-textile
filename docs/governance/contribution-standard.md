@@ -1,5 +1,5 @@
 ---
-title: Documentation Contribution Standard
+title: Documentation contribution standard
 description: When to update the portal and how to write for it.
 status: implemented
 audience: [frontend, backend, operator]

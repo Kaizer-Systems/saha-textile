@@ -152,7 +152,7 @@ Generate e-way bill opens the by-hand popup and names the invoice to enter on th
 
 An issued invoice isn't cancelled from here. Every correction is a credit note, which quotes the invoice.
 
-An invoiced order that no parcel has taken is cancelled with Cancel and refund, which issues a "not sent" credit note for each invoice in the same transaction (kind `not_sent`): every piece and the delivery charge, with the pieces back in stock at the cost the invoice recorded. Pieces cancelled while they wait for a parcel get the same note without the delivery charge. The invoice itself stands; it is never edited or cancelled. See [Cancelling after the invoice](/business-flows/admin-ordering-and-zones#cancelling-after-the-invoice).
+An invoiced order that no parcel has taken is cancelled with Cancel and refund, which issues a "not sent" credit note for each invoice in the same transaction (kind `not_sent`): every piece and the delivery charge, with the pieces back in stock at the cost the invoice recorded. Pieces cancelled while they wait for a parcel get the same note without the delivery charge. The invoice itself stands; it is never edited or cancelled. See [Cancelling](/business-flows/order-fulfilment#cancelling).
 
 An order line is on one issued tax invoice only. The invoice step refuses a line that is already billed, and a unique key on issued invoices (order and line) is built by the release step "One tax invoice per order line" once no line is on two invoices; lines that are get listed for the accountant.
 

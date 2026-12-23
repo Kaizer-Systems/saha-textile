@@ -1,5 +1,5 @@
 ---
-title: Admin › Worklist
+title: Worklist
 wide: true
 description: How the Worklist gathers everything that waits on the signed-in person from across the admin, which permission puts each kind of row there, and how a tick or a cross answers it.
 status: implemented
@@ -19,7 +19,7 @@ source_of_truth:
     - packages/contracts/src/worklist.ts
 ---
 
-# Admin › Worklist
+# Worklist
 
 **Worklist** (`/worklist`) is one list of everything in the admin that waits on the signed-in person: attendance changes to approve, payslips that block publishing, stock changes to approve, transfers, money held for a buyer, cash to count, page layouts to review, setup steps to finish and more. It sits in the sidebar for everyone who is signed in, and a bell in the header shows how many items wait (**N items wait on you**), asked again every two minutes. This page is for staff who work through the list and for developers adding a new kind of row.
 

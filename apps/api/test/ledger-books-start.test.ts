@@ -85,7 +85,7 @@ const request = (date: string, over: Record<string, unknown> = {}) => ({
 	kind: 'journal' as const,
 	date,
 	narration: 'Depreciation',
-	source: { type: 'depreciation', id: date.slice(0, 7) },
+	source: { type: 'depreciation' as const, id: date.slice(0, 7) },
 	idempotencyKey: `dep:${date}`,
 	lines: [
 		{ ledger: { id: 'led_rent' }, locationId: 'loc_bar', debitPaise: 100 },

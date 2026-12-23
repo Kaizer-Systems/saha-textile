@@ -1,5 +1,5 @@
 ---
-title: API Overview
+title: API overview
 description: What the API does, its modules, and where to find API documentation.
 status: implemented
 audience: [beginner, backend, frontend]
@@ -19,7 +19,15 @@ source_of_truth:
 
 The Saha Textile API is a NestJS application on Fastify. It serves the storefront and the admin application, owns authentication and validation, and is the only component that talks to the database and external providers. It exposes 1283 routes, four of them only on the [API sandbox](./sandbox); the [route inventory](./route-inventory) lists each one with its access rule.
 
-Start with the [Backend platform atlas](../backend/overview) to see how HTTP, application services, domain rules, ports, adapters and persistence connect.
+This section is the look-up shelf for the API: for developers of the storefront, the admin and the API itself who need a route, its access rule or its request shape. How HTTP, application services, domain rules, ports, adapters and persistence connect is explained in the [Backend platform atlas](../backend/overview).
+
+## Pages in this section
+
+| Page                                                 | What it answers                                                                                               |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| [API route inventory](./route-inventory)             | Which routes exist, and which access rule each one carries                                                    |
+| [OpenAPI and Scalar reference](./openapi-and-scalar) | How the OpenAPI document is built from the contracts and decorators, and what the interactive reference shows |
+| [API sandbox](./sandbox)                             | Where the reference's test requests go, how the sandbox signs people in, and how its demo data resets         |
 
 ## API modules
 
@@ -53,17 +61,6 @@ Each folder under `apps/api/src` is one module. `apps/api/src/app.module.ts` com
 
 Every request passes through the same controls: correlation ids, redacted logs, one safe error shape, client-IP rate limiting, strict CORS, cookie sessions and double-submit CSRF. See [Request lifecycle](../backend/request-lifecycle).
 
-## API documentation
-
-| Surface                                                                      | Purpose                                                                |
-| ---------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| [Route inventory](./route-inventory)                                         | Every route with its access rule                                       |
-| [OpenAPI and Scalar](./openapi-and-scalar)                                   | The machine-readable contract and the interactive reference            |
-| [API sandbox](./sandbox)                                                     | A copy of the API on demo data that the interactive reference sends to |
-| [Security and identity](../backend/security-and-identity)                    | Sessions, CSRF, audiences, PIN and permissions                         |
-| [Contracts and validation](../backend/contracts-and-validation)              | Request, domain, persistence and response shapes                       |
-| [Readiness and verification](../backend/readiness-testing-and-observability) | Health probes and tests                                                |
-
 ## Reading the API reference correctly
 
 - An operation summary does not describe the full request and response schema.
@@ -76,3 +73,11 @@ Every request passes through the same controls: correlation ids, redacted logs, 
 - `PaymentGatewayPort` has a CCAvenue adapter and a PayPal adapter. Without CCAvenue settings the API binds an adapter that refuses every call; PayPal is off unless its keys fit the deployment environment.
 - No shipping carrier adapter is bound. `shipping` holds the rule sets that price delivery; it does not book shipments.
 - The OpenAPI document describes every contract-checked request and each operation's access, but most operations do not describe their answer. See [OpenAPI and Scalar](./openapi-and-scalar#limitations).
+
+## Where to go next
+
+- [Security, sessions, and authorization](../backend/security-and-identity): sessions, CSRF, audiences, PIN and permissions.
+- [Contracts, validation, and serialization](../backend/contracts-and-validation): request, domain, persistence and response shapes.
+- [Readiness, observability, and verification](../backend/readiness-testing-and-observability): health probes and tests.
+- [Scalar API reference](/tools/scalar): every operation's request, with a way to try it.
+- [Reference overview](../reference/overview): the other look-up pages.

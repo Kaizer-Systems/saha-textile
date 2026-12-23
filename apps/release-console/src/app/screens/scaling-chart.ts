@@ -26,7 +26,7 @@ export interface ChartInput {
 	/** The shop's up line, in ms. */
 	upLine: number;
 	flags: { at: number; text: string; tone: 'g' | 'a' | 'm' }[];
-	/** The hour ticks' words on the screen's clock ("20:00"). */
+	/** A time on the screen's clock, hours then minutes ("20:00"): the hour ticks' words, and where the whole hours fall. */
 	clock: (t: number) => string;
 }
 
@@ -53,10 +53,12 @@ export function scalingChartSvg(c: ChartInput, phone = false): string {
 		steps += i === 0 ? `M${x(t).toFixed(1)},${ys(n).toFixed(1)}` : `H${x(t).toFixed(1)}V${ys(n).toFixed(1)}`;
 	});
 	if (steps) steps += `H${x(c.to).toFixed(1)}`;
+	// Whole hours on the screen's clock, never the browser's: a browser half an hour from the screen's zone would put
+	// every tick at half past ("16:30").
 	const hours: number[] = [];
-	const first = new Date(c.from);
-	first.setMinutes(0, 0, 0);
-	for (let t = first.getTime() + 3_600_000; t <= c.to; t += 3_600_000)
+	const minute = c.from - (c.from % 60_000);
+	const first = minute - Number(c.clock(minute).slice(-2)) * 60_000;
+	for (let t = first + 3_600_000; t <= c.to; t += 3_600_000)
 		if (!phone || (x(t) > 16 && x(t) < W - 16)) hours.push(t);
 	const ticks = hours
 		.map(

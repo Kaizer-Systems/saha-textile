@@ -118,15 +118,15 @@ export function MissionControl({ variant = 'full' }: { variant?: 'full' | 'tease
 						<li
 							key={chunk.id}
 							className={`${styles.teaserPill} ${statusClass(chunk)} ${isGated(chunk, gateById) ? styles.teaserGated : ''}`}
-							title={`${chunk.id} · ${chunk.title} — ${STATUS_LABEL[chunk.status]}${isGated(chunk, gateById) ? ' · gated' : ''}`}
+							title={`${chunk.id} · ${chunk.title} — ${STATUS_LABEL[chunk.status]}${isGated(chunk, gateById) ? ' · blocked by a decision' : ''}`}
 						>
 							{chunk.id}
 						</li>
 					))}
 				</ol>
 				<p className={styles.teaserLegend}>
-					{counts.done} done · {counts.partial} in progress · {counts.next} ready · {counts.gated}{' '}
-					gate-blocked · {chunks.length} chunks A–J
+					{counts.done} done · {counts.partial} in progress · {counts.next} ready · {counts.gated} blocked by
+					a decision · {chunks.length} stages A–J
 				</p>
 			</section>
 		);
@@ -142,7 +142,7 @@ export function MissionControl({ variant = 'full' }: { variant?: 'full' | 'tease
 				<h2>Project status</h2>
 				<p className={styles.lede}>
 					Each API and database roadmap stage appears as a station around the core. Colour is status; a ring
-					pulse is build flow; an amber halo means an open decision gate blocks part of the chunk. Hover, tap,
+					pulse is build flow; an amber halo means an open decision gate blocks part of the stage. Hover, tap,
 					or use the arrow keys to open its details. Status is compiled from the roadmap and progress log.
 				</p>
 				<div
@@ -296,7 +296,7 @@ export function MissionControl({ variant = 'full' }: { variant?: 'full' | 'tease
 								y={CENTER.y + 12}
 								className={styles.coreSub}
 							>
-								chunks
+								stages
 							</text>
 						</g>
 
@@ -402,7 +402,7 @@ export function MissionControl({ variant = 'full' }: { variant?: 'full' | 'tease
 											{g!.id}
 										</Link>
 									))}{' '}
-									— foundations and seams may proceed; the final policy waits on the decision.
+									— groundwork may proceed; the final rule waits on the decision.
 								</span>
 							</div>
 						)}
@@ -419,7 +419,7 @@ export function MissionControl({ variant = 'full' }: { variant?: 'full' | 'tease
 				className={styles.gates}
 				id="gates"
 			>
-				<p className={styles.gatesHead}>Open decision gates</p>
+				<p className={styles.gatesHead}>Decision gates</p>
 				<div className={styles.gateGrid}>
 					{gates.map((gate) => (
 						<div

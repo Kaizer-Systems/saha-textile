@@ -29,7 +29,7 @@ import { ADMIN, API_URL, SHOP, expect, test } from './support';
  */
 
 const BUYER = { email: 'harsh.sharma.031@example.com', name: 'Harsh' };
-const RECIPIENT = { email: 'megha.sharma.032@example.com', name: 'Megha' };
+const RECIPIENT = { email: 'megha.sharma.032@example.com', name: 'Megha', mobile: '9830012345' };
 const STOLE = 'handwoven-cotton-stole';
 /**
  * The test gateway, the one place this spec knows how a payment is taken in a browser test: today the gateway simulator
@@ -340,6 +340,9 @@ test.describe('Gift cards: buy → issue → add → spend → refund (brief "Gi
 		await shop.locator('#gc_amount label', { hasText: '₹2,500' }).click();
 		await shop.locator('#gc_to').fill(RECIPIENT.name);
 		await shop.locator('#gc_reach').fill(RECIPIENT.email);
+		// Their mobile number as well, with India's calling code as the page opens (owner, 23 Dec 2026: both asked for,
+		// the card goes by email and, to an Indian mobile, by SMS).
+		await shop.locator('#gc_mobile').fill(RECIPIENT.mobile);
 		await shop.locator('#gc_from').fill(BUYER.name);
 		await shop.locator('#gc_msg').fill('Happy anniversary!');
 		await expect
@@ -474,7 +477,12 @@ test.describe('Gift cards: buy → issue → add → spend → refund (brief "Gi
 		// share can only go back to the cards it came from.
 		await page.getByRole('button', { name: /Update status/i }).click();
 		const popup = page.locator('.modal-content');
-		await popup.locator('.dropdown-item', { hasText: /^\s*Cancelled/ }).click();
+		// The steps are the theme dropdown, read afresh as the pop-up opens (owner, 23 Dec 2026); its list opens over
+		// the page, outside the pop-up.
+		await popup.locator('#order_status_to .select2-selection').click();
+		const cancelled = page.locator('.select2-results__option', { hasText: /^\s*Cancelled/ });
+		await expect(cancelled).not.toHaveAttribute('aria-disabled', 'true');
+		await cancelled.click();
 		await expect(popup.getByRole('heading', { name: `Cancel order ${spentOrder}` })).toBeVisible();
 		await expect(popup).toContainText('Refund ₹750');
 		// Brief "Gift cards" A3, as the owner chose on 12 Dec 2026 (option B): the refund is the split table, one row per way

@@ -1,6 +1,7 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
-import { ADMIN, API_URL } from './support';
+import { AdminApi, ensureShopMakesTaxInvoices, giveHsnAndCost, UPI_METHOD } from './business-setup';
+import { ADMIN, ADMIN_STATE, API_URL } from './support';
 
 /**
  * The admin ordering system on the real screens (orders and checkout brief, approved 2026-11-20):
@@ -81,30 +82,64 @@ async function checkoutFor(page: Page, buyer: { email: string; name: string }): 
 	await expect(page.locator('.delivery-address-box').first()).toContainText('700029');
 }
 
-/** Update status (st01–st04): only the steps the order can take; the button names the step. */
-async function moveTo(page: Page, status: string, fill?: () => Promise<void>): Promise<void> {
+/**
+ * Update status: the pop-up reads the order afresh, then lists its steps in the theme dropdown with nothing picked
+ * (owner, 23 Dec 2026). Picks one step, which the dropdown then shows; the pop-up.
+ */
+async function pickStep(page: Page, status: string): Promise<Locator> {
 	await page.getByRole('button', { name: /Update status/i }).click();
 	const popup = page.locator('.modal-content');
-	await popup.locator('.dropdown-item', { hasText: new RegExp(`^\\s*${status}`) }).click();
+	const steps = popup.locator('#order_status_to');
+	await steps.locator('.select2-selection').click();
+	// The list opens over the page, outside the pop-up. A step that can't be taken is greyed there and can't be picked.
+	const step = page.locator('.select2-results__option', { hasText: new RegExp(`^\\s*${status}`) });
+	await expect(step).not.toHaveAttribute('aria-disabled', 'true');
+	await step.click();
+	await expect(steps.locator('.select2-selection__rendered')).toContainText(status);
+	return popup;
+}
+
+/** Update status (st01–st04): only the steps the order can take; the button names the step. */
+async function moveTo(page: Page, status: string, fill?: () => Promise<void>): Promise<void> {
+	const popup = await pickStep(page, status);
 	await fill?.();
 	await popup.locator('.modal-footer .btn', { hasText: new RegExp(`Mark as ${status}`, 'i') }).click();
 	await expect(popup).toHaveCount(0);
 	await expect(newestHistory(page)).toContainText(status);
 }
 
-/** The newest history row (the page lists the newest first). */
-const newestHistory = (page: Page) => page.locator('table', { hasText: 'Customer told' }).locator('tbody tr').first();
+/**
+ * The newest History row (the page lists the newest first). History is a list: when and who, what happened, and a
+ * chip for each message the customer got with it.
+ */
+const newestHistory = (page: Page) =>
+	page
+		.locator('.card-body', { has: page.locator('h5', { hasText: /^\s*History\s*$/ }) })
+		.locator(':scope > ul > li')
+		.first();
 
 test.describe('Orders: create, take payment and move along (oc01, ck01–ck05, od05–od08, st01–st04)', () => {
 	// Each order keeps its pieces, so two at once could reach for the same last piece.
 	test.describe.configure({ mode: 'serial' });
 
+	// The checkout offers the shop's own payment methods where the payment is taken (UPI needs its bank), and an order
+	// is Packed by its stock-out note's tax invoice.
+	test.beforeAll(async ({ browser }) => {
+		const context = await browser.newContext({ storageState: ADMIN_STATE });
+		try {
+			await ensureShopMakesTaxInvoices(new AdminApi(context.request));
+		} finally {
+			await context.close();
+		}
+	});
+
 	test('places an order paid by UPI, tells the customer, and moves it along', async ({ page }) => {
 		const buyer = await customer(page, 'upi');
 		await checkoutFor(page, buyer);
 
-		// ck03: UPI by hand in rupees; Place stays off until the customer's reference is typed.
-		await page.locator('#pay_upi').check();
+		// ck03: UPI by hand in rupees; Place stays off until the customer's reference is typed. The card is the UPI
+		// method of Settings › Payment methods, offered at the shop's location.
+		await page.locator(`#pay_${UPI_METHOD}`).check();
 		await expect(page.locator('#pay_amount_ck')).not.toHaveValue('');
 		const place = page.locator('button.payment-btn');
 		await expect(place).toBeDisabled();
@@ -118,7 +153,8 @@ test.describe('Orders: create, take payment and move along (oc01, ck01–ck05, o
 		// this stack does not run, so the test proves the button asks for this payment's receipt; the document's
 		// content is covered by apps/api/test/record-prints.test.ts.
 		const receipt = page.waitForRequest((request) => /\/payments\/pay_[^/]+\/receipt$/.test(request.url()));
-		await page.getByTitle('Print receipt').first().click();
+		// The Payments table from 992px; its phone and tablet cards carry the same link, hidden at this width.
+		await page.locator('table').getByTitle('Print receipt').first().click();
 		await receipt;
 		await expect(page.locator('body')).toContainText(/Created by:\s*e2e-admin/);
 		await expect(newestHistory(page)).toContainText('Email');
@@ -126,42 +162,58 @@ test.describe('Orders: create, take payment and move along (oc01, ck01–ck05, o
 		const orderNumber = ((await page.locator('body').innerText()).match(/ST-\d{4}-\d{6}/) ?? [''])[0];
 		expect(orderNumber).toMatch(/^ST-\d{4}-\d{6}$/);
 
+		// The demo catalogue has no HSN codes and its stock no cost; a tax invoice needs both, so this product gets them
+		// as if set up and bought (test data in this database only).
+		const orderId = new URL(page.url()).pathname.split('/').at(-1) ?? '';
+		const detail = await new AdminApi(page.request).ok<{ order: { lines: { productId: string }[] } }>(
+			'GET',
+			`/admin/orders/${orderId}`,
+		);
+		await giveHsnAndCost(
+			detail.order.lines.map((line) => line.productId),
+			`orders_${run}`,
+		);
+
 		// A quiet step tells nothing (st01).
 		await moveTo(page, 'Processing');
 		await expect(newestHistory(page)).not.toContainText('SMS');
-		// Every order is packed against its Pack list (owner, 23 Nov 2026): each piece is ticked first.
-		for (const box of await page.getByRole('checkbox', { name: /^Packed: / }).all()) {
-			await box.check();
-			await page.waitForLoadState('networkidle');
-		}
-		// Print pack list asks for the packing slip (drawn by the worker, as above).
-		const slip = page.waitForRequest((request) => /\/packing-slip$/.test(request.url()));
-		await page.locator('#ord_print_pack').click();
-		await slip;
-		// Packed is offered once the order the page holds has every tick; on a slow run the last tick's answer
-		// arrived after Update status opened with the order before it.
-		await expect(page.getByRole('button', { name: /^Mark packed$/ })).toBeEnabled();
-		await moveTo(page, 'Packed');
-		// st03: Shipped takes the courier and tracking number, and pieces leave stock at their recorded
-		// cost. A piece bought through purchases ships and tells the customer by email and SMS; demo stock
-		// seeded with no cost is refused rather than costed at ₹0, and the popup names the piece.
-		await page.getByRole('button', { name: /Update status/i }).click();
-		const popup = page.locator('.modal-content');
-		await popup.locator('.dropdown-item', { hasText: /^\s*Shipped/ }).click();
+		// Every order is checked against its stock-out note (Order to Invoice, 22 Dec 2026). Print asks for the note
+		// (drawn by the worker, as above).
+		const note = page.locator('[id^="sn_"]');
+		await expect(note.locator('h5')).toContainText(/Stock-out note SN\//i);
+		const noteToPrint = page.waitForRequest((request) => /\/stock-out-notes\/[^/]+\/pdf$/.test(request.url()));
+		await note.getByRole('button', { name: 'Print' }).click();
+		await noteToPrint;
+		// The tax invoice waits until every piece is marked; then it is made for the good pieces, and that makes the
+		// order Packed: with Tax invoices on, Update status no longer packs.
+		const makeInvoice = note.getByRole('button', { name: 'Make the tax invoice' });
+		await expect(makeInvoice).toBeDisabled();
+		await note.locator('table').getByRole('radio', { name: 'Good' }).check();
+		await expect(note).toContainText('1 of 1 checked: 1 good, 0 can’t go.');
+		await expect(note.locator('table')).toContainText('On the invoice');
+		await makeInvoice.click();
+		const invoice = page.locator('.modal-content');
+		await expect(invoice).toContainText(`Make the tax invoice · ${orderNumber}`);
+		await expect(invoice).toContainText(/Invoice total\s*₹4,780/);
+		await expect(invoice).toContainText(/Money left\s*₹0/);
+		await invoice.locator('#mi_go').click();
+		await expect(invoice).toHaveCount(0);
+		await expect(newestHistory(page)).toContainText('Packed');
+		await expect(page.locator('body')).toContainText(/Tax invoice · TI\/\S+ made from SN\//);
+		// The note folds to one line once its invoice is made.
+		await expect(note).toContainText(/Checked by e2e-admin .*:\s+1 good/);
+		// st03: Shipped takes the courier and tracking number, and tells the customer by email and SMS. The piece
+		// was sold, at its recorded cost, when its tax invoice was made.
+		const popup = await pickStep(page, 'Shipped');
 		await expect(popup).toContainText(/email and SMS \(Order shipped\)/);
 		await page.locator('#ship_courier').fill('DTDC');
 		await page.locator('#ship_tracking').fill('D47512398');
 		await popup.locator('.modal-footer .btn', { hasText: /Mark as Shipped/i }).click();
-		const refused = popup.getByText('has stock with no recorded cost');
-		const shippedRow = newestHistory(page).filter({ hasText: 'DTDC' });
-		await expect(refused.or(shippedRow)).toBeVisible();
-		if (await refused.isVisible()) {
-			await popup.locator('.modal-footer .btn-outline').click();
-			await expect(newestHistory(page)).toContainText('Packed');
-		} else {
-			await expect(shippedRow).toContainText('Email');
-			await expect(shippedRow).toContainText('SMS');
-		}
+		await expect(popup).toHaveCount(0);
+		const shippedRow = newestHistory(page);
+		await expect(shippedRow).toContainText('DTDC');
+		await expect(shippedRow).toContainText('Email');
+		await expect(shippedRow).toContainText('SMS');
 
 		// ol04: the list finds the order by the number as an SMS writes it, without hyphens.
 		await page.goto(`${ADMIN}/order`);

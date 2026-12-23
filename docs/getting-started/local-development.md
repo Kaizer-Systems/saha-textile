@@ -1,5 +1,5 @@
 ---
-title: Local Development
+title: Local development
 description: Local setup checklist for the monorepo and developer portal.
 search_keywords: 'mongo rs0 config.json env docker setup pnpm mongo:up check:naming replica set'
 status: implemented

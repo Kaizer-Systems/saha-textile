@@ -1,5 +1,5 @@
 ---
-title: Source of Truth and Freshness
+title: Source of truth and freshness
 description: Authority, conflict resolution and review timing for portal content.
 status: implemented
 audience: [beginner, frontend, backend, operator]

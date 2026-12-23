@@ -275,12 +275,12 @@ export function SchemaNebula(): React.ReactNode {
 		>
 			<header className={styles.head}>
 				<div>
-					<p className={styles.eyebrow}>Schema Nebula · Wave 2</p>
-					<h2>Every physical collection. No family-level fog.</h2>
+					<p className={styles.eyebrow}>Schema Nebula</p>
+					<h2>One star for every MongoDB collection.</h2>
 					<p className={styles.lede}>
-						Explore the governed target as one star per MongoDB collection. Solid stars have adapter model
-						evidence today; ghost stars are architecture targets only. Select a star to reveal its
-						ownership, decisions, source and gravity links.
+						The map shows the target data model, one star per collection. A solid star has an adapter model;
+						a ghost star is planned and has none. Select a star to see its context, roadmap stages, open
+						decisions, source and the collections it links to.
 					</p>
 				</div>
 				<div
@@ -289,15 +289,15 @@ export function SchemaNebula(): React.ReactNode {
 				>
 					<div>
 						<strong>{inventory.nodeCount}</strong>
-						<span>physical nodes</span>
+						<span>collections</span>
 					</div>
 					<div>
 						<strong>{inventory.existingModelCount}</strong>
-						<span>solid now</span>
+						<span>solid stars</span>
 					</div>
 					<div>
 						<strong>{inventory.targetOnlyCount}</strong>
-						<span>target ghosts</span>
+						<span>ghost stars</span>
 					</div>
 					<div>
 						<strong>{clusters.length}</strong>
@@ -709,7 +709,7 @@ export function SchemaNebula(): React.ReactNode {
 						) : (
 							<>
 								<strong>No adapter model exists</strong>
-								<p>Architecture target only; contracts or prose do not make this implemented.</p>
+								<p>Planned only. A contract or a description does not make a collection exist.</p>
 							</>
 						)}
 					</div>

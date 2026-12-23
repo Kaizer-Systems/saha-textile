@@ -24,7 +24,7 @@
 	"method": "POST",
 	"path": "/storefront/checkout/place",
 	"title": "Place a shop order",
-	"summary": "Trace the shop checkout request stage by stage. Every stage exists in the code; the target line of each stage names what is still open.",
+	"summary": "Trace the shop checkout request stage by stage. Every stage exists in the code. Each stage shows what the code does and the design it holds to.",
 	"stages": [
 		{
 			"id": "client",
@@ -33,7 +33,7 @@
 			"kind": "real",
 			"file": "apps/storefront/src/app/core/checkout/checkout.gateway.ts",
 			"current": "The checkout page calls `POST /storefront/checkout/quote` to show the totals, then `POST /storefront/checkout/place` when the shopper presses Pay. It sends a fresh `idempotencyKey` and the totals it showed, and follows the returned gateway handoff.",
-			"target": "Keep the same flow: the page never supplies a user id, price or stock figure."
+			"target": "The page never supplies a user id, price or stock figure."
 		},
 		{
 			"id": "transport",
@@ -42,7 +42,7 @@
 			"kind": "real",
 			"file": "apps/api/src/shop-checkout/shop-checkout.controller.ts",
 			"current": "`@Audience('storefront')` routes the request to the `st_*` cookies. The global `SessionGuard` authenticates the httpOnly access cookie, and `CsrfGuard` requires `x-csrf-token` to match the CSRF cookie. `ZodValidationPipe` parses the body with `CheckoutPlace`, which has no user id.",
-			"target": "Keep the cookie-only session and double-submit CSRF boundary."
+			"target": "The session lives only in cookies, and CSRF is double-submit."
 		},
 		{
 			"id": "ownership",
@@ -51,7 +51,7 @@
 			"kind": "real",
 			"file": "apps/api/src/shop-checkout/shop-checkout.service.ts",
 			"current": "`ShopCheckoutService.place` refuses a principal that is not a storefront customer. It loads the customer and reads the cart of that signed-in shopper through `CartLinesService.current`; there is no cart id in the request.",
-			"target": "Keep resolving the cart from the session before any price, stock or order work."
+			"target": "The cart is resolved from the session before any price, stock or order work."
 		},
 		{
 			"id": "idempotency",
@@ -60,7 +60,7 @@
 			"kind": "real",
 			"file": "apps/api/src/shop-checkout/shop-checkout.service.ts",
 			"current": "The key `shop:<userId>:<idempotencyKey>` is looked up first. A repeat press reuses the existing `awaiting_payment` order and renews its stock hold; a unique index on `idempotencyKey` catches two requests that race.",
-			"target": "Keep the lookup before any write."
+			"target": "The key is looked up before any write."
 		},
 		{
 			"id": "request-context",
@@ -78,7 +78,7 @@
 			"kind": "real",
 			"file": "apps/api/src/shop-checkout/shop-checkout.service.ts",
 			"current": "`build` re-prices the cart from the live catalogue: addresses, buyer details, shipping from the rule sets, coupons, currency, gift cards and the customer wallet. It refuses with a coded 409 when Pay is off (`pay_blocked`) or when the total differs from what the shopper saw (`checkout_amount_changed`).",
-			"target": "Keep the quote and the place step on the same pricing code, so they cannot disagree."
+			"target": "The quote and the place step share one pricing code, so they cannot disagree."
 		},
 		{
 			"id": "domain",
@@ -87,7 +87,7 @@
 			"kind": "real",
 			"file": "packages/core-domain/src/pricing",
 			"current": "Pure helpers round money, convert from the canonical INR and apply discounts. Shipping and coupons come from the shipping-rule and promotion services.",
-			"target": "Keep price rules in the core; no stage trusts a figure sent by the browser."
+			"target": "Price rules live in the core, and no stage trusts a figure sent by the browser."
 		},
 		{
 			"id": "transaction",
@@ -96,7 +96,7 @@
 			"kind": "real",
 			"file": "apps/api/src/shop-checkout/shop-checkout.service.ts",
 			"current": "`TransactionManagerPort.withTransaction` wraps these steps: take the order number from the document numbers, choose the place the order goes from (`OrderStock.route`), keep the pieces in stock there (`OrderStock.reserve`, a 15 minute hold), create the order with its idempotency key, and pay the gift card and wallet shares. A failure rolls all of them back. When the order number meets one already given, the whole save runs again, up to four more times, and takes a number again: the two random formats draw new digits. A counting format is not moved past the number that clashed.",
-			"target": "Bring the payment attempt record inside the same transaction; today it is saved just after it."
+			"target": "The payment attempt record is saved inside the same transaction. The code saves it just after the transaction."
 		},
 		{
 			"id": "adapter",
@@ -105,7 +105,7 @@
 			"kind": "real",
 			"file": "packages/adapters-db-mongo/src/repositories/orders-build.repository.ts",
 			"current": "`MongoAdminOrderRepository.create` saves the order with the transaction context passed in, and maps it to the domain `Order`. A duplicate key raises `DuplicateOrderKeyError` for the number or the idempotency key.",
-			"target": "Keep repositories accepting the opaque transaction context only through their ports."
+			"target": "Repositories accept the opaque transaction context only through their ports."
 		},
 		{
 			"id": "side-effects",
@@ -114,7 +114,7 @@
 			"kind": "real",
 			"file": "apps/api/src/shop-checkout/shop-payments.service.ts",
 			"current": "After the transaction, `ShopPaymentsService.start` creates a payment attempt and asks the INR or PayPal gateway port for a handoff (a redirect or a form post). When the gift card and wallet shares already pay the whole order, `placedByWallet` places it at once and no gateway is called.",
-			"target": "Write an immutable audit event for each stage and move the attempt into the order transaction."
+			"target": "Each stage writes an immutable audit event, and the payment attempt is saved inside the order transaction."
 		},
 		{
 			"id": "persistence",

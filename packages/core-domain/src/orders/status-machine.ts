@@ -33,6 +33,11 @@ export interface StatusMachineOrder {
 	lines: ReadonlyArray<{ madeToOrder: boolean }>;
 	/** OS-05: tax invoices are on and a piece is neither on a tax invoice nor left out, so Packed waits for its note. */
 	invoiceFirst?: boolean;
+	/**
+	 * Owner, 23 Dec 2026: the Tax invoices switch is off and a piece is neither on a tax invoice nor left out. Packed
+	 * then waits for the switch: a goods order is packed only by its stock-out notes' tax invoices, never by ticks.
+	 */
+	taxInvoicesOff?: boolean;
 	/** OS-04: an issued tax invoice stands on the order. */
 	invoiced?: boolean;
 	/** Money settled enough to place: paid in full, cash on delivery or on account. */
@@ -160,6 +165,7 @@ function blockFor(
 	if (to === 'placed' && !order.placeable) return 'notPaid';
 	if (to === 'placed' && from === 'open' && order.lines.length === 0) return 'closeOpenOrderFirst';
 	if (to === 'packed' && order.invoiceAddressNeeded) return 'addInvoiceAddressFirst';
+	if (to === 'packed' && order.taxInvoicesOff) return 'taxInvoicesOff';
 	if (to === 'packed' && order.invoiceFirst) return 'invoiceFirst';
 	if (to === 'packed' && order.packListIncomplete) return 'packListIncomplete';
 	if (to === 'out_for_delivery' && settings.outForDeliveryOnlyFromCourier && !settings.courierConnected)

@@ -26,6 +26,7 @@ import { dayMonth } from '@core/gift-cards/gift-card-words';
 import { money } from '@core/orders/order-format';
 import { orderRefusal } from '@core/orders/order-refusal';
 import { OrdersGateway } from '@core/orders/orders.gateway';
+import { mayChangeFeatures } from '@core/orders/tax-invoices-off';
 import { apiProblem, rupees, shortDate } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
@@ -328,6 +329,17 @@ export class OrderStatusPopup {
 	private noteOf(option: AllowedNextStatus): StepNote {
 		if (this.reachable(option) && !this.mayTake(option))
 			return { blocked: true, note: this.t('ord_problem_status_step_not_allowed') };
+		// Owner, 23 Dec 2026: Tax invoices switched off. The words name Settings › Features for a person who may switch
+		// it on, and say to ask an Administrator for one who may not.
+		if (option.reason === 'taxInvoicesOff')
+			return {
+				blocked: true,
+				note: this.t(
+					mayChangeFeatures(this.auth.permissions())
+						? 'ord_block_taxInvoicesOff'
+						: 'ord_block_taxInvoicesOff_ask',
+				),
+			};
 		if (option.reason) return { blocked: !this.reachable(option), note: this.t(`ord_block_${option.reason}`) };
 		return { blocked: false, note: this.hintFor(option) };
 	}

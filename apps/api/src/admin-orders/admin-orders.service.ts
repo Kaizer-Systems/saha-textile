@@ -185,6 +185,10 @@ export interface Actor {
 export interface MachineFacts {
 	/** The pieces of each line on the order's issued tax invoices (`invoicedPieces`). */
 	invoiced?: ReadonlyMap<string, number>;
+	/**
+	 * Settings › Features › Tax invoices, as read for this request. Left out only where the service is built by hand
+	 * without the invoices service (never in the running API): the switch is then not asked at all.
+	 */
 	taxInvoicesOn?: boolean;
 	/**
 	 * OS-11: whether an issued tax invoice of the order still has no IRN on record (an order from two places has two
@@ -211,6 +215,9 @@ export function machineOrder(
 			.map((line) => ({ madeToOrder: line.madeToOrder ?? false })),
 		// OS-05: while tax invoices are on, Packed comes only from the stock-out notes' invoices.
 		invoiceFirst: !!facts.taxInvoicesOn && undecidedLines(order, invoiced).length > 0,
+		// Owner, 23 Dec 2026: with the switch off no tax invoice can be made, so Packed waits for the switch. Before, the
+		// order then fell back to Pack list ticks, a list the order page no longer shows.
+		taxInvoicesOff: facts.taxInvoicesOn === false && undecidedLines(order, invoiced).length > 0,
 		// OS-04: with a tax invoice standing, a cancel goes with its credit note.
 		invoiced: invoiced.size > 0,
 		placeable: isPlaceable(order.paymentStatus),
@@ -512,7 +519,7 @@ export class AdminOrdersService implements OnModuleInit {
 		const issued = ((await this.taxInvoices?.listForOrder(orderId)) ?? []).filter((i) => i.status === 'issued');
 		return {
 			invoiced: invoicedPieces(issued),
-			taxInvoicesOn: (await this.invoicesSvc?.enabled()) ?? false,
+			...(this.invoicesSvc ? { taxInvoicesOn: await this.invoicesSvc.enabled() } : {}),
 			...(issued.length && this.edocs
 				? { irnMissing: (await this.edocs.invoicesWithoutIrn(issued)).length > 0 }
 				: {}),
@@ -919,6 +926,7 @@ export class AdminOrdersService implements OnModuleInit {
 			...(refundsDue.length ? { refundsDue } : {}),
 			// Picture 5: each line's rows (a line with pieces left out is two), from the one rule the buyer's page reads too.
 			lineTrail: lineTrail(order, facts.invoiced ?? new Map()),
+			...(facts.taxInvoicesOn === false ? { taxInvoicesOff: true } : {}),
 			...(moneyUsed.length ? { replacedBy: replacedByOrders(order) } : {}),
 			...(moneyUsed.length ? { moneyUsed } : {}),
 		};

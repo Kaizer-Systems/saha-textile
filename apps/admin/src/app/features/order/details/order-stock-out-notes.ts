@@ -1,6 +1,7 @@
 import { NgTemplateOutlet } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import { Component, computed, inject, input, output, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
@@ -10,6 +11,7 @@ import { firstValueFrom } from 'rxjs';
 import { runtimeConfig } from '@core/config/runtime-config';
 import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
 import { ORDERS_KEY } from '@core/orders/orders.gateway';
+import { FEATURES_PAGE, mayChangeFeatures } from '@core/orders/tax-invoices-off';
 import { apiIssues, openPdf, RupeesPipe, StockQuantityPipe } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -98,7 +100,7 @@ const waitsForNote = (mark: PieceMark): boolean =>
  */
 @Component({
 	selector: 'app-order-stock-out-notes',
-	imports: [TranslocoModule, RupeesPipe, StockQuantityPipe, NgTemplateOutlet, AdminDatePipe],
+	imports: [TranslocoModule, RupeesPipe, StockQuantityPipe, NgTemplateOutlet, AdminDatePipe, RouterLink],
 	templateUrl: './order-stock-out-notes.html',
 })
 export class OrderStockOutNotes {
@@ -112,6 +114,14 @@ export class OrderStockOutNotes {
 	readonly orderId = input.required<string>();
 	/** The order is being packed, so a note is expected: the card says so while it is read (OA-21). */
 	readonly expected = input(false);
+	/**
+	 * Settings › Features › Tax invoices is off (the order page's read says so): the pieces can still be checked, but
+	 * no tax invoice can be made, so each open note says where to switch it on and "Make the tax invoice" waits.
+	 */
+	readonly invoicesOff = input(false);
+	/** The person may switch a feature on, so the note offers the way to the Features page. */
+	readonly mayFeatures = computed(() => mayChangeFeatures(this.auth.permissions()));
+	readonly FEATURES_PAGE = FEATURES_PAGE;
 	/** "Make the tax invoice" on a note every piece of which is marked. */
 	readonly makeInvoice = output<StockOutNoteView>();
 	readonly REASONS = REASONS;

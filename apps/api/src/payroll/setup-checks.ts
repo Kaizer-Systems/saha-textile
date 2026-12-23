@@ -7,6 +7,7 @@ import {
 	setupItems,
 	type BankRepository,
 	type CashRepository,
+	type CompanyRepository,
 	type DocumentNumberingRepository,
 	type EmployeeRepository,
 	type LocationRepository,
@@ -20,6 +21,7 @@ import { gatewayKeysOf, INR_GATEWAY_NAME } from '../infra/payment-gateway-factor
 import {
 	BANK_REPOSITORY,
 	CASH_REPOSITORY,
+	COMPANY_REPOSITORY,
 	DOCUMENT_NUMBERING_REPOSITORY,
 	EMPLOYEE_REPOSITORY,
 	LOCATION_REPOSITORY,
@@ -45,6 +47,7 @@ const OPENS: Record<SetupItem['check'], (item: SetupItem) => string[]> = {
 	pf_numbers_missing: () => ['/payroll/employees'],
 	esi_numbers_missing: () => ['/payroll/employees'],
 	opening_numbers_not_confirmed: () => ['/setting/document-numbering'],
+	tax_invoices_off: () => ['/setting/features'],
 };
 
 /** Revision 8 (E2): a gateway's row opens Settings on the Payment method tab, at that gateway's own tab. */
@@ -63,8 +66,9 @@ const QUERIES: Partial<Record<SetupItem['check'], (item: SetupItem) => Record<st
 /**
  * Brief 26 B7, B8: the "Setup to finish" tab of the worklist, for administrators. Every step found missing, whatever
  * order things were set up in: a location or store without a bank account, a store without its GST registration,
- * staff in a State with no payroll rules, payment keys and message sending not set, PF and ESI numbers missing, and the
- * go-live question on document numbers (opening numbers confirmed, or every series starts at 1) not yet answered.
+ * staff in a State with no payroll rules, payment keys and message sending not set, PF and ESI numbers missing, the
+ * go-live question on document numbers (opening numbers confirmed, or every series starts at 1) not yet answered, and
+ * Tax invoices still switched off in a shop that has an active GST registration (owner, 23 Dec 2026).
  */
 @Injectable()
 export class SetupChecksService {
@@ -88,7 +92,25 @@ export class SetupChecksService {
 		@Optional()
 		@Inject(DOCUMENT_NUMBERING_REPOSITORY)
 		private readonly numbering: Pick<DocumentNumberingRepository, 'get'> | null = null,
+		/** Owner, 23 Dec 2026: the Tax invoices switch and the company's GST registrations, read where they are kept. */
+		@Optional()
+		@Inject(COMPANY_REPOSITORY)
+		private readonly company: Pick<CompanyRepository, 'getFeatures' | 'listRegistrations'> | null = null,
 	) {}
+
+	/**
+	 * Whether the shop has an active GST registration and whether Tax invoices is on; undefined where it is not asked
+	 * (built by hand without the company's records).
+	 */
+	private async taxInvoices(): Promise<{ registered: boolean; on: boolean } | undefined> {
+		if (!this.company) return undefined;
+		const registrations = await this.company.listRegistrations();
+		const features = await this.company.getFeatures();
+		return {
+			registered: registrations.some((registration) => registration.active),
+			on: features?.on.tax_invoices === true,
+		};
+	}
 
 	/**
 	 * Whether the go-live question on document numbers is answered; undefined where it is not asked (built by hand
@@ -125,6 +147,7 @@ export class SetupChecksService {
 		const notifications = this.config.notifications;
 		const methodRows = (await this.paymentMethods?.rows(undefined, now)) ?? [];
 		const openingNumbersConfirmed = await this.openingNumbersConfirmed();
+		const taxInvoices = await this.taxInvoices();
 		return setupItems({
 			locations: places.map((l) => ({ ...l, needsBank: needs.has(l.id) })),
 			people: onBooks.map((e) => ({ stateCode: stateOf.get(e.locationId) ?? e.ptState })),
@@ -143,6 +166,7 @@ export class SetupChecksService {
 			pfMissing: rows.filter((r) => r.pfEmployeePaise > 0 && !person.get(r.employeeId)?.uan).length,
 			esiMissing: rows.filter((r) => r.esiEmployeePaise > 0 && !person.get(r.employeeId)?.esiNumber).length,
 			...(openingNumbersConfirmed === undefined ? {} : { openingNumbersConfirmed }),
+			...(taxInvoices === undefined ? {} : { taxInvoices }),
 		});
 	}
 

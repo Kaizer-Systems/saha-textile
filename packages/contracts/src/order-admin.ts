@@ -614,6 +614,12 @@ export const StatusBlockReason = z.enum([
 	 * invoices; the menu's own Packed step waits while a piece is neither on a tax invoice nor left out.
 	 */
 	'invoiceFirst',
+	/**
+	 * Owner, 23 Dec 2026 ("Tax invoices are obviously required"): Settings › Features › Tax invoices is off, so the
+	 * order's pieces can be checked on their stock-out note but no tax invoice can be made, and Packed waits for the
+	 * switch. A goods order reaches Packed one way only: stock-out note, tax invoice, Packed.
+	 */
+	'taxInvoicesOff',
 	/** OS-04: a Packed order with its tax invoice is cancelled only with a credit note (Cancel and refund). */
 	'cancelNeedsCreditNote',
 ]);
@@ -858,6 +864,12 @@ export type RaiseEDocumentResult = z.infer<typeof RaiseEDocumentResult>;
 /** Everything the order page shows, in one read. */
 export const AdminOrderDetail = z.object({
 	order: Order,
+	/**
+	 * True while Settings › Features › Tax invoices is off: the order's stock-out notes can be checked but not turned
+	 * into a tax invoice, so the page says where to switch it on instead of leaving a dead end. Read from the switch at
+	 * each request, never stored; absent while it is on.
+	 */
+	taxInvoicesOff: z.boolean().optional(),
 	payments: z.array(OrderPayment),
 	requests: z.array(PaymentRequest),
 	shipments: z.array(Shipment),

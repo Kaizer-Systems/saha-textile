@@ -305,6 +305,7 @@
 			<app-order-stock-out-notes
 				[orderId]="o.id"
 				[expected]="packing()"
+				[invoicesOff]="detail()?.taxInvoicesOff === true"
 				(makeInvoice)="openInvoice($event)"
 			/>
 			@if (o.shipping; as ship) {

@@ -84,8 +84,9 @@ export class ExpenseBillsGateway {
 	update(id: string, write: ExpenseBillWrite, version: number): Observable<ExpenseBill> {
 		return this.http.put<ExpenseBill>(this.one(id), { ...write, version }, QUIET);
 	}
-	post(id: string): Observable<ExpenseBill> {
-		return this.http.post<ExpenseBill>(this.one(id, '/post'), {}, QUIET);
+	/** `bookOn`: the first open day the person accepted for a bill whose own month is shut (the late-document rule). */
+	post(id: string, bookOn: string | null = null): Observable<ExpenseBill> {
+		return this.http.post<ExpenseBill>(this.one(id, '/post'), { bookOn }, QUIET);
 	}
 	pay(id: string, write: ExpenseBillPayWrite): Observable<{ bill: ExpenseBill; voucher: PaymentVoucher }> {
 		return this.http.post<{ bill: ExpenseBill; voucher: PaymentVoucher }>(this.one(id, '/pay'), write, QUIET);

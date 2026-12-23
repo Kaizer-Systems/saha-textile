@@ -1,7 +1,7 @@
 import { Component, computed, inject, signal } from '@angular/core';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
-import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
+import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { firstValueFrom } from 'rxjs';
 
 import {
@@ -12,6 +12,7 @@ import {
 	requestKey,
 } from '@core/purchasing/purchasing-format';
 import { PurchasingGateway, type PostPreview } from '@core/purchasing/purchasing.gateway';
+import { askBookOn, bookOnOffer } from '@features/accounts/book-on';
 import { PluralPipe, translateCount } from '@shared/pipes/language.pipes';
 
 import { warningText } from './entry-lines';
@@ -32,6 +33,7 @@ import type { PurchaseEntry } from '@saha-textile/contracts';
 export class PostConfirm {
 	readonly modal = inject(NgbActiveModal);
 	private readonly gateway = inject(PurchasingGateway);
+	private readonly modals = inject(NgbModal);
 	private readonly transloco = inject(TranslocoService);
 
 	readonly entry = signal<PurchaseEntry | null>(null);
@@ -74,18 +76,37 @@ export class PostConfirm {
 		if (!entry || !preview || this.busy()) return;
 		this.busy.set(true);
 		this.error.set(null);
-		try {
-			const posted = await firstValueFrom(
+		const send = (bookOn: string | null) =>
+			firstValueFrom(
 				this.gateway.post(entry.id, {
 					// F-09: the API accepts each warning by code and line, so send the same keys it builds.
 					acceptWarningCodes: [...new Set(preview.warnings.map(purchaseWarningKey))],
 					requestKey: this.key,
 					version: entry.version,
+					bookOn,
 				}),
 			);
-			this.modal.close(posted);
+		try {
+			this.modal.close(await send(null));
 		} catch (error) {
-			this.error.set(apiProblem(error, this.transloco.translate('purchasing_action_failed')));
+			// A-21: the month the goods were received in is shut: "Book it on <day>?" with the first open day. The
+			// entry keeps its bill date and its goods-received date; only its entry in the books takes that day.
+			const offer = bookOnOffer(error);
+			const day = offer ? await askBookOn(this.modals, error) : null;
+			if (day) {
+				try {
+					this.modal.close(await send(day));
+					return;
+				} catch (again) {
+					this.error.set(apiProblem(again, this.transloco.translate('purchasing_action_failed')));
+					return;
+				}
+			}
+			this.error.set(
+				offer
+					? this.transloco.translate(`book_on_declined_${offer.why}`)
+					: apiProblem(error, this.transloco.translate('purchasing_action_failed')),
+			);
 		} finally {
 			this.busy.set(false);
 		}

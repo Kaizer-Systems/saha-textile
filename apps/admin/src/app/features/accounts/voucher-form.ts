@@ -16,7 +16,7 @@ import { firstValueFrom, map } from 'rxjs';
 
 import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
 import { LOCATION_KEYS, LocationsGateway, worksAtRows } from '@core/locations/locations.gateway';
-import { shortDate } from '@core/purchasing/purchasing-format';
+import { apiIssueParams, shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
@@ -555,11 +555,18 @@ export class VoucherFormPage {
 			await this.router.navigate(['/accounts/vouchers', voucher.id]);
 		} catch (error) {
 			const code = (error as { error?: { error?: { message?: string } } }).error?.error?.message ?? '';
+			// B-21: a draft someone else posted first is named by the number it became.
+			const draftGone: Record<string, string> = {
+				draft_already_posted: 'accounts_draft_already_posted',
+				draft_not_found: 'accounts_draft_not_found',
+			};
 			this.notifier.showError(
 				this.transloco.translate(
-					code.startsWith('voucher_problem:')
-						? `accounts_problem_${code.split(':')[1]}`
-						: 'accounts_post_failed',
+					draftGone[code] ??
+						(code.startsWith('voucher_problem:')
+							? `accounts_problem_${code.split(':')[1]}`
+							: 'accounts_post_failed'),
+					apiIssueParams(error),
 				),
 			);
 		} finally {

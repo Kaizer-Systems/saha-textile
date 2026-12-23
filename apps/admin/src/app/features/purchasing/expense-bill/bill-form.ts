@@ -18,6 +18,7 @@ import { ShortDatePipe, apiProblem } from '@core/purchasing/purchasing-format';
 import { injectSuppliersQuery } from '@core/purchasing/purchasing.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { askBookOn, bookOnOffer } from '@features/accounts/book-on';
 import { bankLedgers } from '@features/accounts/cash-bank-ledgers';
 import { BillParcels } from '@features/accounts/delivery-bills/bill-parcels';
 import { askUndo } from '@features/accounts/document-undo';
@@ -573,11 +574,28 @@ export class ExpenseBillFormPage {
 	post(): Promise<void> {
 		return this.run(async () => {
 			const saved = await this.persist();
-			const posted = await firstValueFrom(this.gateway.post(saved.id));
+			const posted = await this.postOrBookOn(saved.id);
+			if (!posted) return;
 			await this.settle(posted);
 			this.notifier.showSuccess(this.transloco.translate('eb_posted', { number: posted.number }));
 			if (!this.id()) await this.router.navigate(['/expense-bills', posted.id]);
 		});
+	}
+
+	/**
+	 * A-21: a bill whose own month is shut is refused with the first open day; the person is asked "Book it on
+	 * <day>?" and the posting is sent again with that day. The bill keeps its own dates. Null when they said no.
+	 */
+	private async postOrBookOn(id: string): Promise<ExpenseBill | null> {
+		try {
+			return await firstValueFrom(this.gateway.post(id));
+		} catch (error) {
+			const day = await askBookOn(this.modals, error);
+			if (day) return firstValueFrom(this.gateway.post(id, day));
+			// No day offered: the refusal is shown. A day offered and declined: the bill stays a draft, with no error.
+			if (!bookOnOffer(error)) throw error;
+			return null;
+		}
 	}
 
 	/* Pay (the self-invoice page's pop-up, as purchase bills are paid): a payment voucher is issued with it. */

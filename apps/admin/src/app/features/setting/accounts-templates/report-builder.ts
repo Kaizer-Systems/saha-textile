@@ -41,7 +41,11 @@ export function reportTree(lines: readonly ReportLine[]): ReportNode[] {
 }
 
 const KEY = /^[a-z][a-z0-9_]{1,59}$/;
-const KINDS: readonly ReportSource['kind'][] = ['role', 'group', 'ledger'];
+/**
+ * The four kinds of source a line takes, each with its own box. `rest` (A-25) is a heading's catch-all: every ledger
+ * under that group, or the groups below it, that no other line of the layout reads.
+ */
+const KINDS: readonly ReportSource['kind'][] = ['role', 'group', 'ledger', 'rest'];
 const today = (): string => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 
 /**

@@ -55,12 +55,26 @@ export interface PaymentStatusInput {
 	pendingAtBank: boolean;
 }
 
+/**
+ * Whether an order's goods are sold with nothing left to pay and no money taken for them: its discounts (coupons, a
+ * free-delivery coupon, promotional gift card money) come to the whole price of the goods and the delivery. Such an
+ * order is paid: nothing is due, so it is placed with no payment step, by every way of ordering.
+ *
+ * It needs goods with a price. An order with no lines, or whose goods themselves come to nothing (a product left
+ * without a price), is not sold for nothing by this rule: it stays unpaid and is never placed by itself.
+ */
+export function coveredByDiscounts(balance: Pick<OrderBalance, 'goodsINR' | 'totalINR' | 'dueINR'>): boolean {
+	return balance.goodsINR > 0 && balance.totalINR === 0 && balance.dueINR === 0;
+}
+
 /** Unpaid · Request sent · Pending at the bank · Paid · Part paid · Paid ahead · Due on delivery · On account · Refunded · Part refunded. */
 export function derivePaymentStatus(input: PaymentStatusInput): OrderPaymentStatus {
 	const { balance } = input;
 	if (balance.refundedINR > 0) return balance.refundedINR >= balance.paidINR ? 'refunded' : 'part_refunded';
 	if (balance.totalINR > 0 && balance.dueINR === 0) return balance.paidAheadINR > 0 ? 'paid_ahead' : 'paid';
 	if (balance.totalINR === 0 && balance.paidAheadINR > 0) return 'paid_ahead';
+	// Nothing to pay and nothing paid: the discounts took the whole price, so no payment is waited for.
+	if (coveredByDiscounts(balance)) return 'paid';
 	if (input.pendingAtBank) return 'pending_at_bank';
 	if (input.activeRequest) return 'request_sent';
 	if (input.onAccount) return 'on_account';

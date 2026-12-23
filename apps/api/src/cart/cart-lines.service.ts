@@ -75,6 +75,7 @@ export class CartLinesService {
 		};
 		const priced = await this.price(line);
 		line.addons = savedChoices(priced);
+		line.variationId = pricedVariation(priced);
 		const same = cart.lines.find((row) => lineKey(row) === lineKey(line));
 		const quantity = line.quantity + (same?.quantity ?? 0);
 		assertQuantity(priced, quantity);
@@ -139,6 +140,7 @@ export class CartLinesService {
 		};
 		const priced = await this.price(next);
 		next.addons = savedChoices(priced);
+		next.variationId = pricedVariation(priced);
 		const twin = cart.lines.find((row) => row.id !== lineId && lineKey(row) === lineKey(next));
 		next.quantity += twin?.quantity ?? 0;
 		assertQuantity(priced, next.quantity);
@@ -326,6 +328,15 @@ export function imageOf(page: CatalogProductPage, productId: string): CatalogPag
 	if (piece) return piece.image;
 	const frees = [...items.flatMap((item) => item.freeWith?.items ?? []), ...(page.freeWith?.items ?? [])];
 	return frees.find((item) => item.productId === productId)?.image ?? null;
+}
+
+/**
+ * The variation a line is kept under: the one its price was worked out for, never the id as it was sent. A product
+ * with no variations is priced as itself (no variation), whatever id came with the request, so the bag, the order made
+ * from it and the lines of a merged guest bag all name the same thing and equal choices stay one line.
+ */
+function pricedVariation(row: PricedCartLine): CartLine['variationId'] {
+	return row.variationId;
 }
 
 /** Defaults spelled out, so a line chosen by hand and one left on its default are the same line. */

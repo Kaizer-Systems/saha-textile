@@ -430,7 +430,7 @@ Products, bundles, taxonomy, add-on templates, redirects, search terms, FAQ and 
 | `DELETE` | `/admin/catalog/bundle-price-methods/:id`          | `product.edit`, `product.price` | Remove a price method no bundle uses                                               |
 | `GET`    | `/admin/catalog/faq`                               | `faq.index`                     | Every FAQ entry, any status                                                        |
 | `DELETE` | `/admin/catalog/faq/:id`                           | `faq.destroy`                   | Delete one FAQ entry                                                               |
-| `POST`   | `/admin/catalog/faq`                               | `faq.edit`                      | Create or update one FAQ entry                                                     |
+| `POST`   | `/admin/catalog/faq`                               | `faq.create` or `faq.edit`      | Create or update one FAQ entry                                                     |
 | `GET`    | `/admin/catalog/questions`                         | `question_and_answer.index`     | Product questions, filtered and paged                                              |
 | `POST`   | `/admin/catalog/questions/:id/reject`              | `question_and_answer.edit`      | Reject a product question                                                          |
 | `DELETE` | `/admin/catalog/questions/:id`                     | `question_and_answer.destroy`   | Delete a product question                                                          |

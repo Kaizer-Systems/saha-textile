@@ -1,4 +1,4 @@
-import { Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { ForbiddenException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 
 import { localized } from './catalog-locale';
 import { randomUUID } from 'node:crypto';
@@ -62,8 +62,17 @@ export class ContentService {
 		);
 	}
 
-	async saveFaq(entry: FaqEntry, actorUserId: string | null) {
+	/**
+	 * Adds an entry or changes one. `held` is the signed-in person's permissions when a person is saving (the route
+	 * passes them): an entry that is not stored yet needs Add FAQs, a stored one needs Edit FAQs. A caller that is
+	 * not a person (a script) passes none and is not asked.
+	 */
+	async saveFaq(entry: FaqEntry, actorUserId: string | null, held?: readonly string[]) {
 		if (!this.faqs) throw new NotFoundException('FAQ is unavailable');
+		if (held) {
+			const needs = (await this.faqs.findById(entry.id)) ? 'faq.edit' : 'faq.create';
+			if (!held.includes(needs)) throw new ForbiddenException('Insufficient permissions');
+		}
 		const saved = await this.faqs.save(entry);
 		await this.record(actorUserId, 'catalog.faq.save', saved.id, { scope: saved.scope, status: saved.status });
 		return saved;

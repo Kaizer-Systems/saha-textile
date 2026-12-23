@@ -378,9 +378,11 @@ export const SERVER_ONLY_PERMISSION_CODES: Readonly<Partial<Record<PermissionCod
 	'event.edit': 'Events table row Edit action and the event form Save (events.ts, event form).',
 	'event.publish':
 		'Publish and Unpublish on the event form. Separate from edit so a staff member can prepare an event that only the owner sends to customers and the shop.',
-	'faq.create': 'Add-FAQ button on the FAQ page. No FAQ navigation entry exists.',
+	'faq.create':
+		'Add-FAQ button on the FAQ page and its Add page (/faq/create); POST /admin/catalog/faq asks for it when the entry is not stored yet. The menu gates faq.index only.',
 	'faq.destroy': 'FAQ table row Delete action (faq.ts).',
-	'faq.edit': 'FAQ table row Edit action (faq.ts).',
+	'faq.edit':
+		'FAQ table row Edit action and the Edit page (faq.ts, /faq/edit/:id); POST /admin/catalog/faq asks for it when the entry is already stored.',
 	'gift_card.promo':
 		'Issue a promotional card on Customers › Gift cards (gift cards brief, decision 5, approved 7 Dec 2026: only people with "Issue promotional gift cards", each card logged with a reason); POST /admin/gift-cards/promotional. Seeing cards stays customer.index.',
 	'order.edit':

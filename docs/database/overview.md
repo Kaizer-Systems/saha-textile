@@ -3,7 +3,7 @@ title: Database Overview
 description: How MongoDB is used, what the adapter holds, and where to find database documentation.
 status: implemented
 audience: [beginner, backend, operator]
-last_verified: '2026-12-07'
+last_verified: '2026-12-23'
 source_of_truth:
     - packages/adapters-db-mongo/src
     - packages/contracts/src
@@ -16,7 +16,7 @@ source_of_truth:
 
 # Database overview
 
-MongoDB is the platform's system of record. It runs as a self-hosted Docker single-node replica set named `rs0`, so that multi-document transactions are available. Local and deployed environments use the same profile.
+MongoDB is the platform's system of record. It runs as a self-hosted Docker replica set named `rs0`, so that multi-document transactions are available: one member locally and at launch, three members on three servers when the server layout lists them ([Mongo adapter map](./current-adapter-map#connection-behaviour)).
 
 Applications reach MongoDB only through `packages/adapters-db-mongo`, which implements the repository ports in `packages/core-domain`.
 
@@ -25,26 +25,28 @@ Applications reach MongoDB only through `packages/adapters-db-mongo`, which impl
 The adapter defines a model for every collection below. [Mongo adapter map](./current-adapter-map) lists each collection by name.
 
 - Catalogue: categories, placements, facets, attributes, products, variants, bundles and their price methods, relations, drafts, redirects, SEO routes and add-on templates.
-- Commerce: carts, orders, promotions, coupons, price zones and currencies.
+- Commerce: carts, orders, stock-out notes, promotions, coupons, price zones and currencies.
 - Payments and shipments: payments, payment requests and attempts, shipments, payment methods, payment disputes and PayPal refunds.
-- Wallet: a balance per customer and every entry that moved it.
+- Wallet and gift cards: a balance per customer and every entry that moved it; gift cards with their lots, entries, occasions, designs and settings.
+- Salesman commission: rule sets and their versions, settings, exceptions and entries.
 - Accounts: `customers` and `adminUsers`, as separate populations, with credentials and provider identities.
 - Authentication runtime: sessions, challenges, tokens, invites, rate limits, and pending signup and contact-change records.
-- Authorization: roles and role assignments.
-- Governance: audit logs, consent events, notification settings, communication switches, templates and the message outbox.
+- Authorization: roles, role assignments, extra permissions and staff ID reservations.
+- Governance: audit logs, consent events, consent to offers with its history, terms acceptances, notification settings, communication switches, templates, the message outbox and offer SMS held for the promotional hours.
 - Content and media: media assets, roles, profiles, folders and share links, content blocks, site settings, languages, FAQ, questions, reviews and rating aggregates.
 - Legal pages and the Page Builder: pages, revisions, layouts and saved blocks.
 - Inventory and purchasing: the stock ledger, FIFO cost layers, stock by location, transfers, holds, adjustments, counts, suppliers, purchase orders, invoices, returns and document number counters.
-- Merchandising: stock alerts and weekly insight sets.
+- Merchandising: waiting stock alerts, the sent ones kept for the demand count, and weekly insight sets.
 - Search: search totals, the admin's search words, the change queue and the nightly check runs.
 - Insights: daily aggregates by grain (including `sales` and `returns`), the settings, day notes, saved charts and boards of Business Insights, and the postal places (postal codes and cities with their State and position) that the order globe reads.
 - Blog, events, stores and mail: posts, categories and tags; launch and sale events; store locations; connected mailboxes, access lists, saved replies and Contact Us messages.
-- Company and locations: the company profile, GST registrations, feature switches, locations, document formats and signatures.
-- Books: the chart of accounts, vouchers and their lines, locks, drafts, templates, year closes, imports, saved reports, fixed assets, recurring entries, expense bills, self-invoices and payment vouchers.
+- Company and locations: the company profile, GST registrations, feature switches, locations and their versions, document formats and signatures, and each issued document's seller details.
+- Books: the chart of accounts, vouchers and their lines, locks, drafts, templates, year closes, imports, saved reports, fixed assets, recurring entries, expense bills, self-invoices, payment vouchers and government corrections.
 - Tax documents: tax invoices, returns, credit and debit notes, refund vouchers, GST return drafts and filings, and e-invoice and e-way bill records.
 - Banking and cash: bank accounts, statements, match rules, settlements, fee invoices, cash boxes and sheets, petty expenses, claims and TDS.
 - Payroll: employees, attendance, penalties, calendars, runs, rules, salary templates, increments, filings and advances.
 - Release machinery: the record of data migrations that ran and facts a release remembers.
+- Shared by every copy: timed-job leases and run records, change signals, the servers' health watches, the shared public certificate, the shop's critical CSS answers, e-document sign-ins and the register of issued document numbers.
 - Wishlist: each signed-in customer's saved products.
 
 ## Database documentation

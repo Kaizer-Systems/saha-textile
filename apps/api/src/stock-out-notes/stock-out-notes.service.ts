@@ -191,10 +191,15 @@ export class StockOutNotesService {
 			if (!rows.length) continue;
 			await this.tx
 				.withTransaction(async (context) => {
-					const number = await this.numbers.issue('stockOutNote', { date: now }, context);
+					const noteId = `sn_${randomUUID()}`;
+					const number = await this.numbers.issue(
+						'stockOutNote',
+						{ date: now, holder: { kind: 'stockOutNote', id: noteId }, by: actorId },
+						context,
+					);
 					await this.repo.insert(
 						{
-							id: `sn_${randomUUID()}`,
+							id: noteId,
 							number,
 							orderId: order.id,
 							// Copied value: the order's number, kept as issued on purpose (an order's number never changes).

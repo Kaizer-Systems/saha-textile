@@ -11880,7 +11880,7 @@
 	"gst_problem_return_approved": "CA অনুমোদন করেছেন, তাই আবার তৈরি করা যাবে না।",
 	"gst_problem_draft_not_found": "এই রিটার্ন পাওয়া গেল না।",
 	"gst_problem_return_wrong_step": "এটি আর ওই ধাপে নেই। পেজটা আবার লোড করুন।",
-	"gst_problem_return_approver_only": "শুধু CA বা মালিক (লক করার অনুমতি) অনুমোদন করতে পারেন।",
+	"gst_problem_return_approver_only": "শুধু যাঁদের “GST রিটার্ন অনুমোদন” অনুমতি আছে, তাঁরাই অনুমোদন করতে পারেন।",
 	"gst_problem_return_has_problems": "আগে যাচাই কলামের সমস্যাগুলো ঠিক করুন, তারপর আবার তৈরি করুন।",
 	"gst_problem_draft_changed": "অন্য কেউ এটি বদলেছেন। পেজটা আবার লোড করুন।",
 	"gst_problem_due_dates_not_installed": "আগে অ্যাকাউন্টস টেমপ্লেটে শেষ তারিখের নিয়ম (RS-DUE) ইনস্টল করুন।",

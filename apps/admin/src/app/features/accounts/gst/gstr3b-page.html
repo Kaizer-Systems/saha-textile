@@ -72,8 +72,9 @@
 				{{ 'gstr3b_send_for_approval' | transloco }}
 			</button>
 			} @if (d.status === 'checked') {
+			<!-- The step route asks Post to the books; the Approve step itself asks Approve GST returns (23 Dec 2026). -->
 			<button
-				*hasPermission="'accounts.lock'"
+				*hasPermission="['gst_return.approve', 'accounts.post']"
 				type="button"
 				class="btn btn-theme"
 				id="gst_approve"

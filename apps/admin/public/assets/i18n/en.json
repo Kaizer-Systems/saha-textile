@@ -11880,7 +11880,7 @@
 	"gst_problem_return_approved": "The CA has approved it, so it can't be prepared again.",
 	"gst_problem_draft_not_found": "This return isn't found.",
 	"gst_problem_return_wrong_step": "It isn't at that step any more. Reload the page.",
-	"gst_problem_return_approver_only": "Only the CA or the owner (Lock permission) can approve.",
+	"gst_problem_return_approver_only": "Only someone with the “Approve GST returns” permission can approve.",
 	"gst_problem_return_has_problems": "Fix the problems in the Checks column first, then prepare it again.",
 	"gst_problem_draft_changed": "Someone else changed it. Reload the page.",
 	"gst_problem_due_dates_not_installed": "Install the due-date rule set (RS-DUE) in Accounts templates first.",

@@ -1,0 +1,395 @@
+import { Component, TemplateRef, computed, effect, inject, input, signal, untracked, viewChild } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, Router, RouterModule } from '@angular/router';
+
+import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
+import { mayGivePermissions, mayGiveRole, staffIdLetters } from '@saha-textile/core-domain';
+import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
+import { Select2, type Select2UpdateEvent } from 'ng-select2-component';
+import { firstValueFrom, map } from 'rxjs';
+
+import {
+	PERMISSIONS_NEEDING_CARE,
+	PERMISSION_MODULES,
+	byModule,
+	moduleNameKey,
+	moduleOf,
+	notInUse,
+	permissionCoversKey,
+	permissionNameKey,
+} from '@core/admin-roles/permission-modules';
+import { AdminUsersGateway, type RoleWithPermissions } from '@core/admin-users/admin-users.gateway';
+import { injectGiver } from '@core/admin-users/giver';
+import { refusalKey } from '@core/admin-users/refusals';
+import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
+import { AuthStore } from '@core/state/auth.store';
+import { ErrorService } from '@data-access/services/error.service';
+import { NotificationService } from '@data-access/services/notification.service';
+
+import { PersonPlaces, type PlacesDraft } from '../person-places/person-places';
+
+/** One tick of the extra-permissions popup, with why it can or cannot be ticked. */
+interface ExtraTick {
+	code: string;
+	nameKey: string;
+	coversKey: string | null;
+	care: boolean;
+	/** The role already gives it: shown ticked and greyed, marked "In <role>". */
+	inRole: boolean;
+	/** Already an extra of this person. */
+	held: boolean;
+	notInUse: boolean;
+	/** The giver does not hold it, so may not give it. */
+	notYours: boolean;
+}
+
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/**
+ * Add user and Edit user (Users and Roles brief, pictures 2, 3 and 4; approved 22 Dec 2026): the person's names and
+ * staff ID, their one role with what it gives, a few extra permissions just for them, and their locations.
+ *
+ * - **One role.** The level comes from the role, so there is no Staff / Admin box. The list holds only the roles the
+ *   signed-in person may give, by the same rule the server applies (core `mayGiveRole`); the role a person already
+ *   holds stays listed.
+ * - **Extras only add.** They are picked module by module in a popup. What the role gives is ticked and greyed;
+ *   a permission not in use yet, or one the giver does not hold, cannot be ticked.
+ * - **Add user** sends one invitation carrying everything; nothing exists until the person accepts.
+ * - **Edit user** saves each part as its own step on the server (names, role, locations, on or off), in that
+ *   order, and stops at the first refusal with the server's reason in words: the last active Administrator can
+ *   never be switched off or lose the role. Extras are given and taken away at once.
+ */
+@Component({
+	selector: 'app-person-page',
+	templateUrl: './person-page.html',
+	imports: [RouterModule, TranslocoModule, Select2, PersonPlaces, AdminDatePipe],
+})
+export class PersonPage {
+	private readonly gateway = inject(AdminUsersGateway);
+	private readonly router = inject(Router);
+	private readonly queryClient = inject(QueryClient);
+	private readonly notifier = inject(NotificationService);
+	private readonly errors = inject(ErrorService);
+	private readonly transloco = inject(TranslocoService);
+	private readonly modals = inject(NgbModal);
+	private readonly auth = inject(AuthStore);
+
+	readonly mode = input<'add' | 'edit'>('add');
+	readonly userId = toSignal(inject(ActivatedRoute).paramMap.pipe(map((p) => p.get('id') ?? '')), {
+		initialValue: '',
+	});
+	readonly giver = injectGiver();
+
+	private readonly places = viewChild(PersonPlaces);
+	private readonly extrasPopup = viewChild<TemplateRef<unknown>>('extrasPopup');
+	private popup: NgbModalRef | null = null;
+
+	private readonly can = (code: string) => computed(() => this.auth.permissions().includes(code));
+	readonly canSeeRoles = this.can('role.index');
+	readonly canName = this.can('admin_user.update');
+	readonly canGive = this.can('admin_user_role.assign');
+	readonly canTakeAway = this.can('admin_user_role.revoke');
+	readonly canInvite = computed(() => this.auth.permissions().includes('admin_user.create') && this.canGive());
+
+	readonly rolesQuery = injectQuery(() => ({
+		queryKey: ['admin-roles', 'with-permissions'],
+		queryFn: () => firstValueFrom(this.gateway.roles()),
+		enabled: this.canSeeRoles(),
+	}));
+	readonly personQuery = injectQuery(() => ({
+		queryKey: ['admin-user-authority', this.userId()],
+		queryFn: () => firstValueFrom(this.gateway.person(this.userId())),
+		enabled: this.mode() === 'edit' && !!this.userId(),
+	}));
+	readonly person = computed(() => (this.mode() === 'edit' ? (this.personQuery.data() ?? null) : null));
+
+	readonly email = signal('');
+	readonly firstName = signal('');
+	readonly surname = signal('');
+	readonly roleId = signal<string | null>(null);
+	readonly active = signal(true);
+	/** Add user: the extras chosen for the invitation. Edit user reads them from the person. */
+	readonly draftExtras = signal<string[]>([]);
+	readonly placesDraft = signal<PlacesDraft | null>(null);
+	readonly touched = signal(false);
+	readonly busy = signal(false);
+
+	// ---- the popup's own state ----
+	readonly find = signal('');
+	readonly hideGiven = signal(false);
+	readonly picked = signal<string[]>([]);
+	readonly opened = signal<string[]>([]);
+
+	readonly ownAccount = computed(() => !!this.userId() && this.userId() === this.giver().userId);
+	readonly roles = computed<RoleWithPermissions[]>(() => this.rolesQuery.data() ?? []);
+	/** The role the person holds on the server now (Edit user). */
+	readonly heldRoleId = computed(() => this.person()?.roles[0]?.roleId ?? null);
+	/** The roles the signed-in person may give, and the one already held. */
+	readonly roleOptions = computed(() => {
+		const giver = this.giver();
+		return this.roles()
+			.filter((role) => role.id === this.heldRoleId() || mayGiveRole(giver, role) === null)
+			.map((role) => ({ label: role.label, value: role.id }));
+	});
+	readonly role = computed(() => this.roles().find((role) => role.id === this.roleId()) ?? null);
+	readonly roleGives = computed(() => byModule(this.role()?.permissions ?? []));
+	readonly roleCodes = computed(() => new Set<string>(this.role()?.permissions ?? []));
+
+	/** The person's extras, with who gave each and when where the server says. */
+	readonly extras = computed(() => {
+		const person = this.person();
+		const rows = person
+			? person.extras.map((extra) => ({ code: extra.code as string, by: extra.givenByName, at: extra.givenAt }))
+			: this.draftExtras().map((code) => ({ code, by: null as string | null, at: null as string | null }));
+		return rows.map((row) => ({
+			...row,
+			moduleKey: moduleNameKey(moduleOf(row.code) ?? 'settings'),
+			nameKey: permissionNameKey(row.code),
+			care: PERMISSIONS_NEEDING_CARE.has(row.code),
+			// An extra the role now gives too adds nothing; it stays listed so it can be taken away.
+			inRole: this.roleCodes().has(row.code),
+		}));
+	});
+	readonly extraCodes = computed(() => new Set(this.extras().map((extra) => extra.code)));
+
+	/** Everything the person will hold: role plus extras. */
+	readonly all = computed(() => new Set<string>([...this.roleCodes(), ...this.extraCodes()]));
+	readonly counts = computed(() => ({ permissions: this.all().size, modules: byModule(this.all()).length }));
+	readonly newExtras = computed(() => [...this.extraCodes()].filter((code) => !this.roleCodes().has(code)).length);
+
+	/** The four letters of the staff ID as the names are typed; null when they hold no English letter. */
+	readonly idLetters = computed(() => staffIdLetters(this.firstName(), this.surname()));
+	readonly staffId = computed(() => this.person()?.staffId ?? null);
+
+	readonly emailBad = computed(() => !EMAIL.test(this.email().trim()));
+	readonly firstBad = computed(() => !this.firstName().trim());
+	readonly surnameBad = computed(() => !this.surname().trim());
+	readonly roleBad = computed(() => !this.roleId());
+
+	/** Cash, in the summary: everyone's sheets, their own only, or none, read from the ticks. */
+	readonly cashLine = computed(() =>
+		this.all().has('cash.manage')
+			? 'ur_sum_cash_all'
+			: this.all().has('cash.count')
+				? 'ur_sum_cash_own'
+				: 'ur_sum_cash_none',
+	);
+
+	/** The popup's modules: every permission once, with why each can or cannot be ticked. */
+	readonly popupModules = computed(() => {
+		const giver = this.giver();
+		const words = this.find().trim().toLowerCase();
+		const inRole = this.roleCodes();
+		const held = this.person() ? this.extraCodes() : new Set<string>(this.draftExtras());
+		return PERMISSION_MODULES.map((module) => {
+			const ticks: ExtraTick[] = module.codes
+				.map((code) => ({
+					code: code as string,
+					nameKey: permissionNameKey(code),
+					coversKey: permissionCoversKey(code),
+					care: PERMISSIONS_NEEDING_CARE.has(code),
+					inRole: inRole.has(code),
+					held: held.has(code) && !inRole.has(code),
+					notInUse: notInUse(code),
+					notYours: !notInUse(code) && mayGivePermissions(giver, [code], []) !== null,
+				}))
+				.filter((tick) => !(this.hideGiven() && tick.inRole))
+				.filter((tick) => {
+					if (!words) return true;
+					const text = [tick.nameKey, tick.coversKey ?? '']
+						.map((key) => (key ? this.transloco.translate(key) : ''))
+						.join(' ')
+						.toLowerCase();
+					return text.includes(words);
+				});
+			return {
+				key: module.key,
+				nameKey: moduleNameKey(module.key),
+				ticks,
+				total: module.codes.length,
+				inRole: module.codes.filter((code) => inRole.has(code)).length,
+				more: module.codes.filter((code) => !inRole.has(code)).length,
+				// A search opens every module it finds something in.
+				open: !!words || this.opened().includes(module.key),
+			};
+		}).filter((module) => module.ticks.length > 0);
+	});
+
+	constructor() {
+		// Edit user: the boxes follow what the server holds, once it answers and again after each save.
+		effect(() => {
+			const person = this.person();
+			if (!person) return;
+			untracked(() => {
+				this.email.set(person.email ?? '');
+				this.firstName.set(person.firstName ?? '');
+				this.surname.set(person.surname ?? '');
+				this.roleId.set(person.roles[0]?.roleId ?? null);
+				this.active.set(person.status === 'active');
+			});
+		});
+	}
+
+	pickRole(event: Select2UpdateEvent): void {
+		const id = event.value === null || event.value === undefined ? '' : String(event.value);
+		this.roleId.set(id || null);
+	}
+
+	// ---- extras ----
+
+	openExtras(): void {
+		const template = this.extrasPopup();
+		if (!template || !this.canGive()) return;
+		this.find.set('');
+		this.picked.set([]);
+		// The modules the role touches open first, as the picture draws them; the rest open on a press.
+		this.opened.set(this.roleGives().map((module) => module.key));
+		this.popup = this.modals.open(template, { size: 'lg', centered: true, scrollable: true });
+	}
+
+	toggleModule(key: string): void {
+		this.opened.update((list) => (list.includes(key) ? list.filter((k) => k !== key) : [...list, key]));
+	}
+
+	tickable(tick: ExtraTick): boolean {
+		return !tick.inRole && !tick.held && !tick.notInUse && !tick.notYours;
+	}
+
+	tick(tick: ExtraTick, on: boolean): void {
+		if (!this.tickable(tick)) return;
+		this.picked.update((list) => (on ? [...new Set([...list, tick.code])] : list.filter((c) => c !== tick.code)));
+	}
+
+	async addPicked(): Promise<void> {
+		const codes = this.picked();
+		if (!codes.length || this.busy()) return;
+		if (this.mode() === 'add') {
+			this.draftExtras.update((list) => [...new Set([...list, ...codes])]);
+			this.popup?.close();
+			return;
+		}
+		this.busy.set(true);
+		try {
+			const person = await firstValueFrom(this.gateway.giveExtras(this.userId(), codes));
+			this.took(person);
+			this.popup?.close();
+			this.notifier.showSuccess(this.transloco.translate('ur_extras_given', { count: codes.length }));
+		} catch (error) {
+			this.refused(error);
+		} finally {
+			this.busy.set(false);
+		}
+	}
+
+	async takeAway(code: string): Promise<void> {
+		if (this.mode() === 'add') {
+			this.draftExtras.update((list) => list.filter((c) => c !== code));
+			return;
+		}
+		if (!this.canTakeAway() || this.busy()) return;
+		this.busy.set(true);
+		try {
+			this.took(await firstValueFrom(this.gateway.takeExtraAway(this.userId(), code)));
+			this.notifier.showSuccess(this.transloco.translate('ur_extra_taken_away'));
+		} catch (error) {
+			this.refused(error);
+		} finally {
+			this.busy.set(false);
+		}
+	}
+
+	// ---- sending and saving ----
+
+	async send(): Promise<void> {
+		this.touched.set(true);
+		if (this.emailBad() || this.firstBad() || this.surnameBad() || this.roleBad() || !this.canInvite()) return;
+		if (this.busy()) return;
+		this.busy.set(true);
+		try {
+			const places = this.places();
+			const draft = places?.canEdit() ? places.write() : null;
+			const hasPlaces =
+				!!draft && (draft.worksAt.length > 0 || !!draft.looksAt?.length || draft.everyPlace !== 'none');
+			const sent = await firstValueFrom(
+				this.gateway.invite({
+					email: this.email().trim(),
+					firstName: this.firstName().trim(),
+					surname: this.surname().trim(),
+					roleId: this.roleId() as string,
+					...(this.draftExtras().length ? { extras: this.draftExtras() } : {}),
+					...(hasPlaces && draft ? { places: draft } : {}),
+				}),
+			);
+			await this.queryClient.invalidateQueries({ queryKey: ['admin-users'] });
+			this.notifier.showSuccess(
+				this.transloco.translate(sent.staffId ? 'ur_invite_sent_id' : 'ur_invite_sent', {
+					email: this.email().trim(),
+					staffId: sent.staffId ?? '',
+				}),
+			);
+			void this.router.navigateByUrl('/admin-user');
+		} catch (error) {
+			this.refused(error);
+		} finally {
+			this.busy.set(false);
+		}
+	}
+
+	/**
+	 * Edit user. Each part is its own step on the server, with its own audit row; they run in one order and stop at
+	 * the first refusal, so what was saved before it stays saved and the screen shows the server's state.
+	 */
+	async save(): Promise<void> {
+		const person = this.person();
+		if (!person || this.busy()) return;
+		this.touched.set(true);
+		const first = this.firstName().trim();
+		const last = this.surname().trim();
+		const nameChanged = first !== (person.firstName ?? '') || last !== (person.surname ?? '');
+		if (nameChanged && (!first || !last)) return;
+		this.busy.set(true);
+		let saved = false;
+		try {
+			if (nameChanged && this.canName()) {
+				this.took(
+					await firstValueFrom(this.gateway.setName(person.userId, { firstName: first, surname: last })),
+				);
+				saved = true;
+			}
+			const roleId = this.roleId();
+			if (roleId && roleId !== this.heldRoleId() && this.canGive()) {
+				this.took(await firstValueFrom(this.gateway.setRole(person.userId, roleId)));
+				saved = true;
+			}
+			if (await this.places()?.save()) saved = true;
+			const status = this.active() ? 'active' : 'disabled';
+			if (
+				status !== person.status &&
+				(person.status === 'active' || person.status === 'disabled') &&
+				this.canName()
+			) {
+				this.took(await firstValueFrom(this.gateway.switchPerson(person.userId, status)));
+				saved = true;
+			}
+			this.notifier.showSuccess(this.transloco.translate(saved ? 'ur_saved' : 'ur_nothing_to_save'));
+		} catch (error) {
+			this.refused(error);
+			// What the server holds now, so a refused part reads as it is and not as it was typed.
+			await this.personQuery.refetch();
+		} finally {
+			await this.queryClient.invalidateQueries({ queryKey: ['admin-users'] });
+			this.busy.set(false);
+		}
+	}
+
+	private took(person: Awaited<ReturnType<typeof this.personQuery.refetch>>['data']): void {
+		if (person) this.queryClient.setQueryData(['admin-user-authority', this.userId()], person);
+	}
+
+	/** A refusal in the reader's language where it has words of its own; otherwise as the server said it. */
+	private refused(error: unknown): void {
+		const key = refusalKey(error);
+		this.notifier.showError(key ? this.transloco.translate(key) : this.errors.getClientErrorMessage(error));
+	}
+}

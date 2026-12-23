@@ -17,7 +17,9 @@ import { monthLabel } from './payroll-format';
 /**
  * A payslip (accounts brief S6): earnings for the days worked, deductions with the wages PF was worked out on and which
  * advance recovery this is, the net pay in words, where it was paid, and the rule versions used, so a reprint never
- * changes. Printed on the active payslip format (Settings › Document formats, brief 25 PS4).
+ * changes. Printed on the active payslip format (Settings › Document formats, brief 25 PS4). The month's Sales
+ * commission is one of the earnings, a take-back with no commission to take it from is one of the deductions, and a
+ * note says what is still on hold for later months (Salesman and commission brief, picture d3).
  */
 @Component({
 	selector: 'app-payslip-page',
@@ -44,6 +46,12 @@ export class PayslipPage {
 
 	day(date: string | null): string {
 		return shortDate(date);
+	}
+
+	/** Sales commission still on hold, month by month: "₹1,666.67 (June 2026), ₹247.62 (July 2026)". */
+	onHoldWords(parts: ReadonlyArray<{ month: string; paise: number }>): string {
+		const lang = this.transloco.getActiveLang();
+		return parts.map((part) => `${rupees(part.paise)} (${monthLabel(part.month, lang)})`).join(', ');
 	}
 
 	/** The payslip's PDF; a refusal (no active payslip format, the run gone) is named, as the run page names it. */

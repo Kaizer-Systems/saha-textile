@@ -55,6 +55,7 @@
 									@for (e of p.otherEarnings; track $index) {
 									<tr>
 										<td>
+											<!-- The month's Sales commission is an earning inside the gross (picture d3). -->
 											{{ e.key === 'added' ? e.name : ('payroll_head_' + e.key | transloco) }}
 										</td>
 										<td class="text-end text-nowrap">{{ money(e.paise) }}</td>
@@ -125,6 +126,15 @@
 						{{ 'payroll_rules_used' | transloco: { from: day(p.rulesFrom), schemes: day(p.schemesFrom ??
 						p.rulesFrom) } }}
 					</small>
+					@if (p.commissionOnHold?.length) {
+					<!-- Picture d3: what is still on hold, and the month each part falls due. -->
+					<p
+						class="small mt-3 mb-0 rounded border p-2"
+						id="payslip_commission_hold"
+					>
+						{{ 'payroll_commission_on_hold' | transloco: { list: onHoldWords(p.commissionOnHold ?? []) } }}
+					</p>
+					}
 				</div>
 			</div>
 		</div>

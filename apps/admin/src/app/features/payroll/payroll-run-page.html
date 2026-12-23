@@ -171,12 +171,22 @@
 									<th>{{ 'payroll_col_state' | transloco }}</th>
 									<th>{{ 'payroll_col_days' | transloco }}</th>
 									<th>{{ 'payroll_col_gross' | transloco }}</th>
+									@if (commission().any) {
+									<!-- Salesman and commission brief: the month's Sales commission, a part of the gross. -->
+									<th [title]="'payroll_col_commission_help' | transloco">
+										{{ 'payroll_col_commission' | transloco }}
+									</th>
+									}
 									<th>PF</th>
 									<th>ESI</th>
 									<th>PT</th>
 									<!-- ST2 draws the welfare fund beside professional tax, so a row adds up to its net. -->
 									<th>LWF</th>
 									<th>TDS</th>
+									@if (commission().deducted) {
+									<!-- A take-back no commission covered is a deduction, so a row still adds up to its net. -->
+									<th>{{ 'payroll_deduct_commission_taken_back' | transloco }}</th>
+									}
 									<th>{{ 'payroll_col_advance' | transloco }}</th>
 									<th>{{ 'payroll_col_net' | transloco }}</th>
 									<th>{{ 'pe_col_checks' | transloco }}</th>
@@ -198,11 +208,19 @@
 									<td class="text-nowrap">{{ row.stateCode ? stateName(row.stateCode) : '—' }}</td>
 									<td class="text-end">{{ row.paidDays }}</td>
 									<td class="text-end text-nowrap">{{ money(row.grossPaise) }}</td>
+									@if (commission().any) {
+									<td class="text-end text-nowrap">{{ money(row.commission?.earnedPaise ?? 0) }}</td>
+									}
 									<td class="text-end text-nowrap">{{ money(row.pfEmployeePaise) }}</td>
 									<td class="text-end text-nowrap">{{ money(row.esiEmployeePaise) }}</td>
 									<td class="text-end text-nowrap">{{ money(row.ptPaise) }}</td>
 									<td class="text-end text-nowrap">{{ money(row.lwfEmployeePaise ?? 0) }}</td>
 									<td class="text-end text-nowrap">{{ money(row.tdsPaise) }}</td>
+									@if (commission().deducted) {
+									<td class="text-end text-nowrap">
+										{{ money(row.commission?.deductionPaise ?? 0) }}
+									</td>
+									}
 									<td class="text-end text-nowrap">{{ money(row.advancePaise) }}</td>
 									<td class="fw-semibold text-end text-nowrap">{{ money(row.netPaise) }}</td>
 									<!-- Brief 26 PE1: an edited payslip and its checks, and the way to edit it on a draft. -->
@@ -234,7 +252,7 @@
 								} @empty {
 								<tr>
 									<td
-										colspan="14"
+										[attr.colspan]="14 + (commission().any ? 1 : 0) + (commission().deducted ? 1 : 0)"
 										class="text-muted"
 									>
 										{{ 'payroll_run_none' | transloco }}
@@ -249,11 +267,17 @@
 										{{ 'payroll_total' | transloco }}
 									</td>
 									<td class="text-end text-nowrap">{{ money(totals().gross) }}</td>
+									@if (commission().any) {
+									<td class="text-end text-nowrap">{{ money(commission().earnedPaise) }}</td>
+									}
 									<td class="text-end text-nowrap">{{ money(totals().pf) }}</td>
 									<td class="text-end text-nowrap">{{ money(totals().esi) }}</td>
 									<td class="text-end text-nowrap">{{ money(totals().pt) }}</td>
 									<td class="text-end text-nowrap">{{ money(totals().lwf) }}</td>
 									<td class="text-end text-nowrap">{{ money(totals().tds) }}</td>
+									@if (commission().deducted) {
+									<td class="text-end text-nowrap">{{ money(commission().deductionPaise) }}</td>
+									}
 									<td class="text-end text-nowrap">{{ money(totals().advance) }}</td>
 									<td class="text-end text-nowrap">{{ money(totals().net) }}</td>
 								</tr>

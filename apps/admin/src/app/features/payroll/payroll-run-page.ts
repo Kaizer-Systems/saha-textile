@@ -134,6 +134,16 @@ export class PayrollRunPage {
 		return chart ? payingFrom(chart) : [];
 	});
 	readonly totals = computed(() => payrollTotals(this.run.data()?.rows ?? []));
+	/**
+	 * The run's Sales commission (Salesman and commission brief): what is inside the gross, and what was taken back as a
+	 * deduction. Each column shows only on a run that has it, so a business without commission sees the table as before.
+	 */
+	readonly commission = computed(() => {
+		const rows = this.run.data()?.rows ?? [];
+		const earnedPaise = rows.reduce((sum, row) => sum + (row.commission?.earnedPaise ?? 0), 0);
+		const deductionPaise = rows.reduce((sum, row) => sum + (row.commission?.deductionPaise ?? 0), 0);
+		return { earnedPaise, deductionPaise, any: earnedPaise > 0, deducted: deductionPaise > 0 };
+	});
 
 	/** Payfix: the day the pay (or the bonus) left the bank, picked in the admin's calendar. */
 	pickPaidOn(target: 'run' | 'bonus', choice: PeriodChoice): void {

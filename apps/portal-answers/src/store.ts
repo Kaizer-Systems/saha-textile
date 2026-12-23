@@ -66,6 +66,11 @@ export interface HistoryLine {
 	reason: string | null;
 }
 
+/** A history line as the developer's JSON download keeps it: with the hash of the words it was given for. */
+export interface ExportedHistoryLine extends HistoryLine {
+	qhash: string;
+}
+
 export interface Comment {
 	id: number;
 	replyTo: number | null;
@@ -111,6 +116,23 @@ export type ResolveResult =
 	| { kind: 'missing' };
 export type SeedResult =
 	{ kind: 'loaded'; seq: number } | { kind: 'already'; at: string } | { kind: 'busy'; qkeys: string[] };
+
+/** Everything another answers file held (the developer's JSON download, flattened), to restore as it was. */
+export interface ImportData {
+	seq: number;
+	exportedAt: string;
+	answers: Answer[];
+	/** Oldest first within each question. */
+	history: { qkey: string; line: ExportedHistoryLine }[];
+	/** By id, so a reply always follows what it replies to. */
+	comments: { qkey: string; comment: Comment }[];
+}
+export interface ImportCounts {
+	answers: number;
+	history: number;
+	comments: number;
+}
+export type ImportResult = { kind: 'imported'; counts: ImportCounts } | { kind: 'not_empty' };
 
 /** Each step brings the file one version forward (`user_version`); every statement is safe to run twice. */
 const MIGRATIONS = [
@@ -190,8 +212,8 @@ const historyRow = z
 	})
 	.transform((row) => ({
 		qkey: row.qkey,
-		qhash: row.qhash,
 		line: {
+			qhash: row.qhash,
 			rev: row.rev,
 			action: row.action,
 			by: row.by_role,
@@ -202,7 +224,7 @@ const historyRow = z
 			statusNote: row.status_note,
 			cells: row.cells,
 			reason: row.reason,
-		} satisfies HistoryLine,
+		} satisfies ExportedHistoryLine,
 	}));
 
 const COMMENT_COLUMNS =
@@ -240,7 +262,10 @@ export class AnswersStore {
 		const file = join(dir, 'answers.db');
 		const db = new DatabaseSync(file);
 		chmodSync(file, 0o600);
-		db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;');
+		// Temporary tables in memory: the server's root file system is read-only, and only the data folder is written.
+		db.exec(
+			'PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON; PRAGMA temp_store = MEMORY;',
+		);
 		const version = z.object({ user_version: z.number() }).parse(db.prepare('PRAGMA user_version').get());
 		for (let step = version.user_version; step < MIGRATIONS.length; step++) {
 			db.exec('BEGIN IMMEDIATE');
@@ -312,7 +337,37 @@ export class AnswersStore {
 		};
 	}
 
-	/** Writes the answer and its history line; the caller holds the transaction. */
+	private insertAnswer(qkey: string, rev: number, content: AnswerContent, email: string, by: Role, at: string): void {
+		this.db
+			.prepare(
+				`INSERT INTO answers (qkey, rev, ticked, note, status, status_note, cells, qhash, by_email, by_role, at)
+				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+				 ON CONFLICT (qkey) DO UPDATE SET rev = excluded.rev, ticked = excluded.ticked, note = excluded.note,
+				 status = excluded.status, status_note = excluded.status_note, cells = excluded.cells,
+				 qhash = excluded.qhash, by_email = excluded.by_email, by_role = excluded.by_role, at = excluded.at`,
+			)
+			.run(qkey, rev, ...columnsOf(content), email, by, at);
+	}
+
+	private insertHistory(
+		qkey: string,
+		rev: number,
+		action: Action,
+		content: AnswerContent,
+		email: string,
+		by: Role,
+		at: string,
+		reason: string | null,
+	): void {
+		this.db
+			.prepare(
+				`INSERT INTO history (qkey, rev, action, ticked, note, status, status_note, cells, qhash, by_email, by_role, at, reason)
+				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			)
+			.run(qkey, rev, action, ...columnsOf(content), email, by, at, reason);
+	}
+
+	/** Writes the answer (rev 0: history only) and its history line; the caller holds the transaction. */
 	private write(
 		qkey: string,
 		rev: number,
@@ -322,33 +377,8 @@ export class AnswersStore {
 		action: Action,
 		reason: string | null,
 	): Answer {
-		const values = [
-			JSON.stringify(content.ticked),
-			content.note,
-			content.status,
-			content.statusNote,
-			JSON.stringify(content.cells),
-			content.qhash,
-			person.email,
-			person.role,
-			at,
-		] as const;
-		if (rev > 0)
-			this.db
-				.prepare(
-					`INSERT INTO answers (qkey, rev, ticked, note, status, status_note, cells, qhash, by_email, by_role, at)
-					 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-					 ON CONFLICT (qkey) DO UPDATE SET rev = excluded.rev, ticked = excluded.ticked, note = excluded.note,
-					 status = excluded.status, status_note = excluded.status_note, cells = excluded.cells,
-					 qhash = excluded.qhash, by_email = excluded.by_email, by_role = excluded.by_role, at = excluded.at`,
-				)
-				.run(qkey, rev, ...values);
-		this.db
-			.prepare(
-				`INSERT INTO history (qkey, rev, action, ticked, note, status, status_note, cells, qhash, by_email, by_role, at, reason)
-				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			)
-			.run(qkey, rev, action, ...values, reason);
+		if (rev > 0) this.insertAnswer(qkey, rev, content, person.email, person.role, at);
+		this.insertHistory(qkey, rev, action, content, person.email, person.role, at, reason);
 		return { qkey, rev, ...content, by: person.role, at, from: action === 'import' ? 'pdf' : null };
 	}
 
@@ -383,7 +413,7 @@ export class AnswersStore {
 			const content: AnswerContent =
 				before === undefined
 					? { ticked: [], note: '', status: null, statusNote: '', cells: {}, qhash: blankHash }
-					: contentOf(historyRow.parse(before));
+					: contentOf(historyRow.parse(before).line);
 			const answer = this.write(qkey, rev + 1, content, person, at, 'undo', null);
 			return { kind: 'undone', answer, seq: this.bumpSeq() };
 		});
@@ -394,12 +424,15 @@ export class AnswersStore {
 		return this.db
 			.prepare(`SELECT ${HISTORY_COLUMNS} FROM history WHERE qkey = ? ORDER BY id DESC`)
 			.all(qkey)
-			.map((row) => historyRow.parse(row).line);
+			.map((row) => {
+				const { qhash: _qhash, ...line } = historyRow.parse(row).line;
+				return line;
+			});
 	}
 
-	/** Every question's history, newest first, by question. */
-	allHistory(): Record<string, HistoryLine[]> {
-		const out: Record<string, HistoryLine[]> = {};
+	/** Every question's history, newest first, by question, each line with its words' hash (for the download). */
+	allHistory(): Record<string, ExportedHistoryLine[]> {
+		const out: Record<string, ExportedHistoryLine[]> = {};
 		for (const row of this.db.prepare(`SELECT ${HISTORY_COLUMNS} FROM history ORDER BY id DESC`).all()) {
 			const { qkey, line } = historyRow.parse(row);
 			(out[qkey] ??= []).push(line);
@@ -503,9 +536,62 @@ export class AnswersStore {
 			return { kind: 'loaded', seq: this.bumpSeq() };
 		});
 	}
+
+	/**
+	 * Restores another answers file (the Mac's, moved to the server) as it was: the same revisions, times and roles,
+	 * comments with the same ids, and the same `seq`. Only into an empty file, in one transaction. Nobody's email is in
+	 * the download, so restored lines keep none (an undo of a restored save is refused). A `meta` line says when.
+	 */
+	importAll(data: ImportData, at: string): ImportResult {
+		return this.tx(() => {
+			const used = z
+				.object({ total: z.number() })
+				.parse(
+					this.db
+						.prepare(
+							'SELECT (SELECT COUNT(*) FROM answers) + (SELECT COUNT(*) FROM history) + (SELECT COUNT(*) FROM comments) AS total',
+						)
+						.get(),
+				);
+			if (used.total > 0) return { kind: 'not_empty' };
+			for (const answer of data.answers)
+				this.insertAnswer(answer.qkey, answer.rev, answer, '', answer.by, answer.at);
+			for (const { qkey, line } of data.history)
+				this.insertHistory(qkey, line.rev, line.action, line, '', line.by, line.at, line.reason);
+			for (const { qkey, comment } of data.comments) {
+				const resolved =
+					comment.resolved === null ? [null, null, null] : ['', comment.resolved.by, comment.resolved.at];
+				this.db
+					.prepare(
+						`INSERT INTO comments (id, qkey, reply_to, text, by_email, by_role, at, resolved_by, resolved_role, resolved_at)
+						 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+					)
+					.run(comment.id, qkey, comment.replyTo, comment.text, '', comment.by, comment.at, ...resolved);
+			}
+			const meta = this.db.prepare('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)');
+			meta.run('seq', String(data.seq));
+			meta.run('imported', JSON.stringify({ at, exportedAt: data.exportedAt }));
+			return {
+				kind: 'imported',
+				counts: { answers: data.answers.length, history: data.history.length, comments: data.comments.length },
+			};
+		});
+	}
 }
 
-function contentOf(row: { qhash: string; line: HistoryLine }): AnswerContent {
-	const { ticked, note, status, statusNote, cells } = row.line;
-	return { ticked, note, status, statusNote, cells, qhash: row.qhash };
+function contentOf(line: AnswerContent): AnswerContent {
+	const { ticked, note, status, statusNote, cells, qhash } = line;
+	return { ticked, note, status, statusNote, cells, qhash };
+}
+
+/** An answer's own columns, in the tables' order. */
+function columnsOf(content: AnswerContent) {
+	return [
+		JSON.stringify(content.ticked),
+		content.note,
+		content.status,
+		content.statusNote,
+		JSON.stringify(content.cells),
+		content.qhash,
+	] as const;
 }

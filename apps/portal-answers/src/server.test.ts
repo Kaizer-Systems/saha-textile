@@ -8,7 +8,7 @@ import { accessTeam, sampleQuestions, tempFolder } from '../test/kit.js';
 import { ACCESS_HEADER, AccessCheck } from './access.js';
 import { EventHub } from './events.js';
 import { type QuestionsFile } from './questions.js';
-import { BODY_LIMIT, createHandler } from './server.js';
+import { BODY_LIMIT, IMPORT_LIMIT, createHandler } from './server.js';
 import type { Settings } from './settings.js';
 import { AnswersStore } from './store.js';
 import { type WordCode, loadWordCode } from './word-export.js';
@@ -485,6 +485,106 @@ describe('downloads', () => {
 			'attachment; filename="saha-textile-ca-answers-r2-2026-12-23.docx"',
 		);
 		expect(file.text.startsWith('PK')).toBe(true);
+	});
+});
+
+describe('moving answers to the server', () => {
+	/** The Mac's answers, as its JSON download. */
+	async function macDownload(): Promise<Record<string, unknown>> {
+		const mac = await app();
+		await post(mac, '/live/answers', answerBody(mac, 'r2:A1.1', { ticked: ['b'] }), AS_OWNER);
+		await post(mac, '/live/answers', answerBody(mac, 'r2:A1.1', { baseRev: 1, ticked: ['a'] }), AS_CA);
+		await post(mac, '/live/comments', { qkey: 'r2:A1.1', text: 'Why?' }, AS_CA);
+		await post(mac, '/live/comments', { qkey: 'r2:A1.1', text: 'Because.', replyTo: 1 }, AS_OWNER);
+		await post(mac, '/live/comments/resolve', { id: 1 });
+		return (await call(mac, '/live/download.json')).json();
+	}
+
+	it('restores the developer’s download into an empty server as it was, once', async () => {
+		const download = await macDownload();
+		const server = await app();
+		expect((await post(server, '/live/import', download, AS_OWNER)).json()).toMatchObject({
+			error: 'developer_only',
+		});
+		const imported = await post(server, '/live/import', download, { origin: DEV_ORIGIN });
+		expect(imported.status).toBe(200);
+		expect(imported.json()).toEqual({ imported: { answers: 1, history: 2, comments: 2 } });
+		const again = (await call(server, '/live/download.json')).json();
+		expect({ ...again, exportedAt: null }).toEqual({ ...download, exportedAt: null });
+		const twice = await post(server, '/live/import', download);
+		expect(twice.status).toBe(409);
+		expect(twice.json()).toMatchObject({ error: 'not_empty' });
+	});
+
+	it('refuses questions the page does not hold, a file that does not hold together, and nothing is written', async () => {
+		const download = await macDownload();
+		const server = await app();
+		const rounds = download['rounds'] as {
+			answers: Record<string, unknown>;
+			comments: Record<string, unknown[]>;
+		}[];
+		const first = rounds[0];
+		if (first === undefined) throw new Error('no round');
+		const unknown = await post(server, '/live/import', {
+			...download,
+			rounds: [{ ...first, answers: { ...first.answers, 'r2:Z9': first.answers['r2:A1.1'] } }],
+		});
+		expect(unknown.status).toBe(404);
+		expect(unknown.json()).toMatchObject({ error: 'no_question', message: expect.stringContaining('r2:Z9') });
+		const stray = await post(server, '/live/import', {
+			...download,
+			rounds: [
+				{
+					...first,
+					comments: {
+						'r2:A1.1': first.comments['r2:A1.1']?.slice(0, 1),
+						'r2:A1.2': first.comments['r2:A1.1']?.slice(1),
+					},
+				},
+			],
+		});
+		expect(stray.json()).toMatchObject({ error: 'invalid', message: expect.stringContaining('comment') });
+		expect((await post(server, '/live/import', { rounds: 'none' })).status).toBe(400);
+		expect(server.store.state()).toMatchObject({ seq: 0, answers: {}, history: {}, comments: {} });
+	});
+
+	it('takes a whole answers file of up to 5 MB on this address only', async () => {
+		const server = await app();
+		const big = {
+			exportedAt: 'x',
+			seq: 0,
+			rounds: [
+				{
+					key: 'r2',
+					title: 't',
+					answers: {},
+					history: {},
+					comments: {
+						'r2:A1.1': [
+							{
+								id: 1,
+								replyTo: null,
+								text: 'x'.repeat(BODY_LIMIT * 2),
+								by: 'ca',
+								at: 'x',
+								resolved: null,
+							},
+						],
+					},
+				},
+			],
+		};
+		expect((await post(server, '/live/import', big)).json()).toEqual({
+			imported: { answers: 0, history: 0, comments: 1 },
+		});
+		const tooBig = await post(server, '/live/import', { pad: 'x'.repeat(IMPORT_LIMIT) });
+		expect(tooBig.json()).toEqual({ error: 'too_large', message: 'The body is larger than 5120 KB.' });
+		const answer = await post(
+			server,
+			'/live/answers',
+			answerBody(server, 'r2:A1.1', { note: 'x'.repeat(BODY_LIMIT) }),
+		);
+		expect(answer.json()).toMatchObject({ error: 'too_large', message: 'The body is larger than 64 KB.' });
 	});
 });
 

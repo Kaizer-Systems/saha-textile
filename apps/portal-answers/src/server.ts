@@ -7,10 +7,13 @@ import type { EventHub } from './events.js';
 import { type Question, type QuestionsFile, cellProblem, tickProblem } from './questions.js';
 import { ROLE_LABELS, type Settings, messageOf } from './settings.js';
 import { type AnswersStore, type Person, STATUSES } from './store.js';
+import { exportAll, flatten, importProblems, transferSchema, unknownQuestions } from './transfer.js';
 import { type WordCode, questionnaireOf, wordAnswers } from './word-export.js';
 
 /** The largest POST body taken. */
 export const BODY_LIMIT = 64 * 1024;
+/** The largest import taken (`POST /live/import`, a whole answers file). */
+export const IMPORT_LIMIT = 5 * 1024 * 1024;
 /** Who a request from this computer is, when PORTAL_ANSWERS_ALLOW_LOCAL=1: the developer (no email is known). */
 export const THIS_COMPUTER: Person = { email: 'this computer', role: 'developer' };
 const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
@@ -133,15 +136,19 @@ export function createHandler(deps: AppDeps): (req: IncomingMessage, res: Server
 		}
 	}
 
-	async function jsonBody<T extends z.ZodType>(req: IncomingMessage, schema: T): Promise<z.infer<T>> {
+	async function jsonBody<T extends z.ZodType>(
+		req: IncomingMessage,
+		schema: T,
+		limit: number = BODY_LIMIT,
+	): Promise<z.infer<T>> {
 		const type = headerOf(req, 'content-type')?.split(';', 1).join('').trim().toLowerCase();
 		if (type !== 'application/json')
 			throw new Refusal(415, 'content_type', 'Send the body as JSON (content-type: application/json).');
 		if (headerOf(req, 'x-portal-answers') !== '1')
 			throw new Refusal(403, 'header', 'The x-portal-answers: 1 header is missing.');
 		if (!originAllowed(req)) throw new Refusal(403, 'origin', 'This address takes changes from its own site only.');
-		const raw = await readBody(req, BODY_LIMIT);
-		if (raw === null) throw new Refusal(413, 'too_large', 'The body is larger than 64 KB.');
+		const raw = await readBody(req, limit);
+		if (raw === null) throw new Refusal(413, 'too_large', `The body is larger than ${limit / 1024} KB.`);
 		let value: unknown;
 		try {
 			value = JSON.parse(raw.toString('utf8'));
@@ -161,7 +168,7 @@ export function createHandler(deps: AppDeps): (req: IncomingMessage, res: Server
 
 	function developerOnly(person: Person): void {
 		if (person.role !== 'developer')
-			throw new Refusal(403, 'developer_only', 'Only the developer can download the answers.');
+			throw new Refusal(403, 'developer_only', 'Only the developer can download or import the answers.');
 	}
 
 	/** Pushes a comment's new counts to every open stream. */
@@ -252,24 +259,37 @@ export function createHandler(deps: AppDeps): (req: IncomingMessage, res: Server
 			'GET /live/download.json',
 			({ res, person }) => {
 				developerOnly(person);
-				const state = deps.store.state();
-				const history = deps.store.allHistory();
-				const comments = deps.store.allComments();
 				const now = deps.now();
-				const inRound = <T>(record: Record<string, T>, round: string): Record<string, T> =>
-					Object.fromEntries(Object.entries(record).filter(([qkey]) => qkey.startsWith(`${round}:`)));
-				const rounds = deps.questions.rounds.map((round) => ({
-					key: round.key,
-					title: round.title,
-					answers: inRound(state.answers, round.key),
-					history: inRound(history, round.key),
-					comments: inRound(comments, round.key),
-				}));
 				res.writeHead(200, {
 					'content-type': 'application/json; charset=utf-8',
 					'content-disposition': `attachment; filename="saha-textile-ca-answers-${DAY.format(now)}.json"`,
 				});
-				res.end(JSON.stringify({ exportedAt: now.toISOString(), seq: state.seq, rounds }, null, '\t'));
+				res.end(JSON.stringify(exportAll(deps.store, deps.questions, now), null, '\t'));
+			},
+		],
+		[
+			'POST /live/import',
+			async ({ req, res, person }) => {
+				developerOnly(person);
+				const data = flatten(await jsonBody(req, transferSchema, IMPORT_LIMIT));
+				const unknown = unknownQuestions(data, deps.questions);
+				if (unknown.length > 0)
+					throw new Refusal(
+						404,
+						'no_question',
+						`${unknown.length} questions in the file are not on the page (${unknown.join(', ')}); nothing was imported.`,
+					);
+				const problems = importProblems(data);
+				if (problems.length > 0)
+					throw new Refusal(400, 'invalid', `${problems.join('; ')}; nothing was imported.`);
+				const result = deps.store.importAll(data, at());
+				if (result.kind === 'not_empty')
+					throw new Refusal(
+						409,
+						'not_empty',
+						'This server already holds answers, history or comments; nothing was imported.',
+					);
+				sendJson(res, 200, { imported: result.counts });
 			},
 		],
 		[

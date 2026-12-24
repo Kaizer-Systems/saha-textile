@@ -295,6 +295,7 @@ export class TransfersService implements OnModuleInit {
 				title: [fact.title['en'] ?? Object.values(fact.title)[0] ?? fact.sku, fact.optionsLabel]
 					.filter(Boolean)
 					.join(' · '),
+				// Follows the product until Dispatch reads it again (`hsnNow`).
 				hsn: fact.hsnCode,
 				soldBy: fact.soldBy,
 				quantity: line.quantity,
@@ -874,11 +875,12 @@ export class TransfersService implements OnModuleInit {
 		if (!sender || !receiver || sender.gstin === receiver.gstin)
 			return { crossGstin: false, ewayValueINR: estimated };
 		const fallback = await this.defaultLocation();
+		const hsnNow = await this.hsnNow(transfer);
 		const lines = [];
 		for (const line of transfer.lines) {
 			const open = await this.layersAt(line.variantId, transfer.fromLocationId, fallback);
 			const valueINR = fifoDraw(open, line.quantity, line.soldBy).valueINR;
-			lines.push({ sku: line.sku, hsn: line.hsn, quantity: line.quantity, valueINR });
+			lines.push({ sku: line.sku, hsn: hsnNow(line), quantity: line.quantity, valueINR });
 		}
 		// Judged as if it left today: the day it leaves is not known yet.
 		const built = branchInvoice(
@@ -888,6 +890,20 @@ export class TransfersService implements OnModuleInit {
 			await hsnRates(this.templates),
 		);
 		return { crossGstin: true, ewayValueINR: built.problems.length ? estimated : built.totalINR };
+	}
+
+	/**
+	 * The HSN each line's piece is sold under now. A line copies it when the transfer is asked for, and Dispatch reads it
+	 * again, so a code put right in between is the one its papers print; the line then keeps it as issued. Receive reads it
+	 * once more for the tax on pieces lost, so stock already on its way with no code, or one with no rate, isn't stuck. A
+	 * piece no longer found keeps the line's own.
+	 */
+	private async hsnNow(transfer: StockTransfer): Promise<(line: TransferLine) => string | null> {
+		const facts = await this.items.items(transfer.lines.map((line) => line.variantId));
+		return (line) => {
+			const fact = facts.get(line.variantId);
+			return fact ? fact.hsnCode : line.hsn;
+		};
 	}
 
 	private async registrationOf(location: Location | undefined) {
@@ -934,6 +950,7 @@ export class TransfersService implements OnModuleInit {
 		if (blockers.length) throw refuse(`transfer_cannot_dispatch:${blockers.join(',')}`);
 		const all = await this.locations.list();
 		const fallback = await this.defaultLocation();
+		const hsnNow = await this.hsnNow(transfer);
 		const lines: TransferLine[] = [];
 		for (const line of transfer.lines) {
 			const open = await this.layersAt(line.variantId, transfer.fromLocationId, fallback);
@@ -964,7 +981,7 @@ export class TransfersService implements OnModuleInit {
 				},
 				context,
 			);
-			lines.push({ ...line, drawn, valueINR: drawnValueINR(drawn) });
+			lines.push({ ...line, hsn: hsnNow(line), drawn, valueINR: drawnValueINR(drawn) });
 		}
 		const valueINR = Math.round(lines.reduce((sum, l) => sum + (l.valueINR as number) * 100, 0)) / 100;
 		const { sender, receiver } = await this.registrations(all, transfer.fromLocationId, transfer.toLocationId);
@@ -1081,6 +1098,7 @@ export class TransfersService implements OnModuleInit {
 			const lost: Parameters<typeof transitLossInputTax>[0][number][] = [];
 			let arrivedPaise = 0;
 			let short = false;
+			const hsnNow = await this.hsnNow(transfer);
 			for (const line of transfer.lines) {
 				const count = counted.get(line.lineId);
 				if (!count) throw refuse(`transfer_count_missing:${line.sku}`);
@@ -1090,7 +1108,8 @@ export class TransfersService implements OnModuleInit {
 				const split = splitArrived(line.drawn, count.arrived);
 				lost.push({
 					sku: line.sku,
-					hsn: line.hsn,
+					// The code now, else the one it left with; the line itself stays as its challan printed it.
+					hsn: hsnNow(line) ?? line.hsn,
 					shortQuantity: line.quantity - count.arrived,
 					shortValueINR: split.shortValueINR,
 					short: split.short,

@@ -239,6 +239,8 @@ Every price is stored in whole rupees, tax included, and only in rupees. Other c
 
 The HSN code decides the GST rate and is printed on every invoice. A line's code is the first one found among the variant's own, the product's, and the main category's. The rate for a code comes from the installed GST rate list by HSN and price band (`RS-HSN-RATES`, see [Tax rule sets](../accounts/tax-rule-sets.md)), looked up on the document's date; the product form holds no rate.
 
+The same rule (core `hsnSoldUnder`) answers everywhere a piece's code is read: the tax invoice, purchase orders and entries ("our HSN"), stock adjustments and counts, transfers and their branch invoices, and a bundle's checks. An issued paper keeps the code it was issued with.
+
 - The HSN field shows where its code comes from: "From Tant (5208)" when it follows the category, or that it is the product's own code and what the category has.
 - Changing the main category refills the HSN from the chosen category. When that replaces a different code, the popup **Category changed: check the HSN** offers **Put back** the old code, **Enter manually**, or **Keep** the category's. It also names the change to "Can be returned", which follows the chosen category again. Nothing is saved until the form is saved.
 - A product with no code on any of the three levels cannot go live.

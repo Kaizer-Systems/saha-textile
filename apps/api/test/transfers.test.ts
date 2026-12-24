@@ -594,6 +594,23 @@ describe('packing and dispatch (N5)', () => {
 		await expect(s.service.pack(asked.id, pack(asked), s.principal, NOW)).rejects.toThrow('transfer_not_packing');
 	});
 
+	it('prints the HSN the piece is sold under when it leaves, not the one it was asked for with (R5-08)', async () => {
+		const s = setup();
+		const t = await packing(s, ask({ toLocationId: 'loc_aga', lines: [{ variantId: 'v_mul', quantity: 10 }] }));
+		expect(t.lines[0]!.hsn).toBeNull();
+		const mul = FACTS['v_mul']!;
+		try {
+			mul['hsnCode'] = '5208';
+			const sent = await s.service.pack(t.id, pack(t), s.principal, NOW);
+			expect([sent.branchInvoice?.taxableINR, sent.branchInvoice?.igstINR]).toEqual([120, 6]);
+			// Issued: a later change of the product's code never reaches it.
+			mul['hsnCode'] = '5407';
+			expect((await s.service.view(t.id, s.principal)).lines[0]!.hsn).toBe('5208');
+		} finally {
+			mul['hsnCode'] = null;
+		}
+	});
+
 	it('to another GSTIN supplies at cost with IGST on a branch invoice from the sender’s series (N8)', async () => {
 		const s = setup();
 		const t = await packing(s, ask({ toLocationId: 'loc_aga' }));
@@ -771,6 +788,29 @@ describe('receiving (N6)', () => {
 				NOW,
 			),
 		).rejects.toThrow('transfer_hsn_missing:MUL-WHT');
+		// Typed on the product afterwards, the same count is taken: stock on its way is never stuck. Hand-worked: 2 of the 10
+		// tenths short, 24 at 5% = 1.20. The line stays as its challan printed it (R5-08).
+		const malmal = FACTS['v_mul']!;
+		try {
+			malmal['hsnCode'] = '5208';
+			const got = await bare.service.receive(
+				m.id,
+				{
+					lines: [{ lineId: m.lines[0]!.lineId, arrived: 8, damaged: 0, note: '' }],
+					short: 'transit_loss',
+					version: m.version,
+				},
+				bare.principal,
+				NOW,
+			);
+			expect([got.status, got.lostInputTax, got.lines[0]!.hsn]).toEqual([
+				'received_short',
+				{ cgstINR: 0.6, sgstINR: 0.6 },
+				null,
+			]);
+		} finally {
+			malmal['hsnCode'] = null;
+		}
 		// Nothing arrived: the whole line is lost, and its input tax (5% of 8,200) taken back.
 		const none = setup();
 		const z = await inTransit(none);

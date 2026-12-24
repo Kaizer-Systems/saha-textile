@@ -588,6 +588,7 @@ export interface StockItemFacts {
 	soldBy: 'piece' | 'metre';
 	madeToOrder: boolean;
 	tracked: boolean;
+	/** The code the piece is sold under now (`hsnSoldUnder`): its variant's, its product's or its main category's. */
 	hsnCode: string | null;
 	categoryIds: string[];
 	categoryName: string | null;

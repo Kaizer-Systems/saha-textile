@@ -38,6 +38,11 @@ export const TransferLine = z.object({
 	productId: Id,
 	sku: z.string(),
 	title: z.string(),
+	/**
+	 * The code the piece is sold under, copied when the transfer is asked for. It follows the product until the transfer
+	 * leaves (Dispatch reads it again), then stays as its papers printed it, on purpose. Receive works out the tax on
+	 * pieces lost with the code of that moment.
+	 */
 	hsn: z.string().nullable().default(null),
 	soldBy: z.enum(['piece', 'metre']).default('piece'),
 	/** Asked for (tenths of a metre for fabric). */

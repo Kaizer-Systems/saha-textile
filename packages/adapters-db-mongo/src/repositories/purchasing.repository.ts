@@ -65,6 +65,7 @@ import {
 	LAW_YEARS,
 	financialYearOfDay,
 	gstYearOf,
+	hsnSoldUnder,
 	istDay,
 	istDayBounds,
 	normalizeBillNumber,
@@ -1743,6 +1744,8 @@ interface ItemRow {
 	variantCount?: number;
 }
 
+type CategoryFacts = { _id: string; name?: Record<string, string>; hsnCode?: string | null };
+
 const productLookup: PipelineStage[] = [
 	{
 		$lookup: {
@@ -1812,7 +1815,7 @@ async function variantsAt(at: StockPlaceFilter): Promise<string[]> {
 export class MongoStockReadRepository implements StockReadRepository {
 	private async labels(
 		rows: readonly ItemRow[],
-	): Promise<{ options: Map<string, string>; categories: Map<string, string> }> {
+	): Promise<{ options: Map<string, string>; categories: Map<string, { name: string; hsnCode: string | null }> }> {
 		const attributeCodes = new Set(
 			rows.flatMap((row) => (row.optionSelections ?? []).map((pick) => pick.attributeCode)),
 		);
@@ -1826,8 +1829,8 @@ export class MongoStockReadRepository implements StockReadRepository {
 						.exec()
 				: Promise.resolve([]),
 			categoryIds.size
-				? CategoryModel.find({ _id: { $in: [...categoryIds] } }, { name: 1 })
-						.lean<Array<{ _id: string; name?: Record<string, string> }>>()
+				? CategoryModel.find({ _id: { $in: [...categoryIds] } }, { name: 1, hsnCode: 1 })
+						.lean<CategoryFacts[]>()
 						.exec()
 				: Promise.resolve([]),
 		]);
@@ -1846,9 +1849,9 @@ export class MongoStockReadRepository implements StockReadRepository {
 		return {
 			options,
 			categories: new Map(
-				categories.map((category: { _id: string; name?: Record<string, string> }) => [
+				categories.map((category: CategoryFacts) => [
 					category._id,
-					category.name?.en ?? '',
+					{ name: category.name?.en ?? '', hsnCode: category.hsnCode ?? null },
 				]),
 			),
 		};
@@ -1858,6 +1861,7 @@ export class MongoStockReadRepository implements StockReadRepository {
 		const { options, categories } = await this.labels(rows);
 		return rows.map((row) => {
 			const sale = row.salePriceINR ?? null;
+			const category = categories.get(row.p.categoryIds?.[0] ?? '');
 			return {
 				variantId: row._id,
 				productId: row.productId,
@@ -1872,9 +1876,9 @@ export class MongoStockReadRepository implements StockReadRepository {
 				soldBy: row.p.soldBy ?? 'piece',
 				madeToOrder: Boolean(row.p.madeToOrder),
 				tracked: row.stock?.tracked !== false,
-				hsnCode: row.taxProfile?.hsnCode ?? row.p.hsnCode ?? null,
+				hsnCode: hsnSoldUnder(row.taxProfile?.hsnCode, row.p.hsnCode, category?.hsnCode),
 				categoryIds: row.p.categoryIds ?? [],
-				categoryName: categories.get(row.p.categoryIds?.[0] ?? '') ?? null,
+				categoryName: category?.name ?? null,
 				sellingPriceINR: sale ?? row.priceINR,
 				mrpINR: row.compareAtPriceINR ?? null,
 				onHand: row.stock?.quantity ?? 0,

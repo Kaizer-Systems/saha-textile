@@ -263,6 +263,13 @@ rates), so they are checked against the provider's invoice.
 
 **A gateway's fees on disputes and PayPal refunds** are already in the books with those entries. They count as booked beside the month's payouts (`InputTaxDocuments.gatewayFees`), so type them as **Kept from payouts**: Match then books nothing for them.
 
+**A bank's own invoice.** Banks send a GST invoice for their charges too. Under **Provider** pick the bank account, and under **Fee invoices from** the supplier the bank is, with its GSTIN. The charges are in the books already, from the account's statement and from money received from abroad, so the lines don't ask how they were paid, and **Match** moves no money:
+
+- The invoice's total must be what the account paid in charges that month, GST included; otherwise Save and Match are refused with both amounts (`fee_invoice_bank_total_differs`). Accept the month's bank charges on the statement first.
+- Where the split differs (a charge booked without its GST, or IGST in place of CGST and SGST), the difference posts once between Bank charges and the Input ledgers (`bankInvoicePosting`).
+
+It is kept as `methodRowId: 'bank:<ledger id>'` (`bankInvoiceOf`), one for each account and month, and counts at the location its charges are booked at. Undoing the acceptance of a statement line does not look at the invoice: undo the invoice's match first.
+
 **Once in the books.** The invoice's number is checked against the [register of supplier papers](../admin/purchases-and-stock.md#one-register-of-supplier-papers) at Save and held from Match until the match is undone, so it can't also stand as an expense bill, a purchase entry or a petty cash bill (`bill_seen_before`). With charges to be paid, the expense bill it makes holds the number.
 
 The difference between the invoice's kept charges and what the payouts booked posts against the provider's clearing, each side by its own sign (`feeAdjustmentPosting`). The GST split follows the supplier's State against the booking location's. See [Payment methods](./payment-methods.md#fee-invoices-and-charges).

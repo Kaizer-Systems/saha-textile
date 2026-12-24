@@ -1,6 +1,7 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { DATA_MIGRATIONS, getMongoose } from '@saha-textile/adapters-db-mongo';
 import {
+	bankInvoiceOf,
 	type ExpenseBill,
 	ExpenseBillPayWrite,
 	ExpenseBillWrite,
@@ -33,7 +34,7 @@ import { ONE_STORE_GSTIN, oneStore, supplierOf } from './accuracy/one-store';
  * What each GSTR-3B claimed, on the real books: a bill claimed in May and cancelled in June gives its credit back in
  * June's return, once; a bill booked after its month's return waits until a 2B shows it; the release step writes the
  * same lists on returns approved before they were kept; a provider's fee invoice is claimed through its own 2B line, once,
- * while a bank charge with no invoice is listed; and a bill whose credit was written off as time-barred leaves the input
+ * while a bank's charge is listed until its own invoice is matched; and a bill whose credit was written off as time-barred leaves the input
  * tax once when it is cancelled.
  *
  *   bash .claude/audit-verdict-23dec/dbtest.sh saha_textile_s27_credit_test pnpm --filter @saha-textile/api exec vitest run test/gst-credit-claimed-replica-set.test.ts
@@ -237,7 +238,7 @@ describe.skipIf(!canRun())('what a GSTR-3B claimed on each bill', { timeout: 60_
 		expect(await inputCgst('2026-08-05')).toBe(rs(900 + 1_800 - 1_800 + 450));
 	});
 
-	it('claims a provider’s fee invoice once, through its own 2B line, and lists a bank charge with no invoice', async () => {
+	it('claims a provider’s fee invoice once, through its own 2B line, and lists a bank’s charge until its own invoice is matched', async () => {
 		at('2026-08-20');
 		const before = await inputCgst('2026-08-20');
 		const methods = service(app, PaymentMethodsService);
@@ -289,10 +290,32 @@ describe.skipIf(!canRun())('what a GSTR-3B claimed on each bill', { timeout: 60_
 			.get<TransactionManagerPort>(TRANSACTION_MANAGER, { strict: false })
 			.withTransaction((context) => service(app, LedgerService).post(charge, context, null));
 		at('2026-09-05');
-		await import2b('2026-08', [['FEE/8', '2026-08-12', 4_000]]);
-		const august = await month('2026-08', '2026-09-05');
-		expect(moves(august)).toEqual([['claimed', 'FEE/8', rs(360), rs(360)]]);
-		expect(waiting(august)).toEqual([['charge_without_invoice', '2026-08', rs(9)]]);
+		await import2b('2026-08', [
+			['FEE/8', '2026-08-12', 4_000],
+			['BANK/8', '2026-08-31', 100],
+		]);
+		await file('GSTR-1', '2026-08', '2026-09-05');
+		expect(waiting(await prepare('GSTR-3B', '2026-08'))).toEqual([['charge_without_invoice', '2026-08', rs(9)]]);
+		// The bank's invoice comes: matched twice at once, it claims what the statement booked and moves no money.
+		const bankInvoice = (taxableINR: number, gstINR: number) =>
+			FeeInvoiceWrite.parse({
+				methodRowId: bankInvoiceOf(bankId),
+				supplierId,
+				month: '2026-08',
+				number: 'BANK/8',
+				date: '2026-08-31',
+				lines: [{ what: 'Charges', taxableINR, gstINR, how: 'debitedFromBank' }],
+			});
+		const money = (await books.trial('2026-09-05'))['HDFC current account'];
+		const bank = await fees.create(bankInvoice(100, 18), owner);
+		await raceAtOnce(2, () => fees.match(bank.id, owner));
+		expect((await books.trial('2026-09-05'))['HDFC current account']).toBe(money);
+		const august = await file('GSTR-3B', '2026-08', '2026-09-05');
+		expect(moves(august)?.sort()).toEqual([
+			['claimed', 'BANK/8', rs(9), rs(9)],
+			['claimed', 'FEE/8', rs(360), rs(360)],
+		]);
+		expect(waiting(august)).toEqual([]);
 
 		// Its return filed, the match can't be undone: the provider's next invoice or note corrects it.
 		await expect(fees.unmatch(invoice.id, { reason: 'Wrong provider', on: '2026-09-05' }, owner)).rejects.toThrow(

@@ -277,9 +277,18 @@ export const FeeInvoiceLine = z.object({
 });
 export type FeeInvoiceLine = z.infer<typeof FeeInvoiceLine>;
 
+/** A bank's own monthly invoice for its charges is kept under its account's ledger, in place of a payment method's row. */
+const BANK_INVOICE = 'bank:';
+export const bankInvoiceOf = (ledgerId: string): string => `${BANK_INVOICE}${ledgerId}`;
+/** The ledger of the bank account a fee invoice is for; null when a payment method's provider sent it. */
+export const bankOfFeeInvoice = (methodRowId: string): string | null =>
+	methodRowId.startsWith(BANK_INVOICE) ? methodRowId.slice(BANK_INVOICE.length) : null;
+
 export const FeeInvoiceWrite = z.object({
-	/** The provider's row in Settings › Payment methods (a gateway's row for CCAvenue or PayPal). */
+	/** The provider's row in Settings › Payment methods (a gateway's row for CCAvenue or PayPal), or `bankInvoiceOf` a bank account. */
 	methodRowId: Id,
+	/** A bank's invoice: the supplier the bank is. A payment method's row names its own. */
+	supplierId: Id.nullable().optional(),
 	month: z.string().regex(/^\d{4}-\d{2}$/, { message: 'month_shape' }),
 	/** Their invoice number and date. */
 	number: z.string().trim().min(1).max(40),
@@ -304,7 +313,7 @@ export const FeeInvoiceBookedQuery = z.object({
 });
 export type FeeInvoiceBookedQuery = z.infer<typeof FeeInvoiceBookedQuery>;
 
-/** What the month's payouts of the provider booked as its charges and their GST. */
+/** What the month's payouts of the provider booked as its charges and their GST; a bank's: its charges in the month's entries. */
 export const FeeInvoiceBooked = z.object({
 	chargesPaise: z.number().int(),
 	gstPaise: z.number().int(),
@@ -319,6 +328,8 @@ export const FeeInvoice = FeeInvoiceWrite.extend({
 	supplierId: Id,
 	supplierName: z.string(),
 	supplierGstin: z.string().nullable(),
+	/** Where its charges book, when that isn't the default stock location: a bank's, at its account's own location. */
+	locationId: Id.optional(),
 	/** IGST: the supplier's State isn't the booking location's. */
 	interState: z.boolean(),
 	status: z.enum(['saved', 'matched']),

@@ -218,13 +218,13 @@ Whatever is recorded for a note stays.
 
 One list feeds the 2B match, 4(A)(5), GSTR-9's table 6 and the lost-credit list (`InputTaxDocuments`):
 
-| Document                                              | Counted on                | Notes                                                                                                                                                                                               |
-| ----------------------------------------------------- | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Purchase entry                                        | The bill's date           | Where its goods were received                                                                                                                                                                       |
-| Expense bill                                          | The bill's date           | Its claimable tax; credit notes on their own dates                                                                                                                                                  |
-| Fee invoice of a gateway, a card machine or a courier | The invoice's date        | Once it is matched ([Settlements](./settlements.md#fee-invoices)), under the provider's GSTIN and number. The expense bill it makes for charges still to be paid is part of it, never a second bill |
-| Bill paid from petty cash, with our GSTIN             | The day it was paid       | Under the supplier's GSTIN and number, while its entry stands ([Cash](./cash.md#petty-expenses-and-refills))                                                                                        |
-| Branch invoice                                        | The day the goods arrived | From another GSTIN of the company                                                                                                                                                                   |
+| Document                                                      | Counted on                | Notes                                                                                                                                                                                               |
+| ------------------------------------------------------------- | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Purchase entry                                                | The bill's date           | Where its goods were received                                                                                                                                                                       |
+| Expense bill                                                  | The bill's date           | Its claimable tax; credit notes on their own dates                                                                                                                                                  |
+| Fee invoice of a gateway, a card machine, a courier or a bank | The invoice's date        | Once it is matched ([Settlements](./settlements.md#fee-invoices)), under the provider's GSTIN and number. The expense bill it makes for charges still to be paid is part of it, never a second bill |
+| Bill paid from petty cash, with our GSTIN                     | The day it was paid       | Under the supplier's GSTIN and number, while its entry stands ([Cash](./cash.md#petty-expenses-and-refills))                                                                                        |
+| Branch invoice                                                | The day the goods arrived | From another GSTIN of the company                                                                                                                                                                   |
 
 **Charges booked before their invoice.** A payout, a bank line, money from abroad, and a fee on a dispute or a PayPal
 refund book their GST from the provider's own figures. No 2B line finds them, so the return does not claim that GST: it
@@ -503,8 +503,6 @@ A filing stores the months it covers (`months`), so a quarterly return locks all
 - The opening credit recorded for the first GSTR-3B is not posted, so the Input ledgers can differ from the portal by the
   last outside month's set-off.
 - 2B's ISD, import and e-commerce sections are counted, not matched.
-- A bank's monthly invoice for its charges can't be recorded as a fee invoice. The GST in bank charges stays listed as
-  `charge_without_invoice`, and is not claimed.
 - GSTR-1's amendment tables (9A, 9C, 10) and GSTR-1A are not prepared. A sale corrected on the portal through either
   makes the portal's GSTR-1 and GSTR-3B differ from the app's.
 - A bill posted after its last claim month (section 16(4)) still books its input tax; the lost-credit list finds it

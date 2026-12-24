@@ -152,7 +152,8 @@
 					<td class="text-end text-nowrap">
 						{{ rupees(f.booked.chargesPaise + f.booked.gstPaise) }}
 						<small class="text-muted d-block">
-							{{ 'fee_payouts_n' | transloco: { count: f.booked.payouts } }}
+							{{ (bankOfFeeInvoice(f.methodRowId) ? 'fee_entries_n' : 'fee_payouts_n') | transloco: {
+							count: f.booked.payouts } }}
 						</small>
 					</td>
 					<td>

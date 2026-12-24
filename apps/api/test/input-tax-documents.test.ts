@@ -307,6 +307,61 @@ describe('a gateway’s fees on disputes and refunds', () => {
 	});
 });
 
+describe('a bank’s charges, which its own invoice covers', () => {
+	const books = (feeInvoices: unknown[] = []) =>
+		inputTaxDocuments({
+			places,
+			feeInvoices,
+			chart: {
+				...CHART,
+				ledgers: CHART.ledgers.map((one) =>
+					one.id === 'led_fees' ? { ...one, roles: ['bank_charges'] } : one,
+				),
+			},
+			charges: MAY,
+			payouts: PAYOUTS,
+			methods: METHODS,
+			abroad: { pay_1: 590 },
+		});
+
+	it('are its statement’s, with its own part of the charges on money from abroad', async () => {
+		// ₹59 on the statement; ₹590 on the money from abroad, whatever else that entry books as charges.
+		expect(await books().bankCharges('led_hdfc', '2026-05-01', '2026-05-31')).toEqual({
+			chargesPaise: 550_00,
+			tax: { igst: 0, cgst: 49_50, sgst: 49_50 },
+			entries: 2,
+			locationId: 'loc_bar',
+		});
+		expect(await books().bankCharges('led_other', '2026-05-01', '2026-05-31')).toMatchObject({
+			entries: 0,
+			locationId: null,
+		});
+	});
+
+	it('are listed until the account’s invoice of the month is matched', async () => {
+		const banks = async (feeInvoices: unknown[]) =>
+			(
+				await books(feeInvoices).chargesUncovered(
+					{ here: new Set(['loc_bar']) },
+					{ chart: CHART as never, heads: { igst: 'led_igst', cgst: 'led_cgst', sgst: 'led_sgst' } },
+					'2026-05-01',
+					'2026-05-31',
+				)
+			).filter(({ provider }) => provider === 'HDFC Bank 4521').length;
+		const own = invoice({ id: 'fee_bank', methodRowId: 'bank:led_hdfc' });
+		expect(await banks([])).toBe(2);
+		expect(await banks([own])).toBe(0);
+		expect(await banks([{ ...own, month: '2026-04' }, invoice({ methodRowId: 'bank:led_other' })])).toBe(2);
+	});
+
+	it('its invoice counts at the location its charges are booked at', async () => {
+		const own = invoice({ methodRowId: 'bank:led_hdfc', locationId: 'loc_tr' });
+		const at = async (id: string) =>
+			(await books([own]).of(id, '2026-04-01', '2026-05-31')).map(({ kind, locationId }) => [kind, locationId]);
+		expect([await at('reg_wb'), await at('reg_tr')]).toEqual([[], [['fee_invoice', 'loc_tr']]]);
+	});
+});
+
 describe('GSTR-3B on them', () => {
 	/** A line of May's 2B. */
 	const line2b = (supplierGstin: string, number: string, date: string, tax: Record<string, number>) => ({

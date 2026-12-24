@@ -20,6 +20,8 @@ export interface TestInputTax {
 	/** The payment disputes, by id, for the gateway a fee belongs to. */
 	disputes?: { id: string; gateway: string }[];
 	chart?: unknown;
+	/** Our bank's charge on money from abroad, GST included, by the order payment. */
+	abroad?: Record<string, number>;
 }
 
 /** The one list of input tax documents, as the API builds it, over a test's books. */
@@ -60,4 +62,8 @@ export const inputTaxDocuments = (books: TestInputTax): InputTaxDocuments =>
 		} as never,
 		{ list: async () => books.methods ?? [] } as never,
 		{ get: async (id: string) => books.disputes?.find((one) => one.id === id) ?? null } as never,
+		{
+			findById: async (id: string) =>
+				books.abroad?.[id] === undefined ? null : { id, abroad: { ourChargesINR: books.abroad[id] } },
+		} as never,
 	);

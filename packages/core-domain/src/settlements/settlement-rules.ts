@@ -243,6 +243,43 @@ export function feeAdjustmentPosting(
 	return rows;
 }
 
+/** What a bank took from an account in a month for its charges, as the statement's lines booked it. */
+export interface BankChargesBooked {
+	chargesPaise: number;
+	tax: { igst: number; cgst: number; sgst: number };
+	entries: number;
+	/** Where they are booked; null while none is. */
+	locationId: string | null;
+}
+
+/**
+ * A bank's monthly invoice for its charges (CA round 2, D7.6): the account paid them already and the books hold them, so
+ * its match moves no money. Only how they are split can differ (a charge booked without its GST, IGST where the books
+ * took both halves): the difference posts between the charges and the input tax. Null when the invoice's total is not
+ * what the account paid: a line of the statement is not in the books yet, or the invoice is another month's.
+ */
+export function bankInvoicePosting(
+	booked: Pick<BankChargesBooked, 'chargesPaise' | 'tax'>,
+	invoice: { chargesPaise: number; gstPaise: number; interState: boolean },
+	charges: LedgerRef,
+): MoneyRow[] | null {
+	const { igst, cgst, sgst } = booked.tax;
+	if (invoice.chargesPaise + invoice.gstPaise !== booked.chargesPaise + igst + cgst + sgst) return null;
+	const halves = invoice.interState ? 0 : invoice.gstPaise;
+	// Two halves that add up to the same tax are the same, whichever of them holds an odd paisa.
+	const same = halves === cgst + sgst;
+	const sgstDue = same ? sgst : Math.trunc(halves / 2);
+	const cgstDue = same ? cgst : halves - sgstDue;
+	return [
+		{ ledger: charges, paise: invoice.chargesPaise - booked.chargesPaise },
+		{ ledger: { role: 'input_igst' }, paise: invoice.gstPaise - halves - igst },
+		{ ledger: { role: 'input_cgst' }, paise: cgstDue - cgst },
+		{ ledger: { role: 'input_sgst' }, paise: sgstDue - sgst },
+	]
+		.filter(({ paise }) => paise !== 0)
+		.map(({ ledger, paise }) => (paise > 0 ? { ledger, debitPaise: paise } : { ledger, creditPaise: -paise }));
+}
+
 /** H8: charges on a fee invoice debited from our bank: the charges and their input tax, the bank credited. */
 export function feeBankPosting(
 	taxablePaise: number,

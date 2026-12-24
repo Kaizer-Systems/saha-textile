@@ -3,6 +3,15 @@ import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
+import {
+	bankInvoiceOf,
+	bankOfFeeInvoice,
+	type FeeChargeHow,
+	type FeeInvoiceBooked,
+	type Ledger,
+	type PaymentMethodRowView,
+	type SupplierListRow,
+} from '@saha-textile/contracts';
 import { firstValueFrom } from 'rxjs';
 
 import { refusalWords } from '@core/accounts/books-refusal';
@@ -11,13 +20,12 @@ import { PaymentMethodsGateway } from '@core/accounts/payment-methods.gateway';
 import { SettlementsGateway } from '@core/accounts/settlements.gateway';
 import { billSeenKey } from '@core/purchasing/bill-seen';
 import { apiProblem } from '@core/purchasing/purchasing-format';
+import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { bankLedgers } from '@features/accounts/cash-bank-ledgers';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { indiaToday } from '@features/order/details/order-status-popup';
 import { parseRupees } from '@features/purchasing/shared/payment-popup';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
-
-import type { FeeChargeHow, FeeInvoiceBooked, Ledger, PaymentMethodRowView } from '@saha-textile/contracts';
 
 /** One line as typed: amounts stay text until read. */
 export interface FeeLineForm {
@@ -48,6 +56,8 @@ export function feeProviders(rows: readonly PaymentMethodRowView[]): PaymentMeth
 /**
  * Brief 26 revision 10, H8: a provider's monthly fee invoice, typed line by line with how each charge was paid, beside
  * what the month's payouts booked. Saved here; Match on the list posts it. The modal and table are Import payout file's.
+ * A bank account sends one too, for its own charges: they are on its statement already, so its lines say nothing of how
+ * they were paid, and the supplier the bank is gets picked here.
  */
 @Component({
 	selector: 'app-fee-invoice-popup',
@@ -59,6 +69,7 @@ export class FeeInvoicePopup {
 	private readonly gateway = inject(SettlementsGateway);
 	private readonly methods = inject(PaymentMethodsGateway);
 	private readonly ledgers = inject(LedgerGateway);
+	private readonly purchasing = inject(PurchasingGateway);
 	private readonly transloco = inject(TranslocoService);
 
 	readonly hows: readonly FeeChargeHow[] = ['keptFromPayouts', 'debitedFromBank', 'toBePaid'];
@@ -66,6 +77,11 @@ export class FeeInvoicePopup {
 	readonly providers = signal<PaymentMethodRowView[]>([]);
 	readonly banks = signal<Ledger[]>([]);
 	readonly methodRowId = signal('');
+	/** The bank account whose invoice this is; null for a provider's. */
+	readonly bank = computed(() => bankOfFeeInvoice(this.methodRowId()));
+	readonly bankInvoiceOf = bankInvoiceOf;
+	readonly suppliers = signal<SupplierListRow[]>([]);
+	readonly supplierId = signal('');
 	readonly month = signal(this.today.slice(0, 7));
 	readonly number = signal('');
 	readonly date = signal(this.today);
@@ -75,10 +91,10 @@ export class FeeInvoicePopup {
 	readonly error = signal<string | null>(null);
 	readonly inr = (paise: number) => rupees(paise);
 
-	/** What the invoice's charges kept from payouts add up to, in paise, beside what the payouts booked. */
+	/** What the invoice's charges kept from payouts add up to, in paise, beside what the payouts booked; all of a bank's. */
 	readonly kept = computed(() =>
 		this.lines()
-			.filter((line) => line.how === 'keptFromPayouts')
+			.filter((line) => this.bank() || line.how === 'keptFromPayouts')
 			.reduce(
 				(sum, line) => ({
 					charges: sum.charges + Math.round(amountOf(line.taxable) * 100),
@@ -99,6 +115,24 @@ export class FeeInvoicePopup {
 		]);
 		this.providers.set(feeProviders(view?.rows ?? []));
 		this.banks.set(bankLedgers(chart));
+	}
+
+	/** A provider or a bank picked: a bank's supplier is picked too, from every supplier, read the first time. */
+	async pick(methodRowId: string): Promise<void> {
+		this.methodRowId.set(methodRowId);
+		await this.readBooked();
+		if (!this.bank() || this.suppliers().length) return;
+		const found: SupplierListRow[] = [];
+		for (let page = 1; ; page++) {
+			const query = { filter: 'all', page, pageSize: 100 } as const;
+			const { items, total } = await firstValueFrom(this.purchasing.suppliers(query)).catch(() => ({
+				items: [],
+				total: 0,
+			}));
+			found.push(...items);
+			if (!items.length || found.length >= total) break;
+		}
+		this.suppliers.set(found);
 	}
 
 	/** The provider or month changed: what its payouts booked that month, read again. */
@@ -124,6 +158,7 @@ export class FeeInvoicePopup {
 		() =>
 			!this.busy() &&
 			!!this.methodRowId() &&
+			(!this.bank() || !!this.supplierId()) &&
 			!!this.month() &&
 			!!this.number().trim() &&
 			!!this.date() &&
@@ -132,7 +167,7 @@ export class FeeInvoicePopup {
 					!!line.what.trim() &&
 					parseRupees(line.taxable) !== null &&
 					(!line.gst.trim() || parseRupees(line.gst) !== null) &&
-					(line.how !== 'debitedFromBank' || !!line.bankLedgerId),
+					(!!this.bank() || line.how !== 'debitedFromBank' || !!line.bankLedgerId),
 			),
 	);
 
@@ -144,6 +179,7 @@ export class FeeInvoicePopup {
 			const saved = await firstValueFrom(
 				this.gateway.saveFeeInvoice({
 					methodRowId: this.methodRowId(),
+					...(this.bank() ? { supplierId: this.supplierId() } : {}),
 					month: this.month(),
 					number: this.number().trim(),
 					date: this.date(),
@@ -152,7 +188,7 @@ export class FeeInvoicePopup {
 						taxableINR: amountOf(line.taxable),
 						gstINR: amountOf(line.gst),
 						how: line.how,
-						bankLedgerId: line.how === 'debitedFromBank' ? line.bankLedgerId : null,
+						bankLedgerId: !this.bank() && line.how === 'debitedFromBank' ? line.bankLedgerId : null,
 					})),
 				}),
 			);

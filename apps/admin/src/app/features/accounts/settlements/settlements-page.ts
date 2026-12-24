@@ -3,6 +3,7 @@ import { RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { bankOfFeeInvoice, type FeeInvoice, type Settlement, type SettlementKind } from '@saha-textile/contracts';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
@@ -23,8 +24,6 @@ import { ACCOUNTS_PRESETS, PeriodPicker, type PeriodChoice } from '@shared/ui/pe
 import { FeeInvoicePopup } from './fee-invoice-popup';
 import { SettlementImportPopup } from './settlement-import-popup';
 import { SettlementView } from './settlement-view';
-
-import type { FeeInvoice, Settlement, SettlementKind } from '@saha-textile/contracts';
 
 export const SETTLEMENT_TABS: readonly SettlementKind[] = ['gateway', 'cod', 'card_machine'];
 
@@ -96,6 +95,7 @@ export class SettlementsPage {
 	}));
 	readonly busy = signal(false);
 
+	readonly bankOfFeeInvoice = bankOfFeeInvoice;
 	/** What a fee invoice adds up to (paise): its lines' charges and GST. */
 	feeTotal(invoice: FeeInvoice): number {
 		return invoice.lines.reduce((sum, line) => sum + Math.round((line.taxableINR + line.gstINR) * 100), 0);

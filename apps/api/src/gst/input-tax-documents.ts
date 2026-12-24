@@ -1,12 +1,13 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type {
-	ChartOfAccounts,
-	ExpenseBill,
-	FeeInvoice,
-	GstLapsedBillKind,
-	JournalVoucher,
-	Ledger,
-	PettyExpense,
+import {
+	bankOfFeeInvoice,
+	type ChartOfAccounts,
+	type ExpenseBill,
+	type FeeInvoice,
+	type GstLapsedBillKind,
+	type JournalVoucher,
+	type Ledger,
+	type PettyExpense,
 } from '@saha-textile/contracts';
 import {
 	branchInvoiceBill,
@@ -21,11 +22,13 @@ import {
 	pettyBill,
 	purchaseBill,
 	resolveRole,
+	type BankChargesBooked,
 	type BooksBill,
 	type CashRepository,
 	type CompanyRepository,
 	type ExpenseBillRepository,
 	type GeneralLedgerRepository,
+	type OrderPaymentRepository,
 	type PaymentDisputeRepository,
 	type PaymentMethodRepository,
 	type ProviderCharge,
@@ -40,6 +43,7 @@ import {
 	COMPANY_REPOSITORY,
 	EXPENSE_BILL_REPOSITORY,
 	GENERAL_LEDGER_REPOSITORY,
+	ORDER_PAYMENT_REPOSITORY,
 	PAYMENT_DISPUTE_REPOSITORY,
 	PAYMENT_METHOD_REPOSITORY,
 	PURCHASE_ENTRY_REPOSITORY,
@@ -97,6 +101,7 @@ export class InputTaxDocuments {
 		private readonly ledger: Pick<GeneralLedgerRepository, 'vouchersOfSource' | 'standingFrom' | 'chart'>,
 		@Inject(PAYMENT_METHOD_REPOSITORY) private readonly methods: Pick<PaymentMethodRepository, 'list'>,
 		@Inject(PAYMENT_DISPUTE_REPOSITORY) private readonly disputes: Pick<PaymentDisputeRepository, 'get'>,
+		@Inject(ORDER_PAYMENT_REPOSITORY) private readonly orderPayments: Pick<OrderPaymentRepository, 'findById'>,
 	) {}
 
 	/**
@@ -149,7 +154,7 @@ export class InputTaxDocuments {
 			if (owed) folded.add(owed.id);
 			add({
 				kind: 'fee_invoice',
-				locationId: stock,
+				locationId: invoice.locationId ?? stock,
 				bill,
 				booked: [
 					{ on: invoice.date, tax: total(feeInvoiceOwnTax(invoice)), sourceId: invoice.id },
@@ -217,7 +222,7 @@ export class InputTaxDocuments {
 	/**
 	 * The providers' charges with input tax between two days that no matched fee invoice covers: payouts by the provider
 	 * and month its invoice is for (core `payoutOfProvider`), a dispute's or refund's fee by its gateway and month, a
-	 * bank's charge by the account it was taken from.
+	 * bank's charge by the account it was taken from and its month.
 	 */
 	async chargesUncovered(
 		places: Pick<GstPlaces, 'here'>,
@@ -242,16 +247,19 @@ export class InputTaxDocuments {
 			const payout = voucher.source?.type === 'settlement' ? payouts.get(voucher.source.id) : undefined;
 			const gateway = payout ? null : await this.gatewayOf(voucher);
 			const month = (payout ?? voucher).date.slice(0, 7);
+			const account = payout ? undefined : moneyLedgerOf(voucher, ledgers);
 			const covered = matched.some((invoice) => {
+				if (invoice.month !== month) return false;
+				if (account && bankOfFeeInvoice(invoice.methodRowId) === account.id) return true;
 				const row = rows.find((one) => one.id === invoice.methodRowId);
-				if (!row || invoice.month !== month) return false;
+				if (!row) return false;
 				return payout ? payoutOfProvider(payout, rows, row) : !!gateway && row.gateway === gateway;
 			});
 			if (covered) continue;
 			const provider =
 				payout?.provider ??
 				rows.find((row) => gateway && row.gateway === gateway)?.name.en ??
-				moneyLedgerOf(voucher, ledgers)?.name ??
+				account?.name ??
 				voucher.number;
 			charges.push({ provider, month, tax });
 		}
@@ -273,6 +281,48 @@ export class InputTaxDocuments {
 			cgst: resolveRole(ledgers, 'input_cgst').id,
 			sgst: resolveRole(ledgers, 'input_sgst').id,
 		});
+	}
+
+	/**
+	 * What a bank took from an account between two days for its charges: the statement lines booked as charges, and its
+	 * own charge on money from abroad (the foreign banks' charges, booked beside it, are not on its invoice).
+	 */
+	async bankCharges(bankLedgerId: string, from: string, to: string): Promise<BankChargesBooked> {
+		const { ledgers } = await this.ledger.chart();
+		const charges = resolveRole(ledgers, 'bank_charges').id;
+		const heads = {
+			igst: resolveRole(ledgers, 'input_igst').id,
+			cgst: resolveRole(ledgers, 'input_cgst').id,
+			sgst: resolveRole(ledgers, 'input_sgst').id,
+		};
+		const booked: BankChargesBooked = {
+			chargesPaise: 0,
+			tax: { igst: 0, cgst: 0, sgst: 0 },
+			entries: 0,
+			locationId: null,
+		};
+		for (const voucher of await this.ledger.standingFrom(['bankLine', 'orderPayment'], from, to)) {
+			const { lines } = voucher;
+			const charge = lines.find(({ ledgerId }) => ledgerId === charges);
+			if (!charge || !lines.some(({ ledgerId }) => ledgerId === bankLedgerId)) continue;
+			const tax = inputTaxOf(voucher, heads, new Set(lines.map(({ locationId }) => locationId)));
+			const ours =
+				voucher.source?.type === 'orderPayment'
+					? Math.round(
+							((await this.orderPayments.findById(voucher.source.id))?.abroad?.ourChargesINR ?? 0) * 100,
+						) - total(tax)
+					: charge.debitPaise - charge.creditPaise;
+			if (!ours && !total(tax)) continue;
+			booked.chargesPaise += ours;
+			booked.tax = {
+				igst: booked.tax.igst + tax.igst,
+				cgst: booked.tax.cgst + tax.cgst,
+				sgst: booked.tax.sgst + tax.sgst,
+			};
+			booked.entries += 1;
+			booked.locationId ??= charge.locationId;
+		}
+		return booked;
 	}
 
 	/** The gateway a dispute's or a refund's entry belongs to; null for any other charge. */

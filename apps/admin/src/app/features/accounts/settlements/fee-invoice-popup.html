@@ -21,14 +21,38 @@
 				class="form-select"
 				id="fee_provider"
 				[ngModel]="methodRowId()"
-				(ngModelChange)="methodRowId.set($event); readBooked()"
+				(ngModelChange)="pick($event)"
 			>
 				<option value="">—</option>
 				@for (p of providers(); track p.id) {
 				<option [value]="p.id">{{ p.name.en }}@if (p.merchantId) { · MID {{ p.merchantId }} }</option>
+				} @for (b of banks(); track b.id) {
+				<option [value]="bankInvoiceOf(b.id)">{{ b.name }}</option>
 				}
 			</select>
 		</div>
+		@if (bank()) {
+		<div class="col-md-6">
+			<label
+				class="form-label-title"
+				for="fee_supplier"
+			>
+				{{ 'pm_fee_invoices_from' | transloco }}
+			</label>
+			<select
+				class="form-select"
+				id="fee_supplier"
+				[ngModel]="supplierId()"
+				(ngModelChange)="supplierId.set($event)"
+			>
+				<option value="">—</option>
+				@for (s of suppliers(); track s.id) {
+				<option [value]="s.id">{{ s.legalName }} · {{ s.stateName }}</option>
+				}
+			</select>
+			<small class="help-text d-block">{{ 'fee_bank_help' | transloco }}</small>
+		</div>
+		}
 		<div class="col-md-6">
 			<label
 				class="form-label-title"
@@ -126,6 +150,7 @@
 						/>
 					</td>
 					<td>
+						@if (bank()) { {{ 'fee_how_debitedFromBank' | transloco }} } @else {
 						<select
 							class="form-select mb-1"
 							[id]="'fee_how_' + i"
@@ -150,7 +175,7 @@
 							<option [value]="b.id">{{ b.name }}</option>
 							}
 						</select>
-						}
+						} }
 					</td>
 					<td class="text-end">
 						<a
@@ -182,11 +207,11 @@
 		[class.alert-success]="difference() === 0"
 		[class.alert-warning]="difference() !== 0"
 	>
-		{{ 'fee_booked_line' | transloco: { charges: inr(b.chargesPaise), gst: inr(b.gstPaise), count: b.payouts } }}
-		@if (difference() !== 0) {
+		{{ (bank() ? 'fee_booked_line_bank' : 'fee_booked_line') | transloco: { charges: inr(b.chargesPaise), gst:
+		inr(b.gstPaise), count: b.payouts } }} @if (difference() !== 0) {
 		<b class="d-block">
-			{{ (difference() > 0 ? 'fee_difference_more' : 'fee_difference_less') | transloco: { amount: inr(difference() >
-			0 ? difference() : -difference()) } }}
+			{{ (bank() ? 'fee_difference_bank' : difference() > 0 ? 'fee_difference_more' : 'fee_difference_less') |
+			transloco: { amount: inr(difference() > 0 ? difference() : -difference()) } }}
 		</b>
 		}
 	</div>

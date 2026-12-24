@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { PaymentMethodsGateway } from '@core/accounts/payment-methods.gateway';
 import { SettlementsGateway } from '@core/accounts/settlements.gateway';
+import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 
 import { FeeInvoicePopup, feeProviders } from './fee-invoice-popup';
 
@@ -26,6 +27,10 @@ const ROWS = [
 	row('ccavenue', 'gateway', 1, { gateway: 'ccavenue' }),
 	row('upi', 'upi', 0),
 	row('qr', 'upi', 1),
+];
+const SUPPLIERS = [
+	{ id: 'sup_hdfc', legalName: 'HDFC Bank Ltd', stateName: 'West Bengal' },
+	{ id: 'sup_rang', legalName: 'Rang Mahal', stateName: 'West Bengal' },
 ];
 const CHART = {
 	groups: [{ id: 'g_bank', systemKey: 'bank_accounts', parentId: null }],
@@ -57,6 +62,12 @@ function setup(options: { view?: 'fails'; chart?: 'fails'; booked?: 'fails'; sav
 				},
 			},
 			{
+				provide: PurchasingGateway,
+				useValue: {
+					suppliers: ({ page }: { page: number }) => of({ items: SUPPLIERS.slice(page - 1, page), total: 2 }),
+				},
+			},
+			{
 				provide: LedgerGateway,
 				useValue: {
 					chart: () => (options.chart === 'fails' ? throwError(() => new Error('down')) : of(CHART)),
@@ -73,6 +84,34 @@ function setup(options: { view?: 'fails'; chart?: 'fails'; booked?: 'fails'; sav
 		element: fixture.nativeElement as HTMLElement,
 	};
 }
+
+describe('a bank’s own invoice', () => {
+	it('asks who the bank is, takes every line as taken from the account, and is saved under it', async () => {
+		const { fixture, popup, settlements, element } = setup();
+		await popup.start();
+		await popup.pick('bank:led_hdfc');
+		popup.number.set('HDFC/11/9');
+		popup.setLine(0, { what: 'NEFT charges', taxable: '1,000', gst: '180' });
+		fixture.detectChanges();
+		expect(settlements.feeBooked).toHaveBeenCalledWith('bank:led_hdfc', popup.month());
+		expect([...element.querySelectorAll('#fee_supplier option')].map((one) => one.textContent?.trim())).toEqual([
+			'—',
+			'HDFC Bank Ltd · West Bengal',
+			'Rang Mahal · West Bengal',
+		]);
+		expect(element.querySelector('#fee_how_0')).toBeNull();
+		expect([popup.difference(), element.textContent?.includes('fee_booked_line_bank')]).toEqual([0, true]);
+		popup.setLine(0, { taxable: '900' });
+		fixture.detectChanges();
+		expect(element.textContent).toContain('fee_difference_bank');
+		expect(popup.ready()).toBe(false);
+		popup.supplierId.set('sup_hdfc');
+		await popup.save();
+		expect(settlements.saveFeeInvoice).toHaveBeenCalledWith(
+			expect.objectContaining({ methodRowId: 'bank:led_hdfc', supplierId: 'sup_hdfc' }),
+		);
+	});
+});
 
 describe('a provider’s monthly fee invoice', () => {
 	it('offers the gateways and the providers inside card and courier methods', () => {

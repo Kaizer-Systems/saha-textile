@@ -1,7 +1,7 @@
 import 'reflect-metadata';
 
 import type { FeeInvoice, FeeInvoiceWrite, PaymentMethodNode, Settlement } from '@saha-textile/contracts';
-import { GST_LAW, LAW_YEARS } from '@saha-textile/core-domain';
+import { type BankChargesBooked, GST_LAW, LAW_YEARS } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
@@ -11,6 +11,16 @@ import { bookedFrom, FeeInvoicesController, FeeInvoicesService, monthDays } from
 /** Brief 26 revision 10, H8: a provider's monthly fee invoice, matched to what its payouts booked. */
 
 const NOW = new Date('2026-12-05T06:30:00.000Z');
+const CHART = {
+	groups: [
+		{ id: 'g_bank', systemKey: 'bank_accounts', parentId: null },
+		{ id: 'g_exp', systemKey: 'indirect_expenses', parentId: null },
+	],
+	ledgers: [
+		{ id: 'led_hdfc', name: 'HDFC Bank 4521', groupId: 'g_bank' },
+		{ id: 'led_rent', name: 'Rent', groupId: 'g_exp' },
+	],
+};
 /** RS-GST's rates in force on the invoice's day. */
 const RATES = { ruleSetEntries: async () => [...GST_LAW.entries, ...LAW_YEARS.entries] };
 const node = (over: Partial<PaymentMethodNode> & Pick<PaymentMethodNode, 'id' | 'kind'>) =>
@@ -59,6 +69,8 @@ function setup(
 		/** The paper is in the books already, on another screen. */
 		seen?: string;
 		gatewayFees?: { chargesPaise: number; gstPaise: number };
+		/** What the bank account paid in charges that month. */
+		bankCharges?: BankChargesBooked;
 		/** Someone else undid the match first. */
 		undoneFirst?: boolean;
 	} = {},
@@ -113,6 +125,7 @@ function setup(
 		undoHold: vi.fn(async () => null),
 		undoByKeys: vi.fn(async () => ({ id: 'jv_back' })),
 		reverseByKey: vi.fn(async () => null),
+		chart: vi.fn(async () => CHART),
 	};
 	const register = {
 		paperKeys: vi.fn(async ({ number }: { number: string }) => [`bill|${number}`]),
@@ -125,7 +138,18 @@ function setup(
 			throw error;
 		},
 	};
-	const inputTax = { gatewayFees: vi.fn(async () => options.gatewayFees ?? { chargesPaise: 0, gstPaise: 0 }) };
+	const inputTax = {
+		gatewayFees: vi.fn(async () => options.gatewayFees ?? { chargesPaise: 0, gstPaise: 0 }),
+		bankCharges: vi.fn(
+			async () =>
+				options.bankCharges ?? {
+					chargesPaise: 0,
+					tax: { igst: 0, cgst: 0, sgst: 0 },
+					entries: 0,
+					locationId: null,
+				},
+		),
+	};
 	const books = { gatewayClearing: vi.fn(async () => options.gatewayClearing ?? null) };
 	const methods = {
 		rows: async () => ROWS,
@@ -492,6 +516,75 @@ describe('the provider’s paper, once in the books', () => {
 		expect(fees.inputTax.gatewayFees).toHaveBeenCalledWith('ccavenue', '2026-11-01', '2026-11-30');
 		expect(done.booked).toEqual({ chargesPaise: 110_00, gstPaise: 19_80, payouts: 1 });
 		expect(fees.ledger.post).not.toHaveBeenCalled();
+	});
+});
+
+describe('a bank’s own invoice for its charges', () => {
+	const lines = [{ what: 'SMS and NEFT charges', taxableINR: 100, gstINR: 18, how: 'debitedFromBank' as const }];
+	const typed = write({ methodRowId: 'bank:led_hdfc', supplierId: 'sup_pine', number: 'HDFC/11/9', lines });
+	const paid: BankChargesBooked = {
+		chargesPaise: 100_00,
+		tax: { igst: 0, cgst: 9_00, sgst: 9_00 },
+		entries: 3,
+		locationId: 'loc_b',
+	};
+
+	it('is saved under its account and the supplier chosen, every line taken from the account', async () => {
+		const { service, inserted } = setup({ bankCharges: paid });
+		await service.create(typed, principal, NOW);
+		expect(inserted[0]).toMatchObject({
+			methodRowId: 'bank:led_hdfc',
+			provider: 'HDFC Bank 4521',
+			supplierId: 'sup_pine',
+			locationId: 'loc_b',
+			interState: true,
+			lines: [{ how: 'debitedFromBank', bankLedgerId: 'led_hdfc' }],
+			booked: { chargesPaise: 100_00, gstPaise: 18_00, payouts: 3 },
+		});
+		await expect(setup().service.create({ ...typed, supplierId: null }, principal, NOW)).rejects.toThrow(
+			'fee_invoice_bank_needs_supplier',
+		);
+		await expect(
+			setup().service.create({ ...typed, methodRowId: 'bank:led_rent' }, principal, NOW),
+		).rejects.toThrow('fee_invoice_not_a_provider');
+	});
+
+	it('is not saved with a total the account did not pay', async () => {
+		const { service, inserted } = setup({ bankCharges: { ...paid, chargesPaise: 50_00 } });
+		await expect(service.create(typed, principal, NOW)).rejects.toThrow('fee_invoice_bank_total_differs');
+		expect(inserted).toEqual([]);
+	});
+
+	it('matched, books only how the charges split, never the money again; refused while the totals differ', async () => {
+		const stored = {
+			...typed,
+			id: 'fee_1',
+			provider: 'HDFC Bank 4521',
+			supplierGstin: null,
+			interState: true,
+			locationId: 'loc_b',
+			status: 'saved',
+			expenseBillId: null,
+		} as FeeInvoice;
+		const done = setup({ stored, bankCharges: paid });
+		expect(await done.service.match('fee_1', principal, NOW)).toMatchObject({
+			status: 'matched',
+			adjustmentVoucherId: 'jv_adjustment',
+			locationId: 'loc_b',
+		});
+		expect(done.ledger.post).toHaveBeenCalledTimes(1);
+		expect((done.ledger.post.mock.calls[0]?.[0] as { lines: unknown[] }).lines).toEqual([
+			{ ledger: { role: 'input_igst' }, debitPaise: 18_00, locationId: 'loc_b' },
+			{ ledger: { role: 'input_cgst' }, creditPaise: 9_00, locationId: 'loc_b' },
+			{ ledger: { role: 'input_sgst' }, creditPaise: 9_00, locationId: 'loc_b' },
+		]);
+		expect(done.register.hold).toHaveBeenCalled();
+		const same = setup({ stored: { ...stored, interState: false }, bankCharges: paid });
+		await same.service.match('fee_1', principal, NOW);
+		expect(same.ledger.post).not.toHaveBeenCalled();
+		const early = setup({ stored, bankCharges: { ...paid, chargesPaise: 50_00 } });
+		await expect(early.service.match('fee_1', principal, NOW)).rejects.toThrow('fee_invoice_bank_total_differs');
+		expect(early.saved).toEqual([]);
 	});
 });
 

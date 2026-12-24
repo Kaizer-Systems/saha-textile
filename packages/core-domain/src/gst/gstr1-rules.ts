@@ -7,7 +7,7 @@ import type {
 	TaxRuleEntry,
 } from '@saha-textile/contracts';
 
-import { gstinProblem } from '../company/gst-identity';
+import { gstinProblem, OUTSIDE_INDIA_STATE } from '../company/gst-identity';
 import { DELIVERY_SAC } from '../invoicing/invoice-edoc';
 import { documentQuantity } from '../invoicing/tax-invoice-rules';
 import { entryInForce } from '../templates/rule-lookup';
@@ -86,7 +86,7 @@ export function saleClass(
 	b2clAboveINR: number | null,
 ): SaleClass {
 	if (invoice.buyer.gstin) return 'b2b';
-	if (invoice.placeOfSupply === '96') return 'exp';
+	if (invoice.placeOfSupply === OUTSIDE_INDIA_STATE) return 'exp';
 	return invoice.interState && b2clAboveINR !== null && paise(invoice.totalINR) > paise(b2clAboveINR)
 		? 'b2cl'
 		: 'b2cs';
@@ -341,7 +341,7 @@ export function gstr1(input: Gstr1Input) {
 		if (
 			!invoice.buyer.gstin &&
 			invoice.interState &&
-			invoice.placeOfSupply !== '96' &&
+			invoice.placeOfSupply !== OUTSIDE_INDIA_STATE &&
 			floor(invoice.date) === null
 		)
 			problems.push({ table: '5', problem: 'b2cl_limit_missing', document: invoice.number });

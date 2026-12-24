@@ -160,7 +160,11 @@ export class PaymentDisputesController {
 		});
 		// A recovery's number is held by its dispute in the register, which says the paper (a money receipt) and its day.
 		const issued = await this.formats.issuedReceipt(payment.receiptNumber, id);
-		const pdf = await this.formats.renderActive('receipt', orderReceiptData(order, payment, seller, issued));
+		const homeCountry = await this.formats.homeCountry();
+		const pdf = await this.formats.renderActive(
+			'receipt',
+			orderReceiptData(order, payment, seller, homeCountry, issued),
+		);
 		void reply
 			.header('Content-Type', 'application/pdf')
 			.header(

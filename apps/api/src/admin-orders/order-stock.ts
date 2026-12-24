@@ -9,6 +9,7 @@ import {
 	lineFrom,
 	type LocationRepository,
 	orderLineKey,
+	placeOfSupplyCode,
 	type RoutingLine,
 	type RoutingResult,
 	travelGroup,
@@ -18,6 +19,7 @@ import {
 	StockMovementRefusedError,
 	type InventoryCostLayerRepository,
 	type ProductVariantRepository,
+	type ShippingRuleRepository,
 	type StockMovementPort,
 	type TransactionContext,
 	websiteFreeToSell,
@@ -30,9 +32,11 @@ import {
 	INVENTORY_COST_LAYER_REPOSITORY,
 	LOCATION_REPOSITORY,
 	PRODUCT_VARIANT_REPOSITORY,
+	SHIPPING_RULE_REPOSITORY,
 	STOCK_MOVEMENT,
 } from '../infra/tokens';
 import { OrderRoutingService } from '../routing/order-routing.service';
+import { homeCountryOf } from '../shipping/home-country';
 
 type Move = 'reserve' | 'release' | 'sell';
 
@@ -103,6 +107,9 @@ export class OrderStock {
 		@Inject(COMPANY_REPOSITORY)
 		private readonly company: Pick<CompanyRepository, 'getRegistration'> | null = null,
 		@Optional() @Inject(GEO_DATA_PORT) private readonly geo: Pick<GeoDataPort, 'pin'> | null = null,
+		/** The company's own country. Not optional where the app wires it. */
+		@Inject(SHIPPING_RULE_REPOSITORY)
+		private readonly shippingRules: Pick<ShippingRuleRepository, 'getSettings'> | null = null,
 	) {}
 
 	/**
@@ -121,8 +128,8 @@ export class OrderStock {
 		if (!location?.gstRegistrationId) return;
 		const registration = await this.company.getRegistration(location.gstRegistrationId);
 		if (!registration) return;
-		const abroad = !!delivery.country && !['IN', 'India'].includes(delivery.country);
-		const placeOfSupply = abroad ? '96' : (delivery.gstStateCode ?? registration.stateCode);
+		const placeOfSupply =
+			placeOfSupplyCode(delivery, await homeCountryOf(this.shippingRules)) ?? registration.stateCode;
 		if (compositionRefuses(registration, day, placeOfSupply))
 			throw new ConflictException(
 				codedRefusal(

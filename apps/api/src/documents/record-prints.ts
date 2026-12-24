@@ -10,11 +10,14 @@ import {
 import {
 	type OpeningStockRecord,
 	type VoucherType,
+	OUTSIDE_INDIA_STATE,
 	VOUCHER_TITLES,
 	formatQuantity,
+	gstPlaceName,
 	istDay,
 	moneyMovedDay,
 	paperDay,
+	placeOfSupplyCode,
 	rupeesInWords,
 } from '@saha-textile/core-domain';
 
@@ -51,13 +54,12 @@ export type ReceiptPayment = Pick<
 	'receiptNumber' | 'receivedOn' | 'recordedAt' | 'amountINR' | 'method' | 'reference' | 'gateway'
 >;
 
-/** Goods are supplied where delivery ends: the delivery State with its GST code, or outside India (96). */
-export function placeOfSupply(address: OrderAddress | null | undefined): string {
+/** Goods are supplied where delivery ends: the delivery State with its GST code, or outside the company's country. */
+export function placeOfSupply(address: OrderAddress | null | undefined, homeCountry: string): string {
 	if (!address) return '';
-	const country = address.countryCode ?? address.country;
-	if (country !== 'IN' && country !== 'India') return 'Outside India (96)';
-	const code = address.gstStateCode;
+	const code = placeOfSupplyCode(address, homeCountry);
 	if (!code) return address.state ?? '';
+	if (code === OUTSIDE_INDIA_STATE) return gstPlaceName(code);
 	return `${gstStateName(code) ?? address.state ?? ''} (${code})`;
 }
 
@@ -109,6 +111,8 @@ export function orderReceiptData(
 	order: Order,
 	payment: ReceiptPayment,
 	seller: DocumentData['seller'],
+	/** The company's own country (`DocumentFormatsService.homeCountry`): a delivery outside it is a supply abroad. */
+	homeCountry: string,
 	issued: IssuedReceipt | null = null,
 ): DocumentData {
 	const number = payment.receiptNumber ?? '';
@@ -130,7 +134,7 @@ export function orderReceiptData(
 			receiptNo: number,
 			date: head.dateLine,
 			orderNo: order.orderNumber,
-			placeOfSupply: placeOfSupply(order.addresses?.delivery),
+			placeOfSupply: placeOfSupply(order.addresses?.delivery, homeCountry),
 			amount: money(payment.amountINR),
 			method: PAYMENT_METHOD_WORDS[payment.method] ?? payment.method,
 			reference: payment.reference ?? payment.gateway?.reference ?? '',

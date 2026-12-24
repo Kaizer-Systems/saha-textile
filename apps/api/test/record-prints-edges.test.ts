@@ -21,6 +21,7 @@ describe('receipt vouchers for orders, edges', () => {
 			{ orderNumber: 'ST-1', buyer: { name: 'Asha Roy' } } as never,
 			payment as never,
 			seller,
+			'IN',
 		);
 		expect(data).toMatchObject({ number: '', date: '22 Nov 2026' });
 		expect(data.values).toMatchObject({ method: 'cheque', reference: '', placeOfSupply: '' });
@@ -33,18 +34,19 @@ describe('receipt vouchers for orders, edges', () => {
 			{ orderNumber: 'ST-1', addresses: { delivery } } as never,
 			{ ...payment, gateway: { reference: 'pay_X' } } as never,
 			seller,
+			'IN',
 		);
 		expect(data.values['reference']).toBe('pay_X');
 		expect(data.parties['payer']?.lines).toEqual(['Asha Roy', '1 Lake Road', 'Kolkata']);
-		const nobody = orderReceiptData({ orderNumber: 'ST-1' } as never, payment as never, seller);
+		const nobody = orderReceiptData({ orderNumber: 'ST-1' } as never, payment as never, seller, 'IN');
 		expect(nobody.parties['payer']?.lines).toEqual([]);
 	});
 
 	it('names a State code the GST list does not know by the address’s State, or nothing', () => {
 		const address = { fullName: 'A', line1: 'B', country: 'IN', gstStateCode: '99' };
-		expect(placeOfSupply({ ...address, state: 'West Bengal' } as never)).toBe('West Bengal (99)');
-		expect(placeOfSupply(address as never)).toBe(' (99)');
-		expect(placeOfSupply({ ...address, gstStateCode: undefined } as never)).toBe('');
+		expect(placeOfSupply({ ...address, state: 'West Bengal' } as never, 'IN')).toBe('West Bengal (99)');
+		expect(placeOfSupply(address as never, 'IN')).toBe(' (99)');
+		expect(placeOfSupply({ ...address, gstStateCode: undefined } as never, 'IN')).toBe('');
 	});
 });
 
@@ -77,8 +79,14 @@ describe('receipts on account and journal vouchers, edges', () => {
 			expect(
 				orderReceiptData(
 					{ orderNumber: 'ST-1' } as never,
-					{ method, receivedOn: '2026-11-21', amountINR: 100 } as never,
+					{
+						method,
+						receivedOn: '2026-11-21',
+						recordedAt: '2026-11-21T06:00:00.000Z',
+						amountINR: 100,
+					} as never,
 					seller,
+					'IN',
 				).values,
 			).toMatchObject({
 				method: words,

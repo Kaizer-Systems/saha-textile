@@ -6,6 +6,7 @@ import {
 	INVENTORY_COST_LAYER_REPOSITORY,
 	LOCATION_REPOSITORY,
 	PRODUCT_VARIANT_REPOSITORY,
+	SHIPPING_RULE_REPOSITORY,
 	STOCK_MOVEMENT,
 } from '../src/infra/tokens';
 import { OrderRoutingService } from '../src/routing/order-routing.service';
@@ -52,6 +53,7 @@ describe('OrderStock as Nest builds it', () => {
 				{ provide: PRODUCT_VARIANT_REPOSITORY, useValue: { findById: async () => ({ id: 'v1' }) } },
 				{ provide: INVENTORY_COST_LAYER_REPOSITORY, useValue: {} },
 				{ provide: OrderRoutingService, useValue: routing },
+				{ provide: SHIPPING_RULE_REPOSITORY, useValue: { getSettings: async () => null } },
 				{
 					provide: LOCATION_REPOSITORY,
 					useValue: { list: async () => [{ ...BARASAT, gstRegistrationId: null }] },

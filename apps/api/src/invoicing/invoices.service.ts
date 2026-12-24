@@ -26,6 +26,7 @@ import {
 	type BusinessRepository,
 	type CategoryRepository,
 	type CompanyRepository,
+	countryAbroad,
 	decideInvoiceAddress,
 	defaultStockLocation,
 	exportDetails,
@@ -40,6 +41,7 @@ import {
 	istDay,
 	termsOn,
 	type LocationRepository,
+	OUTSIDE_INDIA_STATE,
 	type ProductRepository,
 	type ProductVariantRepository,
 	type ShippingRuleRepository,
@@ -203,7 +205,7 @@ export class InvoicesService {
 		// An address saved before the country was kept is in the home country.
 		const withCountry = <T extends { country?: string; countryCode?: string | null }>(a: T) => ({
 			...a,
-			country: a.countryCode || a.country || settings.homeCountry,
+			country: countryAbroad(a, settings.homeCountry) ?? settings.homeCountry,
 		});
 		const exporting = isExport(
 			settings.abroadPolicy,
@@ -224,7 +226,7 @@ export class InvoicesService {
 			if (decision.reason === 'deliveryAbroadRefused')
 				throw new BadRequestException(accountsRefusal('invoice_problem:delivery_abroad'));
 			// Only standard export with the goods going abroad comes here (goods at home were decided as India only).
-			return { address: addresses.delivery, stateCode: '96', exporting: true };
+			return { address: addresses.delivery, stateCode: OUTSIDE_INDIA_STATE, exporting: true };
 		}
 		const address = decision.address as typeof decision.address & { gstStateCode?: string };
 		return { address, stateCode: address.gstStateCode ?? gstStateCodeOf(address.state) };
@@ -277,7 +279,7 @@ export class InvoicesService {
 				return !!ledger && rolesOf(ledger).includes('cost_of_goods_sold');
 			})
 			.reduce((sum, line) => sum + line.debitPaise, 0);
-		const state = (code: string) => (code === '96' ? 'Outside India' : (gstStateName(code) ?? code));
+		const state = (code: string) => (code === OUTSIDE_INDIA_STATE ? 'Outside India' : (gstStateName(code) ?? code));
 		const checks: InvoiceCheck[] = [
 			{ key: 'period_open', ok: !!voucher, params: { month: invoice.date.slice(0, 7) } },
 			{ key: 'number_in_series', ok: earlier !== false, params: earlier ? { previous: earlier } : {} },

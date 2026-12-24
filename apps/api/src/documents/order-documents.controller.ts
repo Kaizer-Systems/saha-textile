@@ -93,7 +93,11 @@ export class OrderDocumentsController {
 		});
 		// The paper (receipt voucher or money receipt) and the day it was issued, from the register of issued numbers.
 		const issued = await this.formats.issuedReceipt(payment.receiptNumber, payment.id);
-		const pdf = await this.formats.renderActive('receipt', orderReceiptData(order, payment, seller, issued));
+		const homeCountry = await this.formats.homeCountry();
+		const pdf = await this.formats.renderActive(
+			'receipt',
+			orderReceiptData(order, payment, seller, homeCountry, issued),
+		);
 		void reply
 			.header('Content-Type', 'application/pdf')
 			.header(

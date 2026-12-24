@@ -48,6 +48,7 @@ import {
 	type BankStatementRepository,
 	type BusinessRepository,
 	canMoveTo,
+	countryAbroad,
 	type CouponRepository,
 	type CreditNoteRepository,
 	derivePaymentStatus,
@@ -174,6 +175,7 @@ import {
 } from '../infra/tokens';
 import { APP_CONFIG } from '../config/app-config';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
+import { homeCountryOf } from '../shipping/home-country';
 import { DEFAULT_SHIPPING_SETTINGS } from '../shipping/shipping-admin.service';
 import { orderMoved, parcelMoved, refuseIfMoved } from './order-moved';
 import { OrderNoticesService, type OrderNoticeFacts } from './order-notices.service';
@@ -646,7 +648,7 @@ export class AdminOrdersService implements OnModuleInit {
 			shipment: isExport(
 				settings.abroadPolicy,
 				settings.homeCountry,
-				delivery?.countryCode || delivery?.country || settings.homeCountry,
+				countryAbroad(delivery, settings.homeCountry) ?? settings.homeCountry,
 			),
 		};
 	}
@@ -1625,9 +1627,11 @@ export class AdminOrdersService implements OnModuleInit {
 				),
 			);
 		}
-		if (input.address.countryCode !== 'IN') {
+		const homeCountry = await homeCountryOf(this.shippingRules);
+		if (countryAbroad(input.address, homeCountry)) {
+			const name = new Intl.DisplayNames(['en'], { type: 'region' }).of(homeCountry);
 			throw new BadRequestException(
-				codedRefusal('invoice_address_india', 'The invoice address must be in India', 'address'),
+				codedRefusal('invoice_address_india', `The invoice address must be in ${name}`, 'address'),
 			);
 		}
 		const checked = await this.addressBook.check(input.address);

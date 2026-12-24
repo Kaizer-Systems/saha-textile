@@ -1,5 +1,6 @@
 import type { TaxInvoice } from '@saha-textile/contracts';
 
+import { OUTSIDE_INDIA_STATE } from '../company/gst-identity';
 import type { EDocLine, EDocParty, EDocSale, GovSupplyType } from '../edocs/edoc-rules';
 import { documentQuantity } from './tax-invoice-rules';
 
@@ -63,7 +64,11 @@ export function saleFromTaxInvoice(
 	}
 	/** An export with IGST charged (no LUT) is EXPWP; one under a LUT or bond, without IGST, is EXPWOP. */
 	const supplyType: GovSupplyType =
-		invoice.placeOfSupply === '96' ? (Math.round(invoice.igstINR * 100) > 0 ? 'EXPWP' : 'EXPWOP') : 'B2B';
+		invoice.placeOfSupply === OUTSIDE_INDIA_STATE
+			? Math.round(invoice.igstINR * 100) > 0
+				? 'EXPWP'
+				: 'EXPWOP'
+			: 'B2B';
 	return {
 		documentType: 'taxInvoice',
 		number: invoice.number,

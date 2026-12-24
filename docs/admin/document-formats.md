@@ -187,7 +187,7 @@ The stock-out note (Orders and parcels group) prints a place's pieces one per ro
 
 The packing slip prints the Pack list flat: every piece with a tick box and where it came from ("Peacock Blue set, piece 1", "Free with piece 1 of …", "Line 2"), and no prices.
 
-A receipt voucher prints the place of supply from the delivery State (outside India: 96) and the amount in words (`rupeesInWords`, core documents). A count sheet follows the count's blind rule: a counter who may not see expected figures gets none on paper. Opening stock prints cost and value only for someone holding `stock.cost`.
+A receipt voucher prints the place of supply from the delivery State, or "Outside India (96)" for a delivery outside the company's own country (`homeCountry` of the shipping settings; an address with no country is at home), and the amount in words (`rupeesInWords`, core documents). A count sheet follows the count's blind rule: a counter who may not see expected figures gets none on paper. Opening stock prints cost and value only for someone holding `stock.cost`.
 
 ## Limitations
 

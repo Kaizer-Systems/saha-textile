@@ -40,6 +40,7 @@ import {
 	ExpenseBillListQuery,
 	LateDocumentChoice,
 	BOOKS_PAISE_MAX,
+	OUTSIDE_INDIA_STATE,
 	type RcmChoice,
 	ReverseChargeRulesQuery,
 } from '@saha-textile/contracts';
@@ -762,7 +763,7 @@ export class ExpenseBillsService {
 			supplierId: bill.supplierId,
 			supplierName: bill.supplierName,
 			supplierAddress: supplier ? [supplier.address.line, supplier.address.city].filter(Boolean).join(', ') : '',
-			supplierStateCode: supplier?.stateCode ?? '96',
+			supplierStateCode: supplier?.stateCode ?? OUTSIDE_INDIA_STATE,
 			rule: {
 				templateCode: 'RS-RCM',
 				templateVersion: 1,

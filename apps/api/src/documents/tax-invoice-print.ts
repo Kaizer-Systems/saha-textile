@@ -3,7 +3,7 @@ import {
 	documentQuantityText,
 	documentUnitPrice,
 	exportEndorsement,
-	gstStateName,
+	gstPlaceName,
 	rupeesInWords,
 } from '@saha-textile/core-domain';
 
@@ -56,7 +56,6 @@ export function taxInvoiceData(
 	 */
 	payment: string | null = null,
 ): DocumentData {
-	const state = (code: string) => (code === '96' ? 'Outside India (96)' : `${gstStateName(code) ?? code} (${code})`);
 	const rows: DocumentRow[] = invoice.lines.map((line, index) => ({
 		kind: 'line',
 		depth: 0,
@@ -93,7 +92,7 @@ export function taxInvoiceData(
 		[
 			name,
 			address,
-			state(code),
+			gstPlaceName(code),
 			...(gstin ? [`GSTIN ${gstin}`] : []),
 			...(taxId ? [`Tax ID ${taxId}`] : []),
 		].filter(Boolean);
@@ -110,7 +109,7 @@ export function taxInvoiceData(
 			invoiceDate: longDate(invoice.date),
 			orderNo: invoice.orderNumber,
 			...(salesman ? { salesman } : {}),
-			placeOfSupply: state(invoice.placeOfSupply),
+			placeOfSupply: gstPlaceName(invoice.placeOfSupply),
 			reverseCharge: 'No',
 			amountInWords: rupeesInWords(invoice.totalINR),
 			...(payment ? { payment } : {}),

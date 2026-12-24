@@ -272,7 +272,7 @@ The routes for stock-out notes, invoices, parcels, cancels and held money are in
 | `needs_email`, `needs_email_or_indian_mobile`                               | 409           | The gateway can deliver its own request to nobody: PayPal needs an email; CCAvenue an email or an Indian mobile.   |
 | `request_missing`, `request_not_active`                                     | 404, 409      | The request does not exist, or has ended.                                                                          |
 | `message_unavailable`                                                       | 409           | The SMS or email cannot be sent; `params` says why.                                                                |
-| `no_addresses`, `invoice_address_india`, `invoice_address_after_invoice`    | 409, 400, 409 | The order has no addresses, the invoice address is not in India, or a tax invoice is issued.                       |
+| `no_addresses`, `invoice_address_india`, `invoice_address_after_invoice`    | 409, 400, 409 | The order has no addresses, the invoice address is outside the company's own country, or a tax invoice is issued.  |
 | `stale_revision`                                                            | 409           | Someone else changed the order first.                                                                              |
 | `location_out_of_scope`                                                     | 403           | The person can only look at the order's location.                                                                  |
 

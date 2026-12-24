@@ -13,6 +13,8 @@ const store = <T>(rows: Record<string, T>) => ({
 function setup() {
 	const formats = {
 		sellerOf: vi.fn(async () => seller),
+		homeCountry: vi.fn(async () => 'IN'),
+		issuedReceipt: vi.fn(async () => null),
 		renderEachActive: vi.fn(async (pages: unknown[]) => new Uint8Array(pages.length)),
 	};
 	const order = {

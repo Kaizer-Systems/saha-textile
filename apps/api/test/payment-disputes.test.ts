@@ -1063,6 +1063,8 @@ describe('payment dispute routes', () => {
 		};
 		const formats = {
 			sellerOf: vi.fn(async () => ({ name: 'Saha Textile', lines: [] })),
+			homeCountry: async () => 'IN',
+			issuedReceipt: async () => null,
 			renderActive: async (doc: string, data: unknown) => (rendered.push([doc, data]), new Uint8Array([37, 80])),
 		};
 		const controller = new PaymentDisputesController(service as never, formats as never);

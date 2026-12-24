@@ -59,7 +59,7 @@ export class AccountsPrints {
 		@Inject(DocumentFormatsService)
 		private readonly formats: Pick<
 			DocumentFormatsService,
-			'seller' | 'sellerOf' | 'renderEachActive' | 'issuedReceipt'
+			'seller' | 'sellerOf' | 'renderEachActive' | 'issuedReceipt' | 'homeCountry'
 		>,
 		@Inject(ORDER_PAYMENT_REPOSITORY) private readonly payments: Pick<OrderPaymentRepository, 'findById'>,
 		@Inject(ADMIN_ORDER_REPOSITORY) private readonly orders: Pick<AdminOrderRepository, 'findById'>,
@@ -117,6 +117,7 @@ export class AccountsPrints {
 					order,
 					payment,
 					seller,
+					await this.formats.homeCountry(),
 					await this.formats.issuedReceipt(payment.receiptNumber, payment.id),
 				);
 			}

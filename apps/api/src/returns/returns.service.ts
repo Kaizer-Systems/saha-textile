@@ -173,7 +173,7 @@ import { DocumentNumbersService } from '../orders-setup/document-numbers.service
 import { WalletService } from '../wallet/wallet.service';
 import { GiftCardsService } from '../gift-cards/gift-cards.service';
 import { PaymentMethodsService } from '../payment-methods/payment-methods.service';
-import { DEFAULT_SHIPPING_SETTINGS } from '../shipping/shipping-admin.service';
+import { homeCountryOf } from '../shipping/home-country';
 import { SetOffService } from './set-off.service';
 
 /** A goods line that put pieces back in stock (or into held) when its note was issued. */
@@ -359,7 +359,7 @@ export class ReturnsService {
 		settings: ReturnSettings,
 	): Promise<OrderReturnsView['noReturnFromAbroad']> {
 		if (settings.acceptFromAbroad || order.channel === 'counter') return undefined;
-		const { homeCountry } = (await this.shippingRules?.getSettings()) ?? DEFAULT_SHIPPING_SETTINGS;
+		const homeCountry = await homeCountryOf(this.shippingRules);
 		const deliveryCountry = countryAbroad(order.addresses?.delivery, homeCountry);
 		return deliveryCountry ? { deliveryCountry, homeCountry } : undefined;
 	}

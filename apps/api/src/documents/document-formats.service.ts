@@ -34,6 +34,7 @@ import {
 	type DocumentNumberingRepository,
 	type DocumentRenderRequest,
 	type DocumentRendererPort,
+	type ShippingRuleRepository,
 	type ShopDetailsRepository,
 	blankBlocks,
 	checkFormatBlocks,
@@ -66,8 +67,10 @@ import {
 	DOCUMENT_SIGNATURE_REPOSITORY,
 	LOCATION_REPOSITORY,
 	NUMBER_ALLOCATOR,
+	SHIPPING_RULE_REPOSITORY,
 	SHOP_DETAILS_REPOSITORY,
 } from '../infra/tokens';
+import { homeCountryOf } from '../shipping/home-country';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import { yearStartMonthOf } from '../common/company-year';
 import { PurchaseOrderDocument } from '../purchasing/purchase-order-document';
@@ -164,7 +167,15 @@ export class DocumentFormatsService {
 		@Optional()
 		@Inject(NUMBER_ALLOCATOR)
 		private readonly register: Pick<NumberAllocatorPort, 'findIssued'> | null = null,
+		/** The company's own country, which a receipt's place of supply is judged against. Not optional where the app wires it. */
+		@Inject(SHIPPING_RULE_REPOSITORY)
+		private readonly shippingRules: Pick<ShippingRuleRepository, 'getSettings'> | null = null,
 	) {}
+
+	/** The company's own country (Settings › Shipping): goods delivered outside it are supplied abroad. */
+	homeCountry(): Promise<string> {
+		return homeCountryOf(this.shippingRules);
+	}
 
 	/**
 	 * The paper a receipt's number was issued on (a GST receipt voucher or a money receipt) and the India day it was

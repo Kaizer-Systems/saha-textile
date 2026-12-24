@@ -1,5 +1,6 @@
 import type { EDocDocumentType, EWayBillPartB, TaxRuleEntry } from '@saha-textile/contracts';
 
+import { OUTSIDE_INDIA_STATE } from '../company/gst-identity';
 import { turnoverChecks } from '../company/registration-limits';
 import { roundMoney } from '../pricing/money';
 import { entriesInForce, entryInForce } from '../templates/rule-lookup';
@@ -193,8 +194,10 @@ export function buildEInvoiceJson(sale: EDocSale, partB?: EWayBillPartB | null):
 		DocDtls: { Typ: typ, No: sale.number, Dt: toGovDate(sale.date) },
 		SellerDtls: party(sale.seller),
 		BuyerDtls: {
-			...party(exportSale ? { ...sale.buyer, gstin: null, pin: '999999', stateCode: '96' } : sale.buyer),
-			Pos: exportSale ? '96' : sale.placeOfSupply,
+			...party(
+				exportSale ? { ...sale.buyer, gstin: null, pin: '999999', stateCode: OUTSIDE_INDIA_STATE } : sale.buyer,
+			),
+			Pos: exportSale ? OUTSIDE_INDIA_STATE : sale.placeOfSupply,
 		},
 		ItemList: sale.lines.map((line, index) => ({
 			SlNo: String(index + 1),

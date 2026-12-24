@@ -255,6 +255,8 @@ describe('an order’s printed documents', () => {
 	};
 	const formats = {
 		sellerOf: vi.fn(async () => seller),
+		homeCountry: vi.fn(async () => 'IN'),
+		issuedReceipt: vi.fn(async () => null),
 		renderActive: vi.fn(async () => new Uint8Array([37, 80, 68, 70])),
 	};
 	const order = { id: 'ord_1', orderNumber: 'ST-1', lines: [] };

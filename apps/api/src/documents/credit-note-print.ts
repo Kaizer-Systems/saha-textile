@@ -8,7 +8,7 @@ import {
 	type ReturnReason,
 	type TaxInvoice,
 } from '@saha-textile/contracts';
-import { documentQuantityText, documentUnitPrice, gstStateName, rupeesInWords } from '@saha-textile/core-domain';
+import { documentQuantityText, documentUnitPrice, gstPlaceName, rupeesInWords } from '@saha-textile/core-domain';
 
 import { longDate } from '../purchasing/purchase-order-document';
 import type { DocumentData, DocumentRow } from './document-data';
@@ -44,8 +44,6 @@ const CONDITION_WORDS: Record<ReturnOutcome, string> = {
 	damaged: 'Damaged, kept (not for sale)',
 	write_off: 'Written off',
 };
-
-const state = (code: string) => (code === '96' ? 'Outside India (96)' : `${gstStateName(code) ?? code} (${code})`);
 
 type Note = Pick<
 	CreditNote,
@@ -105,7 +103,7 @@ function noteBody(note: Note, totalLabel: string) {
 }
 
 const buyerLines = (buyer: Note['buyer']) =>
-	[buyer.name, buyer.address, state(buyer.stateCode), ...(buyer.gstin ? [`GSTIN ${buyer.gstin}`] : [])].filter(
+	[buyer.name, buyer.address, gstPlaceName(buyer.stateCode), ...(buyer.gstin ? [`GSTIN ${buyer.gstin}`] : [])].filter(
 		Boolean,
 	);
 
@@ -123,7 +121,7 @@ export function creditNoteData(note: CreditNote, seller: { name: string; lines: 
 			noteDate: longDate(note.date),
 			originalInvoiceNo: note.invoiceNumber,
 			originalInvoiceDate: longDate(note.invoiceDate),
-			placeOfSupply: state(note.placeOfSupply),
+			placeOfSupply: gstPlaceName(note.placeOfSupply),
 			reason: note.reason,
 			refundTo: refundWords(note),
 			amountInWords: rupeesInWords(note.totalINR),
@@ -192,7 +190,7 @@ function supplementaryInvoiceData(note: DebitNote, seller: { name: string; lines
 			forTaxInvoice: note.invoiceDate
 				? `${note.invoiceNumber} of ${longDate(note.invoiceDate)}`
 				: note.invoiceNumber,
-			placeOfSupply: state(note.placeOfSupply),
+			placeOfSupply: gstPlaceName(note.placeOfSupply),
 			reverseCharge: 'No',
 			amountInWords: rupeesInWords(note.totalINR),
 		},
@@ -200,7 +198,7 @@ function supplementaryInvoiceData(note: DebitNote, seller: { name: string; lines
 			billTo: { heading: 'Billed to', lines: buyerLines(note.buyer) },
 			shipTo: {
 				heading: 'Shipped to',
-				lines: [note.buyer.name, note.buyer.address, state(note.placeOfSupply)].filter(Boolean),
+				lines: [note.buyer.name, note.buyer.address, gstPlaceName(note.placeOfSupply)].filter(Boolean),
 			},
 		},
 		taxHeading: note.interState ? 'IGST' : 'CGST + SGST',

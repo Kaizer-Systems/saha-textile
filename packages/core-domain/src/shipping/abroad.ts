@@ -1,3 +1,4 @@
+import { OUTSIDE_INDIA_STATE } from '../company/gst-identity';
 import { shippingZoneFor } from './price-cart';
 
 /**
@@ -12,4 +13,15 @@ export function countryAbroad(
 	if (!kept || shippingZoneFor(kept, homeCountry) === 'domestic') return null;
 	const homeName = new Intl.DisplayNames(['en'], { type: 'region' }).of(homeCountry.trim().toUpperCase());
 	return kept.toLowerCase() === homeName?.toLowerCase() ? null : kept;
+}
+
+/**
+ * The GST place of supply of goods delivered to an address (goods are supplied where delivery ends): its State's code, or
+ * GST's one code for every other country. Null when the address keeps no State code.
+ */
+export function placeOfSupplyCode(
+	address: { countryCode?: string | null; country?: string | null; gstStateCode?: string | null } | null | undefined,
+	homeCountry: string,
+): string | null {
+	return countryAbroad(address, homeCountry) ? OUTSIDE_INDIA_STATE : (address?.gstStateCode ?? null);
 }

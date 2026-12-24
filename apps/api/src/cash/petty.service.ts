@@ -157,6 +157,7 @@ export class PettyService {
 			...photoKeys,
 		];
 		await this.register.refuseIfSeen(billKeys, null);
+		let same: string | null = null;
 		const paying = this.tx.withTransaction(async (context) => {
 			// Closed since the checks: nothing is paid from a closed till.
 			const sheet = await this.repo.openSheet(box.id, context);
@@ -167,6 +168,11 @@ export class PettyService {
 			await this.repo.takeTurns([`payee:${today}:${payeeKey(write.paidTo)}`], today, context);
 			const paidToday = await this.repo.pettyPaidOn(today, write.paidTo, context);
 			if (!withinCashLimit(paidToday, write.amountPaise, checks.limitPaise)) throw refuse('cash_limit_exceeded');
+			// A payment that names no supplier's bill has nothing to know it by: the same payee and amount on one day is
+			// asked about, in the same turn, and goes on with the reason (kept in the edit log).
+			same = write.gst ? null : await this.repo.pettySameOn(today, write.paidTo, write.amountPaise, context);
+			if (same && !write.sameAgainReason)
+				throw new ConflictException(accountsRefusal('petty_same_payment', { number: same }));
 			const number = await this.numbers.issue(
 				'pettyExpense',
 				{ date: now, holder: { kind: 'pettyExpense', id }, by: access.userId },
@@ -220,6 +226,7 @@ export class PettyService {
 			number: expense.number,
 			amountPaise: expense.amountPaise,
 			box: box.name,
+			...(same ? { besides: same, reason: write.sameAgainReason } : {}),
 		});
 		return expense;
 	}

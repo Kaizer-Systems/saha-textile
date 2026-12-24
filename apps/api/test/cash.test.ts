@@ -1417,6 +1417,21 @@ describe('petty expenses and refills (O4, O13)', () => {
 		});
 	});
 
+	it('pays one person the same amount twice in a day only with a reason, when no supplier bill is named', async () => {
+		const s = setup();
+		const { till } = await withBoxes(s);
+		await s.cash.open({ boxId: till.id, count: notes(4), carryDifference: false }, cashier, DAY);
+		await sale(s, till, 100_000);
+		const first = await s.petty.pay(pay(till.id), cashier, DAY);
+		// The same press again pays nothing, and names the payment already made.
+		await expect(s.petty.pay(pay(till.id), cashier, DAY)).rejects.toMatchObject({
+			response: { issues: [{ code: 'petty_same_payment', params: { number: first.number } }] },
+		});
+		expect(s.repo.pettyRows).toHaveLength(1);
+		await s.petty.pay({ ...pay(till.id), sameAgainReason: 'A second cab, for the return trip' }, cashier, DAY);
+		expect(s.repo.pettyRows).toHaveLength(2);
+	});
+
 	it('lists petty expenses with box and payer names, at the person’s boxes', async () => {
 		const s = setup();
 		const { till, barasat } = await withBoxes(s);
@@ -1425,7 +1440,8 @@ describe('petty expenses and refills (O4, O13)', () => {
 		await sale(s, barasat, 100_000);
 		await s.cash.open({ boxId: barasat.id, count: notes(1), carryDifference: false }, far, DAY);
 		await s.petty.pay(pay(till.id), cashier, DAY);
-		await s.petty.pay(pay(barasat.id), far, DAY);
+		// The same payee and amount again that day, from another box: paid with the reason.
+		await s.petty.pay({ ...pay(barasat.id), sameAgainReason: 'Two shops, two tea orders' }, far, DAY);
 		const query = { from: '2026-11-01', to: '2026-11-30', boxId: null, search: '', page: 1, pageSize: 25 };
 		const all = await s.petty.list(query, manager);
 		expect(all.items.map((p) => [p.boxName, p.byName])).toEqual([

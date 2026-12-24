@@ -101,6 +101,13 @@ export interface CashRepository {
 	insertPetty(expense: PettyExpense, context?: TransactionContext): Promise<void>;
 	/** Cash paid to one payee (matched loosely by name) on a day, across every box. */
 	pettyPaidOn(date: string, paidTo: string, context?: TransactionContext): Promise<number>;
+	/** The number of a petty expense that paid this payee this same amount on the day (the latest), or null. */
+	pettySameOn(
+		date: string,
+		paidTo: string,
+		amountPaise: number,
+		context?: TransactionContext,
+	): Promise<string | null>;
 	/** A box's petty expenses not yet put back by a refill. */
 	pettySinceRefill(boxId: string, context?: TransactionContext): Promise<PettyExpense[]>;
 	markRefilled(ids: readonly string[], refillId: string, context?: TransactionContext): Promise<void>;

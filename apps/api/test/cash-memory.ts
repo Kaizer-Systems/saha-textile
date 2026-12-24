@@ -171,6 +171,12 @@ export class MemoryCash implements CashRepository {
 			.filter((p) => p.date === date && payeeKey(p.paidTo) === payeeKey(paidTo))
 			.reduce((sum, p) => sum + p.amountPaise, 0);
 	}
+	async pettySameOn(date: string, paidTo: string, amountPaise: number) {
+		const same = this.pettyRows.filter(
+			(p) => p.date === date && payeeKey(p.paidTo) === payeeKey(paidTo) && p.amountPaise === amountPaise,
+		);
+		return same.at(-1)?.number ?? null;
+	}
 	async pettySinceRefill(boxId: string) {
 		return this.pettyRows.filter((p) => p.boxId === boxId && !p.refillId);
 	}

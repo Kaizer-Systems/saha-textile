@@ -1,21 +1,22 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
-import { TranslocoModule } from '@jsverse/transloco';
+import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { injectQuery, keepPreviousData } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { CashGateway, cashProblemKey } from '@core/cash/cash.gateway';
-import { apiIssueParams, apiProblem } from '@core/purchasing/purchasing-format';
+import { apiIssueParams, apiIssues, apiProblem } from '@core/purchasing/purchasing-format';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
+import { askReason } from '@features/purchasing/shared/popups';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 
 import { istTime, paiseOf } from './cash-format';
 
-import type { CashBox, PettyExpenseWrite } from '@saha-textile/contracts';
+import type { CashBox, PettyExpense, PettyExpenseWrite } from '@saha-textile/contracts';
 
 /**
  * O4: a petty expense paid from a box with its sheet open: head, amount, paid to, what for, the bill when it is over
@@ -33,6 +34,7 @@ export class CashPettyPopup {
 	readonly modal = inject(NgbActiveModal);
 	private readonly modals = inject(NgbModal);
 	private readonly gateway = inject(CashGateway);
+	private readonly transloco = inject(TranslocoService);
 
 	readonly rates = computed(() => this.checks.data()?.gstRates ?? []);
 	readonly box = signal<CashBox | null>(null);
@@ -172,11 +174,41 @@ export class CashPettyPopup {
 		this.busy.set(true);
 		this.problem.set(null);
 		try {
-			this.modal.close(await firstValueFrom(this.gateway.pay(write)));
+			const paid = await this.payOrSayWhy(write);
+			if (paid) this.modal.close(paid);
 		} catch (error) {
 			this.problem.set(cashProblemKey(apiProblem(error, 'cash_failed'), apiIssueParams(error)));
 		} finally {
 			this.busy.set(false);
+		}
+	}
+
+	/**
+	 * Pays. When the same person was already paid the same amount today and no supplier's bill is named, the pop-up names
+	 * that payment and asks why this is another one; the reason goes with it. Null when it was closed: nothing is paid.
+	 */
+	private async payOrSayWhy(write: PettyExpenseWrite): Promise<PettyExpense | null> {
+		try {
+			return await firstValueFrom(this.gateway.pay(write));
+		} catch (error) {
+			if (apiIssues(error)[0]?.code !== 'petty_same_payment') throw error;
+			return (await askReason(this.modals, {
+				title: 'petty_same_title',
+				body: 'petty_same_body',
+				params: {
+					number: apiIssueParams(error)['number'],
+					payee: write.paidTo,
+					amount: rupees(write.amountPaise),
+				},
+				label: 'reason',
+				help: 'petty_same_help',
+				confirm: 'petty_same_confirm',
+				act: (reason) =>
+					firstValueFrom(this.gateway.pay({ ...write, sameAgainReason: reason })).catch((again: unknown) => {
+						const known = cashProblemKey(apiProblem(again, 'cash_failed'), apiIssueParams(again));
+						throw { error: { message: this.transloco.translate(known.key, known.params) } };
+					}),
+			})) as PettyExpense | null;
 		}
 	}
 }

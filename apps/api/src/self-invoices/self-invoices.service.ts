@@ -409,14 +409,30 @@ export class SelfInvoicesService {
 		await this.log.append(actorOf(principal), 'selfInvoice.delete', 'selfInvoice', id, []);
 	}
 
-	/** D2 Issue: the SI number, the posting (through roles) and the 30-day flag, all or nothing. */
-	async issue(id: string, version: number, principal: AuthenticatedPrincipal | undefined, now = new Date()) {
+	/**
+	 * D2 Issue: the SI number, the posting (through roles) and the 30-day flag, all or nothing. Another issued one of the
+	 * same supplier, rule and month is a warning: refused with its number until the person says why this is a supply of
+	 * its own (`sameMonthReason`), which the edit log keeps.
+	 */
+	async issue(
+		id: string,
+		version: number,
+		principal: AuthenticatedPrincipal | undefined,
+		now = new Date(),
+		sameMonthReason: string | null = null,
+	) {
 		const draft = await this.draft(id, version);
 		const actor = actorOf(principal);
 		const date = istDay(now);
 		// Rule 47A by the day the supply was received (RS-GST); no limit in force: never late.
 		const dueBy = selfInvoiceDeadline(draft.receivedOn, (await this.rule47A())(draft.receivedOn)?.days ?? null);
+		let same: SelfInvoice | null = null;
 		const issued = await this.tx.withTransaction(async (context) => {
+			same = sameSupplySelfInvoice(draft, await this.invoices.forSupplier(draft.supplierId));
+			if (same && !sameMonthReason)
+				throw new ConflictException(
+					accountsRefusal('self_invoice_same_month', { number: String(same.number), month: draft.forMonth }),
+				);
 			// s.31(3)(f): counted by the GST registration the self-invoice is made under (kept on the draft).
 			const number = await this.numbers.issue(
 				'selfInvoice',
@@ -461,9 +477,11 @@ export class SelfInvoicesService {
 			};
 			return this.saveOrConflict(next, draft.version, context);
 		});
+		const besides = same as SelfInvoice | null;
 		await this.log.append(actor, 'selfInvoice.issue', 'selfInvoice', id, [], {
 			number: issued.number,
 			late: issued.late,
+			...(besides ? { besides: besides.number, reason: sameMonthReason } : {}),
 		});
 		return issued;
 	}

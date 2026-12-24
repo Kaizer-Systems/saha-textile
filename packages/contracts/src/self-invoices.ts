@@ -135,7 +135,15 @@ export const SelfInvoiceForm = z.object({
 export type SelfInvoiceForm = z.infer<typeof SelfInvoiceForm>;
 
 /** Issue a draft: the version the page shows. */
-export const SelfInvoiceIssue = z.object({ version: z.number().int().nonnegative() });
+export const SelfInvoiceIssue = z.object({
+	version: z.number().int().nonnegative(),
+	/**
+	 * Why this is not the same supply again, when another issued self-invoice has the same supplier, rule and month (rent
+	 * for two shops of one landlord). Left out, such a self-invoice is refused with the other one's number to show; the
+	 * reason goes into the edit log word for word.
+	 */
+	sameMonthReason: z.string().trim().min(3).max(500).optional(),
+});
 export type SelfInvoiceIssue = z.infer<typeof SelfInvoiceIssue>;
 
 export const SelfInvoiceCancel = z.object({

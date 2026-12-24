@@ -531,6 +531,12 @@ export const PettyExpenseWrite = z.object({
 		})
 		.nullable()
 		.default(null),
+	/**
+	 * Why this is not the same payment again, when no supplier's GST bill is named and the same payee was already paid the
+	 * same amount from petty cash that day. Left out, such a payment is refused with the earlier one's number to show; the
+	 * reason goes into the edit log word for word.
+	 */
+	sameAgainReason: z.string().trim().min(3).max(500).optional(),
 });
 export type PettyExpenseWrite = z.infer<typeof PettyExpenseWrite>;
 

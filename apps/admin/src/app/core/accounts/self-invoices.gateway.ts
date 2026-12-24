@@ -86,8 +86,12 @@ export class SelfInvoicesGateway {
 	pdf(id: string): Observable<Blob> {
 		return this.http.get(this.one(id, '/pdf'), { responseType: 'blob' });
 	}
-	issue(id: string, version: number): Observable<SelfInvoice> {
-		return this.http.post<SelfInvoice>(this.one(id, '/issue'), { version });
+	/** `sameMonthReason`: why it is issued beside another of the same supplier, rule and month. */
+	issue(id: string, version: number, sameMonthReason?: string): Observable<SelfInvoice> {
+		return this.http.post<SelfInvoice>(this.one(id, '/issue'), {
+			version,
+			...(sameMonthReason ? { sameMonthReason } : {}),
+		});
 	}
 	pay(id: string, write: SelfInvoicePayWrite): Observable<{ invoice: SelfInvoice; voucher: PaymentVoucher }> {
 		return this.http.post<{ invoice: SelfInvoice; voucher: PaymentVoucher }>(this.one(id, '/pay'), write);

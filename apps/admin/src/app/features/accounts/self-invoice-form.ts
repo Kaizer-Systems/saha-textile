@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { gstStateName } from '@saha-textile/core-domain/company';
 import { istDay } from '@saha-textile/core-domain/purchasing';
 import { selfInvoiceTax } from '@saha-textile/core-domain/self-invoice';
@@ -13,10 +14,12 @@ import { firstValueFrom, map } from 'rxjs';
 
 import { SELF_INVOICE_KEYS, SelfInvoicesGateway, selfInvoiceProblemKey } from '@core/accounts/self-invoices.gateway';
 import { dateWords } from '@core/i18n/date-language';
-import { apiProblem } from '@core/purchasing/purchasing-format';
+import { apiIssueParams, apiIssues, apiProblem } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { monthLabel } from '@features/payroll/payroll-format';
 import { parseRupees } from '@features/purchasing/shared/payment-popup';
+import { askReason } from '@features/purchasing/shared/popups';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { ActsAtDirective } from '@shared/directives/acts-at.directive';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
@@ -48,6 +51,7 @@ export class SelfInvoiceFormPage {
 	private readonly gateway = inject(SelfInvoicesGateway);
 	private readonly router = inject(Router);
 	private readonly notifier = inject(NotificationService);
+	private readonly modals = inject(NgbModal);
 	private readonly transloco = inject(TranslocoService);
 	private readonly auth = inject(AuthStore);
 
@@ -178,18 +182,51 @@ export class SelfInvoiceFormPage {
 		try {
 			await work();
 		} catch (error) {
-			const message = apiProblem(error, this.transloco.translate('ord_action_failed'));
-			const known = selfInvoiceProblemKey(message);
-			const place = placeRefusalKey(error);
-			this.notifier.showError(
-				place
-					? this.transloco.translate(place)
-					: known
-						? this.transloco.translate(known.key, known.params)
-						: message,
-			);
+			this.notifier.showError(this.problem(error));
 		} finally {
 			this.busy.set(false);
+		}
+	}
+
+	/** A refusal in words. */
+	private problem(error: unknown): string {
+		const message = apiProblem(error, this.transloco.translate('ord_action_failed'));
+		const known = selfInvoiceProblemKey(message);
+		const place = placeRefusalKey(error);
+		return place
+			? this.transloco.translate(place)
+			: known
+				? this.transloco.translate(known.key, known.params)
+				: message;
+	}
+
+	/**
+	 * Issues the draft. When another self-invoice of the same supplier, rule and month is already issued, the pop-up
+	 * names it and asks why this is a supply of its own; the reason goes with the issue. Null when it was closed: the
+	 * draft stays saved, not issued.
+	 */
+	private async issueOrSayWhy(saved: SelfInvoice): Promise<SelfInvoice | null> {
+		try {
+			return await firstValueFrom(this.gateway.issue(saved.id, saved.version));
+		} catch (error) {
+			if (apiIssues(error)[0]?.code !== 'self_invoice_same_month') throw error;
+			return (await askReason(this.modals, {
+				title: 'si_same_title',
+				body: 'si_same_body',
+				params: {
+					number: apiIssueParams(error)['number'],
+					supplier: saved.supplierName,
+					what: saved.rule.name,
+					month: monthLabel(saved.forMonth, this.transloco.getActiveLang()),
+				},
+				label: 'reason',
+				help: 'si_same_help',
+				confirm: 'si_same_confirm',
+				act: (reason) =>
+					firstValueFrom(this.gateway.issue(saved.id, saved.version, reason)).catch((again: unknown) => {
+						throw { error: { message: this.problem(again) } };
+					}),
+			})) as SelfInvoice | null;
 		}
 	}
 
@@ -204,7 +241,11 @@ export class SelfInvoiceFormPage {
 	issue(): Promise<void> {
 		return this.run(async () => {
 			const saved = await this.persist();
-			const issued = await firstValueFrom(this.gateway.issue(saved.id, saved.version));
+			const issued = await this.issueOrSayWhy(saved);
+			if (!issued) {
+				if (!this.id()) await this.router.navigate(['/accounts/self-invoices', saved.id, 'edit']);
+				return;
+			}
 			this.notifier.showSuccess(this.transloco.translate('si_issued', { number: issued.number }));
 			await this.router.navigate(['/accounts/self-invoices', issued.id]);
 		});

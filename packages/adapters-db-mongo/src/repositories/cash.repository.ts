@@ -512,6 +512,20 @@ export class MongoCashRepository implements CashRepository {
 		return row?.paise ?? 0;
 	}
 
+	async pettySameOn(
+		date: string,
+		paidTo: string,
+		amountPaise: number,
+		context?: TransactionContext,
+	): Promise<string | null> {
+		const doc = await PettyExpenseModel.findOne({ date, paidToKey: payeeKey(paidTo), amountPaise })
+			.sort({ number: -1 })
+			.session(session(context))
+			.lean<AggregateDoc>()
+			.exec();
+		return doc ? String(doc.number) : null;
+	}
+
 	async pettySinceRefill(boxId: string, context?: TransactionContext): Promise<PettyExpense[]> {
 		const docs = await PettyExpenseModel.find({ boxId, refillId: null })
 			.sort({ date: 1, number: 1 })

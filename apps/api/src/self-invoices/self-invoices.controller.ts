@@ -120,7 +120,7 @@ export class SelfInvoicesController {
 		@Body(new ZodValidationPipe(SelfInvoiceIssue)) body: SelfInvoiceIssue,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
-		return this.selfInvoices.issue(id, body.version, principal);
+		return this.selfInvoices.issue(id, body.version, principal, new Date(), body.sameMonthReason ?? null);
 	}
 
 	@AtPlace('selfInvoice', 'act')

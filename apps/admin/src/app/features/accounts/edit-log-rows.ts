@@ -201,7 +201,14 @@ function entryRows(entry: EditLogEntry, t: Translate, inr: (value: number) => st
 				what: t('log_issued'),
 				field: t('log_field_number'),
 				after: text(m['number']),
-				why: m['late'] ? t('si_late') : DASH,
+				why:
+					[
+						m['late'] ? t('si_late') : '',
+						// Issued beside another of the same supplier, rule and month: which one, and the reason given.
+						m['besides'] ? t('log_si_besides', { number: m['besides'], reason: m['reason'] }) : '',
+					]
+						.filter(Boolean)
+						.join(' · ') || DASH,
 			});
 			break;
 		case 'selfInvoice.pay': {

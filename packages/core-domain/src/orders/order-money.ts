@@ -179,7 +179,7 @@ function piecesPaise(line: MoneyLine, quantity: number): number {
 }
 
 /** The pieces of a line that a stock-out note left out, at what was paid for them. */
-const leftOutPaise = (line: MoneyLine): number =>
+export const leftOutPaise = (line: MoneyLine): number =>
 	piecesPaise(
 		line,
 		(line.leftOut ?? []).reduce((count, piece) => count + piece.quantity, 0),

@@ -1,6 +1,8 @@
 import type { InsightMarket, Order, OrderLine, TaxRuleEntry } from '@saha-textile/contracts';
 
 import { indiaDay } from '../catalog/search-analytics';
+import { leftOutPaise } from '../orders/order-money';
+import { leftOutOf } from '../orders/stock-out-notes';
 import { billedUnits } from '../purchasing/purchase-entry-math';
 import { hsnRateOn } from '../templates/law-values';
 import { fyOf, fyQuarterOf, indiaHour, monthKey, weekdayOf, weekStart } from './periods';
@@ -64,7 +66,7 @@ export interface InsightSalesMetrics {
 	saleDiscount: number;
 	/** Pieces sold, as charts count them: a cut of fabric is one piece, whatever its length. */
 	pieces: number;
-	/** The line's own quantity, as orders and stock keep it: pieces, or tenths of a metre. Never shown. */
+	/** The quantity that is sent, as orders and stock keep it: pieces, or tenths of a metre. Never shown. */
 	quantity: number;
 	/**
 	 * What was sold in the unit its price and its stock are read in: pieces, or metres of fabric. Every figure that sets
@@ -154,8 +156,10 @@ export function priceBandOf(piecePrice: number): string {
 	return band.key;
 }
 
+/** What a line sells for after its coupon, without the pieces a stock-out note left out (the order money rule's share). */
 function lineNet(line: OrderLine): number {
-	return Math.max(0, line.lineTotalINR - line.couponINR);
+	const paise = Math.round(line.lineTotalINR * 100) - Math.round(line.couponINR * 100) - leftOutPaise(line);
+	return Math.max(0, paise) / 100;
 }
 
 /** A line's GST: its stored tax, else its stored rate, else the dated rate list's (`dataRate`), else none. */
@@ -174,9 +178,12 @@ export function insightCustomerKey(order: Order): string | null {
 
 const NO_PLACE: InsightSalesPlace = { state: null, city: null, postal: null, at: null, cityAt: null };
 
-/** Rows for one paid order. A set's own line holds no money (its pieces do), so it gives no row. */
+/**
+ * Rows for one paid order. A set's own line holds no money (its pieces do), so it gives no row. Pieces a stock-out note
+ * left out stay on their line but are never invoiced or sent, so they are no sale; a line left out whole gives no row.
+ */
 export function buildSalesRows(order: Order, ctx: InsightRowContext): InsightSalesRow[] {
-	const lines = order.lines.filter((line) => line.role !== 'bundle');
+	const lines = order.lines.filter((line) => line.role !== 'bundle' && line.quantity > leftOutOf(line));
 	const nets = lines.map(lineNet);
 	const orderNet = nets.reduce((total, net) => total + net, 0);
 	const day = indiaDay(ctx.placedAt);
@@ -199,7 +206,8 @@ export function buildSalesRows(order: Order, ctx: InsightRowContext): InsightSal
 		const soldBy = product?.soldBy ?? 'piece';
 		// A price, a rate band and stock are all read per piece, or per metre of fabric (a metre line's quantity, always
 		// above nought, is in tenths).
-		const measured = billedUnits(line.quantity, soldBy);
+		const quantity = line.quantity - leftOutOf(line);
+		const measured = billedUnits(quantity, soldBy);
 		const gst = gstOf(line, net, () => hsnRateOn(ctx.gstRates, line.tax?.hsn ?? product?.hsn, net / measured, day));
 		const categoryId = line.mainCategoryId ?? line.categoryIds[0] ?? product?.categoryIds[0] ?? null;
 		const categoryPath = categoryId ? ctx.categoryPath(categoryId) : [];
@@ -259,12 +267,12 @@ export function buildSalesRows(order: Order, ctx: InsightRowContext): InsightSal
 				sales: net,
 				taxable: net - gst,
 				gst,
-				coupon: line.couponINR,
+				coupon: (line.couponINR * quantity) / line.quantity,
 				saleDiscount: Math.max(0, regular - line.unitPriceINR) * measured,
-				pieces: soldBy === 'metre' ? 1 : line.quantity,
-				quantity: line.quantity,
+				pieces: soldBy === 'metre' ? 1 : quantity,
+				quantity,
 				measured,
-				cost: unitCost * line.quantity,
+				cost: unitCost * quantity,
 				costKnown: knownCost === null ? 0 : 1,
 				shipping: shippingINR * share,
 				fees: ctx.payment.feesINR * share,

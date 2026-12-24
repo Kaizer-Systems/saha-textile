@@ -166,6 +166,20 @@ describe.skipIf(!hasMongoEnv())('dashboard repository (integration, rs0)', () =>
 		});
 	});
 
+	it('adds up what orders come to without the pieces left out of them', async () => {
+		const year = { from: '2096-01-01T00:00:00.000Z', to: '2097-01-01T00:00:00.000Z' };
+		// ₹3,000 as placed, of which ₹1,000 went back with a stock-out note.
+		await insertRaw(OrderModel, {
+			...order('short', 'paid', at('2096-02-01'), 3000, [], 'store'),
+			balance: { totalINR: 3000, leftOutINR: 1000 },
+		});
+		await expect(repo.salesTotals(year)).resolves.toEqual({ revenueINR: 2000, orders: 1 });
+		await expect(repo.revenueByMonth(year)).resolves.toEqual([{ month: '2096-02', revenueINR: 2000, orders: 1 }]);
+		await expect(repo.salesByLocation(year)).resolves.toEqual([
+			{ locationId: `${P}store`, revenueINR: 2000, orders: 1 },
+		]);
+	});
+
 	it('counts a cut of fabric as one piece at its price per metre, and no set line (R4-13)', async () => {
 		const year = { from: '2095-01-01T00:00:00.000Z', to: '2096-01-01T00:00:00.000Z' };
 		await insertRaw(ProductModel, {

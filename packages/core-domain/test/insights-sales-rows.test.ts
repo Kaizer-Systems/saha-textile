@@ -134,6 +134,39 @@ describe('buildSalesRows', () => {
 		});
 	});
 
+	it('sells only the pieces that go: one of three left out, and a line left out whole', () => {
+		const rows = buildSalesRows(
+			order({
+				lines: [
+					// Three at ₹1,000 less a ₹100 coupon, ₹1,200 before the sale; one was not in stock.
+					line({
+						quantity: 3,
+						unitPriceINR: 1000,
+						lineTotalINR: 3000,
+						couponINR: 100,
+						pricing: { regularUnitINR: 1200 },
+						unitCostINR: 400,
+						leftOut: [{ quantity: 1 }],
+					}),
+					line({ lineId: 'l2', quantity: 1, lineTotalINR: 5000, couponINR: 0, leftOut: [{ quantity: 1 }] }),
+				],
+			}),
+			ctx(),
+		);
+		expect(rows).toHaveLength(1);
+		// ₹2,900 for three: ₹966.67 goes back for the one, and the whole delivery charge stays with the two.
+		expect(rows[0]?.metrics).toMatchObject({
+			sales: 1933.33,
+			pieces: 2,
+			quantity: 2,
+			measured: 2,
+			saleDiscount: 400,
+			cost: 800,
+			shipping: 100,
+		});
+		expect(rows[0]?.metrics.coupon).toBeCloseTo(66.67, 2);
+	});
+
 	it('takes tax, cost and sale prices from the line when it has them', () => {
 		const [row] = buildSalesRows(
 			order({

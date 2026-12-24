@@ -42,11 +42,14 @@ const purchasedWithin = (range: DashboardRange) => ({
 	createdAt: { $gte: new Date(range.from), $lt: new Date(range.to) },
 });
 
+/** What an order comes to without the pieces its stock-out notes left out, whose money goes back to the buyer. */
+const BILLED = { $subtract: ['$totalINR', { $ifNull: ['$balance.leftOutINR', 0] }] };
+
 export class MongoDashboardRepository implements DashboardRepository {
 	async salesTotals(range: DashboardRange): Promise<DashboardSalesTotals> {
 		const [totals] = await OrderModel.aggregate<DashboardSalesTotals>([
 			{ $match: purchasedWithin(range) },
-			{ $group: { _id: null, revenueINR: { $sum: '$totalINR' }, orders: { $sum: 1 } } },
+			{ $group: { _id: null, revenueINR: { $sum: BILLED }, orders: { $sum: 1 } } },
 		]).exec();
 		return { revenueINR: totals?.revenueINR ?? 0, orders: totals?.orders ?? 0 };
 	}
@@ -57,7 +60,7 @@ export class MongoDashboardRepository implements DashboardRepository {
 			{
 				$group: {
 					_id: { $dateToString: { format: '%Y-%m', date: '$createdAt', timezone: SHOP_TIME_ZONE } },
-					revenueINR: { $sum: '$totalINR' },
+					revenueINR: { $sum: BILLED },
 					orders: { $sum: 1 },
 				},
 			},
@@ -83,7 +86,7 @@ export class MongoDashboardRepository implements DashboardRepository {
 			{
 				$group: {
 					_id: { $ifNull: ['$shipsFromLocationId', null] },
-					revenueINR: { $sum: '$totalINR' },
+					revenueINR: { $sum: BILLED },
 					orders: { $sum: 1 },
 				},
 			},

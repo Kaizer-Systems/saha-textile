@@ -911,6 +911,7 @@ export function waterfall(t: ChartTokens, w: Words, steps: readonly Step[], id: 
 	});
 }
 
+/** E14's steps. With a filter on, couriers and running costs are left out (the card says so) and the last step names it. */
 export function profitSteps(w: Words, data: InsightProfitResponse): Step[] {
 	/** Price cuts and parcels not delivered are shown in dates that had some; most have none. */
 	const some = (value: number, key: string): Step[] =>
@@ -922,11 +923,13 @@ export function profitSteps(w: Words, data: InsightProfitResponse): Step[] {
 		...some(data.undelivered, 'ins_step_undelivered'),
 		{ name: w('ins_step_gst'), value: -data.gst, note: w('ins_step_gst_note') },
 		{ name: w('ins_step_cost'), value: -data.cost, note: w('ins_step_cost_note') },
-		{ name: w('ins_step_couriers'), value: -data.couriers },
+		...(data.filtered ? [] : [{ name: w('ins_step_couriers'), value: -data.couriers }]),
 		{ name: w('ins_step_fees'), value: -data.fees, note: w('ins_step_fees_note') },
 		{ name: w('ins_step_packing'), value: -data.packing },
-		{ name: w('ins_step_running'), value: -data.running, note: w('ins_step_running_note') },
-		{ name: w('ins_step_profit'), value: data.profit, total: true },
+		...(data.filtered
+			? []
+			: [{ name: w('ins_step_running'), value: -data.running, note: w('ins_step_running_note') }]),
+		{ name: w(data.filtered ? 'ins_step_left' : 'ins_step_profit'), value: data.profit, total: true },
 	];
 }
 

@@ -889,8 +889,12 @@ export type InsightUnitEconomicsResponse = z.infer<typeof InsightUnitEconomicsRe
  * once: `returns` for goods that came back, `priceCuts` for a price agreed lower after the sale, `undelivered` for
  * parcels that never reached the buyer (less what couriers paid for the ones they lost). `gst` and `cost` are already
  * less the GST and the cost that went back with them, so the steps add up to `profit` exactly.
+ *
+ * `filtered`: the filter bar picks out part of the shop. The books keep couriers and running costs for the whole shop
+ * only, so both are 0 here and `profit` is what that part left before them; payment charges are read from its payments.
  */
 export const InsightProfitResponse = InsightFrame.extend({
+	filtered: z.boolean(),
 	paid: z.number(),
 	returns: z.number(),
 	priceCuts: z.number(),

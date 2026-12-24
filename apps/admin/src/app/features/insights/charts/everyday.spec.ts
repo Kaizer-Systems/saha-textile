@@ -823,6 +823,7 @@ describe('profitSteps (E14)', () => {
 	it('goes from what was paid to the profit through every cost', () => {
 		const data: InsightProfitResponse = {
 			...frame,
+			filtered: false,
 			paid: 1000,
 			returns: 100,
 			priceCuts: 25,
@@ -859,6 +860,17 @@ describe('profitSteps (E14)', () => {
 			'ins_step_packing',
 			'ins_step_running',
 			'ins_step_profit',
+		]);
+		// Filtered: no couriers and no running costs, and the last step is not called profit.
+		const part = { ...data, filtered: true, priceCuts: 0, undelivered: 0, couriers: 0, running: 0, profit: 520 };
+		expect(profitSteps(w, part).map((step) => [step.name, step.value])).toEqual([
+			['ins_step_paid', 1000],
+			['ins_step_returns', -100],
+			['ins_step_gst', -50],
+			['ins_step_cost', -300],
+			['ins_step_fees', -20],
+			['ins_step_packing', -10],
+			['ins_step_left', 520],
 		]);
 	});
 });

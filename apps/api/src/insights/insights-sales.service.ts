@@ -73,7 +73,7 @@ import {
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { SHIPPING_RULE_REPOSITORY } from '../infra/tokens';
 import { DEFAULT_SHIPPING_SETTINGS } from '../shipping/shipping-admin.service';
-import { InsightsContext, type InsightsContextApi, type InsightViewer } from './insights-context';
+import { InsightsContext, type InsightsContextApi, type InsightViewer, picksPart } from './insights-context';
 
 const TIME_DIMENSIONS: readonly InsightDimension[] = ['day', 'week', 'month', 'quarter', 'fy', 'weekday', 'hour'];
 const DAY_MS = 86_400_000;
@@ -719,21 +719,25 @@ export class InsightsSalesService {
 			this.repo.creditsByPart(slice),
 			this.books(range, viewer),
 		]);
+		// Couriers and running costs are booked for the whole shop: taken off a part of it they would show a loss that is
+		// not there, so a filtered answer leaves them out and says so (`filtered`).
+		const filtered = picksPart(slice);
 		// One rule works the steps out (`insightProfit`): every credit note once, with its GST and the cost that came back.
 		const steps = insightProfit({
 			sales: sums.sales,
 			gst: sums.gst,
 			cost: sums.cost,
 			credits,
-			couriers: books.courier,
-			fees: books.fees || sums.fees,
+			couriers: filtered ? 0 : books.courier,
+			fees: (filtered ? 0 : books.fees) || sums.fees,
 			packing: viewer.settings.packingPerOrder * sums.orders,
-			running: books.running,
+			running: filtered ? 0 : books.running,
 		});
 		return {
 			range,
 			compareRange,
 			refreshedAt,
+			filtered,
 			paid: tidy(steps.paid),
 			returns: tidy(steps.returns),
 			priceCuts: tidy(steps.priceCuts),

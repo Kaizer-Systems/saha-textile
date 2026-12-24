@@ -632,6 +632,17 @@ describe('E, money', () => {
 			running: 1025,
 			// 10,000 − 420 − 105 − 215 − 460 − 3,850 − 200 − 50 − 200 − 1,025
 			profit: 3475,
+			filtered: false,
+		});
+		// One filter: the shop's couriers (200) and running costs (1,025) stay out, and the charges are the payments' own 77.
+		// 10,000 − 420 − 105 − 215 − 460 − 3,850 − 77 − 200
+		expect(await service(repo).sales.profit(OWNER, q({ market: 'abroad' }))).toMatchObject({
+			filtered: true,
+			couriers: 0,
+			running: 0,
+			fees: 77,
+			packing: 200,
+			profit: 4673,
 		});
 		const noBooks = await service(
 			fakeRepo({ grouped: vi.fn(async () => [day(null, { sales: 100, fees: 7 })]) }),

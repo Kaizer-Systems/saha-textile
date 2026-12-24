@@ -583,6 +583,7 @@ export const WIDGETS: readonly WidgetDef[] = [
 		ready: 'ready',
 		needs: 'both',
 		params: () => ({ preset: 'last_month' }),
+		subtitle: ({ w }, d) => (d.filtered ? w('ins_e14_filtered') : null),
 		option: ({ t, w }, d) => waterfall(t, w, profitSteps(w, d), 'e14'),
 		table: ({ w }, d) => ({
 			columns: [col(w, 'ins_step'), col(w, 'ins_amount', 'money')],

@@ -94,6 +94,12 @@ export function filtersOf(query: Record<string, unknown>): InsightFilters {
 	return filters as InsightFilters;
 }
 
+/** Whether the filter bar (or a chart's own conditions) picks out part of the shop, not only dates. */
+export function picksPart(slice: InsightSlice): boolean {
+	const chosen = Object.values(slice.filters).some((value) => (Array.isArray(value) ? value.length > 0 : !!value));
+	return chosen || !!slice.conditions;
+}
+
 /** The context as services see it (a plain shape, so Nest's metadata names no class; injected by `@Inject(InsightsContext)`). */
 export type InsightsContextApi = Pick<InsightsContext, keyof InsightsContext>;
 

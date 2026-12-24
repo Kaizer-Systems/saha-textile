@@ -339,6 +339,7 @@ const SAMPLE: InsightReads = {
 	},
 	'money/profit': {
 		...frame,
+		filtered: false,
 		paid: 460_000,
 		returns: 9_000,
 		priceCuts: 2_000,
@@ -929,6 +930,11 @@ describe('Layer 1 · Everyday', () => {
 
 	it('E14 profit: last month, step by step', () => {
 		expect(params('E14')).toEqual({ preset: 'last_month' });
+		// Only a filtered answer says what it leaves out.
+		expect(widget('E14').subtitle?.(ctx(), SAMPLE['money/profit'] as never)).toBeNull();
+		expect(widget('E14').subtitle?.(ctx(), { ...SAMPLE['money/profit'], filtered: true } as never)).toBe(
+			'ins_e14_filtered',
+		);
 		expect(table('E14', undefined, ctx({ w: (key) => `${key}\nline` })).rows[0]).toEqual([
 			'ins_step_paid line',
 			460_000,

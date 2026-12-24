@@ -51,6 +51,7 @@ describe('the worklist', () => {
 			'template_missing',
 			'money_held',
 			'order_waiting',
+			'invoice_not_sent',
 		]);
 	});
 

@@ -38,6 +38,9 @@ vi.mock('../src/migrations/mailbox-rights', () => ({ giveMailboxAccessRights: st
 vi.mock('../src/migrations/payment-voucher-tds-fields', () => ({
 	addPaymentVoucherTdsFields: step('addPaymentVoucherTdsFields'),
 }));
+vi.mock('../src/migrations/payment-reminder-schedule', () => ({
+	followFirstSendForPaymentReminders: step('followFirstSendForPaymentReminders'),
+}));
 vi.mock('../src/migrations/payroll-expense-roles', () => ({
 	givePayrollExpenseRoles: step('givePayrollExpenseRoles'),
 }));
@@ -155,6 +158,7 @@ describe('the release data migrations list', () => {
 			'prepareRolesForUsersAndRoles',
 			'preparePeopleForUsersAndRoles',
 			'chargeOnAccountOrdersFromInvoices',
+			'followFirstSendForPaymentReminders',
 		]);
 		expect(new Set(DATA_MIGRATIONS.map((row) => row.id)).size).toBe(DATA_MIGRATIONS.length);
 	});

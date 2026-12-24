@@ -3,6 +3,7 @@ import type { DataMigration } from '@saha-textile/core-domain';
 import { chargeOnAccountOrdersFromInvoices } from '../migrations/account-hold-catch-up';
 import { takeBackChargesOfOrdersNotOnAccount } from '../migrations/account-hold-not-on-account';
 import { keepChallansAndImportsOnce } from '../migrations/accounts-once-keys';
+import { listBillsToCheck } from '../migrations/bills-to-check';
 import { compareBooksStartWithImport } from '../migrations/books-start-with-import';
 import { convertBundlesToLevels, seedBundlePriceMethods, showProductsOnShop } from '../migrations/bundles-v2';
 import { seedDocumentFormatsStep } from '../migrations/document-formats';
@@ -57,6 +58,7 @@ import { seedPremadeShippingRuleSets } from '../migrations/shipping-premade';
 import { seedPremadeCommissionRuleSets } from '../migrations/commission-premade';
 import { fillCounterBillLineCategories } from '../migrations/counter-bill-line-categories';
 import { blankStoredPayLinks } from '../migrations/pay-links-not-stored';
+import { listPlannedReversalsNotMade } from '../migrations/planned-reversals-to-check';
 import { listReverseChargeBillsToCheck } from '../migrations/reverse-charge-bills-to-check';
 import { listSavedAddressesToCorrect } from '../migrations/saved-addresses-to-correct';
 import { workOutEverySetAgain } from '../migrations/set-stock-worked-out-again';
@@ -651,6 +653,20 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Books start day (24 Dec 2026): opening balances brought in from another program sit on the day before the books start. A company that brought them in with no start day set was given the first day of that month, a month early, and the right day could not be set afterwards. The day is worked out rightly now and can be moved. This step compares the day on Settings › Company with the start day typed on the import that stands, or with the day the books themselves give, and names one that differs for a person to correct there. It changes nothing: no day, voucher, return or month. Safe to run twice: it only reads',
 		half: 'expand',
 		up: () => compareBooksStartWithImport(),
+	},
+	{
+		id: '0097-bills-to-check',
+		description:
+			'Bills saved before their checks (24 Dec 2026). The forms ask three things now that they did not ask before: a reason for a parcel a courier charges for twice, a reason for claiming the GST of a petty cash bill on a head that usually allows no credit (food and drink), and whether a bill at 0% from a supplier without a GSTIN is for a service on which the buyer pays the GST (rent, a goods transporter). This step names the papers already saved that those questions would have stopped, for a person to look at with the CA. It changes nothing: a second charge or a claim may be right, the lists wait for the CA, and the month may be filed, so no bill, voucher, self-invoice or return is touched. Safe to run twice: it only reads',
+		half: 'expand',
+		up: () => listBillsToCheck(),
+	},
+	{
+		id: '0098-planned-reversals-to-check',
+		description:
+			'Planned reversals (24 Dec 2026): a voucher may name the day it reverses itself ("Reverse on"), and nothing posted that reversal, so an accrual counted twice. The timed job "Planned reversals" posts it now, on the day named or, when that month is locked, on the first open day after it; on its first round it reverses every voucher whose day has gone by. This step names those vouchers before that, and says which of them somebody seems to have undone by hand meanwhile, for a person to reverse the entry typed by hand. It changes nothing: no voucher, ledger or month. Safe to run twice: it only reads',
+		half: 'expand',
+		up: () => listPlannedReversalsNotMade(),
 	},
 	{
 		id: '0100-reverse-charge-bills-to-check',

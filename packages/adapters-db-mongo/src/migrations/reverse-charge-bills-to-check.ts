@@ -24,22 +24,23 @@ import { MongoShopDetailsRepository } from '../repositories/purchasing.repositor
 const LIST = 'RS-RCM';
 const PETTY_PAGE = 200;
 
-/** The reverse-charge list this release knows: the library's newest version, or the starter's when that is newer. */
-async function reverseChargeEntries(now: Date) {
-	const starter = starterTemplates(now.toISOString()).find((row) => row.code === LIST) as AccountsTemplate;
-	const kept = await new MongoAccountsTemplateRepository().findByCode(LIST);
+/** A tax rule set as this release knows it: the library's newest version, or the starter's when that is newer. */
+export async function newestRules(code: string, now: Date) {
+	const starter = starterTemplates(now.toISOString()).find((row) => row.code === code) as AccountsTemplate;
+	const kept = await new MongoAccountsTemplateRepository().findByCode(code);
 	const [ours, theirs] = [latestVersion(starter), kept?.versions.length ? latestVersion(kept) : null];
 	// A tax rule set's every version holds tax rules.
 	return ((theirs && theirs.version > ours.version ? theirs : ours).content as TaxRuleSetContent).entries;
 }
 
-/** The rules of a day that put the GST on us whoever supplies the service, each with the ledgers playing its role. */
+/** The rules of a day that put the GST on us for such a supplier, each with the ledgers playing its role. */
 type RulesOn = (day: string, locationId: string) => (ReverseChargeRule & { name: string })[];
 
-async function rulesReader(chart: ChartOfAccounts, now: Date): Promise<RulesOn> {
+/** `gstin`: the supplier's; any GSTIN reads the same, for the rules ask only whether the supplier has one. */
+export async function rulesReader(chart: ChartOfAccounts, now: Date, gstin: string | null): Promise<RulesOn> {
 	const companies = new MongoCompanyRepository();
 	const [entries, profile, registrations, locations, shop] = await Promise.all([
-		reverseChargeEntries(now),
+		newestRules(LIST, now),
 		companies.getProfile(),
 		companies.listRegistrations(),
 		new MongoLocationRepository().list(),
@@ -58,8 +59,7 @@ async function rulesReader(chart: ChartOfAccounts, now: Date): Promise<RulesOn> 
 		const buyer = buyerAt(locationId, day);
 		return entriesInForce(entries, day, { kind }).flatMap((entry) => {
 			const choice = rcmChoiceOf(entry, { code: LIST, version: 0 });
-			// `registered`: any GSTIN reads the same; the rule asks only whether the supplier has one.
-			if (!choice || !reverseChargeFallsOn(entry, buyer) || !reverseChargeCovers(choice, 'registered')) return [];
+			if (!choice || !reverseChargeFallsOn(entry, buyer) || !reverseChargeCovers(choice, gstin)) return [];
 			const plays = chart.ledgers.filter((ledger) => rolesOf(ledger).includes(choice.expenseRole));
 			const { key, name, code, ratePercent } = choice;
 			return [{ key, name, code, ratePercent, ledgerIds: plays.map((ledger) => ledger.id) }];
@@ -80,7 +80,7 @@ async function rulesReader(chart: ChartOfAccounts, now: Date): Promise<RulesOn> 
  */
 export async function listReverseChargeBillsToCheck(now = new Date()): Promise<string> {
 	const chart = await new MongoGeneralLedgerRepository().chart();
-	const rulesOn = await rulesReader(chart, now);
+	const rulesOn = await rulesReader(chart, now, 'registered');
 	const found: string[] = [];
 	for (const bill of await new MongoExpenseBillRepository().list({ status: 'posted' })) {
 		if (!bill.supplierGstin || bill.reverseCharge) continue;

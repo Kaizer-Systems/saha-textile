@@ -211,6 +211,10 @@ vi.mock('../src/migrations/emails-approved-at-msg91', () => ({
 vi.mock('../src/migrations/coupon-uses-follow-orders', () => ({
 	keepCheckoutKeyAndCouponUsesInStep: step('keepCheckoutKeyAndCouponUsesInStep'),
 }));
+vi.mock('../src/migrations/bills-to-check', () => ({ listBillsToCheck: step('listBillsToCheck') }));
+vi.mock('../src/migrations/planned-reversals-to-check', () => ({
+	listPlannedReversalsNotMade: step('listPlannedReversalsNotMade'),
+}));
 vi.mock('../src/migrations/books-start-with-import', () => ({
 	compareBooksStartWithImport: step('compareBooksStartWithImport'),
 }));
@@ -301,6 +305,8 @@ describe('the release data migrations list', () => {
 			'approveEmailsMsg91Approved',
 			'keepCheckoutKeyAndCouponUsesInStep',
 			'compareBooksStartWithImport',
+			'listBillsToCheck',
+			'listPlannedReversalsNotMade',
 			'listReverseChargeBillsToCheck',
 		]);
 		expect(new Set(DATA_MIGRATIONS.map((row) => row.id)).size).toBe(DATA_MIGRATIONS.length);

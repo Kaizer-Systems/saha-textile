@@ -14056,6 +14056,7 @@
 	"assets_short_row": "{{tag}} · {{name}}, {{from}} থেকে {{to}}: ধরা হয়েছে {{taken}}, নিয়মে {{method}}",
 	"assets_problem_fixed_asset_cancelled": "এই সম্পদ তালিকা থেকে সরানো হয়েছে।",
 	"assets_problem_asset_wdv_needs_residual": "হ্রাসমান মূল্যের হিসাবে অবশিষ্ট মূল্য শূন্যের বেশি হতে হয়। একটা মূল্য লিখুন, অথবা সমান কিস্তির হিসাব বেছে নিন। {{tag}}",
+	"assets_problem_asset_already_added": "প্রথমবারের চাপেই কাজ হয়ে গেছে: তখনকার তথ্য নিয়ে এই সম্পদ {{tag}} নামে খাতায় উঠেছে। বদলাতে হলে তালিকা থেকে খুলুন।",
 	"assets_problem_asset_sale_ledger_needed": "টাকা কোথায় এল বলুন: ব্যাংক, না ক্যাশ বাক্স।",
 	"assets_problem_asset_sale_ledger_not_money": "টাকার জন্য একটি ব্যাংক বা ক্যাশ বাক্স বেছে নিন।",
 	"assets_problem_asset_sale_without_price": "দাম নেই, তাই বিক্রিও নেই: ক্রেতা ও টাকার ঘর খালি রাখুন।",

@@ -9,6 +9,7 @@ import {
 	Optional,
 } from '@nestjs/common';
 import {
+	type FixedAssetCreate,
 	FixedAssetWrite,
 	type AssetCorrection,
 	type AssetDisposal,
@@ -401,8 +402,43 @@ export class AssetsService {
 		if (lacksResidual(write)) throw refuse('asset_wdv_needs_residual');
 	}
 
-	/** R2 Save asset: its tag, its ledger, and its purchase posted when it isn't in the books yet. */
-	async create(write: FixedAssetWrite, principal: AuthenticatedPrincipal | undefined, now = new Date()) {
+	/**
+	 * R2 Save asset, once for one opening of the form (R5-15): the asset's id is `fa_<form key>`, so sent again after an
+	 * answer that never came, or twice at the same moment, it is one asset and one purchase entry. Sent again with other
+	 * details it is refused by the tag the first one has.
+	 */
+	async add(
+		write: FixedAssetCreate,
+		principal: AuthenticatedPrincipal | undefined,
+		now = new Date(),
+	): Promise<FixedAsset> {
+		const { requestKey, ...asset } = write;
+		const id = `fa_${requestKey}`;
+		const earlier = await this.assets.get(id);
+		return earlier ? this.sameAsset(earlier, asset) : this.create(asset, principal, now, id);
+	}
+
+	/** The asset an earlier press of the same form added; refused by its tag when this press says something else. */
+	private sameAsset(earlier: FixedAsset, write: FixedAssetWrite): FixedAsset {
+		const same =
+			earlier.status === 'active' &&
+			earlier.name === write.name &&
+			earlier.categoryKey === write.categoryKey &&
+			earlier.locationId === write.locationId &&
+			earlier.costINR === write.costINR &&
+			earlier.putToUseOn === write.putToUseOn &&
+			(earlier.acquisitionVoucherId !== null) === (write.acquisition.kind === 'post');
+		if (!same) throw new ConflictException(accountsRefusal('asset_already_added', { tag: earlier.tag }));
+		return earlier;
+	}
+
+	/** An asset's tag, its ledger, and its purchase posted when it isn't in the books yet. */
+	async create(
+		write: FixedAssetWrite,
+		principal: AuthenticatedPrincipal | undefined,
+		now = new Date(),
+		id = `fa_${randomUUID()}`,
+	): Promise<FixedAsset> {
 		this.check(write, write.costINR, write.putToUseOn);
 		const booksStartOn = await this.booksStart();
 		const opening = this.earlier(write, write.depreciationBeforeBooksINR ?? 0, booksStartOn);
@@ -421,7 +457,6 @@ export class AssetsService {
 						FIXED_ASSET_LEDGERS[write.categoryKey] as { role: string; name: string },
 						by,
 					);
-		const id = `fa_${randomUUID()}`;
 		const { acquisition, ...fields } = write;
 		// The tag is the count of assets plus one, and one asset per tag is a unique key (`once-per.ts`). Two assets saved
 		// at the same moment read the same count: the second's whole save is undone by the key and tried again with the
@@ -441,6 +476,9 @@ export class AssetsService {
 				);
 			} catch (error) {
 				if (!(error instanceof Error && error.message === 'fixed_asset_tag_taken')) throw error;
+				// The key that was taken may be this asset's own id: the same form, sent twice at the same moment.
+				const earlier = await this.assets.get(id);
+				if (earlier) return this.sameAsset(earlier, write);
 				if (attempt === TAG_ATTEMPTS) throw new ConflictException(accountsRefusal('fixed_asset_changed'));
 			}
 		}

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { EnteredINR, Id, IsoDateTime } from './common';
+import { EnteredINR, FormKey, Id, IsoDateTime } from './common';
 import { Gstin } from './gst';
 import { LateDocumentChoice, VoucherDraftLine, YearMonth } from './ledger';
 import { IsoDate } from './purchasing';
@@ -54,6 +54,11 @@ export const FixedAssetWrite = z.object({
 });
 export type FixedAssetWrite = z.infer<typeof FixedAssetWrite>;
 export type FixedAssetWriteInput = z.input<typeof FixedAssetWrite>;
+
+/** An asset added on the form, with the key made when the form opened: one opening adds one asset, however often it is sent. */
+export const FixedAssetCreate = FixedAssetWrite.extend({ requestKey: FormKey });
+export type FixedAssetCreate = z.infer<typeof FixedAssetCreate>;
+export type FixedAssetCreateInput = z.input<typeof FixedAssetCreate>;
 
 /**
  * A month's depreciation as it was charged on one asset. `chargedIn`: the month whose run posted it, when that is a

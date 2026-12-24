@@ -145,7 +145,8 @@ export const ONCE_PER: readonly OncePerRule[] = [
 	// click or two API copies make one. Among them `businessReceipt:<id>:undo` and `:bounced` (a receipt on account
 	// entered wrongly, or bounced), `receipt:<paymentId>:undo` and `:bounced` (an order payment typed by hand), and
 	// `<documentKey>:undo` for a challan, a return's postings, a credit note, a fee invoice, a payroll run.
-	// A fixed asset's own vouchers: `fixedAsset:<id>` (its purchase), `fixedAssetDisposal:<id>:<run>` (sold or scrapped;
+	// A fixed asset's own vouchers: `fixedAsset:<id>` (its purchase; one added on the form has the id `fa_<form key>`, so
+	// one opening of the form adds one asset and one entry), `fixedAssetDisposal:<id>:<run>` (sold or scrapped;
 	// the run counts its disposals, so one undone can be made again), `fixedAssetCreditNote:<id>:<run>` (that sale taken
 	// back with a credit note), `fixedAssetCorrection:<id>` (entered by mistake)
 	// and `depreciation:<month>`, then `depreciation:<month>:<run>` (that month posted again after Undo this month).

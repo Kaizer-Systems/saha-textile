@@ -223,6 +223,49 @@ describe('adding a fixed asset (R2)', () => {
 	});
 });
 
+describe('one asset for one opening of the form (R5-15)', () => {
+	const form = (over: Record<string, unknown> = {}) => ({ ...write(over), requestKey: 'fixed-asset-1' });
+	const code = (error: { getResponse: () => { issues: unknown } }) => error.getResponse().issues;
+	const said = (tag: string) => [
+		{ path: 'request', code: 'asset_already_added', message: 'asset_already_added', params: { tag } },
+	];
+
+	it('answers a second press with the first one’s asset, and posts its purchase once', async () => {
+		const { service, ledger, store } = build();
+		const added = await service.add(form(), accountant, now);
+		expect(added.id).toBe('fa_fixed-asset-1');
+		expect(await service.add(form(), accountant, now)).toEqual(added);
+		expect(ledger.post).toHaveBeenCalledTimes(1);
+		expect(store.size).toBe(1);
+	});
+
+	it('finds the asset the other press added at the same moment', async () => {
+		const { service, repo, store } = build({ insertFails: new Error('fixed_asset_tag_taken') });
+		const other = { ...asset('fa_fixed-asset-1'), ...write(), acquisitionVoucherId: 'jv_9' };
+		repo.insert.mockImplementationOnce(async () => {
+			store.set(other.id, other);
+			throw new Error('fixed_asset_tag_taken');
+		});
+		expect((await service.add(form(), accountant, now)).acquisitionVoucherId).toBe('jv_9');
+	});
+
+	it.each([
+		['another cost', { costINR: 61_000 }],
+		['another name', { name: 'Glass counter' }],
+		['another kind', { categoryKey: 'computers' }],
+		['another place', { locationId: 'loc_other' }],
+		['another day', { putToUseOn: '2026-11-02' }],
+		['a purchase already in the books', { acquisition: { kind: 'books' } }],
+	])('refuses the same form with other details, by the first one’s tag: %s', async (_what, over) => {
+		const { service, ledger } = build();
+		const { tag } = await service.add(form(), accountant, now);
+		const refused = await service.add(form(over), accountant, now).catch((error) => error);
+		expect(refused).toBeInstanceOf(ConflictException);
+		expect(code(refused)).toEqual(said(tag));
+		expect(ledger.post).toHaveBeenCalledTimes(1);
+	});
+});
+
 describe('changing and disposing of an asset (R4)', () => {
 	const { acquisition: _acquisition, costINR: _cost, putToUseOn: _put, ...editable } = write();
 	const edit = (over: Record<string, unknown> = {}) => ({ ...editable, version: 3, ...over }) as never;
@@ -436,7 +479,7 @@ describe('the asset routes and module', () => {
 			},
 		);
 		const c = new AssetsController(assets as never, {} as never, {} as never);
-		const body = write();
+		const body = { ...write(), requestKey: 'fixed-asset-1' };
 		const disposal = AssetDisposal.parse({ on: '2026-11-20', proceedsINR: 0, version: 3 });
 		const change = { name: 'x', version: 3 } as never;
 		expect([
@@ -456,8 +499,8 @@ describe('the asset routes and module', () => {
 			['post', '2026-11', accountant],
 			['post', '2026-11', undefined],
 			['get', 'a1'],
-			['create', body, accountant],
-			['create', body, undefined],
+			['add', body, accountant],
+			['add', body, undefined],
 			['update', 'a1', change],
 			['dispose', 'a1', disposal, accountant],
 		]);

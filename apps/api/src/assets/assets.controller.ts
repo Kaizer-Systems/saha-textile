@@ -9,8 +9,8 @@ import {
 	AssetPurchaseUndo,
 	AssetSaleNoteWrite,
 	DepreciationUndo,
+	FixedAssetCreate,
 	FixedAssetEdit,
-	FixedAssetWrite,
 	RecurringEntryEdit,
 	RecurringEntryWrite,
 	RecurringMissedDay,
@@ -197,10 +197,10 @@ export class AssetsController {
 	@RequirePermissions('accounts.post')
 	@ApiOperation({ operationId: 'assetsCreate', summary: 'Add a fixed asset' })
 	create(
-		@Body(new ZodValidationPipe(FixedAssetWrite)) body: FixedAssetWrite,
+		@Body(new ZodValidationPipe(FixedAssetCreate)) body: FixedAssetCreate,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
-		return this.assets.create(body, principal);
+		return this.assets.add(body, principal);
 	}
 
 	@AtPlace('fixedAsset', 'act')

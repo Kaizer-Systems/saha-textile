@@ -1,9 +1,12 @@
+import { randomUUID } from 'node:crypto';
+
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import {
 	AssetDisposal,
 	BankAccountWrite,
 	CompanyProfileWrite,
 	type FixedAsset,
+	FixedAssetCreate,
 	FixedAssetWrite,
 	LocationWrite,
 	PeriodLockWrite,
@@ -288,6 +291,38 @@ describe.skipIf(!canRun())('what the asset register posted, taken back', { timeo
 		expect(await refusal(undo().undoPurchase(owned.id, { reason: 'Try it', version: owned.version }, owner))).toBe(
 			'asset_purchase_in_books',
 		);
+	});
+
+	it('adds one asset for one opening of the form, however many times it is sent (R5-15)', async () => {
+		const before = await books.trial(TODAY);
+		const { length } = await assets().list();
+		const form = FixedAssetCreate.parse({
+			name: 'Label printer',
+			categoryKey: 'computers',
+			locationId: ids.store,
+			costINR: 30_000.5,
+			putToUseOn: TODAY,
+			lifeMonths: 36,
+			residualINR: 1_500,
+			taxRatePct: 40,
+			acquisition: { kind: 'post', ledgerId: ids.bank },
+			requestKey: `fixed-asset-${randomUUID()}`,
+		});
+		const [first, second] = await raceAtOnce(2, () => assets().add(form, owner));
+		if (!first?.ok || !second?.ok) throw new Error('both presses are answered with the asset');
+		expect(second.value.id).toBe(first.value.id);
+		expect(first.value.id).toBe(`fa_${form.requestKey}`);
+		expect((await assets().add(form, owner)).tag).toBe(first.value.tag);
+		expect(await refusal(assets().add({ ...form, costINR: 31_000 }, owner))).toBe('asset_already_added');
+		expect(await assets().list()).toHaveLength(length + 1);
+		expect(await books.trial(TODAY)).toEqual({
+			...before,
+			Computers: (before['Computers'] ?? 0) + rs(30_000.5),
+			'HDFC current account': (before['HDFC current account'] ?? 0) - rs(30_000.5),
+		});
+		const made = await assets().get(first.value.id);
+		await undo().undoPurchase(made.id, { reason: 'Test only', version: made.version }, owner);
+		await tied(TODAY);
 	});
 
 	it('charges an asset depreciated once a year in the last month of the books’ year, by the first month’s policy', async () => {

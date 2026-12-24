@@ -41,7 +41,9 @@ whose purchase was posted from the register stays in the ledger it was posted to
 
 A new asset takes the next tag (`FA-0001`, the count of assets plus one). One asset per tag is a unique key, so two
 assets saved at the same moment get two tags: the second save is tried again with the next one, up to five times
-(`fixed_asset_changed` after that). A tag may skip a number. Cost, residual value, earlier depreciation and sale
+(`fixed_asset_changed` after that). A tag may skip a number. The form carries a key made when it opened (`requestKey`) and
+the asset's id is `fa_<key>`, so a form sent twice adds one asset with one entry; sent again with other details it is
+refused with the first one's tag (`asset_already_added`). Cost, residual value, earlier depreciation and sale
 proceeds take at most two decimals.
 
 ## Assets the books start with

@@ -18,8 +18,8 @@ import type {
 	DepreciationRun,
 	DepreciationUndo,
 	FixedAsset,
+	FixedAssetCreateInput,
 	FixedAssetEdit,
-	FixedAssetWriteInput,
 	RecurringEntry,
 	RecurringEntryWriteInput,
 	RecurringMissedDay,
@@ -56,7 +56,7 @@ export class AssetsGateway {
 		return this.http.get<FixedAsset>(this.api(`/${encodeURIComponent(id)}`));
 	}
 
-	create(write: FixedAssetWriteInput): Observable<FixedAsset> {
+	create(write: FixedAssetCreateInput): Observable<FixedAsset> {
 		return this.http.post<FixedAsset>(this.api(), write);
 	}
 

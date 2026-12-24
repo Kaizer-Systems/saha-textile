@@ -13,7 +13,7 @@ import { ASSET_KEYS, AssetsGateway } from '@core/accounts/assets.gateway';
 import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
 import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';
 import { LOCATION_KEYS, LocationsGateway, worksAtRows } from '@core/locations/locations.gateway';
-import { shortDate } from '@core/purchasing/purchasing-format';
+import { requestKey, shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { askUndo } from '@features/accounts/document-undo';
 import { rupees } from '@features/accounts/ledger-helpers';
@@ -97,6 +97,8 @@ export class AssetFormPage {
 	private readonly notifier = inject(NotificationService);
 	private readonly queries = inject(QueryClient);
 
+	/** Made once for this opening of the form, so an asset sent twice is added once. */
+	private readonly key = requestKey('fixed-asset');
 	readonly money = rupees;
 	readonly monthly = monthlySlm;
 	readonly id = toSignal(this.route.paramMap.pipe(map((p) => p.get('id'))), { initialValue: null });
@@ -276,6 +278,7 @@ export class AssetFormPage {
 					: firstValueFrom(
 							this.gateway.create({
 								...fields,
+								requestKey: this.key,
 								costINR: this.cost(),
 								putToUseOn: this.putToUseOn(),
 								...(earlier === null ? {} : { depreciationBeforeBooksINR: earlier }),

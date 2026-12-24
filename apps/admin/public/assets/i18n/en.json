@@ -14056,6 +14056,7 @@
 	"assets_short_row": "{{tag}} · {{name}}, {{from}} to {{to}}: charged {{taken}}, by the method {{method}}",
 	"assets_problem_fixed_asset_cancelled": "This asset was taken out of the register.",
 	"assets_problem_asset_wdv_needs_residual": "Written down value works only with a residual value above zero. Enter one, or choose straight line. {{tag}}",
+	"assets_problem_asset_already_added": "The first press went through: this asset is in the register as {{tag}}, with the details it had then. Open it from the list to change it.",
 	"assets_problem_asset_sale_ledger_needed": "Say where the money went: a bank or a cash box.",
 	"assets_problem_asset_sale_ledger_not_money": "Pick a bank or a cash box for the money.",
 	"assets_problem_asset_sale_without_price": "There is no price, so there is no sale: leave the buyer and the money out.",

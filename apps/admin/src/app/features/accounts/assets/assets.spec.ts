@@ -650,6 +650,7 @@ describe('adding an asset (R2)', () => {
 			taxRatePct: 10,
 			inputGst: 'claimed',
 			reference: 'Bill 77',
+			requestKey: expect.stringMatching(/^fixed-asset-[\w-]{36}$/),
 			costINR: 50_000,
 			putToUseOn: page.putToUseOn(),
 			acquisition: { kind: 'books' },

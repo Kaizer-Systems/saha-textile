@@ -51,7 +51,31 @@ offers ticks are in [Coupons](/admin/coupons).
 
 The words of every consent text live in `CONSENT_WORDINGS` (contracts), each with a key and a wording date. A screen
 says which version it showed (`wording.date`); the server stores the text of that version. Changing the words means a
-new dated entry.
+new dated entry. The newsletter's words can also be staff's own: see [The newsletter's words](#the-newsletters-words).
+
+## The newsletter's words
+
+A join from the newsletter box saves the title and line the box showed, one under the other. A join from the popup saves
+the popup's. Each is kept in the language shown, under a key of its own: `newsletter_box` or `newsletter_popup`. The text
+on a history row is a copy kept as issued on purpose: a later change to the words or the page never changes it.
+
+- **The page names the words; the server finds them.** `POST /newsletter/subscribe` takes no text. It takes the `place`
+  and one of two names:
+    - `wording.date`: the version of the shop's own words. The home page's fixed layout, the `/offers` page and the popup
+      send it.
+    - `section`: the page revision and the section of a box whose title and line staff wrote in Page Builder. The row's
+      wording date is then the India day those words first showed.
+- **Staff publish the page again.** A page revision never changes, and every one on the page's schedule is kept. A person
+  who joins from a page opened before the change still gets the words that page showed.
+- **Words that cannot be found.** A section shoppers never saw (a draft, a hidden section, an unknown id) falls back to
+  the box's own newest words. The sign-up goes on and the API logs a warning. A `wording.date` that never existed is
+  refused with `consent_wording_unknown`.
+- **A guest's confirmation.** The waiting row holds the words. The row the confirm link writes takes them from there,
+  whatever language the link opens in. A guest who joins again while waiting gets a second waiting row only when the words
+  differ, and the confirmation takes the newest.
+- **An address that already has an account.** Nothing is written until its owner taps. The signed confirm link names the
+  words (place, language, and date or section), and the server finds the text again at the tap.
+- **Limits.** A row keeps at most 500 characters of plain text; a longer title and line end in "…".
 
 ## Who gets an offer
 
@@ -213,10 +237,13 @@ terms row and, when ticked, both offer switches. Staff-created accounts always s
   promised one has ended) and "Create your account to shop"; a run-out link shows the newsletter box again. `/offers` is
   a private path (never indexed) and the newsletter popup stays off it.
 - **The newsletter box and popup** send the typed address for a guest ("Check your email…", the same line for every
-  address) or, signed in, turn email offers on at once ("Done. You'll get offers by email at …").
+  address) or, signed in, turn email offers on at once ("Done. You'll get offers by email at …"). Each names the words
+  it showed (see [The newsletter's words](#the-newsletters-words)).
 - **The footer** has "Stop or manage offers", which opens Account › Notifications (sign in first).
 - The consent texts are shown from the shop's `ofr_*` words, which a test keeps equal to the newest `CONSENT_WORDINGS`
-  version; requests leave the wording date out, so the server stores that same newest text.
+  version; requests leave the wording date out, so the server stores that same newest text. The newsletter box and popup
+  show `newsletter_section_*` and `newsletter_popup_*`, kept equal by the same test, and send the date
+  (`NEWSLETTER_WORDS_DATE`).
 
 ## Contact changes and closed accounts
 

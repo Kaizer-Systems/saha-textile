@@ -1134,7 +1134,9 @@ describe.skipIf(!hasMongoEnv())('Business Insights summaries (integration, rs0)'
 				{ day: '2031-03-10', sales: 8000 },
 			]);
 			const daily = await repo.variantDaily(MARCH);
-			expect(daily.find((row) => row.variantId === `${P}v1` && row.day === '2031-03-01')?.pieces).toBe(2);
+			expect(daily.find((row) => row.variantId === `${P}v1` && row.day === '2031-03-01')?.measured).toBe(2);
+			// 15 tenths of p2, sold by the metre.
+			expect(daily.find((row) => row.variantId === `${P}v2`)?.measured).toBe(1.5);
 		});
 	});
 

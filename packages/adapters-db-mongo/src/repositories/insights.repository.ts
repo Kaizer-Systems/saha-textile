@@ -24,6 +24,7 @@ import {
 } from '@saha-textile/contracts';
 import {
 	addDays,
+	billedUnits,
 	buildCreditRows,
 	buildSalesRows,
 	eachDay,
@@ -197,11 +198,17 @@ const SUM_FIELDS = [
 	'coupon',
 	'saleDiscount',
 	'pieces',
+	'measured',
 	'cost',
 	'shipping',
 	'fees',
 	'markup',
 ] as const;
+
+/** A field's part in a sum. A row written before `measured` was kept counts its pieces until its order is next rebuilt. */
+const summed = (field: (typeof SUM_FIELDS)[number]) => ({
+	$sum: field === 'measured' ? { $ifNull: ['$metrics.measured', '$metrics.pieces'] } : `$metrics.${field}`,
+});
 
 /** Returns that count: the goods came back. */
 const RETURNED_STATUSES = ['received', 'checked', 'credit_note', 'refunded'];
@@ -222,7 +229,7 @@ const STOCK_FACT_LIMIT = 200_000;
 const PURCHASE_FACT_LIMIT = 50_000;
 /** What stock and purchases read of a variant and its product. */
 const GOODS_VARIANT_FIELDS = { productId: 1, optionSelections: 1, priceINR: 1, salePriceINR: 1 };
-const GOODS_PRODUCT_FIELDS = { categoryIds: 1, attributes: 1 };
+const GOODS_PRODUCT_FIELDS = { categoryIds: 1, attributes: 1, soldBy: 1 };
 
 /** Builder condition field → summary field, and whether its values are numbers. */
 const CONDITION_FIELDS: Record<string, { path: string; numeric: boolean }> = {
@@ -784,7 +791,11 @@ export class MongoInsightsRepository implements InsightsRepository {
 						key: `${item._id}:${line.lineId}`,
 						date: day,
 						dims: { ...sale.dims, reason: item.reason ?? null },
-						metrics: { returns: line.quantity * line.unitPriceINR, returnedPieces: line.quantity },
+						metrics: {
+							returns: line.quantity * line.unitPriceINR,
+							// Counted as the sale counts them: a cut of fabric is one piece, so part of it back is part of one.
+							returnedPieces: (line.quantity * sale.metrics.pieces) / sale.metrics.quantity,
+						},
 					},
 				];
 			}),
@@ -924,7 +935,7 @@ export class MongoInsightsRepository implements InsightsRepository {
 		dim: InsightDimension | null,
 		split: InsightDimension | null,
 	): Promise<InsightGroup[]> {
-		const sums = Object.fromEntries(SUM_FIELDS.map((field) => [field, { $sum: `$metrics.${field}` }]));
+		const sums = Object.fromEntries(SUM_FIELDS.map((field) => [field, summed(field)]));
 		const carried = Object.fromEntries(SUM_FIELDS.map((field) => [field, { $sum: `$${field}` }]));
 		const fields = await this.fieldsFor(DIM_FIELDS, DIM_FIELDS.month, dim, split);
 		const rows = await AnalyticsDailyAggregateModel.aggregate<
@@ -1101,17 +1112,17 @@ export class MongoInsightsRepository implements InsightsRepository {
 
 	async variantDaily(
 		range: InsightRange,
-	): Promise<Array<{ variantId: string; productId: string; day: string; pieces: number; sales: number }>> {
+	): Promise<Array<{ variantId: string; productId: string; day: string; measured: number; sales: number }>> {
 		const rows = await AnalyticsDailyAggregateModel.aggregate<{
 			_id: { v: string; p: string; d: string };
-			pieces: number;
+			measured: number;
 			sales: number;
 		}>([
 			{ $match: { grain: 'sales', date: { $gte: range.from, $lte: range.to }, 'dims.variantId': { $ne: null } } },
 			{
 				$group: {
 					_id: { v: '$dims.variantId', p: '$dims.productId', d: '$date' },
-					pieces: { $sum: '$metrics.pieces' },
+					measured: summed('measured'),
 					sales: { $sum: '$metrics.sales' },
 				},
 			},
@@ -1120,7 +1131,7 @@ export class MongoInsightsRepository implements InsightsRepository {
 			variantId: row._id.v,
 			productId: row._id.p,
 			day: row._id.d,
-			pieces: row.pieces,
+			measured: row.measured,
 			sales: row.sales,
 		}));
 	}
@@ -1268,6 +1279,28 @@ export class MongoInsightsRepository implements InsightsRepository {
 
 	/* ----- stock ----- */
 
+	/**
+	 * Turns a variant's stock units into what Insights counts in: metres for fabric sold by the metre, whose stock is
+	 * kept in tenths of a metre, and pieces as they are. Sales are counted the same way (`measured`), so the two always
+	 * meet in one unit.
+	 */
+	private async counting(variantIds: Iterable<string>): Promise<(variantId: string, units: number) => number> {
+		const variants = await ProductVariantModel.find({ _id: { $in: [...new Set(variantIds)] } }, { productId: 1 })
+			.lean<Array<{ _id: string; productId: string }>>()
+			.exec();
+		const fabrics = await ProductModel.find(
+			{ _id: { $in: [...new Set(variants.map((variant) => variant.productId))] }, soldBy: 'metre' },
+			{ _id: 1 },
+		)
+			.lean<Array<{ _id: string }>>()
+			.exec();
+		const byTheMetre = new Set(fabrics.map((product) => product._id));
+		const fabric = new Set(
+			variants.filter((variant) => byTheMetre.has(variant.productId)).map((variant) => variant._id),
+		);
+		return (variantId, units) => billedUnits(units, fabric.has(variantId) ? 'metre' : 'piece');
+	}
+
 	async stock(): Promise<InsightStockItem[]> {
 		const variants = await ProductVariantModel.find(
 			{ status: 'live', 'stock.tracked': true },
@@ -1278,7 +1311,10 @@ export class MongoInsightsRepository implements InsightsRepository {
 		const variantIds = variants.map((variant) => variant._id);
 		const productIds = [...new Set(variants.map((variant) => variant.productId))];
 		const [products, layers, openOrders, entries, lastSold, categories] = await Promise.all([
-			ProductModel.find({ _id: { $in: productIds }, status: 'live' }, { title: 1, categoryIds: 1, attributes: 1 })
+			ProductModel.find(
+				{ _id: { $in: productIds }, status: 'live' },
+				{ title: 1, categoryIds: 1, attributes: 1, soldBy: 1 },
+			)
 				.lean<ProductRow[]>()
 				.exec(),
 			InventoryCostLayerModel.find({ variantId: { $in: variantIds } })
@@ -1369,15 +1405,17 @@ export class MongoInsightsRepository implements InsightsRepository {
 			if (!product) return [];
 			const main = product.categoryIds?.[0];
 			const leads = lead.get(variant._id);
+			const soldBy = product.soldBy ?? 'piece';
 			return [
 				{
 					productId: variant.productId,
 					variantId: variant._id,
 					title: product.title ?? { en: variant.sku },
 					sku: variant.sku,
+					soldBy,
 					categoryPath: main ? (categories.get(main) ?? [main]) : [],
-					inStock: Number(variant.stock?.quantity ?? 0),
-					onOrder: onOrder.get(variant._id) ?? 0,
+					inStock: billedUnits(Number(variant.stock?.quantity ?? 0), soldBy),
+					onOrder: billedUnits(onOrder.get(variant._id) ?? 0, soldBy),
 					leadDays: leads ? leads.reduce((a, b) => a + b, 0) / leads.length : null,
 					supplier: supplierOf.get(variant._id) ?? null,
 					valueAtCost: value.get(variant._id) ?? 0,
@@ -1390,7 +1428,10 @@ export class MongoInsightsRepository implements InsightsRepository {
 
 	async balances(variantIds: readonly string[], range: InsightRange): Promise<Map<string, number[]>> {
 		const days = eachDay(range);
-		const opening = await this.openingFor([...variantIds], range.from);
+		const [opening, count] = await Promise.all([
+			this.openingFor([...variantIds], range.from),
+			this.counting(variantIds),
+		]);
 		const moves = await InventoryLedgerModel.find(
 			{
 				variantId: { $in: [...variantIds] },
@@ -1407,7 +1448,7 @@ export class MongoInsightsRepository implements InsightsRepository {
 		const closing = new Map<string, Map<string, number>>();
 		for (const move of moves) {
 			const byDay = closing.get(move.variantId) ?? new Map<string, number>();
-			byDay.set(indiaDay(move.createdAt), move.balanceAfter);
+			byDay.set(indiaDay(move.createdAt), count(move.variantId, move.balanceAfter));
 			closing.set(move.variantId, byDay);
 		}
 		const out = new Map<string, number[]>();
@@ -1440,11 +1481,12 @@ export class MongoInsightsRepository implements InsightsRepository {
 			{ $sort: { createdAt: -1 } },
 			{ $group: { _id: '$variantId', balance: { $first: '$balanceAfter' } } },
 		]).exec();
-		return new Map(rows.map((row) => [row._id, row.balance]));
+		const count = await this.counting(rows.map((row) => row._id));
+		return new Map(rows.map((row) => [row._id, count(row._id, row.balance)]));
 	}
 
 	async received(range: InsightRange): Promise<Map<string, number>> {
-		const rows = await InventoryLedgerModel.aggregate<{ _id: string; pieces: number }>([
+		const rows = await InventoryLedgerModel.aggregate<{ _id: string; units: number }>([
 			{
 				$match: {
 					source: { $in: ['purchase_invoice', 'opening_stock'] },
@@ -1455,9 +1497,10 @@ export class MongoInsightsRepository implements InsightsRepository {
 					},
 				},
 			},
-			{ $group: { _id: '$variantId', pieces: { $sum: '$quantityDelta' } } },
+			{ $group: { _id: '$variantId', units: { $sum: '$quantityDelta' } } },
 		]).exec();
-		return new Map(rows.map((row) => [row._id, row.pieces]));
+		const count = await this.counting(rows.map((row) => row._id));
+		return new Map(rows.map((row) => [row._id, count(row._id, row.units)]));
 	}
 
 	async reorderHistory(variantId: string, range: InsightRange): Promise<{ orders: string[]; arrivals: string[] }> {
@@ -1503,7 +1546,7 @@ export class MongoInsightsRepository implements InsightsRepository {
 						supplierName?: string;
 						createdAt?: string;
 						sentAt?: string | null;
-						lines?: Array<{ quantity?: number; receivedQuantity?: number }>;
+						lines?: Array<{ variantId?: string; quantity?: number; receivedQuantity?: number }>;
 					}>
 				>()
 				.exec(),
@@ -1520,9 +1563,14 @@ export class MongoInsightsRepository implements InsightsRepository {
 				>()
 				.exec(),
 			PurchaseReturnModel.find({ createdAt: { $gte: from, $lt: to } })
-				.lean<Array<{ supplierId?: string; lines?: Array<{ quantity?: number }> }>>()
+				.lean<Array<{ supplierId?: string; lines?: Array<{ variantId?: string; quantity?: number }> }>>()
 				.exec(),
 		]);
+		const count = await this.counting(
+			[...orders, ...returns].flatMap((item) =>
+				(item.lines ?? []).flatMap((line) => (line.variantId ? [line.variantId] : [])),
+			),
+		);
 		const allOrders = await PurchaseOrderModel.find(
 			{ _id: { $in: entries.flatMap((entry) => (entry.purchaseOrderId ? [entry.purchaseOrderId] : [])) } },
 			{ createdAt: 1, sentAt: 1 },
@@ -1550,8 +1598,8 @@ export class MongoInsightsRepository implements InsightsRepository {
 		for (const order of orders) {
 			const entry = factsOf(order.supplierId);
 			for (const line of order.lines ?? []) {
-				entry.orderedPieces += Number(line.quantity ?? 0);
-				entry.receivedPieces += Number(line.receivedQuantity ?? 0);
+				entry.orderedPieces += count(line.variantId ?? '', Number(line.quantity ?? 0));
+				entry.receivedPieces += count(line.variantId ?? '', Number(line.receivedQuantity ?? 0));
 			}
 		}
 		for (const invoice of entries) {
@@ -1566,7 +1614,7 @@ export class MongoInsightsRepository implements InsightsRepository {
 		for (const item of returns) {
 			if (!item.supplierId) continue;
 			factsOf(item.supplierId).returnedPieces += (item.lines ?? []).reduce(
-				(total, line) => total + Number(line.quantity ?? 0),
+				(total, line) => total + count(line.variantId ?? '', Number(line.quantity ?? 0)),
 				0,
 			);
 		}
@@ -1887,7 +1935,7 @@ export class MongoInsightsRepository implements InsightsRepository {
 					location: locationId ? (placeName.get(locationId) ?? locationId) : null,
 				},
 				values: {
-					stockPieces: layer.quantityRemaining,
+					stockPieces: billedUnits(layer.quantityRemaining, product?.soldBy ?? 'piece'),
 					stockValue: layer.quantityRemaining * layer.unitCostINR,
 				},
 			};
@@ -1904,7 +1952,12 @@ export class MongoInsightsRepository implements InsightsRepository {
 				Array<{
 					supplierId: string;
 					billDate: string;
-					lines?: Array<{ variantId?: string; quantity?: number; unitCostINR?: number }>;
+					lines?: Array<{
+						variantId?: string;
+						quantity?: number;
+						soldBy?: 'piece' | 'metre';
+						unitCostINR?: number;
+					}>;
 				}>
 			>()
 			.exec();
@@ -1937,13 +1990,14 @@ export class MongoInsightsRepository implements InsightsRepository {
 				const product = productId ? productById.get(productId) : undefined;
 				const main = product?.categoryIds?.[0];
 				const supplierId = entry.supplierId;
-				const pieces = Number(line.quantity ?? 0);
+				// A bill's cost is per piece, or per metre of fabric (its quantity in tenths), unlike a cost layer's.
+				const bought = billedUnits(Number(line.quantity ?? 0), line.soldBy ?? product?.soldBy ?? 'piece');
 				return {
 					day: entry.billDate,
 					path: main ? (categories.get(main) ?? [main]) : [],
 					dims: { product: productId, supplier: supplierId, ...goodsDims(variant, product, roles) },
 					attrs: { supplier: suppliers.get(supplierId) ?? supplierId },
-					values: { purchasePieces: pieces, purchaseSpend: pieces * Number(line.unitCostINR ?? 0) },
+					values: { purchasePieces: bought, purchaseSpend: bought * Number(line.unitCostINR ?? 0) },
 				};
 			}),
 		);

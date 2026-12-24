@@ -369,6 +369,7 @@ const restockRow = (index: number, over: Partial<InsightRestockRow> = {}): Insig
 	variantId: `v${index}`,
 	title: { en: `Saree ${index}` },
 	sku: `SKU-${index}`,
+	soldBy: 'piece',
 	inStock: 2,
 	perWeek: 1,
 	daysLeft: index % 2 ? null : 9,
@@ -727,6 +728,9 @@ describe('InsCard', () => {
 			// No supplier yet, and nothing suggested: one piece, the supplier picked on the order.
 			await component.order(restockRow(3, { supplier: null, suggestQty: 0 }));
 			expect(stock.reorderToOrders).toHaveBeenLastCalledWith([{ variantId: 'v3', quantity: 1 }]);
+			// 460 m of fabric is 4,600 tenths on the order, as stock counts it.
+			await component.order(restockRow(4, { supplier: null, soldBy: 'metre', suggestQty: 460 }));
+			expect(stock.reorderToOrders).toHaveBeenLastCalledWith([{ variantId: 'v4', quantity: 4600 }]);
 		});
 
 		it('opens nothing when no draft comes back, and says so when the order fails', async () => {

@@ -1,6 +1,7 @@
 import type { InsightMarket, Order, OrderLine, TaxRuleEntry } from '@saha-textile/contracts';
 
 import { indiaDay } from '../catalog/search-analytics';
+import { billedUnits } from '../purchasing/purchase-entry-math';
 import { hsnRateOn } from '../templates/law-values';
 import { fyOf, fyQuarterOf, indiaHour, monthKey, weekdayOf, weekStart } from './periods';
 import { continentOf, type InsightPlaceFacts, type InsightSalesPlace, type InsightShipTo, placeOf } from './places';
@@ -61,8 +62,15 @@ export interface InsightSalesMetrics {
 	gst: number;
 	coupon: number;
 	saleDiscount: number;
+	/** Pieces sold, as charts count them: a cut of fabric is one piece, whatever its length. */
 	pieces: number;
+	/** The line's own quantity, as orders and stock keep it: pieces, or tenths of a metre. Never shown. */
 	quantity: number;
+	/**
+	 * What was sold in the unit its price and its stock are read in: pieces, or metres of fabric. Every figure that sets
+	 * sales beside stock (days left, sell-through, weeks of stock) or works out a price for one uses this.
+	 */
+	measured: number;
 	cost: number;
 	costKnown: number;
 	shipping: number;
@@ -137,7 +145,7 @@ export const INSIGHT_PRICE_BAND_LIMITS: ReadonlyArray<{ key: string; below: numb
 	{ key: 'over_8000', below: null },
 ];
 
-/** The price band a piece sold (or offered) at this price falls in. */
+/** The price band a piece, or a metre of fabric, sold (or offered) at this price falls in. */
 export function priceBandOf(piecePrice: number): string {
 	// The last band has no upper bound, so a band is always found.
 	const band = INSIGHT_PRICE_BAND_LIMITS.find((item) => item.below === null || piecePrice < item.below) as {
@@ -188,10 +196,11 @@ export function buildSalesRows(order: Order, ctx: InsightRowContext): InsightSal
 		const net = nets[index] as number;
 		const share = orderNet > 0 ? net / orderNet : 1 / lines.length;
 		const product = ctx.product(line.productId);
-		const pieces = product?.soldBy === 'metre' ? 1 : line.quantity;
-		// The rate list prices a piece, or a metre of fabric (a metre line's quantity, always above nought, is in tenths).
-		const units = product?.soldBy === 'metre' ? line.quantity / 10 : line.quantity;
-		const gst = gstOf(line, net, () => hsnRateOn(ctx.gstRates, line.tax?.hsn ?? product?.hsn, net / units, day));
+		const soldBy = product?.soldBy ?? 'piece';
+		// A price, a rate band and stock are all read per piece, or per metre of fabric (a metre line's quantity, always
+		// above nought, is in tenths).
+		const measured = billedUnits(line.quantity, soldBy);
+		const gst = gstOf(line, net, () => hsnRateOn(ctx.gstRates, line.tax?.hsn ?? product?.hsn, net / measured, day));
 		const categoryId = line.mainCategoryId ?? line.categoryIds[0] ?? product?.categoryIds[0] ?? null;
 		const categoryPath = categoryId ? ctx.categoryPath(categoryId) : [];
 		const kindId = categoryPath.length
@@ -234,7 +243,7 @@ export function buildSalesRows(order: Order, ctx: InsightRowContext): InsightSal
 				payment: ctx.payment.method,
 				gateway: order.gateway ?? null,
 				currency: order.currency,
-				priceBand: priceBandOf(net / pieces), // a line always has at least one piece
+				priceBand: priceBandOf(net / measured), // a line always has a quantity
 				saleEventId: line.pricing?.saleEventId ?? null,
 				coupons: order.coupons.map((coupon) => coupon.code),
 				supplierId: line.variationId ? ctx.supplierOf(line.variationId) : null,
@@ -251,9 +260,10 @@ export function buildSalesRows(order: Order, ctx: InsightRowContext): InsightSal
 				taxable: net - gst,
 				gst,
 				coupon: line.couponINR,
-				saleDiscount: Math.max(0, regular - line.unitPriceINR) * line.quantity,
-				pieces,
+				saleDiscount: Math.max(0, regular - line.unitPriceINR) * measured,
+				pieces: soldBy === 'metre' ? 1 : line.quantity,
 				quantity: line.quantity,
+				measured,
 				cost: unitCost * line.quantity,
 				costKnown: knownCost === null ? 0 : 1,
 				shipping: shippingINR * share,

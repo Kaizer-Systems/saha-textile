@@ -544,6 +544,7 @@ describe('stockOuts (E7)', () => {
 describe('ageing (E8)', () => {
 	const data: InsightAgeingResponse = {
 		basis: 'cost',
+		metres: false,
 		rows: [{ kindId: 'k1', label: { en: 'Banarasi', bn: 'বেনারসি' }, values: [1000, 2000, 3000, 4000] }],
 	};
 
@@ -566,6 +567,8 @@ describe('ageing (E8)', () => {
 		expect(fn(ageing(t, w, { ...data, basis: 'pieces' }, 'en'), 'xAxis.axisLabel.formatter')(1500)).toBe(
 			'1,500 ins_pcs',
 		);
+		const fabric = ageing(t, w, { ...data, basis: 'pieces', metres: true }, 'en');
+		expect(fn(fabric, 'xAxis.axisLabel.formatter')(1500)).toBe('1,500 ins_pcs_or_m');
 	});
 
 	it('lists every bucket in the tooltip under the kind', () => {

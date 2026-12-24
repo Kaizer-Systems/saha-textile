@@ -125,6 +125,7 @@ describe('buildSalesRows', () => {
 			saleDiscount: 0,
 			pieces: 2,
 			quantity: 2,
+			measured: 2,
 			cost: 5200,
 			costKnown: 0,
 			shipping: 100,
@@ -192,7 +193,35 @@ describe('buildSalesRows', () => {
 		expect(rows.map((row) => row.dims.lineId)).toEqual(['a', 'b']);
 		expect(rows.map((row) => row.metrics.shipping)).toEqual([75, 25]);
 		expect(rows[0]?.metrics.pieces).toBe(1);
-		expect(rows[0]?.dims.priceBand).toBe('3000_5000');
+	});
+
+	it('works a cut of fabric out per metre: 5.5 m at ₹400, its regular price ₹500 (R4-08)', () => {
+		// 5.5 m is 55 tenths. 5.5 × ₹400 = ₹2,200; the sale took 5.5 × ₹100 = ₹550 off; it cost 55 × ₹30 = ₹1,650.
+		const [row] = buildSalesRows(
+			order({
+				lines: [
+					line({
+						quantity: 55,
+						unitPriceINR: 400,
+						lineTotalINR: 2200,
+						couponINR: 0,
+						unitCostINR: 30,
+						pricing: { regularUnitINR: 500 },
+					}),
+				],
+			}),
+			ctx({ product: () => ({ soldBy: 'metre', categoryIds: ['katan'], terms: {}, hsn: '5007' }) }),
+		);
+		expect(row?.metrics).toMatchObject({
+			sales: 2200,
+			saleDiscount: 550,
+			pieces: 1,
+			quantity: 55,
+			measured: 5.5,
+			cost: 1650,
+		});
+		// The band is of the price per metre, ₹400, as stock and purchases read it; never ₹2,200 for the cut.
+		expect(row?.dims.priceBand).toBe('under_1500');
 	});
 
 	it('shares costs evenly when every line is free, and reads a missing line id by position', () => {

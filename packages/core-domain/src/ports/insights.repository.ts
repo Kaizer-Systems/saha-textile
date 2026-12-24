@@ -57,6 +57,8 @@ export interface InsightStockItem {
 	variantId: string;
 	title: I18nString;
 	sku: string;
+	/** Sold by the piece or by the metre: `inStock` and `onOrder` are pieces, or metres. */
+	soldBy: 'piece' | 'metre';
 	categoryPath: string[];
 	inStock: number;
 	onOrder: number;
@@ -90,6 +92,7 @@ export interface InsightDelivery {
 	postalCode: string | null;
 }
 
+/** Quantities are pieces, or metres of fabric. */
 export interface InsightSupplierFacts {
 	supplierId: string;
 	name: string;
@@ -154,11 +157,12 @@ export interface InsightsRepository {
 		split: InsightBuilderDimension | null,
 	): Promise<Array<{ key: string | null; split: string | null; amount: number; pieces: number }>>;
 	/**
-	 * Stock on the shelf by what was bought: one fact per cost layer with something left (pieces, value at cost).
+	 * Stock on the shelf by what was bought: one fact per cost layer with something left (pieces, or metres of fabric;
+	 * value at cost).
 	 * `roles` names the attributes that are fabric, colour and occasion, so a fact carries those terms.
 	 */
 	stockFacts(roles: InsightSettings['attributeRoles']): Promise<InsightFact[]>;
-	/** Purchase lines on posted entries billed in the range (spend at cost, pieces), with the same terms. */
+	/** Purchase lines on posted entries billed in the range (spend at cost, pieces or metres), with the same terms. */
 	purchaseFacts(range: InsightRange, roles: InsightSettings['attributeRoles']): Promise<InsightFact[]>;
 	/** Each expense ledger's net debit per month in the range. */
 	costFacts(range: InsightRange): Promise<InsightFact[]>;
@@ -171,9 +175,10 @@ export interface InsightsRepository {
 	 * delivery address), each order's language and GSTIN, and how their account signs in. At most `limit`.
 	 */
 	customerMapFacts(slice: InsightSlice, limit: number): Promise<InsightCustomerMapFacts[]>;
+	/** What each variant sold per day: `measured` is pieces, or metres of fabric, the unit `stock()` counts in. */
 	variantDaily(
 		range: InsightRange,
-	): Promise<Array<{ variantId: string; productId: string; day: string; pieces: number; sales: number }>>;
+	): Promise<Array<{ variantId: string; productId: string; day: string; measured: number; sales: number }>>;
 
 	/** The summary rows of one grain in a range, oldest first, at most `limit`, for the report builder. */
 	summaryLines(grain: 'sales' | 'returns', range: InsightRange, limit: number): Promise<InsightSummaryLine[]>;
@@ -190,11 +195,11 @@ export interface InsightsRepository {
 	attributes(): Promise<Array<{ code: string; name: I18nString }>>;
 
 	stock(): Promise<InsightStockItem[]>;
-	/** Closing balance per day for each variant, from the stock ledger. */
+	/** Closing balance per day for each variant, from the stock ledger, in pieces or metres of fabric. */
 	balances(variantIds: readonly string[], range: InsightRange): Promise<Map<string, number[]>>;
-	/** Each variant's stock at the start of a day, from the stock ledger. */
+	/** Each variant's stock at the start of a day, from the stock ledger, in pieces or metres of fabric. */
 	openingStock(day: string): Promise<Map<string, number>>;
-	/** Pieces received into stock per variant within a range (purchases and opening stock). */
+	/** Pieces, or metres of fabric, received into stock per variant within a range (purchases and opening stock). */
 	received(range: InsightRange): Promise<Map<string, number>>;
 	/** Days on which a variant's purchase orders went out and their goods came in. */
 	reorderHistory(variantId: string, range: InsightRange): Promise<{ orders: string[]; arrivals: string[] }>;

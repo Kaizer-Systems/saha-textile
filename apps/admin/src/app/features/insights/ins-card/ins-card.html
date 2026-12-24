@@ -241,8 +241,8 @@
 							<a [routerLink]="['/stock', 'items', row.variantId]">{{ name(row.title) }}</a>
 						</td>
 						@if (!compact()) {
-						<td class="ins-n">{{ row.inStock }}</td>
-						<td class="ins-n">{{ row.perWeek }}</td>
+						<td class="ins-n">{{ measured(row.inStock, row.soldBy) }}</td>
+						<td class="ins-n">{{ measured(row.perWeek, row.soldBy) }}</td>
 						}
 						<td>
 							<div class="ins-bullet">
@@ -258,7 +258,7 @@
 						</td>
 						@if (!compact()) {
 						<td class="ins-n">{{ 'ins_days_count' | transloco: { days: row.leadDays } }}</td>
-						<td class="ins-n">{{ row.suggestQty }}</td>
+						<td class="ins-n">{{ measured(row.suggestQty, row.soldBy) }}</td>
 						<td class="text-end">
 							@if (canOrder()) {
 							<button

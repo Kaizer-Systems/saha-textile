@@ -45,6 +45,7 @@ function restockRow(daysLeft: number | null, supplier: RestockRow['supplier'], t
 		variantId: 'v1',
 		title: { en: title, bn: `${title} (bn)` },
 		sku: 'SKU-1',
+		soldBy: 'piece',
 		inStock: 3,
 		perWeek: 4,
 		daysLeft,

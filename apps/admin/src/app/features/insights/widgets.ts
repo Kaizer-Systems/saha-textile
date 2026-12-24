@@ -420,6 +420,7 @@ export const WIDGETS: readonly WidgetDef[] = [
 				col(w, 'ins_lasts_days', 'number'),
 				col(w, 'ins_supplier_takes', 'number'),
 				col(w, 'ins_order_qty', 'number'),
+				col(w, 'sold_by'),
 				col(w, 'ins_supplier'),
 			],
 			rows: d.rows.map((row) => [
@@ -429,6 +430,7 @@ export const WIDGETS: readonly WidgetDef[] = [
 				row.daysLeft,
 				row.leadDays,
 				row.suggestQty,
+				w(row.soldBy === 'metre' ? 'ins_metres' : 'ins_pieces'),
 				row.supplier ? row.supplier.name : '',
 			]),
 		}),
@@ -468,6 +470,7 @@ export const WIDGETS: readonly WidgetDef[] = [
 		height: 300,
 		ready: 'ready',
 		empty: (d) => !d.rows.length,
+		subtitle: ({ w }, d) => (d.metres ? w('ins_fabric_in_metres') : null),
 		option: ({ t, w, lang }, d) => ageing(t, w, d, lang),
 		table: ({ w, lang }, d) => ({
 			columns: [
@@ -865,7 +868,7 @@ export const WIDGETS: readonly WidgetDef[] = [
 				col(w, 'ins_dim_fabric'),
 				col(w, 'ins_dim_colour'),
 				col(w, 'ins_sold_share', 'percent'),
-				col(w, 'ins_pieces', 'number'),
+				col(w, 'ins_pieces_or_metres', 'number'),
 			],
 			rows: d.cells.map((cell) => [
 				nameIn(d.labels[cell.row], lang) || cell.row,
@@ -945,7 +948,10 @@ export const WIDGETS: readonly WidgetDef[] = [
 		subtitle: ({ lang }, d) => (d.variant ? nameIn(d.variant.title, lang) : null),
 		option: ({ t, w }, d) => reorder(t, w, d),
 		table: ({ w }, d) => ({
-			columns: [col(w, 'ins_day'), col(w, 'ins_pieces_in_stock', 'number')],
+			columns: [
+				col(w, 'ins_day'),
+				col(w, d.variant?.soldBy === 'metre' ? 'ins_metres_in_stock' : 'ins_pieces_in_stock', 'number'),
+			],
 			rows: d.days.map((day, index) => [dayLabel(day, w), d.stock[index] ?? null]),
 		}),
 	}),

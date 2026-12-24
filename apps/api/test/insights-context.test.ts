@@ -106,7 +106,7 @@ describe('InsightsContext', () => {
 		expect((await ctx.viewer(principal([], 'u-gone'))).name).toBe('u-gone');
 	});
 
-	it('is closed without a signed-in person, or when the Administrator role is missing', async () => {
+	it('is closed without a signed-in person, and names no one Administrator whom the session guard does not', async () => {
 		const ctx = context(fakeRepo());
 		await expect(ctx.viewer(undefined)).rejects.toBeInstanceOf(ForbiddenException);
 		const noRole = new InsightsContext(
@@ -117,7 +117,7 @@ describe('InsightsContext', () => {
 			new MemoryLeases(),
 			'api-a',
 		);
-		expect((await noRole.viewer(principal())).admin).toBe(false);
+		expect((await noRole.viewer({ ...principal(), administrator: false })).admin).toBe(false);
 	});
 
 	it('carries the company’s year start: Settings › Company, the setting’s default until it is saved', async () => {

@@ -183,6 +183,7 @@ describe('order lines, orders, customers and returns', () => {
 			currency: 'INR',
 			priceBand: '5k_10k',
 			saleEvent: 'Puja sale',
+			salesman: null,
 			coupon: 'PUJA10, FIRST',
 			supplier: 'L:sup1',
 			pieces: 1,

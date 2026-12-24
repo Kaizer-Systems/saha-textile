@@ -7,6 +7,7 @@ import {
 	REPORT_COST_FIELDS,
 	type ReportRow,
 	type ReportValue,
+	tidy,
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
@@ -192,7 +193,7 @@ export class InsightsReportSources {
 		if (dataset === 'returns')
 			return lines.map((line) => ({
 				...described(line),
-				returnedPieces: line.metrics['returnedPieces'] ?? 0,
+				returnedPieces: tidy(line.metrics['returnedPieces'] ?? 0),
 				returned: paise(line.metrics['returns'] ?? 0),
 			}));
 		const rows = lines.map((line) => ({
@@ -256,9 +257,9 @@ export class InsightsReportSources {
 	private async purchases(range: InsightRange): Promise<Row[]> {
 		return (await this.repo.suppliers(range)).map((fact) => ({
 			supplier: fact.name,
-			orderedPieces: fact.orderedPieces,
-			receivedPieces: fact.receivedPieces,
-			returnedPieces: fact.returnedPieces,
+			orderedPieces: tidy(fact.orderedPieces),
+			receivedPieces: tidy(fact.receivedPieces),
+			returnedPieces: tidy(fact.returnedPieces),
 			leadDays: fact.leadDays.length
 				? Math.round((fact.leadDays.reduce((total, days) => total + days, 0) / fact.leadDays.length) * 10) / 10
 				: null,

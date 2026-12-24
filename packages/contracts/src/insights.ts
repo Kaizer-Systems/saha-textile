@@ -99,7 +99,7 @@ export const INSIGHT_RATIO_MEASURES: readonly InsightMeasure[] = ['aov', 'margin
 /** Measures that reveal cost: `stock.cost` is needed to read them. */
 export const INSIGHT_COST_MEASURES: readonly InsightMeasure[] = ['margin', 'marginPct', 'cost'];
 
-/** The price bands used everywhere a price band is shown. Upper bound exclusive, rupees per piece. */
+/** The price bands used everywhere a price band is shown. Upper bound exclusive, rupees per piece, or per metre of fabric. */
 export const INSIGHT_PRICE_BANDS = [
 	{ key: 'under_1500', below: 1500 },
 	{ key: '1500_3000', below: 3000 },
@@ -583,6 +583,8 @@ export const InsightRestockRow = z.object({
 	variantId: Id,
 	title: I18nString,
 	sku: z.string(),
+	/** `inStock`, `perWeek`, `reorderPoint` and `suggestQty` are pieces, or metres of fabric sold by the metre. */
+	soldBy: z.enum(['piece', 'metre']),
 	inStock: z.number(),
 	perWeek: z.number(),
 	daysLeft: z.number().nullable(),
@@ -617,8 +619,10 @@ export type InsightStockOutsResponse = z.infer<typeof InsightStockOutsResponse>;
 
 export const INSIGHT_AGE_BUCKETS = ['0_30', '31_90', '91_180', 'over_180'] as const;
 export const InsightAgeingResponse = z.object({
-	/** Rupees at cost with `stock.cost`, pieces without. */
+	/** Rupees at cost with `stock.cost`; without it pieces, or metres of fabric. */
 	basis: z.enum(['cost', 'pieces']),
+	/** With `pieces`: some of the values are metres of fabric. */
+	metres: z.boolean(),
 	rows: z.array(z.object({ kindId: z.string(), label: InsightLabel, values: z.array(z.number()).length(4) })),
 });
 export type InsightAgeingResponse = z.infer<typeof InsightAgeingResponse>;
@@ -647,6 +651,7 @@ export const InsightMatrixResponse = InsightFrame.extend({
 	rows: z.array(z.string()),
 	columns: z.array(z.string()),
 	labels: z.record(z.string(), InsightLabel),
+	/** `pieces` sold: pieces, or metres of fabric. */
 	cells: z.array(z.object({ row: z.string(), column: z.string(), value: z.number(), pieces: z.number() })),
 });
 export type InsightMatrixResponse = z.infer<typeof InsightMatrixResponse>;
@@ -655,7 +660,16 @@ export const InsightReorderQuery = z.object({ variant: Id.optional() });
 export type InsightReorderQuery = z.infer<typeof InsightReorderQuery>;
 
 export const InsightReorderResponse = z.object({
-	variant: z.object({ productId: Id, variantId: Id, title: I18nString, sku: z.string() }).nullable(),
+	/** `stock`, `reorderPoint` and `safetyStock` are pieces, or metres when it is sold by the metre. */
+	variant: z
+		.object({
+			productId: Id,
+			variantId: Id,
+			title: I18nString,
+			sku: z.string(),
+			soldBy: z.enum(['piece', 'metre']),
+		})
+		.nullable(),
 	days: z.array(InsightDay),
 	stock: z.array(z.number()),
 	reorderPoint: z.number(),
@@ -675,6 +689,7 @@ export const InsightSupplierResponse = InsightFrame.extend({
 			sellThrough: z.number().nullable(),
 			spent: z.number().nullable(),
 			fillRate: z.number().nullable(),
+			/** Pieces, or metres of fabric. */
 			returnedPieces: z.number(),
 		}),
 	),

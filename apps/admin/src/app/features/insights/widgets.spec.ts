@@ -105,6 +105,7 @@ const SAMPLE: InsightReads = {
 				variantId: 'v1',
 				title: { en: 'Red Banarasi' },
 				sku: 'RB-1',
+				soldBy: 'piece',
 				inStock: 2,
 				perWeek: 3,
 				daysLeft: 5,
@@ -119,6 +120,7 @@ const SAMPLE: InsightReads = {
 				variantId: 'v2',
 				title: { en: 'Blue Jamdani' },
 				sku: 'BJ-1',
+				soldBy: 'metre',
 				inStock: 9,
 				perWeek: 2,
 				daysLeft: null,
@@ -149,6 +151,7 @@ const SAMPLE: InsightReads = {
 	},
 	'stock/ageing': {
 		basis: 'cost',
+		metres: false,
 		rows: [{ kindId: 'k1', label: { en: 'Banarasi' }, values: [10_000, 5_000, 2_000, 1_000] }],
 	},
 	'stock/cover': {
@@ -183,7 +186,7 @@ const SAMPLE: InsightReads = {
 	},
 	'stock/missed': { ...frame, rows: [{ kindId: 'k1', label: { en: 'Banarasi' }, value: 18_000 }] },
 	'stock/reorder': {
-		variant: { productId: 'p1', variantId: 'v1', title: { en: 'Red Banarasi' }, sku: 'RB-1' },
+		variant: { productId: 'p1', variantId: 'v1', title: { en: 'Red Banarasi' }, sku: 'RB-1', soldBy: 'piece' },
 		days: ['2026-11-28', '2026-11-29', '2026-11-30'],
 		stock: [8, 6],
 		reorderPoint: 5,
@@ -528,7 +531,8 @@ describe('the widget registry', () => {
 			if (def.params) expect(typeof def.params(c)).toBe('object');
 			if (def.blank) expect(fn<string | null>(def.blank)(c, data)).toBeNull();
 			if (def.empty) expect(fn<boolean>(def.empty)(data)).toBe(false);
-			if (def.subtitle) expect(typeof fn<string | null>(def.subtitle)(c, data)).toBe('string');
+			// A card says something under its title, or nothing.
+			if (def.subtitle) expect(['string', 'object']).toContain(typeof fn<string | null>(def.subtitle)(c, data));
 			if (def.option) expect(fn<Option>(def.option)(c, data)).toEqual(expect.any(Object));
 			const result = fn<InsightTable>(def.table)(c, data);
 			expect(result.columns.length).toBeGreaterThan(0);
@@ -824,8 +828,8 @@ describe('Layer 1 · Everyday', () => {
 
 	it('E6 running out: the supplier, or a blank when there is none', () => {
 		expect(table('E6').rows).toEqual([
-			['Red Banarasi', 2, 3, 5, 10, 12, 'Kolkata Looms'],
-			['Blue Jamdani', 9, 2, null, 7, 6, ''],
+			['Red Banarasi', 2, 3, 5, 10, 12, 'ins_pieces', 'Kolkata Looms'],
+			['Blue Jamdani', 9, 2, null, 7, 6, 'ins_metres', ''],
 		]);
 	});
 
@@ -842,6 +846,8 @@ describe('Layer 1 · Everyday', () => {
 		const pieces = table('E8', variant('stock/ageing', { basis: 'pieces' }));
 		expect(pieces.columns.slice(1).map((column) => column.kind)).toEqual(['number', 'number', 'number', 'number']);
 		expect(pieces.rows).toEqual([['Banarasi', 10_000, 5_000, 2_000, 1_000]]);
+		expect(subtitle('E8')).toBeNull();
+		expect(subtitle('E8', variant('stock/ageing', { basis: 'pieces', metres: true }))).toBe('ins_fabric_in_metres');
 		expect(target('E8', pick({ dataIndex: 0 }))).toEqual({ key: 'kind', value: 'k1', name: 'Banarasi' });
 		expect(target('E8', pick({ dataIndex: 2 }))).toBeNull();
 	});

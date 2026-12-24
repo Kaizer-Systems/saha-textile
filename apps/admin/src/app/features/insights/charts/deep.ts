@@ -11,6 +11,7 @@ import {
 	inr,
 	inrShort,
 	legend,
+	measured,
 	monthLabel,
 	nameIn,
 	type Option,
@@ -878,6 +879,7 @@ export function returnReasons(t: ChartTokens, w: Words, d: InsightCountRowsRespo
 
 /** D16: one saree's stock, the order-again line, safety stock and when orders went out and arrived. */
 export function reorder(t: ChartTokens, w: Words, d: InsightReorderResponse): Option {
+	const metres = d.variant?.soldBy === 'metre';
 	const at = (day: string) => d.days.indexOf(day);
 	const pin = (day: string, word: string, colour: string) => ({
 		coord: [at(day), d.stock[at(day)]],
@@ -890,7 +892,7 @@ export function reorder(t: ChartTokens, w: Words, d: InsightReorderResponse): Op
 			trigger: 'axis',
 			formatter: (params: Array<{ name: string; value: number }>) => {
 				const first = params[0] as { name: string; value: number };
-				return `<div class="ins-tip-head">${escapeHtml(first.name)}</div>${tipRow(t.s[0] as string, w('ins_pieces_in_stock'), count(first.value))}`;
+				return `<div class="ins-tip-head">${escapeHtml(first.name)}</div>${tipRow(t.s[0] as string, w(metres ? 'ins_metres_in_stock' : 'ins_pieces_in_stock'), measured(w, first.value, metres ? 'metre' : 'piece'))}`;
 			},
 		}),
 		xAxis: categoryAxis(t, {
@@ -898,7 +900,10 @@ export function reorder(t: ChartTokens, w: Words, d: InsightReorderResponse): Op
 			boundaryGap: false,
 			axisLabel: { color: t.muted, fontSize: 10, hideOverlap: true },
 		}),
-		yAxis: valueAxis(t, { name: w('ins_pieces'), nameTextStyle: { color: t.muted, fontSize: 10 } }),
+		yAxis: valueAxis(t, {
+			name: w(metres ? 'ins_metres' : 'ins_pieces'),
+			nameTextStyle: { color: t.muted, fontSize: 10 },
+		}),
 		series: [
 			{
 				type: 'line',
@@ -912,7 +917,9 @@ export function reorder(t: ChartTokens, w: Words, d: InsightReorderResponse): Op
 					data: [
 						{
 							yAxis: d.reorderPoint,
-							name: w('ins_d16_order_again_at', { count: Math.round(d.reorderPoint) }),
+							name: w(metres ? 'ins_d16_order_again_at_metres' : 'ins_d16_order_again_at', {
+								count: Math.round(d.reorderPoint),
+							}),
 							lineStyle: { color: t.s[1], width: 1.5, type: 'solid' },
 							label: { formatter: '{b}', position: 'insideStartBottom', color: t.ink2, fontSize: 10 },
 						},

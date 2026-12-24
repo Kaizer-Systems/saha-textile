@@ -355,8 +355,8 @@ describe('A, why sales moved', () => {
 		const repo = fakeRepo({
 			grouped: vi.fn(async (slice: { range: { from: string } }) =>
 				slice.range.from.startsWith('2026')
-					? [day('p1', { pieces: 12, sales: 1320 })]
-					: [day('p1', { pieces: 10, sales: 1000 })],
+					? [day('p1', { measured: 12, sales: 1320 })]
+					: [day('p1', { measured: 10, sales: 1000 })],
 			),
 		});
 		const out = await service(repo).sales.bridge(OWNER, q({ compare: 'none' }));

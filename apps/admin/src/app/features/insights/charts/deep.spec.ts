@@ -842,6 +842,16 @@ describe('reorder (D16)', () => {
 			`<div class="ins-tip-head">2 Nov</div>${tipRow(t.s[0] as string, 'ins_pieces_in_stock', '8')}`,
 		);
 	});
+
+	it('names metres for fabric, on the axis, the order-again line and the tooltip', () => {
+		const variant = { productId: 'p1', variantId: 'v1', title: { en: 'Mulmul' }, sku: 'M-1' };
+		const option = reorder(t, w, { ...data, variant: { ...variant, soldBy: 'metre' } });
+		expect(at(option, 'yAxis.name')).toBe('ins_metres');
+		expect(at(option, 'series.0.markLine.data.0.name')).toBe('ins_d16_order_again_at_metres(count=9)');
+		expect(fn(option, 'tooltip.formatter')([{ name: '2 Nov', value: 42.5 }])).toBe(
+			`<div class="ins-tip-head">2 Nov</div>${tipRow(t.s[0] as string, 'ins_metres_in_stock', 'unit_metres(value=42.5)')}`,
+		);
+	});
 });
 
 describe('cover (D17)', () => {

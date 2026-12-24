@@ -561,7 +561,8 @@ export function stockOuts(
 export function ageing(t: ChartTokens, w: Words, data: InsightAgeingResponse, lang: string): Option {
 	const ramp = [t.q[1], t.q[3], t.q[5], t.q[6]];
 	const buckets = ['0_30', '31_90', '91_180', 'over_180'].map((key) => w(`ins_age_${key}`));
-	const show = (value: number) => (data.basis === 'cost' ? inrShort(value) : `${count(value)} ${w('ins_pcs')}`);
+	const unit = data.metres ? 'ins_pcs_or_m' : 'ins_pcs';
+	const show = (value: number) => (data.basis === 'cost' ? inrShort(value) : `${count(value)} ${w(unit)}`);
 	return base(t, {
 		grid: { left: 4, right: 12, top: 30, bottom: 4, containLabel: true },
 		legend: legend(t),

@@ -7,7 +7,9 @@ import type { InsightMeasure } from '@saha-textile/contracts';
  * - **Sales**: what customers paid for goods after sale prices and coupons, GST included, shipping
  *   excluded, from orders that were paid or placed on trust (cancelled and unpaid orders are not sales).
  * - **Orders**: orders with at least one such line. **Average bill** = sales ÷ orders.
- * - **Pieces**: pieces sold; a metre-fabric line counts as one piece.
+ * - **Pieces**: pieces sold; a cut of fabric counts as one piece, whatever its length.
+ * - **Measured** (never a chart's own number): what was sold in the unit its price and stock are read in, pieces or
+ *   metres of fabric. Days left, sell-through, weeks of stock and the price per piece are worked out from it.
  * - **Discounts**: coupon money plus the gap between the regular price and a sale price.
  * - **GST**: tax on those lines (5% assumed while a line has no tax snapshot).
  * - **Margin**: sales without GST less the cost of the pieces (FIFO cost once shipped, the current
@@ -20,6 +22,7 @@ export interface InsightSums {
 	coupon: number;
 	saleDiscount: number;
 	pieces: number;
+	measured: number;
 	cost: number;
 	shipping: number;
 	fees: number;
@@ -37,6 +40,7 @@ export function emptySums(): InsightSums {
 		coupon: 0,
 		saleDiscount: 0,
 		pieces: 0,
+		measured: 0,
 		cost: 0,
 		shipping: 0,
 		fees: 0,

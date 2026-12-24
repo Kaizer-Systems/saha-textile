@@ -62,12 +62,13 @@ export function ratio(a: number, b: number): number | null {
 
 export interface BridgeItem {
 	key: string;
+	/** Pieces, or metres of fabric: the unit its price is for. */
 	pieces: number;
 	sales: number;
 }
 
 /**
- * Price–volume–mix: how sales moved from one period to the next.
+ * Price–volume–mix: how sales moved from one period to the next. Fabric is counted in metres, as it is priced.
  *   volume = (pieces now − pieces before) × the average price per piece before
  *   price  = Σ (price now − price before) × pieces now, over items sold in both periods
  *   mix    = the rest of the change
@@ -124,7 +125,10 @@ export function xyzClass(weekly: readonly number[]): XyzClass {
 	return cv < 0.5 ? 'X' : cv <= 1 ? 'Y' : 'Z';
 }
 
-/* -------------------------------------------------------- C restocking ---- */
+/* -------------------------------------------------------- C restocking ----
+ *
+ * Every quantity here is in one unit throughout: pieces, or metres of fabric, for what sold and for what is in stock.
+ */
 
 /** Safety stock for a 95% service level: 1.65 × day-to-day swing × √(delivery days). */
 export function safetyStock(dailyPieces: readonly number[], leadDays: number): number {

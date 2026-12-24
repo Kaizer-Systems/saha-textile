@@ -22,6 +22,7 @@ const item = (variantId: string, over: Record<string, unknown> = {}) => ({
 	variantId,
 	title: { en: `Saree ${variantId}` },
 	sku: variantId.toUpperCase(),
+	soldBy: 'piece' as const,
 	categoryPath: ['kind-a', 'type-a'],
 	inStock: 10,
 	onOrder: 0,
@@ -32,11 +33,11 @@ const item = (variantId: string, over: Record<string, unknown> = {}) => ({
 	terms: { fabric: 'silk', colour: 'red' },
 	...over,
 });
-const daily = (variantId: string, day: string, pieces: number, sales = pieces * 1000) => ({
+const daily = (variantId: string, day: string, measured: number, sales = measured * 1000) => ({
 	variantId,
 	productId: `p-${variantId}`,
 	day,
-	pieces,
+	measured,
 	sales,
 });
 const group = (key: string | null, over = {}, split: string | null = null) => ({ key, split, sums: sums(over) });
@@ -89,6 +90,28 @@ describe('restock and stock-outs', () => {
 		expect(out.rows[2]?.daysLeft).toBeNull();
 	});
 
+	it('counts fabric in metres on both sides: 100 m left at 10 m a day lasts 10 days (R4-08)', async () => {
+		// 28 days × 10 m a day. The supplier takes 14 days, so it sells out first: order again at 10 × 14 = 140 m,
+		// and 6 weeks (420 m) + 140 m − 100 m in stock = 460 m to order.
+		const every = Array.from({ length: 28 }, (_, back) =>
+			daily('f1', `2026-11-${String(29 - back).padStart(2, '0')}`, 10),
+		);
+		const repo = fakeRepo({
+			stock: vi.fn(async () => [item('f1', { soldBy: 'metre', inStock: 100, leadDays: 14 })]),
+			variantDaily: vi.fn(async () => every),
+		});
+		const { rows } = await service(repo).stock.restock(OWNER);
+		expect(rows[0]).toMatchObject({
+			soldBy: 'metre',
+			inStock: 100,
+			perWeek: 70,
+			daysLeft: 10,
+			reorderPoint: 140,
+			suggestQty: 460,
+			status: 'critical',
+		});
+	});
+
 	it('finds sarees sold out more than once, with the sales missed', async () => {
 		const days = 90;
 		const line = Array.from({ length: days }, (_, index) => (index === 10 || index === 50 ? 0 : 1));
@@ -134,7 +157,10 @@ describe('stock health', () => {
 		expect(cost.rows.find((row) => row.kindId === 'kind-a')?.values).toEqual([1000, 1000, 1000, 0]);
 		expect(cost.rows.find((row) => row.kindId === 'none')?.values).toEqual([0, 0, 0, 1000]);
 		const pieces = await service(repo).stock.ageing(NO_COST);
-		expect(pieces.basis).toBe('pieces');
+		expect(pieces).toMatchObject({ basis: 'pieces', metres: false });
+		const fabric = fakeRepo({ stock: vi.fn(async () => [item('f1', { soldBy: 'metre', inStock: 42.5 })]) });
+		expect(await service(fabric).stock.ageing(NO_COST)).toMatchObject({ basis: 'pieces', metres: true });
+		expect((await service(fabric).stock.ageing(OWNER)).metres).toBe(false);
 		expect(pieces.rows[0]?.values.reduce((a, b) => a + b, 0)).toBe(30);
 	});
 
@@ -343,9 +369,9 @@ describe('B products', () => {
 			grouped: vi.fn(async (_s: unknown, _dim: string, split: string | null) =>
 				split === 'week'
 					? [
-							group('p1', { pieces: 10 }, '2026-10-26'),
-							group('p1', { pieces: 10 }, '2026-11-02'),
-							group('p2', { pieces: 1 }, '2026-11-02'),
+							group('p1', { measured: 10 }, '2026-10-26'),
+							group('p1', { measured: 10 }, '2026-11-02'),
+							group('p2', { measured: 1 }, '2026-11-02'),
 						]
 					: [
 							group('p1', { sales: 800 }),

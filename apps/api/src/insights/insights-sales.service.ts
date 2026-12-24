@@ -388,7 +388,7 @@ export class InsightsSalesService {
 			this.repo.grouped({ ...slice, range: before }, 'product', null),
 		]);
 		const items = (rows: InsightGroup[]) =>
-			rows.map((row) => ({ key: String(row.key), pieces: row.sums.pieces, sales: row.sums.sales }));
+			rows.map((row) => ({ key: String(row.key), pieces: row.sums.measured, sales: row.sums.sales }));
 		const bridge = priceVolumeMix(items(then), items(now));
 		return {
 			range,
@@ -876,7 +876,7 @@ export class InsightsSalesService {
 					label: labels[state] ?? state,
 					orders: row.sums.orders,
 					pieces: row.sums.pieces,
-					returned: returnedOf.get(state) ?? 0,
+					returned: tidy(returnedOf.get(state) ?? 0),
 					undelivered: lost.get(state) ?? 0,
 				};
 			}),

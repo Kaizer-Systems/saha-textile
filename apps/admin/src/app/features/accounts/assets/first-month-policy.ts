@@ -3,8 +3,8 @@ import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
-import { firstValueFrom } from 'rxjs';
 import { Select2, type Select2UpdateEvent } from 'ng-select2-component';
+import { firstValueFrom } from 'rxjs';
 
 import { ASSET_KEYS } from '@core/accounts/assets.gateway';
 import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';

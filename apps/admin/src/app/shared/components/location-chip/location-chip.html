@@ -4,12 +4,14 @@ chip.maySeeAll ? 'location_all' : 'ur_pill_all_mine'; @let lookingOnly = isLookO
 	ngbDropdown
 	class="d-inline-block"
 	[class.ms-2]="!compact()"
+	[class.mw-100]="compact()"
 	[id]="compact() ? 'location_chip_compact' : 'location_chip'"
 	[placement]="compact() ? 'bottom-end' : 'bottom-start'"
 >
 	<button
 		type="button"
 		class="btn btn-sm btn-outline d-inline-flex align-items-center gap-1"
+		[class.mw-100]="compact()"
 		[title]="
 			chip.current
 				? lookingOnly
@@ -25,7 +27,7 @@ chip.maySeeAll ? 'location_all' : 'ur_pill_all_mine'; @let lookingOnly = isLookO
 			[class]="lookingOnly ? 'ri-eye-line' : 'ri-map-pin-2-line'"
 		></i>
 		@if (compact()) {
-		<small>{{ chip.current ? chip.current.shortCode : ('all' | transloco) }}</small>
+		<small class="text-truncate">{{ chip.current ? chip.current.shortCode : ('all' | transloco) }}</small>
 		} @else {
 		<span>{{ chip.current ? chip.current.name : (allWords | transloco) }}</span>
 		}
@@ -109,6 +111,7 @@ chip.maySeeAll ? 'location_all' : 'ur_pill_all_mine'; @let lookingOnly = isLookO
 	type="button"
 	class="btn btn-sm btn-outline d-inline-flex align-items-center gap-1"
 	[class.ms-2]="!compact()"
+	[class.mw-100]="compact()"
 	[id]="compact() ? 'location_chip_compact' : 'location_chip'"
 	disabled
 	[title]="
@@ -124,7 +127,7 @@ chip.maySeeAll ? 'location_all' : 'ur_pill_all_mine'; @let lookingOnly = isLookO
 		[class]="lookingOnly ? 'ri-eye-line' : 'ri-map-pin-2-line'"
 	></i>
 	@if (compact()) {
-	<small>{{ chip.current.shortCode }}</small>
+	<small class="text-truncate">{{ chip.current.shortCode }}</small>
 	} @else {
 	<span>{{ chip.current.name }}</span>
 	}

@@ -184,7 +184,7 @@ What the server allows comes from these marks alone (`placeReach` in `packages/c
 
 The card offers only what the signed-in person may give: **Works here** at locations they work at, **Can only look** at locations they can see, **Works at every location** when they are an Administrator. What the person has can always stay. It never sends `maySwitch` or `maySeeAll`.
 
-Below desktop width the header's location pill shows as a pin with the location's short code; what it lists is under "The header pill" below.
+Below desktop width the header's location pill shows as a pin with the location's short code; what it lists is under "The header pill" below. On a phone the pill gives way to the icons beside it: a short code that does not fit ends in an ellipsis, and the full name is the pill's hover title.
 
 Record routes check Works here and Can only look through the place guard (`docs/backend/security-and-identity.md`). Locations themselves, their screens and the place mark on every route are in [Locations](./locations.md).
 

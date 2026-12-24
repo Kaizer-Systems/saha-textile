@@ -130,7 +130,8 @@ describe('refused tries in the audit source and its reports', () => {
 	const NOT_REPORTED: Record<string, string> = {
 		'admin.user.name.change': 'a name is no permission; the audit trail shows it',
 		'admin.user.staff_id.give': 'a staff number is no permission; the audit trail shows it',
-		'purchase.settings.refused': 'a try to change settings without the right to; nothing changed, so it is not among Settings changed',
+		'purchase.settings.refused':
+			'a try to change settings without the right to; nothing changed, so it is not among Settings changed',
 		'shop_details.refused': 'a try to change shop details without the right to; nothing changed',
 	};
 
